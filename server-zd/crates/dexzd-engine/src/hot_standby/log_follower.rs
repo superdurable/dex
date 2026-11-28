@@ -34,11 +34,7 @@ pub(crate) struct FollowSource {
     pub(crate) streams: NodeStreams,
     /// When the manifest that records `streams` was read.
     pub(crate) read_at: Instant,
-    /// The followed node's writer epoch in that manifest, which passed the application version
-    /// check; `None` follows every epoch.
-    ///
-    /// A batch of a newer epoch waits for a newer manifest, so a standby never applies records
-    /// written after the barrier moved past its binary.
+    /// The node's writer epoch in that checked manifest; newer batches wait. `None` follows all.
     pub(crate) newest_checked_epoch: Option<u64>,
 }
 
@@ -213,10 +209,7 @@ impl LogFollower {
         self.progress.clone()
     }
 
-    /// Returns the requests for a manifest that checks a newer writer epoch.
-    ///
-    /// The follower notifies it once per batch of an epoch newer than
-    /// [`FollowSource::newest_checked_epoch`]; reread the manifest then instead of on schedule.
+    /// Returns what the follower notifies when a newer-epoch batch waits for a manifest check.
     pub(crate) fn epoch_check_requests(&self) -> Arc<Notify> {
         self.epoch_check_requests.clone()
     }

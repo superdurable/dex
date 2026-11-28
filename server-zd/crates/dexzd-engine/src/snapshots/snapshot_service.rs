@@ -172,11 +172,7 @@ impl SnapshotService {
         result
     }
 
-    /// Takes the snapshot of an application version seal, which no later batch may follow.
-    ///
-    /// It fails before uploading when a batch after `seal.sealed_seq` was routed, and checks the
-    /// node lease again after uploading. The manifest write that points every partition at the
-    /// snapshot also runs `seal.edit_barrier`. Cleanup failures after that write are only logged.
+    /// Takes a seal's snapshot: no later batch, a lease recheck, and the barrier in the same write.
     ///
     /// Returns the snapshot reference once the manifest write landed. Returns the errors of
     /// [`Self::take_snapshot`], and the error of `seal.edit_barrier` when it rejected the
