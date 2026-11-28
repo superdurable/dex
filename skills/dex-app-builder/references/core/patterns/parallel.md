@@ -94,7 +94,7 @@ A cancelling join's round is never reset. Its canceled branches produce no resul
 
 ### First-win parallel Steps
 
-Derived from: [Joins](../../../SKILL.md#joins), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), the [Must rules](../../../SKILL.md#must).
+Derived from: [Joins](../../../SKILL.md#joins), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), the Must that [branches that need their own recovery are Steps](../../../SKILL.md#must).
 
 Use when the first acceptable result is enough.
 
@@ -103,7 +103,7 @@ RequestQuotes.execute -> goToMany(FetchQuote(a), FetchQuote(b), FetchQuote(c))
 FetchQuote.execute -> gracefulComplete(result).cancelSiblingSteps(FetchQuote)
 ```
 
-- When branches make their own external effects or need their own retries, failure routes, or durable results, race them as Steps: GoToMany with a sibling cancel, or a Join, as the [Must](../../../SKILL.md#must) "Branches that need their own recovery are Steps" requires. In-process concurrency inside one Execute, such as tasks, promises, or threads, retries as one method, so it fits operations that are repeat-safe, cheap to repeat together, and share one recovery boundary.
+- When branches need their own retries, failure routes, cancellation by Dex, or durable results, run them as Steps started with GoToMany, as the [Must](../../../SKILL.md#must) "Branches that need their own recovery are Steps or child Flows" requires. Race them with a sibling cancel, as here, only when the remaining branches should stop; collect them with a Join when a later Step waits for their results. In-process concurrency inside one Execute, such as tasks, promises, or threads, retries as one method, so it fits calls that share one recovery boundary: repeat-safe, and either cheap to repeat together or skipped on a rerun through a heartbeat checkpoint.
 - The sibling selector cancels executions of the same Step type started by the same parent, not unrelated branches.
 - Make the winning result durable. Losers must be safe to cancel or harmless to finish, because cancellation is cooperative and undoes no external effect.
 - Each loser watches its Step's cancellation signal and passes it to calls that accept it. A canceled loser runs no failure route, so release a reservation it already made from a durable branch keyed by the business ID. The language reference names the signal.

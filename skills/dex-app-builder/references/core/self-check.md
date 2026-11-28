@@ -28,16 +28,18 @@ Sketch, for every non-trivial Flow:
 ## Code check
 
 - [ ] Provider writes usually run in Execute, not WaitFor.
-- [ ] Every external effect has an idempotency key that the receiver deduplicates and that stays the same across the [repeats that apply](../../SKILL.md#ids-across-repeats), or a compensation ([Must](../../SKILL.md#must)).
+- [ ] Every external effect has an idempotency key that the receiver deduplicates and that stays the same across the [repeats that apply](../../SKILL.md#ids-across-repeats), or a compensation that also covers late writes from earlier overlapping attempts, unless repeating it already leaves the same business result ([Must](../../SKILL.md#must)).
 - [ ] Compensation after an exhausted Step starts with that Step.
 - [ ] A Step that can stay silent longer than the heartbeat timeout raises it or heartbeats.
-- [ ] Every read-modify-write that can race declares the same Attribute lock in every writer, or goes through one consuming Step ([Commits](../../SKILL.md#commits-and-isolation)).
+- [ ] Every read-modify-write that can race declares the same Attribute lock in every writer, or goes through one consuming Step ([Commits](../../SKILL.md#commits-and-isolation)); callers that must not get a busy answer publish to a Channel ([Must](../../SKILL.md#must)).
+- [ ] No method computes its own retry deadline or sizes a call's timeout to the remaining retry budget; a business cutoff routes as a normal outcome ([Must](../../SKILL.md#must)).
+- [ ] Concurrent calls that need their own retries, failure route, or cancellation run as separate Steps or child Flows, not tasks inside one Execute ([Must](../../SKILL.md#must)).
 - [ ] A method that shares a lock with an RPC commits under the lock and lets the next, unlocked Step call an external system or another Flow, unless the "Unless" case of the lock [Must](../../SKILL.md#must) applies.
 - [ ] Consumers that share a Channel are interchangeable one-message consumers; otherwise each has its own Channel or ChannelMap key. Message handling is idempotent.
-- [ ] A deadline that triggers work is a durable Timer, raced in the waiting Step or run as a deadline watchdog for retrying work, and Execute checks which Condition fired; a whole-Flow deadline with a fixed limit is the Flow timeout.
+- [ ] A deadline that triggers work is a durable Timer, raced in the waiting Step or run as a deadline watchdog for retrying work, and Execute checks which Condition fired; a whole-Flow deadline with a fixed limit is the Flow timeout, unless it is one Condition of the single Wait that decides the Flow and closing may wait for a Worker.
 - [ ] A Flow that closes while RPCs can still publish closes with the atomic complete-if-empty decision, or its publishing RPCs check a closed flag under the same lock.
 - [ ] The API usually starts one owning Flow; dependent starts happen in its Steps.
-- [ ] Terminal reads use a Client Attribute read or a query-only RPC, never history. A parent that must know how a top-level child ended reads the claimed run's status by its run ID ([Must](../../SKILL.md#must)); an Attribute or a read-only RPC does not show that the run closed.
+- [ ] Terminal reads never use history. Business fields come from a Client Attribute read or a query-only RPC; lifecycle status comes from the run's status. A parent that must know how a top-level child ended reads the claimed run's status by its run ID ([Must](../../SKILL.md#must)); an Attribute or a read-only RPC does not show that the run closed.
 - [ ] No correctness state lives only in Worker memory ([Workers](../../SKILL.md#workers-attempts-and-time-bounds)); Stream data is never the record.
 - [ ] Every Attribute, Channel, and Stream is in the persistence schema.
 - [ ] Step types, RPC names, and Attribute and Channel names stay compatible with open Flows ([Workers](../../SKILL.md#workers-attempts-and-time-bounds)).
