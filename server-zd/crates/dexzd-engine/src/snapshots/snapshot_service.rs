@@ -31,6 +31,18 @@ use crate::snapshots::snapshot_retention::{SnapshotCatalog, SnapshotRetention};
 use crate::snapshots::snapshot_upload_store::SnapshotUploadStore;
 use crate::snapshots::{SnapshotConfig, SnapshotError};
 
+/// Edits the version barrier in the manifest write that records a seal's snapshot.
+pub(crate) type ApplicationVersionBarrierEdit<'edit> =
+    dyn FnMut(&mut Manifest) -> Result<(), SnapshotError> + Send + 'edit;
+
+/// What an application version seal adds to its snapshot.
+pub(crate) struct ApplicationVersionSealEdit<'edit> {
+    /// The last routed batch once every accepted record applied; no later batch may exist.
+    pub(crate) sealed_seq: u64,
+    /// Runs on each attempt of the manifest write; an error rejects that write.
+    pub(crate) edit_barrier: &'edit mut ApplicationVersionBarrierEdit<'edit>,
+}
+
 /// Takes snapshots on schedule, records them in the manifest, and cleans up old objects.
 pub(crate) struct SnapshotService {
     pub(crate) metrics: Arc<dexzd_metrics::NodeMetrics>,
@@ -155,8 +167,36 @@ impl SnapshotService {
     /// cluster.
     pub(crate) async fn take_snapshot(&self) -> Result<SnapshotReference, SnapshotError> {
         let started = Instant::now();
-        let result = self.do_take_snapshot().await;
-        match &result {
+        let result = self.do_take_snapshot(None).await;
+        self.record_snapshot_outcome(started, &result);
+        result
+    }
+
+    /// Takes the snapshot of an application version seal, which no later batch may follow.
+    ///
+    /// It fails before uploading when a batch after `seal.sealed_seq` was routed, and checks the
+    /// node lease again after uploading. The manifest write that points every partition at the
+    /// snapshot also runs `seal.edit_barrier`. Cleanup failures after that write are only logged.
+    ///
+    /// Returns the snapshot reference once the manifest write landed. Returns the errors of
+    /// [`Self::take_snapshot`], and the error of `seal.edit_barrier` when it rejected the
+    /// manifest, without writing it.
+    pub(crate) async fn take_application_version_seal_snapshot(
+        &self,
+        seal: ApplicationVersionSealEdit<'_>,
+    ) -> Result<SnapshotReference, SnapshotError> {
+        let started = Instant::now();
+        let result = self.do_take_snapshot(Some(seal)).await;
+        self.record_snapshot_outcome(started, &result);
+        result
+    }
+
+    fn record_snapshot_outcome(
+        &self,
+        started: Instant,
+        result: &Result<SnapshotReference, SnapshotError>,
+    ) {
+        match result {
             Ok(_) => {
                 self.metrics.record_snapshot(dexzd_metrics::Outcome::Ok);
                 self.metrics
@@ -165,14 +205,24 @@ impl SnapshotService {
             }
             Err(_) => self.metrics.record_snapshot(dexzd_metrics::Outcome::Error),
         }
-        result
     }
 
-    async fn do_take_snapshot(&self) -> Result<SnapshotReference, SnapshotError> {
+    async fn do_take_snapshot(
+        &self,
+        mut seal: Option<ApplicationVersionSealEdit<'_>>,
+    ) -> Result<SnapshotReference, SnapshotError> {
         let _operation_guard = self.acquire_operation_lock().await;
         self.fence.ensure_serving()?;
         let stream = &self.log_cleanup.stream;
         let last_routed_seq = self.progress.last_routed_seq.load(Ordering::Acquire);
+        if let Some(seal) = &seal
+            && last_routed_seq != seal.sealed_seq
+        {
+            return Err(SnapshotError::Invalid(format!(
+                "batch {last_routed_seq} was routed after the seal drained the log at batch {}",
+                seal.sealed_seq
+            )));
+        }
         if last_routed_seq > 0 {
             self.appliers
                 .advance_applied_position(
@@ -202,7 +252,11 @@ impl SnapshotService {
             snapshot_number: manifest.snapshot_number,
             manifest_key,
         };
-        let cluster_manifest = self.record_snapshot(&reference).await?;
+        if seal.is_some() {
+            self.fence.ensure_current_lease().await?;
+        }
+        let edit_barrier = seal.as_mut().map(|seal| &mut *seal.edit_barrier);
+        let cluster_manifest = self.record_snapshot(&reference, edit_barrier).await?;
         tracing::info!(
             snapshot_number = manifest.snapshot_number,
             files = manifest.files.len(),
@@ -235,7 +289,14 @@ impl SnapshotService {
         }
         .await;
         self.restore_catalog(catalog).await;
-        cleanup_result?;
+        match cleanup_result {
+            Ok(()) => {}
+            // The seal's manifest write already landed, so a later cleanup retries instead.
+            Err(error) if seal.is_some() => {
+                tracing::warn!(%error, "cleanup after the seal snapshot failed; retrying later");
+            }
+            Err(error) => return Err(error),
+        }
         let snapshot_bytes = manifest
             .files
             .iter()
@@ -364,15 +425,18 @@ impl SnapshotService {
 
     /// Points every partition at `reference` and records replaced pointers for eventual retention.
     ///
+    /// `edit_barrier`, when given, edits the same manifest write and may reject it.
+    ///
     /// Returns the written cluster manifest.
     async fn record_snapshot(
         &self,
         reference: &SnapshotReference,
+        mut edit_barrier: Option<&mut ApplicationVersionBarrierEdit<'_>>,
     ) -> Result<Manifest, SnapshotError> {
         let mut replaced_manifest_keys = BTreeSet::new();
         let result = self
             .fence
-            .update_manifest(|manifest| {
+            .try_update_manifest(|manifest| {
                 let mut change = ManifestChange::Unchanged;
                 for partition in &mut manifest.partitions {
                     if partition.snapshot.as_ref() != Some(reference) {
@@ -382,7 +446,11 @@ impl SnapshotService {
                         change = ManifestChange::Changed;
                     }
                 }
-                change
+                if let Some(edit_barrier) = edit_barrier.as_mut() {
+                    edit_barrier(manifest)?;
+                    change = ManifestChange::Changed;
+                }
+                Ok(change)
             })
             .await;
         if !self.retention.listing_consistency.is_strong() {

@@ -14,7 +14,8 @@ use bytes::Bytes;
 use dexzd_clock::SystemWallClock;
 use dexzd_cluster_metadata::{
     ClusterConfig, EmbeddingApplication, ManifestChange, MetadataError, NodeConfig,
-    bootstrap_or_validate, create_initial_manifest, read_cluster, update_manifest,
+    bootstrap_or_validate, create_initial_manifest, read_cluster, read_manifest,
+    replace_recorded_application_version, update_manifest,
 };
 use dexzd_object_store::{InMemoryObjectStore, ObjectStore, WriteCondition};
 use dexzd_protocol::dexzd::v1::ClusterObject;
@@ -206,6 +207,45 @@ async fn a_server_zd_cluster_keeps_its_earlier_encoding_and_application_version_
         .expect("manifest");
     let barrier = manifest.version_barrier.expect("version barrier");
     assert_eq!(barrier.application_version, 0);
+}
+
+#[tokio::test]
+async fn replacing_the_application_version_compares_before_it_sets() {
+    let store = InMemoryObjectStore::new();
+    let application = application(TEST_APPLICATION_NAME, 0x8000_0001, 1..=3, 2);
+    let initial = create_initial_manifest(&store, &SystemWallClock, 4, &node(), Some(&application))
+        .await
+        .expect("manifest");
+    let rejected = update_manifest(&store, &SystemWallClock, |manifest| {
+        replace_recorded_application_version(manifest, 1, 3)?;
+        Ok(ManifestChange::Changed)
+    })
+    .await;
+    assert!(
+        matches!(
+            rejected,
+            Err(MetadataError::UnexpectedApplicationVersion {
+                expected: 1,
+                recorded: 2
+            })
+        ),
+        "{rejected:?}"
+    );
+    assert_eq!(read_manifest(&store).await.expect("read"), Some(initial));
+    // It also moves the version down, for a rollback.
+    let lowered = update_manifest(&store, &SystemWallClock, |manifest| {
+        replace_recorded_application_version(manifest, 2, 1)?;
+        Ok(ManifestChange::Changed)
+    })
+    .await
+    .expect("the expected version matches");
+    assert_eq!(
+        lowered
+            .version_barrier
+            .expect("version barrier")
+            .application_version,
+        1
+    );
 }
 
 #[tokio::test]

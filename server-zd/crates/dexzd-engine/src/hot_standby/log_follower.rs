@@ -12,7 +12,7 @@ use std::time::Duration;
 use dexzd_log::{LogError, LogReadAheadConfig, StreamIdentity, StreamTailReader, StreamTailStep};
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::LogPosition;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -34,6 +34,12 @@ pub(crate) struct FollowSource {
     pub(crate) streams: NodeStreams,
     /// When the manifest that records `streams` was read.
     pub(crate) read_at: Instant,
+    /// The followed node's writer epoch in that manifest, which passed the application version
+    /// check; `None` follows every epoch.
+    ///
+    /// A batch of a newer epoch waits for a newer manifest, so a standby never applies records
+    /// written after the barrier moved past its binary.
+    pub(crate) newest_checked_epoch: Option<u64>,
 }
 
 /// How a log follower paces its reads.
@@ -103,6 +109,7 @@ pub(crate) struct LogFollower {
     advancer: Arc<AppliedPositionAdvancer>,
     sources: watch::Sender<FollowSource>,
     progress: watch::Receiver<FollowProgress>,
+    epoch_check_requests: Arc<Notify>,
     cancellation: CancellationToken,
     follow_task: Option<JoinHandle<FollowEnd>>,
     advance_task: Option<JoinHandle<()>>,
@@ -166,6 +173,7 @@ impl LogFollower {
         });
         let node_id = source.streams.node_id.clone();
         let (sources, source_updates) = watch::channel(source);
+        let epoch_check_requests = Arc::new(Notify::new());
         let follow_task = tokio::spawn(
             FollowTask {
                 object_store,
@@ -177,6 +185,7 @@ impl LogFollower {
                 sources: source_updates,
                 followed: followed_sender,
                 progress: progress_sender,
+                epoch_check_requests: epoch_check_requests.clone(),
                 cancellation: cancellation.child_token(),
             }
             .run(cursor),
@@ -187,6 +196,7 @@ impl LogFollower {
             advancer,
             sources,
             progress,
+            epoch_check_requests,
             cancellation,
             follow_task: Some(follow_task),
             advance_task: Some(advance_task),
@@ -201,6 +211,14 @@ impl LogFollower {
     /// Returns how far the follower has read.
     pub(crate) fn progress(&self) -> watch::Receiver<FollowProgress> {
         self.progress.clone()
+    }
+
+    /// Returns the requests for a manifest that checks a newer writer epoch.
+    ///
+    /// The follower notifies it once per batch of an epoch newer than
+    /// [`FollowSource::newest_checked_epoch`]; reread the manifest then instead of on schedule.
+    pub(crate) fn epoch_check_requests(&self) -> Arc<Notify> {
+        self.epoch_check_requests.clone()
     }
 
     /// Advances every running partition to the last queued batch, once its frames are applied.
@@ -341,6 +359,7 @@ struct FollowTask {
     sources: watch::Receiver<FollowSource>,
     followed: watch::Sender<Option<FollowedBatch>>,
     progress: watch::Sender<FollowProgress>,
+    epoch_check_requests: Arc<Notify>,
     cancellation: CancellationToken,
 }
 
@@ -446,6 +465,9 @@ impl FollowTask {
             };
             match step {
                 Ok(StreamTailStep::Accepted(batch)) => {
+                    if let Some(end) = self.wait_for_checked_epoch(batch.header.epoch).await {
+                        return StreamEnd::Finished(end);
+                    }
                     let seq = batch.header.seq;
                     let sealed_at_micros = batch.header.sealed_at_unix_micros;
                     let enqueued = tail
@@ -581,6 +603,42 @@ impl FollowTask {
             stalled.is_recorded_by_newer_manifest = true;
         }
         SourceUpdate::Continue
+    }
+
+    /// Holds a batch of writer `epoch` until a source checked that epoch, requesting it once.
+    ///
+    /// Returns the end of following when the follower stops meanwhile, such as after a manifest
+    /// that records an unsupported application version restarts the standby.
+    async fn wait_for_checked_epoch(&self, epoch: u64) -> Option<FollowEnd> {
+        // A clone waits for the update, so the next read still sees it as unseen.
+        let mut source_updates = self.sources.clone();
+        let mut has_requested_check = false;
+        loop {
+            let newest_checked_epoch = source_updates.borrow_and_update().newest_checked_epoch;
+            if newest_checked_epoch.is_none_or(|checked| epoch <= checked) {
+                return None;
+            }
+            if !has_requested_check {
+                tracing::info!(
+                    epoch,
+                    "a newer writer epoch waits for a manifest that checks it"
+                );
+                self.epoch_check_requests.notify_one();
+                has_requested_check = true;
+            }
+            tokio::select! {
+                biased;
+                () = self.cancellation.cancelled() => return Some(FollowEnd::Stopped),
+                reason = self.write_fence.wait_stopped() => {
+                    return Some(end_after_fence_stop(reason));
+                }
+                changed = source_updates.changed() => {
+                    if changed.is_err() {
+                        return Some(FollowEnd::Stopped);
+                    }
+                }
+            }
+        }
     }
 
     /// Sleeps `backoff`, waking early for a newer source.

@@ -285,6 +285,7 @@ impl StandbyDriver {
             source: FollowSource {
                 streams: metadata.streams.clone(),
                 read_at,
+                newest_checked_epoch: newest_checked_epoch(&metadata, &config.node.node_id),
             },
             pacing: FollowPacing {
                 initial_poll_backoff: self.standby_config.initial_poll_backoff,
@@ -332,6 +333,7 @@ impl StandbyDriver {
         });
         let refresh_interval = self.standby_config.manifest_refresh_interval;
         let mut next_refresh = Instant::now() + refresh_interval;
+        let epoch_check_requests = following.follower.epoch_check_requests();
         let mut is_progressing = false;
         let mut has_crossed_stream = false;
         let outcome = loop {
@@ -341,6 +343,8 @@ impl StandbyDriver {
                     break FollowingOutcome::Cancelled { store: None };
                 }
                 end = following.follower.wait_for_end() => break outcome_of_follow_end(end),
+                // A held batch of a newer epoch must see the barrier before the next scheduled read.
+                () = epoch_check_requests.notified() => next_refresh = Instant::now(),
                 () = tokio::time::sleep_until(next_refresh) => {
                     next_refresh = Instant::now() + refresh_interval;
                     // Headroom past the advance's own timeout leaves time for the reads around it.
@@ -448,6 +452,7 @@ impl StandbyDriver {
         following.follower.update_source(FollowSource {
             streams: current.streams.clone(),
             read_at,
+            newest_checked_epoch: newest_checked_epoch(&current, &self.config.node.node_id),
         });
         // The gap check reads stored positions, so idle partitions must catch up with the reads.
         let advanced = tokio::time::timeout(
@@ -550,6 +555,20 @@ impl RestartDelays {
 }
 
 /// Returns the follow position of `progress`.
+/// Returns the node's writer epoch in a checked manifest, for an embedding application only.
+///
+/// server-zd clusters return `None`, so their standbys follow every epoch at once.
+fn newest_checked_epoch(metadata: &ClusterMetadata, node_id: &str) -> Option<u64> {
+    metadata.cluster.embedding_application.as_ref()?;
+    Some(
+        metadata
+            .manifest
+            .nodes
+            .get(node_id)
+            .map_or(0, |node| node.epoch),
+    )
+}
+
 fn position_of(progress: &FollowProgress) -> FollowPosition {
     (progress.incarnation, progress.next_seq)
 }

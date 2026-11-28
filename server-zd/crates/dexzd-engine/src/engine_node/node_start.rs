@@ -435,6 +435,7 @@ where
         let progress = Arc::new(CommitProgress {
             committed_log_bytes: AtomicU64::new(0),
             last_routed_seq: AtomicU64::new(replayed.epoch_start_seq),
+            last_received_seq: AtomicU64::new(replayed.epoch_start_seq),
         });
         let tasks = &mut parts.tasks;
         tasks.spawn(run_log_proposer(
@@ -585,6 +586,7 @@ where
                 tasks,
                 cluster_id,
                 is_serving_hot_standby_store,
+                is_embedding_application: config.cluster.embedding_application.is_some(),
                 local_store_close_waiter,
             }))
         }

@@ -290,6 +290,43 @@ pub async fn raise_version_barrier(
     .await
 }
 
+/// Replaces the application version that `manifest` records when it equals `expected_version`.
+///
+/// Use it inside an [`update_manifest`] edit. Unlike [`raise_version_barrier`], it compares and
+/// sets instead of taking the maximum, so it can also move the version down. It never writes on
+/// its own: the caller writes the edited manifest in the same update as the snapshot references
+/// that cover every record of the previous version. A manifest without a version barrier records
+/// version 0.
+///
+/// ```ignore
+/// update_manifest(store, clock, |manifest| {
+///     replace_recorded_application_version(manifest, 1, 2)?;
+///     Ok(ManifestChange::Changed)
+/// })
+/// .await?;
+/// ```
+///
+/// Returns `Ok` after it set the version to `next_version`. Returns
+/// [`MetadataError::UnexpectedApplicationVersion`] without changing `manifest` when the recorded
+/// version differs from `expected_version`.
+pub fn replace_recorded_application_version(
+    manifest: &mut Manifest,
+    expected_version: u32,
+    next_version: u32,
+) -> Result<(), MetadataError> {
+    let barrier = manifest
+        .version_barrier
+        .get_or_insert(VersionBarrier::default());
+    if barrier.application_version != expected_version {
+        return Err(MetadataError::UnexpectedApplicationVersion {
+            expected: expected_version,
+            recorded: barrier.application_version,
+        });
+    }
+    barrier.application_version = next_version;
+    Ok(())
+}
+
 fn ensure_version_barrier_supported(manifest: &Manifest) -> Result<(), MetadataError> {
     if let Some(barrier) = &manifest.version_barrier
         && (barrier.behavior_version > MAX_BEHAVIOR_VERSION

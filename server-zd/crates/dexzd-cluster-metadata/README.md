@@ -18,7 +18,7 @@ An application that embeds server-zd and keeps its own state in the cluster supp
 
 `VersionBarrier.application_version` in the manifest records the creating application's apply version. Every log record after each partition's snapshot uses that version. The value is 0 when there is no embedding application; server-zd clusters always record 0. The engine checks that the value lies in `supported_versions` before acquiring the lease and again in `ClusterMetadata::read_under_lease`. A node starts only when both checks pass.
 
-The application version changes only in the same manifest update as snapshot references covering every record of the previous version. Changing the barrier alone does not establish this condition.
+The application version changes only in the same manifest update as snapshot references covering every record of the previous version. Changing the barrier alone does not establish this condition. `replace_recorded_application_version` is the compare-and-set edit for that update: it sets the next version only when the recorded one equals the expected version, and returns `UnexpectedApplicationVersion` otherwise. The engine's `EngineNode::seal_for_application_version` is the only caller that also establishes the snapshot condition.
 
 ## Optional Attribute index capacity
 

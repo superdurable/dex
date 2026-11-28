@@ -8,10 +8,18 @@
 
 //! The engine node: startup and recovery, serving, and shutdown.
 
+mod application_version_seal;
 mod local_store_close_waiter;
 mod node_start;
 
+pub use application_version_seal::{
+    ApplicationVersionSeal, ApplicationVersionSealError, ApplicationVersionSealFailure,
+};
 pub use local_store_close_waiter::LocalStoreCloseWaiter;
+
+use application_version_seal::{
+    check_sealable_cluster, drain_accepted_records, validate_seal_request, write_sealed_barrier,
+};
 
 use std::future::Future;
 use std::sync::Arc;
@@ -138,6 +146,8 @@ pub struct EngineNode {
     cluster_id: [u8; 16],
     /// Whether the node serves from the store a hot standby handed over.
     is_serving_hot_standby_store: bool,
+    /// Whether the cluster belongs to an embedding application, which may seal its version.
+    is_embedding_application: bool,
     local_store_close_waiter: LocalStoreCloseWaiter,
 }
 
@@ -325,6 +335,137 @@ impl EngineNode {
     /// Takes a snapshot now, records it in the manifest, and deletes covered objects.
     pub async fn take_snapshot(&self) -> Result<SnapshotReference, SnapshotError> {
         self.snapshots.take_snapshot().await
+    }
+
+    /// Moves an embedding application's version barrier from `expected_version` to
+    /// `next_version` behind a snapshot that covers the whole log, then releases the lease.
+    ///
+    /// Use it to upgrade or roll back an embedding application, which applies one application
+    /// version per cluster. Call it on the node that holds the lease and runs the binary of
+    /// `expected_version`. When it returns `Ok`, start the binary of `next_version`: it restores
+    /// the snapshot and replays no record of the previous version. A binary that does not
+    /// support `next_version` then fails before it takes the lease.
+    ///
+    /// The seal runs these steps:
+    ///
+    /// 1. It checks the arguments, then reads the manifest under the ownership fence. The
+    ///    barrier must record `expected_version`, this node must own every partition, and no
+    ///    partition may be halted.
+    /// 2. It refuses every later record with the retryable [`CommitError::Unavailable`]. Records
+    ///    accepted before still commit and resolve their tickets; none is dropped.
+    /// 3. It waits, for at most 30 seconds, until those records applied and their last batch
+    ///    finished routing.
+    /// 4. It takes a snapshot that covers that last routed batch, and rechecks the node lease.
+    /// 5. In the manifest write that points every partition at the snapshot, it sets
+    ///    `next_version` only when the barrier still records `expected_version`. The write
+    ///    fails when another epoch owns the cluster or the local lease validity passed.
+    /// 6. It shuts the node down and releases the lease, as [`EngineNode::shutdown`] does.
+    ///
+    /// No step writes the barrier after the node is fenced, loses its lease, or stops. Every
+    /// failure except [`ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown`] leaves the
+    /// barrier unchanged, so a binary of `expected_version` can still open the cluster.
+    ///
+    /// ```ignore
+    /// match node.seal_for_application_version(1, 2).await {
+    ///     Ok(sealed) => start_binary_of_version(sealed.application_version),
+    ///     Err(error) if error.node.is_some() => keep_serving(error.node),
+    ///     Err(error) => restart_binary_of_version(1, error.failure),
+    /// }
+    /// ```
+    ///
+    /// Returns [`ApplicationVersionSeal`] with the snapshot, the sealed batch seq, and the lease
+    /// release outcome once the barrier records `next_version`.
+    ///
+    /// Returns [`ApplicationVersionSealError`] otherwise. A failure in step 1 refuses nothing
+    /// and returns the node, still serving, in `node`, unless the node stopped meanwhile. A
+    /// failure after step 1 stops the node, releases the lease, and reports the release in
+    /// `lease_release`. [`ApplicationVersionSealFailure`] names the cause:
+    /// `NotAnEmbeddingApplication`, `InvalidNextVersion` when `next_version` is 0 or equals
+    /// `expected_version`, `UnexpectedApplicationVersion` when the barrier records another
+    /// version, `PartitionOwnedByAnotherNode`, `PartitionHalted`, `DrainTimedOut`,
+    /// `NodeStopped`, `Fenced`, `LeaseValidityExpired`, `Snapshot` for storage failures before
+    /// the barrier write, and `BarrierWriteOutcomeUnknown` when the barrier write may have
+    /// landed; read the manifest then.
+    ///
+    /// [`CommitError::Unavailable`]: crate::CommitError::Unavailable
+    pub async fn seal_for_application_version(
+        self,
+        expected_version: u32,
+        next_version: u32,
+    ) -> Result<ApplicationVersionSeal, ApplicationVersionSealError> {
+        let checked = async {
+            validate_seal_request(
+                self.is_embedding_application,
+                expected_version,
+                next_version,
+            )?;
+            check_sealable_cluster(&self.snapshots, &self.state, expected_version).await
+        }
+        .await;
+        if let Err(failure) = checked {
+            if self.state.stop_reason().is_none() {
+                return Err(ApplicationVersionSealError {
+                    failure,
+                    node: Some(self),
+                    lease_release: None,
+                });
+            }
+            let lease_release = self.shutdown().await;
+            return Err(ApplicationVersionSealError {
+                failure,
+                node: None,
+                lease_release: Some(lease_release),
+            });
+        }
+        tracing::info!(
+            expected_version,
+            next_version,
+            "sealing the cluster for the next application version"
+        );
+        let sealed = async {
+            self.state
+                .refuse_records_for_application_version_seal(next_version)
+                .map_err(|reason| ApplicationVersionSealFailure::NodeStopped {
+                    detail: reason.to_string(),
+                })?;
+            let sealed_seq = drain_accepted_records(&self.state, &self.snapshots.progress).await?;
+            let snapshot = write_sealed_barrier(
+                &self.snapshots,
+                &self.state,
+                sealed_seq,
+                expected_version,
+                next_version,
+            )
+            .await?;
+            Ok::<_, ApplicationVersionSealFailure>((sealed_seq, snapshot))
+        }
+        .await;
+        let lease_release = self.shutdown().await;
+        match sealed {
+            Ok((sealed_seq, snapshot)) => {
+                tracing::info!(
+                    expected_version,
+                    next_version,
+                    sealed_seq,
+                    "sealed the cluster for the next application version"
+                );
+                Ok(ApplicationVersionSeal {
+                    previous_version: expected_version,
+                    application_version: next_version,
+                    snapshot,
+                    sealed_seq,
+                    lease_release,
+                })
+            }
+            Err(failure) => {
+                tracing::error!(%failure, "the application version seal failed");
+                Err(ApplicationVersionSealError {
+                    failure,
+                    node: None,
+                    lease_release: Some(lease_release),
+                })
+            }
+        }
     }
 
     /// Stops serving, fails waiting tickets, stops every task, and releases the lease.

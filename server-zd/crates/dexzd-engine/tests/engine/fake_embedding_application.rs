@@ -105,6 +105,8 @@ impl Drop for LiveOutcome {
 pub(crate) struct FakeExtensionApplier {
     pub(crate) live_outcomes: Arc<AtomicI64>,
     nondeterministic_values: AtomicU64,
+    /// The writer epoch of every record this applier applied, in apply order.
+    pub(crate) applied_epochs: Mutex<Vec<u64>>,
 }
 
 pub(crate) fn counter_key(routing_hash: FlowHash, name: &str) -> Vec<u8> {
@@ -127,6 +129,10 @@ impl ExtensionRecordApplier for FakeExtensionApplier {
             .expect("a fake payload has an operation");
         let operation = FakeOperation::decode(*operation);
         let name = String::from_utf8(name.to_vec()).expect("fake names are UTF-8");
+        self.applied_epochs
+            .lock()
+            .expect("applied epochs lock")
+            .push(stamp.epoch);
         if operation == FakeOperation::Halt {
             return Err(ExtensionApplyHalt {
                 detail: "the test asked apply to halt".to_owned(),
@@ -281,12 +287,22 @@ pub(crate) fn fake_application_config(
     cluster: &TestCluster,
     local_store: LocalStoreConfig,
 ) -> EngineNodeConfig {
+    versioned_fake_application_config(cluster, local_store, 1..=1, 1)
+}
+
+/// The node configuration of a binary of the fake application that applies `supported_versions`.
+pub(crate) fn versioned_fake_application_config(
+    cluster: &TestCluster,
+    local_store: LocalStoreConfig,
+    supported_versions: std::ops::RangeInclusive<u32>,
+    current_version: u32,
+) -> EngineNodeConfig {
     let mut config = cluster.config(local_store);
     config.cluster.embedding_application = Some(EmbeddingApplication {
         name: "test-embedding-application".to_owned(),
         key_layout_version: 0x8000_0001,
-        supported_versions: 1..=1,
-        current_version: 1,
+        supported_versions,
+        current_version,
     });
     config
 }
@@ -410,6 +426,21 @@ pub(crate) fn start_fake_application_standby(
     config: EngineNodeConfig,
     standby_config: HotStandbyConfig,
 ) -> Result<HotStandby, EngineStartError> {
+    start_fake_application_standby_with(
+        cluster,
+        config,
+        standby_config,
+        Arc::new(FakeExtensionApplier::default()),
+    )
+}
+
+/// Starts a hot standby that applies the fake application's records through `applier`.
+pub(crate) fn start_fake_application_standby_with(
+    cluster: &TestCluster,
+    config: EngineNodeConfig,
+    standby_config: HotStandbyConfig,
+    applier: Arc<FakeExtensionApplier>,
+) -> Result<HotStandby, EngineStartError> {
     HotStandby::start(
         config,
         standby_config,
@@ -417,9 +448,7 @@ pub(crate) fn start_fake_application_standby(
             metrics: Arc::new(dexzd_metrics::NodeMetrics::unregistered()),
             object_store: cluster.object_store.clone(),
             clock: cluster.clock.clone(),
-            applier: CommittedRecordHandling::ExtensionRecord(Arc::new(
-                FakeExtensionApplier::default(),
-            )),
+            applier: CommittedRecordHandling::ExtensionRecord(applier),
             id_source: Arc::new(SystemEngineIdSource),
             restart_jitter_seed: 7,
         },

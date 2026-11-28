@@ -105,6 +105,17 @@ pub enum MetadataError {
         /// Newest application version this binary applies.
         newest_supported: u32,
     },
+    /// The manifest records another embedding application version than the caller expected.
+    #[error(
+        "the cluster records application version {recorded}, not the expected version \
+         {expected}; read the manifest's version barrier and retry with its version"
+    )]
+    UnexpectedApplicationVersion {
+        /// Application version the caller expected the barrier to record.
+        expected: u32,
+        /// Application version the manifest's version barrier records.
+        recorded: u32,
+    },
     /// A required object is absent.
     #[error("{key} metadata is missing")]
     Missing {

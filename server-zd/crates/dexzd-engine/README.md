@@ -111,6 +111,45 @@ time-travel checks of `CommitConfig::debug_replay_checks`, the scan of history r
 replay, and committed-command metrics. They parse server-zd's own rows, which an
 embedding application's rows are not.
 
+## Application version seal
+
+An embedding application applies one application version per cluster, recorded in
+`VersionBarrier.application_version`. To move it from version X to Y, the node
+that holds the lease and runs the binary of X calls
+`EngineNode::seal_for_application_version(X, Y)`; then the binary of Y starts.
+Only the engine can promise that the snapshot covers the last routed batch, so
+the seal is the only way to move the barrier.
+
+The seal runs in this order:
+
+1. It checks the arguments and reads the manifest through the ownership fence.
+   The barrier must record X, the node must own every partition, and no partition
+   may be halted. A failure here changes nothing and returns the serving node.
+2. `CommitState` refuses every later record under its pending-record lock with
+   `CommitError::Unavailable`, which callers retry on the next node. Records
+   registered before still commit.
+3. It waits, for at most 30 seconds, until no record is pending and the router
+   finished the last received batch (`CommitProgress::last_received_seq` equals
+   `last_routed_seq`). That seq is the sealed seq.
+4. The seal snapshot fails if a later batch was routed, uploads, and rechecks the
+   lease object.
+5. One fenced manifest write points every partition at the snapshot and runs
+   `replace_recorded_application_version(X, Y)`, a compare-and-set that every
+   retry reevaluates. The write is refused when another epoch owns the cluster,
+   the node stopped, or the local lease validity passed.
+6. The node shuts down and releases the lease, also after any later failure.
+
+Every failure except `BarrierWriteOutcomeUnknown` leaves the barrier at X, so the
+binary of X can reopen the cluster. When the expected version no longer matches
+at the write, the uploaded snapshot stays unreferenced and retention deletes it.
+
+A hot standby of an embedding application holds every batch of a writer epoch
+newer than the one in its last checked manifest, and asks its driver to reread
+the manifest at once. A binary of Y writes only after it raised the epoch in the
+manifest, so the reread sees the new barrier: a standby of X then restarts, backs
+off, and reports the unsupported version in `HotStandbyStatus::last_error`
+instead of applying a record of Y. Server-zd's own standbys follow every epoch.
+
 ## History segment reads
 
 GetHistoryEvents runs apply's read model in rounds. Each round pins a committed view, reads the page from local rows and the segments loaded so far, and releases the view. When the model needs more uploaded segments, `HistorySegmentReader` fetches their headers and records blocks after the view is gone, at most `history.objectReadConcurrency` at once, so slow object storage never holds a view. The next round reads a new view, so a segment pruned meanwhile reads as pruned and a purged run as not found. The last round, the eighth by default, returns the shorter page of the events before the first unloaded segment, with a next page token, so every read makes progress with bounded work. A segment object still missing on a second round fails the read with UNAVAILABLE. Decoded headers stay in a bounded memory cache. Header and records block bytes also go to a `dex-blob-cache` disk cache, in `<localStorage.directory>-history-read-cache` so that setting the store aside never moves it, keyed by object key, content checksum, and part, which needs no invalidation because uploaded objects never change; keys of hard-delete value references are refused. The reader is created once per process and opens the disk cache on first use.
