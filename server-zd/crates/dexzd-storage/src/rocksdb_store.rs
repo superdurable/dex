@@ -13,6 +13,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use dexzd_keyspace::ColumnFamily;
+use dexzd_protocol::dexzd::v1::NodeMeta;
 use rocksdb::{
     BlockBasedOptions, Cache, ColumnFamilyDescriptor, CompactOptions, DB, DBCompressionType,
     Direction, FlushOptions, IteratorMode, Options, ReadOptions, Snapshot, WriteOptions,
@@ -22,8 +23,8 @@ use uuid::Uuid;
 
 use crate::directory_lock::{OpenDirectory, register_open_directory};
 use crate::local_store::{
-    BoundedSeek, LocalReadView, LocalStore, ScanDirection, StorageError, StorageResult, WriteBatch,
-    WriteOperation, new_node_meta,
+    BoundedSeek, LocalReadView, LocalStore, LocalStoreIdentity, ScanDirection, StorageError,
+    StorageResult, WriteBatch, WriteOperation, new_node_meta,
 };
 
 /// Old RocksDB info logs kept; every open and every full info log starts a new one.
@@ -88,14 +89,26 @@ struct BackgroundCompaction {
 
 impl RocksDbLocalStore {
     pub fn open(path: impl AsRef<Path>, options: RocksDbStoreOptions) -> StorageResult<Self> {
-        Self::open_with_new_store_lineage_id(path, options, Uuid::now_v7())
+        Self::open_with_new_node_meta(path, options, &new_node_meta(Uuid::now_v7(), &[]))
     }
 
-    /// Opens the store like [`Self::open`]; a new store's node metadata names `lineage_id`.
-    pub fn open_with_new_store_lineage_id(
+    /// Opens the store like [`Self::open`]; a new store's node metadata records `identity`.
+    pub fn open_with_new_store_identity(
         path: impl AsRef<Path>,
         options: RocksDbStoreOptions,
-        lineage_id: Uuid,
+        identity: &LocalStoreIdentity,
+    ) -> StorageResult<Self> {
+        Self::open_with_new_node_meta(
+            path,
+            options,
+            &new_node_meta(identity.lineage_id, &identity.cluster_id),
+        )
+    }
+
+    fn open_with_new_node_meta(
+        path: impl AsRef<Path>,
+        options: RocksDbStoreOptions,
+        new_store_node_meta: &NodeMeta,
     ) -> StorageResult<Self> {
         let is_new_store = !path.as_ref().exists()
             || std::fs::read_dir(path.as_ref())?
@@ -130,7 +143,7 @@ impl RocksDbLocalStore {
                     path: path.as_ref().to_path_buf(),
                 });
             }
-            store.put_node_meta(&new_node_meta(lineage_id))?;
+            store.put_node_meta(new_store_node_meta)?;
         }
         Ok(store)
     }

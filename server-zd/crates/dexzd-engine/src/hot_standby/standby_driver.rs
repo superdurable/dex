@@ -229,6 +229,7 @@ impl StandbyDriver {
                 streams: &metadata.streams,
                 partition_count,
                 new_store_lineage_id: self.id_source.store_lineage_id(),
+                cluster_id,
             },
         )
         .await?;

@@ -15,8 +15,8 @@ use std::sync::Arc;
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::{ApplicationVersionSealSnapshot, LogPosition, SnapshotReference};
 use dexzd_storage::{
-    InMemoryLocalStore, LocalReadView, RestoredLocalStore, RocksDbLocalStore, RocksDbStoreOptions,
-    restore_snapshot_with_lineage_id,
+    InMemoryLocalStore, LocalReadView, LocalStore, LocalStoreIdentity, RestoredLocalStore,
+    RocksDbLocalStore, RocksDbStoreOptions, StorageError, restore_snapshot_with_identity,
 };
 use uuid::{Uuid, Version};
 
@@ -31,7 +31,8 @@ const SET_ASIDE_INFIX: &str = ".discarded-";
 /// Where the node keeps its local state.
 #[derive(Clone)]
 pub enum LocalStoreConfig {
-    /// RocksDB in `directory`. A missing, corrupt, or outdated store is set aside and
+    /// RocksDB in `directory`. A missing, corrupt, or outdated store, or one that applied
+    /// another cluster's log, is set aside and
     /// restored from the newest snapshot. Other open failures, such as a lock that another
     /// process holds, fail startup and leave the directory in place.
     RocksDb {
@@ -100,6 +101,28 @@ pub(crate) struct LocalStoreRequirements<'a> {
     pub(crate) partition_count: u32,
     /// Lineage of a store this start creates empty or restores from a snapshot.
     pub(crate) new_store_lineage_id: Uuid,
+    /// The verified cluster; a store that recorded another one is never reused.
+    pub(crate) cluster_id: [u8; 16],
+}
+
+impl LocalStoreRequirements<'_> {
+    fn new_store_identity(&self) -> LocalStoreIdentity {
+        LocalStoreIdentity {
+            lineage_id: self.new_store_lineage_id,
+            cluster_id: self.cluster_id,
+        }
+    }
+}
+
+/// Which cluster the node metadata of an existing local store records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecordedCluster {
+    /// The verified cluster of this start.
+    Verified,
+    /// No cluster: server-zd created the store before it recorded one.
+    Unrecorded,
+    /// Another cluster, whose log the store applied.
+    Other,
 }
 
 /// The lowest applied batch over every partition, ordered by incarnation, then seq.
@@ -178,6 +201,12 @@ pub(crate) fn reusable_open_store(
     store: &Arc<EngineLocalStore>,
     requirements: &LocalStoreRequirements<'_>,
 ) -> Result<Option<Arc<EngineLocalStore>>, EngineStartError> {
+    if recorded_cluster(store.as_ref(), &requirements.cluster_id)? == RecordedCluster::Other {
+        tracing::error!(
+            "the existing local store applied another cluster's log; restoring the newest snapshot"
+        );
+        return Ok(None);
+    }
     if let Some(other_node_id) =
         applied_node_other_than(store.as_ref(), &requirements.streams.node_id)?
     {
@@ -196,7 +225,10 @@ pub(crate) fn reusable_open_store(
         return Ok(None);
     }
     match find_replay_obstacle(store.as_ref(), requirements)? {
-        None => Ok(Some(Arc::clone(store))),
+        None => {
+            record_verified_cluster(store.as_ref(), &requirements.cluster_id)?;
+            Ok(Some(Arc::clone(store)))
+        }
         Some(obstacle) => {
             tracing::warn!(reason = %obstacle.error(), "the retained log cannot update the existing local store; restoring the newest snapshot");
             Ok(None)
@@ -212,14 +244,15 @@ async fn restore_in_memory(
     Ok(match requirements.snapshot {
         Some(snapshot) => {
             let directory = std::env::temp_dir().join(format!("dexzd-restore-{}", Uuid::now_v7()));
-            let restored = restore_snapshot_with_lineage_id(
+            let restored = restore_snapshot_with_identity(
                 object_store,
                 &snapshot.manifest_key,
                 &directory,
                 RocksDbStoreOptions::default(),
-                requirements.new_store_lineage_id,
+                &requirements.new_store_identity(),
             )
-            .await?;
+            .await
+            .map_err(snapshot_restore_error)?;
             if matches!(restored, RestoredLocalStore::Memory(_))
                 && let Err(error) = std::fs::remove_dir_all(&directory)
             {
@@ -227,10 +260,21 @@ async fn restore_in_memory(
             }
             restored
         }
-        None => RestoredLocalStore::Memory(InMemoryLocalStore::with_lineage_id(
-            requirements.new_store_lineage_id,
+        None => RestoredLocalStore::Memory(InMemoryLocalStore::with_identity(
+            &requirements.new_store_identity(),
         )),
     })
+}
+
+/// Returns the start error of a failed snapshot restore; a snapshot of another cluster is
+/// invalid metadata.
+fn snapshot_restore_error(error: StorageError) -> EngineStartError {
+    match error {
+        StorageError::SnapshotOfAnotherCluster { key } => EngineStartError::InvalidMetadata {
+            detail: format!("the node's snapshot {key} belongs to another cluster"),
+        },
+        error => error.into(),
+    }
 }
 
 /// Opens the RocksDB store in `directory`, or sets it aside and rebuilds it.
@@ -248,6 +292,15 @@ async fn open_rocksdb_store(
     if is_nonempty_directory(directory)? {
         match RocksDbLocalStore::open(directory, options) {
             Ok(store)
+                if recorded_cluster(&store, &requirements.cluster_id)?
+                    == RecordedCluster::Other =>
+            {
+                // The set-aside copy keeps the other cluster's state for diagnosis.
+                tracing::error!(
+                    "the local store applied another cluster's log; restoring the newest snapshot"
+                );
+            }
+            Ok(store)
                 if requirements.snapshot.is_some()
                     && lowest_applied_position(&store, requirements.partition_count)?.is_none() =>
             {
@@ -257,7 +310,10 @@ async fn open_rocksdb_store(
                 );
             }
             Ok(store) => match find_replay_obstacle(&store, requirements)? {
-                None => return Ok((RestoredLocalStore::RocksDb(store), None)),
+                None => {
+                    record_verified_cluster(&store, &requirements.cluster_id)?;
+                    return Ok((RestoredLocalStore::RocksDb(store), None));
+                }
                 // The copy may be the only evidence that object storage metadata went backwards.
                 Some(ReplayObstacle::UnreplayableGap(
                     gap @ EngineStartError::InvalidMetadata { .. },
@@ -281,23 +337,59 @@ async fn open_rocksdb_store(
         set_aside_id = Some(set_aside(directory)?);
     }
     let store = match requirements.snapshot {
-        Some(snapshot) => {
-            restore_snapshot_with_lineage_id(
-                object_store,
-                &snapshot.manifest_key,
-                directory,
-                options,
-                requirements.new_store_lineage_id,
-            )
-            .await?
-        }
-        None => RestoredLocalStore::RocksDb(RocksDbLocalStore::open_with_new_store_lineage_id(
+        Some(snapshot) => restore_snapshot_with_identity(
+            object_store,
+            &snapshot.manifest_key,
             directory,
             options,
-            requirements.new_store_lineage_id,
+            &requirements.new_store_identity(),
+        )
+        .await
+        .map_err(snapshot_restore_error)?,
+        None => RestoredLocalStore::RocksDb(RocksDbLocalStore::open_with_new_store_identity(
+            directory,
+            options,
+            &requirements.new_store_identity(),
         )?),
     };
     Ok((store, set_aside_id))
+}
+
+/// Returns which cluster `store` records, compared with the verified `cluster_id`.
+fn recorded_cluster(
+    store: &dyn LocalReadView,
+    cluster_id: &[u8; 16],
+) -> Result<RecordedCluster, EngineStartError> {
+    let recorded = store
+        .node_meta()?
+        .map(|meta| meta.cluster_id)
+        .unwrap_or_default();
+    Ok(if recorded.is_empty() {
+        RecordedCluster::Unrecorded
+    } else if recorded.as_slice() == cluster_id {
+        RecordedCluster::Verified
+    } else {
+        RecordedCluster::Other
+    })
+}
+
+/// Records `cluster_id` in a reused store that recorded no cluster, so later starts can check it.
+fn record_verified_cluster(
+    store: &dyn LocalStore,
+    cluster_id: &[u8; 16],
+) -> Result<(), EngineStartError> {
+    let Some(mut meta) = store.node_meta()? else {
+        return Err(EngineStartError::InvalidMetadata {
+            detail: "the local store has no node metadata".to_owned(),
+        });
+    };
+    if !meta.cluster_id.is_empty() {
+        return Ok(());
+    }
+    meta.cluster_id = cluster_id.to_vec();
+    store.put_node_meta(&meta)?;
+    tracing::info!("recorded the cluster in a local store created before cluster records");
+    Ok(())
 }
 
 /// Returns why `store` diverged from the log when a partition applied a batch past the recorded

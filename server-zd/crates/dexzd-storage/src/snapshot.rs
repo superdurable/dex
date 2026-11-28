@@ -23,8 +23,8 @@ use uuid::Uuid;
 use xxhash_rust::xxh3::Xxh3;
 
 use crate::local_store::{
-    LocalReadView, LocalStore, ScanDirection, StorageError, StorageResult, WriteBatch,
-    new_node_meta,
+    LocalReadView, LocalStore, LocalStoreIdentity, ScanDirection, StorageError, StorageResult,
+    WriteBatch, new_node_meta,
 };
 use crate::{InMemoryLocalStore, RocksDbLocalStore, RocksDbStoreOptions};
 
@@ -341,30 +341,59 @@ pub async fn restore_snapshot(
     target_directory: &Path,
     rocks_options: RocksDbStoreOptions,
 ) -> StorageResult<RestoredLocalStore> {
-    restore_snapshot_with_lineage_id(
+    restore_snapshot_of_cluster(
         object_store,
         manifest_key,
         target_directory,
         rocks_options,
         Uuid::now_v7(),
+        None,
     )
     .await
 }
 
-/// Restores a snapshot like [`restore_snapshot`]; the restored store's node metadata names
-/// `lineage_id`.
-pub async fn restore_snapshot_with_lineage_id(
+/// Restores a snapshot like [`restore_snapshot`]; the restored store's node metadata records
+/// `identity`.
+///
+/// Returns [`StorageError::SnapshotOfAnotherCluster`], before it downloads anything, when the
+/// snapshot manifest names another cluster than `identity`.
+pub async fn restore_snapshot_with_identity(
+    object_store: &dyn ObjectStore,
+    manifest_key: &str,
+    target_directory: &Path,
+    rocks_options: RocksDbStoreOptions,
+    identity: &LocalStoreIdentity,
+) -> StorageResult<RestoredLocalStore> {
+    restore_snapshot_of_cluster(
+        object_store,
+        manifest_key,
+        target_directory,
+        rocks_options,
+        identity.lineage_id,
+        Some(identity.cluster_id),
+    )
+    .await
+}
+
+/// Restores a snapshot whose store records the manifest's cluster and a new `lineage_id`.
+async fn restore_snapshot_of_cluster(
     object_store: &dyn ObjectStore,
     manifest_key: &str,
     target_directory: &Path,
     rocks_options: RocksDbStoreOptions,
     lineage_id: Uuid,
+    expected_cluster_id: Option<[u8; 16]>,
 ) -> StorageResult<RestoredLocalStore> {
     let content = object_store.get(manifest_key).await?.ok_or_else(|| {
         StorageError::Invalid(format!("snapshot manifest does not exist: {manifest_key}"))
     })?;
     let manifest = SnapshotManifest::decode(content.bytes.as_ref())?;
     validate_manifest(manifest_key, &manifest)?;
+    if expected_cluster_id.is_some_and(|cluster_id| manifest.cluster_id != cluster_id) {
+        return Err(StorageError::SnapshotOfAnotherCluster {
+            key: manifest_key.to_owned(),
+        });
+    }
     if target_directory.exists()
         && fs::read_dir(target_directory)?
             .next()
@@ -425,7 +454,14 @@ pub async fn restore_snapshot_with_lineage_id(
             "snapshot lineage differs from manifest".into(),
         ));
     }
-    meta.lineage_id = new_node_meta(lineage_id).lineage_id;
+    // A store from before cluster IDs were recorded has none.
+    if !meta.cluster_id.is_empty() && meta.cluster_id != manifest.cluster_id {
+        return Err(StorageError::Invalid(
+            "snapshot cluster differs from manifest".into(),
+        ));
+    }
+    meta.lineage_id = new_node_meta(lineage_id, &[]).lineage_id;
+    meta.cluster_id = manifest.cluster_id;
     meta.last_snapshot_number = 0;
     restored.put_node_meta(&meta)?;
     target_guard.is_committed = true;

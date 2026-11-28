@@ -251,6 +251,7 @@ mod tests {
             lineage_id: vec![1],
             last_snapshot_number: 2,
             pending_hard_delete_uploads: Vec::new(),
+            cluster_id: Vec::new(),
         };
         expected
             .put_node_meta(&baseline)

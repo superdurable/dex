@@ -169,6 +169,7 @@ impl ClusterEnvironment {
             )
             .await
             .expect("the empty in-memory store accepts the cluster object");
+        self.committed_log.record_cluster_id(&cluster_id);
     }
 }
 

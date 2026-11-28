@@ -89,6 +89,9 @@ message NodeMeta {
   uint64 last_snapshot_number = 2;
   // Hard-delete objects uploaded before their command committed; checked after a restart.
   repeated PendingHardDeleteUpload pending_hard_delete_uploads = 3;
+  // 16-byte ClusterObject.cluster_id of the cluster whose log this store applies. Empty in a
+  // store created before server-zd recorded it; the next start records it.
+  bytes cluster_id = 4;
 }
 
 // A hard-delete Attribute object uploaded by the owner whose command may not have committed.

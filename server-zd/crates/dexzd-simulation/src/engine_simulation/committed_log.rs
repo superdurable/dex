@@ -109,6 +109,8 @@ struct CommittedLogState {
     canonical_command_digest: u128,
     /// What Step failure policies did, by outcome name.
     step_failure_recoveries: BTreeMap<&'static str, u64>,
+    /// The cluster that every local store records, once the cluster object exists.
+    cluster_id: Vec<u8>,
 }
 
 /// Collects applied frames from every node process and checks them against the shadow.
@@ -142,10 +144,16 @@ impl CommittedLog {
                 replayed_frames: 0,
                 canonical_command_digest: 0,
                 step_failure_recoveries: BTreeMap::new(),
+                cluster_id: Vec::new(),
             }),
             trace,
             storage_observations,
         }
+    }
+
+    /// Records the cluster that the twin store records like every node's store.
+    pub(crate) fn record_cluster_id(&self, cluster_id: &[u8]) {
+        self.lock().cluster_id = cluster_id.to_vec();
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, CommittedLogState> {
@@ -337,7 +345,10 @@ impl CommittedLog {
                 .put_partition_meta(&meta)
                 .expect("partition metadata encodes");
         }
-        batch.put_node_meta(&NodeMeta::default());
+        batch.put_node_meta(&NodeMeta {
+            cluster_id: state.cluster_id.clone(),
+            ..NodeMeta::default()
+        });
         let twin = InMemoryLocalStore::new();
         twin.write(batch)
             .expect("the in-memory twin store accepts writes");

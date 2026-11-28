@@ -41,6 +41,8 @@ pub enum StorageError {
     SnapshotChecksumMismatch { key: String },
     #[error("snapshot object differs at {key}")]
     SnapshotObjectMismatch { key: String },
+    #[error("snapshot manifest at {key} names another cluster")]
+    SnapshotOfAnotherCluster { key: String },
     #[error("invalid local store content: {0}")]
     Invalid(String),
 }
@@ -307,11 +309,22 @@ pub trait LocalStore: LocalReadView + Send + Sync {
     }
 }
 
-pub(crate) fn new_node_meta(lineage_id: Uuid) -> NodeMeta {
+/// What the node metadata of a new or restored local store records about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalStoreIdentity {
+    /// UUIDv7 that names the store's lineage.
+    pub lineage_id: Uuid,
+    /// `ClusterObject.cluster_id` of the cluster whose log the store applies.
+    pub cluster_id: [u8; 16],
+}
+
+/// Returns the node metadata of a new store; an empty `cluster_id` records no cluster.
+pub(crate) fn new_node_meta(lineage_id: Uuid, cluster_id: &[u8]) -> NodeMeta {
     NodeMeta {
         lineage_id: lineage_id.as_bytes().to_vec(),
         last_snapshot_number: 0,
         pending_hard_delete_uploads: Vec::new(),
+        cluster_id: cluster_id.to_vec(),
     }
 }
 

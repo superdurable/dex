@@ -338,6 +338,7 @@ where
                 streams: &metadata.streams,
                 partition_count,
                 new_store_lineage_id: id_source.store_lineage_id(),
+                cluster_id,
             },
         )
         .await?;

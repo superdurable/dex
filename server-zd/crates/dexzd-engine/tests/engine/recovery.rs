@@ -17,7 +17,7 @@ use dexzd_engine::{
 use dexzd_keyspace::PartitionId;
 use dexzd_log::{BatchContent, BatchRecord, StreamIdentity, encode_batch};
 use dexzd_object_store::{ObjectStore, WriteCondition};
-use dexzd_storage::RocksDbStoreOptions;
+use dexzd_storage::{LocalReadView, LocalStore, RocksDbStoreOptions};
 
 use crate::harness::{
     BLOCKING_FLOW, CountingApplier, FAILING_FLOW, PARTITION_COUNT, RecordingCommandAndEffectHooks,
@@ -156,6 +156,112 @@ async fn an_unreadable_rocksdb_store_is_set_aside_and_rebuilt() {
         .count();
     assert_eq!(set_aside, 1);
     second.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_of_another_cluster_is_set_aside_and_rebuilt() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let local_store = LocalStoreConfig::RocksDb {
+        directory: directory.path().join("store"),
+        options: RocksDbStoreOptions::default(),
+    };
+    let mut first_cluster = TestCluster::new();
+    let first = first_cluster
+        .start(
+            &first_cluster.config(local_store.clone()),
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts");
+    first.commit_prompt("first-cluster-flow", 3).await;
+    first.node.shutdown().await.expect("lease released");
+
+    // Same node ID and directory, new object storage: a compatible log position, another cluster.
+    let mut second_cluster = TestCluster::new();
+    let second = second_cluster
+        .start(
+            &second_cluster.config(local_store),
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts in the second cluster");
+    assert_eq!(second.committed_count("first-cluster-flow").await, 0);
+    assert_eq!(set_aside_store_names(directory.path()).len(), 1);
+    second.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_that_recorded_no_cluster_is_reused_and_records_it() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let store_directory = directory.path().join("store");
+    let mut cluster = TestCluster::new();
+    let config = cluster.config(LocalStoreConfig::RocksDb {
+        directory: store_directory.clone(),
+        options: RocksDbStoreOptions::default(),
+    });
+    let first = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts");
+    first.commit_prompt("unrecorded-cluster-flow", 2).await;
+    let close_waiter = first.node.local_store_close_waiter();
+    first.node.shutdown().await.expect("lease released");
+    assert!(
+        close_waiter
+            .wait_until_closed(Duration::from_secs(30))
+            .await
+    );
+    let recorded_cluster_id = clear_recorded_cluster(&store_directory);
+
+    let second = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node restarts");
+    assert!(
+        second.applier.applied_commands().is_empty(),
+        "the store is reused, not rebuilt"
+    );
+    assert_eq!(second.committed_count("unrecorded-cluster-flow").await, 2);
+    assert!(set_aside_store_names(directory.path()).is_empty());
+    let close_waiter = second.node.local_store_close_waiter();
+    second.node.shutdown().await.expect("lease released");
+    assert!(
+        close_waiter
+            .wait_until_closed(Duration::from_secs(30))
+            .await
+    );
+    assert_eq!(
+        clear_recorded_cluster(&store_directory),
+        recorded_cluster_id
+    );
+}
+
+/// Clears the cluster that the closed store in `directory` records, as older binaries left it.
+///
+/// Returns the cleared cluster ID.
+fn clear_recorded_cluster(directory: &std::path::Path) -> Vec<u8> {
+    let store = dexzd_storage::RocksDbLocalStore::open(directory, RocksDbStoreOptions::default())
+        .expect("the closed store opens");
+    let mut node_meta = store
+        .node_meta()
+        .expect("node metadata reads")
+        .expect("node metadata exists");
+    let cluster_id = std::mem::take(&mut node_meta.cluster_id);
+    store
+        .put_node_meta(&node_meta)
+        .expect("node metadata writes");
+    assert_eq!(cluster_id.len(), 16, "the store records its cluster");
+    cluster_id
 }
 
 #[tokio::test(start_paused = true)]

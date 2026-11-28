@@ -11,11 +11,12 @@ use std::ops::Bound;
 use std::sync::RwLock;
 
 use dexzd_keyspace::ColumnFamily;
+use dexzd_protocol::dexzd::v1::NodeMeta;
 use uuid::Uuid;
 
 use crate::local_store::{
-    LocalReadView, LocalStore, ScanDirection, StorageError, StorageResult, WriteBatch,
-    WriteOperation, new_node_meta,
+    LocalReadView, LocalStore, LocalStoreIdentity, ScanDirection, StorageError, StorageResult,
+    WriteBatch, WriteOperation, new_node_meta,
 };
 
 type StoreMaps = BTreeMap<ColumnFamily, BTreeMap<Vec<u8>, Vec<u8>>>;
@@ -32,18 +33,19 @@ impl Default for InMemoryLocalStore {
 
 impl InMemoryLocalStore {
     pub fn new() -> Self {
-        Self::with_lineage_id(Uuid::now_v7())
+        Self::with_node_meta(&new_node_meta(Uuid::now_v7(), &[]))
     }
 
-    /// Creates an empty store whose node metadata names `lineage_id`.
-    pub fn with_lineage_id(lineage_id: Uuid) -> Self {
+    /// Creates an empty store whose node metadata records `identity`.
+    pub fn with_identity(identity: &LocalStoreIdentity) -> Self {
+        Self::with_node_meta(&new_node_meta(identity.lineage_id, &identity.cluster_id))
+    }
+
+    fn with_node_meta(node_meta: &NodeMeta) -> Self {
         let mut maps = empty_maps();
         maps.get_mut(&ColumnFamily::NodeMeta)
             .expect("node metadata column family exists")
-            .insert(
-                b"node".to_vec(),
-                prost::Message::encode_to_vec(&new_node_meta(lineage_id)),
-            );
+            .insert(b"node".to_vec(), prost::Message::encode_to_vec(node_meta));
         Self {
             maps: RwLock::new(maps),
         }

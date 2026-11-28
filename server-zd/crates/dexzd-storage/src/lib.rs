@@ -19,14 +19,14 @@ pub use directory_lock::{
     DirectoryLockHolder, is_directory_open_in_this_process, probe_directory_lock,
 };
 pub use local_store::{
-    BoundedSeek, LocalReadView, LocalStore, ScanDirection, StorageError, StorageResult, WriteBatch,
-    WriteOperation,
+    BoundedSeek, LocalReadView, LocalStore, LocalStoreIdentity, ScanDirection, StorageError,
+    StorageResult, WriteBatch, WriteOperation,
 };
 pub use memory_store::InMemoryLocalStore;
 pub use rocksdb_store::{RocksDbLocalStore, RocksDbStoreOptions};
 pub use snapshot::{
     DEFAULT_SNAPSHOT_RETENTION, RestoredLocalStore, SnapshotIdentity, SnapshotSource,
-    SnapshotUploadOptions, create_snapshot, restore_snapshot, restore_snapshot_with_lineage_id,
+    SnapshotUploadOptions, create_snapshot, restore_snapshot, restore_snapshot_with_identity,
     retain_snapshots,
 };
 pub use state_comparison::{
