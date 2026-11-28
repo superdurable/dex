@@ -333,6 +333,7 @@ where
             startup_store.as_ref(),
             &LocalStoreRequirements {
                 snapshot: metadata.node_snapshot(&config.node.node_id),
+                application_version_seal_snapshot: metadata.application_version_seal_snapshot(),
                 streams: &metadata.streams,
                 partition_count,
                 new_store_lineage_id: id_source.store_lineage_id(),
@@ -359,6 +360,7 @@ where
             id_source: id_source.clone(),
             epoch,
             behavior_version: metadata.behavior_version,
+            application_version: metadata.application_version,
             max_unapplied_bytes: config.commit.max_unapplied_bytes,
             is_checking_replay: config.commit.debug_replay_checks,
             proposals: proposal_sender,
@@ -586,7 +588,6 @@ where
                 tasks,
                 cluster_id,
                 is_serving_hot_standby_store,
-                is_embedding_application: config.cluster.embedding_application.is_some(),
                 local_store_close_waiter,
             }))
         }

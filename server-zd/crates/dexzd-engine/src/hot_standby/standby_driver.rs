@@ -225,6 +225,7 @@ impl StandbyDriver {
             self.object_store.as_ref(),
             &LocalStoreRequirements {
                 snapshot: metadata.node_snapshot(&config.node.node_id),
+                application_version_seal_snapshot: metadata.application_version_seal_snapshot(),
                 streams: &metadata.streams,
                 partition_count,
                 new_store_lineage_id: self.id_source.store_lineage_id(),

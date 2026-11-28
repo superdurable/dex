@@ -105,6 +105,21 @@ pub enum MetadataError {
         /// Newest application version this binary applies.
         newest_supported: u32,
     },
+    /// The manifest records an embedding application version that this binary applies but
+    /// does not write, so the binary may follow the cluster but not own it.
+    #[error(
+        "the cluster records version {recorded} of embedding application {application_name:?}, \
+         but this binary writes version {current_version}; only a binary that writes version \
+         {recorded} may take the lease, and a seal changes the recorded version"
+    )]
+    ApplicationVersionNotCurrent {
+        /// Name of the embedding application.
+        application_name: String,
+        /// Application version in the manifest's version barrier.
+        recorded: u32,
+        /// Application version this binary writes.
+        current_version: u32,
+    },
     /// The manifest records another embedding application version than the caller expected.
     #[error(
         "the cluster records application version {recorded}, not the expected version \

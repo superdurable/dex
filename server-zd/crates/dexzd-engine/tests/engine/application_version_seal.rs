@@ -11,19 +11,26 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dexzd_cluster_metadata::MetadataError;
+use dexzd_clock::SystemWallClock;
+use dexzd_cluster_metadata::{ManifestChange, MetadataError, read_node_lease, update_manifest};
 use dexzd_engine::{
     ApplicationVersionSeal, ApplicationVersionSealError, ApplicationVersionSealFailure,
     CommitError, CommitUrgency, EngineNodeConfig, EngineStartError, ExtensionSubmitError,
     HotStandbyConfig, HotStandbyState, LocalStoreConfig,
 };
+use dexzd_protocol::dexzd::v1::LogPosition;
 
 use crate::fake_embedding_application::{
     FakeApplicationNode, FakeExtensionApplier, FakeOperation, payload, start_fake_application,
-    start_fake_application_standby_with, versioned_fake_application_config,
+    start_fake_application_standby, start_fake_application_standby_with,
+    take_over_as_fake_application, try_take_over_as_fake_application,
+    versioned_fake_application_config,
 };
 use crate::harness::TestCluster;
-use crate::hot_standby::{fast_standby_config, wait_for_status};
+use crate::hot_standby::{
+    fast_standby_config, last_log_position, rocksdb_store, set_aside_copies, wait_for_status,
+    wait_until_caught_up,
+};
 
 /// Holds the seal's lease recheck after its snapshot upload, before the barrier write.
 const LEASE_RECHECK_DELAY: Duration = Duration::from_secs(5);
@@ -36,13 +43,31 @@ fn version_2_config(cluster: &TestCluster) -> EngineNodeConfig {
     versioned_fake_application_config(cluster, LocalStoreConfig::InMemory, 2..=2, 2)
 }
 
-async fn recorded_application_version(cluster: &TestCluster) -> u32 {
-    cluster
-        .cluster_manifest()
-        .await
-        .version_barrier
-        .expect("version barrier")
-        .application_version
+/// A binary that writes version 2 and still applies version 1, so it follows before the seal.
+fn version_2_follower_config(
+    cluster: &TestCluster,
+    local_store: LocalStoreConfig,
+) -> EngineNodeConfig {
+    let mut config = versioned_fake_application_config(cluster, local_store, 1..=2, 2);
+    config.node.incarnation = 2;
+    config
+}
+
+/// Asserts the manifest still records the batch after `seq`, so the log alone could update a
+/// store that applied through `seq`.
+async fn assert_log_retains_batch_after(cluster: &TestCluster, incarnation: u32, seq: u64) {
+    let manifest = cluster.cluster_manifest().await;
+    for partition in &manifest.partitions {
+        assert!(
+            partition.segments.iter().any(|segment| {
+                segment.incarnation == incarnation && segment.start_seq <= seq + 1
+            }),
+            "partition {} retains no log from seq {}: {:?}",
+            partition.partition,
+            seq + 1,
+            partition.segments
+        );
+    }
 }
 
 async fn start_with_increments(
@@ -93,7 +118,13 @@ async fn assert_version_1_serves_after_failed_seal(
 ) {
     assert!(error.node.is_none(), "{error:?}");
     assert!(error.lease_release.is_some(), "{error:?}");
-    assert_eq!(recorded_application_version(cluster).await, 1);
+    let barrier = cluster
+        .cluster_manifest()
+        .await
+        .version_barrier
+        .expect("version barrier");
+    assert_eq!(barrier.application_version, 1);
+    assert_eq!(barrier.application_version_seal_snapshot, None);
     let restarted = start_fake_application(cluster, &version_1_config(cluster))
         .await
         .expect("version 1 still opens the cluster");
@@ -124,13 +155,25 @@ async fn a_seal_lets_only_the_next_version_open_the_cluster_from_its_snapshot_wi
     );
     assert!(sealed.lease_release.is_ok(), "{sealed:?}");
     let manifest = cluster.cluster_manifest().await;
+    let barrier = manifest.version_barrier.as_ref().expect("version barrier");
+    assert_eq!(barrier.application_version, 2);
+    let seal_snapshot = barrier
+        .application_version_seal_snapshot
+        .as_ref()
+        .expect("the barrier write records the seal snapshot");
+    assert_eq!(seal_snapshot.snapshot.as_ref(), Some(&sealed.snapshot));
     assert_eq!(
-        manifest
-            .version_barrier
-            .as_ref()
-            .expect("version barrier")
-            .application_version,
-        2
+        seal_snapshot.partition_positions.len(),
+        manifest.partitions.len()
+    );
+    assert!(
+        seal_snapshot.partition_positions.iter().all(|position| {
+            position
+                .applied
+                .as_ref()
+                .is_some_and(|applied| applied.seq == sealed.sealed_seq)
+        }),
+        "every partition position is the sealed batch: {seal_snapshot:?}"
     );
     assert!(
         manifest
@@ -161,6 +204,7 @@ async fn a_seal_lets_only_the_next_version_open_the_cluster_from_its_snapshot_wi
     let second = start_fake_application(&cluster, &version_2_config(&cluster))
         .await
         .expect("version 2 opens the sealed cluster");
+    assert_eq!(second.node.committer().application_version(), Some(2));
     assert!(
         second.sink.seen().is_empty(),
         "version 2 restores the snapshot and replays no record: {:?}",
@@ -169,6 +213,185 @@ async fn a_seal_lets_only_the_next_version_open_the_cluster_from_its_snapshot_wi
     assert_eq!(second.counter("alpha").await, 4);
     assert_eq!(second.increment("alpha").await, 5);
     second.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stopped_store_behind_the_seal_restores_the_snapshot_on_a_cold_start_of_the_next_version()
+{
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let store_directory = directory.path().join("store");
+    let cluster = TestCluster::new();
+    let serving = start_with_increments(&cluster, &version_1_config(&cluster), "eta", 2).await;
+    let standby = start_fake_application_standby(
+        &cluster,
+        version_2_follower_config(&cluster, rocksdb_store(&store_directory)),
+        fast_standby_config(),
+    )
+    .expect("the standby starts");
+    wait_until_caught_up(&cluster, &standby).await;
+    assert!(standby.shutdown().await, "the standby closed its store");
+    let (incarnation, applied_seq) = last_log_position(&cluster).await;
+    serving.increment("eta").await;
+    serving
+        .node
+        .seal_for_application_version(1, 2)
+        .await
+        .expect("the seal succeeds");
+    assert_log_retains_batch_after(&cluster, incarnation, applied_seq).await;
+
+    let next = start_fake_application(
+        &cluster,
+        &versioned_fake_application_config(&cluster, rocksdb_store(&store_directory), 2..=2, 2),
+    )
+    .await
+    .expect("version 2 opens the sealed cluster");
+    assert!(
+        next.sink.seen().is_empty(),
+        "version 2 replays no record of version 1: {:?}",
+        next.sink.seen()
+    );
+    assert_eq!(
+        set_aside_copies(&store_directory).len(),
+        1,
+        "the store behind the seal was set aside"
+    );
+    assert_eq!(next.counter("eta").await, 3);
+    next.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_takeover_by_the_next_version_before_the_seal_fails_before_the_lease_and_keeps_following()
+{
+    let cluster = TestCluster::new();
+    let serving = start_with_increments(&cluster, &version_1_config(&cluster), "iota", 1).await;
+    let standby_config = version_2_follower_config(&cluster, LocalStoreConfig::InMemory);
+    let standby =
+        start_fake_application_standby(&cluster, standby_config.clone(), fast_standby_config())
+            .expect("the standby starts");
+    wait_until_caught_up(&cluster, &standby).await;
+    let epoch_before = cluster.cluster_manifest().await.nodes["node-a"].epoch;
+    let Err(error) = try_take_over_as_fake_application(&cluster, &standby_config, standby).await
+    else {
+        panic!("a binary of version 2 does not own a cluster that records version 1");
+    };
+    assert!(
+        matches!(
+            &error.error,
+            EngineStartError::Metadata(MetadataError::ApplicationVersionNotCurrent {
+                recorded: 1,
+                current_version: 2,
+                ..
+            })
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        cluster.cluster_manifest().await.nodes["node-a"].epoch,
+        epoch_before,
+        "the takeover failed before it took the lease"
+    );
+    let standby = error.standby.expect("the standby still follows");
+    assert_eq!(serving.increment("iota").await, 2);
+    serving
+        .node
+        .seal_for_application_version(1, 2)
+        .await
+        .expect("the seal succeeds");
+
+    let next = take_over_as_fake_application(&cluster, &standby_config, standby).await;
+    assert_eq!(next.counter("iota").await, 2);
+    assert_eq!(next.increment("iota").await, 3);
+    next.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_still_behind_the_recorded_seal_after_its_restore_fails_the_start() {
+    let shifts: [fn(&mut LogPosition); 2] = [
+        |position| position.seq += 1_000,
+        // Another node's stream cannot be compared, so it counts as behind.
+        |position| position.node_id = "node-b".to_owned(),
+    ];
+    for shift_sealed_position in shifts {
+        let cluster = TestCluster::new();
+        let first = start_with_increments(&cluster, &version_1_config(&cluster), "kappa", 1).await;
+        first
+            .node
+            .seal_for_application_version(1, 2)
+            .await
+            .expect("the seal succeeds");
+        update_manifest(
+            cluster.object_store.as_ref(),
+            &SystemWallClock,
+            |manifest| {
+                let seal_snapshot = manifest
+                    .version_barrier
+                    .as_mut()
+                    .and_then(|barrier| barrier.application_version_seal_snapshot.as_mut())
+                    .expect("the seal recorded its snapshot");
+                for position in &mut seal_snapshot.partition_positions {
+                    shift_sealed_position(position.applied.as_mut().expect("a sealed position"));
+                }
+                Ok(ManifestChange::Changed)
+            },
+        )
+        .await
+        .expect("the seal positions change");
+        let result = start_fake_application(&cluster, &version_2_config(&cluster)).await;
+        assert!(
+            matches!(
+                &result,
+                Err(EngineStartError::InvalidMetadata { detail }) if detail.contains("seal")
+            ),
+            "{:?}",
+            result.err()
+        );
+        let lease = read_node_lease(cluster.object_store.as_ref(), "node-a")
+            .await
+            .expect("read node lease")
+            .expect("the start wrote the lease");
+        assert_eq!(
+            lease.expires_at_unix_micros,
+            i64::MIN,
+            "the failed start released the lease"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hot_standby_behind_the_seal_restores_the_snapshot_when_it_takes_over() {
+    let cluster = TestCluster::new();
+    let serving = start_with_increments(&cluster, &version_1_config(&cluster), "theta", 2).await;
+    let standby_config = version_2_follower_config(&cluster, LocalStoreConfig::InMemory);
+    let standby =
+        start_fake_application_standby(&cluster, standby_config.clone(), fast_standby_config())
+            .expect("the standby starts");
+    wait_until_caught_up(&cluster, &standby).await;
+    // Holds the standby's next log read past the takeover; only the standby reads the log.
+    cluster
+        .faults
+        .delay_every_get_under("log/", Duration::from_secs(3_600));
+    let (incarnation, applied_seq) = last_log_position(&cluster).await;
+    serving.increment("theta").await;
+    serving
+        .node
+        .seal_for_application_version(1, 2)
+        .await
+        .expect("the seal succeeds");
+    assert_log_retains_batch_after(&cluster, incarnation, applied_seq).await;
+    cluster.faults.clear();
+
+    let next = take_over_as_fake_application(&cluster, &standby_config, standby).await;
+    assert!(
+        next.sink.seen().is_empty(),
+        "version 2 replays no record of version 1: {:?}",
+        next.sink.seen()
+    );
+    assert!(
+        !next.node.is_serving_hot_standby_store(),
+        "the takeover restores the snapshot instead of the standby's store"
+    );
+    assert_eq!(next.counter("theta").await, 3);
+    next.node.shutdown().await.expect("lease released");
 }
 
 #[tokio::test(start_paused = true)]
@@ -289,6 +512,7 @@ async fn a_rejected_seal_request_changes_nothing_and_returns_the_serving_node() 
 
     let mut server_zd_cluster = TestCluster::new();
     let flow_node = server_zd_cluster.start_in_memory().await;
+    assert_eq!(flow_node.node.committer().application_version(), None);
     let error = flow_node
         .node
         .seal_for_application_version(0, 1)

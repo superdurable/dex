@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use dexzd_clock::WallClock;
 use dexzd_cluster_metadata::ManifestChange;
 use dexzd_object_store::ObjectStore;
-use dexzd_protocol::dexzd::v1::{LogPosition, Manifest, SnapshotManifest, SnapshotReference};
+use dexzd_protocol::dexzd::v1::{
+    ApplicationVersionSealSnapshot, LogPosition, Manifest, SnapshotManifest, SnapshotReference,
+};
 use dexzd_storage::{
     LocalReadView, LocalStore, RestoredLocalStore, SnapshotIdentity, SnapshotUploadOptions,
     StorageError, create_snapshot,
@@ -32,8 +34,9 @@ use crate::snapshots::snapshot_upload_store::SnapshotUploadStore;
 use crate::snapshots::{SnapshotConfig, SnapshotError};
 
 /// Edits the version barrier in the manifest write that records a seal's snapshot.
-pub(crate) type ApplicationVersionBarrierEdit<'edit> =
-    dyn FnMut(&mut Manifest) -> Result<(), SnapshotError> + Send + 'edit;
+pub(crate) type ApplicationVersionBarrierEdit<'edit> = dyn FnMut(&mut Manifest, &ApplicationVersionSealSnapshot) -> Result<(), SnapshotError>
+    + Send
+    + 'edit;
 
 /// What an application version seal adds to its snapshot.
 pub(crate) struct ApplicationVersionSealEdit<'edit> {
@@ -251,8 +254,14 @@ impl SnapshotService {
         if seal.is_some() {
             self.fence.ensure_current_lease().await?;
         }
-        let edit_barrier = seal.as_mut().map(|seal| &mut *seal.edit_barrier);
-        let cluster_manifest = self.record_snapshot(&reference, edit_barrier).await?;
+        let barrier_edit = seal.as_mut().map(|seal| {
+            let seal_snapshot = ApplicationVersionSealSnapshot {
+                snapshot: Some(reference.clone()),
+                partition_positions: manifest.partition_positions.clone(),
+            };
+            (&mut *seal.edit_barrier, seal_snapshot)
+        });
+        let cluster_manifest = self.record_snapshot(&reference, barrier_edit).await?;
         tracing::info!(
             snapshot_number = manifest.snapshot_number,
             files = manifest.files.len(),
@@ -421,13 +430,17 @@ impl SnapshotService {
 
     /// Points every partition at `reference` and records replaced pointers for eventual retention.
     ///
-    /// `edit_barrier`, when given, edits the same manifest write and may reject it.
+    /// `barrier_edit`, when given, edits the same manifest write with the seal snapshot of
+    /// `reference` and may reject it.
     ///
     /// Returns the written cluster manifest.
     async fn record_snapshot(
         &self,
         reference: &SnapshotReference,
-        mut edit_barrier: Option<&mut ApplicationVersionBarrierEdit<'_>>,
+        mut barrier_edit: Option<(
+            &mut ApplicationVersionBarrierEdit<'_>,
+            ApplicationVersionSealSnapshot,
+        )>,
     ) -> Result<Manifest, SnapshotError> {
         let mut replaced_manifest_keys = BTreeSet::new();
         let result = self
@@ -442,8 +455,8 @@ impl SnapshotService {
                         change = ManifestChange::Changed;
                     }
                 }
-                if let Some(edit_barrier) = edit_barrier.as_mut() {
-                    edit_barrier(manifest)?;
+                if let Some((edit_barrier, seal_snapshot)) = barrier_edit.as_mut() {
+                    edit_barrier(manifest, seal_snapshot)?;
                     change = ManifestChange::Changed;
                 }
                 Ok(change)

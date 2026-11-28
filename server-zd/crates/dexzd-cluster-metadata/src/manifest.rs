@@ -13,7 +13,8 @@ use dexzd_object_store::{
     MANIFEST_OBJECT_KEY, ObjectStore, ObjectStoreErrorKind, WriteCondition, WriteOutcome,
 };
 use dexzd_protocol::dexzd::v1::{
-    LogSegment, Manifest, ManifestNode, PartitionAssignment, SnapshotReference, VersionBarrier,
+    ApplicationVersionSealSnapshot, LogSegment, Manifest, ManifestNode, PartitionAssignment,
+    SnapshotReference, VersionBarrier,
 };
 use prost::Message;
 
@@ -112,6 +113,7 @@ pub async fn create_initial_manifest(
             format_version: METADATA_FORMAT_VERSION,
             application_version: embedding_application
                 .map_or(0, |application| application.current_version),
+            application_version_seal_snapshot: None,
         }),
         controller_lease: None,
         updated_at_unix_micros: now,
@@ -290,17 +292,25 @@ pub async fn raise_version_barrier(
     .await
 }
 
-/// Replaces the application version that `manifest` records when it equals `expected_version`.
+/// Seals `manifest` for `next_version` when it records `expected_version`.
 ///
-/// Use it inside an [`update_manifest`] edit. Unlike [`raise_version_barrier`], it compares and
-/// sets instead of taking the maximum, so it can also move the version down. It never writes on
-/// its own: the caller writes the edited manifest in the same update as the snapshot references
-/// that cover every record of the previous version. A manifest without a version barrier records
-/// version 0.
+/// It sets the application version and records `seal_snapshot` as the snapshot of that change.
+/// A local store behind any of its partition positions then restores the newest snapshot
+/// instead of replaying records of the previous version.
+///
+/// Call it only inside the manifest update that points every partition at
+/// `seal_snapshot.snapshot`, once that snapshot covers every record of the previous version.
+/// The engine's `EngineNode::seal_for_application_version` is that update; no other code
+/// changes the application version of an existing cluster. Unlike [`raise_version_barrier`],
+/// it compares and sets instead of taking the maximum, so it can also move the version down.
+/// A manifest without a version barrier records version 0.
 ///
 /// ```ignore
 /// update_manifest(store, clock, |manifest| {
-///     replace_recorded_application_version(manifest, 1, 2)?;
+///     for partition in &mut manifest.partitions {
+///         partition.snapshot = seal_snapshot.snapshot.clone();
+///     }
+///     record_application_version_seal(manifest, 1, 2, &seal_snapshot)?;
 ///     Ok(ManifestChange::Changed)
 /// })
 /// .await?;
@@ -309,10 +319,11 @@ pub async fn raise_version_barrier(
 /// Returns `Ok` after it set the version to `next_version`. Returns
 /// [`MetadataError::UnexpectedApplicationVersion`] without changing `manifest` when the recorded
 /// version differs from `expected_version`.
-pub fn replace_recorded_application_version(
+pub fn record_application_version_seal(
     manifest: &mut Manifest,
     expected_version: u32,
     next_version: u32,
+    seal_snapshot: &ApplicationVersionSealSnapshot,
 ) -> Result<(), MetadataError> {
     let barrier = manifest
         .version_barrier
@@ -324,6 +335,7 @@ pub fn replace_recorded_application_version(
         });
     }
     barrier.application_version = next_version;
+    barrier.application_version_seal_snapshot = Some(seal_snapshot.clone());
     Ok(())
 }
 

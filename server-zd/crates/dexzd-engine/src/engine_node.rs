@@ -146,8 +146,6 @@ pub struct EngineNode {
     cluster_id: [u8; 16],
     /// Whether the node serves from the store a hot standby handed over.
     is_serving_hot_standby_store: bool,
-    /// Whether the cluster belongs to an embedding application, which may seal its version.
-    is_embedding_application: bool,
     local_store_close_waiter: LocalStoreCloseWaiter,
 }
 
@@ -344,21 +342,33 @@ impl EngineNode {
     /// version per cluster. Call it on the node that holds the lease and runs the binary of
     /// `expected_version`. When it returns `Ok`, start the binary of `next_version`: it restores
     /// the snapshot and replays no record of the previous version. A binary that does not
-    /// support `next_version` then fails before it takes the lease.
+    /// write `next_version` then fails before it takes the lease. The seal is the only way to
+    /// change the application version of an existing cluster.
+    ///
+    /// A hot standby of a binary that writes `next_version` and also applies `expected_version`
+    /// can follow the cluster before the seal. Start its takeover after the seal returns `Ok`:
+    /// before, the takeover fails before the lease with
+    /// `MetadataError::ApplicationVersionNotCurrent` and returns the standby, still following.
+    ///
+    /// The manifest records the seal snapshot's partition positions. A local store behind any
+    /// of them, such as a stopped node's directory or a lagging hot standby's store, restores
+    /// the newest snapshot on its next start or takeover, even while the log still holds the
+    /// records it lacks.
     ///
     /// The seal runs these steps:
     ///
-    /// 1. It checks the arguments, then reads the manifest under the ownership fence. The
-    ///    barrier must record `expected_version`, this node must own every partition, and no
-    ///    partition may be halted.
+    /// 1. It checks the arguments, then reads the manifest under the ownership fence.
+    ///    `expected_version` must be the version this node writes, the barrier must record it,
+    ///    this node must own every partition, and no partition may be halted.
     /// 2. It refuses every later record with the retryable [`CommitError::Unavailable`]. Records
     ///    accepted before still commit and resolve their tickets; none is dropped.
     /// 3. It waits, for at most 30 seconds, until those records applied and their last batch
     ///    finished routing.
     /// 4. It takes a snapshot that covers that last routed batch, and rechecks the node lease.
     /// 5. In the manifest write that points every partition at the snapshot, it sets
-    ///    `next_version` only when the barrier still records `expected_version`. The write
-    ///    fails when another epoch owns the cluster or the local lease validity passed.
+    ///    `next_version` and records the snapshot's partition positions, only when the barrier
+    ///    still records `expected_version`. The write fails when another epoch owns the
+    ///    cluster or the local lease validity passed.
     /// 6. It shuts the node down and releases the lease, as [`EngineNode::shutdown`] does.
     ///
     /// No step writes the barrier after the node is fenced, loses its lease, or stops. Every
@@ -381,8 +391,8 @@ impl EngineNode {
     /// failure after step 1 stops the node, releases the lease, and reports the release in
     /// `lease_release`. [`ApplicationVersionSealFailure`] names the cause:
     /// `NotAnEmbeddingApplication`, `InvalidNextVersion` when `next_version` is 0 or equals
-    /// `expected_version`, `UnexpectedApplicationVersion` when the barrier records another
-    /// version, `PartitionOwnedByAnotherNode`, `PartitionHalted`, `DrainTimedOut`,
+    /// `expected_version`, `UnexpectedApplicationVersion` when the barrier or this node's
+    /// written version is another version, `PartitionOwnedByAnotherNode`, `PartitionHalted`, `DrainTimedOut`,
     /// `NodeStopped`, `Fenced`, `LeaseValidityExpired`, `Snapshot` for storage failures before
     /// the barrier write, and `BarrierWriteOutcomeUnknown` when the barrier write may have
     /// landed; read the manifest then.
@@ -395,7 +405,7 @@ impl EngineNode {
     ) -> Result<ApplicationVersionSeal, ApplicationVersionSealError> {
         let checked = async {
             validate_seal_request(
-                self.is_embedding_application,
+                self.committer.application_version(),
                 expected_version,
                 next_version,
             )?;

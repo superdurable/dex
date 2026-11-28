@@ -110,6 +110,8 @@ impl FakeEmbeddingApplication {
             id_source: Arc::new(SystemEngineIdSource),
             epoch: EPOCH,
             behavior_version: 1,
+            application_version: matches!(record_kind, CommittedRecordKind::ExtensionRecord)
+                .then_some(1),
             max_unapplied_bytes,
             is_checking_replay: false,
             proposals: proposal_sender,
@@ -674,6 +676,7 @@ fn a_recovering_node_rejects_records() {
         id_source: Arc::new(SystemEngineIdSource),
         epoch: EPOCH,
         behavior_version: 1,
+        application_version: Some(1),
         max_unapplied_bytes: DEFAULT_MAX_UNAPPLIED_BYTES,
         is_checking_replay: false,
         proposals: proposal_sender,

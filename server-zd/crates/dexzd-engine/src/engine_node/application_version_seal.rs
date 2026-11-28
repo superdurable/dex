@@ -12,10 +12,10 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dexzd_cluster_metadata::{
-    LeaseReleaseError, ManifestChange, MetadataError, replace_recorded_application_version,
+    LeaseReleaseError, ManifestChange, MetadataError, record_application_version_seal,
 };
 use dexzd_keyspace::PartitionId;
-use dexzd_protocol::dexzd::v1::{Manifest, SnapshotReference};
+use dexzd_protocol::dexzd::v1::{ApplicationVersionSealSnapshot, Manifest, SnapshotReference};
 
 use crate::EngineNode;
 use crate::commit::{CommitProgress, CommitState};
@@ -157,13 +157,24 @@ pub enum ApplicationVersionSealFailure {
 }
 
 /// Checks the arguments of a seal before it reads anything.
+///
+/// `written_version` is the application version this node writes, which the barrier recorded
+/// when it took the lease; `None` on a server-zd node.
 pub(crate) fn validate_seal_request(
-    is_embedding_application: bool,
+    written_version: Option<u32>,
     expected_version: u32,
     next_version: u32,
 ) -> Result<(), ApplicationVersionSealFailure> {
-    if !is_embedding_application {
+    let Some(written_version) = written_version else {
         return Err(ApplicationVersionSealFailure::NotAnEmbeddingApplication);
+    };
+    if written_version != expected_version {
+        return Err(
+            ApplicationVersionSealFailure::UnexpectedApplicationVersion {
+                expected: expected_version,
+                recorded: written_version,
+            },
+        );
     }
     if next_version == 0 || next_version == expected_version {
         return Err(ApplicationVersionSealFailure::InvalidNextVersion {
@@ -250,26 +261,32 @@ pub(crate) async fn write_sealed_barrier(
 ) -> Result<SnapshotReference, ApplicationVersionSealFailure> {
     let mut rejection = None;
     let mut has_attempted_barrier_write = false;
-    let mut edit_barrier = |manifest: &mut Manifest| {
-        let edited = if state.is_lease_valid_now() {
-            replace_recorded_application_version(manifest, expected_version, next_version)
+    let mut edit_barrier =
+        |manifest: &mut Manifest, seal_snapshot: &ApplicationVersionSealSnapshot| {
+            let edited = if state.is_lease_valid_now() {
+                record_application_version_seal(
+                    manifest,
+                    expected_version,
+                    next_version,
+                    seal_snapshot,
+                )
                 .map_err(failure_of_barrier_edit)
-        } else {
-            Err(ApplicationVersionSealFailure::LeaseValidityExpired)
+            } else {
+                Err(ApplicationVersionSealFailure::LeaseValidityExpired)
+            };
+            match edited {
+                Ok(()) => {
+                    has_attempted_barrier_write = true;
+                    Ok(())
+                }
+                Err(failure) => {
+                    rejection = Some(failure);
+                    Err(SnapshotError::Invalid(
+                        "the application version barrier edit was rejected".to_owned(),
+                    ))
+                }
+            }
         };
-        match edited {
-            Ok(()) => {
-                has_attempted_barrier_write = true;
-                Ok(())
-            }
-            Err(failure) => {
-                rejection = Some(failure);
-                Err(SnapshotError::Invalid(
-                    "the application version barrier edit was rejected".to_owned(),
-                ))
-            }
-        }
-    };
     let result = snapshots
         .take_application_version_seal_snapshot(ApplicationVersionSealEdit {
             sealed_seq,

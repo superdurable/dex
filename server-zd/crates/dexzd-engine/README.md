@@ -120,11 +120,21 @@ that holds the lease and runs the binary of X calls
 Only the engine can promise that the snapshot covers the last routed batch, so
 the seal is the only way to move the barrier.
 
+A node takes the lease only when the barrier records its
+`EmbeddingApplication::current_version`, checked before and after the lease, and
+`CommandCommitter::application_version` returns that version for the
+application to encode its records with. A hot standby holds no lease, so it
+follows any version in `supported_versions`: a binary of Y that also supports X
+can follow the cluster before the seal and take over after it. A takeover it
+starts before the seal fails before the lease with `ApplicationVersionNotCurrent`
+and returns the standby, still following, in `HotStandbyTakeoverError::standby`.
+
 The seal runs in this order:
 
 1. It checks the arguments and reads the manifest through the ownership fence.
-   The barrier must record X, the node must own every partition, and no partition
-   may be halted. A failure here changes nothing and returns the serving node.
+   X must be the version the node writes, the barrier must record X, the node
+   must own every partition, and no partition may be halted. A failure here
+   changes nothing and returns the serving node.
 2. `CommitState` refuses every later record under its pending-record lock with
    `CommitError::Unavailable`, which callers retry on the next node. Records
    registered before still commit.
@@ -134,14 +144,27 @@ The seal runs in this order:
 4. The seal snapshot fails if a later batch was routed, uploads, and rechecks the
    lease object.
 5. One fenced manifest write points every partition at the snapshot and runs
-   `replace_recorded_application_version(X, Y)`, a compare-and-set that every
-   retry reevaluates. The write is refused when another epoch owns the cluster,
-   the node stopped, or the local lease validity passed.
+   `record_application_version_seal(X, Y)`, a compare-and-set that every
+   retry reevaluates. It also records the snapshot and its partition positions
+   in `VersionBarrier.application_version_seal_snapshot`. The write is refused
+   when another epoch owns the cluster, the node stopped, or the local lease
+   validity passed.
 6. The node shuts down and releases the lease, also after any later failure.
 
 Every failure except `BarrierWriteOutcomeUnknown` leaves the barrier at X, so the
 binary of X can reopen the cluster. When the expected version no longer matches
 at the write, the uploaded snapshot stays unreferenced and retention deletes it.
+
+The log keeps the records of X after the seal until log cleanup deletes them, so
+a local store behind the seal could replay them with the applier of Y. Every
+start, hot standby bootstrap, and takeover therefore compares each partition's
+applied position with its recorded seal position. A store with a partition
+behind it, or one that applied another node's stream there, gives way to the
+newest snapshot, which covers the seal; a RocksDB directory is set aside first.
+A restored store still behind it fails the start with `InvalidMetadata`. A follower that is already
+following still reads through the seal, because it applies X with a binary that
+supports X. A manifest written before the first seal records no positions, and
+an existing store needs no new data.
 
 A hot standby of an embedding application holds every batch of a writer epoch
 newer than the one in its last checked manifest, and asks its driver to reread
@@ -243,7 +266,7 @@ deduplication.
 - It advances idle partitions too. Each position records the epoch in effect after its batch, which recovery accepts after the position.
 - It rereads the manifest periodically. A closed segment bounds the stream it reads, and a new incarnation becomes the next stream. Log cleanup that passes its next seq or its stored positions makes it restore the newest snapshot. While it waits at one seq, it also checks whether cleanup deleted that seq.
 - `HotStandby::status` reports the state and the lag of the follow group furthest behind; a single node follows one group. Lag is zero after a read finds no next batch, so an idle log does not look behind. While the standby waits at a hole that later batches follow, lag is the time it has waited there, so a hole that stays open turns it behind. Otherwise lag is the time since the later of the last applied batch's seal time and the last read that found no next batch. When three or more log reads in a row fail, `read_error` shows why, so an unreachable object storage is not mistaken for an idle node.
-- Only a configuration error fails the standby for good: a node identity mismatch, a regressed incarnation, a behavior version this binary does not support, or an invalid configuration. Before it opens a RocksDB directory, it probes the directory's lock without opening the store, so a held lock never touches the holder's files: a lock that another process holds, such as the serving node's, fails it as a configuration error, and one that a lingering handle of this process holds is retried, with a `last_error` that says so. After any other error, and after log cleanup outran it, it closes its store, reports `Restarting`, waits from 1 second doubling to 60 seconds with jitter, and bootstraps again. The delay resets, and its status drops the last error, only once following reads past where earlier periods stopped, or reaches the end of the log there rather than a hole. While the cluster object or the manifest is missing, it rereads them every second.
+- Only a configuration error fails the standby for good: a node identity mismatch, a regressed incarnation, a behavior version this binary does not support, or an invalid configuration. An embedding application version outside the binary's `supported_versions` is not one: the standby backs off and retries, so it follows once the barrier moves into its range. Before it opens a RocksDB directory, it probes the directory's lock without opening the store, so a held lock never touches the holder's files: a lock that another process holds, such as the serving node's, fails it as a configuration error, and one that a lingering handle of this process holds is retried, with a `last_error` that says so. After any other error, and after log cleanup outran it, it closes its store, reports `Restarting`, waits from 1 second doubling to 60 seconds with jitter, and bootstraps again. The delay resets, and its status drops the last error, only once following reads past where earlier periods stopped, or reaches the end of the log there rather than a hole. While the cluster object or the manifest is missing, it rereads them every second.
 - The gap check of every start and bootstrap also rejects a store in which a partition applied a batch past the recorded end of a closed stream. Such a store followed a batch that the log does not hold, so it is set aside and the newest snapshot is restored.
 - A `LogFollower` takes its write fence and applier pool from its owner. It advances every partition of the pool, so the pool must serve only the followed partitions.
 - `EngineNode::local_store_close_waiter` and `HotStandby::local_store_close_waiter` return a `LocalStoreCloseWaiter`. After a step down or a standby shutdown, await its `wait_until_closed` before another process reopens the RocksDB directory.

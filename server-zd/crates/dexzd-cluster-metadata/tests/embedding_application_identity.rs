@@ -15,10 +15,13 @@ use dexzd_clock::SystemWallClock;
 use dexzd_cluster_metadata::{
     ClusterConfig, EmbeddingApplication, ManifestChange, MetadataError, NodeConfig,
     bootstrap_or_validate, create_initial_manifest, read_cluster, read_manifest,
-    replace_recorded_application_version, update_manifest,
+    record_application_version_seal, update_manifest,
 };
 use dexzd_object_store::{InMemoryObjectStore, ObjectStore, WriteCondition};
-use dexzd_protocol::dexzd::v1::ClusterObject;
+use dexzd_protocol::dexzd::v1::{
+    ApplicationVersionSealSnapshot, ClusterObject, LogPosition, PartitionAppliedPosition,
+    SnapshotReference,
+};
 use prost::Message;
 
 const TEST_APPLICATION_NAME: &str = "test-embedding-application";
@@ -210,14 +213,40 @@ async fn a_server_zd_cluster_keeps_its_earlier_encoding_and_application_version_
 }
 
 #[tokio::test]
-async fn replacing_the_application_version_compares_before_it_sets() {
+async fn a_seal_compares_the_version_before_it_sets_it_with_the_seal_snapshot() {
     let store = InMemoryObjectStore::new();
     let application = application(TEST_APPLICATION_NAME, 0x8000_0001, 1..=3, 2);
     let initial = create_initial_manifest(&store, &SystemWallClock, 4, &node(), Some(&application))
         .await
         .expect("manifest");
+    assert_eq!(
+        initial
+            .version_barrier
+            .as_ref()
+            .expect("version barrier")
+            .application_version_seal_snapshot,
+        None,
+        "a cluster that was never sealed records no seal snapshot"
+    );
+    let seal_snapshot = ApplicationVersionSealSnapshot {
+        snapshot: Some(SnapshotReference {
+            node_id: "node-a".to_owned(),
+            lineage_id: vec![7; 16],
+            snapshot_number: 3,
+            manifest_key: "snapshot/node-a/3".to_owned(),
+        }),
+        partition_positions: vec![PartitionAppliedPosition {
+            partition: 0,
+            applied: Some(LogPosition {
+                node_id: "node-a".to_owned(),
+                incarnation: 1,
+                seq: 9,
+            }),
+            applied_epoch: 1,
+        }],
+    };
     let rejected = update_manifest(&store, &SystemWallClock, |manifest| {
-        replace_recorded_application_version(manifest, 1, 3)?;
+        record_application_version_seal(manifest, 1, 3, &seal_snapshot)?;
         Ok(ManifestChange::Changed)
     })
     .await;
@@ -234,17 +263,62 @@ async fn replacing_the_application_version_compares_before_it_sets() {
     assert_eq!(read_manifest(&store).await.expect("read"), Some(initial));
     // It also moves the version down, for a rollback.
     let lowered = update_manifest(&store, &SystemWallClock, |manifest| {
-        replace_recorded_application_version(manifest, 2, 1)?;
+        record_application_version_seal(manifest, 2, 1, &seal_snapshot)?;
         Ok(ManifestChange::Changed)
     })
     .await
     .expect("the expected version matches");
+    let barrier = lowered.version_barrier.expect("version barrier");
+    assert_eq!(barrier.application_version, 1);
     assert_eq!(
-        lowered
-            .version_barrier
-            .expect("version barrier")
-            .application_version,
+        barrier.application_version_seal_snapshot,
+        Some(seal_snapshot)
+    );
+}
+
+#[tokio::test]
+async fn only_a_binary_that_writes_the_recorded_version_may_own_the_cluster() {
+    let store = InMemoryObjectStore::new();
+    let creator = application(TEST_APPLICATION_NAME, 0x8000_0001, 1..=1, 1);
+    let manifest = create_initial_manifest(&store, &SystemWallClock, 4, &node(), Some(&creator))
+        .await
+        .expect("manifest");
+    let next_binary = application(TEST_APPLICATION_NAME, 0x8000_0001, 1..=2, 2);
+    assert_eq!(
+        next_binary
+            .check_recorded_version(&manifest)
+            .expect("a follower reads version 1"),
         1
+    );
+    let error = next_binary
+        .check_written_version(&manifest)
+        .expect_err("an owner must write version 1");
+    assert!(
+        matches!(
+            error,
+            MetadataError::ApplicationVersionNotCurrent {
+                recorded: 1,
+                current_version: 2,
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert_eq!(
+        creator
+            .check_written_version(&manifest)
+            .expect("the creator writes version 1"),
+        1
+    );
+    let unsupported = application(TEST_APPLICATION_NAME, 0x8000_0001, 2..=2, 2)
+        .check_written_version(&manifest)
+        .expect_err("version 1 is unsupported");
+    assert!(
+        matches!(
+            unsupported,
+            MetadataError::UnsupportedApplicationVersion { recorded: 1, .. }
+        ),
+        "{unsupported}"
     );
 }
 

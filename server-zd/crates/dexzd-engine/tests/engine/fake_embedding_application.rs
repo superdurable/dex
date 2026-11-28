@@ -20,9 +20,9 @@ use dexzd_engine::{
     EngineCommandAndEffectHooks, EngineLocalStore, EngineNode, EngineNodeConfig,
     EngineNodeDependencies, EngineServices, EngineStartError, ExtensionApplied, ExtensionApplyHalt,
     ExtensionCommitTicket, ExtensionRecordApplier, ExtensionRecordSink, ExtensionStamp,
-    ExtensionSubmitError, HotStandby, HotStandbyConfig, HotStandbyDependencies, LocalStoreConfig,
-    PartitionEffectRebuildError, PartitionEffectRebuilder, PublishedExtensionRecord,
-    SystemEngineIdSource,
+    ExtensionSubmitError, HotStandby, HotStandbyConfig, HotStandbyDependencies,
+    HotStandbyTakeoverError, LocalStoreConfig, PartitionEffectRebuildError,
+    PartitionEffectRebuilder, PublishedExtensionRecord, SystemEngineIdSource,
 };
 use dexzd_keyspace::{ColumnFamily, FlowHash, PartitionHasher, PartitionId, TenantId};
 use dexzd_object_store::ObjectStore;
@@ -401,6 +401,17 @@ pub(crate) async fn take_over_as_fake_application(
     config: &EngineNodeConfig,
     standby: HotStandby,
 ) -> FakeApplicationNode {
+    try_take_over_as_fake_application(cluster, config, standby)
+        .await
+        .expect("the takeover succeeds")
+}
+
+/// Takes over from `standby` as a node of the fake application, returning a failed takeover.
+pub(crate) async fn try_take_over_as_fake_application(
+    cluster: &TestCluster,
+    config: &EngineNodeConfig,
+    standby: HotStandby,
+) -> Result<FakeApplicationNode, HotStandbyTakeoverError> {
     let applier = Arc::new(FakeExtensionApplier::default());
     let (dependencies, factory, parts) =
         fake_application_parts(cluster, cluster.object_store.clone(), &applier);
@@ -412,12 +423,11 @@ pub(crate) async fn take_over_as_fake_application(
         standby,
         &mut cancellation,
     )
-    .await
-    .expect("the takeover succeeds");
+    .await?;
     let dexzd_engine::HotStandbyTakeover::Serving(node) = takeover else {
         panic!("an uncancelled takeover serves");
     };
-    into_fake_application_node(node, applier, &parts)
+    Ok(into_fake_application_node(node, applier, &parts))
 }
 
 /// Starts a hot standby that applies the fake application's records.

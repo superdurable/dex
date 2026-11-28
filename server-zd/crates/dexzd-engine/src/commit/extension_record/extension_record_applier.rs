@@ -14,6 +14,14 @@ use dexzd_keyspace::PartitionId;
 use crate::commit::extension_record::{ExtensionRecordOutcome, ExtensionStamp};
 
 /// Applies an embedding application's extension records; see the crate README's calling contract.
+///
+/// Records carry no application version. A serving node writes only the version that
+/// [`crate::CommandCommitter::application_version`] returns, and only
+/// [`crate::EngineNode::seal_for_application_version`] changes it. After a seal, a starting or
+/// taking-over node whose store lacks records from before the seal restores a snapshot instead
+/// of replaying them. A hot standby
+/// still follows the log through a seal, so a binary whose `supported_versions` holds several
+/// versions must tell them apart from the payload.
 pub trait ExtensionRecordApplier: Send + Sync + 'static {
     /// Applies one extension record to committed state plus the writes staged before it.
     ///

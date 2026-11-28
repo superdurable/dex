@@ -30,8 +30,7 @@ pub use lease_acquisition::{
 pub use lease_validity_deadline::LeaseValidityDeadline;
 pub use manifest::{
     ManifestChange, NodeConfig, bump_node_epoch, create_initial_manifest, raise_version_barrier,
-    read_manifest, replace_recorded_application_version, update_manifest,
-    update_partition_snapshot,
+    read_manifest, record_application_version_seal, update_manifest, update_partition_snapshot,
 };
 pub use registry::{
     AttributeIndexCapacity, AttributeIndexDeclaration, read_attribute_index_registry,
