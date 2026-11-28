@@ -4,7 +4,7 @@ Part of the [design patterns](../patterns.md), which hold the pseudocode convent
 
 ## Workflow DSL
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Joins](../../../SKILL.md#joins), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), the [Must](../../../SKILL.md#must).
+Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Joins](../../../SKILL.md#joins), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), the [Must rules](../../../SKILL.md#must).
 
 Use when operators, customers, partners, or another system must define workflows at runtime from the same set of actions and external conditions. Give definitions a serializable schema, usually JSON, and version them in the application's own definition store. Users can edit, copy, import, and export definitions. A new JSON document adds a workflow without a code change or release. One interpreter Flow runs them all. Go folder: `products/deal-dsl`.
 
@@ -60,7 +60,7 @@ Derived from: [Starting a Flow](../../../SKILL.md#starting-a-flow-and-id-reuse),
 
 One Flow per entity, whose Attributes the Attribute Store syncs into a SQL table for queries. Go folder: `entity-store`.
 
-The plain Entity Flow is the same shape without the SQL table: one long-lived Flow per entity, with a Flow ID from the entity ID, state in Attributes, changes through locked RPCs, and reads through the Client. Runnable examples: [Go](https://github.com/superdurable/dex/tree/main/examples/go/patterns/entity-flow), [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/patterns/entity-flow), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/patterns/entityflow), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/patterns/entity-flow), [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/data_storage/entity_flow).
+The plain Entity Flow is the same shape without the SQL table: one long-lived Flow per entity, with a Flow ID from the entity ID, state in Attributes, changes through locked RPCs, and reads through the Client. Locked RPCs fit when the business accepts that a concurrent caller gets a busy answer, as the [Must](../../../SKILL.md#must) on concurrent writers allows; otherwise route the changes through a Channel to one applying Step. Runnable examples: [Go](https://github.com/superdurable/dex/tree/main/examples/go/patterns/entity-flow), [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/patterns/entity-flow), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/patterns/entityflow), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/patterns/entity-flow), [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/data_storage/entity_flow).
 
 - Use when an entity needs durable state and RPC updates, and the application needs database queries over latest state.
 - The Flow ID is the entity ID. It becomes the table's primary key, or its key columns with a row key template.
@@ -116,7 +116,7 @@ rpc getPage(token)             // invocation option loads only chunks[token]
 - For an append-only history, archive bounded chunks and load only the requested page.
 - For a long-lived Flow, also bound the total, because one value and a run's active state each have a [size limit](../../../SKILL.md#default-limits). Choose a limit by chunk count or age. Archive the full chunk, delete the chunks past the limit by key, after archiving them outside the Flow when the business must keep them, and record the oldest retained token in one commit. Retained pages are immutable. At the oldest retained chunk, return no older token. A request for a pruned token returns a page-not-found result.
 - The `current` token is always valid; an empty `current` returns an empty page.
-- Retry only the rejected invocation after a lock conflict. A few writers share this lock on `current`.
+- Retry only the rejected invocation after a lock conflict. A few writers share this lock on `current`, and the business accepts their busy answers, as the [Must](../../../SKILL.md#must) on concurrent writers allows.
 - Updating old records needs another pattern or an index.
 - Route frequent concurrent appenders through an RPC that publishes to a Channel consumed by one writing Step, as in the [Idle Timer with Resolution](polling-and-timers.md#idle-timer-with-resolution), instead of having each RPC lock and rewrite `current`.
 

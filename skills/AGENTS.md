@@ -71,7 +71,8 @@ does not change a design belong in SDK doc comments and the versioned docs
 Developer reference. Link to the Developer reference and to `examples/` for
 those details. Skills contain no Dex version numbers and no release-tag pins.
 Hard rules are very few: only rules that hold in every reasonable business
-scenario and whose violation always breaks correctness. Never link to the docs Primitives, Components, or Design pattern
+scenario. A hard rule names each known counterexample in an "Unless" clause;
+outside those cases, its violation breaks correctness. Never link to the docs Primitives, Components, or Design pattern
 pages. Link examples that show a mechanism, such as primitives, patterns,
 configuration, and tests, not product examples under `examples/*/products/`.
 

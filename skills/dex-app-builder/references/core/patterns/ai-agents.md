@@ -4,7 +4,7 @@ Part of the [design patterns](../patterns.md), which hold the pseudocode convent
 
 ## Durable AI agents
 
-Derived from: [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs), [Streams](../../../SKILL.md#streams), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), [Default limits](../../../SKILL.md#default-limits), Must 1 and Must 2 ([Must](../../../SKILL.md#must)).
+Derived from: [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs), [Streams](../../../SKILL.md#streams), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), [Default limits](../../../SKILL.md#default-limits), the [Must rules](../../../SKILL.md#must).
 
 Use when Dex owns an agent's conversation, model calls, tools, approvals, and long waits. Example: `products/ai-agent` in Go, Python, and TypeScript.
 

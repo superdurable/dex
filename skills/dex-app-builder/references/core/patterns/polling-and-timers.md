@@ -59,7 +59,7 @@ Never:
 
 Derived from: [Timers](../../../SKILL.md#timers), [Time bounds](../../../SKILL.md#workers-attempts-and-time-bounds), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [Joins](../../../SKILL.md#joins).
 
-Use it only when work must happen at a deadline shorter than the Flow, such as a notice or a withdrawal, while work, such as a polling loop or a retrying Step, is still running. When an overrun past the retry budget is acceptable, the retry total duration alone is enough: with Workers promptly available the overrun is about one method timeout, and queueing can make it longer. The watchdog requests the deadline action independently of the retrying method. Timers may fire late, and cancellation cannot undo or forcibly stop external calls, so a strict external cutoff needs a deadline check or fence at the receiver. The work runs as the only branch of a Join, and the join Step races the branch's result against a Timer.
+Use it only when work must happen at a deadline shorter than the Flow, such as a notice or a withdrawal, while work, such as a polling loop or a retrying Step, is still running. When an overrun past the retry budget is acceptable, the retry total duration alone is enough: with Workers promptly available the overrun is about one method timeout, and queueing can make it longer. The watchdog requests the deadline action independently of the retrying method. A round count or a deadline that the polling method computes from the Worker clock does not replace it: a round count bounds the number of checks, not elapsed time, and a clock check runs only when an attempt runs, so it cannot act while the Step waits in backoff or in the queue. Timers may fire late, and cancellation cannot undo or forcibly stop external calls, so a strict external cutoff needs a deadline check or fence at the receiver. The work runs as the only branch of a Join, and the join Step races the branch's result against a Timer.
 
 ```text
 JobResult = Join<JobOutcome>("job-result")        // register it with the Flow's Channels
@@ -148,7 +148,7 @@ A Timer is a durable Condition, not an in-process timer. A skipped Timer acts as
 
 ### Cron schedule
 
-Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), the [Must](../../../SKILL.md#must).
+Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), the [Must rules](../../../SKILL.md#must).
 
 Fixed-interval recurring work in one durable Flow. It is not calendar cron. Go folder: `cron`.
 
@@ -169,7 +169,7 @@ rpc triggerNow -> TriggerNow.publish()
 
 ### Reminder
 
-Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), the [Must](../../../SKILL.md#must).
+Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), the [Must rules](../../../SKILL.md#must).
 
 Send reminders until the recipient opts out. Go folder: `reminders`.
 
@@ -234,7 +234,7 @@ CloseInactive.execute      // a reply or resolution committed before the empty c
     forceCompleteIfChannelsEmpty([Replies, Resolutions], else goTo(AwaitInbound, none))
 ```
 
-- The RPC only validates its input and publishes it to a Channel. It writes no Attribute that the waiting Step reads or locks, except the reply window, which may hold the admitted reply, as in [Close a reply window](control-structures.md#close-a-reply-window-with-an-attribute-lock). Publishing needs no lock, so concurrent replies never hit a lock conflict, as they would if each RPC locked and rewrote the transcript.
+- The RPC only validates its input and publishes it to a Channel. It writes no Attribute that the waiting Step reads or locks, except the reply window, which may hold the admitted reply, as in [Close a reply window](control-structures.md#close-a-reply-window-with-an-attribute-lock). Publishing to a Channel whose definition requires no lock takes none, so concurrent replies never hit a lock conflict, as they would if each RPC locked and rewrote the transcript.
 - The waiting Step is the only writer of the transcript. It appends every message it consumed, then loops back to itself. The new execution registers a new wait, so the inactivity Timer restarts after each message.
 - Execute asks which Condition won; it never infers the winner from an empty result. A reply or resolution can still commit after the Timer won; the closing Step's ForceCompleteIfChannelsEmpty catches it and returns to the waiting Step, which handles it.
 - Declare the reply Channel before the resolution Channel in AnyOf, so when both are ready in one check, replies accepted before the resolution are recorded first ([AnyOf order](../../../SKILL.md#conditions-and-channel-messages)). If the order must differ, drain the pending replies before you resolve.

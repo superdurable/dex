@@ -32,12 +32,12 @@ Sketch, for every non-trivial Flow:
 - [ ] Compensation after an exhausted Step starts with that Step.
 - [ ] A Step that can stay silent longer than the heartbeat timeout raises it or heartbeats.
 - [ ] Every read-modify-write that can race declares the same Attribute lock in every writer, or goes through one consuming Step ([Commits](../../SKILL.md#commits-and-isolation)).
-- [ ] A method that shares a lock with an RPC usually commits under the lock and lets the next, unlocked Step call an external system or another Flow.
+- [ ] A method that shares a lock with an RPC commits under the lock and lets the next, unlocked Step call an external system or another Flow, unless the "Unless" case of the lock [Must](../../SKILL.md#must) applies.
 - [ ] Consumers that share a Channel are interchangeable one-message consumers; otherwise each has its own Channel or ChannelMap key. Message handling is idempotent.
 - [ ] A deadline that triggers work is a durable Timer, raced in the waiting Step or run as a deadline watchdog for retrying work, and Execute checks which Condition fired; a whole-Flow deadline with a fixed limit is the Flow timeout.
 - [ ] A Flow that closes while RPCs can still publish closes with the atomic complete-if-empty decision, or its publishing RPCs check a closed flag under the same lock.
 - [ ] The API usually starts one owning Flow; dependent starts happen in its Steps.
-- [ ] Terminal reads use a Client Attribute read or a query-only RPC, never history.
+- [ ] Terminal reads use a Client Attribute read or a query-only RPC, never history. A parent that must know how a top-level child ended reads the claimed run's status by its run ID ([Must](../../SKILL.md#must)); an Attribute or a read-only RPC does not show that the run closed.
 - [ ] No correctness state lives only in Worker memory ([Workers](../../SKILL.md#workers-attempts-and-time-bounds)); Stream data is never the record.
 - [ ] Every Attribute, Channel, and Stream is in the persistence schema.
 - [ ] Step types, RPC names, and Attribute and Channel names stay compatible with open Flows ([Workers](../../SKILL.md#workers-attempts-and-time-bounds)).
