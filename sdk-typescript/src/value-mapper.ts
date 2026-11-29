@@ -11,7 +11,6 @@ import { jsonCodec, type Codec, type Value as CodecValue } from "./codec.js";
 import { BlobMessageTooLargeError, ValueMappingError } from "./errors.js";
 import { NullValue } from "./gen/google/protobuf/struct.js";
 import {
-  EncodedObject,
   Value as ProtoValue,
   type FlowServiceClient,
   type LoadBlobsResponse,
@@ -35,11 +34,6 @@ export function codecOrJson<T>(codec?: Codec<T>): Codec<T> {
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
-// A cached string must keep a leading byte order mark, which the default decoder drops.
-const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-// v2 keys hold the shared payload; unversioned keys may hold whole Values from TypeScript SDK 1.45.16 or earlier.
-const blobCacheKeyFormatPrefix = "v2:";
 
 export function encodeValue<T>(codec: Codec<T>, value: T): ProtoValue {
   if (value === undefined || value === null) {
@@ -158,12 +152,8 @@ function nullValue(): ProtoValue {
   });
 }
 
-interface BlobReference {
+interface PendingBlob {
   readonly blobId: string;
-  readonly isObjectBlob: boolean;
-}
-
-interface PendingBlob extends BlobReference {
   readonly value: ProtoValue;
 }
 
@@ -180,20 +170,21 @@ export class ValueHydrator {
     if (value?.kind === undefined) {
       throw hydrationError("Value has no concrete kind");
     }
-    const reference = blobReferenceOf(value);
-    if (reference === undefined) {
+    const blobId = blobIdOf(value);
+    if (blobId === undefined) {
       return value;
     }
-    const cached = this.readCachedValue(flowId, reference);
+    const cacheKey = flowBlobCacheKey(flowId, blobId);
+    const cached = this.readCachedValue(cacheKey);
     if (cached !== undefined) {
       return cached;
     }
-    const values = await this.loadBlobValues(flowId, [{ ...reference, value }]);
-    const hydrated = values[reference.blobId];
-    if (hydrated?.kind === undefined || blobReferenceOf(hydrated) !== undefined) {
-      throw hydrationError(`Dex did not hydrate blob ${reference.blobId}`);
+    const values = await this.loadBlobValues(flowId, [{ blobId, value }]);
+    const hydrated = values[blobId];
+    if (hydrated?.kind === undefined || blobIdOf(hydrated) !== undefined) {
+      throw hydrationError(`Dex did not hydrate blob ${blobId}`);
     }
-    this.writeCachedValue(flowId, reference, hydrated);
+    this.writeCachedValue(flowId, blobId, hydrated);
     return hydrated;
   }
 
@@ -211,19 +202,19 @@ export class ValueHydrator {
       if (value?.kind === undefined) {
         throw hydrationError("Value has no concrete kind");
       }
-      const reference = blobReferenceOf(value);
-      if (reference === undefined) {
+      const blobId = blobIdOf(value);
+      if (blobId === undefined) {
         hydrated[index] = value;
         continue;
       }
-      const cached = this.readCachedValue(flowId, reference);
+      const cached = this.readCachedValue(flowBlobCacheKey(flowId, blobId));
       if (cached !== undefined) {
         hydrated[index] = cached;
         continue;
       }
-      const pending = missing.get(reference.blobId);
+      const pending = missing.get(blobId);
       if (pending === undefined) {
-        missing.set(reference.blobId, { ...reference, value, indexes: [index] });
+        missing.set(blobId, { blobId, value, indexes: [index] });
       } else {
         pending.indexes.push(index);
       }
@@ -232,10 +223,10 @@ export class ValueHydrator {
       const values = await this.loadBlobValues(flowId, [...missing.values()]);
       for (const [blobId, pending] of missing) {
         const value = values[blobId];
-        if (value?.kind === undefined || blobReferenceOf(value) !== undefined) {
+        if (value?.kind === undefined || blobIdOf(value) !== undefined) {
           throw hydrationError(`Dex did not hydrate blob ${blobId}`);
         }
-        this.writeCachedValue(flowId, pending, value);
+        this.writeCachedValue(flowId, blobId, value);
         for (const index of pending.indexes) {
           hydrated[index] = value;
         }
@@ -252,62 +243,25 @@ export class ValueHydrator {
   /**
    * Reads one cached ciphertext or plaintext Value.
    * An application BlobCache failure becomes fixed SDK text, so its message never reaches Dex.
-   * A payload that does not decode as the blob's kind is a miss; the entry is deleted with a warning.
-   * A hard-delete reference is never read from the BlobCache.
    * @returns The cached Value, or `undefined` on a cache miss.
    */
-  private readCachedValue(flowId: string, reference: BlobReference): ProtoValue | undefined {
-    if (isHardDeleteBlobId(reference.blobId)) {
-      return undefined;
-    }
-    const cacheKey = flowBlobCacheKey(flowId, reference.blobId);
+  private readCachedValue(cacheKey: string): ProtoValue | undefined {
     let cached: Uint8Array | undefined;
     try {
       cached = this.blobCache.get(cacheKey);
     } catch {
       throw hydrationError("the BlobCache failed");
     }
-    if (cached === undefined) {
-      return undefined;
-    }
-    try {
-      return decodeBlobCachePayload(cached, reference.isObjectBlob);
-    } catch (failure) {
-      this.deleteUndecodableCachedValue(flowId, reference.blobId, cacheKey, failure);
-      return undefined;
-    }
+    return cached === undefined ? undefined : ProtoValue.decode(cached);
   }
 
-  /** Deletes an entry whose payload did not decode; a failed delete only warns, like a failed write. */
-  private deleteUndecodableCachedValue(flowId: string, blobId: string, cacheKey: string, failure: unknown): void {
-    warnBlobCacheFailure(
-      `cannot decode blob ${blobId} of Flow ${flowId} from the BlobCache`,
-      "hydration deletes the entry and loads the value from Dex",
-      failure,
-    );
+  /** Offers one hydrated Value to the BlobCache; a failed write only logs an error, since the cache is never authoritative. */
+  private writeCachedValue(flowId: string, blobId: string, value: ProtoValue): void {
+    const encoded = ProtoValue.encode(value).finish();
     try {
-      this.blobCache.delete(cacheKey);
-    } catch (deleteFailure) {
-      warnBlobCacheFailure(
-        `cannot delete blob ${blobId} of Flow ${flowId} from the BlobCache`,
-        "hydration loads the value from Dex",
-        deleteFailure,
-      );
-    }
-  }
-
-  /** Offers one hydrated Value to the BlobCache; a failed write only warns, since the cache is never authoritative. */
-  private writeCachedValue(flowId: string, reference: BlobReference, value: ProtoValue): void {
-    if (isHardDeleteBlobId(reference.blobId)) {
-      return;
-    }
-    try {
-      this.blobCache.put(
-        flowBlobCacheKey(flowId, reference.blobId),
-        encodeBlobCachePayload(value, reference.isObjectBlob),
-      );
+      this.blobCache.put(flowBlobCacheKey(flowId, blobId), encoded);
     } catch (failure) {
-      warnBlobCacheWriteFailure(flowId, reference.blobId, failure);
+      logBlobCacheWriteFailure(flowId, blobId, failure);
     }
   }
 
@@ -393,90 +347,33 @@ function toCodecValue(value: ProtoValue): CodecValue {
   }
 }
 
-function blobReferenceOf(value: ProtoValue): BlobReference | undefined {
-  switch (value.kind?.$case) {
-    case "internalBlobIdForStringValue":
-      return { blobId: value.kind.value, isObjectBlob: false };
-    case "internalBlobIdForObjValue":
-      return { blobId: value.kind.value, isObjectBlob: true };
-    default:
-      return undefined;
+function blobIdOf(value: ProtoValue): string | undefined {
+  if (
+    value.kind?.$case === "internalBlobIdForStringValue" ||
+    value.kind?.$case === "internalBlobIdForObjValue"
+  ) {
+    return value.kind.value;
   }
+  return undefined;
 }
 
-// A hard-delete reference names an Attribute's current value, which never goes to disk, as in Go and Rust.
-function isHardDeleteBlobId(blobId: string): boolean {
-  return blobId.startsWith("hd/") || blobId.startsWith("hd1|");
-}
-
-/** Builds the key every SDK uses for one blob of one Flow; the length counts UTF-8 bytes. */
 function flowBlobCacheKey(flowId: string, blobId: string): string {
-  return `${blobCacheKeyFormatPrefix}${textEncoder.encode(flowId).length}:${flowId}${blobId}`;
-}
-
-/**
- * Encodes the payload every SDK caches: a string blob's UTF-8 text, or an object blob's EncodedObject.
- * @returns The payload bytes.
- * @throws {@link Error} when Dex hydrated the blob to the other kind, or to an object with an encoding
- * that {@link decodeBlobCachePayload} rejects.
- */
-function encodeBlobCachePayload(value: ProtoValue, isObjectBlob: boolean): Uint8Array {
-  const kind = value.kind;
-  if (isObjectBlob && kind?.$case === "objValue") {
-    checkCachedObjectEncoding(kind.value.encoding);
-    return EncodedObject.encode(kind.value).finish();
-  }
-  if (!isObjectBlob && kind?.$case === "stringValue") {
-    return textEncoder.encode(kind.value);
-  }
-  throw new Error(`Dex hydrated ${isObjectBlob ? "an object" : "a string"} blob to ${kind?.$case ?? "no kind"}`);
-}
-
-/**
- * Decodes a cached payload as the blob's kind.
- * @returns The cached Value.
- * @throws {@link Error} when a string payload is not UTF-8, or an object payload is not an EncodedObject
- * with a json, raw, or reserved encoding.
- */
-function decodeBlobCachePayload(payload: Uint8Array, isObjectBlob: boolean): ProtoValue {
-  if (!isObjectBlob) {
-    return ProtoValue.create({ kind: { $case: "stringValue", value: strictUtf8Decoder.decode(payload) } });
-  }
-  const object = EncodedObject.decode(payload);
-  checkCachedObjectEncoding(object.encoding);
-  return objectValue(object.encoding, object.payload);
-}
-
-/**
- * Checks that the BlobCache may hold an object with this encoding.
- * @throws {@link Error} unless the encoding is json, raw, or reserved.
- */
-function checkCachedObjectEncoding(encoding: string): void {
-  if (encoding !== "json" && encoding !== "raw" && !isReservedPayloadEncoding(encoding)) {
-    throw new Error(`unsupported object encoding ${JSON.stringify(encoding)}`);
-  }
+  return `${flowId.length}:${flowId}${blobId}`;
 }
 
 /** Logs a failed BlobCache write on one line; an error that cannot be converted to text is left out. */
-function warnBlobCacheWriteFailure(flowId: string, blobId: string, failure: unknown): void {
-  warnBlobCacheFailure(
-    `cannot write blob ${blobId} of Flow ${flowId} to the BlobCache`,
-    "hydration continues with the value loaded from Dex",
-    failure,
-  );
-}
-
-/** Logs one BlobCache failure on one line; an error that cannot be converted to text is left out. */
-function warnBlobCacheFailure(subject: string, outcome: string, failure: unknown): void {
+function logBlobCacheWriteFailure(flowId: string, blobId: string, failure: unknown): void {
+  const subject = `cannot write blob ${blobId} of Flow ${flowId} to the BlobCache`;
+  const outcome = "hydration continues with the value loaded from Dex";
   let detail: string;
   try {
     detail = String(failure);
   } catch {
     // An application error that cannot be converted to text still must not fail hydration.
-    console.warn(`${subject}; ${outcome}`);
+    console.error(`${subject}; ${outcome}`);
     return;
   }
-  console.warn(`${subject}: ${detail}; ${outcome}`);
+  console.error(`${subject}: ${detail}; ${outcome}`);
 }
 
 function unary<Response>(

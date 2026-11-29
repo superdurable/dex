@@ -12,7 +12,7 @@ This page lists user-visible changes to the Rust SDK, newest first. Each section
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
-| [1.45.9](#v1-45-9) | 2026-11-29 | 5 added, 2 fixed | [sdk-rust/v1.45.9](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.9) |
+| [1.45.9](#v1-45-9) | 2026-11-29 | 5 added, 1 fixed | [sdk-rust/v1.45.9](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.9) |
 | [1.45.8](#v1-45-8) | 2026-11-23 | 1 added, 5 changed, 1 fixed | [sdk-rust/v1.45.8](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.8) |
 | [1.45.7](#v1-45-7) | 2026-11-18 | 3 added, 1 changed | [sdk-rust/v1.45.7](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.7) |
 | [1.45.3](#v1-45-3) | 2026-11-16 | 3 added | [sdk-rust/v1.45.3](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.3) |
@@ -32,7 +32,6 @@ This page lists user-visible changes to the Rust SDK, newest first. Each section
 
 **Fixed**
 
-- **BlobCache::put** keeps a blob's file that is already on disk with the same bytes, such as one written by another cache on the same directory, and returns true. Before, it failed with **blob ID content mismatch**. A file with different bytes still fails (#2185).
 - Corrected the **RetryPolicy** documentation to explain which failures the server treats as permanent and how applications can stop retrying a Step. [API reference](https://docs.rs/dex-sdk/latest/dex_sdk/struct.RetryPolicy.html)
 
 ### 1.45.8 (2026-11-23) {#v1-45-8}

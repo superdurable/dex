@@ -36,18 +36,14 @@ export interface BlobCache {
   /**
    * Offers a payload to the bounded cache.
    * When the Client or Worker hydrates a large value and this call throws, the SDK logs the error
-   * with `console.warn` and uses the value it loaded from Dex. The Step, RPC, or Client call
+   * with `console.error` and uses the value it loaded from Dex. The Step, RPC, or Client call
    * continues.
    * Changed in 1.45.17: a thrown error no longer fails the hydration.
-   * Changed in 1.45.17: when the blob's file is already on disk with the same bytes, such as a file
-   * that another open cache on the same directory wrote, `put` keeps that file as this cache's
-   * entry and returns `true`. It counts the file against `maxBytes` like a new write.
    * @param blobId - Opaque server-assigned blob identifier.
    * @param payload - Bytes copied into native storage.
-   * @returns `true` when admitted, including when the same bytes are already on disk, or `false`
-   * when rejected by policy.
-   * @throws {@link Error} when the payload cannot be stored, such as when the file for this blob ID
-   * already holds different bytes ("blob ID content mismatch").
+   * @returns `true` when admitted or `false` when rejected by policy.
+   * @throws {@link Error} when the payload cannot be stored, such as when another open cache
+   * already wrote the same blob ID into a shared directory.
    */
   put(blobId: string, payload: Uint8Array): boolean;
   /**
@@ -92,18 +88,11 @@ let nativeModule: NativeModule | undefined;
  * one process or in two. Separate processes, such as two replicas of one Worker, need separate
  * directories. A restarted process can reuse its directory and the blobs already in it.
  *
- * Changed in 1.45.17: the SDK does not read blobs that 1.45.16 or earlier stored, so it loads each
- * of them from Dex once. It stores the same entries as the Go, Python, Java, and Rust releases that
- * use v2 keys. An earlier release of any SDK still reads the unversioned entries left in the
- * directory. When a process moves to another SDK language, or is rolled back after such a move,
- * give it a new or empty directory.
- *
  * The cache takes no lock on its directory, so a second cache can still open it. The two caches
  * then work against each other. Neither sees a blob that the other stores after it opened, so it
- * loads that blob from Dex again. Changed in 1.45.17: when the bytes are identical, its write of
- * that blob keeps the file already on disk. Each cache evicts and deletes files that the other
- * still lists. Opening a cache also deletes the other cache's unfinished writes. Each cache counts
- * `maxBytes` on its own, so the directory can grow past that limit.
+ * loads that blob from Dex again, and its write of the blob fails. Each cache evicts and deletes
+ * files that the other still lists. Opening a cache also deletes the other cache's unfinished
+ * writes. Each cache counts `maxBytes` on its own, so the directory can grow past that limit.
  *
  * @example
  * ```ts

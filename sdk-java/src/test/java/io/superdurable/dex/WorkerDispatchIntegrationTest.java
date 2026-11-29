@@ -966,7 +966,7 @@ final class WorkerDispatchIntegrationTest {
                             .getCloseInput()
                             .getStringValue());
             assertEquals(1, loads.get());
-            assertTrue(cache.get(ValueHydrator.flowBlobCacheKey("flow-1", "blob-1")).isPresent());
+            assertTrue(cache.get("6:flow-1blob-1").isPresent());
         } finally {
             running.close();
             flowServer.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);

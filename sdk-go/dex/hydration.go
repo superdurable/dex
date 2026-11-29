@@ -373,12 +373,8 @@ var grpcMessageSizeDiagnostics = []string{
 	"cannot return body with more than 4gb of data",
 }
 
-// v2 entries hold the payload every SDK shares; unversioned keys may hold older TypeScript Values.
-const blobCacheKeyFormatPrefix = "v2:"
-
-// flowBlobCacheKey is the key every SDK uses; the length counts UTF-8 bytes.
 func flowBlobCacheKey(flowID string, blobID string) string {
-	return fmt.Sprintf("%s%d:%s%s", blobCacheKeyFormatPrefix, len(flowID), flowID, blobID)
+	return fmt.Sprintf("%d:%s%s", len(flowID), flowID, blobID)
 }
 
 func valuePointersForFlow(payloadContext PayloadContext, valuePointers []**dexpb.Value) []flowValuePointer {
