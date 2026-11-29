@@ -132,6 +132,22 @@ pub(crate) async fn sleep_unless_cancelled(
     }
 }
 
+/// Returns a random delay between half of `interval` and all of it.
+pub(crate) fn jittered_poll_delay(interval: Duration) -> Duration {
+    interval - rand::random_range(Duration::ZERO..=interval / 2)
+}
+
+pub(crate) async fn wait_for_cancellation(cancellation: &mut watch::Receiver<bool>) {
+    loop {
+        if *cancellation.borrow_and_update() {
+            return;
+        }
+        if cancellation.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
 /// Stores used while acquiring a lease and after acquisition.
 pub struct LeaseObjectStores {
     pub(crate) acquisition: Arc<dyn ObjectStore>,

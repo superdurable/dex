@@ -23,7 +23,10 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::lease_acquisition::{LeaseConfig, LeaseObjectStores, sleep_unless_cancelled};
+use crate::lease_acquisition::{
+    LeaseConfig, LeaseObjectStores, jittered_poll_delay, sleep_unless_cancelled,
+    wait_for_cancellation,
+};
 use crate::{
     LeaseAuthorization, LeaseValidityDeadline, MetadataError, NodeConfig, bump_node_epoch,
 };
@@ -1002,20 +1005,4 @@ fn splitmix64(value: u64) -> u64 {
     mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     mixed ^ (mixed >> 31)
-}
-
-/// Returns a random delay between half of `interval` and all of it.
-fn jittered_poll_delay(interval: Duration) -> Duration {
-    interval - rand::random_range(Duration::ZERO..=interval / 2)
-}
-
-async fn wait_for_cancellation(cancellation: &mut watch::Receiver<bool>) {
-    loop {
-        if *cancellation.borrow_and_update() {
-            return;
-        }
-        if cancellation.changed().await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    }
 }
