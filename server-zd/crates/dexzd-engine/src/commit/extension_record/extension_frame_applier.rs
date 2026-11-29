@@ -53,9 +53,12 @@ impl ExtensionFrameApplier {
     ///
     /// Returns the applied records, or why the frame is not written.
     ///
-    /// The partition halts for an undecodable or misrouted record, a Flow command, an apply
-    /// that halted or panicked, or a repeated apply whose writes differ while
-    /// `is_checking_replay`. The node stops when the local store failed a read.
+    /// The partition halts for an undecodable or misrouted record, a Flow command, or an apply
+    /// that halted or panicked.
+    ///
+    /// It also halts when a repeated apply returns other writes while `is_checking_replay`.
+    ///
+    /// The node stops when the local store failed a read.
     pub(crate) fn apply_records(
         &self,
         hasher: &PartitionHasher,
@@ -96,8 +99,9 @@ impl ExtensionFrameApplier {
         }
     }
 
-    /// Publishes a written frame to the sink, then resolves its waiting tickets with their
-    /// outcomes. The sink's delivery is checked only once the frame is assembled.
+    /// Publishes a written frame to the sink, then resolves its waiting tickets.
+    ///
+    /// The sink's delivery is checked only once the frame is assembled.
     ///
     /// Returns the refusal that withheld the sink's frame or a ticket; every later ticket fails.
     pub(crate) fn publish(

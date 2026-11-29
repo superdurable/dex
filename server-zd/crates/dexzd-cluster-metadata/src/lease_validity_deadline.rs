@@ -19,8 +19,8 @@ const REVOKED_BIT: u64 = 1;
 
 /// The node lease's local monotonic deadline; any thread reads it without locks or the runtime.
 ///
-/// One handle may serve several lease acquisitions in turn. Each gets its own
-/// [`LeaseAuthorization`], which the next one ends for good.
+/// One handle serves several lease acquisitions in turn. Each gets its own
+/// [`LeaseAuthorization`]; the next one ends it.
 #[derive(Clone, Debug)]
 pub struct LeaseValidityDeadline {
     cell: Arc<DeadlineCell>,
