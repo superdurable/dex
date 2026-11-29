@@ -25,10 +25,9 @@ use dexzd_protocol::dexzd::v1::{
 use prost::Message;
 
 use crate::{
-    InMemoryLocalStore, LocalReadView, LocalStore, LocalStoreIdentity, RestoredLocalStore,
-    RocksDbLocalStore, RocksDbStoreOptions, ScanDirection, SnapshotIdentity, SnapshotSource,
-    StorageError, StorageResult, WriteBatch, restore_snapshot, restore_snapshot_with_identity,
-    retain_snapshots,
+    InMemoryLocalStore, LocalReadView, LocalStore, RestoredLocalStore, RocksDbLocalStore,
+    RocksDbStoreOptions, ScanDirection, SnapshotIdentity, SnapshotSource, StorageResult,
+    WriteBatch, restore_snapshot, retain_snapshots,
 };
 
 /// Runs `crate::create_snapshot` with a NodeMeta lock that no other writer shares.
@@ -633,62 +632,6 @@ async fn memory_snapshot_restores_and_changes_lineage() {
             .lineage_id,
         original_lineage
     );
-}
-
-#[tokio::test]
-async fn a_restore_records_its_cluster_and_refuses_another_clusters_snapshot() {
-    let directory = tempfile::tempdir().expect("temporary directory exists");
-    let snapshot_identity = identity(10);
-    let store = InMemoryLocalStore::new();
-    let object_store = TestObjectStore::default();
-    let (manifest_key, _) = create_snapshot(&store, &object_store, &snapshot_identity, 1)
-        .await
-        .expect("memory snapshot uploads");
-
-    let other_target = directory.path().join("other-cluster");
-    let error = match restore_snapshot_with_identity(
-        &object_store,
-        &manifest_key,
-        &other_target,
-        RocksDbStoreOptions::default(),
-        &LocalStoreIdentity {
-            lineage_id: uuid::Uuid::now_v7(),
-            cluster_id: [8; 16],
-        },
-    )
-    .await
-    {
-        Ok(_) => panic!("another cluster's snapshot must not restore"),
-        Err(error) => error,
-    };
-    assert!(matches!(
-        error,
-        StorageError::SnapshotOfAnotherCluster { .. }
-    ));
-    assert!(
-        !other_target.exists(),
-        "the refusal comes before any download"
-    );
-
-    let lineage_id = uuid::Uuid::now_v7();
-    let restored = restore_snapshot_with_identity(
-        &object_store,
-        &manifest_key,
-        &directory.path().join("same-cluster"),
-        RocksDbStoreOptions::default(),
-        &LocalStoreIdentity {
-            lineage_id,
-            cluster_id: snapshot_identity.cluster_id,
-        },
-    )
-    .await
-    .expect("the cluster's own snapshot restores");
-    let node_meta = restored
-        .node_meta()
-        .expect("metadata reads")
-        .expect("metadata exists");
-    assert_eq!(node_meta.lineage_id, lineage_id.as_bytes().to_vec());
-    assert_eq!(node_meta.cluster_id, snapshot_identity.cluster_id.to_vec());
 }
 
 #[tokio::test]

@@ -38,6 +38,8 @@ mod compaction_tests;
 #[cfg(test)]
 mod directory_lock_tests;
 #[cfg(test)]
+mod snapshot_cluster_identity_tests;
+#[cfg(test)]
 mod snapshot_crash_tests;
 #[cfg(test)]
 mod snapshot_upload_options_tests;
