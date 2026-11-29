@@ -34,7 +34,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 ## 为什么由 Step 负责 transcript {#why-the-rpc-does-not-write-the-transcript}
 
-如果由 RPC 追加 transcript，等待中的 Step 就必须锁住 transcript，RPC 为了读取再修改也必须加锁。锁不会排队。只要 Step 或另一个 RPC 持有这把锁，新到的 RPC 都会因为锁冲突被拒绝，客户端只能重试。发布到 Channel 不需要锁，所以并发的回复不会冲突。
+如果由 RPC 追加 transcript，等待中的 Step 就必须锁住 transcript，RPC 为了读取再修改也必须加锁。回复集中到来时，等锁队列可能排满。Step 持锁时间长时，RPC 也可能等锁超时。这两种情况下客户端都需要重试。发布到 Channel 不需要锁，所以并发的回复不会冲突。
 
 ## 关闭时到达的消息 {#messages-at-the-close}
 

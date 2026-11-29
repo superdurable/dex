@@ -878,7 +878,7 @@ class PyLockSnapStartFlow(Flow[None]):
     def get_persistence_schema(self) -> PersistenceSchema:
         return SCHEMA
 
-    @rpc(lock_attributes=(TOTAL.lock(),))
+    @rpc(lock_attributes=(TOTAL.lock(),), lock_wait=timedelta(0))
     def set_total_locked(self, context: Context, value: int) -> None:
         TOTAL.set(context, value)
 
@@ -933,7 +933,7 @@ class PyLockSnapRouteFlow(Flow[str]):
     def handle_timeout(self, context: Context) -> StepDecision:
         raise RuntimeError("route to the timeout handler failure target")
 
-    @rpc(lock_attributes=(TOTAL.lock(),))
+    @rpc(lock_attributes=(TOTAL.lock(),), lock_wait=timedelta(0))
     def set_total_locked(self, context: Context, value: int) -> None:
         TOTAL.set(context, value)
 
@@ -951,7 +951,7 @@ class PyLockSnapAsyncRouteFlow(Flow[str]):
     def get_persistence_schema(self) -> PersistenceSchema:
         return SCHEMA
 
-    @rpc(lock_attributes=(TOTAL.lock(),))
+    @rpc(lock_attributes=(TOTAL.lock(),), lock_wait=timedelta(0))
     def set_total_locked(self, context: Context, value: int) -> None:
         TOTAL.set(context, value)
 

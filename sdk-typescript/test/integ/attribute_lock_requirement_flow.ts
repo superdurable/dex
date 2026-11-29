@@ -508,12 +508,12 @@ export class LockSnapshotStartFlow implements Flow {
   }
 
   // A bounded timeout makes a missing lock fail the test instead of waiting on the held Step.
-  @rpc({ inputCodec: doubleCodec, lockAttributes: [lockReqTotal.lock()], timeoutMs: 10_000 })
+  @rpc({ inputCodec: doubleCodec, lockAttributes: [lockReqTotal.lock()], timeoutMs: 10_000, lockWaitMs: 0 })
   public setTotalLocked(context: Context, value: number): void {
     lockReqTotal.set(context, value);
   }
 
-  @rpc({ inputCodec: doubleCodec, lockAttributes: lockSnapshotRPCLocks, timeoutMs: 10_000 })
+  @rpc({ inputCodec: doubleCodec, lockAttributes: lockSnapshotRPCLocks, timeoutMs: 10_000, lockWaitMs: 0 })
   public setTotalWithRegisteredArray(context: Context, value: number): void {
     lockReqTotal.set(context, value);
   }
@@ -551,7 +551,7 @@ export class LockSnapshotMovementFlow implements Flow {
     return lockReqSchema();
   }
 
-  @rpc({ inputCodec: doubleCodec, lockAttributes: [lockReqTotal.lock()], timeoutMs: 10_000 })
+  @rpc({ inputCodec: doubleCodec, lockAttributes: [lockReqTotal.lock()], timeoutMs: 10_000, lockWaitMs: 0 })
   public setMovedTotalLocked(context: Context, value: number): void {
     lockReqTotal.set(context, value);
   }
@@ -581,7 +581,7 @@ export class LockLiveFlow implements Flow {
     return { attributes: [lockLiveTotal] };
   }
 
-  @rpc({ inputCodec: doubleCodec, lockAttributes: lockLiveRPCLocks, timeoutMs: 10_000 })
+  @rpc({ inputCodec: doubleCodec, lockAttributes: lockLiveRPCLocks, timeoutMs: 10_000, lockWaitMs: 0 })
   public setLiveTotalWithLaterArray(context: Context, value: number): void {
     lockLiveTotal.set(context, value);
   }

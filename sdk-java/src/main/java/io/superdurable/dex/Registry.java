@@ -400,6 +400,9 @@ public final class Registry {
                 continue;
             }
             validateRpcInterceptability(flow.getClass(), method);
+            if (annotation.lockWaitMillis() < -1 || annotation.lockWaitMillis() > 0xffffffffL) {
+                throw new FlowDefinitionException("RPC lockWaitMillis must be -1 or 0 to 4294967295");
+            }
             if (annotation.timeoutSeconds() < 0) {
                 throw new FlowDefinitionException(
                         "Flow " + flowType + " RPC " + method.getName()

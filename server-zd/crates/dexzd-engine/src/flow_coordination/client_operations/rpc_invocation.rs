@@ -54,7 +54,7 @@ impl FlowCoordinatorRegistry {
     /// Invokes an RPC handler on a Worker against a committed snapshot and commits its effects.
     ///
     /// A read-only RPC (no locks, not transactional, no effects) is never logged. Lock keys are
-    /// taken for the whole call; any held key fails with `ABORTED`. A transactional RPC fails
+    /// taken for the whole call; contention past the lock wait bound fails with `ABORTED`. A transactional RPC fails
     /// with `FAILED_PRECONDITION` while a natural close waits for the Attribute Sync outbox.
     /// Any RPC whose commit publishes to a Channel fails the same way during that wait.
     ///
@@ -174,6 +174,18 @@ impl FlowCoordinatorRegistry {
                 return Ok(response);
             }
         }
+        let lock_guard = if lock_keys.is_empty() {
+            None
+        } else {
+            let wait = request.lock_wait_millis.map_or_else(
+                || self.rpc_worker_timeout(&request) / 2,
+                |millis| Duration::from_millis(u64::from(millis)),
+            );
+            Some(
+                self.acquire_rpc_locks(lease, run_id, lock_keys, wait)
+                    .await?,
+            )
+        };
         // The Go Server rejects these workflow updates during cleanup, and waits for admitted ones.
         let rpc_admission = if is_transactional {
             let admission = self.admit_transactional_rpc(&flow, run_id, |committed| {
@@ -186,11 +198,6 @@ impl FlowCoordinatorRegistry {
             }
         } else {
             None
-        };
-        let lock_guard = if lock_keys.is_empty() {
-            None
-        } else {
-            Some(self.acquire_rpc_locks(lease, run_id, &lock_keys)?)
         };
         if lock_guard.is_some() {
             // Writes proposed before the locks were taken must be in the snapshot (plan 8.3, L2).
@@ -229,7 +236,7 @@ impl FlowCoordinatorRegistry {
                 ),
             ));
         }
-        let deadline = self.rpc_worker_deadline(&request);
+        let deadline = tokio::time::Instant::now() + self.rpc_worker_timeout(&request);
         let call = self
             .inner
             .dependencies
@@ -300,13 +307,12 @@ impl FlowCoordinatorRegistry {
         output
     }
 
-    fn rpc_worker_deadline(&self, request: &InvokeRpcRequest) -> tokio::time::Instant {
-        let timeout = if request.timeout_seconds > 0 {
+    fn rpc_worker_timeout(&self, request: &InvokeRpcRequest) -> Duration {
+        if request.timeout_seconds > 0 {
             std::time::Duration::from_secs(u64::from(request.timeout_seconds.unsigned_abs()))
         } else {
             self.inner.config.rpc_default_timeout
-        };
-        tokio::time::Instant::now() + timeout
+        }
     }
 
     async fn complete_rpc_snapshot(
@@ -340,10 +346,12 @@ impl FlowCoordinatorRegistry {
         &self,
         flow: &FlowAddress,
         run: &ResolvedRun,
-        request: InvokeRpcRequest,
+        mut request: InvokeRpcRequest,
         result: WorkerRpcResult,
         is_transactional: bool,
     ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
+        // The lock wait is transient admission state and is never needed for replay.
+        request.lock_wait_millis = None;
         let mut response = result.response;
         // Apply cannot mint IDs, so every publication gets a new one, as Go's AssignIDs does.
         for message in &mut response.publish_to_channel {

@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/superdurable/dex/sdk-go/dex/ptr"
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/server-zd/integ/workflow/locking"
 	"google.golang.org/grpc/codes"
@@ -94,6 +95,7 @@ func doTestLockingWorkflow(
 			RpcName:        locking.RPCName,
 			Input:          objJSONValue("data"),
 			TimeoutSeconds: 2,
+			LockWaitMillis: ptr.Any(uint32(0)),
 			RequestId:      uuid.NewString(),
 			LockAttributeKeys: []string{
 				locking.TestSearchAttributeIntKey,

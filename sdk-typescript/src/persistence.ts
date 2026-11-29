@@ -96,7 +96,7 @@ export interface AttributeIndex {
  * Describes an Attribute lock acquired for a Step or RPC handler.
  * A lock coordinates only handlers that request the same Attribute or map-instance lock.
  * For read-modify-write on an AttributeMap instance, select both its load and its lock.
- * Step locks survive retries and backoff until the logical method ends; RPCs report conflicts immediately.
+ * Step locks survive retries and backoff until the logical method ends; RPCs report conflicts when the lock wait expires or the queue is full.
  * A lock does not lock a Channel snapshot; every cooperating writer must use the same lock.
  */
 export interface AttributeLock {

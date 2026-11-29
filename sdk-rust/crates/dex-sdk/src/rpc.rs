@@ -65,6 +65,12 @@ impl<Input, Output> Rpc<Input, Output> {
         RpcDefinition::from(self).timeout(timeout)
     }
 
+    /// Sets the maximum lock wait. See [`RpcDefinition::lock_wait`] for units and default behavior.
+    /// Since 1.45.9.
+    pub fn lock_wait(self, wait: Duration) -> RpcDefinition<Input, Output> {
+        RpcDefinition::from(self).lock_wait(wait)
+    }
+
     /// Converts this RPC into a definition holding one Attribute lock during invocation.
     pub fn lock(self, lock: AttributeLock) -> RpcDefinition<Input, Output> {
         RpcDefinition::from(self).lock(lock)
@@ -126,6 +132,7 @@ impl<Input, Output> Copy for Rpc<Input, Output> {}
 pub struct RpcDefinition<Input, Output> {
     rpc: Rpc<Input, Output>,
     timeout: Option<Duration>,
+    lock_wait: Option<Duration>,
     locks: Vec<AttributeLock>,
     is_transactional: bool,
     load_attribute_maps: Vec<AttributeMapLoad>,
@@ -137,6 +144,16 @@ impl<Input, Output> RpcDefinition<Input, Output> {
     /// Sets the maximum duration of one RPC handler attempt.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
+        self
+    }
+
+    /// Bounds the wait for all locks before the call returns [`crate::SdkError::RpcLockConflict`].
+    /// Omit it to wait for half the handler timeout, or pass [`Duration::ZERO`] to fail immediately
+    /// on contention. Waiting counts toward the caller deadline and preserves the handler timeout.
+    /// Invocation requires a whole number of milliseconds representable by a `u32`.
+    /// Since 1.45.9.
+    pub fn lock_wait(mut self, wait: Duration) -> Self {
+        self.lock_wait = Some(wait);
         self
     }
 
@@ -196,6 +213,7 @@ impl<Input, Output> From<Rpc<Input, Output>> for RpcDefinition<Input, Output> {
         Self {
             rpc,
             timeout: None,
+            lock_wait: None,
             locks: Vec::new(),
             is_transactional: false,
             load_attribute_maps: Vec::new(),
@@ -366,6 +384,7 @@ pub(crate) struct ErasedRpcResult {
 pub(crate) struct RegisteredRpc {
     pub(crate) name: &'static str,
     pub(crate) timeout: Option<Duration>,
+    pub(crate) lock_wait: Option<Duration>,
     pub(crate) locks: Vec<AttributeLock>,
     pub(crate) is_transactional: bool,
     pub(crate) load_attribute_maps: Vec<AttributeMapLoad>,
@@ -552,6 +571,7 @@ fn registered_rpc<Input, Output>(
     RegisteredRpc {
         name: definition.rpc.name,
         timeout: definition.timeout,
+        lock_wait: definition.lock_wait,
         locks: definition.locks,
         is_transactional: definition.is_transactional,
         load_attribute_maps: definition.load_attribute_maps,

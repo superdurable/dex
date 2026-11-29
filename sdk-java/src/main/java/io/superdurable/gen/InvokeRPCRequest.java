@@ -514,6 +514,33 @@ private static final long serialVersionUID = 0L;
     return loadChannelMapInstances_.getByteString(index);
   }
 
+  public static final int LOCK_WAIT_MILLIS_FIELD_NUMBER = 12;
+  private int lockWaitMillis_ = 0;
+  /**
+   * <pre>
+   * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+   * </pre>
+   *
+   * <code>optional uint32 lock_wait_millis = 12;</code>
+   * @return Whether the lockWaitMillis field is set.
+   */
+  @java.lang.Override
+  public boolean hasLockWaitMillis() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+   * </pre>
+   *
+   * <code>optional uint32 lock_wait_millis = 12;</code>
+   * @return The lockWaitMillis.
+   */
+  @java.lang.Override
+  public int getLockWaitMillis() {
+    return lockWaitMillis_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -560,6 +587,9 @@ private static final long serialVersionUID = 0L;
     }
     for (int i = 0; i < loadChannelMapInstances_.size(); i++) {
       com.google.protobuf.GeneratedMessage.writeString(output, 11, loadChannelMapInstances_.getRaw(i));
+    }
+    if (((bitField0_ & 0x00000002) != 0)) {
+      output.writeUInt32(12, lockWaitMillis_);
     }
     getUnknownFields().writeTo(output);
   }
@@ -621,6 +651,10 @@ private static final long serialVersionUID = 0L;
       size += dataSize;
       size += 1 * getLoadChannelMapInstancesList().size();
     }
+    if (((bitField0_ & 0x00000002) != 0)) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeUInt32Size(12, lockWaitMillis_);
+    }
     return size;
   }
   @java.lang.Override
@@ -670,6 +704,11 @@ private static final long serialVersionUID = 0L;
         .equals(other.getLoadChannelNamesList())) return false;
     if (!getLoadChannelMapInstancesList()
         .equals(other.getLoadChannelMapInstancesList())) return false;
+    if (hasLockWaitMillis() != other.hasLockWaitMillis()) return false;
+    if (hasLockWaitMillis()) {
+      if (getLockWaitMillis()
+          != other.getLockWaitMillis()) return false;
+    }
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -713,6 +752,10 @@ private static final long serialVersionUID = 0L;
     if (getLoadChannelMapInstancesCount() > 0) {
       hash = (37 * hash) + LOAD_CHANNEL_MAP_INSTANCES_FIELD_NUMBER;
       hash = (53 * hash) + getLoadChannelMapInstancesList().hashCode();
+    }
+    if (hasLockWaitMillis()) {
+      hash = (37 * hash) + LOCK_WAIT_MILLIS_FIELD_NUMBER;
+      hash = (53 * hash) + getLockWaitMillis();
     }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
@@ -870,6 +913,7 @@ private static final long serialVersionUID = 0L;
           com.google.protobuf.LazyStringArrayList.emptyList();
       loadChannelMapInstances_ =
           com.google.protobuf.LazyStringArrayList.emptyList();
+      lockWaitMillis_ = 0;
       return this;
     }
 
@@ -943,6 +987,10 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000400) != 0)) {
         loadChannelMapInstances_.makeImmutable();
         result.loadChannelMapInstances_ = loadChannelMapInstances_;
+      }
+      if (((from_bitField0_ & 0x00000800) != 0)) {
+        result.lockWaitMillis_ = lockWaitMillis_;
+        to_bitField0_ |= 0x00000002;
       }
       result.bitField0_ |= to_bitField0_;
     }
@@ -1028,6 +1076,9 @@ private static final long serialVersionUID = 0L;
         }
         onChanged();
       }
+      if (other.hasLockWaitMillis()) {
+        setLockWaitMillis(other.getLockWaitMillis());
+      }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
       return this;
@@ -1111,6 +1162,11 @@ private static final long serialVersionUID = 0L;
               loadChannelMapInstances_.add(input.readStringRequireUtf8());
               break;
             } // case 90
+            case 96: {
+              lockWaitMillis_ = input.readUInt32();
+              bitField0_ |= 0x00000800;
+              break;
+            } // case 96
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2277,6 +2333,62 @@ private static final long serialVersionUID = 0L;
       ensureLoadChannelMapInstancesIsMutable();
       loadChannelMapInstances_.add(value);
       bitField0_ |= 0x00000400;
+      onChanged();
+      return this;
+    }
+
+    private int lockWaitMillis_ ;
+    /**
+     * <pre>
+     * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+     * </pre>
+     *
+     * <code>optional uint32 lock_wait_millis = 12;</code>
+     * @return Whether the lockWaitMillis field is set.
+     */
+    @java.lang.Override
+    public boolean hasLockWaitMillis() {
+      return ((bitField0_ & 0x00000800) != 0);
+    }
+    /**
+     * <pre>
+     * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+     * </pre>
+     *
+     * <code>optional uint32 lock_wait_millis = 12;</code>
+     * @return The lockWaitMillis.
+     */
+    @java.lang.Override
+    public int getLockWaitMillis() {
+      return lockWaitMillis_;
+    }
+    /**
+     * <pre>
+     * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+     * </pre>
+     *
+     * <code>optional uint32 lock_wait_millis = 12;</code>
+     * @param value The lockWaitMillis to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLockWaitMillis(int value) {
+
+      lockWaitMillis_ = value;
+      bitField0_ |= 0x00000800;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+     * </pre>
+     *
+     * <code>optional uint32 lock_wait_millis = 12;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLockWaitMillis() {
+      bitField0_ = (bitField0_ & ~0x00000800);
+      lockWaitMillis_ = 0;
       onChanged();
       return this;
     }

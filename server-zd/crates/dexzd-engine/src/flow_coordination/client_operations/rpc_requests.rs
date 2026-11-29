@@ -28,6 +28,7 @@ pub(crate) struct RpcRequestTable {
     requests: Mutex<BTreeMap<RpcRequestKey, PendingRpcRequest>>,
     maximum_requests: usize,
     tasks: TaskTracker,
+    pub(crate) draining: CancellationToken,
     pub(crate) stopped: CancellationToken,
 }
 
@@ -48,6 +49,7 @@ impl RpcRequestTable {
             requests: Mutex::new(BTreeMap::new()),
             maximum_requests,
             tasks: TaskTracker::new(),
+            draining: CancellationToken::new(),
             stopped: CancellationToken::new(),
         }
     }
@@ -105,6 +107,7 @@ impl RpcRequestTable {
             .lock()
             .expect("RPC request table lock is not poisoned");
         self.tasks.close();
+        self.draining.cancel();
     }
 
     pub(crate) fn stop(&self) {

@@ -597,6 +597,11 @@ type RPCOptions struct {
 	Action ActionDef
 	// Timeout limits the RPC handler; zero uses the server default.
 	Timeout time.Duration
+	// LockWait bounds how long the call may wait for all its locks before returning RPCLockConflictError.
+	// Nil uses half the handler timeout. Zero requests an immediate conflict. Waiting uses the
+	// caller's deadline and leaves the handler its full timeout. Use a whole number of milliseconds
+	// from 0 through 4294967295. Since 1.45.17.
+	LockWait *time.Duration
 	// LockAttributes are acquired atomically for the RPC invocation.
 	LockAttributes []AttributeLock
 	// IsTransactional requests transactional reads and writes without requiring Attribute locks.

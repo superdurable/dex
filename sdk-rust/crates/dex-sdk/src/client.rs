@@ -1119,6 +1119,7 @@ impl Client {
             rpc_name: rpc_name.to_string(),
             input: Some(value_mapper::encode(input)?),
             timeout_seconds: optional_seconds(rpc.timeout)?,
+            lock_wait_millis: rpc.lock_wait.map(rpc_lock_wait_millis).transpose()?,
             lock_attribute_keys: lock_attribute_keys.into_iter().collect(),
             request_id: invoke_options
                 .request_id
@@ -1653,6 +1654,14 @@ fn require_rpc_invoke_definition(
             ),
         })?;
     Ok(())
+}
+
+fn rpc_lock_wait_millis(wait: Duration) -> SdkResult<u32> {
+    if !wait.subsec_nanos().is_multiple_of(1_000_000) {
+        return Err(invalid("RPC lock wait must use whole milliseconds"));
+    }
+    u32::try_from(wait.as_millis())
+        .map_err(|_| invalid("RPC lock wait exceeds uint32 milliseconds"))
 }
 
 fn optional_seconds(duration: Option<Duration>) -> SdkResult<i32> {
