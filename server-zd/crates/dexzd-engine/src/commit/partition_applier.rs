@@ -36,8 +36,8 @@ use tokio_util::sync::CancellationToken;
 use crate::blocking_work::{BlockingWorkFailure, BlockingWorkPlacement};
 use crate::command_applier::CommandApplier;
 use crate::commit::commit_state::{
-    CommitState, LEASE_VALIDITY_EXPIRED_DETAIL, NodeStopReason, PendingCommand, PendingCommit,
-    lease_validity_expired_error, partition_stopped_error,
+    CommitState, NodeStopReason, PendingCommand, PendingCommit, StoreWriteAdmission,
+    lease_validity_expired_stop_reason, partition_stopped_error,
 };
 use crate::commit::extension_record::{
     AppliedExtensionRecord, ExtensionFrameApplier, FrameRecordHandling,
@@ -87,6 +87,7 @@ pub(crate) struct FrameApplier {
     pub(crate) records: FrameRecordHandling,
     pub(crate) hasher: PartitionHasher,
     pub(crate) state: Arc<CommitState>,
+    pub(crate) serving_epoch: u64,
     pub(crate) is_checking_replay: bool,
     pub(crate) blocking_work: BlockingWorkPlacement,
     flow_replay_diagnostics: FlowReplayDiagnostics,
@@ -96,11 +97,13 @@ pub(crate) struct FrameApplier {
 pub(crate) struct FrameApplierParts {
     pub(crate) metrics: Arc<NodeMetrics>,
     pub(crate) store: Arc<EngineLocalStore>,
-    /// The applier and sink of the node's record kind; serving extension nodes add their epoch.
+    /// The applier and sink of the node's record kind.
     pub(crate) records: FrameRecordHandling,
     pub(crate) hasher: PartitionHasher,
     /// Halted partitions and the write fence; once stopped, no frame or position is written.
     pub(crate) state: Arc<CommitState>,
+    /// Frames of older epochs are replayed; a hot standby passes `u64::MAX`.
+    pub(crate) serving_epoch: u64,
     pub(crate) is_checking_replay: bool,
     pub(crate) blocking_work: BlockingWorkPlacement,
     pub(crate) flow_replay_diagnostics: FlowReplayDiagnostics,
@@ -115,6 +118,7 @@ impl FrameApplier {
             records,
             hasher,
             state,
+            serving_epoch,
             is_checking_replay,
             blocking_work,
             flow_replay_diagnostics,
@@ -126,6 +130,7 @@ impl FrameApplier {
             records,
             hasher,
             state,
+            serving_epoch,
             is_checking_replay,
             blocking_work,
             flow_replay_diagnostics,
@@ -504,6 +509,12 @@ struct AppliedCommand {
     pending: Option<PendingCommand>,
 }
 
+/// A written frame that keeps its store write admission until it is published.
+struct WrittenFrame<'a> {
+    applied: AppliedFrame<'a>,
+    admission: StoreWriteAdmission<'a>,
+}
+
 /// A written frame's applied records and the sink they publish to.
 enum AppliedFrame<'a> {
     FlowCommands {
@@ -529,7 +540,11 @@ impl FrameApplier {
             return;
         }
         match self.try_apply_frame(&frame) {
-            Ok(Some(applied)) => self.publish(&frame, applied),
+            Ok(Some(written)) => {
+                if let Err(reason) = self.publish(&frame, written) {
+                    self.state.stop(reason);
+                }
+            }
             Ok(None) => {}
             Err(FrameFailure::Halt(detail)) => {
                 tracing::error!(partition = partition.0, seq = frame.position.seq, detail = %detail, "partition stopped applying commands");
@@ -546,7 +561,7 @@ impl FrameApplier {
     fn try_apply_frame(
         &self,
         frame: &PartitionFrame,
-    ) -> Result<Option<AppliedFrame<'_>>, FrameFailure> {
+    ) -> Result<Option<WrittenFrame<'_>>, FrameFailure> {
         let store: &EngineLocalStore = &self.store;
         let meta = store
             .partition_meta(frame.partition)
@@ -621,7 +636,7 @@ impl FrameApplier {
             })
             .map_err(|error| FrameFailure::StoreFailed(error.to_string()))?;
         // Recovery replays a frame skipped after the stop.
-        let Some(_store_write) = self.state.begin_store_write() else {
+        let Some(admission) = self.state.begin_store_write() else {
             return Ok(None);
         };
         store
@@ -638,7 +653,7 @@ impl FrameApplier {
                 ExtensionFrameApplier::take_waiters(&self.state, records);
             }
         }
-        Ok(Some(applied))
+        Ok(Some(WrittenFrame { applied, admission }))
     }
 
     /// Applies the frame's Flow commands in order, staging each command's writes in `reader`.
@@ -796,15 +811,38 @@ impl FrameApplier {
         Ok(outcome)
     }
 
-    fn publish(&self, frame: &PartitionFrame, applied: AppliedFrame<'_>) {
+    /// Publishes a written frame under its admission, then releases the admission.
+    ///
+    /// Returns the reason to stop the node with when its tickets could not be acknowledged.
+    fn publish(
+        &self,
+        frame: &PartitionFrame,
+        written: WrittenFrame<'_>,
+    ) -> Result<(), NodeStopReason> {
+        let WrittenFrame { applied, admission } = written;
+        let is_replayed = frame.epoch < self.serving_epoch;
+        // Without a valid lease, live frames reach no sink; the next serving start recovers them.
+        let is_published = is_replayed || admission.is_live_publication_allowed();
         match applied {
             AppliedFrame::FlowCommands {
                 commands,
                 committed_commands,
-            } => self.publish_flow_commands(frame, commands, committed_commands),
+            } => self.publish_flow_commands(
+                frame,
+                commands,
+                committed_commands,
+                is_published,
+                &admission,
+            )?,
             AppliedFrame::ExtensionRecords { records, extension } => {
-                extension.publish(&self.state, frame, records);
+                extension.publish(frame, records, is_replayed, is_published, &admission)?;
             }
+        }
+        // A sink that missed a live frame must not keep serving, even when nobody waited for it.
+        if is_published {
+            Ok(())
+        } else {
+            Err(lease_validity_expired_stop_reason())
         }
     }
 
@@ -813,7 +851,9 @@ impl FrameApplier {
         frame: &PartitionFrame,
         applied: Vec<AppliedCommand>,
         committed_commands: &dyn CommittedCommandSink,
-    ) {
+        is_published: bool,
+        admission: &StoreWriteAdmission<'_>,
+    ) -> Result<(), NodeStopReason> {
         // The sink sees the whole frame before any proposer, so reads after a commit observe it.
         let mut resolved = Vec::new();
         for AppliedCommand {
@@ -833,31 +873,18 @@ impl FrameApplier {
             if let Some(pending) = pending {
                 resolved.push((pending, committed.clone()));
             }
-            committed_commands.apply_committed(CommittedFlowCommand {
-                command,
-                context,
-                committed,
-            });
-        }
-        committed_commands.finish_frame(frame.partition, &frame.position);
-        if resolved.is_empty() {
-            return;
-        }
-        // Durable either way, but an acknowledgement must not outlive the lease.
-        if !self.state.is_lease_valid_now() {
-            for (pending, _) in resolved {
-                pending
-                    .responder
-                    .resolve(Err(lease_validity_expired_error()));
+            if is_published {
+                committed_commands.apply_committed(CommittedFlowCommand {
+                    command,
+                    context,
+                    committed,
+                });
             }
-            self.state.stop(NodeStopReason::LeaseLost {
-                detail: LEASE_VALIDITY_EXPIRED_DETAIL.to_owned(),
-            });
-            return;
         }
-        for (pending, committed) in resolved {
-            pending.responder.resolve(Ok(committed));
+        if is_published {
+            committed_commands.finish_frame(frame.partition, &frame.position);
         }
+        admission.acknowledge(resolved)
     }
 
     fn reject_frame(&self, frame: &PartitionFrame, detail: Option<&str>) {

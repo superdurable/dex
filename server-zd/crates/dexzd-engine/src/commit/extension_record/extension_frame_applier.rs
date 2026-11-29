@@ -16,8 +16,7 @@ use prost::Message;
 use uuid::Uuid;
 
 use crate::commit::commit_state::{
-    CommitState, LEASE_VALIDITY_EXPIRED_DETAIL, NodeStopReason, PendingCommand,
-    lease_validity_expired_error,
+    CommitState, NodeStopReason, PendingCommand, StoreWriteAdmission,
 };
 use crate::commit::extension_record::{
     ExtensionApplied, ExtensionCommitTicketSender, ExtensionCommitted, ExtensionRecordApplier,
@@ -30,8 +29,6 @@ use crate::commit::staged_state_reader::StagedStateReader;
 pub(crate) struct ExtensionFrameApplier {
     applier: Arc<dyn ExtensionRecordApplier>,
     sink: Arc<dyn ExtensionRecordSink>,
-    /// Frames of older epochs are replayed; a hot standby passes `u64::MAX`.
-    serving_epoch: u64,
 }
 
 /// An applied extension record whose writes are staged in its frame's batch.
@@ -45,13 +42,8 @@ impl ExtensionFrameApplier {
     pub(crate) fn new(
         applier: Arc<dyn ExtensionRecordApplier>,
         sink: Arc<dyn ExtensionRecordSink>,
-        serving_epoch: u64,
     ) -> Self {
-        Self {
-            applier,
-            sink,
-            serving_epoch,
-        }
+        Self { applier, sink }
     }
 
     /// Applies the frame's records in order, staging each record's writes in `reader`.
@@ -97,13 +89,18 @@ impl ExtensionFrameApplier {
         }
     }
 
-    /// Publishes a written frame to the sink, then resolves its waiting tickets with their outcomes.
+    /// Publishes a written frame to the sink when `is_published`, then resolves its waiting tickets
+    /// with their outcomes.
+    ///
+    /// Returns the reason to stop the node with when the tickets could not be acknowledged.
     pub(crate) fn publish(
         &self,
-        state: &CommitState,
         frame: &PartitionFrame,
         records: Vec<AppliedExtensionRecord>,
-    ) {
+        is_replayed: bool,
+        is_published: bool,
+        admission: &StoreWriteAdmission<'_>,
+    ) -> Result<(), NodeStopReason> {
         let mut published = Vec::with_capacity(records.len());
         let mut waiters = Vec::with_capacity(records.len());
         for AppliedExtensionRecord {
@@ -120,36 +117,25 @@ impl ExtensionFrameApplier {
             waiters.push(pending);
         }
         // The sink sees the whole frame before any submitter, so reads after a commit observe it.
-        self.sink.publish_frame(
-            frame.partition,
-            &frame.position,
-            frame.epoch < self.serving_epoch,
-            &published,
-        );
-        if waiters.iter().all(Option::is_none) {
-            return;
+        if is_published {
+            self.sink
+                .publish_frame(frame.partition, &frame.position, is_replayed, &published);
         }
-        // Durable either way, but an acknowledgement must not outlive the lease.
-        if !state.is_lease_valid_now() {
-            for pending in waiters.into_iter().flatten() {
-                pending
-                    .responder
-                    .resolve(Err(lease_validity_expired_error()));
-            }
-            state.stop(NodeStopReason::LeaseLost {
-                detail: LEASE_VALIDITY_EXPIRED_DETAIL.to_owned(),
-            });
-            return;
-        }
-        for (record, pending) in published.into_iter().zip(waiters) {
-            if let Some(pending) = pending {
-                pending.responder.resolve(Ok(ExtensionCommitted {
-                    position: frame.position.clone(),
-                    stamp: record.stamp,
-                    outcome: record.outcome,
-                }));
-            }
-        }
+        let acknowledgements = published
+            .into_iter()
+            .zip(waiters)
+            .filter_map(|(record, pending)| {
+                pending.map(|pending| {
+                    let committed = ExtensionCommitted {
+                        position: frame.position.clone(),
+                        stamp: record.stamp,
+                        outcome: record.outcome,
+                    };
+                    (pending, committed)
+                })
+            })
+            .collect();
+        admission.acknowledge(acknowledgements)
     }
 
     fn apply_catching_panics(
@@ -207,4 +193,135 @@ fn decode_extension_record(
         routing_hash,
     };
     Ok((stamp, extension_record.payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use dexzd_keyspace::TenantId;
+    use dexzd_protocol::dexzd::v1::{ExtensionRecord, FlowCommand};
+
+    use super::*;
+
+    const EPOCH: u64 = 3;
+
+    fn hasher() -> PartitionHasher {
+        PartitionHasher::new(b"extension-decode", 4)
+            .expect("the key has 16 bytes and the partition count is a power of two")
+    }
+
+    fn routed_partition(hasher: &PartitionHasher, routing_key: &str) -> PartitionId {
+        hasher.partition_of(hasher.flow_hash(TenantId::DEFAULT, routing_key))
+    }
+
+    fn next_partition(hasher: &PartitionHasher, partition: PartitionId) -> PartitionId {
+        let next = (u32::from(partition.0) + 1) % hasher.partition_count();
+        PartitionId(u16::try_from(next).expect("test partitions fit in u16"))
+    }
+
+    fn encoded_extension_record(
+        hasher: &PartitionHasher,
+        envelope_partition: PartitionId,
+        routing_key: &str,
+        command_id: Vec<u8>,
+    ) -> Bytes {
+        let record = LogRecord {
+            partition: u32::from(envelope_partition.0),
+            body: Some(log_record::Body::ExtensionRecord(ExtensionRecord {
+                epoch: EPOCH,
+                command_id,
+                proposed_at_micros: 11,
+                routing_hash: hasher.flow_hash(TenantId::DEFAULT, routing_key).0,
+                payload: Bytes::from_static(b"payload"),
+            })),
+        };
+        Bytes::from(record.encode_to_vec())
+    }
+
+    fn encoded_log_record(body: Option<log_record::Body>) -> Bytes {
+        Bytes::from(LogRecord { partition: 0, body }.encode_to_vec())
+    }
+
+    #[test]
+    fn decodes_a_record_of_its_own_partition() {
+        let hasher = hasher();
+        let partition = routed_partition(&hasher, "own");
+        let command_id = Uuid::now_v7();
+        let bytes =
+            encoded_extension_record(&hasher, partition, "own", command_id.as_bytes().to_vec());
+        let (stamp, payload) =
+            decode_extension_record(&hasher, partition, &bytes).expect("the record decodes");
+        assert_eq!(
+            stamp,
+            ExtensionStamp {
+                epoch: EPOCH,
+                command_id,
+                proposed_at_micros: 11,
+                routing_hash: hasher.flow_hash(TenantId::DEFAULT, "own"),
+            }
+        );
+        assert_eq!(payload, Bytes::from_static(b"payload"));
+    }
+
+    #[test]
+    fn rejects_a_record_whose_envelope_names_another_partition() {
+        let hasher = hasher();
+        let partition = routed_partition(&hasher, "envelope");
+        let bytes = encoded_extension_record(
+            &hasher,
+            next_partition(&hasher, partition),
+            "envelope",
+            Uuid::now_v7().as_bytes().to_vec(),
+        );
+        let error = decode_extension_record(&hasher, partition, &bytes)
+            .expect_err("the envelope partition differs from the frame");
+        assert!(error.contains("is in the frame of partition"), "{error}");
+    }
+
+    #[test]
+    fn rejects_a_record_whose_routing_hash_selects_another_partition() {
+        let hasher = hasher();
+        let frame_partition = next_partition(&hasher, routed_partition(&hasher, "routed"));
+        let bytes = encoded_extension_record(
+            &hasher,
+            frame_partition,
+            "routed",
+            Uuid::now_v7().as_bytes().to_vec(),
+        );
+        let error = decode_extension_record(&hasher, frame_partition, &bytes)
+            .expect_err("the routing hash selects another partition");
+        assert!(error.contains("is in the frame of partition"), "{error}");
+    }
+
+    #[test]
+    fn rejects_a_flow_command() {
+        let bytes = encoded_log_record(Some(log_record::Body::Flow(FlowCommand::default())));
+        let error = decode_extension_record(&hasher(), PartitionId(0), &bytes)
+            .expect_err("a Flow command is not an extension record");
+        assert!(error.contains("read a Flow command"), "{error}");
+    }
+
+    #[test]
+    fn rejects_a_record_without_a_body() {
+        let error = decode_extension_record(&hasher(), PartitionId(0), &encoded_log_record(None))
+            .expect_err("a record needs a body");
+        assert!(error.contains("has no command"), "{error}");
+    }
+
+    #[test]
+    fn rejects_a_command_id_that_is_not_sixteen_bytes() {
+        let hasher = hasher();
+        let partition = routed_partition(&hasher, "short-id");
+        let bytes = encoded_extension_record(&hasher, partition, "short-id", vec![1, 2, 3]);
+        let error = decode_extension_record(&hasher, partition, &bytes)
+            .expect_err("the command ID has three bytes");
+        assert!(error.contains("invalid command ID"), "{error}");
+    }
+
+    #[test]
+    fn rejects_undecodable_bytes() {
+        let bytes = Bytes::from_static(&[0xff, 0xff, 0xff]);
+        let error = decode_extension_record(&hasher(), PartitionId(0), &bytes)
+            .expect_err("the bytes are no log record");
+        assert!(error.contains("undecodable log record"), "{error}");
+    }
 }

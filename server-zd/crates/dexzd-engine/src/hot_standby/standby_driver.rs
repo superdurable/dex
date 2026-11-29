@@ -267,6 +267,8 @@ impl StandbyDriver {
             records,
             hasher: metadata.cluster.partition_hasher.clone(),
             state: write_fence.clone(),
+            // Every followed frame is replayed; a standby publishes nothing live.
+            serving_epoch: u64::MAX,
             is_checking_replay: config.commit.debug_replay_checks,
             blocking_work: config.blocking_work,
             flow_replay_diagnostics,

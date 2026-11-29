@@ -15,8 +15,8 @@ use dexzd_cluster_metadata::LeaseValidityDeadline;
 use dexzd_keyspace::PartitionId;
 use tokio::sync::{OwnedSemaphorePermit, watch};
 
-use crate::commit::extension_record::ExtensionCommitTicketSender;
-use crate::flow_coordination::{CommitError, CommitTicketSender};
+use crate::commit::extension_record::{ExtensionCommitTicketSender, ExtensionCommitted};
+use crate::flow_coordination::{CommitError, CommitTicketSender, CommittedCommand};
 
 /// Why a node stopped serving.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,7 +145,7 @@ impl CommitState {
 
     /// Stops the node once; later reasons are ignored. Fails every pending command.
     ///
-    /// Waits for in-progress applier writes, so never call it while holding [`Self::begin_store_write`].
+    /// Waits for in-progress applier writes and their publication, so never call it while holding [`Self::begin_store_write`].
     pub(crate) fn stop(&self, reason: NodeStopReason) {
         let is_first_stop = {
             let _store_writes = self
@@ -183,7 +183,7 @@ impl CommitState {
     /// Admits one applier write to the local store, or returns `None` once the node stopped.
     ///
     /// A failed ticket must never be followed by a write, so `stop` waits for admitted writes.
-    pub(crate) fn begin_store_write(&self) -> Option<RwLockReadGuard<'_, ()>> {
+    pub(crate) fn begin_store_write(&self) -> Option<StoreWriteAdmission<'_>> {
         let store_write = self
             .store_writes
             .read()
@@ -193,7 +193,10 @@ impl CommitState {
         if !is_admitted {
             self.refused_store_writes.fetch_add(1, Ordering::SeqCst);
         }
-        is_admitted.then_some(store_write)
+        is_admitted.then_some(StoreWriteAdmission {
+            state: self,
+            _store_write: store_write,
+        })
     }
 
     /// Returns how many store writes [`Self::begin_store_write`] refused after the stop.
@@ -347,6 +350,81 @@ impl CommitState {
         self.pending
             .lock()
             .expect("pending command lock is not poisoned")
+    }
+}
+
+/// An applier's admitted store write; [`CommitState::stop`] waits until every admission ends.
+///
+/// A frame keeps its admission until it is published, so a stopped node never publishes it.
+pub(crate) struct StoreWriteAdmission<'a> {
+    state: &'a CommitState,
+    _store_write: RwLockReadGuard<'a, ()>,
+}
+
+impl StoreWriteAdmission<'_> {
+    /// Returns whether a written frame may reach live sinks and submitters now.
+    ///
+    /// The admission keeps the node from stopping, so only a lost or expired lease ends it.
+    pub(crate) fn is_live_publication_allowed(&self) -> bool {
+        self.state.is_lease_valid_now()
+    }
+
+    /// Resolves the taken tickets of a written frame with their committed records.
+    ///
+    /// Returns `Ok` after resolving every ticket while the lease is valid. Otherwise fails every
+    /// ticket and returns the reason to stop the node with once this admission ends.
+    pub(crate) fn acknowledge<Responder: CommitTicketResponder>(
+        &self,
+        acknowledgements: Vec<(PendingCommand<Responder>, Responder::Committed)>,
+    ) -> Result<(), NodeStopReason> {
+        if acknowledgements.is_empty() {
+            return Ok(());
+        }
+        // Durable either way, but an acknowledgement must not outlive the lease.
+        if !self.is_live_publication_allowed() {
+            for (pending, _) in acknowledgements {
+                pending
+                    .responder
+                    .resolve(Err(lease_validity_expired_error()));
+            }
+            return Err(lease_validity_expired_stop_reason());
+        }
+        for (pending, committed) in acknowledgements {
+            pending.responder.resolve(Ok(committed));
+        }
+        Ok(())
+    }
+}
+
+/// The commit pipeline's side of a submitter's ticket.
+pub(crate) trait CommitTicketResponder {
+    /// What the ticket resolves with once its record is committed and applied.
+    type Committed;
+
+    /// Resolves the ticket; a ticket whose waiter is gone is resolved silently.
+    fn resolve(self, result: Result<Self::Committed, CommitError>);
+}
+
+impl CommitTicketResponder for CommitTicketSender {
+    type Committed = CommittedCommand;
+
+    fn resolve(self, result: Result<CommittedCommand, CommitError>) {
+        CommitTicketSender::resolve(self, result);
+    }
+}
+
+impl CommitTicketResponder for ExtensionCommitTicketSender {
+    type Committed = ExtensionCommitted;
+
+    fn resolve(self, result: Result<ExtensionCommitted, CommitError>) {
+        ExtensionCommitTicketSender::resolve(self, result);
+    }
+}
+
+/// The reason a node stops with when it finds its lease no longer valid.
+pub(crate) fn lease_validity_expired_stop_reason() -> NodeStopReason {
+    NodeStopReason::LeaseLost {
+        detail: LEASE_VALIDITY_EXPIRED_DETAIL.to_owned(),
     }
 }
 

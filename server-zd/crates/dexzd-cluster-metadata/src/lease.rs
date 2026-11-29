@@ -148,9 +148,7 @@ impl LeaseHandle {
             node_id: self.node_id.clone(),
             detail: error.to_string(),
         })?;
-        drop(owner.status.send_replace(LeaseStatus::Lost(
-            "lease released during shutdown".to_owned(),
-        )));
+        owner.publish_lost("lease released during shutdown".to_owned());
         owner
             .release()
             .await
@@ -611,10 +609,7 @@ impl LeaseOwner {
                 result = self.renew_before_deadline() => result,
             };
             if let Err(error) = renewal_result {
-                drop(
-                    self.status
-                        .send_replace(LeaseStatus::Lost(error.to_string())),
-                );
+                self.publish_lost(error.to_string());
                 return self;
             }
         }
@@ -635,6 +630,13 @@ impl LeaseOwner {
         self.lease.epoch = epoch;
         self.renew_before_deadline().await?;
         Ok(epoch)
+    }
+
+    /// Publishes `Lost` after revoking the validity deadline, so no reader trusts the lease once a
+    /// subscriber can observe its loss.
+    fn publish_lost(&self, detail: String) {
+        self.validity_deadline.revoke();
+        drop(self.status.send_replace(LeaseStatus::Lost(detail)));
     }
 
     /// Writes an expired copy of the lease and disarms the validity deadline once that is confirmed.

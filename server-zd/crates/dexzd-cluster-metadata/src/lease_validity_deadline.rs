@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,8 @@ struct DeadlineCell {
     origin: OnceLock<Instant>,
     /// Nanoseconds after `origin`, plus one; [`DISARMED`] when no lease is held.
     offset_nanos: AtomicU64,
+    /// Set once the lease is lost before its deadline; the next arming clears it.
+    is_revoked: AtomicBool,
 }
 
 impl LeaseValidityDeadline {
@@ -36,6 +38,7 @@ impl LeaseValidityDeadline {
             cell: Arc::new(DeadlineCell {
                 origin: OnceLock::new(),
                 offset_nanos: AtomicU64::new(DISARMED),
+                is_revoked: AtomicBool::new(false),
             }),
         }
     }
@@ -53,11 +56,19 @@ impl LeaseValidityDeadline {
         self.cell
             .offset_nanos
             .store(offset_nanos + 1, Ordering::Release);
+        self.cell.is_revoked.store(false, Ordering::Release);
     }
 
-    /// Records a released lease. A lost lease stays armed, since serving may last until its deadline.
+    /// Records a released lease. A lost lease stays armed, so watchdogs still see its deadline;
+    /// [`Self::revoke`] ends its validity.
     pub fn disarm(&self) {
         self.cell.offset_nanos.store(DISARMED, Ordering::Release);
+    }
+
+    /// Records a lost lease: [`Self::is_valid_at`] returns `false` from now on, while
+    /// [`Self::armed_deadline`] keeps the deadline until the next arming or disarming.
+    pub fn revoke(&self) {
+        self.cell.is_revoked.store(true, Ordering::Release);
     }
 
     /// Returns the armed deadline, or `None` when no lease is held.
@@ -75,11 +86,12 @@ impl LeaseValidityDeadline {
         }
     }
 
-    /// Returns whether a lease is held and `now` is before its deadline.
+    /// Returns whether a lease is held, was not revoked, and `now` is before its deadline.
     ///
     /// On a paused Tokio clock, pass `tokio::time::Instant::now().into_std()`.
     pub fn is_valid_at(&self, now: Instant) -> bool {
-        self.armed_deadline().is_some_and(|deadline| now < deadline)
+        !self.cell.is_revoked.load(Ordering::Acquire)
+            && self.armed_deadline().is_some_and(|deadline| now < deadline)
     }
 }
 

@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use dexzd_apply::{FlowStateReader, StateWrite};
-use dexzd_cluster_metadata::EmbeddingApplication;
+use dexzd_cluster_metadata::{EmbeddingApplication, LeaseValidityDeadline};
 use dexzd_engine::{
     CommandCommitter, CommitUrgency, CommittedRecordHandling, CommittedRecordSink,
     EngineCommandAndEffectHooks, EngineLocalStore, EngineNode, EngineNodeConfig,
@@ -32,7 +32,7 @@ use futures::future::BoxFuture;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::harness::TestCluster;
+use crate::harness::{ApplyGate, TestCluster};
 
 /// The first key tag reserved for embedding applications.
 const APPLICATION_KEY_TAG: u8 = 0x80;
@@ -51,6 +51,12 @@ pub(crate) enum FakeOperation {
     Halt,
     /// Writes a different value on every apply.
     Nondeterministic,
+    /// Panics in apply.
+    Panic,
+    /// Increments the counter after waiting at the applier's gate.
+    GatedIncrement,
+    /// Increments the counter; the sink waits at its gate before it records the record.
+    IncrementWithGatedSink,
 }
 
 impl FakeOperation {
@@ -60,6 +66,9 @@ impl FakeOperation {
             Self::IncrementAndFollowUp => 1,
             Self::Halt => 2,
             Self::Nondeterministic => 3,
+            Self::Panic => 4,
+            Self::GatedIncrement => 5,
+            Self::IncrementWithGatedSink => 6,
         }
     }
 
@@ -69,6 +78,9 @@ impl FakeOperation {
             1 => Self::IncrementAndFollowUp,
             2 => Self::Halt,
             3 => Self::Nondeterministic,
+            4 => Self::Panic,
+            5 => Self::GatedIncrement,
+            6 => Self::IncrementWithGatedSink,
             _ => panic!("the fake application wrote operation {byte}"),
         }
     }
@@ -107,6 +119,8 @@ pub(crate) struct FakeExtensionApplier {
     nondeterministic_values: AtomicU64,
     /// The writer epoch of every record this applier applied, in apply order.
     pub(crate) applied_epochs: Mutex<Vec<u64>>,
+    /// Holds every [`FakeOperation::GatedIncrement`] until the test opens it.
+    pub(crate) gate: ApplyGate,
 }
 
 pub(crate) fn counter_key(routing_hash: FlowHash, name: &str) -> Vec<u8> {
@@ -133,10 +147,18 @@ impl ExtensionRecordApplier for FakeExtensionApplier {
             .lock()
             .expect("applied epochs lock")
             .push(stamp.epoch);
-        if operation == FakeOperation::Halt {
-            return Err(ExtensionApplyHalt {
-                detail: "the test asked apply to halt".to_owned(),
-            });
+        match operation {
+            FakeOperation::Halt => {
+                return Err(ExtensionApplyHalt {
+                    detail: "the test asked apply to halt".to_owned(),
+                });
+            }
+            FakeOperation::Panic => panic!("the test asked apply to panic"),
+            FakeOperation::GatedIncrement => self.gate.pass(),
+            FakeOperation::Increment
+            | FakeOperation::IncrementAndFollowUp
+            | FakeOperation::Nondeterministic
+            | FakeOperation::IncrementWithGatedSink => {}
         }
         let key = counter_key(stamp.routing_hash, &name);
         let current = state
@@ -198,6 +220,8 @@ pub(crate) struct RecordingExtensionSink {
     seen: Mutex<Vec<SeenRecord>>,
     follow_up_tasks: Mutex<Vec<JoinHandle<()>>>,
     pub(crate) follow_up_counters: Arc<Mutex<Vec<u64>>>,
+    /// Holds every [`FakeOperation::IncrementWithGatedSink`] record until the test opens it.
+    pub(crate) gate: ApplyGate,
 }
 
 impl ExtensionRecordSink for RecordingExtensionSink {
@@ -213,6 +237,9 @@ impl ExtensionRecordSink for RecordingExtensionSink {
                 .outcome
                 .downcast_ref::<FakeOutcome>()
                 .expect("the fake applier returns fake outcomes");
+            if outcome.operation == FakeOperation::IncrementWithGatedSink {
+                self.gate.pass();
+            }
             outcome.is_seen_by_sink.store(true, Ordering::SeqCst);
             self.seen.lock().expect("seen lock").push(SeenRecord {
                 command_id: record.stamp.command_id,
@@ -314,7 +341,7 @@ pub(crate) struct FakeApplicationNode {
     pub(crate) sink: Arc<RecordingExtensionSink>,
     pub(crate) hasher: PartitionHasher,
     /// The deadline the node's lease arms; a test moves it to stand in for a late lease timer.
-    pub(crate) lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline,
+    pub(crate) lease_validity_deadline: LeaseValidityDeadline,
 }
 
 /// The sink and hasher the hooks factory creates.
@@ -336,7 +363,7 @@ fn fake_application_parts(
         clock: cluster.clock.clone(),
         applier: CommittedRecordHandling::ExtensionRecord(applier.clone()),
         id_source: Arc::new(SystemEngineIdSource),
-        lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline::disarmed(),
+        lease_validity_deadline: LeaseValidityDeadline::disarmed(),
     };
     let parts: FactoryParts = Arc::default();
     let factory_parts = parts.clone();
@@ -348,6 +375,7 @@ fn fake_application_parts(
             seen: Mutex::default(),
             follow_up_tasks: Mutex::default(),
             follow_up_counters: Arc::default(),
+            gate: ApplyGate::default(),
         });
         *factory_parts.lock().expect("factory parts lock") =
             Some((sink.clone(), services.partition_hasher));
@@ -363,7 +391,7 @@ fn into_fake_application_node(
     node: EngineNode,
     applier: Arc<FakeExtensionApplier>,
     parts: &FactoryParts,
-    lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline,
+    lease_validity_deadline: LeaseValidityDeadline,
 ) -> FakeApplicationNode {
     let (sink, hasher) = parts
         .lock()

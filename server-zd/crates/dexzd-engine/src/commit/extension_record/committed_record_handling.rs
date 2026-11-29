@@ -61,7 +61,6 @@ impl CommittedRecordHandling {
     pub(crate) fn serving_frame_records(
         self,
         sink: CommittedRecordSink,
-        serving_epoch: u64,
     ) -> Option<FrameRecordHandling> {
         match (self, sink) {
             (Self::FlowCommand(applier), CommittedRecordSink::FlowCommand(committed_commands)) => {
@@ -70,11 +69,9 @@ impl CommittedRecordHandling {
                     committed_commands,
                 })
             }
-            (Self::ExtensionRecord(applier), CommittedRecordSink::ExtensionRecord(sink)) => {
-                Some(FrameRecordHandling::ExtensionRecord(
-                    ExtensionFrameApplier::new(applier, sink, serving_epoch),
-                ))
-            }
+            (Self::ExtensionRecord(applier), CommittedRecordSink::ExtensionRecord(sink)) => Some(
+                FrameRecordHandling::ExtensionRecord(ExtensionFrameApplier::new(applier, sink)),
+            ),
             (Self::FlowCommand(_), CommittedRecordSink::ExtensionRecord(_))
             | (Self::ExtensionRecord(_), CommittedRecordSink::FlowCommand(_)) => None,
         }
@@ -91,13 +88,9 @@ impl CommittedRecordHandling {
                 committed_commands,
             },
             // A standby runs no effects; the serving start rebuilds them.
-            Self::ExtensionRecord(applier) => {
-                FrameRecordHandling::ExtensionRecord(ExtensionFrameApplier::new(
-                    applier.clone(),
-                    Arc::new(IgnoredExtensionRecords),
-                    u64::MAX,
-                ))
-            }
+            Self::ExtensionRecord(applier) => FrameRecordHandling::ExtensionRecord(
+                ExtensionFrameApplier::new(applier.clone(), Arc::new(IgnoredExtensionRecords)),
+            ),
         }
     }
 }

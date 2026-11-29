@@ -14,6 +14,7 @@ mod clone_fork;
 mod commit_path;
 mod embedding_application;
 mod eventual_snapshot_retention;
+mod extension_record_fencing;
 mod extension_records;
 mod fake_embedding_application;
 mod harness;

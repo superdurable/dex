@@ -73,11 +73,21 @@ For each frame of an extension node, the frame applier:
 6. takes the waiting tickets under the write admission, calls
    `ExtensionRecordSink::publish_frame` once with every record's stamp, outcome,
    and `has_waiter`, then checks the lease and moves each waited outcome into its
-   ticket's `ExtensionCommitted`.
+   ticket's `ExtensionCommitted`. The admission is held until the tickets
+   resolve, so a stopped node neither publishes nor acknowledges afterwards. A
+   live frame reaches the sink only while the lease is valid, and its tickets
+   resolve only if the lease is still valid after the sink returns; otherwise
+   they fail with `CommitError::NodeStopping` and the node stops. A replayed frame
+   always reaches the sink. Flow command frames follow the same rules.
 
 Server-zd never decodes a payload, so it checks only that the routing hash selects
 the frame's partition. The applier checks that the hash matches the record's own
 routing key and that its writes stay in that key's partition.
+
+A lost lease ends the node's validity at once, even before its deadline passes. A
+frame written meanwhile is durable in the log. The sink never sees it live, as if
+the node had crashed after the write; the next serving start recovers it from the
+store and the log.
 
 A frame that is skipped, fails its store write, or halts drops every outcome; a
 halt fails the waiting tickets of the frame at once, and later frames of the halted

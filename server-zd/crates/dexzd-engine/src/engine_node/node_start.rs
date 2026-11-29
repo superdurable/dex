@@ -377,7 +377,7 @@ where
             id_source: id_source.clone(),
         });
         let records = applier
-            .serving_frame_records(hooks.committed_commands.clone(), epoch)
+            .serving_frame_records(hooks.committed_commands.clone())
             .ok_or_else(|| EngineStartError::InvalidConfig {
                 detail: "the hooks' committed record sink takes another record kind than the \
                          node's applier"
@@ -395,6 +395,7 @@ where
                 records,
                 hasher: metadata.cluster.partition_hasher.clone(),
                 state: state.clone(),
+                serving_epoch: epoch,
                 is_checking_replay: config.commit.debug_replay_checks,
                 blocking_work: config.blocking_work,
                 flow_replay_diagnostics,

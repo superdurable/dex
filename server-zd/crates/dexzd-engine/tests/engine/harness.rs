@@ -106,7 +106,7 @@ impl ApplyGate {
         self.opened.notify_all();
     }
 
-    fn pass(&self) {
+    pub(crate) fn pass(&self) {
         self.has_entered.store(true, Ordering::SeqCst);
         let is_open = self.is_open.lock().expect("gate lock");
         drop(
