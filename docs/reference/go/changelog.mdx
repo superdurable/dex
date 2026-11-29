@@ -12,7 +12,7 @@ This page lists user-visible changes to the Go SDK, newest first. Each section c
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
-| [1.45.17](#v1-45-17) | 2026-11-29 | 5 added, 4 changed, 2 fixed | [sdk-go/v1.45.17](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.17) |
+| [1.45.17](#v1-45-17) | 2026-11-29 | 5 added, 4 changed, 3 fixed | [sdk-go/v1.45.17](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.17) |
 | [1.45.16](#v1-45-16) | 2026-11-20 | 5 added | [sdk-go/v1.45.16](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.16) |
 | [1.45.8](#v1-45-8) | 2026-11-18 | no user-visible changes | [sdk-go/v1.45.8](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.8) |
 | [1.45.7](#v1-45-7) | 2026-11-18 | 4 added, 1 changed | [sdk-go/v1.45.7](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.7) |
@@ -44,6 +44,7 @@ This page lists user-visible changes to the Go SDK, newest first. Each section c
 
 - **Client.ReadStream** and **Client.WaitForFlow** return **LongPollTimeoutError**, not **context.DeadlineExceeded**, when the Server's long-poll cap expires more than a second before the context deadline. Call again to keep waiting. [API reference](pathname:///api/go/latest/dex/#type-client).
 - **Client.WaitForStepCompletion**, **Client.WaitForAttributeMatch**, and **Client.WaitForAttributeMapInstanceMatch** no longer end at the Server's long-poll cap with **context.DeadlineExceeded** or **RequestTimeoutError** while the context deadline or **RequestTimeout** is more than a second away.
+- Blob cache keys now start with **v2:**. The SDK no longer reads entries that TypeScript SDK 1.45.16 or earlier wrote, which gave a 101 to 127 byte string two extra characters. After the upgrade, it loads each value from Dex once (#2210). [Blob cache](/components/application#blob-cache)
 
 ### 1.45.16 (2026-11-20) {#v1-45-16}
 

@@ -12,7 +12,7 @@ This page lists user-visible changes to the Java SDK, newest first. Each section
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
-| [1.45.4](#v1-45-4) | 2026-11-29 | 5 added, 2 fixed | [sdk-java/v1.45.4](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.4) |
+| [1.45.4](#v1-45-4) | 2026-11-29 | 5 added, 4 fixed | [sdk-java/v1.45.4](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.4) |
 | [1.45.3](#v1-45-3) | 2026-11-23 | 7 added, 4 changed, 1 fixed | [sdk-java/v1.45.3](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.3) |
 | [1.45.2](#v1-45-2) | 2026-11-15 | 3 added, 1 fixed | [sdk-java/v1.45.2](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.2) |
 | [1.45.1](#v1-45-1) | 2026-11-14 | 1 added | [sdk-java/v1.45.1](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.1) |
@@ -32,6 +32,8 @@ This page lists user-visible changes to the Java SDK, newest first. Each section
 
 - **BlobCache.put** keeps a blob's file that is already on disk with the same bytes, such as one written by another cache on the same directory, and returns true. Before, it threw **blob ID content mismatch**. A file with different bytes still throws (#2185).
 - Documentation: **Attribute.get** and **AttributeMap.get** now list the primitive and wrapper types whose unset read is false or zero; other types read as null. **AttributeMap.get** now documents **AttributeMapNotLoadedException**. Behavior is unchanged.
+- Blob cache keys now start with **v2:**. The SDK no longer reads entries that TypeScript SDK 1.45.16 or earlier wrote, which gave a 101 to 127 byte string two extra characters. After the upgrade, it loads each value from Dex once (#2210). [Blob cache](/components/application#blob-cache)
+- The blob cache key counts the Flow ID in UTF-8 bytes, as every SDK does, so a Flow ID with non-ASCII characters shares cache entries across SDKs.
 
 ### 1.45.3 (2026-11-23) {#v1-45-3}
 

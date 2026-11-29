@@ -12,7 +12,7 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
-| [1.45.18](#v1-45-18) | 2026-11-29 | 6 added, 6 changed, 3 fixed | [sdk-python/v1.45.18](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.18) |
+| [1.45.18](#v1-45-18) | 2026-11-29 | 6 added, 6 changed, 5 fixed | [sdk-python/v1.45.18](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.18) |
 | [1.45.17](#v1-45-17) | 2026-11-22 | 2 added | [sdk-python/v1.45.17](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.17) |
 | [1.45.16](#v1-45-16) | 2026-11-20 | 6 added | [sdk-python/v1.45.16](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.16) |
 | [1.45.9](#v1-45-9) | 2026-11-19 | 1 fixed | [sdk-python/v1.45.9](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.9) |
@@ -49,6 +49,8 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 - **BlobCache.put** keeps a blob's file that is already on disk with the same bytes, such as one written by another cache on the same directory, and returns True. Before, it raised **blob ID content mismatch**. A file with different bytes still raises (#2185).
 - Documentation: **Attribute.get** and **AttributeMap.get** no longer claim that an unset read raises **KeyError**. It returns False, 0, 0.0, or None by value type. **AttributeMap.get** now documents **AttributeMapNotLoadedError**. Behavior is unchanged.
 - The **Context.first_attempt_at** documentation describes its value across retries without recommending a handler deadline. [API reference](pathname:///api/python/latest/dex.html#Context.first_attempt_at)
+- Blob cache keys now start with **v2:**. The SDK no longer reads entries that TypeScript SDK 1.45.16 or earlier wrote, which gave a 101 to 127 byte string two extra characters. After the upgrade, it loads each value from Dex once (#2210). [Blob cache](/components/application#blob-cache)
+- The blob cache key counts the Flow ID in UTF-8 bytes, as every SDK does, so a Flow ID with non-ASCII characters shares cache entries across SDKs.
 
 ### 1.45.17 (2026-11-22) {#v1-45-17}
 
