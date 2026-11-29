@@ -26,6 +26,7 @@ pub(crate) use snapshot_service::{
 
 /// A snapshot or cleanup step failed; the service retries later.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SnapshotError {
     /// The local store could not export or record the snapshot.
     #[error("snapshot storage: {0}")]

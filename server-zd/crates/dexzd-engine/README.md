@@ -164,7 +164,10 @@ barrier is known to record the seal, from the write's own success or from a
 manifest read, the local lease is still valid afterwards, and a read of the
 lease object after the write shows the same node, epoch, and holder process
 with an unexpired lease. Renewals replace the lease object only with If-Match,
-so a lease still held then was held at the write. After it sent a barrier write,
+and a holder never takes back a lease it lost. So `Ok` proves exactly this: the
+holder did not change during the write, and the remote expiry was valid at the
+post-write read. It does not prove that the remote expiry never lapsed during
+the write. After it sent a barrier write,
 it reports a definite failure only when a manifest read shows the barrier still
 at X and a manifest newer than the one the write replaces, so the write can
 never land. Otherwise it returns `BarrierWriteOutcomeUnknown`: read the barrier

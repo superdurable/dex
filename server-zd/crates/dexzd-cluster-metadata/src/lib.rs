@@ -49,7 +49,9 @@ pub const METADATA_FORMAT_VERSION: u32 = 1;
 /// A seal raises the barrier's format version to it. A binary built before the seal checks
 /// this barrier and refuses every manifest write, so it cannot drop the seal snapshot.
 pub const APPLICATION_VERSION_SEAL_FORMAT_VERSION: u32 = 2;
-/// Latest version barrier format this binary can read and write.
+/// Highest version barrier format that this binary's conditional manifest writes support.
 ///
-/// Every manifest write fails with `UnsupportedVersionBarrier` above it.
+/// Every manifest write fails with `UnsupportedVersionBarrier` above it. A higher format by
+/// itself does not stop a hot standby of an older binary from reading the manifest and
+/// following the log.
 pub const MAX_METADATA_FORMAT_VERSION: u32 = APPLICATION_VERSION_SEAL_FORMAT_VERSION;
