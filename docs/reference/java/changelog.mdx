@@ -12,10 +12,26 @@ This page lists user-visible changes to the Java SDK, newest first. Each section
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.45.4](#v1-45-4) | 2026-11-29 | 5 added, 2 fixed | [sdk-java/v1.45.4](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.4) |
 | [1.45.3](#v1-45-3) | 2026-11-23 | 7 added, 4 changed, 1 fixed | [sdk-java/v1.45.3](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.3) |
 | [1.45.2](#v1-45-2) | 2026-11-15 | 3 added, 1 fixed | [sdk-java/v1.45.2](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.2) |
 | [1.45.1](#v1-45-1) | 2026-11-14 | 1 added | [sdk-java/v1.45.1](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.1) |
 | [1.45.0](#v1-45-0) | 2026-11-11 | 1 breaking, 2 added, 1 fixed | [sdk-java/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.0) |
+
+### 1.45.4 (2026-11-29) {#v1-45-4}
+
+**Added**
+
+- Set **@RPC.lockWaitMillis** to bound how long an RPC waits for Attribute locks. Set it to zero for immediate lock conflicts.
+- **writesRequireLock**, **writesRequireAttributeLock**, and **publishesRequireAttributeLock** declare the lock every write or publish needs. A Step method or RPC that writes or publishes without registering it fails with **MissingAttributeLockException**.
+- **Client.describeFlowRun** and **Client.getFlowRunAttributes** read one exact run of a Flow ID, even when a newer run exists. A closed run returns its final status and Attribute values.
+- **Client.waitForFlowRun** waits for one exact run. A run that has already closed returns its result at once.
+- **StopFlowOptions.withRunId** stops one exact run. A stop with a run ID never affects a newer run and throws **FlowNotActiveOrNotFoundException** when that run has already closed.
+
+**Fixed**
+
+- **BlobCache.put** keeps a blob's file that is already on disk with the same bytes, such as one written by another cache on the same directory, and returns true. Before, it threw **blob ID content mismatch**. A file with different bytes still throws (#2185).
+- Documentation: **Attribute.get** and **AttributeMap.get** now list the primitive and wrapper types whose unset read is false or zero; other types read as null. **AttributeMap.get** now documents **AttributeMapNotLoadedException**. Behavior is unchanged.
 
 ### 1.45.3 (2026-11-23) {#v1-45-3}
 
