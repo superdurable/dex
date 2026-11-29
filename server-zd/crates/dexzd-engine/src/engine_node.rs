@@ -353,7 +353,9 @@ impl EngineNode {
     /// The manifest records the seal snapshot's partition positions. A local store behind any
     /// of them, such as a stopped node's directory or a lagging hot standby's store, restores
     /// the newest snapshot on its next start or takeover, even while the log still holds the
-    /// records it lacks.
+    /// records it lacks. Build every binary that supports a sealed version on this engine
+    /// release or a newer one: an older engine drops those positions when it writes the
+    /// manifest.
     ///
     /// The seal runs these steps:
     ///

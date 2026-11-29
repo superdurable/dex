@@ -166,6 +166,10 @@ following still reads through the seal, because it applies X with a binary that
 supports X. A manifest written before the first seal records no positions, and
 an existing store needs no new data.
 
+Release rule: build every binary that supports a sealed version on an engine
+that knows `application_version_seal_snapshot`. An older engine drops the field
+in its next manifest write, and the replay check then has no positions.
+
 A hot standby of an embedding application holds every batch of a writer epoch
 newer than the one in its last checked manifest, and asks its driver to reread
 the manifest at once. A binary of Y writes only after it raised the epoch in the

@@ -12,6 +12,7 @@ use dexzd_protocol::dex::IndexType;
 
 /// Failure to read or change cluster metadata.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum MetadataError {
     /// Object storage could not complete an operation.
     #[error(transparent)]
