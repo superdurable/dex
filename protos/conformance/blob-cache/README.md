@@ -25,8 +25,10 @@ The SDK stores one entry per Flow and blob reference:
 A reader treats a payload that does not decode, or does not check, as a miss.
 It deletes the entry, logs a warning, and loads the value from Dex. A string
 payload must be valid UTF-8. An object payload must decode as an
-`EncodedObject` with the encoding `json`, `raw`, or a reserved `dex/`
-envelope encoding that the SDK supports.
+`EncodedObject` with the encoding `json` or `raw`. Go, Python, and TypeScript
+also accept any reserved `dex/` encoding and leave its checks to decryption.
+Java and Rust do not support payload encryption, so for them such an entry is
+a miss, and they delete it.
 
 Keys without the `v2:` prefix are the earlier, unversioned format. TypeScript
 SDK 1.45.16 and earlier stored the whole `Value` message there, while the other

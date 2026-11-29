@@ -253,9 +253,13 @@ export class ValueHydrator {
    * Reads one cached ciphertext or plaintext Value.
    * An application BlobCache failure becomes fixed SDK text, so its message never reaches Dex.
    * A payload that does not decode as the blob's kind is a miss; the entry is deleted with a warning.
+   * A hard-delete reference is never read from the BlobCache.
    * @returns The cached Value, or `undefined` on a cache miss.
    */
   private readCachedValue(flowId: string, reference: BlobReference): ProtoValue | undefined {
+    if (isHardDeleteBlobId(reference.blobId)) {
+      return undefined;
+    }
     const cacheKey = flowBlobCacheKey(flowId, reference.blobId);
     let cached: Uint8Array | undefined;
     try {
@@ -294,6 +298,9 @@ export class ValueHydrator {
 
   /** Offers one hydrated Value to the BlobCache; a failed write only warns, since the cache is never authoritative. */
   private writeCachedValue(flowId: string, reference: BlobReference, value: ProtoValue): void {
+    if (isHardDeleteBlobId(reference.blobId)) {
+      return;
+    }
     try {
       this.blobCache.put(
         flowBlobCacheKey(flowId, reference.blobId),
@@ -397,6 +404,11 @@ function blobReferenceOf(value: ProtoValue): BlobReference | undefined {
   }
 }
 
+// A hard-delete reference names an Attribute's current value, which never goes to disk, as in Go and Rust.
+function isHardDeleteBlobId(blobId: string): boolean {
+  return blobId.startsWith("hd/") || blobId.startsWith("hd1|");
+}
+
 /** Builds the key every SDK uses for one blob of one Flow; the length counts UTF-8 bytes. */
 function flowBlobCacheKey(flowId: string, blobId: string): string {
   return `${blobCacheKeyFormatPrefix}${textEncoder.encode(flowId).length}:${flowId}${blobId}`;
@@ -405,11 +417,13 @@ function flowBlobCacheKey(flowId: string, blobId: string): string {
 /**
  * Encodes the payload every SDK caches: a string blob's UTF-8 text, or an object blob's EncodedObject.
  * @returns The payload bytes.
- * @throws {@link Error} when Dex hydrated the blob to the other kind.
+ * @throws {@link Error} when Dex hydrated the blob to the other kind, or to an object with an encoding
+ * that {@link decodeBlobCachePayload} rejects.
  */
 function encodeBlobCachePayload(value: ProtoValue, isObjectBlob: boolean): Uint8Array {
   const kind = value.kind;
   if (isObjectBlob && kind?.$case === "objValue") {
+    checkCachedObjectEncoding(kind.value.encoding);
     return EncodedObject.encode(kind.value).finish();
   }
   if (!isObjectBlob && kind?.$case === "stringValue") {
@@ -429,10 +443,18 @@ function decodeBlobCachePayload(payload: Uint8Array, isObjectBlob: boolean): Pro
     return ProtoValue.create({ kind: { $case: "stringValue", value: strictUtf8Decoder.decode(payload) } });
   }
   const object = EncodedObject.decode(payload);
-  if (object.encoding !== "json" && object.encoding !== "raw" && !isReservedPayloadEncoding(object.encoding)) {
-    throw new Error(`unsupported object encoding ${JSON.stringify(object.encoding)}`);
-  }
+  checkCachedObjectEncoding(object.encoding);
   return objectValue(object.encoding, object.payload);
+}
+
+/**
+ * Checks that the BlobCache may hold an object with this encoding.
+ * @throws {@link Error} unless the encoding is json, raw, or reserved.
+ */
+function checkCachedObjectEncoding(encoding: string): void {
+  if (encoding !== "json" && encoding !== "raw" && !isReservedPayloadEncoding(encoding)) {
+    throw new Error(`unsupported object encoding ${JSON.stringify(encoding)}`);
+  }
 }
 
 /** Logs a failed BlobCache write on one line; an error that cannot be converted to text is left out. */
