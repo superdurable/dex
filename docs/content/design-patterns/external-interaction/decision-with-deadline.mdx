@@ -61,6 +61,8 @@ The example closes the gaps with an Attribute lock:
 
 The business deadline is the moment the locked `Execute` closes the window, not the instant the Timer fires. When no response came first, the admission boundary is the moment `Execute` takes the lock. A first response that commits after the Timer fired, but before that moment, is accepted and decides the offer. A response after that moment gets a lock conflict while `Execute` runs. When `Execute` commits, the closed state persists, and every later response gets "window closed". The pattern chooses this on purpose, so every caller gets a truthful answer. It is not a hard cutoff at the Timer instant.
 
+For a hard business cutoff, store the deadline in the Flow. Each response RPC takes the window lock and compares the business timestamp with that deadline before admitting the reply. For example, a cutoff based on receipt time uses the time of receipt even if the Timer fires late.
+
 Keep these rules when you use the window:
 
 - Every RPC that writes a response Channel declares the same lock. Locks are cooperative. An RPC without the lock bypasses the window.

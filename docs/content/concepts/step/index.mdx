@@ -371,6 +371,8 @@ It requests the deadline action independently of the retrying method. A Timer
 can fire late, and cancellation cannot undo or force-stop an external call, so
 a strict external cutoff also needs a deadline check at the receiver.
 
+Size the provider call's timeout for the call and its method timeout. Dex checks the retry budget between attempts. Shortening a call to fit the remaining retry budget can fail an attempt that Dex would still accept.
+
 These timeouts end a hung attempt. Dex sends cancellation to the handler and
 retries the attempt by its retry policy. Pass the cancellation signal into
 each call that accepts one. A Worker slot is released only when the handler

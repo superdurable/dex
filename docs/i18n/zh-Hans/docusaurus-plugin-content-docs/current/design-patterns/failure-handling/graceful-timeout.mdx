@@ -6,7 +6,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/grac
 
 # 优雅超时
 
-当应用必须处理整个 Flow 的截止时间时，使用 Flow timeout handler。截止时间属于 Flow，所以不需要另写一个与工作赛跑的 Step。
+如果整个 Flow 在启动时就有固定的截止时间，每个启动入口都要设置 Flow 超时。即使没有可用的 Worker 也必须开始关闭时，选择失败或取消策略。如果应用需要记录结果或清理资源，而且可以等到 Worker 可用，再选择超时处理器。
 
 `FlowGracefulTimeout` 启动 `LongWait`。Flow 截止时间到达后，Dex 运行 `handleTimeout`。这个 handler 的用法和 `Execute` 方法一样。
 

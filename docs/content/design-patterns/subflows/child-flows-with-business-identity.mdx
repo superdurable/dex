@@ -29,7 +29,7 @@ The order starts each shipment as its own top-level Flow. The shipment number is
 
 The report RPC and the Steps that write the records share one lock. An RPC never waits for a lock: it fails while a Step holds it. A Step's lock stays held through its retries and backoff. So the Steps that call the Client, `StartShipment` and `AwaitShipment`, take no lock. Each hands its result to a short locked Step that only writes the records.
 
-A shipment that fails or times out on its own never reports, because its report Step never runs. The interval read in step 6 covers it. A child can also route its terminal failure to a recovery Step, or its timeout to a timeout handler, that reports to the parent. Keep each shipment's Flow timeout longer than its retry budget.
+A shipment that fails or times out on its own never reports, because its report Step never runs. The interval read in step 6 covers it. A child can also route its terminal failure to a recovery Step, or its timeout to a timeout handler, that reports to the parent. Keep each shipment's Flow timeout longer than its retry budget. When the parent itself successfully cancels, fails, or terminates the claimed run by run ID with `StopFlow`, it already knows the terminal status.
 
 The [Production checklist](#production-checklist) covers the edge cases the example handles.
 

@@ -385,6 +385,8 @@ requests that lock during the call fails with a lock conflict. The same holds fo
 `WaitFor` or a Flow timeout handler that declares such a lock. Starting or
 calling another Flow is an external call too.
 
+A locked external call also fits when no RPC can request the lock then, or callers can accept a busy answer throughout the call and its retries. That includes time a retry spends waiting for a Worker.
+
 A lock that only Steps share may cover an external call. Those Steps wait for
 the lock and run one at a time. A failing locked Step holds its lock through every retry, so set a short
 total duration, such as a few minutes, in its `StepOptions` retry policy; see

@@ -61,6 +61,8 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 业务截止时间是加锁的 `Execute` 关闭窗口的那一刻，而不是 Timer 触发的那一刻。如果之前没有回应，接受回应的边界是 `Execute` 拿到锁的那一刻。第一个回应如果在 Timer 触发之后、这一刻之前提交，会被接受并决定这份报价。这一刻之后的回应在 `Execute` 运行期间会遇到 lock conflict。`Execute` 提交后，关闭状态被持久保存，之后的回应都会得到“窗口已关闭”。这个模式有意这样选择，让每个调用方都得到真实的答复。它不是在 Timer 触发那一刻的硬性截止。
 
+如果业务要求严格截止，就在 Flow 中保存截止时间。每个回应 RPC 拿到窗口锁后，先比较业务时间戳和截止时间，再决定是否接受回应。例如，按收到时间截止时，即使 Timer 触发晚了，也按收到回应的时间判断。
+
 使用这个窗口时遵守这些规则：
 
 - 每个写回应 Channel 的 RPC 都声明同一把锁。锁是协作式的，不声明锁的 RPC 会绕过窗口。

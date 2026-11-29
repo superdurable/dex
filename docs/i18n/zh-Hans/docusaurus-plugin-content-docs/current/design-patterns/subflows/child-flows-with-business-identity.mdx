@@ -29,7 +29,7 @@ import shipmentFlowDefinition from '@site/src/data/flow-definitions/design-patte
 
 报告 RPC 和写这些记录的 Step 共用一把锁。RPC 从不等锁：Step 持有锁时，RPC 直接失败。Step 的锁在它的重试和退避期间一直持有。所以调用 Client 的 Step，也就是 `StartShipment` 和 `AwaitShipment`，不拿锁。它们各自把结果交给一个只写记录的短小加锁 Step。
 
-自己失败或超时的发货单不会报告，因为它的报告 Step 不会运行。第 6 步的定时读取会处理它。子 Flow 也可以把最终失败转到一个恢复 Step，或把超时交给 timeout handler，由它们向父 Flow 报告。每个发货单的 Flow timeout 要长于它的重试预算。
+自己失败或超时的发货单不会报告，因为它的报告 Step 不会运行。第 6 步的定时读取会处理它。子 Flow 也可以把最终失败转到一个恢复 Step，或把超时交给 timeout handler，由它们向父 Flow 报告。每个发货单的 Flow timeout 要长于它的重试预算。 如果父 Flow 自己用 `StopFlow` 按 run ID 成功取消、置为失败或终止了认领的 run，就已经知道它的终态。
 
 示例处理的边界情况见[生产检查清单](#production-checklist)。
 
