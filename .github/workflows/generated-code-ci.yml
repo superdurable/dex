@@ -68,3 +68,8 @@ jobs:
         env:
           GOWORK: "off"
         run: go test ./...
+      - name: Verify blob cache entries
+        working-directory: protos/conformance/blob-cache
+        env:
+          GOWORK: "off"
+        run: go test ./...

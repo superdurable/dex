@@ -49,6 +49,8 @@ final class ValueHydrator {
     private static final int MAX_LOAD_BLOBS_ENTRIES = 1000;
 
     private static final Logger LOGGER = Logger.getLogger(ValueHydrator.class.getName());
+    // v2 entries hold the payload every SDK shares; unversioned keys may hold older TypeScript Values.
+    private static final String BLOB_CACHE_KEY_FORMAT_PREFIX = "v2:";
 
     private final FlowServiceGrpc.FlowServiceBlockingStub service;
     private final BlobCache cache;
@@ -451,8 +453,12 @@ final class ValueHydrator {
         return blobId;
     }
 
+    static String flowBlobCacheKey(final String flowId, final String blobId) {
+        return BLOB_CACHE_KEY_FORMAT_PREFIX + flowId.getBytes(StandardCharsets.UTF_8).length + ":" + flowId + blobId;
+    }
+
     private static String cacheKey(final PendingBlob blob) {
-        return blob.flowId.length() + ":" + blob.flowId + blob.key.id;
+        return flowBlobCacheKey(blob.flowId, blob.key.id);
     }
 
     private static void addValues(final List<Value> values, final List<KV> entries) {

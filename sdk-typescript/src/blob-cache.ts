@@ -92,6 +92,12 @@ let nativeModule: NativeModule | undefined;
  * one process or in two. Separate processes, such as two replicas of one Worker, need separate
  * directories. A restarted process can reuse its directory and the blobs already in it.
  *
+ * Changed in 1.45.18: the SDK does not read blobs that 1.45.17 or earlier stored, so it loads each
+ * of them from Dex once. It stores the same entries as the Go, Python, Java, and Rust releases that
+ * use v2 keys. An earlier release of any SDK still reads the unversioned entries left in the
+ * directory. When a process moves to another SDK language, or is rolled back after such a move,
+ * give it a new or empty directory.
+ *
  * The cache takes no lock on its directory, so a second cache can still open it. The two caches
  * then work against each other. Neither sees a blob that the other stores after it opened, so it
  * loads that blob from Dex again. Changed in 1.45.17: when the bytes are identical, its write of
