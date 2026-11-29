@@ -47,7 +47,7 @@ AwaitOfferResponse.execute, locks OfferResponseWindowClosed, short retry budget
 RouteResponseBeforeExpiry.waitFor -> AnyOf(OfferAccepted.ForOne(), OfferRejected.ForOne())  // wins at once
 ```
 
-- In Execute, check which Condition fired. Never treat "no Channel result" as "the deadline passed".
+- In Execute, prefer the Timer result. Here both other Conditions consume one message, so if the wait succeeded and neither consumed a message, the Timer won.
 - Only the winning Condition consumes. A Timer fires in its own commit, so between the Timer and a response the first committed event wins ([AnyOf order](../../../SKILL.md#conditions-and-channel-messages)). When the business ranks responses, see [Arbitrate by business priority](#arbitrate-by-business-priority).
 - A response can commit after the Timer won and before Execute runs. Without the window lock its RPC succeeds and the Flow still expires the offer. Two responses can also both be accepted before the wait takes one. With the window, the first response closes it: it is recorded and decides, and every later caller gets "window closed". See [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
 - The Timer branch's size check takes a response that committed before the locked Execute closed the window, even one that committed after the Timer won.
