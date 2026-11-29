@@ -568,7 +568,9 @@ impl Flow for AttributeLockRequirementOptionsSnapshotFlow {
 
     fn rpcs(&self) -> RpcList<Self> {
         RpcList::new().procedure(
-            Self::SET_TOTAL_LOCKED.lock(LOCK_REQ_TOTAL.lock()),
+            Self::SET_TOTAL_LOCKED
+                .lock(LOCK_REQ_TOTAL.lock())
+                .lock_wait(Duration::ZERO),
             Self::set_total,
         )
     }

@@ -738,6 +738,7 @@ export class Client {
           rpcName: rpc.name,
           input: encodedInput,
           timeoutSeconds: seconds(rpc.options.timeoutMs),
+          lockWaitMillis: rpc.options.lockWaitMs,
           lockAttributeKeys: uniqueSorted([
             ...(registeredRPCLockAttributes(flow, rpc) ?? []).map((lock) =>
               physicalName(lock.attribute.name, lock.instance),

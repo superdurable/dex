@@ -87,6 +87,7 @@ class _RPCOptions:
     load_channel_maps: tuple[ChannelMap[Any], ...]
     load_channel_map_instances: tuple[ChannelMapLoad, ...]
     action: Action | None = None
+    lock_wait_millis: int | None = None
 
 
 @overload
@@ -98,6 +99,7 @@ def rpc(
     *,
     name: str | None = None,
     timeout: timedelta | None = None,
+    lock_wait: timedelta | None = None,
     lock_attributes: Sequence[AttributeLock] = (),
     is_transactional: bool = False,
     load_attribute_maps: Sequence[AttributeMap[Any]] = (),
@@ -114,6 +116,7 @@ def rpc(
     *,
     name: str | None = None,
     timeout: timedelta | None = None,
+    lock_wait: timedelta | None = None,
     lock_attributes: Sequence[AttributeLock] = (),
     is_transactional: bool = False,
     load_attribute_maps: Sequence[AttributeMap[Any]] = (),
@@ -133,6 +136,12 @@ def rpc(
         handler: The decorated bound-method function when used as ``@rpc``.
         name: Optional protocol RPC name; defaults to the method name.
         timeout: Optional non-negative handler timeout.
+        lock_wait: Maximum time to wait for all locks, in whole milliseconds up to
+            4294967295. None uses half the handler timeout. Zero fails immediately on
+            contention. Waiting uses the caller deadline and preserves the handler timeout.
+            The server rejects a wait longer than the handler timeout with
+            ``INVALID_ARGUMENT``. A server-zd release before 0.1.38 ignores
+            ``lock_wait`` and raises ``RpcLockConflictError`` at once on contention.
         lock_attributes: Attribute locks held for the entire handler invocation.
         is_transactional: Request transactional reads and writes even without locks.
         load_attribute_maps: AttributeMaps whose current instances are loaded.
@@ -145,6 +154,9 @@ def rpc(
             from Dex Web. Registry construction validates it against the Flow's
             persistence schema. ``None`` leaves the RPC outside Dex Web Actions
             and Work Queue permission projection.
+
+    .. versionchanged:: 1.45.18
+       Added ``lock_wait``.
 
     .. versionchanged:: 1.39.0
        Added ``action``.
@@ -167,6 +179,12 @@ def rpc(
     if timeout is not None and timeout < timedelta(0):
         raise ValueError("RPC timeout must not be negative")
 
+    lock_wait_millis = None
+    if lock_wait is not None:
+        lock_wait_millis, remainder = divmod(lock_wait, timedelta(milliseconds=1))
+        if remainder or not 0 <= lock_wait_millis <= 0xFFFFFFFF:
+            raise ValueError("RPC lock_wait must be 0 to 4294967295 whole milliseconds")
+
     def decorate(handler: CallableT) -> CallableT:
         setattr(
             handler,
@@ -182,6 +200,7 @@ def rpc(
                 tuple(load_channel_maps),
                 tuple(load_channel_map_instances),
                 action,
+                lock_wait_millis,
             ),
         )
         return handler

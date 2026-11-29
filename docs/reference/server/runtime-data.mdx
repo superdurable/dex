@@ -489,8 +489,7 @@ that no Worker has taken yet holds no locks, but later Steps that need the same
 lock wait behind it. A returned attempt, for example after a Worker declined its
 Step type, and a retry attempt keep their locks while they wait in the queue.
 When no Worker can run them, they hold the locks until the Flow times out or
-stops. Until the attempt runs and finishes, transactional RPCs on those keys get
-the lock conflict error.
+stops. A locked RPC waiting on one of those keys can reach its lock wait limit.
 
 Lock **WaitFor**:
 
@@ -665,8 +664,7 @@ The bool value is not the lock state. Do not take or release the lock by
 reading or toggling the value. Dex takes the lock before the method runs and
 releases it after; the coordination Attribute does not need a stored value.
 Locking also does not load map entries. Declare exact instance loads, or a
-whole-map load when the operation must list the instances. An RPC that cannot
-get the lock fails with a lock conflict error instead of waiting.
+whole-map load when the operation must list the instances. An RPC that needs a busy key follows the [RPC lock wait rules](#rpc-lock-conflicts).
 
 Keep per-instance locks for updates that touch only one instance. Use the
 shared singleton lock when all affected writers must preserve an invariant over
@@ -699,9 +697,41 @@ window.
 
 #### RPC lock conflicts {#rpc-lock-conflicts}
 
-An RPC does not wait for a lock. When another Step execution or RPC holds a
-requested lock, the call fails with the error "RPC lock conflict:
-attribute key &lt;key&gt; is locked by a Step". The SDK exposes it as
+**Changed in server-zd 0.1.38.** A locked RPC waits up to half its handler
+timeout for all its keys. With the default 60-second RPC timeout, the lock
+wait is 30 seconds. Set the lock wait on the RPC definition to override it.
+Zero returns a lock conflict immediately on contention. The lock wait bounds
+only the wait for locks. A free lock is taken at once, whatever the caller's
+deadline. A locked call that starts executing with a lock wait longer than its
+handler timeout fails with `INVALID_ARGUMENT`. A retry that replays or joins an
+earlier call is not checked. The caller's deadline includes the wait. The
+Worker receives its full handler timeout after the wait.
+
+When a locked RPC has waited for a held key, Dex sends it to its Worker only
+while a caller still waits, and no later than shortly before the caller's
+deadline. Otherwise the call returns the lock conflict error, and no Worker
+has run the RPC. This covers the wait for locks and the waits after the locks
+are taken, such as for earlier writes to commit. When calls share a request
+ID, the deadline of the first caller sets this bound, and a joiner never
+resets it. A queued call that every caller has abandoned leaves the queue. A
+locked RPC whose keys were free runs as it would without this bound. After
+the Worker receives the RPC, the call runs under its handler timeout.
+
+Each run can queue 64 RPCs per key and 256 RPCs in total. A call that needs
+several keys occupies one slot on each key and one slot in the run. It holds
+all its keys together once eligible. Repeating an in-flight request ID joins
+the existing call. A run entering close rejects its waiting RPCs. After a
+coordinator failover, retry an interrupted call with the same request ID.
+
+A waiting RPC joins the back of the queue of every key it requests, including
+keys that are free, and holds a queue place on each. Once it reaches the head
+of a key's queue, it blocks later requests for that key until it gets all its
+keys or leaves. A later RPC waits behind it only up to that later RPC's own
+lock wait. For example, an RPC that waits for `balance` and `status` while a
+Step holds `balance` also blocks a later RPC that needs only `status`.
+
+A full queue or an expired lock wait returns `ABORTED` with the RPC lock
+conflict error. The error message says when the queue is full. The SDK exposes it as
 **RPCLockConflictError** in Go, **RpcLockConflictError** in Python and
 TypeScript, **RpcLockConflictException** in Java, and
 **SdkError::RpcLockConflict** in Rust.
@@ -712,10 +742,11 @@ same locks, so concurrent requests do not lose or duplicate updates.
 
 #### Lock order {#lock-order}
 
-Steps that wait for an Attribute lock get it in the order they started waiting.
-An RPC does not join that queue. When the lock is free, the RPC takes it ahead of
-the queued Steps. A steady stream of locked RPCs can therefore delay queued
-Steps for as long as the stream lasts. Keep locked RPCs short.
+RPCs and Steps have separate queues on each key. Within each queue, requests
+take the lock in arrival order. When a key becomes free, waiting RPCs have
+priority over waiting Steps. A continuous queue of RPCs can therefore delay
+a Step indefinitely. A Step retry that already holds the lock can finish
+and release it. Keep locked RPCs short.
 
 #### Declared lock requirements {#declared-lock-requirements}
 

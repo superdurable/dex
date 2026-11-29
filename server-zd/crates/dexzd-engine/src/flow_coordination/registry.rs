@@ -36,9 +36,7 @@ use crate::engine_id_source::EngineIdSource;
 use crate::flow_coordination::client_operations::rpc_requests::RpcRequestTable;
 use crate::flow_coordination::flow_coordinator::{FlowCoordinator, FlowCoordinatorState};
 use crate::flow_coordination::read_operations::state_rows::decode_row;
-use crate::flow_coordination::rpc_locks::{
-    LockBlocker, RpcLockTable, find_invocation_lock_blocker, find_rpc_lock_blocker,
-};
+use crate::flow_coordination::rpc_locks::{RpcLockTable, find_invocation_lock_blocker};
 use crate::flow_coordination::speculative_overlay::{
     CommittedMatch, OverlayEntry, OwnedOverlayView,
 };
@@ -46,7 +44,7 @@ use crate::flow_coordination::{
     CommitError, CommitTicket, CommitUrgency, CommittedFlowCommand, FlowAddress,
     FlowCommandCommitter, FlowCoordinationConfig, FlowCoordinationEffectSink,
     FlowCoordinationError, HardDeleteValueReader, HardDeleteValueUploader, HistorySegmentReader,
-    RpcWorkerInvoker, StepQueueStatus, TimeTravelHistoryOpener, grpc_code,
+    RpcWorkerInvoker, StepQueueStatus, TimeTravelHistoryOpener,
 };
 use crate::long_poll::WaiterRegistry;
 
@@ -350,7 +348,7 @@ impl FlowCoordinatorRegistry {
                     state.record_settled(1);
                     speculative = Some(entry.outcome);
                 }
-                CommittedMatch::Foreign => {}
+                CommittedMatch::Foreign => state.rpc_locks.wake_waiters(),
                 CommittedMatch::OutOfOrder => is_out_of_order = true,
             }
             coordinator.publish_settled(&state);
@@ -652,6 +650,7 @@ impl FlowCoordinatorRegistry {
         self.inner
             .settle_reservation(reserved_bytes, entry.size_bytes);
         state.overlay.push(entry);
+        state.rpc_locks.wake_waiters();
         state.proposed_count += 1;
         Ok(Admission::Decided(Some((
             ProposalResult {
@@ -731,37 +730,6 @@ impl FlowCoordinatorRegistry {
         })
     }
 
-    /// Takes RPC locks, or fails with `ABORTED` when an RPC or a Step holds a key.
-    pub(crate) fn acquire_rpc_locks(
-        &self,
-        lease: FlowCoordinatorLease,
-        run_id: RunId,
-        lock_keys: &[String],
-    ) -> Result<RpcLockGuard, FlowCoordinationError> {
-        let lock_id = self.inspect_flow(&lease, |scope| {
-            if let Some((lock_key, blocker)) = find_rpc_lock_blocker(
-                scope.state,
-                scope.rpc_locks,
-                scope.context.flow_hash,
-                run_id,
-                lock_keys,
-            )? {
-                let holder = match blocker {
-                    LockBlocker::Rpc => "another RPC",
-                    LockBlocker::Step | LockBlocker::EarlierWaiter => "a Step",
-                };
-                // The Go SDK maps ABORTED with WORKER_API_ERROR to RPCLockConflictError.
-                return Err(FlowCoordinationError::rejected(
-                    grpc_code::ABORTED,
-                    dexzd_protocol::dex::ErrorSubStatus::WorkerApiError,
-                    format!("RPC lock conflict: attribute key {lock_key} is locked by {holder}"),
-                ));
-            }
-            Ok(scope.rpc_locks.acquire(run_id, lock_keys))
-        })?;
-        Ok(RpcLockGuard { lease, lock_id })
-    }
-
     /// Returns the apply context of a Flow.
     pub(crate) fn flow_context(&self, flow: &FlowAddress) -> ApplyContext {
         self.inner.flow_context(flow)
@@ -829,22 +797,6 @@ fn wakes_flow_closed(outcome: &ApplyOutcome) -> bool {
     })
 }
 
-/// RPC locks held for one RPC; released on drop.
-pub(crate) struct RpcLockGuard {
-    lease: FlowCoordinatorLease,
-    lock_id: u64,
-}
-
-impl Drop for RpcLockGuard {
-    fn drop(&mut self) {
-        self.lease
-            .coordinator()
-            .lock_state()
-            .rpc_locks
-            .release(self.lock_id);
-    }
-}
-
 impl RegistryInner {
     fn lock_coordinators(
         &self,
@@ -875,8 +827,8 @@ impl RegistryInner {
         })
     }
 
-    /// Returns whether an admitted transactional RPC of the Flow holds `lock_key` in `run_id`.
-    pub(super) fn is_rpc_lock_held(
+    /// Returns whether an RPC of the Flow holds or queues on `lock_key` in `run_id`.
+    pub(super) fn has_rpc_holder_or_waiter(
         self: &Arc<Self>,
         flow: &FlowAddress,
         run_id: RunId,
@@ -887,7 +839,7 @@ impl RegistryInner {
                 .coordinator()
                 .lock_state()
                 .rpc_locks
-                .is_held(run_id, lock_key)
+                .has_rpc_holder_or_waiter(run_id, lock_key)
         })
     }
 

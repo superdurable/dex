@@ -560,8 +560,8 @@ public final class Client implements AutoCloseable {
      * execution.
      *
      * <p>The call blocks until the output is decoded. RPCs do not use Step retry policies.
-     * A lock conflict fails immediately; retry that exception with application backoff and keep
-     * the operation idempotent. No available Worker produces a service error after the dispatch
+     * If the lock wait expires or the queue is full, retry the lock-conflict exception with application
+     * backoff and keep the operation idempotent. No available Worker produces a service error after the dispatch
      * wait, which is bounded by the caller's deadline. The class example shows a typed stub call.
      *
      * @param rpcStubMethod a direct method reference from a stub created by this client
@@ -2123,7 +2123,7 @@ public final class Client implements AutoCloseable {
                         invokeOptions.getLoadChannelMapInstances(),
                         ChannelMap.class));
         final String requestId = invokeOptions.getRequestId();
-        final InvokeRPCRequest request = InvokeRPCRequest.newBuilder()
+        final InvokeRPCRequest.Builder requestBuilder = InvokeRPCRequest.newBuilder()
                 .setFlowId(target.flowId)
                 .setRunId(target.runId)
                 .setRpcName(rpc.getName())
@@ -2134,8 +2134,11 @@ public final class Client implements AutoCloseable {
                 .setIsTransactional(rpc.getAnnotation().isTransactional())
                 .addAllLoadAttributeMapInstances(loadAttributeMapInstances)
                 .addAllLoadChannelNames(rpc.getStateLoads().getChannels())
-                .addAllLoadChannelMapInstances(loadChannelMapInstances)
-                .build();
+                .addAllLoadChannelMapInstances(loadChannelMapInstances);
+        if (rpc.getAnnotation().lockWaitMillis() >= 0) {
+            requestBuilder.setLockWaitMillis((int) rpc.getAnnotation().lockWaitMillis());
+        }
+        final InvokeRPCRequest request = requestBuilder.build();
         final io.superdurable.gen.Value output = hydrator.hydrate(
                 target.flowId,
                 call(

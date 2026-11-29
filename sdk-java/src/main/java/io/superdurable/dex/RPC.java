@@ -56,6 +56,19 @@ public @interface RPC {
     int timeoutSeconds() default 0;
 
     /**
+     * Bounds the wait for all Attribute locks before a lock conflict.
+     * Waiting uses the caller deadline and leaves the Worker its full execution timeout.
+     * The server rejects a wait longer than the handler timeout with {@code INVALID_ARGUMENT}.
+     * A server-zd release before 0.1.38 ignores this value and returns a lock conflict at once on
+     * contention.
+     *
+     * @return whole milliseconds from 0 through 4294967295, or -1 to use half the handler timeout.
+     *         Zero requests an immediate conflict.
+     * @since 1.45.4
+     */
+    long lockWaitMillis() default -1;
+
+    /**
      * Names Attributes to lock for the RPC invocation.
      *
      * @return registered Attribute names; defaults to an empty array

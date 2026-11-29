@@ -35,7 +35,7 @@ use dexzd_protocol::dex::{
 use dexzd_search::{SearchBackend, SearchError, SearchRequest};
 use tonic::{Request, Response, Status};
 
-use crate::client_deadline::WaitCallDeadline;
+use crate::client_deadline::{WaitCallDeadline, client_answer_by};
 use crate::stream_operations::STREAM_READ_TIMEOUT_MESSAGE;
 use crate::{
     AttributeIndexes, FlowDefinitions, FlowOperationError, FlowOperations, FlowServiceConfig,
@@ -393,9 +393,10 @@ impl flow_service_server::FlowService for DexFlowService {
         &self,
         request: Request<InvokeRpcRequest>,
     ) -> Result<Response<InvokeRpcResponse>, Status> {
+        let caller_answer_by = client_answer_by(&request);
         respond(
             self.operations()
-                .invoke_rpc(TenantId::DEFAULT, request.into_inner())
+                .invoke_rpc(TenantId::DEFAULT, request.into_inner(), caller_answer_by)
                 .await,
         )
     }

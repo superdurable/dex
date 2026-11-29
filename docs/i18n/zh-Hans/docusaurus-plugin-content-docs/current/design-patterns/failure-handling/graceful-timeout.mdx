@@ -6,7 +6,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/grac
 
 # 优雅超时
 
-当应用必须处理整个 Flow 的截止时间时，使用 Flow timeout handler。截止时间属于 Flow，所以不需要另写一个与工作赛跑的 Step。
+如果整个 Flow 在启动时就有固定的截止时间，每个启动入口都要设置 Flow 超时。即使没有可用的 Worker 也必须开始关闭时，选择失败或取消策略。如果应用需要记录结果或清理资源，而且可以等到 Worker 可用，再选择超时处理器。
 
 `FlowGracefulTimeout` 启动 `LongWait`。Flow 截止时间到达后，Dex 运行 `handleTimeout`。这个 handler 的用法和 `Execute` 方法一样。
 
@@ -279,7 +279,7 @@ client.start_flow_with_options(
 
 Timeout handler 成功时，Dex 应用它暂存的写入、best-effort 的 Channel 删除、Channel 发布和 decision。如果 handler 重试用完后仍然失败，Dex 会让 Flow 失败。
 
-handler 运行时，活跃的 Step 继续运行，包括正在等待 Channel 或 Timer 的 Step。handler 提交 force-complete 或 force-fail 决策时，Dex 开始关闭 Flow 并取消这些 Step。graceful completion，或转到一个以 graceful completion 结束的 Step，要等其他所有活跃的 Step 结束。handler 要等 Worker，也可能重试，所以它的提交可能晚于截止时间。要在 timeout 触发时就开始关闭 Flow，使用 fail 或 cancel timeout policy。
+handler 提交之前，活跃的 Step 继续运行，包括正在等待 Channel 或 Timer 的 Step。handler 提交 force-complete 或 force-fail 决策时，Dex 开始关闭 Flow 并取消这些 Step，所以它们不需要自己检查截止时间。graceful completion，或转到一个以 graceful completion 结束的 Step，要等其他所有活跃的 Step 结束。要在 timeout 触发时就开始关闭 Flow，使用 fail 或 cancel timeout policy。Dex 处理 timeout 后，这种 policy 就不再调度新的 Step。工作需要按稳定的 reference 平稳撤回时，用 handler。handler 运行期间，其他 Step 继续运行，也可以启动后继 Step；较短的重试预算只限制 handler 自己的重试。timeout 可能晚触发，关闭时对正在运行的 handler 的取消也是协作式的，所以严格的外部截止还需要接收方检查截止时间。
 
 ## 下一步
 

@@ -1703,7 +1703,7 @@ class FlowCloneForkSource(_message.Message):
     def __init__(self, flow_id: _Optional[str] = ..., run_id: _Optional[str] = ..., run_attempt: _Optional[int] = ..., event_id: _Optional[int] = ...) -> None: ...
 
 class InvokeRPCRequest(_message.Message):
-    __slots__ = ("flow_id", "run_id", "rpc_name", "input", "timeout_seconds", "lock_attribute_keys", "request_id", "is_transactional", "load_attribute_map_instances", "load_channel_names", "load_channel_map_instances")
+    __slots__ = ("flow_id", "run_id", "rpc_name", "input", "timeout_seconds", "lock_attribute_keys", "request_id", "is_transactional", "load_attribute_map_instances", "load_channel_names", "load_channel_map_instances", "lock_wait_millis")
     FLOW_ID_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     RPC_NAME_FIELD_NUMBER: _ClassVar[int]
@@ -1715,6 +1715,7 @@ class InvokeRPCRequest(_message.Message):
     LOAD_ATTRIBUTE_MAP_INSTANCES_FIELD_NUMBER: _ClassVar[int]
     LOAD_CHANNEL_NAMES_FIELD_NUMBER: _ClassVar[int]
     LOAD_CHANNEL_MAP_INSTANCES_FIELD_NUMBER: _ClassVar[int]
+    LOCK_WAIT_MILLIS_FIELD_NUMBER: _ClassVar[int]
     flow_id: str
     run_id: str
     rpc_name: str
@@ -1726,7 +1727,8 @@ class InvokeRPCRequest(_message.Message):
     load_attribute_map_instances: _containers.RepeatedScalarFieldContainer[str]
     load_channel_names: _containers.RepeatedScalarFieldContainer[str]
     load_channel_map_instances: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, flow_id: _Optional[str] = ..., run_id: _Optional[str] = ..., rpc_name: _Optional[str] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., timeout_seconds: _Optional[int] = ..., lock_attribute_keys: _Optional[_Iterable[str]] = ..., request_id: _Optional[str] = ..., is_transactional: _Optional[bool] = ..., load_attribute_map_instances: _Optional[_Iterable[str]] = ..., load_channel_names: _Optional[_Iterable[str]] = ..., load_channel_map_instances: _Optional[_Iterable[str]] = ...) -> None: ...
+    lock_wait_millis: int
+    def __init__(self, flow_id: _Optional[str] = ..., run_id: _Optional[str] = ..., rpc_name: _Optional[str] = ..., input: _Optional[_Union[Value, _Mapping]] = ..., timeout_seconds: _Optional[int] = ..., lock_attribute_keys: _Optional[_Iterable[str]] = ..., request_id: _Optional[str] = ..., is_transactional: _Optional[bool] = ..., load_attribute_map_instances: _Optional[_Iterable[str]] = ..., load_channel_names: _Optional[_Iterable[str]] = ..., load_channel_map_instances: _Optional[_Iterable[str]] = ..., lock_wait_millis: _Optional[int] = ...) -> None: ...
 
 class InvokeRPCResponse(_message.Message):
     __slots__ = ("output",)

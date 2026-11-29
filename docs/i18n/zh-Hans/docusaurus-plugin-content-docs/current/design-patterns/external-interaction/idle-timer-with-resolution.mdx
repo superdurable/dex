@@ -34,13 +34,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 ## 为什么由 Step 负责 transcript {#why-the-rpc-does-not-write-the-transcript}
 
-如果由 RPC 追加 transcript，等待中的 Step 就必须锁住 transcript，RPC 为了读取再修改也必须加锁。锁不会排队。只要 Step 或另一个 RPC 持有这把锁，新到的 RPC 都会因为锁冲突被拒绝，客户端只能重试。发布到 Channel 不需要锁，所以并发的回复不会冲突。
+如果由 RPC 追加 transcript，等待中的 Step 就必须锁住 transcript，RPC 为了读取再修改也必须加锁。回复集中到来时，等锁队列可能排满。Step 持锁时间长时，RPC 也可能等锁超时。这两种情况下客户端都需要重试。发布到 Channel 不需要锁，所以并发的回复不会冲突。
 
 ## 关闭时到达的消息 {#messages-at-the-close}
 
 每个结束 Step 都在回复 Channel 上用 `ForceCompleteIfChannelsEmpty` 结束 Flow，做法见 [排空外部 Channel](/design-patterns/draining-channel-for-external-publishing)。它的 fallback 回到等待中的 Step。
 
-- 只有原子检查时回复 Channel 为空，结论才会关闭 Flow。在这次检查之前已提交、仍在排队或已被领取但 Step 还没完成的回复会触发 fallback，fallback 带着结论回到等待中的 Step。这个 Step 只等待回复，把它们写入 transcript，然后再次进入结论关闭。
+- 只有原子检查时回复 Channel 为空，结论才会关闭 Flow。这次检查时回复 Channel 不为空，就会触发 fallback；见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。fallback 带着结论回到等待中的 Step。这个 Step 只等待回复，把它们写入 transcript，然后再次进入结论关闭。
 - 因不活跃而关闭时，还要检查结论 Channel。回复或结论可能在 Timer 胜出之后、不活跃关闭运行之前提交。它的检查发现这条消息，fallback 重新开始等待。之后回复会写入 transcript，结论会进入结论关闭。
 - 回复 Channel 只能由等待中的 Step 消费。
 

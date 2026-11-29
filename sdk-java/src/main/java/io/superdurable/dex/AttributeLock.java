@@ -20,8 +20,8 @@ package io.superdurable.dex;
  * cannot accept {@code AttributeLock} objects, so RPC locks use annotation elements instead.
  *
  * <p>Locks serialize participating writers, not all reads. A Step waits until its locks are
- * available; its method timeout starts only at Worker hand-out. An RPC that declares locks fails
- * with {@link io.superdurable.dex.exceptions.RpcLockConflictException} instead of waiting.
+ * available; its method timeout starts only at Worker hand-out. An RPC waits up to {@link RPC#lockWaitMillis()} and reports
+ * {@link io.superdurable.dex.exceptions.RpcLockConflictException} if the wait expires or the queue is full.
  * Declare locks consistently on every Step and RPC that updates the protected value.
  *
  * <p>With Server protocol 4 (server-zd v0.1.17, required by SDK 1.35.0): the first attempt

@@ -26,6 +26,18 @@ const REQUEST_TIMEOUT_ROUNDING: Duration = Duration::from_secs(1);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientDeadline(pub Instant);
 
+/// Returns when a call must answer, `CLIENT_DEADLINE_ANSWER_MARGIN` before the client deadline.
+///
+/// Returns `None` when the request carries no client deadline.
+pub(crate) fn client_answer_by<T>(request: &Request<T>) -> Option<Instant> {
+    let client_deadline = request.extensions().get::<ClientDeadline>()?.0;
+    Some(
+        client_deadline
+            .checked_sub(CLIENT_DEADLINE_ANSWER_MARGIN)
+            .unwrap_or(client_deadline),
+    )
+}
+
 /// Ends a wait RPC before the client's deadline with the status the Go Server returns then.
 pub(crate) struct WaitCallDeadline {
     client_deadline: Option<Instant>,
