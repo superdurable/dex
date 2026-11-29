@@ -31,7 +31,7 @@ Java and Rust do not support payload encryption, so for them such an entry is
 a miss, and they delete it.
 
 Keys without the `v2:` prefix are the earlier, unversioned format. TypeScript
-SDK 1.45.17 and earlier stored the whole `Value` message there, while the other
+SDK 1.45.16 and earlier stored the whole `Value` message there, while the other
 SDKs stored the payload above. A reader cannot tell the two apart for a string:
 the whole `Value` of a string of 1 to 127 bytes is that string with a two-byte
 prefix, and it is valid UTF-8. So no SDK reads an unversioned key. An upgraded
