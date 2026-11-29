@@ -22,7 +22,7 @@ To also query the latest state of many entities with SQL, extend this pattern wi
 
 Concurrent requests from Clients or other Flows can read the same balance. Each accepted adjustment must take effect, so a short RPC holds the same lock across the read and the write and returns the new balance. Independent accounts can use different locks. If the business explicitly accepts losing one concurrent update, that update alone needs no lock.
 
-When lock waits and safe retries cannot admit a burst within the required time, publish requests to a Channel and let one Step apply them. Callers handle refusals. A successful publish confirms admission, so a caller that needs the decision reads or waits for it. If every accepted message must be processed, [drain before closing](/design-patterns/draining-channel-for-external-publishing). A best-effort queue can close with messages left unprocessed.
+When lock waits and safe retries cannot admit a burst within the required time, publish requests to a Channel and let one Step apply them. Callers handle refusals. A successful publish confirms admission, so a caller that needs the decision reads or waits for it. [Drain accepted messages before closing](/design-patterns/draining-channel-for-external-publishing).
 
 ## How it works
 

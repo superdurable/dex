@@ -67,7 +67,7 @@ A plain sleep is enough. Honor cancellation through the language SDK's mechanism
 - <a id="locks"></a>Return the result from the polling Step, and commit
   anything that needs a lock in a short following Step. A polling Step that
   held the lock for the whole wait would make every Step that needs it wait
-  until the loop ends, and every RPC that needs it fail.
+  until the loop ends. An RPC that needs the lock may exhaust its wait before the loop finishes.
 
 ## Example
 

@@ -22,7 +22,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/enti
 
 来自 Client 或其他 Flow 的并发请求可能读到同一个余额。每笔已接受的调整都必须生效，所以短时运行的 RPC 在同一把锁下读取并更新余额，再返回新余额。互不影响的账户可以使用不同的锁。如果业务明确允许丢失并发更新，仅为这项更新就不必加锁。
 
-如果等锁和安全重试都无法在规定时间内接纳一批突发请求，就把请求发布到 Channel，由一个 Step 依次处理。调用方处理被拒绝的请求。发布成功只表示请求已被接受，需要结果时再读取或等待。如果每条已接受的消息都必须处理，就[在关闭前排空 Channel](/design-patterns/draining-channel-for-external-publishing)。如果业务允许丢弃，队列关闭时可以留有未处理的消息。
+如果等锁和安全重试都无法在规定时间内接纳一批突发请求，就把请求发布到 Channel，由一个 Step 依次处理。调用方处理被拒绝的请求。发布成功只表示请求已被接受，需要结果时再读取或等待。[在关闭前处理完 Channel 中已接受的消息](/design-patterns/draining-channel-for-external-publishing)。
 
 ## 工作方式 {#how-it-works}
 

@@ -178,7 +178,7 @@ gRPC, or from a terminal with `dexcli flow start -flow-type`.
 
 Pick the path by what must hold when no Worker runs:
 
-- An **RPC** answers at once and can return a value. It runs on a Worker. If no
+- An **RPC** returns its result to the caller. A locking RPC may first wait for another writer. It runs on a Worker. If no
   Worker of the Flow type takes it within 10 seconds, the caller gets an
   **Unavailable** error, and nothing is stored.
 - The FlowService request **`PublishToChannel`** stores Channel messages on the

@@ -330,7 +330,7 @@ Flow 外的代码通过 [Client](/concepts/client) 读取 Attribute。什么时�
 
 ## Lock {#locking}
 
-两个 Step 或 RPC 可能同时写同一个 Attribute。没有 lock 时，两个先读后写这个 Attribute 的 Step 或 RPC 可能互相覆盖对方的更新，见 [Step 的保证](/concepts/step#guarantees)。用 **Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前获取 lock，结束后释放。Step 会等待它的 lock。RPC 拿不到 lock 就失败，由你重试。
+两个 Step 或 RPC 可能同时写同一个 Attribute。没有 lock 时，两个先读后写这个 Attribute 的 Step 或 RPC 可能互相覆盖对方的更新，见 [Step 的保证](/concepts/step#guarantees)。用 **Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前获取 lock，结束后释放。Step 会等待所需的锁。加锁的 RPC 可以等其他调用释放锁。如果等待到期或队列已满，Dex 会在运行处理器之前返回锁冲突。
 
 两个并行 Step，或者一个 Step 和一个 RPC，如果都会先读后写同一个 Attribute，就给它加 lock。Dex 不会根据 Step 或 RPC 读写了什么去猜它缺了哪个 lock。使用 Go、Python、Java、Rust 和 TypeScript SDK 时，你可以在 Attribute 上声明规则：每次写入都必须持有 lock。这个 lock 是 Attribute 自己的 lock，或者一个共享的协调 Attribute 的 lock。之后，Step method 或 RPC 写这个 Attribute 时如果没有注册这个 lock，Worker 会让它失败，Dex 丢弃这次 method 的改动。只有 Step 或 RPC 注册时声明的 lock 才算数。Channel 也可以为发布声明同样的规则。具体规则见 [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)（英文）。测试 lock 的方法是同时运行两个写入方，再检查最终的值。
 
@@ -340,7 +340,7 @@ lock 只对声明了它的 Step 和 RPC 起作用。没有声明这个 lock 的 
 
 Step 声明的 lock 也被某个 RPC 使用时，Step 持有 lock 期间不调用外部系统。它在 lock 下做决定并提交，由下一个不持有 lock 的 Step 调用外部系统。外部调用可能比 RPC 等待这把锁的时限更长。声明这种 lock 的 `WaitFor` 和 Flow timeout handler 也一样。启动或调用另一个 Flow 也算外部调用。
 
-如果此时没有 RPC 会请求这把锁，或者调用方可以在整个调用和重试期间接受忙碌响应，也可以持锁执行外部调用。这段时间包括等待 Worker 接手重试的时间。
+如果 RPC 能等到锁释放，短暂持锁时也可以执行外部调用。只有当这段时间没有 RPC 需要这把锁，或者调用方可以接受忙碌响应时，才适合长时间持锁。这段时间包括等待 Worker 接手重试的时间。
 
 只在 Step 之间共享的 lock 可以覆盖外部调用。这些 Step 会等待 lock，一个接一个运行。反复失败的加锁 Step 在每次重试期间都持有 lock，所以在它的 `StepOptions` 重试策略里设置较短的总时长，例如几分钟；见 [Lock holding](/reference/server/runtime-data#lock-holding)（英文）。
 

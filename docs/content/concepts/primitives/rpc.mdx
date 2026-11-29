@@ -49,6 +49,8 @@ Attribute in this RPC and in every Step and RPC that writes it. Dex then runs
 them one at a time. If the Flow closes while the handler runs, Dex rejects the
 RPC's changes. The handler's calls to external systems have still happened.
 
+The caller's deadline includes time spent waiting for locks. The handler gets its full timeout after acquisition. A caller with an earlier deadline can stop waiting before the handler finishes. See [RPC lock waits](/reference/server/runtime-data#rpc-lock-conflicts).
+
 <a id="request-ids"></a>Each RPC call carries a request ID. By default, the SDK
 generates a new one for each call. Calling the RPC again from your code, such as
 after a lost response, then runs the handler again and saves its changes a

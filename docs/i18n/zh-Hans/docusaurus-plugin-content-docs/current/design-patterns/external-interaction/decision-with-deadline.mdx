@@ -34,7 +34,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 - `AnyOf` 只消费胜出 Condition 的消息。落败的回应仍留在它的 Channel 中等待。
 - 检查等待条件时，Dex 从已就绪的条件中选一个。已就绪的 Timer 优先。否则按声明顺序选第一个已就绪的 Channel。条件先后就绪时，第一个满足等待的事件触发 Step。见 [Waits reference](/reference/go/waits)。
 - 按业务优先级声明 Channel。示例的窗口最多接纳一条回应。如果没有这个窗口，接受和拒绝都在等待时，选中的会是接受。
-- 在 `Execute` 中，判断是哪个 Condition 触发了：用 `HasTimerFired` 判断 Timer，用 Channel 结果判断客户回应。落败的 Channel 没有结果。不要把“没有回应”当作已过期。
+- 在 `Execute` 中，判断是哪个 Condition 触发了：用 `HasTimerFired` 判断 Timer，用 Channel 结果判断客户回应。落败的 Channel 没有结果。在这个例子里，两种回应 Condition 都会消费消息。如果等待成功、两者都没有消费消息，就是 Timer 胜出。
 - Timer 从 Step 开始等待时计时。Worker 和 Server 重启后它仍然有效。Step 等待期间不占用 Worker。
 - 每个回应都会得到明确的答复。第一个回应被记录并决定这份报价，之后的回应都得到“窗口已关闭”。Flow 关闭后，Dex 在 handler 运行之前就拒绝这个 RPC，所以 HTTP 路由会读取已关闭的 Flow，同样返回“窗口已关闭”。从未存在的 Flow 返回 `404`。
 - 测试过期分支时，用 Client 的 `SkipTimer` 跳过 Timer。不要为了测试缩短业务截止时间。
