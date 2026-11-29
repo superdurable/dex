@@ -68,7 +68,7 @@ pub(crate) async fn start_deterministic_node(
             *captured_for_factory.lock().expect("capture lock") =
                 Some((services.local_store, services.partition_hasher));
             EngineCommandAndEffectHooks {
-                committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(
+                committed_records: dexzd_engine::CommittedRecordSink::FlowCommand(
                     runtime_for_factory.clone(),
                 ),
                 rebuilder: runtime_for_factory,

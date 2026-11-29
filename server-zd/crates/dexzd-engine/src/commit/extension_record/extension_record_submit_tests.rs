@@ -66,13 +66,6 @@ impl WallClock for SettableWallClock {
     }
 }
 
-/// What the fake embedding application's apply returns for one record.
-#[derive(Debug, PartialEq, Eq)]
-struct FakeApplyOutcome {
-    routing_key: String,
-    applied_payload: Bytes,
-}
-
 /// The fake application's payload: its routing key, then the application's bytes.
 fn fake_payload(routing_key: &str, body: &[u8]) -> Bytes {
     let mut payload = Vec::with_capacity(1 + routing_key.len() + body.len());
@@ -158,15 +151,10 @@ impl FakeEmbeddingApplication {
         );
     }
 
-    /// Stands in for the frame applier: applies the fake payload and acknowledges its submitter.
-    fn apply_and_acknowledge(&mut self, proposal: &LogProposal) -> ExtensionRecord {
+    /// Resolves the proposal's pending commit by its command ID, as the frame applier does after
+    /// a write. The engine's extension record integration tests cover the real frame applier.
+    fn acknowledge_by_command_id(&mut self, proposal: &LogProposal) -> ExtensionRecord {
         let record = decode_extension_record(proposal);
-        let routing_key_length = usize::from(record.payload[0]);
-        let outcome = FakeApplyOutcome {
-            routing_key: String::from_utf8(record.payload[1..=routing_key_length].to_vec())
-                .expect("the fake payload holds a UTF-8 routing key"),
-            applied_payload: record.payload.slice(1 + routing_key_length..),
-        };
         let position = LogPosition {
             seq: self.next_log_seq,
             ..LogPosition::default()
@@ -179,7 +167,7 @@ impl FakeEmbeddingApplication {
         pending.responder.resolve(Ok(ExtensionCommitted {
             position,
             stamp: stamp_of(&record),
-            outcome: Box::new(outcome),
+            outcome: Box::new(()),
         }));
         record
     }
@@ -207,17 +195,12 @@ fn stamp_of(record: &ExtensionRecord) -> ExtensionStamp {
     }
 }
 
-async fn wait_for_fake_outcome(ticket: ExtensionCommitTicket) -> (LogPosition, FakeApplyOutcome) {
-    let committed = ticket.wait().await.expect("the record commits");
-    let outcome = committed
-        .outcome
-        .downcast::<FakeApplyOutcome>()
-        .expect("the outcome is the fake application's type");
-    (committed.position, *outcome)
+async fn wait_for_acknowledgement(ticket: ExtensionCommitTicket) -> ExtensionCommitted {
+    ticket.wait().await.expect("the record is acknowledged")
 }
 
 #[tokio::test]
-async fn commits_a_record_and_hands_its_outcome_back_to_the_submitter() {
+async fn stamps_and_proposes_a_record_and_acknowledges_its_own_ticket() {
     let mut application = FakeEmbeddingApplication::start(
         CommittedRecordKind::ExtensionRecord,
         DEFAULT_MAX_UNAPPLIED_BYTES,
@@ -231,7 +214,7 @@ async fn commits_a_record_and_hands_its_outcome_back_to_the_submitter() {
         proposal.should_wait_for_commit,
         "Prompt urgency seals promptly"
     );
-    let record = application.apply_and_acknowledge(&proposal);
+    let record = application.acknowledge_by_command_id(&proposal);
 
     assert_eq!(
         stamp,
@@ -250,19 +233,13 @@ async fn commits_a_record_and_hands_its_outcome_back_to_the_submitter() {
         "command IDs are UUIDv7"
     );
     assert_eq!(record.payload, fake_payload("routing-key-1", b"first body"));
-    let (position, outcome) = wait_for_fake_outcome(ticket).await;
-    assert_eq!(position.seq, 1);
-    assert_eq!(
-        outcome,
-        FakeApplyOutcome {
-            routing_key: "routing-key-1".to_owned(),
-            applied_payload: Bytes::from_static(b"first body"),
-        }
-    );
+    let committed = wait_for_acknowledgement(ticket).await;
+    assert_eq!(committed.position.seq, 1);
+    assert_eq!(committed.stamp, stamp);
 }
 
 #[tokio::test]
-async fn interleaved_records_keep_submission_order_and_their_own_outcomes() {
+async fn interleaved_records_are_proposed_in_submission_order_and_acknowledged_by_command_id() {
     let mut application = FakeEmbeddingApplication::start(
         CommittedRecordKind::ExtensionRecord,
         DEFAULT_MAX_UNAPPLIED_BYTES,
@@ -289,14 +266,12 @@ async fn interleaved_records_keep_submission_order_and_their_own_outcomes() {
             "proposals arrive in submission order"
         );
     }
-    // Acknowledging in reverse order still resolves each ticket with its own outcome.
+    // Acknowledging in reverse order still resolves each ticket with its own record.
     for proposal in proposals.iter().rev() {
-        application.apply_and_acknowledge(proposal);
+        application.acknowledge_by_command_id(proposal);
     }
-    for (routing_key, round, _, ticket) in tickets {
-        let (_, outcome) = wait_for_fake_outcome(ticket).await;
-        assert_eq!(outcome.routing_key, routing_key);
-        assert_eq!(outcome.applied_payload, Bytes::from(vec![round]));
+    for (_, _, stamp, ticket) in tickets {
+        assert_eq!(wait_for_acknowledgement(ticket).await.stamp, stamp);
     }
 }
 
@@ -344,7 +319,7 @@ fn stamps_strictly_increase_per_partition_when_the_clock_stalls_or_moves_back() 
 }
 
 #[test]
-fn extension_records_and_flow_commands_share_a_partition_watermark() {
+fn extension_records_resume_above_the_seeded_partition_watermark() {
     let application = FakeEmbeddingApplication::start(
         CommittedRecordKind::ExtensionRecord,
         DEFAULT_MAX_UNAPPLIED_BYTES,
@@ -575,7 +550,7 @@ fn a_flow_record_never_takes_an_extension_record_waiter() {
     let proposal = application.next_proposal();
     let command_id = stamp.command_id.as_bytes().to_vec();
     assert!(application.state.take_flow_command(&command_id).is_none());
-    application.apply_and_acknowledge(&proposal);
+    application.acknowledge_by_command_id(&proposal);
 }
 
 #[tokio::test]
@@ -599,8 +574,8 @@ async fn a_full_backlog_rejects_records_until_acknowledgements_release_it() {
     ));
 
     let first_proposal = application.next_proposal();
-    application.apply_and_acknowledge(&first_proposal);
-    wait_for_fake_outcome(first_ticket).await;
+    application.acknowledge_by_command_id(&first_proposal);
+    wait_for_acknowledgement(first_ticket).await;
     application
         .submit("routing-key-3", &body)
         .expect("the acknowledgement released its budget");

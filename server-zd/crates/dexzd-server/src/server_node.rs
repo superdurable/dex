@@ -561,7 +561,7 @@ impl ServerNode {
             );
             let effect_tasks = effect_tasks.start(Arc::new(registry.clone()));
             let hooks = EngineCommandAndEffectHooks {
-                committed_commands: CommittedRecordSink::FlowCommand(Arc::new(
+                committed_records: CommittedRecordSink::FlowCommand(Arc::new(
                     RegistryCommittedCommandSink::new(
                         registry.clone(),
                         search_outbox_watermarks.clone(),

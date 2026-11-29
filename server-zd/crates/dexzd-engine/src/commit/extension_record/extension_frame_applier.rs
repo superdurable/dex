@@ -115,7 +115,9 @@ impl ExtensionFrameApplier {
             published.push(PublishedExtensionRecord {
                 stamp,
                 outcome,
-                has_waiter: pending.is_some(),
+                has_waiter: pending
+                    .as_ref()
+                    .is_some_and(|pending| !pending.responder.is_waiter_gone()),
             });
             waiters.push(pending);
         }

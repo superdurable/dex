@@ -747,7 +747,7 @@ async fn submissions_during_recovery_are_unavailable() {
                 )
                 .err();
             EngineCommandAndEffectHooks {
-                committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(
+                committed_records: dexzd_engine::CommittedRecordSink::FlowCommand(
                     factory_runtime.clone(),
                 ),
                 rebuilder: factory_runtime,

@@ -114,7 +114,7 @@ pub(crate) async fn start_engine_node_with_applier(
             lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline::disarmed(),
         },
         |_services| EngineCommandAndEffectHooks {
-            committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(Arc::new(
+            committed_records: dexzd_engine::CommittedRecordSink::FlowCommand(Arc::new(
                 NoopCommandAndEffectHooks,
             )),
             rebuilder: Arc::new(NoopCommandAndEffectHooks),

@@ -207,7 +207,7 @@ impl TravelNode {
                     services.partition_hasher,
                 ));
                 EngineCommandAndEffectHooks {
-                    committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(Arc::new(
+                    committed_records: dexzd_engine::CommittedRecordSink::FlowCommand(Arc::new(
                         ForwardingSink {
                             registries,
                             recording: Arc::clone(&recording_for_factory),

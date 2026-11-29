@@ -407,7 +407,7 @@ fn fake_application_parts(
         *factory_parts.lock().expect("factory parts lock") =
             Some((sink.clone(), services.partition_hasher));
         EngineCommandAndEffectHooks {
-            committed_commands: CommittedRecordSink::ExtensionRecord(sink),
+            committed_records: CommittedRecordSink::ExtensionRecord(sink),
             rebuilder: Arc::new(RecordingRebuilder::default()),
         }
     };

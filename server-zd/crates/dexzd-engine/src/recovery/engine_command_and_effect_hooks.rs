@@ -18,7 +18,8 @@ use crate::flow_coordination::CommittedFlowCommand;
 
 /// Engine services handed to the command and effect hooks factory before the log is replayed.
 pub struct EngineServices {
-    /// Submits commands; returns [`crate::CommitError::Unavailable`] until the log is replayed.
+    /// Submits Flow commands or extension records; returns [`crate::CommitError::Unavailable`]
+    /// until the log is replayed.
     pub committer: CommandCommitter,
     /// Computes Flow hashes and partitions with the cluster's key.
     pub partition_hasher: PartitionHasher,
@@ -34,7 +35,7 @@ pub struct EngineServices {
 /// What the command and effect hooks factory returns: where committed commands go and how partitions rebuild.
 pub struct EngineCommandAndEffectHooks {
     /// Receives every committed record, including records replayed during recovery.
-    pub committed_commands: CommittedRecordSink,
+    pub committed_records: CommittedRecordSink,
     /// Rebuilds each partition's runtime work after recovery.
     pub rebuilder: Arc<dyn PartitionEffectRebuilder>,
 }

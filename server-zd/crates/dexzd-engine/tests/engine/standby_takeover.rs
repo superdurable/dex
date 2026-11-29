@@ -275,7 +275,7 @@ pub(crate) fn start_node(
                 lease_validity_deadline: lease_validity_deadline.clone(),
             },
             move |_services: EngineServices| EngineCommandAndEffectHooks {
-                committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(
+                committed_records: dexzd_engine::CommittedRecordSink::FlowCommand(
                     factory_recording_hooks.clone(),
                 ),
                 rebuilder: factory_recording_hooks,

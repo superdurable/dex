@@ -362,7 +362,7 @@ impl NodeProcess {
             );
             let effect_tasks = effect_tasks.start(Arc::new(registry.clone()));
             let hooks = EngineCommandAndEffectHooks {
-                committed_commands: CommittedRecordSink::FlowCommand(
+                committed_records: CommittedRecordSink::FlowCommand(
                     committed_log.sink_for(&factory_label, registry.clone()),
                 ),
                 rebuilder: Arc::new(effect_runner),

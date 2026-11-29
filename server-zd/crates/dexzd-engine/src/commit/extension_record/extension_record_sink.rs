@@ -31,7 +31,11 @@ pub struct PublishedExtensionRecord {
     pub stamp: ExtensionStamp,
     /// The applier's outcome; server-zd moves it to the waiting ticket after publishing.
     pub outcome: ExtensionRecordOutcome,
-    /// Whether a submitter of this process waits for the record.
+    /// Whether a submitter of this process still held the record's ticket when the frame was
+    /// published.
+    ///
+    /// It is a momentary observation: the submitter may drop its ticket right after. A replayed
+    /// record has no waiter.
     pub has_waiter: bool,
 }
 

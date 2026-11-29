@@ -102,6 +102,11 @@ impl ExtensionCommitTicket {
 }
 
 impl ExtensionCommitTicketSender {
+    /// Returns true when the submitter dropped its ticket; a later drop is not seen.
+    pub(crate) fn is_waiter_gone(&self) -> bool {
+        self.sender.is_closed()
+    }
+
     /// Resolves the ticket. A ticket whose waiter is gone is resolved silently.
     pub(crate) fn resolve(self, result: Result<ExtensionCommitted, CommitError>) {
         // Nobody waits; dropping the result also drops its outcome.

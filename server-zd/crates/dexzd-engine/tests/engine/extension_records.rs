@@ -78,6 +78,44 @@ async fn a_record_commits_after_the_sink_sees_it_and_returns_its_outcome() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_record_whose_ticket_was_dropped_is_published_without_a_waiter() {
+    let cluster = TestCluster::new();
+    let config = fake_application_config(&cluster, LocalStoreConfig::InMemory);
+    let node = start_fake_application(&cluster, &config)
+        .await
+        .expect("the fake application starts");
+    let (abandoned, abandoned_ticket) = node
+        .submit(
+            FakeOperation::Increment,
+            "abandoned",
+            CommitUrgency::Batched,
+        )
+        .expect("the record is submitted");
+    drop(abandoned_ticket);
+    let (awaited, awaited_ticket) = node
+        .submit(FakeOperation::Increment, "awaited", CommitUrgency::Prompt)
+        .expect("the record is submitted");
+    awaited_ticket.wait().await.expect("the record commits");
+    wait_until("the sink sees both records", || node.sink.seen().len() == 2).await;
+    let has_waiter = |command_id| {
+        node.sink
+            .seen()
+            .into_iter()
+            .find(|seen| seen.command_id == command_id)
+            .expect("the sink saw the record")
+            .has_waiter
+    };
+    assert!(!has_waiter(abandoned.command_id), "its submitter left");
+    assert!(has_waiter(awaited.command_id));
+    assert_eq!(
+        node.counter("abandoned").await,
+        1,
+        "the record still commits"
+    );
+    node.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_sink_submits_a_follow_up_record_without_blocking_its_lane() {
     let cluster = TestCluster::new();
     let config = fake_application_config(&cluster, LocalStoreConfig::InMemory);
@@ -358,7 +396,7 @@ async fn hooks_of_another_record_kind_fail_the_start_and_release_the_lease() {
             lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline::disarmed(),
         },
         move |_services: EngineServices| EngineCommandAndEffectHooks {
-            committed_commands: CommittedRecordSink::FlowCommand(flow_hooks),
+            committed_records: CommittedRecordSink::FlowCommand(flow_hooks),
             rebuilder: Arc::new(RecordingRebuilder::default()),
         },
     )

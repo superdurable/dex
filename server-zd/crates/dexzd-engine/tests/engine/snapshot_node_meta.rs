@@ -53,7 +53,7 @@ async fn start_node_with_node_meta_services(
             *factory_captured.lock().expect("capture lock") =
                 Some((services.local_store, services.node_meta_lock));
             EngineCommandAndEffectHooks {
-                committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(
+                committed_records: dexzd_engine::CommittedRecordSink::FlowCommand(
                     factory_runtime.clone(),
                 ),
                 rebuilder: factory_runtime,

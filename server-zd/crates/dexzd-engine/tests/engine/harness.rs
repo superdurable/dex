@@ -652,7 +652,7 @@ impl TestCluster {
                 lease_validity_deadline: lease_validity_deadline.clone(),
             },
             move |_services: EngineServices| EngineCommandAndEffectHooks {
-                committed_commands: CommittedRecordSink::FlowCommand(factory_runtime.clone()),
+                committed_records: CommittedRecordSink::FlowCommand(factory_runtime.clone()),
                 rebuilder: factory_runtime,
             },
         )

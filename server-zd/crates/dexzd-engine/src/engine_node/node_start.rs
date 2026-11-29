@@ -377,7 +377,7 @@ where
             id_source: id_source.clone(),
         });
         let records = applier
-            .serving_frame_records(hooks.committed_commands.clone())
+            .serving_frame_records(hooks.committed_records.clone())
             .ok_or_else(|| EngineStartError::InvalidConfig {
                 detail: "the hooks' committed record sink takes another record kind than the \
                          node's applier"

@@ -774,7 +774,7 @@ fn start_with_cancellation_and_deadline(
                 lease_validity_deadline,
             },
             move |_services: EngineServices| EngineCommandAndEffectHooks {
-                committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(
+                committed_records: dexzd_engine::CommittedRecordSink::FlowCommand(
                     factory_runtime.clone(),
                 ),
                 rebuilder: factory_runtime,
