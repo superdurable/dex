@@ -179,6 +179,82 @@ async fn a_store_of_another_cluster_is_set_aside_and_rebuilt() {
 
     // Same node ID and directory, new object storage: a compatible log position, another cluster.
     let mut second_cluster = TestCluster::new();
+    let mut second_config = second_cluster.config(local_store);
+    second_config.recovery.retained_set_aside_store_count = 0;
+    let second = second_cluster
+        .start(
+            &second_config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts in the second cluster");
+    assert_eq!(second.committed_count("first-cluster-flow").await, 0);
+    assert!(set_aside_store_names(directory.path()).is_empty());
+    assert_eq!(
+        other_cluster_store_names(directory.path()).len(),
+        1,
+        "cleanup keeps the other cluster's copy even when it keeps no set-aside store"
+    );
+    second.node.shutdown().await.expect("lease released");
+}
+
+/// A store from an earlier release that applied another cluster's log at the same node name,
+/// partitions, and log positions is rebuilt, so this cluster's committed frames are not skipped.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_recorded_no_cluster_is_rebuilt_when_another_cluster_applied_it() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let store_directory = directory.path().join("store");
+    let local_store = LocalStoreConfig::RocksDb {
+        directory: store_directory.clone(),
+        options: RocksDbStoreOptions::default(),
+    };
+    let mut first_cluster = TestCluster::new();
+    let first = first_cluster
+        .start(
+            &first_cluster.config(local_store.clone()),
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts");
+    first.commit_prompt("shared-flow", 3).await;
+    let close_waiter = first.node.local_store_close_waiter();
+    first.node.shutdown().await.expect("lease released");
+    assert!(
+        close_waiter
+            .wait_until_closed(Duration::from_secs(30))
+            .await
+    );
+    clear_recorded_cluster(&store_directory);
+
+    // The second cluster's newest snapshot comes from a store of another lineage.
+    let mut second_cluster = TestCluster::new();
+    let elsewhere = second_cluster
+        .start(
+            &second_cluster.config(LocalStoreConfig::RocksDb {
+                directory: directory.path().join("elsewhere"),
+                options: RocksDbStoreOptions::default(),
+            }),
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts in the second cluster");
+    elsewhere.commit_prompt("shared-flow", 6).await;
+    elsewhere
+        .node
+        .take_snapshot()
+        .await
+        .expect("snapshot succeeds");
+    let close_waiter = elsewhere.node.local_store_close_waiter();
+    elsewhere.node.shutdown().await.expect("lease released");
+    assert!(
+        close_waiter
+            .wait_until_closed(Duration::from_secs(30))
+            .await
+    );
+
     let second = second_cluster
         .start(
             &second_cluster.config(local_store),
@@ -186,14 +262,14 @@ async fn a_store_of_another_cluster_is_set_aside_and_rebuilt() {
             Arc::new(RecordingCommandAndEffectHooks::default()),
         )
         .await
-        .expect("node starts in the second cluster");
-    assert_eq!(second.committed_count("first-cluster-flow").await, 0);
+        .expect("node starts from the first cluster's store directory");
+    assert_eq!(second.committed_count("shared-flow").await, 6);
     assert_eq!(set_aside_store_names(directory.path()).len(), 1);
     second.node.shutdown().await.expect("lease released");
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_store_that_recorded_no_cluster_is_reused_and_records_it() {
+async fn a_store_that_recorded_no_cluster_is_reused_when_it_published_the_newest_snapshot() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let store_directory = directory.path().join("store");
     let mut cluster = TestCluster::new();
@@ -210,6 +286,7 @@ async fn a_store_that_recorded_no_cluster_is_reused_and_records_it() {
         .await
         .expect("node starts");
     first.commit_prompt("unrecorded-cluster-flow", 2).await;
+    first.node.take_snapshot().await.expect("snapshot succeeds");
     let close_waiter = first.node.local_store_close_waiter();
     first.node.shutdown().await.expect("lease released");
     assert!(
@@ -244,6 +321,50 @@ async fn a_store_that_recorded_no_cluster_is_reused_and_records_it() {
         clear_recorded_cluster(&store_directory),
         recorded_cluster_id
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_that_recorded_no_cluster_is_rebuilt_without_a_snapshot_of_its_lineage() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let store_directory = directory.path().join("store");
+    let mut cluster = TestCluster::new();
+    let config = cluster.config(LocalStoreConfig::RocksDb {
+        directory: store_directory.clone(),
+        options: RocksDbStoreOptions::default(),
+    });
+    let first = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts");
+    first.commit_prompt("unrecorded-cluster-flow", 2).await;
+    let close_waiter = first.node.local_store_close_waiter();
+    first.node.shutdown().await.expect("lease released");
+    assert!(
+        close_waiter
+            .wait_until_closed(Duration::from_secs(30))
+            .await
+    );
+    clear_recorded_cluster(&store_directory);
+
+    let second = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node restarts");
+    assert!(
+        !second.applier.applied_commands().is_empty(),
+        "the store is rebuilt by replaying the log"
+    );
+    assert_eq!(second.committed_count("unrecorded-cluster-flow").await, 2);
+    assert_eq!(set_aside_store_names(directory.path()).len(), 1);
+    second.node.shutdown().await.expect("lease released");
 }
 
 /// Clears the cluster that the closed store in `directory` records, as older binaries left it.
@@ -529,6 +650,20 @@ fn directory_listing(directory: &std::path::Path) -> std::collections::BTreeSet<
 }
 
 /// Returns the names in `parent` that `set_aside` gives the `store` directory.
+/// Returns the names of `<store>.other-cluster-<uuidv7>` directories in `parent`.
+fn other_cluster_store_names(parent: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(parent)
+        .expect("list directory")
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            name.strip_prefix("store.other-cluster-")
+                .and_then(|suffix| uuid::Uuid::try_parse(suffix).ok())
+                .is_some()
+        })
+        .collect()
+}
+
 fn set_aside_store_names(parent: &std::path::Path) -> std::collections::BTreeSet<String> {
     std::fs::read_dir(parent)
         .expect("list directory")

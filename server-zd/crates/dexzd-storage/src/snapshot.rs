@@ -24,7 +24,7 @@ use xxhash_rust::xxh3::Xxh3;
 
 use crate::local_store::{
     LocalReadView, LocalStore, LocalStoreIdentity, ScanDirection, StorageError, StorageResult,
-    WriteBatch, new_node_meta,
+    WriteBatch,
 };
 use crate::{InMemoryLocalStore, RocksDbLocalStore, RocksDbStoreOptions};
 
@@ -164,6 +164,12 @@ pub async fn create_snapshot<S: SnapshotSource>(
     let node_meta = store
         .node_meta()?
         .ok_or_else(|| StorageError::Invalid("store has no node metadata".into()))?;
+    // Checked before any upload, so no other cluster ever lists an unrestorable snapshot.
+    if !node_meta.cluster_id.is_empty() && node_meta.cluster_id != identity.cluster_id {
+        return Err(StorageError::Invalid(
+            "the local store belongs to another cluster than the snapshot identity".into(),
+        ));
+    }
     let lineage = parse_lineage(&node_meta.lineage_id)?;
     if snapshot_number <= node_meta.last_snapshot_number {
         return Err(StorageError::Invalid(
@@ -460,7 +466,7 @@ async fn restore_snapshot_of_cluster(
             "snapshot cluster differs from manifest".into(),
         ));
     }
-    meta.lineage_id = new_node_meta(lineage_id, &[]).lineage_id;
+    meta.lineage_id = lineage_id.as_bytes().to_vec();
     meta.cluster_id = manifest.cluster_id;
     meta.last_snapshot_number = 0;
     restored.put_node_meta(&meta)?;

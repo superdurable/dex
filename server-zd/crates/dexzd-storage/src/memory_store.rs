@@ -33,12 +33,15 @@ impl Default for InMemoryLocalStore {
 
 impl InMemoryLocalStore {
     pub fn new() -> Self {
-        Self::with_node_meta(&new_node_meta(Uuid::now_v7(), &[]))
+        Self::with_node_meta(&new_node_meta(Uuid::now_v7(), None))
     }
 
     /// Creates an empty store whose node metadata records `identity`.
     pub fn with_identity(identity: &LocalStoreIdentity) -> Self {
-        Self::with_node_meta(&new_node_meta(identity.lineage_id, &identity.cluster_id))
+        Self::with_node_meta(&new_node_meta(
+            identity.lineage_id,
+            Some(&identity.cluster_id),
+        ))
     }
 
     fn with_node_meta(node_meta: &NodeMeta) -> Self {

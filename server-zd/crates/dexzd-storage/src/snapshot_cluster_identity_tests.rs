@@ -10,7 +10,7 @@
 
 use std::sync::Mutex;
 
-use dexzd_object_store::InMemoryObjectStore;
+use dexzd_object_store::{InMemoryObjectStore, ObjectStore};
 
 use crate::{
     InMemoryLocalStore, LocalReadView, LocalStoreIdentity, RocksDbStoreOptions, SnapshotIdentity,
@@ -83,4 +83,43 @@ async fn a_restore_records_its_cluster_and_refuses_another_clusters_snapshot() {
         .expect("metadata exists");
     assert_eq!(node_meta.lineage_id, lineage_id.as_bytes().to_vec());
     assert_eq!(node_meta.cluster_id, SNAPSHOT_CLUSTER_ID.to_vec());
+}
+
+#[tokio::test]
+async fn a_store_of_another_cluster_uploads_no_snapshot() {
+    let store = InMemoryLocalStore::with_identity(&LocalStoreIdentity {
+        lineage_id: uuid::Uuid::now_v7(),
+        cluster_id: [8; 16],
+    });
+    let object_store = InMemoryObjectStore::new();
+    let created = create_snapshot(
+        &store,
+        &object_store,
+        &SnapshotIdentity {
+            cluster_id: SNAPSHOT_CLUSTER_ID,
+            node_id: "node-a".into(),
+            created_at_unix_micros: 10,
+        },
+        1,
+        &Mutex::new(()),
+        SnapshotUploadOptions::default(),
+    )
+    .await;
+    assert!(
+        matches!(created, Err(StorageError::Invalid(_))),
+        "{created:?}"
+    );
+    let listing = object_store
+        .list("", None, 1000)
+        .await
+        .expect("the object store lists");
+    assert!(listing.objects.is_empty(), "nothing was uploaded");
+    let node_meta = store
+        .node_meta()
+        .expect("metadata reads")
+        .expect("metadata exists");
+    assert_eq!(
+        node_meta.last_snapshot_number, 0,
+        "no snapshot number is used"
+    );
 }

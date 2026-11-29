@@ -89,7 +89,7 @@ struct BackgroundCompaction {
 
 impl RocksDbLocalStore {
     pub fn open(path: impl AsRef<Path>, options: RocksDbStoreOptions) -> StorageResult<Self> {
-        Self::open_with_new_node_meta(path, options, &new_node_meta(Uuid::now_v7(), &[]))
+        Self::open_with_new_node_meta(path, options, &new_node_meta(Uuid::now_v7(), None))
     }
 
     /// Opens the store like [`Self::open`]; a new store's node metadata records `identity`.
@@ -101,7 +101,7 @@ impl RocksDbLocalStore {
         Self::open_with_new_node_meta(
             path,
             options,
-            &new_node_meta(identity.lineage_id, &identity.cluster_id),
+            &new_node_meta(identity.lineage_id, Some(&identity.cluster_id)),
         )
     }
 

@@ -188,6 +188,19 @@ The node also sets aside a store that is newer than the metadata in object
 storage, and logs an error. That copy may be the only local evidence that the
 metadata went backwards.
 
+Changed in 0.1.38: the local store records the cluster whose log it applies.
+A store of another cluster is renamed to a sibling with an
+**.other-cluster-** suffix, and the node logs an error. Cleanup never deletes
+that copy; delete it by hand once you no longer need it. A store from an
+earlier release records no cluster. The node reuses it, and records its
+cluster, only when that store is still empty or uploaded the node's newest
+snapshot. Otherwise the node sets it aside and rebuilds it once.
+
+An earlier release does not check the cluster. It also drops the record the
+first time it rewrites the store's metadata, such as when it uploads a
+snapshot. After you upgrade again, the node decides by the newest snapshot as
+above, so a downgrade never makes the node reuse another cluster's store.
+
 After each successful start, the node deletes older set-aside directories. It
 keeps the newest **localStorage.retainedSetAsideStoreCount** of them for
 diagnosis, 1 by default. A copy that the current start set aside always counts

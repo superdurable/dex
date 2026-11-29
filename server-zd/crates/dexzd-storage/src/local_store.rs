@@ -318,13 +318,15 @@ pub struct LocalStoreIdentity {
     pub cluster_id: [u8; 16],
 }
 
-/// Returns the node metadata of a new store; an empty `cluster_id` records no cluster.
-pub(crate) fn new_node_meta(lineage_id: Uuid, cluster_id: &[u8]) -> NodeMeta {
+/// Returns the node metadata of a new store; `None` records no cluster.
+pub(crate) fn new_node_meta(lineage_id: Uuid, cluster_id: Option<&[u8; 16]>) -> NodeMeta {
     NodeMeta {
         lineage_id: lineage_id.as_bytes().to_vec(),
         last_snapshot_number: 0,
         pending_hard_delete_uploads: Vec::new(),
-        cluster_id: cluster_id.to_vec(),
+        cluster_id: cluster_id
+            .map(|cluster_id| cluster_id.to_vec())
+            .unwrap_or_default(),
     }
 }
 

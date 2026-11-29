@@ -27,6 +27,8 @@ use crate::recovery::node_streams::NodeStreams;
 
 /// Separates the store directory name from the UUIDv7 of a set-aside copy.
 const SET_ASIDE_INFIX: &str = ".discarded-";
+/// Names a copy of another cluster's store; set-aside cleanup never deletes it.
+const OTHER_CLUSTER_INFIX: &str = ".other-cluster-";
 
 /// Where the node keeps its local state.
 #[derive(Clone)]
@@ -35,6 +37,10 @@ pub enum LocalStoreConfig {
     /// another cluster's log, is set aside and
     /// restored from the newest snapshot. Other open failures, such as a lock that another
     /// process holds, fail startup and leave the directory in place.
+    ///
+    /// A store of another cluster moves to `<directory>.other-cluster-<uuidv7>`, which cleanup
+    /// never deletes. A store that records no cluster is reused only when it applied no batch,
+    /// or its lineage published the node's newest snapshot.
     RocksDb {
         /// Store directory; created when missing.
         directory: PathBuf,
@@ -114,15 +120,19 @@ impl LocalStoreRequirements<'_> {
     }
 }
 
-/// Which cluster the node metadata of an existing local store records.
+/// Whether an existing local store applied this cluster's log, by its node metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RecordedCluster {
-    /// The verified cluster of this start.
+enum StoreOwnership {
+    /// It records the verified cluster of this start.
     Verified,
-    /// No cluster: server-zd created the store before it recorded one.
-    Unrecorded,
-    /// Another cluster, whose log the store applied.
-    Other,
+    /// It records no cluster, but its lineage published the node's newest snapshot.
+    ProvenByLineage,
+    /// It records no cluster and applied no batch, so it holds no cluster's state.
+    ProvenEmpty,
+    /// It records no cluster, and nothing proves which cluster's log it applied.
+    Unproven,
+    /// It records another cluster.
+    OtherCluster,
 }
 
 /// The lowest applied batch over every partition, ordered by incarnation, then seq.
@@ -201,10 +211,8 @@ pub(crate) fn reusable_open_store(
     store: &Arc<EngineLocalStore>,
     requirements: &LocalStoreRequirements<'_>,
 ) -> Result<Option<Arc<EngineLocalStore>>, EngineStartError> {
-    if recorded_cluster(store.as_ref(), &requirements.cluster_id)? == RecordedCluster::Other {
-        tracing::error!(
-            "the existing local store applied another cluster's log; restoring the newest snapshot"
-        );
+    let ownership = store_ownership(store.as_ref(), requirements)?;
+    if !is_owned_store(ownership) {
         return Ok(None);
     }
     if let Some(other_node_id) =
@@ -226,7 +234,7 @@ pub(crate) fn reusable_open_store(
     }
     match find_replay_obstacle(store.as_ref(), requirements)? {
         None => {
-            record_verified_cluster(store.as_ref(), &requirements.cluster_id)?;
+            record_proven_cluster(store.as_ref(), ownership, &requirements.cluster_id)?;
             Ok(Some(Arc::clone(store)))
         }
         Some(obstacle) => {
@@ -290,17 +298,23 @@ async fn open_rocksdb_store(
 ) -> Result<(RestoredLocalStore, Option<Uuid>), EngineStartError> {
     let mut set_aside_id = None;
     if is_nonempty_directory(directory)? {
-        match RocksDbLocalStore::open(directory, options) {
-            Ok(store)
-                if recorded_cluster(&store, &requirements.cluster_id)?
-                    == RecordedCluster::Other =>
-            {
-                // The set-aside copy keeps the other cluster's state for diagnosis.
-                tracing::error!(
-                    "the local store applied another cluster's log; restoring the newest snapshot"
-                );
+        let mut set_aside_infix = SET_ASIDE_INFIX;
+        let opened = match RocksDbLocalStore::open(directory, options) {
+            Ok(store) => {
+                let ownership = store_ownership(&store, requirements)?;
+                Ok((store, ownership))
             }
-            Ok(store)
+            Err(error) => Err(error),
+        };
+        match opened {
+            Ok((store, ownership)) if !is_owned_store(ownership) => {
+                drop(store);
+                // The copy keeps the other cluster's state for diagnosis.
+                if ownership == StoreOwnership::OtherCluster {
+                    set_aside_infix = OTHER_CLUSTER_INFIX;
+                }
+            }
+            Ok((store, _))
                 if requirements.snapshot.is_some()
                     && lowest_applied_position(&store, requirements.partition_count)?.is_none() =>
             {
@@ -309,9 +323,9 @@ async fn open_rocksdb_store(
                     "a partition of the local store applied no batch; restoring the newest snapshot"
                 );
             }
-            Ok(store) => match find_replay_obstacle(&store, requirements)? {
+            Ok((store, ownership)) => match find_replay_obstacle(&store, requirements)? {
                 None => {
-                    record_verified_cluster(&store, &requirements.cluster_id)?;
+                    record_proven_cluster(&store, ownership, &requirements.cluster_id)?;
                     return Ok((RestoredLocalStore::RocksDb(store), None));
                 }
                 // The copy may be the only evidence that object storage metadata went backwards.
@@ -334,7 +348,7 @@ async fn open_rocksdb_store(
                 });
             }
         }
-        set_aside_id = Some(set_aside(directory)?);
+        set_aside_id = Some(set_aside(directory, set_aside_infix)?);
     }
     let store = match requirements.snapshot {
         Some(snapshot) => restore_snapshot_with_identity(
@@ -355,40 +369,83 @@ async fn open_rocksdb_store(
     Ok((store, set_aside_id))
 }
 
-/// Returns which cluster `store` records, compared with the verified `cluster_id`.
-fn recorded_cluster(
+/// Returns whether `store` applied this cluster's log, for every start that may reuse a store.
+///
+/// A store records no cluster when an earlier release created it, or rewrote its node metadata
+/// after a downgrade. Lineage IDs are random, and a restore assigns a new one. So only a store
+/// whose lineage published the node's newest snapshot to this cluster's manifest is proven, or
+/// one that applied no batch.
+fn store_ownership(
     store: &dyn LocalReadView,
-    cluster_id: &[u8; 16],
-) -> Result<RecordedCluster, EngineStartError> {
-    let recorded = store
-        .node_meta()?
-        .map(|meta| meta.cluster_id)
-        .unwrap_or_default();
-    Ok(if recorded.is_empty() {
-        RecordedCluster::Unrecorded
-    } else if recorded.as_slice() == cluster_id {
-        RecordedCluster::Verified
+    requirements: &LocalStoreRequirements<'_>,
+) -> Result<StoreOwnership, EngineStartError> {
+    let Some(meta) = store.node_meta()? else {
+        return Ok(StoreOwnership::Unproven);
+    };
+    let ownership = if !meta.cluster_id.is_empty() {
+        if meta.cluster_id.as_slice() == requirements.cluster_id {
+            StoreOwnership::Verified
+        } else {
+            StoreOwnership::OtherCluster
+        }
+    } else if requirements.snapshot.is_some_and(|snapshot| {
+        !snapshot.lineage_id.is_empty() && snapshot.lineage_id == meta.lineage_id
+    }) {
+        StoreOwnership::ProvenByLineage
+    } else if store
+        .partition_metas()?
+        .iter()
+        .all(|partition_meta| partition_meta.applied.is_none())
+    {
+        StoreOwnership::ProvenEmpty
     } else {
-        RecordedCluster::Other
-    })
+        StoreOwnership::Unproven
+    };
+    Ok(ownership)
 }
 
-/// Records `cluster_id` in a reused store that recorded no cluster, so later starts can check it.
-fn record_verified_cluster(
+/// Returns whether a store of `ownership` may be reused, and logs why one may not.
+fn is_owned_store(ownership: StoreOwnership) -> bool {
+    match ownership {
+        StoreOwnership::Verified
+        | StoreOwnership::ProvenByLineage
+        | StoreOwnership::ProvenEmpty => true,
+        StoreOwnership::OtherCluster => {
+            tracing::error!(
+                "the existing local store applied another cluster's log; restoring the newest snapshot"
+            );
+            false
+        }
+        StoreOwnership::Unproven => {
+            tracing::warn!(
+                "the existing local store records no cluster and did not publish the node's newest \
+                 snapshot; restoring the newest snapshot"
+            );
+            false
+        }
+    }
+}
+
+/// Records the verified `cluster_id` in a reused store that records none, for later starts.
+fn record_proven_cluster(
     store: &dyn LocalStore,
+    ownership: StoreOwnership,
     cluster_id: &[u8; 16],
 ) -> Result<(), EngineStartError> {
-    let Some(mut meta) = store.node_meta()? else {
-        return Err(EngineStartError::InvalidMetadata {
-            detail: "the local store has no node metadata".to_owned(),
-        });
-    };
-    if !meta.cluster_id.is_empty() {
+    if !matches!(
+        ownership,
+        StoreOwnership::ProvenByLineage | StoreOwnership::ProvenEmpty
+    ) {
         return Ok(());
     }
+    let Some(mut meta) = store.node_meta()? else {
+        return Err(EngineStartError::InvalidMetadata {
+            detail: "the local store lost its node metadata during the start".to_owned(),
+        });
+    };
     meta.cluster_id = cluster_id.to_vec();
     store.put_node_meta(&meta)?;
-    tracing::info!("recorded the cluster in a local store created before cluster records");
+    tracing::info!("recorded the cluster in a local store that recorded none");
     Ok(())
 }
 
@@ -596,11 +653,11 @@ fn is_nonempty_directory(directory: &Path) -> Result<bool, EngineStartError> {
     Ok(std::fs::read_dir(directory)?.next().transpose()?.is_some())
 }
 
-/// Renames `directory` to its set-aside sibling.
+/// Renames `directory` to its set-aside sibling `<store><infix><uuidv7>`.
 ///
 /// Returns the UUIDv7 in the new name.
-fn set_aside(directory: &Path) -> Result<Uuid, EngineStartError> {
-    let Some((parent, mut discarded_name)) = set_aside_location(directory) else {
+fn set_aside(directory: &Path, infix: &str) -> Result<Uuid, EngineStartError> {
+    let Some((parent, mut discarded_name)) = set_aside_location(directory, infix) else {
         return Err(EngineStartError::InvalidConfig {
             detail: format!(
                 "local store directory {} has no final name to set aside",
@@ -617,12 +674,12 @@ fn set_aside(directory: &Path) -> Result<Uuid, EngineStartError> {
 }
 
 /// Returns the directory that holds set-aside copies of `directory`, and their name prefix
-/// `<store>.discarded-`.
+/// `<store><infix>`, such as `<store>.discarded-`.
 ///
 /// Returns `None` when `directory` has no final name, such as `/` or a path ending in `..`.
-fn set_aside_location(directory: &Path) -> Option<(&Path, OsString)> {
+fn set_aside_location<'a>(directory: &'a Path, infix: &str) -> Option<(&'a Path, OsString)> {
     let mut prefix = directory.file_name()?.to_owned();
-    prefix.push(SET_ASIDE_INFIX);
+    prefix.push(infix);
     let parent = match directory.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -659,7 +716,7 @@ fn delete_set_aside_stores_except_newest(
     retained_count: usize,
     this_start_id: Option<Uuid>,
 ) {
-    let Some((parent, prefix)) = set_aside_location(directory) else {
+    let Some((parent, prefix)) = set_aside_location(directory, SET_ASIDE_INFIX) else {
         return;
     };
     let Some(prefix) = prefix.to_str() else {
