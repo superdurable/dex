@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use dexzd_clock::SystemWallClock;
 use dexzd_cluster_metadata::{
-    EmbeddingApplication, ManifestChange, MetadataError, update_manifest,
+    EmbeddingApplication, ManifestChange, MetadataError, read_node_lease, update_manifest,
 };
 use dexzd_engine::{EngineNodeConfig, EngineStartError, HotStandbyState, LocalStoreConfig};
 use dexzd_object_store::{
@@ -186,31 +186,84 @@ impl ObjectStore for BarrierChangingStore {
 
 #[tokio::test(start_paused = true)]
 async fn a_barrier_changed_while_the_lease_is_taken_fails_the_check_under_the_lease() {
+    // Version 2 is unsupported by the first binary, and supported but not written by the second.
+    for supported_versions in [1..=1, 1..=2] {
+        let cluster = TestCluster::new();
+        let config = embedding_application_config(&cluster, supported_versions.clone(), 1);
+        let first = start_fake_application(&cluster, &config)
+            .await
+            .expect("the embedding application creates its cluster");
+        first.node.shutdown().await.expect("lease released");
+        let changing_store = Arc::new(BarrierChangingStore {
+            inner: cluster.object_store.clone(),
+            application_version: 2,
+            has_changed: AtomicBool::new(false),
+        });
+        let result = start_fake_application_on(&cluster, &config, changing_store.clone()).await;
+        assert!(
+            changing_store.has_changed.load(Ordering::SeqCst),
+            "the start took the lease"
+        );
+        let is_expected_error = match &result {
+            Err(EngineStartError::Metadata(error)) if *supported_versions.end() == 1 => matches!(
+                error,
+                MetadataError::UnsupportedApplicationVersion { recorded: 2, .. }
+            ),
+            Err(EngineStartError::Metadata(error)) => matches!(
+                error,
+                MetadataError::ApplicationVersionNotCurrent {
+                    recorded: 2,
+                    current_version: 1,
+                    ..
+                }
+            ),
+            _ => false,
+        };
+        assert!(
+            is_expected_error,
+            "{supported_versions:?}: {:?}",
+            result.err()
+        );
+        let lease = read_node_lease(cluster.object_store.as_ref(), "node-a")
+            .await
+            .expect("read node lease")
+            .expect("the start wrote the lease");
+        assert_eq!(
+            lease.expires_at_unix_micros,
+            i64::MIN,
+            "the failed start released the lease"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_binary_that_writes_another_supported_version_fails_before_the_lease() {
     let cluster = TestCluster::new();
-    let config = embedding_application_config(&cluster, 1..=1, 1);
-    let first = start_fake_application(&cluster, &config)
+    let first = start_fake_application(&cluster, &embedding_application_config(&cluster, 1..=1, 1))
         .await
         .expect("the embedding application creates its cluster");
     first.node.shutdown().await.expect("lease released");
-    let changing_store = Arc::new(BarrierChangingStore {
-        inner: cluster.object_store.clone(),
-        application_version: 2,
-        has_changed: AtomicBool::new(false),
-    });
-    let result = start_fake_application_on(&cluster, &config, changing_store.clone()).await;
-    assert!(
-        changing_store.has_changed.load(Ordering::SeqCst),
-        "the start took the lease"
-    );
+    let before = lease_and_epoch(&cluster).await;
+    let result =
+        start_fake_application(&cluster, &embedding_application_config(&cluster, 1..=2, 2)).await;
     assert!(
         matches!(
             &result,
             Err(EngineStartError::Metadata(
-                MetadataError::UnsupportedApplicationVersion { recorded: 2, .. }
+                MetadataError::ApplicationVersionNotCurrent {
+                    recorded: 1,
+                    current_version: 2,
+                    ..
+                }
             ))
         ),
         "{:?}",
         result.err()
+    );
+    assert_eq!(
+        lease_and_epoch(&cluster).await,
+        before,
+        "the rejected start neither took the lease nor bumped the epoch"
     );
 }
 

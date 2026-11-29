@@ -11,7 +11,7 @@ use std::ops::RangeInclusive;
 use dexzd_keyspace::EMBEDDING_APPLICATION_KEY_LAYOUT_VERSIONS;
 use dexzd_protocol::dexzd::v1::Manifest;
 
-use crate::MetadataError;
+use crate::{MetadataError, recorded_application_version};
 
 /// Identifies an embedding application's cluster and the apply versions its binary supports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,9 +24,15 @@ pub struct EmbeddingApplication {
     pub key_layout_version: u32,
     /// Application apply versions this binary can apply.
     /// No default; a non-empty range starting at 1 or later.
+    ///
+    /// A hot standby follows a cluster whose recorded version lies in this range.
     pub supported_versions: RangeInclusive<u32>,
     /// Application apply version this binary writes, recorded when it creates the cluster.
     /// No default; it must lie in `supported_versions`.
+    ///
+    /// A node takes the lease only while the cluster records exactly this version, checked
+    /// before and after the lease. Only `EngineNode::seal_for_application_version` changes the
+    /// recorded version of an existing cluster.
     pub current_version: u32,
 }
 
@@ -75,10 +81,7 @@ impl EmbeddingApplication {
     /// Returns the recorded version, or [`MetadataError::UnsupportedApplicationVersion`] when it
     /// lies outside `supported_versions`; a manifest without a version barrier records 0.
     pub fn check_recorded_version(&self, manifest: &Manifest) -> Result<u32, MetadataError> {
-        let recorded = manifest
-            .version_barrier
-            .as_ref()
-            .map_or(0, |barrier| barrier.application_version);
+        let recorded = recorded_application_version(manifest);
         if self.supported_versions.contains(&recorded) {
             return Ok(recorded);
         }
@@ -87,6 +90,23 @@ impl EmbeddingApplication {
             recorded,
             oldest_supported: *self.supported_versions.start(),
             newest_supported: *self.supported_versions.end(),
+        })
+    }
+
+    /// Checks that a node of this binary may own the cluster: it writes the recorded version.
+    ///
+    /// Returns `current_version`. Returns the error of [`Self::check_recorded_version`] first,
+    /// then [`MetadataError::ApplicationVersionNotCurrent`] when the recorded version is
+    /// supported but differs from `current_version`.
+    pub fn check_written_version(&self, manifest: &Manifest) -> Result<u32, MetadataError> {
+        let recorded = self.check_recorded_version(manifest)?;
+        if recorded == self.current_version {
+            return Ok(recorded);
+        }
+        Err(MetadataError::ApplicationVersionNotCurrent {
+            application_name: self.name.clone(),
+            recorded,
+            current_version: self.current_version,
         })
     }
 }

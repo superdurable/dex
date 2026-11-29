@@ -249,6 +249,7 @@ where
             source: local_store_source,
         });
     }
+    let lease_holder_process_id = id_source.lease_holder_process_id();
     let acquired = config
         .lease
         .acquire_until_cancelled_with_observers_and_stores(
@@ -256,7 +257,7 @@ where
             clock.clone(),
             &config.node,
             cancellation,
-            id_source.lease_holder_process_id(),
+            lease_holder_process_id.clone(),
             LeaseObservers {
                 metrics: Some(metrics.as_ref().clone()),
                 validity_deadline: lease_validity_deadline.clone(),
@@ -333,6 +334,7 @@ where
             startup_store.as_ref(),
             &LocalStoreRequirements {
                 snapshot: metadata.node_snapshot(&config.node.node_id),
+                application_version_seal_snapshot: metadata.application_version_seal_snapshot(),
                 streams: &metadata.streams,
                 partition_count,
                 new_store_lineage_id: id_source.store_lineage_id(),
@@ -359,6 +361,7 @@ where
             id_source: id_source.clone(),
             epoch,
             behavior_version: metadata.behavior_version,
+            application_version: metadata.application_version,
             max_unapplied_bytes: config.commit.max_unapplied_bytes,
             is_checking_replay: config.commit.debug_replay_checks,
             proposals: proposal_sender,
@@ -435,6 +438,7 @@ where
         let progress = Arc::new(CommitProgress {
             committed_log_bytes: AtomicU64::new(0),
             last_routed_seq: AtomicU64::new(replayed.epoch_start_seq),
+            last_received_seq: AtomicU64::new(replayed.epoch_start_seq),
         });
         let tasks = &mut parts.tasks;
         tasks.spawn(run_log_proposer(
@@ -510,6 +514,7 @@ where
                 state: state.clone(),
                 node_id: stream.node_id.clone(),
                 epoch,
+                lease_holder_process_id,
             },
             log_cleanup: LogCleanup {
                 object_store,

@@ -111,6 +111,117 @@ time-travel checks of `CommitConfig::debug_replay_checks`, the scan of history r
 replay, and committed-command metrics. They parse server-zd's own rows, which an
 embedding application's rows are not.
 
+## Application version seal
+
+An embedding application applies one application version per cluster, recorded in
+`VersionBarrier.application_version`. To move it from version X to Y, the node
+that holds the lease and runs the binary of X calls
+`EngineNode::seal_for_application_version(X, Y)`; then the binary of Y starts.
+Only the engine can promise that the snapshot covers the last routed batch, so
+the seal is the only way to move the barrier. Y must exceed X: the version never
+goes down, so a rollback ships as a newer version.
+
+A node takes the lease only when the barrier records its
+`EmbeddingApplication::current_version`, checked before and after the lease, and
+`CommandCommitter::application_version` returns that version for the
+application to encode its records with. A hot standby holds no lease, so it
+follows any version in `supported_versions`: a binary of Y that also supports X
+can follow the cluster before the seal and take over after it. A takeover it
+starts before the seal fails before the lease with `ApplicationVersionNotCurrent`
+and returns the standby, still following, in `HotStandbyTakeoverError::standby`.
+
+The seal runs in this order:
+
+1. It checks the arguments and reads the manifest through the ownership fence.
+   X must be the version the node writes, the barrier must record X, the fence
+   must find no other owner, and no partition may be halted. A failure here
+   changes nothing and returns the serving node, unless the node stopped or its
+   local lease validity passed; then it shuts the node down.
+2. `CommitState` refuses every later record under its pending-record lock with
+   `CommitError::Unavailable`, which callers retry on the next node. Records
+   registered before still commit.
+3. It waits, for at most 30 seconds, until no record is pending and the router
+   finished the last received batch (`CommitProgress::last_received_seq` equals
+   `last_routed_seq`). That seq is the sealed seq.
+4. The seal snapshot fails if a later batch was routed, uploads, and rechecks the
+   lease object: it must name this node, epoch, and holder process, and its
+   expiry must not have passed.
+5. One fenced manifest write points every partition at the snapshot and runs
+   `record_application_version_seal(X, Y)`, a compare-and-set that every
+   retry reevaluates. It also records the snapshot and one position per
+   partition in `VersionBarrier.application_version_seal_snapshot`, and raises
+   `VersionBarrier.format_version` to `APPLICATION_VERSION_SEAL_FORMAT_VERSION`.
+   The write is refused when another epoch owns the cluster, the node stopped,
+   or the local lease validity passed.
+6. The node shuts down and releases the lease, also after any later failure.
+
+The manifest write is conditional on the manifest's ETag, not on the lease
+object, so a write sent under the lease can land after the lease lapsed. A
+successor whose wall clock runs ahead can also take the lease meanwhile; its
+lease keeps the old epoch until it raises the manifest epoch, so only the
+holder process ID tells it apart. The seal therefore returns `Ok` only when the
+barrier is known to record the seal, from the write's own success or from a
+manifest read, the local lease is still valid afterwards, and a read of the
+lease object after the write shows the same node, epoch, and holder process
+with an unexpired lease. Renewals replace the lease object only with If-Match,
+and a holder never takes back a lease it lost. So `Ok` proves exactly this: the
+holder did not change during the write, and the remote expiry was valid at the
+post-write read. It does not prove that the remote expiry never lapsed during
+the write. After it sent a barrier write,
+it reports a definite failure only when a manifest read shows the barrier still
+at X and a manifest newer than the one the write replaces, so the write can
+never land. Otherwise it returns `BarrierWriteOutcomeUnknown`: read the barrier
+and start the binary of the version it records. Every other failure means only
+that this call did not write the barrier; another node may have sealed the
+cluster meanwhile. After a shutdown, read the barrier and start the binary of
+the version it records. When the expected version no longer matches at the
+write, the uploaded snapshot stays unreferenced and retention deletes it.
+
+The seal future is not cancel safe: dropping it drops the node without releasing
+the lease, and a barrier write may still be in flight.
+
+The log keeps the records of X after the seal until log cleanup deletes them, so
+a local store behind the seal could replay them with the applier of Y. Every
+start, hot standby bootstrap, and takeover therefore compares each partition's
+applied position with its recorded seal position. A store with a partition
+behind it, or one that applied another node's stream there, gives way to the
+newest snapshot, which covers the seal; a RocksDB directory is set aside first.
+A restored store still behind it fails the start with `InvalidMetadata`. Every
+manifest read checks that a recorded seal snapshot names its snapshot and one
+applied position per partition, and fails with `InvalidMetadata` otherwise. An
+embedding application's manifest whose barrier format is at least
+`APPLICATION_VERSION_SEAL_FORMAT_VERSION` must record a seal snapshot, because
+only a seal raises the format; one without it also fails with
+`InvalidMetadata`. A
+follower of a binary that supports both X and Y keeps following through the
+seal: it reads the log in order, so it applies every record of X before any of
+Y, and a takeover still compares its store with the recorded positions. A
+manifest written before the first seal records no positions, and an existing
+store needs no new data.
+
+Release rule: build every binary that supports a sealed version on an engine
+that knows `application_version_seal_snapshot`. A binary built on an engine
+without the seal checks `format_version` before every manifest write, so after
+the first seal it refuses to write and cannot drop the field. Such a binary
+still follows the log and has no epoch gate, so it may apply records of Y
+between two manifest reads: stop or replace every such hot standby before the
+first seal of a cluster.
+
+A hot standby of an embedding application holds every batch of a writer epoch
+newer than the one in its last checked manifest, and asks its driver to reread
+the manifest at once. A binary of Y writes only after it raised the epoch in the
+manifest, so the reread sees the new barrier: a standby of X then restarts, backs
+off, and reports the unsupported version in `HotStandbyStatus::last_error`
+instead of applying a record of Y. A held batch repeats its request with a
+backoff of at most 2 seconds, so a failed manifest read delays it only briefly.
+The bootstrap's seal position check gives the lower bound: the store holds no
+record before the newest seal, so every record it follows was written at the
+recorded version or later. The epoch gate gives the upper bound: no record of a
+version newer than the last checked manifest's passes it. Because versions only
+rise and `supported_versions` is a range, every record between the two bounds
+has a supported version, so the refresh needs no seal position check.
+Server-zd's own standbys follow every epoch.
+
 ## History segment reads
 
 GetHistoryEvents runs apply's read model in rounds. Each round pins a committed view, reads the page from local rows and the segments loaded so far, and releases the view. When the model needs more uploaded segments, `HistorySegmentReader` fetches their headers and records blocks after the view is gone, at most `history.objectReadConcurrency` at once, so slow object storage never holds a view. The next round reads a new view, so a segment pruned meanwhile reads as pruned and a purged run as not found. The last round, the eighth by default, returns the shorter page of the events before the first unloaded segment, with a next page token, so every read makes progress with bounded work. A segment object still missing on a second round fails the read with UNAVAILABLE. Decoded headers stay in a bounded memory cache. Header and records block bytes also go to a `dex-blob-cache` disk cache, in `<localStorage.directory>-history-read-cache` so that setting the store aside never moves it, keyed by object key, content checksum, and part, which needs no invalidation because uploaded objects never change; keys of hard-delete value references are refused. The reader is created once per process and opens the disk cache on first use.
@@ -204,7 +315,7 @@ deduplication.
 - It advances idle partitions too. Each position records the epoch in effect after its batch, which recovery accepts after the position.
 - It rereads the manifest periodically. A closed segment bounds the stream it reads, and a new incarnation becomes the next stream. Log cleanup that passes its next seq or its stored positions makes it restore the newest snapshot. While it waits at one seq, it also checks whether cleanup deleted that seq.
 - `HotStandby::status` reports the state and the lag of the follow group furthest behind; a single node follows one group. Lag is zero after a read finds no next batch, so an idle log does not look behind. While the standby waits at a hole that later batches follow, lag is the time it has waited there, so a hole that stays open turns it behind. Otherwise lag is the time since the later of the last applied batch's seal time and the last read that found no next batch. When three or more log reads in a row fail, `read_error` shows why, so an unreachable object storage is not mistaken for an idle node.
-- Only a configuration error fails the standby for good: a node identity mismatch, a regressed incarnation, a behavior version this binary does not support, or an invalid configuration. Before it opens a RocksDB directory, it probes the directory's lock without opening the store, so a held lock never touches the holder's files: a lock that another process holds, such as the serving node's, fails it as a configuration error, and one that a lingering handle of this process holds is retried, with a `last_error` that says so. After any other error, and after log cleanup outran it, it closes its store, reports `Restarting`, waits from 1 second doubling to 60 seconds with jitter, and bootstraps again. The delay resets, and its status drops the last error, only once following reads past where earlier periods stopped, or reaches the end of the log there rather than a hole. While the cluster object or the manifest is missing, it rereads them every second.
+- Only a configuration error fails the standby for good: a node identity mismatch, a regressed incarnation, a behavior version this binary does not support, or an invalid configuration. An embedding application version outside the binary's `supported_versions` is not one: the standby backs off and retries, so it follows once the barrier moves into its range. Before it opens a RocksDB directory, it probes the directory's lock without opening the store, so a held lock never touches the holder's files: a lock that another process holds, such as the serving node's, fails it as a configuration error, and one that a lingering handle of this process holds is retried, with a `last_error` that says so. After any other error, and after log cleanup outran it, it closes its store, reports `Restarting`, waits from 1 second doubling to 60 seconds with jitter, and bootstraps again. The delay resets, and its status drops the last error, only once following reads past where earlier periods stopped, or reaches the end of the log there rather than a hole. While the cluster object or the manifest is missing, it rereads them every second.
 - The gap check of every start and bootstrap also rejects a store in which a partition applied a batch past the recorded end of a closed stream. Such a store followed a batch that the log does not hold, so it is set aside and the newest snapshot is restored.
 - A `LogFollower` takes its write fence and applier pool from its owner. It advances every partition of the pool, so the pool must serve only the followed partitions.
 - `EngineNode::local_store_close_waiter` and `HotStandby::local_store_close_waiter` return a `LocalStoreCloseWaiter`. After a step down or a standby shutdown, await its `wait_until_closed` before another process reopens the RocksDB directory.

@@ -17,10 +17,10 @@ use bytes::Bytes;
 use dexzd_clock::WallClock;
 use dexzd_cluster_metadata::{
     AttributeIndexCapacity, AttributeIndexDeclaration, ClusterConfig, LeaseAcquisitionDelay,
-    LeaseConfig, LeaseHandle, LeaseReleaseError, LeaseStatus, ManifestChange, MetadataError,
-    NodeConfig, acquire_lease, bootstrap_or_validate, bump_node_epoch, create_initial_manifest,
-    raise_version_barrier, read_attribute_index_registry, read_manifest,
-    register_attribute_indexes, update_manifest, update_partition_snapshot,
+    LeaseConfig, LeaseHandle, LeaseReleaseError, LeaseStatus, MAX_METADATA_FORMAT_VERSION,
+    ManifestChange, MetadataError, NodeConfig, acquire_lease, bootstrap_or_validate,
+    bump_node_epoch, create_initial_manifest, raise_version_barrier, read_attribute_index_registry,
+    read_manifest, register_attribute_indexes, update_manifest, update_partition_snapshot,
     validate_attribute_index_capacity,
 };
 use dexzd_object_store::{
@@ -647,7 +647,7 @@ async fn snapshot_and_version_barrier_updates_reject_unsupported_versions() {
         .version_barrier
         .as_mut()
         .unwrap()
-        .format_version = 2;
+        .format_version = MAX_METADATA_FORMAT_VERSION + 1;
     store
         .put(
             "manifest",
