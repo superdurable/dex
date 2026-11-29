@@ -10,7 +10,7 @@ bump: patch
 - Former Musts now state Dex behavior directly. Workers can be replaced, commits are atomic without isolation, and open runs use deployed code by Step type, RPC name, and stored data.
 - Rules that follow from one or two facts are removed. Former Prefer items, provider writes and polling outside WaitFor, and generic index slots become suggestions. Start first is replaced by the fact that StartFlow decides repeats atomically per Flow ID.
 - Each pattern names the facts it derives from and states its conditions: manual recovery claims a failure under a lock only when needed, a critical section returns the token on exits that keep the Flow running, and a child Flow timeout applies when its limit is fixed at start.
-- A decision snapshot or closed window fixes eligible replies. A hard cutoff compares the clock with the stored deadline under the lock. Back pressure loops while the parent is full, preserving the retry budget.
+- A hard cutoff compares the clock with the stored deadline under the lock. Back pressure loops while the parent is full, preserving the retry budget.
 - The product workflow and product constraints move from SKILL.md to references/product-route.md, which the product route reads before Stage 0. One backend language and the default store become conditional choices.
 - core/patterns.md becomes an index; each pattern family lives in its own file under core/patterns/, so an agent opens only the family it needs.
 - New facts: RPC request ID replay by RPC kind, Flow close waiting for admitted RPCs and Attribute Store writes, ForceCompleteIfChannelsEmpty, Join reporting and partial joins, durability, retention and start deduplication, search lag, and index capacity.

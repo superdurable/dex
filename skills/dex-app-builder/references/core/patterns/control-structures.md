@@ -107,6 +107,7 @@ Rules:
 - The reply RPC may also record the admitted reply as the outcome in the same locked commit. Execute still checks which Condition fired; it never infers the Timer from an open window or an unset outcome.
 - Close the window in the reply RPC and in the Execute on every branch, so a reply after the first reply or after the decision gets "window closed".
 - To wait again, such as a new reply round, reopen the window under the same lock, in the Execute that starts the next wait.
+- A reply left pending after the window closed stays in the Channel, and the next Wait on that Channel consumes it. Delete it or key replies by round before waiting again.
 - Scenarios to test: a reply before the deadline decides; two replies sent back to back give one "recorded" and one "window closed"; a reply after the window closed gets "window closed"; a reply that commits after the Timer won but before the locked Execute runs is taken through the size check; with a hard cutoff, a reply past the stored deadline gets "window closed".
 
 ### Arbitrate by business priority

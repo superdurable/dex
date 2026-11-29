@@ -17,7 +17,7 @@ RPC 只校验消息并把它发布到 Channel。它不写任何 Step 会读取�
 
 `ProcessMessage` 返回 `ForceCompleteIfChannelsEmpty` decision。Dex 在保存这个 decision 时检查 Channel，并在同一次提交里记录关闭决定。Channel 为空时，Flow 完成。否则 Dex 会改走 fallback movement，回到 `ProcessMessage`；见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。
 
-直接完成 Flow 可能留下已接受但尚未处理的消息。只要仍允许发布，就用上面的原子关闭操作。如果先停止接收新消息，就等已接受的消息全部处理完再完成 Flow。
+直接完成 Flow 可能留下已接受但尚未处理的消息。只要仍允许发布，就用上面的原子关闭操作。如果先停止接收新消息，就在发布 RPC 也会获取的 lock 下关闭入口。等已接受的消息全部处理完再完成 Flow。
 
 ## Step Graph
 
