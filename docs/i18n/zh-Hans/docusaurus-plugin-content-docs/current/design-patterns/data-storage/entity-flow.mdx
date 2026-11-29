@@ -20,9 +20,9 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/enti
 
 如果还需要用 SQL 查询大量实体的最新状态，在这个模式的基础上使用[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
 
-来自 Client 或其他 Flow 的并发请求可能读到同一个余额。每笔已接受的余额调整都必须生效，因此要逐笔更新。短时持锁的 RPC 在同一把锁下读取并更新余额，再返回新余额。只有业务明确允许时，才可以让后一次写入覆盖较早的并发更新。
+来自 Client 或其他 Flow 的并发请求可能读到同一个余额。每笔已接受的调整都必须生效，所以短时运行的 RPC 在同一把锁下读取并更新余额，再返回新余额。互不影响的账户可以使用不同的锁。如果业务明确允许丢失并发更新，仅为这项更新就不必加锁。
 
-如果突发请求超出等锁时限或队列容量，就把请求发布到 Channel，由一个 Step 依次处理。发布成功只表示请求已被接受。调用方处理被拒绝的请求，需要结果时再读取或等待。所有已接受的更新处理完毕后才能关闭。见[排空外部 Channel](/design-patterns/draining-channel-for-external-publishing)。
+如果等锁和安全重试都无法在规定时间内接纳一批突发请求，就把请求发布到 Channel，由一个 Step 依次处理。调用方处理被拒绝的请求。发布成功只表示请求已被接受，需要结果时再读取或等待。如果每条已接受的消息都必须处理，就[在关闭前排空 Channel](/design-patterns/draining-channel-for-external-publishing)。如果业务允许丢弃，队列关闭时可以留有未处理的消息。
 
 ## 工作方式 {#how-it-works}
 

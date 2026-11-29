@@ -1,5 +1,5 @@
 ---
 bump: patch
 ---
-- Concurrent read-modify-write requests through RPCs must apply accepted updates serially unless the business explicitly permits later writes to supersede earlier concurrent updates. Short locking RPCs can return the decision directly.
-- For bursts that exceed the lock wait or queue capacity, one Step can apply updates from a Channel. A Flow that must finish accepted updates closes with ForceCompleteIfChannelsEmpty or stops admission and drains first.
+- Concurrent read-modify-write requests through RPCs must serialize changes to the same value or shared invariant unless the business explicitly accepts lost concurrent updates. Independent values can use different locks.
+- A Channel with one applying Step can absorb bursts that exceed bounded waits and safe retries. Drain accepted messages before closing when the business requires their processing. A best-effort queue may close with messages left unprocessed.
