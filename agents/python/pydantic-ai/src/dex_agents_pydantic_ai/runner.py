@@ -1132,7 +1132,11 @@ def _requested_tool_calls(
             continue
         policy = capability.resolve_tool_policy(part.tool_name)
         # Pydantic AI asked for approval, such as for requires_approval=True, so Dex asks too.
-        if part.tool_call_id in approval_ids and not policy.is_approval_required:
+        if (
+            part.tool_call_id in approval_ids
+            and not policy.is_approval_required
+            and not _is_external_call_listed_as_approval(part, capability)
+        ):
             policy = ToolPolicy(policy.effect, requires_approval=True)
         tool_calls.append(
             DeferredToolCall(
@@ -1143,6 +1147,18 @@ def _requested_tool_calls(
             )
         )
     return tool_calls
+
+
+def _is_external_call_listed_as_approval(
+    part: ToolCallPart,
+    capability: DexModelStepCapability,
+) -> bool:
+    # From Pydantic AI 2.71, validation turns a call of a tool with a tool_kind, such as
+    # search_tools, into its typed part, which no longer equals the external call Pydantic AI
+    # collected, so the call is listed as an approval instead of an external call.
+    return capability.runs_in_tool_step(part.tool_name) and capability.has_structured_result(
+        part.tool_name
+    )
 
 
 def _require_every_tool_result_recorded(
