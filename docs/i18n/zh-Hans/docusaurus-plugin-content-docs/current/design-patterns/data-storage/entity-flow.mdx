@@ -20,7 +20,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/enti
 
 如果还需要用 SQL 查询大量实体的最新状态，在这个模式的基础上使用[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
 
-来自 Client 或其他 Flow 的并发请求可能读到同一个余额。每笔已接受的调整都必须生效，所以短时运行的 RPC 在同一把锁下读取并更新余额，再返回新余额。互不影响的账户可以使用不同的锁。在争用中被拒绝的调用方重试请求，或者得到“请稍后再试”的答复。
+来自 Client 或其他 Flow 的并发请求可能读到同一个余额。每笔已接受的调整都必须生效，所以短时运行的 RPC 在同一把锁下读取并更新余额，再返回新余额。互不影响的账户可以使用不同的锁。请求等锁的时间是有限的。如果等锁超时，或者排队等锁的请求太多，请求会被拒绝；这时调用方重试请求，或者得到“请稍后再试”的答复。
 
 如果调用方无法接受这种拒绝，而等锁又无法在规定时间内接纳一批突发请求，就把请求发布到 Channel，由一个 Step 依次处理。调用方处理被拒绝的请求。发布成功只表示请求已被接受，需要结果时再读取或等待。[在关闭前处理完 Channel 中已接受的消息](/design-patterns/draining-channel-for-external-publishing)。
 
