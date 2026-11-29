@@ -25,6 +25,17 @@ use crate::commit::extension_record::{ExtensionRecordOutcome, ExtensionStamp};
 pub trait ExtensionRecordApplier: Send + Sync + 'static {
     /// Applies one extension record to committed state plus the writes staged before it.
     ///
+    /// The result depends only on `partition`, `stamp`, `payload`, and the rows of `partition`
+    /// that earlier records wrote. Every replica and every replay must compute the same writes.
+    /// `state` refuses reads outside the partition's Flow-scoped keys and partition indexes, and
+    /// reads of partition or node metadata. A refused read halts the partition even when apply
+    /// ignores its error.
+    ///
+    /// Every write must stay in the partition's rows and use a tag in
+    /// [`dexzd_keyspace::EMBEDDING_APPLICATION_KEY_TAGS`] after the Flow hash, or an index kind in
+    /// [`dexzd_keyspace::EMBEDDING_APPLICATION_INDEX_KINDS`]. A range deletion stays under one
+    /// Flow hash or the partition's indexes. Any other write halts the partition.
+    ///
     /// Returns the record's writes and outcome. Returns [`ExtensionApplyHalt`] when the record
     /// or state breaks an invariant; the partition then stops applying.
     fn apply_record(

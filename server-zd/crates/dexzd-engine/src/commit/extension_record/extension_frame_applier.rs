@@ -18,6 +18,9 @@ use uuid::Uuid;
 use crate::commit::commit_state::{
     CommitState, NodeStopReason, PendingCommand, StoreWriteAdmission,
 };
+use crate::commit::extension_record::partition_application_rows::{
+    PartitionApplicationRows, PartitionBoundedReader,
+};
 use crate::commit::extension_record::{
     ExtensionApplied, ExtensionCommitTicketSender, ExtensionCommitted, ExtensionRecordApplier,
     ExtensionRecordOutcome, ExtensionRecordSink, ExtensionStamp, PublishedExtensionRecord,
@@ -58,13 +61,13 @@ impl ExtensionFrameApplier {
         reader: &mut StagedStateReader<'_>,
         is_checking_replay: bool,
     ) -> Result<Vec<AppliedExtensionRecord>, String> {
+        let rows = PartitionApplicationRows::new(hasher, frame.partition)?;
         let mut applied_records = Vec::with_capacity(frame.records.len());
         for record in &frame.records {
             let (stamp, payload) = decode_extension_record(hasher, frame.partition, record)?;
-            let applied = self.apply_catching_panics(frame.partition, &stamp, &payload, reader)?;
+            let applied = self.apply_in_partition_rows(&rows, &stamp, &payload, reader)?;
             if is_checking_replay {
-                let repeated =
-                    self.apply_catching_panics(frame.partition, &stamp, &payload, reader)?;
+                let repeated = self.apply_in_partition_rows(&rows, &stamp, &payload, reader)?;
                 if repeated.writes != applied.writes {
                     return Err(format!(
                         "repeated apply of extension record {} at log seq {} returned different writes",
@@ -138,12 +141,33 @@ impl ExtensionFrameApplier {
         admission.acknowledge(acknowledgements)
     }
 
+    /// Applies one record and returns the detail that halts the partition when apply fails,
+    /// panics, or reads or writes outside the partition's application rows.
+    fn apply_in_partition_rows(
+        &self,
+        rows: &PartitionApplicationRows,
+        stamp: &ExtensionStamp,
+        payload: &[u8],
+        reader: &StagedStateReader<'_>,
+    ) -> Result<ExtensionApplied, String> {
+        let bounded_reader = PartitionBoundedReader::new(rows, reader);
+        let applied = self.apply_catching_panics(rows.partition(), stamp, payload, &bounded_reader);
+        if let Some(refused_read) = bounded_reader.into_first_refused_read() {
+            return Err(refused_read);
+        }
+        let applied = applied?;
+        for write in &applied.writes {
+            rows.check_write(write)?;
+        }
+        Ok(applied)
+    }
+
     fn apply_catching_panics(
         &self,
         partition: PartitionId,
         stamp: &ExtensionStamp,
         payload: &[u8],
-        reader: &StagedStateReader<'_>,
+        reader: &PartitionBoundedReader<'_>,
     ) -> Result<ExtensionApplied, String> {
         match catch_unwind(AssertUnwindSafe(|| {
             self.applier.apply_record(partition, stamp, payload, reader)

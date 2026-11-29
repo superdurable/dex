@@ -26,6 +26,7 @@ mod extension_record_applier;
 mod extension_record_sink;
 #[cfg(test)]
 mod extension_record_submit_tests;
+mod partition_application_rows;
 
 pub use committed_record_handling::{CommittedRecordHandling, CommittedRecordSink};
 pub use extension_record_applier::{ExtensionApplied, ExtensionApplyHalt, ExtensionRecordApplier};

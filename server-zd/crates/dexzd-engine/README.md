@@ -63,7 +63,8 @@ For each frame of an extension node, the frame applier:
    `PartitionHasher::partition_of(routing_hash)`;
 3. calls `ExtensionRecordApplier::apply_record` once per record, in log order,
    over committed state plus the writes of earlier records in the frame; a returned
-   `ExtensionApplyHalt` or a panic halts the partition;
+   `ExtensionApplyHalt`, a panic, a read outside the partition's rows, or a write
+   outside its application rows halts the partition;
 4. with `CommitConfig::debug_replay_checks`, calls `apply_record` a second time and halts
    the partition when the two `writes` differ; the second outcome is dropped;
 5. writes all records' writes and the `PartitionMeta` atomically.
@@ -82,7 +83,16 @@ For each frame of an extension node, the frame applier:
 
 Server-zd never decodes a payload, so it checks only that the routing hash selects
 the frame's partition. The applier checks that the hash matches the record's own
-routing key and that its writes stay in that key's partition.
+routing key.
+
+A partition's rows are its Flow-scoped keys, whose Flow hash selects the partition,
+and its partition indexes, whose keys start with the partition number. Apply reads
+only those rows, so its result is a function of the partition's log. Partition and
+node metadata are server-zd's: `PartitionMeta` advances on a timer and `NodeMeta`
+differs per node, so reading either is refused. A write must also stay in the
+application rows: a tag in `EMBEDDING_APPLICATION_KEY_TAGS` after the Flow hash, or
+an index kind in `EMBEDDING_APPLICATION_INDEX_KINDS`. A range deletion stays under
+the prefix of its first key, one Flow hash or the partition's indexes.
 
 A lost lease ends the node's validity at once, even before its deadline passes. A
 frame written meanwhile is durable in the log. The sink never sees it live, as if
@@ -106,7 +116,8 @@ The calling contract for both traits:
 - `apply_record` and `publish_frame` run on the blocking thread of a partition's
   applier lane. Records of one partition arrive in log order; partitions run
   concurrently.
-- `apply_record` is a pure function of the partition, stamp, payload, and state.
+- `apply_record` is a pure function of the partition, stamp, payload, and the
+  partition's rows.
   Equal inputs return equal writes, because replay checks apply every record twice
   and compare them. Keep no mutable state in the applier, so a caught panic leaves
   nothing poisoned.

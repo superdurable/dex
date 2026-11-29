@@ -24,7 +24,9 @@ use dexzd_engine::{
     HotStandbyTakeoverError, LocalStoreConfig, PartitionEffectRebuildError,
     PartitionEffectRebuilder, PublishedExtensionRecord, SystemEngineIdSource,
 };
-use dexzd_keyspace::{ColumnFamily, FlowHash, PartitionHasher, PartitionId, TenantId};
+use dexzd_keyspace::{
+    ColumnFamily, FlowHash, PartitionHasher, PartitionId, TenantId, partition_meta_key,
+};
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::LogPosition;
 use dexzd_storage::LocalReadView;
@@ -57,6 +59,10 @@ pub(crate) enum FakeOperation {
     GatedIncrement,
     /// Increments the counter; the sink waits at its gate before it records the record.
     IncrementWithGatedSink,
+    /// Increments the counter and also writes another partition's `PartitionMeta`.
+    IncrementAndWriteOtherPartitionMeta,
+    /// Reads this partition's `PartitionMeta`, ignores the refusal, and increments the counter.
+    IncrementAfterIgnoredMetadataRead,
 }
 
 impl FakeOperation {
@@ -69,6 +75,8 @@ impl FakeOperation {
             Self::Panic => 4,
             Self::GatedIncrement => 5,
             Self::IncrementWithGatedSink => 6,
+            Self::IncrementAndWriteOtherPartitionMeta => 7,
+            Self::IncrementAfterIgnoredMetadataRead => 8,
         }
     }
 
@@ -81,6 +89,8 @@ impl FakeOperation {
             4 => Self::Panic,
             5 => Self::GatedIncrement,
             6 => Self::IncrementWithGatedSink,
+            7 => Self::IncrementAndWriteOtherPartitionMeta,
+            8 => Self::IncrementAfterIgnoredMetadataRead,
             _ => panic!("the fake application wrote operation {byte}"),
         }
     }
@@ -133,7 +143,7 @@ pub(crate) fn counter_key(routing_hash: FlowHash, name: &str) -> Vec<u8> {
 impl ExtensionRecordApplier for FakeExtensionApplier {
     fn apply_record(
         &self,
-        _partition: PartitionId,
+        partition: PartitionId,
         stamp: &ExtensionStamp,
         payload: &[u8],
         state: &dyn FlowStateReader,
@@ -155,10 +165,19 @@ impl ExtensionRecordApplier for FakeExtensionApplier {
             }
             FakeOperation::Panic => panic!("the test asked apply to panic"),
             FakeOperation::GatedIncrement => self.gate.pass(),
+            FakeOperation::IncrementAfterIgnoredMetadataRead => {
+                let ignored_read =
+                    state.get(ColumnFamily::PartitionMeta, &partition_meta_key(partition));
+                assert!(
+                    ignored_read.is_err(),
+                    "apply cannot read partition metadata"
+                );
+            }
             FakeOperation::Increment
             | FakeOperation::IncrementAndFollowUp
             | FakeOperation::Nondeterministic
-            | FakeOperation::IncrementWithGatedSink => {}
+            | FakeOperation::IncrementWithGatedSink
+            | FakeOperation::IncrementAndWriteOtherPartitionMeta => {}
         }
         let key = counter_key(stamp.routing_hash, &name);
         let current = state
@@ -174,19 +193,27 @@ impl ExtensionRecordApplier for FakeExtensionApplier {
         };
         let mut history_key = key.clone();
         history_key.extend_from_slice(&counter.to_be_bytes());
+        let mut writes = vec![
+            StateWrite::Put {
+                column_family: ColumnFamily::Flow,
+                key,
+                value: counter.to_be_bytes().to_vec(),
+            },
+            StateWrite::Put {
+                column_family: ColumnFamily::History,
+                key: history_key,
+                value: Vec::new(),
+            },
+        ];
+        if operation == FakeOperation::IncrementAndWriteOtherPartitionMeta {
+            writes.push(StateWrite::Put {
+                column_family: ColumnFamily::PartitionMeta,
+                key: partition_meta_key(PartitionId(partition.0 ^ 1)).to_vec(),
+                value: Vec::new(),
+            });
+        }
         Ok(ExtensionApplied {
-            writes: vec![
-                StateWrite::Put {
-                    column_family: ColumnFamily::Flow,
-                    key,
-                    value: counter.to_be_bytes().to_vec(),
-                },
-                StateWrite::Put {
-                    column_family: ColumnFamily::History,
-                    key: history_key,
-                    value: Vec::new(),
-                },
-            ],
+            writes,
             outcome: Box::new(FakeOutcome {
                 name,
                 operation,
