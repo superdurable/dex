@@ -114,6 +114,9 @@ _GEN_AI_PROVIDER_NAMES = {
 }
 # A gateway relays requests to a backend that the CLI does not name.
 _CLAUDE_PROVIDERS_WITHOUT_GEN_AI_PROVIDER = frozenset({"gateway"})
+# The error of a call whose custom tool this Worker lacks.
+# The text matches the TypeScript adapter.
+_REMOVED_CUSTOM_TOOL_ERROR = "{tool_name} did not run: this Worker no longer offers it."
 
 _running_deferred_tool_execution: ContextVar[DeferredToolExecution | None] = ContextVar(
     "dex_agents_claude_agent_sdk_deferred_tool_execution", default=None
@@ -721,6 +724,24 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         that runs inside the CLI is only marked approved here; the resumed turn
         runs it.
 
+        A call whose custom tool this Worker no longer has, because a deploy
+        renamed or removed it, cannot run here. When the call needed no
+        approval, it can only be such a custom tool, because a tool that runs
+        inside the CLI defers only for approval. That call raises
+        ``ToolExecutionError`` with the text "<tool> did not run: this Worker
+        no longer offers it." The session then applies its rule for a
+        refusal: the first attempt records ``FAILED``, and the model reads the
+        text. A retry records ``OUTCOME_UNKNOWN``, because an earlier attempt
+        may have run the tool. The resumed CLI receives that record. A call
+        that needed approval cannot be told from a tool that runs inside the
+        CLI, so it is still marked approved.
+
+        .. versionchanged:: 0.6.18
+            A call without approval whose custom tool this Worker no longer
+            has raises ``ToolExecutionError``. Before, it returned
+            ``APPROVED_CLI_TOOL_OUTPUT``, and the call's record said
+            ``SUCCEEDED`` while the model read that its outcome was unknown.
+
         Args:
             call: The approved record and its idempotency key.
 
@@ -736,7 +757,9 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         Raises:
             ToolExecutionError: The arguments do not match the tool's input
                 schema, the custom tool returned ``is_error``, or the source
-                raised it. The model sees the text.
+                raised it, or a call without approval finds no custom tool of
+                its name on this Worker. The model sees the text, unless a
+                retry records ``OUTCOME_UNKNOWN``; see ``ToolExecutionError``.
             ToolOutcomeUnknownError: The source cannot tell whether the call
                 took effect. The session records ``OUTCOME_UNKNOWN``.
             LookupError: A source built the call, but no source of that name
@@ -756,6 +779,11 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             )
         custom_tool = self._tool_catalog.custom_tool(record.tool_name)
         if custom_tool is None:
+            # Claude Code tools defer only for approval, so this was a custom tool a deploy removed.
+            if not record.requires_approval:
+                raise ToolExecutionError(
+                    _REMOVED_CUSTOM_TOOL_ERROR.format(tool_name=record.tool_name)
+                )
             return ToolExecutionResult(
                 output=APPROVED_CLI_TOOL_OUTPUT, is_finished_by_resumed_turn=True
             )

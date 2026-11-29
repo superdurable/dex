@@ -871,7 +871,7 @@ async def test_a_wrapper_sees_an_unclassified_policy_effect_and_records_outcome_
     ].text == "send_record: " + OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT.format(
         error="connection reset after send"
     )
-    # The tool declares IDEMPOTENT_WRITE; only the policy's UNCLASSIFIED lets its error propagate.
+    # The tool declares READ; only the policy's UNCLASSIFIED lets its error propagate.
     assert await harness.executed_step_types(session_id) == [
         "StartAgentSession",
         "RunModel",

@@ -132,14 +132,27 @@ export interface PiAgentFunctionToolOptions {
  *   images as notes.
  * - A result with `isError: true`, a thrown `ToolExecutionError`, or arguments that fail conversion or validation
  *   become a `ToolExecutionError`: the call is recorded as failed, the model sees the failure, and the session
- *   continues.
+ *   continues. On a later attempt of a call that is not a `read`, the session records `outcome_unknown` instead,
+ *   because an earlier attempt may have taken effect.
  * - Any other thrown error is handled by the call's effect, which is the effect after `AgentDefinition.toolPolicies`
- *   when a policy overrides the wrapped one. For `read` and `idempotent_write` it becomes a `ToolExecutionError`
- *   too, as in Pi. For `non_idempotent_write` and `unclassified` the tool may have changed state, so the error
- *   propagates and the session records `outcome_unknown`, as for any `CallSingleAttemptTool`; the call never runs
- *   again. A context without an effect, such as one built by hand in a test, is handled like `unclassified`. To
- *   report a definite failure from such a tool, return `isError: true` or throw `ToolExecutionError`.
+ *   when a policy overrides the wrapped one. For `read` it becomes a `ToolExecutionError` too, as in Pi. For any
+ *   other effect the tool may have changed state, such as a write the service applied before the connection
+ *   dropped, so the error propagates:
+ *   - `CallTool` runs an `idempotent_write` call again with the same `toolCallId`, up to three attempts in all. When
+ *     the last attempt throws too, the session records `outcome_unknown`. For the service to apply the write once,
+ *     send it a key that is the same on every attempt and unique to the call, such as an order or request ID from
+ *     the arguments. A `toolCallId` alone may repeat in another session or turn.
+ *   - `non_idempotent_write` and `unclassified` calls run once in `CallSingleAttemptTool`, so the session records
+ *     `outcome_unknown` at once and the call never runs again.
+ *
+ *   A context without an effect, such as one built by hand in a test, is handled like `unclassified`. To report a
+ *   failure that is known to be definite, such as a request the service refused, return `isError: true` or throw
+ *   `ToolExecutionError`.
  * - An error thrown after Dex cancelled the attempt is rethrown unchanged.
+ *
+ * Changed in 0.6.18: a plain error from an `idempotent_write` call propagates, so `CallTool` runs the call again
+ * with the same `toolCallId`. It used to become a `ToolExecutionError`, which recorded the call as failed on its
+ * first attempt.
  *
  * Dex runs the calls of one model response in parallel, so `executionMode: "sequential"` is not supported. Dex
  * ignores the result's `terminate` hint.

@@ -105,11 +105,18 @@ export interface PiDurableFunctionToolOptions {
  * `(more than 20 images; the rest were omitted)`. A failed upload fails the attempt: a `read` or `idempotent_write` call retries, and a single-attempt call records
  * `outcome_unknown`. The text of an `isError` result always shows images as notes. A result with `isError: true`, a
  * thrown `ToolExecutionError`, or arguments that fail conversion or validation become a `ToolExecutionError`, so the model
- * sees the failure. Any other thrown error is handled by the call's effect, which is the effect after
- * `AgentDefinition.toolPolicies` when a policy overrides the wrapped one. For `read` and `idempotent_write` it
- * becomes a `ToolExecutionError` too. For `non_idempotent_write` and `unclassified` the tool may have changed
- * state, so the error propagates and the session records `outcome_unknown` without running the call again. A
- * context without an effect, such as one built by hand in a test, is handled like `unclassified`.
+ * sees the failure. On a later attempt of a call that is not a `read`, the session records `outcome_unknown` instead,
+ * because an earlier attempt may have taken effect. Any other thrown error is handled by the call's effect, which is
+ * the effect after `AgentDefinition.toolPolicies` when a policy overrides the wrapped one. For `read` it becomes a
+ * `ToolExecutionError` too. For any other effect the tool may have changed state, so the error propagates.
+ * `CallTool` runs an `idempotent_write` call again with the same arguments, up to three attempts in all, and the
+ * session records `outcome_unknown` when the last attempt throws too. For `non_idempotent_write` and `unclassified`
+ * the session records `outcome_unknown` at once, without running the call again. A context without an effect, such
+ * as one built by hand in a test, is handled like `unclassified`. To report a failure that is known to be definite,
+ * such as a request the service refused, return `isError: true` or throw `ToolExecutionError`.
+ *
+ * Changed in 0.6.18: a plain error from an `idempotent_write` call propagates, so `CallTool` runs the call again. It
+ * used to become a `ToolExecutionError`, which recorded the call as failed on its first attempt.
  *
  * Dex does not support the Harness parts of a `pi-durable` tool:
  * - Reading any property of `api`, such as `api.commit` or `api.executeTool`, throws an error that names it, which
