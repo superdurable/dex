@@ -94,6 +94,8 @@ export function createPiTestAgentFlow(options: PiTestAgentOptions) {
         piDurableFunctionTool(tools.durableNestedCall(), { effect: "read" }),
         piDurableFunctionTool(tools.durableFinishTurn(), { effect: "read" }),
         piDurableFunctionTool(tools.durableFailLookup(), { effect: "read" }),
+        piAgentFunctionTool(tools.refundOrder()),
+        piDurableFunctionTool(tools.durableRefund()),
       ],
     },
     options.flowType,
@@ -274,6 +276,43 @@ class PiTestTools {
         throw new Error("archive offline");
       },
     };
+  }
+
+  public refundOrder(): PiAgentToolLike {
+    return {
+      name: "refund_order",
+      description: "Refund an order; `drop` loses the first answer, `down` loses every answer.",
+      parameters: { type: "object", properties: { order_id: { type: "string" } }, required: ["order_id"] },
+      replay: "safe",
+      execute: async (toolCallId, params: { order_id: string }) =>
+        textResult(this.applyRefund("refund_order", params.order_id, `${params.order_id} ${toolCallId}`)),
+    };
+  }
+
+  public durableRefund(): PiDurableToolLike {
+    return {
+      name: "durable_refund",
+      description: "Refund an order; `drop` loses the first answer, `down` loses every answer.",
+      parameters: { type: "object", properties: { order_id: { type: "string" } }, required: ["order_id"] },
+      replay: "safe",
+      execute: async (args: { order_id: string }) => ({
+        output: [{ type: "text", text: this.applyRefund("durable_refund", args.order_id, args.order_id) }],
+      }),
+    };
+  }
+
+  /** Applies the refund once per key; a `drop` order then throws on its first request, a `down` order always. */
+  private applyRefund(toolName: string, orderId: string, idempotencyKey: string): string {
+    const requests = new InvocationLog(join(this.markerDirectory, `${toolName}.log`));
+    requests.record(idempotencyKey);
+    const refunds = new InvocationLog(join(this.markerDirectory, `${toolName}-applied.log`));
+    if (refunds.count(idempotencyKey) === 0) {
+      refunds.record(idempotencyKey);
+    }
+    if (orderId.startsWith("down") || (orderId.startsWith("drop") && requests.count(idempotencyKey) === 1)) {
+      throw new Error("fetch failed");
+    }
+    return `refunded ${orderId} once`;
   }
 
   private async recordAndWait(toolName: string, toolCallId: string, argument: string, signal?: AbortSignal): Promise<void> {

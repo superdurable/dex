@@ -70,17 +70,23 @@ export interface ToolCallContext {
    * The runner always sets it. It is `undefined` only in a context built by hand, such as in a unit test.
    * Treat `undefined` as an unknown effect, and handle the call as a write whose outcome may be unknown.
    *
-   * Use it in a wrapper that turns errors into {@link ToolExecutionError}. `non_idempotent_write` and
-   * `unclassified` calls run once in `CallSingleAttemptTool`. For them, and for an unknown effect, let an error
-   * whose outcome is unknown propagate, so the session records `outcome_unknown` and never repeats the call.
+   * Use it in a wrapper that turns errors into {@link ToolExecutionError}. Turn any error into one only for a `read`
+   * call, which has no side effect. For a write, convert only an error known to be definite, such as a request the
+   * service refused. Let any other error propagate, because the write may have taken effect, such as when the
+   * connection dropped after the service applied it:
+   * - `CallTool` runs an `idempotent_write` call again with the same {@link idempotencyKey}, and records
+   *   `outcome_unknown` when its last attempt throws too. A `ToolExecutionError` on its first attempt records
+   *   `failed` instead, and the call never runs again.
+   * - `non_idempotent_write` and `unclassified` calls run once in `CallSingleAttemptTool`. For them, and for an
+   *   unknown effect, the session records `outcome_unknown` and never repeats the call.
    *
    * @example
    * ```ts
    * execute: async (args, context) => {
    *   try {
-   *     return await client.send(args);
+   *     return await client.send(args, { idempotencyKey: context.idempotencyKey });
    *   } catch (error) {
-   *     if (context.effect !== "read" && context.effect !== "idempotent_write") throw error;
+   *     if (context.effect !== "read") throw error;
    *     throw new ToolExecutionError(String(error));
    *   }
    * },

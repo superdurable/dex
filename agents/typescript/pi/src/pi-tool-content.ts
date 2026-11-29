@@ -162,11 +162,10 @@ export function throwPiToolArgumentsFailure(context: ToolCallContext, error: unk
   throw new ToolExecutionError(error instanceof Error ? error.message : String(error), { cause: error });
 }
 
-/** A plain error propagates unless the call's effect after policies is `read` or `idempotent_write`. */
+/** A plain error propagates unless the call's effect after policies is `read`; `CallTool` retries an `idempotent_write`. */
 export function throwPiToolExecutionFailure(context: ToolCallContext, error: unknown): never {
   // An absent effect is unknown, so the call may have written.
-  const isRetrySafe = context.effect === "read" || context.effect === "idempotent_write";
-  if (!isRetrySafe && !(error instanceof ToolExecutionError)) {
+  if (context.effect !== "read" && !(error instanceof ToolExecutionError)) {
     throw error;
   }
   throwPiToolArgumentsFailure(context, error);

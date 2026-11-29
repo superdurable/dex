@@ -284,16 +284,28 @@ their effect. A call runs `tool.execute(toolCallId, params, signal, onUpdate)`:
 - A result with `isError: true`, a thrown `ToolExecutionError`, or arguments
   that fail conversion or validation become a `ToolExecutionError`: the call is
   recorded as failed, the model sees the message, and the session continues.
+  On a later attempt of a call that is not a `read`, the session records
+  `outcome_unknown` instead, because an earlier attempt may have taken effect.
 - Any other thrown error is handled by the call's effect. That is the effect
   the session uses, so a policy in `toolPolicies` that changes the effect also
-  changes how the error is recorded. For `read` and `idempotent_write` the
-  error becomes a `ToolExecutionError` too, as in Pi. For
-  `non_idempotent_write` and `unclassified` the tool may have changed state,
-  so the error propagates: the session records `outcome_unknown`, as for any
-  `CallSingleAttemptTool`, and the call never runs again. Return
-  `isError: true` or throw `ToolExecutionError` to report a definite failure.
-  A `ToolCallContext` without an effect, such as one built by hand in a test,
-  is handled like `unclassified`.
+  changes how the error is recorded:
+
+  | Effect | A plain error |
+  | --- | --- |
+  | `read` | Becomes a `ToolExecutionError`, as in Pi: `failed`, and the model sees the message |
+  | `idempotent_write` | Propagates: `CallTool` runs the call again with the same `toolCallId`, up to 3 attempts; `outcome_unknown` if the last one throws too |
+  | `non_idempotent_write`, `unclassified` | Propagates: `outcome_unknown` at once, as for any `CallSingleAttemptTool`; the call never runs again |
+
+  A write that throws may have taken effect, such as a refund the service
+  applied before the connection dropped. A key built from `toolCallId` or from
+  the arguments is the same on every attempt, so the service can apply an
+  `idempotent_write` once. Return `isError: true` or throw
+  `ToolExecutionError` only for a failure known to be definite, such as a
+  request the service refused. A `ToolCallContext` without an effect, such as
+  one built by hand in a test, is handled like `unclassified`. Changed in
+  0.6.18: a plain error of an `idempotent_write` call used to become a
+  `ToolExecutionError`, which recorded the call as failed on its first
+  attempt.
 - An error thrown after Dex cancelled the attempt propagates unchanged.
 - The schema check runs before pi-ai's coercion, so arguments must already
   have the schema's types: `{ "count": "42" }` fails a `number` property.
@@ -307,7 +319,8 @@ effect comes from `effect`, or else from `replay`: `safe` gives
 
 - Reading any property of `api`, such as `api.commit` or `api.executeTool`,
   throws an error that names it. Thrown errors follow the same rule as for
-  `AgentTool`: the model sees it for a `read` or `idempotent_write` call, and a
+  `AgentTool`: the model sees it for a `read` call, an `idempotent_write` call
+  runs again with the same arguments and then records `outcome_unknown`, and a
   `non_idempotent_write` or `unclassified` call records `outcome_unknown`.
   Rewrite such a tool as a Pi `AgentTool` or a Dex `functionTool`.
 - `prepareArguments` runs before the schema check, as for `AgentTool`.

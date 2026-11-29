@@ -44,9 +44,9 @@ The model reads the current turn's user text:
   answers with its ``ToolCallContext.effect``. A tool policy raises it to
   ``NON_IDEMPOTENT_WRITE`` without approval.
 * ``send-unclassified`` calls ``send_record``, which declares
-  ``IDEMPOTENT_WRITE``; a tool policy makes it ``UNCLASSIFIED`` without
+  ``READ``; a tool policy makes it ``UNCLASSIFIED`` without
   approval. It fails after sending, and its wrapper lets the error propagate
-  unless ``ToolCallContext.effect`` is ``READ`` or ``IDEMPOTENT_WRITE``.
+  unless ``ToolCallContext.effect`` is ``READ``.
 * ``old-shape`` calls ``get_order`` with the old ``{"id": "7"}`` shape, which
   ``prepare_arguments`` converts to ``order_id``; ``bad-shape`` calls it with
   ``{"bad": true}``, which ``prepare_arguments`` rejects.
@@ -335,13 +335,13 @@ def build_stepwise_agent_flow(
         """Update a record."""
         return f"effect {context.effect}"
 
-    @function_tool(effect=ToolEffect.IDEMPOTENT_WRITE)
+    @function_tool(effect=ToolEffect.READ)
     def send_record(context: ToolCallContext) -> str:
         """Send a record."""
         try:
             raise ConnectionResetError("connection reset after send")
         except ConnectionResetError as error:
-            if context.effect not in (ToolEffect.READ, ToolEffect.IDEMPOTENT_WRITE):
+            if context.effect is not ToolEffect.READ:
                 raise
             raise ToolExecutionError(str(error)) from error
 

@@ -668,7 +668,7 @@ describe("Stepwise agent turns with an in-process Worker", () => {
       snapshot.messages.at(-1)?.text,
       `done: ${outcomeUnknownThrownErrorToolResult.replace("{error}", "connection reset after send")}`,
     );
-    // The tool declares idempotent_write, so only the policy's unclassified lets its error propagate.
+    // The tool declares read, so only the policy's unclassified lets its error propagate.
     assert.deepEqual(await executedStepTypes(sessionId), [
       "StartAgentSession",
       "RunModel",
@@ -983,13 +983,13 @@ function createPreparedToolFlow() {
           name: "send_record",
           description: "Send a record.",
           parameters: { type: "object" },
-          effect: "idempotent_write",
-          // The documented wrapper: only read and idempotent_write errors become model-visible failures.
+          effect: "read",
+          // The documented wrapper: only read errors become model-visible failures.
           execute: (_args, context) => {
             try {
               throw new Error("connection reset after send");
             } catch (error: unknown) {
-              if (context.effect !== "read" && context.effect !== "idempotent_write") {
+              if (context.effect !== "read") {
                 throw error;
               }
               throw new ToolExecutionError(String(error));

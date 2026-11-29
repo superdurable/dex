@@ -412,6 +412,64 @@ describe("Pi agents on the built-in agent loop session Flow with an in-process W
     assert.deepEqual(runs.sort(), [`reject-${token} call_reject`, `throw-${token} call_throw`]);
   });
 
+  test("an idempotent_write Pi tool whose plain error follows its write runs again with the same key, never failed", async () => {
+    const token = newToken();
+    const sessionId = `pi-idempotent-error-${token}`;
+    const calls = [
+      { id: `call_drop_${token}`, name: "refund_order", orderId: `drop-${token}` },
+      { id: `call_down_${token}`, name: "refund_order", orderId: `down-${token}` },
+      { id: `call_durable_drop_${token}`, name: "durable_refund", orderId: `drop-${token}` },
+      { id: `call_durable_down_${token}`, name: "durable_refund", orderId: `down-${token}` },
+    ];
+    modelServer.script(token, (_request, index) =>
+      index === 0
+        ? {
+            toolCalls: calls.map((call) => ({
+              id: call.id,
+              name: call.name,
+              arguments: JSON.stringify({ order_id: call.orderId }),
+            })),
+          }
+        : { text: "Two refunds went through and two are unknown." },
+    );
+    await sessions.startSession(sessionId, `refund ${token}`);
+    await sessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
+
+    assert.deepEqual(await describeToolCalls(sessionId, calls.map((call) => call.id)), [
+      ["refund_order", "idempotent_write", false, "succeeded"],
+      ["refund_order", "idempotent_write", false, "outcome_unknown"],
+      ["durable_refund", "idempotent_write", false, "succeeded"],
+      ["durable_refund", "idempotent_write", false, "outcome_unknown"],
+    ]);
+    const outputs = new Map(
+      (await sessions.getAgentSnapshot(sessionId)).messages
+        .filter((message) => message.role === "tool")
+        .map((message) => [message.toolCallId, message.toolOutput]),
+    );
+    assert.deepEqual(calls.map((call) => outputs.get(call.id)), [
+      `refunded drop-${token} once`,
+      thrownOutcome("fetch failed"),
+      `refunded drop-${token} once`,
+      thrownOutcome("fetch failed"),
+    ]);
+    // Each attempt sends the call's key again: the tool call ID for refund_order, the order ID for durable_refund.
+    const readLog = (fileName: string) =>
+      new InvocationLog(join(markerDirectory, fileName)).names().filter((name) => name.includes(token)).sort();
+    assert.deepEqual(readLog("refund_order.log"), [
+      ...Array<string>(3).fill(`down-${token} call_down_${token}`),
+      ...Array<string>(2).fill(`drop-${token} call_drop_${token}`),
+    ]);
+    assert.deepEqual(readLog("durable_refund.log"), [
+      ...Array<string>(3).fill(`down-${token}`),
+      ...Array<string>(2).fill(`drop-${token}`),
+    ]);
+    assert.deepEqual(readLog("refund_order-applied.log"), [
+      `down-${token} call_down_${token}`,
+      `drop-${token} call_drop_${token}`,
+    ]);
+    assert.deepEqual(readLog("durable_refund-applied.log"), [`down-${token}`, `drop-${token}`]);
+  });
+
   test("an unclassified Pi tool waits for resolve_interrupt before it runs", async () => {
     const token = newToken();
     const sessionId = `pi-approval-${token}`;

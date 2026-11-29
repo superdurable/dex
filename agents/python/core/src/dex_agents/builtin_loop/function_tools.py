@@ -75,14 +75,22 @@ class ToolCallContext:
             it. The runner always sets it. A context built by hand, such as
             in a unit test, defaults to ``UNCLASSIFIED``, an unknown effect;
             handle it as a write whose outcome may be unknown. Use it in a
-            wrapper that turns errors into ``ToolExecutionError``.
-            ``NON_IDEMPOTENT_WRITE`` and ``UNCLASSIFIED`` calls run once in
-            ``CallSingleAttemptTool``. For them, let an error whose outcome
-            is unknown propagate, so the session records ``outcome_unknown``
-            and never repeats the call::
+            wrapper that turns errors into ``ToolExecutionError``. Turn any
+            error into one only for a ``READ`` call, which has no side
+            effect. For a write, convert only an error known to be definite,
+            such as a request the service refused. Let any other error
+            propagate, because the write may have taken effect, such as when
+            the connection dropped after the service applied it.
+            ``CallTool`` runs an ``IDEMPOTENT_WRITE`` call again with the
+            same ``idempotency_key`` and records ``outcome_unknown`` when its
+            last attempt raises too. A ``ToolExecutionError`` on its first
+            attempt records ``FAILED`` instead, and the call never runs
+            again. ``NON_IDEMPOTENT_WRITE`` and ``UNCLASSIFIED`` calls run
+            once in ``CallSingleAttemptTool``. For them, the session records
+            ``outcome_unknown`` and never repeats the call::
 
                 except Exception as error:
-                    if context.effect not in (ToolEffect.READ, ToolEffect.IDEMPOTENT_WRITE):
+                    if context.effect is not ToolEffect.READ:
                         raise
                     raise ToolExecutionError(str(error)) from error
 
