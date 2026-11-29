@@ -45,8 +45,11 @@ impl TenantId {
 pub struct PartitionId(pub u16);
 
 impl PartitionId {
+    /// Bytes of the encoding that starts every partition-scoped key.
+    pub const KEY_PREFIX_BYTES: usize = 2;
+
     /// Returns the 2-byte big-endian encoding used as the prefix of partition-scoped keys.
-    pub fn to_be_bytes(self) -> [u8; 2] {
+    pub fn to_be_bytes(self) -> [u8; Self::KEY_PREFIX_BYTES] {
         self.0.to_be_bytes()
     }
 }
@@ -63,8 +66,11 @@ impl fmt::Display for PartitionId {
 pub struct FlowHash(pub u64);
 
 impl FlowHash {
+    /// Bytes of the encoding that starts every Flow-scoped key.
+    pub const KEY_PREFIX_BYTES: usize = 8;
+
     /// Returns the 8-byte big-endian encoding used as the first bytes of Flow keys.
-    pub fn to_be_bytes(self) -> [u8; 8] {
+    pub fn to_be_bytes(self) -> [u8; Self::KEY_PREFIX_BYTES] {
         self.0.to_be_bytes()
     }
 }

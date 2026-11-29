@@ -101,6 +101,13 @@ application rows: a tag in `EMBEDDING_APPLICATION_KEY_TAGS` after the Flow hash,
 an index kind in `EMBEDDING_APPLICATION_INDEX_KINDS`. A range deletion stays under
 the prefix of its first key, one Flow hash or the partition's indexes.
 
+These checks compare whole fixed-width prefixes: 8 bytes of Flow hash or 2 bytes of
+partition number. A point read needs a whole prefix. A range read or range deletion
+may end at the next prefix, written in any form, such as `01 00` or `01`. Server-zd
+then cuts the range to the partition's keys. An empty range deletion is dropped, as
+an empty range read reads nothing. A failed read of the local store stops the node
+without writing the frame, even when apply ignores its error.
+
 A lost lease ends the node's validity at once, even before its deadline passes. So
 does a stop for a lost lease or a fenced log. A frame written meanwhile is durable
 in the log. The sink never sees it live, or sees only the part delivered before

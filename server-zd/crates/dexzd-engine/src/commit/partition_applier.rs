@@ -527,7 +527,8 @@ enum AppliedFrame<'a> {
     },
 }
 
-enum FrameFailure {
+/// Why a frame was not written: its partition halts, or its node stops.
+pub(crate) enum FrameFailure {
     Halt(String),
     StoreFailed(String),
 }
@@ -608,9 +609,12 @@ impl FrameApplier {
                 )
             }
             FrameRecordHandling::ExtensionRecord(extension) => {
-                let records = extension
-                    .apply_records(&self.hasher, frame, &mut reader, self.is_checking_replay)
-                    .map_err(FrameFailure::Halt)?;
+                let records = extension.apply_records(
+                    &self.hasher,
+                    frame,
+                    &mut reader,
+                    self.is_checking_replay,
+                )?;
                 let last_command_timestamp_micros = records
                     .iter()
                     .map(|record| record.stamp.proposed_at_micros)

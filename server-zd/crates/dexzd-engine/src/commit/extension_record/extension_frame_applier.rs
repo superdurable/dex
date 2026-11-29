@@ -19,13 +19,13 @@ use crate::commit::commit_state::{
     CommitState, FramePublication, PendingCommand, PublicationRefusal,
 };
 use crate::commit::extension_record::partition_application_rows::{
-    PartitionApplicationRows, PartitionBoundedReader,
+    PartitionApplicationRows, PartitionBoundedReader, PartitionReadFailure,
 };
 use crate::commit::extension_record::{
     ExtensionApplied, ExtensionCommitTicketSender, ExtensionCommitted, ExtensionRecordApplier,
     ExtensionRecordOutcome, ExtensionRecordSink, ExtensionStamp, PublishedExtensionRecord,
 };
-use crate::commit::partition_applier::PartitionFrame;
+use crate::commit::partition_applier::{FrameFailure, PartitionFrame};
 use crate::commit::staged_state_reader::StagedStateReader;
 
 /// Applies and publishes the extension records of a node's partition frames.
@@ -51,28 +51,32 @@ impl ExtensionFrameApplier {
 
     /// Applies the frame's records in order, staging each record's writes in `reader`.
     ///
-    /// Returns the applied records, or the detail that halts the partition: an undecodable or
-    /// misrouted record, a Flow command, an apply that halted or panicked, or a repeated apply
-    /// whose writes differ while `is_checking_replay`.
+    /// Returns the applied records, or why the frame is not written.
+    ///
+    /// The partition halts for an undecodable or misrouted record, a Flow command, an apply
+    /// that halted or panicked, or a repeated apply whose writes differ while
+    /// `is_checking_replay`. The node stops when the local store failed a read.
     pub(crate) fn apply_records(
         &self,
         hasher: &PartitionHasher,
         frame: &PartitionFrame,
         reader: &mut StagedStateReader<'_>,
         is_checking_replay: bool,
-    ) -> Result<Vec<AppliedExtensionRecord>, String> {
-        let rows = PartitionApplicationRows::new(hasher, frame.partition)?;
+    ) -> Result<Vec<AppliedExtensionRecord>, FrameFailure> {
+        let rows =
+            PartitionApplicationRows::new(hasher, frame.partition).map_err(FrameFailure::Halt)?;
         let mut applied_records = Vec::with_capacity(frame.records.len());
         for record in &frame.records {
-            let (stamp, payload) = decode_extension_record(hasher, frame.partition, record)?;
+            let (stamp, payload) = decode_extension_record(hasher, frame.partition, record)
+                .map_err(FrameFailure::Halt)?;
             let applied = self.apply_in_partition_rows(&rows, &stamp, &payload, reader)?;
             if is_checking_replay {
                 let repeated = self.apply_in_partition_rows(&rows, &stamp, &payload, reader)?;
                 if repeated.writes != applied.writes {
-                    return Err(format!(
+                    return Err(FrameFailure::Halt(format!(
                         "repeated apply of extension record {} at log seq {} returned different writes",
                         stamp.command_id, frame.position.seq
-                    ));
+                    )));
                 }
             }
             reader.stage(&applied.writes);
@@ -149,25 +153,37 @@ impl ExtensionFrameApplier {
         }
     }
 
-    /// Applies one record and returns the detail that halts the partition when apply fails,
-    /// panics, or reads or writes outside the partition's application rows.
+    /// Applies one record and returns its writes cut to the partition's application rows.
+    ///
+    /// Returns a halt when apply fails, panics, or reads or writes outside those rows, and a
+    /// store failure when the local store failed one of its reads.
     fn apply_in_partition_rows(
         &self,
         rows: &PartitionApplicationRows,
         stamp: &ExtensionStamp,
         payload: &[u8],
         reader: &StagedStateReader<'_>,
-    ) -> Result<ExtensionApplied, String> {
+    ) -> Result<ExtensionApplied, FrameFailure> {
         let bounded_reader = PartitionBoundedReader::new(rows, reader);
         let applied = self.apply_catching_panics(rows.partition(), stamp, payload, &bounded_reader);
-        if let Some(refused_read) = bounded_reader.into_first_refused_read() {
-            return Err(refused_read);
+        match bounded_reader.into_first_read_failure() {
+            Some(PartitionReadFailure::StoreFailed(detail)) => {
+                return Err(FrameFailure::StoreFailed(detail));
+            }
+            Some(PartitionReadFailure::Refused(detail)) => return Err(FrameFailure::Halt(detail)),
+            None => {}
         }
-        let applied = applied?;
-        for write in &applied.writes {
-            rows.check_write(write)?;
+        let ExtensionApplied { writes, outcome } = applied.map_err(FrameFailure::Halt)?;
+        let mut bounded_writes = Vec::with_capacity(writes.len());
+        for write in writes {
+            if let Some(write) = rows.bound_write(write).map_err(FrameFailure::Halt)? {
+                bounded_writes.push(write);
+            }
         }
-        Ok(applied)
+        Ok(ExtensionApplied {
+            writes: bounded_writes,
+            outcome,
+        })
     }
 
     fn apply_catching_panics(
@@ -209,11 +225,12 @@ fn decode_extension_record(
         None => return Err("log record has no command".to_owned()),
     };
     let routing_hash = FlowHash(extension_record.routing_hash);
-    let record_partition = hasher.partition_of(routing_hash);
-    if record.partition != u32::from(partition.0) || record_partition != partition {
+    let routed_partition = hasher.partition_of(routing_hash);
+    if record.partition != u32::from(partition.0) || routed_partition != partition {
         return Err(format!(
-            "extension record of partition {} is in the frame of partition {}",
-            record_partition.0, partition.0
+            "extension record whose envelope names partition {} and whose routing hash selects \
+             partition {} is in the frame of partition {}",
+            record.partition, routed_partition.0, partition.0
         ));
     }
     let command_id = Uuid::from_slice(&extension_record.command_id)
@@ -306,7 +323,15 @@ mod tests {
         );
         let error = decode_extension_record(&hasher, partition, &bytes)
             .expect_err("the envelope partition differs from the frame");
-        assert!(error.contains("is in the frame of partition"), "{error}");
+        let envelope_partition = next_partition(&hasher, partition);
+        assert_eq!(
+            error,
+            format!(
+                "extension record whose envelope names partition {} and whose routing hash \
+                 selects partition {} is in the frame of partition {}",
+                envelope_partition.0, partition.0, partition.0
+            )
+        );
     }
 
     #[test]
@@ -321,7 +346,16 @@ mod tests {
         );
         let error = decode_extension_record(&hasher, frame_partition, &bytes)
             .expect_err("the routing hash selects another partition");
-        assert!(error.contains("is in the frame of partition"), "{error}");
+        assert_eq!(
+            error,
+            format!(
+                "extension record whose envelope names partition {} and whose routing hash \
+                 selects partition {} is in the frame of partition {}",
+                frame_partition.0,
+                routed_partition(&hasher, "routed").0,
+                frame_partition.0
+            )
+        );
     }
 
     #[test]

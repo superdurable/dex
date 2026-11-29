@@ -31,10 +31,16 @@ pub trait ExtensionRecordApplier: Send + Sync + 'static {
     /// reads of partition or node metadata. A refused read halts the partition even when apply
     /// ignores its error.
     ///
+    /// A point read needs a whole Flow hash or partition number. A range read may use any
+    /// bounds that hold only this partition's keys; server-zd cuts it to them. A failed read of
+    /// the local store stops the node, even when apply ignores its error. The frame is not
+    /// committed, and the next serving start applies it again.
+    ///
     /// Every write must stay in the partition's rows and use a tag in
     /// [`dexzd_keyspace::EMBEDDING_APPLICATION_KEY_TAGS`] after the Flow hash, or an index kind in
     /// [`dexzd_keyspace::EMBEDDING_APPLICATION_INDEX_KINDS`]. A range deletion stays under one
-    /// Flow hash or the partition's indexes. Any other write halts the partition.
+    /// Flow hash or the partition's indexes. An empty range deletion is dropped. Any other write
+    /// halts the partition.
     ///
     /// Returns the record's writes and outcome. Returns [`ExtensionApplyHalt`] when the record
     /// or state breaks an invariant; the partition then stops applying.
