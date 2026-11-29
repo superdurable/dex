@@ -20,7 +20,7 @@ Every SDK maps these server outcomes to typed errors. The language files give th
 | Combined missing-or-inactive target | No readable target, or the target is closed for an operation that needs an active Flow. | Interpret by operation. See [closed-Flow races](#closed-flow-races). |
 | Flow not found | No readable run exists. Used by DescribeFlow and the Client Attribute read. | Return the contract's not-found result. |
 | Flow closing | A request arrived while the Flow was closing, such as a transactional RPC, a wait, or a Channel publish. The request was not accepted. | Read the terminal state, then decide. |
-| RPC lock conflict | Another Step or RPC holds a required Attribute lock now; Dex does not queue the RPC. | Retry with bounded backoff, or return a busy result to the caller. See [locks](attribute.md#locks). |
+| RPC lock conflict | The RPC exhausted its lock wait or a waiter limit before acquiring its keys. | Retry with bounded backoff, or return a busy result to the caller. See [locks](attribute.md#locks). |
 | Channel message not found | A pending-message delete or transactional move named a message that is no longer pending: consumed, deleted, or moved by an earlier attempt of this call. | Pass a stable RPC request ID so a retried move returns its recorded reply; otherwise reload the pending list before deciding. |
 | Request timeout | A Client wait reached its caller-set request timeout. | Not a failure of the Flow. See [waits](client.md#waits). |
 | Flow definition error | A definition is not registered or does not match. | Local defect. |

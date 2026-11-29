@@ -23,7 +23,7 @@ and `invoiceEmailWasSent` are application declarations.
 | `FlowNotFoundError` | No Flow with that ID is retained | Not-found result |
 | `FlowNotActiveOrNotFoundError` | No active target for this call; missing or closed | Mutation: reconcile. Query-only Get: not-found result |
 | `FlowClosingError` | Rejected during Flow close cleanup | Wait for or re-read the terminal state, then decide |
-| `RpcLockConflictError` | An RPC requested a held lock | Bounded retry of an idempotent call |
+| `RpcLockConflictError` | The RPC lock wait expired or the queue was full | Bounded retry of an idempotent call |
 | `WorkerInvocationError` | The Worker handler failed; see `workerErrorType`, `workerErrorDetail` | Surface or map; do not parse detail |
 | `LongPollTimeoutError` | A long poll such as `waitForFlow` ended while the Flow is still open | Call again |
 | `RequestTimeoutError` | A `requestTimeoutMs` budget expired | The wait ended; the Flow did not fail |

@@ -91,7 +91,7 @@ TakeLateReply.execute -> goTo(HandleReply, the consumed reply)
 
 Why it holds:
 
-- Execute takes the window lock, closes the window, and checks the reply Channel size. A reply that committed before that is taken through `TakeLateReply`, and every later reply gets a lock conflict while Execute runs and "window closed" after it commits.
+- Execute takes the window lock, closes the window, and checks the reply Channel size. A reply that committed before that is taken through `TakeLateReply`, and a reply that acquires the lock after that commit sees the closed window.
 - A transactional RPC commits its handler, its publish, and its window write together. The first reply closes the window, so at most one reply is ever queued, and the wait or the size check takes exactly that one.
 - **Soft cutoff**, without the deadline check in the RPC: the business deadline is the moment the locked Execute closes the window, not the instant the Timer fires, because the Timer can fire late and Execute runs after it. Every caller still gets a truthful answer.
 - **Hard cutoff**: the RPC compares its current time with the stored deadline under the lock and rejects every later reply. The Timer can fire late, so the size check still takes every reply the RPC admitted before the deadline.
@@ -100,7 +100,7 @@ Rules:
 
 - Every RPC that writes the reply Channel declares the same lock. Locks are cooperative; an RPC without it bypasses the window. Prefer one entry RPC per reply Channel.
 - Lock only Execute. WaitFor and Execute have separate lock sets, and the wait itself holds no lock.
-- The reply RPCs take this lock and fail at once on a conflict, and a Step holds its locks through its retry backoff, so the locked Execute makes no external call: set the window, check the winner and the size, and route. Put side effects, such as escalation notices or provider calls, in the next Step.
+- Reply RPCs have a bounded wait for this lock, and a Step holds it through retry backoff, so the locked Execute makes no external call: set the window, check the winner and the size, and route. Put side effects, such as escalation notices or provider calls, in the next Step.
 - Usually give the locked Execute an explicit short retry budget, a maximum attempt count, and a per-attempt timeout, because the default retry budget is long; see [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds).
 - Callers retry a lock conflict with bounded backoff. Keep the reply idempotent, for example with a business reply ID.
 - After the Flow closes, a reply RPC fails before its handler runs. A caller that must answer "window closed" then reads the retained Flow to tell a closed Flow from one that never existed.
@@ -164,7 +164,7 @@ AnswerSenders.execute({outcome, answers})      // no lock and no round read: the
     route on the outcome
 ```
 
-- Every RPC and Step that reads or changes a round's window or candidates holds that round's locks. The RPCs take the same locks and fail at once on a conflict, so the arbitration Step and the recovery Step only commit the outcome and the answers; the unlocked answering Step makes the external calls. An RPC names its target round, so a late RPC for a closed round gets "closed" and never reaches a newer round.
+- Every RPC and Step that reads or changes a round's window or candidates holds that round's locks. The RPCs have a bounded wait for those locks, so the arbitration Step and the recovery Step only commit the outcome and the answers; the unlocked answering Step makes the external calls. An RPC names its target round, so a late RPC for a closed round gets "closed" and never reaches a newer round.
 - Each round's candidates hold everything that decides the outcome: a key of round ID, event type, and event ID, a payload reference, rank, and admission order. The key also deduplicates retries and keys the answers.
 - The wake-up only starts the arbitration wait. Publish it in the same commit in which a round's candidate set goes from empty to non-empty; later admissions only append. It carries no data, and its ChannelMap key is the round ID. The candidates and the outcome come from the round's Attributes, never from the wake-up. When the Timer wins, one wake-up may stay pending; delete it with the round's other state when a long-running Flow must reclaim state.
 - The arbitration Step and the recovery Step both recheck the round's window under its locks. When the round is closed or missing, they end the branch with a dead end: no decision and no business route, rather than an empty decision.

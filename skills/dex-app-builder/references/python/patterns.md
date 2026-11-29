@@ -239,7 +239,7 @@ class ConversationFlow(Flow[str]):
 
 - The waiting Step locks nothing, because it is the only writer of
   `TRANSCRIPT`. If an RPC wrote `TRANSCRIPT`, both would need its lock, and
-  replies would fail with `RpcLockConflictError` while the Step runs.
+  replies could wait behind the Step or reach their lock wait limit.
 - `REPLIES.at_least(1)` takes every queued reply in one execution.
 - Both closing Steps use `force_complete_if_channels_empty` on `REPLIES`, so a
   reply committed before the empty check is still recorded. The fallback

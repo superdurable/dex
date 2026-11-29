@@ -314,7 +314,7 @@ client.invoke_rpc_with_options(
 - Which RPCs can read a closed Flow is in [../core/rpc.md](../core/rpc.md).
 - `RpcResult::new(output).then(StepMovement::to(&Step, input))` starts a Step.
   `.cancel_step(&Step)` cancels Steps Flow-wide; an RPC has no siblings.
-- A lock conflict fails at once with `SdkError::RpcLockConflict`. Retry it
+- An expired lock wait or a full queue returns `SdkError::RpcLockConflict`. Retry it
   with backoff only if the RPC is idempotent.
 - Keep RPC handlers short and free of external calls. Start a Step for
   external work.

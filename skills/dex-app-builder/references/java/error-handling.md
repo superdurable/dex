@@ -120,7 +120,7 @@ defect and must stay visible.
 | `FlowNotFoundException` | No such Flow (read or wait) | Not found |
 | `FlowNotActiveOrNotFoundException` | No active target for this call | See [Closed-Flow races](#closed-flow-races) |
 | `FlowClosingException` | The Flow is closing | Re-read the terminal state, then decide |
-| `RpcLockConflictException` | RPC locks are held | Retry with backoff if the RPC is idempotent |
+| `RpcLockConflictException` | The RPC lock wait expired or the queue was full | Retry with backoff if the RPC is idempotent |
 | `WorkerInvocationException` | The RPC handler threw | Map to the handler's business error |
 | `ChannelMessageNotFoundException` | The message is no longer pending | Treat as already consumed |
 | `RequestTimeoutException` | The caller's wait budget expired | Outcome unknown; the Flow keeps running |

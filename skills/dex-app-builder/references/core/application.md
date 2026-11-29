@@ -55,7 +55,7 @@ A complete change includes typed inputs, outputs, and failures; Flow and Step de
 - Dex first offers a Flow's work to the Worker that last served it, then to any Worker of the Flow type. When the previous process has no connected streams, Dex goes straight to the Flow type. Sticky routing does not promise the same process, so state a later handler needs lives in Dex ([Workers](../../SKILL.md#workers-attempts-and-time-bounds)). Sticky routing stays inside the Flow's task queue; it never crosses task queues.
 - A Step that no Worker takes waits durably in Dex until a Worker takes it. It consumes no retry. A closing Flow timeout, a stop, another close, or a cancellation of the Step ends the wait; without a Flow timeout it can wait forever.
 - A Step type that no connected Worker registers also waits, with its attempt number, snapshot, and locks, without blocking other Step types.
-- An RPC never queues. It fails with UNAVAILABLE when no Worker takes it within the dispatch wait, or with FAILED_PRECONDITION naming the RPC when no connected Worker registers it.
+- An RPC never joins the Step task queue. It fails with UNAVAILABLE when no Worker takes it within the dispatch wait, or with FAILED_PRECONDITION naming the RPC when no connected Worker registers it.
 - A Worker that does not register a requested Step type or RPC name declines it before any application code runs. Dex tries another Worker without consuming an attempt.
 
 ## Capacity

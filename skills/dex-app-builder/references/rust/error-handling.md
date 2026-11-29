@@ -128,7 +128,7 @@ defects, so never treat every `SdkError` as a remote failure.
 | `FlowNotFound` | No such Flow | Not found |
 | `FlowNotActiveOrNotFound` | No active target for this call | See [Closed-Flow races](#closed-flow-races) |
 | `FlowClosing` | The Flow is closing | Re-read the terminal state, then decide |
-| `RpcLockConflict` | RPC locks are held | Retry with backoff if the RPC is idempotent |
+| `RpcLockConflict` | The RPC lock wait expired or the queue was full | Retry with backoff if the RPC is idempotent |
 | `WorkerInvocation` | The RPC handler failed; `worker` holds its error type and detail | Map to the handler's business error |
 | `ChannelMessageNotFound` | The message is no longer pending | Treat as already consumed |
 | `RequestTimeout` | The caller's wait budget expired | Outcome unknown; the Flow keeps running |
