@@ -25,8 +25,8 @@ from dex_agents import (
     MessageRole,
     ToolCallStatus,
     ToolEffect,
+    ToolExecutionError,
     ToolExecutionResult,
-    ToolOutcomeUnknownError,
 )
 from dex_agents_claude_agent_sdk import APPROVED_CLI_TOOL_OUTPUT, ClaudeAgentRunner
 from tests.claude_test_agent import RENAMED_TOOLS_ENVIRONMENT_VARIABLE, SLOW_WRITE_GATE
@@ -114,7 +114,7 @@ async def test_renamed_idempotent_write_retried_after_a_kill_records_outcome_unk
     assert record.tool_name == "charge"
     assert record.status is ToolCallStatus.OUTCOME_UNKNOWN
     assert record.output is None
-    assert record.error == _removed_custom_tool_retry_error("charge")
+    assert record.error == _removed_custom_tool_error("charge")
     model_gate.release()
     snapshot = await harness.wait_for_turns(session_id, 1)
 
@@ -155,7 +155,7 @@ async def test_renamed_write_approved_on_the_new_worker_keeps_its_placeholder_re
     model_gate = harness.gate("model-gate")
     await model_gate.wait_until_reached()
 
-    # A call that needed approval looks like a Claude Code tool to its tool Step.
+    # Even on its first attempt, a call that needed approval looks like a Claude Code tool.
     tool_calls = (await harness.sessions.get_agent_snapshot(session_id)).tool_calls
     assert [(record.tool_name, record.status, record.output) for record in tool_calls] == [
         ("publish", ToolCallStatus.SUCCEEDED, APPROVED_CLI_TOOL_OUTPUT)
@@ -181,7 +181,7 @@ async def test_renamed_write_approved_on_the_new_worker_keeps_its_placeholder_re
     assert_unique_transcript_entries(snapshot.messages)
 
 
-async def test_only_a_retry_without_approval_treats_a_missing_tool_as_a_removed_custom_tool() -> (
+async def test_only_a_call_without_approval_treats_a_missing_tool_as_a_removed_custom_tool() -> (
     None
 ):
     runner = ClaudeAgentRunner(lambda context: ClaudeAgentOptions())
@@ -190,25 +190,22 @@ async def test_only_a_retry_without_approval_treats_a_missing_tool_as_a_removed_
         output=APPROVED_CLI_TOOL_OUTPUT, is_finished_by_resumed_turn=True
     )
 
-    retry = _deferred_tool_execution(removed_custom_tool_call, attempt=2)
-    with pytest.raises(ToolOutcomeUnknownError) as raised:
-        await runner.execute_deferred_tool_call(retry)
-    assert str(raised.value) == _removed_custom_tool_retry_error("charge")
-    # No earlier attempt ran the call.
-    first_attempt = _deferred_tool_execution(removed_custom_tool_call, attempt=1)
-    assert await runner.execute_deferred_tool_call(first_attempt) == approved
+    # The core records the refusal failed on attempt 1 and outcome_unknown on a retry.
+    for attempt in (1, 2):
+        call = _deferred_tool_execution(removed_custom_tool_call, attempt=attempt)
+        with pytest.raises(ToolExecutionError) as raised:
+            await runner.execute_deferred_tool_call(call)
+        assert str(raised.value) == _removed_custom_tool_error("charge")
     # A Claude Code tool defers only for approval, so a call with approval may be one.
     for tool_name in ("Bash", "charge"):
         record = _tool_call_record(tool_name, requires_approval=True)
-        approved_retry = _deferred_tool_execution(record, attempt=2)
-        assert await runner.execute_deferred_tool_call(approved_retry) == approved
+        for attempt in (1, 2):
+            approved_call = _deferred_tool_execution(record, attempt=attempt)
+            assert await runner.execute_deferred_tool_call(approved_call) == approved
 
 
-def _removed_custom_tool_retry_error(tool_name: str) -> str:
-    return (
-        f"{tool_name} did not run on this attempt: this Worker no longer offers it, "
-        "and an earlier attempt may have run it."
-    )
+def _removed_custom_tool_error(tool_name: str) -> str:
+    return f"{tool_name} did not run: this Worker no longer offers it."
 
 
 def _tool_call_record(tool_name: str, *, requires_approval: bool) -> AgentToolCall:

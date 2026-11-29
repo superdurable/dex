@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 
 import {
-  ToolOutcomeUnknownError,
+  ToolExecutionError,
   outcomeUnknownToolResult,
   type AgentEventWriter,
   type AgentToolCall,
@@ -115,7 +115,7 @@ describe("A Worker restarts with a deploy that renamed a tool the open turn alre
     assert.equal(record?.toolName, "charge");
     assert.equal(record?.status, "outcome_unknown");
     assert.equal(record?.output, null);
-    assert.equal(record?.error, removedCustomToolRetryError("charge"));
+    assert.equal(record?.error, removedCustomToolError("charge"));
     modelGate.release();
 
     const snapshot = await agent.waitForTurns(sessionId, 1);
@@ -148,7 +148,7 @@ describe("A Worker restarts with a deploy that renamed a tool the open turn alre
     const modelGate = agent.gate("model-gate");
     await modelGate.waitUntilReached();
 
-    // A call that needed approval looks like a Claude Code tool to its tool Step.
+    // Even on its first attempt, a call that needed approval looks like a Claude Code tool.
     const { toolCalls } = await agent.sessions.getAgentSnapshot(sessionId);
     assert.deepEqual(
       toolCalls.map((record) => [record.toolName, record.status, record.output]),
@@ -172,32 +172,35 @@ describe("A Worker restarts with a deploy that renamed a tool the open turn alre
     assertUniqueTranscriptEntries(snapshot.messages);
   });
 
-  test("only a retry of a call without approval treats a missing tool as a removed custom tool", async () => {
+  test("only a call without approval treats a missing tool as a removed custom tool", async () => {
     const runner = new ClaudeAgentRunner({});
     const removedCustomToolCall = toolCallRecord("charge", false);
 
-    await assert.rejects(runner.executeDeferredToolCall(deferredToolExecution(removedCustomToolCall, 2)), (error) => {
-      assert.ok(error instanceof ToolOutcomeUnknownError);
-      assert.equal(error.message, removedCustomToolRetryError("charge"));
-      return true;
-    });
-    // No earlier attempt ran the call.
-    assert.deepEqual(await runner.executeDeferredToolCall(deferredToolExecution(removedCustomToolCall, 1)), {
-      output: approvedCliToolOutput,
-      isFinishedByResumedTurn: true,
-    });
+    // The core records the refusal failed on attempt 1 and outcome_unknown on a retry.
+    for (const attempt of [1, 2]) {
+      await assert.rejects(
+        runner.executeDeferredToolCall(deferredToolExecution(removedCustomToolCall, attempt)),
+        (error) => {
+          assert.ok(error instanceof ToolExecutionError);
+          assert.equal(error.message, removedCustomToolError("charge"));
+          return true;
+        },
+      );
+    }
     // A Claude Code tool defers only for approval, so a call with approval may be one.
     for (const toolName of ["Bash", "charge"]) {
-      assert.deepEqual(await runner.executeDeferredToolCall(deferredToolExecution(toolCallRecord(toolName, true), 2)), {
-        output: approvedCliToolOutput,
-        isFinishedByResumedTurn: true,
-      });
+      for (const attempt of [1, 2]) {
+        assert.deepEqual(
+          await runner.executeDeferredToolCall(deferredToolExecution(toolCallRecord(toolName, true), attempt)),
+          { output: approvedCliToolOutput, isFinishedByResumedTurn: true },
+        );
+      }
     }
   });
 });
 
-function removedCustomToolRetryError(toolName: string): string {
-  return `${toolName} did not run on this attempt: this Worker no longer offers it, and an earlier attempt may have run it.`;
+function removedCustomToolError(toolName: string): string {
+  return `${toolName} did not run: this Worker no longer offers it.`;
 }
 
 function toolCallRecord(toolName: string, requiresApproval: boolean): AgentToolCall {
