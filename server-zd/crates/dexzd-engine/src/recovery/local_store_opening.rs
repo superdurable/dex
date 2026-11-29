@@ -41,8 +41,7 @@ pub enum LocalStoreConfig {
     /// A store of another cluster moves to `<directory>.other-cluster-<uuidv7>`, which cleanup
     /// never deletes.
     ///
-    /// A store that records no cluster is reused only when it applied no batch, or its lineage
-    /// published the node's newest snapshot.
+    /// An unmarked store is reused only when it applied no batch or published the newest snapshot.
     RocksDb {
         /// Store directory; created when missing.
         directory: PathBuf,
@@ -375,8 +374,10 @@ async fn open_rocksdb_store(
 ///
 /// A store records no cluster when an earlier release created it or rewrote its node metadata.
 ///
-/// Lineage IDs are random, and a restore assigns a new one. So ownership is proven only when the
-/// store applied no batch, or its lineage published this cluster's newest snapshot of the node.
+/// Lineage IDs are random, and a restore assigns a new one.
+///
+/// So ownership is proven only when the store applied no batch, or its lineage published this
+/// cluster's newest snapshot.
 fn store_ownership(
     store: &dyn LocalReadView,
     requirements: &LocalStoreRequirements<'_>,
@@ -806,4 +807,107 @@ fn parse_set_aside_id(suffix: &str) -> Option<Uuid> {
     let is_set_aside_form =
         id.get_version() == Some(Version::SortRand) && id.hyphenated().to_string() == suffix;
     is_set_aside_form.then_some(id)
+}
+
+/// A hot standby takeover reuses its store through [`reusable_open_store`], as a cold start does.
+#[cfg(test)]
+mod takeover_store_ownership_tests {
+    use dexzd_protocol::dexzd::v1::{LogPosition, PartitionMeta};
+    use dexzd_storage::WriteBatch;
+
+    use super::*;
+
+    const THIS_CLUSTER: [u8; 16] = [1; 16];
+    const OTHER_CLUSTER: [u8; 16] = [2; 16];
+    const NODE_ID: &str = "takeover-node";
+
+    fn store_of(cluster_id: [u8; 16]) -> Arc<EngineLocalStore> {
+        Arc::new(RestoredLocalStore::Memory(
+            InMemoryLocalStore::with_identity(&LocalStoreIdentity {
+                lineage_id: Uuid::now_v7(),
+                cluster_id,
+            }),
+        ))
+    }
+
+    /// Clears the recorded cluster and applies one batch, as an earlier release's store would.
+    fn mark_applied_by_an_earlier_release(store: &EngineLocalStore) {
+        let mut node_meta = store
+            .node_meta()
+            .expect("node metadata reads")
+            .expect("node metadata exists");
+        node_meta.cluster_id.clear();
+        store
+            .put_node_meta(&node_meta)
+            .expect("node metadata writes");
+        let mut batch = WriteBatch::new();
+        batch
+            .put_partition_meta(&PartitionMeta {
+                partition: 0,
+                applied: Some(LogPosition {
+                    node_id: NODE_ID.to_owned(),
+                    incarnation: 1,
+                    seq: 3,
+                }),
+                ..PartitionMeta::default()
+            })
+            .expect("partition metadata encodes");
+        store.write(batch).expect("the batch writes");
+    }
+
+    fn streams() -> NodeStreams {
+        NodeStreams {
+            node_id: NODE_ID.to_owned(),
+            segments: Vec::new(),
+            serving_incarnation: 1,
+        }
+    }
+
+    fn requirements<'a>(
+        streams: &'a NodeStreams,
+        snapshot: Option<&'a SnapshotReference>,
+    ) -> LocalStoreRequirements<'a> {
+        LocalStoreRequirements {
+            snapshot,
+            streams,
+            partition_count: 1,
+            new_store_lineage_id: Uuid::now_v7(),
+            cluster_id: THIS_CLUSTER,
+        }
+    }
+
+    #[test]
+    fn a_takeover_never_reuses_a_store_of_another_cluster() {
+        let streams = streams();
+        let reused = reusable_open_store(&store_of(OTHER_CLUSTER), &requirements(&streams, None))
+            .expect("the store reads");
+        assert!(reused.is_none());
+    }
+
+    #[test]
+    fn a_takeover_neither_reuses_nor_stamps_an_unmarked_store_without_proof() {
+        let store = store_of(THIS_CLUSTER);
+        mark_applied_by_an_earlier_release(&store);
+        let snapshot_of_another_lineage = SnapshotReference {
+            node_id: NODE_ID.to_owned(),
+            lineage_id: Uuid::now_v7().as_bytes().to_vec(),
+            snapshot_number: 1,
+            manifest_key: String::new(),
+        };
+        let streams = streams();
+        let reused = reusable_open_store(
+            &store,
+            &requirements(&streams, Some(&snapshot_of_another_lineage)),
+        )
+        .expect("the store reads");
+        assert!(reused.is_none());
+        let node_meta = store
+            .node_meta()
+            .expect("node metadata reads")
+            .expect("node metadata exists");
+        assert!(
+            node_meta.cluster_id.is_empty(),
+            "an unproven store is never stamped"
+        );
+    }
 }
