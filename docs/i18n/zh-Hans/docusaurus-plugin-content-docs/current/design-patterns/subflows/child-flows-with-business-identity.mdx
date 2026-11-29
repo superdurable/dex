@@ -29,7 +29,7 @@ import shipmentFlowDefinition from '@site/src/data/flow-definitions/design-patte
 
 报告 RPC 和写这些记录的 Step 共用一把锁。报告 RPC 可以短暂等待这把锁。Step 的锁在它的重试和退避期间一直持有。所以调用 Client 的 Step，也就是 `StartShipment` 和 `AwaitShipment`，不拿锁。它们各自把结果交给一个只写记录的短小加锁 Step。
 
-自己失败或超时的发货单不会报告，因为它的报告 Step 不会运行。第 6 步的定时读取会处理它。子 Flow 也可以把最终失败转到一个恢复 Step，或把超时交给 timeout handler，由它们向父 Flow 报告。每个发货单的 Flow timeout 要长于它的重试预算。
+自己失败或超时的发货单不会报告，因为它的报告 Step 不会运行。第 6 步的定时读取会处理它。子 Flow 也可以把最终失败转到一个恢复 Step，或把超时交给 timeout handler，由它们向父 Flow 报告。每个发货单的 Flow timeout 要长于它的重试预算。如果父 Flow 自己用 `StopFlow` 按 run ID 成功取消、置为失败或终止了认领的 run，就已经知道它的终态。
 
 示例处理的边界情况见[生产检查清单](#production-checklist)。
 
@@ -1942,7 +1942,7 @@ async fn describe_shipment(
 - **其他读取错误会重试。** 其他错误让 `AwaitShipment` 这个 Step 失败，Dex 会重试它。重试期间不持有锁，所以报告仍能到达。
 - **考虑发货单号以后被重新使用。** 找不到发货单，或者同一单号的另一个 run 取代了被认领的 run 时，订单记录 `unavailable`。这是业务策略。订单运行期间，只要被认领的 run 仍是发货单最新的 run，订单就能知道它的终止状态。其他调用方重新使用这个单号之后，示例按发货单号的读取就看不到被认领的 run 了。按被认领的 run ID 读取仍能看到它，直到这个 run 的数据被删除。一个发货单号只属于一个订单。另一个请求已经用过这个单号时，启动会返回带类型的 already-started 错误。示例把这个发货单记录为 `rejected`，并忽略发给它的报告。`rejected` 是一个独立的状态，不是已结束或已失败，订单的记录把它列为被拒绝。订单从不等待、计数或停止被拒绝的发货单，因为那个 run 属于另一个请求。重开的发货单仍用发货单号作为 Flow ID，以新的 run 运行。订单跟踪自己认领的 run ID，因为不带 run ID 的 Describe 和 Attribute 读取只看最新的 run。
 - **拒绝同一订单里的重复单号。** `StartShipments` 在启动任何发货单之前先检查订单：对账间隔为正数，送达延迟不是负数，发货单号都不重复。
-- **对启动请求做摘要。** 启动的 request ID 是完整启动请求的摘要。只要原来的 run 仍是发货单最新的 run，重试的 Step 重复的就是同一次启动。如果其他调用方在认领之前重新使用了这个单号，重试会收到 already-started 错误，订单记录 `rejected`。同一个启动请求重发时保留它的 request ID。有意重开一个发货单号是一次新的启动请求，使用新的 request ID，这次请求重发时保留这个新 ID。使用最新 run 启动时的 request ID，会重放那次启动，而不是重开。订单自己的启动禁止 ID 复用。重开使用允许业务所需的已关闭状态的策略。这个模式的每个启动入口都使用拒绝正在运行的 run 的策略，所以任何启动都不会终止或替换仍在运行的 run。见 [ID 复用策略](/reference/go/start-flow-options#flow-id-request-id-and-already-started)（英文）。
+- **对启动请求做摘要。** 启动的 request ID 是完整启动请求的摘要。只要原来的 run 仍是发货单最新的 run，重试的 Step 重复的就是同一次启动。如果其他调用方在认领之前重新使用了这个单号，重试会收到 already-started 错误，订单记录 `rejected`。同一个启动请求重发时保留它的 request ID。有意重开一个发货单号是一次新的启动请求，使用新的 request ID，这次请求重发时保留这个新 ID。使用最新 run 启动时的 request ID，会重放那次启动，而不是重开。订单自己的启动禁止 ID 复用。重开使用允许业务所需的已关闭状态的策略。策略只看最新 run 是怎样关闭的，不看它保存了什么。记录了业务失败、然后正常完成的发货单，关闭状态是已完成；要在这种失败之后重开，就用 force-fail 决策关闭它，或者允许复用已完成的 run。这个模式的每个启动入口都使用拒绝正在运行的 run 的策略，所以任何启动都不会终止或替换仍在运行的 run。见 [ID 复用策略](/reference/go/start-flow-options#flow-id-request-id-and-already-started)（英文）。
 
 ## 下一步 {#next}
 

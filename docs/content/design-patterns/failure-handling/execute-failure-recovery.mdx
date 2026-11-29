@@ -16,6 +16,8 @@ Use this pattern when the Flow can recover without a person. Make the recovery S
 
 A Step whose retries ran out may still have taken effect. For example, the provider applied the change and then timed out. So compensation starts with that Step. Undo it with its original reference, and make every undo a no-op for an action that never happened.
 
+A timed-out attempt can finish after a retry succeeds or after compensation starts. If the receiver cannot deduplicate by a stable reference, reconcile its final state with the intended result. Include duplicates and writes from earlier attempts that arrive late.
+
 ## Core implementation
 
 `FailingStep` sets both its retry policy and the movement to `RecoveryStep`. `RecoveryStep` receives the same input as `FailingStep`, and it can complete or fail the Flow.
