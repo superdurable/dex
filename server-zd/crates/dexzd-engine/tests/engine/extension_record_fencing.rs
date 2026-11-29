@@ -9,6 +9,13 @@
 //! Extension records are never acknowledged or published live once the lease ends, and a
 //! panicking apply stops only its partition.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::{Context, Wake, Waker};
+use std::time::Duration;
+
 use dexzd_engine::{CommitError, CommitUrgency, LocalStoreConfig, NodeStopReason};
 
 use crate::fake_embedding_application::{
@@ -20,14 +27,14 @@ use crate::harness::TestCluster;
 const EXPIRED_LEASE_DETAIL: &str = "lease validity expired before renewal";
 
 /// Awaits `future` while advancing paused time, which a blocked apply lane keeps from advancing.
-async fn advancing_paused_time<F: std::future::Future>(future: F) -> F::Output {
+async fn advancing_paused_time<F: Future>(future: F) -> F::Output {
     let mut future = std::pin::pin!(future);
     loop {
         tokio::select! {
             biased;
             output = &mut future => return output,
             () = tokio::task::yield_now() => {
-                tokio::time::advance(std::time::Duration::from_millis(50)).await;
+                tokio::time::advance(Duration::from_millis(50)).await;
             }
         }
     }
@@ -166,6 +173,149 @@ async fn a_later_lease_acquisition_never_authorizes_an_earlier_epochs_lane() {
         "the later node keeps serving"
     );
     later.node.shutdown().await.expect("lease released");
+}
+
+/// A waker that runs its callback on the thread that resolves the ticket.
+struct CallbackWaker<F>(F);
+
+impl<F: Fn() + Send + Sync + 'static> Wake for CallbackWaker<F> {
+    fn wake(self: Arc<Self>) {
+        (self.0)();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        (self.0)();
+    }
+}
+
+/// Polls `future` once with a waker that runs `on_wake`, so resolving it runs `on_wake`.
+fn register_wake_callback<F: Future>(
+    future: Pin<&mut F>,
+    on_wake: impl Fn() + Send + Sync + 'static,
+) {
+    let waker = Waker::from(Arc::new(CallbackWaker(on_wake)));
+    assert!(
+        future.poll(&mut Context::from_waker(&waker)).is_pending(),
+        "the ticket waits for its frame"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lease_lost_while_one_ticket_resolves_fails_the_rest_of_its_frame() {
+    let cluster = TestCluster::new();
+    let config = fake_application_config(&cluster, LocalStoreConfig::InMemory);
+    let node = start_fake_application(&cluster, &config)
+        .await
+        .expect("the fake application starts");
+    cluster.faults.fail_puts_under("lease/");
+    let (_, first) = node
+        .submit(FakeOperation::Increment, "pair", CommitUrgency::Batched)
+        .expect("submit succeeds while the lease is valid");
+    let (_, second) = node
+        .submit(FakeOperation::Increment, "pair", CommitUrgency::Prompt)
+        .expect("submit succeeds while the lease is valid");
+    let mut first = Box::pin(first.wait());
+    let deadline = node.lease_validity_deadline.clone();
+    register_wake_callback(first.as_mut(), move || deadline.revoke());
+
+    let second = second.wait().await;
+    assert!(
+        matches!(&second, Err(CommitError::NodeStopping { .. })),
+        "{second:?}"
+    );
+    assert!(first.await.is_ok(), "it resolved before the revocation");
+    assert!(matches!(
+        node.node.wait_for_stop().await,
+        NodeStopReason::LeaseLost { .. }
+    ));
+    assert_eq!(node.sink.seen().len(), 2, "the sink saw the frame first");
+    cluster.faults.clear();
+    node.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_stays_within_its_budget_while_a_tickets_waker_blocks() {
+    let cluster = TestCluster::new();
+    let config = fake_application_config(&cluster, LocalStoreConfig::InMemory);
+    let node = start_fake_application(&cluster, &config)
+        .await
+        .expect("the fake application starts");
+    let (_, ticket) = node
+        .submit(FakeOperation::Increment, "blocked", CommitUrgency::Prompt)
+        .expect("the record is submitted");
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let has_entered = Arc::new(AtomicBool::new(false));
+    let mut ticket = Box::pin(ticket.wait());
+    {
+        let release = release.clone();
+        let has_entered = has_entered.clone();
+        register_wake_callback(ticket.as_mut(), move || {
+            has_entered.store(true, Ordering::SeqCst);
+            let (is_released, released) = &*release;
+            let is_released = is_released.lock().expect("release lock");
+            drop(
+                released
+                    .wait_while(is_released, |is_released| !*is_released)
+                    .expect("release lock"),
+            );
+        });
+    }
+    while !has_entered.load(Ordering::SeqCst) {
+        tokio::task::yield_now().await;
+    }
+    // Releases the waker only if shutdown waits for it, so the test ends either way.
+    let has_watchdog_released = Arc::new(AtomicBool::new(false));
+    {
+        let release = release.clone();
+        let has_watchdog_released = has_watchdog_released.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(20));
+            has_watchdog_released.store(true, Ordering::SeqCst);
+            release_waker(&release);
+        });
+    }
+
+    let shutdown_started = tokio::time::Instant::now();
+    let released = advancing_paused_time(node.node.shutdown()).await;
+    assert!(
+        !has_watchdog_released.load(Ordering::SeqCst),
+        "shutdown waited for the blocked waker"
+    );
+    assert!(shutdown_started.elapsed() <= dexzd_engine::EngineNode::SHUTDOWN_BUDGET);
+    released.expect("lease released");
+    release_waker(&release);
+}
+
+fn release_waker(release: &(Mutex<bool>, Condvar)) {
+    *release.0.lock().expect("release lock") = true;
+    release.1.notify_all();
+}
+
+#[tokio::test]
+async fn shutdown_lets_a_written_frame_finish_publishing() {
+    let cluster = TestCluster::new();
+    let config = fake_application_config(&cluster, LocalStoreConfig::InMemory);
+    let node = start_fake_application(&cluster, &config)
+        .await
+        .expect("the fake application starts");
+    let (_, ticket) = node
+        .submit(
+            FakeOperation::IncrementWithGatedSink,
+            "draining",
+            CommitUrgency::Prompt,
+        )
+        .expect("the record is submitted");
+    node.sink.gate.wait_until_entered().await;
+    let sink = node.sink.clone();
+    let shutdown = tokio::spawn(node.node.shutdown());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sink.gate.open();
+    let acknowledged = ticket.wait().await;
+    assert!(acknowledged.is_ok(), "{acknowledged:?}");
+    shutdown
+        .await
+        .expect("the shutdown task ends")
+        .expect("lease released");
 }
 
 #[tokio::test(start_paused = true)]

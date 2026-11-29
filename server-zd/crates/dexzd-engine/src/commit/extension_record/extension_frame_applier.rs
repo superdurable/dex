@@ -16,7 +16,7 @@ use prost::Message;
 use uuid::Uuid;
 
 use crate::commit::commit_state::{
-    CommitState, NodeStopReason, PendingCommand, StoreWriteAdmission,
+    CommitState, FramePublication, PendingCommand, PublicationRefusal,
 };
 use crate::commit::extension_record::partition_application_rows::{
     PartitionApplicationRows, PartitionBoundedReader,
@@ -92,18 +92,17 @@ impl ExtensionFrameApplier {
         }
     }
 
-    /// Publishes a written frame to the sink when `is_published`, then resolves its waiting tickets
-    /// with their outcomes.
+    /// Publishes a written frame to the sink, then resolves its waiting tickets with their
+    /// outcomes. The sink's delivery is checked only once the frame is assembled.
     ///
-    /// Returns the reason to stop the node with when the tickets could not be acknowledged.
+    /// Returns the refusal that withheld the sink's frame or a ticket; every later ticket fails.
     pub(crate) fn publish(
         &self,
         frame: &PartitionFrame,
         records: Vec<AppliedExtensionRecord>,
         is_replayed: bool,
-        is_published: bool,
-        admission: &StoreWriteAdmission<'_>,
-    ) -> Result<(), NodeStopReason> {
+        publication: &FramePublication<'_>,
+    ) -> Result<(), PublicationRefusal> {
         let mut published = Vec::with_capacity(records.len());
         let mut waiters = Vec::with_capacity(records.len());
         for AppliedExtensionRecord {
@@ -122,7 +121,8 @@ impl ExtensionFrameApplier {
             waiters.push(pending);
         }
         // The sink sees the whole frame before any submitter, so reads after a commit observe it.
-        if is_published {
+        let sink_delivery = publication.check_delivery(is_replayed);
+        if sink_delivery.is_ok() {
             self.sink
                 .publish_frame(frame.partition, &frame.position, is_replayed, &published);
         }
@@ -140,7 +140,13 @@ impl ExtensionFrameApplier {
                 })
             })
             .collect();
-        admission.acknowledge(acknowledgements)
+        match sink_delivery {
+            Ok(()) => publication.acknowledge(acknowledgements),
+            Err(refusal) => {
+                publication.fail(acknowledgements, &refusal);
+                Err(refusal)
+            }
+        }
     }
 
     /// Applies one record and returns the detail that halts the partition when apply fails,

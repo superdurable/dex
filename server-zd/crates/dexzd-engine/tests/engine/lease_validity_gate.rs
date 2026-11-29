@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use dexzd_engine::{CommitError, CommitUrgency, LocalStoreConfig, NodeStopReason};
 
-use crate::harness::{CountingApplier, RecordingCommandAndEffectHooks, TestCluster};
+use crate::harness::{BLOCKING_FLOW, CountingApplier, RecordingCommandAndEffectHooks, TestCluster};
 
 const EXPIRED_LEASE_DETAIL: &str = "lease validity expired before renewal";
 
@@ -77,6 +77,73 @@ async fn a_frame_applied_after_the_lease_deadline_is_not_acknowledged() {
         test.node.wait_for_stop().await,
         NodeStopReason::LeaseLost { detail } if detail == EXPIRED_LEASE_DETAIL
     ));
+    cluster.faults.clear();
+    test.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_written_after_the_lease_is_lost_reaches_no_sink_and_no_proposer() {
+    let mut cluster = TestCluster::new();
+    let test = cluster.start_in_memory().await;
+    cluster.faults.fail_puts_under("lease/");
+    let (_, ticket) = test
+        .submit(BLOCKING_FLOW, CommitUrgency::Prompt)
+        .expect("submit succeeds while the lease is valid");
+    test.applier.gate.wait_until_entered().await;
+    // As a renewal failure does before it publishes the loss.
+    test.lease_validity_deadline.revoke();
+    test.applier.gate.open();
+
+    let acknowledged = ticket.wait().await;
+    assert!(
+        matches!(&acknowledged, Err(CommitError::NodeStopping { .. })),
+        "{acknowledged:?}"
+    );
+    assert!(matches!(
+        test.node.wait_for_stop().await,
+        NodeStopReason::LeaseLost { .. }
+    ));
+    assert!(
+        test.recording_hooks
+            .committed_command_ids(BLOCKING_FLOW)
+            .is_empty(),
+        "a node without a valid lease publishes no live frame"
+    );
+    cluster.faults.clear();
+    test.node.shutdown().await.expect("lease released");
+}
+
+/// A lease lost inside one `apply_committed` call withholds the rest of the frame.
+#[tokio::test(start_paused = true)]
+async fn a_lease_lost_in_the_middle_of_a_frame_withholds_its_rest() {
+    let mut cluster = TestCluster::new();
+    let test = cluster.start_in_memory().await;
+    cluster.faults.fail_puts_under("lease/");
+    let partition = test.context("pair-flow").partition;
+    test.recording_hooks
+        .revoke_lease_on_next_apply(test.lease_validity_deadline.clone());
+    let (_, first) = test
+        .submit("pair-flow", CommitUrgency::Batched)
+        .expect("submit succeeds while the lease is valid");
+    let (_, second) = test
+        .submit("pair-flow", CommitUrgency::Prompt)
+        .expect("submit succeeds while the lease is valid");
+    for ticket in [first, second] {
+        let acknowledged = ticket.wait().await;
+        assert!(
+            matches!(&acknowledged, Err(CommitError::NodeStopping { .. })),
+            "{acknowledged:?}"
+        );
+    }
+    assert!(matches!(
+        test.node.wait_for_stop().await,
+        NodeStopReason::LeaseLost { .. }
+    ));
+    assert_eq!(
+        test.recording_hooks.sink_events_of(partition).len(),
+        1,
+        "only the first command reached the sink, and the frame never finished"
+    );
     cluster.faults.clear();
     test.node.shutdown().await.expect("lease released");
 }

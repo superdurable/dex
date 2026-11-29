@@ -8,12 +8,12 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard};
 
 use dexzd_cluster_metadata::{LeaseAuthorization, LeaseValidity};
 use dexzd_keyspace::PartitionId;
-use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::sync::{Notify, OwnedSemaphorePermit, watch};
 
 use crate::commit::extension_record::{ExtensionCommitTicketSender, ExtensionCommitted};
 use crate::flow_coordination::{CommitError, CommitTicketSender, CommittedCommand};
@@ -97,6 +97,13 @@ pub(crate) struct CommitState {
     pending: Mutex<PendingCommands>,
     /// Appliers hold it for reading while they write; `stop` holds it for writing.
     store_writes: RwLock<()>,
+    /// Set before `stop` waits for the lock, or by a shutdown that drains publications.
+    are_store_writes_closed: AtomicBool,
+    /// Set first by `stop`; every later delivery to a sink or submitter is refused.
+    is_publication_closed: AtomicBool,
+    /// Written frames whose sinks and tickets are still being delivered.
+    publications_in_flight: AtomicUsize,
+    publications_drained: Notify,
     halted_partitions: Vec<AtomicBool>,
     /// The serving epoch's own lease acquisition; a later acquisition never revives it.
     lease_authorization: LeaseAuthorization,
@@ -117,6 +124,10 @@ impl CommitState {
             lifecycle,
             pending: Mutex::new(PendingCommands::default()),
             store_writes: RwLock::new(()),
+            are_store_writes_closed: AtomicBool::new(false),
+            is_publication_closed: AtomicBool::new(false),
+            publications_in_flight: AtomicUsize::new(0),
+            publications_drained: Notify::new(),
             halted_partitions: (0..partition_count)
                 .map(|_| AtomicBool::new(false))
                 .collect(),
@@ -143,8 +154,18 @@ impl CommitState {
 
     /// Stops the node once; later reasons are ignored. Fails every pending command.
     ///
-    /// Waits for in-progress applier writes and their publication, so never call it while holding [`Self::begin_store_write`].
+    /// A lost lease or log first revokes this epoch's authorization. Closes publication, then
+    /// waits for in-progress store writes, so never call it while holding
+    /// [`Self::begin_store_write`]. It never waits for a sink or a ticket's waker.
     pub(crate) fn stop(&self, reason: NodeStopReason) {
+        if matches!(
+            reason,
+            NodeStopReason::LeaseLost { .. } | NodeStopReason::Fenced
+        ) {
+            self.lease_authorization.revoke();
+        }
+        self.is_publication_closed.store(true, Ordering::SeqCst);
+        self.are_store_writes_closed.store(true, Ordering::SeqCst);
         let is_first_stop = {
             let _store_writes = self
                 .store_writes
@@ -186,7 +207,7 @@ impl CommitState {
             .store_writes
             .read()
             .expect("store write lock is not poisoned");
-        let is_admitted = self.stop_reason().is_none();
+        let is_admitted = !self.are_store_writes_closed.load(Ordering::SeqCst);
         #[cfg(feature = "test-util")]
         if !is_admitted {
             self.refused_store_writes.fetch_add(1, Ordering::SeqCst);
@@ -195,6 +216,35 @@ impl CommitState {
             state: self,
             _store_write: store_write,
         })
+    }
+
+    /// Refuses later store writes and waits for admitted ones, so no frame starts publishing.
+    ///
+    /// Publications already started go on; [`Self::wait_for_publications_until`] waits for them.
+    pub(crate) fn close_store_writes(&self) {
+        self.are_store_writes_closed.store(true, Ordering::SeqCst);
+        drop(
+            self.store_writes
+                .write()
+                .expect("store write lock is not poisoned"),
+        );
+    }
+
+    /// Waits until every written frame finished publishing, or until `deadline`.
+    ///
+    /// Returns whether every publication finished.
+    pub(crate) async fn wait_for_publications_until(&self, deadline: tokio::time::Instant) -> bool {
+        loop {
+            let drained = self.publications_drained.notified();
+            let mut drained = std::pin::pin!(drained);
+            drained.as_mut().enable();
+            if self.publications_in_flight.load(Ordering::SeqCst) == 0 {
+                return true;
+            }
+            if tokio::time::timeout_at(deadline, drained).await.is_err() {
+                return self.publications_in_flight.load(Ordering::SeqCst) == 0;
+            }
+        }
     }
 
     /// Returns how many store writes [`Self::begin_store_write`] refused after the stop.
@@ -211,25 +261,27 @@ impl CommitState {
             NodeState::Serving if self.sealing_application_version() != 0 => {
                 Err(sealing_error(self.sealing_application_version()))
             }
-            NodeState::Serving if self.is_lease_valid_now() => Ok(()),
-            NodeState::Serving => Err(lease_validity_expired_error()),
+            NodeState::Serving => match self.lease_validity_now() {
+                LeaseValidity::Valid => Ok(()),
+                validity => Err(lease_not_valid_error(validity)),
+            },
             NodeState::Stopped(reason) => Err(CommitError::NodeStopping {
                 detail: reason.to_string(),
             }),
         }
     }
 
-    /// Returns whether the lease is held and its local deadline has not passed.
+    /// Returns whether this epoch's lease acquisition authorizes serving now, and why not.
     ///
     /// Reads an atomic, so it never waits for the lease renewal or the watchdog timer.
-    pub(crate) fn is_lease_valid_now(&self) -> bool {
-        self.lease_validity_now() == LeaseValidity::Valid
-    }
-
-    /// Returns whether this epoch's lease acquisition authorizes serving now, and why not.
     pub(crate) fn lease_validity_now(&self) -> LeaseValidity {
         self.lease_authorization
             .validity_at(tokio::time::Instant::now().into_std())
+    }
+
+    /// Returns whether this epoch's lease acquisition authorizes serving now.
+    pub(crate) fn is_lease_valid_now(&self) -> bool {
+        self.lease_validity_now() == LeaseValidity::Valid
     }
 
     pub(crate) fn stop_reason(&self) -> Option<NodeStopReason> {
@@ -358,44 +410,129 @@ impl CommitState {
 
 /// An applier's admitted store write; [`CommitState::stop`] waits until every admission ends.
 ///
-/// A frame keeps its admission until it is published, so a stopped node never publishes it.
+/// It covers only engine work: the store write and taking the frame's tickets.
 pub(crate) struct StoreWriteAdmission<'a> {
     state: &'a CommitState,
     _store_write: RwLockReadGuard<'a, ()>,
 }
 
-impl StoreWriteAdmission<'_> {
-    /// Returns whether a written frame may reach live sinks and submitters now.
+impl<'a> StoreWriteAdmission<'a> {
+    /// Ends the admission and starts publishing the written frame.
+    pub(crate) fn into_publication(self) -> FramePublication<'a> {
+        // Counted under the admission, so a shutdown drain that waited for writes sees it.
+        self.state
+            .publications_in_flight
+            .fetch_add(1, Ordering::SeqCst);
+        FramePublication { state: self.state }
+    }
+}
+
+/// Delivers one written frame to its sink and its submitters, outside the store write lock.
+///
+/// Each delivery is checked right before it runs. A delivery already running when the node
+/// stops or loses its lease still finishes; no later one starts.
+pub(crate) struct FramePublication<'a> {
+    state: &'a CommitState,
+}
+
+impl FramePublication<'_> {
+    /// Allows one delivery now, or returns why it is refused.
     ///
-    /// The admission keeps the node from stopping, so only a lost or expired lease ends it.
-    pub(crate) fn is_live_publication_allowed(&self) -> bool {
-        self.state.is_lease_valid_now()
+    /// A replayed frame reaches the sink without a valid lease, as recovery and a standby need.
+    pub(crate) fn check_delivery(&self, is_replayed: bool) -> Result<(), PublicationRefusal> {
+        if self.state.is_publication_closed.load(Ordering::SeqCst) {
+            return Err(PublicationRefusal::NodeStopping);
+        }
+        if is_replayed {
+            return Ok(());
+        }
+        match self.state.lease_validity_now() {
+            LeaseValidity::Valid => Ok(()),
+            validity => Err(PublicationRefusal::LeaseNotValid(validity)),
+        }
     }
 
-    /// Resolves the taken tickets of a written frame with their committed records.
+    /// Resolves the taken tickets of a written frame, checking the lease before each one.
     ///
-    /// Returns `Ok` after resolving every ticket while the lease is valid. Otherwise fails every
-    /// ticket and returns the reason to stop the node with once this admission ends.
+    /// Returns `Ok` after every ticket resolved with its committed record. Returns the refusal
+    /// that failed the first refused ticket and every later one.
     pub(crate) fn acknowledge<Responder: CommitTicketResponder>(
         &self,
         acknowledgements: Vec<(PendingCommand<Responder>, Responder::Committed)>,
-    ) -> Result<(), NodeStopReason> {
-        if acknowledgements.is_empty() {
-            return Ok(());
-        }
-        // Durable either way, but an acknowledgement must not outlive the lease.
-        if !self.is_live_publication_allowed() {
-            for (pending, _) in acknowledgements {
+    ) -> Result<(), PublicationRefusal> {
+        let mut acknowledgements = acknowledgements.into_iter();
+        while let Some((pending, committed)) = acknowledgements.next() {
+            // Durable either way, but an acknowledgement must not outlive the lease.
+            if let Err(refusal) = self.check_delivery(false) {
                 pending
                     .responder
-                    .resolve(Err(lease_validity_expired_error()));
+                    .resolve(Err(refusal.ticket_error(self.state)));
+                self.fail(acknowledgements.collect(), &refusal);
+                return Err(refusal);
             }
-            return Err(lease_validity_expired_stop_reason());
-        }
-        for (pending, committed) in acknowledgements {
             pending.responder.resolve(Ok(committed));
         }
         Ok(())
+    }
+
+    /// Fails every ticket of `acknowledgements` with `refusal`.
+    pub(crate) fn fail<Responder: CommitTicketResponder>(
+        &self,
+        acknowledgements: Vec<(PendingCommand<Responder>, Responder::Committed)>,
+        refusal: &PublicationRefusal,
+    ) {
+        for (pending, _) in acknowledgements {
+            pending
+                .responder
+                .resolve(Err(refusal.ticket_error(self.state)));
+        }
+    }
+}
+
+impl Drop for FramePublication<'_> {
+    fn drop(&mut self) {
+        if self
+            .state
+            .publications_in_flight
+            .fetch_sub(1, Ordering::SeqCst)
+            == 1
+        {
+            self.state.publications_drained.notify_waiters();
+        }
+    }
+}
+
+/// Why a written frame's delivery was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PublicationRefusal {
+    /// The node is stopping.
+    NodeStopping,
+    /// This epoch's lease no longer authorizes serving.
+    LeaseNotValid(LeaseValidity),
+}
+
+impl PublicationRefusal {
+    /// Returns the error of a refused ticket.
+    fn ticket_error(self, state: &CommitState) -> CommitError {
+        match self {
+            Self::NodeStopping => CommitError::NodeStopping {
+                detail: state.stop_reason().map_or_else(
+                    || "the node is stopping".to_owned(),
+                    |reason| reason.to_string(),
+                ),
+            },
+            Self::LeaseNotValid(validity) => lease_not_valid_error(validity),
+        }
+    }
+
+    /// Returns the reason to stop the node with, or `None` when it is already stopping.
+    pub(crate) fn stop_reason(self) -> Option<NodeStopReason> {
+        match self {
+            Self::NodeStopping => None,
+            Self::LeaseNotValid(validity) => Some(NodeStopReason::LeaseLost {
+                detail: lease_not_valid_detail(validity).to_owned(),
+            }),
+        }
     }
 }
 
@@ -424,17 +561,20 @@ impl CommitTicketResponder for ExtensionCommitTicketSender {
     }
 }
 
-/// The reason a node stops with when it finds its lease no longer valid.
-pub(crate) fn lease_validity_expired_stop_reason() -> NodeStopReason {
-    NodeStopReason::LeaseLost {
-        detail: LEASE_VALIDITY_EXPIRED_DETAIL.to_owned(),
+/// The error for commands submitted or committed while the lease does not authorize serving.
+fn lease_not_valid_error(validity: LeaseValidity) -> CommitError {
+    CommitError::NodeStopping {
+        detail: format!("node lease lost: {}", lease_not_valid_detail(validity)),
     }
 }
 
-/// The error for commands submitted or committed after the local lease deadline passed.
-pub(crate) fn lease_validity_expired_error() -> CommitError {
-    CommitError::NodeStopping {
-        detail: format!("node lease lost: {LEASE_VALIDITY_EXPIRED_DETAIL}"),
+/// Returns the lease-lost detail of `validity`, which is not [`LeaseValidity::Valid`].
+fn lease_not_valid_detail(validity: LeaseValidity) -> &'static str {
+    match validity {
+        LeaseValidity::Expired | LeaseValidity::Valid => LEASE_VALIDITY_EXPIRED_DETAIL,
+        LeaseValidity::Revoked => "the lease was lost before its validity deadline",
+        LeaseValidity::NotHeld => "the lease was released",
+        LeaseValidity::Superseded => "a later lease acquisition of this process replaced it",
     }
 }
 

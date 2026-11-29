@@ -49,8 +49,9 @@ pub trait CommittedCommandSink: Send + Sync + 'static {
 
     /// Called once after the last [`Self::apply_committed`] of each applied frame, replayed frames included.
     ///
-    /// A live frame applied after the node's lease ended reaches neither method; the next
-    /// serving start recovers it from the store.
+    /// Each call is checked right before it runs. Once the node stops or its lease ends, no later
+    /// call of a live frame arrives, so such a frame may end without this call. The next serving
+    /// start recovers the frame from the store.
     fn finish_frame(&self, _partition: PartitionId, _position: &LogPosition) {}
 }
 

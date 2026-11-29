@@ -202,6 +202,8 @@ pub(crate) struct RecordingCommandAndEffectHooks {
     is_frame_end_gated: bool,
     /// Holds every `finish_frame` call after it is recorded, when frame ends are gated.
     pub(crate) frame_end_gate: ApplyGate,
+    /// Revoked by the next `apply_committed` call, as a lease loss in the middle of a frame.
+    lease_revoked_on_next_apply: Mutex<Option<dexzd_cluster_metadata::LeaseValidityDeadline>>,
 }
 
 /// One call the committed command sink received, with the frame position it carried.
@@ -224,6 +226,17 @@ impl RecordingCommandAndEffectHooks {
             is_frame_end_gated: true,
             ..Self::default()
         }
+    }
+
+    /// Makes the next `apply_committed` call revoke `deadline`'s lease after it records.
+    pub(crate) fn revoke_lease_on_next_apply(
+        &self,
+        deadline: dexzd_cluster_metadata::LeaseValidityDeadline,
+    ) {
+        *self
+            .lease_revoked_on_next_apply
+            .lock()
+            .expect("revocation lock") = Some(deadline);
     }
 
     pub(crate) fn rebuilt_partitions(&self) -> Vec<PartitionId> {
@@ -272,6 +285,14 @@ impl CommittedCommandSink for RecordingCommandAndEffectHooks {
             .lock()
             .expect("committed lock")
             .push(committed);
+        let revoked = self
+            .lease_revoked_on_next_apply
+            .lock()
+            .expect("revocation lock")
+            .take();
+        if let Some(deadline) = revoked {
+            deadline.revoke();
+        }
     }
 
     fn finish_frame(&self, partition: PartitionId, position: &LogPosition) {

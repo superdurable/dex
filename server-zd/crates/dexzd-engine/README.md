@@ -73,13 +73,20 @@ For each frame of an extension node, the frame applier:
    behavior version;
 6. takes the waiting tickets under the write admission, calls
    `ExtensionRecordSink::publish_frame` once with every record's stamp, outcome,
-   and `has_waiter`, then checks the lease and moves each waited outcome into its
-   ticket's `ExtensionCommitted`. The admission is held until the tickets
-   resolve, so a stopped node neither publishes nor acknowledges afterwards. A
-   live frame reaches the sink only while the lease is valid, and its tickets
-   resolve only if the lease is still valid after the sink returns; otherwise
-   they fail with `CommitError::NodeStopping` and the node stops. A replayed frame
-   always reaches the sink. Flow command frames follow the same rules.
+   and `has_waiter`, then moves each waited outcome into its ticket's
+   `ExtensionCommitted`. The admission ends before the sink call, so a stop never
+   waits for a sink or a ticket's waker. Each delivery, the sink call and every
+   ticket, is checked right before it runs. A live delivery runs only while this
+   epoch's lease acquisition is valid; a later acquisition by the same process
+   never revives it. Once a check fails, that delivery and every later one in the
+   frame fail with `CommitError::NodeStopping`, and the node stops. After a stop
+   begins, no delivery starts, but one already running still finishes. A replayed
+   frame reaches the sink without a valid lease. Flow command frames follow the
+   same rules for each `apply_committed`, `finish_frame`, and ticket.
+
+A shutdown first refuses new store writes. It then lets written frames finish
+publishing within its task budget, so their submitters still get their outcomes.
+Only then does it stop the node.
 
 Server-zd never decodes a payload, so it checks only that the routing hash selects
 the frame's partition. The applier checks that the hash matches the record's own
@@ -94,9 +101,10 @@ application rows: a tag in `EMBEDDING_APPLICATION_KEY_TAGS` after the Flow hash,
 an index kind in `EMBEDDING_APPLICATION_INDEX_KINDS`. A range deletion stays under
 the prefix of its first key, one Flow hash or the partition's indexes.
 
-A lost lease ends the node's validity at once, even before its deadline passes. A
-frame written meanwhile is durable in the log. The sink never sees it live, as if
-the node had crashed after the write; the next serving start recovers it from the
+A lost lease ends the node's validity at once, even before its deadline passes. So
+does a stop for a lost lease or a fenced log. A frame written meanwhile is durable
+in the log. The sink never sees it live, or sees only the part delivered before
+the loss, as if the node had crashed; the next serving start recovers it from the
 store and the log.
 
 A frame that is skipped, fails its store write, or halts drops every outcome; a

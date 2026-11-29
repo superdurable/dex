@@ -589,6 +589,14 @@ impl LeasedParts {
                 ),
             }
         }
+        // Written frames still reach their sinks and submitters, within the task budget.
+        state.close_store_writes();
+        if !state.wait_for_publications_until(stop_deadline).await {
+            tracing::error!(
+                budget_seconds = TASK_STOP_BUDGET.as_secs(),
+                "written frames did not finish publishing in time; stopping anyway"
+            );
+        }
         state.stop(NodeStopReason::Shutdown);
         let stopping = async {
             tasks.shutdown().await;

@@ -843,6 +843,12 @@ async fn a_newer_epoch_in_the_log_fences_the_node() {
         Err(CommitError::NodeStopping { .. })
     ));
     assert_eq!(test.node.wait_for_stop().await, NodeStopReason::Fenced);
+    assert!(
+        !test
+            .lease_validity_deadline
+            .is_valid_at(tokio::time::Instant::now().into_std()),
+        "a node whose log is fenced stops trusting its lease"
+    );
     test.node.shutdown().await.expect("lease released");
 }
 

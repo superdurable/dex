@@ -115,6 +115,12 @@ async fn a_snapshot_is_not_published_after_another_epoch_owns_the_cluster() {
             .all(Option::is_none)
     );
     assert_eq!(first.node.wait_for_stop().await, NodeStopReason::Fenced);
+    assert!(
+        !first
+            .lease_validity_deadline
+            .is_valid_at(tokio::time::Instant::now().into_std()),
+        "a fenced node stops trusting its lease before it waits for writes"
+    );
     first.node.shutdown().await.expect("lease released");
 }
 

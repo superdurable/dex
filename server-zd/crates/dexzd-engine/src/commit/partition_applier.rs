@@ -36,8 +36,8 @@ use tokio_util::sync::CancellationToken;
 use crate::blocking_work::{BlockingWorkFailure, BlockingWorkPlacement};
 use crate::command_applier::CommandApplier;
 use crate::commit::commit_state::{
-    CommitState, NodeStopReason, PendingCommand, PendingCommit, StoreWriteAdmission,
-    lease_validity_expired_stop_reason, partition_stopped_error,
+    CommitState, FramePublication, NodeStopReason, PendingCommand, PendingCommit,
+    PublicationRefusal, partition_stopped_error,
 };
 use crate::commit::extension_record::{
     AppliedExtensionRecord, ExtensionFrameApplier, FrameRecordHandling,
@@ -509,10 +509,10 @@ struct AppliedCommand {
     pending: Option<PendingCommand>,
 }
 
-/// A written frame that keeps its store write admission until it is published.
+/// A written frame and its publication, which started when its store write admission ended.
 struct WrittenFrame<'a> {
     applied: AppliedFrame<'a>,
-    admission: StoreWriteAdmission<'a>,
+    publication: FramePublication<'a>,
 }
 
 /// A written frame's applied records and the sink they publish to.
@@ -653,7 +653,10 @@ impl FrameApplier {
                 ExtensionFrameApplier::take_waiters(&self.state, records);
             }
         }
-        Ok(Some(WrittenFrame { applied, admission }))
+        Ok(Some(WrittenFrame {
+            applied,
+            publication: admission.into_publication(),
+        }))
     }
 
     /// Applies the frame's Flow commands in order, staging each command's writes in `reader`.
@@ -811,19 +814,22 @@ impl FrameApplier {
         Ok(outcome)
     }
 
-    /// Publishes a written frame under its admission, then releases the admission.
+    /// Publishes a written frame to its sink, then to its submitters, checking each delivery.
     ///
-    /// Returns the reason to stop the node with when its tickets could not be acknowledged.
+    /// Returns the reason to stop the node with when the lease refused a delivery, even one
+    /// that no submitter waited for.
     fn publish(
         &self,
         frame: &PartitionFrame,
         written: WrittenFrame<'_>,
     ) -> Result<(), NodeStopReason> {
-        let WrittenFrame { applied, admission } = written;
+        let WrittenFrame {
+            applied,
+            publication,
+        } = written;
         let is_replayed = frame.epoch < self.serving_epoch;
         // Without a valid lease, live frames reach no sink; the next serving start recovers them.
-        let is_published = is_replayed || admission.is_live_publication_allowed();
-        match applied {
+        let published = match applied {
             AppliedFrame::FlowCommands {
                 commands,
                 committed_commands,
@@ -831,18 +837,17 @@ impl FrameApplier {
                 frame,
                 commands,
                 committed_commands,
-                is_published,
-                &admission,
-            )?,
+                is_replayed,
+                &publication,
+            ),
             AppliedFrame::ExtensionRecords { records, extension } => {
-                extension.publish(frame, records, is_replayed, is_published, &admission)?;
+                extension.publish(frame, records, is_replayed, &publication)
             }
-        }
+        };
         // A sink that missed a live frame must not keep serving, even when nobody waited for it.
-        if is_published {
-            Ok(())
-        } else {
-            Err(lease_validity_expired_stop_reason())
+        match published.map_err(PublicationRefusal::stop_reason) {
+            Ok(()) | Err(None) => Ok(()),
+            Err(Some(reason)) => Err(reason),
         }
     }
 
@@ -851,11 +856,12 @@ impl FrameApplier {
         frame: &PartitionFrame,
         applied: Vec<AppliedCommand>,
         committed_commands: &dyn CommittedCommandSink,
-        is_published: bool,
-        admission: &StoreWriteAdmission<'_>,
-    ) -> Result<(), NodeStopReason> {
+        is_replayed: bool,
+        publication: &FramePublication<'_>,
+    ) -> Result<(), PublicationRefusal> {
         // The sink sees the whole frame before any proposer, so reads after a commit observe it.
         let mut resolved = Vec::new();
+        let mut refusal = None;
         for AppliedCommand {
             command,
             context,
@@ -873,7 +879,10 @@ impl FrameApplier {
             if let Some(pending) = pending {
                 resolved.push((pending, committed.clone()));
             }
-            if is_published {
+            if refusal.is_none() {
+                refusal = publication.check_delivery(is_replayed).err();
+            }
+            if refusal.is_none() {
                 committed_commands.apply_committed(CommittedFlowCommand {
                     command,
                     context,
@@ -881,10 +890,15 @@ impl FrameApplier {
                 });
             }
         }
-        if is_published {
-            committed_commands.finish_frame(frame.partition, &frame.position);
+        if refusal.is_none() {
+            refusal = publication.check_delivery(is_replayed).err();
         }
-        admission.acknowledge(resolved)
+        if let Some(refusal) = refusal {
+            publication.fail(resolved, &refusal);
+            return Err(refusal);
+        }
+        committed_commands.finish_frame(frame.partition, &frame.position);
+        publication.acknowledge(resolved)
     }
 
     fn reject_frame(&self, frame: &PartitionFrame, detail: Option<&str>) {
