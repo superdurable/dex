@@ -22,9 +22,6 @@ use crate::{SdkError, SdkResult};
 // The server rejects more than 1000 entries while history offload is on.
 const MAX_LOAD_BLOBS_ENTRIES: usize = 1000;
 
-// v2 entries hold the payload every SDK shares; unversioned keys may hold older TypeScript Values.
-const BLOB_CACHE_KEY_FORMAT_PREFIX: &str = "v2:";
-
 #[derive(Clone)]
 pub(crate) struct ValueHydrator {
     service: FlowServiceClient<CredentialChannel>,
@@ -138,21 +135,25 @@ impl ValueHydrator {
         if key.is_hard_delete() {
             return Ok(None);
         }
-        let cache_key = key.cache_key();
-        let payload = self.cache.get(&cache_key).map_err(cache_error)?;
+        let payload = self.cache.get(&key.cache_key()).map_err(cache_error)?;
         let Some(payload) = payload else {
             return Ok(None);
         };
-        match decode_cache_payload(key.object, &payload) {
-            Ok(value) => Ok(Some(value)),
-            Err(error) => {
-                tracing::warn!(%error, blob_id = %key.id, "decode cached blob; loading it from Dex");
-                if let Err(error) = self.cache.delete(&cache_key) {
-                    tracing::warn!(%error, blob_id = %key.id, "delete undecodable cached blob");
-                }
-                Ok(None)
+        let value = if key.object {
+            Value {
+                kind: Some(value::Kind::ObjValue(
+                    EncodedObject::decode(payload.as_slice()).map_err(mapping_error)?,
+                )),
             }
-        }
+        } else {
+            Value {
+                kind: Some(value::Kind::StringValue(
+                    str::from_utf8(&payload).map_err(mapping_error)?.to_string(),
+                )),
+            }
+        };
+        validate_concrete(&value)?;
+        Ok(Some(value))
     }
 
     fn write_cache(&self, key: &BlobKey, value: &Value) -> SdkResult<()> {
@@ -208,12 +209,7 @@ impl BlobKey {
     }
 
     fn cache_key(&self) -> String {
-        format!(
-            "{BLOB_CACHE_KEY_FORMAT_PREFIX}{}:{}{}",
-            self.flow_id.len(),
-            self.flow_id,
-            self.id
-        )
+        format!("{}:{}{}", self.flow_id.len(), self.flow_id, self.id)
     }
 
     fn is_hard_delete(&self) -> bool {
@@ -227,24 +223,6 @@ impl BlobKey {
             _ => Err(mapping_error("blob hydrated to the wrong Value kind")),
         }
     }
-}
-
-fn decode_cache_payload(object: bool, payload: &[u8]) -> SdkResult<Value> {
-    let value = if object {
-        Value {
-            kind: Some(value::Kind::ObjValue(
-                EncodedObject::decode(payload).map_err(mapping_error)?,
-            )),
-        }
-    } else {
-        Value {
-            kind: Some(value::Kind::StringValue(
-                str::from_utf8(payload).map_err(mapping_error)?.to_string(),
-            )),
-        }
-    };
-    validate_concrete(&value)?;
-    Ok(value)
 }
 
 fn validate_concrete(value: &Value) -> SdkResult<()> {
@@ -291,10 +269,6 @@ fn mapping_error(error: impl std::fmt::Display) -> SdkError {
         message: error.to_string(),
     }
 }
-
-#[cfg(test)]
-#[path = "value_hydrator_conformance_tests.rs"]
-mod conformance_tests;
 
 #[cfg(test)]
 mod tests {

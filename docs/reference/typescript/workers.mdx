@@ -65,18 +65,6 @@ Changed in 1.45.17: when a cache write fails, the Step, RPC, or Client call
 continues. The SDK logs the error with **console.warn** and uses the value it
 loaded from Dex.
 
-Changed in 1.45.18: the cache holds the same entries as the Go, Python, Java,
-and Rust releases that use v2 keys. Entries that an earlier release of any SDK
-wrote are never shared. The SDK does not read entries that 1.45.17 or earlier
-wrote, so after the upgrade it loads each value from Dex once. An entry that
-does not decode is a miss. The SDK deletes it, logs a warning with
-**console.warn**, and loads the value from Dex.
-
-An earlier release of any SDK still reads the unversioned entries left in the
-directory, and it can misread an entry from another language. When a process
-moves to another SDK language, or is rolled back after such a move, give it a
-new or empty cache directory.
-
 ## Readiness
 
 **waitPullRegistered** waits until the Worker's slot streams have registered with
