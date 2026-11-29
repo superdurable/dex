@@ -19,6 +19,7 @@ use dexzd_protocol::dex::{
     WaitForAttributeResponse, WaitForFlowRequest, WaitForHistoryEventRequest,
     WaitForHistoryEventResponse, WaitForStepCompletionRequest, WaitForStepCompletionResponse,
 };
+use tokio::time::Instant;
 
 use crate::FlowOperationError;
 
@@ -132,11 +133,12 @@ pub trait FlowOperations: Send + Sync + 'static {
         request: CloneForkFlowRequest,
     ) -> Result<CloneForkFlowResponse, FlowOperationError>;
 
-    /// Invokes a Flow RPC on a Worker.
+    /// Invokes a Flow RPC on a Worker; its lock wait ends with `ABORTED` at `caller_answer_by`.
     async fn invoke_rpc(
         &self,
         tenant_id: TenantId,
         request: InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
     ) -> Result<InvokeRpcResponse, FlowOperationError>;
 
     /// Fires a pending timer early.

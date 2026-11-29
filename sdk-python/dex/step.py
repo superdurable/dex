@@ -201,7 +201,8 @@ class StepOptions:
     Attribute locks remain held through backoff and queued retries until that
     method call ends. WaitFor and Execute use independent snapshots; Execute
     loads after the winning Wait consumes its selected messages.
-    Conflicting writing RPCs receive ``RpcLockConflictError``.
+    A writing RPC that needs a held lock waits up to its ``lock_wait``, then
+    receives ``RpcLockConflictError``.
     Unlocked snapshot values can become stale; retrying does not reload them.
     Use a Channel wait in a later Step to observe a concurrent writer instead.
     A first attempt awaiting a Worker has no acquired locks. A returned attempt

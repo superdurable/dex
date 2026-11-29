@@ -33,7 +33,8 @@ pub(crate) struct RpcRequestTable {
 }
 
 struct PendingRpcRequest {
-    result: RpcResultReceiver,
+    // A sender, not a receiver, so the receiver count is the number of waiting callers.
+    result: watch::Sender<Option<RpcResult>>,
 }
 
 pub(crate) struct RpcRequestGuard {
@@ -67,7 +68,7 @@ impl RpcRequestTable {
         let key = (flow.clone(), run_id, request_id.to_owned());
         // A repeated request ID joins the in-flight call whatever its content.
         if let Some(pending) = requests.get(&key) {
-            return Ok((pending.result.clone(), None));
+            return Ok((pending.result.subscribe(), None));
         }
         if self.tasks.is_closed() {
             return Err(FlowCoordinationError::NodeStopping {
@@ -88,7 +89,7 @@ impl RpcRequestTable {
         requests.insert(
             key.clone(),
             PendingRpcRequest {
-                result: receiver.clone(),
+                result: sender.clone(),
             },
         );
         // Reserve task ownership under the admission lock so shutdown cannot miss a not-yet-spawned task.
@@ -125,6 +126,27 @@ impl RpcRequestGuard {
         self.resolve(result);
     }
 
+    /// Completes once no caller waits, after removing the call so its request ID starts anew.
+    pub(crate) async fn all_callers_left(&self) {
+        let sender = self
+            .sender
+            .as_ref()
+            .expect("an unfinished call owns its result sender");
+        loop {
+            sender.closed().await;
+            let mut requests = self
+                .table
+                .requests
+                .lock()
+                .expect("RPC request table lock is not poisoned");
+            // A joiner may subscribe between the wake-up and the table lock.
+            if sender.receiver_count() == 0 {
+                requests.remove(&self.key);
+                return;
+            }
+        }
+    }
+
     fn resolve(&mut self, result: RpcResult) {
         if let Some(sender) = self.sender.take() {
             let mut requests = self
@@ -133,7 +155,12 @@ impl RpcRequestGuard {
                 .lock()
                 .expect("RPC request table lock is not poisoned");
             sender.send_replace(Some(result));
-            requests.remove(&self.key);
+            if requests
+                .get(&self.key)
+                .is_some_and(|pending| pending.result.same_channel(&sender))
+            {
+                requests.remove(&self.key);
+            }
         }
     }
 }

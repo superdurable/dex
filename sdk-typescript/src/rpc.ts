@@ -76,6 +76,9 @@ export interface RPCOptions<Input = unknown, Output = unknown> {
    * Maximum wait for all locks in whole milliseconds (0 through 4294967295).
    * Omit to use half the handler timeout. Set zero for immediate lock conflicts.
    * Waiting counts toward the caller deadline and leaves the Worker its full timeout.
+   * The server rejects a wait longer than the handler timeout with `INVALID_ARGUMENT`.
+   * A server-zd release before 0.1.38 ignores this value and returns `RpcLockConflictError`
+   * at once on contention.
    * @since 1.45.17
    */
   readonly lockWaitMs?: number;

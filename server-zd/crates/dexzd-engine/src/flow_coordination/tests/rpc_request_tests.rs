@@ -307,7 +307,8 @@ async fn rpc_capacity_allows_joiners_and_releases_disconnected_calls_at_the_dead
             harness.registry.lease(&flow("bounded-rpc")),
             run_id,
             vec!["balance".to_owned()],
-            Duration::ZERO,
+            tokio::time::Instant::now(),
+            None,
         )
         .await
         .unwrap();
@@ -348,7 +349,8 @@ async fn rpc_lock_and_sync_barrier_waits_preserve_explicit_and_default_worker_ti
                 harness.registry.lease(&flow("admission-wait")),
                 run_id,
                 vec!["balance".to_owned()],
-                Duration::ZERO,
+                tokio::time::Instant::now(),
+                None,
             )
             .await
             .unwrap();
@@ -520,7 +522,8 @@ async fn rpc_commit_lifetime_budget_releases_disconnected_tasks_with_an_unknown_
             harness.registry.lease(&flow("commit-budget")),
             run_id,
             vec!["balance".to_owned()],
-            Duration::ZERO,
+            tokio::time::Instant::now(),
+            None,
         )
         .await
         .unwrap();
@@ -606,7 +609,8 @@ async fn rpc_commit_budget_bounds_upload_stalls_before_proposal_and_allows_retry
             harness.registry.lease(&flow("upload-budget")),
             run_id,
             vec!["balance".to_owned()],
-            Duration::ZERO,
+            tokio::time::Instant::now(),
+            None,
         )
         .await
         .unwrap();

@@ -151,6 +151,9 @@ impl<Input, Output> RpcDefinition<Input, Output> {
     /// Omit it to wait for half the handler timeout, or pass [`Duration::ZERO`] to fail immediately
     /// on contention. Waiting counts toward the caller deadline and preserves the handler timeout.
     /// Invocation requires a whole number of milliseconds representable by a `u32`.
+    /// The server rejects a wait longer than the handler timeout with `INVALID_ARGUMENT`.
+    /// A server-zd release before 0.1.38 ignores the wait and returns
+    /// [`crate::SdkError::RpcLockConflict`] at once on contention.
     /// Since 1.45.9.
     pub fn lock_wait(mut self, wait: Duration) -> Self {
         self.lock_wait = Some(wait);

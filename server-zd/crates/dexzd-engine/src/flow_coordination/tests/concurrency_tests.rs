@@ -85,7 +85,8 @@ async fn rpc_lock_check_sees_a_step_lock_committed_while_the_snapshot_opens() {
             lease,
             run_id,
             vec![LOCK_KEY.to_owned()],
-            Duration::ZERO,
+            tokio::time::Instant::now(),
+            None,
         ))
         .map(drop)
     });

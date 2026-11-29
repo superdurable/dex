@@ -139,6 +139,9 @@ def rpc(
         lock_wait: Maximum time to wait for all locks, in whole milliseconds up to
             4294967295. None uses half the handler timeout. Zero fails immediately on
             contention. Waiting uses the caller deadline and preserves the handler timeout.
+            The server rejects a wait longer than the handler timeout with
+            ``INVALID_ARGUMENT``. A server-zd release before 0.1.38 ignores
+            ``lock_wait`` and raises ``RpcLockConflictError`` at once on contention.
         lock_attributes: Attribute locks held for the entire handler invocation.
         is_transactional: Request transactional reads and writes even without locks.
         load_attribute_maps: AttributeMaps whose current instances are loaded.

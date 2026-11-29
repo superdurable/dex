@@ -20,6 +20,7 @@ use dexzd_protocol::dex::{
     WaitForAttributeResponse, WaitForFlowRequest, WaitForHistoryEventRequest,
     WaitForHistoryEventResponse, WaitForStepCompletionRequest, WaitForStepCompletionResponse,
 };
+use tokio::time::Instant;
 use tonic::Code;
 
 use crate::{FlowOperationError, FlowOperations};
@@ -207,9 +208,10 @@ impl FlowOperations for FlowCoordinatorRegistry {
         &self,
         tenant_id: TenantId,
         request: InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
     ) -> Result<InvokeRpcResponse, FlowOperationError> {
         let flow_id = request.flow_id.clone();
-        FlowCoordinatorRegistry::invoke_rpc(self, tenant_id, request)
+        self.invoke_rpc_with_caller_deadline(tenant_id, request, caller_answer_by)
             .await
             .map_err(|error| flow_operation_error(&flow_id, error))
     }

@@ -9,8 +9,8 @@
 //! In-memory RPC locks and the lock checks for pending invocations (plan 8.3).
 
 use std::collections::{BTreeMap, VecDeque};
-use std::time::Duration;
 
+use crate::flow_coordination::client_operations::rpc_requests::RpcRequestGuard;
 use crate::flow_coordination::read_operations::state_rows::decode_row;
 use crate::flow_coordination::registry::{FlowCoordinatorLease, ProposalScope};
 use crate::flow_coordination::{FlowCoordinatorRegistry, grpc_code};
@@ -148,6 +148,9 @@ impl RpcLockTable {
     }
 }
 
+/// RPC locks held for one RPC; released on drop.
+///
+/// A waiting guard holds queue places instead.
 pub(crate) struct RpcLockGuard {
     lease: FlowCoordinatorLease,
     claim: RpcLockClaim,
@@ -167,14 +170,15 @@ enum RpcLockPosition {
 }
 
 impl FlowCoordinatorRegistry {
+    /// Takes RPC locks, or fails with `ABORTED` when an RPC or a Step holds a key past `deadline`.
     pub(crate) async fn acquire_rpc_locks(
         &self,
         lease: FlowCoordinatorLease,
         run_id: RunId,
         keys: Vec<String>,
-        wait: Duration,
+        deadline: Instant,
+        callers: Option<&RpcRequestGuard>,
     ) -> Result<RpcLockGuard, FlowCoordinationError> {
-        let deadline = Instant::now() + wait;
         let mut guard = RpcLockGuard {
             lease,
             claim: RpcLockClaim {
@@ -195,11 +199,19 @@ impl FlowCoordinatorRegistry {
             let Some((mut changed, conflict)) = attempt else {
                 return Ok(guard);
             };
+            let callers_left = async {
+                match callers {
+                    Some(callers) => callers.all_callers_left().await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 biased;
                 () = draining.cancelled() => return Err(FlowCoordinationError::NodeStopping {
                     detail: "node stopped admitting waiting RPCs".to_owned(),
                 }),
+                // Frees the queue places of a call that no caller waits for; no Worker ran it.
+                () = callers_left => return Err(conflict),
                 () = tokio::time::sleep_until(deadline) => return Err(conflict),
                 result = changed.changed() => result.expect("the lease owns the lock table"),
             }
@@ -246,7 +258,7 @@ impl RpcLockClaim {
         }
         if ticket.is_none() {
             let Some(ticket) = scope.rpc_locks.enqueue(self.run_id, &self.keys) else {
-                return Err(conflict);
+                return Err(lock_queue_full_conflict(&key));
             };
             self.position = RpcLockPosition::Waiting(ticket);
         }
@@ -298,6 +310,7 @@ pub(crate) enum LockBlocker {
     Step,
     /// An earlier pending invocation waits for the key.
     EarlierWaiter,
+    /// A waiting RPC is first in line for the key.
     QueuedRpc,
 }
 
@@ -308,12 +321,22 @@ impl LockBlocker {
             Self::QueuedRpc => "has an earlier waiting RPC",
             Self::Step | Self::EarlierWaiter => "is locked by a Step",
         };
+        // The Go SDK maps ABORTED with WORKER_API_ERROR to RPCLockConflictError.
         FlowCoordinationError::rejected(
             grpc_code::ABORTED,
             ErrorSubStatus::WorkerApiError,
             format!("RPC lock conflict: attribute key {key} {reason}"),
         )
     }
+}
+
+/// Keeps the lock-conflict status so SDKs still return their lock conflict error.
+fn lock_queue_full_conflict(key: &str) -> FlowCoordinationError {
+    FlowCoordinationError::rejected(
+        grpc_code::ABORTED,
+        ErrorSubStatus::WorkerApiError,
+        format!("RPC lock conflict: attribute key {key} is busy and the RPC lock queue is full"),
+    )
 }
 
 /// Returns a held key or an earlier RPC waiter; queued Step waiters never block RPCs (plan 8.3).

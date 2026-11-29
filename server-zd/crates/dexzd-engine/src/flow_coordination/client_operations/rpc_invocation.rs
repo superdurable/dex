@@ -26,6 +26,7 @@ use dexzd_request_validation::{
     ClientRequest, WorkerResponse, validate_client_request, validate_worker_response,
 };
 use prost::Message;
+use tokio::time::Instant;
 
 use crate::flow_coordination::client_operations::hard_delete_uploads::hard_delete_references;
 use crate::flow_coordination::client_operations::rpc_requests::RpcRequestGuard;
@@ -42,6 +43,15 @@ use crate::flow_coordination::{
 
 // Commit outcomes may be unknown at this bound; it is independent of the Worker's RPC timeout.
 const RPC_COMMIT_PROCESSING_BUDGET: Duration = Duration::from_secs(60);
+
+/// What ends an RPC's lock wait besides its own lock wait.
+#[derive(Clone, Copy, Default)]
+struct RpcLockWaitLimits<'a> {
+    /// When the caller that started the call must get an answer.
+    caller_answer_by: Option<Instant>,
+    /// The shared call whose callers may all leave while it waits.
+    callers: Option<&'a RpcRequestGuard>,
+}
 
 /// An RPC snapshot whose hard-delete Attribute values are still to be read.
 struct RpcSnapshot {
@@ -64,10 +74,23 @@ impl FlowCoordinatorRegistry {
         tenant_id: TenantId,
         request: InvokeRpcRequest,
     ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
+        self.invoke_rpc_with_caller_deadline(tenant_id, request, None)
+            .await
+    }
+
+    /// Invokes an RPC like [`Self::invoke_rpc`]; a lock wait reaching `caller_answer_by`
+    /// fails with `ABORTED`.
+    pub async fn invoke_rpc_with_caller_deadline(
+        &self,
+        tenant_id: TenantId,
+        request: InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
+    ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
         validate_client_request(
             ClientRequest::InvokeRpc(&request),
             &self.inner.config.validation,
         )?;
+        self.validate_rpc_lock_wait(&request)?;
         self.check_running()?;
         let flow = FlowAddress::new(tenant_id, request.flow_id.clone());
         let is_transactional = request.is_transactional || !request.lock_attribute_keys.is_empty();
@@ -93,7 +116,13 @@ impl FlowCoordinatorRegistry {
         };
         if !is_transactional {
             return self
-                .invoke_rpc_once(flow, run_id, request, is_transactional)
+                .invoke_rpc_once(
+                    flow,
+                    run_id,
+                    request,
+                    is_transactional,
+                    RpcLockWaitLimits::default(),
+                )
                 .await;
         }
         let admission = self
@@ -117,7 +146,15 @@ impl FlowCoordinatorRegistry {
             }
         };
         if let Some(guard) = guard {
-            let task = tokio::spawn(self.clone().run_shared_rpc(flow, run_id, request, guard));
+            // The starter's deadline bounds the shared wait; a joiner never extends it
+            // and retries by request ID.
+            let task = tokio::spawn(self.clone().run_shared_rpc(
+                flow,
+                run_id,
+                request,
+                guard,
+                caller_answer_by,
+            ));
             // The registry tracks this task; individual callers own only their result subscriptions.
             drop(task);
         }
@@ -138,9 +175,14 @@ impl FlowCoordinatorRegistry {
         run_id: RunId,
         request: InvokeRpcRequest,
         guard: RpcRequestGuard,
+        caller_answer_by: Option<Instant>,
     ) {
         let halted = self.halted();
-        let operation = self.invoke_rpc_once(flow, run_id, request, true);
+        let limits = RpcLockWaitLimits {
+            caller_answer_by,
+            callers: Some(&guard),
+        };
+        let operation = self.invoke_rpc_once(flow, run_id, request, true, limits);
         let result = tokio::select! {
             biased;
             () = self.inner.rpc_requests.stopped.cancelled() => Err(FlowCoordinationError::NodeStopping {
@@ -158,6 +200,7 @@ impl FlowCoordinatorRegistry {
         run_id: RunId,
         request: InvokeRpcRequest,
         is_transactional: bool,
+        limits: RpcLockWaitLimits<'_>,
     ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
         self.check_running()?;
         let context = self.flow_context(&flow);
@@ -177,12 +220,9 @@ impl FlowCoordinatorRegistry {
         let lock_guard = if lock_keys.is_empty() {
             None
         } else {
-            let wait = request.lock_wait_millis.map_or_else(
-                || self.rpc_worker_timeout(&request) / 2,
-                |millis| Duration::from_millis(u64::from(millis)),
-            );
+            let deadline = self.rpc_lock_wait_deadline(&request, limits.caller_answer_by);
             Some(
-                self.acquire_rpc_locks(lease, run_id, lock_keys, wait)
+                self.acquire_rpc_locks(lease, run_id, lock_keys, deadline, limits.callers)
                     .await?,
             )
         };
@@ -305,6 +345,42 @@ impl FlowCoordinatorRegistry {
         drop(lock_guard);
         drop(rpc_admission);
         output
+    }
+
+    /// Rejects a lock wait longer than the handler timeout, so the wait never outlasts the call.
+    fn validate_rpc_lock_wait(
+        &self,
+        request: &InvokeRpcRequest,
+    ) -> Result<(), FlowCoordinationError> {
+        let Some(lock_wait_millis) = request.lock_wait_millis else {
+            return Ok(());
+        };
+        let handler_timeout = self.rpc_worker_timeout(request);
+        if Duration::from_millis(u64::from(lock_wait_millis)) <= handler_timeout {
+            return Ok(());
+        }
+        Err(FlowCoordinationError::rejected(
+            grpc_code::INVALID_ARGUMENT,
+            ErrorSubStatus::Uncategorized,
+            format!(
+                "RPC lock wait of {lock_wait_millis} ms exceeds the RPC handler timeout of {} ms",
+                handler_timeout.as_millis()
+            ),
+        ))
+    }
+
+    /// Returns when the lock wait ends: the RPC's lock wait, cut short at `caller_answer_by`.
+    fn rpc_lock_wait_deadline(
+        &self,
+        request: &InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
+    ) -> Instant {
+        let lock_wait = request.lock_wait_millis.map_or_else(
+            || self.rpc_worker_timeout(request) / 2,
+            |millis| Duration::from_millis(u64::from(millis)),
+        );
+        let deadline = Instant::now() + lock_wait;
+        caller_answer_by.map_or(deadline, |answer_by| deadline.min(answer_by))
     }
 
     fn rpc_worker_timeout(&self, request: &InvokeRpcRequest) -> Duration {

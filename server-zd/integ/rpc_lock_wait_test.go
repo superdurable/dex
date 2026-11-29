@@ -106,6 +106,36 @@ func TestRPCLockWaitBoundWhileStepHoldsLock(t *testing.T) {
 	}
 }
 
+func TestRPCLockWaitEndsBeforeTheCallerDeadline(t *testing.T) {
+	run := startRPCLockWaitRun(t, []string{"balance"})
+	run.startExecute(t)
+	run.awaitStep(t)
+	run.requireLockConflictBeforeCallerDeadline(t, "abandoned")
+	probe := run.request("probe", "abandoned")
+	probe.RequestId = newRequestID()
+	probe.LockWaitMillis = ptr.Any(uint32(0))
+	_, err := run.client.InvokeRPC(run.ctx, probe)
+	require.NoError(t, err, "the waiter left its place on every key")
+	run.worker.mu.Lock()
+	defer run.worker.mu.Unlock()
+	require.Equal(t, []string{"Step"}, run.worker.order)
+}
+
+func TestRPCLockWaitPastTheCallerDeadlineNeverRunsLater(t *testing.T) {
+	run := startRPCLockWaitRun(t, nil)
+	holder := run.holdRPC(t, "balance")
+	run.requireLockConflictBeforeCallerDeadline(t, "abandoned")
+	run.worker.ReleaseGatedRPCs()
+	require.NoError(t, <-holder)
+	next := run.request("next", "balance")
+	next.LockWaitMillis = ptr.Any(uint32(0))
+	_, err := run.client.InvokeRPC(run.ctx, next)
+	require.NoError(t, err)
+	run.worker.mu.Lock()
+	defer run.worker.mu.Unlock()
+	require.Equal(t, []string{"next"}, run.worker.order)
+}
+
 func TestRPCLockWaitQueueLimits(t *testing.T) {
 	for _, testCase := range []struct {
 		name  string
@@ -238,6 +268,20 @@ func (run *rpcLockWaitRun) queueRPC(t *testing.T, name string) <-chan error {
 		return status.Code(err) == codes.Aborted
 	}, 5*time.Second, 10*time.Millisecond)
 	return waiter
+}
+
+// requireLockConflictBeforeCallerDeadline invokes a waiting RPC whose 30-second default lock wait
+// outlasts its caller's 2-second deadline, and requires a lock conflict before that deadline.
+func (run *rpcLockWaitRun) requireLockConflictBeforeCallerDeadline(t *testing.T, name string) {
+	t.Helper()
+	request := run.request(name, "balance", name)
+	ctx, cancel := context.WithTimeout(run.ctx, 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	_, err := run.client.InvokeRPC(ctx, request)
+	require.Less(t, time.Since(started), 2*time.Second)
+	require.Equal(t, codes.Aborted, status.Code(err), "%v", err)
+	require.Equal(t, dexpb.ErrorSubStatus_ERROR_SUB_STATUS_WORKER_API_ERROR, grpcServiceErrorResponse(t, err).GetSubStatus())
 }
 
 func (run *rpcLockWaitRun) request(name string, keys ...string) *dexpb.InvokeRPCRequest {
