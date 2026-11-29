@@ -97,7 +97,7 @@
   "foreignEntries": [
     {
       "name": "unversioned-typescript-string-120-bytes",
-      "why": "TypeScript SDK 1.45.17 and earlier stored the whole Value under the unversioned key. A reader of raw text would return this text with two extra bytes in front.",
+      "why": "TypeScript SDK 1.45.16 and earlier stored the whole Value under the unversioned key. A reader of raw text would return this text with two extra bytes in front.",
       "flowId": "order-42",
       "blobId": "zd1|run-1|15-0",
       "blobKind": "string",
@@ -109,7 +109,7 @@
     },
     {
       "name": "unversioned-typescript-object",
-      "why": "TypeScript SDK 1.45.17 and earlier stored the whole Value of an object blob under the unversioned key.",
+      "why": "TypeScript SDK 1.45.16 and earlier stored the whole Value of an object blob under the unversioned key.",
       "flowId": "order-42",
       "blobId": "zd1|run-1|15-1",
       "blobKind": "object",
@@ -134,7 +134,7 @@
     },
     {
       "name": "unversioned-encoded-object",
-      "why": "The other SDKs stored the EncodedObject under the unversioned key. TypeScript SDK 1.45.17 and earlier decoded it as an unhydrated blob reference.",
+      "why": "The other SDKs stored the EncodedObject under the unversioned key. TypeScript SDK 1.45.16 and earlier decoded it as an unhydrated blob reference.",
       "flowId": "order-42",
       "blobId": "zd1|run-1|15-3",
       "blobKind": "object",
