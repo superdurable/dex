@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard};
 
-use dexzd_cluster_metadata::LeaseValidityDeadline;
+use dexzd_cluster_metadata::{LeaseAuthorization, LeaseValidity};
 use dexzd_keyspace::PartitionId;
 use tokio::sync::{OwnedSemaphorePermit, watch};
 
@@ -98,7 +98,8 @@ pub(crate) struct CommitState {
     /// Appliers hold it for reading while they write; `stop` holds it for writing.
     store_writes: RwLock<()>,
     halted_partitions: Vec<AtomicBool>,
-    lease_validity_deadline: LeaseValidityDeadline,
+    /// The serving epoch's own lease acquisition; a later acquisition never revives it.
+    lease_authorization: LeaseAuthorization,
     /// The application version a seal moves to, or 0; set once, it refuses every later record.
     ///
     /// Stored and read by `register` under the pending lock, so a record either registers first
@@ -110,10 +111,7 @@ pub(crate) struct CommitState {
 }
 
 impl CommitState {
-    pub(crate) fn new(
-        partition_count: u32,
-        lease_validity_deadline: LeaseValidityDeadline,
-    ) -> Self {
+    pub(crate) fn new(partition_count: u32, lease_authorization: LeaseAuthorization) -> Self {
         let (lifecycle, _) = watch::channel(NodeState::Recovering);
         Self {
             lifecycle,
@@ -122,7 +120,7 @@ impl CommitState {
             halted_partitions: (0..partition_count)
                 .map(|_| AtomicBool::new(false))
                 .collect(),
-            lease_validity_deadline,
+            lease_authorization,
             sealing_application_version: AtomicU32::new(0),
             #[cfg(feature = "test-util")]
             refused_store_writes: std::sync::atomic::AtomicU64::new(0),
@@ -225,8 +223,13 @@ impl CommitState {
     ///
     /// Reads an atomic, so it never waits for the lease renewal or the watchdog timer.
     pub(crate) fn is_lease_valid_now(&self) -> bool {
-        self.lease_validity_deadline
-            .is_valid_at(tokio::time::Instant::now().into_std())
+        self.lease_validity_now() == LeaseValidity::Valid
+    }
+
+    /// Returns whether this epoch's lease acquisition authorizes serving now, and why not.
+    pub(crate) fn lease_validity_now(&self) -> LeaseValidity {
+        self.lease_authorization
+            .validity_at(tokio::time::Instant::now().into_std())
     }
 
     pub(crate) fn stop_reason(&self) -> Option<NodeStopReason> {

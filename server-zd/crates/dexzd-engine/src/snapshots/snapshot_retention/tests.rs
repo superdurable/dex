@@ -209,7 +209,7 @@ async fn test_fence(object_store: Arc<dyn ObjectStore>) -> OwnershipFence {
         .expect("store test lease");
     let state = Arc::new(CommitState::new(
         1,
-        dexzd_cluster_metadata::LeaseValidityDeadline::disarmed(),
+        dexzd_cluster_metadata::LeaseAuthorization::unauthorized(),
     ));
     assert!(state.start_serving());
     OwnershipFence {

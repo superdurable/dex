@@ -288,7 +288,7 @@ where
     metrics.set_role(dexzd_metrics::NodeRole::Recovering);
     let recovery_started = std::time::Instant::now();
     tracing::info!(node_id = %config.node.node_id, epoch, partition_count, "engine node recovering");
-    let state = Arc::new(CommitState::new(partition_count, lease_validity_deadline));
+    let state = Arc::new(CommitState::new(partition_count, lease.authorization()));
     let mut tasks = RunningTasks::default();
     tasks.spawn(watch_lease(
         lease.subscribe(),

@@ -452,6 +452,27 @@ pub(crate) async fn start_fake_application_on(
     ))
 }
 
+/// Starts a node of the fake application with an open apply gate on `lease_validity_deadline`,
+/// as a later node of the same process does.
+pub(crate) async fn start_fake_application_with_deadline(
+    cluster: &TestCluster,
+    config: &EngineNodeConfig,
+    lease_validity_deadline: LeaseValidityDeadline,
+) -> Result<FakeApplicationNode, EngineStartError> {
+    let applier = Arc::new(FakeExtensionApplier::default());
+    applier.gate.open();
+    let (mut dependencies, factory, parts) =
+        fake_application_parts(cluster, cluster.object_store.clone(), &applier);
+    dependencies.lease_validity_deadline = lease_validity_deadline.clone();
+    let node = EngineNode::start(config, dependencies, factory).await?;
+    Ok(into_fake_application_node(
+        node,
+        applier,
+        &parts,
+        lease_validity_deadline,
+    ))
+}
+
 /// Starts a node of the fake application on the cluster's object store.
 pub(crate) async fn start_fake_application(
     cluster: &TestCluster,

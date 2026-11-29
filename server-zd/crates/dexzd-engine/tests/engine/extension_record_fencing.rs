@@ -12,11 +12,26 @@
 use dexzd_engine::{CommitError, CommitUrgency, LocalStoreConfig, NodeStopReason};
 
 use crate::fake_embedding_application::{
-    FakeOperation, fake_application_config, start_fake_application,
+    FakeApplicationNode, FakeOperation, fake_application_config, start_fake_application,
+    start_fake_application_with_deadline,
 };
 use crate::harness::TestCluster;
 
 const EXPIRED_LEASE_DETAIL: &str = "lease validity expired before renewal";
+
+/// Awaits `future` while advancing paused time, which a blocked apply lane keeps from advancing.
+async fn advancing_paused_time<F: std::future::Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    loop {
+        tokio::select! {
+            biased;
+            output = &mut future => return output,
+            () = tokio::task::yield_now() => {
+                tokio::time::advance(std::time::Duration::from_millis(50)).await;
+            }
+        }
+    }
+}
 
 #[tokio::test(start_paused = true)]
 async fn a_frame_published_after_the_lease_deadline_is_not_acknowledged() {
@@ -95,6 +110,62 @@ async fn a_frame_written_after_the_lease_is_lost_reaches_no_sink_and_no_submitte
     );
     cluster.faults.clear();
     node.node.shutdown().await.expect("lease released");
+}
+
+/// A later node of the same process re-arms the shared deadline while an earlier epoch's lane is
+/// still in apply. That lane neither publishes nor acknowledges, and its stop spares the later lease.
+#[tokio::test(start_paused = true)]
+async fn a_later_lease_acquisition_never_authorizes_an_earlier_epochs_lane() {
+    let cluster = TestCluster::new();
+    let config = fake_application_config(&cluster, LocalStoreConfig::InMemory);
+    let earlier = start_fake_application(&cluster, &config)
+        .await
+        .expect("the fake application starts");
+    let deadline = earlier.lease_validity_deadline.clone();
+    let (_, ticket) = earlier
+        .submit(
+            FakeOperation::GatedIncrement,
+            "stale",
+            CommitUrgency::Prompt,
+        )
+        .expect("submit succeeds while the lease is valid");
+    earlier.applier.gate.wait_until_entered().await;
+    let FakeApplicationNode {
+        node: earlier_node,
+        applier: earlier_applier,
+        sink: earlier_sink,
+        ..
+    } = earlier;
+    // Dropped unreleased, as after a crash: the lease expires on its own.
+    drop(earlier_node);
+
+    let later = advancing_paused_time(start_fake_application_with_deadline(
+        &cluster, &config, deadline,
+    ))
+    .await
+    .expect("the later node starts once the earlier lease expires");
+    assert_eq!(
+        advancing_paused_time(later.counter("stale")).await,
+        1,
+        "the later node replays it"
+    );
+    earlier_applier.gate.open();
+    let acknowledged = ticket.wait().await;
+    assert!(
+        matches!(&acknowledged, Err(CommitError::NodeStopping { .. })),
+        "{acknowledged:?}"
+    );
+    assert!(
+        earlier_sink.seen().is_empty(),
+        "the earlier epoch publishes no live frame"
+    );
+    assert_eq!(later.node.stop_reason(), None);
+    assert_eq!(
+        later.increment("after").await,
+        1,
+        "the later node keeps serving"
+    );
+    later.node.shutdown().await.expect("lease released");
 }
 
 #[tokio::test(start_paused = true)]

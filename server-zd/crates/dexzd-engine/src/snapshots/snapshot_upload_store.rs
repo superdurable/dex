@@ -174,7 +174,7 @@ fn abandoned(operation: ObjectStoreOperation, key: &str) -> ObjectStoreError {
 
 #[cfg(test)]
 mod tests {
-    use dexzd_cluster_metadata::LeaseValidityDeadline;
+    use dexzd_cluster_metadata::LeaseAuthorization;
     use dexzd_object_store::{InMemoryObjectStore, InMemoryObjectStoreOptions};
 
     use super::*;
@@ -187,7 +187,7 @@ mod tests {
                 ..InMemoryObjectStoreOptions::default()
             },
         ));
-        let state = Arc::new(CommitState::new(1, LeaseValidityDeadline::disarmed()));
+        let state = Arc::new(CommitState::new(1, LeaseAuthorization::unauthorized()));
         let upload = SnapshotUploadStore::new(inner, state);
         assert!(!upload.supports_replace_if_etag_matches_on_every_key());
     }

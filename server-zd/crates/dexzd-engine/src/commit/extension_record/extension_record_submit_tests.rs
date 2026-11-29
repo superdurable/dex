@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use dexzd_apply::ApplyContext;
 use dexzd_clock::WallClock;
-use dexzd_cluster_metadata::LeaseValidityDeadline;
+use dexzd_cluster_metadata::{LeaseAuthorization, LeaseValidityDeadline};
 use dexzd_keyspace::{FlowHash, PartitionHasher, PartitionId, TenantId};
 use dexzd_protocol::dexzd::v1::{ExtensionRecord, FlowCommand, LogPosition, LogRecord, log_record};
 use dexzd_storage::{InMemoryLocalStore, RestoredLocalStore};
@@ -87,9 +87,9 @@ struct FakeEmbeddingApplication {
 
 impl FakeEmbeddingApplication {
     fn start(record_kind: CommittedRecordKind, max_unapplied_bytes: u32) -> Self {
-        let lease_validity_deadline = LeaseValidityDeadline::disarmed();
-        lease_validity_deadline.arm_until(Instant::now() + Duration::from_secs(3600));
-        let state = Arc::new(CommitState::new(PARTITION_COUNT, lease_validity_deadline));
+        let lease_authorization = LeaseValidityDeadline::disarmed()
+            .authorize_until(Instant::now() + Duration::from_secs(3600));
+        let state = Arc::new(CommitState::new(PARTITION_COUNT, lease_authorization));
         let clock = Arc::new(SettableWallClock {
             micros: AtomicI64::new(CLOCK_START_MICROS),
             reads: AtomicU64::new(0),
@@ -640,7 +640,7 @@ fn a_halted_partition_rejects_its_records_only() {
 fn a_recovering_node_rejects_records() {
     let state = Arc::new(CommitState::new(
         PARTITION_COUNT,
-        LeaseValidityDeadline::disarmed(),
+        LeaseAuthorization::unauthorized(),
     ));
     let (proposal_sender, _proposals) = mpsc::unbounded_channel();
     let hasher = test_partition_hasher();

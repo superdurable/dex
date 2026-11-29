@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dexzd_clock::WallClock;
-use dexzd_cluster_metadata::{LeaseValidityDeadline, MetadataError};
+use dexzd_cluster_metadata::{LeaseAuthorization, MetadataError};
 use dexzd_keyspace::PartitionId;
 use dexzd_log::StreamIdentity;
 use dexzd_object_store::ObjectStore;
@@ -251,7 +251,7 @@ impl StandbyDriver {
         // The standby holds no lease, so its own deadline stays disarmed.
         let write_fence = Arc::new(CommitState::new(
             partition_count,
-            LeaseValidityDeadline::disarmed(),
+            LeaseAuthorization::unauthorized(),
         ));
         let records = self
             .applier

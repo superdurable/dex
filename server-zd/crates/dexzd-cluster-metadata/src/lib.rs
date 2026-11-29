@@ -27,7 +27,7 @@ pub use lease::{
 pub use lease_acquisition::{
     LeaseAcquisitionDelay, LeaseConfig, LeaseObjectStores, read_node_lease,
 };
-pub use lease_validity_deadline::LeaseValidityDeadline;
+pub use lease_validity_deadline::{LeaseAuthorization, LeaseValidity, LeaseValidityDeadline};
 pub use manifest::{
     ManifestChange, NodeConfig, bump_node_epoch, create_initial_manifest, raise_version_barrier,
     read_manifest, record_application_version_seal, recorded_application_version, update_manifest,

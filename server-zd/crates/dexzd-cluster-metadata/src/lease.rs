@@ -24,7 +24,9 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::lease_acquisition::{LeaseConfig, LeaseObjectStores, sleep_unless_cancelled};
-use crate::{LeaseValidityDeadline, MetadataError, NodeConfig, bump_node_epoch};
+use crate::{
+    LeaseAuthorization, LeaseValidityDeadline, MetadataError, NodeConfig, bump_node_epoch,
+};
 
 const RELEASED_LEASE_EXPIRY_UNIX_MICROS: i64 = i64::MIN;
 const RELEASE_RETRY_DELAY: Duration = Duration::from_millis(10);
@@ -91,6 +93,7 @@ pub struct LeaseHandle {
     epoch: u64,
     status: watch::Receiver<LeaseStatus>,
     validity_deadline: LeaseValidityDeadline,
+    authorization: LeaseAuthorization,
     renewal_task: Option<JoinHandle<LeaseOwner>>,
     shutdown_sender: Option<oneshot::Sender<()>>,
 }
@@ -112,6 +115,14 @@ impl LeaseHandle {
     /// Returns the lock-free deadline that renewals extend and a confirmed release disarms.
     pub fn validity_deadline(&self) -> LeaseValidityDeadline {
         self.validity_deadline.clone()
+    }
+
+    /// Returns this acquisition's own validity, which a later acquisition never revives.
+    ///
+    /// Check it, rather than [`Self::validity_deadline`], before acting for this epoch: the
+    /// deadline may already serve a later acquisition of the same process.
+    pub fn authorization(&self) -> LeaseAuthorization {
+        self.authorization.clone()
     }
 
     /// Stops renewal and releases the lease after the node stops serving.
@@ -180,7 +191,8 @@ struct LeaseOwner {
     last_request_sent: Instant,
     current_valid_until: Instant,
     status: watch::Sender<LeaseStatus>,
-    validity_deadline: LeaseValidityDeadline,
+    /// This acquisition's own validity; renewals extend only it.
+    authorization: LeaseAuthorization,
     /// Writes of the current renewal cycle; a timed-out one may still have landed.
     unconfirmed_renewals: Vec<UnconfirmedRenewal>,
 }
@@ -448,7 +460,7 @@ pub(super) async fn acquire_lease_inner(
             Err(error) => return Err(error.into()),
         };
         let valid_until = sent_at + config.duration;
-        validity_deadline.arm_until(valid_until.into_std());
+        let authorization = validity_deadline.authorize_until(valid_until.into_std());
         let (status, mut receiver) = watch::channel(LeaseStatus::ValidUntil(valid_until));
         let mut pending = PendingLease {
             owner: Some(LeaseOwner {
@@ -464,7 +476,7 @@ pub(super) async fn acquire_lease_inner(
                 last_request_sent: sent_at,
                 current_valid_until: valid_until,
                 status,
-                validity_deadline: validity_deadline.clone(),
+                authorization: authorization.clone(),
                 unconfirmed_renewals: Vec::new(),
             }),
         };
@@ -501,6 +513,7 @@ pub(super) async fn acquire_lease_inner(
             epoch,
             status: receiver,
             validity_deadline,
+            authorization,
             renewal_task: Some(renewal_task),
             shutdown_sender: Some(shutdown_sender),
         }));
@@ -609,6 +622,8 @@ impl LeaseOwner {
                 result = self.renew_before_deadline() => result,
             };
             if let Err(error) = renewal_result {
+                // A reader that saw the revocation may stop the node first, with a generic reason.
+                tracing::error!(node_id = %self.lease.node_id, error = %error, "the node lease was lost");
                 self.publish_lost(error.to_string());
                 return self;
             }
@@ -635,7 +650,7 @@ impl LeaseOwner {
     /// Publishes `Lost` after revoking the validity deadline, so no reader trusts the lease once a
     /// subscriber can observe its loss.
     fn publish_lost(&self, detail: String) {
-        self.validity_deadline.revoke();
+        self.authorization.revoke();
         drop(self.status.send_replace(LeaseStatus::Lost(detail)));
     }
 
@@ -646,7 +661,7 @@ impl LeaseOwner {
     async fn release(&self) -> Result<(), MetadataError> {
         let released = self.write_release().await;
         if released.is_ok() {
-            self.validity_deadline.disarm();
+            self.authorization.disarm();
         }
         released
     }
@@ -856,7 +871,7 @@ impl LeaseOwner {
         self.last_request_sent = sent_at;
         self.current_valid_until = valid_until;
         self.unconfirmed_renewals.clear();
-        self.validity_deadline.arm_until(valid_until.into_std());
+        self.authorization.extend_until(valid_until.into_std());
         drop(
             self.status
                 .send_replace(LeaseStatus::ValidUntil(valid_until)),

@@ -763,7 +763,7 @@ fn lag_duration(
 mod tests {
     use std::future::pending;
 
-    use dexzd_cluster_metadata::LeaseValidityDeadline;
+    use dexzd_cluster_metadata::LeaseAuthorization;
 
     use super::*;
 
@@ -827,7 +827,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_stop_that_times_out_fences_and_aborts_the_driver_and_reports_stopped() {
         let mut standby = standby_with_stuck_driver();
-        let write_fence = Arc::new(CommitState::new(4, LeaseValidityDeadline::disarmed()));
+        let write_fence = Arc::new(CommitState::new(4, LeaseAuthorization::unauthorized()));
         standby
             .following
             .set_write_fence(Some(Arc::clone(&write_fence)));
