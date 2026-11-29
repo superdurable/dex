@@ -11,6 +11,7 @@ package integ
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -131,6 +132,50 @@ func TestRPCLockWaitPastTheCallerDeadlineNeverRunsLater(t *testing.T) {
 	next.LockWaitMillis = ptr.Any(uint32(0))
 	_, err := run.client.InvokeRPC(run.ctx, next)
 	require.NoError(t, err)
+	run.worker.mu.Lock()
+	defer run.worker.mu.Unlock()
+	require.Equal(t, []string{"next"}, run.worker.order)
+}
+
+func TestRPCLockWaitShortCallerDeadlineRunsOnAFreeLock(t *testing.T) {
+	run := startRPCLockWaitRun(t, nil)
+	for _, testCase := range []struct {
+		name     string
+		deadline time.Duration
+	}{
+		{"free-150ms", 150 * time.Millisecond},
+		{"free-80ms", 80 * time.Millisecond},
+	} {
+		ctx, cancel := context.WithTimeout(run.ctx, testCase.deadline)
+		_, err := run.client.InvokeRPC(ctx, run.request(testCase.name, "balance"))
+		cancel()
+		// The reply may miss so short a deadline; the RPC runs either way, as without lock waiting.
+		require.Contains(t, []codes.Code{codes.OK, codes.DeadlineExceeded}, status.Code(err), "%v", err)
+		require.Eventually(t, func() bool { return run.worker.hasRecorded(testCase.name) }, 5*time.Second, 10*time.Millisecond)
+	}
+}
+
+func TestRPCLockWaitShortCallerDeadlineUnderContentionNeverRuns(t *testing.T) {
+	run := startRPCLockWaitRun(t, nil)
+	holder := run.holdRPC(t, "balance")
+	for _, testCase := range []struct {
+		name     string
+		deadline time.Duration
+	}{
+		{"contended-150ms", 150 * time.Millisecond},
+		{"contended-80ms", 80 * time.Millisecond},
+	} {
+		ctx, cancel := context.WithTimeout(run.ctx, testCase.deadline)
+		_, err := run.client.InvokeRPC(ctx, run.request(testCase.name, "balance", testCase.name))
+		cancel()
+		require.Contains(t, []codes.Code{codes.Aborted, codes.DeadlineExceeded}, status.Code(err), "%v", err)
+	}
+	run.worker.ReleaseGatedRPCs()
+	require.NoError(t, <-holder)
+	next := run.request("next", "balance", "contended-150ms", "contended-80ms")
+	next.LockWaitMillis = ptr.Any(uint32(0))
+	_, err := run.client.InvokeRPC(run.ctx, next)
+	require.NoError(t, err, "the short-deadline calls left every queue")
 	run.worker.mu.Lock()
 	defer run.worker.mu.Unlock()
 	require.Equal(t, []string{"next"}, run.worker.order)
@@ -328,4 +373,10 @@ func (worker *rpcLockWaitWorker) record(name string) {
 	worker.mu.Lock()
 	defer worker.mu.Unlock()
 	worker.order = append(worker.order, name)
+}
+
+func (worker *rpcLockWaitWorker) hasRecorded(name string) bool {
+	worker.mu.Lock()
+	defer worker.mu.Unlock()
+	return slices.Contains(worker.order, name)
 }

@@ -220,64 +220,135 @@ async fn rpc_lock_wait_ends_at_the_caller_answer_time_before_any_worker_runs() {
     assert!(worker_inputs(&harness).is_empty());
 }
 
+/// Returns the answer time of a client deadline `grpc_timeout` from now, 200 ms before it.
+fn answer_by_for_grpc_timeout(grpc_timeout: Duration) -> Instant {
+    Instant::now() + grpc_timeout - Duration::from_millis(200)
+}
+
 #[tokio::test(start_paused = true)]
-async fn rpc_after_its_caller_left_never_takes_a_free_lock() {
+async fn rpc_on_a_free_lock_runs_whatever_its_short_caller_deadline() {
     let harness = FlowCoordinationHarness::new();
-    let run_id = start_flow(&harness, "order-1").await.unwrap();
-    let mut caller = Box::pin(
-        harness
-            .registry
-            .invoke_rpc(TENANT, fail_fast_rpc_request("left", &["balance"])),
+    start_flow(&harness, "order-1").await.unwrap();
+    for (request_id, grpc_timeout_millis, lock_wait_millis) in [
+        ("deadline-150ms", 150, Some(0)),
+        ("deadline-150ms-default-wait", 150, None),
+        ("deadline-80ms", 80, Some(0)),
+    ] {
+        script_output(&harness, request_id);
+        let request = InvokeRpcRequest {
+            lock_wait_millis,
+            ..waiting_rpc_request(request_id, &["balance"])
+        };
+        let response = harness
+            .drive(harness.registry.invoke_rpc_with_caller_deadline(
+                TENANT,
+                request,
+                Some(answer_by_for_grpc_timeout(Duration::from_millis(
+                    grpc_timeout_millis,
+                ))),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.output, Some(string_value(request_id)));
+    }
+    assert_eq!(
+        worker_inputs(&harness),
+        inputs(&[
+            "deadline-150ms",
+            "deadline-150ms-default-wait",
+            "deadline-80ms"
+        ])
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn rpc_on_a_free_lock_runs_after_its_caller_left() {
+    let harness = FlowCoordinationHarness::new();
+    start_flow(&harness, "order-1").await.unwrap();
+    script_output(&harness, "left");
+    let mut caller = Box::pin(harness.registry.invoke_rpc_with_caller_deadline(
+        TENANT,
+        fail_fast_rpc_request("left", &["balance"]),
+        Some(answer_by_for_grpc_timeout(Duration::from_millis(80))),
+    ));
+    // The transport gives up on an 80 ms deadline before the shared task first runs.
     assert!(poll!(caller.as_mut()).is_pending());
     drop(caller);
 
     until_idle().await;
-    assert!(!has_rpc_on_key(&harness, run_id, "balance"));
-    assert!(worker_inputs(&harness).is_empty());
+    assert_eq!(worker_inputs(&harness), inputs(&["left"]));
 }
 
 #[tokio::test(start_paused = true)]
-async fn rpc_past_its_caller_deadline_is_not_dispatched_even_with_a_free_lock() {
+async fn rpc_with_a_short_caller_deadline_under_contention_never_runs() {
     let harness = FlowCoordinationHarness::new();
     let run_id = start_flow(&harness, "order-1").await.unwrap();
-    let error = harness
-        .drive(harness.registry.invoke_rpc_with_caller_deadline(
-            TENANT,
-            fail_fast_rpc_request("late", &["balance"]),
-            Some(Instant::now()),
-        ))
-        .await
-        .unwrap_err();
-    assert_lock_conflict(&error, "the caller deadline passed");
-    assert!(!has_rpc_on_key(&harness, run_id, "balance"));
+    let (holder, gate) = hold_balance_with_an_rpc(&harness).await;
+    for (request_id, grpc_timeout_millis) in [("contended-150ms", 150), ("contended-80ms", 80)] {
+        let error = harness
+            .registry
+            .invoke_rpc_with_caller_deadline(
+                TENANT,
+                waiting_rpc_request(request_id, &["balance", "second"]),
+                Some(answer_by_for_grpc_timeout(Duration::from_millis(
+                    grpc_timeout_millis,
+                ))),
+            )
+            .await
+            .unwrap_err();
+        assert_lock_conflict(&error, "is locked by another RPC");
+    }
+    assert!(!has_rpc_on_key(&harness, run_id, "second"));
 
-    script_output(&harness, "in-time");
-    let response = harness
-        .drive(harness.registry.invoke_rpc_with_caller_deadline(
-            TENANT,
-            fail_fast_rpc_request("in-time", &["balance"]),
-            Some(Instant::now() + Duration::from_secs(1)),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(response.output, Some(string_value("in-time")));
-    assert_eq!(worker_inputs(&harness), inputs(&["in-time"]));
+    release_holder(&harness, holder, &gate, &[]).await;
+    until_idle().await;
+    assert_eq!(worker_inputs(&harness), inputs(&["holder"]));
+}
+
+/// Starts `request_id` queued behind a holder of `balance`, then lets it take `balance` while a
+/// later write is uncommitted, so it waits at its sync barrier.
+async fn queue_then_wait_at_the_sync_barrier<'a>(
+    harness: &'a FlowCoordinationHarness,
+    run_id: RunId,
+    request_id: &str,
+    caller_answer_by: Option<Instant>,
+) -> RpcCall<'a> {
+    let (holder, gate) = hold_balance_with_an_rpc(harness).await;
+    let mut caller: RpcCall<'a> = Box::pin(harness.registry.invoke_rpc_with_caller_deadline(
+        TENANT,
+        waiting_rpc_request(request_id, &["balance", "second"]),
+        caller_answer_by,
+    ));
+    assert!(poll!(caller.as_mut()).is_pending());
+    until_rpc_on_key(harness, run_id, "second").await;
+    let submitted_before = harness.submitted().len();
+    *harness.rpc_invoker.gate.lock().unwrap() = None;
+    script_output(harness, "holder");
+    gate.notify_one();
+    for _ in 0..1_000 {
+        if harness.submitted().len() > submitted_before {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    propose_uncommitted_write(harness, run_id).await;
+    assert!(harness.commit_next(), "the holder's commit lands first");
+    assert_eq!(holder.await.unwrap().output, Some(string_value("holder")));
+    caller
 }
 
 #[tokio::test(start_paused = true)]
-async fn caller_deadline_passing_at_the_sync_barrier_prevents_dispatch() {
+async fn caller_deadline_passing_at_the_sync_barrier_after_queuing_prevents_dispatch() {
     let harness = harness_with_real_apply(&FlowCoordinationConfig::default());
     let run_id = start_flow(&harness, "order-1").await.unwrap();
-    propose_uncommitted_write(&harness, run_id).await;
     let started = Instant::now();
-    let mut caller = Box::pin(harness.registry.invoke_rpc_with_caller_deadline(
-        TENANT,
-        waiting_rpc_request("late", &["balance"]),
+    let caller = queue_then_wait_at_the_sync_barrier(
+        &harness,
+        run_id,
+        "late",
         Some(started + Duration::from_secs(1)),
-    ));
-    assert!(poll!(caller.as_mut()).is_pending());
-    until_rpc_on_key(&harness, run_id, "balance").await;
+    )
+    .await;
 
     let error = tokio::time::timeout(Duration::from_secs(5), caller)
         .await
@@ -290,7 +361,7 @@ async fn caller_deadline_passing_at_the_sync_barrier_prevents_dispatch() {
         "the barrier write commits after the deadline"
     );
     until_idle().await;
-    assert!(worker_inputs(&harness).is_empty());
+    assert_eq!(worker_inputs(&harness), inputs(&["holder"]));
     assert!(!has_rpc_on_key(&harness, run_id, "balance"));
 
     script_output(&harness, "retry");
@@ -303,27 +374,39 @@ async fn caller_deadline_passing_at_the_sync_barrier_prevents_dispatch() {
         .await
         .unwrap();
     assert_eq!(response.output, Some(string_value("retry")));
-    assert_eq!(worker_inputs(&harness), inputs(&["retry"]));
+    assert_eq!(worker_inputs(&harness), inputs(&["holder", "retry"]));
 }
 
 #[tokio::test(start_paused = true)]
-async fn every_caller_leaving_at_the_sync_barrier_prevents_dispatch() {
+async fn every_caller_leaving_at_the_sync_barrier_after_queuing_prevents_dispatch() {
     let harness = harness_with_real_apply(&FlowCoordinationConfig::default());
     let run_id = start_flow(&harness, "order-1").await.unwrap();
-    propose_uncommitted_write(&harness, run_id).await;
-    let mut caller = Box::pin(
-        harness
-            .registry
-            .invoke_rpc(TENANT, waiting_rpc_request("left", &["balance"])),
-    );
-    assert!(poll!(caller.as_mut()).is_pending());
-    until_rpc_on_key(&harness, run_id, "balance").await;
+    let caller = queue_then_wait_at_the_sync_barrier(&harness, run_id, "left", None).await;
 
     drop(caller);
     until_no_rpc_on_key(&harness, run_id, "balance").await;
     assert!(harness.commit_next());
     until_idle().await;
-    assert!(worker_inputs(&harness).is_empty());
+    assert_eq!(worker_inputs(&harness), inputs(&["holder"]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn rpc_on_a_free_lock_waiting_at_the_sync_barrier_runs_past_its_caller_deadline() {
+    let harness = harness_with_real_apply(&FlowCoordinationConfig::default());
+    let run_id = start_flow(&harness, "order-1").await.unwrap();
+    propose_uncommitted_write(&harness, run_id).await;
+    script_output(&harness, "free");
+    let mut caller = Box::pin(harness.registry.invoke_rpc_with_caller_deadline(
+        TENANT,
+        waiting_rpc_request("free", &["balance"]),
+        Some(answer_by_for_grpc_timeout(Duration::from_millis(150))),
+    ));
+    assert!(poll!(caller.as_mut()).is_pending());
+    until_rpc_on_key(&harness, run_id, "balance").await;
+
+    let response = harness.drive(caller).await.unwrap();
+    assert_eq!(response.output, Some(string_value("free")));
+    assert_eq!(worker_inputs(&harness), inputs(&["free"]));
 }
 
 #[tokio::test(start_paused = true)]

@@ -700,17 +700,22 @@ window.
 **Changed in server-zd 0.1.38.** A locked RPC waits up to half its handler
 timeout for all its keys. With the default 60-second RPC timeout, the lock
 wait is 30 seconds. Set the lock wait on the RPC definition to override it.
-Zero returns a lock conflict immediately on contention. A lock wait longer than
-the handler timeout fails with `INVALID_ARGUMENT`. The caller's deadline
-includes the wait. The Worker receives its full handler timeout after the wait.
+Zero returns a lock conflict immediately on contention. The lock wait bounds
+only the wait for locks. A free lock is taken at once, whatever the caller's
+deadline. A locked call that starts executing with a lock wait longer than its
+handler timeout fails with `INVALID_ARGUMENT`. A retry that replays or joins an
+earlier call is not checked. The caller's deadline includes the wait. The
+Worker receives its full handler timeout after the wait.
 
-Dex sends a locked RPC to its Worker only while a caller still waits, and no
-later than shortly before the caller's deadline. Otherwise the call returns the lock
-conflict error, and no Worker has run the RPC. This covers the lock wait and
-the preparation after the locks are taken. When calls share a request ID, the
-deadline of the first caller sets this bound, and a joiner never resets it. A
-queued call that every caller has abandoned leaves the queue. After the Worker
-receives the RPC, the call runs to its handler timeout.
+When a locked RPC has waited for a held key, Dex sends it to its Worker only
+while a caller still waits, and no later than shortly before the caller's
+deadline. Otherwise the call returns the lock conflict error, and no Worker
+has run the RPC. This covers the wait for locks and the waits after the locks
+are taken, such as for earlier writes to commit. When calls share a request
+ID, the deadline of the first caller sets this bound, and a joiner never
+resets it. A queued call that every caller has abandoned leaves the queue. A
+locked RPC whose keys were free runs as it would without this bound. After
+the Worker receives the RPC, the call runs under its handler timeout.
 
 Each run can queue 64 RPCs per key and 256 RPCs in total. A call that needs
 several keys occupies one slot on each key and one slot in the run. It holds

@@ -135,9 +135,12 @@ pub trait FlowOperations: Send + Sync + 'static {
 
     /// Invokes a Flow RPC on a Worker.
     ///
-    /// Before its first Worker dispatch, a locked RPC fails with `ABORTED` once the earlier of its
-    /// lock wait and `caller_answer_by` passes. `None` leaves only the lock wait. A same-ID joiner
-    /// never resets the starting caller's bound.
+    /// The lock wait bounds only lock acquisition. `caller_answer_by`, the first caller's answer
+    /// time, also ends a contended lock wait. Once a locked RPC has queued for a lock, it reaches a
+    /// Worker only while a caller remains and before `caller_answer_by`; otherwise it fails with
+    /// `ABORTED`. A locked RPC that took free locks runs as without this bound. `None` sets no caller
+    /// deadline. A same-ID joiner never resets the bound. A dispatched RPC runs under its Worker
+    /// timeout.
     async fn invoke_rpc(
         &self,
         tenant_id: TenantId,

@@ -160,6 +160,7 @@ struct RpcLockClaim {
     run_id: RunId,
     keys: Vec<String>,
     position: RpcLockPosition,
+    has_waited: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -171,6 +172,8 @@ enum RpcLockPosition {
 
 impl FlowCoordinatorRegistry {
     /// Takes RPC locks, or fails with `ABORTED` when an RPC or a Step holds a key past `deadline`.
+    ///
+    /// `deadline` and `callers` bound only a contended wait; a free lock is taken at once.
     pub(crate) async fn acquire_rpc_locks(
         &self,
         lease: FlowCoordinatorLease,
@@ -185,6 +188,7 @@ impl FlowCoordinatorRegistry {
                 run_id,
                 keys,
                 position: RpcLockPosition::New,
+                has_waited: false,
             },
         };
         let draining = &self.inner.rpc_requests.draining;
@@ -248,8 +252,8 @@ impl RpcLockClaim {
             return Err(conflict);
         }
         let Some((key, blocker)) = blocker else {
-            // The grant rechecks callers, since the last one may leave after the wait's last poll.
-            if callers.is_some_and(|callers| !callers.has_callers()) {
+            // A waiter's grant rechecks callers, since the last one may leave after the wait's last poll.
+            if self.has_waited && callers.is_some_and(|callers| !callers.has_callers()) {
                 return Err(abandoned_rpc_conflict("every caller left"));
             }
             scope.rpc_locks.acquire(self.run_id, &self.keys, ticket);
@@ -266,6 +270,7 @@ impl RpcLockClaim {
                 return Err(lock_queue_full_conflict(&key));
             };
             self.position = RpcLockPosition::Waiting(ticket);
+            self.has_waited = true;
         }
         Ok(Some((scope.rpc_locks.changed.subscribe(), conflict)))
     }
@@ -289,6 +294,13 @@ fn require_open_run(
         return Err(FlowCoordinationError::terminal_cleanup_in_progress());
     }
     Ok(())
+}
+
+impl RpcLockGuard {
+    /// Returns whether the RPC queued behind another holder before it got its locks.
+    pub(crate) fn has_waited(&self) -> bool {
+        self.claim.has_waited
+    }
 }
 
 impl Drop for RpcLockGuard {

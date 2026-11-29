@@ -45,26 +45,29 @@ use crate::flow_coordination::{
 // Commit outcomes may be unknown at this bound; it is independent of the Worker's RPC timeout.
 const RPC_COMMIT_PROCESSING_BUDGET: Duration = Duration::from_secs(60);
 
-/// What stops a locked RPC before its first Worker dispatch, besides its own lock wait.
+/// What stops a locked RPC that queued for a lock before its first Worker dispatch.
 ///
-/// The default bounds nothing, as for an RPC without locks.
+/// A call that took free locks behaves as without these bounds, whatever its caller does. The
+/// default bounds nothing, as for an RPC without locks.
 #[derive(Clone, Copy, Default)]
 struct RpcLockWaitLimits<'a> {
     /// When the caller that started the call must get an answer; `None` sets no caller bound.
     caller_answer_by: Option<Instant>,
     /// The shared call whose callers may all leave before dispatch.
     callers: Option<&'a RpcRequestGuard>,
+    /// Whether the call queued behind a held key; only then do the bounds apply after the grant.
+    has_waited: bool,
 }
 
 impl RpcLockWaitLimits<'_> {
-    /// Runs `preparation` until it finishes, the caller deadline passes, or every caller leaves.
+    /// Runs `preparation`; for a call that queued, only until the caller deadline or every caller leaves.
     ///
     /// Returns the preparation's result, or a lock conflict when no caller can receive the reply.
     async fn until_no_caller_waits<T>(
         &self,
         preparation: impl Future<Output = Result<T, FlowCoordinationError>>,
     ) -> Result<T, FlowCoordinationError> {
-        let Some(callers) = self.callers else {
+        let Some(callers) = self.callers.filter(|_| self.has_waited) else {
             return preparation.await;
         };
         let caller_deadline = async {
@@ -81,9 +84,9 @@ impl RpcLockWaitLimits<'_> {
         }
     }
 
-    /// Returns a lock conflict unless a caller still waits and its deadline has not passed.
+    /// Returns a lock conflict for a call that queued unless a caller still waits within its deadline.
     fn confirm_a_caller_waits(&self) -> Result<(), FlowCoordinationError> {
-        let Some(callers) = self.callers else {
+        let Some(callers) = self.callers.filter(|_| self.has_waited) else {
             return Ok(());
         };
         if self
@@ -124,11 +127,15 @@ impl FlowCoordinatorRegistry {
             .await
     }
 
-    /// Invokes an RPC like [`Self::invoke_rpc`], stopping a locked RPC at `caller_answer_by`.
+    /// Invokes an RPC like [`Self::invoke_rpc`], bounding a locked RPC's waits by its callers.
     ///
-    /// Before its first Worker dispatch, a locked RPC fails with `ABORTED` once the earlier of its
-    /// lock wait and `caller_answer_by` passes. `None` leaves only the lock wait. A same-ID joiner
-    /// never resets the starting caller's bound. Dispatched RPCs run to their Worker timeout.
+    /// The lock wait bounds only lock acquisition, and `caller_answer_by` also ends a contended
+    /// wait. Once a locked RPC has queued for a lock, it reaches a Worker only while a caller
+    /// remains and before `caller_answer_by`, through the waits after the grant; otherwise it
+    /// fails with `ABORTED`. A locked RPC that took free locks runs as without this bound.
+    /// `None` sets no caller deadline.
+    /// A same-ID joiner never resets the first caller's bound. A dispatched RPC runs under its
+    /// Worker timeout. The lock wait cap applies only to a locked call that starts executing.
     pub async fn invoke_rpc_with_caller_deadline(
         &self,
         tenant_id: TenantId,
@@ -229,6 +236,7 @@ impl FlowCoordinatorRegistry {
         let limits = RpcLockWaitLimits {
             caller_answer_by,
             callers: Some(&guard),
+            has_waited: false,
         };
         let operation = self.invoke_rpc_once(flow, run_id, request, true, limits);
         let result = tokio::select! {
@@ -265,8 +273,8 @@ impl FlowCoordinatorRegistry {
                 return Ok(response);
             }
         }
-        // Only a locked RPC is bounded by its callers before dispatch.
-        let limits = if lock_keys.is_empty() {
+        // Only a locked RPC that queues for a lock is bounded by its callers before dispatch.
+        let mut limits = if lock_keys.is_empty() {
             RpcLockWaitLimits::default()
         } else {
             limits
@@ -276,10 +284,11 @@ impl FlowCoordinatorRegistry {
         } else {
             self.validate_rpc_lock_wait(&request)?;
             let deadline = self.rpc_lock_wait_deadline(&request, limits.caller_answer_by);
-            Some(
-                self.acquire_rpc_locks(lease, run_id, lock_keys, deadline, limits.callers)
-                    .await?,
-            )
+            let guard = self
+                .acquire_rpc_locks(lease, run_id, lock_keys, deadline, limits.callers)
+                .await?;
+            limits.has_waited = guard.has_waited();
+            Some(guard)
         };
         // The Go Server rejects these workflow updates during cleanup, and waits for admitted ones.
         let rpc_admission = if is_transactional {
@@ -431,6 +440,7 @@ impl FlowCoordinatorRegistry {
 
     /// Returns when a contended lock wait ends: the earlier of the RPC's lock wait and
     /// `caller_answer_by`, or the lock wait alone when `caller_answer_by` is `None`.
+    /// A free lock is taken at once, even past this instant.
     fn rpc_lock_wait_deadline(
         &self,
         request: &InvokeRpcRequest,
