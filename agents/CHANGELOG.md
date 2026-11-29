@@ -4,6 +4,23 @@ All twenty-six published Dex agents packages share this changelog and one versio
 release is tagged `agents/v<version>`. See [README.md](README.md#versions-and-compatibility)
 for the Dex SDK and framework versions each release supports.
 
+## 0.6.18 (2026-11-29)
+
+### Changed
+
+- The `send_user_message` (Python) and `sendAgentUserMessage` (TypeScript) docs say that `RESOURCE_EXHAUSTED` also means the session's queue holds `limits.maxChannelMessages` messages, which server-zd now enforces. Nothing is queued; wait until the session takes queued messages, then send again.
+
+### Fixed
+
+- **dex-agents-claude-agent-sdk** and **@superdurable/dex-agents-claude-agent-sdk**: a call without approval whose custom tool a deploy renamed or removed now records **failed** on its first tool Step attempt and **outcome_unknown** on a retry. Before, it recorded **succeeded** (#2201).
+- A call that needed approval still records **succeeded**, because its tool Step cannot tell it from a Claude Code tool. The model reads **outcome_unknown** for it (#2349). [Ref](typescript/claude-agent-sdk/README.md#tool-sources-and-connector-tools)
+- In Python and TypeScript, an `outcome_unknown` call whose tool threw an error, such as a 400 answer, now shows the model that error, cut at 1,024 bytes. A killed Worker keeps the old text, as a time limit usually does. Status and retries stay the same (#2112).
+- The new record field `tool_step_threw` (`toolStepThrew`) marks such a call. The Go core keeps the field but shows the old text. [Ref](../docs/reference/agents/failures.mdx#outcome-unknown-text)
+- `@superdurable/dex-agents-pi`: a plain error from an `idempotent_write` tool, such as one marked `replay: "safe"`, now propagates. `CallTool` runs the call again with the same tool call ID and records `outcome_unknown` if every attempt throws. It used to record `failed` at once (#2209).
+- `@superdurable/dex-agents-pi`: to keep recording `failed` for a definite failure, such as a refused request, an `idempotent_write` tool must now return `isError: true` or throw `ToolExecutionError` instead of a plain error.
+- The `ToolCallContext.effect` wrapper example (Python and TypeScript) now turns errors into `ToolExecutionError` only for `read` calls. For a write, convert only an error known to be definite, so a write that may have taken effect keeps its retries or `outcome_unknown`.
+- Python: `dex-agents-session-graph` finds the manifest of an installed Connector package in the `dex_connectors` namespace, such as `dex-connector-slack`. A Trigger binding on one no longer needs `packageDirectory`.
+
 ## 0.6.17 (2026-11-23)
 
 ### Changed

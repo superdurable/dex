@@ -12,6 +12,7 @@ This page lists user-visible changes to the Go SDK, newest first. Each section c
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.45.17](#v1-45-17) | 2026-11-29 | 5 added, 4 changed, 2 fixed | [sdk-go/v1.45.17](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.17) |
 | [1.45.16](#v1-45-16) | 2026-11-20 | 5 added | [sdk-go/v1.45.16](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.16) |
 | [1.45.8](#v1-45-8) | 2026-11-18 | no user-visible changes | [sdk-go/v1.45.8](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.8) |
 | [1.45.7](#v1-45-7) | 2026-11-18 | 4 added, 1 changed | [sdk-go/v1.45.7](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.7) |
@@ -21,6 +22,28 @@ This page lists user-visible changes to the Go SDK, newest first. Each section c
 | [1.45.3](#v1-45-3) | 2026-11-14 | 1 added | [sdk-go/v1.45.3](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.3) |
 | [1.45.2](#v1-45-2) | 2026-11-14 | 2 added | [sdk-go/v1.45.2](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.2) |
 | [1.45.0](#v1-45-0) | 2026-11-11 | 1 breaking, 1 added, 1 fixed | [sdk-go/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.0) |
+
+### 1.45.17 (2026-11-29) {#v1-45-17}
+
+**Added**
+
+- Set **RPCOptions.LockWait** to bound how long an RPC waits for Attribute locks. Set it to zero for immediate lock conflicts.
+- **Client.DescribeFlowRun** and **Client.GetFlowRunAttributes** read one exact run of a Flow ID, even when a newer run exists. A closed run returns its final status and Attribute values.
+- **WaitForFlowOptions.RunID**, **StopOptions.RunID**, and **RPCInvokeOptions.RunID** target one exact run. A wait on a closed run returns its result at once. A stop with a run ID never affects a newer run and returns **FlowNotActiveOrNotFoundError** when that run has already closed.
+- **WritesRequireLock** and **WritesRequireAttributeLock** declare the lock every write of an Attribute or AttributeMap must hold. **PublishesRequireAttributeLock** does the same for publishes; pass it to the new **DefineChannelWithOptions** or **DefineChannelMapWithOptions**.
+- A WaitFor, Execute, or RPC handler that writes or publishes without registering the required lock fails with **MissingAttributeLockError**. Only **StepOptions** and **RPCOptions** locks count. [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
+
+**Changed**
+
+- Pull Workers are adaptive by default: **MaxConcurrentTasks** defaults to 100, and **MinOpenSlots** to about the CPU count. A ceiling above the Server cap is clamped with a WARN log. [Workers reference](/reference/go/workers#capacity-and-shutdown).
+- With **MinOpenSlots** unset, **Start** opens one slot stream first to learn the Server cap, which adds one round trip.
+- Migration: set **MinOpenSlots** equal to **MaxConcurrentTasks** to keep a fixed Worker. Set **MaxConcurrentTasks** to **runtime.NumCPU()** to keep the old default slot count.
+- The **FlowConfig.HistoryWindowEvents** documentation states that 0 sets an unlimited window with server-zd 0.1.38 or later, its limits, and the current **history.windowEvents** and **history.maxWindowEvents** defaults. [Reference](/reference/server/configuration#history-window)
+
+**Fixed**
+
+- **Client.ReadStream** and **Client.WaitForFlow** return **LongPollTimeoutError**, not **context.DeadlineExceeded**, when the Server's long-poll cap expires more than a second before the context deadline. Call again to keep waiting. [API reference](pathname:///api/go/latest/dex/#type-client).
+- **Client.WaitForStepCompletion**, **Client.WaitForAttributeMatch**, and **Client.WaitForAttributeMapInstanceMatch** no longer end at the Server's long-poll cap with **context.DeadlineExceeded** or **RequestTimeoutError** while the context deadline or **RequestTimeout** is more than a second away.
 
 ### 1.45.16 (2026-11-20) {#v1-45-16}
 

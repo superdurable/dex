@@ -8,6 +8,35 @@ sidebar_label: Change log
 
 This page lists user-visible changes to server-zd, newest first; each section covers the changes since the previous release of this component.
 
+## 0.1.38 {#v0-1-38}
+
+Released 2026-11-29 as [server-zd/v0.1.38](https://github.com/superdurable/dex/releases/tag/server-zd%2Fv0.1.38).
+
+### Added
+
+- **dex-server-zd dev** can drop seeded Worker results for tests. Dropped Step results follow the retry policy, and dropped RPC results return **UNAVAILABLE**. [Reference](/reference/server/configuration#dev-worker-result-loss)
+- **timers.fullScanInterval** (default 1h, 0 off) sets how often timers are fully rescanned. Its first pass tracks up to 16 unretried, uncovered due timers below the old cursor and logs ERROR when no covering arm notification is observed within 10s. [Reference](/reference/server/configuration#timers)
+
+### Changed
+
+- Locked RPCs wait for half the RPC timeout by default. RPCs take priority over Steps on shared keys, with FIFO order within each queue. Set the RPC lock wait to zero to keep immediate conflicts.
+- A locked RPC that waited for a held key runs only while a caller waits and before its deadline; otherwise it returns a lock conflict. A lock wait longer than the handler timeout fails with **INVALID_ARGUMENT**. [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
+- Behavior change: **limits.maxConcurrentStepsPerFlow** (default 1000) is enforced. A Flow start or RPC that would start more active Steps fails with RESOURCE_EXHAUSTED; such a Step completion fails its attempt without retry. [Reference](/reference/server/configuration#step-and-channel-limits)
+- Behavior change: **limits.maxChannelMessages** is enforced, and its default drops from 10000 to 1000. A publish that would leave a Channel with more pending messages fails the same way. [Reference](/reference/server/configuration#step-and-channel-limits)
+- Both limits apply only to Flow runs that start on this release or later, including child Flows and clones. Earlier Flow runs stay unlimited, and recovery applies their commands as before. [Upgrades](/reference/server/upgrades)
+- **history.maxWindowEvents** defaults to 1000000000 instead of 100000. A long-lived Flow run can set a much larger **history_window_events** without a server configuration change. The default window, **history.windowEvents**, is unchanged. [Reference](/reference/server/configuration#history-window)
+- A Flow run's **history_window_events** of 0 turns off pruning by event count, under any **history.maxWindowEvents**. It is recorded as 2147483647. Older servers apply that value as a finite window; see the mixed-version rules. [Upgrades](/reference/server/upgrades)
+- **history.windowEvents** of 0 turns off pruning by event count for runs without their own window, and **history.maxWindowEvents** of 0 sets no limit. Older servers fail to start with either at 0. [Reference](/reference/server/configuration#history-window)
+- A finite window above **history.maxWindowEvents** fails with a message that names 0 and 2147483647 as unlimited; a negative window has its own message. The effective configuration log line reports the three history window settings. [Reference](/reference/server/configuration#history-window)
+- When a partition has a positive last command timestamp, rebuilding it at node start or failover scans for interrupted purges through one hour after that timestamp. The bound covers early Retention timer fires and skips runs with later deletion times.
+- The timer service starts each read of the timer index at a cursor, so it scans fewer tombstones left by deleted index rows, and it reads only one future timer when nothing is due. This lowers CPU and storage reads on partitions with many timers.
+- The timer service wakes for a newly armed timer only when its deadline is earlier than the service's next planned check. This avoids passes that fire nothing when many far-future timers are armed.
+
+### Fixed
+
+- An RPC whose result publishes to a Channel while a Flow close is pending now fails with **FAILED_PRECONDITION** and **FLOW_CLOSING** and commits nothing. Before, the server stored the message, but no Step could consume it. [Reference](/reference/server/runtime-client#pending-close)
+- **dex-server-zd dev** and **local** bind **--listen** before the embedded S3 emulator takes a free port. A start on a port that the caller has just freed no longer fails with "Address already in use" when the emulator gets that port. [Reference](/reference/server/configuration#single-node-local)
+
 ## 0.1.37 {#v0-1-37}
 
 Released 2026-11-20 as [server-zd/v0.1.37](https://github.com/superdurable/dex/releases/tag/server-zd%2Fv0.1.37).
