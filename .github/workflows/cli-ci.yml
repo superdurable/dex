@@ -11,7 +11,6 @@ on:
       - "examples/rust/**"
       - "sdk-go/**"
       - "protos/**"
-      - "go.work"
       - "agents/go/core/**"
       - "agents/cli/tests/terminal_ui_contract_host.py"
       - "agents/cli/TERMINAL_UI_CONTRACT.md"

@@ -24,11 +24,11 @@
 | [examples/playground/](examples/playground/) | Shared examples playground |
 | [s3local/](s3local/) | S3-compatible object store on local disk for development and tests |
 
-Go SDK + samples use root [`go.work`](go.work). `blob-cache-go` remains outside the workspace so consumers resolve released versions. The Rust server builds from `server-zd/`.
+Go builds use the module's `go.mod`. The Rust server builds from `server-zd/`.
 
 ## Prerequisites
 
-- Go 1.26+ (root `go.work` pins the workspace)
+- Go 1.26+
 - JDK 17+ and Gradle wrapper (for `sdk-java` / `examples/java`; test JDKs
   are Gradle toolchains downloaded automatically)
 - Python 3.9+ and uv (for `sdk-python` / `examples/python`)
@@ -39,15 +39,19 @@ co-author trailers, reject any other AI agent attribution, and reject inline
 backticks in product-doc prose. Do not pass `--no-verify`. Check Gate CI also
 rejects agent attribution in pull request commits, titles, and descriptions.
 
-## Go workspace
+## Go modules
 
-Root [`go.work`](go.work) includes `sdk-go` and `examples/go` (local `replace` for the SDK).
+Build each module from its own directory or use `go -C` from the repository root.
 
 ```bash
-go work sync
-go build ./sdk-go/...
-go build ./examples/go/...
+go -C sdk-go build ./...
+go -C examples/go build ./cmd/...
 ```
+
+The examples use the SDK version selected by their `go.mod`. To try local SDK
+changes in the examples or resolve both modules together in your IDE, create a
+local workspace from the repository root with `go work init ./sdk-go ./examples/go`.
+Run commands in other modules with `GOWORK=off` while the local workspace exists.
 
 ### Server ZD
 
@@ -239,7 +243,7 @@ The dependency-aware paths are:
 | Python SDK | `sdk-python/**`, shared Rust manifests and Blob Cache core, and `dex-blob-cache-python/**` |
 | TypeScript SDK | `sdk-typescript/**`, shared Rust manifests and Blob Cache core, and `dex-blob-cache-node/**` |
 | Dex Web | `web/**`, `sdk-go/**`, `protos/**`, `.dockerignore`, Web release workflow |
-| CLI | `cli/**`, `web/**`, `sdk-go/**`, `protos/**`, `go.work` |
+| CLI | `cli/**`, `web/**`, `sdk-go/**`, `protos/**` |
 | Agents packages | `agents/**` and the two agents publish workflows (released only when **agents_version** is set) |
 
 | Component | Tag format | Example | What it publishes |

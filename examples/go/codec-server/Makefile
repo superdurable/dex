@@ -1,7 +1,7 @@
 MAKEFLAGS += --no-builtin-rules
 .SUFFIXES:
 
-# Build against this module's own sdk-go requirement, not the repository go.work.
+# Build against this module's published sdk-go dependency.
 export GOWORK := off
 
 .PHONY: bins clean dockerImage fmt tests vet

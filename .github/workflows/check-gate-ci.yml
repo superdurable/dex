@@ -86,8 +86,6 @@ jobs:
               - 'cli/Makefile'
               - 'cli/SERVER_ZD_RELEASE'
               - 'web/**'
-              - 'go.work'
-              - 'go.work.sum'
               - 'codecov.yml'
               - '.github/workflows/sdk-go-ci.yml'
             sdk_rust:

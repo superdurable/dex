@@ -53,7 +53,6 @@ INITIAL_FILES = (
     "cli/main.go",
     "web/package.json",
     "web/flow-definition-renderer/src/index.ts",
-    "go.work",
     "agents/python/core/pyproject.toml",
 )
 
@@ -510,7 +509,7 @@ class FragmentSourcePathsTest(unittest.TestCase):
     # Paths of another component that a release embeds or builds against; its own fragment lists those changes.
     EMBEDDED_PATHS = {
         "web": {"sdk-go", "protos", ".dockerignore"},
-        "cli": {"web", "packages/flow-definition-renderer", "sdk-go", "protos", "go.work"},
+        "cli": {"web", "packages/flow-definition-renderer", "sdk-go", "protos"},
     }
 
     def test_fragment_sources_cover_each_component_release_path(self) -> None:

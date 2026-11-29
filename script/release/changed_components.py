@@ -83,7 +83,7 @@ COMPONENTS = (
         "CLI",
         "cli-v",
         ("cli-v*",),
-        ("cli", "web", "sdk-go", "protos", "go.work"),
+        ("cli", "web", "sdk-go", "protos"),
     ),
     Component(
         "agents",
