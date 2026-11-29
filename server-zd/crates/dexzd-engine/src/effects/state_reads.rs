@@ -93,11 +93,20 @@ pub(crate) fn scan_all(
     column_family: ColumnFamily,
     prefix: &[u8],
 ) -> Result<Vec<StateRow>, EffectError> {
-    let end = prefix_successor(prefix);
+    scan_range(reader, column_family, prefix, &prefix_successor(prefix))
+}
+
+/// Returns every row with a key from `start` inclusive to `end` exclusive, reading in pages.
+pub(crate) fn scan_range(
+    reader: &dyn FlowStateReader,
+    column_family: ColumnFamily,
+    start: &[u8],
+    end: &[u8],
+) -> Result<Vec<StateRow>, EffectError> {
     let mut rows = Vec::new();
-    let mut start = prefix.to_vec();
+    let mut start = start.to_vec();
     loop {
-        let page = reader.scan(column_family, &start, &end, SCAN_PAGE_ROWS)?;
+        let page = reader.scan(column_family, &start, end, SCAN_PAGE_ROWS)?;
         let is_last_page = page.len() < SCAN_PAGE_ROWS;
         if let Some((last_key, _)) = page.last() {
             start = key_successor(last_key);
@@ -162,6 +171,15 @@ pub(crate) fn timer_index_start_key(partition: PartitionId, fire_at_micros: i64)
     let mut key = partition_index_prefix(partition, IndexKind::Timer);
     key.extend_from_slice(&ordered_timestamp_bytes(fire_at_micros));
     key
+}
+
+/// Returns the fire time that a Timer index key or start key of `partition` sorts at, or
+/// `i64::MIN` for the bare index prefix, which sorts before every timer.
+pub(crate) fn timer_index_key_fire_at_micros(partition: PartitionId, key: &[u8]) -> i64 {
+    let prefix_len = partition_index_prefix(partition, IndexKind::Timer).len();
+    key.get(prefix_len..prefix_len + 8)
+        .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+        .map_or(i64::MIN, timestamp_from_ordered_bytes)
 }
 
 /// Parses an index key whose suffix is `flow_hash(8) ‖ run_id(16) ‖ item`, returning the run

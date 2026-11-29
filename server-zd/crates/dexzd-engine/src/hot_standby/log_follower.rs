@@ -12,7 +12,7 @@ use std::time::Duration;
 use dexzd_log::{LogError, LogReadAheadConfig, StreamIdentity, StreamTailReader, StreamTailStep};
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::LogPosition;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -28,12 +28,20 @@ use crate::recovery::{
 /// Longest wait when a follower stops for its queued frames and final position advance.
 pub(super) const FOLLOWER_STOP_BUDGET: Duration = Duration::from_secs(3);
 
+/// First wait before a held batch requests another manifest check of its writer epoch.
+const EPOCH_CHECK_RETRY_INITIAL: Duration = Duration::from_millis(100);
+
+/// Longest wait between manifest check requests for a held batch.
+const EPOCH_CHECK_RETRY_MAX: Duration = Duration::from_secs(2);
+
 /// What a log follower reads: the recorded log segments of the followed node, oldest first.
 #[derive(Debug, Clone)]
 pub(crate) struct FollowSource {
     pub(crate) streams: NodeStreams,
     /// When the manifest that records `streams` was read.
     pub(crate) read_at: Instant,
+    /// The node's writer epoch in that checked manifest; newer batches wait. `None` follows all.
+    pub(crate) newest_checked_epoch: Option<u64>,
 }
 
 /// How a log follower paces its reads.
@@ -103,6 +111,7 @@ pub(crate) struct LogFollower {
     advancer: Arc<AppliedPositionAdvancer>,
     sources: watch::Sender<FollowSource>,
     progress: watch::Receiver<FollowProgress>,
+    epoch_check_requests: Arc<Notify>,
     cancellation: CancellationToken,
     follow_task: Option<JoinHandle<FollowEnd>>,
     advance_task: Option<JoinHandle<()>>,
@@ -166,6 +175,7 @@ impl LogFollower {
         });
         let node_id = source.streams.node_id.clone();
         let (sources, source_updates) = watch::channel(source);
+        let epoch_check_requests = Arc::new(Notify::new());
         let follow_task = tokio::spawn(
             FollowTask {
                 object_store,
@@ -177,6 +187,7 @@ impl LogFollower {
                 sources: source_updates,
                 followed: followed_sender,
                 progress: progress_sender,
+                epoch_check_requests: epoch_check_requests.clone(),
                 cancellation: cancellation.child_token(),
             }
             .run(cursor),
@@ -187,6 +198,7 @@ impl LogFollower {
             advancer,
             sources,
             progress,
+            epoch_check_requests,
             cancellation,
             follow_task: Some(follow_task),
             advance_task: Some(advance_task),
@@ -201,6 +213,11 @@ impl LogFollower {
     /// Returns how far the follower has read.
     pub(crate) fn progress(&self) -> watch::Receiver<FollowProgress> {
         self.progress.clone()
+    }
+
+    /// Returns what the follower notifies when a newer-epoch batch waits for a manifest check.
+    pub(crate) fn epoch_check_requests(&self) -> Arc<Notify> {
+        self.epoch_check_requests.clone()
     }
 
     /// Advances every running partition to the last queued batch, once its frames are applied.
@@ -341,6 +358,7 @@ struct FollowTask {
     sources: watch::Receiver<FollowSource>,
     followed: watch::Sender<Option<FollowedBatch>>,
     progress: watch::Sender<FollowProgress>,
+    epoch_check_requests: Arc<Notify>,
     cancellation: CancellationToken,
 }
 
@@ -446,6 +464,9 @@ impl FollowTask {
             };
             match step {
                 Ok(StreamTailStep::Accepted(batch)) => {
+                    if let Some(end) = self.wait_for_checked_epoch(batch.header.epoch).await {
+                        return StreamEnd::Finished(end);
+                    }
                     let seq = batch.header.seq;
                     let sealed_at_micros = batch.header.sealed_at_unix_micros;
                     let enqueued = tail
@@ -581,6 +602,50 @@ impl FollowTask {
             stalled.is_recorded_by_newer_manifest = true;
         }
         SourceUpdate::Continue
+    }
+
+    /// Holds a batch of writer `epoch` until a source checked that epoch.
+    ///
+    /// It requests a manifest check at once, then again with a bounded backoff, so a failed
+    /// manifest read delays the batch only briefly.
+    ///
+    /// Returns the end of following when the follower stops meanwhile, such as after a manifest
+    /// that records an unsupported application version restarts the standby.
+    async fn wait_for_checked_epoch(&self, epoch: u64) -> Option<FollowEnd> {
+        // A clone waits for the update, so the next read still sees it as unseen.
+        let mut source_updates = self.sources.clone();
+        let mut retry_delay = EPOCH_CHECK_RETRY_INITIAL;
+        let mut has_requested_check = false;
+        loop {
+            let newest_checked_epoch = source_updates.borrow_and_update().newest_checked_epoch;
+            if newest_checked_epoch.is_none_or(|checked| epoch <= checked) {
+                return None;
+            }
+            if !has_requested_check {
+                tracing::info!(
+                    epoch,
+                    "a newer writer epoch waits for a manifest that checks it"
+                );
+                self.epoch_check_requests.notify_one();
+                has_requested_check = true;
+            }
+            tokio::select! {
+                biased;
+                () = self.cancellation.cancelled() => return Some(FollowEnd::Stopped),
+                reason = self.write_fence.wait_stopped() => {
+                    return Some(end_after_fence_stop(reason));
+                }
+                changed = source_updates.changed() => {
+                    if changed.is_err() {
+                        return Some(FollowEnd::Stopped);
+                    }
+                }
+                () = tokio::time::sleep(retry_delay) => {
+                    self.epoch_check_requests.notify_one();
+                    retry_delay = retry_delay.saturating_mul(2).min(EPOCH_CHECK_RETRY_MAX);
+                }
+            }
+        }
     }
 
     /// Sleeps `backoff`, waking early for a newer source.

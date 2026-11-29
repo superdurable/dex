@@ -15,6 +15,7 @@
 #![deny(missing_docs)]
 
 mod attribute;
+mod attribute_lock_requirement;
 mod attribute_match;
 mod channel;
 mod client;
@@ -59,6 +60,10 @@ mod worker_pull;
 
 pub use attribute::{
     Attribute, AttributeIndex, AttributeLock, AttributeMap, AttributeMapInstance, AttributeMapLoad,
+};
+pub use attribute_lock_requirement::{
+    MissingAttributeLockAccess, MissingAttributeLockAccessKind, MissingAttributeLockError,
+    MissingAttributeLockInvocation,
 };
 pub use attribute_match::AttributeMatch;
 pub use channel::{Channel, ChannelGuard, ChannelMap, ChannelMapLoad, ChannelMessage};
@@ -107,7 +112,7 @@ pub use value::Value;
 pub use wait::{
     Condition, ConditionCombination, GracefulCompletionConditionUnsupportedError, Wait,
 };
-pub use wait_options::{WaitForAttributeOptions, WaitForStepCompletionOptions};
+pub use wait_options::{WaitForAttributeOptions, WaitForFlowOptions, WaitForStepCompletionOptions};
 pub use worker::Worker;
 pub use worker_options::{PullWorkerOptions, WorkerOptions};
 pub use worker_pull::PullSlotStreamState;

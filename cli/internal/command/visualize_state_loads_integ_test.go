@@ -145,7 +145,8 @@ func TestVisualizeApplicationLints(t *testing.T) {
 	source := stateLoadsFixture(t, "lints/workflow.go")
 	graph, err := flowviz.Analyze(context.Background(), source, flowviz.AnalyzeOptions{})
 	require.NoError(t, err)
-	require.Empty(t, diagnosticsWithoutMissingVisualizationMetadata(t, source, graph.Diagnostics))
+	// A Step writes draft-status without the lock that RPC RejectDraft registers.
+	require.Equal(t, []string{"lock_requirement_not_declared"}, sortedDiagnosticCodes(diagnosticsWithoutMissingVisualizationMetadata(t, source, graph.Diagnostics)))
 
 	graph, err = flowviz.Analyze(context.Background(), source, flowviz.AnalyzeOptions{Lint: flowviz.LintApplication})
 	require.NoError(t, err)
@@ -153,6 +154,7 @@ func TestVisualizeApplicationLints(t *testing.T) {
 	require.Equal(t, []string{
 		"action_state_not_rechecked",
 		"cross_flow_read_not_found_unhandled",
+		"lock_requirement_not_declared",
 		"start_flow_request_id_missing",
 	}, sortedDiagnosticCodes(diagnosticsWithoutMissingVisualizationMetadata(t, source, graph.Diagnostics)))
 
@@ -240,7 +242,7 @@ func TestVisualizeRecordsGoRPCLocksForDexWeb(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []flowviz.Diagnostic{
 		{Severity: "error", Code: "v2_view_rpc", Message: "Flow must define GetDexDisplay"},
-	}, graph.Diagnostics)
+	}, withoutLockNudge(graph.Diagnostics))
 
 	locks := make([]string, 0)
 	for _, edge := range graph.Edges {
@@ -263,7 +265,7 @@ func TestVisualizeReportsUnresolvedGoRPCLocksOnlyForDexWebRPCs(t *testing.T) {
 	graph, err := flowviz.Analyze(context.Background(), source, flowviz.AnalyzeOptions{})
 	require.NoError(t, err)
 	require.False(t, graph.Valid)
-	require.Equal(t, []string{"rpc_lock_unresolved"}, sortedDiagnosticCodes(graph.Diagnostics))
+	require.Equal(t, []string{"rpc_lock_unresolved"}, sortedDiagnosticCodes(withoutLockNudge(graph.Diagnostics)))
 	unresolved := diagnosticWithCode(t, graph, "rpc_lock_unresolved", "RPC AssignOwner")
 	require.Equal(t, "error", unresolved.Severity)
 	require.Contains(t, unresolved.Message, "(dex.LockAttribute(attribute) at workflow.go:")

@@ -14,6 +14,12 @@
 **Dex** is a lightweight durable execution platform for AI agents and workflows. Write normal code as a Flow of Steps, and Dex keeps it running through crashes, deploys, and long waits: every finished Step is saved, so an agent or a workflow picks up exactly where it left off.
 
 <p align="center">
+  <a href="https://youtube.com/shorts/b0IyH3H5DpE"><img width="560" alt="Video: why Dex is more lightweight than Temporal" src="https://img.youtube.com/vi/b0IyH3H5DpE/maxresdefault.jpg" /></a>
+  <br />
+  Watch <a href="https://youtube.com/shorts/b0IyH3H5DpE">why Dex is more lightweight than Temporal</a> in two minutes. Full walkthrough: <a href="https://youtu.be/fzl88JWt734">Dex vs Temporal, Ep. 1</a>. Code: <a href="https://github.com/superdurable/dex-vs-temporal-demo">dex-vs-temporal-demo</a>.
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/images/dex-system-dark.gif" />
     <img width="720" alt="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC. Dex Server invokes Steps and RPCs on the Worker and persists Flow instances and their execution. dexcli runs Dex locally and manages Flows; Dex Web inspects and acts on Flows." src=".github/images/dex-system-light.gif" />
@@ -37,7 +43,7 @@ Keep your framework (Claude Agent SDK, OpenAI Agents SDK, and more) and start wi
 
 Dex runs *any* long-running agent or workflow to completion:
 
-- **[No replay](https://docs.superdurable.io/intro/what-is-dex#how-this-differs-from-replay-based-durable-execution)**: Most durable execution engines recover a process by running your code again from the top, so your code must behave the same on every run. Dex saves each Step's result and continues from the next Step. Its structured model keeps the API small: fewer primitives, less code, and fewer bugs. Without replay, Dex:
+- **[No replay](https://docs.superdurable.io/intro/compared-to-temporal#the-main-difference-an-explicit-step-graph-not-replayed-code)**: Most durable execution engines recover a process by running your code again from the top, so your code must behave the same on every run. Dex saves each Step's result and continues from the next Step. Its structured model keeps the API small: fewer primitives, less code, and fewer bugs. Without replay, Dex:
   - eliminates non-determinism errors completely: a Step can read the clock, use random values, and call any library
   - supports long-running Flows without "continueAsNew". Dex can keep any history size and length as you want.
   - needs no "sticky cache" in worker memory: No need to worry memory pressure in production. 

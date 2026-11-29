@@ -24,9 +24,63 @@ const resourceEdgeKinds = new Map([
 const maximumHelperDepth = 6;
 const resourceMethodNames = new Set([...resourceEdgeKinds.keys(),"bufferedText","fork","forkWithRoundKey"]);
 const resourceClassNames = new Set(["Attribute","AttributeMap","Channel","ChannelMap","Join","Stream"]);
+const attributeOptionMethods = new Set(["syncToAttributeStore","hardDeleteOnNull","plaintext","writesRequireLock","writesRequireAttributeLock"]);
+const channelOptionMethods = new Set(["publishesRequireAttributeLock"]);
+const definitionOptionMethods = new Set([...attributeOptionMethods,...channelOptionMethods]);
+// A chained option counts only on the constructors that define it.
+const definitionOptionMethodsByConstructor = {Attribute:attributeOptionMethods,AttributeMap:attributeOptionMethods,Channel:channelOptionMethods,ChannelMap:channelOptionMethods};
 const contextTypeNames = new Set(["Context","AsyncContext"]);
 const reflectiveWriteNames = new Set(["Object.assign","Object.defineProperty","Object.defineProperties","Object.setPrototypeOf","Reflect.set","Reflect.defineProperty","Reflect.setPrototypeOf","Reflect.deleteProperty"]);
 const builtinClassNames = new Set(["Map","WeakMap","Set","WeakSet","Array","Date","RegExp","Error","Promise","URL"]);
+// Dex SDK exports that reach the Dex server, the network, or files; every other Dex export stays inside the Step.
+const dexExternalExports = new Set(["Client","Worker","PullWorker","openBlobCache","FileCredential","ApiKeyCredential","FilePayloadEncryptionKeyProvider"]);
+// Default-library interfaces, namespaces, and globals whose members do no I/O.
+const pureLibraryContainers = new Set([
+  "String","StringConstructor","Number","NumberConstructor","Boolean","BooleanConstructor","BigInt","BigIntConstructor",
+  "Symbol","SymbolConstructor","Array","ReadonlyArray","ArrayConstructor","Map","ReadonlyMap","MapConstructor",
+  "Set","ReadonlySet","SetConstructor","WeakMap","WeakMapConstructor","WeakSet","WeakSetConstructor",
+  "Object","ObjectConstructor","Math","JSON","Date","DateConstructor","RegExp","RegExpConstructor",
+  "RegExpMatchArray","RegExpExecArray","Promise","PromiseLike","PromiseConstructor","Intl",
+  "Iterator","IteratorObject","IterableIterator","ArrayIterator","MapIterator","SetIterator","StringIterator",
+  "RegExpStringIterator","Generator","ArrayBuffer","ArrayBufferConstructor","DataView","DataViewConstructor",
+  "URL","URLSearchParams","TextEncoder","TextDecoder",
+]);
+const pureLibraryContainerPattern = /^(?:\w*Error|(?:Big)?(?:Int|Uint|Float)\d+(?:Clamped)?Array)(?:Constructor)?$/;
+// Node exports that compute in memory; other Node modules, such as fs, http, and timers, do I/O or wait.
+const pureNodeExports = new Map([
+  ["crypto",new Set(["createHash","createHmac","randomUUID","timingSafeEqual"])],
+  ["path",new Set(["basename","dirname","extname","format","isAbsolute","join","normalize","parse","relative","sep"])],
+  ["util",new Set(["format","isDeepStrictEqual"])],
+]);
+const pureLibraryFunctions = new Set(["parseInt","parseFloat","isNaN","isFinite","encodeURI","encodeURIComponent","decodeURI","decodeURIComponent","structuredClone"]);
+// Marks a possible external call that may be pure, such as a package function or console output.
+const externalCallUncertain = "uncertain";
+// Packages whose calls do network, file, or process I/O; calls into other packages are uncertain.
+const knownInputOutputModules = new Set([
+  "fs","fs/promises","http","https","http2","net","tls","dgram","dns","child_process","worker_threads","timers","timers/promises",
+  "axios","node-fetch","undici","got","pg","mysql2","mongodb","ioredis","redis","@aws-sdk","@google-cloud","openai","@anthropic-ai/sdk",
+  "nodemailer","twilio","stripe","@slack/web-api","kafkajs","amqplib","ws",
+]);
+// Source files the locked-method check may type-check besides the Flow source; declarations elsewhere stay unresolved.
+const projectSourceExtensions = [".ts",".tsx",".mts",".cts"];
+const maximumProjectFiles = 200;
+const excludedProjectDirectories = new Set(["node_modules","venv",".venv","site-packages"]);
+// Library containers whose type arguments, not their methods, decide whether a value is data.
+const dataContainerTypeNames = new Set(["Array","ReadonlyArray","Map","ReadonlyMap","Set","ReadonlySet","Promise"]);
+const dataLibraryTypeNames = new Set(["Date","RegExp"]);
+const maximumDataTypeDepth = 12;
+
+// projectRootDirectory returns the nearest directory above sourcePath with a package.json or tsconfig.json, else the source directory.
+function projectRootDirectory(sourcePath) {
+  for (let directory = path.dirname(sourcePath); ; directory = path.dirname(directory)) {
+    if (fs.existsSync(path.join(directory,"package.json")) || fs.existsSync(path.join(directory,"tsconfig.json"))) return directory;
+    if (path.dirname(directory) === directory) return path.dirname(sourcePath);
+  }
+}
+
+function fallbackOperatorKinds(ts) {
+  return new Set([ts.SyntaxKind.QuestionQuestionToken,ts.SyntaxKind.BarBarToken,ts.SyntaxKind.AmpersandAmpersandToken]);
+}
 
 class TypeScriptAnalyzer {
   constructor(request) {
@@ -43,7 +97,8 @@ class TypeScriptAnalyzer {
       }
     }
     this.ts = require(compilerPath);
-    this.tree = this.ts.createSourceFile(this.path, this.source, this.ts.ScriptTarget.Latest, true);
+    this.compilerEntryPath = compilerPath;
+    this.tree =this.ts.createSourceFile(this.path, this.source, this.ts.ScriptTarget.Latest, true);
     this.graph = {schemaVersion:"2.0", valid:true, source:{language:"typescript",path:this.path}, flow:{name:""}, nodes:[], edges:[], diagnostics:[]};
     this.imports = new Map();
     this.factories = new Map();
@@ -69,6 +124,11 @@ class TypeScriptAnalyzer {
     this.rpcLockErrors = [];
     this.viewRPCs = [];
     this.inputTypes = new Map();
+    this.undrawnLockEdges = [];
+    this.lockedMethodCandidates = [];
+    this.methodExternalCalls = [];
+    this.exactHelperResults = new Map();
+    this.helpersInProgress = new Set();
   }
 
   analyze() {
@@ -108,10 +168,15 @@ class TypeScriptAnalyzer {
       const instance = this.stepInstances.get(stepName);
       this.currentFrame = {instance};
       this.analyzeStep(stepName,nodeID,instance.declaration);
-      if (this.scopesFlowResources) this.analyzeStepLocks(nodeID,instance.declaration);
+      // Single-Flow graphs do not draw Step locks; the locked-method check still needs them.
+      const lockEdges = this.stepLockEdges(nodeID,instance.declaration);
+      if (this.scopesFlowResources) this.graph.edges.push(...lockEdges);
+      else this.undrawnLockEdges.push(...lockEdges);
+      this.lockedMethodCandidates.push({nodeID,stepName,instance});
       this.currentFrame = {};
     }
     this.analyzeRPCs(flow);
+    this.recordMethodExternalCalls();
     this.analyzeTimeoutHandler(flow);
     this.analyzeTriggerBindings(this.method(flow,"getConnectorTriggerBindings"));
     if (this.scopesFlowResources) this.persistenceResourceIds = this.persistenceResources(flow);
@@ -248,8 +313,9 @@ class TypeScriptAnalyzer {
     expression = this.unwrap(expression);
     // syncToAttributeStore and hardDeleteOnNull return the Attribute they configure.
     // plaintext returns a copy with the same name, codec, and index.
+    // Lock requirement options also return a copy with the same name and codec.
     const configuredBy = [];
-    while (expression && this.ts.isCallExpression(expression) && this.ts.isPropertyAccessExpression(expression.expression) && ["syncToAttributeStore","hardDeleteOnNull","plaintext"].includes(expression.expression.name.text)) {
+    while (expression && this.ts.isCallExpression(expression) && this.ts.isPropertyAccessExpression(expression.expression) && definitionOptionMethods.has(expression.expression.name.text)) {
       configuredBy.push(expression);
       expression = this.unwrap(expression.expression.expression);
     }
@@ -257,6 +323,8 @@ class TypeScriptAnalyzer {
     const constructor = this.dexName(expression.expression);
     const kind = {Attribute:"attribute",AttributeMap:"attribute",Channel:"channel",ChannelMap:"channel",Join:"channel",Stream:"stream"}[constructor];
     if (!kind) return;
+    const optionMethods = definitionOptionMethodsByConstructor[constructor];
+    if (configuredBy.some(call => !optionMethods?.has(call.expression.name.text))) return;
     let resourceName = this.staticLiteral(expression.arguments?.[0]);
     const nodeID = `resource:${kind}:${name}`;
     if (typeof resourceName !== "string") {
@@ -506,12 +574,20 @@ class TypeScriptAnalyzer {
 
   waitConditions(waitID,call) {
     const conditions = [];
-    for (const [index,argument] of call.arguments.entries()) this.collectWaitCondition(waitID,argument,index,conditions);
+    const acceptsSubFlowSpread = ["allOf","anyOf"].includes(this.waitType(call));
+    for (const [index,argument] of call.arguments.entries()) this.collectWaitCondition(waitID,argument,index,conditions,acceptsSubFlowSpread);
     return conditions;
   }
 
   // Each argument is one condition at its index; ConditionCombination.of numbers its own arguments, as Go's Combo does.
-  collectWaitCondition(waitID,argument,index,conditions) {
+  collectWaitCondition(waitID,argument,index,conditions,acceptsSubFlowSpread = false) {
+    if (this.ts.isSpreadElement(argument)) {
+      // A spread SubFlow.run map is one SubFlow condition, as in the Python analyzer.
+      const subFlowRun = acceptsSubFlowSpread ? this.mappedSubFlowRun(argument.expression) : undefined;
+      if (subFlowRun) this.collectWaitCondition(waitID,subFlowRun,index,conditions);
+      else this.addUnknownWaitCondition(argument,index,conditions);
+      return;
+    }
     // Supported: the condition call written directly as the argument.
     const call = this.unwrap(argument);
     const callee = call && this.ts.isCallExpression(call) ? this.unwrap(call.expression) : undefined;
@@ -544,6 +620,106 @@ class TypeScriptAnalyzer {
     const {label,expression} = this.channelConditionLabel(resourceID,method,call.arguments);
     conditions.push({index,kind:"channel",label,resourceId:resourceID,...(expression ? {expression} : {}),span});
     this.graph.edges.push({kind:"wait_condition",from:resourceID,to:waitID,label,span,metadata:{conditionIndex:index}});
+  }
+
+  // Returns the SubFlow.run call of items.map(item => SubFlow.run(flow, item)) when flow is the same for every item.
+  // The analyzer has no type checker, so it accepts only one conservative shape and leaves the rest to dynamic_wait_condition.
+  mappedSubFlowRun(expression) {
+    const mapCall = this.stripTypeWrappers(expression);
+    if (!mapCall || !this.ts.isCallExpression(mapCall) || this.hasOptionalChain(mapCall) || mapCall.arguments.length !== 1) return undefined;
+    const mapCallee = this.stripTypeWrappers(mapCall.expression);
+    if (!this.ts.isPropertyAccessExpression(mapCallee) || mapCallee.name.text !== "map" || !this.isArrayParameter(mapCallee.expression)) return undefined;
+    const callback = this.stripTypeWrappers(mapCall.arguments[0]);
+    if (!callback || !(this.ts.isArrowFunction(callback) || this.ts.isFunctionExpression(callback))) return undefined;
+    // An async callback returns a Promise and a generator returns an iterator, not a condition.
+    if (callback.asteriskToken || callback.modifiers?.some(modifier => modifier.kind === this.ts.SyntaxKind.AsyncKeyword)) return undefined;
+    if (!callback.parameters.every(parameter => this.ts.isIdentifier(parameter.name) && !parameter.initializer && !parameter.dotDotDotToken)) return undefined;
+    const statements = this.handlerStatements(callback);
+    if (statements.length !== 1 || !this.ts.isReturnStatement(statements[0])) return undefined;
+    const run = this.stripTypeWrappers(statements[0].expression);
+    if (!run || !this.ts.isCallExpression(run) || this.hasOptionalChain(run)) return undefined;
+    const runCallee = this.stripTypeWrappers(run.expression);
+    if (!this.ts.isPropertyAccessExpression(runCallee) || this.dexName(runCallee.expression) !== "SubFlow" || runCallee.name.text !== "run") return undefined;
+    const target = run.arguments[0];
+    if (!target || this.ts.isSpreadElement(target) || this.hasOptionalChain(target) || !this.isFixedFlowReference(this.stripTypeWrappers(target),callback)) return undefined;
+    return run;
+  }
+
+  stripTypeWrappers(expression) {
+    while (expression && (this.ts.isParenthesizedExpression(expression) || this.ts.isAsExpression(expression) || this.ts.isSatisfiesExpression(expression) || this.ts.isNonNullExpression(expression) || this.ts.isTypeAssertionExpression(expression))) expression = expression.expression;
+    return expression;
+  }
+
+  // Parentheses end optional-chain propagation, so every link of the chain is checked.
+  hasOptionalChain(expression) {
+    for (let node = this.stripTypeWrappers(expression); node; node = this.stripTypeWrappers(node.expression)) {
+      if (!(this.ts.isPropertyAccessExpression(node) || this.ts.isElementAccessExpression(node) || this.ts.isCallExpression(node))) return false;
+      if (node.questionDotToken) return true;
+    }
+    return false;
+  }
+
+  // Supported: a never-reassigned parameter whose type annotation is an array, readonly array, or tuple type.
+  isArrayParameter(receiver) {
+    receiver = this.stripTypeWrappers(receiver);
+    if (!receiver || !this.ts.isIdentifier(receiver)) return false;
+    const declaration = this.localBindingDeclaration(receiver);
+    if (!declaration || !this.ts.isParameter(declaration) || !declaration.type || !this.ts.isIdentifier(declaration.name)) return false;
+    let type = declaration.type;
+    if (this.ts.isTypeOperatorNode(type) && type.operator === this.ts.SyntaxKind.ReadonlyKeyword) type = type.type;
+    if (!this.isArrayTypeNode(type) && !this.ts.isTupleTypeNode(type)) return false;
+    return this.staticBinding(declaration.parent,receiver.text) === declaration;
+  }
+
+  // Supported: an import, a module const of a Flow reference, or this.field in an arrow callback.
+  isFixedFlowReference(target,callback) {
+    if (this.ts.isIdentifier(target)) return this.isModuleFlowReference(target,new Set());
+    if (!this.ts.isPropertyAccessExpression(target) || !this.ts.isArrowFunction(callback)) return false;
+    const owner = this.selfReferenceClass(this.stripTypeWrappers(target.expression));
+    return !!owner && this.isReadonlyFlowField(owner,target.name.text);
+  }
+
+  isModuleFlowReference(identifier,seen) {
+    if (seen.has(identifier.text) || this.bindingScope(identifier) !== this.tree) return false;
+    seen.add(identifier.text);
+    const declaration = this.staticBinding(this.tree,identifier.text);
+    if (!declaration) return false;
+    if (this.ts.isImportSpecifier(declaration) || this.ts.isImportClause(declaration)) return !declaration.isTypeOnly;
+    const statement = declaration.parent?.parent;
+    if (!this.ts.isVariableDeclaration(declaration) || !statement || !this.ts.isVariableStatement(statement) || statement.parent !== this.tree) return false;
+    if (!(statement.declarationList.flags & this.ts.NodeFlags.Const) || !this.ts.isIdentifier(declaration.name)) return false;
+    return this.isFlowValueExpression(declaration.initializer,seen);
+  }
+
+  // Supported: new of a Flow class declared in this file or of an import, or a module Flow reference.
+  isFlowValueExpression(expression,seen) {
+    const value = this.stripTypeWrappers(expression);
+    if (!value) return false;
+    if (this.ts.isIdentifier(value)) return this.isModuleFlowReference(value,seen);
+    if (!this.ts.isNewExpression(value) || !this.ts.isIdentifier(value.expression)) return false;
+    const flowClass = this.classes.get(value.expression.text);
+    if (flowClass && this.bindingScope(value.expression) === this.tree) return !!this.method(flowClass,"getSteps");
+    const declaration = this.bindingScope(value.expression) === this.tree ? this.staticBinding(this.tree,value.expression.text) : undefined;
+    return !!declaration && (this.ts.isImportSpecifier(declaration) || this.ts.isImportClause(declaration));
+  }
+
+  // Supported: a readonly parameter property typed as a Flow class of this file, or a readonly field initialized to a Flow value.
+  isReadonlyFlowField(owner,name) {
+    if (this.hasDynamicFields || this.dynamicClasses.has(owner) || this.thisStores.get(owner)?.has(name)) return false;
+    const isReadonly = node => !!node.modifiers?.some(modifier => modifier.kind === this.ts.SyntaxKind.ReadonlyKeyword);
+    for (const member of owner.members) {
+      if (this.ts.isConstructorDeclaration(member)) {
+        const parameter = member.parameters.find(candidate => this.ts.isIdentifier(candidate.name) && candidate.name.text === name);
+        if (!parameter) continue;
+        const type = parameter.type;
+        const flowClass = type && this.ts.isTypeReferenceNode(type) && this.ts.isIdentifier(type.typeName) ? this.classes.get(type.typeName.text) : undefined;
+        return isReadonly(parameter) && !!flowClass && !!this.method(flowClass,"getSteps");
+      }
+      if (this.ts.isPropertyDeclaration(member) && member.name && this.propertyName(member.name) === name && !this.isStatic(member)) {
+        return isReadonly(member) && this.isFlowValueExpression(member.initializer,new Set());
+      }
+    }
+    return false;
   }
 
   addUnknownWaitCondition(node,index,conditions) {
@@ -1074,7 +1250,9 @@ class TypeScriptAnalyzer {
     return {kind:"object",fields};
   }
 
-  analyzeStepLocks(nodeID,declaration) {
+  // stepLockEdges returns the resource_lock edges of the Step's registration locks.
+  stepLockEdges(nodeID,declaration) {
+    const edges = [];
     const method = this.method(declaration,"getStepOptions");
     const phases = new Map([["waitForLockAttributes","wait_for"],["executeLockAttributes","execute"]]);
     this.walkStatements(this.handlerStatements(method),"",expression => {
@@ -1088,11 +1266,12 @@ class TypeScriptAnalyzer {
         for (const element of list.elements) {
           const lock = this.resolvedValue(element,this.currentFrame).node;
           const resourceID = this.lockedAttribute(lock);
-          if (resourceID) this.graph.edges.push({kind:"resource_lock",from:nodeID,to:resourceID,label:"lock",span:this.span(lock),metadata:{phase}});
+          if (resourceID) edges.push({kind:"resource_lock",from:nodeID,to:resourceID,label:"lock",span:this.span(lock),metadata:{phase}});
         }
       }
       return true;
     });
+    return edges;
   }
 
   lockedAttribute(expression) {
@@ -2777,8 +2956,672 @@ class TypeScriptAnalyzer {
     const attributes = this.graph.nodes.filter(node => node.kind === "attribute")
       .sort((left,right) => left.span.startLine - right.span.startLine || left.span.startColumn - right.span.startColumn)
       .map(node => this.attributeFact(node));
-    return {graph:this.graph,annotations:this.annotations,factories:this.uses,attributes,actions:this.actions,rpcLockErrors:this.rpcLockErrors,persistenceResourceIds:this.persistenceResourceIds,diagnosticResourceIds:this.diagnosticResourceIds,viewRPCs:this.viewRPCs,startInput:this.startInput};
+    return {graph:this.graph,annotations:this.annotations,factories:this.uses,attributes,actions:this.actions,rpcLockErrors:this.rpcLockErrors,persistenceResourceIds:this.persistenceResourceIds,diagnosticResourceIds:this.diagnosticResourceIds,viewRPCs:this.viewRPCs,startInput:this.startInput,methodExternalCalls:this.methodExternalCalls,undrawnLockEdges:this.undrawnLockEdges};
   }
+
+  // recordMethodExternalCalls marks each Step waitFor and execute that holds a lock an RPC takes, with a fail-closed allowlist.
+  // Other methods get no marker, which means unchecked; they cannot warn.
+  recordMethodExternalCalls() {
+    const rpcLockedResources = new Set(this.graph.edges.filter(edge => edge.kind === "resource_lock" && edge.metadata?.phase === "rpc").map(edge => edge.to));
+    const sharedPhases = new Set();
+    for (const edge of [...this.graph.edges,...this.undrawnLockEdges]) {
+      const phase = edge.metadata?.phase;
+      if (edge.kind === "resource_lock" && (phase === "execute" || phase === "wait_for") && rpcLockedResources.has(edge.to)) sharedPhases.add(`${edge.from} ${phase}`);
+    }
+    // Building the type checker costs more than the rest of the analysis, so build it only when a phase can warn.
+    if (!sharedPhases.size) return;
+    const problem = this.createTypeChecker();
+    for (const {nodeID,stepName,instance} of this.lockedMethodCandidates) {
+      this.currentFrame = {instance};
+      // Field reads resolve through the Step instance, so cached helper results hold for one Step only.
+      this.exactHelperResults = new Map();
+      for (const [phase,methodName] of [["wait_for","waitFor"],["execute","execute"]]) {
+        if (!sharedPhases.has(`${nodeID} ${phase}`)) continue;
+        const method = this.method(instance.declaration,methodName);
+        if (!method) {
+          if (phase === "execute") this.methodExternalCalls.push({nodeId:nodeID,phase,calls:[{callee:`execute of ${stepName}, which is not defined in this file`,certainty:externalCallUncertain}]});
+          continue;
+        }
+        let calls;
+        if (problem) calls = [{callee:`code dexcli could not type-check (${problem})`,span:this.span(method),certainty:externalCallUncertain}];
+        else if (!method.body) calls = [{callee:`${methodName}, which has no body in this file`,span:this.span(method),certainty:externalCallUncertain}];
+        else {
+          this.stepInputParameter = this.hasDataInputCodec(instance.declaration) ? method.parameters[1] : undefined;
+          calls = this.bodyExternalCalls([method.body],0,false).calls;
+          this.stepInputParameter = undefined;
+        }
+        this.methodExternalCalls.push({nodeId:nodeID,phase,calls});
+      }
+      this.currentFrame = {};
+    }
+  }
+
+  // createTypeChecker type-checks the source with the compiler's default library and the project's own
+  // relative imports; package imports, including the Dex SDK, stay unresolved.
+  // It returns undefined, or the reason the checker could not be built.
+  createTypeChecker() {
+    const ts = this.ts;
+    try {
+      const moduleResolution = ts.ModuleResolutionKind.Bundler ?? ts.ModuleResolutionKind.NodeJs;
+      const options = {target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,moduleResolution,types:[],noEmit:true,skipLibCheck:true,experimentalDecorators:true,strict:true};
+      const libraryDirectory = path.dirname(ts.getDefaultLibFilePath(options));
+      const sourcePath = path.resolve(this.path);
+      const projectRoot = projectRootDirectory(sourcePath);
+      const isLibraryFile = fileName => path.dirname(path.resolve(fileName)) === libraryDirectory && path.basename(fileName).startsWith("lib.");
+      // A file under a symbolic link or an installed-package directory stays unresolved, so its logical path is its real path.
+      const isProjectFile = fileName => {
+        const resolved = path.resolve(fileName);
+        if (!projectSourceExtensions.some(extension => resolved.endsWith(extension)) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) return false;
+        const relative = path.relative(projectRoot,resolved);
+        if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return false;
+        let current = projectRoot;
+        for (const component of relative.split(path.sep)) {
+          current = path.join(current,component);
+          if (excludedProjectDirectories.has(component) || fs.lstatSync(current).isSymbolicLink()) return false;
+        }
+        return true;
+      };
+      this.projectAnalyzers = new Map([[sourcePath,this]]);
+      const host = {
+        getSourceFile: (fileName,languageVersion) => {
+          if (path.resolve(fileName) === sourcePath) return this.tree;
+          if (isLibraryFile(fileName)) return fs.existsSync(fileName) ? ts.createSourceFile(fileName,fs.readFileSync(fileName,"utf8"),languageVersion) : undefined;
+          return isProjectFile(fileName) ? this.projectAnalyzer(path.resolve(fileName))?.tree : undefined;
+        },
+        getDefaultLibFileName: compilerOptions => path.join(libraryDirectory,ts.getDefaultLibFileName(compilerOptions)),
+        getDefaultLibLocation: () => libraryDirectory,
+        writeFile: () => {},
+        getCurrentDirectory: () => path.dirname(sourcePath),
+        getCanonicalFileName: fileName => fileName,
+        useCaseSensitiveFileNames: () => true,
+        getNewLine: () => "\n",
+        fileExists: fileName => path.resolve(fileName) === sourcePath || (isLibraryFile(fileName) && fs.existsSync(fileName)) || isProjectFile(fileName),
+        readFile: fileName => {
+          if (path.resolve(fileName) === sourcePath) return this.source;
+          return (isLibraryFile(fileName) || isProjectFile(fileName)) && fs.existsSync(fileName) ? fs.readFileSync(fileName,"utf8") : undefined;
+        },
+      };
+      this.program = ts.createProgram({rootNames:[sourcePath],options,host});
+      this.checker = this.program.getTypeChecker();
+      return undefined;
+    } catch (error) {
+      return error.message;
+    }
+  }
+
+  // hasDataInputCodec reports whether a Step decodes its input with a Dex SDK codec, such as jsonCodec(), which yields plain data.
+  // A custom codec may decode the input into an object with methods that do I/O.
+  hasDataInputCodec(declaration) {
+    const ts = this.ts;
+    // A base class, a getter, or a constructor may supply a codec dexcli cannot read.
+    if (declaration.heritageClauses?.some(clause => clause.token === ts.SyntaxKind.ExtendsKeyword)) return false;
+    if (/\binputCodec\b/.test(this.constructorOf(declaration)?.getText(this.tree) ?? "")) return false;
+    const members = declaration.members.filter(candidate => candidate.name && this.propertyName(candidate.name) === "inputCodec");
+    if (members.length === 0) return true;
+    if (members.length !== 1 || !ts.isPropertyDeclaration(members[0])) return false;
+    // Only an SDK codec without configuration, such as stringCodec or jsonCodec(), decodes plain data.
+    const codec = this.unwrap(members[0].initializer);
+    const isUnconfiguredCall = codec && ts.isCallExpression(codec) && codec.arguments.length === 0;
+    const codecName = codec && (isUnconfiguredCall ? this.dexName(codec.expression) : ts.isCallExpression(codec) ? undefined : this.dexName(codec));
+    return typeof codecName === "string" && codecName !== "*" && /Codec$/.test(codecName);
+  }
+
+  // projectAnalyzer returns the analyzer of another project file, which only parses it and indexes its names, or undefined.
+  projectAnalyzer(filePath) {
+    if (this.projectAnalyzers.has(filePath)) return this.projectAnalyzers.get(filePath);
+    // Past the bound, an import stays unresolved, so its calls keep the conservative classification.
+    if (this.projectAnalyzers.size > maximumProjectFiles) return undefined;
+    let analyzer;
+    try {
+      analyzer = new TypeScriptAnalyzer({path:filePath,source:fs.readFileSync(filePath,"utf8"),flowType:"",compilerEntryPath:this.compilerEntryPath});
+      for (const statement of analyzer.tree.statements) {
+        if (analyzer.ts.isImportDeclaration(statement)) analyzer.indexImport(statement);
+        if (analyzer.ts.isClassDeclaration(statement) && statement.name) analyzer.classes.set(statement.name.text,statement);
+        if (analyzer.ts.isFunctionDeclaration(statement) && statement.name && statement.body) analyzer.functions.set(statement.name.text,statement);
+        if (analyzer.ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) analyzer.indexValue(declaration.name,declaration.initializer);
+      }
+      analyzer.indexBindings();
+      analyzer.projectAnalyzers = this.projectAnalyzers;
+    } catch {
+      analyzer = undefined;
+    }
+    this.projectAnalyzers.set(filePath,analyzer);
+    return analyzer;
+  }
+
+  // projectFileExternalCall follows a function or constructor declared in another project file with that file's analyzer.
+  projectFileExternalCall(calleeText,declaration,depth) {
+    const ts = this.ts;
+    const external = {external:calleeText,isExact:true};
+    const sourceFile = declaration.getSourceFile();
+    const analyzer = this.projectAnalyzers?.get(path.resolve(sourceFile.fileName));
+    if (!analyzer || analyzer.tree !== sourceFile) return external;
+    analyzer.program = this.program;
+    analyzer.checker = this.checker;
+    if (ts.isClassDeclaration(declaration)) return analyzer.classConstructionExternalCall(calleeText,declaration,depth);
+    const implementation = analyzer.implementationOf(declaration);
+    if (!implementation) return external;
+    if (ts.isConstructorDeclaration(implementation)) return analyzer.classConstructionExternalCall(calleeText,implementation.parent,depth);
+    const isFunction = ts.isFunctionDeclaration(implementation) ||
+      ((ts.isArrowFunction(implementation) || ts.isFunctionExpression(implementation)) && ts.isVariableDeclaration(implementation.parent));
+    if (!isFunction || !implementation.body) return external;
+    return analyzer.helperExternalCall(calleeText,implementation,[implementation.body],depth);
+  }
+
+  // bodyExternalCalls returns the possible external calls in nodes, and whether the result is exact.
+  // When firstOnly is set it stops at the first call found.
+  bodyExternalCalls(nodes,depth,firstOnly) {
+    const scan = {calls:[],isExact:true};
+    const visit = node => {
+      // A helper scan keeps looking past uncertain calls, so a later definite call still gives the warning.
+      if (!node || (firstOnly && scan.calls.some(call => call.certainty !== externalCallUncertain)) || this.ts.isTypeNode(node)) return;
+      let found;
+      if (this.ts.isCallExpression(node) || this.ts.isNewExpression(node) || this.ts.isTaggedTemplateExpression(node)) found = this.classifyInvocation(node,depth);
+      else if (this.ts.isIdentifier(node) || this.ts.isPropertyAccessExpression(node)) found = this.classifyFunctionValue(node,depth);
+      if (found) {
+        scan.isExact = scan.isExact && found.isExact;
+        if (found.external) scan.calls.push({callee:found.external,span:this.span(node),...(found.isUncertain ? {certainty:externalCallUncertain} : {})});
+      }
+      if (this.ts.isCallExpression(node) || this.ts.isNewExpression(node)) scan.calls.push(...this.callbackArgumentExternalCalls(node));
+      this.ts.forEachChild(node,visit);
+    };
+    for (const node of nodes) visit(node);
+    return scan;
+  }
+
+  // classifyInvocation returns {external, isExact} for a call, new, or tagged template; external is the callee text or empty.
+  classifyInvocation(node,depth) {
+    const ts = this.ts;
+    const calleeExpression = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
+    const callee = this.unwrap(calleeExpression);
+    const calleeText = this.calleeText(node,calleeExpression);
+    const allowed = {external:"",isExact:true};
+    const external = {external:calleeText,isExact:true};
+    if (!callee || callee.kind === ts.SyntaxKind.ImportKeyword) return external;
+    if (ts.isCallExpression(node) && (ts.isArrowFunction(callee) || ts.isFunctionExpression(callee))) return allowed;
+    const dexExport = this.dexInvocationExport(callee);
+    if (dexExport) return dexExternalExports.has(dexExport) ? external : allowed;
+    if (ts.isElementAccessExpression(callee) && !this.memberCall(callee)?.method) return external;
+    let declaration;
+    try {
+      declaration = this.checker.getResolvedSignature(node)?.declaration;
+    } catch {
+      return external;
+    }
+    if (!declaration && ts.isNewExpression(node)) {
+      const constructed = this.sourceDeclarationOf(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
+      if (constructed && ts.isClassDeclaration(constructed)) {
+        if (constructed.getSourceFile() !== this.tree) return this.projectFileExternalCall(calleeText,constructed,depth);
+        return this.classConstructionExternalCall(calleeText,constructed,depth);
+      }
+    }
+    return this.classifyDeclaration(calleeText,declaration,callee,depth);
+  }
+
+  // callbackArgumentExternalCalls returns the callbacks a default-library call, such as map or then, receives
+  // that are not function literals, same-file functions, or pure built-ins; the library calls them.
+  callbackArgumentExternalCalls(node) {
+    const ts = this.ts;
+    if (!node.arguments?.length) return [];
+    let declaration;
+    try {
+      declaration = this.checker.getResolvedSignature(node)?.declaration;
+    } catch {
+      return [];
+    }
+    if (!declaration?.parameters || !this.program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return [];
+    const calls = [];
+    for (const [index,argument] of node.arguments.entries()) {
+      const parameter = declaration.parameters[index] || (declaration.parameters.at(-1)?.dotDotDotToken ? declaration.parameters.at(-1) : undefined);
+      if (!parameter?.type || !this.typeNodeHasFunction(parameter.type,parameter.getSourceFile())) continue;
+      if (this.isCheckedCallback(argument)) continue;
+      calls.push({callee:this.collapsedText(argument),span:this.span(argument),...(this.isUncertainCallee(argument,0) ? {certainty:externalCallUncertain} : {})});
+    }
+    return calls;
+  }
+
+  // isCheckedCallback reports whether a callback argument is checked elsewhere or does no I/O.
+  isCheckedCallback(argument) {
+    const ts = this.ts;
+    const value = this.unwrap(argument);
+    if (!value || ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return true;
+    if (value.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(value) && value.text === "undefined")) return true;
+    if (this.dexValueOrigin(value,0)) return true;
+    // A parameter may also accept a non-function, such as the key list of JSON.stringify; an unresolved import is any.
+    const type = this.checker.getTypeAtLocation(value);
+    if (!(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) && !type.getCallSignatures().length) return true;
+    if (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value)) return false;
+    const declaration = this.sourceDeclarationOf(ts.isPropertyAccessExpression(value) ? value.name : value);
+    if (!declaration) return false;
+    const sourceFile = declaration.getSourceFile();
+    if (this.program.isSourceFileDefaultLibrary(sourceFile)) {
+      if (ts.isFunctionDeclaration(declaration)) return pureLibraryFunctions.has(declaration.name?.text);
+      return ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name) && pureLibraryContainers.has(declaration.name.text);
+    }
+    if (sourceFile !== this.tree) return false;
+    // classifyFunctionValue follows same-file functions passed as values.
+    return ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration) ||
+      (ts.isVariableDeclaration(declaration) && !!declaration.initializer && (ts.isArrowFunction(this.unwrap(declaration.initializer)) || ts.isFunctionExpression(this.unwrap(declaration.initializer))));
+  }
+
+  typeNodeHasFunction(typeNode,sourceFile) {
+    const ts = this.ts;
+    if (ts.isFunctionTypeNode(typeNode) || ts.isConstructorTypeNode(typeNode)) return true;
+    if (ts.isParenthesizedTypeNode(typeNode)) return this.typeNodeHasFunction(typeNode.type,sourceFile);
+    if (ts.isUnionTypeNode(typeNode) || ts.isIntersectionTypeNode(typeNode)) return typeNode.types.some(part => this.typeNodeHasFunction(part,sourceFile));
+    return ts.isTypeReferenceNode(typeNode) && typeNode.typeName.getText(sourceFile) === "Function";
+  }
+
+  // classifyFunctionValue checks a function referenced as a value, such as a callback argument, which may run later.
+  classifyFunctionValue(node,depth) {
+    const ts = this.ts;
+    if (ts.isIdentifier(node) && ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return undefined;
+    if (node.parent && ts.isDeclaration(node.parent) && node.parent.name === node) return undefined;
+    let use = node;
+    while (this.isTransparentWrapper(use.parent)) use = use.parent;
+    const parent = use.parent;
+    if (!parent) return undefined;
+    if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === use) return undefined;
+    if (ts.isTaggedTemplateExpression(parent) && parent.tag === use) return undefined;
+    if ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === use) return undefined;
+    if (ts.isTypeOfExpression(parent)) return undefined;
+    const declaration = this.sourceDeclarationOf(ts.isPropertyAccessExpression(node) ? node.name : node);
+    if (!declaration) return undefined;
+    const isFunction = ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration) ||
+      (ts.isVariableDeclaration(declaration) && declaration.initializer && (ts.isArrowFunction(this.unwrap(declaration.initializer)) || ts.isFunctionExpression(this.unwrap(declaration.initializer))));
+    if (!isFunction) return undefined;
+    const calleeText = this.collapsedText(use);
+    const target = ts.isVariableDeclaration(declaration) ? this.unwrap(declaration.initializer) : declaration;
+    return this.classifyDeclaration(calleeText,target,node,depth);
+  }
+
+  // classifyDeclaration classifies a callee by its resolved declaration; no declaration is a dynamic or unresolved call.
+  classifyDeclaration(calleeText,declaration,callee,depth) {
+    const ts = this.ts;
+    const allowed = {external:"",isExact:true};
+    const external = {external:calleeText,isExact:true};
+    if (!declaration) return {...external,isUncertain:this.isUncertainCallee(callee,0)};
+    const sourceFile = declaration.getSourceFile();
+    if (this.program.isSourceFileDefaultLibrary(sourceFile)) {
+      if (this.isPureLibraryDeclaration(declaration)) return allowed;
+      return {...external,isUncertain:this.isLibraryContainerMember(declaration,"Console")};
+    }
+    if (sourceFile !== this.tree) {
+      const result = this.projectFileExternalCall(calleeText,declaration,depth);
+      return result.external === calleeText ? {...result,isUncertain:result.isUncertain || this.isUncertainCallee(callee,0)} : result;
+    }
+    declaration = this.implementationOf(declaration);
+    if (!declaration) return external;
+    if (ts.isConstructorDeclaration(declaration)) return this.classConstructionExternalCall(calleeText,declaration.parent,depth);
+    const isClassMember = ts.isMethodDeclaration(declaration) || ts.isGetAccessor(declaration) || ts.isSetAccessor(declaration) ||
+      ((ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration)) && ts.isPropertyDeclaration(declaration.parent));
+    if (isClassMember) {
+      const owner = ts.isPropertyDeclaration(declaration.parent) ? declaration.parent.parent : declaration.parent;
+      // Another object's method may be an injected implementation, so only calls on this or a proven same-file object are followed.
+      if (!ts.isClassDeclaration(owner) || !this.isProvenSameFileReceiver(callee)) return external;
+      return this.helperExternalCall(calleeText,declaration,[declaration.body],depth);
+    }
+    const isFunction = ts.isFunctionDeclaration(declaration) ||
+      ((ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration)) && ts.isVariableDeclaration(declaration.parent));
+    if (!isFunction || !declaration.body) return external;
+    return this.helperExternalCall(calleeText,declaration,[declaration.body],depth);
+  }
+
+  // implementationOf returns the declaration with a body for an overload signature, or undefined when there is none.
+  implementationOf(declaration) {
+    if (declaration.body) return declaration;
+    const sibling = declaration.symbol?.declarations?.find(candidate => candidate.kind === declaration.kind && candidate.body);
+    return sibling;
+  }
+
+  // isProvenSameFileReceiver reports whether a member callee runs on this, super, a class, or a same-file object the analyzer proves.
+  isProvenSameFileReceiver(callee) {
+    const ts = this.ts;
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+    const receiver = this.unwrap(callee.expression);
+    if (!receiver) return false;
+    if (receiver.kind === ts.SyntaxKind.ThisKeyword || receiver.kind === ts.SyntaxKind.SuperKeyword) return true;
+    const receiverDeclaration = ts.isIdentifier(receiver) ? this.sourceDeclarationOf(receiver) : undefined;
+    if (receiverDeclaration && ts.isClassDeclaration(receiverDeclaration)) return true;
+    const value = this.resolvedValue(receiver,this.currentFrame).node;
+    if (value?.kind === ts.SyntaxKind.ThisKeyword) return !!this.selfReferenceClass(value);
+    return !!value && ts.isNewExpression(value) && !!this.sourceDeclarationOf(this.unwrap(value.expression)) && ts.isClassDeclaration(this.sourceDeclarationOf(this.unwrap(value.expression)));
+  }
+
+  // classConstructionExternalCall checks the constructor, instance field initializers, and base class of a same-file class.
+  classConstructionExternalCall(calleeText,declaration,depth) {
+    const ts = this.ts;
+    const constructor = this.constructorOf(declaration);
+    const base = this.extendsClause(declaration);
+    if (!constructor && base) {
+      const baseDeclaration = this.sourceDeclarationOf(this.unwrap(base.expression));
+      // A base class from a package may construct without I/O.
+      if (!baseDeclaration || !ts.isClassDeclaration(baseDeclaration)) return {external:calleeText,isExact:true,isUncertain:true};
+    }
+    const nodes = declaration.members.filter(member => ts.isPropertyDeclaration(member) && !this.isStatic(member) && member.initializer).map(member => member.initializer);
+    if (constructor) nodes.push(constructor.body);
+    const result = this.helperExternalCall(calleeText,declaration,nodes,depth);
+    if (result.external || constructor || !base) return result;
+    const baseResult = this.classConstructionExternalCall(calleeText,this.sourceDeclarationOf(this.unwrap(base.expression)),depth + 1);
+    return {external:baseResult.external,isExact:result.isExact && baseResult.isExact,isUncertain:baseResult.isUncertain};
+  }
+
+  // helperExternalCall follows a same-file helper and reports its first possible external call, as "helper (calls inner)".
+  helperExternalCall(calleeText,key,nodes,depth) {
+    let inner;
+    let isExact = true;
+    if (this.exactHelperResults.has(key)) inner = this.exactHelperResults.get(key);
+    else if (this.helpersInProgress.has(key)) return {external:"",isExact:false};
+    else if (depth + 1 > maximumHelperDepth) return {external:`${calleeText} (calls a helper chain deeper than dexcli follows)`,isExact:false,isUncertain:true};
+    else {
+      this.helpersInProgress.add(key);
+      const scan = this.bodyExternalCalls(nodes,depth + 1,true);
+      this.helpersInProgress.delete(key);
+      inner = scan.calls.find(call => call.certainty !== externalCallUncertain) || scan.calls[0];
+      isExact = scan.isExact;
+      if (isExact) this.exactHelperResults.set(key,inner);
+    }
+    if (!inner) return {external:"",isExact};
+    return {external:`${calleeText} (calls ${inner.callee})`,isExact,isUncertain:inner.certainty === externalCallUncertain};
+  }
+
+  // dexInvocationExport returns the Dex SDK export or pure Node export a callee calls or calls a method of, or undefined.
+  dexInvocationExport(callee) {
+    const ts = this.ts;
+    const named = this.allowedRootName(callee);
+    if (named) return named;
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return undefined;
+    const receiver = this.unwrap(callee.expression);
+    if (this.accessedResource(receiver) || this.resourceFor(receiver)) return "resource";
+    if (this.isDexContextValue(receiver)) return "Context";
+    return this.dexValueOrigin(receiver,0);
+  }
+
+  // dexValueOrigin returns the Dex SDK or pure Node export a value comes from, such as Attribute or Context, or undefined.
+  // A property, element, or method result of such a value comes from it too.
+  dexValueOrigin(expression,depth) {
+    const ts = this.ts;
+    const value = this.unwrap(expression);
+    if (!value || depth > 2 * maximumHelperDepth) return undefined;
+    const named = this.allowedRootName(value);
+    if (named) return named;
+    if (ts.isIdentifier(value)) {
+      const declaration = this.sourceDeclarationOf(value);
+      return declaration ? this.declarationDexOrigin(declaration,depth + 1) : undefined;
+    }
+    if (ts.isPropertyAccessExpression(value)) {
+      const symbol = this.checker.getSymbolAtLocation(value.name);
+      if (!symbol) return this.dexValueOrigin(value.expression,depth + 1);
+      const declaration = symbol.valueDeclaration;
+      return declaration && declaration.getSourceFile() === this.tree ? this.declarationDexOrigin(declaration,depth + 1) : undefined;
+    }
+    if (ts.isElementAccessExpression(value)) return this.dexValueOrigin(value.expression,depth + 1);
+    if (ts.isBinaryExpression(value) && fallbackOperatorKinds(ts).has(value.operatorToken.kind)) return this.alternativesDexOrigin([value.left,value.right],depth + 1);
+    if (ts.isConditionalExpression(value)) return this.alternativesDexOrigin([value.whenTrue,value.whenFalse],depth + 1);
+    if (ts.isNewExpression(value)) return this.allowedRootName(this.unwrap(value.expression));
+    if (ts.isCallExpression(value)) {
+      const callee = this.unwrap(value.expression);
+      if (!callee) return undefined;
+      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) return this.allowedRootName(callee) || this.dexValueOrigin(callee.expression,depth + 1);
+      return this.allowedRootName(callee);
+    }
+    return undefined;
+  }
+
+  // alternativesDexOrigin returns the origin of a fallback, such as attribute.get(context) ?? empty, when every branch is a Dex value or literal data.
+  // A branch that reaches a Dex client or Worker decides the origin, so its calls stay external.
+  alternativesDexOrigin(alternatives,depth) {
+    let origin;
+    for (const alternative of alternatives) {
+      const alternativeOrigin = this.dexValueOrigin(alternative,depth);
+      if (alternativeOrigin && dexExternalExports.has(alternativeOrigin)) return alternativeOrigin;
+      if (alternativeOrigin) origin = origin || alternativeOrigin;
+      else if (!this.isLiteralDataValue(alternative,depth)) return undefined;
+    }
+    return origin;
+  }
+
+  // isLiteralDataValue reports whether a value is a literal written inline, or a provably data const; neither holds a service.
+  isLiteralDataValue(expression,depth) {
+    const ts = this.ts;
+    const value = this.unwrap(expression);
+    if (!value || depth > 2 * maximumHelperDepth) return false;
+    if (ts.isStringLiteral(value) || ts.isNumericLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value) || ts.isBigIntLiteral(value)) return true;
+    if ([ts.SyntaxKind.TrueKeyword,ts.SyntaxKind.FalseKeyword,ts.SyntaxKind.NullKeyword].includes(value.kind)) return true;
+    if (ts.isIdentifier(value) && value.text === "undefined") return true;
+    if (ts.isPrefixUnaryExpression(value) && [ts.SyntaxKind.MinusToken,ts.SyntaxKind.PlusToken].includes(value.operator)) return ts.isNumericLiteral(value.operand) || ts.isBigIntLiteral(value.operand);
+    if (ts.isTemplateExpression(value)) return value.templateSpans.every(span => this.isLiteralDataValue(span.expression,depth + 1));
+    if (ts.isArrayLiteralExpression(value)) return value.elements.every(element => this.isLiteralDataValue(ts.isSpreadElement(element) ? element.expression : element,depth + 1));
+    if (ts.isObjectLiteralExpression(value)) {
+      return value.properties.every(property => ts.isPropertyAssignment(property) ? !ts.isComputedPropertyName(property.name) && this.isLiteralDataValue(property.initializer,depth + 1) :
+        ts.isShorthandPropertyAssignment(property) ? this.isLiteralDataValue(property.name,depth + 1) :
+        ts.isSpreadAssignment(property) && this.isLiteralDataValue(property.expression,depth + 1));
+    }
+    return ts.isIdentifier(value) && this.isProvablyDataConst(value,depth + 1);
+  }
+
+  // isProvablyDataConst reports whether a name is a same-file const with a literal initializer and a data type.
+  // A typed binding of another origin, such as a narrow interface holding a service, never counts.
+  isProvablyDataConst(identifier,depth) {
+    const ts = this.ts;
+    const declaration = this.sourceDeclarationOf(identifier);
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer || declaration.getSourceFile() !== this.tree) return false;
+    if (!ts.isVariableDeclarationList(declaration.parent) || (declaration.parent.flags & ts.NodeFlags.Const) === 0) return false;
+    if (!this.isLiteralDataValue(declaration.initializer,depth + 1)) return false;
+    try {
+      // The use site keeps control-flow narrowing, such as "send" in value.
+      return this.isDataType(this.checker.getTypeAtLocation(declaration.name),new Set(),0) &&
+        this.isDataType(this.checker.getTypeAtLocation(identifier),new Set(),0);
+    } catch {
+      return false;
+    }
+  }
+
+  // isDataType reports whether a checked type contains no function, any, unknown, or unresolved part.
+  isDataType(type,visited,depth) {
+    const ts = this.ts;
+    if (visited.has(type)) return true;
+    if (depth > maximumDataTypeDepth) return false;
+    visited.add(type);
+    const flags = type.flags;
+    if (flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive | ts.TypeFlags.Never)) return false;
+    if (type.isUnionOrIntersection()) return type.types.every(part => this.isDataType(part,visited,depth + 1));
+    if (!(flags & ts.TypeFlags.Object)) return !!(flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.EnumLike | ts.TypeFlags.ESSymbolLike | ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void));
+    if (type.getCallSignatures().length || type.getConstructSignatures().length) return false;
+    const libraryName = type.symbol?.declarations?.some(declaration => this.program.isSourceFileDefaultLibrary(declaration.getSourceFile())) ? type.symbol.name : undefined;
+    if (this.checker.isTupleType(type) || (libraryName && dataContainerTypeNames.has(libraryName))) {
+      return this.checker.getTypeArguments(type).every(argument => this.isDataType(argument,visited,depth + 1));
+    }
+    if (libraryName && dataLibraryTypeNames.has(libraryName)) return true;
+    const location = this.tree;
+    // A getter runs code when read.
+    return this.checker.getPropertiesOfType(type).every(property => !(property.flags & ts.SymbolFlags.GetAccessor) && this.isDataType(this.checker.getTypeOfSymbolAtLocation(property,location),visited,depth + 1)) &&
+      this.checker.getIndexInfosOfType(type).every(info => this.isDataType(info.type,visited,depth + 1));
+  }
+
+  // allowedRootName returns the Dex SDK export or pure Node export a name refers to, or undefined.
+  allowedRootName(expression) {
+    return expression ? this.dexName(expression) || this.pureNodeExport(expression) : undefined;
+  }
+
+  // pureNodeExport returns module.export for an allowlisted Node export, or Buffer for the unbound Buffer global.
+  pureNodeExport(expression) {
+    const ts = this.ts;
+    if (ts.isPropertyAccessExpression(expression)) {
+      const namespace = this.unwrap(expression.expression);
+      const imported = namespace && ts.isIdentifier(namespace) ? this.nodeImportOf(namespace) : undefined;
+      return imported && !imported.exportName && pureNodeExports.get(imported.moduleName)?.has(expression.name.text) ? `${imported.moduleName}.${expression.name.text}` : undefined;
+    }
+    if (!ts.isIdentifier(expression)) return undefined;
+    if (expression.text === "Buffer" && !this.checker.getSymbolAtLocation(expression)) return "Buffer";
+    const imported = this.nodeImportOf(expression);
+    return imported?.exportName && pureNodeExports.get(imported.moduleName)?.has(imported.exportName) ? `${imported.moduleName}.${imported.exportName}` : undefined;
+  }
+
+  // nodeImportOf returns the module and export name an identifier imports, or undefined; a namespace or default import has no export name.
+  nodeImportOf(identifier) {
+    const ts = this.ts;
+    const declaration = this.checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+    let statement = declaration;
+    while (statement && !ts.isImportDeclaration(statement)) statement = statement.parent;
+    if (!statement || statement.importClause?.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) return undefined;
+    const moduleName = statement.moduleSpecifier.text.replace(/^node:/,"");
+    if (ts.isImportSpecifier(declaration)) return {moduleName,exportName:(declaration.propertyName || declaration.name).text};
+    return ts.isNamespaceImport(declaration) || ts.isImportClause(declaration) ? {moduleName} : undefined;
+  }
+
+  declarationDexOrigin(declaration,depth) {
+    const ts = this.ts;
+    // The Step input is decoded data, so it holds no service.
+    if (declaration === this.stepInputParameter) return "StepInput";
+    if (ts.isBindingElement(declaration)) {
+      let root = declaration.parent;
+      while (root && (ts.isObjectBindingPattern(root) || ts.isArrayBindingPattern(root) || ts.isBindingElement(root))) root = root.parent;
+      return root ? this.declarationDexOrigin(root,depth + 1) : undefined;
+    }
+    if (!ts.isParameter(declaration) && !ts.isVariableDeclaration(declaration) && !ts.isPropertyDeclaration(declaration) && !ts.isPropertySignature(declaration)) return undefined;
+    if (declaration.type) return this.typeNodeDexOrigin(declaration.type,new Set());
+    if (declaration.initializer) return this.dexValueOrigin(declaration.initializer,depth + 1);
+    // An untyped callback parameter, such as the item of results.map(...), comes from the call's receiver.
+    const callback = declaration.parent;
+    if (ts.isParameter(declaration) && callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && ts.isCallExpression(callback.parent) && callback.parent.arguments.includes(callback)) {
+      const callee = this.unwrap(callback.parent.expression);
+      if (callee && (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))) return this.dexValueOrigin(callee.expression,depth + 1);
+    }
+    return undefined;
+  }
+
+  typeNodeDexOrigin(typeNode,seen) {
+    const ts = this.ts;
+    if (!typeNode || seen.has(typeNode)) return undefined;
+    seen.add(typeNode);
+    if (ts.isParenthesizedTypeNode(typeNode) || ts.isTypeOperatorNode(typeNode)) return this.typeNodeDexOrigin(typeNode.type,seen);
+    if (ts.isArrayTypeNode(typeNode)) return this.typeNodeDexOrigin(typeNode.elementType,seen);
+    if (ts.isUnionTypeNode(typeNode) || ts.isIntersectionTypeNode(typeNode)) {
+      for (const part of typeNode.types) {
+        const origin = this.typeNodeDexOrigin(part,seen);
+        if (origin) return origin;
+      }
+      return undefined;
+    }
+    if (!ts.isTypeReferenceNode(typeNode)) return undefined;
+    const name = typeNode.typeName;
+    if (ts.isQualifiedName(name)) return this.imports.get(name.left.getText(this.tree)) === "*" ? name.right.text : undefined;
+    const imported = this.imports.get(name.text);
+    if (imported) return imported;
+    const alias = this.inputTypes.get(name.text);
+    return alias && ts.isTypeAliasDeclaration(alias) ? this.typeNodeDexOrigin(alias.type,seen) : undefined;
+  }
+
+  // sourceDeclarationOf returns the value declaration a name resolves to, through import aliases, or undefined.
+  sourceDeclarationOf(node) {
+    if (!node) return undefined;
+    let symbol;
+    try {
+      symbol = this.checker.getSymbolAtLocation(node);
+      if (symbol && symbol.flags & this.ts.SymbolFlags.Alias) symbol = this.checker.getAliasedSymbol(symbol);
+    } catch {
+      return undefined;
+    }
+    return symbol?.valueDeclaration || symbol?.declarations?.[0];
+  }
+
+  // isUncertainCallee reports whether a callee comes from a package or unfollowed import that may be pure.
+  // A callee on this, a parameter, or a value of unknown origin counts as definite, such as an injected service.
+  // isReceiver marks an object whose method is called; it may come from an imported factory call.
+  // A method on a fallback of literals, provably data consts, Dex data, or uncertain imports is uncertain.
+  isUncertainCallee(callee,depth,isReceiver = false,isConstBinding = true) {
+    const ts = this.ts;
+    let root = this.unwrap(callee);
+    // Calling a call result or an indexed value is a dynamic call through a function value, which is definite.
+    // obj["name"] with a string literal key is a member access like obj.name; only a computed key is dynamic.
+    const isLiteralMember = !!root && ts.isElementAccessExpression(root) && ts.isStringLiteralLike(root.argumentExpression);
+    if (!root || (!isReceiver && (ts.isCallExpression(root) || (ts.isElementAccessExpression(root) && !isLiteralMember)))) return false;
+    const isMemberCall = ts.isPropertyAccessExpression(root) || isLiteralMember;
+    while (root && (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root) || ts.isCallExpression(root))) root = this.unwrap(root.expression);
+    if (root && isConstBinding && (isReceiver || isMemberCall) && this.isLocalValueExpression(root)) return this.isLocalDataOrigin(root,depth + 1);
+    if (!root || !ts.isIdentifier(root) || depth > maximumHelperDepth) return false;
+    let symbol;
+    try {
+      symbol = this.checker.getSymbolAtLocation(root);
+    } catch {
+      return false;
+    }
+    const declaration = symbol?.declarations?.[0];
+    if (!declaration) return false;
+    let importDeclaration = declaration;
+    while (importDeclaration && !ts.isImportDeclaration(importDeclaration) && !ts.isSourceFile(importDeclaration)) importDeclaration = importDeclaration.parent;
+    if (importDeclaration && ts.isImportDeclaration(importDeclaration) && ts.isStringLiteral(importDeclaration.moduleSpecifier)) {
+      const moduleName = importDeclaration.moduleSpecifier.text.replace(/^node:/,"");
+      if (moduleName.startsWith(".")) return true;
+      return ![...knownInputOutputModules].some(known => moduleName === known || moduleName.startsWith(`${known}/`));
+    }
+    if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
+      return this.isUncertainCallee(declaration.initializer,depth + 1,isReceiver || isMemberCall,isConstBinding && this.isConstVariable(declaration));
+    }
+    return false;
+  }
+
+  isConstVariable(declaration) {
+    const ts = this.ts;
+    return ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
+  }
+
+  // isLocalValueExpression reports whether a receiver root is a fallback, which isLocalDataOrigin traces.
+  isLocalValueExpression(value) {
+    const ts = this.ts;
+    return ts.isConditionalExpression(value) || (ts.isBinaryExpression(value) && fallbackOperatorKinds(ts).has(value.operatorToken.kind));
+  }
+
+  // isLocalDataOrigin reports whether every branch is an inline literal, a provably data const, Dex data, or uncertain import.
+  isLocalDataOrigin(expression,depth) {
+    const ts = this.ts;
+    const value = this.unwrap(expression);
+    if (!value || depth > maximumHelperDepth) return false;
+    if (this.isLiteralDataValue(value,0)) return true;
+    const origin = this.dexValueOrigin(value,0);
+    if (origin) return !dexExternalExports.has(origin);
+    if (ts.isBinaryExpression(value) && fallbackOperatorKinds(ts).has(value.operatorToken.kind)) return [value.left,value.right].every(part => this.isLocalDataOrigin(part,depth + 1));
+    if (ts.isConditionalExpression(value)) return [value.whenTrue,value.whenFalse].every(part => this.isLocalDataOrigin(part,depth + 1));
+    if (ts.isIdentifier(value)) {
+      const declaration = this.sourceDeclarationOf(value);
+      if (declaration && ts.isVariableDeclaration(declaration) && declaration.getSourceFile() === this.tree) {
+        // Only a const fallback is traced; other bindings, such as an empty registry, may be filled later.
+        const initializer = declaration.initializer && this.unwrap(declaration.initializer);
+        return this.isConstVariable(declaration) && !!initializer && this.isLocalValueExpression(initializer) && this.isLocalDataOrigin(initializer,depth + 1);
+      }
+    }
+    return this.isUncertainCallee(value,depth + 1,true);
+  }
+
+  // isLibraryContainerMember reports whether a default-library declaration is a member of the named interface or namespace.
+  isLibraryContainerMember(declaration,containerName) {
+    for (let current = declaration.parent; current && !this.ts.isSourceFile(current); current = current.parent) {
+      if ((this.ts.isInterfaceDeclaration(current) || this.ts.isModuleDeclaration(current)) && current.name?.text === containerName) return true;
+    }
+    return false;
+  }
+
+  // isPureLibraryDeclaration reports whether a default-library declaration belongs to an allowlisted container or function.
+  isPureLibraryDeclaration(declaration) {
+    const ts = this.ts;
+    if (ts.isFunctionDeclaration(declaration) && ts.isSourceFile(declaration.parent)) return pureLibraryFunctions.has(declaration.name?.text);
+    for (let current = declaration.parent; current && !ts.isSourceFile(current); current = current.parent) {
+      let name;
+      if (ts.isInterfaceDeclaration(current) || ts.isClassDeclaration(current) || ts.isModuleDeclaration(current)) name = current.name?.text;
+      else if (ts.isTypeLiteralNode(current) && ts.isVariableDeclaration(current.parent)) name = current.parent.name.getText(current.getSourceFile());
+      // Members of an allowlisted namespace, such as Intl.NumberFormat, are allowed too.
+      if (name !== undefined && (pureLibraryContainers.has(name) || pureLibraryContainerPattern.test(name))) return true;
+    }
+    return false;
+  }
+
+  calleeText(node,calleeExpression) {
+    const text = this.collapsedText(calleeExpression);
+    return this.ts.isNewExpression(node) ? `new ${text}` : text;
+  }
+
+  collapsedText(node) { return node.getText(this.tree).replace(/\s+/g," ").replace(/ ?(\??\.) ?/g,"$1"); }
 
   attributeFact(node) {
     const declaration = this.attributeDeclarations.get(node.id);

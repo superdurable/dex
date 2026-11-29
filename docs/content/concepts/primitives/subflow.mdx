@@ -19,6 +19,11 @@ SubFlow has two main uses:
 2. Fan out work. One Flow run has limited throughput. Fan work out to
    SubFlows to run it in parallel.
 
+Parallel Steps inside one Flow are the first choice for work that shares one
+lifecycle. Use a SubFlow when the child needs its own lifecycle, history, or
+retries, or when one fan-out is very large. Define the child's input, output,
+cancellation, and failure handling.
+
 ## Guarantees
 
 A child keeps running when its parent Flow closes. Stop it yourself, or set a
@@ -29,6 +34,10 @@ and the condition index. So a retried or repeated start finds the same child
 instead of starting a second one. By default, the parent keeps waiting
 for a running child, uses the result of a completed child, and restarts a child
 that ended abnormally.
+
+A child job that needs its own business identity, such as a number people
+look it up or stop it by, is a top-level Flow that a parent Step starts
+through a Client. See [Child Flows with their own identity](/concepts/flow#child-flows).
 
 A Step type that starts SubFlows must not contain a dash, and a later run of
 the same parent Flow ID can reuse the earlier run's children; see

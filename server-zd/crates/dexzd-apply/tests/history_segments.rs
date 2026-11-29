@@ -274,6 +274,7 @@ impl Harness {
             target_run_attempt: 0,
             target_run_seq: 0,
             should_restore_running_as_pending: false,
+            should_reject_publication_during_pending_close: false,
             request: Some(ResetFlowRequest {
                 flow_id: self.flow_id.clone(),
                 reset_type: FlowResetType::HistoryEventTime as i32,
@@ -451,6 +452,8 @@ fn settings(segment_target_bytes: u64) -> RunSettings {
         request_dedup_capacity: 1000,
         max_run_state_bytes: 1 << 30,
         max_active_step_executions: 10_000,
+        max_channel_messages: 0,
+        enforce_active_step_limit: false,
         max_child_flow_result_bytes: 16 << 20,
         history_segment_target_bytes: segment_target_bytes,
         delete_expired_history_objects: false,

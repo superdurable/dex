@@ -349,7 +349,7 @@ for (const source of dexSkillSources) {
 
 const dexSkillsText = htmlText(dexSkills);
 assert.match(dexSkillsText, /\$dex-app-builder Design and build an event-registration application\./);
-assert.match(dexSkillsText, /\$dex-sdk Diagnose why this Flow retries after the payment Step completes\./);
+assert.match(dexSkillsText, /\$dex-app-builder Diagnose why this Flow retries after the payment Step completes\./);
 assert.match(dexSkillsText, /\$dex-connector-contributor Add <XYZ> to Dex official connector library/);
 assert.match(dexSkillsText, /\/superdurable-dex:dex-connector-contributor Add <XYZ>/);
 assert.doesNotMatch(dexSkillsText, /Add this Trigger to the official Slack Connector/);
@@ -374,11 +374,13 @@ assert.match(dexSkills, /dex-developer-skill\/dex-app-builder/);
 assert.match(dexSkills, /dex-developer-skill\/dex-sdk/);
 assert.match(dexSkills, /dex-developer-skill\/dex-connector-contributor/);
 assert.match(dexAppBuilder, /primary skill/i);
-assert.match(dexAppBuilder, /Choose the application surface/);
+assert.match(dexAppBuilder, /Your UI and Connectors are optional/);
 assert.match(dexAppBuilder, /call external providers only from <code>Execute<\/code>/);
-assert.match(dexSdk, /Version and source authority/);
-assert.match(dexSdk, /Python, Go, Java, TypeScript, and Rust/);
-assert.match(dexSdk, /the skill only reads by default/);
+// Dex SDK merged into Dex App Builder; its page explains the transition.
+assert.match(dexAppBuilder, /Version and source authority/);
+assert.match(dexAppBuilder, /Python, Go, Java, TypeScript, and Rust/);
+assert.match(dexAppBuilder, /the skill only reads by default/);
+assert.match(dexSdk, /now part of/);
 assert.match(dexConnectorContributor, /Repository and fork workflow/);
 assert.match(dexConnectorContributor, /Update <code>connector.yaml<\/code> before writing provider code/);
 assert.match(dexConnectorContributor, /not ready for production until the Connector is released/);
@@ -390,9 +392,10 @@ assert.match(zhDexSkills, /开始实现前/);
 assert.match(zhDexAppBuilder, /写入 repository 或项目目录/);
 assert.ok(zhDexSkills.indexOf('dex-app-builder') < zhDexSkills.indexOf('dex-sdk'));
 assert.match(zhDexAppBuilder, /主要 Skill/);
-assert.match(zhDexAppBuilder, /选择应用界面/);
-assert.match(zhDexSdk, /版本与来源/);
-assert.match(zhDexSdk, /Skill 默认只读/);
+assert.match(zhDexAppBuilder, /UI 和 Connector 都是可选的/);
+assert.match(zhDexAppBuilder, /版本与来源/);
+assert.match(zhDexAppBuilder, /Skill 默认只读/);
+assert.match(zhDexSdk, /Dex App Builder 的一部分/);
 assert.match(zhDexConnectorContributor, /Repository 与 Fork 工作流/);
 assert.match(zhDexConnectorContributor, /在 Connector 以确切版本\s*发布之前，应用不能进入生产/);
 assert.match(zhDexConnectorContributor, /必须有 Go 实现/);
@@ -699,6 +702,32 @@ for (const localeRoot of ['', 'zh-Hans/']) {
 assert.deepEqual([...indexedMarkdown].sort(), [...indexableMarkdownUrls].sort(),
   'llms.txt indexes must cover every indexable docs page exactly once and omit archived versions');
 assert.ok(sitemapUrls.every(href => !new URL(href).pathname.endsWith('.md')), 'Markdown twins must stay outside sitemaps');
+// Published Markdown of a moved page still answers, and names the successor's file for the same language.
+for (const localeRoot of ['', 'zh-Hans/']) {
+  for (const language of [undefined, ...sdkOrder]) {
+    const suffix = language ? `.${language}.md` : '.md';
+    const oldPath = `${localeRoot}intro/compared-to-durable-execution${suffix}`;
+    const successor = `${siteOrigin}/${localeRoot}intro/${language ? 'compared-to-temporal/programming-model' : 'compared-to-temporal'}${suffix}`;
+    const text = await readFile(join(root, oldPath), 'utf8');
+    assert.ok(text.includes(`](${successor})`), `${oldPath} must link ${successor}`);
+    assert.ok(outputFilePaths.has(new URL(successor).pathname.slice(1)), `${oldPath} links missing ${successor}`);
+    assert.equal(indexedMarkdown.has(`${siteOrigin}/${oldPath}`), false, `llms.txt must not list ${oldPath}`);
+  }
+}
+// Each section that moved off the old Dex vs. Temporal page lands on a page and anchor that exist.
+{
+  const movedSource = await readFile(join(docsRoot, 'src/clientModules/movedSectionAnchors.ts'), 'utf8');
+  const movedTargets = [...movedSource.matchAll(/'([\w-]+)':\s*\{\s*page: '([\w/-]+)'(?:,\s*anchor: '([\w-]+)')?,?\s*\}/g)];
+  assert.ok(movedTargets.length >= 3, 'movedSectionAnchors.ts must list the moved sections');
+  for (const localeRoot of ['', 'zh-Hans/']) {
+    const overview = await readFile(join(root, localeRoot, 'intro', 'compared-to-temporal', 'index.html'), 'utf8');
+    for (const [, oldId, page, anchor] of movedTargets) {
+      assert.doesNotMatch(overview, new RegExp(`id="${oldId}"`), `${localeRoot}intro/compared-to-temporal keeps #${oldId}, so the move never runs`);
+      const target = await readFile(join(root, localeRoot, 'intro', ...page.split('/'), 'index.html'), 'utf8');
+      if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}intro/${page} must have #${anchor}`);
+    }
+  }
+}
 // A concept page's Go file links the Go reference, and the note about the Python reference stays in the Python file.
 {
   const stepGo = await readFile(join(root, 'concepts/step.go.md'), 'utf8');

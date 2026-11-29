@@ -20,10 +20,10 @@ use dexzd_cluster_metadata::{
 };
 use dexzd_engine::{
     AttributeSyncWaker, BlockingWorkPlacement, CommandApplier, CommitConfig,
-    DeterministicCommandApplier, EffectDependencies, EffectRunner, EffectTasksHandle,
-    EffectsConfig, EngineCommandAndEffectHooks, EngineIdSource, EngineLocalStore, EngineNode,
-    EngineNodeConfig, EngineNodeDependencies, EngineServices, EngineStartError,
-    FlowCoordinationConfig, FlowCoordinatorDependencies, FlowCoordinatorRegistry,
+    CommittedRecordHandling, CommittedRecordSink, DeterministicCommandApplier, EffectDependencies,
+    EffectRunner, EffectTasksHandle, EffectsConfig, EngineCommandAndEffectHooks, EngineIdSource,
+    EngineLocalStore, EngineNode, EngineNodeConfig, EngineNodeDependencies, EngineServices,
+    EngineStartError, FlowCoordinationConfig, FlowCoordinatorDependencies, FlowCoordinatorRegistry,
     HardDeleteObjects, HistoryReadsConfig, HistorySegmentReader, HotStandby, HotStandbyTakeover,
     LocalStoreConfig, NodeMetaUploadLedger, NodeStopReason, RecoveryConfig, SnapshotConfig,
     default_run_settings,
@@ -158,6 +158,7 @@ impl ClusterEnvironment {
             partition_hash_key: PARTITION_HASH_KEY.to_vec(),
             key_layout_version: KEY_LAYOUT_VERSION,
             created_at_unix_micros: START_UNIX_MICROS,
+            creating_application: String::new(),
         };
         self.storage
             .store
@@ -303,7 +304,7 @@ impl NodeProcess {
             metrics: Arc::new(dexzd_metrics::NodeMetrics::unregistered()),
             object_store: object_store_port,
             clock: wall_clock,
-            applier,
+            applier: CommittedRecordHandling::FlowCommand(applier),
             id_source: Arc::clone(&environment.id_source),
             lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline::disarmed(),
         };
@@ -360,7 +361,9 @@ impl NodeProcess {
             );
             let effect_tasks = effect_tasks.start(Arc::new(registry.clone()));
             let hooks = EngineCommandAndEffectHooks {
-                committed_commands: committed_log.sink_for(&factory_label, registry.clone()),
+                committed_commands: CommittedRecordSink::FlowCommand(
+                    committed_log.sink_for(&factory_label, registry.clone()),
+                ),
                 rebuilder: Arc::new(effect_runner),
             };
             *factory_parts
@@ -538,6 +541,7 @@ pub(crate) fn engine_node_config(
         },
         cluster: ClusterConfig {
             partition_count: PARTITION_COUNT,
+            embedding_application: None,
         },
         lease: LeaseConfig {
             duration: LEASE_DURATION,
@@ -568,6 +572,8 @@ fn effects_config(settings: RunSettings) -> EffectsConfig {
         blocking_work: BlockingWorkPlacement::CallingTaskForTest,
         // Periodic Heads would restore a lost ref and hide a stranded-task bug.
         heads_resync_interval: Duration::ZERO,
+        // The interval the pinned trajectories ran with; engine tests cover the full scan.
+        timer_full_scan_interval: Duration::from_secs(5 * 60),
         ..EffectsConfig::default()
     }
 }
@@ -602,6 +608,10 @@ fn run_settings(retention_after_close: Duration, profile: EngineSimulationProfil
         superseded_value_grace_micros: 0,
         // No offload choice keeps them as well: runs follow the partition mode, as before.
         offload_history: None,
+        // The earlier default and zero (no limit) keep the pinned canonical command bytes too.
+        max_active_step_executions: 10_000,
+        max_channel_messages: 0,
+        enforce_active_step_limit: false,
         ..default_run_settings()
     };
     if profile == EngineSimulationProfile::RedeploysWithShortHistoryWindow {

@@ -230,15 +230,17 @@ func compileBufferedTextStream(context dex.Context) error {
 var _ = compileBufferedTextStream
 
 var (
-	_ func(*dex.Worker, context.Context) error                                                          = (*dex.Worker).WaitPullRegistered
-	_ func(*dex.Worker) dex.PullRegistrationState                                                       = (*dex.Worker).PullRegistrationState
-	_ error                                                                                             = (*dex.PullRegistrationError)(nil)
-	_ interface{ Unwrap() error }                                                                       = (*dex.PullRegistrationError)(nil)
-	_ func(*dex.Client, context.Context, string, ...dex.AttributeRead) (dex.AttributeReadResult, error) = (*dex.Client).GetAttributes
-	_ func(dex.Attribute[string], *string) dex.AttributeRead                                            = dex.ReadAttribute[string]
-	_ func(dex.AttributeMap[int], string, *int) dex.AttributeRead                                       = dex.ReadAttributeMapInstance[int]
-	_ func(dex.AttributeReadResult, dex.AttributeDef) bool                                              = dex.AttributeReadResult.IsSet
-	_ func(dex.AttributeReadResult, dex.AttributeDef, string) bool                                      = dex.AttributeReadResult.IsMapInstanceSet
+	_ func(*dex.Worker, context.Context) error                                                                  = (*dex.Worker).WaitPullRegistered
+	_ func(*dex.Worker) dex.PullRegistrationState                                                               = (*dex.Worker).PullRegistrationState
+	_ error                                                                                                     = (*dex.PullRegistrationError)(nil)
+	_ interface{ Unwrap() error }                                                                               = (*dex.PullRegistrationError)(nil)
+	_ func(*dex.Client, context.Context, string, ...dex.AttributeRead) (dex.AttributeReadResult, error)         = (*dex.Client).GetAttributes
+	_ func(*dex.Client, context.Context, string, string, ...dex.AttributeRead) (dex.AttributeReadResult, error) = (*dex.Client).GetFlowRunAttributes
+	_ func(*dex.Client, context.Context, string, string) (dex.FlowInfo, error)                                  = (*dex.Client).DescribeFlowRun
+	_ func(dex.Attribute[string], *string) dex.AttributeRead                                                    = dex.ReadAttribute[string]
+	_ func(dex.AttributeMap[int], string, *int) dex.AttributeRead                                               = dex.ReadAttributeMapInstance[int]
+	_ func(dex.AttributeReadResult, dex.AttributeDef) bool                                                      = dex.AttributeReadResult.IsSet
+	_ func(dex.AttributeReadResult, dex.AttributeDef, string) bool                                              = dex.AttributeReadResult.IsMapInstanceSet
 )
 
 var (
@@ -659,6 +661,32 @@ var _ = dex.ForceFail("failed")
 var _ = dex.DeadEnd()
 var _ = dex.DefineAttribute[string]("contract-secret", dex.HardDeleteOnNull())
 var _ = dex.DefineAttributeMap[string]("contract-plaintext", dex.Plaintext())
+var contractLock = dex.DefineAttribute[bool]("contract-lock")
+var _ = dex.DefineAttribute[int]("contract-locked-total", dex.WritesRequireLock())
+var _ = dex.DefineAttributeMap[int]("contract-locked-items", dex.WritesRequireAttributeLock(contractLock))
+var _ = dex.DefineChannelWithOptions[string]("contract-locked-replies", dex.PublishesRequireAttributeLock(contractLock))
+var _ = dex.DefineChannelMapWithOptions[string]("contract-locked-events", dex.PublishesRequireAttributeLock(contractLock))
+var _ = dex.DefineChannelWithOptions[string]("contract-plain-replies")
+
+// The published constructors keep their function types.
+var _ func(string) dex.Channel[int] = dex.DefineChannel[int]
+var _ func(string) dex.ChannelMap[int] = dex.DefineChannelMap[int]
+var _ func(string, ...dex.ChannelOption) dex.Channel[int] = dex.DefineChannelWithOptions[int]
+var _ func(string, ...dex.ChannelOption) dex.ChannelMap[int] = dex.DefineChannelMapWithOptions[int]
+var _ dex.ChannelOption = dex.PublishesRequireAttributeLock(contractLock)
+var _ error = &dex.MissingAttributeLockError{
+	FlowType: "flow",
+	StepType: "step",
+	Method:   "Execute",
+	RPCName:  "",
+	Accesses: []dex.MissingAttributeLockAccess{{
+		Kind:              "AttributeMap",
+		Name:              "items",
+		Instance:          "a",
+		LockAttributeName: "items",
+		LockInstance:      "a",
+	}},
+}
 var _ dex.PayloadCodec = (*dex.AESGCMPayloadCodec)(nil)
 var _ dex.PayloadEncryptionKeyProvider = (*dex.FilePayloadEncryptionKeyProvider)(nil)
 var _ func(dex.PayloadEncryptionKeyProvider, dex.AESGCMPayloadCodecOptions) (*dex.AESGCMPayloadCodec, error) = dex.NewAESGCMPayloadCodec

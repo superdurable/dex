@@ -15,11 +15,15 @@ SubFlow 主要有两种用途：
 1. 把复杂逻辑拆到更小的 Flow 中。这让业务逻辑更容易维护。
 2. 扇出工作。一个 Flow run 的吞吐量有限。把工作扇出到 SubFlow，让它们并行运行。
 
+共享同一个生命周期的工作，首选一个 Flow 内的并行 Step。子任务需要自己的生命周期、历史或重试，或者一次扇出非常大时，使用 SubFlow。要定义子 Flow 的输入、输出、取消和失败处理。
+
 ## 保证
 
 父 Flow 关闭时，子 Flow 会继续运行。你需要自己停止它，或者给子 Flow 设置 Flow timeout，让它到时自行结束。
 
 Dex Server 根据父 Flow ID、Step execution 和 condition 序号计算 SubFlow ID。因此重试或重复启动会找到同一个子 Flow，而不是再启动一个。默认情况下，父 Flow 继续等待运行中的子 Flow，使用已完成子 Flow 的结果，并重启异常结束的子 Flow。
+
+需要自己业务身份的子任务，比如人们按编号查找或停止它，是父 Flow 的 Step 通过 Client 启动的顶层 Flow。见[有自己身份的子 Flow](/concepts/flow#child-flows)。
 
 启动 SubFlow 的 Step 类型里不能有短横线（-），同一父 Flow ID 之后的 run 可能复用之前那次 run 的子 Flow；见[启动 SubFlow 的 Step 类型](/reference/server/runtime-data#subflow-step-types)和[之后的父 run](/reference/server/runtime-data#subflow-parent-lifecycle)（英文）。
 

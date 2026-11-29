@@ -31,11 +31,11 @@ use dexzd_api::{
 };
 use dexzd_cluster_metadata::LeaseValidityDeadline;
 use dexzd_engine::{
-    AttributeSyncWaker, EffectDependencies, EffectRunner, EffectTasksHandle,
-    EngineCommandAndEffectHooks, EngineNode, EngineNodeConfig, EngineNodeDependencies,
-    EngineServices, EngineStartError, FlowCoordinatorDependencies, FlowCoordinatorRegistry,
-    HardDeleteObjects, HotStandby, HotStandbyTakeover, LocalStoreCloseWaiter, NodeMetaUploadLedger,
-    NodeStopReason, SegmentedTimeTravelHistory,
+    AttributeSyncWaker, CommittedRecordHandling, CommittedRecordSink, EffectDependencies,
+    EffectRunner, EffectTasksHandle, EngineCommandAndEffectHooks, EngineNode, EngineNodeConfig,
+    EngineNodeDependencies, EngineServices, EngineStartError, FlowCoordinatorDependencies,
+    FlowCoordinatorRegistry, HardDeleteObjects, HotStandby, HotStandbyTakeover,
+    LocalStoreCloseWaiter, NodeMetaUploadLedger, NodeStopReason, SegmentedTimeTravelHistory,
 };
 use dexzd_keyspace::PartitionHasher;
 use dexzd_metrics::NodeMetrics;
@@ -53,6 +53,7 @@ use crate::config::{Config, LifecycleConfig, SearchBackend as SearchBackendKind}
 use crate::embedded_s3::EmbeddedS3;
 use crate::metrics_server::MetricsServer;
 use crate::registry_committed_command_sink::RegistryCommittedCommandSink;
+use crate::worker_result_loss;
 use crate::worker_rpc_invoker::PullWorkerRpcInvoker;
 
 pub(crate) use search_projection::SearchOutboxWatermarks;
@@ -496,7 +497,7 @@ impl ServerNode {
             metrics: metrics.clone(),
             object_store: object_stores.primary.clone(),
             clock: clock.clone(),
-            applier: applier.clone(),
+            applier: CommittedRecordHandling::FlowCommand(applier.clone()),
             id_source: process.id_source.clone(),
             lease_validity_deadline: process.lease_validity_deadline.clone(),
         };
@@ -517,7 +518,10 @@ impl ServerNode {
                 &components.effects,
                 EffectDependencies {
                     metrics: metrics.clone(),
-                    dispatcher: Arc::new(dispatch.clone()),
+                    dispatcher: worker_result_loss::method_dispatcher(
+                        Arc::new(dispatch.clone()),
+                        config.dev.worker_result_loss,
+                    ),
                     hard_delete_objects: hard_delete_objects.clone(),
                     history_object_store: object_stores.primary.clone(),
                     partition_hasher: partition_hasher.clone(),
@@ -542,7 +546,10 @@ impl ServerNode {
                     committer: Arc::new(services.committer),
                     applier: applier.clone(),
                     effects: Arc::new(effect_runner.clone()),
-                    rpc_invoker: Arc::new(PullWorkerRpcInvoker::new(dispatch.clone())),
+                    rpc_invoker: worker_result_loss::rpc_invoker(
+                        Arc::new(PullWorkerRpcInvoker::new(dispatch.clone())),
+                        config.dev.worker_result_loss,
+                    ),
                     step_queue_status: Arc::new(dispatch.clone()),
                     hard_delete_reader: Arc::new(hard_delete_objects.clone()),
                     hard_delete_uploader: Arc::new(hard_delete_objects),
@@ -554,9 +561,11 @@ impl ServerNode {
             );
             let effect_tasks = effect_tasks.start(Arc::new(registry.clone()));
             let hooks = EngineCommandAndEffectHooks {
-                committed_commands: Arc::new(RegistryCommittedCommandSink::new(
-                    registry.clone(),
-                    search_outbox_watermarks.clone(),
+                committed_commands: CommittedRecordSink::FlowCommand(Arc::new(
+                    RegistryCommittedCommandSink::new(
+                        registry.clone(),
+                        search_outbox_watermarks.clone(),
+                    ),
                 )),
                 rebuilder: Arc::new(mode_rebuilder),
             };

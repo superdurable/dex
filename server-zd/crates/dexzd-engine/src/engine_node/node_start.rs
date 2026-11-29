@@ -22,13 +22,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::commit::{
     AppliedPositionAdvancer, AppliedPositionSource, CommandCommitter, CommandCommitterParts,
-    CommitProgress, CommitState, CommittedBatchRouter, EngineLocalStore, FrameApplier,
-    FrameApplierParts, LEASE_VALIDITY_EXPIRED_DETAIL, NodeStopReason, PartitionApplierPool,
-    run_log_proposer,
+    CommitProgress, CommitState, CommittedBatchRouter, CommittedRecordKind, EngineLocalStore,
+    FlowReplayDiagnostics, FrameApplier, FrameApplierParts, LEASE_VALIDITY_EXPIRED_DETAIL,
+    NodeStopReason, PartitionApplierPool, run_log_proposer,
 };
 use crate::engine_node::{
     EngineNode, EngineNodeConfig, EngineNodeDependencies, LeasedParts, LocalStoreCloseWaiter,
-    RunningTasks, validate_config,
+    RunningTasks, validate_config, validate_record_kind,
 };
 use crate::hot_standby::HotStandby;
 use crate::recovery::{
@@ -152,9 +152,11 @@ fn other_cluster_error() -> EngineStartError {
 /// Checks the node configuration and that a hot standby follows the node that starts.
 fn validate_start_config(
     config: &EngineNodeConfig,
+    record_kind: CommittedRecordKind,
     local_store_source: &LocalStoreSource,
 ) -> Result<(), EngineStartError> {
     validate_config(config)?;
+    validate_record_kind(config, record_kind)?;
     match local_store_source {
         LocalStoreSource::HotStandby(standby)
             if !standby.is_following_node(&config.node.node_id) =>
@@ -185,7 +187,8 @@ pub(crate) async fn start_engine_node<F>(
 where
     F: FnOnce(EngineServices) -> EngineCommandAndEffectHooks,
 {
-    if let Err(error) = validate_start_config(config, &local_store_source) {
+    let record_kind = dependencies.applier.record_kind();
+    if let Err(error) = validate_start_config(config, record_kind, &local_store_source) {
         return Ok(StartOutcome::FailedBeforeLease {
             error,
             source: local_store_source,
@@ -210,7 +213,7 @@ where
     // Fails fast on a contradicting manifest; the predecessor may still change it until the lease.
     let unleased_metadata = tokio::select! {
         metadata = ClusterMetadata::bootstrap_or_validate(
-            startup_store.as_ref(), clock.as_ref(), config.cluster, &config.node,
+            startup_store.as_ref(), clock.as_ref(), &config.cluster, &config.node,
         ) => match metadata {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -246,6 +249,7 @@ where
             source: local_store_source,
         });
     }
+    let lease_holder_process_id = id_source.lease_holder_process_id();
     let acquired = config
         .lease
         .acquire_until_cancelled_with_observers_and_stores(
@@ -253,7 +257,7 @@ where
             clock.clone(),
             &config.node,
             cancellation,
-            id_source.lease_holder_process_id(),
+            lease_holder_process_id.clone(),
             LeaseObservers {
                 metrics: Some(metrics.as_ref().clone()),
                 validity_deadline: lease_validity_deadline.clone(),
@@ -330,6 +334,7 @@ where
             startup_store.as_ref(),
             &LocalStoreRequirements {
                 snapshot: metadata.node_snapshot(&config.node.node_id),
+                application_version_seal_snapshot: metadata.application_version_seal_snapshot(),
                 streams: &metadata.streams,
                 partition_count,
                 new_store_lineage_id: id_source.store_lineage_id(),
@@ -356,9 +361,12 @@ where
             id_source: id_source.clone(),
             epoch,
             behavior_version: metadata.behavior_version,
+            application_version: metadata.application_version,
             max_unapplied_bytes: config.commit.max_unapplied_bytes,
             is_checking_replay: config.commit.debug_replay_checks,
             proposals: proposal_sender,
+            hasher: metadata.cluster.partition_hasher.clone(),
+            record_kind,
         });
         let hooks = command_and_effect_hooks_factory(EngineServices {
             committer: committer.clone(),
@@ -367,17 +375,29 @@ where
             local_store: store.clone(),
             id_source: id_source.clone(),
         });
+        let records = applier
+            .serving_frame_records(hooks.committed_commands.clone(), epoch)
+            .ok_or_else(|| EngineStartError::InvalidConfig {
+                detail: "the hooks' committed record sink takes another record kind than the \
+                         node's applier"
+                    .to_owned(),
+            })?;
+        let flow_replay_diagnostics = FlowReplayDiagnostics::new(
+            store.as_ref(),
+            &records,
+            config.commit.debug_replay_checks,
+        )?;
         let appliers = Arc::new(PartitionApplierPool::start(
             FrameApplier::new(FrameApplierParts {
                 metrics: metrics.clone(),
                 store: store.clone(),
-                applier,
+                records,
                 hasher: metadata.cluster.partition_hasher.clone(),
                 state: state.clone(),
-                committed_commands: hooks.committed_commands.clone(),
                 is_checking_replay: config.commit.debug_replay_checks,
                 blocking_work: config.blocking_work,
-            })?,
+                flow_replay_diagnostics,
+            }),
             config.commit.applier_lanes,
             config.commit.applier_queue_frames,
         ));
@@ -418,6 +438,7 @@ where
         let progress = Arc::new(CommitProgress {
             committed_log_bytes: AtomicU64::new(0),
             last_routed_seq: AtomicU64::new(replayed.epoch_start_seq),
+            last_received_seq: AtomicU64::new(replayed.epoch_start_seq),
         });
         let tasks = &mut parts.tasks;
         tasks.spawn(run_log_proposer(
@@ -493,6 +514,7 @@ where
                 state: state.clone(),
                 node_id: stream.node_id.clone(),
                 epoch,
+                lease_holder_process_id,
             },
             log_cleanup: LogCleanup {
                 object_store,

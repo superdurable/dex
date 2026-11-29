@@ -6,19 +6,26 @@ publish = false
 rust-version = "1.97"
 
 [dependencies]
-dex-sdk = "=1.44.0"
+dex-sdk = "=1.45.8"
 fastrand = "2.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "0.10"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "cors"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "ansi"] }
 
+[features]
+# Fake-service controls that only integration tests use.
+test-util = []
+
 [dev-dependencies]
 tempfile = "3.23"
 reqwest = { version = "0.12", features = ["blocking", "json"] }
+# Enables test-util for this crate's own integration tests.
+dex-examples-rust = { path = ".", features = ["test-util"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -12,6 +12,7 @@ package dex
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"runtime"
 	"slices"
@@ -46,6 +47,8 @@ type registeredFlow struct {
 	channels       map[string]registeredChannel
 	streams        map[string]registeredStream
 	isClientOnly   bool
+	// declaresLockRequirement selects registration snapshots for Step and RPC locks.
+	declaresLockRequirement bool
 }
 
 type registeredStep struct {
@@ -55,6 +58,28 @@ type registeredStep struct {
 	options     *StepOptions
 	starting    bool
 	skipWaitFor bool
+	// lockSnapshot is set only in a Flow that declares a lock requirement.
+	lockSnapshot *stepLockSnapshot
+}
+
+// stepLockSnapshot holds registration-time options; the lock check and every default send use it.
+type stepLockSnapshot struct {
+	// options copies the non-lock fields, or is nil when the Step returned nil options.
+	options         *StepOptions
+	waitForLockKeys []string
+	executeLockKeys []string
+}
+
+func newStepLockSnapshot(options *StepOptions) *stepLockSnapshot {
+	if options == nil {
+		return &stepLockSnapshot{}
+	}
+	snapshot := &stepLockSnapshot{}
+	// Invalid locks fail the options validation that follows registration, so errors are dropped here.
+	snapshot.waitForLockKeys, _ = mapAttributeLocks(options.WaitForLockAttributes)
+	snapshot.executeLockKeys, _ = mapAttributeLocks(options.ExecuteLockAttributes)
+	snapshot.options = stepOptionsWithoutLocks(options)
+	return snapshot
 }
 
 type registeredAttribute struct {
@@ -66,12 +91,14 @@ type registeredAttribute struct {
 	syncToAttributeStore bool
 	isHardDeleteOnNull   bool
 	isPlaintext          bool
+	writeLock            lockRequirement
 }
 
 type registeredChannel struct {
-	def   ChannelDef
-	name  string
-	isMap bool
+	def         ChannelDef
+	name        string
+	isMap       bool
+	publishLock lockRequirement
 }
 
 type registeredStream struct {
@@ -230,7 +257,22 @@ func (flow *registeredFlow) registerPersistence(
 			return err
 		}
 	}
-	return nil
+	flow.declaresLockRequirement = flow.hasDeclaredLockRequirement()
+	return flow.validateRequiredLockAttributes()
+}
+
+func (flow *registeredFlow) hasDeclaredLockRequirement() bool {
+	for _, attribute := range flow.attributes {
+		if attribute.writeLock.mode != lockRequirementNone {
+			return true
+		}
+	}
+	for _, channel := range flow.channels {
+		if channel.publishLock.mode != lockRequirementNone {
+			return true
+		}
+	}
+	return false
 }
 
 func (flow *registeredFlow) registerAttribute(
@@ -285,6 +327,7 @@ func (flow *registeredFlow) registerAttribute(
 		syncToAttributeStore: definition.attributeSyncToAttributeStore(),
 		isHardDeleteOnNull:   definition.attributeIsHardDeleteOnNull(),
 		isPlaintext:          definition.attributeIsPlaintext(),
+		writeLock:            definition.attributeWriteLock(),
 	}
 	return nil
 }
@@ -321,9 +364,47 @@ func (flow *registeredFlow) registerChannel(
 		return fmt.Errorf("duplicate channel %q", name)
 	}
 	flow.channels[name] = registeredChannel{
-		def:   definition,
-		name:  name,
-		isMap: definition.channelIsMap(),
+		def:         definition,
+		name:        name,
+		isMap:       definition.channelIsMap(),
+		publishLock: definition.channelPublishLock(),
+	}
+	return nil
+}
+
+// validateRequiredLockAttributes checks that every declared coordination lock names a singleton Attribute of this Flow.
+func (flow *registeredFlow) validateRequiredLockAttributes() error {
+	for _, name := range slices.Sorted(maps.Keys(flow.attributes)) {
+		attribute := flow.attributes[name]
+		if attribute.writeLock.mode != lockRequirementAttribute {
+			continue
+		}
+		if err := flow.validateRequiredLockAttribute(attribute.writeLock.lockAttributeName); err != nil {
+			return fmt.Errorf("attribute %q write lock: %w", attribute.name, err)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(flow.channels)) {
+		channel := flow.channels[name]
+		if channel.publishLock.mode != lockRequirementAttribute {
+			continue
+		}
+		if err := flow.validateRequiredLockAttribute(channel.publishLock.lockAttributeName); err != nil {
+			return fmt.Errorf("channel %q publish lock: %w", channel.name, err)
+		}
+	}
+	return nil
+}
+
+func (flow *registeredFlow) validateRequiredLockAttribute(name string) error {
+	if name == "" {
+		return fmt.Errorf("lock attribute has an empty name; pass an Attribute created with DefineAttribute")
+	}
+	lockAttribute, found := flow.attributes[name]
+	if !found {
+		return fmt.Errorf("lock attribute %q is not in the PersistenceSchema", name)
+	}
+	if lockAttribute.isMap {
+		return fmt.Errorf("lock attribute %q is an AttributeMap; use a singleton Attribute", name)
 	}
 	return nil
 }
@@ -426,6 +507,11 @@ func (flow *registeredFlow) registerRPC(definition RPCDef, index int) error {
 		}
 		flow.actions = append(flow.actions, action)
 	}
+	var lockKeys []string
+	if flow.declaresLockRequirement {
+		// validateRPCOptions already mapped these options without error.
+		_, lockKeys, _ = mapRPCOptions(definition.rpcOptions())
+	}
 	registered := &registeredRPC{
 		handler:     definition,
 		durableName: durableName,
@@ -434,6 +520,7 @@ func (flow *registeredFlow) registerRPC(definition RPCDef, index int) error {
 		output:      definition.rpcOutputType(),
 		options:     definition.rpcOptions(),
 		action:      action,
+		lockKeys:    lockKeys,
 	}
 	flow.rpcs[durableName] = registered
 	flow.rpcsByMethod[methodName] = registered
@@ -487,6 +574,9 @@ func (flow *registeredFlow) registerStep(
 		starting:    definition.isStarting(),
 		skipWaitFor: definition.skipWaitFor(),
 	}
+	if flow.declaresLockRequirement {
+		registered.lockSnapshot = newStepLockSnapshot(registered.options)
+	}
 	if definition.isStarting() {
 		if flow.startingStep != nil {
 			return fmt.Errorf(
@@ -512,7 +602,7 @@ func (flow *registeredFlow) validateStepOptions(
 	); err != nil {
 		return err
 	}
-	if _, err := mapStepOptions(options); err != nil {
+	if _, err := mapStepOptions(flow, options); err != nil {
 		return err
 	}
 	return nil
@@ -607,7 +697,7 @@ func (flow *registeredFlow) validateFlowTimeoutHandlerOptions(
 			return err
 		}
 	}
-	if _, err := mapFlowTimeoutHandlerOptions(options); err != nil {
+	if _, err := mapFlowTimeoutHandlerOptions(flow, options); err != nil {
 		return err
 	}
 	return nil
