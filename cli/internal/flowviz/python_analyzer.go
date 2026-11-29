@@ -32,11 +32,19 @@ var pythonBindingAnalyzerSource string
 //go:embed python_v2_metadata.py
 var pythonV2MetadataSource string
 
+//go:embed python_external_calls.py
+var pythonExternalCallsSource string
+
 func analyzePython(ctx context.Context, sourcePath string, source []byte, pythonPath string, flowType string) (*Graph, error) {
 	if strings.TrimSpace(pythonPath) == "" {
 		pythonPath = "python3"
 	}
-	request, err := json.Marshal(map[string]string{"path": sourcePath, "source": string(source), "flowType": flowType})
+	request, err := json.Marshal(map[string]string{
+		"path":                        sourcePath,
+		"source":                      string(source),
+		"flowType":                    flowType,
+		"declaredLockMissingSeverity": declaredLockMissingSeverity,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("encode Python analyzer input: %w", err)
 	}
@@ -78,7 +86,7 @@ func newPythonAnalyzerCommand(ctx context.Context, pythonPath string) (*exec.Cmd
 		}
 	}
 	scriptPath := filepath.Join(directory, "python_analyzer.py")
-	script := strings.Join([]string{pythonConnectorAnalyzerSource, pythonBindingAnalyzerSource, pythonV2MetadataSource, pythonAnalyzerSource}, "\n")
+	script := strings.Join([]string{pythonConnectorAnalyzerSource, pythonBindingAnalyzerSource, pythonV2MetadataSource, pythonExternalCallsSource, pythonAnalyzerSource}, "\n")
 	if err := os.WriteFile(scriptPath, []byte(script), 0o600); err != nil {
 		removeDirectory()
 		return nil, nil, fmt.Errorf("write Python analyzer script: %w", err)

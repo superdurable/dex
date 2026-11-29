@@ -20,10 +20,13 @@ pub use snapshot_config::SnapshotConfig;
 pub(crate) use log_cleanup::LogCleanup;
 pub(crate) use ownership_fence::OwnershipFence;
 pub(crate) use snapshot_retention::{SnapshotCatalog, SnapshotRetention};
-pub(crate) use snapshot_service::SnapshotService;
+pub(crate) use snapshot_service::{
+    ApplicationVersionSealEdit, AttemptedBarrierWrite, SnapshotService,
+};
 
 /// A snapshot or cleanup step failed; the service retries later.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SnapshotError {
     /// The local store could not export or record the snapshot.
     #[error("snapshot storage: {0}")]
@@ -43,6 +46,9 @@ pub enum SnapshotError {
     /// The node stopped while the snapshot was taken.
     #[error("the node stopped")]
     NodeStopped,
+    /// The node's local lease validity passed before a manifest write that requires it.
+    #[error("the node's local lease validity passed")]
+    LeaseValidityExpired,
     /// Another epoch owns the cluster, so this process must not publish or delete anything.
     #[error("snapshot fenced: {detail}")]
     Fenced {

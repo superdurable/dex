@@ -514,6 +514,7 @@ impl Harness {
             target_run_attempt: 0,
             target_run_seq: 0,
             should_restore_running_as_pending: false,
+            should_reject_publication_during_pending_close: false,
             request: Some(request),
         }))
     }
@@ -541,6 +542,8 @@ fn settings() -> RunSettings {
         request_dedup_capacity: 1000,
         max_run_state_bytes: 1 << 30,
         max_active_step_executions: 10_000,
+        max_channel_messages: 0,
+        enforce_active_step_limit: false,
         max_child_flow_result_bytes: 16 << 20,
         history_segment_target_bytes: 4 << 20,
         delete_expired_history_objects: false,
@@ -1006,6 +1009,7 @@ fn a_closed_point_closes_each_new_attempt_with_retention_and_history() {
             target_run_attempt: 0,
             target_run_seq: 0,
             should_restore_running_as_pending: false,
+            should_reject_publication_during_pending_close: false,
             request: Some(ResetFlowRequest {
                 run_attempt: 1,
                 ..reset_to_time(original_close_time)
@@ -1797,6 +1801,7 @@ fn assert_retry_snapshot_rebuild_with_collected_values(should_checkpoint_running
         target_run_attempt: 0,
         target_run_seq: 0,
         should_restore_running_as_pending: false,
+        should_reject_publication_during_pending_close: false,
         request: Some(reset_to_time(target_time)),
     }));
     let target = time_travel_target_hash(&harness.context, &harness.state, &travel)
@@ -2507,6 +2512,7 @@ fn rebuilt_states_equal_the_recorded_states_at_every_point() {
             target_run_attempt: 0,
             target_run_seq: 0,
             should_restore_running_as_pending: false,
+            should_reject_publication_during_pending_close: false,
             request: Some(ResetFlowRequest {
                 run_attempt: 1,
                 ..reset_to_time(timestamp)
@@ -2555,6 +2561,7 @@ fn diagnostic_hash_detects_a_broken_time_travel_rebuild() {
         target_run_attempt: 0,
         target_run_seq: 0,
         should_restore_running_as_pending: false,
+        should_reject_publication_during_pending_close: false,
         request: Some(reset(FlowResetType::Beginning)),
     }));
     let original = time_travel_target_hash(&harness.context, &harness.state, &command)
@@ -3207,6 +3214,7 @@ fn an_unexpected_reapply_rejection_is_an_invariant_violation() {
         target_run_attempt: 0,
         target_run_seq: 0,
         should_restore_running_as_pending: false,
+        should_reject_publication_during_pending_close: false,
         request: Some(reapplying(reset(FlowResetType::Beginning))),
     }));
     let error = apply_staged_twice(&harness.context, &mut harness.state, &command)
@@ -3913,6 +3921,7 @@ fn permission_rebuild_skips_unread_inputs_when_invalid_wait_for_closes_the_flow(
         target_run_attempt: 0,
         target_run_seq: 0,
         should_restore_running_as_pending: false,
+        should_reject_publication_during_pending_close: false,
         request: Some(reset_to_time(target_time)),
     }));
     let rebuilt = time_travel_target_hash(&harness.context, &harness.state, &command)
@@ -4076,6 +4085,7 @@ fn assert_permission_rebuild_with_collected_value(
         target_run_attempt: 0,
         target_run_seq: 0,
         should_restore_running_as_pending: false,
+        should_reject_publication_during_pending_close: false,
         request: Some(reset_to_time(target_time)),
     }));
     let previous_state = harness.state.rows.clone();
@@ -4276,6 +4286,7 @@ fn permission_rebuild_preserves_accumulated_grants_and_reapplies_new_grants() {
         target_run_attempt: 0,
         target_run_seq: 0,
         should_restore_running_as_pending: false,
+        should_reject_publication_during_pending_close: false,
         request: Some(reset_to_time(target_time)),
     }));
     let rebuilt = time_travel_target_hash(&harness.context, &harness.state, &command)
@@ -5039,6 +5050,7 @@ fn time_travel_over_older_metadata_selects_the_same_point_from_records() {
             target_run_attempt: 0,
             target_run_seq: 0,
             should_restore_running_as_pending: false,
+            should_reject_publication_during_pending_close: false,
             request: Some(request),
         }));
         let (expected, _) =
@@ -5351,6 +5363,7 @@ fn time_travel_rebuilds_messages_requeued_by_a_cancel() {
             target_run_attempt: 0,
             target_run_seq: 0,
             should_restore_running_as_pending: false,
+            should_reject_publication_during_pending_close: false,
             request: Some(ResetFlowRequest {
                 run_attempt: 1,
                 ..reset_to_time(timestamp)
@@ -5370,4 +5383,80 @@ fn time_travel_rebuilds_messages_requeued_by_a_cancel() {
         });
         assert_eq!(harness.attempt_rows(), rows, "state at seq {seq}");
     }
+}
+
+#[test]
+fn reapplied_client_publications_keep_every_message_over_the_channel_limit() {
+    let mut harness = Harness::with_settings(RunSettings {
+        max_channel_messages: 2,
+        ..settings()
+    });
+    harness.start(start_request());
+    harness.publish("orders", "m1");
+    harness.publish("orders", "m2");
+    wait_for_orders(&mut harness, "ChargeStep-1", 2);
+    assert_eq!(harness.channel_message_count(), 0);
+    harness.publish("orders", "m3");
+    harness.publish("orders", "m4");
+    // Reapplying the four accepted publications skips the consumption between them.
+    harness.travel_to(reapplying(reset(FlowResetType::Beginning)));
+    assert_eq!(pending_order_ids(&harness), ["m1", "m2", "m3", "m4"]);
+    assert_channel_publish_is_limited(&mut harness);
+}
+
+#[test]
+fn reapplied_rpc_publications_keep_every_message_over_the_channel_limit() {
+    let mut harness = Harness::with_settings(RunSettings {
+        max_channel_messages: 2,
+        ..settings()
+    });
+    harness.start(start_request());
+    harness.publish("orders", "m1");
+    harness.publish("orders", "m2");
+    wait_for_orders(&mut harness, "ChargeStep-1", 2);
+    commit_rpc(
+        &mut harness,
+        "publish-m3-m4",
+        InvokeWorkerRpcResponse {
+            publish_to_channel: ["m3", "m4"]
+                .into_iter()
+                .map(|message_id| ChannelMessage {
+                    channel_name: "orders".to_owned(),
+                    message_id: message_id.to_owned(),
+                    value: Some(string_value(message_id)),
+                })
+                .collect(),
+            ..InvokeWorkerRpcResponse::default()
+        },
+        false,
+    );
+    harness.travel_to(reapplying(reset(FlowResetType::Beginning)));
+    assert_eq!(pending_order_ids(&harness), ["m1", "m2", "m3", "m4"]);
+    assert_channel_publish_is_limited(&mut harness);
+}
+
+/// Checks that an ordinary publish to the full `orders` Channel still fails.
+fn assert_channel_publish_is_limited(harness: &mut Harness) {
+    let outcome = harness.apply(Command::ChannelPublish(ChannelPublishCommand {
+        request: Some(PublishToChannelRequest {
+            messages: vec![ChannelMessage {
+                channel_name: "orders".to_owned(),
+                message_id: "m5".to_owned(),
+                value: Some(string_value("m5")),
+            }],
+            ..PublishToChannelRequest::default()
+        }),
+    }));
+    let Some(command_reply::Reply::Error(error)) = &outcome.reply.reply else {
+        panic!(
+            "expected the full Channel to reject, got {:?}",
+            outcome.reply
+        );
+    };
+    assert_eq!(error.grpc_code, 8, "{:?}", error.message);
+    assert!(
+        error.message.contains("limits.maxChannelMessages"),
+        "{:?}",
+        error.message
+    );
 }

@@ -20,6 +20,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dex_examples_rust::create_example_registry;
+use dex_examples_rust::patterns::polling::timer::{
+    CheckJobStatus, POLL_INTERVAL_TIMER_ID, PollingWithTimerFlow,
+};
 use dex_examples_rust::patterns::polling::{FakeJobService, JOB_PROGRESS, JobState, PollingFlow};
 use dex_examples_rust::patterns::recovery::FailureRecoveryFlow;
 use dex_examples_rust::primitives::channel::flow::{
@@ -48,8 +51,8 @@ use dex_examples_rust::products::engagement::{
     ACCEPT_ENGAGEMENT, DESCRIBE_ENGAGEMENT, EngagementFlow, EngagementRequest, EngagementStatus,
 };
 use dex_examples_rust::products::job_post::{
-    GET_JOB_POST, Init, JobPost, JobPostingFlow, UPDATE_JOB_POST, UpdateIndeedPosting,
-    UpdateLinkedInPosting,
+    DELETE_JOB_POST, GET_JOB_POST, Init, JOB_POST_DELETED, JobPost, JobPostingFlow,
+    UPDATE_JOB_POST, UpdateIndeedPosting, UpdateLinkedInPosting,
 };
 use dex_examples_rust::products::microservices::{
     DATA, OrchestrationFlow, SIGNAL_ORCHESTRATION_READY, SWAP_ORCHESTRATION_DATA,
@@ -67,10 +70,11 @@ use dex_examples_rust::products::subscription::{
     CANCEL_SUBSCRIPTION, DESCRIBE_SUBSCRIPTION, SubscriptionFlow, SubscriptionRequest,
     SubscriptionState, UPDATE_SUBSCRIPTION_CHARGE,
 };
+use dex_examples_rust::server::helpers::invoke_retrying_lock_conflict;
 use dex_examples_rust::shared::example_pull_worker_options;
 use dex_sdk::{
-    AttributeMatch, BlobCache, BlobCacheConfig, Client, ClientOptions, FlowStatus, SdkError,
-    SdkResult, StepExecutionId, StopFlowOptions, TimerId, WaitForAttributeOptions,
+    AttributeMatch, BlobCache, BlobCacheConfig, Client, ClientOptions, FlowResult, FlowStatus,
+    SdkError, SdkResult, StepExecutionId, StopFlowOptions, TimerId, WaitForAttributeOptions,
     WaitForStepCompletionOptions, Worker, WorkerOptions,
 };
 use tempfile::TempDir;
@@ -492,6 +496,90 @@ fn job_posting_update_reaches_both_job_boards() {
             .invoke_rpc_without_input(&flow_id, GET_JOB_POST)
             .expect("read updated Rust Job Posting"),
         newest
+    );
+    environment
+        .client
+        .stop_flow(&flow_id, StopFlowOptions::cancel())
+        .expect("stop Rust Job Posting Flow");
+}
+
+fn worker_error_type(error: &SdkError) -> Option<&str> {
+    match error {
+        SdkError::WorkerInvocation { worker, .. } => Some(worker.error_type()),
+        _ => None,
+    }
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn job_posting_delete_and_update_do_not_overwrite_each_other() {
+    let environment = DexEnvironment::start();
+    let flow = JobPostingFlow::default();
+    let flow_id = unique_flow_id("job-posting-delete");
+    let initial = JobPost {
+        title: "Software Engineer".to_string(),
+        description: "Build reliable systems".to_string(),
+        ..JobPost::default()
+    };
+    environment
+        .client
+        .start_flow(&flow, &flow_id, initial.clone())
+        .expect("start Rust Job Posting Flow");
+    environment
+        .client
+        .wait_for_step_completion(&flow_id, StepExecutionId::of(&Init), step_wait_options(30))
+        .expect("wait for Rust Job Posting Create Step");
+    let updated = JobPost {
+        title: "Senior Software Engineer".to_string(),
+        description: "Build durable systems".to_string(),
+        notes: "expanded scope".to_string(),
+        deleted: false,
+    };
+
+    let (update_result, delete_result) = thread::scope(|scope| {
+        let update = scope.spawn(|| {
+            invoke_retrying_lock_conflict(|| {
+                environment
+                    .client
+                    .invoke_rpc(&flow_id, UPDATE_JOB_POST, updated.clone())
+            })
+        });
+        let delete = scope.spawn(|| {
+            invoke_retrying_lock_conflict(|| {
+                environment
+                    .client
+                    .invoke_rpc(&flow_id, DELETE_JOB_POST, "closed".to_string())
+            })
+        });
+        (
+            update.join().expect("update thread"),
+            delete.join().expect("delete thread"),
+        )
+    });
+    delete_result.expect("delete Rust Job Posting");
+    let current: JobPost = environment
+        .client
+        .invoke_rpc_without_input(&flow_id, GET_JOB_POST)
+        .expect("read deleted Rust Job Posting");
+    assert!(current.deleted, "delete was overwritten: {current:?}");
+    match update_result {
+        Ok(version) => {
+            assert_eq!(version, 1);
+            assert_eq!(current.title, updated.title, "update was overwritten");
+        }
+        Err(error) => {
+            assert_eq!(worker_error_type(&error), Some(JOB_POST_DELETED), "{error}");
+            assert_eq!(current.title, initial.title);
+        }
+    }
+    let late_update = environment
+        .client
+        .invoke_rpc(&flow_id, UPDATE_JOB_POST, updated)
+        .expect_err("an update after delete must be rejected");
+    assert_eq!(
+        worker_error_type(&late_update),
+        Some(JOB_POST_DELETED),
+        "{late_update}"
     );
     environment
         .client
@@ -1052,6 +1140,170 @@ fn polling_streams_job_progress_and_completes_with_job_result() {
     assert_eq!(result.status(), FlowStatus::Completed);
     let output: String = result.single_output().expect("decode Rust Polling output");
     assert_eq!(output, format!("artifact for {flow_id}"));
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn polling_with_timer_moves_to_the_next_round_while_the_job_runs() {
+    let environment = DexEnvironment::start();
+    let flow_id = unique_flow_id("pattern-polling-with-timer");
+    environment.polling_jobs.keep_job_running_for_test(&flow_id);
+    start_polling_with_timer(&environment, &flow_id);
+
+    skip_poll_interval_timer(&environment, &flow_id, 1);
+    let deadline = Instant::now() + POLLING_WITH_TIMER_WAIT;
+    while environment
+        .polling_jobs
+        .count_status_checks_for_test(&flow_id)
+        != 1
+    {
+        assert!(
+            Instant::now() < deadline,
+            "round 1 did not check the running job"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    environment
+        .polling_jobs
+        .complete_job(&flow_id)
+        .expect("complete the running job");
+    skip_poll_interval_timer(&environment, &flow_id, 2);
+
+    let result = wait_for_polling_with_timer(&environment, &flow_id);
+    assert_eq!(result.status(), FlowStatus::Completed);
+    let output: String = result
+        .single_output()
+        .expect("decode Rust Polling with Timer output");
+    assert_eq!(output, format!("artifact for {flow_id}"));
+    assert_eq!(
+        environment
+            .polling_jobs
+            .count_status_checks_for_test(&flow_id),
+        2
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn polling_with_timer_fails_after_the_maximum_rounds() {
+    let environment = DexEnvironment::start();
+    let flow_id = unique_flow_id("pattern-polling-with-timer-rounds");
+    environment.polling_jobs.keep_job_running_for_test(&flow_id);
+    start_polling_with_timer(&environment, &flow_id);
+
+    for round in 1..=POLLING_WITH_TIMER_MAX_ROUNDS {
+        skip_poll_interval_timer(&environment, &flow_id, round);
+    }
+
+    let result = wait_for_polling_with_timer(&environment, &flow_id);
+    assert_eq!(result.status(), FlowStatus::Failed);
+    let message = result.error_message().unwrap_or_default();
+    assert!(
+        message.contains(&format!(
+            "did not finish in {POLLING_WITH_TIMER_MAX_ROUNDS} rounds"
+        )),
+        "unexpected failure: {message}"
+    );
+    assert_eq!(
+        environment
+            .polling_jobs
+            .count_status_checks_for_test(&flow_id),
+        POLLING_WITH_TIMER_MAX_ROUNDS
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn polling_with_timer_retries_a_transient_status_failure() {
+    let environment = DexEnvironment::start();
+    let flow_id = unique_flow_id("pattern-polling-with-timer-retry");
+    environment
+        .polling_jobs
+        .fail_next_status_checks_for_test(&flow_id, 1);
+    start_polling_with_timer(&environment, &flow_id);
+    complete_job_when_started(&environment, &flow_id);
+
+    skip_poll_interval_timer(&environment, &flow_id, 1);
+    let result = wait_for_polling_with_timer(&environment, &flow_id);
+    assert_eq!(result.status(), FlowStatus::Completed);
+    assert_eq!(
+        environment
+            .polling_jobs
+            .count_status_checks_for_test(&flow_id),
+        2
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn polling_with_timer_records_the_failure_when_retries_run_out() {
+    let environment = DexEnvironment::start();
+    let flow_id = unique_flow_id("pattern-polling-with-timer-recovery");
+    environment
+        .polling_jobs
+        .fail_next_status_checks_for_test(&flow_id, 3);
+    start_polling_with_timer(&environment, &flow_id);
+    complete_job_when_started(&environment, &flow_id);
+
+    skip_poll_interval_timer(&environment, &flow_id, 1);
+    let result = wait_for_polling_with_timer(&environment, &flow_id);
+    assert_eq!(result.status(), FlowStatus::Failed);
+    let message = result.error_message().unwrap_or_default();
+    assert!(
+        message.contains(&format!("checking job {flow_id} failed")),
+        "unexpected failure: {message}"
+    );
+    assert_eq!(
+        environment
+            .polling_jobs
+            .count_status_checks_for_test(&flow_id),
+        3
+    );
+}
+
+// Mirrors the example's round limit.
+const POLLING_WITH_TIMER_MAX_ROUNDS: u32 = 60;
+const POLLING_WITH_TIMER_WAIT: Duration = Duration::from_secs(45);
+
+fn start_polling_with_timer(environment: &DexEnvironment, flow_id: &str) {
+    let flow = PollingWithTimerFlow::new(Arc::clone(&environment.polling_jobs));
+    environment
+        .client
+        .start_flow(&flow, flow_id, ())
+        .expect("start Rust Polling with Timer Flow");
+}
+
+fn complete_job_when_started(environment: &DexEnvironment, flow_id: &str) {
+    let deadline = Instant::now() + POLLING_WITH_TIMER_WAIT;
+    while environment.polling_jobs.complete_job(flow_id).is_err() {
+        assert!(Instant::now() < deadline, "StartJob did not start the job");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn skip_poll_interval_timer(environment: &DexEnvironment, flow_id: &str, round: u32) {
+    let check_job_status = CheckJobStatus::new(Arc::clone(&environment.polling_jobs));
+    let deadline = Instant::now() + POLLING_WITH_TIMER_WAIT;
+    let mut last_error = None;
+    while Instant::now() < deadline {
+        match environment.client.skip_timer(
+            flow_id,
+            StepExecutionId::of(&check_job_status).execution_number(round),
+            TimerId::by_condition_id(POLL_INTERVAL_TIMER_ID),
+        ) {
+            Ok(()) => return,
+            Err(error) => last_error = Some(error),
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    panic!("skip timer of round {round} did not succeed: {last_error:?}");
+}
+
+fn wait_for_polling_with_timer(environment: &DexEnvironment, flow_id: &str) -> FlowResult {
+    environment
+        .client
+        .wait_for_flow_with_timeout(flow_id, POLLING_WITH_TIMER_WAIT)
+        .expect("close Rust Polling with Timer Flow")
 }
 
 fn attribute_wait_options(seconds: u64) -> WaitForAttributeOptions {

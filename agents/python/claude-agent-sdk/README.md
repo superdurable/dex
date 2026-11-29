@@ -22,7 +22,7 @@ Tools that run inside the CLI wait for approval but cannot be recorded.
 ## Installation
 
 The package needs Python 3.11 or later. It requires `dex-agents` at the same
-version, the released `dex-python-sdk==1.45.8`, `claude-agent-sdk>=0.2.176,<0.3`,
+version, the released `dex-python-sdk==1.45.17`, `claude-agent-sdk>=0.2.176,<0.3`,
 and `mcp>=2.3,<3`. `uv.lock` pins `claude-agent-sdk` 0.2.176, which bundles
 Claude Code CLI 2.1.316:
 
@@ -224,7 +224,7 @@ the write again:
 | The handler | Records | The model reads |
 | --- | --- | --- |
 | Returns `is_error=True`, or raises `dex_agents.ToolExecutionError` | `failed` | The text; nothing took effect |
-| Raises any other exception | `outcome_unknown` for a write, once its attempts run out | `OUTCOME_UNKNOWN_TOOL_RESULT`: the write may have taken effect |
+| Raises any other exception | `outcome_unknown` for a write, once its attempts run out | `OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT` with the exception's message: the write may have taken effect. A crash, or a call without a final record, gets `OUTCOME_UNKNOWN_TOOL_RESULT` |
 
 Return `is_error=True`, or raise `ToolExecutionError`, only for an answer that
 settles the call, such as an HTTP 4xx from the service. Let a broken

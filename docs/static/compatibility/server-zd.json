@@ -24,16 +24,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -42,7 +42,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -52,72 +52,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -143,16 +143,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -161,7 +161,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -171,72 +171,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -262,16 +262,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -280,7 +280,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -290,72 +290,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -381,16 +381,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -399,7 +399,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -409,72 +409,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -500,16 +500,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -518,7 +518,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -528,72 +528,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -619,16 +619,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -637,7 +637,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -647,72 +647,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -738,16 +738,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -756,7 +756,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -766,72 +766,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -857,16 +857,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -875,7 +875,7 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
+            "version": "0.6.17",
             "pinnedSdk": "1.45.8"
           }
         },
@@ -885,72 +885,72 @@
             "pinnedSdk": "1.30.0"
           },
           "newest": {
-            "version": "0.6.16",
-            "pinnedSdk": "1.45.8"
+            "version": "0.6.17",
+            "pinnedSdk": "1.45.17"
           }
         }
       },
       "agentsCli": {
         "npm": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         },
         "pypi": {
           "oldest": "0.5.0",
-          "newest": "0.6.16"
+          "newest": "0.6.17"
         }
       },
       "agentsCliCommands": {
         "npm": {
           "@superdurable/dex-agents-builtin-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-claude-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-mastra-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-openai-sdk-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-pi-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "@superdurable/dex-agents-vercel-ai-cli": {
             "oldest": "0.5.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         },
         "pypi": {
           "dex-agents-builtin-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-claude-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-deepagents-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-google-adk-cli": {
             "oldest": "0.6.8",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-openai-sdk-cli": {
             "oldest": "0.6.0",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           },
           "dex-agents-pydantic-ai-cli": {
             "oldest": "0.6.1",
-            "newest": "0.6.16"
+            "newest": "0.6.17"
           }
         }
       }
@@ -976,16 +976,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {
@@ -1092,16 +1092,16 @@
         },
         "java": {
           "oldest": "0.9.0",
-          "newest": "1.45.2"
+          "newest": "1.45.3"
         },
         "rust": {
           "oldest": "0.9.0",
-          "newest": "1.45.7"
+          "newest": "1.45.8"
         }
       },
       "dexcli": {
         "oldest": "0.9.0",
-        "newest": "1.47.22"
+        "newest": "1.48.0"
       },
       "agents": {
         "npm": {

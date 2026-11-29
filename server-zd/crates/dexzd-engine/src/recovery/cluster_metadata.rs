@@ -9,11 +9,12 @@
 use dexzd_apply::BehaviorVersion;
 use dexzd_clock::WallClock;
 use dexzd_cluster_metadata::{
-    ClusterBootstrap, ClusterConfig, MetadataError, NodeConfig, bootstrap_or_validate,
-    create_initial_manifest, read_cluster, read_manifest,
+    APPLICATION_VERSION_SEAL_FORMAT_VERSION, ClusterBootstrap, ClusterConfig, MetadataError,
+    NodeConfig, bootstrap_or_validate, create_initial_manifest, read_cluster, read_manifest,
+    validate_application_version_seal_snapshot,
 };
-use dexzd_object_store::ObjectStore;
-use dexzd_protocol::dexzd::v1::{Manifest, SnapshotReference};
+use dexzd_object_store::{MANIFEST_OBJECT_KEY, ObjectStore};
+use dexzd_protocol::dexzd::v1::{ApplicationVersionSealSnapshot, Manifest, SnapshotReference};
 
 use crate::recovery::node_streams::NodeStreams;
 use crate::recovery::{EngineStartError, describe_lost_ownership};
@@ -23,8 +24,19 @@ pub(crate) struct ClusterMetadata {
     pub(crate) cluster: ClusterBootstrap,
     pub(crate) manifest: Manifest,
     pub(crate) behavior_version: u32,
+    /// The embedding application's recorded version; `None` for server-zd. An owner writes it.
+    pub(crate) application_version: Option<u32>,
     /// This node's recorded log streams, checked against its configured identity.
     pub(crate) streams: NodeStreams,
+}
+
+/// How a node uses the cluster, which decides the application versions it accepts.
+#[derive(Clone, Copy)]
+enum ClusterAccess {
+    /// Holds or takes the lease and writes records: the recorded version is its current one.
+    Owner,
+    /// Only applies the log, as a hot standby: any supported recorded version.
+    Follower,
 }
 
 impl ClusterMetadata {
@@ -34,16 +46,25 @@ impl ClusterMetadata {
     pub(crate) async fn bootstrap_or_validate(
         object_store: &dyn ObjectStore,
         clock: &dyn WallClock,
-        cluster_config: ClusterConfig,
+        cluster_config: &ClusterConfig,
         node: &NodeConfig,
     ) -> Result<Self, EngineStartError> {
         let cluster = bootstrap_or_validate(object_store, clock, cluster_config).await?;
         let partition_count = cluster.cluster.partition_count;
         let manifest = match read_manifest(object_store).await? {
             Some(manifest) => manifest,
-            None => create_initial_manifest(object_store, clock, partition_count, node).await?,
+            None => {
+                create_initial_manifest(
+                    object_store,
+                    clock,
+                    partition_count,
+                    node,
+                    cluster.embedding_application.as_ref(),
+                )
+                .await?
+            }
         };
-        Self::validate(cluster, manifest, node)
+        Self::validate(cluster, manifest, node, ClusterAccess::Owner)
     }
 
     /// Reads and validates the cluster object and manifest without creating either.
@@ -51,7 +72,7 @@ impl ClusterMetadata {
     /// Returns `None` while either is missing.
     pub(crate) async fn read_existing(
         object_store: &dyn ObjectStore,
-        cluster_config: ClusterConfig,
+        cluster_config: &ClusterConfig,
         node: &NodeConfig,
     ) -> Result<Option<Self>, EngineStartError> {
         let Some(cluster) = read_cluster(object_store, cluster_config).await? else {
@@ -60,7 +81,7 @@ impl ClusterMetadata {
         let Some(manifest) = read_manifest(object_store).await? else {
             return Ok(None);
         };
-        Self::validate(cluster, manifest, node).map(Some)
+        Self::validate(cluster, manifest, node, ClusterAccess::Follower).map(Some)
     }
 
     /// Re-reads and validates the manifest, keeping the immutable cluster object.
@@ -72,7 +93,12 @@ impl ClusterMetadata {
         let manifest = read_manifest(object_store)
             .await?
             .ok_or(MetadataError::Missing { key: "manifest" })?;
-        Self::validate(self.cluster.clone(), manifest, node)
+        Self::validate(
+            self.cluster.clone(),
+            manifest,
+            node,
+            ClusterAccess::Follower,
+        )
     }
 
     /// Re-reads the manifest once `epoch` holds the lease, keeping the immutable cluster object.
@@ -86,7 +112,7 @@ impl ClusterMetadata {
         let manifest = read_manifest(object_store)
             .await?
             .ok_or(MetadataError::Missing { key: "manifest" })?;
-        let metadata = Self::validate(self.cluster, manifest, node)?;
+        let metadata = Self::validate(self.cluster, manifest, node, ClusterAccess::Owner)?;
         if let Some(detail) = describe_lost_ownership(&metadata.manifest, &node.node_id, epoch) {
             return Err(MetadataError::LeaseLost {
                 node_id: node.node_id.clone(),
@@ -101,6 +127,7 @@ impl ClusterMetadata {
         cluster: ClusterBootstrap,
         manifest: Manifest,
         node: &NodeConfig,
+        access: ClusterAccess,
     ) -> Result<Self, EngineStartError> {
         let partition_count = cluster.cluster.partition_count;
         if manifest.partition_count != partition_count
@@ -115,25 +142,58 @@ impl ClusterMetadata {
                 ),
             });
         }
+        if let Some(barrier) = &manifest.version_barrier {
+            match &barrier.application_version_seal_snapshot {
+                Some(seal_snapshot) => {
+                    validate_application_version_seal_snapshot(seal_snapshot, partition_count)?;
+                }
+                // Only a seal raises the format, so a sealed manifest without its floor is damaged.
+                None if cluster.embedding_application.is_some()
+                    && barrier.format_version >= APPLICATION_VERSION_SEAL_FORMAT_VERSION =>
+                {
+                    return Err(MetadataError::InvalidMetadata {
+                        key: MANIFEST_OBJECT_KEY,
+                        detail: format!(
+                            "the version barrier has format version {}, which only an \
+                             application version seal writes, but records no seal snapshot",
+                            barrier.format_version
+                        ),
+                    }
+                    .into());
+                }
+                None => {}
+            }
+        }
         let behavior_version = manifest
             .version_barrier
             .as_ref()
             .map_or(BehaviorVersion::INITIAL.number(), |barrier| {
                 barrier.behavior_version
             });
-        if behavior_version < BehaviorVersion::MINIMUM_SUPPORTED.number()
-            || behavior_version > BehaviorVersion::CURRENT.number()
-        {
-            return Err(EngineStartError::UnsupportedBehaviorVersion {
-                barrier: behavior_version,
-                newest_supported: BehaviorVersion::CURRENT.number(),
-            });
-        }
+        let application_version = match &cluster.embedding_application {
+            // The application's records carry no server-zd behavior version; its own barrier applies.
+            Some(application) => Some(match access {
+                ClusterAccess::Owner => application.check_written_version(&manifest)?,
+                ClusterAccess::Follower => application.check_recorded_version(&manifest)?,
+            }),
+            None => {
+                if behavior_version < BehaviorVersion::MINIMUM_SUPPORTED.number()
+                    || behavior_version > BehaviorVersion::CURRENT.number()
+                {
+                    return Err(EngineStartError::UnsupportedBehaviorVersion {
+                        barrier: behavior_version,
+                        newest_supported: BehaviorVersion::CURRENT.number(),
+                    });
+                }
+                None
+            }
+        };
         let streams = NodeStreams::from_manifest(&manifest, node)?;
         Ok(Self {
             cluster,
             manifest,
             behavior_version,
+            application_version,
             streams,
         })
     }
@@ -160,5 +220,16 @@ impl ClusterMetadata {
             partition.snapshot.as_ref() == Some(first) && partition.owner_node_id == node_id
         });
         (is_complete && first.node_id == node_id).then_some(first)
+    }
+
+    /// Returns the snapshot of the last application version seal, absent before the first seal.
+    pub(crate) fn application_version_seal_snapshot(
+        &self,
+    ) -> Option<&ApplicationVersionSealSnapshot> {
+        self.manifest
+            .version_barrier
+            .as_ref()?
+            .application_version_seal_snapshot
+            .as_ref()
     }
 }

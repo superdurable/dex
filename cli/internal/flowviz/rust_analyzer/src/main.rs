@@ -9,6 +9,10 @@
 //! Parse Rust workflow source for `dexcli visualize`.
 
 mod expressions;
+mod external_call_macros;
+mod external_call_origins;
+mod external_call_targets;
+mod external_calls;
 mod handlers;
 mod metadata;
 mod waits;
@@ -34,9 +38,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     let path = request["path"].as_str().ok_or("missing path")?;
     let source = request["source"].as_str().ok_or("missing source")?;
     let requested_flow = request["flowType"].as_str().unwrap_or_default();
+    let dex_sdk_crate_aliases: Vec<String> = request["dexSdkCrateAliases"]
+        .as_array()
+        .map(|aliases| {
+            aliases
+                .iter()
+                .filter_map(|alias| alias.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
     let mut graph = RustFlowGraph::new(path);
     match syn::parse_file(source) {
-        Ok(file) => RustFlowSource::new(source, &file.items).analyze(requested_flow, &mut graph),
+        Ok(file) => {
+            // Any use or item that binds the alias, even inside a block, may shadow the Cargo rename.
+            let mut local_names = LocalNameCollector::default();
+            local_names.visit_file(&file);
+            let dex_sdk_crate_aliases = dex_sdk_crate_aliases
+                .into_iter()
+                .filter(|alias| !local_names.names.contains(alias))
+                .collect();
+            RustFlowSource::new(source, &file.items, dex_sdk_crate_aliases)
+                .analyze(requested_flow, &mut graph);
+        }
         Err(error) => graph.diagnostic(
             "error",
             "rust_parse_failed",
@@ -46,6 +69,40 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     serde_json::to_writer(stdout().lock(), &graph.analysis)?;
     Ok(())
+}
+
+/// Collects every name a `use` binds and every item name, anywhere in the file.
+#[derive(Default)]
+struct LocalNameCollector {
+    names: BTreeSet<String>,
+}
+
+impl<'ast> Visit<'ast> for LocalNameCollector {
+    fn visit_use_name(&mut self, name: &'ast syn::UseName) {
+        self.names.insert(name.ident.to_string());
+    }
+
+    fn visit_use_rename(&mut self, rename: &'ast syn::UseRename) {
+        self.names.insert(rename.rename.to_string());
+    }
+
+    fn visit_item(&mut self, item: &'ast Item) {
+        let name = match item {
+            Item::Mod(module) => Some(&module.ident),
+            Item::Struct(declaration) => Some(&declaration.ident),
+            Item::Enum(declaration) => Some(&declaration.ident),
+            Item::Fn(function) => Some(&function.sig.ident),
+            Item::Const(constant) => Some(&constant.ident),
+            Item::Static(value) => Some(&value.ident),
+            Item::Type(alias) => Some(&alias.ident),
+            Item::Trait(declaration) => Some(&declaration.ident),
+            _ => None,
+        };
+        if let Some(name) = name {
+            self.names.insert(name.to_string());
+        }
+        visit::visit_item(self, item);
+    }
 }
 
 struct RustFlowGraph {
@@ -59,7 +116,7 @@ impl RustFlowGraph {
             analysis: json!({
                 "graph": {"schemaVersion": "2.0", "valid": true, "source": {"language": "rust", "path": path},
                           "flow": {"name": ""}, "nodes": [], "edges": [], "diagnostics": []},
-                "annotations": [], "attributes": [], "viewRPCs": []
+                "annotations": [], "attributes": [], "viewRPCs": [], "methodExternalCalls": []
             }),
             node_ids: BTreeSet::new(),
         }
@@ -121,6 +178,11 @@ struct RustFlowSource<'source> {
     declarations: BTreeMap<String, &'source Item>,
     constants: BTreeMap<String, (&'source Type, &'source Expr)>,
     import_aliases: BTreeMap<String, String>,
+    /// Full use paths by the local name they bring into scope.
+    use_paths: BTreeMap<String, Vec<String>>,
+    glob_imports: Vec<Vec<String>>,
+    /// Names under which the package's Cargo.toml depends on dex-sdk, such as `dex`.
+    dex_sdk_crate_aliases: Vec<String>,
     attribute_lines: BTreeSet<usize>,
     implementations: Vec<&'source ItemImpl>,
     flows: Vec<WorkflowImplementation<'source>>,
@@ -137,12 +199,19 @@ struct WorkflowImplementation<'source> {
 }
 
 impl<'source> RustFlowSource<'source> {
-    fn new(source: &'source str, items: &'source [Item]) -> Self {
+    fn new(
+        source: &'source str,
+        items: &'source [Item],
+        dex_sdk_crate_aliases: Vec<String>,
+    ) -> Self {
         let mut workflow = Self {
             lines: source.lines().collect(),
             declarations: BTreeMap::new(),
             constants: BTreeMap::new(),
             import_aliases: BTreeMap::new(),
+            use_paths: BTreeMap::new(),
+            glob_imports: Vec::new(),
+            dex_sdk_crate_aliases,
             attribute_lines: BTreeSet::new(),
             implementations: Vec::new(),
             flows: Vec::new(),
@@ -196,7 +265,10 @@ impl<'source> RustFlowSource<'source> {
                         item.span(),
                     );
                 }
-                Item::Use(import) => self.index_import_aliases(&import.tree),
+                Item::Use(import) => {
+                    self.index_import_aliases(&import.tree);
+                    self.index_use_paths(&import.tree, &mut Vec::new());
+                }
                 _ => {}
             }
         }
@@ -343,13 +415,14 @@ impl<'source> RustFlowSource<'source> {
         flow.report_unresolved_name("flow_type", graph);
         self.add_persistence(flow, graph);
         let registered = self.registered_steps(flow, graph);
-        for rust_type in registered {
-            if let Some(step) = self.steps.get(&rust_type) {
+        for rust_type in &registered {
+            if let Some(step) = self.steps.get(rust_type) {
                 step.report_unresolved_name("step_type", graph);
                 self.analyze_step(step, graph);
             }
         }
         self.analyze_flow_handlers(flow, graph);
+        self.record_method_external_calls(&registered, graph);
     }
 
     fn select_flow(

@@ -20,10 +20,9 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use xxhash_rust::xxh3::xxh3_64_with_seed;
 
-use crate::command_applier::CommandApplier;
 use crate::commit::{
-    CommitState, EngineLocalStore, FrameApplier, FrameApplierParts, NodeStopReason,
-    PartitionApplierPool,
+    CommitState, CommittedRecordHandling, EngineLocalStore, FlowReplayDiagnostics, FrameApplier,
+    FrameApplierParts, NodeStopReason, PartitionApplierPool,
 };
 use crate::engine_id_source::EngineIdSource;
 use crate::engine_node::EngineNodeConfig;
@@ -66,7 +65,7 @@ pub(super) struct StandbyDriver {
     /// Read-only: every write through it fails.
     pub(super) object_store: Arc<dyn ObjectStore>,
     pub(super) clock: Arc<dyn WallClock>,
-    pub(super) applier: Arc<dyn CommandApplier>,
+    pub(super) applier: CommittedRecordHandling,
     pub(super) id_source: Arc<dyn EngineIdSource>,
     pub(super) status: Arc<StandbyStatusCell>,
     /// Spreads restart delays of different processes apart.
@@ -206,7 +205,7 @@ impl StandbyDriver {
         let read_at = Instant::now();
         let Some(metadata) = ClusterMetadata::read_existing(
             self.object_store.as_ref(),
-            config.cluster,
+            &config.cluster,
             &config.node,
         )
         .await?
@@ -226,6 +225,7 @@ impl StandbyDriver {
             self.object_store.as_ref(),
             &LocalStoreRequirements {
                 snapshot: metadata.node_snapshot(&config.node.node_id),
+                application_version_seal_snapshot: metadata.application_version_seal_snapshot(),
                 streams: &metadata.streams,
                 partition_count,
                 new_store_lineage_id: self.id_source.store_lineage_id(),
@@ -252,16 +252,24 @@ impl StandbyDriver {
             partition_count,
             LeaseValidityDeadline::disarmed(),
         ));
+        let records = self
+            .applier
+            .standby_frame_records(Arc::clone(&self.committed_commands));
+        let flow_replay_diagnostics = FlowReplayDiagnostics::new(
+            store.as_ref(),
+            &records,
+            config.commit.debug_replay_checks,
+        )?;
         let frame_applier = FrameApplier::new(FrameApplierParts {
             metrics: self.metrics.clone(),
             store: store.clone(),
-            applier: self.applier.clone(),
+            records,
             hasher: metadata.cluster.partition_hasher.clone(),
             state: write_fence.clone(),
-            committed_commands: Arc::clone(&self.committed_commands),
             is_checking_replay: config.commit.debug_replay_checks,
             blocking_work: config.blocking_work,
-        })?;
+            flow_replay_diagnostics,
+        });
         // Recorded before any lane exists, so dropping the handle fences every lane.
         self.following.set_write_fence(Some(write_fence.clone()));
         let appliers = Arc::new(PartitionApplierPool::start(
@@ -278,6 +286,7 @@ impl StandbyDriver {
             source: FollowSource {
                 streams: metadata.streams.clone(),
                 read_at,
+                newest_checked_epoch: newest_checked_epoch(&metadata, &config.node.node_id),
             },
             pacing: FollowPacing {
                 initial_poll_backoff: self.standby_config.initial_poll_backoff,
@@ -325,6 +334,7 @@ impl StandbyDriver {
         });
         let refresh_interval = self.standby_config.manifest_refresh_interval;
         let mut next_refresh = Instant::now() + refresh_interval;
+        let epoch_check_requests = following.follower.epoch_check_requests();
         let mut is_progressing = false;
         let mut has_crossed_stream = false;
         let outcome = loop {
@@ -334,6 +344,8 @@ impl StandbyDriver {
                     break FollowingOutcome::Cancelled { store: None };
                 }
                 end = following.follower.wait_for_end() => break outcome_of_follow_end(end),
+                // A held batch of a newer epoch must see the barrier before the next scheduled read.
+                () = epoch_check_requests.notified() => next_refresh = Instant::now(),
                 () = tokio::time::sleep_until(next_refresh) => {
                     next_refresh = Instant::now() + refresh_interval;
                     // Headroom past the advance's own timeout leaves time for the reads around it.
@@ -423,6 +435,17 @@ impl StandbyDriver {
             Err(error) if is_configuration_error(&error) => {
                 return Some(FollowingOutcome::Failed(error));
             }
+            // A barrier that moved past this binary stops following; bootstrap retries until it fits.
+            // Versions only rise, so the epoch gate stops here before any unsupported record.
+            Err(
+                error @ EngineStartError::Metadata(MetadataError::UnsupportedApplicationVersion {
+                    ..
+                }),
+            ) => {
+                return Some(FollowingOutcome::Restart {
+                    error: Some(error.to_string()),
+                });
+            }
             Err(error) => {
                 tracing::warn!(%error, "the hot standby could not reread the manifest");
                 return None;
@@ -431,6 +454,7 @@ impl StandbyDriver {
         following.follower.update_source(FollowSource {
             streams: current.streams.clone(),
             read_at,
+            newest_checked_epoch: newest_checked_epoch(&current, &self.config.node.node_id),
         });
         // The gap check reads stored positions, so idle partitions must catch up with the reads.
         let advanced = tokio::time::timeout(
@@ -530,6 +554,20 @@ impl RestartDelays {
         self.restarts = self.restarts.saturating_add(1);
         base * jitter_permille / 1000
     }
+}
+
+/// Returns the node's writer epoch in a checked manifest, for an embedding application only.
+///
+/// server-zd clusters return `None`, so their standbys follow every epoch at once.
+fn newest_checked_epoch(metadata: &ClusterMetadata, node_id: &str) -> Option<u64> {
+    metadata.cluster.embedding_application.as_ref()?;
+    Some(
+        metadata
+            .manifest
+            .nodes
+            .get(node_id)
+            .map_or(0, |node| node.epoch),
+    )
 }
 
 /// Returns the follow position of `progress`.
@@ -681,5 +719,17 @@ mod tests {
         let missing_manifest =
             EngineStartError::Metadata(MetadataError::Missing { key: "manifest" });
         assert!(!is_configuration_error(&missing_manifest));
+    }
+
+    #[test]
+    fn an_unsupported_application_version_is_retried() {
+        let unsupported =
+            EngineStartError::Metadata(MetadataError::UnsupportedApplicationVersion {
+                application_name: "test-embedding-application".to_owned(),
+                recorded: 1,
+                oldest_supported: 2,
+                newest_supported: 2,
+            });
+        assert!(!is_configuration_error(&unsupported));
     }
 }

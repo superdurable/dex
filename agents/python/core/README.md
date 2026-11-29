@@ -18,7 +18,7 @@ at most the one call that was running.
 
 Applications usually install an adapter, which brings in this package. To
 build a runner of your own, install the core directly. It needs Python 3.11 or
-later and requires the released `dex-python-sdk==1.45.8`:
+later and requires the released `dex-python-sdk==1.45.17`:
 
 ```bash
 pip install dex-agents
@@ -1179,6 +1179,15 @@ again`), then `": "` and the recovery detail. The model may call the tool
 again. A call whose tool already asked a question ran before, so it keeps the
 status of its effect.
 
+An `outcome_unknown` record whose last attempt raised an exception sets
+`tool_step_threw`, and the model sees `OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT`:
+the warning of `OUTCOME_UNKNOWN_TOOL_RESULT`, plus the exception's message, cut
+at `OUTCOME_UNKNOWN_ERROR_MAX_BYTES` (1,024 UTF-8 bytes). A crash keeps
+`OUTCOME_UNKNOWN_TOOL_RESULT`, and a passed time limit usually does too. The
+SDK also cancels the handler at the deadline, so when its error, such as
+"Worker task canceled", reaches Dex first, the model reads that error. Changed
+in 0.6.18.
+
 Before calling the runner, the tool Step writes `tool_call_started` and awaits
 a heartbeat. A Worker that disconnects after it received the task fails the
 attempt, and the call records `outcome_unknown`. The heartbeat matters because
@@ -2030,8 +2039,10 @@ package the agent uses:
 pip install "dex-agents[connectors]" dex-connector-stripe
 ```
 
-The extra installs Connector SDK 0.9.0, the first release that exports
-`raise_dex_retry`.
+The extra installs Connector SDK 0.9.0 through 0.14. 0.9.0 is the first
+release that exports `raise_dex_retry`. Connector packages built for 0.12 and
+later save their fence heartbeat as a plain JSON object, which the tool Step
+keeps as its text checkpoint since 0.6.17.
 
 ```python
 from dex_agents.connectors import ConnectorToolSource, connector_tool
