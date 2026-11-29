@@ -133,7 +133,11 @@ pub trait FlowOperations: Send + Sync + 'static {
         request: CloneForkFlowRequest,
     ) -> Result<CloneForkFlowResponse, FlowOperationError>;
 
-    /// Invokes a Flow RPC on a Worker; its lock wait ends with `ABORTED` at `caller_answer_by`.
+    /// Invokes a Flow RPC on a Worker.
+    ///
+    /// Before its first Worker dispatch, a locked RPC fails with `ABORTED` once the earlier of its
+    /// lock wait and `caller_answer_by` passes. `None` leaves only the lock wait. A same-ID joiner
+    /// never resets the starting caller's bound.
     async fn invoke_rpc(
         &self,
         tenant_id: TenantId,

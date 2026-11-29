@@ -704,10 +704,13 @@ Zero returns a lock conflict immediately on contention. A lock wait longer than
 the handler timeout fails with `INVALID_ARGUMENT`. The caller's deadline
 includes the wait. The Worker receives its full handler timeout after the wait.
 
-The wait also ends shortly before the caller's deadline. The call then returns
-the lock conflict error, and no Worker has run the RPC. When calls share a
-request ID, the deadline of the first caller bounds the wait. A queued call
-that every caller has abandoned leaves the queue.
+Dex sends a locked RPC to its Worker only while a caller still waits, and no
+later than shortly before the caller's deadline. Otherwise the call returns the lock
+conflict error, and no Worker has run the RPC. This covers the lock wait and
+the preparation after the locks are taken. When calls share a request ID, the
+deadline of the first caller sets this bound, and a joiner never resets it. A
+queued call that every caller has abandoned leaves the queue. After the Worker
+receives the RPC, the call runs to its handler timeout.
 
 Each run can queue 64 RPCs per key and 256 RPCs in total. A call that needs
 several keys occupies one slot on each key and one slot in the run. It holds
@@ -715,11 +718,12 @@ all its keys together once eligible. Repeating an in-flight request ID joins
 the existing call. A run entering close rejects its waiting RPCs. After a
 coordinator failover, retry an interrupted call with the same request ID.
 
-A waiting RPC that needs several keys is first in line on every key it
-requests, including keys that are free. A later RPC or Step that needs only
-one of those keys waits behind it, up to that RPC's lock wait. For example,
-an RPC that waits for `balance` and `status` while a Step holds `balance` also
-blocks a later RPC that needs only `status`.
+A waiting RPC joins the back of the queue of every key it requests, including
+keys that are free, and holds a queue place on each. Once it reaches the head
+of a key's queue, it blocks later requests for that key until it gets all its
+keys or leaves. A later RPC waits behind it only up to that later RPC's own
+lock wait. For example, an RPC that waits for `balance` and `status` while a
+Step holds `balance` also blocks a later RPC that needs only `status`.
 
 A full queue or an expired lock wait returns `ABORTED` with the RPC lock
 conflict error. The error message says when the queue is full. The SDK exposes it as

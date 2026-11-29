@@ -194,7 +194,7 @@ impl FlowCoordinatorRegistry {
             let attempt = self.inspect_flow(&guard.lease, |scope| {
                 guard
                     .claim
-                    .try_acquire(scope, flow_id, deadline, previous_conflict.take())
+                    .try_acquire(scope, flow_id, deadline, previous_conflict.take(), callers)
             })?;
             let Some((mut changed, conflict)) = attempt else {
                 return Ok(guard);
@@ -227,6 +227,7 @@ impl RpcLockClaim {
         flow_id: &str,
         deadline: Instant,
         previous_conflict: Option<FlowCoordinationError>,
+        callers: Option<&RpcRequestGuard>,
     ) -> Result<Option<(watch::Receiver<()>, FlowCoordinationError)>, FlowCoordinationError> {
         let ticket = match self.position {
             RpcLockPosition::Waiting(ticket) => Some(ticket),
@@ -247,6 +248,10 @@ impl RpcLockClaim {
             return Err(conflict);
         }
         let Some((key, blocker)) = blocker else {
+            // The grant rechecks callers, since the last one may leave after the wait's last poll.
+            if callers.is_some_and(|callers| !callers.has_callers()) {
+                return Err(abandoned_rpc_conflict("every caller left"));
+            }
             scope.rpc_locks.acquire(self.run_id, &self.keys, ticket);
             self.position = RpcLockPosition::Holding;
             return Ok(None);
@@ -336,6 +341,15 @@ fn lock_queue_full_conflict(key: &str) -> FlowCoordinationError {
         grpc_code::ABORTED,
         ErrorSubStatus::WorkerApiError,
         format!("RPC lock conflict: attribute key {key} is busy and the RPC lock queue is full"),
+    )
+}
+
+/// Returns the lock conflict for a locked RPC stopped before any Worker ran it.
+pub(crate) fn abandoned_rpc_conflict(reason: &str) -> FlowCoordinationError {
+    FlowCoordinationError::rejected(
+        grpc_code::ABORTED,
+        ErrorSubStatus::WorkerApiError,
+        format!("RPC lock conflict: {reason} before the RPC reached a Worker"),
     )
 }
 

@@ -126,25 +126,33 @@ impl RpcRequestGuard {
         self.resolve(result);
     }
 
-    /// Completes once no caller waits, after removing the call so its request ID starts anew.
+    /// Completes once no caller waits for the result.
+    ///
+    /// The call stays in the table until it finishes, so a same-ID caller joins it meanwhile.
     pub(crate) async fn all_callers_left(&self) {
-        let sender = self
-            .sender
-            .as_ref()
-            .expect("an unfinished call owns its result sender");
         loop {
-            sender.closed().await;
-            let mut requests = self
-                .table
-                .requests
-                .lock()
-                .expect("RPC request table lock is not poisoned");
-            // A joiner may subscribe between the wake-up and the table lock.
-            if sender.receiver_count() == 0 {
-                requests.remove(&self.key);
+            self.result_sender().closed().await;
+            // A joiner may subscribe between the wake-up and this check.
+            if !self.has_callers() {
                 return;
             }
         }
+    }
+
+    /// Returns whether a caller waits for the result; ordered against joins by the table lock.
+    pub(crate) fn has_callers(&self) -> bool {
+        let _requests = self
+            .table
+            .requests
+            .lock()
+            .expect("RPC request table lock is not poisoned");
+        self.result_sender().receiver_count() > 0
+    }
+
+    fn result_sender(&self) -> &watch::Sender<Option<RpcResult>> {
+        self.sender
+            .as_ref()
+            .expect("an unfinished call owns its result sender")
     }
 
     fn resolve(&mut self, result: RpcResult) {
@@ -155,12 +163,7 @@ impl RpcRequestGuard {
                 .lock()
                 .expect("RPC request table lock is not poisoned");
             sender.send_replace(Some(result));
-            if requests
-                .get(&self.key)
-                .is_some_and(|pending| pending.result.same_channel(&sender))
-            {
-                requests.remove(&self.key);
-            }
+            requests.remove(&self.key);
         }
     }
 }
