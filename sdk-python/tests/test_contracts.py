@@ -687,6 +687,88 @@ async def _assert_async_rpc_invoke_options_shape_the_same_request() -> None:
         await client.close()
 
 
+class LockWaitFlow(Flow[OrderInput]):
+    approve = ApproveOrder()
+
+    def get_flow_type(self) -> str:
+        return "LockWaitOrders"
+
+    def get_steps(self) -> StepList[OrderInput]:
+        return StepList.start_step(self.approve)
+
+    def get_persistence_schema(self) -> PersistenceSchema:
+        return PersistenceSchema.of(STATUS)
+
+    @rpc(lock_attributes=(STATUS.lock(),), lock_wait=timedelta(0))
+    def update_immediately(
+        self, context: Context, input: OrderInput
+    ) -> RPCResult[OrderOutput]:
+        del context, input
+        return RPCResult(OrderOutput(accepted=True))
+
+    @rpc(lock_attributes=(STATUS.lock(),), lock_wait=timedelta(milliseconds=250))
+    def update_after_waiting(
+        self, context: Context, input: OrderInput
+    ) -> RPCResult[OrderOutput]:
+        del context, input
+        return RPCResult(OrderOutput(accepted=True))
+
+    @rpc(lock_attributes=(STATUS.lock(),))
+    def update_with_default_wait(
+        self, context: Context, input: OrderInput
+    ) -> RPCResult[OrderOutput]:
+        del context, input
+        return RPCResult(OrderOutput(accepted=True))
+
+
+LOCK_WAIT_ORDERS = LockWaitFlow()
+
+
+def test_async_rpc_invoke_sends_the_rpc_lock_wait() -> None:
+    asyncio.run(_assert_async_rpc_invoke_sends_the_rpc_lock_wait())
+
+
+async def _assert_async_rpc_invoke_sends_the_rpc_lock_wait() -> None:
+    class AsyncRPCService:
+        request: pb.InvokeRPCRequest | None = None
+
+        async def InvokeRPC(self, request: pb.InvokeRPCRequest) -> pb.InvokeRPCResponse:
+            self.request = request
+            return pb.InvokeRPCResponse(
+                output=client._values.encode(
+                    OrderOutput(True), registry.codec_registry.resolve(OrderOutput)
+                )
+            )
+
+    registry = Registry((LOCK_WAIT_ORDERS,), allow_async_handlers=True)
+    client = AsyncClient(registry, cast(BlobCache, object()))
+    service = AsyncRPCService()
+    client._service = cast(Any, service)
+    client._server_protocol.record_version(4)
+    try:
+        await client.invoke_rpc(
+            LOCK_WAIT_ORDERS.update_immediately, "flow-1", OrderInput("order-1")
+        )
+        assert service.request is not None
+        assert service.request.HasField("lock_wait_millis")
+        assert service.request.lock_wait_millis == 0
+
+        await client.invoke_rpc(
+            LOCK_WAIT_ORDERS.update_after_waiting, "flow-1", OrderInput("order-1")
+        )
+        assert service.request.HasField("lock_wait_millis")
+        assert service.request.lock_wait_millis == 250
+
+        await client.invoke_rpc(
+            LOCK_WAIT_ORDERS.update_with_default_wait,
+            "flow-1",
+            OrderInput("order-1"),
+        )
+        assert not service.request.HasField("lock_wait_millis")
+    finally:
+        await client.close()
+
+
 def test_rpc_invoke_options_send_the_caller_request_id() -> None:
     class RPCService:
         def __init__(self) -> None:

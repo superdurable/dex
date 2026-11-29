@@ -306,8 +306,11 @@ async fn rpc_capacity_allows_joiners_and_releases_disconnected_calls_at_the_dead
         .acquire_rpc_locks(
             harness.registry.lease(&flow("bounded-rpc")),
             run_id,
-            &["balance".to_owned()],
+            vec!["balance".to_owned()],
+            tokio::time::Instant::now(),
+            None,
         )
+        .await
         .unwrap();
     drop(lock);
     *harness.rpc_invoker.gate.lock().unwrap() = None;
@@ -319,7 +322,7 @@ async fn rpc_capacity_allows_joiners_and_releases_disconnected_calls_at_the_dead
 }
 
 #[tokio::test(start_paused = true)]
-async fn rpc_sync_barrier_wait_preserves_explicit_and_default_worker_timeouts() {
+async fn rpc_lock_and_sync_barrier_waits_preserve_explicit_and_default_worker_timeouts() {
     for timeout_seconds in [0, 2] {
         let config = FlowCoordinationConfig {
             rpc_default_timeout: Duration::from_secs(2),
@@ -340,6 +343,17 @@ async fn rpc_sync_barrier_wait_preserves_explicit_and_default_worker_timeouts() 
             )
             .await
             .unwrap();
+        let holder = harness
+            .registry
+            .acquire_rpc_locks(
+                harness.registry.lease(&flow("admission-wait")),
+                run_id,
+                vec!["balance".to_owned()],
+                tokio::time::Instant::now(),
+                None,
+            )
+            .await
+            .unwrap();
         let gate = hold_worker(&harness);
         script_result(&harness);
         let mut request = rpc_request("admission-wait");
@@ -348,6 +362,9 @@ async fn rpc_sync_barrier_wait_preserves_explicit_and_default_worker_timeouts() 
         assert!(poll!(caller.as_mut()).is_pending());
         tokio::task::yield_now().await;
         assert!(harness.rpc_invoker.invocations.lock().unwrap().is_empty());
+        tokio::time::advance(Duration::from_millis(750)).await;
+        drop(holder);
+        tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(3)).await;
         assert!(poll!(caller.as_mut()).is_pending());
         assert!(harness.commit_next());
@@ -504,8 +521,11 @@ async fn rpc_commit_lifetime_budget_releases_disconnected_tasks_with_an_unknown_
         .acquire_rpc_locks(
             harness.registry.lease(&flow("commit-budget")),
             run_id,
-            &["balance".to_owned()],
+            vec!["balance".to_owned()],
+            tokio::time::Instant::now(),
+            None,
         )
+        .await
         .unwrap();
     drop(lock);
     assert!(
@@ -588,8 +608,11 @@ async fn rpc_commit_budget_bounds_upload_stalls_before_proposal_and_allows_retry
         .acquire_rpc_locks(
             harness.registry.lease(&flow("upload-budget")),
             run_id,
-            &["balance".to_owned()],
+            vec!["balance".to_owned()],
+            tokio::time::Instant::now(),
+            None,
         )
+        .await
         .unwrap();
     drop(lock);
     gate.notify_one();

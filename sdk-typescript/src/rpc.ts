@@ -73,6 +73,16 @@ export interface RPCOptions<Input = unknown, Output = unknown> {
   /** Non-negative handler timeout in milliseconds. */
   readonly timeoutMs?: number;
   /**
+   * Maximum wait for all locks in whole milliseconds (0 through 4294967295).
+   * Omit to use half the handler timeout. Set zero for immediate lock conflicts.
+   * Waiting counts toward the caller deadline and leaves the Worker its full timeout.
+   * The server rejects a wait longer than the handler timeout with `INVALID_ARGUMENT`.
+   * A server-zd release before 0.1.38 ignores this value and returns `RpcLockConflictError`
+   * at once on contention.
+   * @since 1.45.17
+   */
+  readonly lockWaitMs?: number;
+  /**
    * Attribute locks held for the entire invocation.
    *
    * In a Flow whose PersistenceSchema declares a lock requirement, Registry construction copies
@@ -508,6 +518,10 @@ function validatedImmutableRPCOptions(options: RPCOptions<any, any>): RPCOptions
   }
   if (options.timeoutMs !== undefined && options.timeoutMs < 0) {
     throw new RangeError("RPC timeout must be non-negative");
+  }
+  const wait = options.lockWaitMs;
+  if (wait !== undefined && (!Number.isInteger(wait) || wait < 0 || wait > 0xffffffff)) {
+    throw new RangeError("RPC lockWaitMs must be 0 to 4294967295 whole milliseconds");
   }
   return Object.freeze({ ...options });
 }

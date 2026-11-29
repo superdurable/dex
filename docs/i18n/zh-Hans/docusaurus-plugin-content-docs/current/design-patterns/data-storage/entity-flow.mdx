@@ -24,7 +24,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/enti
 
 1. **开户。** 应用启动一个 Flow，Flow ID 由账户 ID 派生，例如 `customer-account-42`。启动请求设置初始的 Attribute，并设置拒绝任何重复 ID 的 ID reuse policy。只要 Dex 还保留这个账户的 Flow，用同一个账户 ID 再次启动就会失败，所以每个账户只有一个 Flow。
 2. **修改联系方式。** `UpdateContactDetails` 先检查账户未停用，再校验新的名称和邮箱地址，然后写入这两个 Attribute。
-3. **调整积分余额。** `AdjustCreditBalance` 先检查账户未停用，再读取余额、加上调整的数额，结果小于零时拒绝。修改账户的三个 RPC 都声明同一把锁。拿到锁的调用逐个执行。遇到锁被占用的调用会以 lock conflict 失败，调用方只对这个错误退避重试。
+3. **调整积分余额。** `AdjustCreditBalance` 先检查账户未停用，再读取余额、加上调整的数额，结果小于零时拒绝。修改账户的三个 RPC 都声明同一把锁。拿到锁的调用逐个执行。调用方只在遇到锁冲突时退避重试。
 4. **读取账户。** 应用用 Client 读取 Attribute。读取时不运行任何 Worker。
 5. **停用账户。** `RetireAccount` 检查余额为零，把账户标记为已停用，然后启动 `CloseAccountStep`。只要 Flow 还接收 RPC，重复停用就不会改变任何东西。`CloseAccountStep` 只归档一次账户，并以 graceful completion 结束 Flow。
 
@@ -348,7 +348,7 @@ fn require_open_account(context: &Context) -> HandlerResult<()> {
 </SdkSnippet>
 </SdkTabs>
 
-只有拿到锁的调用会执行，并且逐个执行。锁被其他调用占用时，带锁的 RPC 立即以 lock-conflict 错误失败。只对这个错误退避重试，其他错误交给调用方处理。参见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)。
+只有拿到锁的调用会执行，并且逐个执行。如果等待队列已满或等待超时，调用方会收到锁冲突错误。只对这个错误退避重试，其他错误交给调用方处理。参见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)。
 
 ### 用 Client 读取状态 {#read-state-with-the-client}
 

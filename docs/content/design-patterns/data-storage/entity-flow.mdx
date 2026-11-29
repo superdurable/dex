@@ -24,7 +24,7 @@ To also query the latest state of many entities with SQL, extend this pattern wi
 
 1. **Open the account.** The application starts a Flow whose ID comes from the account ID, such as `customer-account-42`. The start request sets the initial Attributes and an ID reuse policy that rejects every reused ID. A second start with the same account ID fails while Dex keeps the account's Flow, so each account has exactly one Flow.
 2. **Change the contact details.** `UpdateContactDetails` checks that the account is open, validates the new name and email address, then writes both Attributes.
-3. **Adjust the credit balance.** `AdjustCreditBalance` checks that the account is open, reads the balance, adds the amount, and rejects a result below zero. All three RPCs that change the account declare the same lock. Calls that get the lock run one at a time. A call that finds the lock held fails with a lock conflict, and the caller retries only that error, with backoff.
+3. **Adjust the credit balance.** `AdjustCreditBalance` checks that the account is open, reads the balance, adds the amount, and rejects a result below zero. All three RPCs that change the account declare the same lock. Calls that get the lock run one at a time. The caller retries with backoff if a call returns a lock conflict.
 4. **Read the account.** The application reads the Attributes with the Client. No Worker runs for the read.
 5. **Retire the account.** `RetireAccount` checks that the balance is zero, marks the account retired, and starts `CloseAccountStep`. While the Flow still accepts RPCs, a repeated retire changes nothing. `CloseAccountStep` archives the account once and completes the Flow gracefully.
 
@@ -348,7 +348,7 @@ fn require_open_account(context: &Context) -> HandlerResult<()> {
 </SdkSnippet>
 </SdkTabs>
 
-Only calls that get the lock run, and they run one at a time. A locked RPC fails at once with a lock-conflict error when another call holds the lock. Retry only that error, with backoff, and pass any other error to the caller. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
+Only calls that get the lock run, and they run one at a time. A caller can receive a lock conflict if the queue fills or the wait expires. Retry only that error, with backoff, and pass any other error to the caller. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
 
 ### Read state with the Client
 

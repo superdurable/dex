@@ -244,7 +244,8 @@ impl SimulatedClient {
                     .call("InvokeRpc", flow_id, |registry| {
                         let request = request.clone();
                         async move {
-                            FlowOperations::invoke_rpc(&registry, TenantId::DEFAULT, request).await
+                            FlowOperations::invoke_rpc(&registry, TenantId::DEFAULT, request, None)
+                                .await
                         }
                     })
                     .await;
@@ -284,7 +285,8 @@ impl SimulatedClient {
                 .call("InvokeRpc", flow_id, |registry| {
                     let request = request.clone();
                     async move {
-                        FlowOperations::invoke_rpc(&registry, TenantId::DEFAULT, request).await
+                        FlowOperations::invoke_rpc(&registry, TenantId::DEFAULT, request, None)
+                            .await
                     }
                 })
                 .await;

@@ -26,6 +26,7 @@ use dexzd_request_validation::{
     ClientRequest, WorkerResponse, validate_client_request, validate_worker_response,
 };
 use prost::Message;
+use tokio::time::Instant;
 
 use crate::flow_coordination::client_operations::hard_delete_uploads::hard_delete_references;
 use crate::flow_coordination::client_operations::rpc_requests::RpcRequestGuard;
@@ -35,6 +36,7 @@ use crate::flow_coordination::read_operations::state_rows::{
     response_value, scan_run_rows,
 };
 use crate::flow_coordination::registry::TransactionalRpcAdmission;
+use crate::flow_coordination::rpc_locks::abandoned_rpc_conflict;
 use crate::flow_coordination::{
     FlowAddress, FlowCoordinationError, FlowCoordinatorRegistry, RpcInvokeError,
     WorkerRpcInvocation, WorkerRpcResult, grpc_code,
@@ -42,6 +44,63 @@ use crate::flow_coordination::{
 
 // Commit outcomes may be unknown at this bound; it is independent of the Worker's RPC timeout.
 const RPC_COMMIT_PROCESSING_BUDGET: Duration = Duration::from_secs(60);
+
+/// What stops a locked RPC that queued for a lock before its first Worker dispatch.
+///
+/// A call that took free locks behaves as without these bounds, whatever its caller does. The
+/// default bounds nothing, as for an RPC without locks.
+#[derive(Clone, Copy, Default)]
+struct RpcLockWaitLimits<'a> {
+    /// When the caller that started the call must get an answer; `None` sets no caller bound.
+    caller_answer_by: Option<Instant>,
+    /// The shared call whose callers may all leave before dispatch.
+    callers: Option<&'a RpcRequestGuard>,
+    /// Whether the call queued behind a held key; only then do the bounds apply after the grant.
+    has_waited: bool,
+}
+
+impl RpcLockWaitLimits<'_> {
+    /// Runs `preparation`; for a call that queued, only until the caller deadline or every caller leaves.
+    ///
+    /// Returns the preparation's result, or a lock conflict when no caller can receive the reply.
+    async fn until_no_caller_waits<T>(
+        &self,
+        preparation: impl Future<Output = Result<T, FlowCoordinationError>>,
+    ) -> Result<T, FlowCoordinationError> {
+        let Some(callers) = self.callers.filter(|_| self.has_waited) else {
+            return preparation.await;
+        };
+        let caller_deadline = async {
+            match self.caller_answer_by {
+                Some(answer_by) => tokio::time::sleep_until(answer_by).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            result = preparation => result,
+            () = callers.all_callers_left() => Err(abandoned_rpc_conflict("every caller left")),
+            () = caller_deadline => Err(abandoned_rpc_conflict("the caller deadline passed")),
+        }
+    }
+
+    /// Returns a lock conflict for a call that queued unless a caller still waits within its deadline.
+    fn confirm_a_caller_waits(&self) -> Result<(), FlowCoordinationError> {
+        let Some(callers) = self.callers.filter(|_| self.has_waited) else {
+            return Ok(());
+        };
+        if self
+            .caller_answer_by
+            .is_some_and(|answer_by| Instant::now() >= answer_by)
+        {
+            return Err(abandoned_rpc_conflict("the caller deadline passed"));
+        }
+        if !callers.has_callers() {
+            return Err(abandoned_rpc_conflict("every caller left"));
+        }
+        Ok(())
+    }
+}
 
 /// An RPC snapshot whose hard-delete Attribute values are still to be read.
 struct RpcSnapshot {
@@ -54,7 +113,7 @@ impl FlowCoordinatorRegistry {
     /// Invokes an RPC handler on a Worker against a committed snapshot and commits its effects.
     ///
     /// A read-only RPC (no locks, not transactional, no effects) is never logged. Lock keys are
-    /// taken for the whole call; any held key fails with `ABORTED`. A transactional RPC fails
+    /// taken for the whole call; contention past the lock wait bound fails with `ABORTED`. A transactional RPC fails
     /// with `FAILED_PRECONDITION` while a natural close waits for the Attribute Sync outbox.
     /// Any RPC whose commit publishes to a Channel fails the same way during that wait.
     ///
@@ -63,6 +122,25 @@ impl FlowCoordinatorRegistry {
         &self,
         tenant_id: TenantId,
         request: InvokeRpcRequest,
+    ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
+        self.invoke_rpc_with_caller_deadline(tenant_id, request, None)
+            .await
+    }
+
+    /// Invokes an RPC like [`Self::invoke_rpc`], bounding a locked RPC's waits by its callers.
+    ///
+    /// The lock wait bounds only lock acquisition, and `caller_answer_by` also ends a contended
+    /// wait. Once a locked RPC has queued for a lock, it reaches a Worker only while a caller
+    /// remains and before `caller_answer_by`, through the waits after the grant; otherwise it
+    /// fails with `ABORTED`. A locked RPC that took free locks runs as without this bound.
+    /// `None` sets no caller deadline.
+    /// A same-ID joiner never resets the first caller's bound. A dispatched RPC runs under its
+    /// Worker timeout. The lock wait cap applies only to a locked call that starts executing.
+    pub async fn invoke_rpc_with_caller_deadline(
+        &self,
+        tenant_id: TenantId,
+        request: InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
     ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
         validate_client_request(
             ClientRequest::InvokeRpc(&request),
@@ -93,7 +171,13 @@ impl FlowCoordinatorRegistry {
         };
         if !is_transactional {
             return self
-                .invoke_rpc_once(flow, run_id, request, is_transactional)
+                .invoke_rpc_once(
+                    flow,
+                    run_id,
+                    request,
+                    is_transactional,
+                    RpcLockWaitLimits::default(),
+                )
                 .await;
         }
         let admission = self
@@ -117,7 +201,15 @@ impl FlowCoordinatorRegistry {
             }
         };
         if let Some(guard) = guard {
-            let task = tokio::spawn(self.clone().run_shared_rpc(flow, run_id, request, guard));
+            // The starter's deadline bounds the shared wait; a joiner never extends it
+            // and retries by request ID.
+            let task = tokio::spawn(self.clone().run_shared_rpc(
+                flow,
+                run_id,
+                request,
+                guard,
+                caller_answer_by,
+            ));
             // The registry tracks this task; individual callers own only their result subscriptions.
             drop(task);
         }
@@ -138,9 +230,15 @@ impl FlowCoordinatorRegistry {
         run_id: RunId,
         request: InvokeRpcRequest,
         guard: RpcRequestGuard,
+        caller_answer_by: Option<Instant>,
     ) {
         let halted = self.halted();
-        let operation = self.invoke_rpc_once(flow, run_id, request, true);
+        let limits = RpcLockWaitLimits {
+            caller_answer_by,
+            callers: Some(&guard),
+            has_waited: false,
+        };
+        let operation = self.invoke_rpc_once(flow, run_id, request, true, limits);
         let result = tokio::select! {
             biased;
             () = self.inner.rpc_requests.stopped.cancelled() => Err(FlowCoordinationError::NodeStopping {
@@ -158,6 +256,7 @@ impl FlowCoordinatorRegistry {
         run_id: RunId,
         request: InvokeRpcRequest,
         is_transactional: bool,
+        limits: RpcLockWaitLimits<'_>,
     ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
         self.check_running()?;
         let context = self.flow_context(&flow);
@@ -174,6 +273,23 @@ impl FlowCoordinatorRegistry {
                 return Ok(response);
             }
         }
+        // Only a locked RPC that queues for a lock is bounded by its callers before dispatch.
+        let mut limits = if lock_keys.is_empty() {
+            RpcLockWaitLimits::default()
+        } else {
+            limits
+        };
+        let lock_guard = if lock_keys.is_empty() {
+            None
+        } else {
+            self.validate_rpc_lock_wait(&request)?;
+            let deadline = self.rpc_lock_wait_deadline(&request, limits.caller_answer_by);
+            let guard = self
+                .acquire_rpc_locks(lease, run_id, lock_keys, deadline, limits.callers)
+                .await?;
+            limits.has_waited = guard.has_waited();
+            Some(guard)
+        };
         // The Go Server rejects these workflow updates during cleanup, and waits for admitted ones.
         let rpc_admission = if is_transactional {
             let admission = self.admit_transactional_rpc(&flow, run_id, |committed| {
@@ -187,14 +303,11 @@ impl FlowCoordinatorRegistry {
         } else {
             None
         };
-        let lock_guard = if lock_keys.is_empty() {
-            None
-        } else {
-            Some(self.acquire_rpc_locks(lease, run_id, &lock_keys)?)
-        };
         if lock_guard.is_some() {
             // Writes proposed before the locks were taken must be in the snapshot (plan 8.3, L2).
-            self.sync_barrier(&flow).await?;
+            limits
+                .until_no_caller_waits(self.sync_barrier(&flow))
+                .await?;
         }
         let is_hydrating = self.inner.config.hydrate_value_references;
         let snapshot = {
@@ -218,7 +331,9 @@ impl FlowCoordinatorRegistry {
             )?
         };
         let run = snapshot.run.clone();
-        let worker_request = self.complete_rpc_snapshot(&flow, snapshot).await?;
+        let worker_request = limits
+            .until_no_caller_waits(self.complete_rpc_snapshot(&flow, snapshot))
+            .await?;
         if worker_request.encoded_len() > self.inner.config.max_worker_rpc_request_bytes {
             return Err(FlowCoordinationError::rejected(
                 grpc_code::RESOURCE_EXHAUSTED,
@@ -229,7 +344,8 @@ impl FlowCoordinatorRegistry {
                 ),
             ));
         }
-        let deadline = self.rpc_worker_deadline(&request);
+        limits.confirm_a_caller_waits()?;
+        let deadline = tokio::time::Instant::now() + self.rpc_worker_timeout(&request);
         let call = self
             .inner
             .dependencies
@@ -300,13 +416,50 @@ impl FlowCoordinatorRegistry {
         output
     }
 
-    fn rpc_worker_deadline(&self, request: &InvokeRpcRequest) -> tokio::time::Instant {
-        let timeout = if request.timeout_seconds > 0 {
+    /// Rejects a lock wait longer than the effective handler timeout.
+    fn validate_rpc_lock_wait(
+        &self,
+        request: &InvokeRpcRequest,
+    ) -> Result<(), FlowCoordinationError> {
+        let Some(lock_wait_millis) = request.lock_wait_millis else {
+            return Ok(());
+        };
+        let handler_timeout = self.rpc_worker_timeout(request);
+        if Duration::from_millis(u64::from(lock_wait_millis)) <= handler_timeout {
+            return Ok(());
+        }
+        Err(FlowCoordinationError::rejected(
+            grpc_code::INVALID_ARGUMENT,
+            ErrorSubStatus::Uncategorized,
+            format!(
+                "RPC lock wait of {lock_wait_millis} ms exceeds the RPC handler timeout of {} ms",
+                handler_timeout.as_millis()
+            ),
+        ))
+    }
+
+    /// Returns when a contended lock wait ends: the earlier of the RPC's lock wait and
+    /// `caller_answer_by`, or the lock wait alone when `caller_answer_by` is `None`.
+    /// A free lock is taken at once, even past this instant.
+    fn rpc_lock_wait_deadline(
+        &self,
+        request: &InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
+    ) -> Instant {
+        let lock_wait = request.lock_wait_millis.map_or_else(
+            || self.rpc_worker_timeout(request) / 2,
+            |millis| Duration::from_millis(u64::from(millis)),
+        );
+        let deadline = Instant::now() + lock_wait;
+        caller_answer_by.map_or(deadline, |answer_by| deadline.min(answer_by))
+    }
+
+    fn rpc_worker_timeout(&self, request: &InvokeRpcRequest) -> Duration {
+        if request.timeout_seconds > 0 {
             std::time::Duration::from_secs(u64::from(request.timeout_seconds.unsigned_abs()))
         } else {
             self.inner.config.rpc_default_timeout
-        };
-        tokio::time::Instant::now() + timeout
+        }
     }
 
     async fn complete_rpc_snapshot(
@@ -340,10 +493,12 @@ impl FlowCoordinatorRegistry {
         &self,
         flow: &FlowAddress,
         run: &ResolvedRun,
-        request: InvokeRpcRequest,
+        mut request: InvokeRpcRequest,
         result: WorkerRpcResult,
         is_transactional: bool,
     ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
+        // The lock wait is transient admission state and is never needed for replay.
+        request.lock_wait_millis = None;
         let mut response = result.response;
         // Apply cannot mint IDs, so every publication gets a new one, as Go's AssignIDs does.
         for message in &mut response.publish_to_channel {

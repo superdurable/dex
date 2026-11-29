@@ -484,6 +484,7 @@ class Client:
                     rpc_name=rpc.name,
                     input=encoded_input,
                     timeout_seconds=timeout,
+                    lock_wait_millis=rpc.options.lock_wait_millis,
                     lock_attribute_keys=tuple(
                         sorted(set(rpc.locks + invocation_locks))
                     ),

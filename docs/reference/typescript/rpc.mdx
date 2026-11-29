@@ -18,6 +18,7 @@ them in the [TypeScript SDK API reference](./index.mdx#api-reference).
 | Define an RPC handler | **@rpc** on a Flow method, or **declareRPCMethod** | [Flow definition](./flow.mdx#flow-definition) |
 | Set the durable RPC name | **name** of **RPCOptions**. It defaults to the method name. | [Flow definition](./flow.mdx#flow-definition) |
 | Set the RPC timeout | **timeoutMs** of **RPCOptions** | [RPC timeout](/reference/server/runtime-data#rpc-timeout) |
+| Bound the wait for Attribute locks | `RPCOptions.lockWaitMs`. Since 1.45.17. | [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) |
 | Lock Attributes for the whole call | **lockAttributes** of **RPCOptions** | [Locks](/reference/server/runtime-data#attribute-locks) |
 | Request transactional reads and writes without locks | **isTransactional** of **RPCOptions** | [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes) |
 | Load AttributeMap values and Channel messages | **loadAttributeMaps**, **loadAttributeMapInstances**, **loadChannels**, **loadChannelMaps**, and **loadChannelMapInstances** of **RPCOptions** | [Selective state loading](/reference/server/runtime-data#load-collection-state) |

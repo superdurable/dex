@@ -8,7 +8,7 @@
 
 import { join } from "node:path";
 
-import type { CompactionPolicy, ToolPolicy } from "@superdurable/dex-agents";
+import { ToolExecutionError, type CompactionPolicy, type ToolPolicy } from "@superdurable/dex-agents";
 import type { ModelClient, ModelRequest } from "@superdurable/dex-agents/builtin-loop";
 import { createBuiltinAgentSessionFlow } from "@superdurable/dex-agents/builtin-loop";
 import { FileGate, InvocationLog } from "@superdurable/dex-agents/testing";
@@ -94,6 +94,8 @@ export function createPiTestAgentFlow(options: PiTestAgentOptions) {
         piDurableFunctionTool(tools.durableNestedCall(), { effect: "read" }),
         piDurableFunctionTool(tools.durableFinishTurn(), { effect: "read" }),
         piDurableFunctionTool(tools.durableFailLookup(), { effect: "read" }),
+        piAgentFunctionTool(tools.refundOrder()),
+        piDurableFunctionTool(tools.durableRefund()),
       ],
     },
     options.flowType,
@@ -274,6 +276,52 @@ class PiTestTools {
         throw new Error("archive offline");
       },
     };
+  }
+
+  public refundOrder(): PiAgentToolLike {
+    return {
+      name: "refund_order",
+      description: "Refund an order; `drop` loses the first answer, `down` all, and `refuse` throws a refusal.",
+      parameters: { type: "object", properties: { order_id: { type: "string" } }, required: ["order_id"] },
+      replay: "safe",
+      execute: async (toolCallId, params: { order_id: string }) => {
+        const answer = this.requestRefund("refund_order", params.order_id, `${params.order_id} ${toolCallId}`);
+        if (answer.isRefused) {
+          throw new ToolExecutionError(answer.text);
+        }
+        return textResult(answer.text);
+      },
+    };
+  }
+
+  public durableRefund(): PiDurableToolLike {
+    return {
+      name: "durable_refund",
+      description: "Refund an order; `drop` loses the first answer, `down` all, and `refuse` reports isError.",
+      parameters: { type: "object", properties: { order_id: { type: "string" } }, required: ["order_id"] },
+      replay: "safe",
+      execute: async (args: { order_id: string }) => {
+        const answer = this.requestRefund("durable_refund", args.order_id, args.order_id);
+        return { output: [{ type: "text", text: answer.text }], ...(answer.isRefused ? { isError: true } : {}) };
+      },
+    };
+  }
+
+  /** Logs each request's key; a `refuse` order is refused, a `drop` order throws on its first request, a `down` always. */
+  private requestRefund(
+    toolName: string,
+    orderId: string,
+    idempotencyKey: string,
+  ): { readonly text: string; readonly isRefused: boolean } {
+    const requests = new InvocationLog(join(this.markerDirectory, `${toolName}.log`));
+    requests.record(idempotencyKey);
+    if (orderId.startsWith("refuse")) {
+      return { text: `refund of ${orderId} refused`, isRefused: true };
+    }
+    if (orderId.startsWith("down") || (orderId.startsWith("drop") && requests.count(idempotencyKey) === 1)) {
+      throw new Error("fetch failed");
+    }
+    return { text: `refunded ${orderId}`, isRefused: false };
   }
 
   private async recordAndWait(toolName: string, toolCallId: string, argument: string, signal?: AbortSignal): Promise<void> {

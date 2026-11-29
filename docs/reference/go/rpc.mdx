@@ -18,6 +18,7 @@ them in the [Go SDK API reference](./index.mdx#api-reference).
 | Define an RPC handler | **DefineRPC** with a bound Flow method, returned from **GetRPCs** | [Flow definition](./flow.mdx#flow-definition) |
 | Set the durable RPC name | **Name** of **RPCOptions**. It defaults to the Go method name. | [Flow definition](./flow.mdx#flow-definition) |
 | Set the RPC timeout | **Timeout** of **RPCOptions** | [RPC timeout](/reference/server/runtime-data#rpc-timeout) |
+| Bound the wait for Attribute locks | `RPCOptions.LockWait`. Since 1.45.17. | [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) |
 | Lock Attributes for the whole call | **LockAttributes** of **RPCOptions** | [Locks](/reference/server/runtime-data#attribute-locks) |
 | Request transactional reads and writes without locks | **IsTransactional** of **RPCOptions** | [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes) |
 | Load AttributeMap values and Channel messages | **LoadAttributeMaps**, **LoadAttributeMapInstances**, **LoadChannels**, **LoadChannelMaps**, and **LoadChannelMapInstances** of **RPCOptions** | [Selective state loading](/reference/server/runtime-data#load-collection-state) |

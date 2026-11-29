@@ -324,14 +324,21 @@ async fn step_down_keeps_the_answer_of_a_call_that_ends_before_the_release() {
     assert_eq!(group.wait_for_serving(STARTUP_BUDGET).await, FIRST);
     let mut worker = HeldRpcWorker::start(group.api_address(FIRST)).await;
     start_flow_for_held_rpc(group.router_channel(), HELD_RPC_FLOW_ID).await;
-    let held_rpc = HeldCall::invoke_held_rpc(group.api_address(FIRST), HELD_RPC_FLOW_ID);
+    let address = group.api_address(FIRST);
+    let held_rpc = HeldCall::invoke_held_rpc(address, HELD_RPC_FLOW_ID, "holder", &["shared"]);
     worker.wait_for_rpc(RPC_ARRIVAL_BUDGET).await;
+    let waiter =
+        HeldCall::invoke_held_rpc(address, HELD_RPC_FLOW_ID, "waiter", &["shared", "queued"]);
+    HeldCall::wait_for_queued_rpc(address, HELD_RPC_FLOW_ID, "queued").await;
     group.note_possible_release();
     let step_down = tokio::spawn(step_down_through(group.router_channel()));
     // The drain waits for the RPC task, so the lease is still held when the Worker answers.
     group
         .wait_for_role(FIRST, "draining", DRAINING_BUDGET)
         .await;
+    let (waiting_answer, _) = waiter.finish().await;
+    let refusal = waiting_answer.expect_err("step down rejects a queued RPC before dispatch");
+    assert_eq!(refusal.code(), Code::Unavailable, "{refusal}");
     worker.release_rpc();
     let (rpc_answer, _) = held_rpc.finish().await;
     rpc_answer.expect("a call that ends before the release keeps its answer");
