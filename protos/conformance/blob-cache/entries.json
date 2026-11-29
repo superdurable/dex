@@ -1,0 +1,200 @@
+{
+  "description": "Blob cache entries that every SDK writes and reads. Each SDK must write every entry under cacheKey with exactly cachePayloadHex, which leaves exactly filePath with fileHex in the cache directory, and must read each such file back as its Value without calling LoadBlobs. Each foreign entry seeds seededKey with seededPayloadHex; hydrating its blob must be a cache miss that loads the Value from Dex and leaves cacheKey holding cachePayloadHex. See README.md.",
+  "cacheKeyFormat": "v2:<UTF-8 byte length of flowId in decimal>:<flowId><blobId>",
+  "entries": [
+    {
+      "name": "object-json",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|14-0",
+      "blobKind": "object",
+      "encoding": "json",
+      "objectPayloadHex": "7b226f72646572223a34322c226974656d73223a5b22746561222c2272696365225d7d",
+      "cacheKey": "v2:8:order-42zd1|run-1|14-0",
+      "cachePayloadHex": "0a046a736f6e12237b226f72646572223a34322c226974656d73223a5b22746561222c2272696365225d7d",
+      "filePath": "blobs/30/f9/30f9bb8fe2195bc6d5699954e1ab3d28630fa9c623c24e363cf92fde9804f6f3.blob",
+      "fileHex": "44584243010000001b0000002b00000000000000af8f7c6c76323a383a6f726465722d34327a64317c72756e2d317c31342d300a046a736f6e12237b226f72646572223a34322c226974656d73223a5b22746561222c2272696365225d7d"
+    },
+    {
+      "name": "object-raw-binary",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|14-1",
+      "blobKind": "object",
+      "encoding": "raw",
+      "objectPayloadHex": "001a78ff0a228001",
+      "cacheKey": "v2:8:order-42zd1|run-1|14-1",
+      "cachePayloadHex": "0a037261771208001a78ff0a228001",
+      "filePath": "blobs/ff/b8/ffb8b4097da121c4fc2df38cedfca5a10cf57f8c0392191fef16d0964782e350.blob",
+      "fileHex": "44584243010000001b0000000f00000000000000c3fb577476323a383a6f726465722d34327a64317c72756e2d317c31342d310a037261771208001a78ff0a228001"
+    },
+    {
+      "name": "string-short",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|14-2",
+      "blobKind": "string",
+      "text": "large order note",
+      "cacheKey": "v2:8:order-42zd1|run-1|14-2",
+      "cachePayloadHex": "6c61726765206f72646572206e6f7465",
+      "filePath": "blobs/bd/6c/bd6cdfb43c5154a5993f48ebe883b5e14b3f5d44dd1f0f29afbf207458f0a405.blob",
+      "fileHex": "44584243010000001b00000010000000000000004301a4cc76323a383a6f726465722d34327a64317c72756e2d317c31342d326c61726765206f72646572206e6f7465"
+    },
+    {
+      "name": "string-120-bytes",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|14-3",
+      "blobKind": "string",
+      "text": "Leave order 42 at the side door after 5 pm and ring twice. Leave order 42 at the side door after 5 pm and ring twice. Le",
+      "cacheKey": "v2:8:order-42zd1|run-1|14-3",
+      "cachePayloadHex": "4c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65",
+      "filePath": "blobs/d0/1f/d01fea8046d0da224aac3f438f0660eb2dd7f05d7dca95655c07604bd9b0003c.blob",
+      "fileHex": "44584243010000001b00000078000000000000001ef2ba3476323a383a6f726465722d34327a64317c72756e2d317c31342d334c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65"
+    },
+    {
+      "name": "string-that-looks-like-a-whole-value",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|14-4",
+      "blobKind": "string",
+      "text": "\u001a\u000bhello world",
+      "cacheKey": "v2:8:order-42zd1|run-1|14-4",
+      "cachePayloadHex": "1a0b68656c6c6f20776f726c64",
+      "filePath": "blobs/29/b0/29b0f0d02ee2a348ea68c52b6b83a01b758064590c45d652a6414cc1ad670f7d.blob",
+      "fileHex": "44584243010000001b0000000d00000000000000b346f01e76323a383a6f726465722d34327a64317c72756e2d317c31342d341a0b68656c6c6f20776f726c64"
+    },
+    {
+      "name": "string-starting-with-byte-order-mark",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|14-5",
+      "blobKind": "string",
+      "text": "\ufeffinvoice 42",
+      "cacheKey": "v2:8:order-42zd1|run-1|14-5",
+      "cachePayloadHex": "efbbbf696e766f696365203432",
+      "filePath": "blobs/af/4c/af4c8d6ae27baba9e6d2dc7d1b12f1ae7ef50f2d740e42777938192236060097.blob",
+      "fileHex": "44584243010000001b0000000d00000000000000c3dc09c076323a383a6f726465722d34327a64317c72756e2d317c31342d35efbbbf696e766f696365203432"
+    },
+    {
+      "name": "string-multibyte-flow-id",
+      "flowId": "订单-42",
+      "blobId": "zd1|run-2|3-0",
+      "blobKind": "string",
+      "text": "请把订单放在门口。Thanks ✓",
+      "cacheKey": "v2:9:订单-42zd1|run-2|3-0",
+      "cachePayloadHex": "e8afb7e68a8ae8aea2e58d95e694bee59ca8e997a8e58fa3e380825468616e6b7320e29c93",
+      "filePath": "blobs/02/66/0266d1fa8df177f2fdbb4ea2bdf5d3352b91a411fcb29c21f25451b2f68874dd.blob",
+      "fileHex": "44584243010000001b0000002500000000000000fb747a9876323a393ae8aea2e58d952d34327a64317c72756e2d327c332d30e8afb7e68a8ae8aea2e58d95e694bee59ca8e997a8e58fa3e380825468616e6b7320e29c93"
+    },
+    {
+      "name": "object-multibyte-flow-id",
+      "flowId": "订单-42",
+      "blobId": "zd1|run-2|3-1",
+      "blobKind": "object",
+      "encoding": "json",
+      "objectPayloadHex": "7b226e6f7465223a22e997a8e58fa3227d",
+      "cacheKey": "v2:9:订单-42zd1|run-2|3-1",
+      "cachePayloadHex": "0a046a736f6e12117b226e6f7465223a22e997a8e58fa3227d",
+      "filePath": "blobs/4d/9d/4d9d4d2c5009742994027fff1fbe1dba98efbcd428ec2a8dd73a71d6fc02799a.blob",
+      "fileHex": "44584243010000001b0000001900000000000000951afc6576323a393ae8aea2e58d952d34327a64317c72756e2d327c332d310a046a736f6e12117b226e6f7465223a22e997a8e58fa3227d"
+    }
+  ],
+  "foreignEntries": [
+    {
+      "name": "unversioned-typescript-string-120-bytes",
+      "why": "TypeScript SDK 1.45.16 and earlier stored the whole Value under the unversioned key. A reader of raw text would return this text with two extra bytes in front.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|15-0",
+      "blobKind": "string",
+      "text": "Leave order 42 at the side door after 5 pm and ring twice. Leave order 42 at the side door after 5 pm and ring twice. Le",
+      "seededKey": "8:order-42zd1|run-1|15-0",
+      "seededPayloadHex": "1a784c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65",
+      "cacheKey": "v2:8:order-42zd1|run-1|15-0",
+      "cachePayloadHex": "4c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65"
+    },
+    {
+      "name": "unversioned-typescript-object",
+      "why": "TypeScript SDK 1.45.16 and earlier stored the whole Value of an object blob under the unversioned key.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|15-1",
+      "blobKind": "object",
+      "encoding": "json",
+      "objectPayloadHex": "7b226f72646572223a34327d",
+      "seededKey": "8:order-42zd1|run-1|15-1",
+      "seededPayloadHex": "22140a046a736f6e120c7b226f72646572223a34327d",
+      "cacheKey": "v2:8:order-42zd1|run-1|15-1",
+      "cachePayloadHex": "0a046a736f6e120c7b226f72646572223a34327d"
+    },
+    {
+      "name": "unversioned-string-text",
+      "why": "The other SDKs stored the raw text under the unversioned key. A v2 reader never reads unversioned keys, because it cannot tell this text from a TypeScript entry.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|15-2",
+      "blobKind": "string",
+      "text": "Leave order 42 at the side door after 5 pm and ring twice. Leave order 42 at the side door after 5 pm and ring twice. Le",
+      "seededKey": "8:order-42zd1|run-1|15-2",
+      "seededPayloadHex": "4c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65",
+      "cacheKey": "v2:8:order-42zd1|run-1|15-2",
+      "cachePayloadHex": "4c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65617665206f7264657220343220617420746865207369646520646f6f72206166746572203520706d20616e642072696e672074776963652e204c65"
+    },
+    {
+      "name": "unversioned-encoded-object",
+      "why": "The other SDKs stored the EncodedObject under the unversioned key. TypeScript SDK 1.45.16 and earlier decoded it as an unhydrated blob reference.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|15-3",
+      "blobKind": "object",
+      "encoding": "json",
+      "objectPayloadHex": "7b226f72646572223a34327d",
+      "seededKey": "8:order-42zd1|run-1|15-3",
+      "seededPayloadHex": "0a046a736f6e120c7b226f72646572223a34327d",
+      "cacheKey": "v2:8:order-42zd1|run-1|15-3",
+      "cachePayloadHex": "0a046a736f6e120c7b226f72646572223a34327d"
+    },
+    {
+      "name": "v2-string-invalid-utf8",
+      "why": "A string entry must be valid UTF-8.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|16-0",
+      "blobKind": "string",
+      "text": "loaded from Dex",
+      "seededKey": "v2:8:order-42zd1|run-1|16-0",
+      "seededPayloadHex": "fffe41",
+      "cacheKey": "v2:8:order-42zd1|run-1|16-0",
+      "cachePayloadHex": "6c6f616465642066726f6d20446578"
+    },
+    {
+      "name": "v2-object-not-protobuf",
+      "why": "An object entry must decode as an EncodedObject; these bytes are a truncated varint.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|16-1",
+      "blobKind": "object",
+      "encoding": "json",
+      "objectPayloadHex": "7b226f72646572223a34327d",
+      "seededKey": "v2:8:order-42zd1|run-1|16-1",
+      "seededPayloadHex": "ffffffffff",
+      "cacheKey": "v2:8:order-42zd1|run-1|16-1",
+      "cachePayloadHex": "0a046a736f6e120c7b226f72646572223a34327d"
+    },
+    {
+      "name": "v2-object-unsupported-encoding",
+      "why": "An object entry must use json, raw, or a reserved dex/ envelope encoding.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|16-2",
+      "blobKind": "object",
+      "encoding": "json",
+      "objectPayloadHex": "7b226f72646572223a34327d",
+      "seededKey": "v2:8:order-42zd1|run-1|16-2",
+      "seededPayloadHex": "0a03786d6c12103c6f726465722069643d223432222f3e",
+      "cacheKey": "v2:8:order-42zd1|run-1|16-2",
+      "cachePayloadHex": "0a046a736f6e120c7b226f72646572223a34327d"
+    },
+    {
+      "name": "v2-object-whole-value",
+      "why": "The whole Value of an object blob decodes as an EncodedObject with an empty encoding.",
+      "flowId": "order-42",
+      "blobId": "zd1|run-1|16-3",
+      "blobKind": "object",
+      "encoding": "json",
+      "objectPayloadHex": "7b226f72646572223a34327d",
+      "seededKey": "v2:8:order-42zd1|run-1|16-3",
+      "seededPayloadHex": "22140a046a736f6e120c7b226f72646572223a34327d",
+      "cacheKey": "v2:8:order-42zd1|run-1|16-3",
+      "cachePayloadHex": "0a046a736f6e120c7b226f72646572223a34327d"
+    }
+  ]
+}

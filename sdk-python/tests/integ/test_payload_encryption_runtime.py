@@ -50,6 +50,7 @@ from dex import (
     open_blob_cache,
 )
 from dex._payload_message_codec import PayloadMessageCodec, PayloadScope
+from dex._value_hydrator import flow_blob_cache_key
 from dex.dexpb import dex_pb2 as pb
 
 from .async_environment import AsyncDexDevTestEnvironment
@@ -269,7 +270,7 @@ def test_sync_sdk_encrypts_every_path_and_server_keeps_only_ciphertext(
             assert values[order_flow.status] == AWAITING_APPROVAL
             assert values[order_flow.map_notes.instance("first")] == SECRET_MAP_NOTE
         blob_id = raw[order_flow.large.name].internal_blob_id_for_obj_value
-        cached = environment._cache.get(f"{len(flow_id)}:{flow_id}{blob_id}")
+        cached = environment._cache.get(flow_blob_cache_key(flow_id, blob_id))
         assert cached is not None and b"SECRET" not in cached
 
         assert client.read_stream(flow_id, order_flow.progress).value == SECRET_STREAM

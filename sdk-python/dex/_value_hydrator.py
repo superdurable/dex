@@ -32,8 +32,20 @@ _MAX_LOAD_BLOBS_ENTRIES = 1000
 _LOGGER = logging.getLogger(__name__)
 
 
+# v2 entries hold the payload every SDK shares; unversioned keys may hold older TypeScript Values.
+_BLOB_CACHE_KEY_FORMAT_PREFIX = "v2:"
+
+
 class BlobHydrationError(RuntimeError):
     """SDK-generated blob loading failure; the Server matches its plaintext text."""
+
+
+def flow_blob_cache_key(flow_id: str, blob_id: str) -> str:
+    """Return the key every SDK uses for one blob; the length counts UTF-8 bytes."""
+    return (
+        f"{_BLOB_CACHE_KEY_FORMAT_PREFIX}{len(flow_id.encode('utf-8'))}:"
+        f"{flow_id}{blob_id}"
+    )
 
 
 def worker_request_payload_scope(flow_type: str, context: pb.Context) -> PayloadScope:
@@ -361,7 +373,7 @@ class ValueHydrator:
 
     @staticmethod
     def _cache_key(blob: _PendingBlob) -> str:
-        return f"{len(blob.flow_id)}:{blob.flow_id}{blob.blob_id}"
+        return flow_blob_cache_key(blob.flow_id, blob.blob_id)
 
     @staticmethod
     def _validate_hydrated(blob: _PendingBlob, value: pb.Value) -> None:

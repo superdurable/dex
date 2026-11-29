@@ -23,6 +23,7 @@ from dex._payload_message_codec import (
 from dex._value_hydrator import (
     _MAX_LOAD_BLOBS_ENTRIES,
     BlobHydrationError,
+    flow_blob_cache_key,
     worker_request_payload_scope,
 )
 from dex.payload_encryption import PayloadContext
@@ -361,7 +362,7 @@ class AsyncValueHydrator:
 
     @staticmethod
     def _cache_key(blob: _PendingBlob) -> str:
-        return f"{len(blob.flow_id)}:{blob.flow_id}{blob.blob_id}"
+        return flow_blob_cache_key(blob.flow_id, blob.blob_id)
 
     @staticmethod
     def _validate_hydrated(blob: _PendingBlob, value: pb.Value) -> None:
