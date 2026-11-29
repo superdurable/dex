@@ -12,12 +12,28 @@ This page lists user-visible changes to the Rust SDK, newest first. Each section
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.45.9](#v1-45-9) | 2026-11-29 | 5 added, 2 fixed | [sdk-rust/v1.45.9](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.9) |
 | [1.45.8](#v1-45-8) | 2026-11-23 | 1 added, 5 changed, 1 fixed | [sdk-rust/v1.45.8](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.8) |
 | [1.45.7](#v1-45-7) | 2026-11-18 | 3 added, 1 changed | [sdk-rust/v1.45.7](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.7) |
 | [1.45.3](#v1-45-3) | 2026-11-16 | 3 added | [sdk-rust/v1.45.3](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.3) |
 | [1.45.2](#v1-45-2) | 2026-11-15 | 1 breaking, 4 added | [sdk-rust/v1.45.2](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.2) |
 | [1.45.1](#v1-45-1) | 2026-11-14 | 1 added | [sdk-rust/v1.45.1](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.1) |
 | [1.45.0](#v1-45-0) | 2026-11-11 | 1 breaking, 2 added, 1 fixed | [sdk-rust/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-rust%2Fv1.45.0) |
+
+### 1.45.9 (2026-11-29) {#v1-45-9}
+
+**Added**
+
+- Set **Rpc::lock_wait** to bound how long an RPC waits for Attribute locks. Set it to zero for immediate lock conflicts.
+- Attributes and Channels can declare the lock every write or publish requires. A Step or RPC that writes or publishes without registering it fails with **MissingAttributeLockError**. [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)
+- **Client::describe_flow_run** and **Client::get_flow_run_attributes** read one exact run of a Flow ID, even when a newer run exists. A closed run returns its final status and Attribute values.
+- **Client::wait_for_flow_with_options** with **WaitForFlowOptions::run_id** waits for one exact run; a closed run returns its result at once. **WaitForFlowOptions::timeout** bounds the wait.
+- **StopFlowOptions::run_id** and **RpcInvokeOptions::run_id** target one exact run. A stop with a run ID never affects a newer run and returns **SdkError::FlowNotActiveOrNotFound** when that run has already closed.
+
+**Fixed**
+
+- **BlobCache::put** keeps a blob's file that is already on disk with the same bytes, such as one written by another cache on the same directory, and returns true. Before, it failed with **blob ID content mismatch**. A file with different bytes still fails (#2185).
+- Corrected the **RetryPolicy** documentation to explain which failures the server treats as permanent and how applications can stop retrying a Step. [API reference](https://docs.rs/dex-sdk/latest/dex_sdk/struct.RetryPolicy.html)
 
 ### 1.45.8 (2026-11-23) {#v1-45-8}
 

@@ -12,6 +12,7 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.45.18](#v1-45-18) | 2026-11-29 | 6 added, 6 changed, 3 fixed | [sdk-python/v1.45.18](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.18) |
 | [1.45.17](#v1-45-17) | 2026-11-22 | 2 added | [sdk-python/v1.45.17](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.17) |
 | [1.45.16](#v1-45-16) | 2026-11-20 | 6 added | [sdk-python/v1.45.16](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.16) |
 | [1.45.9](#v1-45-9) | 2026-11-19 | 1 fixed | [sdk-python/v1.45.9](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.9) |
@@ -22,6 +23,32 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 | [1.45.2](#v1-45-2) | 2026-11-14 | 1 added | [sdk-python/v1.45.2](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.2) |
 | [1.45.1](#v1-45-1) | 2026-11-14 | 2 added | [sdk-python/v1.45.1](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.1) |
 | [1.45.0](#v1-45-0) | 2026-11-11 | 1 breaking, 2 added, 1 fixed | [sdk-python/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.0) |
+
+### 1.45.18 (2026-11-29) {#v1-45-18}
+
+**Added**
+
+- Set **@rpc(lock_wait=...)** to bound how long an RPC waits for Attribute locks. Set it to zero for immediate lock conflicts.
+- **Client.describe_flow** and **Client.get_attributes** accept keyword-only **run_id** to read one exact run, including a retained closed run. **AsyncClient** supports the same calls.
+- **Client.wait_for_flow** accepts keyword-only **run_id**; a closed run returns its result at once. **AsyncClient** supports the same call.
+- **Client.stop_flow** accepts keyword-only **run_id**. It never stops a newer run and raises **FlowNotActiveOrNotFoundError** when the tracked run has closed. **AsyncClient** supports the same call.
+- **writes_require_lock** of **Attribute** and **AttributeMap** declares the lock every write must hold. **publishes_require_lock** of **Channel** and **ChannelMap** does the same for publishes.
+- A wait_for, execute, or RPC handler that writes or publishes without registering the required lock raises **MissingAttributeLockError**. Only **StepOptions** and **@rpc** locks count. [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
+
+**Changed**
+
+- Pull Workers are adaptive by default. **max_concurrent_tasks** defaults to 100, not the CPU count. **min_open_slots** defaults to about the CPU count, not **max_concurrent_tasks**, so setting only **max_concurrent_tasks** is adaptive too. [Reference](/reference/python/workers#capacity-and-shutdown).
+- A default ceiling above **matching.maxConcurrentTasksCap** is clamped with a warning, and unset **min_open_slots** and **reserved_rpc_tasks** come from the clamped ceiling. [Reference](/reference/python/workers#capacity-and-shutdown).
+- An adaptive Worker with **min_open_slots** unset opens one stream first, learns the cap, and then opens its other floor streams. [Reference](/reference/python/workers#capacity-and-shutdown).
+- The synchronous **Worker** handler thread pool allows up to **max_concurrent_tasks** threads, 100 by default, and starts them on demand.
+- Migration: set **min_open_slots** equal to **max_concurrent_tasks** to keep a fixed Worker. Set **max_concurrent_tasks** to the CPU count to keep the old default slot count.
+- The **FlowConfig.history_window_events** documentation states that 0 sets an unlimited window with server-zd 0.1.38 or later, its limits, and the current **history.windowEvents** and **history.maxWindowEvents** defaults. [Reference](/reference/server/configuration#history-window)
+
+**Fixed**
+
+- **BlobCache.put** keeps a blob's file that is already on disk with the same bytes, such as one written by another cache on the same directory, and returns True. Before, it raised **blob ID content mismatch**. A file with different bytes still raises (#2185).
+- Documentation: **Attribute.get** and **AttributeMap.get** no longer claim that an unset read raises **KeyError**. It returns False, 0, 0.0, or None by value type. **AttributeMap.get** now documents **AttributeMapNotLoadedError**. Behavior is unchanged.
+- The **Context.first_attempt_at** documentation describes its value across retries without recommending a handler deadline. [API reference](pathname:///api/python/latest/dex.html#Context.first_attempt_at)
 
 ### 1.45.17 (2026-11-22) {#v1-45-17}
 
