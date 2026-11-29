@@ -42,10 +42,14 @@ pub use registry::{
 pub const MIN_BEHAVIOR_VERSION: u32 = 1;
 /// Latest behavior version this binary can write.
 pub const MAX_BEHAVIOR_VERSION: u32 = 1;
-/// Persistent metadata format written by this binary.
+/// Persistent metadata format written when a cluster is created.
 pub const METADATA_FORMAT_VERSION: u32 = 1;
 /// Manifest format of a version barrier that records an application version seal snapshot.
 ///
 /// A seal raises the barrier's format version to it. A binary built before the seal checks
 /// this barrier and refuses every manifest write, so it cannot drop the seal snapshot.
 pub const APPLICATION_VERSION_SEAL_FORMAT_VERSION: u32 = 2;
+/// Latest version barrier format this binary can read and write.
+///
+/// Every manifest write fails with `UnsupportedVersionBarrier` above it.
+pub const MAX_METADATA_FORMAT_VERSION: u32 = APPLICATION_VERSION_SEAL_FORMAT_VERSION;

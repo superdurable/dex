@@ -16,8 +16,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use dexzd_clock::WallClock;
 use dexzd_cluster_metadata::{
-    APPLICATION_VERSION_SEAL_FORMAT_VERSION, AttributeIndexCapacity, AttributeIndexDeclaration,
-    ClusterConfig, LeaseAcquisitionDelay, LeaseConfig, LeaseHandle, LeaseReleaseError, LeaseStatus,
+    AttributeIndexCapacity, AttributeIndexDeclaration, ClusterConfig, LeaseAcquisitionDelay,
+    LeaseConfig, LeaseHandle, LeaseReleaseError, LeaseStatus, MAX_METADATA_FORMAT_VERSION,
     ManifestChange, MetadataError, NodeConfig, acquire_lease, bootstrap_or_validate,
     bump_node_epoch, create_initial_manifest, raise_version_barrier, read_attribute_index_registry,
     read_manifest, register_attribute_indexes, update_manifest, update_partition_snapshot,
@@ -647,7 +647,7 @@ async fn snapshot_and_version_barrier_updates_reject_unsupported_versions() {
         .version_barrier
         .as_mut()
         .unwrap()
-        .format_version = APPLICATION_VERSION_SEAL_FORMAT_VERSION + 1;
+        .format_version = MAX_METADATA_FORMAT_VERSION + 1;
     store
         .put(
             "manifest",

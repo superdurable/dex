@@ -9,11 +9,11 @@
 use dexzd_apply::BehaviorVersion;
 use dexzd_clock::WallClock;
 use dexzd_cluster_metadata::{
-    ClusterBootstrap, ClusterConfig, MetadataError, NodeConfig, bootstrap_or_validate,
-    create_initial_manifest, read_cluster, read_manifest,
+    APPLICATION_VERSION_SEAL_FORMAT_VERSION, ClusterBootstrap, ClusterConfig, MetadataError,
+    NodeConfig, bootstrap_or_validate, create_initial_manifest, read_cluster, read_manifest,
     validate_application_version_seal_snapshot,
 };
-use dexzd_object_store::ObjectStore;
+use dexzd_object_store::{MANIFEST_OBJECT_KEY, ObjectStore};
 use dexzd_protocol::dexzd::v1::{ApplicationVersionSealSnapshot, Manifest, SnapshotReference};
 
 use crate::recovery::node_streams::NodeStreams;
@@ -142,12 +142,27 @@ impl ClusterMetadata {
                 ),
             });
         }
-        if let Some(seal_snapshot) = manifest
-            .version_barrier
-            .as_ref()
-            .and_then(|barrier| barrier.application_version_seal_snapshot.as_ref())
-        {
-            validate_application_version_seal_snapshot(seal_snapshot, partition_count)?;
+        if let Some(barrier) = &manifest.version_barrier {
+            match &barrier.application_version_seal_snapshot {
+                Some(seal_snapshot) => {
+                    validate_application_version_seal_snapshot(seal_snapshot, partition_count)?;
+                }
+                // Only a seal raises the format, so a sealed manifest without its floor is damaged.
+                None if cluster.embedding_application.is_some()
+                    && barrier.format_version >= APPLICATION_VERSION_SEAL_FORMAT_VERSION =>
+                {
+                    return Err(MetadataError::InvalidMetadata {
+                        key: MANIFEST_OBJECT_KEY,
+                        detail: format!(
+                            "the version barrier has format version {}, which only an \
+                             application version seal writes, but records no seal snapshot",
+                            barrier.format_version
+                        ),
+                    }
+                    .into());
+                }
+                None => {}
+            }
         }
         let behavior_version = manifest
             .version_barrier

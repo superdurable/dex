@@ -45,6 +45,9 @@ pub enum SnapshotError {
     /// The node stopped while the snapshot was taken.
     #[error("the node stopped")]
     NodeStopped,
+    /// The node's local lease validity passed before a manifest write that requires it.
+    #[error("the node's local lease validity passed")]
+    LeaseValidityExpired,
     /// Another epoch owns the cluster, so this process must not publish or delete anything.
     #[error("snapshot fenced: {detail}")]
     Fenced {

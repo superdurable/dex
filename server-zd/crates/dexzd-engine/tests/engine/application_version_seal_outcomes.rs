@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use dexzd_clock::SystemWallClock;
+use dexzd_clock::{SystemWallClock, WallClock};
 use dexzd_cluster_metadata::{
     ManifestChange, MetadataError, NodeConfig, bump_node_epoch, update_manifest,
 };
@@ -27,9 +27,9 @@ use dexzd_engine::{
 use dexzd_object_store::{
     ByteRange, InMemoryObjectStore, MANIFEST_OBJECT_KEY, ObjectContent, ObjectListing,
     ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreErrorKind, ObjectStoreOperation,
-    ObjectStoreResult, WriteCondition, WriteOutcome,
+    ObjectStoreResult, WriteCondition, WriteOutcome, node_lease_object_key,
 };
-use dexzd_protocol::dexzd::v1::{Manifest, VersionBarrier};
+use dexzd_protocol::dexzd::v1::{Manifest, NodeLease, VersionBarrier};
 use prost::Message;
 
 use crate::application_version_seal::{
@@ -57,7 +57,15 @@ enum SealBarrierWriteFault {
     SuccessorEpochBeforeWrite,
     /// Fails lease renewals and holds the write past the lease, then applies it.
     HoldPastTheLease,
+    /// Moves the wall clock past the lease, lets a successor process take the lease before it
+    /// raises the epoch, then applies the write.
+    SuccessorLeaseBeforeTheWriteLands,
+    /// Fails the write permanently without applying it.
+    FailWithoutApplying,
 }
+
+/// How far the wall clock jumps, past the node lease's expiry.
+const WALL_CLOCK_JUMP_MICROS: i64 = 60_000_000;
 
 /// Wraps the cluster's store and injects one fault into the seal's barrier write.
 struct SealBarrierWriteStore {
@@ -95,6 +103,34 @@ impl SealBarrierWriteStore {
             .await
             .expect("a successor epoch takes ownership");
     }
+
+    /// Writes the lease as a successor's acquisition does: a new holder, still the old epoch.
+    async fn take_lease_as_successor(&self) {
+        let key = node_lease_object_key(&self.node.node_id);
+        let current = self
+            .inner
+            .get(&key)
+            .await
+            .expect("read the lease")
+            .expect("the lease exists");
+        let mut lease = NodeLease::decode(current.bytes).expect("decode the lease");
+        lease.holder_process_id = "successor-process".to_owned();
+        lease.expires_at_unix_micros = self.clock.now_unix_micros() + lease.duration_micros;
+        lease.version += 1;
+        let outcome = self
+            .inner
+            .put(
+                &key,
+                Bytes::from(lease.encode_to_vec()),
+                WriteCondition::ReplaceIfEtagMatches { etag: current.etag },
+            )
+            .await
+            .expect("the successor writes the lease");
+        assert!(
+            matches!(outcome, WriteOutcome::Written { .. }),
+            "{outcome:?}"
+        );
+    }
 }
 
 #[async_trait]
@@ -129,6 +165,17 @@ impl ObjectStore for SealBarrierWriteStore {
                 self.faults.clear();
                 self.inner.put(key, body, condition).await
             }
+            SealBarrierWriteFault::SuccessorLeaseBeforeTheWriteLands => {
+                self.clock.shift(WALL_CLOCK_JUMP_MICROS);
+                self.take_lease_as_successor().await;
+                self.inner.put(key, body, condition).await
+            }
+            SealBarrierWriteFault::FailWithoutApplying => Err(ObjectStoreError::new(
+                ObjectStoreOperation::Put,
+                key,
+                ObjectStoreErrorKind::Permanent,
+                "the barrier write was refused",
+            )),
         }
     }
 
@@ -517,4 +564,79 @@ async fn a_manifest_whose_seal_snapshot_lacks_a_partition_position_fails_the_sta
             result.err()
         );
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sealed_manifest_format_without_its_seal_snapshot_fails_the_start() {
+    let cluster = TestCluster::new();
+    start_with_increments(&cluster, &version_1_config(&cluster), "chi", 1)
+        .await
+        .node
+        .seal_for_application_version(1, 2)
+        .await
+        .expect("the seal succeeds");
+    update_manifest(
+        cluster.object_store.as_ref(),
+        &SystemWallClock,
+        |manifest| {
+            let barrier = manifest
+                .version_barrier
+                .as_mut()
+                .expect("the seal wrote a version barrier");
+            barrier.application_version_seal_snapshot = None;
+            Ok(ManifestChange::Changed)
+        },
+    )
+    .await
+    .expect("the seal snapshot is removed");
+    assert_eq!(
+        recorded_barrier(&cluster).await.format_version,
+        dexzd_cluster_metadata::APPLICATION_VERSION_SEAL_FORMAT_VERSION
+    );
+    let result = start_fake_application(&cluster, &version_2_config(&cluster)).await;
+    assert!(
+        matches!(
+            &result,
+            Err(EngineStartError::Metadata(
+                MetadataError::InvalidMetadata { .. }
+            ))
+        ),
+        "{:?}",
+        result.err()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_barrier_write_that_lands_after_a_successor_took_the_lease_is_not_reported_as_sealed() {
+    let cluster = TestCluster::new();
+    let store = SealBarrierWriteStore::new(
+        &cluster,
+        SealBarrierWriteFault::SuccessorLeaseBeforeTheWriteLands,
+    );
+    let error = seal_on_store(&cluster, store, "psi", 2).await;
+    assert!(
+        matches!(
+            error.failure,
+            ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown { .. }
+        ),
+        "a write that landed while another process held the lease is not Ok: {error:?}"
+    );
+    assert!(matches!(error.node, NodeAfterFailedSeal::ShutDown { .. }));
+    let barrier = recorded_barrier(&cluster).await;
+    assert_eq!(barrier.application_version, 2, "the write landed");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_barrier_write_that_no_newer_manifest_rules_out_is_not_a_definite_failure() {
+    let cluster = TestCluster::new();
+    let store = SealBarrierWriteStore::new(&cluster, SealBarrierWriteFault::FailWithoutApplying);
+    let error = seal_on_store(&cluster, store, "omega", 2).await;
+    assert!(
+        matches!(
+            error.failure,
+            ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown { .. }
+        ),
+        "only a newer manifest proves that the write never lands: {error:?}"
+    );
+    assert_eq!(recorded_barrier(&cluster).await.application_version, 1);
 }

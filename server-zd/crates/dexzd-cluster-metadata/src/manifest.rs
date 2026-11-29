@@ -20,7 +20,7 @@ use prost::Message;
 
 use crate::{
     APPLICATION_VERSION_SEAL_FORMAT_VERSION, EmbeddingApplication, MAX_BEHAVIOR_VERSION,
-    METADATA_FORMAT_VERSION, MIN_BEHAVIOR_VERSION, MetadataError,
+    MAX_METADATA_FORMAT_VERSION, METADATA_FORMAT_VERSION, MIN_BEHAVIOR_VERSION, MetadataError,
 };
 
 /// Node details recorded in the manifest.
@@ -416,7 +416,7 @@ pub fn validate_application_version_seal_snapshot(
 fn ensure_version_barrier_supported(manifest: &Manifest) -> Result<(), MetadataError> {
     if let Some(barrier) = &manifest.version_barrier
         && (barrier.behavior_version > MAX_BEHAVIOR_VERSION
-            || barrier.format_version > APPLICATION_VERSION_SEAL_FORMAT_VERSION)
+            || barrier.format_version > MAX_METADATA_FORMAT_VERSION)
     {
         return Err(MetadataError::UnsupportedVersionBarrier {
             behavior_version: barrier.behavior_version,

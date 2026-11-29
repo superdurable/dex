@@ -375,30 +375,32 @@ impl EngineNode {
     ///    accepted before still commit and resolve their tickets; none is dropped.
     /// 3. It waits, for at most 30 seconds, until those records applied and their last batch
     ///    finished routing.
-    /// 4. It takes a snapshot that covers that last routed batch, and rechecks the node lease.
+    /// 4. It takes a snapshot that covers that last routed batch, and reads the node lease
+    ///    object, which must name this process, node, and epoch.
     /// 5. In the manifest write that points every partition at the snapshot, it sets
     ///    `next_version` and records the snapshot's partition positions, only when the barrier
     ///    still records `expected_version`. The write fails when another epoch owns the
     ///    cluster or the local lease validity passed.
-    /// 6. It shuts the node down and releases the lease, as [`EngineNode::shutdown`] does.
+    /// 6. It reads the node lease object again, then shuts the node down and releases the
+    ///    lease, as [`EngineNode::shutdown`] does.
     ///
     /// The manifest write is conditional on the manifest it replaces, not on the lease object.
-    /// A write sent while the lease was valid may still land after the lease lapsed. So `Ok`
-    /// means that the barrier records the seal and that the lease was still valid after the
-    /// write landed. After a manifest write was sent, the seal reports a definite failure only
-    /// when a manifest read proves that the write never lands; otherwise it reports
-    /// [`ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown`]. Every other failure leaves
-    /// the barrier unchanged, so a binary of `expected_version` can still open the cluster.
+    /// A write sent while the lease was valid may still land after the lease lapsed, or after a
+    /// successor whose clock ran ahead took the lease. So `Ok` means that the barrier records
+    /// the seal, that the local lease was still valid after the write landed, and that the
+    /// lease object read after it still names this process. After a manifest write was sent,
+    /// the seal reports a definite failure only when a manifest read proves that the write
+    /// never lands; otherwise it reports
+    /// [`ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown`]. Every other failure means
+    /// that this call did not write the barrier. Another node may still have sealed the cluster,
+    /// so after a shutdown read the barrier and start the binary of the version it records.
     ///
     /// ```ignore
     /// match node.seal_for_application_version(1, 2).await {
     ///     Ok(sealed) => start_binary_of_version(sealed.application_version),
-    ///     Err(error) => match (error.failure, error.node) {
-    ///         (_, NodeAfterFailedSeal::Serving(node)) => keep_serving(node),
-    ///         (ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown { .. }, _) => {
-    ///             start_binary_of_version(read_recorded_application_version().await?)
-    ///         }
-    ///         (failure, _) => restart_binary_of_version(1, failure),
+    ///     Err(error) => match error.node {
+    ///         NodeAfterFailedSeal::Serving(node) => keep_serving(node, error.failure),
+    ///         _ => start_binary_of_version(read_recorded_application_version().await?),
     ///     },
     /// }
     /// ```
@@ -418,7 +420,7 @@ impl EngineNode {
     /// `UnexpectedApplicationVersion` when the barrier or this node's written version is
     /// another version, `PartitionHalted`, `DrainTimedOut`,
     /// `NodeStopped`, `Fenced`, `LeaseValidityExpired`, `Snapshot` for storage failures before
-    /// the barrier write, and `BarrierWriteOutcomeUnknown`; read the manifest then.
+    /// the barrier write, and `BarrierWriteOutcomeUnknown`.
     ///
     /// [`CommitError::Unavailable`]: crate::CommitError::Unavailable
     pub async fn seal_for_application_version(

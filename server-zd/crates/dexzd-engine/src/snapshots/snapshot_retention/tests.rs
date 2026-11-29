@@ -195,6 +195,7 @@ async fn test_fence(object_store: Arc<dyn ObjectStore>) -> OwnershipFence {
     let lease = NodeLease {
         node_id: "node-a".to_owned(),
         epoch: 1,
+        holder_process_id: "test-holder".to_owned(),
         expires_at_unix_micros: i64::MAX,
         ..Default::default()
     };
@@ -217,6 +218,7 @@ async fn test_fence(object_store: Arc<dyn ObjectStore>) -> OwnershipFence {
         state,
         node_id: "node-a".to_owned(),
         epoch: 1,
+        lease_holder_process_id: "test-holder".to_owned(),
     }
 }
 

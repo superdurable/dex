@@ -566,12 +566,10 @@ async fn a_rejected_seal_request_changes_nothing_and_returns_the_serving_node() 
 pub(crate) fn expect_serving_node(error: ApplicationVersionSealError) -> EngineNode {
     match error.node {
         NodeAfterFailedSeal::Serving(node) => node,
-        NodeAfterFailedSeal::ShutDown { lease_release } => {
-            panic!(
-                "the seal shut the node down after {}: {lease_release:?}",
-                error.failure
-            )
-        }
+        other => panic!(
+            "the seal did not return a serving node after {}: {other:?}",
+            error.failure
+        ),
     }
 }
 

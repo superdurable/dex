@@ -60,6 +60,7 @@ pub struct ApplicationVersionSealError {
 }
 
 /// What became of the node after [`EngineNode::seal_for_application_version`] failed.
+#[non_exhaustive]
 pub enum NodeAfterFailedSeal {
     /// The seal failed before it refused records, so the node still serves and accepts them.
     Serving(EngineNode),
@@ -84,8 +85,9 @@ impl std::fmt::Debug for NodeAfterFailedSeal {
 
 /// Why an application version seal failed.
 ///
-/// Every failure except [`Self::BarrierWriteOutcomeUnknown`] leaves the barrier unchanged, so
-/// a binary of the previous version can still open the cluster.
+/// Every failure except [`Self::BarrierWriteOutcomeUnknown`] means this call did not write the
+/// barrier. Another node may still have sealed the cluster, so a caller whose node shut down
+/// reads the barrier and starts the binary that writes the version it records.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ApplicationVersionSealFailure {
@@ -148,15 +150,15 @@ pub enum ApplicationVersionSealFailure {
     /// Reading the manifest or taking the snapshot failed before the barrier write.
     #[error("the seal snapshot failed before the barrier write: {0}")]
     Snapshot(SnapshotError),
-    /// A manifest write carried the barrier, and the seal cannot tell whether it landed while
+    /// A manifest write carried the barrier, and the seal cannot prove that it landed while
     /// this node held its lease.
     ///
-    /// The write may not have landed, may still land, or may have landed after the lease
-    /// validity passed. Read the manifest's version barrier and start the binary that writes
-    /// the version it records.
+    /// The write may not have landed, may still land, or may have landed after another
+    /// process took the lease or the lease validity passed. Read the manifest's version
+    /// barrier and start the binary that writes the version it records.
     #[error(
-        "the barrier write may have landed: {detail}; read the manifest's version barrier to \
-         learn which version the cluster records"
+        "the seal cannot prove that its barrier write landed under the lease: {detail}; read \
+         the manifest's version barrier to learn which version the cluster records"
     )]
     BarrierWriteOutcomeUnknown {
         /// What happened to the write.
@@ -263,9 +265,10 @@ pub(crate) async fn drain_accepted_records(
 
 /// Takes the seal snapshot and, in its manifest write, compares and sets the application version.
 ///
-/// Returns the snapshot reference when the barrier is known to record it and the lease is still
-/// valid afterwards, so the write landed under the lease. A failure after a write attempt is a
-/// definite failure only when a manifest read proves the write never lands.
+/// Returns the snapshot reference when the barrier is known to record it, the local lease is
+/// still valid afterwards, and a later read of the lease object shows this process, node, and
+/// epoch, so the write landed under the lease. A failure after a write attempt is a definite
+/// failure only when a manifest read proves the write never lands.
 pub(crate) async fn write_sealed_barrier(
     snapshots: &SnapshotService,
     state: &CommitState,
@@ -300,8 +303,16 @@ pub(crate) async fn write_sealed_barrier(
     }
     if state.stop_reason().is_some() || !state.is_lease_valid_now() {
         return Err(ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown {
-            detail: "the barrier write landed, but the node lease may have lapsed before it did"
-                .to_owned(),
+            detail: "the write landed, but the node lease may have lapsed before it did".to_owned(),
+        });
+    }
+    // Only a lease still held by this process proves that no successor owned it at the write.
+    if let Err(error) = snapshots.fence.ensure_current_lease().await {
+        return Err(ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown {
+            detail: format!(
+                "the write landed, but the node lease object does not show that this process \
+                 still holds it: {error}"
+            ),
         });
     }
     Ok(attempted.snapshot)
@@ -383,16 +394,12 @@ fn failure_of_snapshot_error(
             expected,
             recorded,
         }) => ApplicationVersionSealFailure::UnexpectedApplicationVersion { expected, recorded },
-        SnapshotError::NodeStopped => match state.stop_reason() {
-            Some(reason) => ApplicationVersionSealFailure::NodeStopped {
-                detail: reason.to_string(),
-            },
-            None if !state.is_lease_valid_now() => {
-                ApplicationVersionSealFailure::LeaseValidityExpired
-            }
-            None => ApplicationVersionSealFailure::NodeStopped {
-                detail: "the applier lanes closed".to_owned(),
-            },
+        SnapshotError::LeaseValidityExpired => ApplicationVersionSealFailure::LeaseValidityExpired,
+        SnapshotError::NodeStopped => ApplicationVersionSealFailure::NodeStopped {
+            detail: state.stop_reason().map_or_else(
+                || "the applier lanes closed".to_owned(),
+                |reason| reason.to_string(),
+            ),
         },
         other => ApplicationVersionSealFailure::Snapshot(other),
     }

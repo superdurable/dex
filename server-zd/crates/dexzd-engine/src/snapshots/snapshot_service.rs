@@ -464,7 +464,7 @@ impl SnapshotService {
                     }
                 }
                 if let Some((seal, seal_snapshot)) = barrier_edit.as_mut() {
-                    seal.record_seal(manifest, seal_snapshot, reference, &self.fence)?;
+                    seal.record_seal(manifest, seal_snapshot, &self.fence)?;
                     change = ManifestChange::Changed;
                 }
                 Ok(change)
@@ -494,17 +494,16 @@ impl SnapshotService {
 impl ApplicationVersionSealEdit {
     /// Records the seal in one attempt of the manifest write; an error rejects that attempt.
     ///
-    /// Fails with [`SnapshotError::NodeStopped`] once the local lease validity passed, and with
-    /// the error of [`record_application_version_seal`].
+    /// Fails with [`SnapshotError::LeaseValidityExpired`] once the local lease validity passed,
+    /// and with the error of [`record_application_version_seal`].
     fn record_seal(
         &mut self,
         manifest: &mut Manifest,
         seal_snapshot: &ApplicationVersionSealSnapshot,
-        reference: &SnapshotReference,
         fence: &OwnershipFence,
     ) -> Result<(), SnapshotError> {
         if !fence.state.is_lease_valid_now() {
-            return Err(SnapshotError::NodeStopped);
+            return Err(SnapshotError::LeaseValidityExpired);
         }
         record_application_version_seal(
             manifest,
@@ -512,8 +511,12 @@ impl ApplicationVersionSealEdit {
             self.next_version,
             seal_snapshot,
         )?;
+        let snapshot = seal_snapshot
+            .snapshot
+            .clone()
+            .expect("record_application_version_seal rejects a seal snapshot without its snapshot");
         self.attempted_write = Some(AttemptedBarrierWrite {
-            snapshot: reference.clone(),
+            snapshot,
             replaced_manifest_version: manifest.version,
         });
         Ok(())

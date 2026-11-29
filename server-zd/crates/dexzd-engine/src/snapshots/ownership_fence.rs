@@ -26,6 +26,8 @@ pub(crate) struct OwnershipFence {
     pub(crate) node_id: String,
     /// Epoch of this process.
     pub(crate) epoch: u64,
+    /// The holder process ID that this process's node lease records.
+    pub(crate) lease_holder_process_id: String,
 }
 
 impl OwnershipFence {
@@ -37,6 +39,11 @@ impl OwnershipFence {
         }
     }
 
+    /// Reads the node lease object and fails unless this process still holds it.
+    ///
+    /// Fails with [`SnapshotError::NodeStopped`], and stops the node, when the object names
+    /// another node, epoch, or holder process, or when its expiry passed on the wall clock.
+    /// Fails with the store's error when the read fails.
     pub(crate) async fn ensure_current_lease(&self) -> Result<(), SnapshotError> {
         self.ensure_serving()?;
         let lease_key = node_lease_object_key(&self.node_id);
@@ -45,8 +52,10 @@ impl OwnershipFence {
             .map(|content| NodeLease::decode(content.bytes))
             .transpose()?
             .is_some_and(|lease| {
+                // A successor's lease keeps the old epoch until it raises the manifest epoch.
                 lease.node_id == self.node_id
                     && lease.epoch == self.epoch
+                    && lease.holder_process_id == self.lease_holder_process_id
                     && lease.expires_at_unix_micros > self.clock.now_unix_micros()
             });
         if !is_current {
