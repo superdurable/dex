@@ -26,6 +26,9 @@ struct PartitionRowLayout {
     reserved: RangeInclusive<u8>,
 }
 
+/// The inclusive start and exclusive end of a read.
+type KeyBounds = (Vec<u8>, Vec<u8>);
+
 /// A read range checked against a partition's rows.
 #[derive(Debug, PartialEq)]
 enum BoundedReadRange {
@@ -148,7 +151,7 @@ impl PartitionApplicationRows {
         column_family: ColumnFamily,
         start: &[u8],
         end: &[u8],
-    ) -> Result<Option<(Vec<u8>, Vec<u8>)>, String> {
+    ) -> Result<Option<KeyBounds>, String> {
         match self
             .layout_of(column_family)
             .map(|layout| layout.bound_read_range(start, end))
