@@ -28,11 +28,13 @@ pub(crate) struct RpcRequestTable {
     requests: Mutex<BTreeMap<RpcRequestKey, PendingRpcRequest>>,
     maximum_requests: usize,
     tasks: TaskTracker,
+    pub(crate) draining: CancellationToken,
     pub(crate) stopped: CancellationToken,
 }
 
 struct PendingRpcRequest {
-    result: RpcResultReceiver,
+    // A sender, not a receiver, so the receiver count is the number of waiting callers.
+    result: watch::Sender<Option<RpcResult>>,
 }
 
 pub(crate) struct RpcRequestGuard {
@@ -48,6 +50,7 @@ impl RpcRequestTable {
             requests: Mutex::new(BTreeMap::new()),
             maximum_requests,
             tasks: TaskTracker::new(),
+            draining: CancellationToken::new(),
             stopped: CancellationToken::new(),
         }
     }
@@ -65,7 +68,7 @@ impl RpcRequestTable {
         let key = (flow.clone(), run_id, request_id.to_owned());
         // A repeated request ID joins the in-flight call whatever its content.
         if let Some(pending) = requests.get(&key) {
-            return Ok((pending.result.clone(), None));
+            return Ok((pending.result.subscribe(), None));
         }
         if self.tasks.is_closed() {
             return Err(FlowCoordinationError::NodeStopping {
@@ -86,7 +89,7 @@ impl RpcRequestTable {
         requests.insert(
             key.clone(),
             PendingRpcRequest {
-                result: receiver.clone(),
+                result: sender.clone(),
             },
         );
         // Reserve task ownership under the admission lock so shutdown cannot miss a not-yet-spawned task.
@@ -105,6 +108,7 @@ impl RpcRequestTable {
             .lock()
             .expect("RPC request table lock is not poisoned");
         self.tasks.close();
+        self.draining.cancel();
     }
 
     pub(crate) fn stop(&self) {
@@ -120,6 +124,35 @@ impl RpcRequestTable {
 impl RpcRequestGuard {
     pub(crate) fn finish(mut self, result: RpcResult) {
         self.resolve(result);
+    }
+
+    /// Completes once no caller waits for the result.
+    ///
+    /// The call stays in the table until it finishes, so a same-ID caller joins it meanwhile.
+    pub(crate) async fn all_callers_left(&self) {
+        loop {
+            self.result_sender().closed().await;
+            // A joiner may subscribe between the wake-up and this check.
+            if !self.has_callers() {
+                return;
+            }
+        }
+    }
+
+    /// Returns whether a caller waits for the result; ordered against joins by the table lock.
+    pub(crate) fn has_callers(&self) -> bool {
+        let _requests = self
+            .table
+            .requests
+            .lock()
+            .expect("RPC request table lock is not poisoned");
+        self.result_sender().receiver_count() > 0
+    }
+
+    fn result_sender(&self) -> &watch::Sender<Option<RpcResult>> {
+        self.sender
+            .as_ref()
+            .expect("an unfinished call owns its result sender")
     }
 
     fn resolve(&mut self, result: RpcResult) {

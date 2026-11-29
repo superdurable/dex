@@ -40,6 +40,7 @@ fn rpc_request(flow_id: &str, lock_keys: &[&str]) -> InvokeRpcRequest {
         flow_id: flow_id.to_owned(),
         rpc_name: "approveOrder".to_owned(),
         request_id: "rpc-1".to_owned(),
+        lock_wait_millis: Some(0),
         lock_attribute_keys: lock_keys.iter().map(|key| (*key).to_owned()).collect(),
         ..InvokeRpcRequest::default()
     }

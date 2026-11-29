@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/superdurable/dex/blob-cache-go/blobcache"
+	"github.com/superdurable/dex/sdk-go/dex/ptr"
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -2160,6 +2161,13 @@ func (client *Client) doInvokeRPC(
 		LoadAttributeMapInstances: attributeMapInstances,
 		LoadChannelNames:          channelNames,
 		LoadChannelMapInstances:   channelMapInstances,
+	}
+	if registered.options != nil && registered.options.LockWait != nil {
+		wait := *registered.options.LockWait
+		if wait < 0 || wait%time.Millisecond != 0 || wait.Milliseconds() > math.MaxUint32 {
+			return fmt.Errorf("dex: RPC lock wait must be 0 to %d whole milliseconds", uint64(math.MaxUint32))
+		}
+		request.LockWaitMillis = ptr.Any(uint32(wait.Milliseconds()))
 	}
 	payloadContext := PayloadContext{FlowType: flow.flowType, FlowID: flowID}
 	slots := newOutgoingPayloadSlots(client.registry)

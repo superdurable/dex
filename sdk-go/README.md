@@ -57,7 +57,7 @@ err := client.InvokeRPC(ctx, flowID, flow.SendUserMessage, message, &queued)
 
 ### Invocation-time map instances
 
-`RPCOptions` remains the registration-time contract for timeout, transactionality,
+`RPCOptions` remains the registration-time contract for handler timeout, lock wait (`LockWait`), transactionality,
 locks, and fixed state loads. Use `RPCInvokeOptions` when the caller chooses an
 exact map instance at runtime:
 

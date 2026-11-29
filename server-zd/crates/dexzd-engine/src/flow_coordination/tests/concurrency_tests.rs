@@ -81,10 +81,14 @@ async fn rpc_lock_check_sees_a_step_lock_committed_while_the_snapshot_opens() {
     let (harness, run_id) = harness_with_uncommitted_step_lock().await;
     let result = read_during_commit(&harness, move |harness| {
         let lease = harness.registry.lease(&flow("order-1"));
-        harness
-            .registry
-            .acquire_rpc_locks(lease, run_id, &[LOCK_KEY.to_owned()])
-            .map(drop)
+        futures::executor::block_on(harness.registry.acquire_rpc_locks(
+            lease,
+            run_id,
+            vec![LOCK_KEY.to_owned()],
+            tokio::time::Instant::now(),
+            None,
+        ))
+        .map(drop)
     });
     let error = result.expect_err("a running Step holds the key");
     assert_eq!(error.grpc_code(), grpc_code::ABORTED, "{error:?}");

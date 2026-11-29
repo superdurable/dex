@@ -241,6 +241,8 @@ pub(crate) fn rpc_request(rng: &mut ChaCha8Rng, flow_id: &str, marker: &str) -> 
         input: Some(random_value(rng)),
         request_id: marker.to_owned(),
         timeout_seconds: rng.random_range(1..10),
+        // Pinned workloads exercise immediate contention and keep their original command trajectories.
+        lock_wait_millis: Some(0),
         lock_attribute_keys: if rng.random_bool(0.3) {
             vec!["status".to_owned()]
         } else {
@@ -265,6 +267,7 @@ pub(crate) fn await_child_result_rpc_request(
         rpc_name: AWAIT_CHILD_RESULT_RPC_NAME.to_owned(),
         request_id: marker.to_owned(),
         timeout_seconds: 10,
+        lock_wait_millis: Some(0),
         lock_attribute_keys: vec!["status".to_owned()],
         ..InvokeRpcRequest::default()
     }

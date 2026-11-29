@@ -285,4 +285,23 @@ public interface InvokeRPCRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getLoadChannelMapInstancesBytes(int index);
+
+  /**
+   * <pre>
+   * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+   * </pre>
+   *
+   * <code>optional uint32 lock_wait_millis = 12;</code>
+   * @return Whether the lockWaitMillis field is set.
+   */
+  boolean hasLockWaitMillis();
+  /**
+   * <pre>
+   * Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+   * </pre>
+   *
+   * <code>optional uint32 lock_wait_millis = 12;</code>
+   * @return The lockWaitMillis.
+   */
+  int getLockWaitMillis();
 }

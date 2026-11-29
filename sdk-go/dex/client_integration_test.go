@@ -93,7 +93,8 @@ func (flow clientTestFlow) GetRPCs() []RPCDef {
 		DefineRPC(flow.NoOutput, nil),
 		DefineRPC(flow.RenameStatus, &RPCOptions{Name: "rename_status"}),
 		DefineRPC(flow.Update, &RPCOptions{
-			Timeout: 30 * time.Second,
+			LockWait: ptr.Any(125 * time.Millisecond),
+			Timeout:  30 * time.Second,
 			LockAttributes: []AttributeLock{
 				LockAttribute(clientTestStatus),
 				LockAttributeMap(clientTestItems, "tenant-a"),
@@ -828,6 +829,7 @@ func TestClientRPCResultsAndAdministrativeTransport(t *testing.T) {
 	))
 	require.Equal(t, "NoOutput", service.invokeRequest.RpcName)
 	require.Zero(t, service.invokeRequest.TimeoutSeconds)
+	require.Nil(t, service.invokeRequest.LockWaitMillis)
 	require.Empty(t, service.invokeRequest.LockAttributeKeys)
 	require.False(t, service.invokeRequest.IsTransactional)
 	require.NoError(t, client.InvokeRPC(
@@ -838,6 +840,7 @@ func TestClientRPCResultsAndAdministrativeTransport(t *testing.T) {
 		nil,
 	))
 	require.Equal(t, "Update", service.invokeRequest.RpcName)
+	require.Equal(t, ptr.Any(uint32(125)), service.invokeRequest.LockWaitMillis)
 	var renamedOutput clientTestRPCOutput
 	require.NoError(t, client.InvokeRPC(
 		ctx,

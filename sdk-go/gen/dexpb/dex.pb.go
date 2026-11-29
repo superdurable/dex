@@ -9818,8 +9818,10 @@ type InvokeRPCRequest struct {
 	// ChannelMap instances whose pending messages are loaded for the RPC handler.
 	// A trailing slash loads every instance. The suffix names one instance.
 	LoadChannelMapInstances []string `protobuf:"bytes,11,rep,name=load_channel_map_instances,json=loadChannelMapInstances,proto3" json:"load_channel_map_instances,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention.
+	LockWaitMillis *uint32 `protobuf:"varint,12,opt,name=lock_wait_millis,json=lockWaitMillis,proto3,oneof" json:"lock_wait_millis,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *InvokeRPCRequest) Reset() {
@@ -9927,6 +9929,13 @@ func (x *InvokeRPCRequest) GetLoadChannelMapInstances() []string {
 		return x.LoadChannelMapInstances
 	}
 	return nil
+}
+
+func (x *InvokeRPCRequest) GetLockWaitMillis() uint32 {
+	if x != nil && x.LockWaitMillis != nil {
+		return *x.LockWaitMillis
+	}
+	return 0
 }
 
 type InvokeRPCResponse struct {
@@ -14804,7 +14813,7 @@ const file_dex_proto_rawDesc = "" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1f\n" +
 	"\vrun_attempt\x18\x03 \x01(\x05R\n" +
 	"runAttempt\x12\x19\n" +
-	"\bevent_id\x18\x04 \x01(\x03R\aeventId\"\xce\x03\n" +
+	"\bevent_id\x18\x04 \x01(\x03R\aeventId\"\x92\x04\n" +
 	"\x10InvokeRPCRequest\x12\x17\n" +
 	"\aflow_id\x18\x01 \x01(\tR\x06flowId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x19\n" +
@@ -14819,7 +14828,9 @@ const file_dex_proto_rawDesc = "" +
 	"\x1cload_attribute_map_instances\x18\t \x03(\tR\x19loadAttributeMapInstances\x12,\n" +
 	"\x12load_channel_names\x18\n" +
 	" \x03(\tR\x10loadChannelNames\x12;\n" +
-	"\x1aload_channel_map_instances\x18\v \x03(\tR\x17loadChannelMapInstances\"7\n" +
+	"\x1aload_channel_map_instances\x18\v \x03(\tR\x17loadChannelMapInstances\x12-\n" +
+	"\x10lock_wait_millis\x18\f \x01(\rH\x00R\x0elockWaitMillis\x88\x01\x01B\x13\n" +
+	"\x11_lock_wait_millis\"7\n" +
 	"\x11InvokeRPCResponse\x12\"\n" +
 	"\x06output\x18\x01 \x01(\v2\n" +
 	".dex.ValueR\x06output\"\xef\x01\n" +
@@ -16118,6 +16129,7 @@ func file_dex_proto_init() {
 	file_dex_proto_msgTypes[67].OneofWrappers = []any{
 		(*FlowStartedOrContinuedHistoryEvent_InitialStart)(nil),
 	}
+	file_dex_proto_msgTypes[97].OneofWrappers = []any{}
 	file_dex_proto_msgTypes[99].OneofWrappers = []any{}
 	file_dex_proto_msgTypes[114].OneofWrappers = []any{
 		(*InvokeWaitForMethodOutput_Heartbeat)(nil),

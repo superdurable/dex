@@ -380,8 +380,7 @@ Keep locked RPCs short; an RPC can take a free lock ahead of waiting Steps
 
 When a Step declares a lock that an RPC also takes, the Step makes no
 external call while it holds the lock. It decides and commits under the lock.
-The next Step, which holds no lock, makes the call. Otherwise every RPC that
-requests that lock during the call fails with a lock conflict. The same holds for a
+The next Step, which holds no lock, makes the call. An external call can outlast the lock wait of an RPC that needs the same key. The same holds for a
 `WaitFor` or a Flow timeout handler that declares such a lock. Starting or
 calling another Flow is an external call too.
 

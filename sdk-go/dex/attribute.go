@@ -511,7 +511,8 @@ func WritesRequireAttributeLock[T any](lockAttribute Attribute[T]) AttributeOpti
 // AttributeLock identifies one Attribute or Attribute-map instance lock.
 // Create locks with LockAttribute or LockAttributeMap, then place them in StepOptions or RPCOptions.
 // Locks serialize participating handlers within one Flow; they do not coordinate different Flows.
-// A Step waits for locks; a conflicting RPC returns RPCLockConflictError. Step locks persist across retries.
+// A Step waits for locks. An RPC waits up to its RPCOptions.LockWait, then returns RPCLockConflictError.
+// Step locks persist across retries.
 // Locks do not load map values: select matching loads when a handler needs them.
 type AttributeLock interface {
 	attributeLock()

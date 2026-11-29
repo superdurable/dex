@@ -261,11 +261,29 @@ returning ABORTED for the original call's locks. A repeated request ID joins the
 whatever its payload, as StartFlow compares only the request ID. A committed reply takes
 precedence over an in-flight entry.
 
-A caller disconnect or transport deadline ends only that caller's wait. It does not release
-the RPC's locks or let natural Flow close proceed. The RPC timeout starts at the Worker
-invocation, after admission, lock synchronization, and snapshot reads. Admission and lock
-conflicts return immediately. The SYNC barrier waits for earlier proposals to settle or
-the registry to halt, without a separate timer. Snapshot object reads use the object store
+A caller disconnect or transport deadline ends only that caller's wait. Once dispatched, the
+RPC keeps its locks and still holds off natural Flow close. The RPC timeout starts at the
+Worker invocation, after admission, lock synchronization, and snapshot reads. Admission
+conflicts return immediately. A locked RPC that finds a key held queues for it, bounded by
+its lock wait (`lock_wait_millis`, default half the handler timeout; zero fails at once).
+The lock wait bounds only lock acquisition. The deadline of the first caller, the one that
+started the shared task, also ends a queued wait. A free lock is taken at once, whatever
+the caller deadline.
+
+A locked RPC that queued for a lock is bounded by its callers until its first Worker
+dispatch, through the SYNC barrier and snapshot object reads after the grant. The grant,
+those waits, and a final check right before dispatch end the call with the RPC lock
+conflict (`ABORTED`) when every caller has left or the first caller's answer time (200 ms
+before its client deadline) has passed. Nothing has reached a Worker then, and the locks
+and queue places are released. A same-ID joiner shares the first caller's bound and never
+resets it. A locked RPC that took free locks runs as before, even after its caller left or
+its deadline passed. A short SYNC barrier wait is common after earlier writes, so it alone
+does not bound a call.
+A `lock_wait_millis` above the effective handler timeout fails with `INVALID_ARGUMENT`,
+checked only for a locked call that starts executing, after request-ID replay and join.
+
+Without a caller bound, the SYNC barrier waits for earlier proposals to settle or the
+registry to halt, without a separate timer. Snapshot object reads use the object store
 timeout (30 seconds for S3 operations and between streamed body chunks). These stages do not consume the Worker timeout.
 The Worker gets the full positive timeout_seconds, otherwise api.defaultRpcTimeout
 (default 60 seconds). A handler that exceeds its timeout returns DEADLINE_EXCEEDED without

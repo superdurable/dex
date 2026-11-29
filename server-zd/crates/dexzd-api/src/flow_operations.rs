@@ -19,6 +19,7 @@ use dexzd_protocol::dex::{
     WaitForAttributeResponse, WaitForFlowRequest, WaitForHistoryEventRequest,
     WaitForHistoryEventResponse, WaitForStepCompletionRequest, WaitForStepCompletionResponse,
 };
+use tokio::time::Instant;
 
 use crate::FlowOperationError;
 
@@ -133,10 +134,18 @@ pub trait FlowOperations: Send + Sync + 'static {
     ) -> Result<CloneForkFlowResponse, FlowOperationError>;
 
     /// Invokes a Flow RPC on a Worker.
+    ///
+    /// The lock wait bounds only lock acquisition. `caller_answer_by`, the first caller's answer
+    /// time, also ends a contended lock wait. Once a locked RPC has queued for a lock, it reaches a
+    /// Worker only while a caller remains and before `caller_answer_by`; otherwise it fails with
+    /// `ABORTED`. A locked RPC that took free locks runs as without this bound. `None` sets no caller
+    /// deadline. A same-ID joiner never resets the bound. A dispatched RPC runs under its Worker
+    /// timeout.
     async fn invoke_rpc(
         &self,
         tenant_id: TenantId,
         request: InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
     ) -> Result<InvokeRpcResponse, FlowOperationError>;
 
     /// Fires a pending timer early.

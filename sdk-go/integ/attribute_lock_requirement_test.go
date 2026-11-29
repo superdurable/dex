@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/superdurable/dex/sdk-go/dex"
+	"github.com/superdurable/dex/sdk-go/dex/ptr"
 )
 
 const missingLockErrorType = "*dex.MissingAttributeLockError"
@@ -870,7 +871,7 @@ func (lockSnapStartFlow) GetPersistenceSchema() dex.PersistenceSchema {
 }
 
 func (flow lockSnapStartFlow) GetRPCs() []dex.RPCDef {
-	return []dex.RPCDef{dex.DefineRPC(flow.SetTotalLocked, &dex.RPCOptions{LockAttributes: lockSnapTotalLocks()})}
+	return []dex.RPCDef{dex.DefineRPC(flow.SetTotalLocked, &dex.RPCOptions{LockAttributes: lockSnapTotalLocks(), LockWait: ptr.Any(time.Duration(0))})}
 }
 
 func (lockSnapStartFlow) SetTotalLocked(ctx dex.Context, value int) (*dex.RPCResult[dex.None], error) {
@@ -902,7 +903,7 @@ func (lockSnapRouteFlow) HandleTimeout(dex.Context) (*dex.StepDecision, error) {
 }
 
 func (flow lockSnapRouteFlow) GetRPCs() []dex.RPCDef {
-	return []dex.RPCDef{dex.DefineRPC(flow.SetTotalLocked, &dex.RPCOptions{LockAttributes: lockSnapTotalLocks()})}
+	return []dex.RPCDef{dex.DefineRPC(flow.SetTotalLocked, &dex.RPCOptions{LockAttributes: lockSnapTotalLocks(), LockWait: ptr.Any(time.Duration(0))})}
 }
 
 func (lockSnapRouteFlow) SetTotalLocked(ctx dex.Context, value int) (*dex.RPCResult[dex.None], error) {
@@ -924,7 +925,7 @@ func (lockSnapRPCFlow) GetPersistenceSchema() dex.PersistenceSchema {
 
 func (flow lockSnapRPCFlow) GetRPCs() []dex.RPCDef {
 	return []dex.RPCDef{
-		dex.DefineRPC(flow.SetTotalLocked, &dex.RPCOptions{LockAttributes: lockSnapTotalLocks()}),
+		dex.DefineRPC(flow.SetTotalLocked, &dex.RPCOptions{LockAttributes: lockSnapTotalLocks(), LockWait: ptr.Any(time.Duration(0))}),
 		dex.DefineRPC(flow.SetTotalGated, lockSnapSharedRPCOptions),
 	}
 }

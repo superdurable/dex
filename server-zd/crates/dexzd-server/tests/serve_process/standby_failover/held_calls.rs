@@ -83,17 +83,54 @@ impl HeldCall {
     }
 
     /// Starts a transactional InvokeRPC of `flow_id` at `address`; a step down drains its task.
-    pub(super) fn invoke_held_rpc(address: SocketAddr, flow_id: &str) -> Self {
+    pub(super) fn invoke_held_rpc(
+        address: SocketAddr,
+        flow_id: &str,
+        request_id: &str,
+        keys: &[&str],
+    ) -> Self {
         let request = InvokeRpcRequest {
             flow_id: flow_id.to_owned(),
             rpc_name: HELD_RPC_NAME.to_owned(),
             timeout_seconds: HELD_RPC_TIMEOUT_SECONDS,
-            request_id: format!("{flow_id}-rpc"),
+            request_id: request_id.to_owned(),
+            lock_attribute_keys: keys.iter().map(|key| (*key).to_owned()).collect(),
             is_transactional: true,
             ..InvokeRpcRequest::default()
         };
         let mut client = direct_client(address);
         Self::spawn(async move { client.invoke_rpc(request).await.map(drop) })
+    }
+
+    pub(super) async fn wait_for_queued_rpc(address: SocketAddr, flow_id: &str, key: &str) {
+        let mut client = direct_client(address);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let response = client
+                    .invoke_rpc(InvokeRpcRequest {
+                        flow_id: flow_id.to_owned(),
+                        rpc_name: HELD_RPC_NAME.to_owned(),
+                        request_id: format!("{flow_id}-probe"),
+                        timeout_seconds: 1,
+                        lock_wait_millis: Some(0),
+                        lock_attribute_keys: vec![key.to_owned()],
+                        ..InvokeRpcRequest::default()
+                    })
+                    .await;
+                match response
+                    .expect_err("the only Worker is holding the first call")
+                    .code()
+                {
+                    tonic::Code::Aborted => return,
+                    tonic::Code::DeadlineExceeded | tonic::Code::Unavailable => {
+                        tokio::task::yield_now().await
+                    }
+                    other => panic!("unexpected probe status: {other}"),
+                }
+            }
+        })
+        .await
+        .expect("the second RPC joins the lock queue");
     }
 
     fn spawn(call: impl Future<Output = Result<(), tonic::Status>> + Send + 'static) -> Self {

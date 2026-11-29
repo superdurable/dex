@@ -141,7 +141,8 @@ func ProceedToOnFlowTimeoutHandlerFailure(
 // WaitFor failures fail the Flow by default. Each lock is held for the matching logical method call,
 // including retries, retry backoff, and a returned attempt's queue wait. The first attempt's state snapshot
 // is reused across retries, so retrying does not reload changes made by another Step or RPC.
-// Keep lock scope narrow and retry budgets bounded; a conflicting RPC receives RPCLockConflictError.
+// Keep lock scope narrow and retry budgets bounded. An RPC that needs a held lock waits up to its
+// RPCOptions.LockWait, then receives RPCLockConflictError.
 // Durability is pinned when the method becomes pending; FlowConfig changes affect only later method calls.
 // Cancellation is cooperative, so a later attempt or recovery Step may overlap an interrupted handler.
 //
@@ -597,6 +598,13 @@ type RPCOptions struct {
 	Action ActionDef
 	// Timeout limits the RPC handler; zero uses the server default.
 	Timeout time.Duration
+	// LockWait bounds how long the call may wait for all its locks before returning RPCLockConflictError.
+	// Nil uses half the handler timeout. Zero requests an immediate conflict. Waiting uses the
+	// caller's deadline and leaves the handler its full timeout. Use a whole number of milliseconds
+	// from 0 through 4294967295. The server rejects a wait longer than the handler timeout with
+	// INVALID_ARGUMENT. A server-zd release before 0.1.38 ignores LockWait and returns
+	// RPCLockConflictError at once on contention. Since 1.45.17.
+	LockWait *time.Duration
 	// LockAttributes are acquired atomically for the RPC invocation.
 	LockAttributes []AttributeLock
 	// IsTransactional requests transactional reads and writes without requiring Attribute locks.

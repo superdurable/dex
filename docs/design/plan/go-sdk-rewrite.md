@@ -1522,6 +1522,9 @@ and value types, but it cannot prove that the remote Worker registered that
 bound method for the target flow ID; that failure returns the server's Worker
 error.
 
+`RPCOptions.LockWait` is an optional duration in whole milliseconds. The Client preserves
+the distinction between an omitted wait and a zero wait in `InvokeRPCRequest`.
+
 At Registry construction, RPC timeout zero keeps the server default, positive
 values round up, and negative values fail. Lock ordering is preserved and
 duplicate physical locks are rejected. The caller's context still controls its

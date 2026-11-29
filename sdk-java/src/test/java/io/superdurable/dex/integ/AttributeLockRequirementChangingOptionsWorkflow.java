@@ -46,7 +46,7 @@ class AttributeLockRequirementChangingOptionsWorkflow implements Flow<String> {
         return AttributeLockRequirementStepWorkflow.lockRequirementSchema();
     }
 
-    @RPC(lockAttributes = {"lock-req-total"})
+    @RPC(lockAttributes = {"lock-req-total"}, lockWaitMillis = 0)
     public void setTotalLocked(final Context context, final Integer value) {
         TOTAL.set(context, value);
     }

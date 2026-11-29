@@ -1931,6 +1931,8 @@ export interface InvokeRPCRequest {
    * A trailing slash loads every instance. The suffix names one instance.
    */
   loadChannelMapInstances: string[];
+  /** Maximum lock wait in milliseconds. Absent uses half the handler timeout; zero fails immediately on contention. */
+  lockWaitMillis?: number | undefined;
 }
 
 export interface InvokeRPCResponse {
@@ -11992,6 +11994,7 @@ function createBaseInvokeRPCRequest(): InvokeRPCRequest {
     loadAttributeMapInstances: [],
     loadChannelNames: [],
     loadChannelMapInstances: [],
+    lockWaitMillis: undefined,
   };
 }
 
@@ -12029,6 +12032,9 @@ export const InvokeRPCRequest: MessageFns<InvokeRPCRequest> = {
     }
     for (const v of message.loadChannelMapInstances) {
       writer.uint32(90).string(v!);
+    }
+    if (message.lockWaitMillis !== undefined) {
+      writer.uint32(96).uint32(message.lockWaitMillis);
     }
     return writer;
   },
@@ -12128,6 +12134,14 @@ export const InvokeRPCRequest: MessageFns<InvokeRPCRequest> = {
           message.loadChannelMapInstances.push(reader.string());
           continue;
         }
+        case 12: {
+          if (tag !== 96) {
+            break;
+          }
+
+          message.lockWaitMillis = reader.uint32();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -12153,6 +12167,7 @@ export const InvokeRPCRequest: MessageFns<InvokeRPCRequest> = {
     message.loadAttributeMapInstances = object.loadAttributeMapInstances?.map((e) => e) || [];
     message.loadChannelNames = object.loadChannelNames?.map((e) => e) || [];
     message.loadChannelMapInstances = object.loadChannelMapInstances?.map((e) => e) || [];
+    message.lockWaitMillis = object.lockWaitMillis ?? undefined;
     return message;
   },
 };
