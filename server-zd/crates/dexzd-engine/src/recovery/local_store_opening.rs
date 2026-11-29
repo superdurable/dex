@@ -869,6 +869,7 @@ mod takeover_store_ownership_tests {
     ) -> LocalStoreRequirements<'a> {
         LocalStoreRequirements {
             snapshot,
+            application_version_seal_snapshot: None,
             streams,
             partition_count: 1,
             new_store_lineage_id: Uuid::now_v7(),
