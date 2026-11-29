@@ -43,17 +43,17 @@ function hydratorFor(service: LoadBlobsService, cache: BlobCache): ValueHydrator
   return new ValueHydrator(service as unknown as FlowServiceClient, cache);
 }
 
-/** Runs `operation` while recording each console.warn call as the text Node would print. */
+/** Runs `operation` while recording each console.error call as the text Node would print. */
 async function captureWarnings<T>(operation: () => Promise<T>): Promise<{ result: T; warnings: string[] }> {
   const warnings: string[] = [];
-  const original = console.warn;
-  console.warn = (...items: unknown[]): void => {
+  const original = console.error;
+  console.error = (...items: unknown[]): void => {
     warnings.push(format(...items));
   };
   try {
     return { result: await operation(), warnings };
   } finally {
-    console.warn = original;
+    console.error = original;
   }
 }
 

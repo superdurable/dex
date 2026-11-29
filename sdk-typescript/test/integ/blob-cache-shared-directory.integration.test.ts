@@ -23,11 +23,11 @@ const serverAddress = process.env.DEX_SERVER_ADDRESS ?? "127.0.0.1:8801";
 const cacheBytes = 64 * 1024 * 1024;
 const largeText = "shared blob cache text ".repeat(512);
 
-/** Records the console.warn lines that report a failed write of a blob another cache stored. */
+/** Records the console.error lines that report a failed write of a blob another cache stored. */
 function captureCacheWriteWarnings(): { readonly lines: string[]; restore(): void } {
   const lines: string[] = [];
-  const original = console.warn;
-  console.warn = (...items: unknown[]): void => {
+  const original = console.error;
+  console.error = (...items: unknown[]): void => {
     const line = format(...items);
     if (line.includes("blob ID content mismatch")) {
       lines.push(line);
@@ -35,7 +35,7 @@ function captureCacheWriteWarnings(): { readonly lines: string[]; restore(): voi
     }
     original(...items);
   };
-  return { lines, restore: () => { console.warn = original; } };
+  return { lines, restore: () => { console.error = original; } };
 }
 
 test("a Client, an RPC, and a Step hydrate a blob that another cache on the same directory stored", async () => {

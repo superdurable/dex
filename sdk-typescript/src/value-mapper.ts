@@ -255,13 +255,13 @@ export class ValueHydrator {
     return cached === undefined ? undefined : ProtoValue.decode(cached);
   }
 
-  /** Offers one hydrated Value to the BlobCache; a failed write only warns, since the cache is never authoritative. */
+  /** Offers one hydrated Value to the BlobCache; a failed write only logs an error, since the cache is never authoritative. */
   private writeCachedValue(flowId: string, blobId: string, value: ProtoValue): void {
     const encoded = ProtoValue.encode(value).finish();
     try {
       this.blobCache.put(flowBlobCacheKey(flowId, blobId), encoded);
     } catch (failure) {
-      warnBlobCacheWriteFailure(flowId, blobId, failure);
+      logBlobCacheWriteFailure(flowId, blobId, failure);
     }
   }
 
@@ -362,7 +362,7 @@ function flowBlobCacheKey(flowId: string, blobId: string): string {
 }
 
 /** Logs a failed BlobCache write on one line; an error that cannot be converted to text is left out. */
-function warnBlobCacheWriteFailure(flowId: string, blobId: string, failure: unknown): void {
+function logBlobCacheWriteFailure(flowId: string, blobId: string, failure: unknown): void {
   const subject = `cannot write blob ${blobId} of Flow ${flowId} to the BlobCache`;
   const outcome = "hydration continues with the value loaded from Dex";
   let detail: string;
@@ -370,10 +370,10 @@ function warnBlobCacheWriteFailure(flowId: string, blobId: string, failure: unkn
     detail = String(failure);
   } catch {
     // An application error that cannot be converted to text still must not fail hydration.
-    console.warn(`${subject}; ${outcome}`);
+    console.error(`${subject}; ${outcome}`);
     return;
   }
-  console.warn(`${subject}: ${detail}; ${outcome}`);
+  console.error(`${subject}: ${detail}; ${outcome}`);
 }
 
 function unary<Response>(

@@ -36,7 +36,7 @@ export interface BlobCache {
   /**
    * Offers a payload to the bounded cache.
    * When the Client or Worker hydrates a large value and this call throws, the SDK logs the error
-   * with `console.warn` and uses the value it loaded from Dex. The Step, RPC, or Client call
+   * with `console.error` and uses the value it loaded from Dex. The Step, RPC, or Client call
    * continues.
    * Changed in 1.45.17: a thrown error no longer fails the hydration.
    * @param blobId - Opaque server-assigned blob identifier.
