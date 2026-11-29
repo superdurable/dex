@@ -136,6 +136,26 @@ func TestCacheComparesEveryByteOfAFileFromAnotherCache(t *testing.T) {
 	require.Empty(t, regularFiles(t, filepath.Join(rootDir, "tmp")))
 }
 
+func TestCacheRejectsASymlinkToAnIdenticalFile(t *testing.T) {
+	// The final path must be a regular file, even when a link points at the same bytes.
+	payload := []byte("linked-payload")
+	source, _ := newTestCache(t, 1<<20)
+	require.True(t, putForTest(t, source, "linked-id", payload))
+	rootDir := t.TempDir()
+	cache := openTestCache(t, rootDir, 1<<20)
+	path := cache.store.pathFor("linked-id")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.Symlink(source.store.pathFor("linked-id"), path))
+
+	cached, err := cache.Put("linked-id", payload)
+	require.ErrorIs(t, err, ErrContentMismatch)
+	require.False(t, cached)
+	fileInfo, err := os.Lstat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.ModeSymlink, fileInfo.Mode().Type())
+	require.Empty(t, regularFiles(t, filepath.Join(rootDir, "tmp")))
+}
+
 func TestCacheCountsKeptFileAgainstMaxBytes(t *testing.T) {
 	// The second cache holds one file. If the kept file cost nothing, it would admit
 	// the next blob without evicting, and the directory would hold two files.

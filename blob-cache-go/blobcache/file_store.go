@@ -215,6 +215,7 @@ func (store *localFileStoreImpl) publish(metadata fileMetadata, payload []byte, 
 	if err := os.MkdirAll(filepath.Dir(metadata.path), 0o700); err != nil {
 		return store.failCommit(nil, tempPath, fmt.Errorf("create blob cache shard: %w", err))
 	}
+	// The caller holds commitMu, so a large comparison delays other puts; only shared directories reach it.
 	finalFile, err := store.inspectFinalFile(metadata, payload)
 	if err != nil {
 		return store.failCommit(nil, tempPath, err)

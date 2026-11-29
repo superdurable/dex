@@ -56,7 +56,7 @@ public interface BlobCache extends AutoCloseable {
     /**
      * Offers one payload to the cache's admission policy.
      *
-     * <p>Changed in 1.45.17: when the blob's file is already on disk with the same bytes, such as a
+     * <p>Changed in 1.45.4: when the blob's file is already on disk with the same bytes, such as a
      * file another cache on this directory wrote, {@code put} keeps that file and returns
      * {@code true}. A file already there with different bytes still throws.
      *

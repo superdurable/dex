@@ -445,6 +445,35 @@ fn blob_cache_uses_private_file_permissions() {
     cache.close().unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn blob_cache_rejects_a_symlink_to_an_identical_file() {
+    // The final path must be a regular file, even when a link points at the same bytes.
+    let source = TestDirectory::new();
+    let source_cache = BlobCache::open(config(source.path(), 1 << 20)).unwrap();
+    assert!(source_cache.put("linked-id", b"linked-payload").unwrap());
+    let directory = TestDirectory::new();
+    let cache = BlobCache::open(config(directory.path(), 1 << 20)).unwrap();
+    let path = path_for(directory.path(), "linked-id");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(path_for(source.path(), "linked-id"), &path).unwrap();
+
+    assert!(matches!(
+        cache.put("linked-id", b"linked-payload"),
+        Err(BlobCacheError::ContentMismatch(_))
+    ));
+    assert!(
+        fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(regular_files(&directory.path().join("tmp")).is_empty());
+
+    cache.close().unwrap();
+    source_cache.close().unwrap();
+}
+
 fn config(directory: &Path, max_bytes: i64) -> BlobCacheConfig {
     BlobCacheConfig::new(directory, max_bytes, 10_000)
         .expect("the blob cache test fixture was initialized successfully")

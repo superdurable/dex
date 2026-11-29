@@ -137,6 +137,8 @@ impl LocalFileStore {
             .path
             .parent()
             .ok_or_else(|| BlobCacheError::InvalidBlob("cache path has no parent".to_owned()))?;
+        // The caller holds the commit lock, so a large comparison delays other puts.
+        // Only shared directories reach it.
         let result = create_private_directory(parent, "create blob cache shard")
             .and_then(|()| self.inspect_final_file(metadata, payload))
             .and_then(|final_file| match final_file {
