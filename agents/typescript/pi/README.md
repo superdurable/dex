@@ -297,9 +297,12 @@ their effect. A call runs `tool.execute(toolCallId, params, signal, onUpdate)`:
   | `non_idempotent_write`, `unclassified` | Propagates: `outcome_unknown` at once, as for any `CallSingleAttemptTool`; the call never runs again |
 
   A write that throws may have taken effect, such as a refund the service
-  applied before the connection dropped. A key built from `toolCallId` or from
-  the arguments is the same on every attempt, so the service can apply an
-  `idempotent_write` once. Return `isError: true` or throw
+  applied before the connection dropped. For the service to apply an
+  `idempotent_write` once, send it a key that is the same on every attempt and
+  unique to the call, such as an order or request ID from the arguments. A
+  `toolCallId` alone may repeat in another session or turn. A tool that needs
+  Dex's key, which is unique to the call, is a Dex `functionTool` that sends
+  `context.idempotencyKey`. Return `isError: true` or throw
   `ToolExecutionError` only for a failure known to be definite, such as a
   request the service refused. A `ToolCallContext` without an effect, such as
   one built by hand in a test, is handled like `unclassified`. Changed in

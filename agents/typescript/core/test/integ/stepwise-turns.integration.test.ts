@@ -983,6 +983,7 @@ function createPreparedToolFlow() {
           name: "send_record",
           description: "Send a record.",
           parameters: { type: "object" },
+          // Declares read only so that the policy's unclassified effect is what makes its error propagate.
           effect: "read",
           // The documented wrapper: only read errors become model-visible failures.
           execute: (_args, context) => {

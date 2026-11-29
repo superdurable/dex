@@ -335,6 +335,7 @@ def build_stepwise_agent_flow(
         """Update a record."""
         return f"effect {context.effect}"
 
+    # Declares READ only so that the policy's UNCLASSIFIED effect is what makes its error propagate.
     @function_tool(effect=ToolEffect.READ)
     def send_record(context: ToolCallContext) -> str:
         """Send a record."""

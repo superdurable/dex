@@ -138,9 +138,10 @@ export interface PiAgentFunctionToolOptions {
  *   when a policy overrides the wrapped one. For `read` it becomes a `ToolExecutionError` too, as in Pi. For any
  *   other effect the tool may have changed state, such as a write the service applied before the connection
  *   dropped, so the error propagates:
- *   - `CallTool` runs an `idempotent_write` call again with the same `toolCallId`, up to three attempts in all. A
- *     key built from `toolCallId` or from the arguments is the same on every attempt, so the service can apply the
- *     write once. When the last attempt throws too, the session records `outcome_unknown`.
+ *   - `CallTool` runs an `idempotent_write` call again with the same `toolCallId`, up to three attempts in all. When
+ *     the last attempt throws too, the session records `outcome_unknown`. For the service to apply the write once,
+ *     send it a key that is the same on every attempt and unique to the call, such as an order or request ID from
+ *     the arguments. A `toolCallId` alone may repeat in another session or turn.
  *   - `non_idempotent_write` and `unclassified` calls run once in `CallSingleAttemptTool`, so the session records
  *     `outcome_unknown` at once and the call never runs again.
  *

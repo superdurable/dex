@@ -84,7 +84,7 @@ class ToolCallContext:
             ``CallTool`` runs an ``IDEMPOTENT_WRITE`` call again with the
             same ``idempotency_key`` and records ``outcome_unknown`` when its
             last attempt raises too. A ``ToolExecutionError`` on its first
-            attempt records ``FAILED`` instead, and the call never runs
+            attempt records ``failed`` instead, and the call never runs
             again. ``NON_IDEMPOTENT_WRITE`` and ``UNCLASSIFIED`` calls run
             once in ``CallSingleAttemptTool``. For them, the session records
             ``outcome_unknown`` and never repeats the call::
