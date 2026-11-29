@@ -20,9 +20,9 @@ Use an Entity Flow when one business entity needs durable state that several cal
 
 To also query the latest state of many entities with SQL, extend this pattern with [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
 
-Concurrent requests from Clients or other Flows can read the same balance. Each accepted adjustment must take effect, so a short RPC holds the same lock across the read and the write and returns the new balance. Independent accounts can use different locks. If the business explicitly accepts losing one concurrent update, that update alone needs no lock.
+Concurrent requests from Clients or other Flows can read the same balance. Each accepted adjustment must take effect, so a short RPC holds the same lock across the read and the write and returns the new balance. Independent accounts can use different locks. A caller refused under contention retries the request or gets a "try again" answer.
 
-When lock waits and safe retries cannot admit a burst within the required time, publish requests to a Channel and let one Step apply them. Callers handle refusals. A successful publish confirms admission, so a caller that needs the decision reads or waits for it. [Drain accepted messages before closing](/design-patterns/draining-channel-for-external-publishing).
+When callers cannot take that refusal and lock waits cannot admit a burst within the required time, publish requests to a Channel and let one Step apply them. Callers handle refusals. A successful publish confirms admission, so a caller that needs the decision reads or waits for it. [Drain accepted messages before closing](/design-patterns/draining-channel-for-external-publishing).
 
 ## How it works
 
