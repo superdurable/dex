@@ -19,8 +19,8 @@ use dexzd_protocol::dexzd::v1::{
 use prost::Message;
 
 use crate::{
-    EmbeddingApplication, MAX_BEHAVIOR_VERSION, METADATA_FORMAT_VERSION, MIN_BEHAVIOR_VERSION,
-    MetadataError,
+    APPLICATION_VERSION_SEAL_FORMAT_VERSION, EmbeddingApplication, MAX_BEHAVIOR_VERSION,
+    METADATA_FORMAT_VERSION, MIN_BEHAVIOR_VERSION, MetadataError,
 };
 
 /// Node details recorded in the manifest.
@@ -301,9 +301,12 @@ pub async fn raise_version_barrier(
 /// Call it only inside the manifest update that points every partition at
 /// `seal_snapshot.snapshot`, once that snapshot covers every record of the previous version.
 /// The engine's `EngineNode::seal_for_application_version` is that update; no other code
-/// changes the application version of an existing cluster. Unlike [`raise_version_barrier`],
-/// it compares and sets instead of taking the maximum, so it can also move the version down.
-/// A manifest without a version barrier records version 0.
+/// changes the application version of an existing cluster. It compares and sets, and
+/// `next_version` must exceed `expected_version`: an application version never goes down,
+/// so a hot standby whose supported range holds the recorded version supports every record
+/// it follows. It also raises the barrier's format version to
+/// [`APPLICATION_VERSION_SEAL_FORMAT_VERSION`]. A manifest without a version barrier records
+/// version 0.
 ///
 /// ```ignore
 /// update_manifest(store, clock, |manifest| {
@@ -316,33 +319,104 @@ pub async fn raise_version_barrier(
 /// .await?;
 /// ```
 ///
-/// Returns `Ok` after it set the version to `next_version`. Returns
-/// [`MetadataError::UnexpectedApplicationVersion`] without changing `manifest` when the recorded
-/// version differs from `expected_version`.
+/// Returns `Ok` after it set the version to `next_version`. Leaves `manifest` unchanged and
+/// returns [`MetadataError::UnexpectedApplicationVersion`] when the recorded version differs
+/// from `expected_version`, [`MetadataError::InvalidConfig`] when `next_version` does not
+/// exceed it, and the error of [`validate_application_version_seal_snapshot`] for
+/// `seal_snapshot`.
 pub fn record_application_version_seal(
     manifest: &mut Manifest,
     expected_version: u32,
     next_version: u32,
     seal_snapshot: &ApplicationVersionSealSnapshot,
 ) -> Result<(), MetadataError> {
+    let recorded = recorded_application_version(manifest);
+    if recorded != expected_version {
+        return Err(MetadataError::UnexpectedApplicationVersion {
+            expected: expected_version,
+            recorded,
+        });
+    }
+    if next_version <= expected_version {
+        return Err(MetadataError::InvalidConfig {
+            field: "next application version",
+            detail: format!(
+                "version {next_version} does not exceed the recorded version \
+                 {expected_version}; an application version never goes down"
+            ),
+        });
+    }
+    validate_application_version_seal_snapshot(seal_snapshot, manifest.partition_count)?;
     let barrier = manifest
         .version_barrier
         .get_or_insert(VersionBarrier::default());
-    if barrier.application_version != expected_version {
-        return Err(MetadataError::UnexpectedApplicationVersion {
-            expected: expected_version,
-            recorded: barrier.application_version,
-        });
-    }
     barrier.application_version = next_version;
+    barrier.format_version = barrier
+        .format_version
+        .max(APPLICATION_VERSION_SEAL_FORMAT_VERSION);
     barrier.application_version_seal_snapshot = Some(seal_snapshot.clone());
     Ok(())
+}
+
+/// Returns the application version that the manifest's version barrier records; 0 without one.
+pub fn recorded_application_version(manifest: &Manifest) -> u32 {
+    manifest
+        .version_barrier
+        .as_ref()
+        .map_or(0, |barrier| barrier.application_version)
+}
+
+/// Checks that a seal snapshot names its snapshot and one applied batch for every partition.
+///
+/// The engine checks it when it writes a seal and whenever it reads a manifest that records
+/// one, because a store compares its positions against every partition.
+///
+/// Returns [`MetadataError::InvalidMetadata`] when the snapshot reference is absent, or a
+/// partition below `partition_count` has no position, more than one, or one without an
+/// applied batch of a named node. It also rejects a position of a partition at or above
+/// `partition_count`.
+pub fn validate_application_version_seal_snapshot(
+    seal_snapshot: &ApplicationVersionSealSnapshot,
+    partition_count: u32,
+) -> Result<(), MetadataError> {
+    let invalid = |detail: String| MetadataError::InvalidMetadata {
+        key: MANIFEST_OBJECT_KEY,
+        detail: format!("application version seal snapshot: {detail}"),
+    };
+    if seal_snapshot.snapshot.is_none() {
+        return Err(invalid("it names no snapshot".to_owned()));
+    }
+    let mut has_position = vec![false; partition_count as usize];
+    for position in &seal_snapshot.partition_positions {
+        let is_applied_batch = position
+            .applied
+            .as_ref()
+            .is_some_and(|applied| !applied.node_id.is_empty() && applied.seq > 0);
+        match has_position.get_mut(position.partition as usize) {
+            Some(has_partition_position) if is_applied_batch && !*has_partition_position => {
+                *has_partition_position = true;
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "partition {} has a repeated, out-of-range, or empty position",
+                    position.partition
+                )));
+            }
+        }
+    }
+    match has_position
+        .iter()
+        .position(|has_partition_position| !has_partition_position)
+    {
+        Some(partition) => Err(invalid(format!("partition {partition} has no position"))),
+        None => Ok(()),
+    }
 }
 
 fn ensure_version_barrier_supported(manifest: &Manifest) -> Result<(), MetadataError> {
     if let Some(barrier) = &manifest.version_barrier
         && (barrier.behavior_version > MAX_BEHAVIOR_VERSION
-            || barrier.format_version > METADATA_FORMAT_VERSION)
+            || barrier.format_version > APPLICATION_VERSION_SEAL_FORMAT_VERSION)
     {
         return Err(MetadataError::UnsupportedVersionBarrier {
             behavior_version: barrier.behavior_version,

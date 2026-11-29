@@ -28,6 +28,12 @@ use crate::recovery::{
 /// Longest wait when a follower stops for its queued frames and final position advance.
 pub(super) const FOLLOWER_STOP_BUDGET: Duration = Duration::from_secs(3);
 
+/// First wait before a held batch requests another manifest check of its writer epoch.
+const EPOCH_CHECK_RETRY_INITIAL: Duration = Duration::from_millis(100);
+
+/// Longest wait between manifest check requests for a held batch.
+const EPOCH_CHECK_RETRY_MAX: Duration = Duration::from_secs(2);
+
 /// What a log follower reads: the recorded log segments of the followed node, oldest first.
 #[derive(Debug, Clone)]
 pub(crate) struct FollowSource {
@@ -598,13 +604,17 @@ impl FollowTask {
         SourceUpdate::Continue
     }
 
-    /// Holds a batch of writer `epoch` until a source checked that epoch, requesting it once.
+    /// Holds a batch of writer `epoch` until a source checked that epoch.
+    ///
+    /// It requests a manifest check at once, then again with a bounded backoff, so a failed
+    /// manifest read delays the batch only briefly.
     ///
     /// Returns the end of following when the follower stops meanwhile, such as after a manifest
     /// that records an unsupported application version restarts the standby.
     async fn wait_for_checked_epoch(&self, epoch: u64) -> Option<FollowEnd> {
         // A clone waits for the update, so the next read still sees it as unseen.
         let mut source_updates = self.sources.clone();
+        let mut retry_delay = EPOCH_CHECK_RETRY_INITIAL;
         let mut has_requested_check = false;
         loop {
             let newest_checked_epoch = source_updates.borrow_and_update().newest_checked_epoch;
@@ -629,6 +639,10 @@ impl FollowTask {
                     if changed.is_err() {
                         return Some(FollowEnd::Stopped);
                     }
+                }
+                () = tokio::time::sleep(retry_delay) => {
+                    self.epoch_check_requests.notify_one();
+                    retry_delay = retry_delay.saturating_mul(2).min(EPOCH_CHECK_RETRY_MAX);
                 }
             }
         }

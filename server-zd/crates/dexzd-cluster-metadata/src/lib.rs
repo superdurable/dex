@@ -30,7 +30,8 @@ pub use lease_acquisition::{
 pub use lease_validity_deadline::LeaseValidityDeadline;
 pub use manifest::{
     ManifestChange, NodeConfig, bump_node_epoch, create_initial_manifest, raise_version_barrier,
-    read_manifest, record_application_version_seal, update_manifest, update_partition_snapshot,
+    read_manifest, record_application_version_seal, recorded_application_version, update_manifest,
+    update_partition_snapshot, validate_application_version_seal_snapshot,
 };
 pub use registry::{
     AttributeIndexCapacity, AttributeIndexDeclaration, read_attribute_index_registry,
@@ -43,3 +44,8 @@ pub const MIN_BEHAVIOR_VERSION: u32 = 1;
 pub const MAX_BEHAVIOR_VERSION: u32 = 1;
 /// Persistent metadata format written by this binary.
 pub const METADATA_FORMAT_VERSION: u32 = 1;
+/// Manifest format of a version barrier that records an application version seal snapshot.
+///
+/// A seal raises the barrier's format version to it. A binary built before the seal checks
+/// this barrier and refuses every manifest write, so it cannot drop the seal snapshot.
+pub const APPLICATION_VERSION_SEAL_FORMAT_VERSION: u32 = 2;

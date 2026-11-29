@@ -11,6 +11,7 @@ use dexzd_clock::WallClock;
 use dexzd_cluster_metadata::{
     ClusterBootstrap, ClusterConfig, MetadataError, NodeConfig, bootstrap_or_validate,
     create_initial_manifest, read_cluster, read_manifest,
+    validate_application_version_seal_snapshot,
 };
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::{ApplicationVersionSealSnapshot, Manifest, SnapshotReference};
@@ -140,6 +141,13 @@ impl ClusterMetadata {
                     manifest.partitions.len()
                 ),
             });
+        }
+        if let Some(seal_snapshot) = manifest
+            .version_barrier
+            .as_ref()
+            .and_then(|barrier| barrier.application_version_seal_snapshot.as_ref())
+        {
+            validate_application_version_seal_snapshot(seal_snapshot, partition_count)?;
         }
         let behavior_version = manifest
             .version_barrier

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dexzd_clock::WallClock;
-use dexzd_cluster_metadata::ManifestChange;
+use dexzd_cluster_metadata::{ManifestChange, record_application_version_seal};
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::{
     ApplicationVersionSealSnapshot, LogPosition, Manifest, SnapshotManifest, SnapshotReference,
@@ -33,17 +33,24 @@ use crate::snapshots::snapshot_retention::{SnapshotCatalog, SnapshotRetention};
 use crate::snapshots::snapshot_upload_store::SnapshotUploadStore;
 use crate::snapshots::{SnapshotConfig, SnapshotError};
 
-/// Edits the version barrier in the manifest write that records a seal's snapshot.
-pub(crate) type ApplicationVersionBarrierEdit<'edit> = dyn FnMut(&mut Manifest, &ApplicationVersionSealSnapshot) -> Result<(), SnapshotError>
-    + Send
-    + 'edit;
-
-/// What an application version seal adds to its snapshot.
-pub(crate) struct ApplicationVersionSealEdit<'edit> {
+/// What an application version seal adds to its snapshot, and its latest barrier write.
+pub(crate) struct ApplicationVersionSealEdit {
     /// The last routed batch once every accepted record applied; no later batch may exist.
     pub(crate) sealed_seq: u64,
-    /// Runs on each attempt of the manifest write; an error rejects that write.
-    pub(crate) edit_barrier: &'edit mut ApplicationVersionBarrierEdit<'edit>,
+    /// The application version the barrier must still record.
+    pub(crate) expected_version: u32,
+    /// The application version the barrier records after the write.
+    pub(crate) next_version: u32,
+    /// The latest manifest write that carried the barrier; set before that write is sent.
+    pub(crate) attempted_write: Option<AttemptedBarrierWrite>,
+}
+
+/// A manifest write that carried a seal's barrier, and so may have landed.
+pub(crate) struct AttemptedBarrierWrite {
+    /// The seal snapshot that the write records.
+    pub(crate) snapshot: SnapshotReference,
+    /// Version of the manifest that the write conditionally replaces.
+    pub(crate) replaced_manifest_version: u64,
 }
 
 /// Takes snapshots on schedule, records them in the manifest, and cleans up old objects.
@@ -178,11 +185,11 @@ impl SnapshotService {
     /// Takes a seal's snapshot: no later batch, a lease recheck, and the barrier in the same write.
     ///
     /// Returns the snapshot reference once the manifest write landed. Returns the errors of
-    /// [`Self::take_snapshot`], and the error of `seal.edit_barrier` when it rejected the
-    /// manifest, without writing it.
+    /// [`Self::take_snapshot`], and the error of [`ApplicationVersionSealEdit::record_seal`]
+    /// when it rejected an attempt. `seal.attempted_write` then names the latest write sent.
     pub(crate) async fn take_application_version_seal_snapshot(
         &self,
-        seal: ApplicationVersionSealEdit<'_>,
+        seal: &mut ApplicationVersionSealEdit,
     ) -> Result<SnapshotReference, SnapshotError> {
         let started = Instant::now();
         let result = self.do_take_snapshot(Some(seal)).await;
@@ -208,7 +215,7 @@ impl SnapshotService {
 
     async fn do_take_snapshot(
         &self,
-        mut seal: Option<ApplicationVersionSealEdit<'_>>,
+        seal: Option<&mut ApplicationVersionSealEdit>,
     ) -> Result<SnapshotReference, SnapshotError> {
         let _operation_guard = self.acquire_operation_lock().await;
         self.fence.ensure_serving()?;
@@ -251,15 +258,16 @@ impl SnapshotService {
             snapshot_number: manifest.snapshot_number,
             manifest_key,
         };
-        if seal.is_some() {
+        let is_seal = seal.is_some();
+        if is_seal {
             self.fence.ensure_current_lease().await?;
         }
-        let barrier_edit = seal.as_mut().map(|seal| {
+        let barrier_edit = seal.map(|seal| {
             let seal_snapshot = ApplicationVersionSealSnapshot {
                 snapshot: Some(reference.clone()),
                 partition_positions: manifest.partition_positions.clone(),
             };
-            (&mut *seal.edit_barrier, seal_snapshot)
+            (seal, seal_snapshot)
         });
         let cluster_manifest = self.record_snapshot(&reference, barrier_edit).await?;
         tracing::info!(
@@ -297,7 +305,7 @@ impl SnapshotService {
         match cleanup_result {
             Ok(()) => {}
             // The seal's manifest write already landed, so a later cleanup retries instead.
-            Err(error) if seal.is_some() => {
+            Err(error) if is_seal => {
                 tracing::warn!(%error, "cleanup after the seal snapshot failed; retrying later");
             }
             Err(error) => return Err(error),
@@ -438,7 +446,7 @@ impl SnapshotService {
         &self,
         reference: &SnapshotReference,
         mut barrier_edit: Option<(
-            &mut ApplicationVersionBarrierEdit<'_>,
+            &mut ApplicationVersionSealEdit,
             ApplicationVersionSealSnapshot,
         )>,
     ) -> Result<Manifest, SnapshotError> {
@@ -455,8 +463,8 @@ impl SnapshotService {
                         change = ManifestChange::Changed;
                     }
                 }
-                if let Some((edit_barrier, seal_snapshot)) = barrier_edit.as_mut() {
-                    edit_barrier(manifest, seal_snapshot)?;
+                if let Some((seal, seal_snapshot)) = barrier_edit.as_mut() {
+                    seal.record_seal(manifest, seal_snapshot, reference, &self.fence)?;
                     change = ManifestChange::Changed;
                 }
                 Ok(change)
@@ -480,6 +488,35 @@ impl SnapshotService {
 
     fn committed_log_bytes(&self) -> u64 {
         self.progress.committed_log_bytes.load(Ordering::Relaxed)
+    }
+}
+
+impl ApplicationVersionSealEdit {
+    /// Records the seal in one attempt of the manifest write; an error rejects that attempt.
+    ///
+    /// Fails with [`SnapshotError::NodeStopped`] once the local lease validity passed, and with
+    /// the error of [`record_application_version_seal`].
+    fn record_seal(
+        &mut self,
+        manifest: &mut Manifest,
+        seal_snapshot: &ApplicationVersionSealSnapshot,
+        reference: &SnapshotReference,
+        fence: &OwnershipFence,
+    ) -> Result<(), SnapshotError> {
+        if !fence.state.is_lease_valid_now() {
+            return Err(SnapshotError::NodeStopped);
+        }
+        record_application_version_seal(
+            manifest,
+            self.expected_version,
+            self.next_version,
+            seal_snapshot,
+        )?;
+        self.attempted_write = Some(AttemptedBarrierWrite {
+            snapshot: reference.clone(),
+            replaced_manifest_version: manifest.version,
+        });
+        Ok(())
     }
 }
 

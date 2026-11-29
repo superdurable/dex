@@ -11,7 +11,7 @@ use std::ops::RangeInclusive;
 use dexzd_keyspace::EMBEDDING_APPLICATION_KEY_LAYOUT_VERSIONS;
 use dexzd_protocol::dexzd::v1::Manifest;
 
-use crate::MetadataError;
+use crate::{MetadataError, recorded_application_version};
 
 /// Identifies an embedding application's cluster and the apply versions its binary supports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,10 +81,7 @@ impl EmbeddingApplication {
     /// Returns the recorded version, or [`MetadataError::UnsupportedApplicationVersion`] when it
     /// lies outside `supported_versions`; a manifest without a version barrier records 0.
     pub fn check_recorded_version(&self, manifest: &Manifest) -> Result<u32, MetadataError> {
-        let recorded = manifest
-            .version_barrier
-            .as_ref()
-            .map_or(0, |barrier| barrier.application_version);
+        let recorded = recorded_application_version(manifest);
         if self.supported_versions.contains(&recorded) {
             return Ok(recorded);
         }

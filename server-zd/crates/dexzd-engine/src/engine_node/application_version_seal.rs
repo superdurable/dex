@@ -12,14 +12,16 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dexzd_cluster_metadata::{
-    LeaseReleaseError, ManifestChange, MetadataError, record_application_version_seal,
+    LeaseReleaseError, ManifestChange, MetadataError, read_manifest, recorded_application_version,
 };
 use dexzd_keyspace::PartitionId;
-use dexzd_protocol::dexzd::v1::{ApplicationVersionSealSnapshot, Manifest, SnapshotReference};
+use dexzd_protocol::dexzd::v1::{Manifest, SnapshotReference};
 
 use crate::EngineNode;
 use crate::commit::{CommitProgress, CommitState};
-use crate::snapshots::{ApplicationVersionSealEdit, SnapshotError, SnapshotService};
+use crate::snapshots::{
+    ApplicationVersionSealEdit, AttemptedBarrierWrite, SnapshotError, SnapshotService,
+};
 
 /// Longest wait for records accepted before the seal to commit and apply.
 pub(crate) const APPLICATION_VERSION_SEAL_DRAIN_BUDGET: Duration = Duration::from_secs(30);
@@ -46,29 +48,37 @@ pub struct ApplicationVersionSeal {
     pub lease_release: Result<(), LeaseReleaseError>,
 }
 
-/// Why [`EngineNode::seal_for_application_version`] did not move the barrier.
-#[derive(thiserror::Error)]
+/// Why [`EngineNode::seal_for_application_version`] did not complete, and what became of the node.
+#[derive(Debug, thiserror::Error)]
 #[error("{failure}")]
 #[non_exhaustive]
 pub struct ApplicationVersionSealError {
     /// Why the seal stopped.
     pub failure: ApplicationVersionSealFailure,
-    /// The node, still serving and accepting records, when the seal failed before it refused
-    /// records; `None` once the node stopped.
-    pub node: Option<EngineNode>,
-    /// The outcome of releasing the lease, when the seal stopped the node; `None` when it
-    /// returns the node or never held a serving node.
-    pub lease_release: Option<Result<(), LeaseReleaseError>>,
+    /// The node, still serving, or the outcome of the shutdown that the seal ran.
+    pub node: NodeAfterFailedSeal,
 }
 
-impl std::fmt::Debug for ApplicationVersionSealError {
+/// What became of the node after [`EngineNode::seal_for_application_version`] failed.
+pub enum NodeAfterFailedSeal {
+    /// The seal failed before it refused records, so the node still serves and accepts them.
+    Serving(EngineNode),
+    /// The seal shut the node down and released the lease, with this outcome.
+    ShutDown {
+        /// The outcome of releasing the node lease.
+        lease_release: Result<(), LeaseReleaseError>,
+    },
+}
+
+impl std::fmt::Debug for NodeAfterFailedSeal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ApplicationVersionSealError")
-            .field("failure", &self.failure)
-            .field("has_node", &self.node.is_some())
-            .field("lease_release", &self.lease_release)
-            .finish()
+        match self {
+            Self::Serving(_) => formatter.write_str("Serving"),
+            Self::ShutDown { lease_release } => formatter
+                .debug_struct("ShutDown")
+                .field("lease_release", lease_release)
+                .finish(),
+        }
     }
 }
 
@@ -82,10 +92,11 @@ pub enum ApplicationVersionSealFailure {
     /// The node applies Flow commands of server-zd, which records no application version.
     #[error("only a node of an embedding application seals an application version")]
     NotAnEmbeddingApplication,
-    /// `next_version` is 0, which means no embedding application, or equals `expected_version`.
+    /// `next_version` does not exceed `expected_version`; an application version never goes
+    /// down.
     #[error(
         "cannot seal from application version {expected_version} to {next_version}: the next \
-         version must be positive and differ from the expected one"
+         version must exceed the expected one"
     )]
     InvalidNextVersion {
         /// The version the caller expected the barrier to record.
@@ -103,14 +114,6 @@ pub enum ApplicationVersionSealFailure {
         expected: u32,
         /// The version the manifest's barrier records.
         recorded: u32,
-    },
-    /// Another node owns a partition, so its log may hold records the snapshot cannot cover.
-    #[error("partition {partition} is owned by node {owner_node_id:?}, not by the sealing node")]
-    PartitionOwnedByAnotherNode {
-        /// The partition.
-        partition: u32,
-        /// The node the manifest records as its owner.
-        owner_node_id: String,
     },
     /// A partition stopped applying records, so no snapshot covers its log.
     #[error("partition {} stopped applying records, so no snapshot covers its log", .partition.0)]
@@ -145,15 +148,31 @@ pub enum ApplicationVersionSealFailure {
     /// Reading the manifest or taking the snapshot failed before the barrier write.
     #[error("the seal snapshot failed before the barrier write: {0}")]
     Snapshot(SnapshotError),
-    /// The manifest write that carries the barrier failed in a way that may have landed.
+    /// A manifest write carried the barrier, and the seal cannot tell whether it landed while
+    /// this node held its lease.
+    ///
+    /// The write may not have landed, may still land, or may have landed after the lease
+    /// validity passed. Read the manifest's version barrier and start the binary that writes
+    /// the version it records.
     #[error(
-        "the barrier write may have landed: {error}; read the manifest's version barrier to \
+        "the barrier write may have landed: {detail}; read the manifest's version barrier to \
          learn which version the cluster records"
     )]
     BarrierWriteOutcomeUnknown {
-        /// The write failure.
-        error: SnapshotError,
+        /// What happened to the write.
+        detail: String,
     },
+}
+
+/// What a read of the manifest shows about a barrier write.
+enum BarrierWriteVerification {
+    /// The manifest records the write's seal snapshot and next version.
+    Landed,
+    /// The barrier records the expected version, and the manifest moved past the version the
+    /// write conditionally replaced, so the write never lands.
+    NeverLands,
+    /// The read cannot tell.
+    Unknown(String),
 }
 
 /// Checks the arguments of a seal before it reads anything.
@@ -176,7 +195,8 @@ pub(crate) fn validate_seal_request(
             },
         );
     }
-    if next_version == 0 || next_version == expected_version {
+    // Monotonic versions keep every record a hot standby follows inside its supported range.
+    if next_version <= expected_version {
         return Err(ApplicationVersionSealFailure::InvalidNextVersion {
             expected_version,
             next_version,
@@ -186,6 +206,8 @@ pub(crate) fn validate_seal_request(
 }
 
 /// Checks, without changing anything, that the node can seal the cluster at `expected_version`.
+///
+/// The manifest read runs under the ownership fence, so another owner fails it with `Fenced`.
 pub(crate) async fn check_sealable_cluster(
     snapshots: &SnapshotService,
     state: &CommitState,
@@ -205,16 +227,6 @@ pub(crate) async fn check_sealable_cluster(
                 recorded,
             },
         );
-    }
-    if let Some(partition) = manifest
-        .partitions
-        .iter()
-        .find(|partition| partition.owner_node_id != snapshots.fence.node_id)
-    {
-        return Err(ApplicationVersionSealFailure::PartitionOwnedByAnotherNode {
-            partition: partition.partition,
-            owner_node_id: partition.owner_node_id.clone(),
-        });
     }
     ensure_no_halted_partition(state)
 }
@@ -251,7 +263,9 @@ pub(crate) async fn drain_accepted_records(
 
 /// Takes the seal snapshot and, in its manifest write, compares and sets the application version.
 ///
-/// Returns the snapshot reference once the write landed.
+/// Returns the snapshot reference when the barrier is known to record it and the lease is still
+/// valid afterwards, so the write landed under the lease. A failure after a write attempt is a
+/// definite failure only when a manifest read proves the write never lands.
 pub(crate) async fn write_sealed_barrier(
     snapshots: &SnapshotService,
     state: &CommitState,
@@ -259,50 +273,65 @@ pub(crate) async fn write_sealed_barrier(
     expected_version: u32,
     next_version: u32,
 ) -> Result<SnapshotReference, ApplicationVersionSealFailure> {
-    let mut rejection = None;
-    let mut has_attempted_barrier_write = false;
-    let mut edit_barrier =
-        |manifest: &mut Manifest, seal_snapshot: &ApplicationVersionSealSnapshot| {
-            let edited = if state.is_lease_valid_now() {
-                record_application_version_seal(
-                    manifest,
-                    expected_version,
-                    next_version,
-                    seal_snapshot,
-                )
-                .map_err(failure_of_barrier_edit)
-            } else {
-                Err(ApplicationVersionSealFailure::LeaseValidityExpired)
-            };
-            match edited {
-                Ok(()) => {
-                    has_attempted_barrier_write = true;
-                    Ok(())
-                }
-                Err(failure) => {
-                    rejection = Some(failure);
-                    Err(SnapshotError::Invalid(
-                        "the application version barrier edit was rejected".to_owned(),
-                    ))
-                }
-            }
-        };
+    let mut seal = ApplicationVersionSealEdit {
+        sealed_seq,
+        expected_version,
+        next_version,
+        attempted_write: None,
+    };
     let result = snapshots
-        .take_application_version_seal_snapshot(ApplicationVersionSealEdit {
-            sealed_seq,
-            edit_barrier: &mut edit_barrier,
-        })
+        .take_application_version_seal_snapshot(&mut seal)
         .await;
-    match (result, rejection) {
-        (Ok(reference), _) => Ok(reference),
-        (Err(_), Some(failure)) => Err(failure),
-        (Err(error @ (SnapshotError::Fenced { .. } | SnapshotError::NodeStopped)), None) => {
-            Err(failure_of_snapshot_error(state, error))
+    let Some(attempted) = seal.attempted_write else {
+        return result.map_err(|error| failure_of_snapshot_error(state, error));
+    };
+    if let Err(error) = result {
+        match verify_barrier_write(snapshots, &attempted, expected_version, next_version).await {
+            BarrierWriteVerification::Landed => {}
+            BarrierWriteVerification::NeverLands => {
+                return Err(failure_of_snapshot_error(state, error));
+            }
+            BarrierWriteVerification::Unknown(detail) => {
+                return Err(ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown {
+                    detail: format!("{error}; {detail}"),
+                });
+            }
         }
-        (Err(error), None) if has_attempted_barrier_write => {
-            Err(ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown { error })
+    }
+    if state.stop_reason().is_some() || !state.is_lease_valid_now() {
+        return Err(ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown {
+            detail: "the barrier write landed, but the node lease may have lapsed before it did"
+                .to_owned(),
+        });
+    }
+    Ok(attempted.snapshot)
+}
+
+/// Reads the manifest to learn whether `attempted` landed, may still land, or never lands.
+async fn verify_barrier_write(
+    snapshots: &SnapshotService,
+    attempted: &AttemptedBarrierWrite,
+    expected_version: u32,
+    next_version: u32,
+) -> BarrierWriteVerification {
+    match read_manifest(snapshots.fence.object_store.as_ref()).await {
+        Ok(Some(manifest)) if records_barrier_write(&manifest, attempted, next_version) => {
+            BarrierWriteVerification::Landed
         }
-        (Err(error), None) => Err(failure_of_snapshot_error(state, error)),
+        // The write was conditional on that version, so a newer manifest rules it out.
+        Ok(Some(manifest))
+            if recorded_application_version(&manifest) == expected_version
+                && manifest.version > attempted.replaced_manifest_version =>
+        {
+            BarrierWriteVerification::NeverLands
+        }
+        Ok(Some(_)) => BarrierWriteVerification::Unknown(
+            "the manifest neither records the seal nor rules out a late write".to_owned(),
+        ),
+        Ok(None) => BarrierWriteVerification::Unknown("the manifest is missing".to_owned()),
+        Err(error) => {
+            BarrierWriteVerification::Unknown(format!("reading the manifest failed: {error}"))
+        }
     }
 }
 
@@ -329,13 +358,19 @@ fn ensure_no_halted_partition(state: &CommitState) -> Result<(), ApplicationVers
     }
 }
 
-fn failure_of_barrier_edit(error: MetadataError) -> ApplicationVersionSealFailure {
-    match error {
-        MetadataError::UnexpectedApplicationVersion { expected, recorded } => {
-            ApplicationVersionSealFailure::UnexpectedApplicationVersion { expected, recorded }
-        }
-        other => ApplicationVersionSealFailure::Snapshot(SnapshotError::Metadata(other)),
-    }
+fn records_barrier_write(
+    manifest: &Manifest,
+    attempted: &AttemptedBarrierWrite,
+    next_version: u32,
+) -> bool {
+    manifest.version_barrier.as_ref().is_some_and(|barrier| {
+        barrier.application_version == next_version
+            && barrier
+                .application_version_seal_snapshot
+                .as_ref()
+                .and_then(|seal_snapshot| seal_snapshot.snapshot.as_ref())
+                == Some(&attempted.snapshot)
+    })
 }
 
 fn failure_of_snapshot_error(
@@ -344,19 +379,21 @@ fn failure_of_snapshot_error(
 ) -> ApplicationVersionSealFailure {
     match error {
         SnapshotError::Fenced { detail } => ApplicationVersionSealFailure::Fenced { detail },
-        SnapshotError::NodeStopped => ApplicationVersionSealFailure::NodeStopped {
-            detail: state.stop_reason().map_or_else(
-                || "the applier lanes closed".to_owned(),
-                |reason| reason.to_string(),
-            ),
+        SnapshotError::Metadata(MetadataError::UnexpectedApplicationVersion {
+            expected,
+            recorded,
+        }) => ApplicationVersionSealFailure::UnexpectedApplicationVersion { expected, recorded },
+        SnapshotError::NodeStopped => match state.stop_reason() {
+            Some(reason) => ApplicationVersionSealFailure::NodeStopped {
+                detail: reason.to_string(),
+            },
+            None if !state.is_lease_valid_now() => {
+                ApplicationVersionSealFailure::LeaseValidityExpired
+            }
+            None => ApplicationVersionSealFailure::NodeStopped {
+                detail: "the applier lanes closed".to_owned(),
+            },
         },
         other => ApplicationVersionSealFailure::Snapshot(other),
     }
-}
-
-fn recorded_application_version(manifest: &Manifest) -> u32 {
-    manifest
-        .version_barrier
-        .as_ref()
-        .map_or(0, |barrier| barrier.application_version)
 }

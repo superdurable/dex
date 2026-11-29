@@ -51,7 +51,8 @@ impl OwnershipFence {
             });
         if !is_current {
             self.state.stop(NodeStopReason::LeaseLost {
-                detail: "snapshot cleanup no longer owns the node lease".to_owned(),
+                detail: "snapshot cleanup or a seal snapshot no longer owns the node lease"
+                    .to_owned(),
             });
             return Err(SnapshotError::NodeStopped);
         }

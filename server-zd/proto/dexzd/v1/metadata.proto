@@ -93,10 +93,12 @@ message ManifestNode {
 // application version of an embedding application's records.
 message VersionBarrier {
   uint32 behavior_version = 1;
+  // The seal raises it to 2, so binaries that would drop field 4 refuse to write.
   uint32 format_version = 2;
   // Application apply version; zero for server-zd. Changes only with snapshots covering every
   // prior-version record; checked before/after lease acquisition.
-  // Only the seal's snapshot write changes it; an owner writes exactly this version.
+  // Only the seal's snapshot write changes it, always upward; an owner writes exactly this
+  // version.
   uint32 application_version = 3;
   // Written with application_version by the seal; absent before the first seal.
   ApplicationVersionSealSnapshot application_version_seal_snapshot = 4;
@@ -106,7 +108,8 @@ message VersionBarrier {
 message ApplicationVersionSealSnapshot {
   // Informational: retention may delete it once newer snapshots replace it.
   SnapshotReference snapshot = 1;
-  // Copied from its manifest. A local store behind any of them restores the newest snapshot.
+  // Copied from its manifest, one per partition. A local store behind any of them restores the
+  // newest snapshot.
   repeated PartitionAppliedPosition partition_positions = 2;
 }
 

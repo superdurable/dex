@@ -118,7 +118,8 @@ An embedding application applies one application version per cluster, recorded i
 that holds the lease and runs the binary of X calls
 `EngineNode::seal_for_application_version(X, Y)`; then the binary of Y starts.
 Only the engine can promise that the snapshot covers the last routed batch, so
-the seal is the only way to move the barrier.
+the seal is the only way to move the barrier. Y must exceed X: the version never
+goes down, so a rollback ships as a newer version.
 
 A node takes the lease only when the barrier records its
 `EmbeddingApplication::current_version`, checked before and after the lease, and
@@ -132,9 +133,10 @@ and returns the standby, still following, in `HotStandbyTakeoverError::standby`.
 The seal runs in this order:
 
 1. It checks the arguments and reads the manifest through the ownership fence.
-   X must be the version the node writes, the barrier must record X, the node
-   must own every partition, and no partition may be halted. A failure here
-   changes nothing and returns the serving node.
+   X must be the version the node writes, the barrier must record X, the fence
+   must find no other owner, and no partition may be halted. A failure here
+   changes nothing and returns the serving node, unless the node stopped or its
+   local lease validity passed; then it shuts the node down.
 2. `CommitState` refuses every later record under its pending-record lock with
    `CommitError::Unavailable`, which callers retry on the next node. Records
    registered before still commit.
@@ -145,15 +147,27 @@ The seal runs in this order:
    lease object.
 5. One fenced manifest write points every partition at the snapshot and runs
    `record_application_version_seal(X, Y)`, a compare-and-set that every
-   retry reevaluates. It also records the snapshot and its partition positions
-   in `VersionBarrier.application_version_seal_snapshot`. The write is refused
-   when another epoch owns the cluster, the node stopped, or the local lease
-   validity passed.
+   retry reevaluates. It also records the snapshot and one position per
+   partition in `VersionBarrier.application_version_seal_snapshot`, and raises
+   `VersionBarrier.format_version` to `APPLICATION_VERSION_SEAL_FORMAT_VERSION`.
+   The write is refused when another epoch owns the cluster, the node stopped,
+   or the local lease validity passed.
 6. The node shuts down and releases the lease, also after any later failure.
 
-Every failure except `BarrierWriteOutcomeUnknown` leaves the barrier at X, so the
-binary of X can reopen the cluster. When the expected version no longer matches
-at the write, the uploaded snapshot stays unreferenced and retention deletes it.
+The manifest write is conditional on the manifest's ETag, not on the lease
+object, so a write sent under the lease can land after the lease lapsed. The
+seal therefore returns `Ok` only when the barrier is known to record the seal,
+from the write's own success or from a manifest read, and the lease is still
+valid afterwards. After it sent a barrier write, it reports a definite failure
+only when a manifest read shows the barrier still at X and a manifest newer than
+the one the write replaces, so the write can never land. Otherwise it returns
+`BarrierWriteOutcomeUnknown`: read the barrier and start the binary of the
+version it records. Every other failure leaves the barrier at X, so the binary of
+X can reopen the cluster. When the expected version no longer matches at the
+write, the uploaded snapshot stays unreferenced and retention deletes it.
+
+The seal future is not cancel safe: dropping it drops the node without releasing
+the lease, and a barrier write may still be in flight.
 
 The log keeps the records of X after the seal until log cleanup deletes them, so
 a local store behind the seal could replay them with the applier of Y. Every
@@ -161,21 +175,34 @@ start, hot standby bootstrap, and takeover therefore compares each partition's
 applied position with its recorded seal position. A store with a partition
 behind it, or one that applied another node's stream there, gives way to the
 newest snapshot, which covers the seal; a RocksDB directory is set aside first.
-A restored store still behind it fails the start with `InvalidMetadata`. A follower that is already
-following still reads through the seal, because it applies X with a binary that
-supports X. A manifest written before the first seal records no positions, and
-an existing store needs no new data.
+A restored store still behind it fails the start with `InvalidMetadata`. Every
+manifest read checks that a recorded seal snapshot names its snapshot and one
+applied position per partition, and fails with `InvalidMetadata` otherwise. A
+follower of a binary that supports both X and Y keeps following through the
+seal: it reads the log in order, so it applies every record of X before any of
+Y, and a takeover still compares its store with the recorded positions. A
+manifest written before the first seal records no positions, and an existing
+store needs no new data.
 
 Release rule: build every binary that supports a sealed version on an engine
-that knows `application_version_seal_snapshot`. An older engine drops the field
-in its next manifest write, and the replay check then has no positions.
+that knows `application_version_seal_snapshot`. A binary built on an engine
+without the seal checks `format_version` before every manifest write, so after
+the first seal it refuses to write and cannot drop the field. Such a binary
+still follows the log and has no epoch gate, so it may apply records of Y
+between two manifest reads: stop or replace every such hot standby before the
+first seal of a cluster.
 
 A hot standby of an embedding application holds every batch of a writer epoch
 newer than the one in its last checked manifest, and asks its driver to reread
 the manifest at once. A binary of Y writes only after it raised the epoch in the
 manifest, so the reread sees the new barrier: a standby of X then restarts, backs
 off, and reports the unsupported version in `HotStandbyStatus::last_error`
-instead of applying a record of Y. Server-zd's own standbys follow every epoch.
+instead of applying a record of Y. A held batch repeats its request with a
+backoff of at most 2 seconds, so a failed manifest read delays it only briefly.
+Because versions only rise and `supported_versions` is a range, every record
+behind a manifest that records a supported version has a supported version too,
+so the refresh needs no seal position check. Server-zd's own standbys follow
+every epoch.
 
 ## History segment reads
 

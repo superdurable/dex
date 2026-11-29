@@ -20,7 +20,9 @@ pub use snapshot_config::SnapshotConfig;
 pub(crate) use log_cleanup::LogCleanup;
 pub(crate) use ownership_fence::OwnershipFence;
 pub(crate) use snapshot_retention::{SnapshotCatalog, SnapshotRetention};
-pub(crate) use snapshot_service::{ApplicationVersionSealEdit, SnapshotService};
+pub(crate) use snapshot_service::{
+    ApplicationVersionSealEdit, AttemptedBarrierWrite, SnapshotService,
+};
 
 /// A snapshot or cleanup step failed; the service retries later.
 #[derive(Debug, thiserror::Error)]

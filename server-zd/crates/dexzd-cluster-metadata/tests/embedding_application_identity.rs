@@ -13,14 +13,15 @@ use std::ops::RangeInclusive;
 use bytes::Bytes;
 use dexzd_clock::SystemWallClock;
 use dexzd_cluster_metadata::{
-    ClusterConfig, EmbeddingApplication, ManifestChange, MetadataError, NodeConfig,
-    bootstrap_or_validate, create_initial_manifest, read_cluster, read_manifest,
-    record_application_version_seal, update_manifest,
+    APPLICATION_VERSION_SEAL_FORMAT_VERSION, ClusterConfig, EmbeddingApplication,
+    METADATA_FORMAT_VERSION, ManifestChange, MetadataError, NodeConfig, bootstrap_or_validate,
+    create_initial_manifest, read_cluster, read_manifest, record_application_version_seal,
+    update_manifest, validate_application_version_seal_snapshot,
 };
 use dexzd_object_store::{InMemoryObjectStore, ObjectStore, WriteCondition};
 use dexzd_protocol::dexzd::v1::{
-    ApplicationVersionSealSnapshot, ClusterObject, LogPosition, PartitionAppliedPosition,
-    SnapshotReference,
+    ApplicationVersionSealSnapshot, ClusterObject, LogPosition, Manifest, PartitionAppliedPosition,
+    SnapshotReference, VersionBarrier,
 };
 use prost::Message;
 
@@ -228,23 +229,7 @@ async fn a_seal_compares_the_version_before_it_sets_it_with_the_seal_snapshot() 
         None,
         "a cluster that was never sealed records no seal snapshot"
     );
-    let seal_snapshot = ApplicationVersionSealSnapshot {
-        snapshot: Some(SnapshotReference {
-            node_id: "node-a".to_owned(),
-            lineage_id: vec![7; 16],
-            snapshot_number: 3,
-            manifest_key: "snapshot/node-a/3".to_owned(),
-        }),
-        partition_positions: vec![PartitionAppliedPosition {
-            partition: 0,
-            applied: Some(LogPosition {
-                node_id: "node-a".to_owned(),
-                incarnation: 1,
-                seq: 9,
-            }),
-            applied_epoch: 1,
-        }],
-    };
+    let seal_snapshot = seal_snapshot_of_partitions(4);
     let rejected = update_manifest(&store, &SystemWallClock, |manifest| {
         record_application_version_seal(manifest, 1, 3, &seal_snapshot)?;
         Ok(ManifestChange::Changed)
@@ -260,20 +245,134 @@ async fn a_seal_compares_the_version_before_it_sets_it_with_the_seal_snapshot() 
         ),
         "{rejected:?}"
     );
-    assert_eq!(read_manifest(&store).await.expect("read"), Some(initial));
-    // It also moves the version down, for a rollback.
-    let lowered = update_manifest(&store, &SystemWallClock, |manifest| {
-        record_application_version_seal(manifest, 2, 1, &seal_snapshot)?;
+    assert_eq!(
+        read_manifest(&store).await.expect("read"),
+        Some(initial.clone())
+    );
+    for lower_or_same in [1, 2] {
+        let rejected = update_manifest(&store, &SystemWallClock, |manifest| {
+            record_application_version_seal(manifest, 2, lower_or_same, &seal_snapshot)?;
+            Ok(ManifestChange::Changed)
+        })
+        .await;
+        assert!(
+            matches!(rejected, Err(MetadataError::InvalidConfig { .. })),
+            "an application version never goes down or stays: {rejected:?}"
+        );
+    }
+    assert_eq!(
+        read_manifest(&store).await.expect("read"),
+        Some(initial.clone())
+    );
+    let sealed = update_manifest(&store, &SystemWallClock, |manifest| {
+        record_application_version_seal(manifest, 2, 3, &seal_snapshot)?;
         Ok(ManifestChange::Changed)
     })
     .await
     .expect("the expected version matches");
-    let barrier = lowered.version_barrier.expect("version barrier");
-    assert_eq!(barrier.application_version, 1);
+    let barrier = sealed.version_barrier.expect("version barrier");
+    assert_eq!(barrier.application_version, 3);
+    assert_eq!(
+        barrier.format_version, APPLICATION_VERSION_SEAL_FORMAT_VERSION,
+        "the seal raises the format above the bound of binaries that would drop the seal snapshot"
+    );
+    assert!(barrier.format_version > METADATA_FORMAT_VERSION);
     assert_eq!(
         barrier.application_version_seal_snapshot,
         Some(seal_snapshot)
     );
+}
+
+#[test]
+fn a_seal_rejects_a_seal_snapshot_without_one_position_per_partition_and_changes_nothing() {
+    let complete = seal_snapshot_of_partitions(4);
+    let mut empty = complete.clone();
+    empty.partition_positions.clear();
+    let mut missing_partition = complete.clone();
+    missing_partition.partition_positions.pop();
+    let mut repeated_partition = complete.clone();
+    repeated_partition.partition_positions[3].partition = 0;
+    let mut out_of_range_partition = complete.clone();
+    out_of_range_partition.partition_positions[3].partition = 4;
+    let mut without_applied_batch = complete.clone();
+    without_applied_batch.partition_positions[1].applied = None;
+    let mut without_snapshot = complete.clone();
+    without_snapshot.snapshot = None;
+    for invalid in [
+        empty,
+        missing_partition,
+        repeated_partition,
+        out_of_range_partition,
+        without_applied_batch,
+        without_snapshot,
+    ] {
+        assert!(
+            matches!(
+                validate_application_version_seal_snapshot(&invalid, 4),
+                Err(MetadataError::InvalidMetadata { .. })
+            ),
+            "{invalid:?}"
+        );
+        let mut manifest = manifest_recording_application_version(1);
+        let before = manifest.clone();
+        assert!(matches!(
+            record_application_version_seal(&mut manifest, 1, 2, &invalid),
+            Err(MetadataError::InvalidMetadata { .. })
+        ));
+        assert_eq!(manifest, before);
+    }
+    validate_application_version_seal_snapshot(&complete, 4).expect("one position per partition");
+}
+
+#[test]
+fn a_rejected_seal_leaves_a_manifest_without_a_version_barrier_unchanged() {
+    let mut manifest = manifest_recording_application_version(1);
+    manifest.version_barrier = None;
+    let rejected =
+        record_application_version_seal(&mut manifest, 1, 2, &seal_snapshot_of_partitions(4));
+    assert!(matches!(
+        rejected,
+        Err(MetadataError::UnexpectedApplicationVersion {
+            expected: 1,
+            recorded: 0
+        })
+    ));
+    assert_eq!(manifest.version_barrier, None);
+}
+
+fn manifest_recording_application_version(application_version: u32) -> Manifest {
+    Manifest {
+        partition_count: 4,
+        version_barrier: Some(VersionBarrier {
+            behavior_version: 1,
+            format_version: METADATA_FORMAT_VERSION,
+            application_version,
+            application_version_seal_snapshot: None,
+        }),
+        ..Manifest::default()
+    }
+}
+
+fn seal_snapshot_of_partitions(partition_count: u32) -> ApplicationVersionSealSnapshot {
+    ApplicationVersionSealSnapshot {
+        snapshot: Some(SnapshotReference {
+            node_id: "node-a".to_owned(),
+            lineage_id: vec![7; 16],
+            snapshot_number: 3,
+            manifest_key: "snapshot/node-a/3".to_owned(),
+        }),
+        partition_positions: (0..partition_count)
+            .map(|partition| PartitionAppliedPosition {
+                partition,
+                applied: Some(LogPosition {
+                    node_id: "node-a".to_owned(),
+                    incarnation: 1,
+                    seq: 9,
+                }),
+                applied_epoch: 1,
+            })
+            .collect(),
+    }
 }
 
 #[tokio::test]

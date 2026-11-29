@@ -12,11 +12,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dexzd_clock::SystemWallClock;
+use dexzd_cluster_metadata::{APPLICATION_VERSION_SEAL_FORMAT_VERSION, METADATA_FORMAT_VERSION};
 use dexzd_cluster_metadata::{ManifestChange, MetadataError, read_node_lease, update_manifest};
 use dexzd_engine::{
     ApplicationVersionSeal, ApplicationVersionSealError, ApplicationVersionSealFailure,
-    CommitError, CommitUrgency, EngineNodeConfig, EngineStartError, ExtensionSubmitError,
-    HotStandbyConfig, HotStandbyState, LocalStoreConfig,
+    CommitError, CommitUrgency, EngineNode, EngineNodeConfig, EngineStartError,
+    ExtensionSubmitError, HotStandbyConfig, HotStandbyState, LocalStoreConfig, NodeAfterFailedSeal,
 };
 use dexzd_protocol::dexzd::v1::LogPosition;
 
@@ -35,11 +36,11 @@ use crate::hot_standby::{
 /// Holds the seal's lease recheck after its snapshot upload, before the barrier write.
 const LEASE_RECHECK_DELAY: Duration = Duration::from_secs(5);
 
-fn version_1_config(cluster: &TestCluster) -> EngineNodeConfig {
+pub(crate) fn version_1_config(cluster: &TestCluster) -> EngineNodeConfig {
     versioned_fake_application_config(cluster, LocalStoreConfig::InMemory, 1..=1, 1)
 }
 
-fn version_2_config(cluster: &TestCluster) -> EngineNodeConfig {
+pub(crate) fn version_2_config(cluster: &TestCluster) -> EngineNodeConfig {
     versioned_fake_application_config(cluster, LocalStoreConfig::InMemory, 2..=2, 2)
 }
 
@@ -70,7 +71,7 @@ async fn assert_log_retains_batch_after(cluster: &TestCluster, incarnation: u32,
     }
 }
 
-async fn start_with_increments(
+pub(crate) async fn start_with_increments(
     cluster: &TestCluster,
     config: &EngineNodeConfig,
     name: &str,
@@ -88,7 +89,7 @@ async fn start_with_increments(
 /// Runs `action` after the seal's snapshot upload, while its lease recheck is held.
 ///
 /// Only the seal reads the lease object while the node serves; renewals write it.
-async fn seal_with_action_before_barrier_write<Acted>(
+pub(crate) async fn seal_with_action_before_barrier_write<Acted>(
     cluster: &TestCluster,
     seal: impl Future<Output = SealResult>,
     action: impl Future<Output = Acted>,
@@ -107,17 +108,19 @@ async fn seal_with_action_before_barrier_write<Acted>(
     (seal.await, acted)
 }
 
-type SealResult = Result<ApplicationVersionSeal, ApplicationVersionSealError>;
+pub(crate) type SealResult = Result<ApplicationVersionSeal, ApplicationVersionSealError>;
 
 /// Asserts the seal stopped the node without moving the barrier, and version 1 serves again.
-async fn assert_version_1_serves_after_failed_seal(
+pub(crate) async fn assert_version_1_serves_after_failed_seal(
     cluster: &TestCluster,
     error: &ApplicationVersionSealError,
     name: &str,
     counter: u64,
 ) {
-    assert!(error.node.is_none(), "{error:?}");
-    assert!(error.lease_release.is_some(), "{error:?}");
+    assert!(
+        matches!(error.node, NodeAfterFailedSeal::ShutDown { .. }),
+        "{error:?}"
+    );
     let barrier = cluster
         .cluster_manifest()
         .await
@@ -157,6 +160,12 @@ async fn a_seal_lets_only_the_next_version_open_the_cluster_from_its_snapshot_wi
     let manifest = cluster.cluster_manifest().await;
     let barrier = manifest.version_barrier.as_ref().expect("version barrier");
     assert_eq!(barrier.application_version, 2);
+    // Every engine without the seal refuses manifest writes above METADATA_FORMAT_VERSION.
+    assert_eq!(
+        barrier.format_version,
+        APPLICATION_VERSION_SEAL_FORMAT_VERSION
+    );
+    assert!(barrier.format_version > METADATA_FORMAT_VERSION);
     let seal_snapshot = barrier
         .application_version_seal_snapshot
         .as_ref()
@@ -212,7 +221,25 @@ async fn a_seal_lets_only_the_next_version_open_the_cluster_from_its_snapshot_wi
     );
     assert_eq!(second.counter("alpha").await, 4);
     assert_eq!(second.increment("alpha").await, 5);
-    second.node.shutdown().await.expect("lease released");
+    let rollback = second
+        .node
+        .seal_for_application_version(2, 1)
+        .await
+        .expect_err("an application version never goes down");
+    assert!(
+        matches!(
+            rollback.failure,
+            ApplicationVersionSealFailure::InvalidNextVersion {
+                expected_version: 2,
+                next_version: 1
+            }
+        ),
+        "{rollback:?}"
+    );
+    expect_serving_node(rollback)
+        .shutdown()
+        .await
+        .expect("lease released");
 }
 
 #[tokio::test(start_paused = true)]
@@ -297,8 +324,13 @@ async fn a_takeover_by_the_next_version_before_the_seal_fails_before_the_lease_a
         .seal_for_application_version(1, 2)
         .await
         .expect("the seal succeeds");
+    wait_until_caught_up(&cluster, &standby).await;
 
     let next = take_over_as_fake_application(&cluster, &standby_config, standby).await;
+    assert!(
+        next.node.is_serving_hot_standby_store(),
+        "a standby that applied through the seal serves its own store"
+    );
     assert_eq!(next.counter("iota").await, 2);
     assert_eq!(next.increment("iota").await, 3);
     next.node.shutdown().await.expect("lease released");
@@ -492,8 +524,7 @@ async fn a_rejected_seal_request_changes_nothing_and_returns_the_serving_node() 
             | (1, ApplicationVersionSealFailure::InvalidNextVersion { .. }) => {}
             _ => panic!("unexpected failure for ({expected_version}, {next_version}): {error:?}"),
         }
-        assert!(error.lease_release.is_none(), "{error:?}");
-        node = error.node.expect("the node still serves");
+        node = expect_serving_node(error);
     }
     assert_eq!(cluster.cluster_manifest().await, manifest_before);
     let routing_hash = cluster
@@ -525,12 +556,23 @@ async fn a_rejected_seal_request_changes_nothing_and_returns_the_serving_node() 
         ),
         "{error:?}"
     );
-    error
-        .node
-        .expect("the server-zd node still serves")
+    expect_serving_node(error)
         .shutdown()
         .await
         .expect("lease released");
+}
+
+/// Returns the node of a seal that failed before it refused records.
+pub(crate) fn expect_serving_node(error: ApplicationVersionSealError) -> EngineNode {
+    match error.node {
+        NodeAfterFailedSeal::Serving(node) => node,
+        NodeAfterFailedSeal::ShutDown { lease_release } => {
+            panic!(
+                "the seal shut the node down after {}: {lease_release:?}",
+                error.failure
+            )
+        }
+    }
 }
 
 #[tokio::test(start_paused = true)]

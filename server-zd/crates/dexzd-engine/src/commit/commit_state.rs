@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard};
 
 use dexzd_cluster_metadata::LeaseValidityDeadline;
@@ -89,8 +89,6 @@ impl PendingCommit {
 struct PendingCommands {
     by_command_id: BTreeMap<Vec<u8>, PendingCommit>,
     stop_reason: Option<NodeStopReason>,
-    /// The application version a seal moves to; set once, it refuses every later record.
-    sealing_application_version: Option<u32>,
 }
 
 /// Node serving state, halted partitions, and submitted commands that wait for apply.
@@ -101,8 +99,11 @@ pub(crate) struct CommitState {
     store_writes: RwLock<()>,
     halted_partitions: Vec<AtomicBool>,
     lease_validity_deadline: LeaseValidityDeadline,
-    /// Lock-free copy of whether a seal refuses records; `register` decides under the pending lock.
-    is_sealing: AtomicBool,
+    /// The application version a seal moves to, or 0; set once, it refuses every later record.
+    ///
+    /// Stored and read by `register` under the pending lock, so a record either registers first
+    /// or is refused.
+    sealing_application_version: AtomicU32,
     /// Store writes that `begin_store_write` refused after the stop.
     #[cfg(feature = "test-util")]
     refused_store_writes: std::sync::atomic::AtomicU64,
@@ -122,7 +123,7 @@ impl CommitState {
                 .map(|_| AtomicBool::new(false))
                 .collect(),
             lease_validity_deadline,
-            is_sealing: AtomicBool::new(false),
+            sealing_application_version: AtomicU32::new(0),
             #[cfg(feature = "test-util")]
             refused_store_writes: std::sync::atomic::AtomicU64::new(0),
         }
@@ -206,11 +207,9 @@ impl CommitState {
             NodeState::Recovering => Err(CommitError::Unavailable {
                 detail: "the node is recovering".to_owned(),
             }),
-            NodeState::Serving if self.is_sealing.load(Ordering::Acquire) => Err(sealing_error(
-                self.lock_pending()
-                    .sealing_application_version
-                    .expect("a seal records its version before it sets is_sealing"),
-            )),
+            NodeState::Serving if self.sealing_application_version() != 0 => {
+                Err(sealing_error(self.sealing_application_version()))
+            }
             NodeState::Serving if self.is_lease_valid_now() => Ok(()),
             NodeState::Serving => Err(lease_validity_expired_error()),
             NodeState::Stopped(reason) => Err(CommitError::NodeStopping {
@@ -254,12 +253,12 @@ impl CommitState {
         commit: PendingCommit,
     ) -> Result<(), CommitError> {
         let mut pending = self.lock_pending();
-        let refusal = match (&pending.stop_reason, pending.sealing_application_version) {
+        let refusal = match (&pending.stop_reason, self.sealing_application_version()) {
             (Some(reason), _) => Some(CommitError::NodeStopping {
                 detail: reason.to_string(),
             }),
-            (None, Some(next_version)) => Some(sealing_error(next_version)),
-            (None, None) => None,
+            (None, 0) => None,
+            (None, next_version) => Some(sealing_error(next_version)),
         };
         if let Some(error) = refusal {
             commit.fail(error.clone());
@@ -277,13 +276,18 @@ impl CommitState {
         &self,
         next_version: u32,
     ) -> Result<(), NodeStopReason> {
-        let mut pending = self.lock_pending();
+        let pending = self.lock_pending();
         if let Some(reason) = &pending.stop_reason {
             return Err(reason.clone());
         }
-        pending.sealing_application_version = Some(next_version);
-        self.is_sealing.store(true, Ordering::Release);
+        self.sealing_application_version
+            .store(next_version, Ordering::Release);
         Ok(())
+    }
+
+    /// Returns the application version a seal moves to, or 0 while no seal refuses records.
+    fn sealing_application_version(&self) -> u32 {
+        self.sealing_application_version.load(Ordering::Acquire)
     }
 
     /// Returns how many submitted records still wait for apply.

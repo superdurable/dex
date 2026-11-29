@@ -313,6 +313,8 @@ pub(crate) struct FakeApplicationNode {
     pub(crate) applier: Arc<FakeExtensionApplier>,
     pub(crate) sink: Arc<RecordingExtensionSink>,
     pub(crate) hasher: PartitionHasher,
+    /// The deadline the node's lease arms; a test moves it to stand in for a late lease timer.
+    pub(crate) lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline,
 }
 
 /// The sink and hasher the hooks factory creates.
@@ -361,6 +363,7 @@ fn into_fake_application_node(
     node: EngineNode,
     applier: Arc<FakeExtensionApplier>,
     parts: &FactoryParts,
+    lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline,
 ) -> FakeApplicationNode {
     let (sink, hasher) = parts
         .lock()
@@ -372,6 +375,7 @@ fn into_fake_application_node(
         applier,
         sink,
         hasher,
+        lease_validity_deadline,
     }
 }
 
@@ -383,8 +387,14 @@ pub(crate) async fn start_fake_application_on(
 ) -> Result<FakeApplicationNode, EngineStartError> {
     let applier = Arc::new(FakeExtensionApplier::default());
     let (dependencies, factory, parts) = fake_application_parts(cluster, object_store, &applier);
+    let lease_validity_deadline = dependencies.lease_validity_deadline.clone();
     let node = EngineNode::start(config, dependencies, factory).await?;
-    Ok(into_fake_application_node(node, applier, &parts))
+    Ok(into_fake_application_node(
+        node,
+        applier,
+        &parts,
+        lease_validity_deadline,
+    ))
 }
 
 /// Starts a node of the fake application on the cluster's object store.
@@ -415,6 +425,7 @@ pub(crate) async fn try_take_over_as_fake_application(
     let applier = Arc::new(FakeExtensionApplier::default());
     let (dependencies, factory, parts) =
         fake_application_parts(cluster, cluster.object_store.clone(), &applier);
+    let lease_validity_deadline = dependencies.lease_validity_deadline.clone();
     let (_cancel, mut cancellation) = tokio::sync::watch::channel(false);
     let takeover = EngineNode::take_over_from_hot_standby_until_cancelled(
         config,
@@ -427,7 +438,12 @@ pub(crate) async fn try_take_over_as_fake_application(
     let dexzd_engine::HotStandbyTakeover::Serving(node) = takeover else {
         panic!("an uncancelled takeover serves");
     };
-    Ok(into_fake_application_node(node, applier, &parts))
+    Ok(into_fake_application_node(
+        node,
+        applier,
+        &parts,
+        lease_validity_deadline,
+    ))
 }
 
 /// Starts a hot standby that applies the fake application's records.

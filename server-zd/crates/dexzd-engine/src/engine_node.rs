@@ -14,6 +14,7 @@ mod node_start;
 
 pub use application_version_seal::{
     ApplicationVersionSeal, ApplicationVersionSealError, ApplicationVersionSealFailure,
+    NodeAfterFailedSeal,
 };
 pub use local_store_close_waiter::LocalStoreCloseWaiter;
 
@@ -338,30 +339,38 @@ impl EngineNode {
     /// Moves an embedding application's version barrier from `expected_version` to
     /// `next_version` behind a snapshot that covers the whole log, then releases the lease.
     ///
-    /// Use it to upgrade or roll back an embedding application, which applies one application
-    /// version per cluster. Call it on the node that holds the lease and runs the binary of
-    /// `expected_version`. When it returns `Ok`, start the binary of `next_version`: it restores
-    /// the snapshot and replays no record of the previous version. A binary that does not
-    /// write `next_version` then fails before it takes the lease. The seal is the only way to
-    /// change the application version of an existing cluster.
+    /// Use it to upgrade an embedding application, which applies one application version per
+    /// cluster. Call it on the node that holds the lease and runs the binary of
+    /// `expected_version`. `next_version` must exceed `expected_version`: an application
+    /// version never goes down, so a rollback ships as a newer version. When it returns `Ok`,
+    /// start the binary of `next_version`: it restores the snapshot and replays no record of
+    /// the previous version. A binary that does not write `next_version` then fails before it
+    /// takes the lease. The seal is the only way to change the application version of an
+    /// existing cluster.
     ///
     /// A hot standby of a binary that writes `next_version` and also applies `expected_version`
     /// can follow the cluster before the seal. Start its takeover after the seal returns `Ok`:
     /// before, the takeover fails before the lease with
     /// `MetadataError::ApplicationVersionNotCurrent` and returns the standby, still following.
+    /// A hot standby whose binary does not apply `next_version` stops following once it reads
+    /// the sealed manifest, before it applies any record of `next_version`.
     ///
-    /// The manifest records the seal snapshot's partition positions. A local store behind any
-    /// of them, such as a stopped node's directory or a lagging hot standby's store, restores
-    /// the newest snapshot on its next start or takeover, even while the log still holds the
-    /// records it lacks. Build every binary that supports a sealed version on this engine
-    /// release or a newer one: an older engine drops those positions when it writes the
-    /// manifest.
+    /// The manifest records the seal snapshot's partition positions, one per partition. A
+    /// local store behind any of them, such as a stopped node's directory or a lagging hot
+    /// standby's store, restores the newest snapshot on its next start or takeover, even while
+    /// the log still holds the records it lacks.
+    ///
+    /// The seal also raises the barrier's format version. A binary built on an engine without
+    /// this seal then refuses every manifest write, so it cannot drop the recorded positions.
+    /// Such a binary still reads the log and holds back no record of a newer writer epoch, so
+    /// stop or replace each of its hot standbys before the first seal of a cluster. Build every
+    /// binary that supports a sealed version on this engine release or a newer one.
     ///
     /// The seal runs these steps:
     ///
     /// 1. It checks the arguments, then reads the manifest under the ownership fence.
     ///    `expected_version` must be the version this node writes, the barrier must record it,
-    ///    this node must own every partition, and no partition may be halted.
+    ///    this node must own the cluster, and no partition may be halted.
     /// 2. It refuses every later record with the retryable [`CommitError::Unavailable`]. Records
     ///    accepted before still commit and resolve their tickets; none is dropped.
     /// 3. It waits, for at most 30 seconds, until those records applied and their last batch
@@ -373,31 +382,43 @@ impl EngineNode {
     ///    cluster or the local lease validity passed.
     /// 6. It shuts the node down and releases the lease, as [`EngineNode::shutdown`] does.
     ///
-    /// No step writes the barrier after the node is fenced, loses its lease, or stops. Every
-    /// failure except [`ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown`] leaves the
-    /// barrier unchanged, so a binary of `expected_version` can still open the cluster.
+    /// The manifest write is conditional on the manifest it replaces, not on the lease object.
+    /// A write sent while the lease was valid may still land after the lease lapsed. So `Ok`
+    /// means that the barrier records the seal and that the lease was still valid after the
+    /// write landed. After a manifest write was sent, the seal reports a definite failure only
+    /// when a manifest read proves that the write never lands; otherwise it reports
+    /// [`ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown`]. Every other failure leaves
+    /// the barrier unchanged, so a binary of `expected_version` can still open the cluster.
     ///
     /// ```ignore
     /// match node.seal_for_application_version(1, 2).await {
     ///     Ok(sealed) => start_binary_of_version(sealed.application_version),
-    ///     Err(error) if error.node.is_some() => keep_serving(error.node),
-    ///     Err(error) => restart_binary_of_version(1, error.failure),
+    ///     Err(error) => match (error.failure, error.node) {
+    ///         (_, NodeAfterFailedSeal::Serving(node)) => keep_serving(node),
+    ///         (ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown { .. }, _) => {
+    ///             start_binary_of_version(read_recorded_application_version().await?)
+    ///         }
+    ///         (failure, _) => restart_binary_of_version(1, failure),
+    ///     },
     /// }
     /// ```
+    ///
+    /// The future is not cancel safe. Dropping it drops the node without releasing the lease,
+    /// leaves records refused, and may leave a manifest write in flight; read the manifest then.
     ///
     /// Returns [`ApplicationVersionSeal`] with the snapshot, the sealed batch seq, and the lease
     /// release outcome once the barrier records `next_version`.
     ///
     /// Returns [`ApplicationVersionSealError`] otherwise. A failure in step 1 refuses nothing
-    /// and returns the node, still serving, in `node`, unless the node stopped meanwhile. A
-    /// failure after step 1 stops the node, releases the lease, and reports the release in
-    /// `lease_release`. [`ApplicationVersionSealFailure`] names the cause:
-    /// `NotAnEmbeddingApplication`, `InvalidNextVersion` when `next_version` is 0 or equals
-    /// `expected_version`, `UnexpectedApplicationVersion` when the barrier or this node's
-    /// written version is another version, `PartitionOwnedByAnotherNode`, `PartitionHalted`, `DrainTimedOut`,
+    /// and returns the node, still serving, as [`NodeAfterFailedSeal::Serving`], unless the
+    /// node stopped or its lease validity passed meanwhile. Any other failure shuts the node
+    /// down, releases the lease, and reports the release as [`NodeAfterFailedSeal::ShutDown`].
+    /// [`ApplicationVersionSealFailure`] names the cause: `NotAnEmbeddingApplication`,
+    /// `InvalidNextVersion` when `next_version` does not exceed `expected_version`,
+    /// `UnexpectedApplicationVersion` when the barrier or this node's written version is
+    /// another version, `PartitionHalted`, `DrainTimedOut`,
     /// `NodeStopped`, `Fenced`, `LeaseValidityExpired`, `Snapshot` for storage failures before
-    /// the barrier write, and `BarrierWriteOutcomeUnknown` when the barrier write may have
-    /// landed; read the manifest then.
+    /// the barrier write, and `BarrierWriteOutcomeUnknown`; read the manifest then.
     ///
     /// [`CommitError::Unavailable`]: crate::CommitError::Unavailable
     pub async fn seal_for_application_version(
@@ -415,18 +436,16 @@ impl EngineNode {
         }
         .await;
         if let Err(failure) = checked {
-            if self.state.stop_reason().is_none() {
+            if self.state.stop_reason().is_none() && self.state.is_lease_valid_now() {
                 return Err(ApplicationVersionSealError {
                     failure,
-                    node: Some(self),
-                    lease_release: None,
+                    node: NodeAfterFailedSeal::Serving(self),
                 });
             }
             let lease_release = self.shutdown().await;
             return Err(ApplicationVersionSealError {
                 failure,
-                node: None,
-                lease_release: Some(lease_release),
+                node: NodeAfterFailedSeal::ShutDown { lease_release },
             });
         }
         tracing::info!(
@@ -473,8 +492,7 @@ impl EngineNode {
                 tracing::error!(%failure, "the application version seal failed");
                 Err(ApplicationVersionSealError {
                     failure,
-                    node: None,
-                    lease_release: Some(lease_release),
+                    node: NodeAfterFailedSeal::ShutDown { lease_release },
                 })
             }
         }

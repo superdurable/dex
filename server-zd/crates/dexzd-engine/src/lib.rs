@@ -51,7 +51,7 @@ pub use engine_id_source::{EngineIdSource, SystemEngineIdSource};
 pub use engine_node::{
     ApplicationVersionSeal, ApplicationVersionSealError, ApplicationVersionSealFailure, EngineNode,
     EngineNodeConfig, EngineNodeDependencies, HotStandbyTakeover, HotStandbyTakeoverError,
-    LocalStoreCloseWaiter,
+    LocalStoreCloseWaiter, NodeAfterFailedSeal,
 };
 pub use flow_coordination::HardDeleteUploads as FlowCoordinationHardDeleteUploads;
 pub use flow_coordination::ReplayMismatch as SpeculativeOutcomeMismatch;

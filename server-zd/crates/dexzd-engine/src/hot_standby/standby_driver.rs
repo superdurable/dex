@@ -436,6 +436,7 @@ impl StandbyDriver {
                 return Some(FollowingOutcome::Failed(error));
             }
             // A barrier that moved past this binary stops following; bootstrap retries until it fits.
+            // Versions only rise, so the epoch gate stops here before any unsupported record.
             Err(
                 error @ EngineStartError::Metadata(MetadataError::UnsupportedApplicationVersion {
                     ..
@@ -555,7 +556,6 @@ impl RestartDelays {
     }
 }
 
-/// Returns the follow position of `progress`.
 /// Returns the node's writer epoch in a checked manifest, for an embedding application only.
 ///
 /// server-zd clusters return `None`, so their standbys follow every epoch at once.
@@ -570,6 +570,7 @@ fn newest_checked_epoch(metadata: &ClusterMetadata, node_id: &str) -> Option<u64
     )
 }
 
+/// Returns the follow position of `progress`.
 fn position_of(progress: &FollowProgress) -> FollowPosition {
     (progress.incarnation, progress.next_seq)
 }
