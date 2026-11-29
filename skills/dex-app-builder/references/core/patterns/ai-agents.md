@@ -4,7 +4,7 @@ Part of the [design patterns](../patterns.md), which hold the pseudocode convent
 
 ## Durable AI agents
 
-Derived from: [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs), [Streams](../../../SKILL.md#streams), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), [Default limits](../../../SKILL.md#default-limits), the Musts that [external effects can repeat after a failed attempt and a method that holds an RPC's lock makes no external call](../../../SKILL.md#must).
+Derived from: [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs), [Streams](../../../SKILL.md#streams), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), [Default limits](../../../SKILL.md#default-limits), the Musts to [make each external effect safe to repeat and keep external calls out of Step methods that hold a lock an RPC takes](../../../SKILL.md#must).
 
 Use when Dex owns an agent's conversation, model calls, tools, approvals, and long waits. Example: `products/ai-agent` in Go, Python, and TypeScript.
 

@@ -148,7 +148,7 @@ A Timer is a durable Condition, not an in-process timer. A skipped Timer acts as
 
 ### Cron schedule
 
-Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), the Must that [external effects can repeat after a failed attempt](../../../SKILL.md#must).
+Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), the Must to [make each external effect safe to repeat](../../../SKILL.md#must).
 
 Fixed-interval recurring work in one durable Flow. It is not calendar cron. Go folder: `cron`.
 
@@ -169,7 +169,7 @@ rpc triggerNow -> TriggerNow.publish()
 
 ### Reminder
 
-Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), the Musts that [external effects can repeat after a failed attempt and a method that holds an RPC's lock makes no external call](../../../SKILL.md#must).
+Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), the Musts to [make each external effect safe to repeat and keep external calls out of Step methods that hold a lock an RPC takes](../../../SKILL.md#must).
 
 Send reminders until the recipient opts out. Go folder: `reminders`.
 

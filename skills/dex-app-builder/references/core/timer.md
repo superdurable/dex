@@ -9,7 +9,7 @@ A Timer is a durable Dex Server timer used as a WaitFor Condition. It survives W
 | A durable delay, reminder, or business deadline | Timer Condition |
 | A deadline that races a user action | AnyOf(Timer, Channel) |
 | A recurring schedule | The cron pattern: AnyOf(Timer, trigger Channel, skip Channel) in a loop |
-| A deadline for the whole Flow | The Flow timeout and timeout handler, not a competing Step. See [flow.md](flow.md#flow-timeout). |
+| A deadline for the whole Flow, fixed at start | The Flow timeout, not a competing Step, unless the business accepts that closing waits for a Worker, as in one deciding Wait with a deadline Timer. See [flow.md](flow.md#flow-timeout) and the [Must](../../SKILL.md#must). |
 | Waiting for an external system to become ready | A [Polling](patterns/polling-and-timers.md#polling) shape: a bounded Timer loop that calls the provider once per Execute, or one long-running Execute with heartbeats. |
 | Delay before the first work | A start Step that waits on a Timer. Dex has no start delay. |
 
