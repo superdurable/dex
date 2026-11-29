@@ -57,6 +57,16 @@ async fn a_frame_published_after_the_lease_deadline_is_not_acknowledged() {
         )
         .expect("submit succeeds while the lease is valid");
     node.sink.gate.wait_until_entered().await;
+    assert!(
+        node.lease_validity_deadline
+            .is_valid_at(tokio::time::Instant::now().into_std()),
+        "the sink call began while the lease was valid"
+    );
+    assert_eq!(
+        node.counter("late").await,
+        1,
+        "the frame is committed while the sink runs"
+    );
     node.lease_validity_deadline
         .arm_until(tokio::time::Instant::now().into_std());
     node.sink.gate.open();
@@ -64,14 +74,10 @@ async fn a_frame_published_after_the_lease_deadline_is_not_acknowledged() {
     let acknowledged = ticket.wait().await;
     assert!(
         matches!(&acknowledged, Err(CommitError::NodeStopping { detail }) if detail.contains(EXPIRED_LEASE_DETAIL)),
-        "{acknowledged:?}"
+        "the ticket checks the lease after the sink returns: {acknowledged:?}"
     );
     let seen = node.sink.seen();
-    assert_eq!(
-        seen.len(),
-        1,
-        "the sink saw the frame while the lease was valid"
-    );
+    assert_eq!(seen.len(), 1, "the sink call finished");
     assert_eq!(seen[0].command_id, stamp.command_id);
     assert!(matches!(
         node.node.wait_for_stop().await,
@@ -119,8 +125,9 @@ async fn a_frame_written_after_the_lease_is_lost_reaches_no_sink_and_no_submitte
     node.node.shutdown().await.expect("lease released");
 }
 
-/// A later node of the same process re-arms the shared deadline while an earlier epoch's lane is
-/// still in apply. That lane neither publishes nor acknowledges, and its stop spares the later lease.
+/// A later node re-arms the shared deadline while an earlier epoch's lane is still in apply.
+///
+/// That lane neither publishes nor acknowledges, and its stop spares the later lease.
 #[tokio::test(start_paused = true)]
 async fn a_later_lease_acquisition_never_authorizes_an_earlier_epochs_lane() {
     let cluster = TestCluster::new();

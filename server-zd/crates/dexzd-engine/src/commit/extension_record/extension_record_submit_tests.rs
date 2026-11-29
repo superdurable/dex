@@ -151,8 +151,9 @@ impl FakeEmbeddingApplication {
         );
     }
 
-    /// Resolves the proposal's pending commit by its command ID, as the frame applier does after
-    /// a write. The engine's extension record integration tests cover the real frame applier.
+    /// Resolves the proposal's pending commit by its command ID, as the frame applier does.
+    ///
+    /// The engine's integration tests cover the real frame applier.
     fn acknowledge_by_command_id(&mut self, proposal: &LogProposal) -> ExtensionRecord {
         let record = decode_extension_record(proposal);
         let position = LogPosition {

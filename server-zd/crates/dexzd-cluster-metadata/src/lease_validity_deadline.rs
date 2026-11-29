@@ -19,8 +19,8 @@ const REVOKED_BIT: u64 = 1;
 
 /// The node lease's local monotonic deadline; any thread reads it without locks or the runtime.
 ///
-/// One handle may serve several lease acquisitions in turn. Each acquisition returns its own
-/// [`LeaseAuthorization`], which a later acquisition ends for good.
+/// One handle may serve several lease acquisitions in turn. Each gets its own
+/// [`LeaseAuthorization`], which the next one ends for good.
 #[derive(Clone, Debug)]
 pub struct LeaseValidityDeadline {
     cell: Arc<DeadlineCell>,
@@ -53,8 +53,8 @@ pub enum LeaseValidity {
     Superseded,
 }
 
-/// What one lease acquisition authorizes; it never becomes valid again once a later
-/// acquisition, a revocation, or a release ended it.
+/// What one lease acquisition authorizes. Once a later acquisition, a revocation, or a release
+/// ends it, it stays ended.
 #[derive(Clone, Debug)]
 pub struct LeaseAuthorization {
     cell: Arc<DeadlineCell>,
@@ -197,7 +197,8 @@ impl LeaseValidityDeadline {
         self.cell.disarm();
     }
 
-    /// Records that the newest acquisition was lost: it is never valid again, while
+    /// Records that the newest acquisition was lost, so it is never valid again.
+    ///
     /// [`Self::armed_deadline`] keeps its deadline until the next acquisition or disarming.
     pub fn revoke(&self) {
         let _writers = self.cell.lock_writers();

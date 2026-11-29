@@ -119,8 +119,8 @@ impl LeaseHandle {
 
     /// Returns this acquisition's own validity, which a later acquisition never revives.
     ///
-    /// Check it, rather than [`Self::validity_deadline`], before acting for this epoch: the
-    /// deadline may already serve a later acquisition of the same process.
+    /// Check it before acting for this epoch, not [`Self::validity_deadline`]. That deadline
+    /// may already serve a later acquisition.
     pub fn authorization(&self) -> LeaseAuthorization {
         self.authorization.clone()
     }

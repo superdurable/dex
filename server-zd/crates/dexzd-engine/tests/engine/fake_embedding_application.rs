@@ -452,8 +452,7 @@ pub(crate) async fn start_fake_application_on(
     ))
 }
 
-/// Starts a node of the fake application with an open apply gate on `lease_validity_deadline`,
-/// as a later node of the same process does.
+/// Starts a fake application node with an open apply gate on a shared lease deadline.
 pub(crate) async fn start_fake_application_with_deadline(
     cluster: &TestCluster,
     config: &EngineNodeConfig,

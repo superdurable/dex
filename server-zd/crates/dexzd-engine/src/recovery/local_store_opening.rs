@@ -39,8 +39,10 @@ pub enum LocalStoreConfig {
     /// process holds, fail startup and leave the directory in place.
     ///
     /// A store of another cluster moves to `<directory>.other-cluster-<uuidv7>`, which cleanup
-    /// never deletes. A store that records no cluster is reused only when it applied no batch,
-    /// or its lineage published the node's newest snapshot.
+    /// never deletes.
+    ///
+    /// A store that records no cluster is reused only when it applied no batch, or its lineage
+    /// published the node's newest snapshot.
     RocksDb {
         /// Store directory; created when missing.
         directory: PathBuf,
@@ -371,10 +373,10 @@ async fn open_rocksdb_store(
 
 /// Returns whether `store` applied this cluster's log, for every start that may reuse a store.
 ///
-/// A store records no cluster when an earlier release created it, or rewrote its node metadata
-/// after a downgrade. Lineage IDs are random, and a restore assigns a new one. So only a store
-/// whose lineage published the node's newest snapshot to this cluster's manifest is proven, or
-/// one that applied no batch.
+/// A store records no cluster when an earlier release created it or rewrote its node metadata.
+///
+/// Lineage IDs are random, and a restore assigns a new one. So ownership is proven only when the
+/// store applied no batch, or its lineage published this cluster's newest snapshot of the node.
 fn store_ownership(
     store: &dyn LocalReadView,
     requirements: &LocalStoreRequirements<'_>,

@@ -199,8 +199,9 @@ async fn a_store_of_another_cluster_is_set_aside_and_rebuilt() {
     second.node.shutdown().await.expect("lease released");
 }
 
-/// A store from an earlier release that applied another cluster's log at the same node name,
-/// partitions, and log positions is rebuilt, so this cluster's committed frames are not skipped.
+/// An unmarked store that applied another cluster's log at matching positions is rebuilt.
+///
+/// Otherwise this cluster's committed frames would be skipped.
 #[tokio::test(start_paused = true)]
 async fn a_store_that_recorded_no_cluster_is_rebuilt_when_another_cluster_applied_it() {
     let directory = tempfile::tempdir().expect("temporary directory");

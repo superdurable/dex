@@ -154,8 +154,9 @@ impl CommitState {
 
     /// Stops the node once; later reasons are ignored. Fails every pending command.
     ///
-    /// A lost lease or log first revokes this epoch's authorization. Closes publication, then
-    /// waits for in-progress store writes, so never call it while holding
+    /// A lost lease or log first revokes this epoch's authorization. Then publication closes.
+    ///
+    /// It waits for in-progress store writes, so never call it while holding
     /// [`Self::begin_store_write`]. It never waits for a sink or a ticket's waker.
     pub(crate) fn stop(&self, reason: NodeStopReason) {
         if matches!(
@@ -429,8 +430,8 @@ impl<'a> StoreWriteAdmission<'a> {
 
 /// Delivers one written frame to its sink and its submitters, outside the store write lock.
 ///
-/// Each delivery is checked right before it runs. A delivery already running when the node
-/// stops or loses its lease still finishes; no later one starts.
+/// Each delivery is checked right before it runs. After a stop or a lease loss, a running
+/// delivery finishes and no later one starts.
 pub(crate) struct FramePublication<'a> {
     state: &'a CommitState,
 }
