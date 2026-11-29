@@ -184,7 +184,7 @@ func foreignEntryValues() []foreignEntryValue {
 	return []foreignEntryValue{
 		{
 			name: "unversioned-typescript-string-120-bytes",
-			why: "TypeScript SDK 1.45.16 and earlier stored the whole Value under the unversioned key. " +
+			why: "TypeScript SDK 1.45.17 and earlier stored the whole Value under the unversioned key. " +
 				"A reader of raw text would return this text with two extra bytes in front.",
 			blob:          legacyString,
 			seededKey:     unversionedCacheKey(legacyString),
@@ -192,7 +192,7 @@ func foreignEntryValues() []foreignEntryValue {
 		},
 		{
 			name:          "unversioned-typescript-object",
-			why:           "TypeScript SDK 1.45.16 and earlier stored the whole Value of an object blob under the unversioned key.",
+			why:           "TypeScript SDK 1.45.17 and earlier stored the whole Value of an object blob under the unversioned key.",
 			blob:          legacyObject,
 			seededKey:     unversionedCacheKey(legacyObject),
 			seededPayload: wholeValueBytes(legacyObject),
@@ -208,7 +208,7 @@ func foreignEntryValues() []foreignEntryValue {
 		{
 			name: "unversioned-encoded-object",
 			why: "The other SDKs stored the EncodedObject under the unversioned key. " +
-				"TypeScript SDK 1.45.16 and earlier decoded it as an unhydrated blob reference.",
+				"TypeScript SDK 1.45.17 and earlier decoded it as an unhydrated blob reference.",
 			blob:          legacyRawObject,
 			seededKey:     unversionedCacheKey(legacyRawObject),
 			seededPayload: encodedObjectBytes(legacyRawObject),
@@ -318,7 +318,7 @@ func encodedObjectBytes(value blobValue) []byte {
 	return encoded
 }
 
-// wholeValueBytes is the dex.Value message that TypeScript SDK 1.45.16 and earlier cached.
+// wholeValueBytes is the dex.Value message that TypeScript SDK 1.45.17 and earlier cached.
 func wholeValueBytes(value blobValue) []byte {
 	if value.BlobKind == blobKindString {
 		return appendLengthDelimited(nil, valueStringValueTag, []byte(*value.Text))

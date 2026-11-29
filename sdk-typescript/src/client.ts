@@ -1283,7 +1283,7 @@ export class Client {
    * Changed in 1.45.16: rejects with {@link PayloadEncryptionError} when a value cannot be decrypted.
    * Changed in 1.45.17: a failed BlobCache write no longer rejects. The SDK logs it with
    * `console.warn` and returns the values it loaded from Dex.
-   * Changed in 1.45.17: a cached entry that does not decode as its blob's kind is a miss. The SDK
+   * Changed in 1.45.18: a cached entry that does not decode as its blob's kind is a miss. The SDK
    * deletes it, logs a warning with `console.warn`, and loads the value from Dex. A hard-delete value
    * is never read from or written to the BlobCache.
    * To read the Attributes of one exact run, which may be older than the latest run, use
