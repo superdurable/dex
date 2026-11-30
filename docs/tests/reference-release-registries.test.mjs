@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
 
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
 import test from 'node:test';
 import {
   newestPublishedRelease, publishedCheck, registryVersionParsers, RegistryRateLimitError, waitForPublishedCheck,
@@ -114,12 +115,41 @@ test('pins the confirmed release even when a later registry read is staler', asy
   assert.equal(await newestPublishedRelease('go 1.46', ['1.46.0'], goCheck), '1.46.0');
 });
 
-test('a hanging registry request fails within the wait budget', async () => {
-  const hanging = (_url, {signal}) => new Promise((_resolve, reject) => {
-    signal.addEventListener('abort', () => reject(signal.reason));
+test('a registry that stops mid-body fails within the wait budget', async () => {
+  // The server sends headers and part of the body, then hangs, so the body read must time out.
+  const server = createServer((_request, response) => {
+    response.writeHead(200, {'Content-Type': 'application/json'});
+    response.write('{"releases": {');
   });
-  await assert.rejects(waitForPublishedCheck('go', '1.45.18', {fetchImpl: hanging, timeoutMs: 50}),
-    /registry lookup .* failed: .*timeout/i);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const serverUrl = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    await assert.rejects(waitForPublishedCheck('python', '1.45.18', {
+      fetchImpl: (_url, init) => fetch(serverUrl, init),
+      timeoutMs: 300,
+    }), /registry lookup .* failed: .*(timeout|aborted)/i);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('each uncached request gets its own timeout', async () => {
+  const timeouts = [];
+  const originalTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    timeouts.push(ms);
+    return originalTimeout.call(AbortSignal, ms);
+  };
+  try {
+    const clock = fakeClock();
+    const goCheck = await waitForPublishedCheck('go', '1.45.18', {fetchImpl: fetchSequence(['{}']), ...clock});
+    assert.equal(await goCheck('1.45.18'), true);
+    assert.equal(await goCheck('1.46.0'), true);
+    assert.deepEqual(timeouts, [20 * 60_000, 60_000]);
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+  }
 });
 
 test('stops waiting at once on a registry failure other than a rate limit', async () => {

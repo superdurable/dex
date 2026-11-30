@@ -118,8 +118,12 @@ label.
 After the new label is written, the script runs
 `scripts/generate-reference-install.mjs` and
 `scripts/generate-reference-compatibility.mjs`, then takes the snapshot again.
-The install generator updates the install pins on the current pages and in
-the snapshot:
+The script passes its component to the install generator, which then reads
+the registry of that component only and rewrites only its install pins: on
+the current pages and in the snapshot of the current line. A release of one
+component therefore never changes another component's pins. Run
+`node scripts/generate-reference-install.mjs` without arguments to
+regenerate every component's pins. The pins follow these rules:
 
 - SDK and Dex Web pins name the newest tagged release that its registry
   already serves: Maven Central, PyPI, npm, crates.io, or the Go module proxy.

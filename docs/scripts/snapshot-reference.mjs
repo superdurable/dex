@@ -280,10 +280,10 @@ function runDocusaurusVersion(siteDirectory, component, version) {
 
 // The docs checks require the install pins and compatibility matrix that these generate from reference/versions.json.
 function runReferenceGenerators(component, releaseVersion) {
-  // An exact release's package may still be publishing; the install generator waits for it.
-  const waitArguments = /^v?\d+\.\d+\.\d+$/.test(releaseVersion) ? ['--wait-for', `${component}=${releaseVersion}`] : [];
+  // Install pins of this component only; an exact release waits until its registry serves it.
+  const installArguments = /^v?\d+\.\d+\.\d+$/.test(releaseVersion) ? [component, releaseVersion] : [component];
   const generators = [
-    ['generate-reference-install.mjs', ...waitArguments],
+    ['generate-reference-install.mjs', ...installArguments],
     ['generate-reference-compatibility.mjs'],
   ];
   for (const [generator, ...generatorArguments] of generators) {

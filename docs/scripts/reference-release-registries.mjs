@@ -95,8 +95,8 @@ export async function waitForPublishedCheck(component, version, {
 } = {}) {
   let confirmedCheck;
   await waitUntilPublished(`${component} ${version}`, (remainingMs) => {
-    confirmedCheck = publishedCheck(component, {fetchImpl, requestTimeoutMs: remainingMs});
-    return confirmedCheck(version);
+    confirmedCheck = publishedCheck(component, {fetchImpl});
+    return confirmedCheck(version, {requestTimeoutMs: remainingMs});
   }, {timeoutMs, ...clock});
   return confirmedCheck;
 }
@@ -141,8 +141,8 @@ async function fetchRegistry(url, {fetchImpl, requestTimeoutMs, headers = {}, mi
 // Registries that list every version in one document; one check fetches the list once.
 function versionListCheck(url, parseVersions, {headers, ...options}) {
   let published;
-  return async (version) => {
-    published ??= fetchRegistry(url, {...options, headers}).then((body) => new Set(parseVersions(body)));
+  return async (version, {requestTimeoutMs = defaultRequestTimeoutMs} = {}) => {
+    published ??= fetchRegistry(url, {...options, headers, requestTimeoutMs}).then((body) => new Set(parseVersions(body)));
     return (await published).has(version);
   };
 }
@@ -150,9 +150,10 @@ function versionListCheck(url, parseVersions, {headers, ...options}) {
 // Registries that answer per version, such as the Go module proxy. One check remembers each answer.
 function versionUrlCheck(versionUrl, missingStatuses, options) {
   const answers = new Map();
-  return async (version) => {
+  return async (version, {requestTimeoutMs = defaultRequestTimeoutMs} = {}) => {
     if (!answers.has(version)) {
-      answers.set(version, fetchRegistry(versionUrl(version), {...options, missingStatuses}).then((body) => body !== null));
+      answers.set(version, fetchRegistry(versionUrl(version), {...options, missingStatuses, requestTimeoutMs})
+        .then((body) => body !== null));
     }
     return answers.get(version);
   };
@@ -192,15 +193,16 @@ const publishedCheckFactories = {
  * Creates a registry lookup for one component's install pin. Each call starts with no cached answers.
  *
  * @param {string} component An SDK name, web, or server.
- * @param {{fetchImpl?: typeof fetch, requestTimeoutMs?: number}} options An injectable fetch for tests, and the
- *   bound of each request including its body read. The default bound is one minute.
- * @returns {(version: string) => Promise<boolean>} Whether the registry serves that exact version. It returns
- *   false for a missing version and throws when the registry fails, times out, or rate-limits the lookup.
+ * @param {{fetchImpl?: typeof fetch}} options An injectable fetch for tests.
+ * @returns {(version: string, options?: {requestTimeoutMs?: number}) => Promise<boolean>} Whether the registry
+ *   serves that exact version. A call that must reach the registry bounds its request, including the body read,
+ *   by requestTimeoutMs, which defaults to one minute. It returns false for a missing version and throws when the
+ *   registry fails, times out, or rate-limits the lookup.
  */
-export function publishedCheck(component, {fetchImpl = fetch, requestTimeoutMs = defaultRequestTimeoutMs} = {}) {
+export function publishedCheck(component, {fetchImpl = fetch} = {}) {
   const factory = publishedCheckFactories[component];
   if (!factory) {
     throw new Error(`no registry lookup for ${component}`);
   }
-  return factory({fetchImpl, requestTimeoutMs});
+  return factory({fetchImpl});
 }
