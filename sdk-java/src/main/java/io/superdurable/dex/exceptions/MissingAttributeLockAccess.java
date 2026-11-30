@@ -27,7 +27,7 @@ import java.util.Objects;
  * }
  * }</pre>
  *
- * @since 1.45.4
+ * @since 1.45.3
  */
 public final class MissingAttributeLockAccess implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -35,7 +35,7 @@ public final class MissingAttributeLockAccess implements Serializable {
     /**
      * Identifies the kind of definition that the handler wrote or published to.
      *
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public enum Kind {
         /** A singleton Attribute write. */

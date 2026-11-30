@@ -319,7 +319,7 @@ public final class Attribute<T> extends PersistenceDefinition implements Attribu
      * }</pre>
      *
      * @return a new immutable Attribute definition whose writes require this Attribute's own lock
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public Attribute<T> writesRequireLock() {
         return new Attribute<T>(
@@ -365,7 +365,7 @@ public final class Attribute<T> extends PersistenceDefinition implements Attribu
      * @return a new immutable Attribute definition whose writes require the lock of
      *     {@code lockAttribute}
      * @throws NullPointerException if {@code lockAttribute} is {@code null}
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public Attribute<T> writesRequireAttributeLock(final Attribute<?> lockAttribute) {
         return new Attribute<T>(

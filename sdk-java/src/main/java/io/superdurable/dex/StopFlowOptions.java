@@ -123,7 +123,7 @@ public final class StopFlowOptions {
      *     for the active run
      * @return new options with the same stop type, reason, and output, and this run ID
      * @throws NullPointerException if value is null
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public StopFlowOptions withRunId(final String value) {
         return new StopFlowOptions(type, reason, output, Objects.requireNonNull(value, "runId"));

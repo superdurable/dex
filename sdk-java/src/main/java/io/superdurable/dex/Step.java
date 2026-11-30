@@ -106,7 +106,7 @@ public interface Step<I> {
      * SDK calls it each time it builds a request that uses this Step's default options. Return the
      * same locks every time, so separately built Clients and Workers agree.
      *
-     * <p>Changed in 1.45.4: the SDK reads it once per Registry in a Flow that declares a lock
+     * <p>Changed in 1.45.3: the SDK reads it once per Registry in a Flow that declares a lock
      * requirement.
      *
      * @return Step-specific options, or {@code null} to use all defaults

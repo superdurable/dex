@@ -258,7 +258,7 @@ public final class AttributeMap<T> extends PersistenceDefinition {
      *
      * @return a new immutable Attribute-map definition whose instance writes require the written
      *     instance's own lock
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public AttributeMap<T> writesRequireLock() {
         return new AttributeMap<T>(
@@ -300,7 +300,7 @@ public final class AttributeMap<T> extends PersistenceDefinition {
      * @return a new immutable Attribute-map definition whose instance writes require the lock of
      *     {@code lockAttribute}
      * @throws NullPointerException if {@code lockAttribute} is {@code null}
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public AttributeMap<T> writesRequireAttributeLock(final Attribute<?> lockAttribute) {
         return new AttributeMap<T>(
