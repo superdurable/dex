@@ -244,8 +244,7 @@ moved on.
    Add a `git tag` line and a push argument for each other printed tag. When
    the remote rejects a tag because it already exists, that version is
    taken: release the next patch version. Then confirm that the Go module
-   proxy serves each module at the release version. `GOWORK=off` keeps the
-   repository's `go.work` out of the lookup:
+   proxy serves each module at the release version. Run the lookup in module mode:
 
    ```bash
    GOWORK=off GOPROXY=https://proxy.golang.org go list -m github.com/superdurable/dex/agents/go/core@v<version>

@@ -6,6 +6,8 @@
 *~
 
 # Go
+/go.work
+/go.work.sum
 *.exe
 *.test
 *.out

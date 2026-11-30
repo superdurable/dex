@@ -79,13 +79,12 @@ The Web build runs `npm ci` when `web/node_modules` is missing or older than
 
 ## Run a piece by hand
 
-The Go programs form their own module. Build it without the repository
-`go.work`:
+Run the Go programs from their module directory.
 
 ```bash
 cd web/scripts/local-demo
-GOWORK=off go run ./agent-session -session-id my-session
-GOWORK=off go run ./many-events -flow-id my-run -rounds 1100
+go run ./agent-session -session-id my-session
+go run ./many-events -flow-id my-run -rounds 1100
 ```
 
 Both read `DEX_FLOW_SERVICE_ADDRESS`, default `127.0.0.1:8811`, and keep

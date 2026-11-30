@@ -51,14 +51,9 @@ Start `dexcli dev`, then:
 
 ```bash
 cd examples/go/agent-harnesses
-GOWORK=off go run ./cmd/agent-quick-start eino "Look up order 1001"
-GOWORK=off go run ./cmd/agent-quick-start eino "Cancel order 1002"
+go run ./cmd/agent-quick-start eino "Look up order 1001"
+go run ./cmd/agent-quick-start eino "Cancel order 1002"
 ```
-
-`GOWORK=off` builds this module from its own `go.mod`. The repository's
-`go.work` does not list it, so in a clone of the repository a plain `go run`
-stops with a workspace error. In a folder downloaded on its own, as the quick
-start does, `GOWORK=off` changes nothing.
 
 The second command asks before `cancel_order` runs. Pass `--approve` to
 approve without asking. Stop the program at the prompt, then run it again with

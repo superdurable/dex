@@ -24,8 +24,6 @@ on:
       - "cli/Makefile"
       - "cli/SERVER_ZD_RELEASE"
       - "web/**"
-      - "go.work"
-      - "go.work.sum"
       - "codecov.yml"
       - ".github/workflows/sdk-go-ci.yml"
   workflow_dispatch:
@@ -51,9 +49,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26.x"
-          cache-dependency-path: |
-            sdk-go/go.sum
-            go.work.sum
+          cache-dependency-path: sdk-go/go.sum
       - name: Validate public API documentation
         run: make docsCheck
       - name: Unit tests
@@ -70,9 +66,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26.x"
-          cache-dependency-path: |
-            sdk-go/go.sum
-            go.work.sum
+          cache-dependency-path: sdk-go/go.sum
       - name: Worker integration tests
         run: make workerIntegTests
 
@@ -87,9 +81,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26.x"
-          cache-dependency-path: |
-            sdk-go/go.sum
-            go.work.sum
+          cache-dependency-path: sdk-go/go.sum
       - name: Client integration tests
         run: make clientIntegTests
 
@@ -131,7 +123,6 @@ jobs:
           cache-dependency-path: |
             sdk-go/go.sum
             cli/go.sum
-            go.work.sum
       - uses: actions/setup-node@v6
         with:
           node-version: 22

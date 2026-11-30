@@ -33,7 +33,7 @@ if [[ ! -x "$DEX_SERVER_ZD_BINARY" ]]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
-# The module builds against its go.mod alone, never the repository's go.work.
+# Resolve dependencies from this module's go.mod.
 export GOWORK=off
 
 "$DEXCLI" --version
