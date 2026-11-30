@@ -118,9 +118,13 @@ label.
 After the new label is written, the script runs
 `scripts/generate-reference-install.mjs` and
 `scripts/generate-reference-compatibility.mjs`, then takes the snapshot again.
-The current pages and the new snapshot then carry the new release's install
-pins and compatibility matrix. The generators need the repository's release
-tags (`git fetch --tags`) and an authenticated `gh`.
+The install generator updates the install pins on the current pages and in
+the snapshot. Each pin names the newest tagged release that its registry
+already serves; a release that is tagged but not yet published is held back.
+The compatibility generator updates only the matrix on the English and
+Simplified Chinese reference landing pages. The generators need the
+repository's release tags (`git fetch --tags`), network access to the package
+registries, and an authenticated `gh`.
 
 ### Bootstrap: the hidden latest snapshot
 

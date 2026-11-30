@@ -396,7 +396,9 @@ for (const id of sequenceDocs) {
       if (/(^|\/)changelog\.mdx?$/.test(path)) continue;
       readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
         for (const [image, version] of line.matchAll(/dex-server-zd:(\d+\.\d+\.\d+)/g)) {
-          if (version !== versions.server) {
+          // An X.Y.x label accepts any exact patch of that line.
+          const serverLine = versions.server.endsWith('.x') ? versions.server.slice(0, -1) : null;
+          if (serverLine ? !version.startsWith(serverLine) : version !== versions.server) {
             failures.push(`${path}:${index + 1}: ${image} is not the current server ${versions.server} (reference/versions.json). Run node scripts/generate-reference-install.mjs.`);
           }
         }

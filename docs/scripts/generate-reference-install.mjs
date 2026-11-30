@@ -10,8 +10,8 @@
 // the line naming the version the generated API reference is built for, the Dex Server image tag
 // in the Kubernetes manifest, and the Dex Web module pin in Embed Dex Web.
 // Versions come from reference/versions.json, the reference-<sdk>_versions.json files,
-// api-reference-versions.json, and the repository's sdk-<sdk>/vX.Y.Z and web/vX.Y.Z release tags,
-// so no version is typed by hand.
+// api-reference-versions.json, and the repository's sdk-<sdk>/vX.Y.Z, web/vX.Y.Z, and server-zd/vX.Y.Z
+// release tags, of which only versions already on their registries are pinned, so no version is typed by hand.
 // Run it after a release snapshots the reference: node scripts/generate-reference-install.mjs
 //
 // The current page and the snapshot of the current line get both the pin and the table.
@@ -20,6 +20,7 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {newestPublishedRelease, publishedCheck} from './reference-release-registries.mjs';
 
 const docsRoot = fileURLToPath(new URL('..', import.meta.url));
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -34,18 +35,20 @@ function minorLine(version) {
   return version.replace(/\.x$/, '');
 }
 
-const releaseTags = execFileSync('git', ['tag', '-l', 'sdk-*/v*', 'web/v*'], {cwd: repositoryRoot, encoding: 'utf8'})
+const releaseTags = execFileSync('git', ['tag', '-l', 'sdk-*/v*', 'web/v*', 'server-zd/v*'], {cwd: repositoryRoot, encoding: 'utf8'})
   .split('\n')
   .filter(Boolean);
 
-// The newest released patch of one SDK line, from the sdk-<component>/vX.Y.Z tags.
-function newestRelease(component, line, tagPrefix = `sdk-${component}`) {
+// The newest patch of one line that its registry serves, from the sdk-<component>/vX.Y.Z tags.
+async function newestRelease(component, line, tagPrefix = `sdk-${component}`) {
   const prefix = `${tagPrefix}/v${line}.`;
   const patches = releaseTags
     .filter((tag) => tag.startsWith(prefix) && /^\d+$/.test(tag.slice(prefix.length)))
-    .map((tag) => Number(tag.slice(prefix.length)));
+    .map((tag) => Number(tag.slice(prefix.length)))
+    .sort((first, second) => second - first)
+    .map((patch) => `${line}.${patch}`);
   if (patches.length === 0) throw new Error(`no ${prefix}N release tag exists; fetch tags first (git fetch --tags)`);
-  return `${line}.${Math.max(...patches)}`;
+  return newestPublishedRelease(`${component} ${line}`, patches, publishedCheck(component));
 }
 
 function requiredServerProtocol() {
@@ -79,9 +82,9 @@ The [compatibility matrix](/reference/#compatibility-matrix) lists every compone
 `;
 }
 
-function rewrite(path, component, line, withTable, requirement) {
+async function rewrite(path, component, line, withTable, requirement) {
   let page = readFileSync(path, 'utf8');
-  const release = newestRelease(component, line);
+  const release = await newestRelease(component, line);
   for (const [pattern, replacement] of pinRules[component]) {
     if (!pattern.test(page)) throw new Error(`${path} has no install pin matching ${pattern}`);
     page = page.replace(pattern, replacement(release));
@@ -102,14 +105,14 @@ const requirement = requiredServerProtocol();
 const written = [];
 for (const component of sdkComponents) {
   const current = minorLine(versions[component]);
-  written.push(`${component} ${rewrite(`${docsRoot}reference/${component}/index.mdx`, component, current, true, requirement)}`);
+  written.push(`${component} ${await rewrite(`${docsRoot}reference/${component}/index.mdx`, component, current, true, requirement)}`);
   const snapshots = `${docsRoot}reference-${component}_versioned_docs`;
   if (!existsSync(snapshots)) continue;
   for (const folder of readdirSync(snapshots)) {
     const line = folder.match(/^version-(\d+\.\d+)\.x$/)?.[1];
     const page = `${snapshots}/${folder}/index.mdx`;
     if (!line || !existsSync(page)) continue;
-    rewrite(page, component, line, line === current, requirement);
+    await rewrite(page, component, line, line === current, requirement);
   }
 }
 
@@ -130,10 +133,13 @@ for (const [component, releases] of Object.entries(apiVersions)) {
 }
 
 // The Kubernetes manifest deploys the Dex Server release that the current dexcli bundles.
-rewritePin('reference/server/kubernetes.mdx', /dex-server-zd:\d+\.\d+\.\d+/g, `dex-server-zd:${versions.server}`);
+// A 0.1.N label is the release itself; its image may still be publishing, so it is not looked up.
+const serverImage = /^\d+\.\d+\.\d+$/.test(versions.server)
+  ? versions.server : await newestRelease('server', minorLine(versions.server), 'server-zd');
+rewritePin('reference/server/kubernetes.mdx', /dex-server-zd:\d+\.\d+\.\d+/g, `dex-server-zd:${serverImage}`);
 
 // Embed Dex Web pins the newest release of the current Dex Web line.
-const webRelease = newestRelease('web', minorLine(versions.web), 'web');
+const webRelease = await newestRelease('web', minorLine(versions.web), 'web');
 rewritePin('reference/web/embed-dex-web.mdx', /web\/embedded@v\d+\.\d+\.\d+/g, `web/embedded@v${webRelease}`);
 
-console.log(`Reference install pins written: ${written.join(', ')}; server image ${versions.server}; Dex Web ${webRelease}.`);
+console.log(`Reference install pins written: ${written.join(', ')}; server image ${serverImage}; Dex Web ${webRelease}.`);
