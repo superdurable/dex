@@ -265,6 +265,19 @@ function runDocusaurusVersion(siteDirectory, component, version) {
   }
 }
 
+// The docs checks require the install pins and compatibility matrix that these generate from reference/versions.json.
+function runReferenceGenerators() {
+  for (const generator of ['generate-reference-install.mjs', 'generate-reference-compatibility.mjs']) {
+    const result = spawnSync(process.execPath, [join(docsDirectory, 'scripts', generator)], {stdio: 'inherit'});
+    if (result.error) {
+      throw result.error;
+    }
+    if (result.status !== 0) {
+      throw new Error(`${generator} failed (${result.status})`);
+    }
+  }
+}
+
 async function writeJSON(path, value) {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -278,6 +291,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fileURLToPath(new URL(
   } else if (commandArguments[0] === '--localize-links' && commandArguments.length === 1) {
     console.log(JSON.stringify(await localizeAllSnapshotLinks()));
   } else if (commandArguments.length === 2 && !commandArguments[0].startsWith('-')) {
+    await snapshotReference(commandArguments[0], commandArguments[1]);
+    runReferenceGenerators();
+    // Snapshot again so the new snapshot carries the regenerated pins of its own release.
     console.log(JSON.stringify(await snapshotReference(commandArguments[0], commandArguments[1])));
   } else {
     throw new Error('Usage: node scripts/snapshot-reference.mjs <component> <version>'

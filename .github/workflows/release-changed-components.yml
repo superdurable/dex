@@ -264,6 +264,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The snapshot regenerates install pins from the release tags.
+          fetch-tags: true
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -273,6 +276,8 @@ jobs:
         run: npm ci --prefix docs
       - name: Snapshot selected components
         env:
+          # The compatibility matrix generator reads GitHub releases.
+          GH_TOKEN: ${{ github.token }}
           GO_VERSION: ${{ needs.plan.outputs.go_version }}
           PYTHON_VERSION: ${{ needs.plan.outputs.python_version }}
           JAVA_VERSION: ${{ needs.plan.outputs.java_version }}

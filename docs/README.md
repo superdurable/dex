@@ -115,6 +115,13 @@ latest minor, or a repeated run, replaces the hidden snapshot and its sidebar
 with the current content. The script rejects versions older than the latest
 label.
 
+After the new label is written, the script runs
+`scripts/generate-reference-install.mjs` and
+`scripts/generate-reference-compatibility.mjs`, then takes the snapshot again.
+The current pages and the new snapshot then carry the new release's install
+pins and compatibility matrix. The generators need the repository's release
+tags (`git fetch --tags`) and an authenticated `gh`.
+
 ### Bootstrap: the hidden latest snapshot
 
 A new version needs the hidden snapshot of the current latest label, because
