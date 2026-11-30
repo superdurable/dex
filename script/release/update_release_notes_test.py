@@ -15,7 +15,7 @@ from typing import Sequence
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from component_release_notes import ReleaseNotesError, build_component_release_notes, component_changelog_path  # noqa: E402
+from component_release_notes import ReleaseNotesError  # noqa: E402
 from update_release_notes import component_release, update_release_notes  # noqa: E402
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
@@ -23,11 +23,10 @@ REPOSITORY = "superdurable/dex"
 
 
 class FakeGitHub:
-    """Answers gh and git commands like a release with body, and records each edit."""
+    """Answers GitHub release commands and records each edit."""
 
-    def __init__(self, body: str, agents_tags: Sequence[str] = ()) -> None:
+    def __init__(self, body: str) -> None:
         self.body = body
-        self.agents_tags = agents_tags
         self.edited_notes: list[str] = []
 
     def run(self, command: Sequence[str]) -> str:
@@ -36,14 +35,7 @@ class FakeGitHub:
         if tuple(command[:3]) == ("gh", "release", "edit"):
             self.edited_notes.append(Path(command[command.index("--notes-file") + 1]).read_text(encoding="utf-8"))
             return ""
-        if tuple(command[:2]) == ("git", "tag"):
-            return "\n".join(self.agents_tags) + "\n"
         raise AssertionError(f"unexpected command {command}")
-
-
-def current_notes(component: str, version: str, previous_tag: str | None = None) -> str:
-    changelog = (REPOSITORY_ROOT / component_changelog_path(component)).read_text(encoding="utf-8")
-    return build_component_release_notes(component, changelog, version, previous_tag, REPOSITORY)
 
 
 class UpdateReleaseNotesTest(unittest.TestCase):
@@ -61,10 +53,12 @@ class UpdateReleaseNotesTest(unittest.TestCase):
         github = FakeGitHub("## What's Changed\n* web: a change by @someone")
         message = update_release_notes("server-zd/v0.1.32", REPOSITORY, REPOSITORY_ROOT, github.run)
         self.assertIn("replaced", message)
-        self.assertEqual(github.edited_notes, [current_notes("server", "0.1.32")])
+        self.assertEqual(
+            github.edited_notes, ["Change log: https://docs.superdurable.io/reference/server/changelog#v0-1-32\n"]
+        )
 
     def test_matching_notes_are_left_alone(self) -> None:
-        github = FakeGitHub(current_notes("server", "0.1.32").replace("\n", "\r\n"))
+        github = FakeGitHub("Change log: https://docs.superdurable.io/reference/server/changelog#v0-1-32\r\n")
         message = update_release_notes("server-zd/v0.1.32", REPOSITORY, REPOSITORY_ROOT, github.run)
         self.assertIn("already has", message)
         self.assertEqual(github.edited_notes, [])
@@ -72,14 +66,16 @@ class UpdateReleaseNotesTest(unittest.TestCase):
     def test_web_notes_use_the_exact_dated_release(self) -> None:
         github = FakeGitHub("")
         update_release_notes("web/v1.45.18", REPOSITORY, REPOSITORY_ROOT, github.run)
-        self.assertEqual(github.edited_notes, [current_notes("web", "1.45.18")])
-        self.assertIn("skips write reapply by default", github.edited_notes[0])
-        self.assertNotIn("Since 1.45.18.", github.edited_notes[0])
+        self.assertEqual(
+            github.edited_notes, ["Change log: https://docs.superdurable.io/reference/web/changelog#v1-45-18\n"]
+        )
 
-    def test_agents_notes_link_the_previous_stable_tag(self) -> None:
-        github = FakeGitHub("", agents_tags=("agents/v0.6.9", "agents/v0.6.10", "agents/v0.6.11", "agents/v0.7.0-rc.1"))
-        update_release_notes("agents/v0.6.11", REPOSITORY, REPOSITORY_ROOT, github.run)
-        self.assertEqual(github.edited_notes, [current_notes("agents", "0.6.11", "agents/v0.6.10")])
+    def test_agents_notes_link_the_docs_changelog(self) -> None:
+        github = FakeGitHub("")
+        update_release_notes("agents/v0.6.18", REPOSITORY, REPOSITORY_ROOT, github.run)
+        self.assertEqual(
+            github.edited_notes, ["Change log: https://docs.superdurable.io/reference/agents/changelog#v0-6-18\n"]
+        )
 
     def test_other_and_prerelease_tags_are_left_alone(self) -> None:
         github = FakeGitHub("anything")

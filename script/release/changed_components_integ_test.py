@@ -313,9 +313,10 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
 
     def test_missing_agents_changelog_section_fails_preflight(self) -> None:
         self.change("agents/python/core/pyproject.toml")
+        self.write_ready_changelogs({"agents": "0.2.0"})
         result, values = self.plan("--agents-version", "0.3.0", is_changelog_ready=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("no '## 0.3.0' section", result.stderr)
+        self.assertIn("docs/reference/agents/changelog.mdx has no 0.3 entry", result.stderr)
         self.assertEqual(values, {})
 
     def test_pending_fragments_fail_preflight_with_the_prepare_command(self) -> None:
@@ -488,6 +489,7 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         coordinated_workflow = CHANGED_COMPONENTS_WORKFLOW.read_text(encoding="utf-8")
         self.assertNotIn("generate-notes", coordinated_workflow)
         self.assertNotIn("None.", coordinated_workflow)
+        self.assertNotIn("--previous-tag", coordinated_workflow)
         self.assertIn('script/release/component_release_notes.py "${component}" "${version}"', coordinated_workflow)
         self.assertIn("--notes-file", coordinated_workflow)
 
@@ -503,7 +505,6 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertIn("!github.event.release.prerelease", workflow)
         self.assertIn('script/release/update_release_notes.py "${RELEASE_TAG}"', workflow)
         self.assertIn("contents: write", workflow)
-        self.assertIn("fetch-depth: 0", workflow)
 
 
 class FragmentSourcePathsTest(unittest.TestCase):

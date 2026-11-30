@@ -141,17 +141,12 @@ module workflow with the web version.
 
 ### Release notes
 
-Each GitHub Release lists only its own component's changes. Its notes come
-from that component's change log, never from GitHub-generated notes, which
-list every pull request in the repository between two tags.
-`script/release/component_release_notes.py` builds them:
-
-- The SDKs, web, cli, and server read the version's items from
-  `docs/reference/<component>/changelog.mdx`. The notes start with
-  **Breaking Changes**, which lists the version's Breaking items, or "None."
-  only when it has none. They end with a link to the change log entry.
-- agents reads the `## X.Y.Z` section of `agents/CHANGELOG.md` and links the
-  previous `agents/v` tag.
+Each component's GitHub Release body is one line, `Change log: <URL>`.
+`script/release/component_release_notes.py` checks that
+`docs/reference/<component>/changelog.mdx` records the version and links to
+its anchor, including for agents. For example, the body for
+`server-zd/v0.1.38` is
+`Change log: https://docs.superdurable.io/reference/server/changelog#v0-1-38`.
 
 **Release changed components** writes every release this way. Write a manual
 release the same way, after its release-prep pull request is merged:
@@ -164,9 +159,8 @@ gh release create server-zd/v0.1.33 --verify-tag --title server-zd/v0.1.33 --not
 The component is `go`, `java`, `python`, `rust`, `typescript`, `web`, `cli`,
 `server`, or `agents`. Never pass `--generate-notes`. When any stable
 component Release is published, the **Release notes from change logs**
-workflow runs `script/release/update_release_notes.py` and replaces the body
-when it differs from the script's output, such as GitHub-generated notes. A
-failure there never blocks a publisher.
+workflow runs `script/release/update_release_notes.py` and sets the body to
+the one-line link if needed. A failure there never blocks a publisher.
 
 ### The compatibility file
 

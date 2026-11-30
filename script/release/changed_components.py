@@ -161,7 +161,7 @@ def release_notes_errors(component: Component, version: str) -> list[str]:
     """Returns why the component's release notes cannot be built from its own change log, or no errors."""
     path = component_changelog_path(component.key)
     try:
-        build_component_release_notes(component.key, Path(path).read_text(encoding="utf-8"), version, None, "superdurable/dex")
+        build_component_release_notes(component.key, Path(path).read_text(encoding="utf-8"), version)
     except (OSError, ReleaseNotesError) as error:
         return [f"{component.name} release notes from {path}: {error}"]
     return []

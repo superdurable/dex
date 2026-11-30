@@ -280,9 +280,9 @@ moved on.
      -f skip_packages="<new commands not yet registered>"
    ```
 
-6. Create the GitHub Release by hand, after the day's publisher runs succeed. Its notes
-   come from [`script/release/component_release_notes.py`](../script/release/component_release_notes.py).
-   Pass the previous `agents/v*` tag. Attach the wheels of CLI commands that
+6. Create the GitHub Release by hand, after the day's publisher runs succeed. Its body is
+   one line, `Change log: https://docs.superdurable.io/reference/agents/changelog#v<major>-<minor>-<patch>`.
+   Attach the wheels of CLI commands that
    are not on PyPI yet, so users can install them before a later day's upload.
    Take them from the `agents-python-distributions` artifact of a Python
    publisher run on the tag.
@@ -290,8 +290,7 @@ moved on.
    Write the notes:
 
    ```bash
-   python3 script/release/component_release_notes.py agents <version> \
-     --previous-tag agents/v<previous version> --output agents-release-notes.md
+   python3 script/release/component_release_notes.py agents <version> --output agents-release-notes.md
    ```
 
    When every package is on PyPI, create the Release:

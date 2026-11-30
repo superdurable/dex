@@ -205,59 +205,46 @@ jobs:
         env:
           GO_SELECTED: ${{ needs.plan.outputs.go }}
           GO_TAG: ${{ needs.plan.outputs.go_tag }}
-          GO_BASELINE: ${{ needs.plan.outputs.go_baseline }}
           RUST_SELECTED: ${{ needs.plan.outputs.rust }}
           RUST_TAG: ${{ needs.plan.outputs.rust_tag }}
-          RUST_BASELINE: ${{ needs.plan.outputs.rust_baseline }}
           JAVA_SELECTED: ${{ needs.plan.outputs.java }}
           JAVA_TAG: ${{ needs.plan.outputs.java_tag }}
-          JAVA_BASELINE: ${{ needs.plan.outputs.java_baseline }}
           PYTHON_SELECTED: ${{ needs.plan.outputs.python }}
           PYTHON_TAG: ${{ needs.plan.outputs.python_tag }}
-          PYTHON_BASELINE: ${{ needs.plan.outputs.python_baseline }}
           TYPESCRIPT_SELECTED: ${{ needs.plan.outputs.typescript }}
           TYPESCRIPT_TAG: ${{ needs.plan.outputs.typescript_tag }}
-          TYPESCRIPT_BASELINE: ${{ needs.plan.outputs.typescript_baseline }}
           WEB_SELECTED: ${{ needs.plan.outputs.web }}
           WEB_TAG: ${{ needs.plan.outputs.web_tag }}
-          WEB_BASELINE: ${{ needs.plan.outputs.web_baseline }}
           CLI_SELECTED: ${{ needs.plan.outputs.cli }}
           CLI_TAG: ${{ needs.plan.outputs.cli_tag }}
-          CLI_BASELINE: ${{ needs.plan.outputs.cli_baseline }}
           AGENTS_SELECTED: ${{ needs.plan.outputs.agents }}
           AGENTS_TAG: ${{ needs.plan.outputs.agents_tag }}
-          AGENTS_BASELINE: ${{ needs.plan.outputs.agents_baseline }}
         run: |
-          # Each release's notes list only its own change-log items; never GitHub-generated notes.
+          # Each release body links to its version in the component's docs change log.
           selected=(
-            "go:sdk-go/v:${GO_SELECTED}:${GO_TAG}:${GO_BASELINE}"
-            "rust:sdk-rust/v:${RUST_SELECTED}:${RUST_TAG}:${RUST_BASELINE}"
-            "java:sdk-java/v:${JAVA_SELECTED}:${JAVA_TAG}:${JAVA_BASELINE}"
-            "python:sdk-python/v:${PYTHON_SELECTED}:${PYTHON_TAG}:${PYTHON_BASELINE}"
-            "typescript:sdk-typescript/v:${TYPESCRIPT_SELECTED}:${TYPESCRIPT_TAG}:${TYPESCRIPT_BASELINE}"
-            "web:web/v:${WEB_SELECTED}:${WEB_TAG}:${WEB_BASELINE}"
-            "cli:cli-v:${CLI_SELECTED}:${CLI_TAG}:${CLI_BASELINE}"
-            "agents:agents/v:${AGENTS_SELECTED}:${AGENTS_TAG}:${AGENTS_BASELINE}"
+            "go:sdk-go/v:${GO_SELECTED}:${GO_TAG}"
+            "rust:sdk-rust/v:${RUST_SELECTED}:${RUST_TAG}"
+            "java:sdk-java/v:${JAVA_SELECTED}:${JAVA_TAG}"
+            "python:sdk-python/v:${PYTHON_SELECTED}:${PYTHON_TAG}"
+            "typescript:sdk-typescript/v:${TYPESCRIPT_SELECTED}:${TYPESCRIPT_TAG}"
+            "web:web/v:${WEB_SELECTED}:${WEB_TAG}"
+            "cli:cli-v:${CLI_SELECTED}:${CLI_TAG}"
+            "agents:agents/v:${AGENTS_SELECTED}:${AGENTS_TAG}"
           )
           for release in "${selected[@]}"; do
-            IFS=: read -r component tag_prefix is_selected tag baseline <<< "${release}"
+            IFS=: read -r component tag_prefix is_selected tag <<< "${release}"
             if [[ "${is_selected}" != "true" ]]; then
               continue
             fi
             version="${tag#"${tag_prefix}"}"
             release_notes="$(mktemp)"
-            # Agents notes come from agents/CHANGELOG.md; the baseline is the previous agents/v* tag.
+            python3 script/release/component_release_notes.py "${component}" "${version}" \
+              --output "${release_notes}"
             if [[ "${component}" == "agents" ]]; then
-              python3 script/release/component_release_notes.py agents "${version}" \
-                --previous-tag "${baseline}" \
-                --repository "${GITHUB_REPOSITORY}" \
-                --output "${release_notes}"
               gh release create "${tag}" --target "${GITHUB_SHA}" --title "Dex agents ${version}" \
                 --notes-file "${release_notes}" --latest=false
               continue
             fi
-            python3 script/release/component_release_notes.py "${component}" "${version}" \
-              --output "${release_notes}"
             gh release create "${tag}" --target "${GITHUB_SHA}" --title "${tag}" --notes-file "${release_notes}"
           done
 
