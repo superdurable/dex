@@ -224,6 +224,30 @@ from it.
   command package, such as with `skip_packages`, add an `unpublished` entry
   whose component is the package's published name, and run `update`.
 
+### A failed Java publish
+
+A failed Java SDK publish does not use up its version. Recover by hand; this
+procedure is manual on purpose. PR #2370 is a worked example.
+
+1. Confirm that the version was not published. The Central Portal shows the
+   Sonatype deployment in a terminal failed state. The POM
+   `https://repo1.maven.org/maven2/io/superdurable/dex-sdk/<version>/dex-sdk-<version>.pom`
+   returns 404. If the state is unknown or still publishing, wait. Delete
+   nothing until both checks pass.
+2. Delete the GitHub Release and its tag:
+   `gh release delete sdk-java/v<version> --cleanup-tag --yes`.
+3. Open a pull request that removes the version from the Java change logs.
+   Remove its section and index row from `docs/reference/java/changelog.mdx`
+   and from the versioned snapshot under
+   `docs/reference-java_versioned_docs/`. Return their bullets to fragments in
+   `changelog.d/java/`. Run
+   `python3 script/release/server_zd_compatibility.py update`. Add a
+   `changelog: correction: <reason>` line to the description.
+4. The next Java release-prep normally reuses the same version. Then the
+   `@since` and "Changed in" markers stay. Change them, and the Java mentions
+   of that version in other docs, only when the next release uses a different
+   number.
+
 ## Check Gate rules
 
 - Outside a release-prep pull request, any change to a release file fails
