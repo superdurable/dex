@@ -174,9 +174,11 @@ export async function writeReferenceInstallPins({
   if (inScope('web')) {
     // Embed Dex Web pins the newest release of the current Dex Web line.
     const webRelease = await newestRelease(context, 'web', minorLine(versions.web), 'web');
-    const webPages = [`reference/web/embed-dex-web.mdx`, `reference-web_versioned_docs/version-${versions.web}/embed-dex-web.mdx`];
-    for (const page of webPages.filter((path) => existsSync(`${siteDirectory}${path}`))) {
-      rewritePin(`${siteDirectory}${page}`, /web\/embedded@v\d+\.\d+\.\d+/g, `web/embedded@v${webRelease}`);
+    const webPin = [/web\/embedded@v\d+\.\d+\.\d+/g, `web/embedded@v${webRelease}`];
+    rewritePin(`${siteDirectory}reference/web/embed-dex-web.mdx`, ...webPin);
+    const webSnapshotPage = `${siteDirectory}reference-web_versioned_docs/version-${versions.web}/embed-dex-web.mdx`;
+    if (existsSync(webSnapshotPage)) {
+      rewritePin(webSnapshotPage, ...webPin);
     }
     written.push(`web ${webRelease}`);
   }

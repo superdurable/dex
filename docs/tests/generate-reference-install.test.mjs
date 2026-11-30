@@ -56,6 +56,9 @@ function fakeRegistry(tags, {mavenStatus = 200, mavenServes = () => true} = {}) 
     if (url.includes('index.crates.io')) {
       return new Response(versionsOf(tags, 'rust').map((vers) => JSON.stringify({vers, yanked: false})).join('\n'));
     }
+    if (url.includes('proxy.golang.org')) {
+      return new Response('{}');
+    }
     return new Response('', {status: 404});
   };
   return {requests, fetchImpl};
@@ -94,6 +97,18 @@ test('a Python snapshot succeeds while Maven Central fails', async () => {
     assert.deepEqual(written, ['python 1.45.18']);
     assert.match(await readFile(join(siteDirectory, 'reference/python/index.mdx'), 'utf8'), /dex-python-sdk==1\.45\.18/);
     assert.equal(mavenDown.requests.some((url) => url.includes('maven')), false);
+  } finally {
+    await rm(siteDirectory, {recursive: true, force: true});
+  }
+});
+
+test('a missing Dex Web current page fails the run', async () => {
+  const siteDirectory = await copySite();
+  try {
+    await rm(join(siteDirectory, 'reference/web/embed-dex-web.mdx'));
+    const {fetchImpl} = fakeRegistry([]);
+    await assert.rejects(writeReferenceInstallPins({component: 'web', siteDirectory, releaseTags: ['web/v1.45.19'],
+      fetchImpl}), /ENOENT/);
   } finally {
     await rm(siteDirectory, {recursive: true, force: true});
   }
