@@ -4,6 +4,13 @@ All twenty-six published Dex agents packages share this changelog and one versio
 release is tagged `agents/v<version>`. See [README.md](README.md#versions-and-compatibility)
 for the Dex SDK and framework versions each release supports.
 
+## 0.6.19 (2026-11-30)
+
+### Fixed
+
+- `dex-agents-pydantic-ai`: with `pydantic-ai-slim` 2.71 or later, a `search_tools` call no longer waits for approval. Pydantic AI listed it as an approval, so a session paused before a read-only tool search (#2351).
+- The Pydantic AI packages are tested with `pydantic-ai-slim` 2.77.0. The range stays `>=2.64,<3`.
+
 ## 0.6.18 (2026-11-29)
 
 ### Changed
