@@ -127,9 +127,12 @@ the snapshot:
 - A server `0.1.N` label pins the image tag `0.1.N` exactly, while Docker Hub
   may still be publishing that image. A server `X.Y.x` label pins the newest
   `X.Y.Z` image that Docker Hub serves.
-- When the script snapshots an exact release, the generator first waits up to
-  20 minutes for that release to reach its registry, and fails if it does not.
-  A server `0.1.N` release does not wait.
+- When the script snapshots an exact release of an SDK, of Dex Web (its
+  embedded Go module), or of a server with an `X.Y.x` label, the generator
+  first waits for that release to reach its registry. It waits up to 60
+  minutes for Maven Central and up to 20 minutes for the other registries,
+  and fails if the release is still missing. CLI, agents, and server `0.1.N`
+  snapshots go on without waiting.
 
 The compatibility generator updates only the matrix on the English and
 Simplified Chinese reference landing pages. The generators need the

@@ -8,6 +8,9 @@
 
 // Registry lookups for the reference install pins. A release tag can exist before its package is published.
 
+const minuteMs = 60_000;
+const defaultRequestTimeoutMs = minuteMs;
+
 /**
  * Returns the newest of the tagged patches that its registry already serves.
  *
@@ -40,14 +43,15 @@ export class RegistryRateLimitError extends Error {
  * Polls one registry until it serves a version that was just released.
  *
  * @param {string} name The component and version, used in messages.
- * @param {() => Promise<boolean>} lookup A fresh registry lookup for that version.
+ * @param {(remainingMs: number) => Promise<boolean>} lookup A fresh registry lookup for that version. It receives
+ *   the remaining wait budget, which bounds its requests.
  * @param {{timeoutMs?: number, intervalMs?: number, now?: () => number, sleep?: (ms: number) => Promise<void>}} options
  *   The wait bound, the poll interval, and an injectable clock.
  * @returns {Promise<void>} Resolves once the version is published. It rejects after the timeout, or at once on a
  *   registry failure other than a rate limit.
  */
 export async function waitUntilPublished(name, lookup, {
-  timeoutMs = 20 * 60_000,
+  timeoutMs = 20 * minuteMs,
   intervalMs = 30_000,
   now = Date.now,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -56,21 +60,45 @@ export async function waitUntilPublished(name, lookup, {
   for (;;) {
     let delayMs = intervalMs;
     try {
-      if (await lookup()) {
+      if (await lookup(Math.max(1, deadline - now()))) {
         return;
       }
     } catch (error) {
       if (!(error instanceof RegistryRateLimitError)) {
         throw error;
       }
-      delayMs = error.retryAfterMs ?? intervalMs;
+      delayMs = Math.max(intervalMs, error.retryAfterMs ?? 0);
     }
     if (now() + delayMs > deadline) {
-      throw new Error(`${name} is still not published after ${Math.round(timeoutMs / 60_000)} minutes`);
+      throw new Error(`${name} is still not published after ${Math.round(timeoutMs / minuteMs)} minutes`);
     }
     console.log(`Waiting for ${name} to be published; checking again in ${Math.round(delayMs / 1000)} seconds.`);
     await sleep(delayMs);
   }
+}
+
+/**
+ * Waits until one component's registry serves a just-released version.
+ *
+ * @param {string} component An SDK name, web, or server.
+ * @param {string} version The exact release, such as 1.45.4.
+ * @param {{fetchImpl?: typeof fetch, timeoutMs?: number, intervalMs?: number, now?: () => number,
+ *   sleep?: (ms: number) => Promise<void>}} options Injectable fetch and clock. Maven Central waits 60 minutes by
+ *   default; the other registries wait 20.
+ * @returns {Promise<(version: string) => Promise<boolean>>} The check that confirmed the version. Pin selection
+ *   reuses it, so a staler later read cannot pin below the confirmed release.
+ */
+export async function waitForPublishedCheck(component, version, {
+  fetchImpl = fetch,
+  timeoutMs = (component === 'java' ? 60 : 20) * minuteMs,
+  ...clock
+} = {}) {
+  let confirmedCheck;
+  await waitUntilPublished(`${component} ${version}`, (remainingMs) => {
+    confirmedCheck = publishedCheck(component, {fetchImpl, requestTimeoutMs: remainingMs});
+    return confirmedCheck(version);
+  }, {timeoutMs, ...clock});
+  return confirmedCheck;
 }
 
 function retryAfterMs(header) {
@@ -85,10 +113,16 @@ function retryAfterMs(header) {
   return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
 }
 
-async function fetchRegistry(url, {fetchImpl, headers = {}, missingStatuses = []}) {
+async function fetchRegistry(url, {fetchImpl, requestTimeoutMs, headers = {}, missingStatuses = []}) {
+  // One signal bounds both the request and the body read.
+  const signal = AbortSignal.timeout(requestTimeoutMs);
   let response;
+  let body;
   try {
-    response = await fetchImpl(url, {headers: {'User-Agent': 'dex-docs-reference-install', ...headers}});
+    response = await fetchImpl(url, {signal, headers: {'User-Agent': 'dex-docs-reference-install', ...headers}});
+    if (response.ok) {
+      body = await response.text();
+    }
   } catch (error) {
     throw new Error(`registry lookup ${url} failed: ${error.message}`, {cause: error});
   }
@@ -101,26 +135,32 @@ async function fetchRegistry(url, {fetchImpl, headers = {}, missingStatuses = []
   if (!response.ok) {
     throw new Error(`registry lookup ${url} failed: HTTP ${response.status}`);
   }
-  return response.text();
+  return body;
 }
 
 // Registries that list every version in one document; one check fetches the list once.
-function versionListCheck(url, parseVersions, {fetchImpl, headers}) {
+function versionListCheck(url, parseVersions, {headers, ...options}) {
   let published;
   return async (version) => {
-    published ??= fetchRegistry(url, {fetchImpl, headers}).then((body) => new Set(parseVersions(body)));
+    published ??= fetchRegistry(url, {...options, headers}).then((body) => new Set(parseVersions(body)));
     return (await published).has(version);
   };
 }
 
-// Registries that answer per version, such as the Go module proxy.
-function versionUrlCheck(versionUrl, missingStatuses, {fetchImpl}) {
-  return async (version) => (await fetchRegistry(versionUrl(version), {fetchImpl, missingStatuses})) !== null;
+// Registries that answer per version, such as the Go module proxy. One check remembers each answer.
+function versionUrlCheck(versionUrl, missingStatuses, options) {
+  const answers = new Map();
+  return async (version) => {
+    if (!answers.has(version)) {
+      answers.set(version, fetchRegistry(versionUrl(version), {...options, missingStatuses}).then((body) => body !== null));
+    }
+    return answers.get(version);
+  };
 }
 
 /** Parsers of the registries that list every version, keyed by component. */
 export const registryVersionParsers = {
-  // A release with no files, or only yanked files, cannot be installed.
+  // Install pins require at least one non-yanked file.
   python: (body) => Object.entries(JSON.parse(body).releases)
     .filter(([, files]) => files.some((file) => !file.yanked))
     .map(([version]) => version),
@@ -149,17 +189,18 @@ const publishedCheckFactories = {
 };
 
 /**
- * Creates a registry lookup for one component's install pin. Each call starts with no cached version list.
+ * Creates a registry lookup for one component's install pin. Each call starts with no cached answers.
  *
  * @param {string} component An SDK name, web, or server.
- * @param {{fetchImpl?: typeof fetch}} options An injectable fetch for tests.
+ * @param {{fetchImpl?: typeof fetch, requestTimeoutMs?: number}} options An injectable fetch for tests, and the
+ *   bound of each request including its body read. The default bound is one minute.
  * @returns {(version: string) => Promise<boolean>} Whether the registry serves that exact version. It returns
- *   false for a missing version and throws when the registry fails or rate-limits the lookup.
+ *   false for a missing version and throws when the registry fails, times out, or rate-limits the lookup.
  */
-export function publishedCheck(component, {fetchImpl = fetch} = {}) {
+export function publishedCheck(component, {fetchImpl = fetch, requestTimeoutMs = defaultRequestTimeoutMs} = {}) {
   const factory = publishedCheckFactories[component];
   if (!factory) {
     throw new Error(`no registry lookup for ${component}`);
   }
-  return factory({fetchImpl});
+  return factory({fetchImpl, requestTimeoutMs});
 }

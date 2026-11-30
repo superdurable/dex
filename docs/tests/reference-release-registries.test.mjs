@@ -9,7 +9,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  newestPublishedRelease, publishedCheck, registryVersionParsers, RegistryRateLimitError, waitUntilPublished,
+  newestPublishedRelease, publishedCheck, registryVersionParsers, RegistryRateLimitError, waitForPublishedCheck,
+  waitUntilPublished,
 } from '../scripts/reference-release-registries.mjs';
 
 const publishedIn = (versions) => async (version) => versions.includes(version);
@@ -85,6 +86,40 @@ test('honours Retry-After on a rate limit while waiting', async () => {
   const fetchImpl = fetchSequence(['', 429, {'Retry-After': '120'}], ['{}']);
   await waitUntilPublished('go 1.45.18', () => publishedCheck('go', {fetchImpl})('1.45.18'), clock);
   assert.deepEqual(clock.sleeps, [120_000]);
+});
+
+test('never retries faster than the poll interval after Retry-After: 0', async () => {
+  const clock = fakeClock();
+  const fetchImpl = fetchSequence(['', 429, {'Retry-After': '0'}], ['{}']);
+  await waitUntilPublished('go 1.45.18', () => publishedCheck('go', {fetchImpl})('1.45.18'), clock);
+  assert.deepEqual(clock.sleeps, [30_000]);
+});
+
+test('Maven Central waits 60 minutes and the other registries 20', async () => {
+  const missingJava = fetchSequence([mavenMetadata('1.45.2')]);
+  await assert.rejects(waitForPublishedCheck('java', '1.46.0', {fetchImpl: missingJava, ...fakeClock()}),
+    /java 1\.46\.0 is still not published after 60 minutes/);
+  const missingGo = fetchSequence(['', 404]);
+  await assert.rejects(waitForPublishedCheck('go', '1.46.0', {fetchImpl: missingGo, ...fakeClock()}),
+    /go 1\.46\.0 is still not published after 20 minutes/);
+});
+
+test('pins the confirmed release even when a later registry read is staler', async () => {
+  const clock = fakeClock();
+  const javaReads = fetchSequence([mavenMetadata('1.45.2', '1.45.4')], [mavenMetadata('1.45.2')]);
+  const javaCheck = await waitForPublishedCheck('java', '1.45.4', {fetchImpl: javaReads, ...clock});
+  assert.equal(await newestPublishedRelease('java 1.45', ['1.45.4', '1.45.2'], javaCheck), '1.45.4');
+  const goReads = fetchSequence(['{}'], ['', 404]);
+  const goCheck = await waitForPublishedCheck('go', '1.46.0', {fetchImpl: goReads, ...clock});
+  assert.equal(await newestPublishedRelease('go 1.46', ['1.46.0'], goCheck), '1.46.0');
+});
+
+test('a hanging registry request fails within the wait budget', async () => {
+  const hanging = (_url, {signal}) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason));
+  });
+  await assert.rejects(waitForPublishedCheck('go', '1.45.18', {fetchImpl: hanging, timeoutMs: 50}),
+    /registry lookup .* failed: .*timeout/i);
 });
 
 test('stops waiting at once on a registry failure other than a rate limit', async () => {

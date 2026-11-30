@@ -13,7 +13,6 @@
 // api-reference-versions.json, and the repository's sdk-<sdk>/vX.Y.Z, web/vX.Y.Z, and server-zd/vX.Y.Z
 // release tags, of which only versions already on their registries are pinned, so no version is typed by hand.
 // Run it after a release snapshots the reference: node scripts/generate-reference-install.mjs
-// A release job passes --wait-for <component>=<version> to wait until that release reaches its registry.
 //
 // The current page and the snapshot of the current line get both the pin and the table.
 // Older snapshots keep their table as it was and only pin the newest patch of their own line.
@@ -21,7 +20,7 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {newestPublishedRelease, publishedCheck, waitUntilPublished} from './reference-release-registries.mjs';
+import {newestPublishedRelease, publishedCheck, waitForPublishedCheck} from './reference-release-registries.mjs';
 
 const docsRoot = fileURLToPath(new URL('..', import.meta.url));
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -53,11 +52,13 @@ async function newestRelease(component, line, tagPrefix = `sdk-${component}`) {
   return newestPublishedRelease(`${component} ${line}`, patches, registryChecks[component]);
 }
 
-// One lookup per component, created after any wait so it sees the newest registry state.
+// One lookup per component; a wait stores the lookup that confirmed its release.
 const registryChecks = {};
 
 const versions = readJson(`${docsRoot}reference/versions.json`);
 const exactServerLabel = /^\d+\.\d+\.\d+$/.test(versions.server);
+
+// A release job passes --wait-for <component>=<version> to wait until that release reaches its registry.
 const waitArguments = process.argv.slice(2);
 for (let index = 0; index < waitArguments.length; index += 2) {
   const expected = waitArguments[index + 1]?.match(/^([a-z-]+)=v?(\d+\.\d+\.\d+)$/);
@@ -67,7 +68,7 @@ for (let index = 0; index < waitArguments.length; index += 2) {
   const [, component, version] = expected;
   const pinnedFromRegistry = [...sdkComponents, 'web'].includes(component) || (component === 'server' && !exactServerLabel);
   if (pinnedFromRegistry) {
-    await waitUntilPublished(`${component} ${version}`, () => publishedCheck(component)(version));
+    registryChecks[component] = await waitForPublishedCheck(component, version);
   }
 }
 

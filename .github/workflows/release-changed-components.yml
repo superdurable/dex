@@ -250,18 +250,18 @@ jobs:
 
   snapshot-references:
     name: Push released reference snapshots
-    # The install pins name published packages, so the snapshot waits for the publishers.
-    # A publisher of an unselected component is skipped, which does not block the snapshot.
+    # Wait for publishers before selecting install pins.
     needs: [plan, create-releases, publish-java, publish-python, publish-rust, publish-typescript, publish-web-embedded]
     if: >-
-      !cancelled() && needs.create-releases.result == 'success' &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (
+      !cancelled() && needs.create-releases.result == 'success' && (
       needs.plan.outputs.go == 'true' || needs.plan.outputs.python == 'true' ||
       needs.plan.outputs.java == 'true' || needs.plan.outputs.typescript == 'true' ||
       needs.plan.outputs.rust == 'true' || needs.plan.outputs.web == 'true' ||
       needs.plan.outputs.cli == 'true' || needs.plan.outputs.agents == 'true')
     # A snapshot failure must never fail the release run.
     continue-on-error: true
+    # Registry waits: up to 60 minutes for Maven Central and 20 for each other registry, plus the docs check.
+    timeout-minutes: 210
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -289,20 +289,29 @@ jobs:
           WEB_VERSION: ${{ needs.plan.outputs.web_version }}
           CLI_VERSION: ${{ needs.plan.outputs.cli_version }}
           GO_SELECTED: ${{ needs.plan.outputs.go }}
-          PYTHON_SELECTED: ${{ needs.plan.outputs.python }}
-          JAVA_SELECTED: ${{ needs.plan.outputs.java }}
-          TYPESCRIPT_SELECTED: ${{ needs.plan.outputs.typescript }}
-          RUST_SELECTED: ${{ needs.plan.outputs.rust }}
-          WEB_SELECTED: ${{ needs.plan.outputs.web }}
+          # A component with a registry publisher is snapshotted only when its own publisher succeeded.
+          PYTHON_SELECTED: ${{ needs.publish-python.result == 'success' }}
+          JAVA_SELECTED: ${{ needs.publish-java.result == 'success' }}
+          TYPESCRIPT_SELECTED: ${{ needs.publish-typescript.result == 'success' }}
+          RUST_SELECTED: ${{ needs.publish-rust.result == 'success' }}
+          WEB_SELECTED: ${{ needs.publish-web-embedded.result == 'success' }}
+          PYTHON_PLANNED: ${{ needs.plan.outputs.python }}
+          JAVA_PLANNED: ${{ needs.plan.outputs.java }}
+          TYPESCRIPT_PLANNED: ${{ needs.plan.outputs.typescript }}
+          RUST_PLANNED: ${{ needs.plan.outputs.rust }}
+          WEB_PLANNED: ${{ needs.plan.outputs.web }}
           CLI_SELECTED: ${{ needs.plan.outputs.cli }}
           AGENTS_SELECTED: ${{ needs.plan.outputs.agents }}
           AGENTS_VERSION: ${{ needs.plan.outputs.agents_version }}
         run: |
           for component in go python java typescript rust web cli; do
             selected_name="${component^^}_SELECTED"
+            planned_name="${component^^}_PLANNED"
             if [[ "${!selected_name}" == "true" ]]; then
               version_name="${component^^}_VERSION"
               node docs/scripts/snapshot-reference.mjs "${component}" "${!version_name}"
+            elif [[ "${!planned_name:-}" == "true" ]]; then
+              echo "Skipped the ${component} reference snapshot: its publisher did not succeed. Snapshot it by hand after publishing (docs/README.md)." >> "${GITHUB_STEP_SUMMARY}"
             fi
           done
           # The agents packages have their own version line.

@@ -454,6 +454,8 @@ jobs:
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.metadata.outputs.publish == 'true' }}
     # A snapshot failure must never fail the release run.
     continue-on-error: true
+    # An X.Y.x server waits up to 20 minutes for its image, plus the docs check.
+    timeout-minutes: 60
     runs-on: ubuntu-24.04
     permissions:
       contents: write
