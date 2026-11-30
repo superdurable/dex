@@ -454,6 +454,8 @@ jobs:
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.metadata.outputs.publish == 'true' }}
     # A snapshot failure must never fail the release run.
     continue-on-error: true
+    # An X.Y.x server waits up to 20 minutes for its image, plus the docs check.
+    timeout-minutes: 60
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -462,6 +464,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          # The snapshot regenerates install pins from the release tags.
+          fetch-tags: true
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -484,6 +488,8 @@ jobs:
       - name: Snapshot server reference
         if: steps.reference.outputs.selected == 'true'
         env:
+          # The compatibility matrix generator reads GitHub releases.
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
         run: node docs/scripts/snapshot-reference.mjs server "${VERSION}"
       - name: Check snapshot

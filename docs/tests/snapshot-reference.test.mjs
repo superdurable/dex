@@ -15,10 +15,21 @@ import test from 'node:test';
 import {Globby} from '@docusaurus/utils';
 import {
   compareVersions, localizeAllSnapshotLinks, pinServerCompatibilityVersion, readReferenceDocuments,
-  referenceVersion, rewriteSnapshotLinks, snapshotReference,
+  referenceVersion, rewriteSnapshotLinks, serverImageMatchesLabel, snapshotReference,
 } from '../scripts/snapshot-reference.mjs';
 
 const docsDirectory = fileURLToPath(new URL('../', import.meta.url));
+
+test('the server image tag is an exact release that matches the server label', () => {
+  assert.equal(serverImageMatchesLabel('0.1.38', '0.1.38'), true);
+  assert.equal(serverImageMatchesLabel('0.1.37', '0.1.38'), false);
+  assert.equal(serverImageMatchesLabel('1.0.3', '1.0.x'), true);
+  // A wildcard, a prerelease, and another minor do not match an X.Y.x label.
+  assert.equal(serverImageMatchesLabel('1.0.x', '1.0.x'), false);
+  assert.equal(serverImageMatchesLabel('1.0.0-rc.1', '1.0.x'), false);
+  assert.equal(serverImageMatchesLabel('1.1.0', '1.0.x'), false);
+  assert.equal(serverImageMatchesLabel('1.10.0', '1.1.x'), false);
+});
 
 test('a server snapshot pins its compatibility section to its own version', async () => {
   const siteDirectory = await mkdtemp(join(tmpdir(), 'dex-reference-compatibility-'));

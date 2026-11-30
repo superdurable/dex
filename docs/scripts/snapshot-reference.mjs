@@ -43,6 +43,19 @@ export function referenceVersion(component, releaseVersion) {
   return `${match[1]}.${match[2]}.x`;
 }
 
+/**
+ * Checks a Dex Server image tag against the server label in reference/versions.json.
+ *
+ * @returns {boolean} True when the tag is an exact X.Y.Z release that equals a 0.1.N label,
+ *   or belongs to the line of an X.Y.x label.
+ */
+export function serverImageMatchesLabel(imageTag, serverLabel) {
+  if (!/^\d+\.\d+\.\d+$/.test(imageTag)) {
+    return false;
+  }
+  return serverLabel.endsWith('.x') ? imageTag.startsWith(serverLabel.slice(0, -1)) : imageTag === serverLabel;
+}
+
 export function compareVersions(first, second) {
   // A schema version such as v2 compares as 2.0.0.
   const versionParts = (version) => version.replace(/^v/, '').split('.').map((part) => part === 'x' ? 0 : Number(part));
@@ -265,6 +278,26 @@ function runDocusaurusVersion(siteDirectory, component, version) {
   }
 }
 
+// The docs checks require the install pins and compatibility matrix that these generate from reference/versions.json.
+function runReferenceGenerators(component, releaseVersion) {
+  // Install pins of this component only; an exact release waits until its registry serves it.
+  const installArguments = /^v?\d+\.\d+\.\d+$/.test(releaseVersion) ? [component, releaseVersion] : [component];
+  const generators = [
+    ['generate-reference-install.mjs', ...installArguments],
+    ['generate-reference-compatibility.mjs'],
+  ];
+  for (const [generator, ...generatorArguments] of generators) {
+    const result = spawnSync(process.execPath, [join(docsDirectory, 'scripts', generator), ...generatorArguments],
+      {stdio: 'inherit'});
+    if (result.error) {
+      throw result.error;
+    }
+    if (result.status !== 0) {
+      throw new Error(`${generator} failed (${result.status})`);
+    }
+  }
+}
+
 async function writeJSON(path, value) {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -278,6 +311,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fileURLToPath(new URL(
   } else if (commandArguments[0] === '--localize-links' && commandArguments.length === 1) {
     console.log(JSON.stringify(await localizeAllSnapshotLinks()));
   } else if (commandArguments.length === 2 && !commandArguments[0].startsWith('-')) {
+    await snapshotReference(commandArguments[0], commandArguments[1]);
+    runReferenceGenerators(commandArguments[0], commandArguments[1]);
+    // Snapshot again so the new snapshot carries the regenerated pins of its own release.
     console.log(JSON.stringify(await snapshotReference(commandArguments[0], commandArguments[1])));
   } else {
     throw new Error('Usage: node scripts/snapshot-reference.mjs <component> <version>'

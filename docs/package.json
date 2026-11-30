@@ -19,7 +19,7 @@
     "test:site": "npm run test:reference && node tests/site-smoke.mjs",
     "check": "npm run typecheck && npm run lint:structure && npm run build && npm run test:site",
     "lint:structure": "node --no-warnings tests/docs-structure.mjs && node --no-warnings tests/docs-positive-first.mjs && node --no-warnings tests/docs-locale-sections.mjs",
-    "test:reference": "node --test tests/snapshot-reference.test.mjs tests/api-reference-cache.test.mjs"
+    "test:reference": "node --test tests/snapshot-reference.test.mjs tests/api-reference-cache.test.mjs tests/reference-release-registries.test.mjs tests/generate-reference-install.test.mjs"
   },
   "dependencies": {
     "@docusaurus/core": "3.8.1",

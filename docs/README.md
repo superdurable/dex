@@ -115,6 +115,34 @@ latest minor, or a repeated run, replaces the hidden snapshot and its sidebar
 with the current content. The script rejects versions older than the latest
 label.
 
+After the new label is written, the script runs
+`scripts/generate-reference-install.mjs` and
+`scripts/generate-reference-compatibility.mjs`, then takes the snapshot again.
+The script passes its component to the install generator, which then reads
+the registry of that component only and rewrites only its install pins: on
+the current pages and in the snapshot of the current line. A release of one
+component therefore never changes another component's pins. Run
+`node scripts/generate-reference-install.mjs` without arguments to
+regenerate every component's pins. The pins follow these rules:
+
+- SDK and Dex Web pins name the newest tagged release that its registry
+  already serves: Maven Central, PyPI, npm, crates.io, or the Go module proxy.
+  A release that is tagged but not yet published is held back.
+- A server `0.1.N` label pins the image tag `0.1.N` exactly, while Docker Hub
+  may still be publishing that image. A server `X.Y.x` label pins the newest
+  `X.Y.Z` image that Docker Hub serves.
+- When the script snapshots an exact release of an SDK, of Dex Web (its
+  embedded Go module), or of a server with an `X.Y.x` label, the generator
+  first waits for that release to reach its registry. It waits up to 60
+  minutes for Maven Central and up to 20 minutes for the other registries,
+  and fails if the release is still missing. CLI, agents, and server `0.1.N`
+  snapshots go on without waiting.
+
+The compatibility generator updates only the matrix on the English and
+Simplified Chinese reference landing pages. The generators need the
+repository's release tags (`git fetch --tags`), network access to the package
+registries, and an authenticated `gh`.
+
 ### Bootstrap: the hidden latest snapshot
 
 A new version needs the hidden snapshot of the current latest label, because
