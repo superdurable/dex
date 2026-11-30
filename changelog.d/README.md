@@ -123,34 +123,43 @@ A failed Java SDK publish does not use up its version. The next release
 reuses it. For example, Sonatype Central may reject the publish because the
 monthly publishing limit is reached.
 
-- When the **Publish Java SDK** job fails, the **Roll back unpublished Java
-  SDK release** job asks Maven Central for the version's `.pom`. It waits up
-  to 20 minutes, because a release can show there minutes late.
-  - Maven Central still does not have the version: the job deletes the
-    `sdk-java/v<version>` GitHub Release and its tag.
-  - Maven Central has the version: nothing changes. The version is used up;
-    release the next patch version.
-  - Maven Central gives no clear answer: the job fails and keeps the tag.
-    Check Maven Central yourself before you delete anything.
-  - The run summary reports the outcome.
-- The Java change log on main keeps the version's section. To release again,
-  prune the deleted tag from your clone. Then prepare the same version on a
-  fresh `origin/main` branch:
+- **Release changed components** creates the `sdk-java/v<version>` tag and
+  its GitHub Release only after **Publish Java SDK** succeeds, in the
+  **Create Java SDK release** job. Other components get their tags before
+  they publish, as before.
+- So a failed Java publish leaves no tag. Only the Java change log on main
+  records the version. To release again, prepare the same version on a fresh
+  `origin/main` branch:
 
   ```bash
-  git fetch --prune --prune-tags origin
   python3 script/release/changelog_fragments.py prepare java --version <version> --date <YYYY-MM-DD>
   ```
 
-  `prepare` merges new fragments into the existing section and moves its date
-  and index row to the new date. The heading and its docs anchor stay.
-  `prepare` treats the section as reused only when the local clone has no
-  `sdk-java/v<version>` tag. When no fragment landed since, add
-  `--allow-empty` to move only the date, or keep the old date and skip the
-  release-prep pull request.
+  `prepare` asks origin for the exact tag. When origin has no
+  `sdk-java/v<version>` tag and the newest Java section records the version,
+  `prepare` merges the new fragments into that section and moves its date and
+  index row to the new date. The heading and its docs anchor stay. Check Gate
+  CI applies the same rule. When origin cannot answer, `prepare` fails. Other
+  components and tagged versions never move a date. When no fragment landed
+  since, add `--allow-empty` to move only the date, or keep the old date and
+  skip the release-prep pull request.
 - Then dispatch **Release changed components** with the same `java_version`.
-  The plan accepts it because its tag no longer exists.
-- Other components keep their tags and releases after a failed publish.
+  The plan accepts it because the tag does not exist.
+- Before it uploads anything, **Publish Java SDK** fails when origin's
+  `sdk-java/v<version>` tag names another commit, or when Maven Central
+  already has the version. A rerun of an old run therefore cannot publish
+  over a version that a newer run released. Once you dispatch a new run for
+  the version, do not rerun the failed one.
+- Sometimes the publish job fails, but the version later appears in the
+  [Maven Central directory](https://repo1.maven.org/maven2/io/superdurable/dex-sdk/),
+  for example after a timeout once Sonatype had accepted the upload. The
+  version is then used up, and no new run can publish it. Create its tag and
+  release by hand at the failed run's commit, which the run page shows:
+
+  ```bash
+  python3 script/release/component_release_notes.py java <version> --output /tmp/java-release-notes.md
+  gh release create sdk-java/v<version> --target <run commit SHA> --title sdk-java/v<version> --notes-file /tmp/java-release-notes.md
+  ```
 
 ### The embedded Dex Web Go module
 

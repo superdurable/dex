@@ -1065,6 +1065,11 @@ libraries, validates Gradle and Maven consumers, signs every artifact, and
 closes and releases the Central staging repository. Manual dispatch requires
 the same `X.Y.Z` version as an explicit input.
 
+**Release changed components** publishes first and creates the tag only after
+Maven Central accepts the upload. A failed publish leaves the version unused.
+See [A failed Java SDK publish](../changelog.d/README.md#a-failed-java-sdk-publish)
+for how to release the same version again.
+
 After the workflow succeeds, wait for the version and its artifacts to appear
 in the canonical [Maven Central directory](https://repo1.maven.org/maven2/io/superdurable/dex-sdk/)
 before updating examples or downstream dependencies. Secondary indexes such as

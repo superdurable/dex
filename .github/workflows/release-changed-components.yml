@@ -207,8 +207,6 @@ jobs:
           GO_TAG: ${{ needs.plan.outputs.go_tag }}
           RUST_SELECTED: ${{ needs.plan.outputs.rust }}
           RUST_TAG: ${{ needs.plan.outputs.rust_tag }}
-          JAVA_SELECTED: ${{ needs.plan.outputs.java }}
-          JAVA_TAG: ${{ needs.plan.outputs.java_tag }}
           PYTHON_SELECTED: ${{ needs.plan.outputs.python }}
           PYTHON_TAG: ${{ needs.plan.outputs.python_tag }}
           TYPESCRIPT_SELECTED: ${{ needs.plan.outputs.typescript }}
@@ -221,10 +219,10 @@ jobs:
           AGENTS_TAG: ${{ needs.plan.outputs.agents_tag }}
         run: |
           # Each release body links to its version in the component's docs change log.
+          # release-java creates the Java release after Maven Central accepts it.
           selected=(
             "go:sdk-go/v:${GO_SELECTED}:${GO_TAG}"
             "rust:sdk-rust/v:${RUST_SELECTED}:${RUST_TAG}"
-            "java:sdk-java/v:${JAVA_SELECTED}:${JAVA_TAG}"
             "python:sdk-python/v:${PYTHON_SELECTED}:${PYTHON_TAG}"
             "typescript:sdk-typescript/v:${TYPESCRIPT_SELECTED}:${TYPESCRIPT_TAG}"
             "web:web/v:${WEB_SELECTED}:${WEB_TAG}"
@@ -354,23 +352,24 @@ jobs:
       run_tests: false
     secrets: inherit
 
-  # A failed Java publish must not consume its version; see changelog.d/README.md.
-  rollback-java:
-    name: Roll back unpublished Java SDK release
+  # The Java tag waits for Maven Central, so a failed publish leaves the version reusable.
+  release-java:
+    name: Create Java SDK release
     needs: [plan, publish-java]
-    if: ${{ always() && needs.plan.outputs.java == 'true' && needs.publish-java.result == 'failure' }}
+    if: ${{ !cancelled() && needs.publish-java.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - name: Delete the tag and GitHub Release unless Maven Central has the version
+      - name: Create GitHub Release
         env:
+          JAVA_TAG: ${{ needs.plan.outputs.java_tag }}
           JAVA_VERSION: ${{ needs.plan.outputs.java_version }}
-          REPOSITORY: ${{ github.repository }}
-        run: >-
-          python3 script/release/rollback_failed_java_release.py
-          --version "${JAVA_VERSION}" --repository "${REPOSITORY}"
+        run: |
+          release_notes="$(mktemp)"
+          python3 script/release/component_release_notes.py java "${JAVA_VERSION}" --output "${release_notes}"
+          gh release create "${JAVA_TAG}" --target "${GITHUB_SHA}" --title "${JAVA_TAG}" --notes-file "${release_notes}"
 
   publish-python:
     name: Publish Python SDK
@@ -597,7 +596,7 @@ jobs:
       - plan
       - create-releases
       - publish-java
-      - rollback-java
+      - release-java
       - publish-python
       - publish-rust
       - publish-typescript
@@ -617,7 +616,7 @@ jobs:
           GO_SELECTED: ${{ needs.plan.outputs.go }}
           JAVA_SELECTED: ${{ needs.plan.outputs.java }}
           JAVA_RESULT: ${{ needs.publish-java.result }}
-          JAVA_ROLLBACK_RESULT: ${{ needs.rollback-java.result }}
+          JAVA_RELEASE_RESULT: ${{ needs.release-java.result }}
           PYTHON_SELECTED: ${{ needs.plan.outputs.python }}
           PYTHON_RESULT: ${{ needs.publish-python.result }}
           RUST_SELECTED: ${{ needs.plan.outputs.rust }}
@@ -642,7 +641,7 @@ jobs:
             [[ "${GO_SELECTED}" == "true" ]] && echo "| Go SDK | released |" || echo "| Go SDK | skipped |"
             for result in \
               "Java SDK:${JAVA_SELECTED}:${JAVA_RESULT}" \
-              "Java SDK rollback after a failed publish:${JAVA_SELECTED}:${JAVA_ROLLBACK_RESULT}" \
+              "Java SDK GitHub Release:${JAVA_SELECTED}:${JAVA_RELEASE_RESULT}" \
               "Python SDK:${PYTHON_SELECTED}:${PYTHON_RESULT}" \
               "Rust SDK:${RUST_SELECTED}:${RUST_RESULT}" \
               "TypeScript SDK:${TYPESCRIPT_SELECTED}:${TYPESCRIPT_RESULT}" \
@@ -666,6 +665,7 @@ jobs:
           fi
           for result in \
             "${JAVA_SELECTED}:${JAVA_RESULT}" \
+            "${JAVA_SELECTED}:${JAVA_RELEASE_RESULT}" \
             "${PYTHON_SELECTED}:${PYTHON_RESULT}" \
             "${RUST_SELECTED}:${RUST_RESULT}" \
             "${TYPESCRIPT_SELECTED}:${TYPESCRIPT_RESULT}" \

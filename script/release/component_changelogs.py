@@ -123,7 +123,7 @@ def assemble_release(
     A repeated prepare adds items to the existing version. Older releases stay byte-identical.
     With is_untagged_reuse, a repeated prepare of a dated release section also moves its date to
     release_date; its heading and anchor stay. Callers set it when the version has no release tag,
-    such as after a failed publish rolled its tag back.
+    such as after a failed Java publish.
     Raises ChangelogError when the release does not fit.
     """
     patch = version_parts(version)[2]

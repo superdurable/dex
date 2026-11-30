@@ -123,6 +123,7 @@ RELEASE_COMPONENTS: dict[str, tuple[str, ...]] = {
     SKILLS_TARGET: (SKILLS_TARGET,),
 }
 # A release of these components can change the server-zd compatibility file, so prepare rewrites it.
+JAVA_REUSE_TARGET = "java"
 COMPATIBILITY_COMPONENTS = frozenset(("server", "go", "python", "typescript", "java", "rust", "cli", "agents"))
 
 BUMP_LEVELS = ("patch", "minor", "major")
@@ -336,10 +337,7 @@ def run_prepare(options: argparse.Namespace, repository: Path) -> int:
         if options.version is None:
             raise FragmentError(f"{component} needs --version")
         for target in RELEASE_COMPONENTS[component]:
-            is_untagged = not tag_exists(repository, COMPONENT_CHANGELOGS[target].tag(options.version))
-            text, fragments = prepare_component_target(
-                working_tree, target, options.version, options.date, options.allow_empty, is_untagged
-            )
+            text, fragments = prepare_component_target(working_tree, target, options.version, options.date, options.allow_empty)
             files[COMPONENT_CHANGELOGS[target].output] = text
             consumed.extend(fragments)
         print(f"prepared {component} {options.version}")
@@ -377,16 +375,11 @@ def release_readiness_errors(tree: TreeReader, component: str, version: str) -> 
 
 
 def prepare_component_target(
-    tree: TreeReader,
-    target_name: str,
-    version: str,
-    release_date: str,
-    is_empty_allowed: bool,
-    is_untagged_reuse: bool,
+    tree: TreeReader, target_name: str, version: str, release_date: str, is_empty_allowed: bool
 ) -> tuple[str, tuple[str, ...]]:
     """Returns the prepared change log of target_name and the fragment paths it consumes.
 
-    is_untagged_reuse moves an existing untagged release section of version to release_date.
+    A Java version whose section exists but whose tag origin lacks moves to release_date.
     """
     validate_release_date(release_date)
     target = COMPONENT_CHANGELOGS[target_name]
@@ -399,12 +392,30 @@ def prepare_component_target(
         if problems:
             raise FragmentError("; ".join(problems))
     items = [PendingItem(fragment.front_matter["section"], tuple(fragment.body.splitlines())) for fragment in fragments]
+    is_untagged_reuse = is_unpublished_java_section(tree.repository, target_name, changelog, version)
     text = assemble_release(target, changelog, items, version, release_date, is_empty_allowed, is_untagged_reuse)
     return text, tuple(fragment.path for fragment in fragments)
 
 
-def tag_exists(repository: Path, tag: str) -> bool:
-    return run_git(repository, "show-ref", "--verify", "--quiet", f"refs/tags/{tag}", check=False).returncode == 0
+def is_unpublished_java_section(repository: Path, target_name: str, changelog: str, version: str) -> bool:
+    """Returns whether the newest Java section already records version while origin has no tag for it.
+
+    A failed Java publish creates no tag, so the next release reuses its version.
+    Raises FragmentError when origin cannot be queried.
+    """
+    if target_name != JAVA_REUSE_TARGET:
+        return False
+    target = COMPONENT_CHANGELOGS[target_name]
+    release = newest_release(target, changelog)
+    if release is None or release[0] != version:
+        return False
+    tag = target.tag(version)
+    result = run_git(repository, "ls-remote", "--tags", "origin", f"refs/tags/{tag}", check=False)
+    if result.returncode != 0:
+        raise FragmentError(
+            f"cannot tell whether origin has {tag}, which decides whether {version} is reused: {result.stderr.strip()}"
+        )
+    return not result.stdout.strip()
 
 
 def run_verify_release_prep(options: argparse.Namespace, repository: Path) -> int:
@@ -676,10 +687,7 @@ def verify_component_release_prep(
         f"python3 script/release/changelog_fragments.py prepare {component} --version {version} --date {release_date}"
     )
     try:
-        # The gate has no tags; the head's own date makes the reuse refresh a no-op otherwise.
-        expected_text, consumed = prepare_component_target(
-            base, target_name, version, release_date, is_empty_allowed=True, is_untagged_reuse=True
-        )
+        expected_text, consumed = prepare_component_target(base, target_name, version, release_date, is_empty_allowed=True)
     except (FragmentError, ChangelogError) as error:
         return [f"the base cannot be prepared: {error}", reprepare], {target.output}
     errors = consumption_errors(consumed, deleted_paths, target_name)

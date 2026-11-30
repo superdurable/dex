@@ -201,14 +201,13 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("sdk-go/v1.2.3", result.stderr)
 
-    def test_a_rolled_back_java_version_plans_again_from_the_previous_tag(self) -> None:
+    def test_an_unpublished_java_version_plans_again_from_the_previous_tag(self) -> None:
+        # A failed Java publish creates no tag, so its prepared version plans again.
         self.change("sdk-java/build.gradle")
-        self.git("tag", "sdk-java/v1.2.3")
-        failed, _ = self.plan("--java-version", "1.2.3")
-        self.assertNotEqual(failed.returncode, 0)
-        self.assertIn("sdk-java/v1.2.3", failed.stderr)
+        first, _ = self.plan("--java-version", "1.2.3")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.change("sdk-java/build.gradle")
 
-        self.git("tag", "-d", "sdk-java/v1.2.3")
         result, values = self.plan("--java-version", "1.2.3")
 
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -216,19 +215,24 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertEqual(values["java_tag"], "sdk-java/v1.2.3")
         self.assertEqual(values["java_baseline"], "sdk-java/v0.1.0")
 
-    def test_only_a_failed_java_publish_runs_the_rollback(self) -> None:
+    def test_the_java_release_is_created_only_after_maven_central_accepts_it(self) -> None:
         workflow = CHANGED_COMPONENTS_WORKFLOW.read_text(encoding="utf-8")
-        self.assertEqual(
-            workflow_job_if(workflow, "rollback-java"),
-            "${{ always() && needs.plan.outputs.java == 'true' && needs.publish-java.result == 'failure' }}",
-        )
-        rollback = workflow.split("\n  rollback-java:\n", 1)[1].split("\n\n  ", 1)[0]
-        self.assertIn("    needs: [plan, publish-java]\n", rollback)
-        self.assertIn("script/release/rollback_failed_java_release.py", rollback)
-        self.assertEqual(workflow.count("rollback_failed_java_release.py"), 1)
+        create_releases = workflow.split("\n  create-releases:\n", 1)[1].split("\n  snapshot-references:\n", 1)[0]
+        self.assertNotIn("sdk-java/v", create_releases)
+        self.assertNotIn("JAVA_", create_releases)
+        self.assertEqual(workflow_job_if(workflow, "release-java"), "${{ !cancelled() && needs.publish-java.result == 'success' }}")
+        release_java = workflow.split("\n  release-java:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("    needs: [plan, publish-java]\n", release_java)
+        self.assertIn('script/release/component_release_notes.py java "${JAVA_VERSION}"', release_java)
+        self.assertIn('gh release create "${JAVA_TAG}" --target "${GITHUB_SHA}"', release_java)
         complete = workflow.split("\n  complete:\n", 1)[1]
-        self.assertIn("      - rollback-java\n", complete)
-        self.assertIn("JAVA_ROLLBACK_RESULT: ${{ needs.rollback-java.result }}", complete)
+        self.assertIn("      - release-java\n", complete)
+        self.assertIn('"${JAVA_SELECTED}:${JAVA_RELEASE_RESULT}"', complete)
+
+        publish = (CHANGED_COMPONENTS_WORKFLOW.parent / "sdk-java-publish.yml").read_text(encoding="utf-8")
+        check = publish.index("script/release/check_java_publish_version.py")
+        self.assertLess(check, publish.index("./gradlew publishToSonatype"))
+        self.assertIn('--commit "${GITHUB_SHA}"', publish[check:])
 
     def test_agents_change_without_agents_version_is_skipped(self) -> None:
         self.change("agents/python/core/pyproject.toml")

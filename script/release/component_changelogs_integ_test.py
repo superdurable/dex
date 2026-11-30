@@ -89,6 +89,10 @@ class ComponentChangelogsIntegrationTest(unittest.TestCase):
         self.write(AGENTS_PACKAGES_CHANGELOG, AGENTS_PACKAGES)
         self.write("changelog.d/go/.gitkeep", "")
         self.commit("initial")
+        # prepare asks origin whether an existing Java section's version is tagged.
+        self.origin = Path(self.temporary_directory.name) / "origin.git"
+        subprocess.run(("git", "init", "-q", "--bare", str(self.origin)), check=True)
+        self.git("remote", "add", "origin", str(self.origin))
         self.body_file = Path(self.temporary_directory.name) / "body.txt"
         self.set_body("## Summary\n")
 
@@ -174,15 +178,20 @@ class ComponentChangelogsIntegrationTest(unittest.TestCase):
         self.assertEqual(changelog.count("## 1.45 "), 1)
         self.assertTrue(changelog.endswith(GO_RELEASED_1_44))
 
-    def test_prepare_reuses_a_rolled_back_version_and_moves_its_date(self) -> None:
-        self.land("changelog.d/java/fix-000001.md", "---\nsection: Fixed\n---\n- A first fix.\n")
-        self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-11-12")
+    def prepare_a_released_section_and_land_a_fragment(self, component: str, *, is_tagged_on_origin: bool) -> None:
+        """Prepares component 1.45.0 on 2026-11-12, lands one more fragment, and branches for a release-prep."""
+        self.land(f"changelog.d/{component}/fix-000001.md", "---\nsection: Fixed\n---\n- A first fix.\n")
+        self.run_script("prepare", component, "--version", "1.45.0", "--date", "2026-11-12")
         self.commit("release-prep 1.45.0")
-        # The failed publish's rollback deleted this tag.
-        self.git("tag", "sdk-java/v1.45.0")
-        self.git("tag", "-d", "sdk-java/v1.45.0")
-        self.land("changelog.d/java/api-000002.md", "---\nsection: Added\n---\n- **Join.Reset** resets a round.\n")
+        # Only origin's tags count; a stale local tag must not block the reuse.
+        self.git("tag", f"sdk-{component}/v1.45.0")
+        if is_tagged_on_origin:
+            self.git("push", "-q", "origin", f"refs/tags/sdk-{component}/v1.45.0")
+        self.land(f"changelog.d/{component}/api-000002.md", "---\nsection: Added\n---\n- **Join.Reset** resets a round.\n")
         self.git("switch", "-c", "release-prep/reuse-1.45.0")
+
+    def test_prepare_reuses_an_unpublished_java_version_and_moves_its_date(self) -> None:
+        self.prepare_a_released_section_and_land_a_fragment("java", is_tagged_on_origin=False)
         self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-12-01")
         self.commit("release-prep reuse 1.45.0")
 
@@ -205,17 +214,38 @@ class ComponentChangelogsIntegrationTest(unittest.TestCase):
         result = self.check_pr(labels="release-prep")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_prepare_keeps_the_date_of_a_tagged_version(self) -> None:
-        self.land("changelog.d/java/fix-000001.md", "---\nsection: Fixed\n---\n- A first fix.\n")
-        self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-11-12")
-        self.commit("release-prep 1.45.0")
-        self.git("tag", "sdk-java/v1.45.0")
-        self.land("changelog.d/java/api-000002.md", "---\nsection: Added\n---\n- **Join.Reset** resets a round.\n")
+    def test_prepare_and_the_gate_keep_the_date_of_a_tagged_java_version(self) -> None:
+        self.prepare_a_released_section_and_land_a_fragment("java", is_tagged_on_origin=True)
         self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-12-01")
 
         changelog = self.read(JAVA_CHANGELOG)
         self.assertIn("### 1.45.0 (2026-11-12) {#v1-45-0}\n\n**Added**\n\n- **Join.Reset** resets a round.\n", changelog)
         self.assertNotIn("2026-12-01", changelog)
+
+        self.write(JAVA_CHANGELOG, changelog.replace("2026-11-12", "2026-12-01"))
+        self.commit("hand-moved date")
+        result = self.check_pr(labels="release-prep")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{JAVA_CHANGELOG} differs from the prepare output", result.stderr)
+
+    def test_prepare_keeps_the_date_of_an_untagged_section_of_another_component(self) -> None:
+        self.prepare_a_released_section_and_land_a_fragment("go", is_tagged_on_origin=False)
+        self.run_script("prepare", "go", "--version", "1.45.0", "--date", "2026-12-01")
+
+        changelog = self.read(GO_CHANGELOG)
+        self.assertIn("### 1.45.0 (2026-11-12) {#v1-45-0}\n\n**Added**\n\n- **Join.Reset** resets a round.\n", changelog)
+        self.assertNotIn("2026-12-01", changelog)
+
+    def test_prepare_fails_when_origin_cannot_tell_whether_java_is_tagged(self) -> None:
+        self.prepare_a_released_section_and_land_a_fragment("java", is_tagged_on_origin=False)
+        self.git("remote", "set-url", "origin", str(Path(self.temporary_directory.name) / "missing.git"))
+        before = self.read(JAVA_CHANGELOG)
+
+        result = self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-12-01", check=False)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cannot tell whether origin has sdk-java/v1.45.0, which decides whether 1.45.0 is reused", result.stderr)
+        self.assertEqual(self.read(JAVA_CHANGELOG), before)
 
     def test_prepare_preserves_wrapped_and_single_line_patch_bullets(self) -> None:
         self.run_script("prepare", "go", "--version", "1.45.0", "--date", "2026-11-12")

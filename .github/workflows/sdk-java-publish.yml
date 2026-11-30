@@ -129,6 +129,12 @@ jobs:
             exit 1
           fi
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
+      # A rerun of an old release run must not publish over a version prepared again later.
+      - name: Check that this commit may publish the version
+        working-directory: .
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: python3 script/release/check_java_publish_version.py --version "${RELEASE_VERSION}" --commit "${GITHUB_SHA}"
       - name: Clean build directory
         run: ./gradlew clean --no-daemon
       - name: Download native libraries
