@@ -90,6 +90,15 @@ class DexModelStepCapability(AbstractCapability[Any]):
         tool_definition = self.tool_definitions.get(tool_name)
         return tool_definition is not None and tool_definition.tool_kind is not None
 
+    def runs_in_tool_step(self, tool_name: str) -> bool:
+        """Return whether the model Step offers ``tool_name`` as external, for a tool Step."""
+        tool_definition = self.tool_definitions.get(tool_name)
+        return (
+            tool_definition is not None
+            and tool_definition.kind == "function"
+            and tool_name not in self.replay_only_tool_names
+        )
+
     def get_wrapper_toolset(self, toolset: AbstractToolset[Any]) -> AbstractToolset[Any]:
         return ExternalFunctionToolsToolset(
             toolset, self.tool_definitions, self.replay_only_tool_names
