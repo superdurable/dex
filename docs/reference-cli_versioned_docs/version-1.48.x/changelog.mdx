@@ -1,0 +1,622 @@
+---
+id: changelog
+title: Change log
+sidebar_label: Change log
+---
+
+# Change log
+
+This page lists user-visible changes to dexcli, newest first. Each section covers one release.
+
+## 1.48 {#v1-48}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.48.1](#v1-48-1) | 2026-11-29 | 6 added, 4 changed, 5 fixed | [cli-v1.48.1](https://github.com/superdurable/dex/releases/tag/cli-v1.48.1) |
+| [1.48.0](#v1-48-0) | 2026-11-23 | 1 breaking, 4 added, 4 changed | [cli-v1.48.0](https://github.com/superdurable/dex/releases/tag/cli-v1.48.0) |
+
+### 1.48.1 (2026-11-29) {#v1-48-1}
+
+**Added**
+
+- **dexcli visualize** accepts TypeScript definitions built in one expression that chains **writesRequireLock** or **writesRequireAttributeLock** onto a new **Attribute** or **AttributeMap**, or **publishesRequireAttributeLock** onto a new **Channel** or **ChannelMap**, and shows their edges.
+- **dexcli dev** adds flags to test how applications handle lost Worker results and requires server-zd 0.1.38 or later. [Reference](/reference/cli/1.48.x/#start-locally)
+- **dexcli visualize** shows Go Channels defined with **DefineChannelWithOptions** and ChannelMaps defined with **DefineChannelMapWithOptions**, with their wait and publish edges.
+- For Go and Python, **dexcli visualize** warns with **declared_lock_missing** when a Step or RPC writes a declared Attribute or AttributeMap, or publishes to a declared Channel or ChannelMap, without the required registration lock, and **declared_lock_unresolved** when it cannot prove the lock.
+- **dexcli visualize** warns with **lock_requirement_not_declared** when an Attribute without a declared lock requirement may lose an update: an RPC and another handler write it and one writer holds no lock of it, or an RPC reads and writes it without its lock.
+- **dexcli visualize** adds the experimental warning **locked_method_external_call**: a **WaitFor** or **Execute** that holds a lock an RPC also takes may call an external system. See [Locks shared with RPCs](/reference/web/flow-visualization#locks-shared-with-rpcs).
+
+**Changed**
+
+- The **dexcli** help now marks **visualize** as experimental. Its graph and lock warnings come from static analysis and can be incomplete or report false positives. [Reference](/reference/web/flow-visualization).
+- **lock_requirement_not_declared** no longer warns when every writer uses only the recognized forms and either all writers hold one exact common registration lock or no writer reads the Attribute.
+- **dexcli visualize** keeps the warning **locked_method_external_call** for definite external calls under an RPC-shared lock. A method with only uncertain calls gets the new info diagnostic **locked_method_uncertain_call**. [Reference](/reference/web/flow-visualization#locks-shared-with-rpcs)
+- The Flow Definition Graph schema accepts the diagnostic severity **info**. Diagnostics sort as error, warning, then info.
+
+**Fixed**
+
+- **dexcli visualize** draws one SubFlow condition and start edge for range-built Go SubFlow waits. Other spreads previously drew an unknown condition without a diagnostic. They now report **dynamic_wait_condition** as an error if they can hold SubFlow conditions, or as a warning otherwise.
+- **dexcli visualize** reports fewer false **locked_method_external_call** warnings. It follows imports from other project files in Python and TypeScript, and resolves Rust Dex SDK names next to other glob imports. [Reference](/reference/web/flow-visualization#locks-shared-with-rpcs)
+- **dexcli visualize** checks Python Step methods whose locks come from factory-built Attributes or lock constants. A Python lock registration it cannot resolve now gets the warning **registration_lock_unresolved** instead of being skipped silently.
+- **dexcli visualize** draws bound Python SubFlow conditions and lists. Other unpacked lists, keyword unpacking, and lists passed by name report **dynamic_wait_condition**: a warning when every condition is a known non-SubFlow condition, an error otherwise. [Docs](/reference/web/flow-visualization/).
+- **dexcli visualize** accepts a TypeScript **Wait.allOf** or **Wait.anyOf** argument that spreads a map of **SubFlow.run** calls, as in the Parallel SubFlows example, and draws one SubFlow condition for it, as for Python, instead of reporting **dynamic_wait_condition**.
+
+### 1.48.0 (2026-11-23) {#v1-48-0}
+
+**Breaking**
+
+- **dexcli visualize** generates only Flow Definition Graph 2.0. Remove **--schema-version 1.0** from scripts to avoid a usage error. Add one **dex:group** and one **dex:explanation** per Step. In Go, define **GetDexSummary** and **GetDexDisplay** and register both in **GetRPCs**. Missing metadata produces blocking diagnostics. With **--json**, the command still writes partial JSON and exits with status 1.
+
+**Added**
+
+- Use **dexcli visualize --flow** to select a Flow by its registered type when a source file defines multiple Flows.
+- Generate **Indexed Attributes**, **Summary** and **Display** fields, and **Start** input schemas when visualizing Python and TypeScript Flows.
+- Add Java support to **dexcli visualize**, including Flow Definition Graph 2.0 metadata. Requires JDK 17 or newer.
+- Add Rust source support to **dexcli visualize**, including Flow selection, indexed Attributes, Summary and Display RPCs, and Start input schemas.
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **Dex Web** 1.45.19. See the [Dex Web change log](https://docs.superdurable.io/reference/web/changelog/#v1-45).
+- Python and TypeScript indexed Attributes require **dex:indexed-attribute** and report **v2_indexed_attribute** when it is missing.
+- Python and TypeScript view RPCs report **rpc_lock_unresolved** for unreadable locks, **v2_view_rpc_output** for unreadable output keys, **v2_rpc_signature** for input parameters, and **v2_view_rpc_side_effect** for writes.
+- Python and TypeScript sources report the **start_input_unresolved** warning when the Start input type cannot be resolved in the file.
+
+## 1.47 {#v1-47}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.47.22](#v1-47-22) | 2026-11-21 | 1 changed | [cli-v1.47.22](https://github.com/superdurable/dex/releases/tag/cli-v1.47.22) |
+| [1.47.21](#v1-47-21) | 2026-11-20 | 1 changed | [cli-v1.47.21](https://github.com/superdurable/dex/releases/tag/cli-v1.47.21) |
+| [1.47.20](#v1-47-20) | 2026-11-20 | 1 changed, 1 fixed | [cli-v1.47.20](https://github.com/superdurable/dex/releases/tag/cli-v1.47.20) |
+| [1.47.19](#v1-47-19) | 2026-11-20 | no user-visible changes | [cli-v1.47.19](https://github.com/superdurable/dex/releases/tag/cli-v1.47.19) |
+| [1.47.18](#v1-47-18) | 2026-11-20 | 5 added | [cli-v1.47.18](https://github.com/superdurable/dex/releases/tag/cli-v1.47.18) |
+| [1.47.17](#v1-47-17) | 2026-11-19 | 2 changed | [cli-v1.47.17](https://github.com/superdurable/dex/releases/tag/cli-v1.47.17) |
+| [1.47.16](#v1-47-16) | 2026-11-19 | 1 fixed | [cli-v1.47.16](https://github.com/superdurable/dex/releases/tag/cli-v1.47.16) |
+| [1.47.15](#v1-47-15) | 2026-11-18 | 1 changed | [cli-v1.47.15](https://github.com/superdurable/dex/releases/tag/cli-v1.47.15) |
+| [1.47.14](#v1-47-14) | 2026-11-18 | 1 changed | [cli-v1.47.14](https://github.com/superdurable/dex/releases/tag/cli-v1.47.14) |
+| [1.47.13](#v1-47-13) | 2026-11-18 | 1 changed | [cli-v1.47.13](https://github.com/superdurable/dex/releases/tag/cli-v1.47.13) |
+| [1.47.12](#v1-47-12) | 2026-11-17 | 1 changed | [cli-v1.47.12](https://github.com/superdurable/dex/releases/tag/cli-v1.47.12) |
+| [1.47.11](#v1-47-11) | 2026-11-17 | 1 fixed | [cli-v1.47.11](https://github.com/superdurable/dex/releases/tag/cli-v1.47.11) |
+| [1.47.10](#v1-47-10) | 2026-11-16 | 1 added, 1 changed | [cli-v1.47.10](https://github.com/superdurable/dex/releases/tag/cli-v1.47.10) |
+| [1.47.9](#v1-47-9) | 2026-11-16 | 1 added, 1 changed | [cli-v1.47.9](https://github.com/superdurable/dex/releases/tag/cli-v1.47.9) |
+| [1.47.8](#v1-47-8) | 2026-11-15 | 4 added, 3 changed, 2 fixed | [cli-v1.47.8](https://github.com/superdurable/dex/releases/tag/cli-v1.47.8) |
+| [1.47.7](#v1-47-7) | 2026-11-14 | 1 added | [cli-v1.47.7](https://github.com/superdurable/dex/releases/tag/cli-v1.47.7) |
+| [1.47.6](#v1-47-6) | 2026-11-14 | 1 changed | [cli-v1.47.6](https://github.com/superdurable/dex/releases/tag/cli-v1.47.6) |
+| [1.47.5](#v1-47-5) | 2026-11-14 | 1 changed | [cli-v1.47.5](https://github.com/superdurable/dex/releases/tag/cli-v1.47.5) |
+| [1.47.4](#v1-47-4) | 2026-11-14 | 1 changed | [cli-v1.47.4](https://github.com/superdurable/dex/releases/tag/cli-v1.47.4) |
+| [1.47.3](#v1-47-3) | 2026-11-13 | 1 added | [cli-v1.47.3](https://github.com/superdurable/dex/releases/tag/cli-v1.47.3) |
+| [1.47.2](#v1-47-2) | 2026-11-13 | 2 added, 1 changed | [cli-v1.47.2](https://github.com/superdurable/dex/releases/tag/cli-v1.47.2) |
+| [1.47.1](#v1-47-1) | 2026-11-12 | 1 added | [cli-v1.47.1](https://github.com/superdurable/dex/releases/tag/cli-v1.47.1) |
+| [1.47.0](#v1-47-0) | 2026-11-12 | 1 added | [cli-v1.47.0](https://github.com/superdurable/dex/releases/tag/cli-v1.47.0) |
+
+### 1.47.22 (2026-11-21) {#v1-47-22}
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **Dex Web** 1.45.18, where time travel skips write reapply by default and the time travel and Clone fork dialogs show their less common choices under **Advanced**. See the [Dex Web change log](https://docs.superdurable.io/reference/web/changelog/#v1-45).
+
+### 1.47.21 (2026-11-20) {#v1-47-21}
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **Dex Web** 1.45.17, where a custom codec server takes a bearer token and **Send cookies** is off by default.
+
+### 1.47.20 (2026-11-20) {#v1-47-20}
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **dex-server-zd** 0.1.37, where **SetAttributes**, **DeleteChannelMessage**, and **InvokeRPC** compare only the request ID, so retried encrypted requests get the first reply.
+
+**Fixed**
+
+- **dexcli visualize** accepts TypeScript Attributes and AttributeMaps declared with **.plaintext()**, as it accepts **.syncToAttributeStore()** and **.hardDeleteOnNull()**. Before, a Step or RPC that read or wrote such an Attribute failed with **dynamic_resource_access**.
+
+### 1.47.19 (2026-11-20) {#v1-47-19}
+
+No user-visible changes.
+
+### 1.47.18 (2026-11-20) {#v1-47-18}
+
+**Added**
+
+- **dexcli codec-server -key-file key.json** adds **POST /encode** and **POST /decode** for local dev only. It binds 127.0.0.1, requires localhost **Host** and a random bearer token per start, and limits CORS to set Dex Web origins. [Codec](/reference/server/payload-encryption#dexcli-codec-server).
+- **dexcli codec-server keygen -o key.json** writes a payload key file with one random 32-byte key and mode 0600. It refuses to replace an existing file unless you pass **-force**.
+- **dexcli dev -codec-key-file key.json** starts that codec server next to Dex Web and hands its endpoint and token to Dex Web and to **dexcli flow** commands against the same local server. dexcli never generates a key.
+- [**dexcli flow**](/reference/server/payload-encryption#dexcli-flow) decrypts **dex-encoded:** errors, encrypts **flow start** input, **flow stop --result** output and reasons via **--codec-key-file**/**--codec-endpoint** (**--codec-token-file**/**DEX_CODEC_TOKEN**). New Attributes are plaintext.
+- Without a codec, a Stop, Time Travel, or clone-fork reason that starts with **dex-encoded:** is sent with one leading space, so readers never try to decrypt it.
+
+### 1.47.17 (2026-11-19) {#v1-47-17}
+
+**Changed**
+
+- **dexcli dev shows only server warnings and errors** from server logs by default. Non-log lines still show. Use --server-log-level info for info logs. The ready output names the log path. See [Server logs](https://docs.superdurable.io/reference/cli/#server-logs).
+- **The update reminder is three lines** and flags breaking changes, while dexcli release-notes prints notes on demand. Both send GITHUB_TOKEN or GH_TOKEN to GitHub when set. See [Update reminder and release notes](https://docs.superdurable.io/reference/cli/#release-notes).
+
+### 1.47.16 (2026-11-19) {#v1-47-16}
+
+**Fixed**
+
+- **dexcli visualize** lists the enum values of a Start input type in the same order on every run when the type's constants are declared across several files. They are ordered by file name, then by source position.
+
+### 1.47.15 (2026-11-18) {#v1-47-15}
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **dex-server-zd** 0.1.36, which adds the **commit.batchWriteDeadline** server setting.
+
+### 1.47.14 (2026-11-18) {#v1-47-14}
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **dex-server-zd** 0.1.35 and serve Dex Web 1.45.15. The bundled server keeps the **dexcli dev** node lease through slower renewal writes on a busy machine.
+
+### 1.47.13 (2026-11-18) {#v1-47-13}
+
+**Changed**
+
+- **dexcli web** and **dexcli dev** serve Dex Web 1.45.14.
+
+### 1.47.12 (2026-11-17) {#v1-47-12}
+
+**Changed**
+
+- **dexcli web** and **dexcli dev** serve Dex Web 1.45.13.
+
+### 1.47.11 (2026-11-17) {#v1-47-11}
+
+**Fixed**
+
+- **dexcli version check** uses the embedded Go SDK's range and reports **clientProtocol** and **negotiatedProtocol**. With no overlap, **reason** says what to upgrade. **dexcli web** warns using the same check. [Reference](/reference/cli/1.48.x/#check-protocol-compatibility).
+
+### 1.47.10 (2026-11-16) {#v1-47-10}
+
+**Added**
+
+- **dexcli version check** also reports **serverEngine**, and **dexcli dev**
+  prints the **Server version** line with the version and protocol range of
+  server-zd once it is ready. See
+  [Check protocol compatibility](/reference/cli/1.48.x/#check-protocol-compatibility).
+
+**Changed**
+
+- **dexcli dev** opens Dex Web by default only when stdout is a terminal and **CI** is empty or unset. Set **--open=true** to always open it or **--open=false** to keep it closed. [Reference](/reference/cli/1.48.x/#start-locally).
+
+### 1.47.9 (2026-11-16) {#v1-47-9}
+
+**Added**
+
+- **dexcli flow stop** accepts **--type graceful-complete** and **--type force-complete**, which close the Flow as completed, and **--result JSON|@FILE|-**, which adds one Flow result with those two types. They need server-zd 0.1.34 or later.
+
+**Changed**
+
+- Archives update **dex-server-zd** from 0.1.33 to 0.1.34 (Server protocol 7), so **dexcli dev** supports graceful completion waits and graceful or force completion in **StopFlow**. [Reference](/reference/server/step-and-flow-close#graceful-completion-condition).
+
+### 1.47.8 (2026-11-15) {#v1-47-8}
+
+**Added**
+
+- **dexcli flow clone-fork SOURCE_FLOW_ID --flow-id NEW_FLOW_ID** calls **CloneForkFlow** to start a new Flow from a point in another run. **--type** selects the point and defaults to **current**. [Reference](/reference/cli/1.48.x/#time-travel-and-clone-fork).
+- **dexcli flow time-travel** accepts **--type event-id** with the history event ID as **--target**, **--run-attempt** to search an earlier run attempt, and **--sub-flow-reset-policy** to decide what happens to restored SubFlow waits. Its output adds **runAttempt**.
+- **dexcli api** lists the **CloneForkFlow** call of the FlowService and, as for other writes, calls it only with **--yes**.
+- Flow analysis accepts the **agent.repeatOnUnknown** and **agent.maxSends** fields of a Connector package's **dex-connector.json**, and the published manifest schema declares them.
+
+**Changed**
+
+- **dexcli agents-tui** attaches pasted paths or dropped images immediately, removes **Attach NAME?**, and accepts multiple paths. A failed path stays as text, and pasting into a focused panel moves the paste to the input. [Reference](/reference/agents/cli#images).
+- **dexcli agents-tui**: the notice for an image over the size limit gives both sizes in exact bytes, such as "an image may have at most 3,750,000", instead of a rounded "3.6 MB".
+- The release archives bundle **dex-server-zd** 0.1.33 instead of 0.1.30, so **dexcli dev** serves **CloneForkFlow**, Time Travel to an event ID, and the SubFlow reset policy (Server protocol version 6). [Reference](/reference/server/runtime-client#clone-fork).
+
+**Fixed**
+
+- **dexcli agents-tui** waits for pasted images to attach before sending on Enter. If one fails, the draft stays unsent with a notice, and pressing Enter again sends it without that image. [Reference](/reference/agents/cli#images).
+- **dexcli agents-tui**: live output turns off only when the Dex server's Stream Store is disabled. Before, any failed precondition on reading the session's events turned it off for the rest of the chat; now such a failure is retried.
+
+### 1.47.7 (2026-11-14) {#v1-47-7}
+
+**Added**
+
+- **dexcli connectors mcp** serves authorized local Connector tools on its own loopback **/mcp** proxy and prints its URL as JSON. It reuses the **dexcli dev** MCP server for the same **connections.json**. [Reference](/reference/cli/1.48.x/#connectors-mcp-command).
+
+### 1.47.6 (2026-11-14) {#v1-47-6}
+
+**Changed**
+
+- The Dex Web of **dexcli dev** and **dexcli web** is Dex Web 1.45.5. Events switches between Timeline, Graph and Design, the run tabs always show, the State tab edits the run's configuration, and Work Queue and Connectors are redesigned. [Change log](/reference/web/changelog#v1-45).
+
+### 1.47.5 (2026-11-14) {#v1-47-5}
+
+**Changed**
+
+- The release archives bundle **dex-server-zd** 0.1.30 instead of 0.1.26, so **dexcli dev** serves named task queues (Server protocol version 5). A Flow can name a task queue when it starts, and only Workers of that task queue run it. [Reference](/reference/server/workers).
+
+### 1.47.4 (2026-11-14) {#v1-47-4}
+
+**Changed**
+
+- The Dex Web of **dexcli dev** and **dexcli web** is Dex Web 1.45.4. A left rail holds its sections, every page has one bar, and the run tabs are Events, State and Streams. [Change log](/reference/web/changelog#v1-45).
+
+### 1.47.3 (2026-11-13) {#v1-47-3}
+
+**Added**
+
+- [**dexcli visualize**](/reference/web/flow-visualization#supported-source-profile) graphs TS **waitFor**, **Wait**, **handleTimeout**, **RPCResult** and resources. Several Flows per file or RPC/timeout Stream writes block analysis. Diagnostics replace **typescript_wait_for_unsupported**.
+
+### 1.47.2 (2026-11-13) {#v1-47-2}
+
+**Added**
+
+- With **launcher_session_switch**, **dexcli agents-tui** hands **/sessions** and **/new** to the launcher, which opens the chosen session once no other terminal has it open. **--describe** lists the capability. Without it, the UI switches in place.
+- **--typescript-compiler** or **DEX_TYPESCRIPT_COMPILER** pins trusted **typescript** and strips **NODE_**. Empty values fail. When unset, project compiler code can run. Set it for untrusted code and keep source off **PATH**. [Reference](/reference/web/flow-visualization#typescript-compiler).
+
+**Changed**
+
+- **dexcli visualize** names the source project and **node_modules** on **NODE_PATH** when it cannot find a compiler. Use **--typescript-compiler** for a separate pinned **typescript** package. See [Trusted TypeScript compiler](/reference/web/flow-visualization#typescript-compiler).
+
+### 1.47.1 (2026-11-12) {#v1-47-1}
+
+**Added**
+
+- **dexcli agents-tui** shows a user message that carries a sender name, such as one sent from Dex Web with **Your name**, as **› Alice: text**, live, on resume, and in **/history**. Messages from another client without a name keep the **(another client)** label.
+
+### 1.47.0 (2026-11-12) {#v1-47-0}
+
+**Added**
+
+- **dexcli agents-tui** lists **/model** and **/effort** choices with dex-agents 0.6.2. **/model ID** takes any ID. **/effort LEVEL** validates effort and **default** resets it. Both apply next turn. Older commands list one model and lack effort. [Ref](/reference/agents/cli#model-and-effort).
+
+## 1.46 {#v1-46}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.46.1](#v1-46-1) | 2026-11-12 | 2 changed, 1 fixed | [cli-v1.46.1](https://github.com/superdurable/dex/releases/tag/cli-v1.46.1) |
+| [1.46.0](#v1-46-0) | 2026-11-12 | 10 added, 9 changed, 7 fixed | [cli-v1.46.0](https://github.com/superdurable/dex/releases/tag/cli-v1.46.0) |
+
+### 1.46.1 (2026-11-12) {#v1-46-1}
+
+**Changed**
+
+- In **dexcli agents-tui**, **Up** and **Down** scroll messages when input is empty. **Ctrl-P** and **Ctrl-N** recall messages, and **Ctrl-T** opens the plan's steps. [Reference](/reference/agents/cli#terminal-ui).
+- **dexcli agents-tui** underlines Dex Web links in the welcome area and notices so terminals with hyperlink support can open them. The welcome logo adapts its green to the background and uses the terminal text color for its bar. [Reference](/reference/agents/cli#terminal-ui).
+
+**Fixed**
+
+- The **dexcli agents-tui** chat no longer captures the mouse, so a plain drag
+  selects text and the terminal's copy works.
+
+### 1.46.0 (2026-11-12) {#v1-46-0}
+
+**Added**
+
+- **dexcli agents-tui** shows approved plan starts as "Running plan revision N" notices and hides model-only notes after failed, steered, or canceled turns. It uses **AgentMessage.origin** from dex-agents 0.6.0.
+- **dexcli agents-tui** pages full tool output with **Ctrl-O** or **/tools** and earlier stored messages with **/history**. Scroll with **j**/**k** or page keys, search with **/**, and close with **q**. [Reference](/reference/agents/cli#terminal-ui).
+- Replies render tables, strikethrough, and task lists. Tool rows count the
+  images a tool returned.
+- The approval popup shows what a call acts on, what it does, and the diff
+  of a file write, when the tool's source describes them; otherwise it shows
+  the concrete arguments.
+- Pasting the path of an image file, as a terminal does for a dropped file,
+  asks whether to attach it. **Tab** completes the path after **/image** and
+  keeps its quotes or backslash escapes; **/image** reads them the same way.
+- The welcome area shows the Dex logo when the terminal is large enough.
+- **/run** shows as unavailable in the command list, with the reason, until
+  the session waits for approval of a draft plan.
+- **dexcli agents-tui** adds **sessions** and **connectors** in contract 1. Paged sessions show title, last activity and turns, or ID, status and start time. **/** filters and searches Dex titles, Enter resumes running sessions, and in **connectors** **r** refreshes and **a** opens the Web page.
+- **/sessions** opens a list and switches the chat to the chosen session with its history. **/sessions** and **/new** ask before dropping images and wait for pending requests. The chat warns when it discards messages or commands meant for the previous session.
+- The hidden **dexcli agents-tui** command adds terminal UI contract 1 with **--channel-fd** and **--describe** for capability discovery. **chat** reads the session snapshot and live events directly and delegates local commands like **/image** and **/new** to the launcher.
+
+**Changed**
+
+- **dexcli agents-tui**: the exit summary now says the session keeps running
+  and how to resume it, in the same words as the plain chat of the agents
+  commands, instead of "stays in Dex".
+- In the **dexcli agents-tui** chat, an idle **Ctrl-C** asks for a second
+  press within two seconds before it exits. A first press still clears a
+  draft. **Esc** on an empty input cancels the running turn, as **Ctrl-C**
+  does; the status line names it.
+- An approval or question that waited before the chat loaded the session
+  stays in the pending bar until **Tab** opens it. One that arrives while the
+  user types opens once the input stays empty for a second.
+- In the pending bar, **Up** and **Down** pick the queued message that **s**
+  and **x** act on. Any other letter returns to the input and is typed there.
+- Typing in a question's choice list starts a free-text answer, when the
+  question allows one.
+- **write_todos** rows list the plan's steps as a checklist, and **Ctrl-P**
+  shows the whole plan. **ask_user** rows show no raw result, and a waiting
+  question is called a question.
+- **/model** without an ID shows the current model and leaves **/model** in
+  the input to type one; an ID with spaces is refused.
+- The status line says "writing reply" while text streams. A stopped Worker
+  dims the input. The welcome area keeps the session the chat started with,
+  and the exit line names it after a switch.
+- Paths under the home directory show as **~**. **/web** with the browser
+  switched off shows the link as information.
+
+**Fixed**
+
+- The **dexcli agents-tui** chat shows the first reply after **/new** or
+  **/sessions**, and counts the new session's turns and usage from zero.
+- A reply that follows a tool call prints below its tool row, whole, even
+  when the session reports the finished row after the reply's text.
+- A finished reply keeps single line breaks, as it showed while streaming,
+  so it no longer jumps when the turn ends.
+- A resumed chat no longer labels the user's own queued messages as from
+  another client, and marks the cancelled turns of its history.
+- A cancelled turn says that the reply is incomplete only when part of it
+  was shown.
+- When the Dex server becomes unreachable, the chat says so once, instead
+  of reporting that the session has not loaded.
+- A suspend (SIGTSTP) stops the chat once, and **fg** brings it back. Before,
+  the stop could come back as a second suspend, and keys typed then were
+  lost. Without a job-control shell, as in a command started in its own
+  session, the chat keeps running instead of stopping.
+
+## 1.45 {#v1-45}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.45.0](#v1-45-0) | 2026-11-11 | 2 added, 1 changed, 1 fixed | [cli-v1.45.0](https://github.com/superdurable/dex/releases/tag/cli-v1.45.0) |
+
+### 1.45.0 (2026-11-11) {#v1-45-0}
+
+**Added**
+
+- **dexcli flow-definition upload** stores Flow Definition Graph 2.0 JSON from files or directories. **--force** replaces newer stored definitions, and **dexcli flow-definition list** shows Flow types with stored definitions. [Reference](/reference/cli/1.48.x/#flow-definition).
+- **dexcli visualize** adds a UTC **generatedAt** timestamp to Version 2.0 graphs. Set **SOURCE_DATE_EPOCH** for reproducible output and upgrade to Dex Web 1.45 or later to open the graphs. [Reference](/reference/web/flow-visualization#generated-at).
+
+**Changed**
+
+- **dexcli dev** bundles server-zd 0.1.26, which stores uploaded Flow Definition Graphs. [Reference](/reference/server/changelog#v0-1-26).
+
+**Fixed**
+
+- **dexcli visualize** writes an empty array, never **null**, for every list in the Flow Definition Graph. A WaitFor that only fails used to get **"conditions": null**. [Reference](/reference/web/flow-visualization#json-contract).
+
+## 1.44 {#v1-44}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.44.0](#v1-44-0) | 2026-11-10 | 1 added | [cli-v1.44.0](https://github.com/superdurable/dex/releases/tag/cli-v1.44.0) |
+
+### 1.44.0 (2026-11-10) {#v1-44-0}
+
+**Added**
+
+- **dexcli visualize** graphs Go, Python, and TypeScript Joins as ChannelMaps, with **Fork** transitions to branch and join Steps and ×N for loop-built branches. Go and Python also show wait, publish, and read edges. [Reference](/reference/web/flow-visualization).
+
+## 1.43 {#v1-43}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.43.0](#v1-43-0) | 2026-11-10 | 4 breaking, 2 added, 1 changed | [cli-v1.43.0](https://github.com/superdurable/dex/releases/tag/cli-v1.43.0) |
+
+### 1.43.0 (2026-11-10) {#v1-43-0}
+
+**Breaking**
+
+- Removed **dexcli flow trigger-continue-as-new** and the **--follow-runs** flag from **dexcli flow watch**. **dexcli flow watch** stops when the watched run closes. [Reference](/reference/cli/1.48.x/#friendly-flow-operations).
+- **dexcli flow start --config** and **dexcli flow update-config --config** ignore **continueAsNewThreshold** and **continueAsNewPageSizeInBytes** and no longer send them. Remove those JSON properties. [Reference](/reference/cli/1.48.x/#friendly-flow-operations).
+- **dexcli api** response JSON uses **flowRunId** instead of **flowExecutionId**. **dexcli api call** rejects a request that still names a removed field, such as **includeContinuedAsNew** or **continueAsNewThreshold** in a **FlowConfig**. [Reference](/reference/cli/1.48.x/#complete-public-api-access).
+- History output from **dexcli flow history**, **dexcli flow inspect**, **dexcli flow watch**, and **dexcli api** no longer contains **continuedStart** or **continuedToRunId**. Flow status is never **FLOW_STATUS_CONTINUED_AS_NEW**. [Reference](/reference/cli/1.48.x/#complete-public-api-access).
+
+**Added**
+
+- The Dex Web of **dexcli dev** and **dexcli web** can start a Dex Agents session, send it messages, and edit its settings from the **Agent session** tab. [Reference](/reference/web/dex-web#agent-new-session).
+- **dexcli dev** serves Connectors MCP at **/mcp** on the Dex Web port. It verifies downloads and restarts a stopped server. Flags: **--connectors-mcp**, **--connectors-mcp-version**, **--connectors-mcp-binary**, **--connectors-mcp-connection**. [Reference](/reference/cli/1.48.x/#connectors-mcp).
+
+**Changed**
+
+- The Dex Web of **dexcli web** answers its **/api/v2/connector-** routes with HTTP 404 **CONNECTOR_SETUP_UNAVAILABLE**, because it has no local Connector setup. **dexcli web** and **dexcli dev** still serve Dex Web at the root of their port. [Reference](/reference/web/embed-dex-web#limits).
+
+## 1.42 {#v1-42}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.42.0](#v1-42-0) | 2026-11-10 | 2 added, 1 changed | [cli-v1.42.0](https://github.com/superdurable/dex/releases/tag/cli-v1.42.0) |
+
+### 1.42.0 (2026-11-10) {#v1-42-0}
+
+**Added**
+
+- **dexcli dev** serves a Dex Web **Connectors** page that can add a named connection that no loaded Flow uses, such as the Slack connection an agent tool opens, without **--flow-rendering-dir**. [Reference](/reference/web/local-connector-setup#add-a-connection).
+- **dexcli dev** and **dexcli web** accept **--allowed-hosts**, a comma-separated list of host names that Dex Web **/api** requests may use. [Reference](/reference/web/dex-web#allowed-hosts).
+
+**Changed**
+
+- **dexcli dev** returns HTTP 403 **HOST_NOT_ALLOWED** for **/api** requests with DNS **Host** names outside loopback or **--allowed-hosts**, blocking DNS rebinding. Add your tunnel or hosted development name with **--allowed-hosts**. [Reference](/reference/web/dex-web#allowed-hosts).
+
+## 1.41 {#v1-41}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.41.1](#v1-41-1) | 2026-11-10 | no user-visible changes | [cli-v1.41.1](https://github.com/superdurable/dex/releases/tag/cli-v1.41.1) |
+| [1.41.0](#v1-41-0) | 2026-11-09 | 1 breaking, 1 added, 5 changed | [cli-v1.41.0](https://github.com/superdurable/dex/releases/tag/cli-v1.41.0) |
+
+### 1.41.1 (2026-11-10) {#v1-41-1}
+
+No user-visible changes.
+
+### 1.41.0 (2026-11-09) {#v1-41-0}
+
+**Breaking**
+
+- **dexcli web** and **dexcli dev** serve a Dex Web with one UI. The **v2** pages are removed, and every **/v2** URL redirects to its **/v1** equivalent. [Reference](/reference/web/dex-web#v1-pages).
+
+**Added**
+
+- **dexcli web** and **dexcli dev** serve the Dex Web **Design** tab and the **Experimental** menu with **Designs**, **Work Queue**, and **Connectors**. [Reference](/reference/web/dex-web#run-tabs).
+
+**Changed**
+
+- Since 1.41.1: **dexcli web** and **dexcli dev** open a run on the **Timeline** tab by default. [Reference](/reference/web/dex-web#run-tabs).
+- Since 1.41.1: **dexcli web** and **dexcli dev** serve a Timeline overview where clicking a bar selects its event. [Reference](/reference/web/dex-web#v1-pages).
+- Since 1.41.1: **dexcli web** and **dexcli dev** serve an **Agent session** tab that shows queued and skipped connector writes. [Reference](/reference/web/dex-web#agent-session-view).
+- **dexcli visualize** opens the **Designs** page, which was called **Flow Rendering**. [Reference](/reference/web/flow-visualization).
+- **dexcli web** and **dexcli dev** serve the Timeline overview histogram. [Reference](/reference/web/dex-web#v1-pages).
+
+## 1.40 {#v1-40}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.40.2](#v1-40-2) | 2026-11-09 | no user-visible changes | [cli-v1.40.2](https://github.com/superdurable/dex/releases/tag/cli-v1.40.2) |
+| [1.40.1](#v1-40-1) | 2026-11-09 | no user-visible changes | [cli-v1.40.1](https://github.com/superdurable/dex/releases/tag/cli-v1.40.1) |
+| [1.40.0](#v1-40-0) | 2026-11-09 | 3 breaking, 3 added, 2 changed | [cli-v1.40.0](https://github.com/superdurable/dex/releases/tag/cli-v1.40.0) |
+
+### 1.40.2 (2026-11-09) {#v1-40-2}
+
+No user-visible changes.
+
+### 1.40.1 (2026-11-09) {#v1-40-1}
+
+No user-visible changes.
+
+### 1.40.0 (2026-11-09) {#v1-40-0}
+
+**Breaking**
+
+- **dexcli dev** bundles server-zd 0.1.23. Its breaking changes apply to every **dexcli dev** data directory. Each run now chooses at start whether it offloads history, and the **history.offloadEnabled**, **history.deleteExpiredObjects**, and **history.maxRetainedSupersededBytes** keys are removed. A **history.offloadEnabled** value of false in a **--zd-config** file now fails startup. [Reference](/reference/server/changelog#v0-1-23).
+- The default **history.windowEvents** for **dexcli dev** is 5,000 events, where it was 10,000. Runs keep the window they recorded at start.
+- Do not run an earlier dexcli on a data directory after 1.40 has used it.
+
+**Added**
+
+- **dexcli flow start --config** accepts **offloadHistory**. [Reference](/reference/server/configuration#history-offload).
+- The Connector manifest schema accepts **agent.branches**, so **dexcli visualize** reads it without a diagnostic. [Reference](/reference/web/flow-visualization#connector-package-manifests).
+- **dexcli web** and **dexcli dev** serve the Dex Web v1 Flows and Run pages redesign, including a horizontal Timeline and editing of a run's history window. [Reference](/reference/web/dex-web#v1-pages).
+
+**Changed**
+
+- **FlowConfig.delete_expired_history_objects** is deprecated. **dexcli** no longer sends it.
+- **dexcli dev** bundles server-zd 0.1.25 since 1.40.2. [Reference](/reference/server/changelog#v0-1-25).
+
+## 1.39 {#v1-39}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.39.1](#v1-39-1) | 2026-11-09 | no user-visible changes | [cli-v1.39.1](https://github.com/superdurable/dex/releases/tag/cli-v1.39.1) |
+| [1.39.0](#v1-39-0) | 2026-11-09 | 4 added, 3 changed | [cli-v1.39.0](https://github.com/superdurable/dex/releases/tag/cli-v1.39.0) |
+
+### 1.39.1 (2026-11-09) {#v1-39-1}
+
+No user-visible changes.
+
+### 1.39.0 (2026-11-09) {#v1-39-0}
+
+**Added**
+
+- **dexcli visualize** reads Actions declared by Python and TypeScript applications, and emits their RPC lock edges. This arrived in 1.39.1. [Reference](/reference/web/flow-visualization#actions-in-python-and-typescript).
+- **dexcli visualize** provides a Flow Definition Graph for Dex Agents session Flows.
+- Dex Web sends the declared RPC locks when a person runs an Action. [Reference](/reference/web/dex-web#actions).
+- Dex Web adds a Session tab for Dex Agents sessions and an agent inbox in the Work Queue. [Reference](/reference/web/dex-web#agent-session-view).
+
+**Changed**
+
+- **dexcli** sends LoadBlobs requests in batches of at most 1,000 entries.
+- **dexcli dev** bundles server-zd 0.1.22 since 1.39.1. This turns history offload on by default for **dexcli dev**. [Reference](/reference/server/changelog#v0-1-22).
+- **dexcli flow start --config** accepts **deleteExpiredHistoryObjects**.
+
+## 1.38 {#v1-38}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.38.0](#v1-38-0) | 2026-11-07 | 2 added, 1 changed | [cli-v1.38.0](https://github.com/superdurable/dex/releases/tag/cli-v1.38.0) |
+
+### 1.38.0 (2026-11-07) {#v1-38-0}
+
+**Added**
+
+- Dex Web v2 searches by active Step type and across Flow types, returns the output of an Action RPC, and accepts an Action without a condition. [Reference](/reference/web/dex-web#search-several-flow-types).
+- **dexcli flow start --config** accepts **historyWindowEvents**, which sets how many history events a run keeps. [Reference](/reference/server/configuration#history-window).
+
+**Changed**
+
+- **dexcli** splits a LoadBlobs request when the server rejects its response size.
+
+## 1.37 {#v1-37}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.37.0](#v1-37-0) | 2026-11-06 | 1 breaking, 1 added, 1 fixed | [cli-v1.37.0](https://github.com/superdurable/dex/releases/tag/cli-v1.37.0) |
+
+Reference: [1.37.x](/reference/cli/1.37.x/).
+
+### 1.37.0 (2026-11-06) {#v1-37-0}
+
+**Breaking**
+
+- **dexcli dev** bundles server-zd 0.1.20 and creates 32-partition state directories. To retain an older 1024-partition directory, pass **--zd-config** with **cluster.partitionCount** set to 1024. [Reference](/reference/cli/1.48.x/#start-locally).
+
+**Added**
+
+- **dexcli web** serves Dex Web against an existing **--server** using the CLI’s TLS and credential settings. It binds loopback by default and accepts **--flow-rendering-dir**. [Reference](/reference/cli/1.48.x/#web).
+
+**Fixed**
+
+- Stopping embedded Dex Web no longer waits for an open Flow history long poll to finish. [Reference](/reference/cli/1.48.x/#web).
+
+## 1.36 {#v1-36}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.36.0](#v1-36-0) | 2026-11-06 | 1 breaking | [cli-v1.36.0](https://github.com/superdurable/dex/releases/tag/cli-v1.36.0) |
+
+Reference: [1.36.x](/reference/cli/1.48.x/).
+
+### 1.36.0 (2026-11-06) {#v1-36-0}
+
+**Breaking**
+
+- **dexcli dev** bundles server-zd 0.1.19, which caps node Stream data at 1 GiB and each requested Stream capacity at 64 MiB by default. Set **streamStore.maxTotalBytes** and **streamStore.maxStreamCapacityBytes** through **--zd-config** for larger buffers. [Reference](/reference/cli/1.48.x/#start-locally).
+
+## 1.35 {#v1-35}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.35.0](#v1-35-0) | 2026-11-06 | 2 breaking, 1 added, 2 changed | [cli-v1.35.0](https://github.com/superdurable/dex/releases/tag/cli-v1.35.0) |
+
+Reference: [1.35.x](/reference/cli/1.48.x/).
+
+### 1.35.0 (2026-11-06) {#v1-35-0}
+
+**Breaking**
+
+- **dexcli dev** bundles server-zd 0.1.18 and defaults to strict durability, with slower writes that survive host crashes. Pass **--durability process-crash-safe** for the previous behavior. [Reference](/reference/cli/1.48.x/#start-locally).
+- **dexcli dev** refuses data directories left unclean by server-zd releases before 0.1.4. Delete such a directory to start empty. [Reference](/reference/cli/1.48.x/#start-locally).
+
+**Added**
+
+- **--durability** accepts **strict**, **process-crash-safe**, or **relaxed**. An explicit flag overrides **dev.durabilityMode** in **--zd-config**. [Reference](/reference/cli/1.48.x/#start-locally).
+
+**Changed**
+
+- The bundled server supports protocol version 4, including durable Step queues and planned-stop draining. This CLI release can run SDK 1.35 applications locally. [Reference](/reference/cli/1.48.x/#start-locally).
+- **dexcli visualize** uses **RPCOptions.Name** for Actions and Summary and Display RPCs when the name is a compile-time string. [Reference](/reference/cli/1.48.x/#start-locally).
+
+## 1.34 {#v1-34}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.34.0](#v1-34-0) | 2026-11-02 | 1 changed | [cli-v1.34.0](https://github.com/superdurable/dex/releases/tag/cli-v1.34.0) |
+
+Reference: [1.34.x](/reference/cli/1.48.x/).
+
+### 1.34.0 (2026-11-02) {#v1-34-0}
+
+**Changed**
+
+- **dexcli dev** now bundles server-zd 0.1.16, including the fix for a process taking its lease back after step-down. [Reference](/reference/cli/1.48.x/#start-locally).
+
+## 1.33 {#v1-33}
+
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.33.0](#v1-33-0) | 2026-11-02 | 1 changed | [cli-v1.33.0](https://github.com/superdurable/dex/releases/tag/cli-v1.33.0) |
+
+Reference: [1.33.x](/reference/cli/1.48.x/).
+
+### 1.33.0 (2026-11-02) {#v1-33-0}
+
+**Changed**
+
+- **dexcli dev** now bundles server-zd 0.1.15, which supports hot standby takeover and administrative step-down. [Reference](/reference/cli/1.48.x/#start-locally).
+
+Older releases: [GitHub releases](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true).

@@ -1,21 +1,27 @@
 ---
 title: Flow source visualization
 sidebar_label: Flow visualization
-description: "dexcli visualize turns one Go, Python, or TypeScript Flow source file into a static Flow Definition Graph, as a page or as JSON."
+description: "dexcli visualize turns one Go, Python, TypeScript, Java, or Rust Flow source file into a static Flow Definition Graph, as a page or as JSON."
 ---
 
 # Flow source visualization
 
-**dexcli visualize** turns one Go, Python, or TypeScript Flow source file into a static Flow Definition Graph. The graph shows every path that the analyzer can determine from the source. It does not show one Flow run or its history.
+`dexcli visualize` turns one Flow source file into a static Flow Definition Graph. The graph shows the paths the analyzer can determine from the source. It supports Go, Python, and TypeScript. **Since 1.47.23.** It also supports Java and Rust.
+
+:::note Experimental
+The Flow Definition Graph and the Flow design that Dex Web draws from it are experimental. The analyzer builds the graph by static analysis of your source, so it may be incomplete or inaccurate for some code patterns. The graph does not change how your Flows run. When a graph is wrong, [open an issue](https://github.com/superdurable/dex/issues) with the graph or diagnostic and a minimal code sample.
+:::
 
 ```bash
 dexcli visualize ./order_flow.go
 ```
 
-The default schema version is 1.0. Go, Python, and TypeScript sources can produce Version 2.0 for the Dex Web **Designs** page:
+**Changed in 1.47.23.** The command generates only Flow Definition Graph 2.0 for the Dex Web **Designs** page. The deprecated `--schema-version` flag accepts only `2.0`.
+
+**Since 1.47.23.** If the source defines multiple Flows, pass the registered Flow type with `--flow`. This is the name the application registers, including any custom name. If you omit the flag for a file with multiple Flows or supply an unknown name, the diagnostic lists the available Flow types.
 
 ```bash
-dexcli visualize ./refund_flow.go --schema-version 2.0
+dexcli visualize ./refund_flow.go --flow RefundFlow
 ```
 
 The command opens the local **Designs** page and keeps it available until you press Ctrl+C. Use **--json** to get the Flow Definition Graph as JSON. Without **--out**, it writes the JSON to stdout:
@@ -53,7 +59,7 @@ When both sources have a definition for one Flow type, the directory wins, even 
 
 Dex Web validates each definition on its own. An invalid or oversized definition is marked invalid, with the reason, and the other definitions keep working. Two valid Version 2.0 directory files for one Flow type mark both invalid. A directory file larger than the document size limit is not read. It is listed as invalid with an error that says it is too large, and it claims no Flow type, so an uploaded definition of the same Flow type is shown.
 
-Every node, edge, and diagnostic must be a JSON object. Each node needs string **id**, **kind**, and **name**, each edge string **id**, **kind**, **from**, and **to**, and each diagnostic string **severity**, **code**, and **message**. The other fields that Dex Web reads, such as **metadata**, **resource**, **wait**, **decision**, and **span**, must have their documented JSON types when present; **null** is not accepted for them. A **wait** needs a string **type** and **conditions**, and each condition needs string **kind** and **label**. **conditions** may be **null**, which **dexcli visualize** 1.44 and older writes for a WaitFor that only fails; it reads as no conditions. In **metadata**, a node's **connectorFactory** must be a boolean, its **connector** must match the Connector identity that the analyzer writes, its **flowType** and **explanation** must be strings, and an edge's **rpcName** and **phase** must be strings. A group Step ID that names no Step node is ignored. When the Dex Server cannot be read, the definition list still shows the directory and reports the failure, while a page that needs one uploaded Flow type gets **FLOW_DEFINITION_SOURCE_UNAVAILABLE**.
+Every node, edge, and diagnostic must be a JSON object. Each node needs string **id**, **kind**, and **name**, each edge string **id**, **kind**, **from**, and **to**, and each diagnostic string **severity**, **code**, and **message**. A severity is **error**, **warning**, or **info**; only an error makes the graph invalid, and Dex Web shows an info diagnostic in a muted style. The other fields that Dex Web reads, such as **metadata**, **resource**, **wait**, **decision**, and **span**, must have their documented JSON types when present; **null** is not accepted for them. A **wait** needs a string **type** and **conditions**, and each condition needs string **kind** and **label**. **conditions** may be **null**, which **dexcli visualize** 1.44 and older writes for a WaitFor that only fails; it reads as no conditions. In **metadata**, a node's **connectorFactory** must be a boolean, its **connector** must match the Connector identity that the analyzer writes, its **flowType** and **explanation** must be strings, and an edge's **rpcName** and **phase** must be strings. A group Step ID that names no Step node is ignored. When the Dex Server cannot be read, the definition list still shows the directory and reports the failure, while a page that needs one uploaded Flow type gets **FLOW_DEFINITION_SOURCE_UNAVAILABLE**.
 
 Dex Web loads definitions only where they are used:
 
@@ -121,7 +127,7 @@ Go reports **step_progress_outside_step** when an RPC or Flow timeout handler ca
 
 ## Supported source profile
 
-Version 1 supports one Flow per source file. The file must directly contain:
+For the selected Flow, the file must directly contain:
 
 - static Step registration
 - each registered Step handler
@@ -134,6 +140,10 @@ Version 1 supports one Flow per source file. The file must directly contain:
 Ordinary business helpers and imported models are allowed. A helper must not hide a Dex transition, WaitFor definition, resource definition, or recovery target. Resource names must be statically known. Flow types and Step types follow the rules in [Flow and Step names](#flow-and-step-names).
 
 Go resource access may also be in functions and methods of the same package that a handler calls. The analyzer follows those calls up to six levels deep, including calls inside loops and function literals. A resource passed as an argument is bound to the matching parameter, so access through that parameter counts for the resource.
+
+In Go, `WaitFor` can return `dex.AllOf` or `dex.AnyOf` with a spread slice of `dex.SubFlow` conditions. The graph draws one SubFlow condition and one `start` edge for the group. In the same block as the return, declare a local condition slice immediately before a `range` loop over a slice or array. Use a zero-value declaration, an empty slice literal, or `make` with a constant length of zero. The loop body must consist of one assignment that appends a direct `dex.SubFlow` call back to that slice. The slice appears in the loop only as the assignment target and first argument to `append`. The child Flow must have a concrete Go type and a statically known Flow type name. Return the Wait immediately after the loop. Spreads with only statically known non-SubFlow conditions still draw an unknown condition and report a warning. Changed in dexcli 1.48.1: this shape was an unknown condition; other Go condition spreads that can hold SubFlow conditions now report `dynamic_wait_condition`.
+
+For ordinary resource operations, the Python analyzer scans the handler's own syntax and does not follow calls into separate helpers. See [Python Waits, movements, and resource access](#python-waits-movements-and-resource-access).
 
 Go analysis requires a local Go toolchain. The input must belong to a module and package that can be type checked. Python analysis requires Python 3.11 or newer. The Python analyzer uses the standard-library AST. It runs the interpreter in isolated mode with automatic **site** initialization disabled, so **.pth** import lines and **sitecustomize** never run. It never imports or executes the application module.
 
@@ -162,19 +172,118 @@ The TypeScript analyzer recognizes these source shapes:
 - Attribute, Channel, and Stream definitions, and manifest-declared Connector factories.
 - Since dexcli 1.47.3, **waitFor**, RPC handlers, **handleTimeout**, and resource access in the shapes listed in [TypeScript Waits, RPCs, and resource access](#typescript-waits-rpcs-and-resource-access).
 
-More than one Flow in one file produces **multiple_flows**, with one unknown node for each Flow class, as for Go and Python.
+Pass `--flow` to select one Flow type from a file with multiple Flows. Without it, the analyzer reports `multiple_flows` and produces one unknown node for each Flow class, as it does for Go and Python.
 
-The TypeScript analyzer reads one file, so a SubFlow node names the expression passed to **SubFlow.run**, such as the imported child Flow instance, instead of the child's Flow type. Step option locks and state loads stay out of the graph, as in Go. The analyzer also leaves out the Version 2.0 Indexed Attributes, Summary, Display, and start-input schemas.
+The TypeScript analyzer reads one file, so a SubFlow node names the expression passed to **SubFlow.run**, such as the imported child Flow instance, instead of the child's Flow type. Step option locks and state loads stay out of the graph, as in Go.
 
-An Execute method whose decision is hidden in a helper produces **hidden_dex_decision**. In TypeScript, every Execute return that is not a recognized decision, such as a helper call or a variable, produces its own **hidden_dex_decision**, even when another return is recognized. Java, Rust, and recursive analysis across files are not supported.
+In Go, an Execute method whose decision is hidden in a helper produces **hidden_dex_decision**. In Python, an Execute method annotated with `StepDecision` gets **hidden_dex_decision** when it directly returns a helper call and none of its returns is a recognized decision. When a Python Execute method hides its decision in another way, such as without the annotation or by returning a variable, the graph leaves that decision out without a diagnostic. In TypeScript, every Execute return that is not a recognized decision, such as a helper call or a variable, produces its own **hidden_dex_decision**, even when another return is recognized.
 
-Version 1 does not support multiple Flows in one file, reflection, dynamic classes, wildcard imports, getattr-based targets, monkeypatching, or movement collections that escape the handler.
+The Python, TypeScript, Java, and Rust analyzers each read the supplied Flow source file. Keep the registered Steps, Dex declarations, and custom Start input types in that file. Go uses package type information and can resolve types defined in other files or packages.
 
-Version 2.0 retains every Version 1 field and requires Step groups and explanations in the same file. Named directive parameters can appear in any order within a line. Directive lines keep their source order, and Dex Web shows them in that order. Unknown, repeated, missing, or invalid parameters are blocking diagnostics. The Go analyzer also reads Indexed Attributes, Summary, Display, Actions, and start-input schemas. Since 1.39.0, the Python and TypeScript analyzers read Actions too. See [Dex Web](/reference/web/1.45.x/dex-web) for those rules.
+The analyzer requires static control flow. It reports reflection, dynamic classes, wildcard imports, getattr-based targets, monkeypatching, and movement collections that escape the handler as unsupported.
 
-Version 2.0 builds an optional start-input schema from the input type of the Step registered with **DefineStartStep**. It follows JSON field names, ignored fields, pointers, and **omitempty**. Nested and imported structs, named string and integer constants, **time.Time**, ordinary numeric widths, slices, fixed arrays, and string-key maps are supported. Integer bounds and integer enum values remain decimal strings in the schema. Recursive types, nesting beyond 32 levels, non-string map keys, interfaces, functions, channels, byte slices, conflicting anonymous fields, JSON string encoding tags, and custom JSON codecs produce a warning and omit the start schema. They do not invalidate the remaining graph.
+Named directive parameters can appear in any order within a line. Directive lines keep their source order, and Dex Web shows them in that order. Unknown, repeated, missing, or invalid parameters are blocking diagnostics.
+
+**Changed in 1.47.23.** All five analyzers read Indexed Attributes, Summary, Display, and Start input schemas. Actions come from Go, Python, and TypeScript sources only. The Java and Rust SDKs have no Action API.
+
+Use one `dex:group` and one `dex:explanation` on each local Step. Add `dex:indexed-attribute` to each indexed Attribute you want to expose in the graph. Add one `dex:field` per Summary or Display field. The view RPC protocol names are `GetDexSummary` and `GetDexDisplay`. See [Dex Web](/reference/web/1.45.x/dex-web) for directive arguments.
+
+| Source | Comment prefix | Group and explanation | Indexed Attribute | Summary and Display fields |
+| --- | --- | --- | --- | --- |
+| Go | `//` | Above the Step type | Above the indexed variable declaration | Above the RPC method |
+| Python | `#` | Above the Step class or its decorators | Above the indexed Attribute assignment | Above the `@rpc` decorator |
+| TypeScript | `//` | Above the Step class | Above the indexed Attribute declaration | Above the `@rpc` decorator on the RPC method |
+| Java | `//` | Above the Step class, including any Javadoc and annotations | Above the indexed Attribute field | Above the `@RPC` annotation |
+| Rust | `//` | Above the Step struct, or above its `impl Step` if neither directive is on the struct | Above the indexed Attribute declaration | Above the function bound to the RPC |
+
+Version 2.0 builds an optional start-input schema from the Start Step's input type. In Go, this is the Step registered with **DefineStartStep**. The Go analyzer follows JSON field names, ignored fields, pointers, and **omitempty**. It supports nested and imported structs, named string and integer constants, **time.Time**, ordinary numeric widths, slices, fixed arrays, and string-key maps. Integer bounds and integer enum values remain decimal strings in the schema. Recursive types, nesting beyond 32 levels, non-string map keys, interfaces, functions, channels, byte slices, conflicting anonymous fields, JSON string encoding tags, and custom JSON codecs produce a warning and omit the start schema. They do not invalidate the remaining graph.
+
+In Python and TypeScript, annotate the Start Step's **execute** input using types defined in the same file. Python supports dataclasses, **TypedDict**, **Enum**, **Literal**, optional values, lists, string-key dictionaries, and **datetime**. TypeScript supports interfaces, type aliases, string-literal unions, optional properties, arrays, string-key **Record** types, and **Date**. An unresolved or unsupported input type produces a **start_input_unresolved** warning and leaves the rest of the graph valid.
 
 Version 2.0 recognizes operation-specific Connector factories such as **openai.NewCreateResponseStep** through the config's canonical Connector SDK marker and generated field metadata, rather than a list of connector or function names. Dex Web shows these Steps with their app's initials. Steps of the **llm** Connector, which reaches any model provider, read as AI model work. The generic SDK factories **MustNewQueryStep** and **MustNewMutationStep** are still supported. Put the factory call directly in **DefineStep** or **DefineStartStep** and use an inline config literal. Step type, annotations, named **GoTo** branch targets (or generic **GoToBranch** targets), **StepRef** names, Result Attributes, Streams, and **ProceedToOnExecuteFailure** targets must be statically visible. Factory annotations supply the Step group and explanation, so the generated Step does not need local directives. Each Connector Step passes only its current operation result to its branch target. Persist business context in an application Attribute before entering the Connector Step. The graph emits one labeled transition per Connector branch, a write relation for the Result Attribute, and best-effort progress relations for structured and text Streams. A dynamic config, branch slice, target, annotation, or resource reference produces a blocking diagnostic. See the [Connector factory example](https://github.com/superdurable/dex/blob/main/examples/go/products/connector-factory/workflow.go).
+
+### Python Waits, movements, and resource access {#python-waits-movements-and-resource-access}
+
+Write the Wait, the Step movements, and the resource operations directly in the Step method that uses them. The Python analyzer reads Waits from `wait_for`. It reads Step movements from `execute`, RPC methods, and `handle_timeout`. It scans those handlers for resource operations, including nested syntax such as a lambda in the handler. It does not follow a call into a separate helper body.
+
+The supported forms are:
+
+- In `wait_for`, return `Wait.until`, `Wait.all_of`, `Wait.any_of`, `Wait.any_combination_of`, or `Wait.skip_immediately` directly, such as `return Wait.until(APPROVALS.for_one())`. Write the Channel, Join, Timer, and SubFlow conditions inside that returned call. The analyzer labels branches from `if` tests, `match` case patterns, and conditional expressions. A `wait_for` that raises and has no `return` is a failure Wait.
+- A single `SubFlow.run` with a fixed child Flow can also be assigned once at the top level of `wait_for` and passed by name to a Wait.
+- `Wait.all_of` and `Wait.any_of` can unpack a list comprehension or generator expression of `SubFlow.run` calls. Use synchronous `for` clauses, with optional `if` filters. Write `SubFlow.run` as the element and pass the same child Flow for every item as the first positional argument or as `flow=`. The graph shows one SubFlow condition and one **start** edge for the collection.
+  - Use an imported child Flow, including one accessed through an imported module, an instance of a Flow class defined in the file, or a name or field that the analyzer can trace to one of these. A field can also receive the child from a constructor parameter of the parent Flow annotated with a concrete Flow type.
+  - A list comprehension can be assigned once at the top level of `wait_for`, before the Wait, and read only to unpack it in that Wait. Keep assignment expressions out of SubFlow comprehensions. Inline comprehensions and generator expressions of `Timer.by_duration` calls also draw a Timer condition.
+
+  Changed in dexcli 1.48.1: The analyzer draws bound SubFlow conditions and unpacked SubFlow comprehensions.
+
+  Unsupported arguments include other unpacked lists, keyword unpacking, lists passed without unpacking, and bound conditions the analyzer cannot draw. When every condition is known to be a non-SubFlow condition, the graph may omit those conditions and the analyzer adds a `dynamic_wait_condition` warning.
+- Pass `StepMovement.of` calls to `go_to_many`, or unpack a list comprehension or generator expression of them. To unpack a local list, build it in the same method from `StepMovement.of` calls. You can also unpack the result of a Join `fork` or `fork_with_round_key` call. Each of its builders is a lambda, or a module-level function of the same file, that returns a `StepMovement.of` call.
+- Call `get`, `set`, `delete`, `publish`, and the other resource methods on an `Attribute`, `AttributeMap`, `Channel`, `ChannelMap`, `Join`, or `Stream` that the analyzer can resolve.
+- Define each resource with a Dex constructor call in the Flow source file. Assign it at module scope, in the Flow class body, or at the top level of the Flow's `__init__`, as a local name or a `self` field. The Flow can pass a resource to a Step constructor when the Step's `__init__` assigns that parameter to a Step field.
+
+Ordinary helpers can still compute values, such as the text that a `set` call writes. Attribute locks in RPC decorators and Step options are read as described in [What the graph contains](#what-the-graph-contains).
+
+Unsupported shapes can omit parts of the graph. Some also produce diagnostics:
+
+| Source shape | What the graph shows | What to change |
+| --- | --- | --- |
+| `wait_for` returns a helper result or a variable in every path | A `Dynamic WaitFor` node and a blocking `hidden_dex_wait` error, "wait_for hides its Dex Wait in a helper". The Step has no resource edges from `wait_for`. | Return a supported `Wait` factory call directly. |
+| `go_to_many` takes a helper call directly or through unpacking, such as `*build_movements(step_input)` | A `Dynamic Step` node and a blocking `dynamic_step_target` error, "fan-out movements must be built directly in the handler". | Write the `StepMovement.of` calls in the method. |
+| `go_to_many(*movements)` unpacks a local list that a helper returned | The decision has no edges for those movements. If the graph has a Start Step, each target that is unreachable from the Start Step, every RPC, and the timeout handler gets the `unreachable_step` warning, such as "Step Ship is not reachable from the start Step or an RPC". | Build the list from `StepMovement.of` calls in the same method. |
+| A separate helper performs the resource operation | The helper call adds no resource edge for that operation. A resource node with no resource or Wait condition edge gets the `unused_resource` warning, such as "attribute Summary has no direct access in the source file". | Write the resource operation in the handler. |
+| An ordinary handler operation or a Wait condition uses a resource imported from another module | The imported resource has no node or edges. A Wait on an imported Channel keeps its Wait node and omits that Channel condition. These uses produce no diagnostic for the missing resource. | Define the resource in the Flow source file. |
+
+Some of these omissions have no diagnostic of their own:
+
+- If at least one `wait_for` return is a recognized Wait, the graph shows the recognized Waits and omits the other returns without a `hidden_dex_wait` error.
+- If an unpacked comprehension or generator uses a helper call as its element, the analyzer omits that movement without a `dynamic_step_target` error.
+- An ordinary resource call in a separate helper adds no edge and gets no call-specific warning. A resource edge from any handler suppresses `unused_resource` for that resource.
+
+Blocking diagnostics make the graph invalid. Warnings do not. See [Unknown nodes and diagnostics](#unknown-nodes-and-diagnostics).
+
+TypeScript follows same-file helpers in the shapes listed in [TypeScript Waits, RPCs, and resource access](#typescript-waits-rpcs-and-resource-access).
+
+### Java source and directives
+
+**Since 1.47.23.** Java analysis requires JDK 17 or newer. The command infers Java from **.java** or accepts **--language java**. It uses **java** from **PATH** by default. Set **DEX_JAVA** to a different executable or pass **--java** to override it.
+
+```bash
+dexcli visualize ./OrderFlow.java --java /path/to/jdk/bin/java --json
+```
+
+The analyzer parses the supplied file with javac. It finds classes that implement **Flow** and **Step**, including nested classes. Targets such as **StepDecision.goTo(Ship.class, input)** use the Step type returned by **getStepType()** when the method returns a string literal or a constant declared in the same file. The class's simple name is the default. A target from another file keeps its simple name and produces a **step_type_unresolved** warning.
+
+Put **dex:group** and **dex:explanation** on consecutive comment lines above the Step class. The directives can precede Javadoc and annotations. For an Attribute defined with **AttributeIndex**, put **dex:indexed-attribute** above the field. Put **dex:field** above the **@RPC** annotation on the method with protocol name **GetDexSummary** or **GetDexDisplay**. Set the protocol name with **@RPC(name = "GetDexSummary")** or use that exact Java method name.
+
+```text
+// dex:group group-id:shipping group-label:"Shipping"
+// dex:explanation text:"Ship the order."
+
+// dex:indexed-attribute attribute-key:status index-key:status index-type:keyword value-type:string description:"Order status."
+
+// dex:field attribute-key:statusText value-type:string editable:false description:"Order status."
+```
+
+For the **Start** form, the analyzer looks for a class literal returned by `getInputType()` on the starting Step, or on the Flow if the Step has no override. It falls back to the input type argument of `Flow`, then to the starting Step's `Step` type argument. Declare input classes, records, nested types, and enums in the same file. The analyzer supports primitive types, strings, lists, string-keyed maps, `Optional`, and date-time types. If a type cannot be represented, the graph reports `start_input_unresolved` and omits the **Start** form.
+
+### Rust source {#rust-source}
+
+**Since 1.47.23.** Pass a `.rs` file or specify `--language rust`. The Rust analyzer requires Cargo and Rust 1.97 or newer. Use `--cargo /path/to/cargo` or set `DEX_CARGO` to select Cargo. The flag takes precedence. The default is `cargo` on `PATH`.
+
+Dexcli builds the embedded analyzer on its first run using `cargo build --release --locked`. Cargo needs access to its registry or a local cache with the dependencies. Later runs reuse the binary under `dexcli/flowviz-rust` in the operating system's user cache directory. The cache entry depends on the OS, architecture, Cargo version, and embedded analyzer sources. Dexcli removes stale analyzer versions from that directory.
+
+The analyzer reads `impl Flow` and `impl Step` in the given file. A string literal returned directly or through a file-local `const` or `static` in `flow_type()` or `step_type()` overrides the Rust type name. The analyzer warns when it cannot resolve the name. Pass the registered name to `--flow` for a file with multiple Flows.
+
+Use `//` for Rust directives. Put `dex:group` and `dex:explanation` directly above the Step struct, or above its `impl Step` block if the struct has neither directive. Put `dex:indexed-attribute` above the indexed Attribute declaration and `dex:field` above the function bound to the `GetDexSummary` or `GetDexDisplay` RPC. Use the same arguments as in Go.
+
+```text
+// dex:group group-id:intake group-label:"Intake"
+// dex:explanation text:"Receives a case."
+// dex:indexed-attribute attribute-key:status index-key:keyword1 index-type:keyword value-type:string description:"Case status"
+// dex:field attribute-key:title value-type:string editable:false description:"Case title"
+```
+
+The Start input comes from the starting Step's `type Input` or the Flow's `type StartInput`. The analyzer supports primitive types, named-field structs, unit-variant enums, `Option`, `Vec`, string-keyed maps, and serde `rename` and `rename_all`. Declare custom input types and any nested types in the same file. An unreadable type produces a warning and leaves the Start form empty.
 
 ### TypeScript Waits, RPCs, and resource access {#typescript-waits-rpcs-and-resource-access}
 
@@ -188,6 +297,12 @@ Every **return** ends its path. Statements after a statement that always returns
 
 - The return value is a **Wait.until**, **Wait.allOf**, **Wait.anyOf**, **Wait.anyCombinationOf**, or **Wait.skipImmediately** call. The call is written in the **return**, or bound to a **const** declared directly in the **waitFor** body that is used only as a returned value. Each return is its own Wait node. Conditions come from **if**, **switch**, and conditional expressions, as for Execute decisions.
 - Each Wait argument is a condition call written in place with a dot: **Timer.byDuration**, **SubFlow.run**, **ConditionCombination.of**, or a **forOne**, **forN**, **atLeast**, **atMost**, **range**, or Join branch condition on a resource reference described below. Each **ConditionCombination.of** numbers its own conditions from 0, as Go numbers a **Combo**. A static millisecond duration gets a unit label, such as **2 seconds timer**.
+- A **Wait.allOf** or **Wait.anyOf** argument may also spread one **map** call over a list of SubFlow runs, such as `...requests.map((request) => SubFlow.run(this.childFlow, request))`. The graph shows one SubFlow condition for the whole group, as the Python analyzer does for a starred generator. The analyzer has no type checker, so it accepts only this exact shape. Any other spread is a **dynamic_wait_condition**. Changed in dexcli 1.48.1: this shape was a **dynamic_wait_condition**.
+  - The list is a parameter of the enclosing function whose type annotation is an array, readonly array, or tuple type, and the function never assigns it.
+  - The **map** call has one argument: an inline arrow or function written in place, neither async nor a generator. Its parameters are plain names without default values, rest, or destructuring.
+  - The callback body is `SubFlow.run(childFlow, ...)`, or a block with only `return SubFlow.run(childFlow, ...);`.
+  - The child Flow argument is an import, a module-level `const` bound to an import or to `new` of a Flow class, or `this.<field>` in an arrow callback. The field is a `readonly` constructor parameter typed as a Flow class of the file, or a `readonly` field initialized the same way as the module-level `const`. The class never assigns the field.
+  - The **map**, **SubFlow.run**, and child Flow expressions are plain calls and property accesses. None of them uses optional chaining, even inside parentheses.
 - A **waitFor** that only throws is a failure Wait, as for Go and Python.
 - The graph uses the Go names for two Wait types: **skipWaitImmediately** and **anyComboOf**.
 
@@ -209,7 +324,7 @@ Resource access in Execute, **waitFor**, RPC, and **handleTimeout**:
 These shapes are blocking diagnostics:
 
 - A **waitFor** return that is not a supported Wait, such as a helper call or a module-level Wait constant, produces **hidden_dex_wait**.
-- A Wait argument that is not a supported condition, such as a spread, a helper call, a bound name, a computed method key, or a condition on a local alias, produces **dynamic_wait_condition**. The graph shows that condition as unknown. The Go analyzer follows condition helpers.
+- A Wait argument that is not a supported condition, such as any other spread, a spread of a bound list, a helper call, a bound name, a computed method key, or a condition on a local alias, produces **dynamic_wait_condition**. The graph shows that condition as unknown. The Go analyzer follows condition helpers.
 - An RPC result stored in a variable, any other returned value, or a recursive result helper produces **hidden_dex_decision**.
 - A **nextSteps** or **cancelingSteps** value that is not a supported list, such as an alias, a spread, a list that is changed or passed on, or a movement built in a helper, produces **dynamic_step_target**.
 - These produce **dynamic_resource_access**:
@@ -352,11 +467,11 @@ The analyzer reads Flow and Step methods only from the class body. A Python Flow
 
 The analyzer recognizes Dex APIs only through imports of **dex** or **@superdurable/dex**. Rebinding a Dex import alias or the **dex** module name in any scope reports **dex_alias_rebinding**. Assigning an attribute of a Dex import reports it too. A Python wildcard import from any module reports **wildcard_import**, because it can rebind Dex names. Python **exec**, **eval**, **globals**, **locals**, **getattr**, **setattr**, **delattr**, and the **builtins** module report **dynamic_python**. So do these names and **vars** when they are used as values instead of called directly, such as through an alias or as a **map** argument. TypeScript **eval** and **Function** report **dynamic_typescript**.
 
-Computed Step types, unprovable targets, unknown **StepRef** names, and ambiguous class targets produce blocking diagnostics. A callback or helper that hides an Execute decision still produces **hidden_dex_decision**; resolving its instance's Step type does not make the callback body readable.
+Computed Step types, unprovable targets, unknown **StepRef** names, and ambiguous class targets produce blocking diagnostics. Resolving the Step type does not make a callback's decision readable. See the **hidden_dex_decision** rules in [Supported source profile](#supported-source-profile).
 
 ## Start inputs {#start-inputs}
 
-Go **StartFlow** validates its payload against the registered starting Step before sending a request. **dexcli visualize** reports **start_flow_input_type_mismatch** when a known payload type does not match that Step's input. This is a blocking error in both schemas, with or without **--lint app**.
+Go **StartFlow** validates its payload against the registered starting Step before sending a request. **dexcli visualize** reports **start_flow_input_type_mismatch** when a known payload type does not match that Step's input. This is a blocking error with or without **--lint app**.
 
 Pass a value of the required input type. When the starting Step needs no input, declare **dex.None** and pass **nil**. An empty struct is a different type. A pointer and its value type are also different; **nil** remains valid for an input type that permits it.
 
@@ -364,7 +479,7 @@ The check covers calls in the Flow file and same-package helpers reached by hand
 
 ## State loads {#state-loads}
 
-A Step method, RPC, or Flow timeout handler receives ordinary Attributes and Channel sizes. It does not receive AttributeMap values or pending Channel messages unless it selects them. See [Selective state loading](/reference/python/step-options#selective-state-loading) and [Selective RPC state loading](/reference/server/runtime-data#load-collection-state). A read of unselected state fails at run time, and a failing Step method is retried until its retry policy ends. For Go sources, **dexcli visualize** reports these reads as blocking diagnostics in every schema version:
+A Step method, RPC, or Flow timeout handler receives ordinary Attributes and Channel sizes. It does not receive AttributeMap values or pending Channel messages unless it selects them. See [Selective state loading](/reference/python/step-options#selective-state-loading) and [Selective RPC state loading](/reference/server/runtime-data#load-collection-state). A read of unselected state fails at run time, and a failing Step method is retried until its retry policy ends. For Go sources, **dexcli visualize** reports these reads as blocking diagnostics:
 
 - **attribute_map_read_not_loaded**: **AttributeMap.Get** reads a map that no whole-map or instance load selects for this method.
 - **attribute_map_enumeration_not_loaded**: **AllInstanceKeys** or **MapSize** runs without a whole-map load. Exact-instance loads cannot enumerate, and the SDK panics.
@@ -387,9 +502,159 @@ Use **channel-map** to name a ChannelMap. The directive satisfies instance reads
 
 The analysis does not track paths: a load declared on one movement into a Step counts for every movement into it. Calls through interfaces, function values, and reflection are not followed. When load options cannot be evaluated, such as options returned by another package, the default mode reports nothing for that read.
 
+## Declared lock requirements {#declared-lock-requirements}
+
+:::note Experimental
+The lock warnings **declared_lock_missing**, **declared_lock_unresolved**, and **lock_requirement_not_declared** are experimental. They can report false positives. For example, Flow state may already order two writes, or the analyzer may be unable to prove that a lock covers every writer. The warnings never make the graph invalid, and they never block the application. Review each warning as a prompt to check the code, not as proof of a bug. When you find a false positive, [open an issue](https://github.com/superdurable/dex/issues) with the warning and a minimal code sample.
+:::
+
+**Since dexcli 1.48.1.** An Attribute, AttributeMap, Channel, or ChannelMap can declare the lock that every write or publish requires. In Go, the options are **dex.WritesRequireLock** and **dex.WritesRequireAttributeLock** on **DefineAttribute** and **DefineAttributeMap**, and **dex.PublishesRequireAttributeLock** on **DefineChannelWithOptions** and **DefineChannelMapWithOptions**. When several lock options are given, the last one applies. In Python, they are **writes_require_lock** and **publishes_require_lock**. The Worker enforces the requirement at run time; see [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements). For Go and Python sources, **dexcli visualize** also checks it in every mode and reports three warnings. They point out problems before deployment, and they leave the graph valid, because the runtime check already rejects a write without the required lock:
+
+- **declared_lock_missing** (warning): a **WaitFor**, **Execute**, or RPC handler writes a declared Attribute or AttributeMap instance with **Set** or **Delete**, or publishes to a declared Channel or ChannelMap instance. Its registration locks do not include the required lock. The analyzer reports it only for these shapes:
+  - The declaration's last lock option is a direct SDK call whose lock Attribute is a resource definition.
+  - The write calls the SDK method on the package variable (Go), or on the module name or Flow class attribute (Python), that defines the resource, and nothing in the analyzed source rebinds that name.
+  - The write is in the handler body or in a same-package helper that the handler calls directly (Go). It is not in a nested function, a constant-false branch or loop, or a short-circuit operand after the first.
+  - The registration options are literal, and every lock in them is a direct **LockAttribute**, **LockAttributeMap**, or **lock()** call on a resource that the registration scope binds. In Go, no return of **GetStepOptions** may sit in a constant-false branch.
+  - A write with a dynamic instance key is reported when no registration lock names that AttributeMap at all.
+- **declared_lock_unresolved** (warning): the same write in any other shape. For example, the lock list is computed or held in a variable, a lock or the write names a dynamic AttributeMap instance of a held map, the receiver is a local alias or a rebound name, the write runs through two helpers, an unknown decorator wraps the **@rpc**, or the declaration names a lock Attribute the analyzer cannot resolve.
+- **lock_requirement_not_declared** (warning): an Attribute or AttributeMap without a lock requirement may lose an update. It applies when two or more handlers write it, at least one of them an RPC, and one of them may read it or cannot be fully analyzed. It also applies when an RPC writes it and reads it, or may read it through a helper that receives the context. The message gives the cause. It says no exact registration lock is held by every writer only when every writer was fully analyzed. It names a cross-phase read only when the Step's other phase visibly reads the Attribute. Otherwise it says dexcli cannot prove an exemption. Changed in dexcli 1.48.1: the warning is left out in two cases, and only when every writer is fully analyzable.
+  - Every writer holds one exact common registration lock in the same invocation that reads and writes the Attribute. The lock may belong to any Attribute, such as one coordination Attribute that protects several values. It must match exactly: a singleton Attribute lock, or an AttributeMap lock with the same constant instance key. A single writer that registers any such lock is covered the same way.
+  - No writer reads the Attribute in any phase. Each handler commits its writes whole, so a lock would not change which write survives.
+
+  A writer is fully analyzable when all of these hold:
+  - **Context:** its context is used only by SDK calls (Go), or only by resource method calls and field lookups such as **context.flow_id** (Python). Only then is every read visible. A helper that receives the context counts as a possible read of every Attribute. In Python, the context is the first positional parameter of a `staticmethod` and the second one otherwise, including a positional-only one. A handler with `*args`, `**kwargs`, or a decorator other than `staticmethod`, `classmethod`, or `@rpc` is not analyzable.
+  - **Registration:** its options are one literal value with literal lock lists. That means a single **GetStepOptions** return, **RPCOptions** written in the **DefineRPC** call, or **wait_for_lock_attributes**, **execute_lock_attributes**, and **@rpc(lock_attributes=...)** given as literal tuples or lists.
+  - **Go movements and registrations:** no movement or failure route overrides the Step's options. Every **MovementOf** and **GoTo** in the Flow's package is a direct call with exactly a target and an input. No movement or decision comes from another package, a function value, or any call other than an SDK function or a function of the Flow's package. Every **DefineRPC** is called directly with a method value that the analyzer can name, never through a function value.
+  - **Python movements:** every movement that reaches **go_to_many**, **RPCResult**, a Join fork, or the fallback of **force_complete_if_channels_empty** is `StepMovement.of(target, input)` without options. It is written directly, or collected in a local list whose every binding is a plain or annotated assignment of such calls, extended only with **append** and **extend** of such calls. The file constructs no **StepDecision** directly. Every value that a handler returns is a direct Dex SDK call; a bare `return` or a constant is allowed. The file configures no failure route and uses **StepOptions** only in **get_step_options** and type annotations.
+  - **Handler kind:** it is not a Flow timeout handler, whose locks come from the start options.
+  - **Other phase (Steps only):** the Step's other phase is fully analyzable and does not read the Attribute, because each phase holds its locks separately.
+
+  These checks read only the Flow's file in Python and the Flow's package in Go. Locks passed with one RPC call never count, because the analyzer cannot prove that every caller passes them. Writes by Steps alone are not reported, because Steps of one Flow often run in sequence. If the writes can run concurrently, declare the requirement and register the lock.
+
+For the declared requirement check, only registration locks count, as at run time. They are **StepOptions.WaitForLockAttributes** and **StepOptions.ExecuteLockAttributes** from **GetStepOptions** and **RPCOptions.LockAttributes** in Go, and **wait_for_lock_attributes**, **execute_lock_attributes**, and the outermost **@rpc(lock_attributes=...)** in Python. Locks passed with one movement or one RPC call do not count. Writes in Flow timeout handlers are not checked against declared requirements. A resource whose definition options the analyzer cannot read, such as unpacked options, is neither checked nor reported as undeclared. The Go analyzer follows writes in same-package helpers; the Python analyzer reads only the handler body.
+
+## Locks shared with RPCs {#locks-shared-with-rpcs}
+
+:::note Experimental
+The warning **locked_method_external_call** and the info diagnostic **locked_method_uncertain_call** are experimental. They can report false positives, such as a call through a function value that does no I/O. They never make the graph invalid, and they never block the application. Review each one as a prompt to check the code, not as proof of a bug. When you find a false positive, [open an issue](https://github.com/superdurable/dex/issues) with the diagnostic and a minimal code sample.
+:::
+
+**Since dexcli 1.48.1.** While a Step holds a lock that the RPC also takes, the RPC can reach its lock wait bound; see [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts). A Step method holds its locks until its logical call ends, through every retry and backoff. A call to an external system in that method can cause repeated RPC lock conflicts while the system is down. Commit the decision in a short locked Step, then make the external call in the next Step, which takes no lock that an RPC takes. A lock that only Steps share may cover an external call, because those Steps run one at a time.
+
+- **locked_method_external_call** (warning): a **WaitFor** or **Execute** registers a lock that an RPC of the same Flow also registers, and the method makes a definite external call. The message names the method, the lock, the RPC, and the first definite call. When the method also makes calls the analyzer cannot classify, the message counts them, such as `(and 1 more definite, 2 uncertain)`. Go, TypeScript, Python, Java, and Rust sources are checked.
+- **locked_method_uncertain_call** (info): such a method makes no definite external call, but it makes a call that the analyzer cannot classify. The message names the first one, counts the others, and says that dexcli cannot determine whether these calls perform I/O. While the method holds the lock, the RPC waits up to its lock wait and then fails with a lock conflict, so move any call that reaches an external system to the next, unlocked Step.
+- **registration_lock_unresolved** (warning, Python): a Step or RPC lists a lock that the analyzer cannot resolve to an Attribute of the Flow, such as a lock a helper function returns. The lock checks skip that lock, so they cannot report a method that holds it.
+
+The check is bounded static analysis with an allowlist. A call outside the allowlist counts as a possible external call. A helper the analyzer can read is followed up to six levels deep, and it is allowed only when it makes only allowed calls. A helper past that depth, or a method body the analyzer cannot read, counts as an uncertain call. The analyzer reads source text only, so it can miss a call that dynamic dispatch selects at run time, such as reflection, a value cast to a different type, or a callback stored and called later. A Dex client or Worker counts as a definite external call in every language, because it reaches the Dex server and another Flow is an external system.
+
+### Definite and uncertain calls {#locks-shared-with-rpcs-certainty}
+
+Each possible external call is definite or uncertain.
+
+- **Definite** calls give the warning. They are a call to an injected dependency, a Dex client or Worker, known I/O, or a dynamic call. An injected dependency is a field of the Step or Flow, or a parameter, that holds a service: an interface or trait object, or a type from another package or module. Known I/O is standard-library I/O, such as HTTP, files, sockets, processes, and sleeping, and a known I/O package, such as an HTTP client or a database driver. A dynamic call goes through a function value, such as a field, an element, or the result of another call, or through reflection, `getattr`, or `eval`.
+- **Uncertain** calls give the info diagnostic. They are a call that may be pure: a function or class of a third-party package that is not known I/O, such as a date parser or a collection library; a helper of another package, module, or file that the analyzer does not follow; a method on a value whose type the analyzer cannot resolve; console output, such as **print**, **console.log**, `println!`, **fmt.Println**, the Go `println` built-in, and **System.out.println**; a helper chain deeper than six levels; and a method body the analyzer cannot read.
+
+A method with both kinds gives only the warning. A helper counts as definite when any call it makes, directly or through its own helpers, is definite, even after an uncertain call such as printing.
+
+The analyzer checks only a **WaitFor** or **Execute** that holds a lock some RPC of the Flow also takes. It skips the other Step methods, because they cannot cause this warning.
+
+### Go allowlist {#locks-shared-with-rpcs-go}
+
+In Go, a call is allowed when it is one of these:
+
+- a call into the Dex SDK packages `sdk-go/dex` and `sdk-go/logging`, such as a method of the handler's **dex.Context** or an Attribute, or a method of **context.Context**. The SDK entries that reach the Dex server, read files, or run application callbacks count as external calls: **NewClient**, **NewWorker**, **FileCredential**, **APIKeyCredential**, **NewFilePayloadEncryptionKeyProvider**, **ReadFlowDefinitionFiles**, and the methods of **Client**, **Worker**, **Credential**, **PayloadCodec**, **AESGCMPayloadCodec**, **PayloadEncryptionKeyProvider**, and **FilePayloadEncryptionKeyProvider**;
+- a built-in function or a type conversion;
+- a standard-library call that does no I/O, such as **strings**, **strconv**, **encoding/json**, **math**, **sort**, **slices**, **errors**, **time** formatting and arithmetic, **fmt.Sprintf** and **fmt.Errorf**, and **log** or **log/slog**. **fmt.Fprint**, **json.NewEncoder**, **json.NewDecoder**, **time.Sleep**, and timers count as definite external calls, and **fmt.Print**, **fmt.Printf**, and **fmt.Println** as uncertain calls;
+- a function or method of the Flow's package whose body, checked up to six helper levels deep, makes only allowed calls.
+
+These calls are definite: a method on an interface, such as an injected client; a method on a struct field, such as `step.gateway.Send`, or on a local variable that any assignment in the method takes from one; a call through a function value or a function-typed field; a function used as a value, such as a callback argument; standard-library I/O such as **net/http**, **os**, and **database/sql**; and a known I/O module, such as gRPC, the AWS SDK, or a database driver. A function of another package of your module, or of another third-party module, is uncertain. A Step method or same-package helper declared without a body is uncertain too.
+
+Go locks come from **ExecuteLockAttributes** and **WaitForLockAttributes**, including the options a movement passes with **WithStepOptions**, and from **RPCOptions.LockAttributes**.
+
+### TypeScript allowlist {#locks-shared-with-rpcs-typescript}
+
+In TypeScript, a call is allowed when it is one of these:
+
+- an export of `@superdurable/dex`, or a method of a value it returns, such as the handler's **Context** or an Attribute. **Client**, **Worker**, **PullWorker**, **openBlobCache**, and the credential and key-provider classes count as external calls;
+- a default-library call that does no I/O, such as **String**, **Array**, **Map**, **Set**, **Object**, **Math**, **JSON**, **Date**, **Promise**, **Intl**, **URL**, **TextEncoder**, and **parseInt**;
+- a Node call that computes in memory: **createHash**, **createHmac**, **randomUUID**, and **timingSafeEqual** of `crypto`, the path functions of `path`, and **format** and **isDeepStrictEqual** of `util`;
+- a method of data: the Step input when the Step declares no input codec, or an SDK codec without configuration, such as **stringCodec** or `jsonCodec()`; a value an Attribute or Channel returns; and such a value combined through `??`, `||`, `&&`, or a conditional with a literal, such as `state.get(context) ?? {active: []}`, or with a same-file `const` that a literal initializes and whose checked type contains no function and no `any` or `unknown`, such as `const empty: AccountState = {active: []}`. When any branch can be a Dex client, a value of another type, or a value of unknown origin, the calls on it count;
+- a function, a class constructor, or a method on `this` declared in the same file, or a function or class constructor that a relative import brings from another project file.
+
+The analyzer type-checks the Flow file with the project files it imports by relative path, inside the nearest directory with a **package.json** or **tsconfig.json**. It parses those files and never runs them. A file under a symbolic link, or under a directory named **node_modules**, **venv**, **.venv**, or **site-packages**, is not followed. Imports from packages, including `@superdurable/dex`, stay unresolved.
+
+These calls are definite: **fetch**, **setTimeout**, `fs`, `http`, `child_process`, a known I/O package such as an HTTP client or a database driver, and a method or function value on `this`, such as `this.flow.mailer.send`, even when its type comes from an unresolved import, and a call of a call result, such as `getCallback()()`. A function of another package, a method of an object such a function returns, a relative import the analyzer cannot follow, and **console** output are uncertain. A method on a value whose type the analyzer cannot resolve is uncertain when that value is a `const` fallback whose every branch is a literal, a data `const` as above, Dex data, or a package import, such as `state.get(context) ?? defaults` where a package exports `defaults`. Any other value stays definite, such as a branch from `this`, a parameter, a `let` or `var`, a Dex client, or a module object that may be filled or hold methods.
+
+A default-library call that takes a callback, such as **map** or **then**, calls that callback. A function literal or a same-file function passed there is checked like any other code. An imported function, a function value the analyzer cannot resolve, or another object's method passed there counts as a possible external call.
+
+TypeScript locks come from **executeLockAttributes** and **waitForLockAttributes** in **getStepOptions**, and from the RPC's **lockAttributes**.
+
+### Python allowlist {#locks-shared-with-rpcs-python}
+
+In Python, a call is allowed when it is one of these:
+
+- a name from the `dex` package, or a method of a value it returns, such as the handler's context or an Attribute. **Client**, **AsyncClient**, **Worker**, **AsyncWorker**, **BlobCache**, **open_blob_cache**, and the credential and key-provider classes count as external calls;
+- a built-in function. **open**, **input**, **exec**, **eval**, **getattr**, **setattr**, and similar built-ins count as definite external calls, and **print** as an uncertain call;
+- a call into a standard-library module that does no I/O, such as **json**, **re**, **math**, **datetime**, **decimal**, **collections**, **itertools**, **functools**, **hashlib**, **uuid**, **time**, and **logging**. **json.load**, **json.dump**, **time.sleep**, and **uuid.uuid1** count as external calls;
+- **os.getenv**, **os.environ.get**, the **os.path** string functions, **io.BytesIO**, **io.StringIO**, and **asyncio.gather**;
+- a method of a built-in value, a date, or a **Decimal**, and a method of a Dex SDK value, including a Channel in a module tuple or one that a helper returns;
+- a function, class, or method declared in the same module, or in another module of your project that an import names.
+
+The analyzer resolves absolute imports from one import root: the directory above the outermost package that holds the Flow file, or the Flow file's directory when it is not in a package. As Python does, a package directory wins over a module file of the same name, and a name a package's `__init__.py` binds wins over a submodule; when both exist, the call keeps counting. It follows absolute imports, such as `from app.helpers import parse_local_time`, relative imports inside packages, such as `from . import services`, and re-exports in an `__init__.py`. It parses those modules and never imports or runs them. A module outside the import root, under a symbolic link, or under a directory named **site-packages**, **venv**, or **.venv** is never followed. An imported function or class is followed only when it has no decorator other than **staticmethod**, **typing.override**, **typing.final**, or **dataclasses.dataclass**. A default argument value and a helper's return value count as data only when the module builds them from allowed calls; a class attribute does too, and only when the class body binds it once.
+
+These calls are definite: a non-pure standard-library module, such as `subprocess`, `socket`, or `urllib.request`; a known I/O package, such as `requests`, `httpx`, `boto3`, or a database driver; a method of an injected object, such as `self.mailer.send`; and a call through a function value. A function or class of another third-party package, such as `dateutil`, and a method of a value it returns, are uncertain.
+
+Constructing a same-module class runs its metaclass `__call__`, `__new__`, and `__init__`. A dataclass-generated `__init__` also calls `__post_init__`. The analyzer finds each of them along the C3 method resolution order of same-module classes and checks it. Under multiple inheritance, or when no consistent order exists, it checks every definition, because `super()` may chain them. A class of another project module is constructed the same way, along its own module's classes. A base or metaclass that the analyzer cannot follow counts as an uncertain call, unless it is a built-in, a pure standard-library class, or a Dex SDK class. This lookup is a static heuristic and may miss a constructor that run-time code selects.
+
+Python locks come from **execute_lock_attributes** and **wait_for_lock_attributes**, and from `@rpc(lock_attributes=...)`. Step locks come only from the `StepOptions(...)` call that **get_step_options** returns; a lock list or lock in it may be a literal, a module constant, or a local variable of **get_step_options**. When an RPC of the Flow takes a lock, any other returned value gets **registration_lock_unresolved**. An Attribute may come from a same-module factory function whose only statement returns the Attribute, such as `def synced(name, value_type): return Attribute(name, value_type, sync_to_attribute_store=True)`. A lock the analyzer cannot resolve gets **registration_lock_unresolved**.
+
+### Java allowlist {#locks-shared-with-rpcs-java}
+
+In Java, a call is allowed when it is one of these:
+
+- a call into `io.superdurable.dex`, such as the handler's **Context** or an Attribute. **Client**, **Worker**, **PullWorker**, **WorkerDispatcher**, **BlobCache**, and **Registry** count as external calls;
+- a call into `org.slf4j`;
+- a member of a JDK class on a per-class allowlist of classes that do no I/O, such as **String**, **StringBuilder**, **Math**, the boxed types, the `java.util` collections, **Optional**, **UUID**, the `java.util.stream` and `java.util.regex` types, the `java.time` value types, **BigDecimal**, and **MessageDigest**. A JDK class off the list counts, even in an allowed package, such as **java.util.Formatter** and **ResourceBundle**. A method that a same-file class inherits without overriding it, such as **get** of a **LinkedHashMap** subclass, follows the allowlist of the JDK supertype that declares it;
+- **System.currentTimeMillis**, **System.nanoTime**, **System.getenv**, and **System.getProperty**;
+- a method of the same file, or an implicit member of a record or enum in another file of the same package.
+
+Every other call counts. These calls are definite: `java.io`, `java.net` connections, reflection, **Object.wait**, a method of an injected field or parameter, such as an interface, and a known third-party I/O client, such as **OkHttpClient** and its **Call**, the Apache HTTP clients, the AWS SDKs, gRPC, and database drivers. These calls are uncertain: **System.out.println** and other console output, a static method or constructor of a class from another package, a method of a value such a call returns, and a method that a sibling class of the same package declares. On **Class**, only metadata methods, such as **getName**, are allowed. **getEnumConstants** counts, because it initializes the enum. **Stream.close** counts, including the implicit close at the end of a try-with-resources block, because it runs the stream's close handlers. **values** and **valueOf** of a same-file enum check the enum's constructor.
+
+The analyzer types the result of a known SDK method, such as **Context.getAttribute** or **Context.pendingChannelMessages**, from its type arguments. The result of any other SDK method has an unknown type, so a call on it counts as a possible external call. For an overloaded method or constructor, the analyzer checks every candidate that the argument types do not rule out. It drops a candidate only when an argument provably cannot be passed to it. A local class's supertypes count, so a local **Runnable** reaches a `dispatch(Runnable)` overload.
+
+Java locks come from **StepOptions.Builder.addExecuteLock** and **addWaitForLock**, including the options a movement passes, and from the `@RPC` **lockAttributes** and **lockAttributeMaps**.
+
+### Rust allowlist {#locks-shared-with-rpcs-rust}
+
+In Rust, a call is allowed when it is one of these:
+
+- an item of `dex_sdk`, or a method of a value it returns, such as the handler's context or an Attribute. **Client**, **Worker**, **BlobCache**, and **FileCredential** count as external calls. **ApiKeyCredential** and **ApiKeyCredentialBuilder** count as external calls too. A name the file imports through `use dex_sdk::*` resolves to `dex_sdk` even beside other glob imports, such as `use crate::models::*`, unless the SDK exports it only behind a feature. A dependency renamed in the `[dependencies]` table of the **Cargo.toml** of the package that owns the source file, such as `dex = { package = "dex-sdk" }`, counts as `dex_sdk`; a workspace rename counts only when the package inherits it with `workspace = true`, and a `[target]` rename never counts. Any `use` or item of the same name in the file, even inside a block, such as `use crate::services as dex`, turns the rename off;
+- a standard-library item that does no I/O, such as `collections`, `fmt`, `string`, `iter`, `cmp`, `time`, and `sync`. `sync::mpsc`, **Barrier**, and **Condvar** count as external calls;
+- `serde`, and `serde_json` except **from_reader**, **to_writer**, and **to_writer_pretty**;
+- a macro that does no I/O, such as `format!`, `vec!`, `json!`, and `assert!`; a `tracing` or `log` macro; and `write!` or `writeln!` into a **String** or a **Formatter**;
+- a function, type, or method declared in the same file.
+
+Every other call counts. These calls are definite: `std::fs`, `std::net`, a known I/O crate such as `reqwest`, `sqlx`, or the `fs`, `net`, `process`, and `time` modules of `tokio`, a method of a trait object, a method of a struct field whose type comes from another module, and a call through a closure or function value. These calls are uncertain: `println!` and other printing, an item from another module of your crate or from another crate, and a trait method on a generic value.
+
+The analyzer tracks where each value comes from. It looks through **Option**, **Result**, **HandlerResult**, and `?`, so a **Client** a helper returns keeps counting as a client. Parameters of combinator closures such as `map`, `and_then`, `filter`, and `for_each` keep the origin of the value or element in the receiver. Deserialized data, such as the Step input or a value read from an Attribute, cannot hold a service. A method on data of a standard or same-file type is checked like any other call. A method on data of a named type from another file counts as a possible external call. A field or element of data whose type the analyzer cannot resolve keeps standard-like pure method names, such as **trim** or **len**. That allowance is a heuristic and may miss a call. A method call on a value of unknown origin counts as a possible external call, whatever its name.
+
+A same-file derived **Clone** or **Default** is allowed only after the same method of every field type is checked. Standard types are allowed. Same-file field types are checked through their own impl or derive. Other field types count as possible external calls.
+
+The warning names the first definite external call, such as a **Client** method or standard-library I/O, and counts the uncertain ones, such as an item from another file that may be pure.
+
+Rust locks come from **StepOptions::execute_lock** and **StepOptions::wait_for_lock** in the Step's **options** method, and from **Rpc::lock**.
+
+### Lock instances and limits {#locks-shared-with-rpcs-limits}
+
+The check reads the Step lock sources listed for each language and the locks an RPC registers. It does not read the locks a single RPC call passes, and it does not check Flow timeout handlers.
+
+Java compares AttributeMap locks by instance when both sides name a constant instance. A computed instance matches every instance. Go, TypeScript, Python, and Rust compare AttributeMap locks by AttributeMap, so a lock on another instance also matches.
+
+TypeScript and Python follow functions and classes in other files of your project, as described in their sections. Rust analyzes one file at a time, Go one package, and Java reads only the records and enums of sibling files. A function or type they do not follow counts as an uncertain call.
+
 ## Application lints {#application-lints}
 
-**--lint app** adds checks for application mistakes that compile and pass the default analysis. The application checks below apply to Go. Python and TypeScript accept the flag and enforce the same FDG 2.0 group and explanation requirements. The state-load diagnostics above are reported in every mode.
+**--lint app** adds checks for application mistakes that compile and pass the default analysis. The application checks below apply to Go. Python, TypeScript, Java, and Rust accept the flag and enforce the same FDG 2.0 group and explanation requirements. The state-load diagnostics above are reported in every mode.
 
 ```bash
 dexcli visualize ./order_flow.go --schema-version 2.0 --json --lint app
@@ -403,7 +668,7 @@ dexcli visualize ./order_flow.go --schema-version 2.0 --json --lint app
 
 ## Unknown nodes and diagnostics
 
-The analyzer never drops unsupported dynamic control flow silently. The output contains an Unknown node and an error diagnostic. The default renderer still shows the partial graph. With **--json**, a partial JSON artifact is written, and the command exits with status 1.
+A blocking diagnostic can add an Unknown node to the graph. The Python analyzer can also omit some unsupported decisions, Wait returns, and fan-out targets without a blocking diagnostic. See [Python Waits, movements, and resource access](#python-waits-movements-and-resource-access). With a blocking diagnostic, the default renderer still shows the partial graph. With **--json**, a partial JSON artifact is written, and the command exits with status 1.
 
 Warnings do not invalidate the graph. For example, an Attribute whose value type cannot be determined uses **unknown** and produces a warning. A registered Step that cannot be reached from the start Step or an RPC also produces a warning. Invalid command arguments exit with status 2.
 
@@ -411,11 +676,11 @@ The JSON **valid** field is false when any blocking diagnostic is present. A too
 
 ## JSON contract
 
-The [Flow Definition Graph v1 schema](https://github.com/superdurable/dex/blob/main/cli/schema/flow-definition-graph.v1.schema.json) defines source spans, parent-child relationships, structured WaitFor and decision details, resource types, branch conditions, edge direction, and diagnostics. The [Flow Definition Graph v2 schema](https://github.com/superdurable/dex/blob/main/cli/schema/flow-definition-graph.v2.schema.json) extends it with ordered groups and Dex Web metadata.
+Source spans, parent-child relationships, structured WaitFor and decision details, resource types, branch conditions, edge direction, diagnostics, ordered groups, and Dex Web metadata are defined in the [Flow Definition Graph 2.0 schema](https://github.com/superdurable/dex/blob/main/cli/schema/flow-definition-graph.v2.schema.json).
 
 ### Generation time {#generated-at}
 
-Since 1.45.0, every Version 2.0 graph from **dexcli visualize** has a top-level **generatedAt** field. It records when the graph was generated, as an RFC 3339 timestamp in UTC with second precision, such as **2026-11-10T08:30:00Z**. Version 1.0 graphs do not have it.
+Since 1.45.0, every Version 2.0 graph from **dexcli visualize** has a top-level **generatedAt** field. It records when the graph was generated, as an RFC 3339 timestamp in UTC with second precision, such as **2026-11-10T08:30:00Z**.
 
 The field is optional in the v2 schema. Dex Web accepts graphs without it, so graphs from older dexcli releases stay valid. When the field is present, it must be an RFC 3339 timestamp. Dex Web older than 1.45 rejects a graph that has **generatedAt**. Upgrade Dex Web together with dexcli.
 
@@ -426,6 +691,6 @@ SOURCE_DATE_EPOCH="$(git log -1 --format=%ct -- ./refund_flow.go)" \
   dexcli visualize ./refund_flow.go --schema-version 2.0 --json --out ./build/refund-flow
 ```
 
-An empty **SOURCE_DATE_EPOCH** is ignored. A negative or non-integer value is a usage error, and the command exits with status 2. Version 1.0 output ignores the variable.
+An empty **SOURCE_DATE_EPOCH** is ignored. A negative or non-integer value is a usage error, and the command exits with status 2.
 
 See [Dex CLI](/reference/cli) for commands that operate on running Flows.

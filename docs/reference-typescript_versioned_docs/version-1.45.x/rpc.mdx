@@ -2,6 +2,7 @@
 id: rpc
 title: RPC
 sidebar_label: RPC
+description: "This page lists the TypeScript SDK names for RPCs. The doc comment of each API gives its parameters, defaults, and errors. Read them in the TypeScript SDK API reference."
 ---
 
 # RPC
@@ -17,6 +18,7 @@ them in the [TypeScript SDK API reference](./index.mdx#api-reference).
 | Define an RPC handler | **@rpc** on a Flow method, or **declareRPCMethod** | [Flow definition](./flow.mdx#flow-definition) |
 | Set the durable RPC name | **name** of **RPCOptions**. It defaults to the method name. | [Flow definition](./flow.mdx#flow-definition) |
 | Set the RPC timeout | **timeoutMs** of **RPCOptions** | [RPC timeout](/reference/server/runtime-data#rpc-timeout) |
+| Bound the wait for Attribute locks | `RPCOptions.lockWaitMs`. Since 1.45.17. | [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) |
 | Lock Attributes for the whole call | **lockAttributes** of **RPCOptions** | [Locks](/reference/server/runtime-data#attribute-locks) |
 | Request transactional reads and writes without locks | **isTransactional** of **RPCOptions** | [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes) |
 | Load AttributeMap values and Channel messages | **loadAttributeMaps**, **loadAttributeMapInstances**, **loadChannels**, **loadChannelMaps**, and **loadChannelMapInstances** of **RPCOptions** | [Selective state loading](/reference/server/runtime-data#load-collection-state) |
@@ -25,6 +27,7 @@ them in the [TypeScript SDK API reference](./index.mdx#api-reference).
 | Let a person invoke the RPC from Dex Web | **action** of **RPCOptions**, with **Action** | [Actions](/reference/web/dex-web#actions) |
 | Invoke the RPC from a Client | **Client.invokeRPC** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
 | Lock or load map instances chosen at call time | **RPCInvokeOptions**, with **Client.invokeRPCWithOptions** | [Runtime-selected map instances](/reference/server/runtime-data#runtime-selected-map-instances) |
+| Make a retried call idempotent with a stable request ID | **requestId** of **RPCInvokeOptions**, with **Client.invokeRPCWithOptions**. Since 1.45.4. | [RPC request IDs](/reference/server/runtime-data#rpc-request-ids) |
 
 **@rpc** and **declareRPCMethod** take the same **RPCOptions**.
 

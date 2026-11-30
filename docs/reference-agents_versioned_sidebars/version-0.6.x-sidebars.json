@@ -17,6 +17,7 @@
     "failures",
     "spend-limits",
     "upgrades",
+    "agent-design-notes",
     "credentials",
     "dex-web",
     "cli",
