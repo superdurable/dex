@@ -15,7 +15,7 @@ The Flow shows five uses of durable time, one lesson each:
 | 3 | **Durable backoff and Retry-After.** Retry the payment provider with backoff, and honor its Retry-After. | `IssueRefund`: a `RetryPolicy` with explicit values, and `retry_after(seconds, cause)` for a rate limit. |
 | 4a | **Polling with a WaitFor Timer.** Wait 6 hours, check once, repeat up to 12 checks. | `PollSettlementWithTimer`. Suits long intervals: no Worker is busy between checks. |
 | 4b | **Polling in one long-running Step.** Check every 10 seconds in one Execute that heartbeats its check count. | `AwaitSettlementWithHeartbeat`. Suits short intervals. Its method timeout equals its retry total duration, as in the [polling pattern](../../patterns/polling/). |
-| 5 | **Graceful timeout.** The whole refund must finish within 7 days. | `handle_timeout` with `FlowTimeoutPolicy.HANDLER`, set by `refund_start_options()`. It hands the case to the support team and records the outcome. |
+| 5 | **Graceful timeout.** The whole refund must finish within 7 days. | `handle_timeout` with `FlowTimeoutPolicy.HANDLER`, set by `refund_start_options()`. It hands an undecided case to the support team and records the outcome. An admitted manager decision still takes effect. |
 
 The code uses the real business durations. Tests and demos fire a Timer with
 SkipTimer instead of shortening it.
@@ -36,7 +36,7 @@ SkipTimer instead of shortening it.
 | `EscalateUnsettledRefund` | Sets `case-status` to `escalated-unsettled` and hands the refund to the support team. | 4 |
 | `CloseCase` | Sets `case-status` to `closed-refunded` or `closed-rejected`. | all |
 | `SendClosingNotification` | Emails the decision of `AwaitManagerDecision`, `CloseInactiveCase`, `EscalateUnsettledRefund`, `CloseCase`, or `handle_timeout`, then completes the Flow. | all |
-| `handle_timeout` | Runs when the 7-day deadline passes. If the case is still open, it sets `case-status` to `escalated-deadline` and hands the support email to `SendClosingNotification`, which force-completes the Flow. | 5 |
+| `handle_timeout` | Runs when the 7-day deadline passes. If no final status and no admitted manager decision (`approved` or `rejected`) is committed, it sets `case-status` to `escalated-deadline` and hands the support email to `SendClosingNotification`, which force-completes the Flow. | 5 |
 
 The RPCs are `send_customer_message`, `approve_refund`, and `reject_refund`.
 Each refuses a call when `case-status` shows the case is not at that stage.
@@ -68,8 +68,12 @@ most one decision is ever queued.
 
 - The Timer fired and the status is still `awaiting-manager`: no decision
   came. It sets `closed-approval-expired` and moves to
-  `SendClosingNotification`, which emails the customer. Every later decision
-  RPC gets `RefundApprovalExpiredError`.
+  `SendClosingNotification`, which emails the customer. While the Flow is
+  still open, a later decision RPC gets `RefundApprovalExpiredError`. Once
+  the Flow has closed, Dex refuses the RPC before its handler runs.
+  `decide.py` and the HTTP route then read the closed Flow and answer
+  "the approval is closed; the refund ended as `closed-approval-expired`"
+  (HTTP 409). Only a refund that never existed gets 404.
 - The status is `approved`: it moves to `IssueRefund`.
 - Otherwise the manager rejected: it moves to `CloseCase`.
 
@@ -78,6 +82,33 @@ lock. Its RPC returned success, so it must decide. `execute` routes on the
 status, which that RPC set, so the decision is honored. Its message stays
 pending in `manager-decisions`; no Step reads it. The deadline is the moment
 `execute` takes the lock, not the instant the Timer fires.
+
+An admitted decision also wins over the 7-day Flow timeout. `approved` and
+`rejected` stay in `case-status` until the decision's own path replaces
+them: `RecordIssuedRefund` writes `awaiting-settlement` after `IssueRefund`
+issued the refund, and `CloseCase` writes `closed-rejected`. The timeout
+handler takes the same lock and ends with `dead_end()` while it reads
+`approved` or `rejected`. So the deadline never cancels or pre-empts an
+approved payment, and a rejected case closes as rejected. Because every
+writer holds the lock, this holds however the timeout interleaves with the
+decision RPC, `AwaitManagerDecision`, `IssueRefund`, or `CloseCase`:
+
+- Timeout first, while the case awaits the manager: the case escalates as
+  before, and a later decision RPC is refused.
+- Decision first: the timeout ends with `dead_end()`. A rejected case closes
+  as `rejected`. An approved refund is issued. The Flow timeout fires only
+  once, so the approved case then runs under its own limits: payment
+  retries for up to 1 hour, then settlement polling that ends as `refunded`
+  or, after 12 checks or 30 heartbeat checks, as `escalated-unsettled`.
+- Timeout after the refund is recorded (`awaiting-settlement`): the money
+  was already sent, so the handler escalates the late settlement to the
+  support team as before.
+
+This rests on one invariant: between the decision RPC's commit and
+`RecordIssuedRefund` or `CloseCase`, nothing writes `case-status`.
+`AwaitManagerDecision`'s decision path and `IssueRefund` write no status. A
+new status written in that span must also be listed in
+`ADMITTED_MANAGER_DECISIONS`.
 
 ### Locks and handoffs
 
@@ -97,9 +128,10 @@ Flow. A slow or retried send never makes an RPC fail with
 its decision, so a retry sends no duplicate.
 
 The timeout handler follows the same rule. Under the `case-status` lock it
-checks for a final decision, a `closed-` or `escalated-` status. If one is
-committed, the handler ends with `dead_end()` and the pending
-`SendClosingNotification` completes the Flow with that decision. Otherwise
+checks for a final decision, a `closed-` or `escalated-` status, or an
+admitted manager decision, `approved` or `rejected`. If one is committed,
+the handler ends with `dead_end()`, and the decision's own Steps complete
+the Flow with that decision. Otherwise
 one decision commits `escalated-deadline`, cancels `RequestSupportingDocuments`
 and `SendDocumentsRequest`, and moves to `SendClosingNotification`. That move
 gives the support email the handler's one-minute timeout and five attempts.
@@ -208,7 +240,8 @@ before the Flow ID.
    `--documents-complete`, and approve; the refund completes. Then start
    `refund1b`, send the documents, and fire `manager-approval-deadline`. The
    Worker prints the rejection email to the customer, and `case-status` is
-   `closed-approval-expired`. Approving `refund1b` now is refused.
+   `closed-approval-expired`. Approving `refund1b` now is refused: "the
+   approval is closed; the refund ended as `closed-approval-expired`".
 2. **Idle timer.** Start `refund2`. Send a message without
    `--documents-complete`, and see `CollectSupportingDocuments-2` in the flow
    state: the message started a new wait. Fire `customer-idle`; the case
@@ -246,8 +279,10 @@ The shared example server (`uv run --frozen python main.py`, HTTP
 | `GET /products/refund-durable-timers/skip-timer` | `timer` | Fires one waiting Timer: `manager-approval-deadline`, `customer-idle`, `settlement-poll`, or `refund-deadline`. |
 | `GET /products/refund-durable-timers/describe` | | Returns `caseStatus` and `refundId`. |
 
-A refused RPC or a Timer that is not waiting returns 409. A closed or unknown
-refund returns 404.
+A refused RPC or a Timer that is not waiting returns 409. A decision for a
+closed refund also returns 409 and names the status the refund ended with.
+The other routes return 404 for a closed or unknown refund, and `decide`
+returns 404 only for a refund that never existed.
 
 ## Test it
 
@@ -258,6 +293,8 @@ DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:8801 uv run --frozen pytest -vv tests/integ/t
 The tests cover each lesson: approval before the deadline, a rejection, the
 deadline rejection with its customer email, a decision refused after the
 deadline, a decision that commits after the Timer won but before `execute`
-takes the lock, an idle close after a message, backoff then Retry-After with measured gaps, Timer
-polling to settlement and to escalation, heartbeat polling, and the timeout
-handler.
+takes the lock, a decision for a closed refund, an idle close after a
+message, backoff then Retry-After with measured gaps, Timer polling to
+settlement and to escalation, heartbeat polling, and the timeout handler,
+including an approval or rejection admitted before it and a payment that
+the approval already started.

@@ -26,11 +26,14 @@ from dex import (
 from quart import Blueprint, Response, current_app, jsonify
 
 from dex_examples.app import ExampleApp
+from dex_examples.products.refund_durable_timers.decide import (
+    RefundApprovalClosedError,
+    invoke_manager_decision,
+)
 from dex_examples.products.refund_durable_timers.refund_timers_flow import (
     CASE_STATUS,
     REFUND_ID,
     CustomerMessage,
-    DecisionReason,
     RefundSimulation,
     SettlementPolling,
     refund_start_options,
@@ -70,6 +73,10 @@ def create_refund_durable_timers_blueprint(app_state: ExampleApp) -> Blueprint:
     @blueprint.errorhandler(WorkerInvocationError)
     async def report_refused_rpc(error: WorkerInvocationError) -> Response:
         return _error_response(error.worker_error_detail, 409)
+
+    @blueprint.errorhandler(RefundApprovalClosedError)
+    async def report_closed_approval(error: RefundApprovalClosedError) -> Response:
+        return _error_response(str(error), 409)
 
     @blueprint.errorhandler(TimerNotWaitingError)
     async def report_timer_not_waiting(error: TimerNotWaitingError) -> Response:
@@ -120,10 +127,13 @@ def create_refund_durable_timers_blueprint(app_state: ExampleApp) -> Blueprint:
         decision = optional_query("decision", "")
         if decision not in ("approve", "reject"):
             raise ValueError("decision must be approve or reject")
-        flow = app_state.refund_durable_timers
-        decide_rpc = flow.approve_refund if decision == "approve" else flow.reject_refund
-        reason = DecisionReason(optional_query("reason", ""))
-        await app_state.client.invoke_rpc(decide_rpc, flow_id, reason)
+        await invoke_manager_decision(
+            app_state.client,
+            app_state.refund_durable_timers,
+            flow_id,
+            decision,
+            optional_query("reason", ""),
+        )
         return jsonify({"flowID": flow_id, "decision": decision})
 
     @blueprint.get("/skip-timer")

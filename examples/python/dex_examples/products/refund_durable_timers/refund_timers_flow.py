@@ -106,6 +106,8 @@ CLOSING_INACTIVE = "closing-inactive"
 ESCALATED_DEADLINE = "escalated-deadline"
 # A case-status with one of these prefixes is a final decision.
 FINAL_STATUS_PREFIXES = ("closed-", "escalated-")
+# Set by a decision RPC; kept until IssueRefund's refund is recorded or CloseCase closes the case.
+ADMITTED_MANAGER_DECISIONS = (APPROVED, REJECTED)
 
 CASE_STATUS = Attribute("case-status", str, plaintext=True)
 LAST_CUSTOMER_MESSAGE = Attribute("last-customer-message", str)
@@ -570,6 +572,9 @@ class RefundDurableTimersFlow(Flow[RefundRequest]):
         status = CASE_STATUS.get(context) or ""
         # A final decision is committed; its SendClosingNotification completes the Flow.
         if status.startswith(FINAL_STATUS_PREFIXES):
+            return dead_end()
+        # An admitted manager decision takes effect; the deadline never overrides it.
+        if status in ADMITTED_MANAGER_DECISIONS:
             return dead_end()
         CASE_STATUS.set(context, ESCALATED_DEADLINE)
         notification = ClosingNotification(
