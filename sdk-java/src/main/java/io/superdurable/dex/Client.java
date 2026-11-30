@@ -922,7 +922,7 @@ public final class Client implements AutoCloseable {
      * <p>Changed in 1.45.3: accepts {@link StopType#GRACEFUL_COMPLETE},
      * {@link StopType#FORCE_COMPLETE}, and a {@link StopFlowOptions} output.
      *
-     * <p>Changed in 1.45.4: sends the run ID of {@link StopFlowOptions#withRunId(String)}.
+     * <p>Changed in 1.45.3: sends the run ID of {@link StopFlowOptions#withRunId(String)}.
      *
      * @param flowId the target Flow ID
      * @param stopOptions the stop mode, optional reason, optional output, and optional run ID
@@ -1032,7 +1032,7 @@ public final class Client implements AutoCloseable {
      *     is not in canonical 36-character lowercase hyphenated UUID form fails with code
      *     {@code INVALID_ARGUMENT}
      * @throws IllegalStateException if the Dex Server does not support protocol version 4
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public FlowResult waitForFlowRun(final String flowId, final String runId) {
         return waitForFlowRun(flowId, runId, null);
@@ -1063,7 +1063,7 @@ public final class Client implements AutoCloseable {
      *     is not in canonical 36-character lowercase hyphenated UUID form fails with code
      *     {@code INVALID_ARGUMENT}
      * @throws IllegalStateException if the Dex Server does not support protocol version 4
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public FlowResult waitForFlowRun(
             final String flowId,
@@ -1133,7 +1133,7 @@ public final class Client implements AutoCloseable {
      *     in canonical 36-character lowercase hyphenated UUID form fails with code
      *     {@code INVALID_ARGUMENT}
      * @throws IllegalStateException if the Dex Server does not support protocol version 4
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public FlowInfo describeFlowRun(final String flowId, final String runId) {
         requireRunId("describeFlowRun", flowId, runId);
@@ -1340,7 +1340,7 @@ public final class Client implements AutoCloseable {
      * @throws DexServiceException for other FlowService failures, including a failed LoadBlobs
      *     request; a run ID that is not in canonical 36-character lowercase hyphenated UUID form
      *     fails with code {@code INVALID_ARGUMENT}
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public AttributeValues getFlowRunAttributes(
             final String flowId,
@@ -1388,7 +1388,7 @@ public final class Client implements AutoCloseable {
      *     without a value, or if the Dex Server does not support protocol version 4
      * @throws DexServiceException for other FlowService failures; a run ID that is not in
      *     canonical UUID form fails with code {@code INVALID_ARGUMENT}
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public AttributeValues getFlowRunAttributes(
             final String flowId,

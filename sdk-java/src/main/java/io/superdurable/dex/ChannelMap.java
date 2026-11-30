@@ -95,7 +95,7 @@ public final class ChannelMap<T> extends PersistenceDefinition {
      * @return a new immutable Channel-map definition whose publishes require the lock of
      *     {@code lockAttribute}
      * @throws NullPointerException if {@code lockAttribute} is {@code null}
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public ChannelMap<T> publishesRequireAttributeLock(final Attribute<?> lockAttribute) {
         return new ChannelMap<T>(name, valueType, LockRequirement.attribute(lockAttribute));

@@ -58,7 +58,7 @@ import java.util.Objects;
  * }
  * }</pre>
  *
- * @since 1.45.4
+ * @since 1.45.3
  */
 public final class MissingAttributeLockException extends RuntimeException {
     private static final long serialVersionUID = 1L;
@@ -66,7 +66,7 @@ public final class MissingAttributeLockException extends RuntimeException {
     /**
      * Identifies the handler method that ran.
      *
-     * @since 1.45.4
+     * @since 1.45.3
      */
     public enum HandlerMethod {
         /** A Step {@code waitFor} method. */

@@ -64,7 +64,7 @@ public @interface RPC {
      *
      * @return whole milliseconds from 0 through 4294967295, or -1 to use half the handler timeout.
      *         Zero requests an immediate conflict.
-     * @since 1.45.4
+     * @since 1.45.3
      */
     long lockWaitMillis() default -1;
 

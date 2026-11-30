@@ -755,7 +755,7 @@ Worker then fails each handler that writes or publishes without registering
 that lock. Dex does not infer a missing lock from what a handler reads and
 writes; the declaration states the rule.
 
-| Declared on | Requirement | Go (since 1.45.17) | Python (since 1.45.18) | Java (since 1.45.4) | Rust (since 1.45.9) | TypeScript (since 1.45.17) |
+| Declared on | Requirement | Go (since 1.45.17) | Python (since 1.45.18) | Java (since 1.45.3) | Rust (since 1.45.9) | TypeScript (since 1.45.17) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Attribute | Every write holds the Attribute's own lock | **WritesRequireLock** | **writes_require_lock=True** | **writesRequireLock** | **writes_require_lock** | **writesRequireLock** |
 | AttributeMap | A write of an instance holds that instance's lock | **WritesRequireLock** | **writes_require_lock=True** | **writesRequireLock** | **writes_require_lock** | **writesRequireLock** |
