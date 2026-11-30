@@ -96,10 +96,14 @@ decision RPC, `AwaitManagerDecision`, `IssueRefund`, or `CloseCase`:
 - Timeout first, while the case awaits the manager: the case escalates as
   before, and a later decision RPC is refused.
 - Decision first: the timeout ends with `dead_end()`. A rejected case closes
-  as `rejected`. An approved refund is issued. The Flow timeout fires only
-  once, so the approved case then runs under its own limits: payment
-  retries for up to 1 hour, then settlement polling that ends as `refunded`
-  or, after 12 checks or 30 heartbeat checks, as `escalated-unsettled`.
+  as `rejected`. The Flow timeout fires only once, so an approved case then
+  runs under its own limits. `IssueRefund` retries the payment up to 10
+  attempts within a 1-hour retry budget. The budget limits retry
+  scheduling; it does not end a running attempt. Settlement starts only
+  after the payment succeeds, and ends as `refunded` or, after 12 checks or
+  30 heartbeat checks, as `escalated-unsettled`. If the payment retries are
+  exhausted, the Flow fails with `case-status` still `approved` and no
+  escalation email; read that failure from the Flow's terminal status.
 - Timeout after the refund is recorded (`awaiting-settlement`): the money
   was already sent, so the handler escalates the late settlement to the
   support team as before.
