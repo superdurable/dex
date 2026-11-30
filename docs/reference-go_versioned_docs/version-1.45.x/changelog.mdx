@@ -6,94 +6,235 @@ sidebar_label: Change log
 
 # Change log
 
-This page lists user-visible changes to the Go SDK, newest first; each section covers the changes since the previous release of this component.
+This page lists user-visible changes to the Go SDK, newest first. Each section covers one release.
 
 ## 1.45 {#v1-45}
 
-Released 2026-11-11 as [sdk-go/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.45.17](#v1-45-17) | 2026-11-29 | 5 added, 4 changed, 2 fixed | [sdk-go/v1.45.17](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.17) |
+| [1.45.16](#v1-45-16) | 2026-11-20 | 5 added | [sdk-go/v1.45.16](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.16) |
+| [1.45.8](#v1-45-8) | 2026-11-18 | no user-visible changes | [sdk-go/v1.45.8](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.8) |
+| [1.45.7](#v1-45-7) | 2026-11-18 | 4 added, 1 changed | [sdk-go/v1.45.7](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.7) |
+| [1.45.6](#v1-45-6) | 2026-11-16 | 3 added | [sdk-go/v1.45.6](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.6) |
+| [1.45.5](#v1-45-5) | 2026-11-15 | 3 added, 1 fixed | [sdk-go/v1.45.5](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.5) |
+| [1.45.4](#v1-45-4) | 2026-11-15 | 1 changed | [sdk-go/v1.45.4](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.4) |
+| [1.45.3](#v1-45-3) | 2026-11-14 | 1 added | [sdk-go/v1.45.3](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.3) |
+| [1.45.2](#v1-45-2) | 2026-11-14 | 2 added | [sdk-go/v1.45.2](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.2) |
+| [1.45.0](#v1-45-0) | 2026-11-11 | 1 breaking, 1 added, 1 fixed | [sdk-go/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.45.0) |
 
-### Added
+### 1.45.17 (2026-11-29) {#v1-45-17}
 
-- **WorkerOptions.FlowDefinitionPaths** and **WorkerOptions.FlowDefinitions** upload the Flow Definition Graph 2.0 documents of the Worker's registered Flow types when the Worker starts. A failed upload only logs a warning. **ReadFlowDefinitionFiles** reads documents with the same rules, and **Client.UploadFlowDefinitions** uploads them from a deployment script and reports each **FlowDefinitionUploadOutcome**. [Reference](/reference/go/1.45.x/workers#flow-definitions).
+**Added**
 
-### Breaking
+- Set **RPCOptions.LockWait** to bound how long an RPC waits for Attribute locks. Set it to zero for immediate lock conflicts.
+- **Client.DescribeFlowRun** and **Client.GetFlowRunAttributes** read one exact run of a Flow ID, even when a newer run exists. A closed run returns its final status and Attribute values.
+- **WaitForFlowOptions.RunID**, **StopOptions.RunID**, and **RPCInvokeOptions.RunID** target one exact run. A wait on a closed run returns its result at once. A stop with a run ID never affects a newer run and returns **FlowNotActiveOrNotFoundError** when that run has already closed.
+- **WritesRequireLock** and **WritesRequireAttributeLock** declare the lock every write of an Attribute or AttributeMap must hold. **PublishesRequireAttributeLock** does the same for publishes; pass it to the new **DefineChannelWithOptions** or **DefineChannelMapWithOptions**.
+- A WaitFor, Execute, or RPC handler that writes or publishes without registering the required lock fails with **MissingAttributeLockError**. Only **StepOptions** and **RPCOptions** locks count. [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
 
-- A Step whose Step type contains "-" can no longer start SubFlows. The child Flow ID joins the parent Flow ID, Step execution ID, and SubFlow index with "-", so a dash made it ambiguous. When such a Step returns a **SubFlow** Condition from **WaitFor**, Dex Server rejects the result and fails the attempt without retry. The Worker logs a warning. Default Step types are Go type names and are not affected; only a **GetStepType** override can contain "-". To migrate, change the **GetStepType** override to return a name without "-". [Reference](/reference/go/1.45.x/subflow#step-type-rule).
+**Changed**
 
-### Fixed
+- Pull Workers are adaptive by default: **MaxConcurrentTasks** defaults to 100, and **MinOpenSlots** to about the CPU count. A ceiling above the Server cap is clamped with a WARN log. [Workers reference](/reference/go/1.45.x/workers#capacity-and-shutdown).
+- With **MinOpenSlots** unset, **Start** opens one slot stream first to learn the Server cap, which adds one round trip.
+- Migration: set **MinOpenSlots** equal to **MaxConcurrentTasks** to keep a fixed Worker. Set **MaxConcurrentTasks** to **runtime.NumCPU()** to keep the old default slot count.
+- The **FlowConfig.HistoryWindowEvents** documentation states that 0 sets an unlimited window with server-zd 0.1.38 or later, its limits, and the current **history.windowEvents** and **history.maxWindowEvents** defaults. [Reference](/reference/server/configuration#history-window)
+
+**Fixed**
+
+- **Client.ReadStream** and **Client.WaitForFlow** return **LongPollTimeoutError**, not **context.DeadlineExceeded**, when the Server's long-poll cap expires more than a second before the context deadline. Call again to keep waiting. [API reference](pathname:///api/go/latest/dex/#type-client).
+- **Client.WaitForStepCompletion**, **Client.WaitForAttributeMatch**, and **Client.WaitForAttributeMapInstanceMatch** no longer end at the Server's long-poll cap with **context.DeadlineExceeded** or **RequestTimeoutError** while the context deadline or **RequestTimeout** is more than a second away.
+
+### 1.45.16 (2026-11-20) {#v1-45-16}
+
+**Added**
+
+- Set **PayloadEncryptionOptions** on **ClientOptions** and **WorkerOptions** to send eligible values as ciphertext that Dex stores as-is. Readers decrypt those values and pass plaintext through, so both kinds of Flows can share a Worker. [Reference](/reference/server/payload-encryption).
+- The built-in **AESGCMPayloadCodec** uses AES-256-GCM, with optional gzip compression. **FilePayloadEncryptionKeyProvider** reads keys from a JSON key file and supports key rotation. Implement **PayloadCodec** or **PayloadEncryptionKeyProvider** to use your own key management.
+- Worker error details and stack traces, ForceFail reasons, and Stop, Time Travel, and clone-fork reasons are encrypted too, in a **dex-encoded:** text format.
+- The **Plaintext** Attribute option keeps an Attribute in clear. **WaitForAttributeMatch** and Action conditions need an Indexed or **Plaintext** Attribute when encryption is on. An encrypted Attribute synced to the Attribute Store needs a bytea column.
+- The Java and Rust SDKs cannot read encrypted Flows yet.
+
+### 1.45.8 (2026-11-18) {#v1-45-8}
+
+No user-visible changes.
+
+### 1.45.7 (2026-11-18) {#v1-45-7}
+
+**Added**
+
+- Set **PullWorkerOptions.MinOpenSlots** below **MaxConcurrentTasks** to vary open streams with load. Both limits count reserved RPC slots. The floor defaults to **MaxConcurrentTasks**, keeping the stream count fixed. [Reference](/reference/go/1.45.x/workers#capacity-and-shutdown).
+- Adaptive Workers warn and clamp **MaxConcurrentTasks** when it exceeds **matching.maxConcurrentTasksCap**. Growth and post-readiness reconnects retry after **RESOURCE_EXHAUSTED** without a **PullRegistrationError**. [Reference](/reference/server/workers#adaptive-slot-streams).
+- **Worker.PullSlotStreamState** returns a snapshot of the slot streams: open, registering, busy, and idle streams, orphaned handlers, the floor and capacities, and grow and shrink counters.
+- **SupportedServerProtocolVersionRange** returns the inclusive range of Dex Server protocol versions the Go SDK negotiates with, so a tool can check compatibility before it connects.
+
+**Changed**
+
+- Fixed pull Workers with unset **MaxConcurrentTasks** now warn and clamp the CPU-count default to **matching.maxConcurrentTasksCap**. An explicit limit above the cap still prevents startup. [Reference](/reference/server/workers#adaptive-slot-streams).
+
+### 1.45.6 (2026-11-16) {#v1-45-6}
+
+**Added**
+
+- **GracefulCompletionRequested** waits for a Flow’s graceful completion request and **IsGracefulCompletionConditionCompleted** reports whether the Flow has one. Requires Server protocol 7 (server-zd 0.1.34 or later). [Reference](/reference/go/1.45.x/waits#graceful-completion-requests).
+- **GracefulCompleteFlow** and **ForceCompleteFlow** stop types and **StopOptions.Output** let **Client.StopFlow** complete a Flow with a result, like the **GracefulComplete** and **ForceComplete** Step decisions. They need a server that supports the complete stop types.
+- **SupportsGracefulCompletionCondition** uses the negotiated protocol to report whether **WaitFor** can use **GracefulCompletionRequested**. Use it to stay compatible with Servers older than protocol 7. [Reference](/reference/go/1.45.x/waits#graceful-completion-requests).
+
+### 1.45.5 (2026-11-15) {#v1-45-5}
+
+**Added**
+
+- **Client.CloneForkFlow** copies run state into a new Flow, leaving the source running. **CloneForkFlowOptions** takes **TimeTravelToCurrent** and the call returns **CloneForkFlowResult**. Requires Server protocol 6 (server-zd 0.1.33+). [Reference](/reference/server/runtime-client#clone-fork).
+- **Client.TimeTravel** returns to the point after one history event with **TimeTravelByEventID** and **TimeTravelOptions.EventID**, and takes a **SubFlowResetPolicy** that decides what happens to the SubFlow conditions of restored Steps.
+- **FlowErrorSubFlowAbandoned** marks a failed SubFlow result whose parent Flow stopped waiting for the child, because a Time Travel's SubFlow reset policy failed the restored SubFlow condition. **Execute** reads it from **SubFlowResult** like any other failed child.
+
+**Fixed**
+
+- A Flow result with an error type this SDK version does not recognize no longer fails the Worker invocation or the read. **FlowResult.ErrorType** is then the zero value.
+
+### 1.45.4 (2026-11-15) {#v1-45-4}
+
+**Changed**
+
+- A pull Worker ignores the Server's busy-stream keepalive, a response with no frame, without a debug log line.
+
+### 1.45.3 (2026-11-14) {#v1-45-3}
+
+**Added**
+
+- Reuse **RPCInvokeOptions.RequestID** with **Client.InvokeRPCWithOptions** for at-most-once Flow changes. Retries of transactional or locking RPCs return the recorded reply, and nil keeps the generated ID. [Reference](/reference/server/runtime-data#rpc-request-ids).
+
+### 1.45.2 (2026-11-14) {#v1-45-2}
+
+**Added**
+
+- **ClientOnlyFlow** types remote RPCs and Streams. **NewRegistry** rejects its Steps and **NewWorker** returns **ClientOnlyFlowError** if it is registered. **IsClientOnlyFlow** checks the marker. [API source](https://github.com/superdurable/dex/blob/sdk-go/v1.45.2/sdk-go/dex/client_only_flow.go).
+- **PullWorkerOptions.TaskQueue**, **StartFlowOptions.TaskQueue**, and **SubFlowOptions.TaskQueue** name queues (Server protocol 5). **DefaultTaskQueue** selects the default, and **PullRegistrationState** and **PullRegistrationError** report the queue. [Go Workers](/reference/go/1.45.x/workers#task-queue).
+
+### 1.45.0 (2026-11-11) {#v1-45-0}
+
+**Breaking**
+
+- A custom Step type containing "-" can no longer start SubFlows. If **WaitFor** returns a **SubFlow** Condition, the Worker logs a warning and Dex Server fails the attempt without retry. Change **GetStepType** to return a name without "-". [Reference](/reference/go/1.45.x/subflow#step-type-rule).
+
+**Added**
+
+- **WorkerOptions.FlowDefinitionPaths** and **WorkerOptions.FlowDefinitions** upload Flow graphs at startup. **ReadFlowDefinitionFiles** reads files and **Client.UploadFlowDefinitions** uploads them and reports **FlowDefinitionUploadOutcome**. [Reference](/reference/go/1.45.x/workers#flow-definitions).
+
+**Fixed**
 
 - The **Join** documentation no longer recommends reporting a result for a cancelled branch from the cancelling RPC, which could count that branch twice. A cancelled branch never reports, and no other code can safely report for it. [API reference](pathname:///api/go/latest/dex/#type-join).
 
 ## 1.44 {#v1-44}
 
-Released 2026-11-10 as [sdk-go/v1.44.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.44.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.44.0](#v1-44-0) | 2026-11-10 | 1 added | [sdk-go/v1.44.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.44.0) |
 
-### Added
+### 1.44.0 (2026-11-10) {#v1-44-0}
 
-- **Join** and **JoinRound** synchronize parallel branches of one Flow. **DefineJoin** defines a Join over a ChannelMap of branch results. **Join.Fork** starts the branches and the join Step with one **JoinRound**; **Join.ForkWithRoundKey** takes an explicit round key for RPCs. Branches report with **Join.EndBranch** or **Join.ReportBranchResult**. The join Step waits with **Join.ForAllBranches**, **Join.ForFirstBranch**, or **Join.ForBranches** and reads **Join.BranchResults**. The next round's split Step resets the previous round with **Join.ForRemainingBranches** and reads **Join.RemainingBranchResults**. **Join.ChannelMap** returns the underlying ChannelMap for reading or loading a round's pending results. [API reference](pathname:///api/go/latest/dex/#type-join).
+**Added**
+
+- **Join** and **JoinRound** coordinate parallel branches in one Flow. Define a Join with **DefineJoin**, start a round with **Join.Fork**, and use **Join.ForRemainingBranches** to wait for outstanding results before the next round. [API reference](pathname:///api/go/latest/dex/#type-join).
 
 ## 1.43 {#v1-43}
 
-Released 2026-11-10 as [sdk-go/v1.43.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.43.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.43.0](#v1-43-0) | 2026-11-10 | 3 breaking, 1 added | [sdk-go/v1.43.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.43.0) |
 
-### Breaking
+### 1.43.0 (2026-11-10) {#v1-43-0}
+
+**Breaking**
 
 - Removed **Client.TriggerContinueAsNew**, **FlowContinuedAsNew**, **FlowConfig.ContinueAsNewThreshold**, **FlowConfig.ContinueAsNewPageSizeBytes**, **SearchFlowsOptions**, **Client.SearchFlowsWithOptions**, and **IncludeContinuedAsNew**. Use **Client.SearchFlows** for run searches. [Reference](/reference/go/1.45.x/flow#flow-config).
 - Removed **WaitForStepCompletionOptions.InternalHandlerTimeout** and **WaitForAttributeOptions.InternalHandlerTimeout**. **RequestID** remains accepted but the server does not read it for these waits. [Reference](/reference/server/runtime-client#wait-timeouts-and-limits).
 - Generated bindings rename **FlowExecutionID** to **FlowRunID** and **FlowExecutionId** to **FlowRunId** on response and history messages. ProtoJSON uses **flowRunId**. [Reference](/reference/server/runtime-client#describe-a-flow).
 
-### Added
+**Added**
 
-- **NewStandaloneContext** and **StandaloneContextOptions** create a **Context** for running Step code outside a Worker, such as in a tool server or a test. The caller supplies the metadata, including the required **Attempt**, and seeds the last heartbeat value and step-execution locals. The **OnRecordHeartbeat**, **OnSetStepExecutionLocal**, and **OnRecordEvent** hooks receive what the Step code records, so the caller can persist it. [API reference](pathname:///api/go/latest/dex/#type-standalonecontextoptions).
+- **NewStandaloneContext** and **StandaloneContextOptions** create a **Context** for running Step code outside a Worker. Supply an **Attempt** and use hooks to capture heartbeats, locals, and events. [API reference](pathname:///api/go/latest/dex/#type-standalonecontextoptions).
 
 ## 1.40 {#v1-40}
 
-Released 2026-11-09 as [sdk-go/v1.40.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.40.0). Patch release [sdk-go/v1.40.2](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.40.2) followed the same day.
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.40.2](#v1-40-2) | 2026-11-09 | no user-visible changes | [sdk-go/v1.40.2](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.40.2) |
+| [1.40.0](#v1-40-0) | 2026-11-09 | 1 added, 2 changed | [sdk-go/v1.40.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.40.0) |
 
-### Added
+### 1.40.2 (2026-11-09) {#v1-40-2}
 
-- **FlowConfig.OffloadHistory** chooses whether a run offloads its history to object storage. Nil means true. Set it to false for many short runs that close soon. Set it at start through **StartFlowOptions.ConfigOverride** or in **SubFlowOptions.ConfigOverride**. A SubFlow otherwise inherits its parent's value, and **Client.UpdateFlowConfig** rejects it with INVALID_ARGUMENT. It requires server-zd 0.1.23 or later. [Reference](/reference/server/configuration#history-offload).
+No user-visible changes.
 
-### Changed
+### 1.40.0 (2026-11-09) {#v1-40-0}
+
+**Added**
+
+- **FlowConfig.OffloadHistory** controls object storage offload at Flow start and defaults to true. SubFlows inherit it unless overridden at start, and it requires server-zd 0.1.23 or later. [Reference](/reference/server/configuration#history-offload).
+
+**Changed**
 
 - **FlowConfig.DeleteExpiredHistoryObjects** is deprecated. It has no effect, and the SDK no longer sends it. Existing code that sets it still compiles.
 - The Worker error type now reports the original error's type for an error wrapped by **dex.ErrorWithStack**, instead of the wrapper type. The message and stack are unchanged. This arrived in 1.40.2.
 
 ## 1.39 {#v1-39}
 
-Released 2026-11-09 as [sdk-go/v1.39.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.39.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.39.0](#v1-39-0) | 2026-11-09 | 1 added, 1 changed | [sdk-go/v1.39.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.39.0) |
 
-### Added
+### 1.39.0 (2026-11-09) {#v1-39-0}
+
+**Added**
 
 - **FlowConfig.DeleteExpiredHistoryObjects** controls expired history object deletion at start, on update, and for SubFlows. It requires history offload and server-zd 0.1.22 or later.
 
-### Changed
+**Changed**
 
 - A LoadBlobs request names at most 1,000 entries. The SDK batches larger requests and keeps the input order.
 
 ## 1.38 {#v1-38}
 
-Released 2026-11-07 as [sdk-go/v1.38.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.38.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.38.0](#v1-38-0) | 2026-11-07 | 1 added, 1 fixed | [sdk-go/v1.38.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.38.0) |
 
-### Added
+### 1.38.0 (2026-11-07) {#v1-38-0}
 
-- **FlowConfig.HistoryWindowEvents** sets about how many of the newest history events a run keeps for history reads and Time Travel. Set it at start, change it with **Client.UpdateFlowConfig**, or override it for a SubFlow. Nil uses the server's **history.windowEvents** setting. Dex rejects a value that is not positive or exceeds **history.maxWindowEvents** with INVALID_ARGUMENT. It requires server-zd 0.1.21 or later. [Reference](/reference/server/configuration#history-window).
+**Added**
 
-### Fixed
+- **FlowConfig.HistoryWindowEvents** controls recent history for reads and Time Travel at start or via **Client.UpdateFlowConfig**. Nil uses **history.windowEvents**, and the option requires server-zd 0.1.21 or later. [Reference](/reference/server/configuration#history-window).
+
+**Fixed**
 
 - A LoadBlobs request splits when the server rejects its response with OUT_OF_RANGE for exceeding the send limit. Before, hydrating more than 32 MiB of uncached blobs failed.
 
 ## 1.37 {#v1-37}
 
-Released 2026-11-06 as [sdk-go/v1.37.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.37.0). Reference: [1.37.x](/reference/go/1.37.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.37.0](#v1-37-0) | 2026-11-06 | no user-visible changes | [sdk-go/v1.37.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.37.0) |
+
+Reference: [1.37.x](/reference/go/1.37.x/).
+
+### 1.37.0 (2026-11-06) {#v1-37-0}
+
 
 This release has no runtime behavior changes; the SDK changes in this interval are API documentation updates.
 
+No user-visible changes.
+
 ## 1.35 {#v1-35}
 
-Released 2026-11-06 as [sdk-go/v1.35.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.35.0). Reference: [1.35.x](/reference/go/1.35.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.35.0](#v1-35-0) | 2026-11-06 | 5 breaking, 2 added, 2 changed, 1 deprecated, 1 fixed | [sdk-go/v1.35.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.35.0) |
 
-### Breaking
+Reference: [1.35.x](/reference/go/1.35.x/).
+
+### 1.35.0 (2026-11-06) {#v1-35-0}
+
+**Breaking**
 
 - Workers and the Client’s first call now require server-zd 0.1.17 or later (protocol version 4). Upgrade all server processes before upgrading the SDK. [Reference](/reference/server/upgrades).
 - Worker startup fails when **MaxConcurrentTasks** exceeds **matching.maxConcurrentTasksCap** (256 by default). Lower the Worker setting or raise the server cap and **matching.maxStreams** first. [Reference](/reference/go/1.45.x/workers#capacity-and-shutdown).
@@ -101,45 +242,63 @@ Released 2026-11-06 as [sdk-go/v1.35.0](https://github.com/superdurable/dex/rele
 - A Step with no available or supporting Worker waits durably without consuming a retry. Set a Flow timeout to bound that wait. [Reference](/reference/server/workers#step-task-queue).
 - A Step attempt interrupted after its hand-out was committed fails with **NOT_COMPLETED** and consumes a retry. Review retry policies and side effects before upgrading. [Reference](/reference/go/1.45.x/failure-and-retries#same-attempt-redelivery).
 
-### Added
+**Added**
 
 - **RecoveryErrorInfo.AttemptProgress** distinguishes a failed Step method that never started from one that may have run. [API reference](pathname:///api/go/latest/dex/#type-recoveryerrorinfo).
 - **RPCOptions.Name** sets an RPC’s protocol name while Go callers continue referring to its bound method. [API reference](pathname:///api/go/latest/dex/#type-rpcoptions).
 
-### Changed
+**Changed**
 
 - Workers open one execution stream per slot; **ReservedRPCTasks** selects RPC-only slots. By default, a Worker with at least two slots reserves one for RPCs. [Reference](/reference/go/1.45.x/workers#capacity-and-shutdown).
 - **Stop** drains running handlers and returns tasks that did not start without consuming a retry. [Reference](/reference/go/1.45.x/workers#capacity-and-shutdown).
 
-### Deprecated
+**Deprecated**
 
 - **IdleStreamsPerQueue** is accepted but ignored, and **PullReservedRPCDeclines()** always reports zero. Use execution-slot capacity and queue metrics instead. [Reference](/reference/go/1.45.x/workers#reserved-rpc-capacity).
 
-### Fixed
+**Fixed**
 
 - A Worker accepts omitted input for an RPC whose input type is **dex.None**, allowing TypeScript Clients to invoke it. Missing input for other RPC types still fails with **INVALID_ARGUMENT**. [API reference](pathname:///api/go/latest/dex/).
 
 ## 1.32 {#v1-32}
 
-Released 2026-11-01 as [sdk-go/v1.32.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.32.0). Reference: [1.32.x](/reference/go/1.45.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.32.0](#v1-32-0) | 2026-11-01 | 1 added | [sdk-go/v1.32.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.32.0) |
 
-### Added
+Reference: [1.32.x](/reference/go/1.45.x/).
+
+### 1.32.0 (2026-11-01) {#v1-32-0}
+
+**Added**
 
 - Generated protocol bindings include **AdminService**, with **DescribeActiveNode** and **StepDownActiveNode** for inspecting and stepping down the active server process. [Release notes](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.32.0).
 
 ## 1.30 {#v1-30}
 
-Released 2026-10-31 as [sdk-go/v1.30.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.30.0). Reference: [1.30.x](/reference/go/1.45.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.30.0](#v1-30-0) | 2026-10-31 | 1 added | [sdk-go/v1.30.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.30.0) |
 
-### Added
+Reference: [1.30.x](/reference/go/1.45.x/).
+
+### 1.30.0 (2026-10-31) {#v1-30-0}
+
+**Added**
 
 - Generated protocol bindings add **ERROR_SUB_STATUS_ATTRIBUTE_INDEX_CAPACITY_EXCEEDED** and **ERROR_SUB_STATUS_INDEXED_KEYWORD_TOO_LONG** for Attribute index admission errors. [Release notes](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.30.0).
 
 ## 1.29 {#v1-29}
 
-Released 2026-10-31 as [sdk-go/v1.29.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.29.0). Reference: [1.29.x](/reference/go/1.45.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.29.0](#v1-29-0) | 2026-10-31 | 1 added | [sdk-go/v1.29.0](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.29.0) |
 
-### Added
+Reference: [1.29.x](/reference/go/1.45.x/).
+
+### 1.29.0 (2026-10-31) {#v1-29-0}
+
+**Added**
 
 - Generated history responses expose the pruned event range and first retained event ID. Step event contexts also carry related event IDs and the WaitFor completion time. [Release notes](https://github.com/superdurable/dex/releases/tag/sdk-go%2Fv1.29.0).
 

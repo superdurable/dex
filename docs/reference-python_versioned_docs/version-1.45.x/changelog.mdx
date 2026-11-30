@@ -6,38 +6,162 @@ sidebar_label: Change log
 
 # Change log
 
-This page lists user-visible changes to the Python SDK, newest first; each section covers the changes since the previous release of this component.
+This page lists user-visible changes to the Python SDK, newest first. Each section covers one release.
 
 ## 1.45 {#v1-45}
 
-Released 2026-11-11 as [sdk-python/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.45.18](#v1-45-18) | 2026-11-29 | 6 added, 6 changed, 2 fixed | [sdk-python/v1.45.18](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.18) |
+| [1.45.17](#v1-45-17) | 2026-11-22 | 2 added | [sdk-python/v1.45.17](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.17) |
+| [1.45.16](#v1-45-16) | 2026-11-20 | 6 added | [sdk-python/v1.45.16](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.16) |
+| [1.45.9](#v1-45-9) | 2026-11-19 | 1 fixed | [sdk-python/v1.45.9](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.9) |
+| [1.45.8](#v1-45-8) | 2026-11-18 | 1 fixed | [sdk-python/v1.45.8](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.8) |
+| [1.45.7](#v1-45-7) | 2026-11-18 | 3 added, 2 changed | [sdk-python/v1.45.7](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.7) |
+| [1.45.4](#v1-45-4) | 2026-11-16 | 3 added | [sdk-python/v1.45.4](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.4) |
+| [1.45.3](#v1-45-3) | 2026-11-15 | 4 added, 1 fixed | [sdk-python/v1.45.3](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.3) |
+| [1.45.2](#v1-45-2) | 2026-11-14 | 1 added | [sdk-python/v1.45.2](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.2) |
+| [1.45.1](#v1-45-1) | 2026-11-14 | 2 added | [sdk-python/v1.45.1](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.1) |
+| [1.45.0](#v1-45-0) | 2026-11-11 | 1 breaking, 2 added, 1 fixed | [sdk-python/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.45.0) |
 
-### Added
+### 1.45.18 (2026-11-29) {#v1-45-18}
 
-- **WorkerOptions.flow_definition_paths** and **WorkerOptions.flow_definitions** make a Worker upload Flow Definition Graph documents when it starts, so Dex Web can draw its Flows without a definition directory. The Worker uploads only registered Flow types, shares **source.path** only as a relative path, and keeps starting when the upload fails. **FlowDefinitionDocument** describes an in-memory document. Requires server-zd 0.1.26 or later. [Reference](/reference/python/1.45.x/workers#flow-definitions).
+**Added**
+
+- Set **@rpc(lock_wait=...)** to bound how long an RPC waits for Attribute locks. Set it to zero for immediate lock conflicts.
+- **Client.describe_flow** and **Client.get_attributes** accept keyword-only **run_id** to read one exact run, including a retained closed run. **AsyncClient** supports the same calls.
+- **Client.wait_for_flow** accepts keyword-only **run_id**; a closed run returns its result at once. **AsyncClient** supports the same call.
+- **Client.stop_flow** accepts keyword-only **run_id**. It never stops a newer run and raises **FlowNotActiveOrNotFoundError** when the tracked run has closed. **AsyncClient** supports the same call.
+- **writes_require_lock** of **Attribute** and **AttributeMap** declares the lock every write must hold. **publishes_require_lock** of **Channel** and **ChannelMap** does the same for publishes.
+- A wait_for, execute, or RPC handler that writes or publishes without registering the required lock raises **MissingAttributeLockError**. Only **StepOptions** and **@rpc** locks count. [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
+
+**Changed**
+
+- Pull Workers are adaptive by default. **max_concurrent_tasks** defaults to 100, not the CPU count. **min_open_slots** defaults to about the CPU count, not **max_concurrent_tasks**, so setting only **max_concurrent_tasks** is adaptive too. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
+- A default ceiling above **matching.maxConcurrentTasksCap** is clamped with a warning, and unset **min_open_slots** and **reserved_rpc_tasks** come from the clamped ceiling. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
+- An adaptive Worker with **min_open_slots** unset opens one stream first, learns the cap, and then opens its other floor streams. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
+- The synchronous **Worker** handler thread pool allows up to **max_concurrent_tasks** threads, 100 by default, and starts them on demand.
+- Migration: set **min_open_slots** equal to **max_concurrent_tasks** to keep a fixed Worker. Set **max_concurrent_tasks** to the CPU count to keep the old default slot count.
+- The **FlowConfig.history_window_events** documentation states that 0 sets an unlimited window with server-zd 0.1.38 or later, its limits, and the current **history.windowEvents** and **history.maxWindowEvents** defaults. [Reference](/reference/server/configuration#history-window)
+
+**Fixed**
+
+- Documentation: **Attribute.get** and **AttributeMap.get** no longer claim that an unset read raises **KeyError**. It returns False, 0, 0.0, or None by value type. **AttributeMap.get** now documents **AttributeMapNotLoadedError**. Behavior is unchanged.
+- The **Context.first_attempt_at** documentation describes its value across retries without recommending a handler deadline. [API reference](pathname:///api/python/latest/dex.html#Context.first_attempt_at)
+
+### 1.45.17 (2026-11-22) {#v1-45-17}
+
+**Added**
+
+- **RPCInvokeOptions.request_id** sets the request ID of one **invoke_rpc** call. Pass the same ID on every attempt, such as the ID of an event delivered at least once, and Dex Server applies the RPC's Flow changes at most once. [Reference](/reference/server/runtime-data#rpc-request-ids).
+- A repeat of a transactional or locking RPC returns the recorded reply without running its handler again. **None**, the default, keeps the generated request ID. Dex Server 0.1.36 and earlier reject a different request under one ID with **DexServiceError** INVALID_ARGUMENT.
+
+### 1.45.16 (2026-11-20) {#v1-45-16}
+
+**Added**
+
+- Client-side payload encryption. Set **payload_encryption** on **ClientOptions** and **WorkerOptions** to a **PayloadEncryptionOptions**, and the SDK encrypts every Value before it reaches the Server and decrypts it after it returns. The Server stores only ciphertext and never holds keys.
+- **AesGcmPayloadCodec** uses AES-256-GCM with a random nonce per Value and optional gzip. Install with **pip install 'dex-python-sdk[encryption]'** and use **FilePayloadEncryptionKeyProvider** for shared key files and rotation. [Reference](/reference/server/payload-encryption#interfaces).
+- Plug in your own encryption, such as a KMS, with **PayloadCodec**, or with **AsyncPayloadCodec** for **AsyncClient** and **AsyncWorker**. **PayloadContext** tells the codec which Flow stores the Values, so a key provider can use one key per tenant.
+- With a codec, strings, objects, ints, doubles, and bools encrypt by default, except indexed Attributes. The SDK requires **plaintext=True** for **wait_for_attribute_match** or Action conditions on Attributes it would encrypt. [Reference](/reference/server/payload-encryption#plaintext-attributes).
+- Worker error text and the reasons of **force_fail**, **stop_flow**, **time_travel**, and **clone_fork_flow** are encrypted too, and the SDK decrypts them where it exposes them.
+- Encrypted and plaintext Flows can share one Worker. A Client or Worker without a codec that reads an encrypted Value fails with "value is encrypted; configure a PayloadCodec". The Java and Rust SDKs cannot read encrypted Flows yet.
+
+### 1.45.9 (2026-11-19) {#v1-45-9}
+
+**Fixed**
+
+- Keep AsyncWorker stopped when stop or close occurs during startup. Release its channels if the start task is canceled.
+
+### 1.45.8 (2026-11-18) {#v1-45-8}
+
+**Fixed**
+
+- Workers now accept omitted input for inputless RPCs, including calls from TypeScript Clients before 1.45.8. RPCs that declare input still reject an omission with **ValueMappingError**. (#2034)
+
+### 1.45.7 (2026-11-18) {#v1-45-7}
+
+**Added**
+
+- **PullWorkerOptions.min_open_slots** lets a pull Worker vary open streams with load when set below **max_concurrent_tasks**. The default equals **max_concurrent_tasks**, keeping the stream count fixed. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
+- Adaptive Workers warn and clamp **max_concurrent_tasks** when it exceeds **matching.maxConcurrentTasksCap**. Growth and post-readiness reconnects retry after **RESOURCE_EXHAUSTED** without a **PullRegistrationError**. [Reference](/reference/server/workers#adaptive-slot-streams).
+- **Worker.pull_slot_stream_state** and **AsyncWorker.pull_slot_stream_state** return a **PullSlotStreamState** snapshot of streams, handlers, capacities, and scaling counters. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
+
+**Changed**
+
+- Fixed pull Workers with unset **max_concurrent_tasks** now warn and clamp the CPU-count default to **matching.maxConcurrentTasksCap**. An explicit limit above the cap still prevents startup. [Reference](/reference/server/workers#adaptive-slot-streams).
+- When **reserved_rpc_tasks** is None, it now reserves an RPC-only slot only when both **max_concurrent_tasks** and **min_open_slots** are at least two. With the default **min_open_slots** the reserve is unchanged.
+
+### 1.45.4 (2026-11-16) {#v1-45-4}
+
+**Added**
+
+- **graceful_completion_requested** lets Steps wait for a graceful completion request and **is_graceful_completion_condition_completed** reads the result. Requires Dex Server 0.1.34 or later and protocol 7. [Reference](/reference/python/1.45.x/waits#graceful-completion-requests).
+- **StopType.GRACEFUL_COMPLETE**, **StopType.FORCE_COMPLETE**, and **StopFlowOptions.output** let **Client.stop_flow** and **AsyncClient.stop_flow** complete a Flow with a result, like the **graceful_complete** and **force_complete** Step decisions. They need Dex Server 0.1.34 or newer.
+- Use **graceful_completion_requested** in **wait_for** only when **supports_graceful_completion_condition** returns True. It checks the negotiated protocol for version 7+ and returns False for Contexts created outside Dex. [Reference](/reference/python/1.45.x/waits#graceful-completion-requests).
+
+### 1.45.3 (2026-11-15) {#v1-45-3}
+
+**Added**
+
+- **Client.clone_fork_flow** and **AsyncClient.clone_fork_flow** copy run state into a new Flow. **CloneForkFlowOptions** defaults to the current point and **CloneForkFlowResult** identifies it. Requires server-zd 0.1.33+. [Reference](/reference/server/runtime-client#clone-fork).
+- **TimeTravelType.EVENT_ID** with **TimeTravelOptions.event_id** time travels to the point right after one history event, and **TimeTravelOptions.sub_flow_reset_policy** takes a **SubFlowResetPolicy** that decides what happens to the SubFlow conditions of restored Steps.
+- The SDK supports Dex Server protocol version 6.
+- **FlowErrorType.SUB_FLOW_ABANDONED** marks a failed SubFlow result whose parent Flow stopped waiting for the child, because a Time Travel's SubFlow reset policy failed the restored SubFlow condition. **execute** reads it from **SubFlow.get_condition_results** like any other failed child.
+
+**Fixed**
+
+- Reading a SubFlow result with an error type this SDK version does not recognize no longer raises **ValueError**. **FlowResult.error_type** is then **None**.
+
+### 1.45.2 (2026-11-14) {#v1-45-2}
+
+**Added**
+
+- **Client.get_flow_state** and **AsyncClient.get_flow_state** return open Step executions and **FlowState.task_queue** without a Worker. An empty queue name means the default. [Reference](/reference/python/1.45.x/client#api-names).
+
+### 1.45.1 (2026-11-14) {#v1-45-1}
+
+**Added**
+
+- Set named queues with **PullWorkerOptions.task_queue**, **StartFlowOptions.task_queue**, and **SubFlowOptions.task_queue**. Empty uses the default queue for Workers and Flows or the parent's queue for SubFlows. [Named task queues](/reference/python/1.45.x/workers#named-task-queues).
+- Named queues require Server protocol 5. **start** and **start_flow** raise **RuntimeError** on older Servers. Queue mismatches are permanent rejections. **PullRegistrationError** and **pull_registration_state** entries carry **task_queue**. [Reference](/reference/python/1.45.x/workers#named-task-queues).
+
+### 1.45.0 (2026-11-11) {#v1-45-0}
+
+**Breaking**
+
+- A custom Step type containing "-" can no longer start SubFlows. For a Wait containing **SubFlow.run**, the Worker logs a warning and Dex Server fails the attempt without retry. Change **get_step_type** to return a name without "-". [Reference](/reference/python/1.45.x/subflow#step-types-that-start-subflows).
+
+**Added**
+
+- **WorkerOptions.flow_definition_paths** and **WorkerOptions.flow_definitions** upload registered graphs at startup. Use **FlowDefinitionDocument** in memory. Uploads require server-zd 0.1.26+ and share **source.path** only as relative. [Reference](/reference/python/1.45.x/workers#flow-definitions).
 - **Client.upload_flow_definitions** uploads Flow definitions from a deploy script and returns a **FlowDefinitionUploadResult** with a **FlowDefinitionUploadOutcome** for each document. **AsyncClient** has the same coroutine. [Reference](/reference/python/1.45.x/workers#flow-definitions).
 
-### Breaking
-
-- A Step whose Step type contains "-" can no longer start SubFlows. A dash made the generated child Flow ID ambiguous, so two parents could share one child. When such a Step returns a Wait that contains **SubFlow.run**, the server rejects the result as an invalid Worker response and fails the attempt without retry. The Worker logs a warning first. Default Step types are class names and are not affected. To migrate, change **get_step_type** to return a Step type without a dash. [Reference](/reference/python/1.45.x/subflow#step-types-that-start-subflows).
-
-### Fixed
+**Fixed**
 
 - The **Join** documentation no longer recommends reporting a result for a cancelled branch from the cancelling RPC, which could count that branch twice. A cancelled branch never reports, and no other code can safely report for it. [Reference](/reference/python/1.45.x/waits).
 
 ## 1.44 {#v1-44}
 
-Released 2026-11-10 as [sdk-python/v1.44.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.44.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.44.0](#v1-44-0) | 2026-11-10 | 1 added | [sdk-python/v1.44.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.44.0) |
 
-### Added
+### 1.44.0 (2026-11-10) {#v1-44-0}
 
-- **Join** and **JoinRound** synchronize parallel branches of a Flow. **Join.fork** starts a round from the split Step and builds the branch and join movements, so the application keeps no branch count or round key. Branches report with **end_branch** or **report_branch_result**. The join Step waits with **for_all_branches**, **for_first_branch**, or **for_branches**, and the next round resets the previous one with **for_remaining_branches**. RPC handlers use **fork_with_round_key**. **Join.channel_map** returns the registered ChannelMap, so an RPC can load and read a round's pending results. [Reference](/reference/python/1.45.x/waits).
+**Added**
+
+- **Join** and **JoinRound** coordinate parallel branches of a Flow. Use **Join.fork** from a Step or **fork_with_round_key** from an RPC, then use **for_remaining_branches** before the next round. [Reference](/reference/python/1.45.x/waits).
 
 ## 1.43 {#v1-43}
 
-Released 2026-11-10 as [sdk-python/v1.43.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.43.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.43.0](#v1-43-0) | 2026-11-10 | 4 breaking | [sdk-python/v1.43.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.43.0) |
 
-### Breaking
+### 1.43.0 (2026-11-10) {#v1-43-0}
+
+**Breaking**
 
 - Removed **Client.trigger_continue_as_new**, **AsyncClient.trigger_continue_as_new**, **FlowStatus.CONTINUED_AS_NEW**, **FlowConfig.continue_as_new_threshold**, **FlowConfig.continue_as_new_page_size_bytes**, and **include_continued_as_new** from both clients' **search_flows** methods. [Reference](/reference/python/1.45.x/flow#flow-config).
 - **FlowConfig** is a dataclass, and the two removed fields were its second and third fields. Every later field moves two positions forward, so a positional **FlowConfig** call can set the wrong field. Construct **FlowConfig** with keyword arguments. [Reference](/reference/python/1.45.x/flow#flow-config).
@@ -46,58 +170,87 @@ Released 2026-11-10 as [sdk-python/v1.43.0](https://github.com/superdurable/dex/
 
 ## 1.40 {#v1-40}
 
-Released 2026-11-09 as [sdk-python/v1.40.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.40.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.40.0](#v1-40-0) | 2026-11-09 | 1 added, 1 changed | [sdk-python/v1.40.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.40.0) |
 
-### Added
+### 1.40.0 (2026-11-09) {#v1-40-0}
 
-- **FlowConfig.offload_history** chooses whether a run offloads its history to object storage. None means True. Set it to False for many short runs that close soon. Set it at start through **StartFlowOptions.config_override** or **SubFlowOptions.config_override**. A SubFlow otherwise inherits its parent's value, and **update_flow_config** rejects it with INVALID_ARGUMENT. It requires server-zd 0.1.23 or later. [Reference](/reference/server/configuration#history-offload).
+**Added**
 
-### Changed
+- **FlowConfig.offload_history** controls object storage offload at Flow start and defaults to True. SubFlows inherit it unless overridden at start, and it requires server-zd 0.1.23 or later. [Reference](/reference/server/configuration#history-offload).
+
+**Changed**
 
 - **FlowConfig.delete_expired_history_objects** is deprecated. It has no effect, and the SDK no longer sends it. Existing code that sets it still compiles.
 
 ## 1.39 {#v1-39}
 
-Released 2026-11-09 as [sdk-python/v1.39.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.39.0). Patch release [sdk-python/v1.39.1](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.39.1) followed the same day.
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.39.1](#v1-39-1) | 2026-11-09 | no user-visible changes | [sdk-python/v1.39.1](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.39.1) |
+| [1.39.0](#v1-39-0) | 2026-11-09 | 2 added, 1 changed | [sdk-python/v1.39.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.39.0) |
 
-### Added
+### 1.39.1 (2026-11-09) {#v1-39-1}
 
-- **Action** and **when_attribute_matches** declare an RPC that a person can invoke from Dex Web: pass an **Action** with a label, a required permission, and a condition as the **action** argument of **@rpc**. The condition is optional. Workers send the Flow's Action permission mappings, and **start_flow** and SubFlow starts record the permissions the initial Attributes make available. This arrived in 1.39.1. [Reference](/reference/web/dex-web#actions).
+No user-visible changes.
+
+### 1.39.0 (2026-11-09) {#v1-39-0}
+
+**Added**
+
+- Expose an **Action** in Dex Web with **action** on **@rpc**, required permission, and optional **when_attribute_matches**. Since 1.39.1, Workers send permission mappings, and **start_flow** and SubFlow starts record permissions from initial Attributes. [Reference](/reference/web/dex-web#actions).
 - **FlowConfig.delete_expired_history_objects** controls expired history object deletion at start, on update, and for SubFlows. It requires history offload and server-zd 0.1.22 or later.
 
-### Changed
+**Changed**
 
 - A LoadBlobs request names at most 1,000 entries. The SDK batches larger requests and keeps the input order.
 
 ## 1.38 {#v1-38}
 
-Released 2026-11-07 as [sdk-python/v1.38.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.38.0).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.38.0](#v1-38-0) | 2026-11-07 | 1 added, 1 changed, 1 fixed | [sdk-python/v1.38.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.38.0) |
 
-### Added
+### 1.38.0 (2026-11-07) {#v1-38-0}
 
-- **FlowConfig.history_window_events** sets about how many of the newest history events a run keeps for history reads and Time Travel. Set it at start, change it with **update_flow_config**, or override it for a SubFlow. None uses the server's **history.windowEvents** setting. Dex rejects a value that is not positive or exceeds **history.maxWindowEvents** with INVALID_ARGUMENT. It requires server-zd 0.1.21 or later. [Reference](/reference/server/configuration#history-window).
+**Added**
 
-### Changed
+- **FlowConfig.history_window_events** controls recent history for reads and Time Travel at start or via **update_flow_config**. None uses **history.windowEvents**, and the option requires server-zd 0.1.21 or later. [Reference](/reference/server/configuration#history-window).
+
+**Changed**
 
 - The gRPC receive limit rises from 4 MiB to **DEFAULT_GRPC_MAX_MESSAGE_BYTES** (32 MiB) on every FlowService and pull stream channel. Set **grpc_max_message_bytes** on **ClientOptions** or **WorkerOptions** to change it.
 
-### Fixed
+**Fixed**
 
 - A LoadBlobs request splits in half when its response exceeds a gRPC size limit, so a Worker with an empty blob cache no longer fails on a long Flow. A single blob that does not fit raises the new **BlobMessageTooLargeError**.
 
 ## 1.37 {#v1-37}
 
-Released 2026-11-06 as [sdk-python/v1.37.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.37.0). Reference: [1.37.x](/reference/python/1.37.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.37.0](#v1-37-0) | 2026-11-06 | 1 added | [sdk-python/v1.37.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.37.0) |
 
-### Added
+Reference: [1.37.x](/reference/python/1.37.x/).
+
+### 1.37.0 (2026-11-06) {#v1-37-0}
+
+**Added**
 
 - **FlowServiceTlsOptions** and **flow_service_tls** on Client and Worker options enable verified TLS, with optional extra root CAs and a server-name override. Omitting the option keeps plaintext connections. [API reference](pathname:///api/python/latest/dex.html#FlowServiceTlsOptions).
 
 ## 1.35 {#v1-35}
 
-Released 2026-11-06 as [sdk-python/v1.35.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.35.0). Reference: [1.35.x](/reference/python/1.35.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.35.0](#v1-35-0) | 2026-11-06 | 5 breaking, 1 added, 2 changed, 1 deprecated | [sdk-python/v1.35.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.35.0) |
 
-### Breaking
+Reference: [1.35.x](/reference/python/1.35.x/).
+
+### 1.35.0 (2026-11-06) {#v1-35-0}
+
+**Breaking**
 
 - Workers and the Client’s first call now require server-zd 0.1.17 or later (protocol version 4). Upgrade all server processes before upgrading the SDK. [Reference](/reference/server/upgrades).
 - Worker startup fails when **max_concurrent_tasks** exceeds **matching.maxConcurrentTasksCap** (256 by default). Lower the Worker setting or raise the server cap and **matching.maxStreams** first. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
@@ -105,42 +258,60 @@ Released 2026-11-06 as [sdk-python/v1.35.0](https://github.com/superdurable/dex/
 - A Step with no available or supporting Worker waits durably without consuming a retry. Set a Flow timeout to bound that wait. [Reference](/reference/server/workers#step-task-queue).
 - A Step attempt interrupted after its hand-out was committed fails with **NOT_COMPLETED** and consumes a retry. Review retry policies and side effects before upgrading. [Reference](/reference/python/1.45.x/failure-and-retries#same-attempt-redelivery).
 
-### Added
+**Added**
 
 - **RecoveryErrorInfo.attempt_progress** distinguishes a failed Step method that never started from one that may have run. [API reference](pathname:///api/python/latest/dex.html#RecoveryErrorInfo.attempt_progress).
 
-### Changed
+**Changed**
 
 - Workers open one execution stream per slot; **reserved_rpc_tasks** selects RPC-only slots. By default, a Worker with at least two slots reserves one for RPCs. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
 - **stop** drains running handlers and returns tasks that did not start without consuming a retry. [Reference](/reference/python/1.45.x/workers#capacity-and-shutdown).
 
-### Deprecated
+**Deprecated**
 
 - **idle_streams_per_queue** is accepted but ignored, and **pull_reserved_rpc_declines** always reports zero. Use execution-slot capacity and queue metrics instead. [Reference](/reference/python/1.45.x/workers#reserved-rpc-capacity).
 
 ## 1.32 {#v1-32}
 
-Released 2026-11-01 as [sdk-python/v1.32.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.32.0). Reference: [1.32.x](/reference/python/1.45.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.32.0](#v1-32-0) | 2026-11-01 | 1 added | [sdk-python/v1.32.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.32.0) |
 
-### Added
+Reference: [1.32.x](/reference/python/1.45.x/).
+
+### 1.32.0 (2026-11-01) {#v1-32-0}
+
+**Added**
 
 - Generated protocol bindings include **AdminService**, with **DescribeActiveNode** and **StepDownActiveNode** for inspecting and stepping down the active server process. [Release notes](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.32.0).
 
 ## 1.30 {#v1-30}
 
-Released 2026-10-31 as [sdk-python/v1.30.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.30.0). Reference: [1.30.x](/reference/python/1.45.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.30.0](#v1-30-0) | 2026-10-31 | 1 added | [sdk-python/v1.30.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.30.0) |
 
-### Added
+Reference: [1.30.x](/reference/python/1.45.x/).
+
+### 1.30.0 (2026-10-31) {#v1-30-0}
+
+**Added**
 
 - Generated protocol bindings add **ERROR_SUB_STATUS_ATTRIBUTE_INDEX_CAPACITY_EXCEEDED** and **ERROR_SUB_STATUS_INDEXED_KEYWORD_TOO_LONG** for Attribute index admission errors. [Release notes](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.30.0).
 
 ## 1.29 {#v1-29}
 
-Released 2026-10-31 as [sdk-python/v1.29.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.29.0). Reference: [1.29.x](/reference/python/1.45.x/).
+| Version | Released | Changes | Release |
+| --- | --- | --- | --- |
+| [1.29.0](#v1-29-0) | 2026-10-31 | 2 added | [sdk-python/v1.29.0](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.29.0) |
 
-### Added
+Reference: [1.29.x](/reference/python/1.45.x/).
+
+### 1.29.0 (2026-10-31) {#v1-29-0}
+
+**Added**
 
 - Generated history responses expose the pruned event range and first retained event ID. Step event contexts also carry related event IDs and the WaitFor completion time. [Release notes](https://github.com/superdurable/dex/releases/tag/sdk-python%2Fv1.29.0).
-- **Client.get_attributes** and **AsyncClient.get_attributes** read committed Attributes and AttributeMap instances in one request without a Worker. **AttributeMap.instance** selects an instance, and **AttributeValues** provides typed result lookup. [API reference](pathname:///api/python/latest/dex.html).
+- **Client.get_attributes** and **AsyncClient.get_attributes** read committed Attributes and AttributeMap instances in one call without a Worker. Use **AttributeMap.instance** to select an instance and **AttributeValues** for typed lookup. [API reference](pathname:///api/python/latest/dex.html).
 
 Older releases: [GitHub releases](https://github.com/superdurable/dex/releases?q=sdk-python&expanded=true).

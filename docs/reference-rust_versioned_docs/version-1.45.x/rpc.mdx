@@ -2,6 +2,7 @@
 id: rpc
 title: RPC
 sidebar_label: RPC
+description: "This page lists the Rust SDK names for RPCs. The doc comment of each API gives its parameters, defaults, and errors. Read them in the Rust SDK API reference."
 ---
 
 # RPC
@@ -17,6 +18,7 @@ them in the [Rust SDK API reference](./index.mdx#api-reference).
 | Define an RPC handler | **Rpc**, bound to a Flow method with **RpcList::function**, **function_without_input**, **procedure**, or **procedure_without_input** in **Flow::rpcs** | [Flow definition](./flow.mdx#flow-definition) |
 | Set the durable RPC name | The name argument of **Rpc::new**. It has no default. | [Flow definition](./flow.mdx#flow-definition) |
 | Set the RPC timeout | **timeout** of **Rpc** | [RPC timeout](/reference/server/runtime-data#rpc-timeout) |
+| Bound the wait for Attribute locks | `Rpc::lock_wait`. Since 1.45.9. | [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) |
 | Lock Attributes for the whole call | **lock** of **Rpc** | [Locks](/reference/server/runtime-data#attribute-locks) |
 | Request transactional reads and writes without locks | **is_transactional** of **Rpc** | [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes) |
 | Load AttributeMap values and Channel messages | **load_attribute_map**, **load_attribute_map_instance**, **load_channel**, **load_channel_map**, and **load_channel_map_instance** of **Rpc** | [Selective state loading](/reference/server/runtime-data#load-collection-state) |
@@ -25,6 +27,7 @@ them in the [Rust SDK API reference](./index.mdx#api-reference).
 | Let a person invoke the RPC from Dex Web | Not available in the Rust SDK. | [Actions](/reference/web/dex-web#actions) |
 | Invoke the RPC from a Client | **Client::invoke_rpc** and **Client::invoke_rpc_without_input** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
 | Lock or load map instances chosen at call time | **RpcInvokeOptions**, with **Client::invoke_rpc_with_options** | [Runtime-selected map instances](/reference/server/runtime-data#runtime-selected-map-instances) |
+| Reuse a stable request ID when retrying an RPC | **RpcInvokeOptions::request_id**, with **Client::invoke_rpc_with_options** or **Client::invoke_rpc_without_input_with_options**. Since 1.45.8. | [RPC request IDs](/reference/server/runtime-data#rpc-request-ids) |
 
 ## Example {#example}
 

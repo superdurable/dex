@@ -21,6 +21,7 @@ cannot change after the Flow starts.
 | **StartDelay** | Not supported. server-zd rejects a positive value with **INVALID_ARGUMENT**. See [StartDelay](#start-delay). |
 | **Attributes** | Initial Attribute values. |
 | **FlowConfig** | Per-run Flow configuration, sent as **ConfigOverride**. |
+| **TaskQueue** | Task queue whose Workers run the Flow. See [TaskQueue](#task-queue). |
 
 For an application-defined outcome at the Flow deadline, see
 [Graceful Timeout](/design-patterns/failure-handling/graceful-timeout).
@@ -96,8 +97,17 @@ To load AttributeMap values or pending Channel messages, select them in
 with its decision, the handler can write Attributes, delete Channel messages,
 and publish to Channels.
 
+Active Steps keep running while the handler runs, including Steps that wait
+on a Channel, a Timer, or a SubFlow. When the handler commits
+**ForceComplete** or **ForceFail**, Dex starts closing the Flow and cancels
+the other Steps. **GracefulComplete**, or a **GoTo** to a Step that completes
+gracefully, waits until every other active Step ends. The handler can commit
+after the deadline, because it waits for a Worker and may retry. To start
+closing the Flow when the timeout fires, use **FAIL** or **CANCEL**.
+
 With the **HANDLER** policy, Dex runs this code when the timeout fires. It
-records why the Flow ended, then fails the Flow with an application reason.
+records why the Flow ended. This example then fails the Flow with an
+application reason.
 
 ```go
 func (*ExampleFlow) HandleTimeout(ctx dex.Context) (*dex.StepDecision, error) {
@@ -109,6 +119,9 @@ func (*ExampleFlow) HandleTimeout(ctx dex.Context) (*dex.StepDecision, error) {
 ```
 
 Example: [examples/go/primitives/flow/workflow.go](https://github.com/superdurable/dex/tree/main/examples/go/primitives/flow/workflow.go)
+
+To test the timeout path with the real timeout, fire it early as in
+[Skip a Timer](/reference/server/runtime-client#skip-a-timer).
 
 ## Flow ID, RequestID, and AlreadyStartedOptions {#flow-id-request-id-and-already-started}
 
@@ -327,3 +340,24 @@ work, start the Flow without a delay and begin the start Step with a durable
 
 **Attributes** sets initial Attribute values. Each one must match an
 Attribute or AttributeMap in the Flow persistence schema.
+
+## TaskQueue {#task-queue}
+
+**TaskQueue** names the task queue whose pull Workers run the Flow's Steps and
+RPCs. Only Workers whose [**PullWorkerOptions.TaskQueue**](./workers.mdx#task-queue)
+has the same name receive this work. Since 1.45.2.
+
+- An empty name, the default, uses the default task queue. **DefaultTaskQueue**
+  routes the same way, but it needs Server protocol 5, as described below.
+- The Flow keeps its task queue for its whole run. A SubFlow inherits it unless
+  [**SubFlowOptions.TaskQueue**](./subflow.mdx#task-queue) names another one.
+- Work waits in the task queue until a Worker on it is connected. Workers of
+  the same Flow type on other task queues leave it alone.
+- A name has 1 to 63 characters from A-Z, a-z, 0-9, '.', '_', and '-'. Names
+  starting with **dex.** are reserved; only **DefaultTaskQueue** is accepted.
+  **StartFlow** returns an error for any other name before it sends the request.
+- A named task queue, including **DefaultTaskQueue**, requires Server protocol 5
+  or later. **StartFlow** returns **TaskQueueUnsupportedError** against an older
+  Server instead of starting the Flow on the default task queue.
+
+See the [API reference](pathname:///api/go/latest/dex/#type-startflowoptions).
