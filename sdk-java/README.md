@@ -1070,6 +1070,9 @@ in the canonical [Maven Central directory](https://repo1.maven.org/maven2/io/sup
 before updating examples or downstream dependencies. Secondary indexes such as
 MVN Repository and Javadoc may become available later.
 
+If the publish fails, the version is not used up. Follow
+[A failed Java publish](../changelog.d/README.md#a-failed-java-publish).
+
 If you'd like to test your changes to the SDK with the workflows in the
 [samples](https://github.com/superdurable/dex/tree/main/examples/java) repo,
 use the local publishing command:
