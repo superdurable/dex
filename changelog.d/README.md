@@ -226,21 +226,29 @@ from it.
 
 ### A failed Java publish
 
-A failed Java SDK publish does not use up its version. Recover by hand; this
-procedure is manual on purpose. PR #2370 is a worked example.
+A failed Java SDK publish does not use up its version. Recover by hand.
+[PR #2370](https://github.com/superdurable/dex/pull/2370) is a worked example.
 
-1. Confirm that the version was not published. The Central Portal shows the
-   Sonatype deployment in a terminal failed state. The POM
-   `https://repo1.maven.org/maven2/io/superdurable/dex-sdk/<version>/dex-sdk-<version>.pom`
-   returns 404. If the state is unknown or still publishing, wait. Delete
-   nothing until both checks pass.
+1. Confirm that the version was not published. The workflow can be retried
+   for the same version, so check every attempt:
+   - Every release and publish run for the version has finished.
+   - Every Central Portal deployment of the version is in a failed terminal
+     state.
+   - The POM
+     `https://repo1.maven.org/maven2/io/superdurable/dex-sdk/<version>/dex-sdk-<version>.pom`
+     returns 404.
+
+   If an attempt failed before its upload, confirm from its run log that it
+   uploaded nothing. If any attempt succeeded, is still running, or cannot be
+   verified, stop and delete nothing.
 2. Delete the GitHub Release and its tag:
    `gh release delete sdk-java/v<version> --cleanup-tag --yes`.
 3. Open a pull request that removes the version from the Java change logs.
-   Remove its section and index row from `docs/reference/java/changelog.mdx`
-   and from the versioned snapshot under
-   `docs/reference-java_versioned_docs/`. Return their bullets to fragments in
-   `changelog.d/java/`. Run
+   Remove its section and index row from `docs/reference/java/changelog.mdx`.
+   Remove them from the versioned snapshot under
+   `docs/reference-java_versioned_docs/` only where they exist. Restore the
+   bullets once, from the current change log, as fragments in
+   `changelog.d/java/`. Keep each bullet in its original section. Run
    `python3 script/release/server_zd_compatibility.py update`. Add a
    `changelog: correction: <reason>` line to the description.
 4. The next Java release-prep normally reuses the same version. Then the
