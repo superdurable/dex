@@ -150,6 +150,10 @@ monthly publishing limit is reached.
   already has the version. A rerun of an old run therefore cannot publish
   over a version that a newer run released. Once you dispatch a new run for
   the version, do not rerun the failed one.
+- When the publish succeeds but **Create Java SDK release** fails, use
+  **Re-run failed jobs**. It reruns only that job, which tags the run's
+  commit. **Re-run all jobs** would fail instead, because Maven Central
+  already has the version.
 - Sometimes the publish job fails, but the version later appears in the
   [Maven Central directory](https://repo1.maven.org/maven2/io/superdurable/dex-sdk/),
   for example after a timeout once Sonatype had accepted the upload. The
