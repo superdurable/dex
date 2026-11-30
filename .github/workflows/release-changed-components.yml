@@ -250,9 +250,12 @@ jobs:
 
   snapshot-references:
     name: Push released reference snapshots
-    needs: [plan, create-releases]
+    # The install pins name published packages, so the snapshot waits for the publishers.
+    # A publisher of an unselected component is skipped, which does not block the snapshot.
+    needs: [plan, create-releases, publish-java, publish-python, publish-rust, publish-typescript, publish-web-embedded]
     if: >-
-      !cancelled() && needs.create-releases.result == 'success' && (
+      !cancelled() && needs.create-releases.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (
       needs.plan.outputs.go == 'true' || needs.plan.outputs.python == 'true' ||
       needs.plan.outputs.java == 'true' || needs.plan.outputs.typescript == 'true' ||
       needs.plan.outputs.rust == 'true' || needs.plan.outputs.web == 'true' ||

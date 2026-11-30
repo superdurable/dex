@@ -13,6 +13,7 @@
 // api-reference-versions.json, and the repository's sdk-<sdk>/vX.Y.Z, web/vX.Y.Z, and server-zd/vX.Y.Z
 // release tags, of which only versions already on their registries are pinned, so no version is typed by hand.
 // Run it after a release snapshots the reference: node scripts/generate-reference-install.mjs
+// A release job passes --wait-for <component>=<version> to wait until that release reaches its registry.
 //
 // The current page and the snapshot of the current line get both the pin and the table.
 // Older snapshots keep their table as it was and only pin the newest patch of their own line.
@@ -20,7 +21,7 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {newestPublishedRelease, publishedCheck} from './reference-release-registries.mjs';
+import {newestPublishedRelease, publishedCheck, waitUntilPublished} from './reference-release-registries.mjs';
 
 const docsRoot = fileURLToPath(new URL('..', import.meta.url));
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -48,7 +49,26 @@ async function newestRelease(component, line, tagPrefix = `sdk-${component}`) {
     .sort((first, second) => second - first)
     .map((patch) => `${line}.${patch}`);
   if (patches.length === 0) throw new Error(`no ${prefix}N release tag exists; fetch tags first (git fetch --tags)`);
-  return newestPublishedRelease(`${component} ${line}`, patches, publishedCheck(component));
+  registryChecks[component] ??= publishedCheck(component);
+  return newestPublishedRelease(`${component} ${line}`, patches, registryChecks[component]);
+}
+
+// One lookup per component, created after any wait so it sees the newest registry state.
+const registryChecks = {};
+
+const versions = readJson(`${docsRoot}reference/versions.json`);
+const exactServerLabel = /^\d+\.\d+\.\d+$/.test(versions.server);
+const waitArguments = process.argv.slice(2);
+for (let index = 0; index < waitArguments.length; index += 2) {
+  const expected = waitArguments[index + 1]?.match(/^([a-z-]+)=v?(\d+\.\d+\.\d+)$/);
+  if (waitArguments[index] !== '--wait-for' || !expected) {
+    throw new Error('Usage: node scripts/generate-reference-install.mjs [--wait-for <component>=<version>]...');
+  }
+  const [, component, version] = expected;
+  const pinnedFromRegistry = [...sdkComponents, 'web'].includes(component) || (component === 'server' && !exactServerLabel);
+  if (pinnedFromRegistry) {
+    await waitUntilPublished(`${component} ${version}`, () => publishedCheck(component)(version));
+  }
 }
 
 function requiredServerProtocol() {
@@ -100,7 +120,6 @@ async function rewrite(path, component, line, withTable, requirement) {
   return release;
 }
 
-const versions = readJson(`${docsRoot}reference/versions.json`);
 const requirement = requiredServerProtocol();
 const written = [];
 for (const component of sdkComponents) {
@@ -132,9 +151,8 @@ for (const [component, releases] of Object.entries(apiVersions)) {
     (_, link) => `${link}, built for ${releases[0]}.`);
 }
 
-// The Kubernetes manifest deploys the Dex Server release that the current dexcli bundles.
-// A 0.1.N label is the release itself; its image may still be publishing, so it is not looked up.
-const serverImage = /^\d+\.\d+\.\d+$/.test(versions.server)
+// Exact server releases retain their image tag while Docker Hub publishes it.
+const serverImage = exactServerLabel
   ? versions.server : await newestRelease('server', minorLine(versions.server), 'server-zd');
 rewritePin('reference/server/kubernetes.mdx', /dex-server-zd:\d+\.\d+\.\d+/g, `dex-server-zd:${serverImage}`);
 

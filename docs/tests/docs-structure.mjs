@@ -21,6 +21,7 @@
 import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs';
 import {join, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {serverImageMatchesLabel} from '../scripts/snapshot-reference.mjs';
 
 const docsRoot = fileURLToPath(new URL('..', import.meta.url));
 const contentRoots = [
@@ -395,10 +396,9 @@ for (const id of sequenceDocs) {
       const path = relative(docsRoot, file);
       if (/(^|\/)changelog\.mdx?$/.test(path)) continue;
       readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
-        for (const [image, version] of line.matchAll(/dex-server-zd:(\d+\.\d+\.\d+)/g)) {
-          // An X.Y.x label accepts any exact patch of that line.
-          const serverLine = versions.server.endsWith('.x') ? versions.server.slice(0, -1) : null;
-          if (serverLine ? !version.startsWith(serverLine) : version !== versions.server) {
+        // The full tag of the image, not a dex-server-zd:8801 address, so a prerelease is not truncated.
+        for (const [image, version] of line.matchAll(/superdurable\/dex-server-zd:([\w.-]+)/g)) {
+          if (!serverImageMatchesLabel(version, versions.server)) {
             failures.push(`${path}:${index + 1}: ${image} is not the current server ${versions.server} (reference/versions.json). Run node scripts/generate-reference-install.mjs.`);
           }
         }

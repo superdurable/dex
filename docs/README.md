@@ -119,8 +119,18 @@ After the new label is written, the script runs
 `scripts/generate-reference-install.mjs` and
 `scripts/generate-reference-compatibility.mjs`, then takes the snapshot again.
 The install generator updates the install pins on the current pages and in
-the snapshot. Each pin names the newest tagged release that its registry
-already serves; a release that is tagged but not yet published is held back.
+the snapshot:
+
+- SDK and Dex Web pins name the newest tagged release that its registry
+  already serves: Maven Central, PyPI, npm, crates.io, or the Go module proxy.
+  A release that is tagged but not yet published is held back.
+- A server `0.1.N` label pins the image tag `0.1.N` exactly, while Docker Hub
+  may still be publishing that image. A server `X.Y.x` label pins the newest
+  `X.Y.Z` image that Docker Hub serves.
+- When the script snapshots an exact release, the generator first waits up to
+  20 minutes for that release to reach its registry, and fails if it does not.
+  A server `0.1.N` release does not wait.
+
 The compatibility generator updates only the matrix on the English and
 Simplified Chinese reference landing pages. The generators need the
 repository's release tags (`git fetch --tags`), network access to the package

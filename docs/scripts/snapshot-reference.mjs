@@ -43,6 +43,19 @@ export function referenceVersion(component, releaseVersion) {
   return `${match[1]}.${match[2]}.x`;
 }
 
+/**
+ * Checks a Dex Server image tag against the server label in reference/versions.json.
+ *
+ * @returns {boolean} True when the tag is an exact X.Y.Z release that equals a 0.1.N label,
+ *   or belongs to the line of an X.Y.x label.
+ */
+export function serverImageMatchesLabel(imageTag, serverLabel) {
+  if (!/^\d+\.\d+\.\d+$/.test(imageTag)) {
+    return false;
+  }
+  return serverLabel.endsWith('.x') ? imageTag.startsWith(serverLabel.slice(0, -1)) : imageTag === serverLabel;
+}
+
 export function compareVersions(first, second) {
   // A schema version such as v2 compares as 2.0.0.
   const versionParts = (version) => version.replace(/^v/, '').split('.').map((part) => part === 'x' ? 0 : Number(part));
@@ -266,9 +279,16 @@ function runDocusaurusVersion(siteDirectory, component, version) {
 }
 
 // The docs checks require the install pins and compatibility matrix that these generate from reference/versions.json.
-function runReferenceGenerators() {
-  for (const generator of ['generate-reference-install.mjs', 'generate-reference-compatibility.mjs']) {
-    const result = spawnSync(process.execPath, [join(docsDirectory, 'scripts', generator)], {stdio: 'inherit'});
+function runReferenceGenerators(component, releaseVersion) {
+  // An exact release's package may still be publishing; the install generator waits for it.
+  const waitArguments = /^v?\d+\.\d+\.\d+$/.test(releaseVersion) ? ['--wait-for', `${component}=${releaseVersion}`] : [];
+  const generators = [
+    ['generate-reference-install.mjs', ...waitArguments],
+    ['generate-reference-compatibility.mjs'],
+  ];
+  for (const [generator, ...generatorArguments] of generators) {
+    const result = spawnSync(process.execPath, [join(docsDirectory, 'scripts', generator), ...generatorArguments],
+      {stdio: 'inherit'});
     if (result.error) {
       throw result.error;
     }
@@ -292,7 +312,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fileURLToPath(new URL(
     console.log(JSON.stringify(await localizeAllSnapshotLinks()));
   } else if (commandArguments.length === 2 && !commandArguments[0].startsWith('-')) {
     await snapshotReference(commandArguments[0], commandArguments[1]);
-    runReferenceGenerators();
+    runReferenceGenerators(commandArguments[0], commandArguments[1]);
     // Snapshot again so the new snapshot carries the regenerated pins of its own release.
     console.log(JSON.stringify(await snapshotReference(commandArguments[0], commandArguments[1])));
   } else {
