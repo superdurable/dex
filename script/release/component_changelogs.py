@@ -116,10 +116,14 @@ def assemble_release(
     version: str,
     release_date: str,
     is_empty_allowed: bool,
+    is_untagged_reuse: bool = False,
 ) -> str:
     """Returns the change log with version released from items and any legacy unreleased entry.
 
     A repeated prepare adds items to the existing version. Older releases stay byte-identical.
+    With is_untagged_reuse, a repeated prepare of a dated release section also moves its date to
+    release_date; its heading and anchor stay. Callers set it when the version has no release tag,
+    such as after a failed publish rolled its tag back.
     Raises ChangelogError when the release does not fit.
     """
     patch = version_parts(version)[2]
@@ -140,7 +144,9 @@ def assemble_release(
     newest_key = entry_key(target, blocks[0].splitlines()[0]) if blocks else None
     if target.uses_release_sections:
         pending = [PendingItem(name, tuple(lines)) for name, lines in legacy_sections] + pending
-        return intro + assemble_release_section(target, blocks, newest_key, key, version, release_date, pending)
+        return intro + assemble_release_section(
+            target, blocks, newest_key, key, version, release_date, pending, is_untagged_reuse
+        )
     if newest_key == key:
         pending = [PendingItem(name, tuple(lines)) for name, lines in legacy_sections] + pending
         entry = parse_entry(blocks[0])
@@ -168,6 +174,7 @@ def assemble_release_section(
     version: str,
     release_date: str,
     pending: Sequence[PendingItem],
+    is_untagged_reuse: bool = False,
 ) -> str:
     heading = f"## {key} {{#{version_anchor(key)}}}"
     releases: list[ReleaseSection] = []
@@ -188,6 +195,8 @@ def assemble_release_section(
         raise ChangelogError(f"{target.output}: release {version} is older than {releases[0].version}")
     if releases and releases[0].version == version:
         release = releases[0]
+        if is_untagged_reuse:
+            release.date = release_date
     else:
         release = ReleaseSection(version, release_date, [], [])
         releases.insert(0, release)

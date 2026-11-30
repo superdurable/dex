@@ -354,6 +354,24 @@ jobs:
       run_tests: false
     secrets: inherit
 
+  # A failed Java publish must not consume its version; see changelog.d/README.md.
+  rollback-java:
+    name: Roll back unpublished Java SDK release
+    needs: [plan, publish-java]
+    if: ${{ always() && needs.plan.outputs.java == 'true' && needs.publish-java.result == 'failure' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Delete the tag and GitHub Release unless Maven Central has the version
+        env:
+          JAVA_VERSION: ${{ needs.plan.outputs.java_version }}
+          REPOSITORY: ${{ github.repository }}
+        run: >-
+          python3 script/release/rollback_failed_java_release.py
+          --version "${JAVA_VERSION}" --repository "${REPOSITORY}"
+
   publish-python:
     name: Publish Python SDK
     needs: [plan, create-releases]
@@ -579,6 +597,7 @@ jobs:
       - plan
       - create-releases
       - publish-java
+      - rollback-java
       - publish-python
       - publish-rust
       - publish-typescript
@@ -598,6 +617,7 @@ jobs:
           GO_SELECTED: ${{ needs.plan.outputs.go }}
           JAVA_SELECTED: ${{ needs.plan.outputs.java }}
           JAVA_RESULT: ${{ needs.publish-java.result }}
+          JAVA_ROLLBACK_RESULT: ${{ needs.rollback-java.result }}
           PYTHON_SELECTED: ${{ needs.plan.outputs.python }}
           PYTHON_RESULT: ${{ needs.publish-python.result }}
           RUST_SELECTED: ${{ needs.plan.outputs.rust }}
@@ -622,6 +642,7 @@ jobs:
             [[ "${GO_SELECTED}" == "true" ]] && echo "| Go SDK | released |" || echo "| Go SDK | skipped |"
             for result in \
               "Java SDK:${JAVA_SELECTED}:${JAVA_RESULT}" \
+              "Java SDK rollback after a failed publish:${JAVA_SELECTED}:${JAVA_ROLLBACK_RESULT}" \
               "Python SDK:${PYTHON_SELECTED}:${PYTHON_RESULT}" \
               "Rust SDK:${RUST_SELECTED}:${RUST_RESULT}" \
               "TypeScript SDK:${TYPESCRIPT_SELECTED}:${TYPESCRIPT_RESULT}" \

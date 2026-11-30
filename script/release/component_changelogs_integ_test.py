@@ -19,6 +19,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("changelog_fragments.py")
 DEX_ROOT = SCRIPT.parents[2]
 GO_CHANGELOG = "docs/reference/go/changelog.mdx"
+JAVA_CHANGELOG = "docs/reference/java/changelog.mdx"
 SERVER_CHANGELOG = "docs/reference/server/changelog.mdx"
 AGENTS_CHANGELOG = "docs/reference/agents/changelog.mdx"
 AGENTS_PACKAGES_CHANGELOG = "agents/CHANGELOG.md"
@@ -172,6 +173,49 @@ class ComponentChangelogsIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(changelog.count("## 1.45 "), 1)
         self.assertTrue(changelog.endswith(GO_RELEASED_1_44))
+
+    def test_prepare_reuses_a_rolled_back_version_and_moves_its_date(self) -> None:
+        self.land("changelog.d/java/fix-000001.md", "---\nsection: Fixed\n---\n- A first fix.\n")
+        self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-11-12")
+        self.commit("release-prep 1.45.0")
+        # The failed publish's rollback deleted this tag.
+        self.git("tag", "sdk-java/v1.45.0")
+        self.git("tag", "-d", "sdk-java/v1.45.0")
+        self.land("changelog.d/java/api-000002.md", "---\nsection: Added\n---\n- **Join.Reset** resets a round.\n")
+        self.git("switch", "-c", "release-prep/reuse-1.45.0")
+        self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-12-01")
+        self.commit("release-prep reuse 1.45.0")
+
+        changelog = self.read(JAVA_CHANGELOG)
+        self.assertEqual(changelog.count("## 1.45 "), 1)
+        self.assertEqual(changelog.count("### 1.45.0 "), 1)
+        self.assertIn(
+            "## 1.45 {#v1-45}\n\n"
+            + INDEX_HEADER
+            + "| [1.45.0](#v1-45-0) | 2026-12-01 | 1 added, 1 fixed | [sdk-java/v1.45.0](https://github.com/superdurable/dex/releases/tag/sdk-java%2Fv1.45.0) |\n\n"
+            "### 1.45.0 (2026-12-01) {#v1-45-0}\n\n"
+            "**Added**\n\n- **Join.Reset** resets a round.\n\n"
+            "**Fixed**\n\n- A first fix.\n\n",
+            changelog,
+        )
+        self.assertNotIn("2026-11-12", changelog)
+        self.assertTrue(changelog.endswith(GO_RELEASED_1_44.replace("sdk-go", "sdk-java")))
+        self.assertEqual(sorted(path.name for path in (self.repository / "changelog.d/java").iterdir()), [])
+        self.assertEqual(self.run_script("check-ready", "java", "1.45.0").returncode, 0)
+        result = self.check_pr(labels="release-prep")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_prepare_keeps_the_date_of_a_tagged_version(self) -> None:
+        self.land("changelog.d/java/fix-000001.md", "---\nsection: Fixed\n---\n- A first fix.\n")
+        self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-11-12")
+        self.commit("release-prep 1.45.0")
+        self.git("tag", "sdk-java/v1.45.0")
+        self.land("changelog.d/java/api-000002.md", "---\nsection: Added\n---\n- **Join.Reset** resets a round.\n")
+        self.run_script("prepare", "java", "--version", "1.45.0", "--date", "2026-12-01")
+
+        changelog = self.read(JAVA_CHANGELOG)
+        self.assertIn("### 1.45.0 (2026-11-12) {#v1-45-0}\n\n**Added**\n\n- **Join.Reset** resets a round.\n", changelog)
+        self.assertNotIn("2026-12-01", changelog)
 
     def test_prepare_preserves_wrapped_and_single_line_patch_bullets(self) -> None:
         self.run_script("prepare", "go", "--version", "1.45.0", "--date", "2026-11-12")

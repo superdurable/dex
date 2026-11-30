@@ -117,6 +117,40 @@ component with no changes since its latest tag unless `allow_unchanged` is
 set. It reports that override in the run summary. Selected components may
 use different versions in one dispatch.
 
+### A failed Java SDK publish
+
+A failed Java SDK publish does not use up its version. The next release
+reuses it. For example, Sonatype Central may reject the publish because the
+monthly publishing limit is reached.
+
+- When the **Publish Java SDK** job fails, the **Roll back unpublished Java
+  SDK release** job asks Maven Central for the version's `.pom`.
+  - Maven Central answers that it does not have the version: the job deletes
+    the `sdk-java/v<version>` GitHub Release and its tag.
+  - Maven Central has the version: nothing changes. The version is used up;
+    release the next patch version.
+  - Maven Central gives no clear answer: the job fails and keeps the tag.
+    Check Maven Central yourself before you delete anything.
+  - The run summary reports the outcome.
+- The Java change log on main keeps the version's section. To release again,
+  prune the deleted tag from your clone. Then prepare the same version on a
+  fresh `origin/main` branch:
+
+  ```bash
+  git fetch --prune --prune-tags origin
+  python3 script/release/changelog_fragments.py prepare java --version <version> --date <YYYY-MM-DD>
+  ```
+
+  `prepare` merges new fragments into the existing section and moves its date
+  and index row to the new date. The heading and its docs anchor stay.
+  `prepare` treats the section as reused only when the local clone has no
+  `sdk-java/v<version>` tag. When no fragment landed since, add
+  `--allow-empty` to move only the date, or keep the old date and skip the
+  release-prep pull request.
+- Then dispatch **Release changed components** with the same `java_version`.
+  The plan accepts it because its tag no longer exists.
+- Other components keep their tags and releases after a failed publish.
+
 ### The embedded Dex Web Go module
 
 Each stable `web/vX.Y.Z` release also publishes the Go module
