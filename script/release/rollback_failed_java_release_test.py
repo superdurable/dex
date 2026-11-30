@@ -41,45 +41,61 @@ class FakeRegistry:
         return RegistryClient(attempts, 0, fetch=self.fetch)
 
 
-class FakeGh:
-    """Records gh calls; a release view succeeds only when the release exists."""
+RELEASE_LOOKUP = ("api", f"repos/{REPOSITORY}/releases/tags/sdk-java%2Fv1.45.3")
 
-    def __init__(self, *, has_release: bool = True, delete_error: str = "") -> None:
-        self.has_release = has_release
+
+class FakeGh:
+    """Records gh calls; release_error is the stderr of a failed release lookup."""
+
+    def __init__(self, *, release_error: str = "", delete_error: str = "") -> None:
+        self.release_error = release_error
         self.delete_error = delete_error
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(arguments))
-        if arguments[:2] == ("release", "view"):
-            return subprocess.CompletedProcess(arguments, 0 if self.has_release else 1, "", "release not found")
+        if tuple(arguments) == RELEASE_LOOKUP:
+            return subprocess.CompletedProcess(arguments, 1 if self.release_error else 0, "", self.release_error)
         return subprocess.CompletedProcess(arguments, 1 if self.delete_error else 0, "", self.delete_error)
 
 
 class RollbackFailedJavaReleaseTest(unittest.TestCase):
-    def test_an_unpublished_version_loses_its_release_and_tag(self) -> None:
+    def test_an_unpublished_version_loses_its_release_and_tag_after_the_wait(self) -> None:
         registry = FakeRegistry(404)
         gh = FakeGh()
 
-        lines = rollback_failed_java_release("1.45.3", REPOSITORY, registry.client(), gh)
+        lines = rollback_failed_java_release("1.45.3", REPOSITORY, registry.client(attempts=3), gh)
 
-        self.assertEqual(registry.urls, [POM_URL])
+        self.assertEqual(registry.urls, [POM_URL] * 3)
         self.assertEqual(
             gh.calls,
-            [
-                ("release", "view", TAG, "--repo", REPOSITORY, "--json", "tagName"),
-                ("release", "delete", TAG, "--repo", REPOSITORY, "--cleanup-tag", "--yes"),
-            ],
+            [RELEASE_LOOKUP, ("release", "delete", TAG, "--repo", REPOSITORY, "--cleanup-tag", "--yes")],
         )
         self.assertIn("were deleted", lines[0])
         self.assertIn("reuses 1.45.3", lines[1])
 
+    def test_a_version_that_appears_during_the_wait_keeps_its_release_and_tag(self) -> None:
+        gh = FakeGh()
+
+        lines = rollback_failed_java_release("1.45.3", REPOSITORY, FakeRegistry(404, 404, 200).client(attempts=5), gh)
+
+        self.assertEqual(gh.calls, [])
+        self.assertIn("already has Java SDK 1.45.3", lines[0])
+
     def test_a_tag_without_a_release_is_deleted_by_its_ref(self) -> None:
-        gh = FakeGh(has_release=False)
+        gh = FakeGh(release_error="gh: Not Found (HTTP 404)")
 
         rollback_failed_java_release("1.45.3", REPOSITORY, FakeRegistry(404).client(), gh)
 
         self.assertEqual(gh.calls[-1], ("api", "--method", "DELETE", f"repos/{REPOSITORY}/git/refs/tags/{TAG}"))
+
+    def test_a_failed_release_lookup_keeps_the_tag(self) -> None:
+        gh = FakeGh(release_error="gh: Bad credentials (HTTP 401)")
+
+        with self.assertRaisesRegex(RollbackError, "cannot read the GitHub Release of sdk-java/v1.45.3, so it is kept"):
+            rollback_failed_java_release("1.45.3", REPOSITORY, FakeRegistry(404).client(), gh)
+
+        self.assertEqual(gh.calls, [RELEASE_LOOKUP])
 
     def test_a_version_on_maven_central_keeps_its_release_and_tag(self) -> None:
         gh = FakeGh()

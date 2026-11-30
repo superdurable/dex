@@ -124,9 +124,10 @@ reuses it. For example, Sonatype Central may reject the publish because the
 monthly publishing limit is reached.
 
 - When the **Publish Java SDK** job fails, the **Roll back unpublished Java
-  SDK release** job asks Maven Central for the version's `.pom`.
-  - Maven Central answers that it does not have the version: the job deletes
-    the `sdk-java/v<version>` GitHub Release and its tag.
+  SDK release** job asks Maven Central for the version's `.pom`. It waits up
+  to 20 minutes, because a release can show there minutes late.
+  - Maven Central still does not have the version: the job deletes the
+    `sdk-java/v<version>` GitHub Release and its tag.
   - Maven Central has the version: nothing changes. The version is used up;
     release the next patch version.
   - Maven Central gives no clear answer: the job fails and keeps the tag.

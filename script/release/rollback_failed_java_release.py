@@ -11,7 +11,8 @@
 Release changed components runs it only after the Java publish job fails:
 
 - Maven Central has the version: nothing changes. The version is published and is never reused;
-- Maven Central answers that it does not have the version: the GitHub Release and its tag are deleted.
+- Maven Central still answers that it does not have the version after a 20-minute wait for a late
+  publication: the GitHub Release and its tag are deleted.
   The change-log section stays on main, and the next release-prep of the same version merges into it;
 - Maven Central gives no clear answer: the run fails and keeps the tag, for a release cutter to decide.
 """
@@ -23,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -31,8 +33,9 @@ from server_zd_compatibility import CompatibilityError, RegistryClient
 
 JAVA_TARGET = COMPONENT_CHANGELOGS["java"]
 VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
-REGISTRY_ATTEMPTS = 5
-REGISTRY_RETRY_DELAY_SECONDS = 30.0
+# The same 20-minute window that verify-compatibility-registries waits for Maven Central.
+REGISTRY_ATTEMPTS = 20
+REGISTRY_RETRY_DELAY_SECONDS = 60.0
 
 GhRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
@@ -57,7 +60,8 @@ def rollback_failed_java_release(
         raise RollbackError(f"not a X.Y.Z Java SDK version: {version!r}")
     tag = JAVA_TARGET.tag(version)
     try:
-        is_published = registry.exists("java", "maven", version, should_wait=False)
+        # A failure after Sonatype accepted the release shows on repo1 only minutes later.
+        is_published = registry.exists("java", "maven", version, should_wait=True)
     except CompatibilityError as error:
         raise RollbackError(f"cannot tell whether Maven Central has {version}, so {tag} is kept: {error}") from error
     if is_published:
@@ -66,10 +70,13 @@ def rollback_failed_java_release(
             "The version is consumed. Release the next patch version.",
         ]
 
-    if gh(("release", "view", tag, "--repo", repository, "--json", "tagName")).returncode == 0:
+    release = gh(("api", f"repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe='')}"))
+    if release.returncode == 0:
         deleted = gh(("release", "delete", tag, "--repo", repository, "--cleanup-tag", "--yes"))
-    else:
+    elif "HTTP 404" in release.stderr:
         deleted = gh(("api", "--method", "DELETE", f"repos/{repository}/git/refs/tags/{tag}"))
+    else:
+        raise RollbackError(f"cannot read the GitHub Release of {tag}, so it is kept: {release.stderr.strip()}")
     if deleted.returncode != 0:
         raise RollbackError(f"cannot delete {tag}: {deleted.stderr.strip()}")
     return [
