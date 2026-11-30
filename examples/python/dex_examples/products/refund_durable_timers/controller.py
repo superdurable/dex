@@ -29,7 +29,6 @@ from dex_examples.app import ExampleApp
 from dex_examples.products.refund_durable_timers.refund_timers_flow import (
     CASE_STATUS,
     REFUND_ID,
-    REMINDERS_SENT,
     CustomerMessage,
     DecisionReason,
     RefundSimulation,
@@ -146,14 +145,11 @@ def create_refund_durable_timers_blueprint(app_state: ExampleApp) -> Blueprint:
     @blueprint.get("/describe")
     async def describe() -> Response:
         flow_id = _required_flow_id()
-        values = await app_state.client.get_attributes(
-            flow_id, CASE_STATUS, REMINDERS_SENT, REFUND_ID
-        )
+        values = await app_state.client.get_attributes(flow_id, CASE_STATUS, REFUND_ID)
         return jsonify(
             {
                 "flowID": flow_id,
                 "caseStatus": values.get(CASE_STATUS),
-                "remindersSent": values.get(REMINDERS_SENT) or 0,
                 "refundId": values.get(REFUND_ID),
             }
         )

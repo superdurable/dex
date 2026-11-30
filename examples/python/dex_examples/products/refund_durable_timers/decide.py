@@ -21,7 +21,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-from dex import RpcLockConflictError
+from dex import RpcLockConflictError, WorkerInvocationError
 
 from dex_examples.products.refund_durable_timers.refund_settings import (
     new_presenter_client,
@@ -41,6 +41,8 @@ async def send_manager_decision(flow_id: str, decision: str, reason: str) -> Non
         print(f"Refund {flow_id}: {decision} sent.", flush=True)
     except RpcLockConflictError:
         sys.exit(f"Refund {flow_id}: the case is changing stage; try again.")
+    except WorkerInvocationError as error:
+        sys.exit(f"Refund {flow_id}: {decision} refused: {error.worker_error_detail}")
     finally:
         await client.close()
         cache.close()

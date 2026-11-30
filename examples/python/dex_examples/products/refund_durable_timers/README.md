@@ -10,7 +10,7 @@ The Flow shows five uses of durable time, one lesson each:
 
 | Lesson | Usage | Where |
 | --- | --- | --- |
-| 1 | **Reminder.** Remind the manager every 24 hours until they approve or reject. | `AwaitManagerDecision`: `Wait.any_of(Timer, Channel)`. A fired Timer sends a reminder and goes to the same Step. A decision moves on. |
+| 1 | **Decision with a deadline.** The manager has 1 hour to approve or reject. Without a decision the refund is rejected and the customer is notified. | `AwaitManagerDecision`: `Wait.any_of(Timer, Channel)`, with its `execute` holding the `case-status` lock, as in the [Decision with Deadline pattern](https://docs.superdurable.io/design-patterns/external-interaction/decision-with-deadline#close-the-response-window). |
 | 2 | **Idle timer.** Close the case after 3 days without a customer message. | `CollectSupportingDocuments`: every message goes to the same Step, and its new wait starts a new 3-day Timer. |
 | 3 | **Durable backoff and Retry-After.** Retry the payment provider with backoff, and honor its Retry-After. | `IssueRefund`: a `RetryPolicy` with explicit values, and `retry_after(seconds, cause)` for a rate limit. |
 | 4a | **Polling with a WaitFor Timer.** Wait 6 hours, check once, repeat up to 12 checks. | `PollSettlementWithTimer`. Suits long intervals: no Worker is busy between checks. |
@@ -28,14 +28,14 @@ SkipTimer instead of shortening it.
 | `SendDocumentsRequest` | Emails the customer for documents. | 2 |
 | `CollectSupportingDocuments` | Waits for a customer message or 3 idle days; on the idle Timer it sets `case-status` to `closing-inactive`. | 2 |
 | `CloseInactiveCase` | Sets `case-status` to `closed-inactive` after 3 idle days. | 2 |
-| `AwaitManagerDecision` | Waits for Approve or Reject; reminds the manager every 24 hours. | 1 |
+| `AwaitManagerDecision` | Waits up to 1 hour for Approve or Reject. Under the `case-status` lock it routes on the committed decision, or sets `closed-approval-expired` and hands the customer email to `SendClosingNotification`. | 1 |
 | `IssueRefund` | Issues the refund, retrying with backoff and Retry-After. | 3 |
 | `RecordIssuedRefund` | Records `refund-id`, sets `case-status` to `awaiting-settlement`, and picks the polling Step. | 3 |
 | `PollSettlementWithTimer` | Checks settlement once per 6-hour Timer, up to 12 times. The first check runs at once. | 4a |
 | `AwaitSettlementWithHeartbeat` | Checks settlement every 10 seconds in one heartbeating Step, up to 30 times. | 4b |
 | `EscalateUnsettledRefund` | Sets `case-status` to `escalated-unsettled` and hands the refund to the support team. | 4 |
 | `CloseCase` | Sets `case-status` to `closed-refunded` or `closed-rejected`. | all |
-| `SendClosingNotification` | Emails the decision of `CloseInactiveCase`, `EscalateUnsettledRefund`, `CloseCase`, or `handle_timeout`, then completes the Flow. | all |
+| `SendClosingNotification` | Emails the decision of `AwaitManagerDecision`, `CloseInactiveCase`, `EscalateUnsettledRefund`, `CloseCase`, or `handle_timeout`, then completes the Flow. | all |
 | `handle_timeout` | Runs when the 7-day deadline passes. If the case is still open, it sets `case-status` to `escalated-deadline` and hands the support email to `SendClosingNotification`, which force-completes the Flow. | 5 |
 
 The RPCs are `send_customer_message`, `approve_refund`, and `reject_refund`.
@@ -54,6 +54,33 @@ the idle Timer fires just as a customer message is accepted,
 `CollectSupportingDocuments` sees the queued message and waits again instead
 of closing the case.
 
+### The approval deadline
+
+Approve and Reject are business decisions: when the RPC returns success, that
+decision takes effect. Each decision RPC checks `awaiting-manager`, sets
+`case-status` to `approved` or `rejected`, and publishes to
+`manager-decisions`, all in one commit under the `case-status` lock. So at
+most one decision is ever queued.
+
+`AwaitManagerDecision` waits on the 1-hour Timer and the Channel. Its
+`execute` takes the same lock, with a short retry budget: 3 attempts within
+1 minute, 10 seconds each. Under the lock it reads the committed status:
+
+- The Timer fired and the status is still `awaiting-manager`: no decision
+  came. It sets `closed-approval-expired` and moves to
+  `SendClosingNotification`, which emails the customer. Every later decision
+  RPC gets `RefundApprovalExpiredError`.
+- The status is `approved`: it moves to `IssueRefund`.
+- Otherwise the manager rejected: it moves to `CloseCase`.
+
+A decision can commit after the Timer won but before `execute` takes the
+lock. Its RPC returned success, so it must decide. `execute` routes on the
+status, which that RPC set, so the decision is honored. Its message stays
+pending in `manager-decisions`; no Step reads it. The deadline is the moment
+`execute` takes the lock, not the instant the Timer fires.
+
+### Locks and handoffs
+
 No `wait_for` and not the heartbeat loop holds the lock, so the RPCs stay
 available while the run waits. A Step keeps its locks through its retry
 backoff. So `IssueRefund`, which can back off for minutes, takes no lock,
@@ -62,8 +89,8 @@ and `RecordIssuedRefund` writes the status after it.
 For the same reason, no Step that holds the `case-status` lock sends email.
 A locked Step whose decision needs an email commits the status and hands the
 email to the next Step, which takes no lock. `RequestSupportingDocuments`
-hands off to `SendDocumentsRequest`. `CloseInactiveCase`,
-`EscalateUnsettledRefund`, and `CloseCase` hand off to
+hands off to `SendDocumentsRequest`. `AwaitManagerDecision`,
+`CloseInactiveCase`, `EscalateUnsettledRefund`, and `CloseCase` hand off to
 `SendClosingNotification`, which sends the closing email and completes the
 Flow. A slow or retried send never makes an RPC fail with
 `RpcLockConflictError`. Each email's idempotency key names the Flow ID and
@@ -155,18 +182,18 @@ P=dex_examples.products.refund_durable_timers
 | Customer message, still collecting | `uv run --frozen python -m $P.send_customer_message refund1 "I will find the invoice"` |
 | Customer message, documents complete | `uv run --frozen python -m $P.send_customer_message refund1 "Attached: bank statement" --documents-complete` |
 | Manager approves or rejects | `uv run --frozen python -m $P.decide refund1 approve "Receipts match"` |
-| Fire a Timer now | `uv run --frozen python -m $P.skip_timer refund1 manager-reminder` |
+| Fire a Timer now | `uv run --frozen python -m $P.skip_timer refund1 manager-approval-deadline` |
 | Show open Steps and Attributes | `dexcli flow state refund1 -output table` |
 | Wait for the end | `dexcli flow wait refund1` |
 
 `skip_timer` reads the open Step execution from the flow state, so it works
 after any number of loops. With `dexcli` you name the execution yourself. Read
 it from `stepExecutionId` in `dexcli flow state refund1`; for example,
-`AwaitManagerDecision-2` is execution 2.
+`CollectSupportingDocuments-2` is execution 2.
 
 | Timer | Lesson | `skip_timer` name | `dexcli` command |
 | --- | --- | --- | --- |
-| Manager reminder (24 hours) | 1 | `manager-reminder` | `dexcli flow skip-timer -step-type AwaitManagerDecision -execution N -condition-id manager-reminder -yes refund1` |
+| Manager approval deadline (1 hour) | 1 | `manager-approval-deadline` | `dexcli flow skip-timer -step-type AwaitManagerDecision -execution 1 -condition-id manager-approval-deadline -yes refund1` |
 | Customer idle (3 days) | 2 | `customer-idle` | `dexcli flow skip-timer -step-type CollectSupportingDocuments -execution N -condition-id customer-idle -yes refund1` |
 | Settlement poll (6 hours) | 4a | `settlement-poll` | `dexcli flow skip-timer -step-type PollSettlementWithTimer -execution N -condition-id settlement-poll -yes refund1` |
 | Refund deadline (7 days) | 5 | `refund-deadline` | `dexcli flow skip-timer -step-type sys:timeout_handler -execution 1 -condition-index 0 -yes refund1` |
@@ -177,9 +204,11 @@ before the Flow ID.
 
 ### Lesson walkthroughs
 
-1. **Reminder.** Start `refund1` and send a message with
-   `--documents-complete`. Fire `manager-reminder` twice: the Worker prints two
-   reminders, and `reminders-sent` is 2. Approve; the refund completes.
+1. **Decision with a deadline.** Start `refund1`, send a message with
+   `--documents-complete`, and approve; the refund completes. Then start
+   `refund1b`, send the documents, and fire `manager-approval-deadline`. The
+   Worker prints the rejection email to the customer, and `case-status` is
+   `closed-approval-expired`. Approving `refund1b` now is refused.
 2. **Idle timer.** Start `refund2`. Send a message without
    `--documents-complete`, and see `CollectSupportingDocuments-2` in the flow
    state: the message started a new wait. Fire `customer-idle`; the case
@@ -214,8 +243,8 @@ The shared example server (`uv run --frozen python main.py`, HTTP
 | `GET /products/refund-durable-timers/start` | `settlementPolling` (`timer` or `heartbeat`), `transientFailures`, `rateLimitRetryAfter`, `settleAfterChecks`, `neverSettle`, `heartbeatCheckInterval` | Starts a refund. Without `workflowId` it mints a `refund-timers-...` ID. |
 | `GET /products/refund-durable-timers/send-customer-message` | `text`, `documentsComplete` | Sends a customer message. |
 | `GET /products/refund-durable-timers/decide` | `decision` (`approve` or `reject`), `reason` | Approves or rejects. |
-| `GET /products/refund-durable-timers/skip-timer` | `timer` | Fires one waiting Timer: `manager-reminder`, `customer-idle`, `settlement-poll`, or `refund-deadline`. |
-| `GET /products/refund-durable-timers/describe` | | Returns `caseStatus`, `remindersSent`, and `refundId`. |
+| `GET /products/refund-durable-timers/skip-timer` | `timer` | Fires one waiting Timer: `manager-approval-deadline`, `customer-idle`, `settlement-poll`, or `refund-deadline`. |
+| `GET /products/refund-durable-timers/describe` | | Returns `caseStatus` and `refundId`. |
 
 A refused RPC or a Timer that is not waiting returns 409. A closed or unknown
 refund returns 404.
@@ -226,7 +255,9 @@ refund returns 404.
 DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:8801 uv run --frozen pytest -vv tests/integ/test_refund_durable_timers.py
 ```
 
-The tests cover each lesson: two reminders then approval, a rejection, an idle
-close after a message, backoff then Retry-After with measured gaps, Timer
+The tests cover each lesson: approval before the deadline, a rejection, the
+deadline rejection with its customer email, a decision refused after the
+deadline, a decision that commits after the Timer won but before `execute`
+takes the lock, an idle close after a message, backoff then Retry-After with measured gaps, Timer
 polling to settlement and to escalation, heartbeat polling, and the timeout
 handler.

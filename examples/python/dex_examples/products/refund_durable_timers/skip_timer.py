@@ -14,7 +14,7 @@
 
 """Fires one waiting refund Timer now: skip_timer FLOW_ID TIMER.
 
-TIMER is manager-reminder, customer-idle, settlement-poll, or refund-deadline.
+TIMER is manager-approval-deadline, customer-idle, settlement-poll, or refund-deadline.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from dex_examples.products.refund_durable_timers.refund_settings import (
 )
 from dex_examples.products.refund_durable_timers.refund_timers_flow import (
     CUSTOMER_IDLE_TIMER_ID,
-    MANAGER_REMINDER_TIMER_ID,
+    MANAGER_APPROVAL_DEADLINE_TIMER_ID,
     SETTLEMENT_POLL_TIMER_ID,
     AwaitManagerDecision,
     CollectSupportingDocuments,
@@ -59,8 +59,8 @@ class RefundTimer:
 
 
 REFUND_TIMERS = {
-    "manager-reminder": RefundTimer(
-        AwaitManagerDecision.__name__, TimerId.by_condition_id(MANAGER_REMINDER_TIMER_ID)
+    "manager-approval-deadline": RefundTimer(
+        AwaitManagerDecision.__name__, TimerId.by_condition_id(MANAGER_APPROVAL_DEADLINE_TIMER_ID)
     ),
     "customer-idle": RefundTimer(
         CollectSupportingDocuments.__name__, TimerId.by_condition_id(CUSTOMER_IDLE_TIMER_ID)
