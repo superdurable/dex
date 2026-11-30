@@ -355,7 +355,7 @@ export async function updateOneNote(client: Client, notebookFlow: NotebookFlow, 
   scheduled by the same decision or RPC result are never canceled by it.
 - `RPCResult.nextSteps` schedules Steps. `RPCResult.cancelingSteps` cancels
   every current execution of the named Step types.
-- A held lock fails the RPC with `RpcLockConflictError`.
+- An expired lock wait or a full queue returns `RpcLockConflictError`.
 
 ## Stream
 

@@ -136,7 +136,7 @@ A method call is one logical execution. Its attempts share the maximum attempts,
 
 - Dex takes the state snapshot when it hands the first attempt to a Worker. Every retry of that method call reuses the first snapshot, including its selections, and keeps its Attribute locks.
 - A retry does not see writes made after that snapshot. Do not retry a Step to wait for an RPC or another Step to fix state. Have the writer publish a Channel message and wait on it in the next Step's WaitFor, or fail to a recovery route.
-- Locks stay held through retry backoff and while a retrying attempt waits for a Worker, and are released when the method call ends. A writing RPC that needs the lock gets a lock conflict for that whole time, and under a lock that only Steps share, the other Steps wait for that whole time. So under a lock that an RPC takes, make no external call, unless that [Must](../../SKILL.md#must)'s "Unless" case applies; see [locks](attribute.md#locks).
+- Locks stay held through retry backoff and while a retrying attempt waits for a Worker, and are released when the method call ends. RPCs that need a held lock may exhaust their lock wait, and Steps that need it remain queued. So under a lock that an RPC takes, make no external call, unless that [Must](../../SKILL.md#must)'s "Unless" case applies; see [locks](attribute.md#locks).
 
 ### Time bounds
 

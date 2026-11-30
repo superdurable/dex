@@ -337,7 +337,7 @@ func (closeInactiveConversation) Execute(_ dex.Context, _ dex.None) (*dex.StepDe
 
 - The waiting Step locks nothing, because it is the only writer of
   `Transcript`. If an RPC wrote `Transcript`, both would need its lock, and
-  replies would fail with lock conflicts while the Step runs.
+  replies could wait behind the Step or reach their lock wait limit.
 - `Replies.AtLeast(1)` takes every queued reply in one execution.
 - Both closing Steps use `dex.ForceCompleteIfChannelsEmpty` on `Replies`, so
   a reply committed before the empty check is still recorded. The fallback

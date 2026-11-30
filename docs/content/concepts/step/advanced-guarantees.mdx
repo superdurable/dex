@@ -36,6 +36,8 @@ the writer publish a Channel message, and wait for it in the next Step's
 every attempt. See
 [Short-lived secrets](/concepts/primitives/attribute#hard-delete-attributes).
 
+A Step also keeps its declared locks through retry backoff and while a retry waits for a Worker. RPCs that need one of those keys can exhaust their lock wait before the retry runs.
+
 <a id="failure-and-redelivery"></a>
 <a id="heartbeats-not-acknowledged"></a>
 <a id="same-attempt-redelivery"></a>

@@ -20,6 +20,10 @@ Use an Entity Flow when one business entity needs durable state that several cal
 
 To also query the latest state of many entities with SQL, extend this pattern with [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
 
+Concurrent requests from Clients or other Flows can read the same balance. Each accepted adjustment must take effect, so a short RPC holds the same lock across the read and the write and returns the new balance. Independent accounts can use different locks. A request waits for the lock for a bounded time. A caller whose request is refused because that wait ran out or too many requests were waiting retries it or gets a "try again" answer.
+
+When callers can neither retry nor take that refusal, or the change cannot stay short, publish requests to a Channel and let one Step apply them, and close the Flow only when the Channel is empty. This takes more code. Callers handle refused publishes. A successful publish confirms admission, so a caller that needs the decision reads or waits for it. [Drain accepted messages before closing](/design-patterns/draining-channel-for-external-publishing).
+
 ## How it works
 
 1. **Open the account.** The application starts a Flow whose ID comes from the account ID, such as `customer-account-42`. The start request sets the initial Attributes and an ID reuse policy that rejects every reused ID. A second start with the same account ID fails while Dex keeps the account's Flow, so each account has exactly one Flow.

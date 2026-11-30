@@ -35,7 +35,7 @@ Usually name an RPC with a concrete action verb and its subject, such as `getQue
 - A read-only RPC returns application state. It does not add a terminal status that the application did not persist.
 - A non-transactional handler can run and then lose its effects. Keep its external calls idempotent. A not-active error does not prove the handler never ran.
 - Select transactional execution when an RPC must validate a pending message ID and commit its deletion with other writes.
-- A lock conflict fails the RPC at once; Dex does not queue it. See [locks](attribute.md#locks) for retrying or returning a busy result.
+- A locking RPC waits for all its keys before its handler runs. See [locks](attribute.md#locks) for handling an expired lock wait or a full queue.
 
 ## Options
 
@@ -44,7 +44,7 @@ Keep registration options and invocation options separate.
 | | Registration options | Invocation options |
 | --- | --- | --- |
 | Set | once, when the Flow declares the RPC | per call, from request data |
-| Own | timeout, singleton Attribute locks, transactional mode, whole-map loads, singleton Channel loads | only additions: exact AttributeMap instance locks, exact AttributeMap instance loads, exact ChannelMap instance loads |
+| Own | handler timeout, lock wait, singleton Attribute locks, transactional mode, whole-map loads, singleton Channel loads | only additions: exact AttributeMap instance locks, exact AttributeMap instance loads, exact ChannelMap instance loads |
 | Can remove registered settings | n/a | never |
 
 - The SDK merges, sorts, and deduplicates the two sets.

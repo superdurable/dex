@@ -34,7 +34,7 @@ Only one Condition wins, so only one branch ever starts.
 - `AnyOf` consumes a message only from the Condition that wins. A response that lost stays pending in its Channel.
 - When the wait is evaluated, Dex selects one ready Condition. A ready Timer comes first. Otherwise Dex selects the first ready Channel in declaration order. When Conditions become ready at different times, the first event to satisfy the wait triggers the Step. See the [Waits reference](/reference/go/waits).
 - Declare the Channels in business priority order. The example's window admits at most one response. Without that window, an acceptance and a rejection that are both pending would select the acceptance.
-- In `Execute`, check which Condition fired: `HasTimerFired` for the Timer, and the Channel results for the responses. A Channel that lost returns no results. Do not treat a missing response as expiry.
+- In `Execute`, check which Condition fired: `HasTimerFired` for the Timer, and the Channel results for the responses. A Channel that lost returns no results. Here both response Conditions consume a message, so if the wait succeeds and neither consumed one, the Timer won.
 - The Timer starts when the Step starts waiting. It survives Worker and Server restarts. While the Step waits, it holds no Worker.
 - Every response gets a clear answer. The first one is recorded and decides the offer. Every later one gets "window closed". After the Flow closes, Dex rejects the RPC before its handler runs, so the HTTP route reads the closed Flow and answers "window closed" too. A Flow that never existed gets `404`.
 - To test the expiry branch, skip the Timer with the Client `SkipTimer`. Do not shorten the business deadline for tests.

@@ -38,7 +38,7 @@ Dex 内部的业务信号，例如 Channel message 和 RPC，不属于 polling�
 - <a id="deadline-watchdog"></a>业务截止时间比整个等待短，或者轮询 Step 为了提交每次状态变化而重新进入自身、Step options 无法守住截止时间时，使用 watchdog。polling Step 作为一个 Join 的唯一分支运行，join Step 让分支的结果和一个 Timer 竞争。见[截止时间 watchdog](/design-patterns/durable-timer/polling-with-wait-for-timer#rules)。
 - <a id="checkpoint-and-progress"></a>从上一个 checkpoint 继续，用 `GetLastHeartbeatValue` 读取它。示例中的 checkpoint 是上一次报告的 job 状态。从最后存储的 checkpoint 继续，可以减少重试后重复发送的进度消息。checkpoint 可能丢失，所以消费方必须容忍重复和缺失的消息；见 [Heartbeat](/reference/python/step-options#heartbeat)（英文）。
 - 只在观察到的状态变化时写入一条 Stream message，其余轮次记录 heartbeat。Stream message 是 best-effort，所以消费方从持久化状态恢复，例如 Attribute、读取 RPC 或 Flow 结果。
-- <a id="locks"></a>由 polling Step 返回结果，需要加锁提交的内容放到随后一个短 Step 中。如果 polling Step 在整个等待期间持有 lock，需要它的 Step 都要等到循环结束，需要它的 RPC 都会失败。
+- <a id="locks"></a>由 polling Step 返回结果，需要加锁提交的内容放到随后一个短 Step 中。如果 polling Step 在整个等待期间持有 lock，需要它的 Step 都要等到循环结束，需要这把锁的 RPC 可能在循环结束前就等锁超时。
 
 ## 示例 {#example}
 

@@ -25,7 +25,7 @@ gives the Go error types and idioms.
 | `*dex.FlowNotFoundError` | No Flow with this ID exists (or it is being purged) |
 | `*dex.FlowNotActiveOrNotFoundError` | No open run accepted the call; it does not say the action happened |
 | `*dex.FlowClosingError` | The run is closing; wait for or re-read the terminal state |
-| `*dex.RPCLockConflictError` | Another invocation holds a requested lock; retry the call |
+| `*dex.RPCLockConflictError` | The RPC lock wait expired or the queue was full; retry the call |
 | `*dex.LongPollTimeoutError` | One server long poll ended; call again |
 | `*dex.RequestTimeoutError` | The caller's request budget expired; the Flow did not fail |
 | `*dex.WorkerInvocationError` | The RPC handler returned an error |

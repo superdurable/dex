@@ -24,11 +24,9 @@ bump: patch
 - Corrected facts: WaitFor's failure policy can proceed to Execute; skipping the Flow timeout fires it; only unknown Step types and undelivered tasks return without a retry; locks are released when the result commits; Dex never retries an RPC.
 - A parent tracks a started or claimed child's outcome by Run ID until closed or missing. Exceptions cover a successful cancel, fail, or terminate by Run ID and a Flow ID that identifies a single run throughout tracking. A child report alone cannot establish its terminal status.
 - A method leaves retry budgets to Dex and sizes each call timeout to the call and method. Work due during retries needs an independent Timer or a Handler-policy Flow timeout. Execute handles business cutoffs and confirmed permanent errors as normal decisions.
-- Keep external calls out of Steps and timeout handlers that hold an RPC lock. Decide under the lock and call in an unlocked Step, unless the business accepts contention throughout the hold, including retries waiting for a Worker, or the RPC cannot be called then.
-- For concurrent read-modify-write, callers that cannot accept busy answers publish to a Channel and one Step updates the shared state. Publication acknowledges storage. Callers handle refused publishes, and the Flow drains accepted updates before closing.
+- Keep external calls out of Steps and timeout handlers that hold an RPC lock. Decide under the lock and call in an unlocked Step, unless callers can wait for the lock, accept a busy answer, or cannot call the RPC then.
 - Use a Flow timeout for an end fixed at start. Fail and Cancel close without a Worker. A Timer Execute and a Handler for cleanup or an outcome need one. Exceptions cover moving or partial deadlines and businesses that can wait for a Worker to close the Flow.
 - New Must: branches that need their own recovery are Steps or child Flows, not tasks inside one Execute, because a retry reruns the whole method and no call's result is durable until it commits.
-- New suggestion: keep locking RPC handlers short.
 - New fact: a closed run can be time traveled, so a terminal status read earlier can change.
 - The deadline watchdog cannot be replaced by a round count or a Worker clock.
 - Corrected: a shorter timeout handler retry budget does not bound when closing begins, so a design names who rejects or reconciles late effects. A retry total duration shorter than the Flow timeout does not guarantee that the failure route runs first; the margin also covers the recovery Step.

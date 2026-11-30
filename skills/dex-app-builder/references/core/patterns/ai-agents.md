@@ -51,7 +51,7 @@ When the product lets the user queue and steer messages:
 
 A user's Stop ends the current turn now, so it may cancel running Steps; steering may not.
 
-This shape holds only when each long call and the turn-state commit after it are separate Steps. A Step holds its locks for its whole method call, and its retries reuse its first snapshot ([Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks)). So a long Step that held the turn-state lock would make Stop fail with a lock conflict for the whole call, and a long Step without it cannot see a Stop that committed during the call.
+This shape holds only when each long call and the turn-state commit after it are separate Steps. A Step holds its locks for its whole method call, and its retries reuse its first snapshot ([Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks)). So a long Step that held the turn-state lock could keep Stop waiting past its lock wait limit, and a long Step without it cannot see a Stop that committed during the call.
 
 ```text
 CallModel.execute(turn)              // no turn-state lock; cancelable
