@@ -6,7 +6,7 @@
 #
 # SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-"""Rewrites the body of a published component release with the notes its change log yields."""
+"""Sets the body of a published component release to its docs change-log link."""
 
 from __future__ import annotations
 
@@ -18,9 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Sequence
 
-from component_changelogs import TARGETS as CHANGELOG_TARGETS
 from component_release_notes import (
-    AGENTS_TAG_PREFIX,
     COMPONENT_CHANGELOG_TARGETS,
     DEFAULT_REPOSITORY,
     ReleaseNotesError,
@@ -34,8 +32,8 @@ CommandRunner = Callable[[Sequence[str]], str]
 
 def component_release(tag: str) -> tuple[str, str] | None:
     """Returns the component and version that tag releases, or None for a tag of no change-log component."""
-    for component, target_name in COMPONENT_CHANGELOG_TARGETS.items():
-        prefix = CHANGELOG_TARGETS[target_name].tag_prefix
+    for component, target in COMPONENT_CHANGELOG_TARGETS.items():
+        prefix = target.tag_prefix
         if tag.startswith(prefix):
             return component, tag.removeprefix(prefix)
     return None
@@ -55,32 +53,15 @@ def update_release_notes(tag: str, repository: str, checkout: Path, run_command:
     if not STABLE_VERSION.fullmatch(version):
         return f"{tag} is not a stable release; left unchanged"
     changelog = (checkout / component_changelog_path(component)).read_text(encoding="utf-8")
-    previous_tag = previous_agents_tag(version, run_command) if component == "agents" else None
-    notes = build_component_release_notes(component, changelog, version, previous_tag, repository)
+    notes = build_component_release_notes(component, changelog, version)
     current = run_command(("gh", "release", "view", tag, "--repo", repository, "--json", "body", "--jq", ".body"))
     if is_same_body(current, notes):
-        return f"{tag} already has the notes of its change log"
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as notes_file:
-        notes_file.write(notes)
-    run_command(("gh", "release", "edit", tag, "--repo", repository, "--notes-file", notes_file.name))
-    return f"{tag}: replaced the release body with the notes of its change log"
-
-
-def previous_agents_tag(version: str, run_command: CommandRunner) -> str | None:
-    """Returns the newest stable agents/v tag older than version, or None for the first release."""
-    tags = run_command(("git", "tag", "--list", f"{AGENTS_TAG_PREFIX}*")).split()
-    key = version_key(version)
-    older = [
-        (version_key(tag.removeprefix(AGENTS_TAG_PREFIX)), tag)
-        for tag in tags
-        if STABLE_VERSION.fullmatch(tag.removeprefix(AGENTS_TAG_PREFIX))
-        and version_key(tag.removeprefix(AGENTS_TAG_PREFIX)) < key
-    ]
-    return max(older)[1] if older else None
-
-
-def version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
+        return f"{tag} already has the change-log link"
+    with tempfile.TemporaryDirectory() as directory:
+        notes_path = Path(directory) / "notes.md"
+        notes_path.write_text(notes, encoding="utf-8")
+        run_command(("gh", "release", "edit", tag, "--repo", repository, "--notes-file", str(notes_path)))
+    return f"{tag}: replaced the release body with the change-log link"
 
 
 def run_command_output(command: Sequence[str]) -> str:
