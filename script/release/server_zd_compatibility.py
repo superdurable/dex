@@ -48,7 +48,7 @@ CLIENT_MINIMUM_PROTOCOL = re.compile(r"minimum_?supported_?server_?protocol_?ver
 CLIENT_MAXIMUM_PROTOCOL = re.compile(r"maximum_?supported_?server_?protocol_?version\b[^=\n]*=\s*(\d+)", re.IGNORECASE)
 RELEASED_LINE_MENTION = re.compile(r"[Rr]eleased (?P<date>\d{4}-\d{2}-\d{2}) as \[(?P<tag>[^\]]+)\]")
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
-PYTHON_SDK_PIN = re.compile(r'"dex-python-sdk==(?P<version>[^"]+)"')
+PYTHON_SDK_PIN = re.compile(r'"dex-python-sdk(?:\[[^\]"]*\])?==(?P<version>[^"]+)"')
 NPM_SDK_PACKAGE = "@superdurable/dex"
 AGENTS_REGISTRIES = ("npm", "pypi")
 # The registry SDK that an agents package on each registry pins.

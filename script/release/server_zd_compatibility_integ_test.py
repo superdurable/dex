@@ -131,7 +131,8 @@ class ServerZdCompatibilityIntegrationTest(unittest.TestCase):
         self.write_pins("1.0.0")
         self.write_npm_command("alpha", ALPHA_NPM)
         self.write_npm_command("beta", BETA_NPM)
-        self.write_pypi_command("alpha", ALPHA_PYPI)
+        # A pin with extras, as the CLI core pins dex-python-sdk[encryption].
+        self.write_pypi_command("alpha", ALPHA_PYPI, extras="[encryption]")
         # delta and epsilon pin a newer SDK than the CLI core; the base rules give it the 1.0.0 line.
         self.write_npm_command("delta", DELTA_NPM, sdk_version="1.1.0")
         self.write_pypi_command("epsilon", EPSILON_PYPI, sdk_version="1.2.0")
@@ -510,8 +511,8 @@ class ServerZdCompatibilityIntegrationTest(unittest.TestCase):
         manifest = {"name": package, "peerDependencies": {"@superdurable/dex": sdk_version}}
         self.write(f"agents/cli/typescript/{directory}/package.json", json.dumps(manifest))
 
-    def write_pypi_command(self, directory: str, package: str, sdk_version: str = "1.0.0") -> None:
-        project = f'[project]\nname = "{package}"\ndependencies = [\n    "dex-python-sdk=={sdk_version}",\n]\n'
+    def write_pypi_command(self, directory: str, package: str, sdk_version: str = "1.0.0", extras: str = "") -> None:
+        project = f'[project]\nname = "{package}"\ndependencies = [\n    "dex-python-sdk{extras}=={sdk_version}",\n]\n'
         self.write(f"agents/cli/python/{directory}/pyproject.toml", project)
 
     def write_rules(self, rules: dict) -> None:
