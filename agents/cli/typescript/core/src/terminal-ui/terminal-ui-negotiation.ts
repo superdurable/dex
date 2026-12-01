@@ -22,6 +22,10 @@ const newerDexcliHint = `The terminal UI needs dexcli ${terminalUiMinimumDexcliV
 const launcherSessionSwitchCapability = "launcher_session_switch";
 /** The first `dexcli` release that hands session switches back to the launcher. */
 const launcherSessionSwitchMinimumDexcliVersion = "1.47.2";
+/** The capability of a `dexcli` that reads `dex.payload_codec` and so decrypts encrypted sessions. */
+const payloadCodecCapability = "payload_codec";
+/** The first `dexcli` release that reads `dex.payload_codec`. */
+const payloadCodecMinimumDexcliVersion = "1.48.2";
 
 /** A mode of the terminal UI. */
 export type TerminalUiMode = "chat" | "sessions" | "connectors";
@@ -44,24 +48,55 @@ export type ContractChoice =
 
 /**
  * Returns the choice for a chat, which needs `launcher_session_switch`: a `dexcli` without it switches sessions in
- * place, onto a session task queue that no Worker of this command pulls.
+ * place, onto a session task queue that no Worker of this command pulls. With payload encryption it also needs
+ * `payload_codec`, so a `dexcli` that cannot decrypt never shows an encrypted session.
  * @param description - A `--describe` document that passed its schema.
  * @param choice - The contract {@link chooseContract} chose.
+ * @param isPayloadEncrypted - Whether the command encrypts its sessions with a payload key file.
  */
-export function requireChatCapabilities(description: TerminalUiDescription, choice: ContractChoice): ContractChoice {
+export function requireChatCapabilities(
+  description: TerminalUiDescription,
+  choice: ContractChoice,
+  isPayloadEncrypted = false,
+): ContractChoice {
   if (!("contract" in choice)) {
     return choice;
   }
   const capabilities = description.contracts[String(choice.contract)]?.capabilities ?? [];
-  if (capabilities.includes(launcherSessionSwitchCapability)) {
-    return choice;
+  if (!capabilities.includes(launcherSessionSwitchCapability)) {
+    return {
+      plainReason: "capability_missing",
+      detail:
+        `dexcli ${description.dexcli_version} cannot hand session switches back to this command. ` +
+        `The terminal UI needs dexcli ${launcherSessionSwitchMinimumDexcliVersion} or later; point DEXCLI at one`,
+    };
   }
-  return {
-    plainReason: "capability_missing",
-    detail:
-      `dexcli ${description.dexcli_version} cannot hand session switches back to this command. ` +
-      `The terminal UI needs dexcli ${launcherSessionSwitchMinimumDexcliVersion} or later; point DEXCLI at one`,
-  };
+  if (!isTerminalUiAbleToDecrypt(isPayloadEncrypted, capabilities)) {
+    return { plainReason: "capability_missing", detail: encryptedPlainChatDetail(description.dexcli_version) };
+  }
+  return choice;
+}
+
+/**
+ * Returns whether a handoff keeps encrypted sessions readable: always without encryption, else only when `dexcli`
+ * reads `dex.payload_codec`.
+ * @param isPayloadEncrypted - Whether the command encrypts its sessions with a payload key file.
+ * @param capabilities - The chosen contract's `--describe` capabilities.
+ */
+export function isTerminalUiAbleToDecrypt(isPayloadEncrypted: boolean, capabilities: readonly string[]): boolean {
+  return !isPayloadEncrypted || capabilities.includes(payloadCodecCapability);
+}
+
+/**
+ * Returns the plain chat line's detail, without `Plain chat: ` and the final period, for a `dexcli` that cannot
+ * decrypt the command's encrypted sessions.
+ * @param dexcliVersion - The version `--describe` reports.
+ */
+export function encryptedPlainChatDetail(dexcliVersion: string): string {
+  return (
+    `dexcli ${dexcliVersion} cannot read encrypted sessions, and payload encryption is on. ` +
+    `The terminal UI needs dexcli ${payloadCodecMinimumDexcliVersion} or later; point DEXCLI at one`
+  );
 }
 
 /**
@@ -101,15 +136,20 @@ export function chooseContract(
  * Runs `dexcli agents-tui --describe` without a terminal, network, or environment, and chooses the contract.
  * @param dexcli - The absolute `dexcli` path.
  * @param mode - The mode the subcommand needs.
+ * @param isPayloadEncrypted - Whether the command encrypts its sessions; a chat then needs `payload_codec`.
  * @returns The contract, or why the command uses the plain chat.
  */
-export async function negotiateTerminalUi(dexcli: string, mode: TerminalUiMode): Promise<ContractChoice> {
+export async function negotiateTerminalUi(
+  dexcli: string,
+  mode: TerminalUiMode,
+  isPayloadEncrypted = false,
+): Promise<ContractChoice> {
   const output = await runDescribe(dexcli);
   if (typeof output !== "object") {
     return { plainReason: "describe_failed", detail: `${dexcli} has no terminal UI (${output}). ${newerDexcliHint}` };
   }
   const choice = chooseContract(launcherContractVersions, output, mode);
-  return mode === "chat" ? requireChatCapabilities(output, choice) : choice;
+  return mode === "chat" ? requireChatCapabilities(output, choice, isPayloadEncrypted) : choice;
 }
 
 /**

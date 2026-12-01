@@ -26,6 +26,7 @@ from jsonschema import Draft202012Validator
 
 from dex_agents import LocalDirectoryMediaStore
 from dex_agents_cli_core.config import ConnectorsConfig
+from dex_agents_cli_core.dex_connection import DexConnectionSettings
 from dex_agents_cli_core.environment import CommandEnvironment
 from dex_agents_cli_core.local_tools.shell import run_shell_command
 from dex_agents_cli_core.terminal_ui.child_process import ChildProcess
@@ -41,7 +42,10 @@ from dex_agents_cli_core.terminal_ui.contract import (
     parse_describe_output,
 )
 from dex_agents_cli_core.terminal_ui.hosted_session import HostedChatSession
-from dex_agents_cli_core.terminal_ui.launcher import open_in_browser
+from dex_agents_cli_core.terminal_ui.launcher import (
+    is_terminal_ui_able_to_decrypt,
+    open_in_browser,
+)
 from dex_agents_cli_core.terminal_ui.local_requests import (
     IdempotencyTable,
     LocalRequestServer,
@@ -241,6 +245,19 @@ def test_negotiation_cases(case: dict[str, Any]) -> None:
     else:
         assert choice.contract is None
         assert choice.plain_reason == case["expected"]["plain_reason"]
+
+
+@pytest.mark.parametrize(
+    "case", load_cases("describe.json")["payload_codec"]["cases"], ids=case_name
+)
+def test_payload_codec_cases(case: dict[str, Any]) -> None:
+    settings = DexConnectionSettings(payload_key_file=case["key_file"])
+    is_terminal_ui = is_terminal_ui_able_to_decrypt(
+        settings.is_payload_encrypted, case["capabilities"]
+    )
+    assert is_terminal_ui == case["expected"]["is_terminal_ui"]
+    payload_codec = settings.launch_payload_codec() if is_terminal_ui else None
+    assert payload_codec == case["expected"]["payload_codec"]
 
 
 @pytest.mark.parametrize("case", load_cases("idempotency_table.json")["cases"], ids=case_name)

@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import type { DexAuthSettings, DexTlsSettings } from "../dex-connection.js";
+import type { DexAuthSettings, DexPayloadEncryptionSettings, DexTlsSettings } from "../dex-connection.js";
 import type { TerminalUiAuth } from "./terminal-ui-environment.js";
 
 /** The most code points a notice text keeps; a longer one keeps 499 and ends with `…`. */
@@ -41,6 +41,8 @@ export interface ChatLaunchDetails {
   readonly tls: DexTlsSettings;
   /** The launch document's `dex.auth`. */
   readonly auth: TerminalUiAuth;
+  /** The launch document's `dex.payload_codec`: the payload key file of encrypted sessions; `undefined` without. */
+  readonly payloadCodec?: DexPayloadEncryptionSettings | undefined;
   readonly webUrl: string | null;
   readonly flowType: string;
   readonly sessionId: string;
@@ -101,6 +103,7 @@ export function chatLaunchDocument(details: ChatLaunchDetails): Record<string, u
       tls: { enabled: details.tls.enabled, ca_file: details.tls.ca_file, server_name: details.tls.server_name },
       auth: details.auth,
       web_url: details.webUrl,
+      ...(details.payloadCodec === undefined ? {} : { payload_codec: { key_file: details.payloadCodec.key_file } }),
     },
     session: {
       flow_type: details.flowType,

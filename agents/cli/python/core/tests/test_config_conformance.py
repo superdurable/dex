@@ -20,9 +20,6 @@ from dex import PayloadEncryptionError, PayloadErrorCategory, ValueMappingError
 from dex._payload_message_codec import MISSING_PAYLOAD_CODEC_MESSAGE
 
 from dex_agents_cli_core.cli import (
-    _ENCRYPTED_PLAIN_CHAT_LINE as ENCRYPTED_PLAIN_CHAT_LINE,
-)
-from dex_agents_cli_core.cli import (
     _PLAINTEXT_SESSION_TITLE_WARNING as PLAINTEXT_SESSION_TITLE_WARNING,
 )
 from dex_agents_cli_core.cli import (
@@ -50,6 +47,7 @@ from dex_agents_cli_core.dex_connection import (
 from dex_agents_cli_core.dex_server import DexServerError, _CodecServerAnswer, _require_codec_server
 from dex_agents_cli_core.environment import CommandEnvironment, remove_dex_secret_variables
 from dex_agents_cli_core.mcp_servers import McpServerSettingsError, resolve_mcp_servers
+from dex_agents_cli_core.terminal_ui.launcher import encrypted_plain_chat_line
 
 AGENTS_DIR = Path(__file__).resolve().parents[4]
 FIXTURE: dict[str, Any] = json.loads(
@@ -287,7 +285,9 @@ def test_an_undecryptable_value_uses_the_fixed_sentence(tmp_path: Path) -> None:
 
 def test_payload_encryption_lines_use_the_fixed_sentences() -> None:
     assert PLAINTEXT_SESSION_TITLE_WARNING == _payload_message("summary_warning")
-    assert ENCRYPTED_PLAIN_CHAT_LINE == _payload_message("terminal_ui_off")
+    assert encrypted_plain_chat_line("1.48.1") == _payload_message(
+        "terminal_ui_off", dexcli_version="1.48.1"
+    )
 
 
 def test_an_encrypted_value_without_a_key_file_uses_the_fixed_sentence() -> None:

@@ -27,7 +27,7 @@ func (feed *RemoteSessionFeed) readEarlierMessages(ctx context.Context, request 
 	cancel()
 	if err != nil {
 		feed.debugf("read earlier messages", err)
-		answer.FailureText = "Could not read earlier messages: " + describeError(err) + ". Try /history again."
+		answer.FailureText = "Could not read earlier messages: " + feed.describeFailure(err) + ". Try /history again."
 		feed.emit(answer)
 		return
 	}

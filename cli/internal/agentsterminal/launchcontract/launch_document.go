@@ -99,6 +99,16 @@ type DexConnection struct {
 	Auth DexAuth `json:"auth"`
 	// WebURL is the Dex Web base URL, or nil when none is known.
 	WebURL *string `json:"web_url"`
+	// PayloadCodec names the payload key file of encrypted sessions, or nil
+	// when the session's values are plaintext.
+	PayloadCodec *DexPayloadCodec `json:"payload_codec"`
+}
+
+// DexPayloadCodec names the payload key file that encrypts and decrypts the
+// session's values. It never holds a key.
+type DexPayloadCodec struct {
+	// KeyFile is the absolute path of the payload key file.
+	KeyFile string `json:"key_file"`
 }
 
 // DexTLS configures transport security to the Dex server.

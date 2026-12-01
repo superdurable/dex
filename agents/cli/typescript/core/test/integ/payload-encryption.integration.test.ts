@@ -41,7 +41,42 @@ const encryptedMarker = "__dexEncryptedValue";
 const titleWarning =
   "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +
   "plaintext although payload encryption is on.";
-const plainChatLine = "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on.";
+const plainChatLine =
+  "Plain chat: dexcli 1.48.1 cannot read encrypted sessions, and payload encryption is on. " +
+  "The terminal UI needs dexcli 1.48.2 or later; point DEXCLI at one.";
+
+/**
+ * Writes a dexcli whose `agents-tui --describe` lacks `payload_codec`, as before 1.48.2, and returns its path.
+ * @param directory - Where the script goes.
+ */
+function writeDexcliWithoutPayloadCodec(directory: string): string {
+  const described = JSON.stringify({
+    dexcli_version: "1.48.1",
+    contracts: {
+      "1": {
+        modes: {
+          chat: { uses_methods: ["put_image", "start_session", "list_connectors", "open_url", "get_request_result"] },
+          sessions: { uses_methods: [] },
+          connectors: { uses_methods: ["list_connectors", "open_url"] },
+        },
+        capabilities: ["images", "plan_mode", "turn_control", "reasoning_effort", "launcher_session_switch"],
+      },
+    },
+  });
+  const quote = (text: string): string => `'${text.replaceAll("'", `'"'"'`)}'`;
+  const path = join(directory, "older-dexcli");
+  writeFileSync(
+    path,
+    "#!/bin/sh\n" +
+      'if [ "$1" = agents-tui ] && [ "$2" = --describe ]; then\n' +
+      `  printf '%s\\n' ${quote(described)}\n` +
+      "  exit 0\n" +
+      "fi\n" +
+      `exec ${quote(dexcli())} "$@"\n`,
+    { mode: 0o755 },
+  );
+  return path;
+}
 /** Returns `chat_ready_then_exit` for a resumed session of a command that starts its own `dexcli dev`. */
 function resumedTranscript(): Transcript {
   const transcript = ignoringLaunchNotices(readTranscript("chat_ready_then_exit"));
@@ -194,8 +229,10 @@ describe("payload encryption", () => {
     );
     assert.ok(!/\n\s+at /.test(refused.stderr), refused.stderr);
 
-    // The right key resumes; the terminal UI falls back to plain chat with encryption on.
-    const terminal = PseudoTerminalCli.start(home, ["--resume", sessionId]);
+    // The right key resumes; a dexcli without payload_codec falls back to plain chat.
+    const terminal = PseudoTerminalCli.start(home, ["--resume", sessionId], {
+      DEXCLI: writeDexcliWithoutPayloadCodec(scratch),
+    });
     terminals.push(terminal);
     await terminal.terminal.waitFor(plainChatLine);
     await terminal.terminal.waitFor(`Session ${sessionId}.`);
@@ -260,8 +297,11 @@ describe("payload encryption", () => {
     assert.equal(warned.stderr.all.split(titleWarning).length - 1, 1, warned.stderr.all);
 
     // A fork that the same command then opens warns once, before the fork, and opens the new session with the keys
-    // it read at startup, even after the key file is gone.
-    const forking = PseudoTerminalCli.start(home, ["fork", plainId]);
+    // it read at startup, even after the key file is gone. That holds for the plain chat; the terminal UI's processes
+    // read the key file again.
+    const forking = PseudoTerminalCli.start(home, ["fork", plainId], {
+      DEXCLI: writeDexcliWithoutPayloadCodec(scratch),
+    });
     terminals.push(forking);
     await forking.terminal.waitFor(/Open session \S+ now\?/);
     const movedKeyFile = join(scratch, "moved-keys.json");

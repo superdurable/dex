@@ -94,6 +94,7 @@ var transcriptKeys = map[string][]keystrokes{
 	},
 	"launch_terminal_failed_beats_dex_setup": nil,
 	"launch_dex_setup_failed":                nil,
+	"launch_payload_codec_unreadable":        nil,
 	// The pickers: refresh the connectors once, or resume the one session.
 	"connectors_refresh":         {{afterStep: 1, afterScreen: "hacker-news", text: "r"}, {afterStep: -1, afterScreen: "refreshed", text: "q"}},
 	"connectors_mcp_unavailable": {{afterStep: 1, afterScreen: "hacker-news", text: "r"}, {afterStep: -1, afterScreen: "Connectors are off", text: "q"}},

@@ -256,9 +256,6 @@ _PLAINTEXT_SESSION_TITLE_WARNING = (
     "Warning: sessions.summary is on, so each session's title, the start of its first "
     "message, is stored in plaintext although payload encryption is on."
 )
-_ENCRYPTED_PLAIN_CHAT_LINE = (
-    "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on."
-)
 
 
 class CommandError(Exception):
@@ -990,12 +987,8 @@ async def _run(
     if not arguments.are_payload_encryption_notices_printed:
         _print_payload_encryption_notices(inputs.config, connection)
     endpoint = await server.resolve_with_connectors(inputs.config, connection)
-    is_terminal_ui_wanted = _is_terminal_ui_wanted(arguments, environment, harness)
-    if is_terminal_ui_wanted and connection.is_payload_encrypted:
-        # The launch document carries no codec yet, so dexcli agents-tui would read ciphertext.
-        print(_ENCRYPTED_PLAIN_CHAT_LINE)
-    elif is_terminal_ui_wanted:
-        if arguments.resume_session_id is not None:
+    if _is_terminal_ui_wanted(arguments, environment, harness):
+        if arguments.resume_session_id is not None and not connection.is_payload_encrypted:
             await _require_session_without_encryption(
                 arguments.resume_session_id, harness.flow_type, environment, inputs, endpoint
             )
@@ -1121,7 +1114,11 @@ async def _run_terminal_ui(
     except DexcliInstallError as error:
         print(f"Plain chat: {error}")
         return None
-    described = await describe_terminal_ui(dexcli, environment.terminal_variables)
+    described = await describe_terminal_ui(
+        dexcli,
+        environment.terminal_variables,
+        is_payload_encrypted=inputs.connection.is_payload_encrypted,
+    )
     if described.contract is None:
         print(described.plain_line)
         return None

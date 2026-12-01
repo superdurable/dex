@@ -310,10 +310,6 @@ export function createDexConnectionOptions(
 /** The setting that a payload key file error names. */
 export const payloadKeyFileSetting = "dex.payload_encryption.key_file";
 
-/** The line a chat prints instead of starting the terminal UI while payload encryption is on. */
-export const encryptedPlainChatLine =
-  "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on.";
-
 /** The warning a chat prints once when `sessions.summary: on` keeps a plaintext title with payload encryption. */
 export const plaintextSessionTitleWarning =
   "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +

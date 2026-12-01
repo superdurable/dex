@@ -181,6 +181,16 @@ class DexConnectionSettings:
         """Return the terminal UI launch document's ``dex.auth``: ``auth`` without ``file``."""
         return {name: value for name, value in self.auth.items() if name != "file"}
 
+    def launch_payload_codec(self) -> dict[str, str] | None:
+        """Return the terminal UI launch document's ``dex.payload_codec``.
+
+        It names the key file's absolute path and never holds a key. Without
+        encryption it returns ``None``.
+        """
+        if self.payload_key_file is None:
+            return None
+        return {"key_file": self.payload_key_file}
+
     def terminal_ui_auth_variables(self, variables: Mapping[str, str]) -> dict[str, str]:
         """Return the one auth variable the terminal UI needs, with its value.
 

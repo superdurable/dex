@@ -247,7 +247,7 @@ func (loop *sessionLoop) startFetch() {
 			page, err := feed.sessions.ListAgentMessages(historyContext, model.sessionID, nil, historyPageSize)
 			cancelHistory()
 			if err != nil {
-				feed.notice(sessionfeed.NoticeSeverityWarning, "Could not load the history: "+describeError(err)+".")
+				feed.notice(sessionfeed.NoticeSeverityWarning, "Could not load the history: "+feed.describeFailure(err)+".")
 			} else {
 				fetched.history = &page
 				if len(page.Messages) > 0 {
@@ -323,7 +323,11 @@ func (loop *sessionLoop) applyFetchFailure(err error) {
 	}
 	if !loop.isLoadNoticeShown && !isServerDown {
 		loop.isLoadNoticeShown = true
-		loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Session not loaded yet: the Worker is busy or unreachable. Retrying.")
+		if text, isPayloadFailure := loop.feed.describePayloadFailure(err); isPayloadFailure {
+			loop.feed.notice(sessionfeed.NoticeSeverityError, "Cannot read the session: "+text+".")
+		} else {
+			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Session not loaded yet: the Worker is busy or unreachable. Retrying.")
+		}
 	}
 	loop.loadFailures++
 	backoff := time.Second << min(loop.loadFailures-1, 4)

@@ -470,5 +470,52 @@
         "plain_reason": "mode_missing"
       }
     }
-  ]
+  ],
+  "payload_codec": {
+    "rule": "After choosing a contract, a launcher whose sessions are encrypted (key_file is the payload key file's absolute path) hands off only when that contract's capabilities list payload_codec; its launch documents then carry dex.payload_codec with key_file. Otherwise it chats in plain text, so a dexcli that cannot decrypt never shows the session. Without encryption (key_file null), the capability changes nothing and no launch document carries dex.payload_codec.",
+    "cases": [
+      {
+        "name": "encryption-off-older-dexcli",
+        "description": "No encryption: a dexcli without payload_codec still shows the chat.",
+        "key_file": null,
+        "capabilities": ["images", "plan_mode", "turn_control", "reasoning_effort", "launcher_session_switch"],
+        "expected": {
+          "is_terminal_ui": true,
+          "payload_codec": null
+        }
+      },
+      {
+        "name": "encryption-off-newer-dexcli",
+        "description": "No encryption: the launch document carries no payload_codec, even when dexcli reads it.",
+        "key_file": null,
+        "capabilities": ["images", "plan_mode", "turn_control", "reasoning_effort", "launcher_session_switch", "payload_codec"],
+        "expected": {
+          "is_terminal_ui": true,
+          "payload_codec": null
+        }
+      },
+      {
+        "name": "encryption-on-newer-dexcli",
+        "description": "Encryption with a dexcli that reads payload_codec: the terminal UI gets the key file's path.",
+        "key_file": "/home/user/.dex/payload-keys.json",
+        "capabilities": ["images", "plan_mode", "turn_control", "reasoning_effort", "launcher_session_switch", "payload_codec"],
+        "expected": {
+          "is_terminal_ui": true,
+          "payload_codec": {
+            "key_file": "/home/user/.dex/payload-keys.json"
+          }
+        }
+      },
+      {
+        "name": "encryption-on-older-dexcli",
+        "description": "Encryption with a dexcli that does not read payload_codec: plain chat.",
+        "key_file": "/home/user/.dex/payload-keys.json",
+        "capabilities": ["images", "plan_mode", "turn_control", "reasoning_effort", "launcher_session_switch"],
+        "expected": {
+          "is_terminal_ui": false,
+          "payload_codec": null
+        }
+      }
+    ]
+  }
 }

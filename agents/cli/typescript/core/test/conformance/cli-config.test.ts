@@ -19,12 +19,12 @@ import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import {
   describePayloadEncryptionFailure,
   describePayloadKeyFileSource,
-  encryptedPlainChatLine,
   isPlaintextSessionTitleWarned,
   openPayloadCodec,
   plaintextSessionTitleWarning,
 } from "../../src/dex-connection.js";
 import { requireCodecServerAnswer } from "../../src/dex-server.js";
+import { encryptedPlainChatDetail } from "../../src/terminal-ui/terminal-ui-negotiation.js";
 import {
   ConfigError,
   DexConnectionSettingsError,
@@ -442,7 +442,11 @@ describe("CLI configuration conformance", () => {
 
   test("payload encryption: the summary warning and the plain chat line use the fixed sentences", () => {
     assert.equal(plaintextSessionTitleWarning, payloadMessage("summary_warning", {}));
-    assert.equal(encryptedPlainChatLine, payloadMessage("terminal_ui_off", {}));
+    // The command prints the detail as `Plain chat: <detail>.`.
+    assert.equal(
+      `Plain chat: ${encryptedPlainChatDetail("1.48.1")}.`,
+      payloadMessage("terminal_ui_off", { dexcli_version: "1.48.1" }),
+    );
   });
 
   const mcpServers = fixture.mcp_servers;

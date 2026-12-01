@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import os
 import re
 import shlex
@@ -52,8 +53,37 @@ _MISSING_KEY_FILE = (
     "the session."
 )
 _PLAIN_CHAT_LINE = (
-    "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on."
+    "Plain chat: dexcli 1.48.1 cannot read encrypted sessions, and payload encryption is on. "
+    "The terminal UI needs dexcli 1.48.2 or later; point DEXCLI at one."
 )
+# The --describe output of a dexcli whose terminal UI cannot decrypt sessions.
+_DESCRIBE_WITHOUT_PAYLOAD_CODEC = {
+    "dexcli_version": "1.48.1",
+    "contracts": {
+        "1": {
+            "modes": {
+                "chat": {
+                    "uses_methods": [
+                        "put_image",
+                        "start_session",
+                        "list_connectors",
+                        "open_url",
+                        "get_request_result",
+                    ]
+                },
+                "sessions": {"uses_methods": []},
+                "connectors": {"uses_methods": ["list_connectors", "open_url"]},
+            },
+            "capabilities": [
+                "images",
+                "plan_mode",
+                "turn_control",
+                "reasoning_effort",
+                "launcher_session_switch",
+            ],
+        }
+    },
+}
 
 
 def _dexcli() -> str:
@@ -180,8 +210,9 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     assert "Traceback" not in (refused.before or "")
     del home.extra_environment["DEX_CODEC_KEY_FILE"]
 
-    # The right key resumes; the terminal UI falls back to plain chat with encryption on.
-    home.extra_environment["TERM"] = "xterm-256color"
+    # The right key resumes; a dexcli without payload_codec falls back to plain chat.
+    older_dexcli = _write_dexcli_without_payload_codec(tmp_path)
+    home.extra_environment.update(TERM="xterm-256color", DEXCLI=str(older_dexcli))
     resumed = home.spawn("--resume", session_id)
     await expect(resumed, _PLAIN_CHAT_LINE)
     await expect(resumed, f"Session {session_id}")
@@ -189,6 +220,7 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     await _say(resumed, "history", "history: remember the apple")
     await _exit(resumed)
     del home.extra_environment["TERM"]
+    del home.extra_environment["DEXCLI"]
 
     forked = await asyncio.to_thread(home.run, "fork", session_id)
     assert forked.returncode == 0, forked.stderr
@@ -278,6 +310,25 @@ def _write_recording_dexcli(directory: Path) -> tuple[Path, Path]:
     )
     wrapper.chmod(0o755)
     return wrapper, record
+
+
+def _write_dexcli_without_payload_codec(directory: Path) -> Path:
+    """Write a dexcli whose ``agents-tui --describe`` lacks ``payload_codec``, as before 1.48.2."""
+    real_dexcli = shutil.which(_dexcli())
+    assert real_dexcli is not None
+    wrapper = directory / "older-dexcli"
+    described = json.dumps(_DESCRIBE_WITHOUT_PAYLOAD_CODEC)
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = agents-tui ] && [ "$2" = --describe ]; then\n'
+        f"  printf '%s\\n' {shlex.quote(described)}\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec {shlex.quote(str(Path(real_dexcli).resolve()))} "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    return wrapper
 
 
 async def _wait_for_record(record: Path, text: str, timeout: float = 90) -> None:

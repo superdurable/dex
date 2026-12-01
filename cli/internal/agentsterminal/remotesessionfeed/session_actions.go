@@ -271,7 +271,7 @@ func (feed *RemoteSessionFeed) sendUserMessage(ctx context.Context, sessionID st
 		}
 	}
 	if err != nil {
-		return errors.New(describeError(err))
+		return errors.New(feed.describeFailure(err))
 	}
 	if !isQueued {
 		feed.emit(sessionfeed.UserMessageRejected{Text: message.Text, Reason: rejectedMessageReason(message)})
@@ -307,7 +307,7 @@ func (feed *RemoteSessionFeed) resolveInterrupt(
 		}
 	}
 	if err != nil {
-		return errors.New(describeError(err))
+		return errors.New(feed.describeFailure(err))
 	}
 	if !isResolved {
 		feed.notice(sessionfeed.NoticeSeverityInfo, "It is no longer pending; the session record shows what happened.")
@@ -326,7 +326,7 @@ func (feed *RemoteSessionFeed) cancelTurn(ctx context.Context, sessionID string,
 	switch {
 	case err != nil:
 		answer.Outcome = sessionfeed.CancelOutcomeNotConfirmed
-		answer.Reason = describeError(err)
+		answer.Reason = feed.describeFailure(err)
 	case isAccepted:
 		answer.Outcome = sessionfeed.CancelOutcomeAccepted
 		if postErr := feed.postInput(ctx, cancelAccepted{turnID: turnID}); postErr != nil {
@@ -358,7 +358,7 @@ func (feed *RemoteSessionFeed) changeQueuedMessage(ctx context.Context, verb str
 	case errors.As(err, &notFound):
 		feed.notice(sessionfeed.NoticeSeverityInfo, "The message already started a turn.")
 	case err != nil:
-		return errors.New(describeError(err))
+		return errors.New(feed.describeFailure(err))
 	case !isChanged && verb == "steer":
 		feed.notice(sessionfeed.NoticeSeverityWarning, "Cannot steer the message now; it stays queued.")
 	case !isChanged:
@@ -372,7 +372,7 @@ func (feed *RemoteSessionFeed) executePlan(ctx context.Context, sessionID string
 		return feed.sessions.ExecutePlan(callContext, sessionID, revision)
 	})
 	if err != nil {
-		return errors.New(describeError(err))
+		return errors.New(feed.describeFailure(err))
 	}
 	if !isAccepted {
 		feed.notice(sessionfeed.NoticeSeverityWarning, "The plan cannot run now: it changed, it runs already, or the session is busy.")
@@ -513,7 +513,7 @@ func (feed *RemoteSessionFeed) readSessionSettings(ctx context.Context, sessionI
 	defer cancel()
 	snapshot, err := feed.sessions.GetAgentSnapshot(snapshotContext, sessionID)
 	if err != nil {
-		return nil, errors.New(describeError(err))
+		return nil, errors.New(feed.describeFailure(err))
 	}
 	return snapshot.SessionSettings, nil
 }
@@ -541,7 +541,7 @@ func (feed *RemoteSessionFeed) writeSessionSetting(ctx context.Context, sessionI
 		return feed.sessions.UpdateSessionSettings(callContext, sessionID, settings)
 	})
 	if err != nil {
-		return false, errors.New(describeError(err))
+		return false, errors.New(feed.describeFailure(err))
 	}
 	return isStored, nil
 }
