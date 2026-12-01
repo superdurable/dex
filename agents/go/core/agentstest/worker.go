@@ -44,6 +44,25 @@ func OpenTestBlobCache(directory string) (*blobcache.Cache, error) {
 // an error when the Registry, BlobCache, or Worker cannot start, and the
 // Worker's stop error after ctx ends.
 func ServeAgentWorker(ctx context.Context, flows []dex.Flow, serverAddress string, blobCacheDir string) error {
+	return ServeAgentWorkerWithOptions(ctx, flows, blobCacheDir, dex.WorkerOptions{FlowServiceAddress: serverAddress})
+}
+
+// ServeAgentWorkerWithOptions serves test flows with the supplied Worker options.
+//
+// It registers flows, opens a BlobCache in blobCacheDir, and passes workerOptions
+// to dex.NewWorker. Set FlowServiceAddress to the test server's address and set
+// any other options required by the test. The call blocks until ctx ends or the
+// Worker stops. It prints WorkerReadyLine after every pull queue registers.
+//
+// For example, given a test server address and a dedicated cache directory:
+//
+//	err := agentstest.ServeAgentWorkerWithOptions(ctx, flows, cacheDir, dex.WorkerOptions{
+//		FlowServiceAddress: serverAddress,
+//	})
+//
+// It returns errors from setup, pull registration, serving, or shutdown.
+// Since 0.6.19.
+func ServeAgentWorkerWithOptions(ctx context.Context, flows []dex.Flow, blobCacheDir string, workerOptions dex.WorkerOptions) error {
 	registry, err := dex.NewRegistry(flows)
 	if err != nil {
 		return err
@@ -52,7 +71,7 @@ func ServeAgentWorker(ctx context.Context, flows []dex.Flow, serverAddress strin
 	if err != nil {
 		return err
 	}
-	worker, err := dex.NewWorker(registry, cache, dex.WorkerOptions{FlowServiceAddress: serverAddress})
+	worker, err := dex.NewWorker(registry, cache, workerOptions)
 	if err != nil {
 		return err
 	}

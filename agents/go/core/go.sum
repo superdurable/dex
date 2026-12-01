@@ -113,8 +113,8 @@ github.com/superdurable/dex-connectors-library/sdkgo v0.39.0 h1:UuQf3VVLqlkptrm0
 github.com/superdurable/dex-connectors-library/sdkgo v0.39.0/go.mod h1:zH3wYOhRcorzF7wGSrhz7V3zptvshZWufDEBReCayfM=
 github.com/superdurable/dex/blob-cache-go v0.1.2 h1:vHwmUZl59GkpTdrcwouj47rnKdx45ETfZdtfxn/vzSM=
 github.com/superdurable/dex/blob-cache-go v0.1.2/go.mod h1:Atepb7+sztvDCztVKmlvEKCSKFCkHKtDhoFYjaFmtEw=
-github.com/superdurable/dex/sdk-go v1.45.6 h1:S+WDtOUwiH8uzf9jfojh+fYSMQB/UDNUxWpxkjGbL2Q=
-github.com/superdurable/dex/sdk-go v1.45.6/go.mod h1:bmi+YWb2SuoQEEcili2+I0ePs+W1yVHGx/OD1bl71W0=
+github.com/superdurable/dex/sdk-go v1.45.17 h1:VCeBl+oUAPda4egjbXk9zYi1xmreh0UEODKCuRQ9hzk=
+github.com/superdurable/dex/sdk-go v1.45.17/go.mod h1:bmi+YWb2SuoQEEcili2+I0ePs+W1yVHGx/OD1bl71W0=
 github.com/tidwall/gjson v1.14.2/go.mod h1:/wbyibRr2FHMks5tjHJ5F8dMZh3AcwJEMf5vlfC0lxk=
 github.com/tidwall/gjson v1.19.0 h1:xwxm7n691Uf3u5OFjzngavjGTh55KX5q/9w9xHW88JU=
 github.com/tidwall/gjson v1.19.0/go.mod h1:V37/opeE/JbLUOfH0QTXiNez2l0RUjYUhpT4szFQAfc=

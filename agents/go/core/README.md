@@ -162,15 +162,11 @@ for _, message := range page.Messages {
 go get github.com/superdurable/dex/agents/go/core
 ```
 
-The module needs Go 1.26 or later. It serves the contract's snake_case RPC
-names, such as `send_user_message`, through `dex.RPCOptions.Name`, which the
-Go SDK gained after `sdk-go/v1.32.0`. Until a release contains it, `go.mod`
-requires a pseudo-version of that change. Package `remotesession` needs
-`dex.ClientOnlyFlow`, which the Go SDK adds in 1.46.0; until that release,
-`go.mod` requires a pseudo-version of the change too. Package `connectortools`
-needs `github.com/superdurable/dex-connectors-library/sdkgo` v0.39.0, which
-requires an earlier Dex Go SDK, so it does not change the SDK version the core
-builds with.
+The module needs Go 1.26 or later and Dex Go SDK v1.45.17 or later.
+It serves the contract's snake_case RPC names, such as `send_user_message`,
+through `dex.RPCOptions.Name`. Package `remotesession` uses
+`dex.ClientOnlyFlow`. Package `connectortools` needs
+`github.com/superdurable/dex-connectors-library/sdkgo` v0.39.0.
 
 ## Running an agent
 
@@ -711,6 +707,9 @@ SIGKILL tests), `ServeAgentWorker`, and `ReadStepHistory`. `PrivateDexEngine`
 runs with `dev.durabilityMode: processCrashSafe`, which skips fsync and
 survives a process kill. A configuration file of your own replaces that
 setting, so set `dev.durabilityMode` there too.
+
+Use `ServeAgentWorkerWithOptions` to supply `dex.WorkerOptions`, including
+the test server address and any payload codec the Worker needs.
 
 `./ci.sh` with `DEXCLI` set to the `dexcli` binary runs vet, gofmt, the public
 API documentation check, and every test with the race detector. The
