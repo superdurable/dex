@@ -216,6 +216,7 @@ test('shows the agent session and the inbox row locked when no codec endpoint is
   const conversation = page.locator('.ses-stream');
   await expect(conversation.getByText(/^Message \d+: Encrypted \(key id: k1\)$/).first()).toBeVisible();
   await expect(page.locator('[data-kind="encrypted"]')).toContainText('Set a codec endpoint in Settings');
+  await expect(page.locator('[data-kind="plaintext-writes"]')).toBeVisible();
   await expect(page.getByText('Where is my order?')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   if (screenshotDir) await page.locator('[data-kind="encrypted"]').screenshot({ path: `${screenshotDir}/agent-session-locked.png` });
@@ -230,4 +231,111 @@ test('shows the agent session and the inbox row locked when no codec endpoint is
 
   await chooseCodecMode(page, 'Auto');
   await expect(row.getByText('issue_refund · order_id: 42')).toBeVisible();
+});
+
+interface HistoryEvent {
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+/** Every history event of the Flow's current run, page by page. */
+async function historyEvents(request: APIRequestContext, flowId: string): Promise<HistoryEvent[]> {
+  const summary = await (await request.get(`/api/flows/summary?flowId=${encodeURIComponent(flowId)}`)).json() as { runId: string };
+  const events: HistoryEvent[] = [];
+  let pageToken = '';
+  do {
+    const query = new URLSearchParams({ flowId, runId: summary.runId, nextPageToken: pageToken });
+    const page = await (await request.get(`/api/flows/history?${query}`)).json() as {
+      events: HistoryEvent[];
+      nextPageToken: string;
+    };
+    events.push(...page.events);
+    pageToken = page.nextPageToken;
+  } while (pageToken !== '');
+  return events;
+}
+
+/** The input encodings of each completed RPC, by RPC name; a dex/1 input is encrypted. */
+function rpcInputEncodings(events: HistoryEvent[]): Map<string, string[]> {
+  const encodings = new Map<string, string[]>();
+  for (const event of events.filter((entry) => entry.type === 'RpcExecutionCompleted')) {
+    const rpcName = String(event.payload.rpcName);
+    const input = event.payload.input as { objValue?: { encoding?: string } } | undefined;
+    // Anything else shows the whole event, so a failure says what was stored.
+    const encoding = input?.objValue?.encoding ?? envelopeOf(input)?.encoding ?? JSON.stringify(event.payload);
+    encodings.set(rpcName, [...(encodings.get(rpcName) ?? []), encoding]);
+  }
+  return encodings;
+}
+
+test('encrypts what the agent session page sends, and the Worker still acts on it', async ({ page, request }) => {
+  const sentMessage = 'Thanks, that is all for today';
+  const settingsModel = 'mock/encrypted-settings-model';
+  const forkReason = 'Try the refund with another order';
+  /** The bodies this page posts to the session write routes, by path. */
+  const writes = new Map<string, Record<string, unknown>[]>();
+  page.on('request', (sent) => {
+    const path = new URL(sent.url()).pathname;
+    if (sent.method() !== 'POST' || !/^\/api\/v2\/(actions|agent-sessions\/)/.test(path)) return;
+    writes.set(path, [...(writes.get(path) ?? []), sent.postDataJSON() as Record<string, unknown>]);
+  });
+  await page.goto(sessionPath);
+  await expect(page.locator('[data-kind="encrypted-writes"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Work as dex.agents.action' }).first().click();
+  const conversation = page.locator('.ses-stream');
+
+  // Approving resumes the waiting issue_refund call; the encrypted resolve_interrupt input reaches the Worker.
+  const approvalCard = conversation.locator('article.atc[data-state="awaiting_approval"]', { hasText: 'issue_refund' });
+  await approvalCard.getByRole('button', { name: 'Approve' }).click();
+  await expect(conversation.getByText('Refund result: order 42: refunded')).toBeVisible({ timeout: 30_000 });
+
+  // A message starts the next turn; the scripted model echoes it.
+  const composer = page.getByRole('textbox', { name: 'Message to the agent' });
+  await composer.fill(sentMessage);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(conversation.getByText(`You said: ${sentMessage}`)).toBeVisible({ timeout: 30_000 });
+
+  // Decrypted settings are editable and saved encrypted; the next read decrypts the new value.
+  await page.locator('.ses-settings summary').click();
+  const settings = page.getByRole('textbox', { name: 'Session settings JSON' });
+  await expect(settings).toBeEditable();
+  await settings.fill(JSON.stringify({ model: settingsModel }));
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.locator('.ses-settings-summary')).toHaveText(`model: ${settingsModel}`, { timeout: 30_000 });
+  await expect(page.getByText('Settings saved. They apply from the next turn.')).toBeVisible();
+  await expect(page.getByText('The stored settings changed while you were editing')).toHaveCount(0);
+  if (screenshotDir) await page.locator('.ses-settings').screenshot({ path: `${screenshotDir}/agent-session-settings-encrypted.png` });
+
+  // Each write carried only a dex/1 encodedInput, never the plaintext fields.
+  for (const path of ['/api/v2/actions', '/api/v2/agent-sessions/messages', '/api/v2/agent-sessions/settings']) {
+    const bodies = writes.get(path) ?? [];
+    expect(bodies.length, path).toBeGreaterThan(0);
+    for (const body of bodies) {
+      expect((body.encodedInput as { objValue?: { encoding?: string } }).objValue?.encoding, path).toBe('dex/1');
+      for (const plaintextField of ['input', 'text', 'senderName', 'sessionSettings']) {
+        expect(body, path).not.toHaveProperty(plaintextField);
+      }
+      for (const plaintext of [sentMessage, settingsModel]) expect(JSON.stringify(body), path).not.toContain(plaintext);
+    }
+  }
+  // History keeps the resolve_interrupt input as the browser encrypted it.
+  expect(rpcInputEncodings(await historyEvents(request, sessionFlowId)).get('resolve_interrupt')).toEqual(['dex/1']);
+  const [storedSettings] = await loadedValues(request, sessionFlowId, [
+    (await storedAttributes(request, sessionFlowId)).find((attribute) => attribute.key === 'SessionSettings')?.value,
+  ]);
+  expect(isEnvelope(storedSettings)).toBe(true);
+
+  // No read API returns a fork reason, so the request is checked.
+  await page.getByRole('button', { name: 'Fork session' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Fork session' });
+  const forkId = await dialog.getByLabel('New session ID').inputValue();
+  await dialog.getByLabel('Reason').fill(forkReason);
+  const forkRequest = page.waitForRequest((sent) => sent.url().endsWith('/api/flows/clone-fork'));
+  await dialog.getByRole('button', { name: 'Fork', exact: true }).click();
+  const forkBody = (await forkRequest).postDataJSON() as { reason: string };
+  expect(forkBody.reason).toMatch(/^dex-encoded:/);
+  expect(JSON.stringify(forkBody)).not.toContain(forkReason);
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+  const [forkStart] = await historyEvents(request, forkId);
+  expect(forkStart.payload).toHaveProperty('cloneForkSource');
 });

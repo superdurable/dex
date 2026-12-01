@@ -9,14 +9,17 @@
 import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { DexAPIError } from '@/lib/http';
+import type { CodecEndpoint } from '@/lib/payloadCodec';
 import {
   actionBlockedReason,
   classifyActionFailure,
   invokeSessionAction,
   LOCK_CONFLICT_RETRY_DELAYS_MS,
+  readSessionRPCAnswer,
   resolveInterruptInput,
   type SessionControlContext,
 } from './sessionActions';
+import { sendSessionMessage, updateSessionSettings } from './sessionRequests';
 
 const resolveAction: FlowV2Action = {
   rpcName: 'resolve_interrupt',
@@ -34,10 +37,160 @@ function respond(body: unknown, status = 200) {
   return vi.fn(async () => new Response(JSON.stringify(body), { status }));
 }
 
+const codec: CodecEndpoint = { endpoint: 'http://127.0.0.1:9000', includeCredentials: false, bearerToken: 't', source: 'local' };
+
+const declaredResolveAction: FlowV2Action = {
+  ...resolveAction,
+  input: {
+    kind: 'object',
+    fields: [
+      { fieldName: 'interrupt_id', valueType: 'string', source: 'user', required: true, description: '' },
+      { fieldName: 'approved', valueType: 'bool', source: 'user', required: true, description: '' },
+      { fieldName: 'rejection_message', valueType: 'string', source: 'user', required: false, description: '' },
+    ],
+  },
+};
+
+/** A fetcher that answers the codec endpoint and the Dex Web route, and keeps every request body. */
+function codecAndRouteFetcher(routeBody: unknown, decodedOutput: Record<string, unknown> = { boolValue: true }) {
+  return vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { values?: unknown[] };
+    if (String(url).endsWith('/encode')) {
+      return new Response(JSON.stringify({ envelopes: (body.values ?? []).map(() => 'ZW52ZWxvcGU=') }));
+    }
+    if (String(url).endsWith('/decode')) return new Response(JSON.stringify({ values: [decodedOutput] }));
+    return new Response(JSON.stringify(routeBody));
+  });
+}
+
+function postedBody(fetcher: ReturnType<typeof vi.fn>, path: string): Record<string, unknown> {
+  const call = fetcher.mock.calls.find(([url]) => String(url).endsWith(path)) as [string, RequestInit] | undefined;
+  return JSON.parse(String(call?.[1].body)) as Record<string, unknown>;
+}
+
+const encryptedOutput = { __dexEnvelope: { encoding: 'dex/1', payload: 'b3V0cHV0' } };
+
+describe('invokeSessionAction with a codec endpoint', () => {
+  const request = {
+    flowType: 'SupportAgent', flowId: 'ses-1', action: declaredResolveAction,
+    input: resolveInterruptInput('c1', true), workQueuePermissions: ['support-agent.operate'], definitionRevision: 'rev',
+    codec,
+  };
+
+  it('encrypts the input Dex Web would build, with every declared field, and sends only that', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: encryptedOutput });
+    await expect(invokeSessionAction(request, fetcher)).resolves.toEqual({ kind: 'done' });
+    const encoded = postedBody(fetcher, '/encode');
+    expect(encoded.context).toEqual({ flow_id: 'ses-1', flow_type: 'SupportAgent' });
+    const [value] = encoded.values as { objValue: { encoding: string; payload: string } }[];
+    expect(value.objValue.encoding).toBe('json');
+    expect(JSON.parse(atob(value.objValue.payload))).toEqual({ interrupt_id: 'c1', approved: true, rejection_message: null });
+    const posted = postedBody(fetcher, '/api/v2/actions');
+    expect(posted.encodedInput).toEqual({ objValue: { encoding: 'dex/1', payload: 'ZW52ZWxvcGU=' } });
+    expect(posted).not.toHaveProperty('input');
+    expect(posted).not.toHaveProperty('attributeSnapshot');
+  });
+
+  it('decrypts an encrypted false output, so an answered interrupt reads as already handled', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { boolValue: false });
+    await expect(invokeSessionAction(request, fetcher)).resolves.toEqual({ kind: 'already_handled' });
+  });
+
+  it('reads a decoded output that is not a valid Value as unconfirmed, and a valid non-Boolean one as done', async () => {
+    const invalid = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { boolValue: 'false' });
+    await expect(invokeSessionAction(request, invalid)).resolves.toMatchObject({ kind: 'unconfirmed' });
+    const twoKinds = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { boolValue: false, stringValue: 'x' });
+    await expect(invokeSessionAction(request, twoKinds)).resolves.toMatchObject({ kind: 'unconfirmed' });
+    const text = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { stringValue: 'queued' });
+    await expect(invokeSessionAction(request, text)).resolves.toEqual({ kind: 'done' });
+  });
+
+  it('reads a decoded output as protojson.Unmarshal would read a Value', async () => {
+    const answerOf = (decoded: Record<string, unknown>) => readSessionRPCAnswer(
+      encryptedOutput, codec, { flowId: 'ses-1', flowType: 'SupportAgent' }, codecAndRouteFetcher({}, decoded),
+    );
+    // Values protojson.Unmarshal refuses.
+    await expect(answerOf({ objValue: { encoding: 7, payload: 'e30=' } })).resolves.toBe('unreadable');
+    await expect(answerOf({ objValue: { encoding: 'json', payload: 'not base64!' } })).resolves.toBe('unreadable');
+    await expect(answerOf({ objValue: { encoding: 'json', payload: 'e30=', extra: 1 } })).resolves.toBe('unreadable');
+    await expect(answerOf({ intValue: '9223372036854775808' })).resolves.toBe('unreadable');
+    await expect(answerOf({ intValue: 1.5 })).resolves.toBe('unreadable');
+    await expect(answerOf({ doubleValue: ['NaN'] })).resolves.toBe('unreadable');
+    await expect(answerOf({ doubleValue: 'nan' })).resolves.toBe('unreadable');
+    // Values it accepts.
+    await expect(answerOf({ doubleValue: 'NaN' })).resolves.toBe('acted');
+    await expect(answerOf({ stringValue: 'queued' })).resolves.toBe('acted');
+    await expect(answerOf({ intValue: '-9223372036854775808' })).resolves.toBe('acted');
+    await expect(answerOf({ objValue: { encoding: 'json', payload: 'e30' } })).resolves.toBe('acted');
+    await expect(answerOf({ bool_value: false })).resolves.toBe('declined');
+  });
+
+  it('fails without a request to Dex Web when the codec endpoint cannot be reached', async () => {
+    const fetcher = vi.fn(async () => { throw new TypeError('network'); });
+    await expect(invokeSessionAction(request, fetcher)).resolves.toEqual({
+      kind: 'failed', message: 'The codec endpoint could not be reached.',
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an input this browser cannot check, before any request', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: true });
+    await expect(invokeSessionAction({ ...request, input: { interrupt_id: 'c1', approved: 'yes' } }, fetcher))
+      .resolves.toEqual({ kind: 'failed', message: 'Action input approved does not match bool.' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('reports a result this browser cannot decrypt as unconfirmed, not as done, and does not retry', async () => {
+    const fetcher = vi.fn(async (url: string | URL | Request) => (String(url).endsWith('/decode')
+      ? new Response('{}', { status: 503 })
+      : String(url).endsWith('/encode')
+        ? new Response(JSON.stringify({ envelopes: ['ZW52ZWxvcGU='] }))
+        : new Response(JSON.stringify({ invoked: true, output: encryptedOutput }))));
+    await expect(invokeSessionAction(request, fetcher)).resolves.toMatchObject({ kind: 'unconfirmed' });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/api/v2/actions'))).toHaveLength(1);
+  });
+});
+
+describe('a no-input session Action', () => {
+  const noInputAction: FlowV2Action = { ...resolveAction, rpcName: 'cancel_turn', input: { kind: 'none' } };
+  const noInputRequest = {
+    flowType: 'SupportAgent', flowId: 'ses-1', action: noInputAction, input: {} as Record<string, unknown>,
+    workQueuePermissions: ['support-agent.operate'], definitionRevision: 'rev', codec,
+  };
+
+  it('refuses input before any request, so nothing it carries reaches Dex Web in plaintext', async () => {
+    for (const requestCodec of [codec, null]) {
+      const fetcher = codecAndRouteFetcher({ invoked: true, output: true });
+      const outcome = await invokeSessionAction({ ...noInputRequest, codec: requestCodec, input: { turn_id: 'turn-secret' } }, fetcher);
+      expect(outcome).toMatchObject({ kind: 'failed' });
+      expect(fetcher).not.toHaveBeenCalled();
+    }
+  });
+
+  it('sends only the route fields', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: true });
+    await expect(invokeSessionAction(noInputRequest, fetcher)).resolves.toEqual({ kind: 'done' });
+    expect(Object.keys(postedBody(fetcher, '/api/v2/actions')).sort())
+      .toEqual(['flowId', 'flowType', 'rpcName', 'workQueuePermissions']);
+  });
+});
+
+describe('readSessionRPCAnswer', () => {
+  const flow = { flowId: 'f', flowType: 't' };
+
+  it('reads plaintext answers, and an encrypted one without a codec endpoint as unreadable', async () => {
+    await expect(readSessionRPCAnswer(false, null, flow)).resolves.toBe('declined');
+    await expect(readSessionRPCAnswer(true, null, flow)).resolves.toBe('acted');
+    await expect(readSessionRPCAnswer(encryptedOutput, null, flow)).resolves.toBe('unreadable');
+    await expect(readSessionRPCAnswer({ __dexBlobReference: { id: 'b', kind: 'object' } }, codec, flow)).resolves.toBe('unreadable');
+  });
+});
+
 describe('invokeSessionAction', () => {
   const request = {
     flowType: 'SupportAgent', flowId: 'ses-1', action: resolveAction,
     input: resolveInterruptInput('c1', true), workQueuePermissions: ['support-agent.operate'], definitionRevision: 'rev',
+    codec: null,
   };
 
   it('posts one call with its own input to the Action route', async () => {
@@ -120,4 +273,50 @@ describe('actionBlockedReason', () => {
       .toBe('Choose Working as support-agent.operate to act.');
   });
 
+});
+
+describe('session routes with a codec endpoint', () => {
+  const routeContext = {
+    flowType: 'SupportAgent', flowId: 'ses-1', workQueuePermissions: ['support-agent.operate'], definitionRevision: 'rev', codec,
+  };
+  const encodedPlaintext = (fetcher: ReturnType<typeof vi.fn>) => {
+    const [value] = postedBody(fetcher, '/encode').values as { objValue: { payload: string } }[];
+    return JSON.parse(atob(value.objValue.payload)) as unknown;
+  };
+
+  it('encrypts the send_user_message input Dex Web would build, with the trimmed sender name', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: encryptedOutput });
+    await expect(sendSessionMessage(routeContext, 'Refund it', '  Alice ', fetcher)).resolves.toEqual({ kind: 'done' });
+    expect(encodedPlaintext(fetcher)).toEqual({ text: 'Refund it', plan_mode: false, sender_name: 'Alice' });
+    const posted = postedBody(fetcher, '/api/v2/agent-sessions/messages');
+    expect(posted.encodedInput).toEqual({ objValue: { encoding: 'dex/1', payload: 'ZW52ZWxvcGU=' } });
+    expect(posted).not.toHaveProperty('text');
+    expect(posted).not.toHaveProperty('senderName');
+  });
+
+  it('checks the text and sender name that Dex Web cannot check in ciphertext', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: true });
+    await expect(sendSessionMessage(routeContext, '  ', null, fetcher)).resolves.toMatchObject({ kind: 'failed' });
+    await expect(sendSessionMessage(routeContext, 'hi', 'A‮B', fetcher)).resolves.toMatchObject({ kind: 'failed' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('encrypts update_session_settings and reads an encrypted false as refused', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { boolValue: false });
+    await expect(updateSessionSettings(routeContext, { model: 'mock/other' }, fetcher)).resolves.toMatchObject({ kind: 'refused' });
+    expect(encodedPlaintext(fetcher)).toEqual({ session_settings: { model: 'mock/other' } });
+    expect(postedBody(fetcher, '/api/v2/agent-sessions/settings')).not.toHaveProperty('sessionSettings');
+  });
+
+  it('reports an encrypted answer it cannot read as unconfirmed', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: encryptedOutput });
+    await expect(sendSessionMessage({ ...routeContext, codec: null }, 'hi', null, fetcher)).resolves.toMatchObject({ kind: 'unconfirmed' });
+  });
+
+  it('sends plaintext request fields without a codec endpoint', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: true });
+    await updateSessionSettings({ ...routeContext, codec: null }, { model: 'm' }, fetcher);
+    expect(postedBody(fetcher, '/api/v2/agent-sessions/settings')).toMatchObject({ sessionSettings: { model: 'm' } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 });

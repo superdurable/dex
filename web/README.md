@@ -675,10 +675,32 @@ Writing: with a codec endpoint, the browser encodes the value with
 | `PUT /api/flows/attributes` | `valueType`, `value` | `encodedValue` |
 | `POST /api/flows/stop` | `output` | `encodedOutput` |
 | `POST /api/v2/start` | `input` | `encodedInput` |
+| `POST /api/v2/actions` | `input`, `attributeSnapshot` | `encodedInput` |
+| `POST /api/v2/agent-sessions/messages` | `text`, `senderName` | `encodedInput` |
+| `POST /api/v2/agent-sessions/settings` | `sessionSettings` | `encodedInput` |
 
-A request sends one form, not both. Dex Web cannot check an `encodedInput`
-against the Start input schema; the browser checks the input before it encodes
-it. Stop, reset, and clone fork reasons use the `dex-encoded:` format. Without
+A request sends one form, not both. A plaintext field counts when it holds a
+value: Dex Web answers 400 for an encoded field next to a non-empty `input` or
+`attributeSnapshot`, a non-empty `text` or `senderName`, or a non-null
+`sessionSettings`. It ignores `{}`, `""`, and `null` there. Dex Web cannot check
+an `encodedInput` against the Start input schema; the browser checks the input
+before it encodes it. An Action or agent session `encodedInput` is the whole RPC
+input that Dex Web would build from the plaintext fields, so the browser builds
+and checks it with the same rules (`web/lib/actionRPCInput.ts` and the shared
+cases in `web/api/testdata/action_input_value_types.json`). The two inputs
+carry the same JSON meaning; their bytes, such as key order, may differ. One
+exception: an encrypted `datetime` input must be strict RFC 3339, such as
+`2026-12-01T08:00:00Z`, while the plaintext path also accepts some looser
+forms that Go's `time.Parse` takes, such as a one-digit hour. Dex Web refuses an
+encoded Action input when the Action takes no input or reads an input from an
+Attribute.
+
+These browser checks are not a trust boundary. A client with the Action
+permission can encrypt any input, and Dex Web cannot read it. The Worker
+enforces its business rules after it decrypts the input, as it does for any
+Client.
+
+Stop, reset, and clone fork reasons use the `dex-encoded:` format. Without
 a codec endpoint, a reason that starts with `dex-encoded:` gets one leading
 space, so readers never try to decode it.
 
@@ -692,16 +714,22 @@ These features read plaintext on the Dex Web server or in the browser, so they
 do not work with encrypted values. Declare the Attributes they use plaintext:
 
 - Action conditions and Action inputs read from Attributes. Dex Web answers
-  that the Attribute is encrypted. Action RPC inputs are sent in plaintext.
+  that the Attribute is encrypted. The run page Action forms send Action RPC
+  inputs in plaintext.
 - Display and Summary view RPCs whose output is encrypted. Dex Web answers that
   the RPC returned an encrypted value.
 
 Agent session pages and the agent inbox decrypt session values in the browser,
 as run pages do. A value they cannot decrypt shows locked with the reason.
-Encrypted session settings show read-only, decrypted or locked, so Dex Web never
-saves them back as plaintext. What these pages send, such as messages,
-plaintext settings, approvals, answers, and fork reasons, is still sent in
-plaintext.
+With a codec endpoint, they encrypt what they send in the browser: messages,
+steering, Stop turn, approvals, answers, settings, and fork reasons. A
+session RPC output that the Worker encrypted is decoded to tell a `false`
+answer apart. When it cannot be decoded, the page reloads, keeps the draft,
+and asks the operator to check the result before trying again. A message
+draft that **Tell the agent** filled with decrypted text is cleared when the
+codec endpoint changes before it is sent, however it was edited. Without a codec endpoint, they send plaintext, and a session with
+locked values says so. Settings that do not decrypt stay read-only, and
+decrypted settings are never saved back without a codec endpoint.
 
 `web/scripts/run-payload-encryption-e2e.sh` runs the Playwright test of this
 feature. It starts `dexcli dev -codec-key-file`, the

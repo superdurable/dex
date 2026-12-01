@@ -40,6 +40,9 @@ type v2AgentSessionMessageRequest struct {
 	// SenderName is the display name the sender declared, a JSON string or null. It is not
 	// authenticated. It stays raw because decoding turns a lone surrogate escape into U+FFFD.
 	SenderName json.RawMessage `json:"senderName"`
+	// EncodedInput is the send_user_message input as a dex/1 Value JSON the browser encrypted; it replaces
+	// text and senderName.
+	EncodedInput json.RawMessage `json:"encodedInput"`
 }
 
 type v2AgentSessionSettingsRequest struct {
@@ -47,6 +50,9 @@ type v2AgentSessionSettingsRequest struct {
 	FlowID               string          `json:"flowId"`
 	WorkQueuePermissions []string        `json:"workQueuePermissions"`
 	SessionSettings      json.RawMessage `json:"sessionSettings"`
+	// EncodedInput is the update_session_settings input as a dex/1 Value JSON the browser encrypted; it
+	// replaces sessionSettings.
+	EncodedInput json.RawMessage `json:"encodedInput"`
 }
 
 func registerAgentSessionHandlers(mux *http.ServeMux, handler *v2Handler) {
@@ -58,6 +64,16 @@ func (h *v2Handler) sendAgentSessionMessage(response http.ResponseWriter, reques
 	var body v2AgentSessionMessageRequest
 	if err := decodeJSON(response, request, &body); err != nil {
 		WriteError(response, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	if hasEncodedValue(body.EncodedInput) {
+		senderName, isSenderNameReadable := decodeAgentSessionSenderName(body.SenderName)
+		if body.Text != "" || !isSenderNameReadable || senderName != "" {
+			WriteError(response, http.StatusBadRequest, "send either encodedInput or text and senderName, not both", nil)
+			return
+		}
+		h.invokeAgentSessionEncodedRPC(response, request, body.FlowType, body.FlowID, body.WorkQueuePermissions,
+			agentSessionSendUserMessageRPC, body.EncodedInput)
 		return
 	}
 	if strings.TrimSpace(body.Text) == "" {
@@ -82,7 +98,31 @@ func (h *v2Handler) sendAgentSessionMessage(response http.ResponseWriter, reques
 		return
 	}
 	h.invokeAgentSessionRPC(response, request, body.FlowType, body.FlowID, body.WorkQueuePermissions,
-		agentSessionSendUserMessageRPC, input)
+		agentSessionSendUserMessageRPC, agentSessionJSONInputValue(input))
+}
+
+// agentSessionJSONInputValue wraps a JSON object as the object Value a session RPC receives.
+func agentSessionJSONInputValue(input []byte) *dexpb.Value {
+	return &dexpb.Value{Kind: &dexpb.Value_ObjValue{ObjValue: &dexpb.EncodedObject{Encoding: "json", Payload: input}}}
+}
+
+// invokeAgentSessionEncodedRPC passes a browser-encrypted RPC input through unchanged.
+// The Worker checks it after decrypting it.
+func (h *v2Handler) invokeAgentSessionEncodedRPC(
+	response http.ResponseWriter,
+	request *http.Request,
+	flowType string,
+	flowID string,
+	workQueuePermissions []string,
+	rpcName string,
+	encodedInput json.RawMessage,
+) {
+	input, err := encodedStoredValue(encodedInput)
+	if err != nil {
+		WriteError(response, http.StatusBadRequest, "encodedInput: "+err.Error(), nil)
+		return
+	}
+	h.invokeAgentSessionRPC(response, request, flowType, flowID, workQueuePermissions, rpcName, input)
 }
 
 // decodeAgentSessionSenderName returns the name of a raw JSON string, or "" for an absent or
@@ -160,6 +200,15 @@ func (h *v2Handler) updateAgentSessionSettings(response http.ResponseWriter, req
 		WriteError(response, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
+	if hasEncodedValue(body.EncodedInput) {
+		if hasEncodedValue(body.SessionSettings) {
+			WriteError(response, http.StatusBadRequest, "send either encodedInput or sessionSettings, not both", nil)
+			return
+		}
+		h.invokeAgentSessionEncodedRPC(response, request, body.FlowType, body.FlowID, body.WorkQueuePermissions,
+			agentSessionUpdateSettingsRPC, body.EncodedInput)
+		return
+	}
 	settings, err := compactAgentSessionSettings(body.SessionSettings)
 	if err != nil {
 		WriteError(response, http.StatusBadRequest, err.Error(), nil)
@@ -171,7 +220,7 @@ func (h *v2Handler) updateAgentSessionSettings(response http.ResponseWriter, req
 		return
 	}
 	h.invokeAgentSessionRPC(response, request, body.FlowType, body.FlowID, body.WorkQueuePermissions,
-		agentSessionUpdateSettingsRPC, input)
+		agentSessionUpdateSettingsRPC, agentSessionJSONInputValue(input))
 }
 
 // invokeAgentSessionRPC applies the checks of invokeAction, using the session Actions' permission.
@@ -182,7 +231,7 @@ func (h *v2Handler) invokeAgentSessionRPC(
 	flowID string,
 	workQueuePermissions []string,
 	rpcName string,
-	input []byte,
+	input *dexpb.Value,
 ) {
 	snapshot, ok := h.loadSnapshot(response, request, []string{flowType}, true)
 	if !ok {
@@ -218,9 +267,7 @@ func (h *v2Handler) invokeAgentSessionRPC(
 		writeGRPCError(response, err, "GetFlowSummary")
 		return
 	}
-	invokeRequest, err := newV2InvokeRPCRequest(definition, flowID, rpcName, &dexpb.Value{
-		Kind: &dexpb.Value_ObjValue{ObjValue: &dexpb.EncodedObject{Encoding: "json", Payload: input}},
-	})
+	invokeRequest, err := newV2InvokeRPCRequest(definition, flowID, rpcName, input)
 	if err != nil {
 		WriteCodedError(response, http.StatusUnprocessableEntity, v2RPCLocksUnresolvedCode, err.Error())
 		return

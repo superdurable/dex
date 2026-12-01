@@ -9,7 +9,7 @@
 // @vitest-environment node
 
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   SESSION_FORK_DELETED_ATTRIBUTES,
   sessionForkPayload,
@@ -68,12 +68,14 @@ describe('sessionForkPayload', () => {
     const [source, vector] = taskQueueCases();
     expect(await sessionForkPayload({
       sourceSessionId: source.session_id,
+      sourceFlowType: 'SupportAgent',
       sourceRunId: 'run-1',
       sourceTaskQueue: source.task_queue,
       sessionId: vector.session_id,
       point: { kind: 'event', eventId: '14' },
       reason: 'try another answer',
       requestId: 'request-1',
+      codec: null,
     })).toEqual({
       sourceFlowId: source.session_id,
       sourceRunId: 'run-1',
@@ -88,10 +90,32 @@ describe('sessionForkPayload', () => {
     });
   });
 
+  it('encrypts the reason with the codec endpoint, for the new session and the source Flow type', async () => {
+    const fetcher = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => (
+      new Response(JSON.stringify({ envelopes: ['cmVhc29u'] }))
+    ));
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      const payload = await sessionForkPayload({
+        sourceSessionId: 'a', sourceFlowType: 'SupportAgent', sourceRunId: 'run-1', sourceTaskQueue: '',
+        sessionId: 'x', point: { kind: 'beginning' }, reason: 'try again', requestId: 'q',
+        codec: { endpoint: 'http://127.0.0.1:9000', includeCredentials: false, bearerToken: '', source: 'local' },
+      });
+      expect(payload.reason).toBe('dex-encoded:cmVhc29u');
+      const [url, init] = fetcher.mock.calls[0];
+      expect(String(url)).toBe('http://127.0.0.1:9000/encode');
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        context: { flow_id: 'x', flow_type: 'SupportAgent' }, values: [{ stringValue: 'try again' }],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('sends an int64 event ID above 2^53 with every digit', async () => {
     const payload = await sessionForkPayload({
-      sourceSessionId: 'a', sourceRunId: 'run-1', sourceTaskQueue: '',
-      sessionId: 'x', point: { kind: 'event', eventId: '9007199254740993' }, reason: 'r', requestId: 'q',
+      sourceSessionId: 'a', sourceFlowType: 'SupportAgent', sourceRunId: 'run-1', sourceTaskQueue: '',
+      sessionId: 'x', point: { kind: 'event', eventId: '9007199254740993' }, reason: 'r', requestId: 'q', codec: null,
     });
     expect(JSON.stringify(payload)).toContain('"eventId":"9007199254740993"');
   });
@@ -101,8 +125,8 @@ describe('sessionForkPayload', () => {
     // The default task queue, a shared queue, and another session's own queue are not the source's own.
     for (const sourceTaskQueue of ['', 'agents', other.task_queue]) {
       const payload = await sessionForkPayload({
-        sourceSessionId: source.session_id, sourceRunId: 'run-1', sourceTaskQueue,
-        sessionId: 'x', point: { kind: 'beginning' }, reason: 'r', requestId: 'q',
+        sourceSessionId: source.session_id, sourceFlowType: 'SupportAgent', sourceRunId: 'run-1', sourceTaskQueue,
+        sessionId: 'x', point: { kind: 'beginning' }, reason: 'r', requestId: 'q', codec: null,
       });
       expect(payload, sourceTaskQueue).toMatchObject({
         pointType: 2, deleteAttributeKeys: ['SessionTerminalLease', 'SessionLastTerminalEnvironment'],

@@ -17,6 +17,7 @@ import { useAgentSession } from '../agents/useAgentSession';
 import { AGENT_INBOX_COPY } from './agentCopy';
 import { askedText } from './agentInbox';
 import { isOpenFlowStatusCode } from './liveness';
+import { usePayloadCodec } from '../payloadCodecContext';
 
 /**
  * The Work Queue side panel of one session: its waiting calls with their controls, and the last
@@ -40,6 +41,7 @@ export function AgentSessionPanel({
 }) {
   const [reloadKey, setReloadKey] = useState(0);
   const { held } = useAgentSession(flowId, reloadKey);
+  const { codec } = usePayloadCodec();
   /** Kept outside the card: the reload that follows removes the card's own controls. */
   const [handledElsewhere, setHandledElsewhere] = useState<ReadonlySet<string>>(new Set());
   const session = held.value;
@@ -80,7 +82,7 @@ export function AgentSessionPanel({
       {held.liveness === 'stale' && <p className="sc-why" role="status">{SESSION_COPY.stale} {held.reason}</p>}
       {session && (
         <>
-          <EncryptedSessionNotice values={session.view.encrypted} />
+          <EncryptedSessionNotice isWritingPlaintext={codec === null} values={session.view.encrypted} />
           <div className="sc-block">
             <div className="sc-blockhead">{AGENT_INBOX_COPY.pendingCalls(waiting.length + unplacedInterrupts.length)}</div>
             {waiting.length === 0 && unplacedInterrupts.length === 0 && (

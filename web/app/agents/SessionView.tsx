@@ -90,16 +90,36 @@ export function SessionView({
   };
   const { held, reload, includeChunks, loadEarlierMessages } = useAgentSession(flowId, reloadKey);
   const [steerText, setSteerText] = useState('');
-  const { store: payloadStore } = usePayloadCodec();
-  /** Text "Tell the agent" filled from a decrypted card, with the codec store it was read with. */
-  const steerPrefill = useRef<{ text: string; store: PayloadDecodeStore } | null>(null);
+  const { store: payloadStore, codec } = usePayloadCodec();
+  /**
+   * The decrypted text "Tell the agent" put into the draft: its codec store and fill number; null when none.
+   * Only a successful send clears it, since edits cannot prove the text is gone.
+   */
+  const steerDecryptedFill = useRef<{ store: PayloadDecodeStore; fillNumber: number } | null>(null);
+  const latestFillNumber = useRef(0);
+  /** Changing it mounts a new text box, so the browser's undo history cannot bring the text back. */
+  const [steerBoxKey, setSteerBoxKey] = useState(0);
+  const [isSteerDraftDropped, setIsSteerDraftDropped] = useState(false);
   useEffect(() => {
-    const prefill = steerPrefill.current;
-    if (!prefill || prefill.store === payloadStore) return;
-    // Another codec store may not show that plaintext; text the operator changed stays theirs.
-    steerPrefill.current = null;
-    setSteerText((text) => (text === prefill.text ? '' : text));
+    const fill = steerDecryptedFill.current;
+    if (!fill || fill.store === payloadStore) return;
+    // Another codec store may not show that plaintext, so the whole draft and its undo history go.
+    steerDecryptedFill.current = null;
+    setSteerText('');
+    setSteerBoxKey((key) => key + 1);
+    setIsSteerDraftDropped(true);
   }, [payloadStore]);
+  const changeSteerText = (text: string) => {
+    setIsSteerDraftDropped(false);
+    setSteerText(text);
+  };
+  const steerDraftSendToken = () => steerDecryptedFill.current?.fillNumber ?? null;
+  const forgetSentSteerDraft = (fillNumber: number | null) => {
+    if (fillNumber === null) return;
+    setSteerBoxKey((key) => key + 1);
+    // A fill made while the send ran is not the one sent.
+    if (steerDecryptedFill.current?.fillNumber === fillNumber) steerDecryptedFill.current = null;
+  };
   /** Kept outside the card: the reload that follows removes the card's own controls. */
   const [handledElsewhere, setHandledElsewhere] = useState<ReadonlySet<string>>(new Set());
   const steerRef = useRef<HTMLTextAreaElement>(null);
@@ -142,11 +162,13 @@ export function SessionView({
     flowId,
     workQueuePermissions,
     definitionRevision: revisionFor([flowType]),
+    codec,
   };
   const tellAgent = (call: ToolCallView) => {
-    const text = SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId);
-    steerPrefill.current = { text, store: payloadStore };
-    setSteerText(text);
+    latestFillNumber.current += 1;
+    steerDecryptedFill.current = { store: payloadStore, fillNumber: latestFillNumber.current };
+    setIsSteerDraftDropped(false);
+    setSteerText(SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId));
     steerRef.current?.focus();
   };
 
@@ -195,6 +217,7 @@ export function SessionView({
           sourceRunId={fork.runId}
           sourceTaskQueue={fork.taskQueue}
           sourceSessionId={flowId}
+          sourceFlowType={flowType}
           onClose={() => setFork(null)}
           onForked={(sessionId, runId) => {
             setFork(null);
@@ -214,13 +237,16 @@ export function SessionView({
           <ul>{view.missing.map((entry) => <li key={entry}>{entry}</li>)}</ul>
         </div>
       )}
-      <EncryptedSessionNotice values={view.encrypted} />
+      <EncryptedSessionNotice isWritingPlaintext={codec === null} values={view.encrypted} />
+      {codec && <SessionNote icon={Lock} kind="encrypted-writes">{SESSION_COPY.encryptedWrites}</SessionNote>}
       {schema.language === 'go' && <SessionNote>{SESSION_COPY.goReduced}</SessionNote>}
       <SessionSettingsPanel
         blockedReason={settingsBlocked}
+        isStoredEncrypted={view.sessionSettingsAccess === 'decrypted'}
         readOnlyReason={settingsReadOnly}
         routeContext={routeContext}
         settings={view.sessionSettings}
+        settingsReadSequence={session.readSequence}
         onSaved={reload}
       />
       <div className="ses-stream" ref={streamRef}>
@@ -270,6 +296,7 @@ export function SessionView({
         )}
         <div aria-hidden="true" className="ses-latest" ref={latestRef} />
       </div>
+      {isSteerDraftDropped && <SessionNote icon={Lock} kind="draft-dropped">{SESSION_COPY.steerDraftDropped}</SessionNote>}
       <SessionComposer
         context={controlContext}
         hintShownAbove={null}
@@ -281,7 +308,10 @@ export function SessionView({
         routeContext={routeContext}
         schema={schema}
         session={session}
-        setText={setSteerText}
+        setText={changeSteerText}
+        textBoxKey={steerBoxKey}
+        onDraftSendStart={steerDraftSendToken}
+        onDraftSent={forgetSentSteerDraft}
         text={steerText}
         textRef={steerRef}
       />
@@ -400,10 +430,9 @@ function ReloadButton({ onReload }: { onReload: () => void }) {
   );
 }
 
-/** Why the settings editor is read-only; decrypted settings stay read-only until Dex Web encrypts writes. */
+/** Why the settings editor is read-only; settings this browser could not read stay read-only. */
 export function settingsReadOnlyReason(access: SessionSettingsAccess): string | null {
   switch (access) {
-    case 'decrypted': return SESSION_COPY.settingsDecryptedReadOnly;
     case 'locked': return SESSION_COPY.settingsEncrypted;
     case 'unavailable': return SESSION_COPY.settingsUnavailable;
     default: return null;

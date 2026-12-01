@@ -38,6 +38,9 @@ export function SessionComposer({
   textRef,
   text,
   setText,
+  textBoxKey = 0,
+  onDraftSendStart,
+  onDraftSent,
 }: {
   schema: AgentSessionSchema;
   session: LoadedAgentSession;
@@ -52,6 +55,12 @@ export function SessionComposer({
   textRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
   setText: (text: string) => void;
+  /** A new key mounts a new text box, which drops the browser's undo history. */
+  textBoxKey?: number;
+  /** Called when a send or steer starts; its token goes to onDraftSent. */
+  onDraftSendStart?: () => number | null;
+  /** Called after a send or steer took the draft, with the token from onDraftSendStart. */
+  onDraftSent?: (draftToken: number | null) => void;
 }) {
   const [busy, setBusy] = useState<ComposerAction>('');
   const [message, setMessage] = useState<{ tone: 'note' | 'error'; text: string } | null>(null);
@@ -91,13 +100,21 @@ export function SessionComposer({
   const run = async (kind: ComposerAction, request: () => Promise<SessionActionOutcome>, success: string) => {
     setBusy(kind);
     setMessage(null);
+    const draftToken = kind === 'stop' ? null : onDraftSendStart?.() ?? null;
     try {
       const outcome = await request();
       if (outcome.kind === 'done') {
         setMessage({ tone: 'note', text: success });
-        if (kind !== 'stop') setText('');
+        if (kind !== 'stop') {
+          setText('');
+          onDraftSent?.(draftToken);
+        }
         onActed();
       } else if (outcome.kind === 'already_handled') {
+        onActed();
+      } else if (outcome.kind === 'unconfirmed') {
+        // The draft stays, so nothing is lost if the request did not take.
+        setMessage({ tone: 'error', text: outcome.message });
         onActed();
       } else {
         setMessage({ tone: 'error', text: outcome.message });
@@ -169,6 +186,7 @@ export function SessionComposer({
         )}
         <div className="ses-composer" data-disabled={isComposerBlocked ? 'true' : undefined}>
           <textarea
+            key={textBoxKey}
             aria-label={SESSION_COPY.steerLabel}
             disabled={isComposerBlocked}
             placeholder={workingAsOffer

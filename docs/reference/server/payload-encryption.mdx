@@ -671,7 +671,9 @@ plaintext, with an open lock. A value that cannot be decrypted shows a lock
 and its key ID, never the ciphertext.
 
 Dex Web encrypts in the browser before it sends Channel messages, Start
-inputs, Stop outputs, and Stop, reset, and clone or fork reasons.
+inputs, Stop outputs, and Stop, reset, and clone or fork reasons. Its agent
+session pages and agent inbox also encrypt what they send; see
+[Agents packages](#agents).
 
 These Dex Web features read values on the Dex Web server, so they work only
 with plaintext values. They say so when a value is encrypted:
@@ -679,7 +681,6 @@ with plaintext values. They say so when a value is encrypted:
 - Display edits.
 - Action conditions, and Action inputs that Dex Web reads from Attributes.
 - Outputs of view RPCs, such as Work Queue cards and Summary columns.
-- Agent sessions and the agent inbox.
 
 Declare the Attributes these features need plaintext. An RPC output has no
 plaintext declaration, so a view RPC whose Worker encrypts cannot feed these
@@ -769,8 +770,18 @@ payload encryption on that Worker and Client as on any other. See
 Changed in Dex Web 1.45.20: the agent session pages and the agent inbox decrypt
 session values in the browser through the codec endpoint, as run pages do.
 Without a codec endpoint, or when a value does not decrypt, the value shows
-locked with the reason. Encrypted session settings show read-only. Messages,
-plaintext settings, approvals, and answers that these pages send are plaintext.
+locked with the reason.
+
+Changed in Dex Web 1.45.20: with a codec endpoint, these pages also encrypt
+what they send in the browser. That covers messages, steering, approvals,
+answers to questions, session settings, and fork reasons. Decrypted settings
+can be edited and are saved encrypted. Without a codec endpoint, the pages send
+plaintext, and a session with locked values warns about it. Settings that do
+not decrypt stay read-only.
+
+The browser checks an input before it encrypts it, but that check is not a
+trust boundary. Dex Web cannot read an encrypted input, so your Worker enforces
+the session's rules after it decrypts the input, as it does for any Client.
 
 ## Request IDs {#request-ids}
 
@@ -792,9 +803,9 @@ describes how the server answers a repeat.
   encrypts an update of an encrypted Attribute again, and refuses it without a
   codec endpoint. The `dexcli flow start` initial Attributes are plaintext
   too.
-- Dex Web sends Action inputs and agent session fork reasons in plaintext.
-  The agent session pages also send messages, approvals, and answers in
-  plaintext. They edit only plaintext session settings.
+- The Dex Web run page Action forms send Action inputs in plaintext. The
+  agent session pages and the agent inbox encrypt theirs; see
+  [Agents packages](#agents).
 - Some Dex Web views work only with plaintext values. See [Dex Web](#dex-web).
 - Text that the server composes around an encrypted error text, such as a
   recovery message that starts with its own words, does not start with

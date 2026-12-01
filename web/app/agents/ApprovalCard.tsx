@@ -35,6 +35,12 @@ function useInterruptRequest(onSettled: (outcome: SettledOutcome) => void) {
         onSettled('already_handled');
         return;
       }
+      if (outcome.kind === 'unconfirmed') {
+        // The reload shows what the request did; the card never claims it succeeded.
+        setMessage({ tone: 'error', text: outcome.message });
+        onSettled('done');
+        return;
+      }
       setMessage({ tone: 'error', text: outcome.message });
     } finally {
       setBusy(false);

@@ -33,8 +33,18 @@ export const SESSION_COPY = {
   },
   settingsEncrypted:
     'The session settings are encrypted and could not be decrypted in this browser, so they cannot be edited here.',
-  settingsDecryptedReadOnly:
-    'These settings were decrypted in this browser. Dex Web cannot save encrypted settings yet, so they are read-only here.',
+  settingsNeedCodec: 'These settings are encrypted. Set a codec endpoint in Settings to save them encrypted.',
+  plaintextWrites: 'Without a codec endpoint, what this page sends, such as messages and approvals, is stored in plaintext.',
+  encryptedWrites: 'Messages, approvals, answers, and settings are encrypted in your browser with the codec endpoint.',
+  noInputAction(rpcName: string): string {
+    return `This Flow's definition declares the ${rpcName} Action with no input, so Dex Web cannot send it what it needs.`;
+  },
+  steerDraftDropped:
+    'The message draft held text decrypted with the previous codec endpoint, so it was cleared. Write it again.',
+  resultUnreadable:
+    'The request reached the session, but this browser could not read its encrypted answer. Check the session after it reloads before you try again.',
+  emptyMessage: 'Type a message first.',
+  invalidSenderName: 'The sender name must have at most 64 characters, with no control, format, or line break characters.',
   settingsUnavailable: 'The session settings could not be loaded, so they cannot be edited here.',
   stale: 'Showing the last answer. The latest read failed:',
   pastCallsNote:

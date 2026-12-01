@@ -8,6 +8,17 @@
 
 import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
 import { DexAPIError, definitionRevisionHeaders, readResponseJSON } from '@/lib/http';
+import {
+  decodePayloadEnvelopes,
+  encodeStoredValue,
+  readableErrorMessage,
+  type CodecEndpoint,
+  type PayloadFlowContext,
+} from '@/lib/payloadCodec';
+import { actionRPCInputJSON } from '@/lib/actionRPCInput';
+import { isBlobReferenceValue } from '@/lib/blobs';
+import { PAYLOAD_ENVELOPE_ENCODING, reservedObjectOfStoredValue } from '@/lib/payloadEncryption';
+import { naturalJSONValue } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
 import { SESSION_RPC } from './sessionSchema';
 import { webURL } from '@/lib/basePath';
@@ -18,6 +29,8 @@ export type SessionActionOutcome =
   | { kind: 'already_handled' }
   /** The RPC ran and said no, such as a steer the turn does not accept. */
   | { kind: 'refused'; message: string }
+  /** The RPC ran, but this browser cannot read its answer; check the session before trying again. */
+  | { kind: 'unconfirmed'; message: string }
   | { kind: 'failed'; message: string };
 
 export interface SessionActionRequest {
@@ -27,6 +40,8 @@ export interface SessionActionRequest {
   input: Record<string, unknown>;
   workQueuePermissions: readonly string[];
   definitionRevision: string;
+  /** The codec endpoint that encrypts the input in this browser; null sends it in plaintext. */
+  codec: CodecEndpoint | null;
 }
 
 const GRPC_ABORTED = 10;
@@ -40,30 +55,62 @@ export const LOCK_CONFLICT_RETRY_DELAYS_MS: readonly number[] = [200, 500, 1000]
  * Invokes one session Action through POST /api/v2/actions and says what happened.
  *
  * A lock conflict is retried after each delay in `retryDelaysMs`, then reported as busy.
+ * With a codec endpoint, every retry sends the input encrypted once.
  */
 export async function invokeSessionAction(
   request: SessionActionRequest,
   fetcher: typeof fetch = fetch,
   retryDelaysMs: readonly number[] = LOCK_CONFLICT_RETRY_DELAYS_MS,
 ): Promise<SessionActionOutcome> {
+  const payloadFlow = { flowId: request.flowId, flowType: request.flowType };
+  let inputFields: Record<string, unknown>;
+  try {
+    inputFields = await sessionActionInputFields(request, payloadFlow, fetcher);
+  } catch (error) {
+    return { kind: 'failed', message: error instanceof Error ? error.message : String(error) };
+  }
   for (let attempt = 0; ; attempt += 1) {
     let output: unknown;
     try {
-      output = await postSessionAction(request, fetcher);
+      output = await postSessionAction(request, inputFields, fetcher);
     } catch (error) {
       if (isLockConflict(error) && attempt < retryDelaysMs.length) {
         await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
         continue;
       }
-      return classifyActionFailure(error);
+      return readableActionFailure(error, request.codec, payloadFlow, fetcher);
     }
-    if (output !== false) return { kind: 'done' };
+    const answer = await readSessionRPCAnswer(output, request.codec, payloadFlow, fetcher);
+    if (answer === 'acted') return { kind: 'done' };
+    if (answer === 'unreadable') return { kind: 'unconfirmed', message: SESSION_COPY.resultUnreadable };
     if (RPCS_ANSWERING_ONE_INTERRUPT.includes(request.action.rpcName)) return { kind: 'already_handled' };
     return { kind: 'refused', message: SESSION_COPY.refused(request.action.rpcName) };
   }
 }
 
-async function postSessionAction(request: SessionActionRequest, fetcher: typeof fetch): Promise<unknown> {
+/**
+ * The request fields that carry the Action input: none for a no-input Action, else encrypted or plaintext.
+ * Throws for input a no-input Action cannot take, and where the encrypted input cannot be built.
+ */
+async function sessionActionInputFields(
+  request: SessionActionRequest,
+  payloadFlow: PayloadFlowContext,
+  fetcher: typeof fetch,
+): Promise<Record<string, unknown>> {
+  if (request.action.input.kind === 'none') {
+    if (Object.keys(request.input).length > 0) throw new Error(SESSION_COPY.noInputAction(request.action.rpcName));
+    return {};
+  }
+  if (!request.codec) return { input: request.input, attributeSnapshot: {} };
+  const inputJSON = actionRPCInputJSON(request.action, request.input);
+  return { encodedInput: await encodeStoredValue(request.codec, payloadFlow, naturalJSONValue(inputJSON), fetcher) };
+}
+
+async function postSessionAction(
+  request: SessionActionRequest,
+  inputFields: Record<string, unknown>,
+  fetcher: typeof fetch,
+): Promise<unknown> {
   const response = await fetcher(webURL('/api/v2/actions'), {
     method: 'POST',
     headers: {
@@ -75,11 +122,122 @@ async function postSessionAction(request: SessionActionRequest, fetcher: typeof 
       flowId: request.flowId,
       rpcName: request.action.rpcName,
       workQueuePermissions: request.workQueuePermissions,
-      input: request.input,
-      attributeSnapshot: {},
+      ...inputFields,
     }),
   });
   return (await readResponseJSON<{ output?: unknown }>(response)).output;
+}
+
+/** What a session RPC answered: it acted, it declined with false, or this browser cannot read the answer. */
+export type SessionRPCAnswer = 'acted' | 'declined' | 'unreadable';
+
+/**
+ * Returns the session RPC's answer, decoding an encrypted output with the codec endpoint.
+ * Returns 'unreadable' for an output without a codec, one that fails to decode, or an unloaded blob.
+ */
+export async function readSessionRPCAnswer(
+  output: unknown,
+  codec: CodecEndpoint | null,
+  payloadFlow: PayloadFlowContext,
+  fetcher: typeof fetch = fetch,
+): Promise<SessionRPCAnswer> {
+  if (output === false) return 'declined';
+  if (isBlobReferenceValue(output)) return 'unreadable';
+  const envelope = reservedObjectOfStoredValue(output);
+  if (!envelope) return 'acted';
+  if (!codec || envelope.encoding !== PAYLOAD_ENVELOPE_ENCODING) return 'unreadable';
+  try {
+    const [value] = await decodePayloadEnvelopes(codec, payloadFlow, [envelope.payload], fetcher);
+    const answer = valueAnswerKind(value);
+    if (answer === null) return 'unreadable';
+    return answer.kind === 'boolValue' && answer.value === false ? 'declined' : 'acted';
+  } catch {
+    return 'unreadable';
+  }
+}
+
+const VALUE_KIND_BY_JSON_NAME: Readonly<Record<string, string>> = {
+  stringValue: 'stringValue', string_value: 'stringValue',
+  objValue: 'objValue', obj_value: 'objValue',
+  intValue: 'intValue', int_value: 'intValue',
+  doubleValue: 'doubleValue', double_value: 'doubleValue',
+  boolValue: 'boolValue', bool_value: 'boolValue',
+  nullValue: 'nullValue', null_value: 'nullValue',
+};
+const INT64_MINIMUM = -(2n ** 63n);
+const INT64_MAXIMUM = 2n ** 63n - 1n;
+
+/**
+ * Returns the one kind of a decoded protojson Value and its JSON, or null where protojson.Unmarshal refuses it.
+ * A blob ID kind is null too: its value is not loaded, so the answer cannot be read.
+ */
+function valueAnswerKind(value: Record<string, unknown>): { kind: string; value: unknown } | null {
+  const names = Object.keys(value);
+  if (names.length !== 1) return null;
+  const kind = VALUE_KIND_BY_JSON_NAME[names[0]];
+  const kindValue = value[names[0]];
+  if (kind === undefined) return null;
+  const isValid = (() => {
+    switch (kind) {
+      case 'stringValue':
+        return typeof kindValue === 'string';
+      case 'boolValue':
+        return typeof kindValue === 'boolean';
+      case 'intValue':
+        return isInt64JSON(kindValue);
+      case 'doubleValue':
+        return typeof kindValue === 'number' || kindValue === 'NaN' || kindValue === 'Infinity' || kindValue === '-Infinity';
+      case 'nullValue':
+        return kindValue === null || kindValue === 'NULL_VALUE' || kindValue === 0;
+      default:
+        return isEncodedObjectJSON(kindValue);
+    }
+  })();
+  return isValid ? { kind, value: kindValue } : null;
+}
+
+/** An int64 as protojson writes it: a decimal string or an integer number, within the signed 64-bit range. */
+function isInt64JSON(value: unknown): boolean {
+  let text: string;
+  if (typeof value === 'string') text = value;
+  else if (typeof value === 'number' && Number.isInteger(value)) text = BigInt(value).toString();
+  else return false;
+  if (!/^-?\d+$/.test(text)) return false;
+  const integer = BigInt(text);
+  return integer >= INT64_MINIMUM && integer <= INT64_MAXIMUM;
+}
+
+/** Base64 as protojson reads bytes: one alphabet, standard or URL-safe, padded to whole groups or unpadded. */
+function isProtoJSONBase64(text: string): boolean {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) && !/^[A-Za-z0-9_-]*={0,2}$/.test(text)) return false;
+  return text.includes('=') ? text.length % 4 === 0 : text.length % 4 !== 1;
+}
+
+/** An EncodedObject: only a string encoding and a base64 payload, each optional. */
+function isEncodedObjectJSON(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  for (const [name, field] of Object.entries(value)) {
+    if (name === 'encoding') {
+      if (typeof field !== 'string') return false;
+    } else if (name === 'payload') {
+      if (typeof field !== 'string' || !isProtoJSONBase64(field)) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** classifyActionFailure, with an encrypted error message decrypted through the codec endpoint. */
+export async function readableActionFailure(
+  error: unknown,
+  codec: CodecEndpoint | null,
+  payloadFlow: PayloadFlowContext,
+  fetcher: typeof fetch = fetch,
+): Promise<SessionActionOutcome> {
+  const outcome = classifyActionFailure(error);
+  if (outcome.kind !== 'failed' || !(error instanceof DexAPIError) || !error.encodedMessage) return outcome;
+  return { kind: 'failed', message: await readableErrorMessage(error, codec, payloadFlow, outcome.message, fetcher) };
 }
 
 /** The RPC could not take its Attribute locks, so it committed nothing and is safe to retry. */

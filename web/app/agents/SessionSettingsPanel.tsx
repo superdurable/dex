@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Settings2, ShieldAlert } from 'lucide-react';
 import { SESSION_COPY } from './copy';
 import { parseSessionSettings, updateSessionSettings, type SessionRouteContext } from './sessionRequests';
+import { sessionReadSequence } from './useAgentSession';
 
 /** Settings as the editor shows them: indented JSON, or empty when the session has none. */
 export function sessionSettingsText(settings: Record<string, unknown> | null): string {
@@ -28,26 +29,68 @@ export function sessionSettingsSummary(settings: Record<string, unknown> | null)
   return keys.join(', ');
 }
 
+/** Whether two settings texts hold the same JSON, ignoring indentation and key order; blank is no settings. */
+export function isSameSettingsContent(left: string, right: string): boolean {
+  if (left === right) return true;
+  const leftContent = canonicalSettingsText(left);
+  return leftContent !== null && leftContent === canonicalSettingsText(right);
+}
+
+function canonicalSettingsText(text: string): string | null {
+  if (text.trim() === '') return '';
+  try {
+    return JSON.stringify(sortedKeys(JSON.parse(text)));
+  } catch {
+    return null;
+  }
+}
+
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedKeys);
+  if (value === null || typeof value !== 'object') return value;
+  const entries = Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return Object.fromEntries(entries.map(([key, entry]) => [key, sortedKeys(entry)]));
+}
+
+/** Settings a save confirmed; reads started up to afterReadSequence still show them. */
+interface ConfirmedSettingsSave {
+  afterReadSequence: number;
+  settings: Record<string, unknown>;
+}
+
 /** The SessionSettings Attribute as editable JSON, saved through update_session_settings. */
 export function SessionSettingsPanel({
   settings,
+  settingsReadSequence,
   routeContext,
   blockedReason,
   readOnlyReason = null,
+  isStoredEncrypted = false,
   isBlockedReasonShownAbove = false,
   onSaved,
 }: {
   settings: Record<string, unknown> | null;
+  /** The readSequence of the session read that settings came from. */
+  settingsReadSequence: number;
   routeContext: SessionRouteContext;
   /** Why saving cannot run now, such as a closed session; null when it can. */
   blockedReason: string | null;
-  /** Why these settings cannot be edited at all, such as encrypted ones; null when they can. */
+  /** Why these settings cannot be edited at all, such as locked ones; null when they can. */
   readOnlyReason?: string | null;
+  /** True when the stored settings were decrypted; saving them then needs the codec endpoint. */
+  isStoredEncrypted?: boolean;
   /** True when the tab already shows blockedReason at its top, as the Working as hint. */
   isBlockedReasonShownAbove?: boolean;
   onSaved: () => void;
 }) {
-  const stored = sessionSettingsText(settings);
+  const [confirmedSave, setConfirmedSave] = useState<ConfirmedSettingsSave | null>(null);
+  // A read started after the save confirmed is authoritative, even when it returns the old settings.
+  const isConfirmedSaveShown = confirmedSave !== null && settingsReadSequence <= confirmedSave.afterReadSequence;
+  const shownSettings = isConfirmedSaveShown ? confirmedSave.settings : settings;
+  const stored = sessionSettingsText(shownSettings);
+  useEffect(() => {
+    if (confirmedSave !== null && !isConfirmedSaveShown) setConfirmedSave(null);
+  }, [confirmedSave, isConfirmedSaveShown]);
   const [draft, setDraft] = useState(stored);
   /** The stored text the draft started from. */
   const [editBase, setEditBase] = useState(stored);
@@ -61,8 +104,8 @@ export function SessionSettingsPanel({
 
   // A reload that brings new settings replaces an unedited draft; an edited one keeps the edit.
   useEffect(() => {
-    if (stored === editBase) return;
-    if (draft === editBase || draft === stored) {
+    if (isSameSettingsContent(stored, editBase)) return;
+    if (isSameSettingsContent(draft, editBase) || isSameSettingsContent(draft, stored)) {
       setDraft(stored);
       setEditBase(stored);
     }
@@ -77,11 +120,16 @@ export function SessionSettingsPanel({
   }, [isReadOnly, stored]);
   const shownText = isReadOnly ? stored : draft;
 
-  const isEdited = !isReadOnly && draft !== stored;
-  const hasStoredChangedUnderEdit = isEdited && editBase !== stored;
+  const isEdited = !isReadOnly && !isSameSettingsContent(draft, stored);
+  const hasStoredChangedUnderEdit = isEdited && !isSameSettingsContent(editBase, stored);
   const save = async () => {
     // The button state can be stale or bypassed, so the save itself refuses.
     if (readOnlyReason !== null || blockedReason !== null) return;
+    // Encrypted settings are never saved back in plaintext, as Dex Web refuses for an encrypted Attribute.
+    if (isStoredEncrypted && routeContext.codec === null) {
+      setMessage({ tone: 'error', text: SESSION_COPY.settingsNeedCodec });
+      return;
+    }
     const parsed = parseSessionSettings(draft, true);
     if (!parsed.ok) {
       setMessage({ tone: 'error', text: parsed.message });
@@ -93,7 +141,16 @@ export function SessionSettingsPanel({
       const outcome = await updateSessionSettings(routeContext, parsed.value);
       if (!isMounted.current) return;
       if (outcome.kind === 'done') {
+        // Shown indented, as a read shows them, so the draft reads as unedited.
+        const saved = sessionSettingsText(parsed.value);
+        setConfirmedSave({ afterReadSequence: sessionReadSequence(), settings: parsed.value });
+        setDraft(saved);
+        setEditBase(saved);
         setMessage({ tone: 'note', text: SESSION_COPY.settingsSaved });
+        onSaved();
+      } else if (outcome.kind === 'unconfirmed') {
+        // The draft stays, and the reload shows what is stored.
+        setMessage({ tone: 'error', text: outcome.message });
         onSaved();
       } else if (outcome.kind !== 'already_handled') {
         setMessage({ tone: 'error', text: outcome.message });
@@ -108,7 +165,7 @@ export function SessionSettingsPanel({
       <summary>
         <Settings2 aria-hidden="true" size={14} strokeWidth={2} />
         <span className="ses-settings-title">{SESSION_COPY.settingsHeading}</span>
-        <span className="ses-settings-summary">{sessionSettingsSummary(settings)}</span>
+        <span className="ses-settings-summary">{sessionSettingsSummary(shownSettings)}</span>
       </summary>
       <form
         className="ses-settings-body"

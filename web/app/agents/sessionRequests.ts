@@ -8,9 +8,17 @@
 
 import { webURL } from '@/lib/basePath';
 import { definitionRevisionHeaders, readResponseJSON } from '@/lib/http';
+import { encodeStoredValue, type CodecEndpoint } from '@/lib/payloadCodec';
+import { debugValueJSON } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
-import { classifyActionFailure, type SessionActionOutcome, type SessionControlContext } from './sessionActions';
+import {
+  readSessionRPCAnswer,
+  readableActionFailure,
+  type SessionActionOutcome,
+  type SessionControlContext,
+} from './sessionActions';
 import type { AgentSessionSchema } from './sessionSchema';
+import { MAX_SENDER_NAME_LENGTH } from './senderName';
 
 /** The largest compact JSON text of session settings, in UTF-8 bytes, that the agents Clients accept. */
 export const MAX_SESSION_SETTINGS_BYTES = 16 * 1024;
@@ -22,17 +30,32 @@ export interface SessionRouteContext {
   flowId: string;
   workQueuePermissions: readonly string[];
   definitionRevision: string;
+  /** The codec endpoint that encrypts what the session routes send; null sends plaintext. */
+  codec: CodecEndpoint | null;
 }
 
-/** Queues one user message through send_user_message; it starts the next turn when none runs. */
+/**
+ * Queues one user message through send_user_message; it starts the next turn when none runs.
+ *
+ * With a codec endpoint, the browser checks and builds the RPC input that Dex Web would build, then encrypts it.
+ */
 export function sendSessionMessage(
   context: SessionRouteContext,
   text: string,
   senderName: string | null = null,
   fetcher: typeof fetch = fetch,
 ): Promise<SessionActionOutcome> {
+  if (context.codec) {
+    const trimmedName = senderName?.trim() ?? '';
+    if (text.trim() === '') return Promise.resolve({ kind: 'failed', message: SESSION_COPY.emptyMessage });
+    if (trimmedName !== '' && !isValidSenderName(trimmedName)) {
+      return Promise.resolve({ kind: 'failed', message: SESSION_COPY.invalidSenderName });
+    }
+    const input = trimmedName === '' ? { text, plan_mode: false } : { text, plan_mode: false, sender_name: trimmedName };
+    return postSessionRoute(context, 'messages', { encodedRPCInput: input, codec: context.codec }, SESSION_COPY.sendRefused, fetcher);
+  }
   const fields = senderName === null ? { text } : { text, senderName };
-  return postSessionRoute(context, 'messages', fields, SESSION_COPY.sendRefused, fetcher);
+  return postSessionRoute(context, 'messages', { plaintextFields: fields }, SESSION_COPY.sendRefused, fetcher);
 }
 
 /** Replaces the session's settings through update_session_settings, from the next turn on. */
@@ -41,18 +64,38 @@ export function updateSessionSettings(
   sessionSettings: Record<string, unknown>,
   fetcher: typeof fetch = fetch,
 ): Promise<SessionActionOutcome> {
-  return postSessionRoute(context, 'settings', { sessionSettings }, SESSION_COPY.settingsRefused, fetcher);
+  const fields = context.codec
+    ? { encodedRPCInput: { session_settings: sessionSettings }, codec: context.codec }
+    : { plaintextFields: { sessionSettings } };
+  return postSessionRoute(context, 'settings', fields, SESSION_COPY.settingsRefused, fetcher);
 }
+
+/** The agents cores' sender name rule, which Dex Web checks for a plaintext name. */
+export function isValidSenderName(name: string): boolean {
+  const codePoints = [...name];
+  if (codePoints.length < 1 || codePoints.length > MAX_SENDER_NAME_LENGTH) return false;
+  if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) return false;
+  return !/^\p{Zs}|\p{Zs}$/u.test(name);
+}
+
+/** What one session route sends: plaintext request fields, or the RPC input to encrypt first. */
+type SessionRouteFields =
+  | { plaintextFields: Record<string, unknown> }
+  | { encodedRPCInput: Record<string, unknown>; codec: CodecEndpoint };
 
 async function postSessionRoute(
   context: SessionRouteContext,
   route: 'messages' | 'settings',
-  fields: Record<string, unknown>,
+  fields: SessionRouteFields,
   refusedMessage: string,
   fetcher: typeof fetch,
 ): Promise<SessionActionOutcome> {
+  const payloadFlow = { flowId: context.flowId, flowType: context.flowType };
   let output: unknown;
   try {
+    const requestFields = 'plaintextFields' in fields
+      ? fields.plaintextFields
+      : { encodedInput: await encodeStoredValue(fields.codec, payloadFlow, debugValueJSON('json', fields.encodedRPCInput), fetcher) };
     const response = await fetcher(webURL(`${AGENT_SESSIONS_API}/${route}`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...definitionRevisionHeaders(context.definitionRevision) },
@@ -60,14 +103,18 @@ async function postSessionRoute(
         flowType: context.flowType,
         flowId: context.flowId,
         workQueuePermissions: context.workQueuePermissions,
-        ...fields,
+        ...requestFields,
       }),
     });
     output = (await readResponseJSON<{ output?: unknown }>(response)).output;
   } catch (error) {
-    return classifyActionFailure(error);
+    return readableActionFailure(error, context.codec, payloadFlow, fetcher);
   }
-  return output === false ? { kind: 'refused', message: refusedMessage } : { kind: 'done' };
+  switch (await readSessionRPCAnswer(output, context.codec, payloadFlow, fetcher)) {
+    case 'acted': return { kind: 'done' };
+    case 'declined': return { kind: 'refused', message: refusedMessage };
+    case 'unreadable': return { kind: 'unconfirmed', message: SESSION_COPY.resultUnreadable };
+  }
 }
 
 /** The permission the session's Actions require; sending and settings use it too. */

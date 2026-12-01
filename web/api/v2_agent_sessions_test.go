@@ -10,6 +10,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -116,6 +117,131 @@ func TestAgentSessionSettingsInvokesUpdateSessionSettings(t *testing.T) {
 	}
 	if payload := string(invoked.GetInput().GetObjValue().GetPayload()); payload != `{"session_settings":{"model":"mock/other"}}` {
 		t.Fatalf("RPC input = %s", payload)
+	}
+}
+
+func TestAgentSessionRoutesPassEncodedInputsThroughUnchanged(t *testing.T) {
+	for _, testCase := range []struct {
+		path      string
+		rpcName   string
+		rpcFields string
+	}{
+		{"/api/v2/agent-sessions/messages", "send_user_message", ""},
+		{"/api/v2/agent-sessions/settings", "update_session_settings", ""},
+		{"/api/v2/actions", "resolve_interrupt", `"rpcName":"resolve_interrupt","attributeSnapshot":{},`},
+	} {
+		t.Run(testCase.rpcName, func(t *testing.T) {
+			client := &v2TestClient{}
+			mux := newAgentSessionTestMux(client)
+			body := `{"flowType":"SupportAgent","flowId":"session-1","workQueuePermissions":["agent.operate"],` +
+				testCase.rpcFields + `"encodedInput":` + testEncodedValueJSON + `}`
+			response := performAgentSessionRequest(mux, testCase.path, testAgentSessionRevision, body)
+			if response.Code != http.StatusOK || len(client.rpcRequests) != 1 {
+				t.Fatalf("status = %d body=%q", response.Code, response.Body.String())
+			}
+			if client.rpcRequests[0].GetRpcName() != testCase.rpcName {
+				t.Fatalf("InvokeRPC request = %+v", client.rpcRequests[0])
+			}
+			wantEnvelopeValue(t, client.rpcRequests[0].GetInput())
+		})
+	}
+}
+
+func TestAgentSessionRoutesRefuseEncodedInputsWithPlaintextOrInvalidValues(t *testing.T) {
+	const prefix = `{"flowType":"SupportAgent","flowId":"s","workQueuePermissions":["agent.operate"],`
+	for _, testCase := range []struct {
+		name    string
+		path    string
+		body    string
+		message string
+	}{
+		{"message with text", "/api/v2/agent-sessions/messages",
+			prefix + `"text":"hi","encodedInput":` + testEncodedValueJSON + `}`, "not both"},
+		{"message with sender name", "/api/v2/agent-sessions/messages",
+			prefix + `"senderName":"Alice","encodedInput":` + testEncodedValueJSON + `}`, "not both"},
+		{"settings with settings", "/api/v2/agent-sessions/settings",
+			prefix + `"sessionSettings":{},"encodedInput":` + testEncodedValueJSON + `}`, "not both"},
+		{"plaintext JSON Value", "/api/v2/agent-sessions/settings",
+			prefix + `"encodedInput":{"objValue":{"encoding":"json","payload":"e30="}}}`, "encoding dex/1"},
+		{"Action with input", "/api/v2/actions",
+			prefix + `"rpcName":"resolve_interrupt","input":{"approved":true},"encodedInput":` + testEncodedValueJSON + `}`,
+			"not both"},
+		{"Action with a string Value", "/api/v2/actions",
+			prefix + `"rpcName":"resolve_interrupt","encodedInput":{"stringValue":"hi"}}`, "encoding dex/1"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := &v2TestClient{}
+			mux := newAgentSessionTestMux(client)
+			response := performAgentSessionRequest(mux, testCase.path, testAgentSessionRevision, testCase.body)
+			if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), testCase.message) {
+				t.Fatalf("status = %d body=%q", response.Code, response.Body.String())
+			}
+			if len(client.rpcRequests) != 0 {
+				t.Fatalf("RPC requests = %+v", client.rpcRequests)
+			}
+		})
+	}
+}
+
+func TestAgentSessionRoutesIgnoreEmptyPlaintextFieldsBesideEncodedInputs(t *testing.T) {
+	const prefix = `{"flowType":"SupportAgent","flowId":"s","workQueuePermissions":["agent.operate"],`
+	for _, testCase := range []struct {
+		name   string
+		path   string
+		fields string
+		status int
+	}{
+		{"empty text", "/api/v2/agent-sessions/messages", `"text":"",`, http.StatusOK},
+		{"null sender name", "/api/v2/agent-sessions/messages", `"senderName":null,`, http.StatusOK},
+		{"empty sender name", "/api/v2/agent-sessions/messages", `"senderName":"",`, http.StatusOK},
+		{"blank text", "/api/v2/agent-sessions/messages", `"text":" ",`, http.StatusBadRequest},
+		{"blank sender name", "/api/v2/agent-sessions/messages", `"senderName":" ",`, http.StatusBadRequest},
+		{"non-string sender name", "/api/v2/agent-sessions/messages", `"senderName":42,`, http.StatusBadRequest},
+		{"null settings", "/api/v2/agent-sessions/settings", `"sessionSettings":null,`, http.StatusOK},
+		{"empty settings object", "/api/v2/agent-sessions/settings", `"sessionSettings":{},`, http.StatusBadRequest},
+		{"empty Action input and snapshot", "/api/v2/actions",
+			`"rpcName":"resolve_interrupt","input":{},"attributeSnapshot":{},`, http.StatusOK},
+		{"Action snapshot", "/api/v2/actions",
+			`"rpcName":"resolve_interrupt","attributeSnapshot":{"K":"v"},`, http.StatusBadRequest},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := &v2TestClient{}
+			mux := newAgentSessionTestMux(client)
+			body := prefix + testCase.fields + `"encodedInput":` + testEncodedValueJSON + `}`
+			response := performAgentSessionRequest(mux, testCase.path, testAgentSessionRevision, body)
+			if response.Code != testCase.status {
+				t.Fatalf("status = %d body=%q", response.Code, response.Body.String())
+			}
+			if testCase.status == http.StatusOK {
+				wantEnvelopeValue(t, client.rpcRequests[0].GetInput())
+			}
+		})
+	}
+}
+
+func TestActionEncodedInputNeedsAnInputOfUserFieldsOnly(t *testing.T) {
+	encoded := v2ActionRequest{EncodedInput: json.RawMessage(testEncodedValueJSON)}
+	userFields := V2Action{Input: V2ActionInput{Kind: "object", Fields: []V2ActionInputField{{
+		FieldName: "reason", ValueType: "string", Source: "user",
+	}}}}
+	value, err := actionRequestInput(userFields, encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEnvelopeValue(t, value)
+	if _, err := actionRequestInput(V2Action{Input: V2ActionInput{Kind: "none"}}, encoded); err == nil {
+		t.Fatal("an encoded input of a no-input Action was accepted")
+	}
+	attributeField := V2Action{Input: V2ActionInput{Kind: "object", Fields: []V2ActionInputField{{
+		FieldName: "key", ValueType: "string", Source: "attribute", AttributeKey: "RequestKey",
+	}}}}
+	if _, err := actionRequestInput(attributeField, encoded); err == nil {
+		t.Fatal("an encoded input of an Action that reads an Attribute was accepted")
+	}
+	withSnapshot := encoded
+	withSnapshot.AttributeSnapshot = map[string]interface{}{"RequestKey": "k"}
+	if _, err := actionRequestInput(userFields, withSnapshot); err == nil {
+		t.Fatal("an attributeSnapshot with encodedInput was accepted")
 	}
 }
 
