@@ -2,6 +2,8 @@
   "description": "Session forks: the point a fork copies, the Attributes it resets, its errors, and the CLI lines. Both cores and both CLI cores test against this file. Every point is the WaitFor of an AwaitUserMessage execution: the one waiting now for the current state (waiting_step_execution_id, absent means null), or the one that started the turn after the message.",
   "turn_start_step_type": "AwaitUserMessage",
   "reset_attributes": ["SessionTerminalLease", "SessionLastTerminalEnvironment"],
+  "removed_summary_attributes": ["AgentSessionTitle", "AgentSessionLastActivityAt", "AgentSessionTurnCount"],
+  "removed_summary_description": "A fork that removes the session summary deletes these Attributes too, in the same change that creates it, after reset_attributes. The source keeps them. The CLI cores remove it when payload encryption is on and sessions.summary is not on, so a fork never copies the source's plaintext title into the search index.",
   "id_reuse_policy": "DISALLOW",
   "fork_reason": "fork of agent session {source_session_id} after message {after_message}",
   "errors": {

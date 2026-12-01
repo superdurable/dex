@@ -58,6 +58,7 @@ claude: {}
 | `dex.auth.token_url`, `dex.auth.server_id` | none | `api_key` only. The token endpoint that exchanges the key in `DEX_API_KEY`, and the server ID the access tokens are scoped to. `DEX_TOKEN_URL` and `DEX_SERVER_ID` override them. |
 | `dex.auth.source`, `dex.auth.file` | none | `bearer` only. `source: env` takes the token from `DEX_CREDENTIAL`; `source: file` reads it from `file`, which `DEX_CREDENTIAL_FILE` overrides. |
 | `dex.tls.ca_file`, `dex.tls.server_name` | none | An `https` `dex.server` only. A PEM file of root CAs to trust as well, and the name the certificate must match. `DEX_TLS_CA_FILE` and `DEX_TLS_SERVER_NAME` override them. |
+| `dex.payload_encryption.key_file` | none | A payload key file. The Worker and the Client encrypt the session's values before Dex stores them. `DEX_CODEC_KEY_FILE` overrides it, or turns encryption on without it. See Payload encryption below. The Python CLI commands support it; the TypeScript ones do not yet. |
 | `connectors.mcp` | `auto` | The connectors MCP server. `auto` uses the one `dexcli dev` provides. Otherwise an `http` or `https` URL on `127.0.0.1`, `localhost`, or `[::1]`. See URLs below. |
 | `connectors.enabled` | every authorized connection | Which connections, and which of their operations, the agent may call. See below. |
 | `mcp_servers` | `{}` | Remote MCP servers whose tools the agent may call, by name, over Streamable HTTP. See Remote MCP servers below. |
@@ -157,6 +158,70 @@ downloads, and `dexcli dev` never get `DEX_API_KEY`, `DEX_CREDENTIAL`, or
 `DEX_CREDENTIAL_FILE`, whether or not `dex.auth` is set. The terminal UI gets the same `dex.tls` and `dex.auth` in its
 launch document and only the one variable its mode needs: see the
 [terminal UI contract](TERMINAL_UI_CONTRACT.md#environment).
+
+### Payload encryption
+
+```yaml
+dex:
+  payload_encryption:
+    key_file: ~/.dex/payload-keys.json
+```
+
+Create the key file with `dexcli codec-server keygen -o <file>`. Every Worker
+and Client of the sessions encrypts each value with AES-256-GCM before the Dex
+server stores it, as the Dex SDKs do with the same key file. Only the
+key file's path goes to the Worker host process, never a key. The setting
+applies to every session of the configuration file; session settings cannot
+change it. `DEX_CODEC_KEY_FILE`, when set and not empty after trimming,
+overrides `key_file` and turns encryption on without it, for any `dex.server`.
+Paths follow the rules of `dex.tls.ca_file`. The command reads and checks the
+file once at startup, before it starts or reuses a Dex server, and its
+Clients and Workers use the keys it read. A missing or invalid file stops it
+with exit code 2. When only `DEX_CODEC_KEY_FILE` turns encryption on, the
+command prints one line that names the variable, the key file, and the Dex
+server before it writes, so a variable exported for `dexcli` does not
+encrypt a remote session by surprise.
+
+Keep the key file and its directory owned by you and not writable by
+others, and give the file mode `0600`. Shell commands, browsers, and the
+connectors MCP server that the command starts do not get
+`DEX_CODEC_KEY_FILE`. After you replace or rotate the key file, restart
+every process that uses it: the command, `dexcli dev`, and every other
+Worker and Client of the sessions.
+
+- With `dex.server: auto`, a `dexcli dev` that the command starts gets
+  `-codec-key-file` with the same file, so Dex Web decrypts the sessions
+  through its local codec server. A running `dexcli dev` is reused only when
+  its `GET /api/codec-server` reports a codec server. If it reports none, the
+  command stops and tells you to stop that `dexcli dev` or restart it with
+  `-codec-key-file`. If the answer cannot be read, such as a timeout or
+  another HTTP status, the command stops with its own line and the same
+  advice. The command cannot check that the running codec server has the
+  same keys. Start it with the same key file.
+- A value that the key file cannot decrypt, such as a session written with
+  another key, stops the command with exit code 1. The line names the key
+  file, the failure category, and the key ID. An encrypted session opened,
+  listed, or forked without a key file stops the command with exit code 1
+  and a line that says to restore `dex.payload_encryption.key_file` or
+  `DEX_CODEC_KEY_FILE`; with a terminal, it stops before the terminal UI
+  opens.
+- Sessions written before encryption was on keep working. Their old values
+  stay in plaintext, and new values are encrypted. Nothing is migrated.
+- A fork copies the source's values as they were: plaintext values stay
+  plaintext and encrypted ones stay encrypted. What the new session writes
+  after the fork is encrypted. Unless `sessions.summary` is `on`, the fork
+  also leaves out the source's indexed session summary, so its plaintext
+  title is not copied into the search index; the source keeps its summary.
+- The session title of the indexed session summary is the plaintext start of
+  the first message. With encryption on, `sessions.summary: auto` leaves the
+  summary out, so `sessions` lists each session without its title, last
+  activity time, and turn count. `sessions.summary: on` keeps it, and `run`
+  and `fork` print one warning that titles are stored in plaintext. A session
+  that already had a title keeps it.
+- The terminal UI cannot read encrypted sessions yet. With encryption on, the
+  command says so and chats in plain text.
+- Identifiers, such as session IDs, Flow types, and Attribute names, stay in
+  plaintext, and so do the images in `media.store`.
 
 ### Connectors
 

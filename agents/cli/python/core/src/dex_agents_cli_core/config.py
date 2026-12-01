@@ -218,6 +218,24 @@ class DexTlsConfig:
 
 
 @dataclass(frozen=True)
+class DexPayloadEncryptionConfig:
+    """The ``dex.payload_encryption`` section, as the file writes it.
+
+    It turns on client-side payload encryption with a key file in the format
+    that ``dexcli codec-server keygen`` writes. ``DEX_CODEC_KEY_FILE``
+    overrides it, or turns encryption on without it; see
+    ``resolve_dex_connection_settings``.
+
+    Attributes:
+        key_file: The payload key file, as written.
+
+    .. versionadded:: 0.6.19
+    """
+
+    key_file: str
+
+
+@dataclass(frozen=True)
 class DexServerConfig:
     """The ``dex`` section.
 
@@ -229,11 +247,16 @@ class DexServerConfig:
         tls: How to verify an ``https`` Dex server.
 
             .. versionadded:: 0.6.2
+        payload_encryption: The payload key file section, or ``None`` when
+            the file has none.
+
+            .. versionadded:: 0.6.19
     """
 
     server: str = AUTO
     auth: DexAuthConfig = field(default_factory=DexAuthConfig)
     tls: DexTlsConfig = field(default_factory=DexTlsConfig)
+    payload_encryption: DexPayloadEncryptionConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -433,15 +456,18 @@ class EffectiveConfig:
             A JSON object with lists for sequences and ``null`` for omitted values.
         """
         enabled = self.connectors.enabled
+        dex: dict[str, Any] = {
+            "server": self.dex.server,
+            "auth": self.dex.auth.to_json(),
+            "tls": {"ca_file": self.dex.tls.ca_file, "server_name": self.dex.tls.server_name},
+        }
+        if self.dex.payload_encryption is not None:
+            dex["payload_encryption"] = {"key_file": self.dex.payload_encryption.key_file}
         return {
             "model": self.model,
             "system_prompt": self.system_prompt,
             "system_prompt_file": self.system_prompt_file,
-            "dex": {
-                "server": self.dex.server,
-                "auth": self.dex.auth.to_json(),
-                "tls": {"ca_file": self.dex.tls.ca_file, "server_name": self.dex.tls.server_name},
-            },
+            "dex": dex,
             "connectors": {
                 "mcp": self.connectors.mcp,
                 "enabled": None
@@ -549,6 +575,9 @@ def resolve_config(
 
     .. versionchanged:: 0.6.4
        Reads ``mcp_servers``.
+
+    .. versionchanged:: 0.6.19
+       Reads ``dex.payload_encryption``.
     """
     if config is None:
         config = {}
@@ -559,6 +588,7 @@ def resolve_config(
     server = dex.get("server", AUTO)
     auth = dex.get("auth", {"mode": "none"})
     tls = dex.get("tls", {})
+    payload_encryption = dex.get("payload_encryption")
     mcp = connectors.get("mcp", AUTO)
     _raise_invalid_url(server, "/dex/server")
     token_url = auth.get("token_url")
@@ -601,6 +631,9 @@ def resolve_config(
                 file=auth.get("file"),
             ),
             tls=DexTlsConfig(ca_file=tls.get("ca_file"), server_name=tls.get("server_name")),
+            payload_encryption=None
+            if payload_encryption is None
+            else DexPayloadEncryptionConfig(key_file=payload_encryption["key_file"]),
         ),
         connectors=ConnectorsConfig(mcp=mcp, enabled=entries),
         approval=ApprovalConfig(always=tuple(config.get("approval", {}).get("always", []))),
@@ -647,16 +680,24 @@ def _raise_unsafe_mcp_servers(servers: Mapping[str, RemoteMcpServerConfig]) -> N
             )
 
 
-def is_session_summary_indexed(config: EffectiveConfig) -> bool:
+def is_session_summary_indexed(
+    config: EffectiveConfig, *, is_payload_encrypted: bool = False
+) -> bool:
     """Return whether the command's sessions keep the indexed session summary.
 
     ``sessions.summary: auto`` keeps it only with ``dex.server: auto``, the
     ``dexcli dev`` of this machine that the command reuses or starts. A Dex
     server URL may be shared, so its search index and index keys stay
-    untouched unless ``sessions.summary`` is ``on``.
+    untouched unless ``sessions.summary`` is ``on``. With payload encryption,
+    ``auto`` leaves it out too: the indexed title is the plaintext start of
+    the first message. Only ``on`` keeps it then.
 
     Args:
         config: The file's effective configuration.
+        is_payload_encrypted: Whether the command encrypts payloads, from
+            ``dex.payload_encryption`` or ``DEX_CODEC_KEY_FILE``.
+
+            .. versionadded:: 0.6.19
 
     Returns:
         ``True`` to build the session Flow with
@@ -665,7 +706,9 @@ def is_session_summary_indexed(config: EffectiveConfig) -> bool:
     .. versionadded:: 0.6.0
     """
     summary = config.sessions.summary
-    return summary == "on" or (summary == AUTO and config.dex.server == AUTO)
+    if summary == "on":
+        return True
+    return summary == AUTO and config.dex.server == AUTO and not is_payload_encrypted
 
 
 def resolve_turn_config(

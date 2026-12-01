@@ -374,13 +374,19 @@ runs the launcher's rules over every case file in
    `~/.dex/agents/dexcli-dev.log`. It reads the ready output (`Dex Server:`,
    `Dex Web:`, `Connectors MCP:`), records the process and ports in
    `~/.dex/agents/dexcli-dev.json`. The command owns it from its spawn on and
-   stops it when it exits; see below.
+   stops it when it exits; see below. With a payload key file, it adds
+   `-codec-key-file=<absolute path>`.
 2. Dex Web answers `/readyz` with its readiness JSON (`status: "ready"` with
    `definitionRevision`, `source`, and `definitionCount`), and within five
    seconds the Dex port answers as FlowService, reporting an unknown Flow as not
    found: the command reuses it. It checks this even for the `dexcli dev` it
    started itself. While Dex Web reports that Dex is starting, it waits up to
-   a minute.
+   a minute. With a payload key file, it also needs `GET /api/codec-server`
+   to answer `configured: true`; otherwise it stops with exit code 1. A 404,
+   which a `dexcli` before 1.47.18 answers, or `configured: false` means no
+   codec server. A failed request, another HTTP status, or an answer that is
+   not that JSON stops it with a line that says the codec server could not
+   be checked.
 3. Anything else answers: the command stops with exit code 1 instead of
    trusting it, because that service would stand in for Dex and the connectors
    MCP server.

@@ -118,15 +118,18 @@ def resolve_config(
     local_tools = config.get("local_tools", {})
     shell = local_tools.get("shell", {})
     sessions = config.get("sessions", {})
+    effective_dex: dict[str, Any] = {
+        "server": server,
+        "auth": effective_auth(auth),
+        "tls": {"ca_file": tls.get("ca_file"), "server_name": tls.get("server_name")},
+    }
+    if "payload_encryption" in dex:
+        effective_dex["payload_encryption"] = {"key_file": dex["payload_encryption"]["key_file"]}
     return {
         "model": model,
         "system_prompt": config.get("system_prompt"),
         "system_prompt_file": config.get("system_prompt_file"),
-        "dex": {
-            "server": server,
-            "auth": effective_auth(auth),
-            "tls": {"ca_file": tls.get("ca_file"), "server_name": tls.get("server_name")},
-        },
+        "dex": effective_dex,
         "connectors": {
             "mcp": connectors.get("mcp", DEFAULT_CONNECTORS_MCP),
             "enabled": entries,
@@ -513,7 +516,21 @@ def resolve_dex_connection(
         resolved_auth = {"mode": mode, "source": "file", "file": token_file}
     else:
         resolved_auth = {"mode": "none"}
-    return {"tls": tls, "auth": resolved_auth}
+    settings: dict[str, Any] = {"tls": tls, "auth": resolved_auth}
+    payload_encryption = dex.get("payload_encryption")
+    key_file = from_variable("DEX_CODEC_KEY_FILE") or from_file(
+        None if payload_encryption is None else payload_encryption["key_file"]
+    )
+    if key_file is not None:
+        settings["payload_encryption"] = {"key_file": key_file}
+    return settings
+
+
+def is_session_summary_indexed(summary: str, server: str, is_encrypted: bool) -> bool:
+    """Return whether a session keeps the indexed session summary; on wins over encryption."""
+    if summary == "on":
+        return True
+    return summary == DEFAULT_SESSION_SUMMARY and server == DEFAULT_DEX_SERVER and not is_encrypted
 
 
 def is_valid_url(url: str) -> bool:

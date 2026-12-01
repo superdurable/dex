@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ from cli_config_reference import (
     DexConnectionError,
     McpServerSettingsError,
     canonical_operation_name,
+    is_session_summary_indexed,
     is_shell_command_allowed,
     json_pointer,
     parse_config_yaml,
@@ -222,6 +224,58 @@ def test_dex_connection_errors_hold_no_secret() -> None:
             secret = case["environment"].get(name, "").strip()
             if "error" in case and secret:
                 assert secret not in case["error"]["message"], case["name"]
+
+
+@pytest.mark.parametrize("case", FIXTURE["payload_encryption"]["cases"], ids=case_id)
+def test_payload_encryption_case(case: dict[str, Any]) -> None:
+    context = FIXTURE["payload_encryption"]["context"]
+    assert list(CONFIG_VALIDATOR.iter_errors(case["config"])) == []
+    effective = resolve_config(
+        case["config"], context["harness_section"], context["harness_default_model"]
+    )
+    settings = resolve_dex_connection(effective, case["environment"], context)
+    expected = None if case["key_file"] is None else {"key_file": case["key_file"]}
+    assert settings.get("payload_encryption") == expected
+
+
+@pytest.mark.parametrize("case", FIXTURE["payload_encryption"]["summary_cases"], ids=case_id)
+def test_payload_encryption_summary_case(case: dict[str, Any]) -> None:
+    config = {"dex": {"server": case["server"]}, "sessions": {"summary": case["summary"]}}
+    assert list(CONFIG_VALIDATOR.iter_errors(config)) == []
+    indexed = is_session_summary_indexed(case["summary"], case["server"], case["is_encrypted"])
+    assert indexed is case["is_indexed"]
+    assert case["warns"] is (case["is_encrypted"] and case["summary"] == "on")
+
+
+@pytest.mark.parametrize(
+    "case", FIXTURE["payload_encryption"]["shell_path_cases"], ids=lambda case: case["path"]
+)
+def test_payload_encryption_shell_path_case(case: dict[str, str]) -> None:
+    assert shlex.quote(case["path"]) == case["shell_path"]
+
+
+@pytest.mark.parametrize("case", FIXTURE["payload_encryption"]["variable_only_cases"], ids=case_id)
+def test_payload_encryption_variable_only_case(case: dict[str, Any]) -> None:
+    context = FIXTURE["payload_encryption"]["context"]
+    effective = resolve_config(
+        case["config"], context["harness_section"], context["harness_default_model"]
+    )
+    settings = resolve_dex_connection(effective, case["environment"], context)
+    key_file = settings.get("payload_encryption", {}).get("key_file")
+    notice = None
+    if key_file is not None and "payload_encryption" not in effective["dex"]:
+        server = effective["dex"]["server"]
+        target = "the dexcli dev on this machine" if server == "auto" else server
+        notice = FIXTURE["payload_encryption"]["messages"]["variable_only_notice"].format(
+            target=target, path=key_file
+        )
+    assert notice == case["notice"]
+
+
+def test_payload_encryption_settings_leave_the_dex_connection_settings_alone() -> None:
+    for case in FIXTURE["dex_connection"]["cases"]:
+        assert "payload_encryption" not in case.get("settings", {}), case["name"]
+        assert "DEX_CODEC_KEY_FILE" not in case["environment"], case["name"]
 
 
 @pytest.mark.parametrize("case", FIXTURE["mcp_servers"]["cases"], ids=case_id)

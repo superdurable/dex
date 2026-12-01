@@ -32,6 +32,9 @@ from dex import (
 
 from dex_agents.events import AgentEventType
 from dex_agents.persistence import (
+    AGENT_SESSION_LAST_ACTIVITY_AT,
+    AGENT_SESSION_TITLE,
+    AGENT_SESSION_TURN_COUNT,
     AGENT_STATE,
     DEFAULT_AGENT_EVENTS_CAPACITY_BYTES,
     SESSION_LAST_TERMINAL_ENVIRONMENT,
@@ -39,6 +42,12 @@ from dex_agents.persistence import (
 )
 from dex_agents.session_flow import AgentSessionFlow
 from dex_agents.values import AgentEvent, AgentSessionStatus, AgentState
+
+_SESSION_SUMMARY_ATTRIBUTES = (
+    AGENT_SESSION_TITLE,
+    AGENT_SESSION_LAST_ACTIVITY_AT,
+    AGENT_SESSION_TURN_COUNT,
+)
 
 #: The Step type whose WaitFor starts each wait for the next user message.
 #:
@@ -180,6 +189,7 @@ async def fork_agent_session(
     after_message: int | None = None,
     task_queue: str = "",
     request_id: str | None = None,
+    is_session_summary_removed: bool = False,
 ) -> AgentSessionFork:
     """Create a new session from another session's conversation, between two turns.
 
@@ -231,6 +241,15 @@ async def fork_agent_session(
         task_queue: The new session's task queue. ``""``, the default, keeps the
             source's task queue. Workers pull a named task queue in pull mode.
         request_id: The clone fork request ID, or ``None`` to generate one.
+        is_session_summary_removed: Whether the same change also deletes the
+            new session's indexed session summary: ``AgentSessionTitle``,
+            ``AgentSessionLastActivityAt``, and ``AgentSessionTurnCount``.
+            Defaults to ``False``, which copies them. Pass ``True`` when the
+            new session must not keep the source's searchable plaintext
+            title, such as with payload encryption. The source keeps its
+            summary.
+
+            .. versionadded:: 0.6.19
 
     Returns:
         The new session and the copied point.
@@ -274,7 +293,14 @@ async def fork_agent_session(
         turn_starts,
     )
     result = await _clone_fork(
-        client, flow, source_session_id, session_id, point, task_queue, request_id
+        client,
+        flow,
+        source_session_id,
+        session_id,
+        point,
+        task_queue,
+        request_id,
+        is_session_summary_removed,
     )
     return AgentSessionFork(
         session_id=session_id,
@@ -442,6 +468,7 @@ async def _clone_fork(
     point: AgentSessionForkPoint,
     task_queue: str,
     request_id: str | None,
+    is_session_summary_removed: bool,
 ) -> Any:
     reason = f"fork of agent session {source_session_id} after message {point.after_message}"
     # A null write deletes each Attribute in the change that creates the fork.
@@ -458,6 +485,9 @@ async def _clone_fork(
         .with_attribute(SESSION_TERMINAL_LEASE, cast(Any, None))
         .with_attribute(SESSION_LAST_TERMINAL_ENVIRONMENT, cast(Any, None))
     )
+    if is_session_summary_removed:
+        for summary_attribute in _SESSION_SUMMARY_ATTRIBUTES:
+            options = options.with_attribute(summary_attribute, cast(Any, None))
     try:
         return await client.clone_fork_flow(flow, source_session_id, session_id, options)
     except DexServiceError as error:

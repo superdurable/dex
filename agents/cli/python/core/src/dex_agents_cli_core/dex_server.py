@@ -15,6 +15,7 @@ import contextlib
 import json
 import os
 import secrets
+import shlex
 import signal
 import subprocess
 import sys
@@ -244,6 +245,7 @@ async def resolve_dex_server(
     *,
     report: Callable[[str], None],
     started_process: StartedDexcliDevProcess | None = None,
+    payload_key_file: str | None = None,
 ) -> DexServerEndpoint:
     """Find the Dex server of a ``dex.server`` value, starting ``dexcli dev`` when needed.
 
@@ -257,18 +259,30 @@ async def resolve_dex_server(
     owns the started ``dexcli dev`` from its spawn on, so the command stops it
     when it exits; without it, the ``dexcli dev`` keeps running.
 
+    With ``payload_key_file``, a started ``dexcli dev`` gets
+    ``-codec-key-file``, so Dex Web decrypts the sessions through its codec
+    server. A running ``dexcli dev`` is reused only when its Dex Web reports
+    a codec server at ``GET /api/codec-server``; whether that codec server
+    has the same keys is not checked.
+
     Args:
         server: ``auto`` or a Dex server URL.
         environment: The machine settings.
         report: Prints one progress line for the user.
         started_process: Takes ownership of a ``dexcli dev`` this call starts.
+        payload_key_file: The absolute path of the payload key file, or
+            ``None`` without payload encryption.
+
+            .. versionadded:: 0.6.19
 
     Returns:
         The endpoint.
 
     Raises:
-        DexServerError: If another service holds the ports, or ``dexcli dev``
-            cannot be found, downloaded, or started.
+        DexServerError: If another service holds the ports, ``dexcli dev``
+            cannot be found, downloaded, or started, or, with
+            ``payload_key_file``, the running ``dexcli dev`` has no codec
+            server or its answer cannot be checked.
     """
     if server != AUTO:
         parts = urlsplit(server)
@@ -278,7 +292,7 @@ async def resolve_dex_server(
     address = f"127.0.0.1:{environment.dev_dex_port}"
     readiness = await _read_readiness(web_url)
     if readiness is _Readiness.ABSENT:
-        return await _start_dev_server(environment, report, started_process)
+        return await _start_dev_server(environment, report, started_process, payload_key_file)
     if readiness is _Readiness.STARTING:
         report(f"Waiting for the dexcli dev at {web_url} to become ready.")
         readiness = await _wait_for_readiness(web_url)
@@ -290,6 +304,8 @@ async def resolve_dex_server(
             "service, or choose other ports with DEX_AGENTS_DEX_PORT and DEX_AGENTS_WEB_PORT, "
             "or set dex.server to a Dex server URL."
         )
+    if payload_key_file is not None:
+        _require_codec_server(await _read_codec_server(web_url), web_url, payload_key_file)
     report(f"Using the running dexcli dev at {address} (Dex Web {web_url}).")
     mcp_url = started.connectors_mcp_url if started is not None else None
     return DexServerEndpoint(
@@ -318,6 +334,7 @@ async def _start_dev_server(
     environment: CommandEnvironment,
     report: Callable[[str], None],
     started_process: StartedDexcliDevProcess | None,
+    payload_key_file: str | None,
 ) -> DexServerEndpoint:
     try:
         dexcli = locate_dexcli(environment)
@@ -333,6 +350,8 @@ async def _start_dev_server(
         f"-dex-port={environment.dev_dex_port}",
         f"-web-port={environment.dev_web_port}",
     ]
+    if payload_key_file is not None:
+        arguments.append(f"-codec-key-file={payload_key_file}")
     environment.agents_directory.mkdir(parents=True, exist_ok=True)
     log_path = environment.agents_directory / "dexcli-dev.log"
     report(f"Starting dexcli dev in the background (log: {log_path}).")
@@ -450,6 +469,57 @@ def _is_dex_web_readiness(body: object) -> bool:
         and isinstance(body.get("source"), str)
         and isinstance(count, int)
         and not isinstance(count, bool)
+    )
+
+
+@dataclass(frozen=True)
+class _CodecServerAnswer:
+    """What ``GET /api/codec-server`` said: configured, not configured, or why it is unknown."""
+
+    is_configured: bool
+    unverified_reason: str | None = None
+
+
+async def _read_codec_server(web_url: str) -> _CodecServerAnswer:
+    """Ask Dex Web whether it names a codec server; a dexcli before 1.47.18 answers 404."""
+    try:
+        async with httpx2.AsyncClient(timeout=_PROBE_TIMEOUT_SECONDS) as http:
+            response = await http.get(f"{web_url}/api/codec-server")
+    except httpx2.HTTPError:
+        return _CodecServerAnswer(False, "the request failed")
+    if response.status_code == 404:
+        return _CodecServerAnswer(False)
+    if response.status_code != 200:
+        return _CodecServerAnswer(False, f"HTTP status {response.status_code}")
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    # The body holds the codec server's token, so only these two fields are read.
+    configured = body.get("configured") if isinstance(body, dict) else None
+    endpoint = body.get("endpoint") if isinstance(body, dict) else None
+    if configured is True and isinstance(endpoint, str) and endpoint:
+        return _CodecServerAnswer(True)
+    if configured is False:
+        return _CodecServerAnswer(False)
+    return _CodecServerAnswer(False, "the answer is not codec server JSON")
+
+
+def _require_codec_server(answer: _CodecServerAnswer, web_url: str, payload_key_file: str) -> None:
+    """Refuse a running dexcli dev unless it reported a codec server."""
+    if answer.is_configured:
+        return
+    restart = f"dexcli dev -codec-key-file {shlex.quote(payload_key_file)}"
+    if answer.unverified_reason is None:
+        raise DexServerError(
+            f"the running dexcli dev at {web_url} has no codec server, so Dex Web cannot "
+            "decrypt the encrypted sessions. Stop that dexcli dev and run this command again, "
+            f"or restart it with: {restart}"
+        )
+    raise DexServerError(
+        f"cannot check whether the running dexcli dev at {web_url} has a codec server "
+        f"({answer.unverified_reason}). Try again, or stop that dexcli dev and run this "
+        f"command again, or restart it with: {restart}"
     )
 
 

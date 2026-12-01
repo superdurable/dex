@@ -1,5 +1,5 @@
 {
-  "description": "Dex Agents CLI configuration behavior every CLI core must match: YAML parsing, schema validation, file defaults, the Dex server's authentication and TLS settings, the media store, remote MCP servers and their header variables, session override narrowing, operation names, and the shell allow list. Hand-written; see README.md and agents/cli/README.md.",
+  "description": "Dex Agents CLI configuration behavior every CLI core must match: YAML parsing, schema validation, file defaults, the Dex server's authentication and TLS settings, the payload key file, the media store, remote MCP servers and their header variables, session override narrowing, operation names, and the shell allow list. Hand-written; see README.md and agents/cli/README.md.",
   "schemas": {
     "config": "agents/cli/config.schema.json",
     "session_settings": "agents/cli/session-settings.schema.json"
@@ -3805,6 +3805,59 @@
         "code": "schema",
         "path": "/dex/tls/ca_file",
         "keyword": "pattern"
+      }
+    },
+    {
+      "name": "payload-encryption-needs-key-file",
+      "description": "dex.payload_encryption has one required field, key_file.",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "dex": {
+          "payload_encryption": {}
+        }
+      },
+      "error": {
+        "code": "schema",
+        "path": "/dex/payload_encryption",
+        "keyword": "required"
+      }
+    },
+    {
+      "name": "payload-encryption-key-file-empty",
+      "description": "key_file is non-empty text.",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "dex": {
+          "payload_encryption": {
+            "key_file": ""
+          }
+        }
+      },
+      "error": {
+        "code": "schema",
+        "path": "/dex/payload_encryption/key_file",
+        "keyword": "pattern"
+      }
+    },
+    {
+      "name": "payload-encryption-unknown-field",
+      "description": "Other keys are errors; the key itself never goes in the file, and there is no codec endpoint.",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "dex": {
+          "payload_encryption": {
+            "key_file": "payload-keys.json",
+            "codec_endpoint": "http://127.0.0.1:8805"
+          }
+        }
+      },
+      "error": {
+        "code": "schema",
+        "path": "/dex/payload_encryption",
+        "keyword": "additionalProperties"
       }
     },
     {
@@ -7855,6 +7908,253 @@
             "trust_tool_annotations": false
           }
         ]
+      }
+    ]
+  },
+  "payload_encryption": {
+    "description": "How a CLI core finds the payload key file that every Client and Worker of its sessions encrypts payloads with, and how encryption changes the session summary. dex.payload_encryption.key_file names the file; DEX_CODEC_KEY_FILE, trimmed and not empty, overrides it and turns encryption on without that section, for any dex.server, auto included. A path from the configuration file expands a leading ~ to home and is otherwise relative to the configuration file's directory; a path from the variable expands ~ the same way and is otherwise relative to working_directory. Paths are normalized lexically, without reading the file system. key_file is the absolute path, or null without encryption. The connection settings add {\"payload_encryption\": {\"key_file\": <path>}} only with encryption, so the dex_connection settings stay as they are; only the path goes to another process, never a key. The core reads and checks the file before it starts or reuses a Dex server; messages fix the error sentences, where {reason} is the operating system's or the SDK's reason and holds no key bytes. With dex.server auto, a started dexcli dev gets -codec-key-file <path>. A running dexcli dev is reused only when GET /api/codec-server answers 200 with configured true and a non-empty endpoint. An answer of 404, or 200 with configured false, is refused with dexcli_dev_without_codec. Anything else is refused with dexcli_dev_codec_unverified, whose {reason} is \"the request failed\" for no HTTP answer, \"HTTP status <code>\" for another status, or \"the answer is not codec server JSON\". {shell_path} is the path quoted for a POSIX shell, as Python's shlex.quote does: unchanged when it is not empty and has only letters, digits, and @%+=:,./_-, otherwise in single quotes with each ' written as '\"'\"'. The core cannot check that the codec server has the same keys. A value that the key file cannot decrypt fails the command with undecryptable_value, whose \", key ID {key_id}\" is left out when the envelope names no key ID. An encrypted value read without a key file fails the command with missing_key_file. With the terminal UI wanted and no key file, the command reads the resumed session's state first and fails with missing_key_file before it opens the terminal UI. While dexcli agents-tui cannot read encrypted sessions, the command prints terminal_ui_off and chats in plain text. When only DEX_CODEC_KEY_FILE turns encryption on, without dex.payload_encryption, run and fork print variable_only_notice before they write, where {target} is \"the dexcli dev on this machine\" for dex.server auto and the dex.server URL otherwise. summary_cases fix whether a session keeps the indexed session summary and whether run and fork print summary_warning; each notice prints at most once per command, also when fork then opens the new session. A fork removes the indexed session summary of the new session (session_fork.json removed_summary_attributes) when the key file is set and sessions.summary is not on.",
+    "context": {
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config_path": "/home/dev/.dex/agents/claude.yaml",
+      "home": "/home/dev",
+      "working_directory": "/work"
+    },
+    "messages": {
+      "unreadable_key_file": "cannot read the payload key file {path} that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names: {reason}",
+      "invalid_key_file": "the payload key file {path} that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names is not a valid key file: {reason}",
+      "dexcli_dev_without_codec": "the running dexcli dev at {web_url} has no codec server, so Dex Web cannot decrypt the encrypted sessions. Stop that dexcli dev and run this command again, or restart it with: dexcli dev -codec-key-file {shell_path}",
+      "dexcli_dev_codec_unverified": "cannot check whether the running dexcli dev at {web_url} has a codec server ({reason}). Try again, or stop that dexcli dev and run this command again, or restart it with: dexcli dev -codec-key-file {shell_path}",
+      "undecryptable_value": "the payload key file {path} cannot decrypt or encrypt a session value ({category}, key ID {key_id}). Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it.",
+      "missing_key_file": "the session holds encrypted values, but payload encryption is off. Set dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted the session.",
+      "variable_only_notice": "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to {target} with {path}.",
+      "summary_warning": "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in plaintext although payload encryption is on.",
+      "terminal_ui_off": "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on."
+    },
+    "error_setting": "dex.payload_encryption.key_file",
+    "cases": [
+      {
+        "name": "off-without-section-or-variable",
+        "description": "Without the section and the variable, payloads stay plaintext.",
+        "config": {},
+        "environment": {},
+        "key_file": null
+      },
+      {
+        "name": "file-relative-to-config",
+        "description": "A relative key_file is relative to the configuration file's directory, also with dex.server auto.",
+        "config": {
+          "dex": {
+            "payload_encryption": {
+              "key_file": "payload-keys.json"
+            }
+          }
+        },
+        "environment": {},
+        "key_file": "/home/dev/.dex/agents/payload-keys.json"
+      },
+      {
+        "name": "file-parent-directory",
+        "description": "Paths are normalized lexically.",
+        "config": {
+          "dex": {
+            "payload_encryption": {
+              "key_file": "../keys/./payload-keys.json"
+            }
+          }
+        },
+        "environment": {},
+        "key_file": "/home/dev/.dex/keys/payload-keys.json"
+      },
+      {
+        "name": "file-home",
+        "description": "A leading ~ is the home directory.",
+        "config": {
+          "dex": {
+            "payload_encryption": {
+              "key_file": "~/keys/payload-keys.json"
+            }
+          }
+        },
+        "environment": {},
+        "key_file": "/home/dev/keys/payload-keys.json"
+      },
+      {
+        "name": "file-absolute-with-https-server",
+        "description": "Encryption works with any dex.server.",
+        "config": {
+          "dex": {
+            "server": "https://dex.example.com",
+            "payload_encryption": {
+              "key_file": "/etc/dex/payload-keys.json"
+            }
+          }
+        },
+        "environment": {},
+        "key_file": "/etc/dex/payload-keys.json"
+      },
+      {
+        "name": "variable-turns-encryption-on",
+        "description": "DEX_CODEC_KEY_FILE alone turns encryption on, as it does for dexcli flow commands.",
+        "config": {},
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"
+        },
+        "key_file": "/run/dex/payload-keys.json"
+      },
+      {
+        "name": "variable-with-http-server",
+        "description": "Unlike the TLS variables, DEX_CODEC_KEY_FILE is read for an http dex.server too.",
+        "config": {
+          "dex": {
+            "server": "http://dex.internal:8801"
+          }
+        },
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"
+        },
+        "key_file": "/run/dex/payload-keys.json"
+      },
+      {
+        "name": "variable-relative-to-working-directory",
+        "description": "A relative variable path is relative to the working directory.",
+        "config": {},
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "keys/payload-keys.json"
+        },
+        "key_file": "/work/keys/payload-keys.json"
+      },
+      {
+        "name": "variable-home",
+        "description": "A leading ~ in the variable is the home directory.",
+        "config": {},
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "~/payload-keys.json"
+        },
+        "key_file": "/home/dev/payload-keys.json"
+      },
+      {
+        "name": "variable-overrides-file",
+        "description": "The variable wins over key_file.",
+        "config": {
+          "dex": {
+            "payload_encryption": {
+              "key_file": "payload-keys.json"
+            }
+          }
+        },
+        "environment": {
+          "DEX_CODEC_KEY_FILE": " /run/dex/payload-keys.json "
+        },
+        "key_file": "/run/dex/payload-keys.json"
+      },
+      {
+        "name": "blank-variable-keeps-file",
+        "description": "A variable that is empty after trimming is not set.",
+        "config": {
+          "dex": {
+            "payload_encryption": {
+              "key_file": "payload-keys.json"
+            }
+          }
+        },
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "   "
+        },
+        "key_file": "/home/dev/.dex/agents/payload-keys.json"
+      },
+      {
+        "name": "blank-variable-without-file",
+        "description": "A blank variable alone leaves encryption off.",
+        "config": {},
+        "environment": {
+          "DEX_CODEC_KEY_FILE": ""
+        },
+        "key_file": null
+      }
+    ],
+    "shell_path_cases": [
+      {"path": "/home/dev/.dex/payload-keys.json", "shell_path": "/home/dev/.dex/payload-keys.json"},
+      {"path": "/home/dev/my keys/payload-keys.json", "shell_path": "'/home/dev/my keys/payload-keys.json'"},
+      {"path": "/home/dev/it's/payload-keys.json", "shell_path": "'/home/dev/it'\"'\"'s/payload-keys.json'"},
+      {"path": "/home/dev/$HOME/keys.json", "shell_path": "'/home/dev/$HOME/keys.json'"}
+    ],
+    "variable_only_cases": [
+      {
+        "name": "variable-only-with-auto",
+        "config": {},
+        "environment": {"DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"},
+        "notice": "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to the dexcli dev on this machine with /run/dex/payload-keys.json."
+      },
+      {
+        "name": "variable-only-with-a-server-url",
+        "config": {"dex": {"server": "https://dex.example.com"}},
+        "environment": {"DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"},
+        "notice": "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to https://dex.example.com with /run/dex/payload-keys.json."
+      },
+      {
+        "name": "variable-over-the-file-section-prints-nothing",
+        "config": {"dex": {"payload_encryption": {"key_file": "payload-keys.json"}}},
+        "environment": {"DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"},
+        "notice": null
+      },
+      {
+        "name": "no-encryption-prints-nothing",
+        "config": {},
+        "environment": {},
+        "notice": null
+      }
+    ],
+    "summary_cases": [
+      {
+        "name": "auto-on-auto-server-without-encryption",
+        "summary": "auto",
+        "server": "auto",
+        "is_encrypted": false,
+        "is_indexed": true,
+        "warns": false
+      },
+      {
+        "name": "auto-off-with-encryption",
+        "description": "The indexed title is the plaintext start of the first message, so auto leaves it out.",
+        "summary": "auto",
+        "server": "auto",
+        "is_encrypted": true,
+        "is_indexed": false,
+        "warns": false
+      },
+      {
+        "name": "auto-off-for-a-server-url",
+        "summary": "auto",
+        "server": "https://dex.example.com",
+        "is_encrypted": true,
+        "is_indexed": false,
+        "warns": false
+      },
+      {
+        "name": "on-keeps-it-and-warns",
+        "description": "An explicit on keeps the plaintext title and prints summary_warning.",
+        "summary": "on",
+        "server": "auto",
+        "is_encrypted": true,
+        "is_indexed": true,
+        "warns": true
+      },
+      {
+        "name": "on-without-encryption-does-not-warn",
+        "summary": "on",
+        "server": "https://dex.example.com",
+        "is_encrypted": false,
+        "is_indexed": true,
+        "warns": false
+      },
+      {
+        "name": "off-with-encryption",
+        "summary": "off",
+        "server": "auto",
+        "is_encrypted": true,
+        "is_indexed": false,
+        "warns": false
       }
     ]
   }
