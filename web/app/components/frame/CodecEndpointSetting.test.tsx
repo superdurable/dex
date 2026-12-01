@@ -601,4 +601,18 @@ describe('CodecEndpointSetting cookies and help', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete saved bearer token' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('likely needs a bearer token'));
   });
+
+  it('names local network access when a hosted page cannot reach a loopback codec endpoint', async () => {
+    vi.stubGlobal('origin', 'https://dex.example.com');
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith('/api/codec-server')) return jsonResponse(200, localCodecServer);
+      throw new TypeError('Failed to fetch');
+    });
+    await renderSetting();
+    const message = await screen.findByRole('status');
+    expect(message.textContent).toContain('The codec endpoint could not be reached.');
+    expect(message.textContent).toContain(
+      'Your browser may block it until you allow local network access for this site.',
+    );
+  });
 });

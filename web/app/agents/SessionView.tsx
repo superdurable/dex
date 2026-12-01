@@ -47,7 +47,7 @@ import { SessionSettingsPanel } from './SessionSettingsPanel';
 import { ToolCallCard } from './ToolCallCard';
 import { useAgentSession, type LoadedAgentSession } from './useAgentSession';
 import type { PayloadDecodeStore } from '@/lib/payloadCodec';
-import { usePayloadCodec } from '../payloadCodecContext';
+import { useCodecEndpointNeedsLocalNetworkAccess, usePayloadCodec } from '../payloadCodecContext';
 import { useSessionStreamScroll } from './useSessionStreamScroll';
 import { WorkingAsChoiceProvider, type WorkingAsChoice } from './WorkingAsChoice';
 import './session.css';
@@ -466,6 +466,7 @@ function StreamItem({
   onForkAfter?: (eventId: string) => void;
   activeTurnId?: string | null;
 }) {
+  const needsLocalNetworkAccess = useCodecEndpointNeedsLocalNetworkAccess();
   if (item.kind === 'missing') {
     const Icon = item.locked ? Lock : CircleAlert;
     return (
@@ -473,7 +474,7 @@ function StreamItem({
         className="ses-gap"
         data-locked={item.locked ? 'true' : undefined}
         role="note"
-        title={item.locked ? lockedSessionValueReason(item.locked) : undefined}
+        title={item.locked ? lockedSessionValueReason(item.locked, needsLocalNetworkAccess) : undefined}
       >
         <Icon aria-hidden="true" size={14} />
         <span>{item.label}</span>

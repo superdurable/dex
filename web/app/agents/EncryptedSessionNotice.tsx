@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { Lock } from 'lucide-react';
+import { useCodecEndpointNeedsLocalNetworkAccess } from '../payloadCodecContext';
 import { SESSION_COPY } from './copy';
 import type { EncryptedSessionValue } from './sessionModel';
 import { lockedSessionValueLabel, lockedSessionValueReason } from './sessionPayloads';
@@ -23,10 +24,11 @@ export function EncryptedSessionNotice({
   values: readonly EncryptedSessionValue[];
   isWritingPlaintext?: boolean;
 }) {
+  const needsLocalNetworkAccess = useCodecEndpointNeedsLocalNetworkAccess();
   if (values.length === 0) return null;
   const reasons = new Map<string, string[]>();
   for (const value of values) {
-    const reason = `${lockedSessionValueLabel(value)}. ${lockedSessionValueReason(value)}`;
+    const reason = `${lockedSessionValueLabel(value)}. ${lockedSessionValueReason(value, needsLocalNetworkAccess)}`;
     reasons.set(reason, [...(reasons.get(reason) ?? []), value.name]);
   }
   return (

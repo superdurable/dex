@@ -10,6 +10,7 @@ import { webURL } from './basePath';
 import { DexAPIError } from './http';
 import {
   canonicalBase64Bytes,
+  CODEC_LOCAL_NETWORK_ACCESS_HINT,
   collectPayloadEnvelopes,
   MAX_ENCODED_TEXT_BYTES,
   containsEncryptedPayload,
@@ -195,6 +196,40 @@ function isLoopbackHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
 }
 
+function hostnameOfURL(text: string): string | null {
+  try {
+    return new URL(text).hostname;
+  } catch {
+    return null;
+  }
+}
+
+// Wider than isLoopbackHost, which keeps the stricter rule for plain http endpoints.
+function isLoopbackHostForLocalNetworkAccess(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  if (isLoopbackHost(host) || host.endsWith('.localhost')) return true;
+  // The URL parser writes [::ffff:127.0.0.1] as [::ffff:7f00:1].
+  return /^\[::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(?:\.\d{1,3}){3})\]$/.test(host);
+}
+
+function pageOriginOfThisTab(): string {
+  // globalThis.origin is "null" for opaque or sandboxed pages, and missing outside a browser.
+  return (globalThis as { origin?: string }).origin ?? '';
+}
+
+/**
+ * Whether a page on a non-loopback origin calls a loopback codec endpoint.
+ *
+ * Browsers such as Chrome block that call until the viewer allows local network access for the site.
+ */
+export function codecEndpointNeedsLocalNetworkAccess(endpoint: string, pageOrigin = pageOriginOfThisTab()): boolean {
+  const endpointHost = hostnameOfURL(endpoint);
+  // An unknown or opaque page origin, such as "null", gets no hint.
+  const pageHost = hostnameOfURL(pageOrigin);
+  return endpointHost !== null && pageHost !== null
+    && isLoopbackHostForLocalNetworkAccess(endpointHost) && !isLoopbackHostForLocalNetworkAccess(pageHost);
+}
+
 /**
  * Returns the codec endpoint URL without a trailing slash, or an error message.
  *
@@ -281,7 +316,7 @@ export class PayloadCodecError extends Error {
     category: EncryptedPayloadProblem,
     status: number,
     index?: number,
-    codec?: Pick<CodecEndpoint, 'source' | 'bearerToken' | 'includeCredentials'> | null,
+    codec?: Pick<CodecEndpoint, 'endpoint' | 'source' | 'bearerToken' | 'includeCredentials'> | null,
   ) {
     super(payloadCodecErrorMessage(category, codec));
     this.name = 'PayloadCodecError';
@@ -303,14 +338,20 @@ const protocolCategories = new Set<EncryptedPayloadProblem>([
  */
 export function payloadCodecErrorMessage(
   category: EncryptedPayloadProblem,
-  codec?: Pick<CodecEndpoint, 'source' | 'bearerToken' | 'includeCredentials'> | null,
+  codec?: Pick<CodecEndpoint, 'endpoint' | 'source' | 'bearerToken' | 'includeCredentials'> | null,
+  pageOrigin = pageOriginOfThisTab(),
 ): string {
   switch (category) {
-    case 'unavailable':
+    case 'unavailable': {
+      const sentences = ['The codec endpoint could not be reached.'];
       if (codec?.source === 'custom' && codec.includeCredentials) {
-        return 'The codec endpoint could not be reached. If it does not allow cookies, clear Send cookies.';
+        sentences.push('If it does not allow cookies, clear Send cookies.');
       }
-      return 'The codec endpoint could not be reached.';
+      if (codec && codecEndpointNeedsLocalNetworkAccess(codec.endpoint, pageOrigin)) {
+        sentences.push(CODEC_LOCAL_NETWORK_ACCESS_HINT);
+      }
+      return sentences.join(' ');
+    }
     case 'unauthenticated':
       if (codec?.source === 'custom' && codec.bearerToken) {
         return 'The codec endpoint refused the request (unauthenticated). The bearer token is likely wrong; enter it again.';

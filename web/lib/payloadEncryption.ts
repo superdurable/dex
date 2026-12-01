@@ -362,15 +362,25 @@ export function encryptedPayloadLabel(keyId: string, problem: EncryptedPayloadPr
     : 'Encrypted';
 }
 
-/** Explains a placeholder, for its tooltip. */
-export function encryptedPayloadProblemText(problem: EncryptedPayloadProblem): string {
+/** Added to an unreachable codec endpoint text when a non-loopback page calls a loopback endpoint. */
+export const CODEC_LOCAL_NETWORK_ACCESS_HINT =
+  'Your browser may block it until you allow local network access for this site.';
+
+/**
+ * Explains a placeholder, for its tooltip.
+ *
+ * Set needsLocalNetworkAccess to add the local network access hint to the unavailable text.
+ */
+export function encryptedPayloadProblemText(problem: EncryptedPayloadProblem, needsLocalNetworkAccess = false): string {
   switch (problem) {
     case 'not_configured':
       return 'Set a codec endpoint in Settings to decrypt this value in your browser.';
     case 'pending':
       return 'Decrypting with the codec endpoint.';
     case 'unavailable':
-      return 'The codec endpoint could not be reached.';
+      return needsLocalNetworkAccess
+        ? `The codec endpoint could not be reached. ${CODEC_LOCAL_NETWORK_ACCESS_HINT}`
+        : 'The codec endpoint could not be reached.';
     case 'unauthenticated':
       return 'The codec endpoint refused the request: sign in to it, or check its credentials.';
     case 'forbidden':

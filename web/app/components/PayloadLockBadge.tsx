@@ -13,6 +13,7 @@ import {
   isEncryptedPayloadPlaceholder,
   isEncryptedStoredValue,
 } from '@/lib/payloadEncryption';
+import { useCodecEndpointNeedsLocalNetworkAccess } from '@/app/payloadCodecContext';
 
 /** Whether a stored value was decrypted in this browser, is still encrypted, or was never encrypted. */
 export function payloadEncryptionStateOf(value: unknown): 'decrypted' | 'encrypted' | null {
@@ -23,6 +24,7 @@ export function payloadEncryptionStateOf(value: unknown): 'decrypted' | 'encrypt
 
 /** A small lock beside a value that was encrypted: open when this browser decrypted it, closed when it could not. */
 export function PayloadLockBadge({ value }: { value: unknown }) {
+  const needsLocalNetworkAccess = useCodecEndpointNeedsLocalNetworkAccess();
   const state = payloadEncryptionStateOf(value);
   if (state === null) return null;
   if (state === 'decrypted') {
@@ -39,7 +41,7 @@ export function PayloadLockBadge({ value }: { value: unknown }) {
   }
   const problem = isEncryptedPayloadPlaceholder(value) ? value.__dexEncryptedValue.problem : 'not_configured';
   return (
-    <span aria-label="Encrypted" className="payload-lock-badge is-encrypted" role="img" title={encryptedPayloadProblemText(problem)}>
+    <span aria-label="Encrypted" className="payload-lock-badge is-encrypted" role="img" title={encryptedPayloadProblemText(problem, needsLocalNetworkAccess)}>
       <Lock aria-hidden="true" size={12} strokeWidth={2} />
     </span>
   );

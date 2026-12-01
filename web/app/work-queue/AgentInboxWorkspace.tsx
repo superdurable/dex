@@ -20,7 +20,7 @@ import { Lock } from 'lucide-react';
 import { SESSION_COPY } from '../agents/copy';
 import { lockedSessionValueLabel, lockedSessionValueReason } from '../agents/sessionPayloads';
 import type { PayloadDecodeStore } from '@/lib/payloadCodec';
-import { usePayloadCodec } from '../payloadCodecContext';
+import { useCodecEndpointNeedsLocalNetworkAccess, usePayloadCodec } from '../payloadCodecContext';
 import { AGENT_INBOX_COPY } from './agentCopy';
 import {
   AGENT_WAITING_STEP_TYPES,
@@ -186,10 +186,15 @@ function InboxRowButton({ row, nowMs, onSelect }: { row: AgentInboxRow; nowMs: n
   const first = row.read ? firstInterrupt(row.read.interrupts) : null;
   const extra = (row.read?.interrupts.length ?? 0) - 1;
   const locked = row.read?.locked ?? null;
+  const needsLocalNetworkAccess = useCodecEndpointNeedsLocalNetworkAccess();
   return (
     <button className="rsw-row ai-row" onClick={onSelect} type="button">
       {locked ? (
-        <span className="rsw-id ai-asked" data-locked="true" title={lockedSessionValueReason(locked)}>
+        <span
+          className="rsw-id ai-asked"
+          data-locked="true"
+          title={lockedSessionValueReason(locked, needsLocalNetworkAccess)}
+        >
           <Lock aria-hidden="true" size={12} /> {lockedSessionValueLabel(locked)}
         </span>
       ) : (

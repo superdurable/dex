@@ -21,7 +21,10 @@ const reload = vi.fn();
 let loaded: LoadedAgentSession;
 
 const codecState = vi.hoisted(() => ({ store: { codec: null } as unknown }));
-vi.mock('../payloadCodecContext', () => ({ usePayloadCodec: () => ({ store: codecState.store }) }));
+vi.mock('../payloadCodecContext', () => ({
+  usePayloadCodec: () => ({ store: codecState.store }),
+  useCodecEndpointNeedsLocalNetworkAccess: () => false,
+}));
 
 vi.mock('./useAgentSession', () => ({
   useAgentSession: () => ({
