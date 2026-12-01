@@ -171,8 +171,8 @@ To apply new `WaitFor` code to Steps that already wait, an operator or a deploy 
 
 - The point is when that Step execution was created, so it must still be inside the run's history window.
 - Every Step that ran after that point runs again, with its external calls, such as parallel Steps, reminders, and other branches; its earlier effects are not undone. This is cheap and safe only when nothing else ran after the point, or what ran is idempotent.
-- Write reapply, on by default, applies again the RPC results, publications, and Attribute writes recorded after the point; skip it when that input must not count again.
-- The re-run `WaitFor` declares its Timers again, so their deadlines count from the re-run, not from the original wait. To end an old Timer earlier, `SkipTimer` above keeps the original clock.
+- Write reapply, on by default, applies again the RPC results, publications, and Attribute writes recorded after the point, so messages already sent to the waiting Step still count. Skip it only when that input must not count again.
+- The re-run `WaitFor` declares its Timers again, so their deadlines count from the re-run, not from the original wait. To end an old Timer earlier, `SkipTimer` above keeps the original clock. A Flow timeout that has not fired restarts with its full duration.
 
 ### Incompatible changes
 
