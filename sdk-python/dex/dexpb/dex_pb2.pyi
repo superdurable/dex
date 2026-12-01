@@ -1150,7 +1150,7 @@ class GetFlowSummaryRequest(_message.Message):
     def __init__(self, flow_id: _Optional[str] = ..., run_id: _Optional[str] = ...) -> None: ...
 
 class GetFlowSummaryResponse(_message.Message):
-    __slots__ = ("flow_run_id", "first_run_id", "request_id", "flow_type", "flow_status", "start_time", "close_time", "run_attempt")
+    __slots__ = ("flow_run_id", "first_run_id", "request_id", "flow_type", "flow_status", "start_time", "close_time", "run_attempt", "state_bytes", "max_state_bytes")
     FLOW_RUN_ID_FIELD_NUMBER: _ClassVar[int]
     FIRST_RUN_ID_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
@@ -1159,6 +1159,8 @@ class GetFlowSummaryResponse(_message.Message):
     START_TIME_FIELD_NUMBER: _ClassVar[int]
     CLOSE_TIME_FIELD_NUMBER: _ClassVar[int]
     RUN_ATTEMPT_FIELD_NUMBER: _ClassVar[int]
+    STATE_BYTES_FIELD_NUMBER: _ClassVar[int]
+    MAX_STATE_BYTES_FIELD_NUMBER: _ClassVar[int]
     flow_run_id: FlowRunID
     first_run_id: str
     request_id: str
@@ -1167,7 +1169,9 @@ class GetFlowSummaryResponse(_message.Message):
     start_time: _timestamp_pb2.Timestamp
     close_time: _timestamp_pb2.Timestamp
     run_attempt: int
-    def __init__(self, flow_run_id: _Optional[_Union[FlowRunID, _Mapping]] = ..., first_run_id: _Optional[str] = ..., request_id: _Optional[str] = ..., flow_type: _Optional[str] = ..., flow_status: _Optional[_Union[FlowStatus, str]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., close_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., run_attempt: _Optional[int] = ...) -> None: ...
+    state_bytes: int
+    max_state_bytes: int
+    def __init__(self, flow_run_id: _Optional[_Union[FlowRunID, _Mapping]] = ..., first_run_id: _Optional[str] = ..., request_id: _Optional[str] = ..., flow_type: _Optional[str] = ..., flow_status: _Optional[_Union[FlowStatus, str]] = ..., start_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., close_time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., run_attempt: _Optional[int] = ..., state_bytes: _Optional[int] = ..., max_state_bytes: _Optional[int] = ...) -> None: ...
 
 class GetHistoryEventsRequest(_message.Message):
     __slots__ = ("flow_id", "run_id", "start_internal_event_id", "estimate_page_size", "next_page_token", "run_attempt")

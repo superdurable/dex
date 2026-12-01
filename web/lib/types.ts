@@ -75,6 +75,10 @@ export interface FlowSummary {
   closeTime: string | null;
   /** The current run attempt. Zero or absent on Servers without run attempts. */
   runAttempt?: number;
+  /** The run's active state in bytes, as its state budget counts it; absent when the server does not report it. */
+  stateBytes?: number;
+  /** The run's state budget in bytes; absent when the server does not report it. */
+  maxStateBytes?: number;
 }
 
 export type HistoryEventType =

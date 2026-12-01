@@ -24,6 +24,7 @@ pub(crate) use garbage::{enforce_superseded_byte_cap, prune_passed_history};
 pub(crate) use garbage::{prune_garbage, superseded_bytes_over_cap};
 pub use offloaded_values::{NoOffloadedValues, OffloadedValues};
 pub(crate) use referenced_values::{RpcOutputValue, command_values};
+pub use storage_accounting::run_state_budget_usage;
 pub(crate) use storage_accounting::{
     active_run_storage_bytes, active_run_storage_bytes_without_attempts, is_run_over_state_budget,
     projected_superseded_value_bytes, reconcile_run_storage,

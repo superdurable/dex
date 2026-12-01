@@ -16,6 +16,7 @@ pub(crate) mod state_rows;
 
 use std::collections::BTreeMap;
 
+use dexzd_apply::values::run_state_budget_usage;
 use dexzd_keyspace::row_keys::channel_name_prefix;
 use dexzd_keyspace::{ColumnFamily, RunId, RunTable, TenantId, run_key};
 use dexzd_protocol::dex::{
@@ -142,6 +143,7 @@ impl FlowCoordinatorRegistry {
         let run = read_run(committed.as_ref(), context, &flow, &request.run_id)?;
         let run_id_text = run.run_id.to_string();
         let record = run.record;
+        let (state_bytes, max_state_bytes) = run_state_budget_usage(&record);
         Ok(GetFlowSummaryResponse {
             flow_run_id: Some(FlowRunId {
                 flow_id: request.flow_id,
@@ -157,6 +159,8 @@ impl FlowCoordinatorRegistry {
             start_time: Some(timestamp_from_micros(record.started_at_micros)),
             close_time: (record.closed_at_micros > 0)
                 .then(|| timestamp_from_micros(record.closed_at_micros)),
+            state_bytes,
+            max_state_bytes,
         })
     }
 

@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FlowState, FlowSummary } from '@/lib/types';
 import { FlowOverview } from './FlowOverview';
-import { buildHistorySettingsUpdate, FlowConfigCard, flowConfigFieldHints } from './FlowConfigCard';
+import { buildHistorySettingsUpdate, FlowConfigCard, flowConfigFieldHints, formatStateSize } from './FlowConfigCard';
 
 const runningSummary: FlowSummary = {
   flowId: 'session-1',
@@ -47,9 +47,51 @@ describe('Flow config card', () => {
       flowConfigFieldHints.activeStepSearchMode,
       flowConfigFieldHints.attributeStoreNames,
       flowConfigFieldHints.offloadHistory,
+      flowConfigFieldHints.stateSize,
     ]);
     expect(flowConfigFieldHints.offloadHistory).toMatch(/^Whether Dex moves this run's history to object storage/);
     expect(flowConfigFieldHints.historyWindowEvents).toMatch(/can be changed but not cleared\.$/);
+    // A server that does not report the state size leaves it unknown, never a wrong number.
+    expect(value('State size')).toBe('Unknown');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('shows the run state size against its budget, with a bar that warns near the limit', () => {
+    const { rerender } = render(
+      <FlowConfigCard
+        summary={{ ...runningSummary, stateBytes: 30 * 1024 * 1024, maxStateBytes: 64 * 1024 * 1024 }}
+        flowConfig={{}}
+      />,
+    );
+    const value = (label: string) => screen.getByText(label, { selector: 'dt > span' }).closest('dt')?.nextElementSibling;
+    expect(value('State size')?.textContent).toBe('30 / 64 MB');
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('47');
+    expect(value('State size')?.querySelector('.state-size')?.className).not.toMatch(/is-near|is-over/);
+
+    rerender(
+      <FlowConfigCard
+        summary={{ ...runningSummary, stateBytes: 60 * 1024 * 1024, maxStateBytes: 64 * 1024 * 1024 }}
+        flowConfig={{}}
+      />,
+    );
+    expect(value('State size')?.querySelector('.state-size')?.className).toContain('is-near');
+
+    rerender(
+      <FlowConfigCard
+        summary={{ ...runningSummary, stateBytes: 65 * 1024 * 1024, maxStateBytes: 64 * 1024 * 1024 }}
+        flowConfig={{}}
+      />,
+    );
+    expect(value('State size')?.querySelector('.state-size')?.className).toContain('is-over');
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100');
+  });
+
+  it('formats state sizes in 1024-based units with one decimal when small', () => {
+    expect(formatStateSize(30 * 1024 * 1024, 64 * 1024 * 1024)).toBe('30 / 64 MB');
+    expect(formatStateSize(1536, 64 * 1024 * 1024)).toBe('1.5 KB / 64 MB');
+    expect(formatStateSize(512, 128 * 1024)).toBe('512 B / 128 KB');
+    expect(formatStateSize(Math.round(2.25 * 1024 * 1024), 4 * 1024 * 1024)).toBe('2.3 / 4 MB');
+    expect(formatStateSize(0, 1024 * 1024 * 1024)).toBe('0 B / 1 GB');
   });
 
   it('shows run overrides and hides fields with no meaning to a reader', () => {

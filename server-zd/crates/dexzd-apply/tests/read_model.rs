@@ -1368,6 +1368,12 @@ fn read_model_returns_sorted_values_channels_and_wait_predicates() {
     assert_eq!(summary.request_id, "start-1");
     assert_eq!(summary.run_attempt, 1);
     assert!(summary.close_time.is_none());
+    assert!(
+        summary
+            .state_bytes
+            .is_some_and(|state_bytes| state_bytes > 0)
+    );
+    assert_eq!(summary.max_state_bytes, Some(1 << 30));
     assert!(!is_flow_closed(&harness.state, harness.context.flow_hash, harness.run_id).unwrap());
     assert!(
         step_completion_state(

@@ -153,6 +153,7 @@ func TestRunStateLimitTemporal(t *testing.T) {
 	for iteration := 0; iteration < *repeatIntegTest; iteration++ {
 		t.Run(fmt.Sprintf("turns-that-free-their-snapshot-%d", iteration), testRunStateLimitFailsGrowingTurns)
 		t.Run(fmt.Sprintf("rpc-writes-%d", iteration), testRunStateLimitRejectsGrowingRPCs)
+		t.Run(fmt.Sprintf("summary-default-budget-%d", iteration), testRunStateSizeReportsDefaultBudget)
 	}
 }
 
@@ -268,6 +269,43 @@ func testRunStateLimitRejectsGrowingRPCs(t *testing.T) {
 	summary, err := runtime.FlowClient.GetFlowSummary(ctx, &dexpb.GetFlowSummaryRequest{FlowId: flowID})
 	require.NoError(t, err)
 	require.Equal(t, dexpb.FlowStatus_FLOW_STATUS_RUNNING, summary.GetFlowStatus())
+	// The summary reports the pair the limit compares: this run is now just over its budget.
+	require.NotNil(t, summary.StateBytes)
+	require.NotNil(t, summary.MaxStateBytes)
+	require.Equal(t, uint64(runStateLimitMaxFlowStateBytes), summary.GetMaxStateBytes())
+	require.Greater(t, summary.GetStateBytes(), uint64(runStateLimitMaxFlowStateBytes))
+	require.Less(t, summary.GetStateBytes(), uint64(runStateLimitMaxFlowStateBytes+runStateLimitMaxValueBytes))
+}
+
+// testRunStateSizeReportsDefaultBudget checks a new run's state size against the default 64 MiB budget.
+func testRunStateSizeReportsDefaultBudget(t *testing.T) {
+	workerTarget := startWorker(t, &runStateLimitHandler{})
+	runtime := startDexService(t, serverZDTestConfig{})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	flowID := runStateLimitFlowType + "-size-" + uuid.NewString()
+	_, err := runtime.FlowClient.StartFlow(ctx, &dexpb.StartFlowRequest{
+		RequestId:        newRequestID(),
+		FlowId:           flowID,
+		FlowType:         runStateLimitFlowType,
+		StartStepType:    runStateLimitIdleStep,
+		FlowStartOptions: withWorkerTarget(nil, workerTarget),
+	})
+	require.NoError(t, err)
+	_, err = runtime.FlowClient.InvokeRPC(ctx, &dexpb.InvokeRPCRequest{
+		FlowId:    flowID,
+		RpcName:   runStateLimitAppendRPC,
+		Input:     stringValue("first"),
+		RequestId: newRequestID(),
+	})
+	require.NoError(t, err)
+
+	summary, err := runtime.FlowClient.GetFlowSummary(ctx, &dexpb.GetFlowSummaryRequest{FlowId: flowID})
+	require.NoError(t, err)
+	require.Equal(t, dexpb.FlowStatus_FLOW_STATUS_RUNNING, summary.GetFlowStatus())
+	require.NotNil(t, summary.StateBytes)
+	require.Greater(t, summary.GetStateBytes(), uint64(runStateLimitMessageBytes))
+	require.Equal(t, uint64(64<<20), summary.GetMaxStateBytes())
 }
 
 // requireCountRPCCalls sends one transactional read twice with the same request ID and checks the Worker calls.

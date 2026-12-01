@@ -362,6 +362,11 @@ history. Start with it when an agent investigates a Flow.
 dexcli flow inspect order-123 --all-history
 ```
 
+The summary of **summary** and **inspect** carries **stateBytes** and
+**maxStateBytes**: the run's active state and its
+[state budget](/reference/server/configuration#flow-state-budget), in bytes.
+Both are left out when the server does not report them. Since 1.48.3.
+
 By default, dexcli loads stored strings and objects and prints their values.
 Use **--no-hydrate** when you need only the structure and blob identities. The
 output then contains stable **__dexBlobReference** objects instead of the

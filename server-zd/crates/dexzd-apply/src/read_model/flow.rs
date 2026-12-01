@@ -25,7 +25,7 @@ use prost::Message;
 use crate::read_model::attributes::all_attribute_kvs;
 use crate::read_model::{ReadModelError, RunView};
 use crate::steps::is_active;
-use crate::values::wire_value;
+use crate::values::{run_state_budget_usage, wire_value};
 use crate::{ApplyError, FlowStateReader};
 
 /// Resolves an optional run ID to the latest retained run of a Flow.
@@ -79,6 +79,7 @@ pub fn get_flow_summary(
 ) -> Result<GetFlowSummaryResponse, ReadModelError> {
     let view = RunView::open(reader, flow_hash, run_id)?;
     let record = &view.record;
+    let (state_bytes, max_state_bytes) = run_state_budget_usage(record);
     Ok(GetFlowSummaryResponse {
         flow_run_id: Some(FlowRunId {
             flow_id: record.flow_id.clone(),
@@ -94,6 +95,8 @@ pub fn get_flow_summary(
         close_time: (record.closed_at_micros != 0)
             .then(|| crate::command_handlers::run_cursor::timestamp(record.closed_at_micros)),
         run_attempt: i32::try_from(record.current_attempt).unwrap_or(i32::MAX),
+        state_bytes,
+        max_state_bytes,
     })
 }
 

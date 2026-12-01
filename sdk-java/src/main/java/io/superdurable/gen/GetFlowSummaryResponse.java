@@ -289,6 +289,100 @@ private static final long serialVersionUID = 0L;
     return runAttempt_;
   }
 
+  public static final int STATE_BYTES_FIELD_NUMBER = 9;
+  private long stateBytes_ = 0L;
+  /**
+   * <pre>
+   * The run's active state in bytes, as the run state budget counts it.
+   *
+   * Active state is the run's current rows and the values they hold: Attributes, Channel
+   * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+   * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+   * superseded values that history keeps for time travel do not count.
+   *
+   * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+   * A closed run reports the active state it held when it closed.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 state_bytes = 9;</code>
+   * @return Whether the stateBytes field is set.
+   */
+  @java.lang.Override
+  public boolean hasStateBytes() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * The run's active state in bytes, as the run state budget counts it.
+   *
+   * Active state is the run's current rows and the values they hold: Attributes, Channel
+   * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+   * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+   * superseded values that history keeps for time travel do not count.
+   *
+   * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+   * A closed run reports the active state it held when it closed.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 state_bytes = 9;</code>
+   * @return The stateBytes.
+   */
+  @java.lang.Override
+  public long getStateBytes() {
+    return stateBytes_;
+  }
+
+  public static final int MAX_STATE_BYTES_FIELD_NUMBER = 10;
+  private long maxStateBytes_ = 0L;
+  /**
+   * <pre>
+   * The run's active state budget in bytes, which state_bytes is compared with.
+   *
+   * Each run records its budget when it starts, so a later Server configuration change does
+   * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+   * which defaults to 64 MiB.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded budget.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 max_state_bytes = 10;</code>
+   * @return Whether the maxStateBytes field is set.
+   */
+  @java.lang.Override
+  public boolean hasMaxStateBytes() {
+    return ((bitField0_ & 0x00000010) != 0);
+  }
+  /**
+   * <pre>
+   * The run's active state budget in bytes, which state_bytes is compared with.
+   *
+   * Each run records its budget when it starts, so a later Server configuration change does
+   * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+   * which defaults to 64 MiB.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded budget.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 max_state_bytes = 10;</code>
+   * @return The maxStateBytes.
+   */
+  @java.lang.Override
+  public long getMaxStateBytes() {
+    return maxStateBytes_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -327,6 +421,12 @@ private static final long serialVersionUID = 0L;
     if (runAttempt_ != 0) {
       output.writeInt32(8, runAttempt_);
     }
+    if (((bitField0_ & 0x00000008) != 0)) {
+      output.writeUInt64(9, stateBytes_);
+    }
+    if (((bitField0_ & 0x00000010) != 0)) {
+      output.writeUInt64(10, maxStateBytes_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -359,6 +459,14 @@ private static final long serialVersionUID = 0L;
     if (runAttempt_ != 0) {
       size += com.google.protobuf.CodedOutputStream
         .computeInt32Size(8, runAttempt_);
+    }
+    if (((bitField0_ & 0x00000008) != 0)) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeUInt64Size(9, stateBytes_);
+    }
+    if (((bitField0_ & 0x00000010) != 0)) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeUInt64Size(10, maxStateBytes_);
     }
     return size;
   }
@@ -408,6 +516,16 @@ private static final long serialVersionUID = 0L;
     }
     if (getRunAttempt()
         != other.getRunAttempt()) return false;
+    if (hasStateBytes() != other.hasStateBytes()) return false;
+    if (hasStateBytes()) {
+      if (getStateBytes()
+          != other.getStateBytes()) return false;
+    }
+    if (hasMaxStateBytes() != other.hasMaxStateBytes()) return false;
+    if (hasMaxStateBytes()) {
+      if (getMaxStateBytes()
+          != other.getMaxStateBytes()) return false;
+    }
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -441,6 +559,16 @@ private static final long serialVersionUID = 0L;
     }
     hash = (37 * hash) + RUN_ATTEMPT_FIELD_NUMBER;
     hash = (53 * hash) + getRunAttempt();
+    if (hasStateBytes()) {
+      hash = (37 * hash) + STATE_BYTES_FIELD_NUMBER;
+      hash = (53 * hash) + com.google.protobuf.Internal.hashLong(
+          getStateBytes());
+    }
+    if (hasMaxStateBytes()) {
+      hash = (37 * hash) + MAX_STATE_BYTES_FIELD_NUMBER;
+      hash = (53 * hash) + com.google.protobuf.Internal.hashLong(
+          getMaxStateBytes());
+    }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -600,6 +728,8 @@ private static final long serialVersionUID = 0L;
         closeTimeBuilder_ = null;
       }
       runAttempt_ = 0;
+      stateBytes_ = 0L;
+      maxStateBytes_ = 0L;
       return this;
     }
 
@@ -667,6 +797,14 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000080) != 0)) {
         result.runAttempt_ = runAttempt_;
       }
+      if (((from_bitField0_ & 0x00000100) != 0)) {
+        result.stateBytes_ = stateBytes_;
+        to_bitField0_ |= 0x00000008;
+      }
+      if (((from_bitField0_ & 0x00000200) != 0)) {
+        result.maxStateBytes_ = maxStateBytes_;
+        to_bitField0_ |= 0x00000010;
+      }
       result.bitField0_ |= to_bitField0_;
     }
 
@@ -711,6 +849,12 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getRunAttempt() != 0) {
         setRunAttempt(other.getRunAttempt());
+      }
+      if (other.hasStateBytes()) {
+        setStateBytes(other.getStateBytes());
+      }
+      if (other.hasMaxStateBytes()) {
+        setMaxStateBytes(other.getMaxStateBytes());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -784,6 +928,16 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000080;
               break;
             } // case 64
+            case 72: {
+              stateBytes_ = input.readUInt64();
+              bitField0_ |= 0x00000100;
+              break;
+            } // case 72
+            case 80: {
+              maxStateBytes_ = input.readUInt64();
+              bitField0_ |= 0x00000200;
+              break;
+            } // case 80
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1492,6 +1646,198 @@ private static final long serialVersionUID = 0L;
     public Builder clearRunAttempt() {
       bitField0_ = (bitField0_ & ~0x00000080);
       runAttempt_ = 0;
+      onChanged();
+      return this;
+    }
+
+    private long stateBytes_ ;
+    /**
+     * <pre>
+     * The run's active state in bytes, as the run state budget counts it.
+     *
+     * Active state is the run's current rows and the values they hold: Attributes, Channel
+     * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+     * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+     * superseded values that history keeps for time travel do not count.
+     *
+     * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+     * A closed run reports the active state it held when it closed.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 state_bytes = 9;</code>
+     * @return Whether the stateBytes field is set.
+     */
+    @java.lang.Override
+    public boolean hasStateBytes() {
+      return ((bitField0_ & 0x00000100) != 0);
+    }
+    /**
+     * <pre>
+     * The run's active state in bytes, as the run state budget counts it.
+     *
+     * Active state is the run's current rows and the values they hold: Attributes, Channel
+     * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+     * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+     * superseded values that history keeps for time travel do not count.
+     *
+     * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+     * A closed run reports the active state it held when it closed.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 state_bytes = 9;</code>
+     * @return The stateBytes.
+     */
+    @java.lang.Override
+    public long getStateBytes() {
+      return stateBytes_;
+    }
+    /**
+     * <pre>
+     * The run's active state in bytes, as the run state budget counts it.
+     *
+     * Active state is the run's current rows and the values they hold: Attributes, Channel
+     * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+     * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+     * superseded values that history keeps for time travel do not count.
+     *
+     * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+     * A closed run reports the active state it held when it closed.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 state_bytes = 9;</code>
+     * @param value The stateBytes to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStateBytes(long value) {
+
+      stateBytes_ = value;
+      bitField0_ |= 0x00000100;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The run's active state in bytes, as the run state budget counts it.
+     *
+     * Active state is the run's current rows and the values they hold: Attributes, Channel
+     * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+     * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+     * superseded values that history keeps for time travel do not count.
+     *
+     * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+     * A closed run reports the active state it held when it closed.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 state_bytes = 9;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStateBytes() {
+      bitField0_ = (bitField0_ & ~0x00000100);
+      stateBytes_ = 0L;
+      onChanged();
+      return this;
+    }
+
+    private long maxStateBytes_ ;
+    /**
+     * <pre>
+     * The run's active state budget in bytes, which state_bytes is compared with.
+     *
+     * Each run records its budget when it starts, so a later Server configuration change does
+     * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+     * which defaults to 64 MiB.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded budget.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 max_state_bytes = 10;</code>
+     * @return Whether the maxStateBytes field is set.
+     */
+    @java.lang.Override
+    public boolean hasMaxStateBytes() {
+      return ((bitField0_ & 0x00000200) != 0);
+    }
+    /**
+     * <pre>
+     * The run's active state budget in bytes, which state_bytes is compared with.
+     *
+     * Each run records its budget when it starts, so a later Server configuration change does
+     * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+     * which defaults to 64 MiB.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded budget.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 max_state_bytes = 10;</code>
+     * @return The maxStateBytes.
+     */
+    @java.lang.Override
+    public long getMaxStateBytes() {
+      return maxStateBytes_;
+    }
+    /**
+     * <pre>
+     * The run's active state budget in bytes, which state_bytes is compared with.
+     *
+     * Each run records its budget when it starts, so a later Server configuration change does
+     * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+     * which defaults to 64 MiB.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded budget.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 max_state_bytes = 10;</code>
+     * @param value The maxStateBytes to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMaxStateBytes(long value) {
+
+      maxStateBytes_ = value;
+      bitField0_ |= 0x00000200;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The run's active state budget in bytes, which state_bytes is compared with.
+     *
+     * Each run records its budget when it starts, so a later Server configuration change does
+     * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+     * which defaults to 64 MiB.
+     *
+     * Unset when the Server does not report it, or for a run that has no recorded budget.
+     *
+     * Since server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>optional uint64 max_state_bytes = 10;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMaxStateBytes() {
+      bitField0_ = (bitField0_ & ~0x00000200);
+      maxStateBytes_ = 0L;
       onChanged();
       return this;
     }

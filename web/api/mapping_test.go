@@ -10,6 +10,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,6 +78,25 @@ func TestMapSummaryReportsRunAttempt(t *testing.T) {
 	})
 	if summary.RunAttempt != 3 || summary.RunID != "run-1" {
 		t.Fatalf("summary: %#v", summary)
+	}
+	if summary.StateBytes != nil || summary.MaxStateBytes != nil {
+		t.Fatalf("unknown state size should stay unset: %#v", summary)
+	}
+}
+
+func TestMapSummaryReportsRunStateSize(t *testing.T) {
+	stateBytes, maxStateBytes := uint64(30<<20), uint64(64<<20)
+	summary := mapSummary(&dexpb.GetFlowSummaryResponse{
+		FlowRunId:     &dexpb.FlowRunID{FlowId: "flow-1", RunId: "run-1"},
+		StateBytes:    &stateBytes,
+		MaxStateBytes: &maxStateBytes,
+	})
+	encoded, err := json.Marshal(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"stateBytes":31457280,"maxStateBytes":67108864`) {
+		t.Fatalf("summary JSON: %s", encoded)
 	}
 }
 

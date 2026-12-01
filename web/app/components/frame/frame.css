@@ -2119,6 +2119,45 @@ html .events-picture .v2-shell.dg {
   color: var(--tone-wait-ink);
 }
 
+/* The run's state size sits beside a short bar that turns amber near its budget and red over it. */
+.state-size {
+  justify-content: flex-end;
+}
+
+.state-size-bar {
+  position: relative;
+  width: 56px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--ui-well);
+  box-shadow: inset 0 0 0 1px var(--ui-hairline);
+}
+
+.state-size-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--tone-accent-ink);
+}
+
+.state-size.is-near {
+  color: var(--tone-wait-ink);
+}
+
+.state-size.is-near .state-size-bar > span {
+  background: var(--tone-wait-ink);
+}
+
+.state-size.is-over {
+  color: var(--tone-fail-ink);
+}
+
+.state-size.is-over .state-size-bar > span {
+  background: var(--tone-fail-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flow-config-editor {
     animation: none;
