@@ -25,7 +25,9 @@ rerun a Flow after a fix.
   [Routing and availability](/reference/server/workers#routing-and-availability).
 - **A Step that already waits keeps its old conditions.** New `WaitFor` code
   applies to Step executions that start after the deploy. To change what an old
-  Step waits for, publish to its Channel or skip its Timer.
+  Step waits for, publish to its Channel or skip its Timer. To run the new
+  `WaitFor` on an old Step, time travel its run to that Step's `WaitFor`. See
+  [Apply new WaitFor code to waiting Steps](#apply-new-waitfor-code).
 
 [Failover and Deploys](/concepts/failover-and-deploys) lists what runs again
 during a deploy and a failover.
@@ -154,6 +156,41 @@ Steps after that point run again. So do their external calls. Each external call
 [idempotency key](/concepts/step#idempotency-keys) so a repeat has no effect.
 
 Time Travel restores the run's state at that point and, by default, applies again the input that reached the run after it. [Recover a Flow with Time Travel](/components/operate-and-debug#time-travel) shows how to run it and its options.
+
+### Apply new WaitFor code to waiting Steps {#apply-new-waitfor-code}
+
+Time Travel also lets a Step that already waits use new `WaitFor` code. Time
+travel the run to that Step execution, before its `WaitFor`. The Worker that
+takes it runs the new `WaitFor`, which returns the new Wait. The Flow ID and
+Run ID stay the same.
+
+An operator or a deploy job does this for each affected run:
+
+1. Wait until every Worker that serves the Flow runs the new build.
+2. Search the open Flows that wait in the Step type, such as
+   `ActiveStepTypes = "Review"`.
+3. For each Flow, find the exact Step execution ID of the waiting Step, such as
+   `Review-2`, in the Flow's open Step executions.
+4. Time travel the Flow to that Step execution's `WaitFor`.
+
+This is a privileged change to the run, like every Time Travel, so it needs
+authorization. The point is when that Step execution was created, so it must
+be inside the run's recent history window.
+
+Every Step that ran after the point runs again, with its external calls. So
+this is cheap and safe only when nothing else ran after the point, or when what
+ran is safe to repeat. Input recorded after the point, such as RPC results,
+Channel publications, and Attribute writes, is applied again by default. You
+can skip it.
+
+The new `WaitFor` declares its Timers again. Their deadlines count from the
+re-run, not from the original wait. To end an old Timer earlier and keep its
+clock, skip it instead.
+
+[Time travel](/reference/server/runtime-client#time-travel) in the server
+reference lists the point types, and
+[Read open Step executions](/reference/server/runtime-client#read-open-step-executions)
+shows where the Step execution ID comes from.
 
 ## Next
 

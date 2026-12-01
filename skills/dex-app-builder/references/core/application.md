@@ -140,13 +140,14 @@ Treat these names as data: Flow types, Step types, RPC names, Attribute, Attribu
 
 ### Steps that already wait
 
-A deploy never changes the conditions of a Step that already waits. A Step that already waits keeps the conditions its finished `WaitFor` returned; the Worker that takes it runs the `Execute` of its deployed version. New `WaitFor` code applies only to Step executions that start after the deploy.
+A deploy never changes the conditions of a Step that already waits. A Step that already waits keeps the conditions its finished `WaitFor` returned; the Worker that takes it runs the `Execute` of its deployed version. New `WaitFor` code applies only to Step executions that start after the deploy, or whose `WaitFor` a time travel runs again.
 
 | Change for Steps that already wait | Do this |
 | --- | --- |
 | End a Timer earlier, such as a shorter deadline | New Steps get the new duration from the new `WaitFor`. Skip each old Timer with the Client `SkipTimer` once its new deadline passes. |
 | Change what the Step waits for | Publish, from Flow code or an existing typed RPC, to a Channel the original Wait already includes. |
-| Neither is enough | Only then cancel and restart the Step, with user authorization. |
+| Apply the new `WaitFor` code itself | With user authorization, time travel each affected run to the waiting Step execution's `WaitFor`, as below. The Flow ID and Run ID stay the same. |
+| None of these fits | Only then cancel and restart the Step, with user authorization. |
 
 To shorten deadlines, run a periodic job or an operator action:
 
@@ -160,6 +161,18 @@ To shorten deadlines, run a periodic job or an operator action:
 - When an old run has no reliable record, a person must verify it before anyone skips its Timer.
 - Skipping satisfies that Timer condition as if it fired; `Execute` is scheduled once the whole Wait is satisfied. The deadline branch needs no new code.
 - This needs no new Step type, no new RPC, and no direct call to the generated Server API.
+
+To apply new `WaitFor` code to Steps that already wait, an operator or a deploy job uses [time travel](../../SKILL.md#time-travel), a privileged mutation:
+
+1. Wait until every Worker that serves the Flow's task queue runs the new build. Any of them can take the re-run `WaitFor`.
+2. Find the runs: search open Flows of the type with `ActiveStepTypes = "<StepType>"`, when the Flow config enables active-Step search.
+3. For each run, read the exact Step execution ID of the waiting Step, such as `<StepType>-<n>`, from the open Step executions in `dexcli flow state` or from business state. A by-Step-type point selects the type's first execution, so a Step that loops needs the exact ID.
+4. Time travel the run to that Step execution, before its `WaitFor`. The new `WaitFor` returns the new Wait.
+
+- The point is when that Step execution was created, so it must still be inside the run's history window.
+- Every Step that ran after that point runs again, with its external calls, such as parallel Steps, reminders, and other branches; its earlier effects are not undone. This is cheap and safe only when nothing else ran after the point, or what ran is idempotent.
+- Write reapply, on by default, applies again the RPC results, publications, and Attribute writes recorded after the point; skip it when that input must not count again.
+- The re-run `WaitFor` declares its Timers again, so their deadlines count from the re-run, not from the original wait. To end an old Timer earlier, `SkipTimer` above keeps the original clock.
 
 ### Incompatible changes
 

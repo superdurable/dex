@@ -16,7 +16,7 @@ Flow 可能保持打开几天甚至几个月，所以新代码经常会遇到在
 
 - **Step 运行接手它的那个 Worker 的代码。** Dex 不会重放之前的 Step。已经在某个 Step 中等待的 Flow，条件满足时运行新的 `Execute`。
 - **滚动部署把每个调用交给具备它的 Worker。** 缺少某个 Step 类型或 RPC 的 Worker 会拒绝它，Dex 把调用交给另一个 Worker，这次 Step 尝试不会被用掉。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
-- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step 执行。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer。
+- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step 执行。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer。要让旧 Step 运行新的 `WaitFor`，把它的 run time travel 到这个 Step 的 `WaitFor`。见[对正在等待的 Step 应用新的 WaitFor 代码](#apply-new-waitfor-code)。
 
 [故障转移和部署](/concepts/failover-and-deploys)列出部署和故障转移期间哪些会重新运行。
 
@@ -87,6 +87,25 @@ Time Travel 把一个 Flow run 移回它历史中更早的某个点，从那里�
 那个点之后的 Step 会再运行，它们的外部调用也会再执行。每个外部调用都需要一个[幂等键](/concepts/step#idempotency-keys)，这样重复调用才不会产生效果。
 
 Time Travel 把 run 的状态恢复成那个点时的样子，并且默认会再应用一次那个点之后进入 run 的输入。[用 Time Travel 恢复 Flow](/components/operate-and-debug#time-travel)介绍怎样运行它以及它的选项。
+
+### 对正在等待的 Step 应用新的 WaitFor 代码 {#apply-new-waitfor-code}
+
+Time Travel 也能让已经在等待的 Step 使用新的 `WaitFor` 代码。把 run time travel 到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
+
+运维人员或部署任务对每个受影响的 run 这样做：
+
+1. 等到服务这个 Flow 的每个 Worker 都运行新的构建。
+2. 搜索在这个 Step 类型中等待的未结束 Flow，例如 `ActiveStepTypes = "Review"`。
+3. 对每个 Flow，在它未结束的 Step execution 中找到正在等待的 Step 的确切 Step execution ID，例如 `Review-2`。
+4. 把这个 Flow time travel 到那个 Step execution 的 `WaitFor`。
+
+和每次 Time Travel 一样，这是对 run 的特权修改，需要授权。这个点是那个 Step execution 被创建的时刻，所以它必须在 run 最近的历史窗口内。
+
+那个点之后运行过的每个 Step 都会重新运行，包括它的外部调用。所以只有当那个点之后没有运行其他工作，或者运行过的工作可以安全重复时，这样做才代价小、也安全。那个点之后记录的输入，例如 RPC 结果、Channel 发布和 Attribute 写入，默认会再应用一次。你可以跳过它们。
+
+新的 `WaitFor` 会重新声明它的 Timer。这些 Timer 的截止时间从重新运行时算起，而不是从原来的等待算起。要提前结束旧的 Timer 并保留它原来的计时，改为跳过它。
+
+server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）列出各种点的类型，[Read open Step executions](/reference/server/runtime-client#read-open-step-executions)（英文）说明 Step execution ID 从哪里来。
 
 ## 下一步 {#next}
 

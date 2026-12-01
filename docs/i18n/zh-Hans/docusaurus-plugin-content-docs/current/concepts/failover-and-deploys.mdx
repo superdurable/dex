@@ -15,7 +15,7 @@ Dex 保存每个已完成的 Step，所以崩溃或部署只会重复正在进�
 | Worker 崩溃或停止 | 它正在运行的 Step 尝试 | 用[幂等键](/concepts/step#idempotency-keys)标识外部调用。 |
 | Dex Server 节点故障转移 | Worker 已经收到的每次尝试 | 同上。每次尝试还会消耗一次重试。 |
 | 你部署新的 Step 代码 | 已经完成的保持不变 | 让未结束的 Flow 继续正常工作。见 [Flow 代码的版本管理](/concepts/change-flow-code#versioning-flow-code)。 |
-| 你修改 `WaitFor` 代码 | 已经在等待的保持不变 | 已经在等待的 Step 仍然使用旧的条件。 |
+| 你修改 `WaitFor` 代码 | 已经在等待的保持不变 | 已经在等待的 Step 仍然使用旧的条件；也可以把每个这样的 Step time travel 到它的 `WaitFor`。 |
 | ASYNC Step 的开始记录丢失 | 这次尝试，在新的快照上运行 | Step 必须看到同一个快照时，用 SYNC。 |
 | ASYNC Step 的结果丢失 | 这个 Step，以及从它开始、直到第一个 SYNC Step 的后续工作 | 让 ASYNC Step 和它之后的工作可以安全地重复。 |
 | 你运行 Time Travel | 所选点之后的每个 Step | 为外部调用设置键，让重复调用不产生效果。 |
@@ -53,6 +53,8 @@ ASYNC 方法要能安全地重复运行；见 [Failure and redelivery](/referenc
 ## 你修改 WaitFor 代码 {#you-change-waitfor-code}
 
 `WaitFor` 返回一个 Wait，Dex 会保存它。已经在等待的 Step 保留它的 `WaitFor` 当时返回的条件。新的 `WaitFor` 代码作用于部署之后开始的 Step execution。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer，或者启动一个新的 Flow。
+
+要让已经在等待的 Step 运行新的 `WaitFor`，把它的 run time travel 到这个 Step execution 的 `WaitFor`。Flow 保留原来的 Flow ID 和 Run ID。那个点之后的每个 Step 都会重新运行，所以这种做法最适合那个点之后没有运行其他工作的情况。见[对正在等待的 Step 应用新的 WaitFor 代码](/concepts/change-flow-code#apply-new-waitfor-code)。
 
 ## ASYNC Step 的开始记录或结果丢失 {#an-async-steps-start-or-result-is-lost}
 
