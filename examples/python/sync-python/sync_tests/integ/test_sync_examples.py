@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from typing import Callable
 
 import grpc
@@ -168,7 +168,7 @@ def test_customer_refund_decide_rejects_a_running_run_after_approval(
     client.wait_for_flow(flow_id, WAIT_TIMEOUT)
 
 
-def test_customer_refund_decide_reports_rpc_lock_conflict(
+def test_customer_refund_decide_waits_for_the_rpc_lock_then_reports_the_refund_already_decided(
     app: SyncExampleApp,
     client: Client,
     new_flow_id: Callable[[str], str],
@@ -177,7 +177,10 @@ def test_customer_refund_decide_reports_rpc_lock_conflict(
     flask_app = create_app(app)
     http_client = flask_app.test_client()
     flow_id = new_flow_id("sync-customer-refund")
-    started = http_client.get(f"{REFUND_ROUTE}/start", query_string={"flowId": flow_id})
+    started = http_client.get(
+        f"{REFUND_ROUTE}/start",
+        query_string={"flowId": flow_id, "scenario": "fail-then-succeed"},
+    )
     assert started.status_code == 200, started.get_json()
     gate = RefundRpcGate(flow_id)
     monkeypatch.setattr(
@@ -190,19 +193,19 @@ def test_customer_refund_decide_reports_rpc_lock_conflict(
         )
         try:
             assert gate.lock_acquired.wait(5)
-            loser = requests.submit(
+            second_decision = requests.submit(
                 http_client.get, f"{REFUND_ROUTE}/decide", query_string=approval_query
             )
-            refused = loser.result(timeout=5)
-            assert refused.status_code == 409
-            assert refused.get_json() == {
-                "error": "another decision is changing this refund; try again"
-            }
+            with pytest.raises(TimeoutError):
+                second_decision.result(timeout=0.2)
         finally:
             gate.release_lock.set()
         approved = winner.result(timeout=5)
         assert approved.status_code == 200
         assert approved.get_json() == {"flowID": flow_id, "decision": "approve"}
+        refused = second_decision.result(timeout=5)
+        assert refused.status_code == 409
+        assert refused.get_json() == {"error": "this refund is not waiting for a manager"}
     client.wait_for_flow(flow_id, WAIT_TIMEOUT)
 
 
