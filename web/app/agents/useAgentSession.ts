@@ -20,7 +20,9 @@ import { absorb, nothingHeld, readFailureReason, type Held } from '../work-queue
 import { messagesOfChunks, readSession, type SessionView } from './sessionModel';
 import { SESSION_ATTRIBUTE, attributeMapInstance, type AgentMessageRecord } from './sessionSchema';
 import { webURL } from '@/lib/basePath';
-import { containsEncryptedPayload } from '@/lib/payloadEncryption';
+import type { PayloadDecodeStore } from '@/lib/payloadCodec';
+import { usePayloadCodec } from '../payloadCodecContext';
+import { decryptedAttributeValue, decryptedAttributes, withDecryptedValueJSON } from './sessionPayloads';
 
 export interface LoadedAgentSession {
   summary: FlowSummary;
@@ -34,8 +36,14 @@ export interface LoadedAgentSession {
   taskQueue: string;
 }
 
-/** Reads one session without calling a session RPC, so it works while Workers are down. */
+/**
+ * Reads one session without calling a session RPC, so it works while Workers are down.
+ *
+ * Encrypted values decrypt in this browser through the codec endpoint, and the session reads again when the endpoint
+ * changes. Values it cannot decrypt show locked.
+ */
 export function useAgentSession(flowId: string, reloadKey: number) {
+  const { store } = usePayloadCodec();
   const [held, setHeld] = useState<Held<LoadedAgentSession>>(() => nothingHeld());
   const [includeChunks, setIncludeChunks] = useState(false);
   const [manualKey, setManualKey] = useState(0);
@@ -52,7 +60,7 @@ export function useAgentSession(flowId: string, reloadKey: number) {
   useEffect(() => {
     if (!flowId) return undefined;
     const controller = new AbortController();
-    void loadAgentSession(flowId, includeChunks, blobCache.current, history.current, controller.signal)
+    void loadAgentSession(flowId, includeChunks, blobCache.current, history.current, store, controller.signal)
       .then(({ loaded, recentHistory }) => {
         if (controller.signal.aborted) return;
         history.current = recentHistory;
@@ -63,7 +71,7 @@ export function useAgentSession(flowId: string, reloadKey: number) {
         setHeld((prior) => absorb(prior, { state: 'unreachable', reason: readFailureReason(error) }));
       });
     return () => controller.abort();
-  }, [flowId, includeChunks, reloadKey, manualKey]);
+  }, [flowId, includeChunks, reloadKey, manualKey, store]);
 
   const reload = useCallback(() => setManualKey((key) => key + 1), []);
   const loadEarlierMessages = useCallback(() => setIncludeChunks(true), []);
@@ -75,6 +83,7 @@ async function loadAgentSession(
   includeChunks: boolean,
   blobCache: Map<string, unknown>,
   previousHistory: RecentRunHistory | undefined,
+  payloadStore: PayloadDecodeStore,
   signal: AbortSignal,
 ): Promise<{ loaded: LoadedAgentSession; recentHistory: RecentRunHistory | undefined }> {
   const summary = await readResponseJSON<FlowSummary>(
@@ -102,28 +111,42 @@ async function loadAgentSession(
   const isChunk = (entry: KeyValue) => attributeMapInstance(entry.key, SESSION_ATTRIBUTE.messageChunks) !== null;
   const read = state.attributes.filter((entry) => !isChunk(entry));
   const hydrated = await hydrateBlobs(flowId, read, blobCache, signal);
+  const hydratedChunks = includeChunks
+    ? await hydrateBlobs(flowId, state.attributes.filter(isChunk).map((entry) => entry.value), blobCache, signal)
+    : null;
+  // The caches keep stored values; each read decrypts a copy, so a later codec endpoint unlocks them.
+  // Requests made together join one codec batch.
+  const payloadFlow = { flowId, flowType: summary.flowType };
+  const [decryptedSteps, decryptedEvents, decryptedRead, decryptedChunks] = await Promise.all([
+    payloadStore.decryptTree(payloadFlow, state.activeStepExecutions),
+    payloadStore.decryptTree(payloadFlow, recentHistory ? recentRunEvents(recentHistory) : []),
+    payloadStore.decryptTree(payloadFlow, hydrated.value),
+    // A chunk value is application data, so only its encrypted Values decode.
+    payloadStore.decryptTree(payloadFlow, hydratedChunks?.value ?? [], { textReadPoints: false }),
+  ]);
+  const activeSteps = withDecryptedValueJSON(decryptedSteps);
+  const attributes = decryptedAttributes(decryptedRead);
   let chunkMessages: AgentMessageRecord[] = [];
   let unreadableChunks = 0;
-  if (includeChunks) {
-    const chunks = state.attributes.filter(isChunk);
-    const hydratedChunks = await hydrateBlobs(flowId, chunks.map((entry) => entry.value), blobCache, signal);
-    ({ messages: chunkMessages, unreadable: unreadableChunks } = messagesOfChunks(hydratedChunks.value));
+  let lockedChunks: ReturnType<typeof messagesOfChunks>['locked'] = [];
+  if (hydratedChunks) {
+    ({ messages: chunkMessages, unreadable: unreadableChunks, locked: lockedChunks } = messagesOfChunks(
+      decryptedChunks.map(decryptedAttributeValue),
+    ));
   }
   const view = readSession({
-    attributes: [...hydrated.value, ...state.attributes.filter(isChunk)],
-    activeSteps: state.activeStepExecutions,
-    events: recentHistory ? recentRunEvents(recentHistory) : [],
+    attributes: [...attributes, ...state.attributes.filter(isChunk)],
+    activeSteps,
+    events: withDecryptedValueJSON(decryptedEvents),
     chunkMessages,
   });
+  view.encrypted.push(...lockedChunks.map((locked) => ({ name: SESSION_ATTRIBUTE.messageChunks, ...locked })));
   if (!recentHistory) view.missing.push('Flow history could not be read, so past calls show message text only');
-  if (containsEncryptedPayload(hydrated.value)) {
-    view.missing.push('Some session Attributes are encrypted; the session view reads only plaintext Attributes');
-  }
   return {
     loaded: {
       summary,
       view,
-      activeSteps: state.activeStepExecutions,
+      activeSteps,
       hasHistory: recentHistory !== undefined,
       unreadableChunks,
       readAt: Date.now(),

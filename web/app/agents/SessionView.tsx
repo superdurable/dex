@@ -18,6 +18,7 @@ import {
   History,
   Info,
   Layers,
+  Lock,
   MessageSquare,
   NotebookText,
   RotateCw,
@@ -37,9 +38,11 @@ import type { SessionControlContext } from './sessionActions';
 import { SessionComposer } from './SessionComposer';
 import { SessionForkDialog } from './SessionForkDialog';
 import { forkEventIdOf, latestSessionForkPoint, type SessionForkPoint } from './sessionFork';
+import { EncryptedSessionNotice } from './EncryptedSessionNotice';
 import type { ConversationItem, ToolCallView } from './sessionModel';
+import { lockedSessionValueReason } from './sessionPayloads';
 import { sessionActionPermission, sessionRouteBlockedReason, type SessionRouteContext } from './sessionRequests';
-import { SESSION_RPC, type AgentSessionSchema } from './sessionSchema';
+import { SESSION_ATTRIBUTE, SESSION_RPC, type AgentSessionSchema } from './sessionSchema';
 import { SessionSettingsPanel } from './SessionSettingsPanel';
 import { ToolCallCard } from './ToolCallCard';
 import { useAgentSession, type LoadedAgentSession } from './useAgentSession';
@@ -151,7 +154,10 @@ export function SessionView({
   );
 
   const { view } = session;
-  const settingsBlocked = sessionRouteBlockedReason(schema, SESSION_RPC.updateSessionSettings, controlContext);
+  // Saving over settings this browser cannot read would replace them unseen.
+  const settingsBlocked = view.encrypted.some((value) => value.name === SESSION_ATTRIBUTE.sessionSettings)
+    ? SESSION_COPY.settingsEncrypted
+    : sessionRouteBlockedReason(schema, SESSION_RPC.updateSessionSettings, controlContext);
   const sessionForkPoint = latestSessionForkPoint(session);
   // Sending checks this permission, which can differ from the first one Working as lacks.
   const sendPermission = sessionActionPermission(schema);
@@ -196,6 +202,7 @@ export function SessionView({
           <ul>{view.missing.map((entry) => <li key={entry}>{entry}</li>)}</ul>
         </div>
       )}
+      <EncryptedSessionNotice values={view.encrypted} />
       {schema.language === 'go' && <SessionNote>{SESSION_COPY.goReduced}</SessionNote>}
       <SessionSettingsPanel
         blockedReason={settingsBlocked}
@@ -408,9 +415,15 @@ function StreamItem({
   activeTurnId?: string | null;
 }) {
   if (item.kind === 'missing') {
+    const Icon = item.locked ? Lock : CircleAlert;
     return (
-      <p className="ses-gap" role="note">
-        <CircleAlert aria-hidden="true" size={14} />
+      <p
+        className="ses-gap"
+        data-locked={item.locked ? 'true' : undefined}
+        role="note"
+        title={item.locked ? lockedSessionValueReason(item.locked) : undefined}
+      >
+        <Icon aria-hidden="true" size={14} />
         <span>{item.label}</span>
       </p>
     );

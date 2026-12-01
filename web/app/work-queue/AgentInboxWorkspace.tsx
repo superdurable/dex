@@ -16,7 +16,10 @@ import { ACTIVE_STEP_TYPES_FIELD, newFilterRow, type FilterRow } from '../worksp
 import { flowStatusQueryValue } from '../workspace/runQuery';
 import { useFlowSearch } from '../workspace/useFlowSearch';
 import { useWorkingAs } from '../workspace/useWorkingAs';
+import { Lock } from 'lucide-react';
 import { SESSION_COPY } from '../agents/copy';
+import { lockedSessionValueLabel, lockedSessionValueReason } from '../agents/sessionPayloads';
+import { usePayloadCodec } from '../payloadCodecContext';
 import { AGENT_INBOX_COPY } from './agentCopy';
 import {
   AGENT_WAITING_STEP_TYPES,
@@ -181,11 +184,18 @@ export function AgentInboxWorkspace() {
 function InboxRowButton({ row, nowMs, onSelect }: { row: AgentInboxRow; nowMs: number; onSelect: () => void }) {
   const first = row.read ? firstInterrupt(row.read.interrupts) : null;
   const extra = (row.read?.interrupts.length ?? 0) - 1;
+  const locked = row.read?.locked ?? null;
   return (
     <button className="rsw-row ai-row" onClick={onSelect} type="button">
-      <span className="rsw-id ai-asked" title={first ? askedText(first) : row.flow.flowId}>
-        {first ? askedText(first) : row.readError !== '' ? row.flow.flowId : SESSION_COPY.loading}
-      </span>
+      {locked ? (
+        <span className="rsw-id ai-asked" data-locked="true" title={lockedSessionValueReason(locked)}>
+          <Lock aria-hidden="true" size={12} /> {lockedSessionValueLabel(locked)}
+        </span>
+      ) : (
+        <span className="rsw-id ai-asked" title={first ? askedText(first) : row.flow.flowId}>
+          {first ? askedText(first) : row.readError !== '' ? row.flow.flowId : SESSION_COPY.loading}
+        </span>
+      )}
       {first && (
         <span className="ai-chip">
           {first.kind === 'question' ? AGENT_INBOX_COPY.question : AGENT_INBOX_COPY.approval}
@@ -203,10 +213,12 @@ function InboxRowButton({ row, nowMs, onSelect }: { row: AgentInboxRow; nowMs: n
 
 /** Reads each listed session once per search answer, a few at a time, keeping the last good read. */
 function useSessionReads(flowIDs: readonly string[]) {
+  const { store } = usePayloadCodec();
   const [held, setHeld] = useState<Map<string, HeldRead>>(() => new Map());
   const [rereadKey, setRereadKey] = useState(0);
   const key = flowIDs.join('\n');
 
+  // A new codec endpoint brings a new store, so the rows are read and decrypted again.
   useEffect(() => {
     const controller = new AbortController();
     const queue = [...flowIDs];
@@ -214,7 +226,7 @@ function useSessionReads(flowIDs: readonly string[]) {
       for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
         const flowID = next;
         try {
-          const read = await readInboxSession(flowID, controller.signal);
+          const read = await readInboxSession(flowID, store, controller.signal);
           setHeld((current) => new Map(current).set(flowID, { read, error: '' }));
         } catch (readError) {
           if (controller.signal.aborted) return;
@@ -227,7 +239,7 @@ function useSessionReads(flowIDs: readonly string[]) {
     };
     for (let index = 0; index < READ_CONCURRENCY; index += 1) void worker();
     return () => controller.abort();
-  }, [key, rereadKey]);
+  }, [key, rereadKey, store]);
 
   /** After an answer the search index lags, so the rows are read again from committed state. */
   const reread = useCallback(() => setRereadKey((current) => current + 1), []);

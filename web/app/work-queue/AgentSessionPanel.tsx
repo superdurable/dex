@@ -9,6 +9,7 @@
 import { useState, type ReactNode } from 'react';
 import type { SettledOutcome } from '../agents/ApprovalCard';
 import { SESSION_COPY } from '../agents/copy';
+import { EncryptedSessionNotice } from '../agents/EncryptedSessionNotice';
 import { InterruptControls } from '../agents/InterruptControls';
 import type { AgentSessionSchema } from '../agents/sessionSchema';
 import { ToolCallCard } from '../agents/ToolCallCard';
@@ -75,6 +76,7 @@ export function AgentSessionPanel({
       {held.liveness === 'stale' && <p className="sc-why" role="status">{SESSION_COPY.stale} {held.reason}</p>}
       {session && (
         <>
+          <EncryptedSessionNotice values={session.view.encrypted} />
           <div className="sc-block">
             <div className="sc-blockhead">{AGENT_INBOX_COPY.pendingCalls(waiting.length)}</div>
             {waiting.length === 0 && <p className="sc-state">{AGENT_INBOX_COPY.nothingPending}</p>}

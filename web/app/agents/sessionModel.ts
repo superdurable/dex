@@ -9,6 +9,7 @@
 import { isBlobReferenceValue, isStoredValueUnavailable } from '@/lib/blobs';
 import { unescapeApplicationJSON } from '@/lib/payloadEncryption';
 import type { ActiveStepExecution, FlowHistoryEvent, KeyValue } from '@/lib/types';
+import { lockedSessionValueLabel, lockedSessionValueOf, type LockedSessionValue } from './sessionPayloads';
 import {
   AWAIT_USER_MESSAGE_STEP_TYPE,
   SESSION_ATTRIBUTE,
@@ -92,7 +93,12 @@ export type ConversationItem =
     turnEndEventId?: string;
   }
   | { kind: 'tool'; key: string; call: ToolCallView }
-  | { kind: 'missing'; key: string; label: string };
+  | { kind: 'missing'; key: string; label: string; locked?: LockedSessionValue };
+
+/** One session value this browser could not decrypt, named by its Attribute key. */
+export interface EncryptedSessionValue extends LockedSessionValue {
+  name: string;
+}
 
 export interface SessionReadInput {
   /** The session's Attributes after blob hydration. */
@@ -116,6 +122,8 @@ export interface SessionView {
   waitingCalls: ToolCallView[];
   /** Names of Attributes or values that could not be read or did not match the schema. */
   missing: string[];
+  /** Encrypted values this browser could not decrypt, such as without a codec endpoint; they show locked. */
+  encrypted: EncryptedSessionValue[];
   /** True when a past call shows only what its message text keeps. */
   hasCallsFromMessagesOnly: boolean;
   chunkKeys: string[];
@@ -143,8 +151,14 @@ function isUnreadable(value: unknown): boolean {
 /** Builds the conversation from the session's Attributes, active Steps, and Flow history. */
 export function readSession(input: SessionReadInput): SessionView {
   const missing: string[] = [];
+  const encrypted: EncryptedSessionValue[] = [];
   // Values stay escaped for the unreadable check; decoders get the application's own JSON.
   const values = new Map(input.attributes.map((entry) => [entry.key, entry.value]));
+  const lockedOf = (name: string, raw: unknown): LockedSessionValue | null => {
+    const locked = lockedSessionValueOf(raw);
+    if (locked) encrypted.push({ name, ...locked });
+    return locked;
+  };
 
   const readSingle = <T>(name: string, decode: (value: unknown) => T | null, required: boolean): T | null => {
     if (!values.has(name)) {
@@ -152,6 +166,7 @@ export function readSession(input: SessionReadInput): SessionView {
       return null;
     }
     const raw = values.get(name);
+    if (lockedOf(name, raw)) return null;
     if (isUnreadable(raw)) {
       missing.push(`${name} could not be loaded`);
       return null;
@@ -170,12 +185,17 @@ export function readSession(input: SessionReadInput): SessionView {
     : [];
 
   const messages: AgentMessageRecord[] = [...(input.chunkMessages ?? [])];
-  const unreadableMessages: Array<{ sequence: number; key: string }> = [];
+  const unreadableMessages: Array<{ sequence: number; key: string; locked?: LockedSessionValue }> = [];
   const liveCalls = new Map<string, AgentToolCallRecord>();
   const chunkKeys: string[] = [];
   for (const [key, raw] of values) {
     const messageKey = attributeMapInstance(key, SESSION_ATTRIBUTE.messages);
     if (messageKey !== null) {
+      const locked = lockedOf(key, raw);
+      if (locked) {
+        unreadableMessages.push({ sequence: Number(messageKey), key, locked });
+        continue;
+      }
       const message = isUnreadable(raw) ? null : decodeAgentMessage(unescapeApplicationJSON(raw));
       if (message === null) {
         unreadableMessages.push({ sequence: Number(messageKey), key });
@@ -191,6 +211,7 @@ export function readSession(input: SessionReadInput): SessionView {
     }
     const callKey = attributeMapInstance(key, SESSION_ATTRIBUTE.toolCalls);
     if (callKey !== null) {
+      if (lockedOf(key, raw)) continue;
       const call = isUnreadable(raw) ? null : decodeAgentToolCall(unescapeApplicationJSON(raw));
       if (call === null) missing.push(`${key} ${isUnreadable(raw) ? 'could not be loaded' : 'does not match the session schema'}`);
       else liveCalls.set(call.toolCallId, call);
@@ -226,8 +247,7 @@ export function readSession(input: SessionReadInput): SessionView {
   for (let index = 0; index < ordered.length; index += 1) {
     const message = ordered[index];
     while (missingIndex < missingBySequence.length && missingBySequence[missingIndex].sequence < message.sequence) {
-      const gap = missingBySequence[missingIndex];
-      items.push({ kind: 'missing', key: gap.key, label: `Message ${gap.sequence} could not be read.` });
+      items.push(messageGapItem(missingBySequence[missingIndex]));
       missingIndex += 1;
     }
     if (message.role === 'tool' && message.toolCallId && placed.has(message.toolCallId)) continue;
@@ -258,10 +278,7 @@ export function readSession(input: SessionReadInput): SessionView {
     const next = ordered[index + 1];
     if (!next || next.turnId !== message.turnId) placeLiveCallsOfTurn(message.turnId);
   }
-  for (; missingIndex < missingBySequence.length; missingIndex += 1) {
-    const gap = missingBySequence[missingIndex];
-    items.push({ kind: 'missing', key: gap.key, label: `Message ${gap.sequence} could not be read.` });
-  }
+  for (; missingIndex < missingBySequence.length; missingIndex += 1) items.push(messageGapItem(missingBySequence[missingIndex]));
   for (const turnId of new Set([...liveCalls.values()].map((call) => call.turnId))) placeLiveCallsOfTurn(turnId);
 
   const waitingCalls = items
@@ -277,9 +294,20 @@ export function readSession(input: SessionReadInput): SessionView {
     items,
     waitingCalls,
     missing,
+    encrypted,
     hasCallsFromMessagesOnly,
     chunkKeys,
     latestTurnEndEventId: fromHistory.latestTurnEndEventId,
+  };
+}
+
+function messageGapItem(gap: { sequence: number; key: string; locked?: LockedSessionValue }): ConversationItem {
+  if (!gap.locked) return { kind: 'missing', key: gap.key, label: `Message ${gap.sequence} could not be read.` };
+  return {
+    kind: 'missing',
+    key: gap.key,
+    label: `Message ${gap.sequence}: ${lockedSessionValueLabel(gap.locked)}`,
+    locked: gap.locked,
   };
 }
 
@@ -473,15 +501,23 @@ export function decodeDexValue(value: unknown): unknown {
 }
 
 /** Decodes the messages of loaded AgentMessageChunks values, skipping unreadable chunks. */
-export function messagesOfChunks(values: readonly unknown[]): { messages: AgentMessageRecord[]; unreadable: number } {
+export function messagesOfChunks(
+  values: readonly unknown[],
+): { messages: AgentMessageRecord[]; unreadable: number; locked: LockedSessionValue[] } {
   const messages: AgentMessageRecord[] = [];
+  const locked: LockedSessionValue[] = [];
   let unreadable = 0;
   for (const value of values) {
+    const lockedChunk = lockedSessionValueOf(value);
+    if (lockedChunk) {
+      locked.push(lockedChunk);
+      continue;
+    }
     const decoded = isUnreadable(value) ? null : decodeAgentMessageChunk(unescapeApplicationJSON(value));
     if (decoded === null) unreadable += 1;
     else messages.push(...decoded);
   }
-  return { messages, unreadable };
+  return { messages, unreadable, locked };
 }
 
 function stepInputText(movement: Record<string, unknown> | undefined): string {

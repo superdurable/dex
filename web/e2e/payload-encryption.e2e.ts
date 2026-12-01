@@ -11,6 +11,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 // web/scripts/run-payload-encryption-e2e.sh starts both runs with a Go SDK Worker that encrypts every value.
 const orderFlowId = process.env.DEX_WEB_E2E_ORDER_FLOW_ID ?? 'e2e-order';
 const declinedFlowId = process.env.DEX_WEB_E2E_DECLINED_FLOW_ID ?? 'e2e-declined';
+// The DemoAgent session finished two turns and waits for approval of an issue_refund call.
+const sessionFlowId = process.env.DEX_WEB_E2E_SESSION_FLOW_ID ?? 'e2e-agent-session';
 const screenshotDir = process.env.DEX_WEB_E2E_SCREENSHOT_DIR ?? '';
 
 interface StoredAttribute {
@@ -28,6 +30,20 @@ async function storedAttributes(request: APIRequestContext, flowId: string): Pro
 /** The Dex Web server marks an encrypted stored Value as {"__dexEnvelope": {encoding, payload}}. */
 function envelopeOf(value: unknown): { encoding: string; payload: string } | undefined {
   return (value as { __dexEnvelope?: { encoding: string; payload: string } } | null)?.__dexEnvelope;
+}
+
+/** Loads each {"__dexBlobReference": {id, kind}} value from the blob store; other values stay as they are. */
+async function loadedValues(request: APIRequestContext, flowId: string, values: unknown[]): Promise<unknown[]> {
+  type Reference = { id: string; kind: string };
+  const referenceOf = (value: unknown) => (value as { __dexBlobReference?: Reference } | null)?.__dexBlobReference;
+  const references = values.map(referenceOf).filter((reference): reference is Reference => reference !== undefined);
+  if (references.length === 0) return values;
+  const response = await request.post('/api/blobs/load', { data: { flowId, values: references } });
+  const loaded = (await response.json() as { values: Record<string, unknown> }).values;
+  return values.map((value) => {
+    const reference = referenceOf(value);
+    return reference ? loaded[`${reference.kind}:${reference.id}`] : value;
+  });
 }
 
 function isEnvelope(value: unknown): boolean {
@@ -142,4 +158,63 @@ test('encodes writes in the browser and follows the stored Attribute form', asyn
   expect(history).not.toContain('approved by reviewer');
   await page.goto(`/v1/flows/${orderFlowId}`);
   await expect(page.getByText('approved by reviewer').first()).toBeVisible();
+});
+
+const sessionPath = `/v1/flows/${sessionFlowId}?view=session`;
+const inboxPath = '/v1/work-queue?view=agents';
+
+test('decrypts the agent session conversation, its approval card, and the inbox row', async ({ page, request }) => {
+  const attributes = await storedAttributes(request, sessionFlowId);
+  const messages = await loadedValues(request, sessionFlowId, attributes
+    .filter((attribute) => attribute.key.startsWith('AgentMessages/'))
+    .map((attribute) => attribute.value));
+  expect(messages.length).toBeGreaterThan(0);
+  expect(messages.filter((value) => !isEnvelope(value))).toEqual([]);
+  const [pending] = await loadedValues(request, sessionFlowId, [
+    attributes.find((attribute) => attribute.key === 'PendingInterrupts')?.value,
+  ]);
+  expect(isEnvelope(pending)).toBe(true);
+  const ciphertext = envelopeOf(pending)?.payload ?? '';
+
+  await page.goto(sessionPath);
+  const conversation = page.locator('.ses-stream');
+  await expect(conversation.getByText('Where is my order?')).toBeVisible();
+  await expect(conversation.getByText('Your order is: order 42: shipped, arrives Friday')).toBeVisible();
+  await expect(conversation.getByText('Please refund order 42')).toBeVisible();
+  const approvalCard = conversation.locator('article.atc[data-state="awaiting_approval"]', { hasText: 'issue_refund' });
+  await expect(approvalCard).toBeVisible();
+  await expect(approvalCard.getByRole('button', { name: 'Approve' })).toBeVisible();
+  await expect(page.locator('[data-kind="encrypted"]')).toHaveCount(0);
+  expect(await page.locator('body').innerText()).not.toContain(ciphertext);
+  if (screenshotDir) {
+    await approvalCard.scrollIntoViewIfNeeded();
+    await conversation.screenshot({ path: `${screenshotDir}/agent-session-decrypted.png` });
+  }
+
+  await page.goto(inboxPath);
+  const row = page.locator('.ai-row', { hasText: sessionFlowId });
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row.getByText('issue_refund · order_id: 42')).toBeVisible();
+  await row.click();
+  await expect(page.locator('.ai-panel').getByRole('button', { name: 'Approve' })).toBeVisible();
+});
+
+test('shows the agent session and the inbox row locked when no codec endpoint is used', async ({ page }) => {
+  await page.goto(sessionPath);
+  await chooseCodecMode(page, 'Off');
+  const conversation = page.locator('.ses-stream');
+  await expect(conversation.getByText('Message 1: Encrypted (key id: k1)')).toBeVisible();
+  await expect(page.locator('[data-kind="encrypted"]')).toContainText('Set a codec endpoint in Settings');
+  await expect(page.getByText('Where is my order?')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  if (screenshotDir) await page.locator('[data-kind="encrypted"]').screenshot({ path: `${screenshotDir}/agent-session-locked.png` });
+
+  await page.goto(inboxPath);
+  const row = page.locator('.ai-row', { hasText: sessionFlowId });
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row.getByText('Encrypted (key id: k1)')).toBeVisible();
+  await expect(page.getByText('issue_refund · order_id: 42')).toHaveCount(0);
+
+  await chooseCodecMode(page, 'Auto');
+  await expect(row.getByText('issue_refund · order_id: 42')).toBeVisible();
 });

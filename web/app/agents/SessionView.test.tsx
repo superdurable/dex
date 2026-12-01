@@ -77,6 +77,7 @@ function sessionOf(view: Partial<SessionReadView>): LoadedAgentSession {
       items: [],
       waitingCalls: [],
       missing: [],
+      encrypted: [],
       hasCallsFromMessagesOnly: false,
       chunkKeys: [],
       latestTurnEndEventId: null,

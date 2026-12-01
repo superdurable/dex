@@ -26,6 +26,13 @@ export const SESSION_COPY = {
     return `The session could not be read: ${reason}. The conversation is not shown, because it would look empty.`;
   },
   missingHeading: 'Some of this session could not be read',
+  encryptedHeading(count: number): string {
+    return count === 1
+      ? '1 session value is encrypted and shown locked'
+      : `${count} session values are encrypted and shown locked`;
+  },
+  settingsEncrypted:
+    'The session settings are encrypted and could not be decrypted in this browser, so they cannot be edited here.',
   stale: 'Showing the last answer. The latest read failed:',
   pastCallsNote:
     'A session deletes its tool call records when a turn ends. Past calls inside the loaded Flow history show their record. Older calls show only what the message text keeps: no effect class, approval decision, or outcome unknown.',

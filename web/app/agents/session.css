@@ -276,6 +276,16 @@ button.ses-status:hover {
   font-size: 13px;
 }
 
+/* Encrypted values are locked, not broken: they read as a notice, not an error. */
+.ses-missing[data-kind='encrypted'] {
+  background: var(--as-attention-fill);
+  color: var(--as-attention-ink);
+}
+
+.ses-gap[data-locked='true'] {
+  color: var(--as-ink-3);
+}
+
 /* ---------- the transcript ---------- */
 .ses-stream {
   display: flex;

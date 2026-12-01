@@ -95,7 +95,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return demoworker.Serve(ctx, registry, *blobCacheDir, func(ctx context.Context, client *dex.Client) error {
+	return demoworker.Serve(ctx, registry, *blobCacheDir, dex.PayloadEncryptionOptions{}, func(ctx context.Context, client *dex.Client) error {
 		runID, err := client.StartFlow(ctx, flow, *flowID, *rounds, dex.StartFlowOptions{})
 		if err != nil {
 			return fmt.Errorf("start flow %s: %w", *flowID, err)
