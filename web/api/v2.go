@@ -1466,8 +1466,7 @@ func encodeV2Value(value interface{}, valueType string) (*dexpb.Value, error) {
 	}
 }
 
-// actionRequestInput returns the encoded input unchanged, or builds the plaintext input.
-// The Worker checks an encoded input after decrypting it.
+// actionRequestInput returns the encoded input unchanged, or builds the plaintext input from the request.
 func actionRequestInput(action V2Action, body v2ActionRequest) (*dexpb.Value, error) {
 	if !hasEncodedValue(body.EncodedInput) {
 		return buildActionInput(action, body.Input, body.AttributeSnapshot)

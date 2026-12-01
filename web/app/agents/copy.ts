@@ -39,6 +39,8 @@ export const SESSION_COPY = {
   noInputAction(rpcName: string): string {
     return `This Flow's definition declares the ${rpcName} Action with no input, so Dex Web cannot send it what it needs.`;
   },
+  steerDraftDropped:
+    'The message draft held text decrypted with the previous codec endpoint, so it was cleared. Write it again.',
   resultUnreadable:
     'The request reached the session, but this browser could not read its encrypted answer. Check the session after it reloads before you try again.',
   emptyMessage: 'Type a message first.',

@@ -38,8 +38,17 @@ export interface LoadedAgentSession {
   hasHistory: boolean;
   unreadableChunks: number;
   readAt: number;
+  /** Orders reads by when they started; a read started later has a larger number. */
+  readSequence: number;
   /** The run's task queue from its Flow config; '' for the default task queue. */
   taskQueue: string;
+}
+
+let latestSessionReadSequence = 0;
+
+/** The sequence number of the latest session read started in this page; reads started later get larger ones. */
+export function sessionReadSequence(): number {
+  return latestSessionReadSequence;
 }
 
 /**
@@ -106,6 +115,8 @@ async function loadAgentSession(
   payloadStore: PayloadDecodeStore,
   signal: AbortSignal,
 ): Promise<{ loaded: LoadedAgentSession; recentHistory: RecentRunHistory | undefined }> {
+  latestSessionReadSequence += 1;
+  const readSequence = latestSessionReadSequence;
   const summary = await readResponseJSON<FlowSummary>(
     await fetch(webURL(`/api/flows/summary?flowId=${encodeURIComponent(flowId)}`), { cache: 'no-store', signal }),
   );
@@ -178,6 +189,7 @@ async function loadAgentSession(
       hasHistory: recentHistory !== undefined,
       unreadableChunks,
       readAt: Date.now(),
+      readSequence,
       taskQueue: taskQueueOf(state),
     },
     recentHistory,

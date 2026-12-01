@@ -1,5 +1,5 @@
 {
-  "description": "Action input values and the RPC input JSON that buildActionInput (web/api/v2.go) and actionRPCInputJSON (web/lib/actionRPCInput.ts) build for them; null inputJSON means both refuse. Values are JSON as the browser sends it.",
+  "description": "Action input values and the RPC input JSON that buildActionInput (web/api/v2.go) and actionRPCInputJSON (web/lib/actionRPCInput.ts) build for them; null inputJSON means both refuse. Values are JSON as the browser sends it. The JSON meaning must match, not the bytes. Datetimes cover only the strict RFC 3339 form the browser accepts; Go also accepts some looser forms.",
   "cases": [
     { "valueType": "string", "value": "hi", "inputJSON": "\"hi\"" },
     { "valueType": "string", "value": 5, "inputJSON": null },
@@ -18,6 +18,7 @@
     { "valueType": "int64", "value": "+7", "inputJSON": "7" },
     { "valueType": "int64", "value": "007", "inputJSON": "7" },
     { "valueType": "int64", "value": "9223372036854775808", "inputJSON": null },
+    { "valueType": "int64", "value": "-9223372036854775809", "inputJSON": null },
     { "valueType": "int64", "value": "1.0", "inputJSON": null },
     { "valueType": "int64", "value": "abc", "inputJSON": null },
     { "valueType": "int64", "value": 1.5, "inputJSON": null },

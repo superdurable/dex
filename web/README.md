@@ -687,7 +687,11 @@ an `encodedInput` against the Start input schema; the browser checks the input
 before it encodes it. An Action or agent session `encodedInput` is the whole RPC
 input that Dex Web would build from the plaintext fields, so the browser builds
 and checks it with the same rules (`web/lib/actionRPCInput.ts` and the shared
-cases in `web/api/testdata/action_input_value_types.json`). Dex Web refuses an
+cases in `web/api/testdata/action_input_value_types.json`). The two inputs
+carry the same JSON meaning; their bytes, such as key order, may differ. One
+exception: an encrypted `datetime` input must be strict RFC 3339, such as
+`2026-12-01T08:00:00Z`, while the plaintext path also accepts some looser
+forms that Go's `time.Parse` takes, such as a one-digit hour. Dex Web refuses an
 encoded Action input when the Action takes no input or reads an input from an
 Attribute.
 
@@ -721,7 +725,9 @@ With a codec endpoint, they encrypt what they send in the browser: messages,
 steering, Stop turn, approvals, answers, settings, and fork reasons. A
 session RPC output that the Worker encrypted is decoded to tell a `false`
 answer apart. When it cannot be decoded, the page reloads, keeps the draft,
-and asks the operator to check the result before trying again. Without a codec endpoint, they send plaintext, and a session with
+and asks the operator to check the result before trying again. A message
+draft that **Tell the agent** filled with decrypted text is cleared when the
+codec endpoint changes before it is sent, however it was edited. Without a codec endpoint, they send plaintext, and a session with
 locked values says so. Settings that do not decrypt stay read-only, and
 decrypted settings are never saved back without a codec endpoint.
 

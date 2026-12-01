@@ -52,6 +52,14 @@ describe('actionRPCInputJSON', () => {
       .toBe('{"approved":true,"interrupt_id":"c1","rejection_message":null}');
   });
 
+  it('reads only fields the input itself has, never inherited names', () => {
+    const action: FlowV2Action = {
+      ...resolveAction,
+      input: { kind: 'object', fields: [{ fieldName: 'constructor', valueType: 'string', source: 'user', required: false, description: '' }] },
+    };
+    expect(actionRPCInputJSON(action, {})).toBe('{"constructor":null}');
+  });
+
   it('keeps every digit of a full-range int64', () => {
     const action: FlowV2Action = {
       ...resolveAction,

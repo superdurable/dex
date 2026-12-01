@@ -18,7 +18,7 @@ import { MAX_SESSION_SETTINGS_BYTES, parseSessionSettings, sessionRouteBlockedRe
 import type { AgentStateRecord } from './sessionSchema';
 import { SessionSettingsPanel, sessionSettingsSummary } from './SessionSettingsPanel';
 import { settingsReadOnlyReason } from './SessionView';
-import type { LoadedAgentSession } from './useAgentSession';
+import { sessionReadSequence, type LoadedAgentSession } from './useAgentSession';
 
 const operate = (rpcName: string): FlowV2Action => ({
   rpcName, label: rpcName, requiredPermission: 'agent.operate', input: { kind: 'object', fields: [] },
@@ -67,7 +67,7 @@ function sessionWith(state: Partial<AgentStateRecord>): LoadedAgentSession {
       usage: null, sessionSettings: null, sessionSettingsAccess: 'absent', messageIndex: null, pendingInterrupts: [], items: [], waitingCalls: [],
       missing: [], encrypted: [], hasCallsFromMessagesOnly: false, chunkKeys: [], latestTurnEndEventId: null,
     },
-    activeSteps: [], hasHistory: true, unreadableChunks: 0, readAt: 0, taskQueue: '',
+    activeSteps: [], hasHistory: true, unreadableChunks: 0, readAt: 0, readSequence: 0, taskQueue: '',
   };
 }
 
@@ -344,7 +344,7 @@ describe('SessionComposer', () => {
 describe('SessionSettingsPanel', () => {
   const renderPanel = (settings: Record<string, unknown> | null) => {
     const onSaved = vi.fn();
-    render(<SessionSettingsPanel blockedReason={null} routeContext={routeContext} settings={settings} onSaved={onSaved} />);
+    render(<SessionSettingsPanel blockedReason={null} routeContext={routeContext} settings={settings} settingsReadSequence={0} onSaved={onSaved} />);
     return { onSaved, textbox: screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement };
   };
 
@@ -372,6 +372,7 @@ describe('SessionSettingsPanel', () => {
           readOnlyReason={reason}
           routeContext={routeContext}
           settings={null}
+          settingsReadSequence={0}
           onSaved={vi.fn()}
         />,
       );
@@ -402,6 +403,7 @@ describe('SessionSettingsPanel', () => {
         readOnlyReason={settingsReadOnlyReason('decrypted')}
         routeContext={{ ...routeContext, codec: codecEndpoint }}
         settings={{ model: 'from-ciphertext' }}
+        settingsReadSequence={0}
         onSaved={onSaved}
       />
     );
@@ -422,30 +424,75 @@ describe('SessionSettingsPanel', () => {
     expect(body).not.toHaveProperty('sessionSettings');
   });
 
-  it('keeps the saved settings while a slow reload still shows the old ones, then follows newer reads', async () => {
+  const sequencedPanel = (onSaved: () => void) => (settings: Record<string, unknown>, readSequence: number) => (
+    <SessionSettingsPanel
+      blockedReason={null}
+      routeContext={routeContext}
+      settings={settings}
+      settingsReadSequence={readSequence}
+      onSaved={onSaved}
+    />
+  );
+  const settingsBox = () => screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
+
+  it('keeps the saved settings for reads started before the save, then follows reads started after it', async () => {
     const onSaved = vi.fn();
-    const panel = (settings: Record<string, unknown>) => (
-      <SessionSettingsPanel blockedReason={null} routeContext={routeContext} settings={settings} onSaved={onSaved} />
-    );
-    const { rerender } = render(panel({ model: 'old' }));
-    const textbox = () => screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
-    fireEvent.change(textbox(), { target: { value: '{"model":"new"}' } });
+    const panel = sequencedPanel(onSaved);
+    const before = sessionReadSequence();
+    const { rerender } = render(panel({ model: 'old' }, before));
+    fireEvent.change(settingsBox(), { target: { value: '{"model":"new"}' } });
     fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
 
-    // The reload that follows the save still reads the old settings.
-    rerender(panel({ model: 'old' }));
-    expect(JSON.parse(textbox().value)).toEqual({ model: 'new' });
+    // A read started before the save finished still returns the old settings.
+    rerender(panel({ model: 'old' }, before));
+    expect(JSON.parse(settingsBox().value)).toEqual({ model: 'new' });
     expect(screen.getByText('model: new')).toBeTruthy();
     expect(screen.queryByText(SESSION_COPY.settingsChangedElsewhere)).toBeNull();
 
-    rerender(panel({ model: 'new' }));
-    expect(JSON.parse(textbox().value)).toEqual({ model: 'new' });
+    rerender(panel({ model: 'new' }, before + 1));
+    expect(JSON.parse(settingsBox().value)).toEqual({ model: 'new' });
     expect(screen.queryByText(SESSION_COPY.settingsChangedElsewhere)).toBeNull();
+  });
 
-    // A change made elsewhere afterwards shows, as for any unedited draft.
-    rerender(panel({ model: 'elsewhere' }));
-    expect(JSON.parse(textbox().value)).toEqual({ model: 'elsewhere' });
+  it('shows A again when someone restores A after this page saved B', async () => {
+    const onSaved = vi.fn();
+    const panel = sequencedPanel(onSaved);
+    const before = sessionReadSequence();
+    const { rerender } = render(panel({ model: 'A' }, before));
+    fireEvent.change(settingsBox(), { target: { value: '{"model":"B"}' } });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(screen.getByText('model: B')).toBeTruthy();
+
+    // A read started after the save is authoritative even though it returns the old value.
+    rerender(panel({ model: 'A' }, before + 1));
+    expect(JSON.parse(settingsBox().value)).toEqual({ model: 'A' });
+    expect(screen.getByText('model: A')).toBeTruthy();
+  });
+
+  it('keeps an unsaved edit when a newer read arrives and says the stored settings changed', async () => {
+    const onSaved = vi.fn();
+    const panel = sequencedPanel(onSaved);
+    const before = sessionReadSequence();
+    const { rerender } = render(panel({ model: 'A' }, before));
+    fireEvent.change(settingsBox(), { target: { value: '{"model":"B"}' } });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    fireEvent.change(settingsBox(), { target: { value: '{"model":"C"}' } });
+
+    rerender(panel({ model: 'A' }, before + 1));
+    expect(settingsBox().value).toBe('{"model":"C"}');
+    expect(screen.getByText(SESSION_COPY.settingsChangedElsewhere)).toBeTruthy();
+  });
+
+  it('reads a reload of the same settings with other indentation as no change', () => {
+    const panel = sequencedPanel(vi.fn());
+    const { rerender } = render(panel({ model: 'old' }, 0));
+    fireEvent.change(settingsBox(), { target: { value: '{"model":"new"}' } });
+    rerender(panel({ model: 'new' }, 1));
+    expect(screen.queryByText(SESSION_COPY.settingsChangedElsewhere)).toBeNull();
+    expect((screen.getByRole('button', { name: SESSION_COPY.settingsSave }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('keeps the draft and never says saved when the answer cannot be read', async () => {
@@ -453,7 +500,9 @@ describe('SessionSettingsPanel', () => {
       invoked: true, output: { __dexEnvelope: { encoding: 'dex/1', payload: 'b3V0cHV0' } },
     })));
     const onSaved = vi.fn();
-    render(<SessionSettingsPanel blockedReason={null} routeContext={routeContext} settings={{ model: 'old' }} onSaved={onSaved} />);
+    render(
+      <SessionSettingsPanel blockedReason={null} routeContext={routeContext} settings={{ model: 'old' }} settingsReadSequence={0} onSaved={onSaved} />,
+    );
     const textbox = screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
     fireEvent.change(textbox, { target: { value: '{"model":"new"}' } });
     fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
@@ -470,6 +519,7 @@ describe('SessionSettingsPanel', () => {
         readOnlyReason={readOnlyReason}
         routeContext={routeContext}
         settings={settings}
+        settingsReadSequence={0}
         onSaved={vi.fn()}
       />
     );

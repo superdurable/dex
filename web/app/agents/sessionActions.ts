@@ -148,9 +148,33 @@ export async function readSessionRPCAnswer(
   if (!codec || envelope.encoding !== PAYLOAD_ENVELOPE_ENCODING) return 'unreadable';
   try {
     const [value] = await decodePayloadEnvelopes(codec, payloadFlow, [envelope.payload], fetcher);
+    if (!isValueJSON(value)) return 'unreadable';
     return value.boolValue === false ? 'declined' : 'acted';
   } catch {
     return 'unreadable';
+  }
+}
+
+/** Whether decoded JSON is one protojson Value: exactly one kind, holding the JSON type that kind takes. */
+function isValueJSON(value: Record<string, unknown>): boolean {
+  const kinds = Object.keys(value);
+  if (kinds.length !== 1) return false;
+  const kindValue = value[kinds[0]];
+  switch (kinds[0]) {
+    case 'boolValue':
+      return typeof kindValue === 'boolean';
+    case 'stringValue':
+      return typeof kindValue === 'string';
+    case 'intValue':
+      return typeof kindValue === 'number' ? Number.isInteger(kindValue) : typeof kindValue === 'string' && /^-?\d+$/.test(kindValue);
+    case 'doubleValue':
+      return typeof kindValue === 'number' || ['NaN', 'Infinity', '-Infinity'].includes(String(kindValue));
+    case 'nullValue':
+      return kindValue === null || kindValue === 'NULL_VALUE' || kindValue === 0;
+    case 'objValue':
+      return typeof kindValue === 'object' && kindValue !== null && !Array.isArray(kindValue);
+    default:
+      return false;
   }
 }
 

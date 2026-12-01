@@ -91,19 +91,26 @@ export function SessionView({
   const { held, reload, includeChunks, loadEarlierMessages } = useAgentSession(flowId, reloadKey);
   const [steerText, setSteerText] = useState('');
   const { store: payloadStore, codec } = usePayloadCodec();
-  /** Text "Tell the agent" filled from a decrypted card, with the codec store it was read with. */
-  const steerPrefill = useRef<{ text: string; store: PayloadDecodeStore } | null>(null);
+  /**
+   * The codec store of the decrypted text "Tell the agent" put into the draft; null when it holds none.
+   * Only a successful send clears it, since edits cannot prove the text is gone.
+   */
+  const steerDecryptedFillStore = useRef<PayloadDecodeStore | null>(null);
+  const [isSteerDraftDropped, setIsSteerDraftDropped] = useState(false);
   useEffect(() => {
-    const prefill = steerPrefill.current;
-    if (!prefill || prefill.store === payloadStore) return;
-    // Another codec store may not show that plaintext; text the operator changed stays theirs.
-    steerPrefill.current = null;
-    setSteerText((text) => steerTextWithoutPrefill(text, prefill.text));
+    const fillStore = steerDecryptedFillStore.current;
+    if (!fillStore || fillStore === payloadStore) return;
+    // Another codec store may not show that plaintext, so the whole draft goes.
+    steerDecryptedFillStore.current = null;
+    setSteerText('');
+    setIsSteerDraftDropped(true);
   }, [payloadStore]);
   const changeSteerText = (text: string) => {
-    // An emptied box no longer holds the filled text.
-    if (text === '') steerPrefill.current = null;
+    setIsSteerDraftDropped(false);
     setSteerText(text);
+  };
+  const forgetSentSteerDraft = () => {
+    steerDecryptedFillStore.current = null;
   };
   /** Kept outside the card: the reload that follows removes the card's own controls. */
   const [handledElsewhere, setHandledElsewhere] = useState<ReadonlySet<string>>(new Set());
@@ -150,9 +157,9 @@ export function SessionView({
     codec,
   };
   const tellAgent = (call: ToolCallView) => {
-    const text = SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId);
-    steerPrefill.current = { text, store: payloadStore };
-    setSteerText(text);
+    steerDecryptedFillStore.current = payloadStore;
+    setIsSteerDraftDropped(false);
+    setSteerText(SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId));
     steerRef.current?.focus();
   };
 
@@ -230,6 +237,7 @@ export function SessionView({
         readOnlyReason={settingsReadOnly}
         routeContext={routeContext}
         settings={view.sessionSettings}
+        settingsReadSequence={session.readSequence}
         onSaved={reload}
       />
       <div className="ses-stream" ref={streamRef}>
@@ -279,6 +287,7 @@ export function SessionView({
         )}
         <div aria-hidden="true" className="ses-latest" ref={latestRef} />
       </div>
+      {isSteerDraftDropped && <SessionNote icon={Lock} kind="draft-dropped">{SESSION_COPY.steerDraftDropped}</SessionNote>}
       <SessionComposer
         context={controlContext}
         hintShownAbove={null}
@@ -291,6 +300,7 @@ export function SessionView({
         schema={schema}
         session={session}
         setText={changeSteerText}
+        onDraftSent={forgetSentSteerDraft}
         text={steerText}
         textRef={steerRef}
       />
@@ -407,17 +417,6 @@ function ReloadButton({ onReload }: { onReload: () => void }) {
       {SESSION_COPY.reload}
     </button>
   );
-}
-
-/**
- * Returns the steer text without the Tell the agent text filled for another codec store.
- * Text the operator added stays; text that no longer holds the filled text stays whole.
- */
-export function steerTextWithoutPrefill(text: string, prefill: string): string {
-  const index = text.indexOf(prefill);
-  if (index < 0) return text;
-  const rest = text.slice(0, index) + text.slice(index + prefill.length);
-  return rest.trim() === '' ? '' : rest;
 }
 
 /** Why the settings editor is read-only; settings this browser could not read stay read-only. */

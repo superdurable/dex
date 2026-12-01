@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Settings2, ShieldAlert } from 'lucide-react';
 import { SESSION_COPY } from './copy';
 import { parseSessionSettings, updateSessionSettings, type SessionRouteContext } from './sessionRequests';
+import { sessionReadSequence } from './useAgentSession';
 
 /** Settings as the editor shows them: indented JSON, or empty when the session has none. */
 export function sessionSettingsText(settings: Record<string, unknown> | null): string {
@@ -28,15 +29,39 @@ export function sessionSettingsSummary(settings: Record<string, unknown> | null)
   return keys.join(', ');
 }
 
-/** Settings a save confirmed, kept until a read newer than readTextBefore arrives. */
+/** Whether two settings texts hold the same JSON, ignoring indentation and key order; blank is no settings. */
+export function isSameSettingsContent(left: string, right: string): boolean {
+  if (left === right) return true;
+  const leftContent = canonicalSettingsText(left);
+  return leftContent !== null && leftContent === canonicalSettingsText(right);
+}
+
+function canonicalSettingsText(text: string): string | null {
+  if (text.trim() === '') return '';
+  try {
+    return JSON.stringify(sortedKeys(JSON.parse(text)));
+  } catch {
+    return null;
+  }
+}
+
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedKeys);
+  if (value === null || typeof value !== 'object') return value;
+  const entries = Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return Object.fromEntries(entries.map(([key, entry]) => [key, sortedKeys(entry)]));
+}
+
+/** Settings a save confirmed; reads started up to afterReadSequence still show them. */
 interface ConfirmedSettingsSave {
-  readTextBefore: string;
+  afterReadSequence: number;
   settings: Record<string, unknown>;
 }
 
 /** The SessionSettings Attribute as editable JSON, saved through update_session_settings. */
 export function SessionSettingsPanel({
   settings,
+  settingsReadSequence,
   routeContext,
   blockedReason,
   readOnlyReason = null,
@@ -45,6 +70,8 @@ export function SessionSettingsPanel({
   onSaved,
 }: {
   settings: Record<string, unknown> | null;
+  /** The readSequence of the session read that settings came from. */
+  settingsReadSequence: number;
   routeContext: SessionRouteContext;
   /** Why saving cannot run now, such as a closed session; null when it can. */
   blockedReason: string | null;
@@ -57,9 +84,8 @@ export function SessionSettingsPanel({
   onSaved: () => void;
 }) {
   const [confirmedSave, setConfirmedSave] = useState<ConfirmedSettingsSave | null>(null);
-  const readText = sessionSettingsText(settings);
-  // Until a newer read arrives, the confirmed settings replace the read from before the save.
-  const isConfirmedSaveShown = confirmedSave !== null && readText === confirmedSave.readTextBefore;
+  // A read started after the save confirmed is authoritative, even when it returns the old settings.
+  const isConfirmedSaveShown = confirmedSave !== null && settingsReadSequence <= confirmedSave.afterReadSequence;
   const shownSettings = isConfirmedSaveShown ? confirmedSave.settings : settings;
   const stored = sessionSettingsText(shownSettings);
   useEffect(() => {
@@ -78,8 +104,8 @@ export function SessionSettingsPanel({
 
   // A reload that brings new settings replaces an unedited draft; an edited one keeps the edit.
   useEffect(() => {
-    if (stored === editBase) return;
-    if (draft === editBase || draft === stored) {
+    if (isSameSettingsContent(stored, editBase)) return;
+    if (isSameSettingsContent(draft, editBase) || isSameSettingsContent(draft, stored)) {
       setDraft(stored);
       setEditBase(stored);
     }
@@ -94,8 +120,8 @@ export function SessionSettingsPanel({
   }, [isReadOnly, stored]);
   const shownText = isReadOnly ? stored : draft;
 
-  const isEdited = !isReadOnly && draft !== stored;
-  const hasStoredChangedUnderEdit = isEdited && editBase !== stored;
+  const isEdited = !isReadOnly && !isSameSettingsContent(draft, stored);
+  const hasStoredChangedUnderEdit = isEdited && !isSameSettingsContent(editBase, stored);
   const save = async () => {
     // The button state can be stale or bypassed, so the save itself refuses.
     if (readOnlyReason !== null || blockedReason !== null) return;
@@ -111,14 +137,13 @@ export function SessionSettingsPanel({
     }
     setSaving(true);
     setMessage(null);
-    const readTextBefore = readText;
     try {
       const outcome = await updateSessionSettings(routeContext, parsed.value);
       if (!isMounted.current) return;
       if (outcome.kind === 'done') {
         // Shown indented, as a read shows them, so the draft reads as unedited.
         const saved = sessionSettingsText(parsed.value);
-        setConfirmedSave({ readTextBefore, settings: parsed.value });
+        setConfirmedSave({ afterReadSequence: sessionReadSequence(), settings: parsed.value });
         setDraft(saved);
         setEditBase(saved);
         setMessage({ tone: 'note', text: SESSION_COPY.settingsSaved });

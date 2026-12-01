@@ -91,6 +91,7 @@ function sessionOf(view: Partial<SessionReadView>): LoadedAgentSession {
     hasHistory: false,
     unreadableChunks: 0,
     readAt: 0,
+    readSequence: 0,
     taskQueue: '',
   };
 }
@@ -355,28 +356,81 @@ describe('SessionView codec switches', () => {
     expect(steerBox().value).toBe('');
   });
 
-  it('drops the filled text but keeps what the operator appended when the codec store changes', () => {
+  const otherOutcome: ToolCallView = { ...pastCall('call-8', 'lookup_order', '{}'), state: 'outcome_unknown', source: 'live' };
+  const firstPrefill = SESSION_COPY.tellAgentPrefix('issue_refund', 'call-7');
+  /** Ways an operator can keep the decrypted text in a draft without a send. */
+  const draftEdits: { name: string; edit: () => void }[] = [
+    { name: 'a punctuation edit', edit: () => fireEvent.change(steerBox(), { target: { value: `${firstPrefill.replace(':', ';')}go` } }) },
+    { name: 'a duplicate paste', edit: () => fireEvent.change(steerBox(), { target: { value: `${firstPrefill}${firstPrefill}go` } }) },
+    {
+      name: 'clearing and then restoring the text',
+      edit: () => {
+        fireEvent.change(steerBox(), { target: { value: '' } });
+        fireEvent.change(steerBox(), { target: { value: `${firstPrefill}go` } });
+      },
+    },
+    {
+      name: 'filling a second call and restoring the first',
+      edit: () => {
+        fireEvent.click(screen.getAllByRole('button', { name: SESSION_COPY.tellAgent })[1]);
+        fireEvent.change(steerBox(), { target: { value: `${firstPrefill}go` } });
+      },
+    },
+  ];
+  const exits = [
+    { name: 'Send', button: SESSION_COPY.send, path: '/api/v2/agent-sessions/messages', activeTurnId: null },
+    { name: 'steer', button: SESSION_COPY.steer, path: '/api/v2/actions', activeTurnId: 'turn-2' },
+  ];
+  const fetchBodies = () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ invoked: true, output: true })));
+    vi.stubGlobal('fetch', fetcher);
+    return () => fetcher.mock.calls.map((call) => String((call as unknown as [string, RequestInit])[1]?.body ?? ''));
+  };
+  const renderOperable = () => (
+    <SessionView flowId="session-1" flowType="CodingAgent" reloadKey={0} schema={steerSchema} workQueuePermissions={['coding.operate']} />
+  );
+
+  for (const exit of exits) {
+    for (const { name, edit } of draftEdits) {
+      it(`clears a draft that held decrypted text after ${name}, so ${exit.name} never sends it in plaintext`, async () => {
+        const bodies = fetchBodies();
+        loaded = sessionOf({
+          state: { status: 'running_model', turnCount: 1, activeTurnId: exit.activeTurnId, lastTurnError: null, acceptsTurnControl: true },
+          items: [
+            { kind: 'tool', key: 'tool:call-7', call: unknownOutcome },
+            { kind: 'tool', key: 'tool:call-8', call: otherOutcome },
+          ],
+        });
+        const { rerender } = render(renderOperable());
+        fireEvent.click(screen.getAllByRole('button', { name: SESSION_COPY.tellAgent })[0]);
+        edit();
+
+        codecState.store = { codec: null };
+        rerender(renderOperable());
+        expect(steerBox().value).toBe('');
+        expect(screen.getByText(SESSION_COPY.steerDraftDropped)).toBeTruthy();
+
+        fireEvent.change(steerBox(), { target: { value: 'Check the refund first.' } });
+        fireEvent.click(screen.getByRole('button', { name: exit.button }));
+        await waitFor(() => expect(bodies().length).toBe(1));
+        expect(bodies()[0]).toContain('Check the refund first.');
+        for (const secret of ['issue_refund', 'call-7', 'lookup_order', 'call-8']) expect(bodies()[0]).not.toContain(secret);
+      });
+    }
+  }
+
+  it('keeps a new draft after a send took the decrypted text', async () => {
+    fetchBodies();
     loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
-    const { rerender } = render(renderSession());
+    const { rerender } = render(renderOperable());
     fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.tellAgent }));
-    const prefill = SESSION_COPY.tellAgentPrefix('issue_refund', 'call-7');
-    fireEvent.change(steerBox(), { target: { value: `${prefill}check it before retrying` } });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.send }));
+    await waitFor(() => expect(steerBox().value).toBe(''));
+    fireEvent.change(steerBox(), { target: { value: 'A new question.' } });
 
     codecState.store = { codec: null };
-    rerender(renderSession());
-    expect(steerBox().value).toBe('check it before retrying');
-    expect(steerBox().value).not.toContain('call-7');
-  });
-
-  it('keeps what the operator typed over the filled text', () => {
-    loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
-    const { rerender } = render(renderSession());
-    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.tellAgent }));
-    fireEvent.change(steerBox(), { target: { value: 'Check the refund before retrying.' } });
-
-    codecState.store = { codec: null };
-    rerender(renderSession());
-    expect(steerBox().value).toBe('Check the refund before retrying.');
+    rerender(renderOperable());
+    expect(steerBox().value).toBe('A new question.');
   });
 });
 

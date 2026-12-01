@@ -38,6 +38,7 @@ export function SessionComposer({
   textRef,
   text,
   setText,
+  onDraftSent,
 }: {
   schema: AgentSessionSchema;
   session: LoadedAgentSession;
@@ -52,6 +53,8 @@ export function SessionComposer({
   textRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
   setText: (text: string) => void;
+  /** Called after a send or steer took the draft. */
+  onDraftSent?: () => void;
 }) {
   const [busy, setBusy] = useState<ComposerAction>('');
   const [message, setMessage] = useState<{ tone: 'note' | 'error'; text: string } | null>(null);
@@ -95,7 +98,10 @@ export function SessionComposer({
       const outcome = await request();
       if (outcome.kind === 'done') {
         setMessage({ tone: 'note', text: success });
-        if (kind !== 'stop') setText('');
+        if (kind !== 'stop') {
+          setText('');
+          onDraftSent?.();
+        }
         onActed();
       } else if (outcome.kind === 'already_handled') {
         onActed();

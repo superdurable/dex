@@ -32,7 +32,7 @@ function sessionOf(view: Partial<SessionView>): LoadedAgentSession {
       pendingInterrupts: [], items: [], waitingCalls: [], missing: [], encrypted: [], hasCallsFromMessagesOnly: false,
       chunkKeys: [], latestTurnEndEventId: null, ...view,
     },
-    activeSteps: [], hasHistory: true, unreadableChunks: 0, readAt: 0, taskQueue: '',
+    activeSteps: [], hasHistory: true, unreadableChunks: 0, readAt: 0, readSequence: 0, taskQueue: '',
   };
 }
 

@@ -96,6 +96,15 @@ describe('invokeSessionAction with a codec endpoint', () => {
     await expect(invokeSessionAction(request, fetcher)).resolves.toEqual({ kind: 'already_handled' });
   });
 
+  it('reads a decoded output that is not a valid Value as unconfirmed, and a valid non-Boolean one as done', async () => {
+    const invalid = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { boolValue: 'false' });
+    await expect(invokeSessionAction(request, invalid)).resolves.toMatchObject({ kind: 'unconfirmed' });
+    const twoKinds = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { boolValue: false, stringValue: 'x' });
+    await expect(invokeSessionAction(request, twoKinds)).resolves.toMatchObject({ kind: 'unconfirmed' });
+    const text = codecAndRouteFetcher({ invoked: true, output: encryptedOutput }, { stringValue: 'queued' });
+    await expect(invokeSessionAction(request, text)).resolves.toEqual({ kind: 'done' });
+  });
+
   it('fails without a request to Dex Web when the codec endpoint cannot be reached', async () => {
     const fetcher = vi.fn(async () => { throw new TypeError('network'); });
     await expect(invokeSessionAction(request, fetcher)).resolves.toEqual({

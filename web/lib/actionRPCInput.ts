@@ -31,7 +31,8 @@ export function actionRPCInputJSON(action: FlowV2Action, input: Record<string, u
     if (field.source !== 'user') {
       throw new ActionRPCInputError(`The ${action.rpcName} Action reads an input from an Attribute, so its input cannot be encrypted.`);
     }
-    const given = input[field.fieldName];
+    // Own properties only, as a Go map lookup; an inherited name such as constructor is not given.
+    const given = Object.prototype.hasOwnProperty.call(input, field.fieldName) ? input[field.fieldName] : undefined;
     if (given === undefined || given === null) {
       if (field.required) throw new ActionRPCInputError(`Action input ${field.fieldName} is required.`);
       entries.push([field.fieldName, 'null']);
