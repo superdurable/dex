@@ -24,6 +24,7 @@ import {
   openBlobCache,
   type BlobCache,
   type Flow,
+  type PayloadCodec,
   type PersistenceSchema,
 } from "@superdurable/dex";
 import {
@@ -64,6 +65,11 @@ import {
   describeFailureWithoutDexDetails,
   describeRefusedDexCredential,
   describeRefusedTlsOptions,
+  describePayloadEncryptionFailure,
+  encryptedPlainChatLine,
+  isPlaintextSessionTitleWarned,
+  openPayloadCodec,
+  plaintextSessionTitleWarning,
   resolveDexConnectionSettings,
   type DexConnectionOptions,
   type DexConnectionSettings,
@@ -323,7 +329,11 @@ async function runAgentCliCommand(harness: AgentHarness, io: AgentCliIo): Promis
     if (error instanceof InitCancelledError) {
       exitCode = error.exitCode;
     } else {
-      log(`dex-agents-${harness.name}: ${(await command.describeLostDexServer()) ?? describe(error)}`);
+      log(
+        `dex-agents-${harness.name}: ${
+          command.describePayloadEncryptionFailure(error) ?? (await command.describeLostDexServer()) ?? describe(error)
+        }`,
+      );
       exitCode = command.exitCodeOf(error);
     }
   } finally {
@@ -435,6 +445,10 @@ export class AgentCliCommand {
   /** Stops {@link startedConnectorsMcp} on a signal while no started `dexcli dev`, chat, or terminal UI does. */
   private connectorsMcpSignalCleanup: ConnectorsMcpSignalCleanup | undefined;
   private server: DexServerConnection | undefined;
+  /** The command's connection settings, which name the payload key file in a decryption failure's line. */
+  private connection: DexConnectionSettings | undefined;
+  /** The payload codec of every Client and Worker, opened once. */
+  private payloadCodec: Promise<PayloadCodec | undefined> | undefined;
   /** The lines printed while this command started a `dexcli dev`, which the terminal UI shows again. */
   private startedDexcliDevLines: readonly string[] = [];
   private libraryConsole: LibraryConsoleRedirection | undefined;
@@ -516,6 +530,9 @@ export class AgentCliCommand {
       homeDirectory: this.environment.homeDirectory,
       workingDirectory: process.cwd(),
     });
+    this.connection = connection;
+    // A bad key file exits 2 before any Dex server starts.
+    await this.openPayloadCodecOnce(connection);
     if (this.parsed.subcommand === "run") {
       // Fails before dexcli dev starts; the Worker expands the headers again when it connects.
       resolveMcpServers(effective, this.environment.mcpServerHeaderVariables ?? {});
@@ -531,6 +548,7 @@ export class AgentCliCommand {
       this.environment,
       logServerLine,
       this.startedDexcliDev,
+      connection.payload_encryption?.key_file,
     );
     // Started after dexcli dev is ready, so it reuses that dexcli dev's Connectors MCP server.
     const server =
@@ -571,6 +589,9 @@ export class AgentCliCommand {
     server: DexServerConnection,
     connection: DexConnectionSettings,
   ): Promise<number> {
+    if (isPlaintextSessionTitleWarned(effective, connection)) {
+      this.log(plaintextSessionTitleWarning);
+    }
     const outcome = await this.chatInTerminalUi(effective, loaded, server, connection);
     if (outcome?.kind === "exited") {
       return outcome.exitCode;
@@ -616,7 +637,7 @@ export class AgentCliCommand {
     this.blobCache = openBlobCache({ directory: this.blobCacheDirectory, maxBytes: blobCacheBytes });
     const client = this.constructDexClient(
       new Registry([...flows.values()]),
-      this.dexConnectionOptions(server, connection),
+      await this.dexConnectionOptions(server, connection),
       connection,
     );
     const commandName = `dex-agents-${this.harness.name}`;
@@ -986,7 +1007,8 @@ export class AgentCliCommand {
         output: this.io.stderr,
         isAnimated: isAnimatedWaitingOutput(this.io.stderr, this.io.environment.TERM),
         interruptSignal: interrupt.signal,
-        isFinalFailure: (error) => error instanceof SessionWorkerStartError,
+        isFinalFailure: (error) =>
+          error instanceof SessionWorkerStartError || this.describePayloadEncryptionFailure(error) !== undefined,
       });
     } finally {
       process.off("SIGINT", onInterrupt);
@@ -1077,6 +1099,11 @@ export class AgentCliCommand {
       harnessTerminalInterface: this.harness.terminalInterface ?? "dexcli",
     });
     if (!isSelected) {
+      return undefined;
+    }
+    if (connection.payload_encryption !== undefined) {
+      // The launch document carries no codec yet, so dexcli agents-tui would read ciphertext.
+      this.log(encryptedPlainChatLine);
       return undefined;
     }
     let dexcli: string;
@@ -1171,7 +1198,8 @@ export class AgentCliCommand {
       readonly leaseHolderProcessId: number;
     },
   ): Promise<OpenedSessionWorker> {
-    const connectionOptions = this.dexConnectionOptions(server, connection);
+    this.connection = connection;
+    const connectionOptions = await this.dexConnectionOptions(server, connection);
     this.mediaStore ??= await createMediaStore(effective.media, this.environment.agentsDirectory);
     const turns = new TurnConfigResolver(
       effective,
@@ -1205,7 +1233,9 @@ export class AgentCliCommand {
         harnessOptions: effective.harness_options,
         toolSources,
         mediaStore,
-        isSessionSummaryIndexed: isSessionSummaryIndexed(effective),
+        isSessionSummaryIndexed: isSessionSummaryIndexed(effective, {
+          isPayloadEncrypted: connection.payload_encryption !== undefined,
+        }),
         resolveTurn: (sessionSettings) => turns.resolveTurn(sessionSettings),
         currentTurn: () => turns.currentTurn(),
         resolveToolStepPermissions: (step) => turns.resolveToolStep(step),
@@ -1304,9 +1334,32 @@ export class AgentCliCommand {
     };
   }
 
-  /** Returns the Client and Worker options of this command: its TLS options and its one credential. */
-  private dexConnectionOptions(server: DexServerConnection, connection: DexConnectionSettings): DexConnectionOptions {
-    return createDexConnectionOptions(server.serverAddress, connection, this.environment.dexConnectionVariables ?? {});
+  /** Returns the Client and Worker options of this command: its TLS options, its one credential, and its codec. */
+  private async dexConnectionOptions(
+    server: DexServerConnection,
+    connection: DexConnectionSettings,
+  ): Promise<DexConnectionOptions> {
+    return createDexConnectionOptions(
+      server.serverAddress,
+      connection,
+      this.environment.dexConnectionVariables ?? {},
+      await this.openPayloadCodecOnce(connection),
+    );
+  }
+
+  /** Reads the payload key file once per command, so its file mode warning prints once. */
+  private openPayloadCodecOnce(connection: DexConnectionSettings): Promise<PayloadCodec | undefined> {
+    this.payloadCodec ??= openPayloadCodec(connection);
+    return this.payloadCodec;
+  }
+
+  /**
+   * Returns the one-line error for a session value that the command's payload settings cannot decrypt or encrypt.
+   * @param failure - The failure that stopped the command.
+   * @returns The line, or `undefined` before the settings resolved or for another failure.
+   */
+  public describePayloadEncryptionFailure(failure: unknown): string | undefined {
+    return this.connection === undefined ? undefined : describePayloadEncryptionFailure(failure, this.connection);
   }
 
   /** Constructs a Client, naming the TLS setting that its constructor refused. */
@@ -1339,6 +1392,7 @@ export class AgentCliCommand {
         throw error;
       }
       const description =
+        describePayloadEncryptionFailure(error, connection) ??
         (isNamedTaskQueueProtocolError(error) ? namedTaskQueueServerError(`dex-agents-${this.harness.name}`) : undefined) ??
         describeRefusedDexCredential(error, connection.auth, server.serverAddress) ??
         describeUnavailableDexServer(error, effective.dex.server, server.serverAddress);
@@ -1597,7 +1651,7 @@ export class AgentCliCommand {
     server: DexServerConnection,
     connection: DexConnectionSettings,
   ): Promise<number> {
-    const connectionOptions = this.dexConnectionOptions(server, connection);
+    const connectionOptions = await this.dexConnectionOptions(server, connection);
     const workspace = this.prepareWorkspace(effective, loaded);
     const identity = this.sessionEnvironmentIdentity(loaded, workspace);
     const legacyFlowType = namespaceSessionFlowType(this.harness.flowType, identity);

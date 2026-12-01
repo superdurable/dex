@@ -122,12 +122,19 @@ export async function resolveDexServer(
   return resolveDexServerForCommand(server, environment, log, undefined);
 }
 
-/** Resolves `dex.server` as {@link resolveDexServer} does; `startedDexcliDev` owns a `dexcli dev` it starts. */
+/**
+ * Resolves `dex.server` as {@link resolveDexServer} does; `startedDexcliDev` owns a `dexcli dev` it starts.
+ *
+ * With `payloadKeyFile`, a started `dexcli dev` gets `-codec-key-file`, so Dex Web decrypts the sessions through its
+ * codec server, and a running one is reused only when its Dex Web reports a codec server. Whether that codec server
+ * has the same keys is not checked.
+ */
 export async function resolveDexServerForCommand(
   server: string,
   environment: CliEnvironment,
   log: (line: string) => void,
   startedDexcliDev: StartedDexcliDevProcess | undefined,
+  payloadKeyFile: string | undefined = undefined,
 ): Promise<DexServerConnection> {
   if (server !== "auto") {
     const url = new URL(server);
@@ -150,6 +157,9 @@ export async function resolveDexServerForCommand(
     }
     const ready = readiness.state === "ready" ? readiness : await waitForReadiness(webUrl, reuseWaitTimeoutMs);
     await requireDexcliDevIdentity(webUrl, serverAddress, ready);
+    if (payloadKeyFile !== undefined) {
+      await requireCodecServer(webUrl, payloadKeyFile);
+    }
     return {
       serverAddress,
       isTls: false,
@@ -158,7 +168,7 @@ export async function resolveDexServerForCommand(
       origin: "reused",
     };
   }
-  const connectorsMcpUrl = await startDexcliDev(environment, log, startedDexcliDev);
+  const connectorsMcpUrl = await startDexcliDev(environment, log, startedDexcliDev, payloadKeyFile);
   return {
     serverAddress,
     isTls: false,
@@ -382,6 +392,7 @@ async function startDexcliDev(
   environment: CliEnvironment,
   log: (line: string) => void,
   startedDexcliDev: StartedDexcliDevProcess | undefined,
+  payloadKeyFile: string | undefined,
 ): Promise<string | undefined> {
   const dexcli = await resolveDexcliExecutable(environment, log);
   mkdirSync(environment.agentsDirectory, { recursive: true });
@@ -395,6 +406,7 @@ async function startDexcliDev(
     String(environment.dexcliDevDexPort),
     "-web-port",
     String(environment.dexcliDevWebPort),
+    ...(payloadKeyFile === undefined ? [] : [`-codec-key-file=${payloadKeyFile}`]),
   ];
   log(`Starting dexcli dev (Dex Web ${environment.dexcliDevWebPort}, Dex ${environment.dexcliDevDexPort}); log: ${logPath}`);
   const child = spawn(dexcli, commandArguments, {
@@ -442,6 +454,30 @@ async function startDexcliDev(
       );
     }
     await delay(pollIntervalMs);
+  }
+}
+
+/**
+ * Refuses a running `dexcli dev` whose Dex Web names no codec server; a `dexcli` before 1.47.18 answers 404.
+ * @param webUrl - Its Dex Web URL.
+ * @param payloadKeyFile - The command's payload key file, for the restart hint.
+ */
+async function requireCodecServer(webUrl: string, payloadKeyFile: string): Promise<void> {
+  let isConfigured = false;
+  try {
+    const response = await fetch(`${webUrl}/api/codec-server`, { signal: AbortSignal.timeout(readinessProbeTimeoutMs) });
+    // The body holds the codec server's token, so only these two fields are read.
+    const body = response.ok ? ((await response.json()) as { readonly configured?: unknown; readonly endpoint?: unknown }) : {};
+    isConfigured =
+      body.configured === true && typeof body.endpoint === "string" && body.endpoint !== "";
+  } catch {
+    isConfigured = false;
+  }
+  if (!isConfigured) {
+    throw new Error(
+      `the running dexcli dev at ${webUrl} has no codec server, so Dex Web cannot decrypt the encrypted sessions. ` +
+        `Stop that dexcli dev and run this command again, or restart it with: dexcli dev -codec-key-file ${payloadKeyFile}`,
+    );
   }
 }
 

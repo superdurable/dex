@@ -161,6 +161,20 @@ export interface DexTlsConfig {
 }
 
 /**
+ * The `dex.payload_encryption` section in effective form: the payload key file that every Worker and Client of the
+ * sessions encrypts payloads with.
+ *
+ * The file is the one that `dexcli codec-server keygen` writes. `DEX_CODEC_KEY_FILE` overrides it, or turns
+ * encryption on without it; `resolveDexConnectionSettings` applies the variable.
+ *
+ * @since 0.6.19
+ */
+export interface DexPayloadEncryptionConfig {
+  /** The payload key file, as written; a leading `~` stays. */
+  readonly key_file: string;
+}
+
+/**
  * One `mcp_servers` entry in effective form: a remote MCP server that the agent reaches over Streamable HTTP.
  *
  * `headers` keeps each value as the file writes it, with its `${NAME}` references unexpanded, so the value holds no
@@ -200,8 +214,15 @@ export interface EffectiveConfig {
    * absent means `{ mode: "none" }` and no TLS settings.
    *
    * Changed in 0.6.2: adds `auth` and `tls`.
+   *
+   * Changed in 0.6.19: adds `payload_encryption`, present only when the file has that section.
    */
-  readonly dex: { readonly server: string; readonly auth?: DexAuthConfig; readonly tls?: DexTlsConfig };
+  readonly dex: {
+    readonly server: string;
+    readonly auth?: DexAuthConfig;
+    readonly tls?: DexTlsConfig;
+    readonly payload_encryption?: DexPayloadEncryptionConfig;
+  };
   /** The connectors MCP server and the enabled connections. */
   readonly connectors: {
     /** `auto` or a loopback URL. */
@@ -436,6 +457,9 @@ export function resolveConfig(
       server: dexServer,
       auth: effectiveDexAuth(fileAuth),
       tls: { ca_file: fileTls.ca_file ?? null, server_name: fileTls.server_name ?? null },
+      ...(file.dex?.payload_encryption === undefined
+        ? {}
+        : { payload_encryption: { key_file: file.dex.payload_encryption.key_file } }),
     },
     connectors: { mcp: connectorsMcp, enabled: entries },
     mcp_servers: effectiveMcpServers(fileMcpServers),
@@ -461,15 +485,31 @@ export function resolveConfig(
  *
  * `sessions.summary: auto` keeps it only with `dex.server: auto`, the `dexcli dev` of this machine that the command
  * reuses or starts. A Dex server URL may be shared, so its search index and index keys stay untouched unless
- * `sessions.summary` is `on`.
+ * `sessions.summary` is `on`. With payload encryption, `auto` leaves it out too, because the indexed title is the
+ * plaintext start of the first message. Only `on` keeps it then.
  *
+ * @example
+ * ```ts
+ * const indexed = isSessionSummaryIndexed(effective, { isPayloadEncrypted: settings.payload_encryption !== undefined });
+ * ```
  * @param config - The file's effective configuration.
+ * @param options - Whether the command encrypts payloads, from `dex.payload_encryption` or `DEX_CODEC_KEY_FILE`;
+ * omitted means it does not. Since 0.6.19.
  * @returns `true` to build the session Flow with `summaryAttributesIndexed`.
+ *
+ * Changed in 0.6.19: `auto` leaves the summary out when payloads are encrypted.
+ *
  * @since 0.6.0
  */
-export function isSessionSummaryIndexed(config: EffectiveConfig): boolean {
+export function isSessionSummaryIndexed(
+  config: EffectiveConfig,
+  options: { readonly isPayloadEncrypted?: boolean } = {},
+): boolean {
   const summary = config.sessions?.summary ?? defaultSessionSummary;
-  return summary === "on" || (summary === "auto" && config.dex.server === defaultDexServer);
+  if (summary === "on") {
+    return true;
+  }
+  return summary === "auto" && config.dex.server === defaultDexServer && options.isPayloadEncrypted !== true;
 }
 
 /**
@@ -657,7 +697,12 @@ interface FileConfig {
   readonly model?: string;
   readonly system_prompt?: string;
   readonly system_prompt_file?: string;
-  readonly dex?: { readonly server?: string; readonly auth?: FileDexAuth; readonly tls?: FileDexTls };
+  readonly dex?: {
+    readonly server?: string;
+    readonly auth?: FileDexAuth;
+    readonly tls?: FileDexTls;
+    readonly payload_encryption?: { readonly key_file: string };
+  };
   readonly connectors?: { readonly mcp?: string; readonly enabled?: readonly RawConnectorEntry[] };
   readonly mcp_servers?: Readonly<Record<string, FileMcpServer>>;
   readonly approval?: { readonly always?: readonly string[] };

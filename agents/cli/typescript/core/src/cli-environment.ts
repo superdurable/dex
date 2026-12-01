@@ -42,6 +42,7 @@ export const defaultDexcliDownloadUrl = "https://github.com/superdurable/dex/rel
  * | `DEX_AGENTS_DEXCLI_DOWNLOAD_URL` | The base URL of `dexcli` release downloads, such as a mirror. |
  * | `DEX_AGENTS_OPEN_BROWSER` | Set to `0` or `false` so the command never opens a web browser. Since 0.6.0. |
  * | `DEX_API_KEY`, `DEX_TOKEN_URL`, `DEX_SERVER_ID`, `DEX_CREDENTIAL`, `DEX_CREDENTIAL_FILE`, `DEX_TLS_CA_FILE`, `DEX_TLS_SERVER_NAME` | The Dex connection settings; see {@link DexConnectionVariables}. Since 0.6.2. |
+ * | `DEX_CODEC_KEY_FILE` | The payload key file; see {@link DexConnectionVariables}. Since 0.6.19. |
  *
  * @since 0.5.0
  */
@@ -144,8 +145,10 @@ export function removeDexSecretVariables(environment: NodeJS.ProcessEnv): void {
  * They use `dexcli`'s names, but a command reads them only when its configuration asks for them:
  * `DEX_API_KEY`, `DEX_TOKEN_URL`, and `DEX_SERVER_ID` for `dex.auth` mode `api_key`; `DEX_CREDENTIAL` for mode
  * `bearer` with source `env`; `DEX_CREDENTIAL_FILE` for source `file`; and `DEX_TLS_CA_FILE` and
- * `DEX_TLS_SERVER_NAME` for an `https` `dex.server`. `DEX_API_KEY` and `DEX_CREDENTIAL` are secrets: never print
- * or log them.
+ * `DEX_TLS_SERVER_NAME` for an `https` `dex.server`. `DEX_CODEC_KEY_FILE` applies to every `dex.server`, and turns
+ * payload encryption on by itself. `DEX_API_KEY` and `DEX_CREDENTIAL` are secrets: never print or log them.
+ *
+ * Changed in 0.6.19: adds `DEX_CODEC_KEY_FILE`.
  *
  * @example
  * ```ts
@@ -169,6 +172,13 @@ export interface DexConnectionVariables {
   readonly DEX_TLS_CA_FILE?: string;
   /** The TLS server name, which overrides `dex.tls.server_name`. */
   readonly DEX_TLS_SERVER_NAME?: string;
+  /**
+   * The payload key file, which overrides `dex.payload_encryption.key_file` and turns payload encryption on without
+   * that section. It names a file; the keys never travel in a variable.
+   *
+   * @since 0.6.19
+   */
+  readonly DEX_CODEC_KEY_FILE?: string;
 }
 
 const dexConnectionVariableNames = [
@@ -179,6 +189,7 @@ const dexConnectionVariableNames = [
   "DEX_CREDENTIAL_FILE",
   "DEX_TLS_CA_FILE",
   "DEX_TLS_SERVER_NAME",
+  "DEX_CODEC_KEY_FILE",
 ] as const;
 
 /**

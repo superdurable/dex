@@ -7,19 +7,29 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { PayloadEncryptionError } from "@superdurable/dex";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 
+import {
+  describePayloadEncryptionFailure,
+  encryptedPlainChatLine,
+  isPlaintextSessionTitleWarned,
+  openPayloadCodec,
+  plaintextSessionTitleWarning,
+} from "../../src/dex-connection.js";
 import {
   ConfigError,
   DexConnectionSettingsError,
   McpServerSettingsError,
   canonicalOperationName,
   compareCodePoints,
+  isSessionSummaryIndexed,
   isShellCommandAllowed,
   parseConfigYaml,
   readDexConnectionVariables,
@@ -94,6 +104,43 @@ interface ConformanceFixture {
       error?: { setting: string; message: string };
     }[];
   };
+  readonly payload_encryption: {
+    readonly context: {
+      harness_section: string;
+      harness_default_model: string | null;
+      config_path: string;
+      home: string;
+      working_directory: string;
+    };
+    readonly messages: Readonly<Record<string, string>>;
+    readonly error_setting: string;
+    readonly cases: readonly {
+      name: string;
+      config: unknown;
+      environment: Readonly<Record<string, string>>;
+      key_file: string | null;
+    }[];
+    readonly summary_cases: readonly {
+      name: string;
+      summary: string;
+      server: string;
+      is_encrypted: boolean;
+      is_indexed: boolean;
+      warns: boolean;
+    }[];
+  };
+}
+
+/** Returns a fixed payload encryption sentence with its `{name}` placeholders filled in. */
+function payloadMessage(name: string, values: Readonly<Record<string, string>>): string {
+  const template = fixture.payload_encryption.messages[name];
+  assert.ok(template !== undefined, `no message ${name}`);
+  return template.replace(/\{(\w+)\}/g, (placeholder, key: string) => values[key] ?? placeholder);
+}
+
+/** Returns a fixed sentence's text before its `{reason}`, the part that does not depend on the operating system. */
+function payloadMessagePrefix(name: string, path: string): string {
+  return payloadMessage(name, { path, reason: "\0" }).split("\0")[0] ?? "";
 }
 
 /** Every validator error, nested anyOf branches included, as the conformance contract counts them. */
@@ -212,6 +259,105 @@ describe("CLI configuration conformance", () => {
       }
     });
   }
+
+  const payloadEncryption = fixture.payload_encryption;
+  for (const testCase of payloadEncryption.cases) {
+    test(`payload encryption: ${testCase.name}`, () => {
+      const context = payloadEncryption.context;
+      const effective = resolveConfig(testCase.config, context.harness_section, context.harness_default_model);
+      const settings = resolveDexConnectionSettings(effective, readDexConnectionVariables(testCase.environment), {
+        configPath: context.config_path,
+        homeDirectory: context.home,
+        workingDirectory: context.working_directory,
+      });
+      assert.equal(settings.payload_encryption?.key_file ?? null, testCase.key_file);
+      const serialized = JSON.parse(JSON.stringify(settings)) as Record<string, unknown>;
+      if (testCase.key_file === null) {
+        assert.ok(!("payload_encryption" in serialized));
+      } else {
+        assert.deepEqual(serialized["payload_encryption"], { key_file: testCase.key_file });
+      }
+    });
+  }
+
+  for (const testCase of payloadEncryption.summary_cases) {
+    test(`payload encryption summary: ${testCase.name}`, () => {
+      const effective = resolveConfig(
+        { dex: { server: testCase.server }, sessions: { summary: testCase.summary } },
+        "claude",
+        "claude-opus-5-5",
+      );
+      const settings = {
+        tls: { enabled: false, ca_file: null, server_name: null },
+        auth: { mode: "none" },
+        ...(testCase.is_encrypted ? { payload_encryption: { key_file: "/keys.json" } } : {}),
+      } as const;
+      assert.equal(isSessionSummaryIndexed(effective, { isPayloadEncrypted: testCase.is_encrypted }), testCase.is_indexed);
+      assert.equal(isPlaintextSessionTitleWarned(effective, settings), testCase.warns);
+    });
+  }
+
+  test("payload encryption: key file errors use the fixed sentences", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "dex-agents-payload-keys-"));
+    try {
+      const missing = join(directory, "missing.json");
+      const invalid = join(directory, "invalid.json");
+      writeFileSync(invalid, '{"current_key_id": "k1", "keys": {"k1": "c2VjcmV0"}}', { mode: 0o600 });
+      for (const [path, name] of [
+        [missing, "unreadable_key_file"],
+        [invalid, "invalid_key_file"],
+      ] as const) {
+        const settings = {
+          tls: { enabled: false, ca_file: null, server_name: null },
+          auth: { mode: "none" },
+          payload_encryption: { key_file: path },
+        } as const;
+        await assert.rejects(openPayloadCodec(settings), (error: unknown) => {
+          assert.ok(error instanceof DexConnectionSettingsError, String(error));
+          assert.equal(error.setting, payloadEncryption.error_setting);
+          const prefix = payloadMessagePrefix(name, path);
+          assert.ok(error.message.startsWith(prefix), error.message);
+          assert.notEqual(error.message, prefix);
+          assert.ok(!error.message.includes("c2VjcmV0"), "the message holds no key bytes");
+          return true;
+        });
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("payload encryption: an undecryptable value uses the fixed sentence", () => {
+    const keyFile = "/home/dev/.dex/agents/keys.json";
+    const settings = {
+      tls: { enabled: false, ca_file: null, server_name: null },
+      auth: { mode: "none" },
+      payload_encryption: { key_file: keyFile },
+    } as const;
+    const failure = new Error("the session did not open", {
+      cause: new PayloadEncryptionError("decode", "unknown_key", "no such key", "k9"),
+    });
+    assert.equal(
+      describePayloadEncryptionFailure(failure, settings),
+      payloadMessage("undecryptable_value", { path: keyFile, category: "unknown_key", key_id: "k9" }),
+    );
+    assert.equal(
+      describePayloadEncryptionFailure(new PayloadEncryptionError("decode", "malformed", "bad"), settings),
+      payloadMessage("undecryptable_value", { path: keyFile, category: "malformed", key_id: "\0" }).replace(
+        ", key ID \0",
+        "",
+      ),
+    );
+    assert.equal(
+      describePayloadEncryptionFailure(failure, { tls: settings.tls, auth: settings.auth }),
+      undefined,
+    );
+  });
+
+  test("payload encryption: the summary warning and the plain chat line use the fixed sentences", () => {
+    assert.equal(plaintextSessionTitleWarning, payloadMessage("summary_warning", {}));
+    assert.equal(encryptedPlainChatLine, payloadMessage("terminal_ui_off", {}));
+  });
 
   const mcpServers = fixture.mcp_servers;
   for (const testCase of mcpServers.cases) {

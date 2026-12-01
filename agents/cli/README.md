@@ -58,7 +58,7 @@ claude: {}
 | `dex.auth.token_url`, `dex.auth.server_id` | none | `api_key` only. The token endpoint that exchanges the key in `DEX_API_KEY`, and the server ID the access tokens are scoped to. `DEX_TOKEN_URL` and `DEX_SERVER_ID` override them. |
 | `dex.auth.source`, `dex.auth.file` | none | `bearer` only. `source: env` takes the token from `DEX_CREDENTIAL`; `source: file` reads it from `file`, which `DEX_CREDENTIAL_FILE` overrides. |
 | `dex.tls.ca_file`, `dex.tls.server_name` | none | An `https` `dex.server` only. A PEM file of root CAs to trust as well, and the name the certificate must match. `DEX_TLS_CA_FILE` and `DEX_TLS_SERVER_NAME` override them. |
-| `dex.payload_encryption.key_file` | none | A payload key file. The Worker and the Client encrypt the session's values before Dex stores them. `DEX_CODEC_KEY_FILE` overrides it, or turns encryption on without it. See Payload encryption below. The Python CLI commands support it; the TypeScript ones do not yet. |
+| `dex.payload_encryption.key_file` | none | A payload key file. The Worker and the Client encrypt the session's values before Dex stores them. `DEX_CODEC_KEY_FILE` overrides it, or turns encryption on without it. See Payload encryption below. |
 | `connectors.mcp` | `auto` | The connectors MCP server. `auto` uses the one `dexcli dev` provides. Otherwise an `http` or `https` URL on `127.0.0.1`, `localhost`, or `[::1]`. See URLs below. |
 | `connectors.enabled` | every authorized connection | Which connections, and which of their operations, the agent may call. See below. |
 | `mcp_servers` | `{}` | Remote MCP servers whose tools the agent may call, by name, over Streamable HTTP. See Remote MCP servers below. |
