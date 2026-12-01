@@ -774,22 +774,11 @@ TypeScript packages need `@superdurable/dex` 1.45.17, and the Go packages need
 
 The [Agents CLI commands](/reference/agents/cli#payload-encryption) build the
 Worker and Client for you. Set a key file in `dex.payload_encryption.key_file`
-or `DEX_CODEC_KEY_FILE`, and the commands encrypt every session value with it.
-The same page covers:
-
-- `dexcli dev`: the commands start it with `-codec-key-file`, and reuse a
-  running one only when it has a codec server;
-- the terminal UI: it needs dexcli 1.48.2 or later, and an older dexcli keeps
-  the plain chat;
-- the key file: keep it in place while a command runs, and restart every
-  process after you replace it;
-- sessions that exist already: they keep working, their old values stay
-  plaintext, and no migration runs.
-
-The indexed session title is plaintext. With encryption on, the CLI commands
-leave the indexed session summary out by default, so the session list shows no
-title. A fork copies values in their existing form, encrypts what it writes
-afterward, and leaves out the source's summary.
+or `DEX_CODEC_KEY_FILE`, and the commands encrypt the eligible session
+payloads they write. The CLI page covers
+[`dexcli dev`](/reference/agents/cli#payload-encryption-effects), the terminal
+UI, [key file care](/reference/agents/cli#payload-key-file-care), existing
+sessions, the session title, and forks.
 
 Changed in Dex Web 1.45.20: the agent session pages and the agent inbox decrypt
 session values in the browser through the codec endpoint, as run pages do.

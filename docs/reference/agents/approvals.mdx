@@ -109,7 +109,7 @@ turn it on:
   may be stored in the search index. With
   [payload encryption](/reference/server/payload-encryption#agents), the title
   stays plaintext, because indexed values do. The CLI
-  commands leave the summary out then, unless **sessions.summary** is **on**.
+  commands stop writing the summary then, unless `sessions.summary` is `on`.
 - **Index keys.** A Worker registers the three keys when it starts. With
   [PostgreSQL search](/reference/server/search#postgresql-search), a namespace
   has three keys of each of these types. The Worker fails to start with
