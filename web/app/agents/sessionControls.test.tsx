@@ -34,6 +34,7 @@ const schema = {
 const context = { isFlowOpen: true, workQueuePermissions: ['agent.operate'] };
 const routeContext = {
   flowType: 'SupportAgent', flowId: 'session-1', workQueuePermissions: ['agent.operate'], definitionRevision: 'sha256:r',
+  codec: null,
 };
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -362,15 +363,15 @@ describe('SessionSettingsPanel', () => {
     expect(screen.getByText(SESSION_COPY.settingsSaved)).toBeTruthy();
   });
 
-  it('shows decrypted or locked settings read-only and never sends them, even on a direct submit', () => {
-    for (const access of ['decrypted', 'locked', 'unavailable'] as const) {
+  it('shows locked or unavailable settings read-only and never sends them, even on a direct submit', () => {
+    for (const access of ['locked', 'unavailable'] as const) {
       const reason = settingsReadOnlyReason(access) ?? '';
       const { unmount, container } = render(
         <SessionSettingsPanel
           blockedReason={null}
           readOnlyReason={reason}
           routeContext={routeContext}
-          settings={access === 'decrypted' ? { model: 'secret-model' } : null}
+          settings={null}
           onSaved={vi.fn()}
         />,
       );
@@ -384,11 +385,45 @@ describe('SessionSettingsPanel', () => {
     }
     expect(settingsReadOnlyReason('plaintext')).toBeNull();
     expect(settingsReadOnlyReason('absent')).toBeNull();
+    expect(settingsReadOnlyReason('decrypted')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('drops an unsaved plaintext draft and shows the stored value once the settings become decrypted', () => {
-    const panel = (settings: Record<string, unknown>, readOnlyReason: string | null) => (
+  it('saves decrypted settings encrypted with the codec endpoint, and refuses to save them without one', async () => {
+    const codec = { endpoint: 'http://127.0.0.1:9000', includeCredentials: false, bearerToken: '', source: 'local' as const };
+    fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(
+      url.endsWith('/encode') ? { envelopes: ['c2V0dGluZ3M='] } : { invoked: true, output: true },
+    )));
+    const onSaved = vi.fn();
+    const panel = (codecEndpoint: typeof codec | null) => (
+      <SessionSettingsPanel
+        blockedReason={null}
+        isStoredEncrypted
+        readOnlyReason={settingsReadOnlyReason('decrypted')}
+        routeContext={{ ...routeContext, codec: codecEndpoint }}
+        settings={{ model: 'from-ciphertext' }}
+        onSaved={onSaved}
+      />
+    );
+    const { rerender } = render(panel(null));
+    const textbox = screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
+    expect(textbox.readOnly).toBe(false);
+    fireEvent.change(textbox, { target: { value: '{"model": "edited"}' } });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
+    expect(screen.getByText(SESSION_COPY.settingsNeedCodec)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    rerender(panel(codec));
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const routeCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/v2/agent-sessions/settings'));
+    const body = JSON.parse(String((routeCall?.[1] as RequestInit).body)) as Record<string, unknown>;
+    expect(body.encodedInput).toEqual({ objValue: { encoding: 'dex/1', payload: 'c2V0dGluZ3M=' } });
+    expect(body).not.toHaveProperty('sessionSettings');
+  });
+
+  it('drops an unsaved plaintext draft and shows the stored value once the settings become locked', () => {
+    const panel = (settings: Record<string, unknown> | null, readOnlyReason: string | null) => (
       <SessionSettingsPanel
         blockedReason={null}
         readOnlyReason={readOnlyReason}
@@ -401,8 +436,8 @@ describe('SessionSettingsPanel', () => {
     const textbox = () => screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
     fireEvent.change(textbox(), { target: { value: '{"model": "my-unsaved-draft"}' } });
 
-    rerender(panel({ model: 'from-ciphertext' }, settingsReadOnlyReason('decrypted')));
-    expect(JSON.parse(textbox().value)).toEqual({ model: 'from-ciphertext' });
+    rerender(panel(null, settingsReadOnlyReason('locked')));
+    expect(textbox().value).toBe('');
     expect(textbox().readOnly).toBe(true);
     expect(screen.queryByText(SESSION_COPY.settingsChangedElsewhere)).toBeNull();
   });

@@ -90,7 +90,7 @@ export function SessionView({
   };
   const { held, reload, includeChunks, loadEarlierMessages } = useAgentSession(flowId, reloadKey);
   const [steerText, setSteerText] = useState('');
-  const { store: payloadStore } = usePayloadCodec();
+  const { store: payloadStore, codec } = usePayloadCodec();
   /** Text "Tell the agent" filled from a decrypted card, with the codec store it was read with. */
   const steerPrefill = useRef<{ text: string; store: PayloadDecodeStore } | null>(null);
   useEffect(() => {
@@ -142,6 +142,7 @@ export function SessionView({
     flowId,
     workQueuePermissions,
     definitionRevision: revisionFor([flowType]),
+    codec,
   };
   const tellAgent = (call: ToolCallView) => {
     const text = SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId);
@@ -195,6 +196,7 @@ export function SessionView({
           sourceRunId={fork.runId}
           sourceTaskQueue={fork.taskQueue}
           sourceSessionId={flowId}
+          sourceFlowType={flowType}
           onClose={() => setFork(null)}
           onForked={(sessionId, runId) => {
             setFork(null);
@@ -214,10 +216,12 @@ export function SessionView({
           <ul>{view.missing.map((entry) => <li key={entry}>{entry}</li>)}</ul>
         </div>
       )}
-      <EncryptedSessionNotice values={view.encrypted} />
+      <EncryptedSessionNotice isWritingPlaintext={codec === null} values={view.encrypted} />
+      {codec && <SessionNote icon={Lock} kind="encrypted-writes">{SESSION_COPY.encryptedWrites}</SessionNote>}
       {schema.language === 'go' && <SessionNote>{SESSION_COPY.goReduced}</SessionNote>}
       <SessionSettingsPanel
         blockedReason={settingsBlocked}
+        isStoredEncrypted={view.sessionSettingsAccess === 'decrypted'}
         readOnlyReason={settingsReadOnly}
         routeContext={routeContext}
         settings={view.sessionSettings}
@@ -400,10 +404,9 @@ function ReloadButton({ onReload }: { onReload: () => void }) {
   );
 }
 
-/** Why the settings editor is read-only; decrypted settings stay read-only until Dex Web encrypts writes. */
+/** Why the settings editor is read-only; settings this browser could not read stay read-only. */
 export function settingsReadOnlyReason(access: SessionSettingsAccess): string | null {
   switch (access) {
-    case 'decrypted': return SESSION_COPY.settingsDecryptedReadOnly;
     case 'locked': return SESSION_COPY.settingsEncrypted;
     case 'unavailable': return SESSION_COPY.settingsUnavailable;
     default: return null;

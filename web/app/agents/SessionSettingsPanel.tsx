@@ -34,6 +34,7 @@ export function SessionSettingsPanel({
   routeContext,
   blockedReason,
   readOnlyReason = null,
+  isStoredEncrypted = false,
   isBlockedReasonShownAbove = false,
   onSaved,
 }: {
@@ -41,8 +42,10 @@ export function SessionSettingsPanel({
   routeContext: SessionRouteContext;
   /** Why saving cannot run now, such as a closed session; null when it can. */
   blockedReason: string | null;
-  /** Why these settings cannot be edited at all, such as encrypted ones; null when they can. */
+  /** Why these settings cannot be edited at all, such as ones this browser could not decrypt; null when they can. */
   readOnlyReason?: string | null;
+  /** True when the stored settings were decrypted; saving them then needs the codec endpoint. */
+  isStoredEncrypted?: boolean;
   /** True when the tab already shows blockedReason at its top, as the Working as hint. */
   isBlockedReasonShownAbove?: boolean;
   onSaved: () => void;
@@ -82,6 +85,11 @@ export function SessionSettingsPanel({
   const save = async () => {
     // The button state can be stale or bypassed, so the save itself refuses.
     if (readOnlyReason !== null || blockedReason !== null) return;
+    // Encrypted settings are never saved back in plaintext, as Dex Web refuses for an encrypted Attribute.
+    if (isStoredEncrypted && routeContext.codec === null) {
+      setMessage({ tone: 'error', text: SESSION_COPY.settingsNeedCodec });
+      return;
+    }
     const parsed = parseSessionSettings(draft, true);
     if (!parsed.ok) {
       setMessage({ tone: 'error', text: parsed.message });
@@ -93,6 +101,10 @@ export function SessionSettingsPanel({
       const outcome = await updateSessionSettings(routeContext, parsed.value);
       if (!isMounted.current) return;
       if (outcome.kind === 'done') {
+        // The reload shows the saved settings indented, so the draft takes that form and reads as unedited.
+        const saved = sessionSettingsText(parsed.value);
+        setDraft(saved);
+        setEditBase(saved);
         setMessage({ tone: 'note', text: SESSION_COPY.settingsSaved });
         onSaved();
       } else if (outcome.kind !== 'already_handled') {

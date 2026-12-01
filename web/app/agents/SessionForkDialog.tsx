@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { newCloneForkRequestId } from '@/lib/cloneFork';
 import { useModalFocus } from '../components/useModalFocus';
+import { usePayloadCodec } from '../payloadCodecContext';
 import {
   forkAgentSession,
   randomSessionIdSuffix,
@@ -20,6 +21,7 @@ import {
 /** Forks one agent session into a new session that runs on its own task queue. */
 export function SessionForkDialog({
   sourceSessionId,
+  sourceFlowType,
   sourceRunId,
   sourceTaskQueue,
   point,
@@ -28,6 +30,7 @@ export function SessionForkDialog({
   onForked,
 }: {
   sourceSessionId: string;
+  sourceFlowType: string;
   sourceRunId: string;
   /** The source run's task queue; '' for the default task queue. */
   sourceTaskQueue: string;
@@ -47,6 +50,7 @@ export function SessionForkDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const modalRef = useModalFocus<HTMLDivElement>(true, onClose);
+  const { codec } = usePayloadCodec();
 
   const trimmedSessionId = sessionId.trim();
   useEffect(() => {
@@ -68,6 +72,8 @@ export function SessionForkDialog({
     try {
       const runId = await forkAgentSession({
         sourceSessionId,
+        sourceFlowType,
+        codec,
         sourceRunId,
         sourceTaskQueue,
         sessionId: trimmedSessionId,

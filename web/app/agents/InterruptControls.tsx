@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { useWebCatalog } from '../catalog/WebCatalogProvider';
+import { usePayloadCodec } from '../payloadCodecContext';
 import { ApprovalCard, QuestionCard, type SettledOutcome } from './ApprovalCard';
 import { SESSION_COPY } from './copy';
 import {
@@ -31,6 +32,7 @@ export function useSessionActionInvoker(
   workQueuePermissions: readonly string[],
 ): SessionActionInvoker {
   const { revisionFor } = useWebCatalog();
+  const { codec } = usePayloadCodec();
   return (action, input) => {
     if (!action) return Promise.resolve<SessionActionOutcome>({ kind: 'failed', message: SESSION_COPY.closed });
     return invokeSessionAction({
@@ -40,6 +42,7 @@ export function useSessionActionInvoker(
       input,
       workQueuePermissions,
       definitionRevision: revisionFor([flowType]),
+      codec,
     });
   };
 }

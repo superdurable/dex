@@ -342,6 +342,8 @@ type v2ActionRequest struct {
 	WorkQueuePermissions []string               `json:"workQueuePermissions"`
 	Input                map[string]interface{} `json:"input"`
 	AttributeSnapshot    map[string]interface{} `json:"attributeSnapshot"`
+	// EncodedInput is a dex/1 Value JSON the browser encrypted after building the input; it replaces input.
+	EncodedInput json.RawMessage `json:"encodedInput"`
 }
 
 func RegisterV2Handlers(
@@ -762,7 +764,7 @@ func (h *v2Handler) invokeAction(response http.ResponseWriter, request *http.Req
 			return
 		}
 	}
-	input, err := buildActionInput(action, body.Input, body.AttributeSnapshot)
+	input, err := actionRequestInput(action, body)
 	if err != nil {
 		WriteError(response, http.StatusBadRequest, err.Error(), nil)
 		return
@@ -1462,6 +1464,31 @@ func encodeV2Value(value interface{}, valueType string) (*dexpb.Value, error) {
 			Encoding: "json", Payload: payload,
 		}}}, nil
 	}
+}
+
+// actionRequestInput returns the encoded input unchanged, or builds the plaintext input from the request.
+// Dex Web cannot check an encoded input; the browser built it from the declared user fields before encoding.
+func actionRequestInput(action V2Action, body v2ActionRequest) (*dexpb.Value, error) {
+	if !hasEncodedValue(body.EncodedInput) {
+		return buildActionInput(action, body.Input, body.AttributeSnapshot)
+	}
+	if len(body.Input) != 0 || len(body.AttributeSnapshot) != 0 {
+		return nil, fmt.Errorf("send either encodedInput or input and attributeSnapshot, not both")
+	}
+	if action.Input.Kind == "none" {
+		return nil, fmt.Errorf("a no-input Action input is never encrypted")
+	}
+	for _, field := range action.Input.Fields {
+		if field.Source == "attribute" {
+			return nil, fmt.Errorf("Action input %q reads Attribute %q, so the Action input cannot be encrypted",
+				field.FieldName, field.AttributeKey)
+		}
+	}
+	value, err := encodedStoredValue(body.EncodedInput)
+	if err != nil {
+		return nil, fmt.Errorf("encodedInput: %w", err)
+	}
+	return value, nil
 }
 
 func buildActionInput(

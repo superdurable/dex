@@ -9,7 +9,7 @@
 import { webURL } from '@/lib/basePath';
 import { CLONE_FORK_POINT_TYPE, ID_REUSE_POLICY } from '@/lib/cloneFork';
 import { readResponseJSON } from '@/lib/http';
-import { encodeReasonText } from '@/lib/payloadCodec';
+import { encodeReasonText, type CodecEndpoint } from '@/lib/payloadCodec';
 import { isOpenFlowStatusCode } from '../work-queue/liveness';
 import type { ConversationItem } from './sessionModel';
 import type { LoadedAgentSession } from './useAgentSession';
@@ -107,6 +107,8 @@ export async function sessionForkTaskQueue(
 
 export interface SessionForkRequest {
   sourceSessionId: string;
+  /** The source session's Flow type, which the new session keeps. */
+  sourceFlowType: string;
   sourceRunId: string;
   /** The source run's task queue; '' for the default task queue. */
   sourceTaskQueue: string;
@@ -114,6 +116,8 @@ export interface SessionForkRequest {
   point: SessionForkPoint;
   reason: string;
   requestId: string;
+  /** The codec endpoint that encrypts the reason in this browser; null writes it in plaintext. */
+  codec: CodecEndpoint | null;
 }
 
 /** The POST /api/flows/clone-fork body that forks a session between turns. */
@@ -130,8 +134,10 @@ export async function sessionForkPayload(request: SessionForkRequest): Promise<R
     ...(taskQueue === null ? {} : { taskQueue }),
     deleteAttributeKeys: SESSION_FORK_DELETED_ATTRIBUTES,
     idReusePolicy: ID_REUSE_POLICY.DISALLOW_REUSE,
-    // Agent sessions read only plaintext, so the reason stays plaintext; the prefix escape still applies.
-    reason: await encodeReasonText(null, { flowId: request.sessionId, flowType: '' }, request.reason),
+    // Without a codec endpoint, the reason stays plaintext; the prefix escape still applies.
+    reason: await encodeReasonText(
+      request.codec, { flowId: request.sessionId, flowType: request.sourceFlowType }, request.reason,
+    ),
   };
 }
 
