@@ -625,15 +625,20 @@ dexcli codec-server -key-file payload-keys.json \
 - In that Dex Web, choose **Custom**, enter `http://127.0.0.1:8805`, and enter
   the token. See [Dex Web](#dex-web).
 - The browser must allow that Dex Web origin to reach your local network.
-  This applies whenever a page on a non-local origin calls `127.0.0.1` or
-  `localhost`.
-- Chrome asks once, at the first call. Choose **Allow**.
+  This applies whenever a page on a non-local origin calls a loopback
+  address, such as `127.0.0.1` or `localhost`.
+- This was verified with Chrome. Chrome asks once, at the first call. Choose
+  **Allow**.
 - If you blocked it, allow local network access again in the browser's site
   settings for that Dex Web origin.
 - Other browsers may block the call or ask in a similar way.
 - Until the browser allows the call, Dex Web says that the codec endpoint
   could not be reached. Since Dex Web 1.45.21, it also says to allow local
-  network access for the site.
+  network access for the site. It adds this when the codec endpoint is a
+  loopback address and the Dex Web page is not.
+- Dex Web keeps failed decodes. After you allow the permission, choose
+  **Retry** next to that message in **Settings** > **Codec endpoint**, or
+  reload the page.
 
 ### Dex Web {#dex-web}
 

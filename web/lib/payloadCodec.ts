@@ -204,8 +204,17 @@ function hostnameOfURL(text: string): string | null {
   }
 }
 
+// Wider than isLoopbackHost, which keeps the stricter rule for plain http endpoints.
+function isLoopbackHostForLocalNetworkAccess(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  if (isLoopbackHost(host) || host.endsWith('.localhost')) return true;
+  // The URL parser writes [::ffff:127.0.0.1] as [::ffff:7f00:1].
+  return /^\[::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(?:\.\d{1,3}){3})\]$/.test(host);
+}
+
 function pageOriginOfThisTab(): string {
-  return globalThis.location?.origin ?? '';
+  // globalThis.origin is "null" for opaque or sandboxed pages, and missing outside a browser.
+  return (globalThis as { origin?: string }).origin ?? '';
 }
 
 /**
@@ -217,7 +226,8 @@ export function codecEndpointNeedsLocalNetworkAccess(endpoint: string, pageOrigi
   const endpointHost = hostnameOfURL(endpoint);
   // An unknown or opaque page origin, such as "null", gets no hint.
   const pageHost = hostnameOfURL(pageOrigin);
-  return endpointHost !== null && pageHost !== null && isLoopbackHost(endpointHost) && !isLoopbackHost(pageHost);
+  return endpointHost !== null && pageHost !== null
+    && isLoopbackHostForLocalNetworkAccess(endpointHost) && !isLoopbackHostForLocalNetworkAccess(pageHost);
 }
 
 /**

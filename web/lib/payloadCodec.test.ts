@@ -308,6 +308,32 @@ describe('codec request headers', () => {
     expect(codecEndpointNeedsLocalNetworkAccess('https://codec.example.com', hostedPage)).toBe(false);
     expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', '')).toBe(false);
     expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'null')).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('not a url', hostedPage)).toBe(false);
+  });
+
+  it('treats localhost subdomains, a trailing dot, and IPv4-mapped loopback as loopback for the hint', () => {
+    const hostedPage = 'https://dex.example.com';
+    expect(codecEndpointNeedsLocalNetworkAccess('http://foo.localhost:8805', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://localhost.:8805', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://[::ffff:127.0.0.1]:8805', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://[::ffff:7f01:203]:8805', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://[::ffff:a00:1]:8805', hostedPage)).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'https://app.localhost')).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'http://localhost.:8811')).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'http://[::ffff:127.0.0.1]:8811')).toBe(false);
+    // The stricter http endpoint rule stays as it was.
+    expect(parseCodecEndpointURL('http://foo.localhost:8805')).toHaveProperty('error');
+  });
+
+  it('reads the page origin of this tab and gives no hint for an opaque one', () => {
+    vi.stubGlobal('origin', 'https://dex.example.com');
+    try {
+      expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805')).toBe(true);
+      vi.stubGlobal('origin', 'null');
+      expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('names the bearer token when /encode answers 401, without echoing it', async () => {
