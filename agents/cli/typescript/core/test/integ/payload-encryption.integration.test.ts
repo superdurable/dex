@@ -44,9 +44,27 @@ const titleWarning =
 const unusableKeyFileLine =
   "the payload key file that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names cannot be read or is not " +
   "a valid key file.";
-const plainChatLine =
-  "Plain chat: dexcli 1.48.1 cannot read encrypted sessions, and payload encryption is on. " +
-  "The terminal UI needs dexcli 1.48.2 or later; point DEXCLI at one.";
+/** Returns the plain chat line of a dexcli version whose terminal UI cannot read encrypted sessions. */
+function plainChatLineOf(dexcliVersion: string): string {
+  return (
+    `Plain chat: dexcli ${dexcliVersion} cannot read encrypted sessions, and payload encryption is on. ` +
+    "The terminal UI needs dexcli 1.48.2 or later; point DEXCLI at one."
+  );
+}
+const plainChatLine = plainChatLineOf("1.48.1");
+
+/** Returns the test dexcli's version and whether its terminal UI reads `dex.payload_codec`. */
+async function describeDexcli(): Promise<{ readonly version: string; readonly isPayloadCodecRead: boolean }> {
+  const { stdout } = await runFile(dexcli(), ["agents-tui", "--describe"], { timeout: 30_000 });
+  const described = JSON.parse(stdout) as {
+    readonly dexcli_version: string;
+    readonly contracts: Readonly<Record<string, { readonly capabilities: readonly string[] }>>;
+  };
+  return {
+    version: described.dexcli_version,
+    isPayloadCodecRead: described.contracts["1"]?.capabilities.includes("payload_codec") ?? false,
+  };
+}
 
 /**
  * Writes a dexcli whose `agents-tui --describe` lacks `payload_codec`, as before 1.48.2, and returns its path.
@@ -323,19 +341,30 @@ describe("payload encryption", () => {
     assert.equal(forkingOutput.split(titleWarning).length - 1, 1, forkingOutput);
     assert.ok(forkingOutput.indexOf(titleWarning) < forkingOutput.indexOf("Forked session"), forkingOutput);
 
-    // With a dexcli that reads dex.payload_codec, the terminal UI's Worker host reads the key file again: a key file
-    // moved before the new session opens stops the command with a line that leaves out the path.
+    // With a terminal, the outcome depends on the dexcli. One that reads dex.payload_codec gets the session, and its
+    // Worker host reads the moved key file again: exit 2, with a line that leaves out the path. An older one gets the
+    // plain chat line, and the chat keeps the keys read at startup.
+    const described = await describeDexcli();
     const forkingWithTerminalUi = PseudoTerminalCli.start(home, ["fork", plainId]);
     terminals.push(forkingWithTerminalUi);
     await forkingWithTerminalUi.terminal.waitFor(/Open session \S+ now\?/);
     renameSync(keyFile, movedKeyFile);
     try {
       forkingWithTerminalUi.type("y\r");
-      const code = await forkingWithTerminalUi.waitForExit();
-      const output = forkingWithTerminalUi.terminal.all;
-      assert.equal(code, 2, output);
-      assert.ok(output.replace(/\s+/g, " ").includes(unusableKeyFileLine), output);
-      assert.ok(!output.replace(/\s+/g, " ").includes(`payload key file ${keyFile}`), output);
+      if (described.isPayloadCodecRead) {
+        const code = await forkingWithTerminalUi.waitForExit();
+        const output = forkingWithTerminalUi.terminal.all;
+        assert.equal(code, 2, output);
+        assert.ok(output.replace(/\s+/g, " ").includes(unusableKeyFileLine), output);
+        assert.ok(!output.replace(/\s+/g, " ").includes(`payload key file ${keyFile}`), output);
+      } else {
+        await forkingWithTerminalUi.terminal.waitFor(plainChatLineOf(described.version));
+        await forkingWithTerminalUi.terminal.waitFor(/Session \S+\. Type a message/);
+        forkingWithTerminalUi.type("after the second move\r");
+        await forkingWithTerminalUi.terminal.waitFor("echo: after the second move");
+        forkingWithTerminalUi.type("/exit\r");
+        assert.equal(await forkingWithTerminalUi.waitForExit(), 0);
+      }
     } finally {
       renameSync(movedKeyFile, keyFile);
     }

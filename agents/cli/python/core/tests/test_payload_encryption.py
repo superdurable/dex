@@ -56,10 +56,16 @@ _UNUSABLE_KEY_FILE = (
     "the payload key file that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names "
     "cannot be read or is not a valid key file."
 )
-_PLAIN_CHAT_LINE = (
-    "Plain chat: dexcli 1.48.1 cannot read encrypted sessions, and payload encryption is on. "
-    "The terminal UI needs dexcli 1.48.2 or later; point DEXCLI at one."
-)
+
+
+def _plain_chat_line(dexcli_version: str) -> str:
+    return (
+        f"Plain chat: dexcli {dexcli_version} cannot read encrypted sessions, and payload "
+        "encryption is on. The terminal UI needs dexcli 1.48.2 or later; point DEXCLI at one."
+    )
+
+
+_PLAIN_CHAT_LINE = _plain_chat_line("1.48.1")
 # The --describe output of a dexcli whose terminal UI cannot decrypt sessions.
 _DESCRIBE_WITHOUT_PAYLOAD_CODEC = {
     "dexcli_version": "1.48.1",
@@ -92,6 +98,20 @@ _DESCRIBE_WITHOUT_PAYLOAD_CODEC = {
 
 def _dexcli() -> str:
     return os.environ.get(DEXCLI_ENVIRONMENT_VARIABLE) or "dexcli"
+
+
+def _describe_dexcli() -> tuple[str, bool]:
+    """Return the test dexcli's version and whether its terminal UI reads ``dex.payload_codec``."""
+    completed = subprocess.run(
+        [_dexcli(), "agents-tui", "--describe"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    described = json.loads(completed.stdout)
+    capabilities = described["contracts"]["1"]["capabilities"]
+    return str(described["dexcli_version"]), "payload_codec" in capabilities
 
 
 def _generate_key_file(path: Path) -> Path:
@@ -293,8 +313,10 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     assert output.getvalue().count(_TITLE_WARNING) == 1
     assert output.getvalue().index(_TITLE_WARNING) < output.getvalue().index("Forked session")
 
-    # With a terminal and a dexcli that reads dex.payload_codec, the Worker host reads the key
-    # file again: a key file moved before the new session opens stops the command with exit 2.
+    # With a terminal, the outcome depends on the dexcli. One that reads dex.payload_codec gets
+    # the session, and its Worker host reads the moved key file again: exit 2. An older one
+    # gets the plain chat line, and the chat keeps the keys read at startup.
+    dexcli_version, is_payload_codec_read = _describe_dexcli()
     home.extra_environment["TERM"] = "xterm-256color"
     forking = home.spawn("fork", plain_id)
     output = _record_output(forking)
@@ -302,13 +324,21 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     moved_key_file = key_file.rename(tmp_path / "moved-keys.json")
     try:
         forking.sendline("y")
-        assert await wait_for_exit(forking, timeout=120) == 2
+        if is_payload_codec_read:
+            assert await wait_for_exit(forking, timeout=120) == 2
+        else:
+            await expect(forking, _PROMPT)
+            await _say(forking, "after the second move", "echo: after the second move")
+            await _exit(forking)
     finally:
         moved_key_file.rename(key_file)
         del home.extra_environment["TERM"]
     shown = " ".join(output.getvalue().split())
-    assert _UNUSABLE_KEY_FILE in shown, shown
-    assert f"payload key file {key_file}" not in shown
+    if is_payload_codec_read:
+        assert _UNUSABLE_KEY_FILE in shown, shown
+        assert f"payload key file {key_file}" not in shown
+    else:
+        assert _plain_chat_line(dexcli_version) in shown, shown
 
 
 def _write_recording_dexcli(directory: Path) -> tuple[Path, Path]:
