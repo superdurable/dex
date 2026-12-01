@@ -272,6 +272,7 @@ const sidebars: SidebarsConfig = {
             'agent-frameworks/tool-calls',
             'agent-frameworks/approvals',
             'agent-frameworks/connectors-as-tools',
+            'agent-frameworks/sandboxes',
             'agent-frameworks/built-in-agent-loop',
             'agent-frameworks/framework-details',
           ],

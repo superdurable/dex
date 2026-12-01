@@ -39,7 +39,7 @@ These limits change how you write an agent. Each framework's tab on [How Each Fr
 | Google ADK | The App root must be a `BaseAgent`. A tool's state and artifact changes are discarded. |
 | LangChain and LangGraph | Only the message list carries over between turns. Tools cannot use `ToolRuntime`, `InjectedState`, or `InjectedStore`. |
 | Mastra | Mastra Memory is replaced by the session. A tool that calls `suspend()` fails. |
-| OpenAI Agents SDK | MCP servers go through `tool_sources`, not `mcp_servers`. Server-managed conversation state and SDK sessions are not used. |
+| OpenAI Agents SDK | MCP servers go through `tool_sources`, not `mcp_servers`. Server-managed conversation state and SDK sessions are not used. Wrap a sandbox in function tools, because the adapter refuses `SandboxAgent`. |
 | Pi | Tools must be safe to run in parallel. Pi's `beforeToolCall` and `afterToolCall` hooks do not run. |
 | Pydantic AI | Output functions run inside the model call's Step. `UsageLimits` apply per Step. |
 | Vercel AI SDK | Every tool needs its own **execute**. Approval comes from Dex, not AI SDK `toolApproval`. |

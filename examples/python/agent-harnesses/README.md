@@ -84,6 +84,44 @@ With the demo model, send `Reply in Slack thread <channel ID> <thread
 timestamp>: <text>`, such as `Reply in Slack thread C0123456789
 1710000000.000100: Order 1002 ships on Thursday.`
 
+## Sandbox coding agent
+
+A coding agent on the built-in agent loop (`dex_agents.builtin_loop`), with
+six function tools that work in a [Daytona](https://www.daytona.io/) sandbox
+([`sandbox_tools.py`](agent_harness_examples/sandbox_tools.py)). The sandbox
+is named after the session's Flow ID, so every tool call of a session uses
+the same sandbox and another session gets its own. The first call creates
+it; a later call starts it again after Daytona stopped it for being idle.
+
+| Tool | Policy | What it does |
+| --- | --- | --- |
+| `read_file(path)` | `READ` | Reads a UTF-8 file in the workspace; returns at most 64 KiB and says when it cut the file. |
+| `list_files(path)` | `READ` | Lists one workspace directory. |
+| `write_file(path, content)` | `IDEMPOTENT_WRITE` | Writes a whole file, creating missing parent directories. |
+| `run_command(command)` | `NON_IDEMPOTENT_WRITE`, `requires_approval=False` | Runs a shell command for up to 10 minutes and returns its exit code and output. A cancelled call kills the command. |
+| `start_command(command)` | `NON_IDEMPOTENT_WRITE`, `requires_approval=False` | Starts a long command in the background and returns its command ID. The command stops after 4 hours. |
+| `read_command_output(command_id)` | `READ` | Says whether the command still runs, its exit code once done, and the last 64 KiB of its output. |
+
+[`daytona_workspaces.py`](agent_harness_examples/daytona_workspaces.py)
+creates each sandbox persistent, so its files survive a stop, with a
+lifecycle policy: it stops after 15 idle minutes and is deleted 30 days after
+its last start. [`sandbox_coding_agent.py`](agent_harness_examples/sandbox_coding_agent.py)
+builds the session Flow `SandboxCodingAgent` and runs one turn from the
+command line. It uses a local demo model: a message `/tool <name> <JSON
+arguments>` calls that tool once. Pass any built-in loop `ModelClient` to
+`build_sandbox_coding_agent_flow` for a real model; `LiteLLMModelClient` needs
+`dex-agents[litellm]`, which this project cannot install (see below).
+
+Start `dexcli dev`, then, with a Daytona API key:
+
+```bash
+export DAYTONA_API_KEY=...
+uv run --frozen python -m agent_harness_examples.sandbox_coding_agent \
+  '/tool write_file {"path": "hello.py", "content": "print(42)"}'
+uv run --frozen python -m agent_harness_examples.sandbox_coding_agent --session-id <ID> \
+  '/tool run_command {"command": "python3 hello.py"}'
+```
+
 ## Why a separate project
 
 The OpenAI Agents SDK needs `openai` 3, and the LiteLLM release that the
@@ -139,6 +177,14 @@ reads the Flow history with `dexcli` (`DEXCLI_PATH`, `DEXCLI`, or `PATH`). No
 test needs a model key or a Slack token. The four in-process frameworks use the demo model. The Claude
 Agent SDK test runs the real bundled Claude Code CLI against a local Messages
 API stub, with a dummy `ANTHROPIC_API_KEY` and a temporary `HOME`.
+
+The sandbox coding agent tests
+([`test_sandbox_coding_agent.py`](tests/test_sandbox_coding_agent.py)) use an
+in-memory fake of the sandboxes, so they need no Daytona account. They check
+that one session's calls share one sandbox and another session gets its own,
+that a non-zero exit code is a result, and that a background command reports
+running, then finished. A unit test cancels `run_command` and checks that it
+killed the command.
 
 ```bash
 DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:8801 uv run --frozen pytest -vv tests/

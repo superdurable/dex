@@ -20,6 +20,7 @@ Dex keeps your agent code and makes each session durable:
 - **Tool calls with a policy.** Each tool call runs in its own Step: reads retry, and writes that are not idempotent run at most once.
 - **Approvals that wait.** A call that needs a person waits for minutes or days, across restarts and deploys.
 - **Connectors as tools.** The agent calls official Connector operations under the same tool policies.
+- **Tools in a sandbox.** A tool that runs code the model wrote runs it in a sandbox. Each call is still its own Step.
 - **Observability and control.** Dex Web shows each session, tracing covers each model call and tool call, and a spend-limit hook lets your code check model spend around each model call.
 
 To see it, run the [Agent Quick Start](/agent-frameworks/quick-start). The [Glossary](/glossary) defines the terms these pages use.
@@ -72,4 +73,4 @@ A harness runs the agent loop: the built-in loop or a framework. Pick yours to o
 - [Run Agents in Production](/agent-frameworks/production): the checklist before you run sessions in production.
 - Examples: [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) on the built-in loop, and [Order Support Agent](/use-cases/order-support-agent) on each framework.
 
-[Agents in Depth](/reference/agents-in-depth) has the full pages on sessions, tool calls, approvals, Connectors as tools, the built-in agent loop, and how each framework runs on Dex. The [Agents reference](/reference/agents/) has [Tracing](/reference/agents/tracing), [Upgrades](/reference/agents/upgrades), [Session limits](/reference/agents/session-limits), [Spend limits](/reference/agents/spend-limits), and [CLI commands](/reference/agents/cli).
+[Agents in Depth](/reference/agents-in-depth) has the full pages on sessions, tool calls, approvals, Connectors as tools, sandboxes, the built-in agent loop, and how each framework runs on Dex. The [Agents reference](/reference/agents/) has [Tracing](/reference/agents/tracing), [Upgrades](/reference/agents/upgrades), [Session limits](/reference/agents/session-limits), [Spend limits](/reference/agents/spend-limits), and [CLI commands](/reference/agents/cli).

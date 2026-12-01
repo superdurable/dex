@@ -39,7 +39,7 @@ Dex 可以运行用九个框架构建的 Agent，还有它自己的内置 Agent 
 | Google ADK | App 的根必须是 `BaseAgent`。tool 对 state 和 artifact 的修改会被丢弃。 |
 | LangChain 和 LangGraph | 只有消息列表会带到下一个 turn。tool 不能使用 `ToolRuntime`、`InjectedState` 或 `InjectedStore`。 |
 | Mastra | Session 取代 Mastra Memory。调用 `suspend()` 的 tool 会失败。 |
-| OpenAI Agents SDK | MCP server 通过 `tool_sources` 传入，而不是 `mcp_servers`。不使用服务端管理的对话状态和 SDK session。 |
+| OpenAI Agents SDK | MCP server 通过 `tool_sources` 传入，而不是 `mcp_servers`。不使用服务端管理的对话状态和 SDK session。用 function tool 包装 sandbox，因为 adapter 拒绝 `SandboxAgent`。 |
 | Pi | tool 必须可以并行运行。Pi 的 `beforeToolCall` 和 `afterToolCall` hook 不会运行。 |
 | Pydantic AI | Output function 在模型调用的 Step 里运行。`UsageLimits` 按 Step 计算。 |
 | Vercel AI SDK | 每个 tool 都需要自己的 **execute**。审批由 Dex 负责，不使用 AI SDK 的 `toolApproval`。 |

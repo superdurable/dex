@@ -26,6 +26,8 @@ same in-memory order system ([`orderdesk`](orderdesk/order_desk.go)):
 | [`ordersupport/http_routes.go`](ordersupport/http_routes.go) | The session routes. |
 | [`cmd/order-support/main.go`](cmd/order-support/main.go) | The order support HTTP server. |
 | [`demomodel/demo_model.go`](demomodel/demo_model.go) | The local demo model. |
+| [`sandboxagent/`](sandboxagent/) | A built-in loop coding agent whose tools run in a Daytona sandbox. |
+| [`cmd/sandbox-coding-agent/main.go`](cmd/sandbox-coding-agent/main.go) | The sandbox coding agent's entry point. |
 
 The model is `DEX_EINO_MODEL`. It defaults to `mock/order-support`, a local
 demo model that needs no key. It calls `look_up_order` for "look up order
@@ -41,9 +43,10 @@ version and their dependencies, and the quick start downloads only this
 folder. It depends only on released modules:
 `github.com/superdurable/dex/agents/go/core` and
 `github.com/superdurable/dex/agents/go/eino` v0.6.16, `github.com/cloudwego/eino`
-v0.9.23, `github.com/cloudwego/eino-ext/components/model/openai` v0.1.13, and the
+v0.9.23, `github.com/cloudwego/eino-ext/components/model/openai` v0.1.13, the
 Slack Connector `github.com/superdurable/dex-connectors-library/connectors/slack/go`
-v1.8.1.
+v1.8.1, the Daytona Go SDK `go.daytona.com/sdk/v2` v2.4.0, and
+`github.com/openai/openai-go/v3` v3.91.1.
 
 ## Quick start
 
@@ -136,6 +139,48 @@ curl -s -X POST "$base/messages" -H 'Content-Type: application/json' \
   -H "X-Agent-Session-Token: $token" -d "{\"session_id\": \"$id\", \"text\": \"Cancel order 1002\"}"
 curl -s "$base/snapshot?session_id=$id" -H "X-Agent-Session-Token: $token" | jq .snapshot.pending_interrupts
 ```
+
+## Sandbox coding agent
+
+[`sandboxagent`](sandboxagent/) is a built-in loop agent (`builtinloop`) whose
+six tools run in a [Daytona](https://www.daytona.io) sandbox, through the
+official Go SDK `go.daytona.com/sdk/v2` v2.4.0. The sandbox is named after the
+session's Flow ID, so every tool call of a session, on any Worker, finds the
+same sandbox. Each call finds the newest live sandbox with that name, or
+creates it with an idempotency key derived from the Flow ID, and starts it when
+Daytona stopped it.
+
+The sandbox is persistent, so files survive a stop. Its lifecycle policy stops
+it after 15 idle minutes; a running command counts as activity. The lifetime
+timeout re-arms at every start, so Daytona deletes the sandbox 30 days after
+its last start. A stop keeps the disk but ends running commands.
+
+| Tool | Effect | Approval | Result |
+| --- | --- | --- | --- |
+| `read_file(path)` | `read` | none | `{path, content, truncated, size_bytes}`; content is cut at 64 KiB. |
+| `list_files(path)` | `read` | none | `{path, entries: [{name, is_dir, size_bytes}]}` |
+| `write_file(path, content)` | `idempotent_write` | none | `{path, size_bytes}`; creates missing parent directories. |
+| `run_command(command)` | `non_idempotent_write` | none, set explicitly | `{exit_code, timed_out, stdout, stderr}`; waits up to 10 minutes, keeps the last 32 KiB of each stream, and kills the command when the call is cancelled. |
+| `start_command(command)` | `non_idempotent_write` | none, set explicitly | `{command_id}` at once; the command stops after 4 hours. |
+| `read_command_output(command_id)` | `read` | none | `{command_id, running, exit_code, output_tail}`; the last 64 KiB of output. |
+
+Paths are relative to the workspace root `/home/daytona/workspace`; an absolute
+path or a `..` escape is a tool error the model sees. Commands run with `sh -c`
+in the workspace root. Cut command output starts with
+`[earlier output truncated]`. A non-zero exit code is a result the model
+reads, not a failed tool call.
+
+Start `dexcli dev`, then:
+
+```bash
+cd examples/go/agent-harnesses
+DAYTONA_API_KEY=... OPENAI_API_KEY=... GOWORK=off go run ./cmd/sandbox-coding-agent "Write hello.py and run it"
+GOWORK=off go run ./cmd/sandbox-coding-agent --session-id <session ID> "Now add a test and run it"
+```
+
+The model is `DEX_SANDBOX_AGENT_MODEL`, an OpenAI model that defaults to
+`gpt-5-mini`. The tests use an in-memory sandbox and the scripted model, so
+they need no Daytona account and no model key.
 
 ## Test
 

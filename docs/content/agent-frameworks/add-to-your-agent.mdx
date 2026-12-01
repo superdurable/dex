@@ -719,7 +719,7 @@ Tools the framework runs itself, such as MCP servers and hosted tools, need the 
 
 ### Give each tool a policy {#tool-policy}
 
-Classify each tool by what a repeat would do. A **read** or an `idempotent_write` may run again. A `non_idempotent_write` or an unclassified tool runs at most once and, by default, waits for approval. Every attempt of a call gets the same idempotency key; pass it to the service the tool writes to. [Tool policies](/agent-frameworks/tool-calls#tool-policies-and-approvals) has the full rules.
+Classify each tool by what a repeat would do. A **read** or an `idempotent_write` may run again. A `non_idempotent_write` or an unclassified tool runs at most once and, by default, waits for approval. Every attempt of a call gets the same idempotency key; pass it to the service the tool writes to. [Tool policies](/agent-frameworks/tool-calls#tool-policies-and-approvals) has the full rules. A tool that runs code the model wrote belongs in a sandbox; see [Sandboxes](/agent-frameworks/sandboxes).
 
 ## The complete files {#complete-files}
 
