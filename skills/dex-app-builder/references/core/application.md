@@ -140,13 +140,14 @@ Treat these names as data: Flow types, Step types, RPC names, Attribute, Attribu
 
 ### Steps that already wait
 
-A deploy never changes the conditions of a Step that already waits. A Step that already waits keeps the conditions its finished `WaitFor` returned; the Worker that takes it runs the `Execute` of its deployed version. New `WaitFor` code applies only to Step executions that start after the deploy.
+A deploy never changes the conditions of a Step that already waits. A Step that already waits keeps the conditions its finished `WaitFor` returned; the Worker that takes it runs the `Execute` of its deployed version. New `WaitFor` code applies only to Step executions that start after the deploy, or whose `WaitFor` a time travel runs again.
 
 | Change for Steps that already wait | Do this |
 | --- | --- |
 | End a Timer earlier, such as a shorter deadline | New Steps get the new duration from the new `WaitFor`. Skip each old Timer with the Client `SkipTimer` once its new deadline passes. |
 | Change what the Step waits for | Publish, from Flow code or an existing typed RPC, to a Channel the original Wait already includes. |
-| Neither is enough | Only then cancel and restart the Step, with user authorization. |
+| Apply the new `WaitFor` code itself | With user authorization, time travel each affected run to the waiting Step execution's `WaitFor`, as below. The Flow ID and Run ID stay the same. |
+| None of these fits | Only then cancel and restart the Step, with user authorization. |
 
 To shorten deadlines, run a periodic job or an operator action:
 
@@ -160,6 +161,19 @@ To shorten deadlines, run a periodic job or an operator action:
 - When an old run has no reliable record, a person must verify it before anyone skips its Timer.
 - Skipping satisfies that Timer condition as if it fired; `Execute` is scheduled once the whole Wait is satisfied. The deadline branch needs no new code.
 - This needs no new Step type, no new RPC, and no direct call to the generated Server API.
+
+To apply new `WaitFor` code to Steps that already wait, an operator or a deploy job uses [time travel](../../SKILL.md#time-travel), a privileged mutation:
+
+1. Wait until every Worker that serves the Flow's task queue runs the new build. Any of them can take the re-run `WaitFor`.
+2. Find candidate runs, such as with the [`ActiveStepTypes` search field](https://docs.superdurable.io/reference/server/search#query-fields). It is only a candidate list: a Flow config can turn active-Step search off, a match does not say whether the Step waits or runs a method, and search results can lag.
+3. Before each time travel, resolve the current Run ID and run attempt, and confirm from the open Step executions that the exact Step execution, such as `<StepType>-<n>`, still waits for its conditions. A Step-type selector can choose an earlier execution of the same type. Use the exact execution ID.
+4. Review what the run did after that Step execution was created. Skip a run whose progress goes beyond the approved scope.
+5. Time travel the run to that Step execution, before its `WaitFor`. The new `WaitFor` returns the new Wait. Inspect the run afterward and confirm the new Wait. See [error-handling.md](error-handling.md#operator-recovery).
+
+- The point is when that Step execution was created, so it must still be inside the run's history window.
+- Time travel restores the whole run, not one Step. Work after the point can run again, including parallel Steps and their external calls, and changed code can change the later path and Step execution numbering. Earlier external effects remain. Use it only when repeating that work is safe and the rollback scope is acceptable.
+- Choose whether later input should apply again. If it should, enable write reapply explicitly; the default differs between Dex Web, dexcli, and a Client ([CLI](https://docs.superdurable.io/reference/cli#time-travel-and-clone-fork), [Dex Web](https://docs.superdurable.io/reference/web/dex-web#time-travel-dialog)). Dex applies eligible input before `WaitFor` runs. Check that the new Wait still listens to any Channel whose messages must count.
+- The re-run `WaitFor` declares its Timers again. A deadline measured from a business start time must come from a stored deadline, as in [Timers](../../SKILL.md#timers). A Flow timeout that was still pending at the point restarts with its full duration.
 
 ### Incompatible changes
 

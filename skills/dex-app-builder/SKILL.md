@@ -171,6 +171,7 @@ The [SDK reference](#find-the-right-reference-version) for the application's lan
 ### Timers
 
 - A Timer's deadline is the Server timestamp of the WaitFor result that declared it, plus its duration. Durations are whole seconds. The Timer is durable once that result commits. A Timer expresses elapsed seconds, not a calendar: a business-hours cutoff or a monthly date is computed by the application, and each next occurrence becomes a new relative Timer. Handler code sees only whether a Timer fired; the Server's Flow state read shows a waiting Timer's firing time, rounded up to whole seconds, for inspection. A deadline that business logic compares with the clock, such as at admission, is one the application computes and stores in an Attribute.
+- A WaitFor that runs again declares a new Timer, so a hard-coded full duration restarts the clock. A WaitFor that can run again later, after a time travel to it or as a new Step execution after a deploy, and whose deadline is measured from a business start time keeps that deadline, or the start time, where the re-run can read it: in its Step input, or in an Attribute committed by the time that Step execution was created. A value from the Flow start input reaches only the start Step, so pass it down as Step input. Its WaitFor reads the clock and uses the stored deadline minus now as the duration, rounded up to whole seconds and at least zero. A retry recomputes the remaining time. Dex schedules the Timer from the Server timestamp of the successful WaitFor result. With aligned clocks, rounding up and the time to handle the result can move the wake-up later than the business deadline; clock skew between the Worker and the Server can move it earlier or later. A busy or failing-over Server can delay it further, with no fixed bound. Do not use the Context's first-attempt time here: time travel keeps its original value.
 - A Timer never fires before its deadline unless SkipTimer skips it. It can fire late when the Server is busy or fails over; a periodic full scan, every hour by default, catches a Timer whose wake-up was missed.
 - Only Timer Conditions and the Flow timeout wake a Flow at a time.
 - SkipTimer makes a waiting Timer fire at once through the Client. The Flow timeout is a Timer too: skipping it fires the Flow timeout now and applies its policy; it does not remove the timeout. See [timer.md](references/core/timer.md#skip-a-timer).
@@ -246,7 +247,7 @@ The [SDK reference](#find-the-right-reference-version) for the application's lan
 | --- | --- |
 | Attributes, except hard-delete Attributes | the point's values |
 | Channel messages, Step executions that were waiting, ready, or running, Step execution numbering, locks, and waits | the point's state; an attempt that was running runs again |
-| Wait Timers | keep their original fire times, so one already past fires at once |
+| Wait Timers | a Timer present at the point keeps its original fire time, so one already past fires at once; a WaitFor that runs again schedules the Timers of its new result |
 | Flow timeout | still pending at the point: restarts with its full duration; already fired: keeps its restored outcome |
 | Retry total duration of a restored method call | restarts |
 | Hard-delete Attributes | unchanged: each keeps its current value or absence, so a re-run Step can read a newer value than the point had, or none |

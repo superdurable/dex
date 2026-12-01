@@ -16,7 +16,7 @@ was in progress. This page lists each event and what runs again.
 | A Worker crashes or stops | The Step attempts it was running | Key external calls with an [idempotency key](/concepts/step#idempotency-keys). |
 | A Dex Server node fails over | Every attempt that a Worker had received | The same. Each attempt also consumes a retry. |
 | You deploy new Step code | Nothing that already finished | Keep open Flows working. See [Versioning Flow code](/concepts/change-flow-code#versioning-flow-code). |
-| You change `WaitFor` code | Nothing that already waits | Expect old conditions on Steps that already wait. |
+| You change `WaitFor` code | Nothing that already waits | Expect old conditions on Steps that already wait, or time travel each one to its `WaitFor`. |
 | An ASYNC Step's start is lost | That attempt, on a new snapshot | Use SYNC when the Step must see one snapshot. |
 | An ASYNC Step's result is lost | That Step, and the work that started from it up to the first SYNC Step | Make ASYNC Steps and the work after them safe to repeat. |
 | You run Time Travel | Every Step after the chosen point | Key external calls so a repeat has no effect. |
@@ -97,6 +97,9 @@ Attribute decides which path a Flow takes. See
 the conditions its `WaitFor` returned. New `WaitFor` code applies to Step
 executions that start after the deploy. To change what an old Step waits for,
 publish to its Channel or skip its Timer, or start a new Flow.
+
+To update the wait explicitly, see
+[Update waiting Steps with Time Travel](/concepts/change-flow-code#apply-new-waitfor-code).
 
 ## An ASYNC Step's start or result is lost
 
