@@ -18,43 +18,77 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Callable
 
 import pytest
+import pytest_asyncio
 from dex import (
     AsyncClient,
+    AsyncWorker,
     AttributeMatch,
+    BlobCacheConfig,
+    ClientOptions,
     Context,
+    FlowNotFoundError,
     FlowStatus,
+    Registry,
     RpcLockConflictError,
     Step,
     StepExecutionId,
     WaitForAttributeOptions,
     WorkerInvocationError,
+    WorkerOptions,
+    open_blob_cache,
 )
 
 from dex_examples.app import ExampleApp
+from dex_examples.http_app import create_app
 from dex_examples.products.refund_durable_timers.bank_settlement_service import (
+    FakeBankSettlementService,
     SettlementState,
 )
-from dex_examples.products.refund_durable_timers.payment_provider import derive_refund_id
+from dex_examples.products.refund_durable_timers.decide import (
+    RefundApprovalClosedError,
+    invoke_manager_decision,
+)
+from dex_examples.products.refund_durable_timers.notification_service import (
+    FakeNotificationService,
+)
+from dex_examples.products.refund_durable_timers.payment_provider import (
+    FakePaymentProvider,
+    derive_refund_id,
+)
 from dex_examples.products.refund_durable_timers.refund_timers_flow import (
+    APPROVAL_EXPIRED,
+    APPROVED,
     AWAITING_MANAGER,
     CASE_STATUS,
     CLOSING_INACTIVE,
     MAX_SETTLEMENT_HEARTBEAT_CHECKS,
     MAX_SETTLEMENT_POLLS,
     REFUND_ID,
-    REMINDERS_SENT,
+    REJECTED,
     CustomerMessage,
     DecisionReason,
+    RefundDurableTimersFlow,
     RefundSimulation,
     SettlementPolling,
     refund_start_options,
 )
 from dex_examples.products.refund_durable_timers.skip_timer import skip_refund_timer
 from dex_examples.products.refund_durable_timers.start import new_refund_request
-from tests.integ.conftest import LONG_WAIT_TIMEOUT, WAIT_TIMEOUT
+from dex_examples.shared.worker_options import (
+    PULL_REGISTRATION_TIMEOUT_SECONDS,
+    new_example_pull_worker_options,
+)
+from tests.integ.conftest import LONG_WAIT_TIMEOUT, WAIT_TIMEOUT, server_address, wait_until
+from tests.integ.refund_approval_deadline_probe_flow import (
+    HELD_APPROVAL,
+    RefundApprovalDeadlineProbeFlow,
+)
+from tests.integ.test_offer_response_window import is_execute_waiting_for_locks
 
 pytestmark = pytest.mark.integ
 
@@ -102,25 +136,17 @@ async def completed_output(
     return outputs[0]
 
 
-async def test_lesson1_reminds_the_manager_until_the_decision(
+async def test_lesson1_approval_before_the_deadline_issues_the_refund(
     app: ExampleApp, client: AsyncClient, new_flow_id: Callable[[str], str]
 ) -> None:
-    flow = app.refund_durable_timers
-    flow_id = new_flow_id("refund-timers-reminder")
+    flow_id = new_flow_id("refund-timers-approve")
     await start_refund(app, client, flow_id)
-    await wait_for_case_status(client, flow_id, "awaiting-documents")
-    await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
-
-    first = await skip_refund_timer(client, flow_id, "manager-reminder")
-    second = await skip_refund_timer(client, flow_id, "manager-reminder")
-    assert (first.number, second.number) == (1, 2)
-    await client.invoke_rpc(flow.approve_refund, flow_id, DecisionReason("Receipts match"))
+    await send_documents_and_approve(app, client, flow_id)
 
     assert await completed_output(client, flow_id) == "refunded"
-    values = await client.get_attributes(flow_id, REMINDERS_SENT, CASE_STATUS)
-    assert values.get(REMINDERS_SENT) == 2
-    assert values.get(CASE_STATUS) == "closed-refunded"
-    assert len(app.refund_timers_notifications.list_sent(f"reminder-{flow_id}-")) == 2
+    status = (await client.get_attributes(flow_id, CASE_STATUS)).get(CASE_STATUS)
+    assert status == "closed-refunded"
+    assert app.refund_timers_notifications.list_sent(f"approval-expired-{flow_id}") == []
 
 
 async def test_lesson1_rejection_closes_the_case(
@@ -134,12 +160,60 @@ async def test_lesson1_rejection_closes_the_case(
         await client.invoke_rpc(flow.approve_refund, flow_id, DecisionReason("too early"))
     await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
     await wait_for_case_status(client, flow_id, AWAITING_MANAGER)
-    # Each run sends its own first reminder, even after another run sent one.
-    await skip_refund_timer(client, flow_id, "manager-reminder")
     await client.invoke_rpc(flow.reject_refund, flow_id, DecisionReason("Outside policy"))
 
     assert await completed_output(client, flow_id) == "rejected"
-    assert len(app.refund_timers_notifications.list_sent(f"reminder-{flow_id}-")) == 1
+    assert len(app.refund_timers_notifications.list_sent(f"close-rejected-{flow_id}")) == 1
+
+
+async def test_lesson1_deadline_rejects_and_notifies_the_customer(
+    app: ExampleApp, client: AsyncClient, new_flow_id: Callable[[str], str]
+) -> None:
+    flow = app.refund_durable_timers
+    flow_id = new_flow_id("refund-timers-approval-expired")
+    await start_refund(app, client, flow_id)
+    await wait_for_case_status(client, flow_id, "awaiting-documents")
+    await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
+
+    execution = await skip_refund_timer(client, flow_id, "manager-approval-deadline")
+    assert execution == StepExecutionId("AwaitManagerDecision", 1)
+
+    assert await completed_output(client, flow_id) == "approval-expired"
+    status = (await client.get_attributes(flow_id, CASE_STATUS)).get(CASE_STATUS)
+    assert status == APPROVAL_EXPIRED
+    sent = app.refund_timers_notifications.list_sent(f"approval-expired-{flow_id}")
+    assert len(sent) == 1
+    assert app.refund_timers_payment.list_attempts(f"refund-{flow_id}") == []
+
+
+async def test_lesson1_decision_after_the_deadline_is_refused(
+    app: ExampleApp,
+    client: AsyncClient,
+    new_flow_id: Callable[[str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flow = app.refund_durable_timers
+    flow_id = new_flow_id("refund-timers-late-decision")
+    # Holding the customer email keeps the Flow open, so the RPC reaches its stage check.
+    gate = FirstExecutionGate(flow_id, flow.send_closing_notification)
+    monkeypatch.setattr(flow.send_closing_notification, "execute", gate.execute)
+    await start_refund(app, client, flow_id)
+    await wait_for_case_status(client, flow_id, "awaiting-documents")
+    await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
+    await skip_refund_timer(client, flow_id, "manager-approval-deadline")
+    await asyncio.wait_for(gate.entered.wait(), WAIT_TIMEOUT.total_seconds())
+
+    try:
+        with pytest.raises(WorkerInvocationError, match="approval deadline passed"):
+            await client.invoke_rpc(flow.approve_refund, flow_id, DecisionReason("Sorry, late"))
+        with pytest.raises(WorkerInvocationError, match="approval deadline passed"):
+            await client.invoke_rpc(flow.reject_refund, flow_id, DecisionReason("Sorry, late"))
+    finally:
+        gate.released.set()
+
+    assert await completed_output(client, flow_id) == "approval-expired"
+    assert app.refund_timers_payment.list_attempts(f"refund-{flow_id}") == []
+    assert len(app.refund_timers_notifications.list_sent(f"approval-expired-{flow_id}")) == 1
 
 
 async def test_lesson2_each_message_restarts_the_idle_timer(
@@ -287,14 +361,17 @@ async def test_lesson4b_retry_continues_from_the_heartbeat_checkpoint(
 
 
 class FirstExecutionGate:
-    """Holds the first execution of one Step in one Flow until the test releases it."""
+    """Holds the first execution of one Step in one Flow until the test releases it.
 
-    def __init__(self, flow_id: str, step: Step[Any]) -> None:
+    method_name selects the held Step method; execute replaces that method.
+    """
+
+    def __init__(self, flow_id: str, step: Step[Any], method_name: str = "execute") -> None:
         self.flow_id = flow_id
         self.entered = asyncio.Event()
         self.released = asyncio.Event()
         self.finished = asyncio.Event()
-        self._original_execute = step.execute
+        self._original_execute = getattr(step, method_name)
 
     def execute(self, context: Context, input: Any) -> Any:
         if context.flow_id != self.flow_id or self.entered.is_set():
@@ -490,3 +567,213 @@ async def test_lesson5_deadline_keeps_a_committed_closing_decision(
     assert status == "closed-inactive"
     assert app.refund_timers_notifications.list_sent(f"escalate-deadline-{flow_id}") == []
     assert len(app.refund_timers_notifications.list_sent(f"closed-inactive-{flow_id}")) == 1
+
+
+def watch_timeout_handler(
+    flow: RefundDurableTimersFlow, flow_id: str, monkeypatch: pytest.MonkeyPatch
+) -> asyncio.Event:
+    """Returns an Event set after handle_timeout returns its decision for flow_id."""
+    handled = asyncio.Event()
+    original_handle_timeout = flow.handle_timeout
+
+    def handle_timeout(context: Context) -> Any:
+        decision = original_handle_timeout(context)
+        if context.flow_id == flow_id:
+            handled.set()
+        return decision
+
+    monkeypatch.setattr(flow, "handle_timeout", handle_timeout)
+    return handled
+
+
+@pytest.mark.parametrize(("decision", "outcome"), [("approve", "refunded"), ("reject", "rejected")])
+async def test_lesson5_deadline_keeps_an_admitted_manager_decision(
+    app: ExampleApp,
+    client: AsyncClient,
+    new_flow_id: Callable[[str], str],
+    monkeypatch: pytest.MonkeyPatch,
+    decision: str,
+    outcome: str,
+) -> None:
+    flow = app.refund_durable_timers
+    flow_id = new_flow_id(f"refund-timers-deadline-after-{decision}")
+    # Holding wait_for keeps AwaitManagerDecision from taking the decision before the timeout.
+    gate = FirstExecutionGate(flow_id, flow.await_manager_decision, "wait_for")
+    monkeypatch.setattr(flow.await_manager_decision, "wait_for", gate.execute)
+    handled = watch_timeout_handler(flow, flow_id, monkeypatch)
+    await start_refund(app, client, flow_id)
+    await wait_for_case_status(client, flow_id, "awaiting-documents")
+    await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
+    await asyncio.wait_for(gate.entered.wait(), WAIT_TIMEOUT.total_seconds())
+
+    try:
+        await invoke_manager_decision(client, flow, flow_id, decision, "Before the deadline")
+        await skip_refund_timer(client, flow_id, "refund-deadline")
+        await asyncio.wait_for(handled.wait(), WAIT_TIMEOUT.total_seconds())
+        status = (await client.get_attributes(flow_id, CASE_STATUS)).get(CASE_STATUS)
+        assert status == (APPROVED if decision == "approve" else REJECTED)
+    finally:
+        gate.released.set()
+
+    assert await completed_output(client, flow_id) == outcome
+    assert app.refund_timers_notifications.list_sent(f"escalate-deadline-{flow_id}") == []
+    payments = app.refund_timers_payment.list_attempts(f"refund-{flow_id}")
+    assert len(payments) == (1 if decision == "approve" else 0)
+
+
+async def test_lesson5_deadline_does_not_preempt_an_approved_payment(
+    app: ExampleApp,
+    client: AsyncClient,
+    new_flow_id: Callable[[str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flow = app.refund_durable_timers
+    flow_id = new_flow_id("refund-timers-deadline-during-payment")
+    gate = FirstExecutionGate(flow_id, flow.issue_refund)
+    monkeypatch.setattr(flow.issue_refund, "execute", gate.execute)
+    handled = watch_timeout_handler(flow, flow_id, monkeypatch)
+    await start_refund(app, client, flow_id)
+    await send_documents_and_approve(app, client, flow_id)
+    # AwaitManagerDecision committed its move to IssueRefund; the payment has not started.
+    await asyncio.wait_for(gate.entered.wait(), WAIT_TIMEOUT.total_seconds())
+
+    try:
+        await skip_refund_timer(client, flow_id, "refund-deadline")
+        await asyncio.wait_for(handled.wait(), WAIT_TIMEOUT.total_seconds())
+    finally:
+        gate.released.set()
+
+    assert await completed_output(client, flow_id) == "refunded"
+    assert app.refund_timers_notifications.list_sent(f"escalate-deadline-{flow_id}") == []
+    payments = app.refund_timers_payment.list_attempts(f"refund-{flow_id}")
+    assert [item.outcome for item in payments] == ["refunded"]
+
+
+async def test_lesson5_deadline_escalates_a_refund_still_awaiting_the_manager(
+    app: ExampleApp, client: AsyncClient, new_flow_id: Callable[[str], str]
+) -> None:
+    flow = app.refund_durable_timers
+    flow_id = new_flow_id("refund-timers-deadline-awaiting-manager")
+    await start_refund(app, client, flow_id)
+    await wait_for_case_status(client, flow_id, "awaiting-documents")
+    await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
+    await wait_for_case_status(client, flow_id, AWAITING_MANAGER)
+
+    await skip_refund_timer(client, flow_id, "refund-deadline")
+
+    assert await completed_output(client, flow_id) == "escalated-deadline"
+    with pytest.raises(RefundApprovalClosedError, match="escalated-deadline"):
+        await invoke_manager_decision(client, flow, flow_id, "approve", "Too late")
+    assert app.refund_timers_payment.list_attempts(f"refund-{flow_id}") == []
+
+
+async def test_lesson1_decision_for_a_closed_refund_names_its_outcome(
+    app: ExampleApp, client: AsyncClient, new_flow_id: Callable[[str], str]
+) -> None:
+    flow = app.refund_durable_timers
+    flow_id = new_flow_id("refund-timers-closed-decision")
+    await start_refund(app, client, flow_id)
+    await wait_for_case_status(client, flow_id, "awaiting-documents")
+    await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
+    await skip_refund_timer(client, flow_id, "manager-approval-deadline")
+    assert await completed_output(client, flow_id) == "approval-expired"
+
+    with pytest.raises(RefundApprovalClosedError, match=APPROVAL_EXPIRED):
+        await invoke_manager_decision(client, flow, flow_id, "approve", "Sorry, late")
+    with pytest.raises(FlowNotFoundError):
+        await invoke_manager_decision(
+            client, flow, new_flow_id("refund-timers-never-started"), "approve", "No such refund"
+        )
+
+    http_client = create_app(app).test_client()
+    closed = await http_client.get(
+        "/products/refund-durable-timers/decide",
+        query_string={"workflowId": flow_id, "decision": "approve", "reason": "Sorry, late"},
+    )
+    assert closed.status_code == 409
+    assert APPROVAL_EXPIRED in (await closed.get_json())["error"]
+    missing = await http_client.get(
+        "/products/refund-durable-timers/decide",
+        query_string={
+            "workflowId": new_flow_id("refund-timers-never-started"),
+            "decision": "approve",
+            "reason": "No such refund",
+        },
+    )
+    assert missing.status_code == 404
+
+
+@dataclass(frozen=True)
+class RefundApprovalDeadlineProbe:
+    flow: RefundApprovalDeadlineProbeFlow
+    notifications: FakeNotificationService
+    payment: FakePaymentProvider
+    client: AsyncClient
+
+
+@pytest_asyncio.fixture(scope="module", loop_scope="session")
+async def approval_probe(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> AsyncIterator[RefundApprovalDeadlineProbe]:
+    """Serves the test-only probe Flow from its own Worker."""
+    notifications = FakeNotificationService()
+    payment = FakePaymentProvider()
+    flow = RefundApprovalDeadlineProbeFlow(payment, FakeBankSettlementService(), notifications)
+    # The held approve RPC is async, so it does not block the Worker's event loop.
+    registry = Registry((flow,), allow_async_handlers=True)
+    cache_dir = tmp_path_factory.mktemp("refund-approval-deadline-probe-cache")
+    cache = open_blob_cache(BlobCacheConfig(str(cache_dir), 64 << 20))
+    worker = AsyncWorker(
+        registry,
+        cache,
+        WorkerOptions(server_address=server_address(), pull=new_example_pull_worker_options()),
+    )
+    probe_client = AsyncClient(registry, cache, ClientOptions(server_address=server_address()))
+    worker_task = asyncio.create_task(worker.start())
+    try:
+        await worker.wait_pull_registered(timeout=PULL_REGISTRATION_TIMEOUT_SECONDS)
+        yield RefundApprovalDeadlineProbe(flow, notifications, payment, probe_client)
+    finally:
+        await probe_client.close()
+        await worker.close()
+        await worker_task
+        cache.close()
+
+
+async def test_lesson1_approval_committed_after_the_timer_won_is_honored(
+    approval_probe: RefundApprovalDeadlineProbe, new_flow_id: Callable[[str], str]
+) -> None:
+    flow, client = approval_probe.flow, approval_probe.client
+    flow_id = new_flow_id("refund-timers-approval-race")
+    await client.start_flow(
+        flow,
+        flow_id,
+        new_refund_request(SettlementPolling.TIMER, RefundSimulation()),
+        refund_start_options(),
+    )
+    await wait_for_case_status(client, flow_id, "awaiting-documents")
+    await client.invoke_rpc(flow.send_customer_message, flow_id, DOCUMENTS)
+    await wait_for_case_status(client, flow_id, AWAITING_MANAGER)
+
+    held = asyncio.create_task(
+        client.invoke_rpc(
+            flow.approve_refund_when_released, flow_id, DecisionReason("Just in time")
+        )
+    )
+    try:
+        await asyncio.wait_for(HELD_APPROVAL.entered.wait(), WAIT_TIMEOUT.total_seconds())
+        # The Timer wins while the RPC holds the lock, so execute waits for the RPC.
+        await skip_refund_timer(client, flow_id, "manager-approval-deadline")
+        await wait_until(
+            "AwaitManagerDecision execute to wait for the case-status lock",
+            lambda: is_execute_waiting_for_locks(client, flow_id, "AwaitManagerDecision"),
+        )
+    finally:
+        HELD_APPROVAL.released.set()
+    await held
+
+    assert await completed_output(client, flow_id) == "refunded"
+    status = (await client.get_attributes(flow_id, CASE_STATUS)).get(CASE_STATUS)
+    assert status == "closed-refunded"
+    assert approval_probe.notifications.list_sent(f"approval-expired-{flow_id}") == []
+    assert len(approval_probe.payment.list_attempts(f"refund-{flow_id}")) == 1

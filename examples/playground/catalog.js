@@ -156,7 +156,7 @@ window.PLAYGROUND_CATALOG = [
     id: "refund-durable-timers",
     title: "Refund with durable Timers",
     flowIdPrefix: "refund-timers",
-    note: "Python-only. Send a customer message with documentsComplete=true, then decide. Skip a Timer to fire it now: manager-reminder, customer-idle, settlement-poll, or refund-deadline.",
+    note: "Python-only. Send a customer message with documentsComplete=true, then decide. Skip a Timer to fire it now: manager-approval-deadline, customer-idle, settlement-poll, or refund-deadline.",
     endpoints: [
       endpoint("GET", "/products/refund-durable-timers/start", "Start", [
         flowId(),
@@ -181,8 +181,8 @@ window.PLAYGROUND_CATALOG = [
         flowId(),
         query("timer", {
           type: "select",
-          options: ["manager-reminder", "customer-idle", "settlement-poll", "refund-deadline"],
-          default: "manager-reminder",
+          options: ["manager-approval-deadline", "customer-idle", "settlement-poll", "refund-deadline"],
+          default: "manager-approval-deadline",
         }),
       ]),
       endpoint("GET", "/products/refund-durable-timers/describe", "Describe", [flowId()]),

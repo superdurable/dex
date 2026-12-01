@@ -63,9 +63,16 @@ from dex_examples.products.refund_durable_timers.payment_provider import (
     PaymentRateLimitedError,
 )
 
-# Lesson 1: remind the manager every 24 hours.
-MANAGER_REMINDER_INTERVAL = timedelta(hours=24)
-MANAGER_REMINDER_TIMER_ID = "manager-reminder"
+# Lesson 1: reject the refund when no manager decides within 1 hour.
+MANAGER_APPROVAL_DEADLINE = timedelta(hours=1)
+MANAGER_APPROVAL_DEADLINE_TIMER_ID = "manager-approval-deadline"
+# Decision RPCs wait while this execute holds the case-status lock, so keep its budget short.
+MANAGER_DECISION_CLOSE_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=1),
+    maximum_attempts=3,
+    total_duration=timedelta(minutes=1),
+)
+MANAGER_DECISION_CLOSE_ATTEMPT_TIMEOUT = timedelta(seconds=10)
 # Lesson 2: close the case after 3 days without a customer message.
 CUSTOMER_IDLE_LIMIT = timedelta(days=3)
 CUSTOMER_IDLE_TIMER_ID = "customer-idle"
@@ -89,17 +96,20 @@ DEADLINE_HANDLING_RETRY = RetryPolicy(
 
 MANAGE_REFUNDS_PERMISSION = "refund.manage"
 SUPPORT_TEAM_EMAIL = "refund-support@example.com"
-MANAGER_EMAIL = "refund-manager@example.com"
 
 AWAITING_DOCUMENTS = "awaiting-documents"
 AWAITING_MANAGER = "awaiting-manager"
+APPROVED = "approved"
+REJECTED = "rejected"
+APPROVAL_EXPIRED = "closed-approval-expired"
 CLOSING_INACTIVE = "closing-inactive"
 ESCALATED_DEADLINE = "escalated-deadline"
 # A case-status with one of these prefixes is a final decision.
 FINAL_STATUS_PREFIXES = ("closed-", "escalated-")
+# Set by a decision RPC; kept until IssueRefund's refund is recorded or CloseCase closes the case.
+ADMITTED_MANAGER_DECISIONS = (APPROVED, REJECTED)
 
 CASE_STATUS = Attribute("case-status", str, plaintext=True)
-REMINDERS_SENT = Attribute("reminders-sent", int, plaintext=True)
 LAST_CUSTOMER_MESSAGE = Attribute("last-customer-message", str)
 REFUND_ID = Attribute("refund-id", str, plaintext=True)
 
@@ -199,6 +209,19 @@ def is_deadline_escalated(context: Context) -> bool:
     return CASE_STATUS.get(context) == ESCALATED_DEADLINE
 
 
+def approval_expired_notification(context: Context, case: RefundCase) -> ClosingNotification:
+    """Returns the customer email for a refund rejected because no manager decided in time."""
+    return ClosingNotification(
+        recipient=case.request.customer_email,
+        subject=(
+            f"Your refund request for {case.request.order_id} was rejected:"
+            " no manager decided within 1 hour"
+        ),
+        idempotency_key=f"approval-expired-{context.flow_id}",
+        outcome="approval-expired",
+    )
+
+
 CUSTOMER_MESSAGES = Channel("customer-messages", CustomerMessage)
 MANAGER_DECISIONS = Channel("manager-decisions", ManagerDecision)
 
@@ -286,28 +309,33 @@ class CloseInactiveCase(Step[RefundCase]):
 
 
 # dex:group group-id:approval group-label:"Approval"
-# dex:explanation text:"Wait for the manager's decision; remind the manager every 24 hours."
+# dex:explanation text:"Wait up to 1 hour for the manager's decision; reject the refund when none comes."
 class AwaitManagerDecision(Step[RefundCase]):
-    def __init__(self, notifications: FakeNotificationService) -> None:
-        self.notifications = notifications
+    def get_step_options(self) -> StepOptions:
+        return StepOptions(
+            execute_lock_attributes=(CASE_STATUS.lock(),),
+            execute_retry=MANAGER_DECISION_CLOSE_RETRY,
+            execute_method_timeout=MANAGER_DECISION_CLOSE_ATTEMPT_TIMEOUT,
+        )
 
     def wait_for(self, context: Context, input: RefundCase) -> Wait:
         return Wait.any_of(
-            Timer.by_duration(MANAGER_REMINDER_INTERVAL, condition_id=MANAGER_REMINDER_TIMER_ID),
+            Timer.by_duration(
+                MANAGER_APPROVAL_DEADLINE, condition_id=MANAGER_APPROVAL_DEADLINE_TIMER_ID
+            ),
             MANAGER_DECISIONS.for_one(),
         )
 
     def execute(self, context: Context, input: RefundCase) -> StepDecision:
-        if context.has_timer_fired():
-            self.notifications.send(
-                MANAGER_EMAIL,
-                f"Reminder: refund {context.flow_id} is waiting for your decision",
-                idempotency_key=f"reminder-{context.flow_id}-{context.step_execution_id}",
-            )
-            REMINDERS_SENT.set(context, (REMINDERS_SENT.get(context) or 0) + 1)
-            return go_to(AwaitManagerDecision, input)
-        decision = MANAGER_DECISIONS.results(context)[0]
-        if decision.approved:
+        if is_deadline_escalated(context):
+            return dead_end()
+        status = CASE_STATUS.get(context)
+        if context.has_timer_fired() and status == AWAITING_MANAGER:
+            # Decision RPCs fail their stage check from now on.
+            CASE_STATUS.set(context, APPROVAL_EXPIRED)
+            return go_to(SendClosingNotification, approval_expired_notification(context, input))
+        # The decision RPC set the status, even when it committed after the Timer won.
+        if status == APPROVED:
             return go_to(IssueRefund, input)
         return go_to(CloseCase, input)
 
@@ -485,6 +513,10 @@ class RefundNotAwaitingManagerError(ValueError):
     """Raised when a manager decides a refund that is not waiting for a decision."""
 
 
+class RefundApprovalExpiredError(RefundNotAwaitingManagerError):
+    """Raised when a manager decides after the approval deadline rejected the refund."""
+
+
 class RefundNotAwaitingDocumentsError(ValueError):
     """Raised when a customer message arrives after document collection ended."""
 
@@ -501,7 +533,7 @@ class RefundDurableTimersFlow(Flow[RefundRequest]):
         self.send_documents_request = SendDocumentsRequest(notifications)
         self.collect_supporting_documents = CollectSupportingDocuments()
         self.close_inactive_case = CloseInactiveCase()
-        self.await_manager_decision = AwaitManagerDecision(notifications)
+        self.await_manager_decision = AwaitManagerDecision()
         self.issue_refund = IssueRefund(payment)
         self.record_issued_refund = RecordIssuedRefund()
         self.poll_settlement_with_timer = PollSettlementWithTimer(bank)
@@ -528,7 +560,6 @@ class RefundDurableTimersFlow(Flow[RefundRequest]):
     def get_persistence_schema(self) -> PersistenceSchema:
         return PersistenceSchema.of(
             CASE_STATUS,
-            REMINDERS_SENT,
             LAST_CUSTOMER_MESSAGE,
             REFUND_ID,
             CUSTOMER_MESSAGES,
@@ -541,6 +572,9 @@ class RefundDurableTimersFlow(Flow[RefundRequest]):
         status = CASE_STATUS.get(context) or ""
         # A final decision is committed; its SendClosingNotification completes the Flow.
         if status.startswith(FINAL_STATUS_PREFIXES):
+            return dead_end()
+        # An admitted manager decision takes effect; the deadline never overrides it.
+        if status in ADMITTED_MANAGER_DECISIONS:
             return dead_end()
         CASE_STATUS.set(context, ESCALATED_DEADLINE)
         notification = ClosingNotification(
@@ -598,9 +632,13 @@ class RefundDurableTimersFlow(Flow[RefundRequest]):
     def _decide(self, context: Context, decision: ManagerDecision) -> None:
         if not decision.reason.strip():
             raise ValueError("a reason is required")
-        if CASE_STATUS.get(context) != AWAITING_MANAGER:
+        status = CASE_STATUS.get(context)
+        if status == APPROVAL_EXPIRED:
+            raise RefundApprovalExpiredError("the 1-hour approval deadline passed; refund rejected")
+        if status != AWAITING_MANAGER:
             raise RefundNotAwaitingManagerError("this refund is not waiting for a manager")
-        CASE_STATUS.set(context, "approved" if decision.approved else "rejected")
+        # The status and the decision commit together under the case-status lock.
+        CASE_STATUS.set(context, APPROVED if decision.approved else REJECTED)
         MANAGER_DECISIONS.publish(context, decision)
 
 
