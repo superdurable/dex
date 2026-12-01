@@ -20,9 +20,6 @@ from dex import PayloadEncryptionError, PayloadErrorCategory, ValueMappingError
 from dex._payload_message_codec import MISSING_PAYLOAD_CODEC_MESSAGE
 
 from dex_agents_cli_core.cli import (
-    _ENCRYPTED_PLAIN_CHAT_LINE as ENCRYPTED_PLAIN_CHAT_LINE,
-)
-from dex_agents_cli_core.cli import (
     _PLAINTEXT_SESSION_TITLE_WARNING as PLAINTEXT_SESSION_TITLE_WARNING,
 )
 from dex_agents_cli_core.cli import (
@@ -44,12 +41,14 @@ from dex_agents_cli_core.dex_connection import (
     DexConnectionSettings,
     DexConnectionSettingsError,
     describe_payload_encryption_failure,
+    describe_payload_key_file_failure_without_path,
     open_payload_encryption,
     resolve_dex_connection_settings,
 )
 from dex_agents_cli_core.dex_server import DexServerError, _CodecServerAnswer, _require_codec_server
 from dex_agents_cli_core.environment import CommandEnvironment, remove_dex_secret_variables
 from dex_agents_cli_core.mcp_servers import McpServerSettingsError, resolve_mcp_servers
+from dex_agents_cli_core.terminal_ui.launcher import encrypted_plain_chat_line
 
 AGENTS_DIR = Path(__file__).resolve().parents[4]
 FIXTURE: dict[str, Any] = json.loads(
@@ -285,9 +284,30 @@ def test_an_undecryptable_value_uses_the_fixed_sentence(tmp_path: Path) -> None:
     assert describe_payload_encryption_failure(failure, DexConnectionSettings()) is None
 
 
+def test_worker_host_payload_lines_leave_out_the_key_file_path(tmp_path: Path) -> None:
+    settings = _settings_with_key_file(tmp_path / "keys.json")
+    failure = RuntimeError("the session did not open")
+    failure.__cause__ = PayloadEncryptionError(
+        "decode", PayloadErrorCategory.AUTHENTICATION_FAILED, "bad", "k1"
+    )
+    assert describe_payload_key_file_failure_without_path(failure, settings) == _payload_message(
+        "undecryptable_value_without_path", category="authentication_failed", key_id="k1"
+    )
+    unreadable = RuntimeError("the Worker did not start")
+    unreadable.__cause__ = DexConnectionSettingsError(
+        "dex.payload_encryption.key_file", f"cannot read the payload key file {tmp_path}"
+    )
+    described = describe_payload_key_file_failure_without_path(unreadable, settings)
+    assert described == _payload_message("unusable_key_file_without_path")
+    assert str(tmp_path) not in described
+    assert describe_payload_key_file_failure_without_path(RuntimeError("x"), settings) is None
+
+
 def test_payload_encryption_lines_use_the_fixed_sentences() -> None:
     assert PLAINTEXT_SESSION_TITLE_WARNING == _payload_message("summary_warning")
-    assert ENCRYPTED_PLAIN_CHAT_LINE == _payload_message("terminal_ui_off")
+    assert encrypted_plain_chat_line("1.48.1") == _payload_message(
+        "terminal_ui_off", dexcli_version="1.48.1"
+    )
 
 
 def test_an_encrypted_value_without_a_key_file_uses_the_fixed_sentence() -> None:

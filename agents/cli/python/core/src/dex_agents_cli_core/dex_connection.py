@@ -53,6 +53,7 @@ from dex_agents_cli_core.config import (
 _TOKEN_URL_PATTERN = re.compile(
     CONFIG_SCHEMA["properties"]["dex"]["properties"]["auth"]["properties"]["token_url"]["pattern"]
 )
+_PAYLOAD_KEY_FILE_SETTING = "dex.payload_encryption.key_file"
 _UNAUTHENTICATED = "UNAUTHENTICATED"
 _PERMISSION_DENIED = "PERMISSION_DENIED"
 _HTTP_STATUS = re.compile(r"HTTP status ([0-9]{3}|unavailable)")
@@ -180,6 +181,16 @@ class DexConnectionSettings:
     def launch_auth(self) -> dict[str, Any]:
         """Return the terminal UI launch document's ``dex.auth``: ``auth`` without ``file``."""
         return {name: value for name, value in self.auth.items() if name != "file"}
+
+    def launch_payload_codec(self) -> dict[str, str] | None:
+        """Return the terminal UI launch document's ``dex.payload_codec``.
+
+        It names the key file's absolute path and never holds a key. Without
+        encryption it returns ``None``.
+        """
+        if self.payload_key_file is None:
+            return None
+        return {"key_file": self.payload_key_file}
 
     def terminal_ui_auth_variables(self, variables: Mapping[str, str]) -> dict[str, str]:
         """Return the one auth variable the terminal UI needs, with its value.
@@ -555,7 +566,7 @@ def open_payload_encryption(settings: DexConnectionSettings) -> PayloadEncryptio
 
 
 def describe_payload_encryption_failure(
-    failure: BaseException, settings: DexConnectionSettings
+    failure: BaseException, settings: DexConnectionSettings, *, is_key_file_named: bool = True
 ) -> str | None:
     """Return the one-line error for a value that the payload key file cannot decrypt or encrypt.
 
@@ -563,6 +574,9 @@ def describe_payload_encryption_failure(
         failure: The failure, whose cause chain is searched for the SDK's
             ``PayloadEncryptionError``.
         settings: The command's connection settings.
+        is_key_file_named: Whether the line names the key file's path.
+            The Worker host passes ``False`` for every line it sends the
+            launcher, which then shows the line without the path.
 
     Without a payload key file, it recognizes the SDK's refusal to decode an
     encrypted value without a codec: a ``ValueMappingError`` whose
@@ -594,12 +608,44 @@ def describe_payload_encryption_failure(
         if not isinstance(error, PayloadEncryptionError):
             continue
         key_id = f", key ID {error.key_id}" if error.key_id else ""
+        key_file = f" {settings.payload_key_file}" if is_key_file_named else ""
         return (
-            f"the payload key file {settings.payload_key_file} cannot decrypt or encrypt a "
+            f"the payload key file{key_file} cannot decrypt or encrypt a "
             f"session value ({error.category.value}{key_id}). Use the key file that encrypted "
             "the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it."
         )
     return None
+
+
+def describe_payload_key_file_failure_without_path(
+    failure: BaseException, settings: DexConnectionSettings
+) -> str | None:
+    """Return the Worker host's line for a payload key file failure, without the file's path.
+
+    The Worker host settings name the key file; the lines the Worker host
+    sends the launcher, which the terminal shows, do not.
+
+    Args:
+        failure: The failure, whose cause chain is searched.
+        settings: The Worker host's connection settings.
+
+    Returns:
+        A fixed line for a key file that cannot be read or is not valid; the
+        ``describe_payload_encryption_failure`` line without the path for a
+        value it cannot decrypt or encrypt; ``None`` otherwise.
+
+    .. versionadded:: 0.6.19
+    """
+    for error in _cause_chain(failure):
+        if (
+            isinstance(error, DexConnectionSettingsError)
+            and error.setting == _PAYLOAD_KEY_FILE_SETTING
+        ):
+            return (
+                "the payload key file that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE "
+                "names cannot be read or is not a valid key file."
+            )
+    return describe_payload_encryption_failure(failure, settings, is_key_file_named=False)
 
 
 def _open_credential(

@@ -35,7 +35,13 @@ import {
   terminalUiAuthVariables,
   type TerminalUiAuth,
 } from "../../src/terminal-ui/terminal-ui-environment.js";
-import { chooseContract, launcherContractVersions, parseDescription } from "../../src/terminal-ui/terminal-ui-negotiation.js";
+import {
+  chooseContract,
+  encryptedPlainChatDetail,
+  launcherContractVersions,
+  parseDescription,
+  requireChatCapabilities,
+} from "../../src/terminal-ui/terminal-ui-negotiation.js";
 import { terminalUiChannelValidator, terminalUiSchemaValidator } from "../../src/terminal-ui/terminal-ui-schemas.js";
 import { isTerminalUiSelected } from "../../src/terminal-ui/terminal-ui-selection.js";
 import { stopRecordedGroups } from "../../src/worker-host/leftover-worker-hosts.js";
@@ -387,6 +393,45 @@ describe("terminal UI contract 1: the launch document", () => {
       assert.deepEqual((document.dex as { auth: unknown }).auth, expected[index]?.auth);
       assert.deepEqual(terminalUiAuthVariables(auth, variables), expected[index]?.variable);
     });
+  });
+
+  test("describe.json payload_codec: an encrypted chat hands off only to a dexcli that reads dex.payload_codec", () => {
+    const { payload_codec: payloadCodecCases } = readCases<{
+      payload_codec: {
+        cases: {
+          name: string;
+          key_file: string | null;
+          capabilities: string[];
+          expected: { is_terminal_ui: boolean; payload_codec: { key_file: string } | null };
+        }[];
+      };
+    }>("describe.json");
+    const validate = terminalUiSchemaValidator("launch");
+    for (const testCase of payloadCodecCases.cases) {
+      const description = {
+        dexcli_version: "1.48.1",
+        contracts: { "1": { modes: { chat: {} }, capabilities: testCase.capabilities } },
+      };
+      const isPayloadEncrypted = testCase.key_file !== null;
+      const choice = requireChatCapabilities(description, { contract: 1 }, isPayloadEncrypted);
+      assert.equal("contract" in choice, testCase.expected.is_terminal_ui, testCase.name);
+      if (!("contract" in choice)) {
+        assert.equal(choice.detail, encryptedPlainChatDetail("1.48.1"), testCase.name);
+        continue;
+      }
+      const document = chatLaunchDocument({
+        ...launchDetails,
+        payloadCodec: testCase.key_file === null ? undefined : { key_file: testCase.key_file },
+        startedDexcliDevLines: [],
+        workerHostStartupLines: [],
+      });
+      assert.equal(validate(document), true, JSON.stringify(validate.errors));
+      assert.deepEqual(
+        (document.dex as { payload_codec?: unknown }).payload_codec ?? null,
+        testCase.expected.payload_codec,
+        testCase.name,
+      );
+    }
   });
 
   test("display.models lists the configured model, the harness default, then its suggestions, each once", () => {

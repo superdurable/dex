@@ -113,6 +113,7 @@ from dex_agents_cli_core.dex_connection import (
     DexRefusalDetailsFilter,
     describe_dex_refusal_without_details,
     describe_payload_encryption_failure,
+    describe_payload_key_file_failure_without_path,
     describe_rejected_dex_credential,
     open_payload_encryption,
     resolve_dex_connection_settings,
@@ -255,9 +256,6 @@ _TERMINATION_SIGNALS = tuple(
 _PLAINTEXT_SESSION_TITLE_WARNING = (
     "Warning: sessions.summary is on, so each session's title, the start of its first "
     "message, is stored in plaintext although payload encryption is on."
-)
-_ENCRYPTED_PLAIN_CHAT_LINE = (
-    "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on."
 )
 
 
@@ -662,9 +660,14 @@ async def _open_hosted_run(
             await session_worker.close()
             raise
     except (CommandError, ConfigFileError, ConfigError) as error:
-        raise WorkerHostStartupError(2, str(error)) from error
+        raise WorkerHostStartupError(2, _worker_host_failure_line(error, start)) from error
     except (CommandFailure, DexServerError) as error:
-        raise WorkerHostStartupError(1, str(error)) from error
+        raise WorkerHostStartupError(1, _worker_host_failure_line(error, start)) from error
+    except Exception as error:
+        undecryptable = _worker_host_payload_failure_line(error, start)
+        if undecryptable is None:
+            raise
+        raise WorkerHostStartupError(1, undecryptable) from error
     hosted = HostedChatSession(
         harness_name=harness.name,
         client=session_worker.client,
@@ -683,6 +686,18 @@ async def _open_hosted_run(
         hosted,
         declared_reasoning_efforts(harness),
         _HostedSessionLease(session_worker, lease, reports, inputs.connection),
+    )
+
+
+def _worker_host_failure_line(error: Exception, start: WorkerHostStart) -> str:
+    """Return a startup failure for the launcher; payload key failures leave out the path."""
+    return _worker_host_payload_failure_line(error, start) or str(error)
+
+
+def _worker_host_payload_failure_line(error: BaseException, start: WorkerHostStart) -> str | None:
+    """Return the line for a payload key file failure without its path, or ``None``."""
+    return describe_payload_key_file_failure_without_path(
+        error, DexConnectionSettings.from_json(start.dex_connection)
     )
 
 
@@ -727,7 +742,10 @@ class _HostedSessionLease:
             )
         except Exception as error:
             # A value this process cannot decrypt never decrypts on a retry, so the launcher stops.
-            undecryptable = describe_payload_encryption_failure(error, self._connection_settings)
+            # Lines to the launcher never name the key file's path.
+            undecryptable = describe_payload_key_file_failure_without_path(
+                error, self._connection_settings
+            )
             if undecryptable is None:
                 raise
             return RequestOutcome.failed(SESSION_UNAVAILABLE, undecryptable, is_remembered=False)
@@ -990,12 +1008,8 @@ async def _run(
     if not arguments.are_payload_encryption_notices_printed:
         _print_payload_encryption_notices(inputs.config, connection)
     endpoint = await server.resolve_with_connectors(inputs.config, connection)
-    is_terminal_ui_wanted = _is_terminal_ui_wanted(arguments, environment, harness)
-    if is_terminal_ui_wanted and connection.is_payload_encrypted:
-        # The launch document carries no codec yet, so dexcli agents-tui would read ciphertext.
-        print(_ENCRYPTED_PLAIN_CHAT_LINE)
-    elif is_terminal_ui_wanted:
-        if arguments.resume_session_id is not None:
+    if _is_terminal_ui_wanted(arguments, environment, harness):
+        if arguments.resume_session_id is not None and not connection.is_payload_encrypted:
             await _require_session_without_encryption(
                 arguments.resume_session_id, harness.flow_type, environment, inputs, endpoint
             )
@@ -1121,7 +1135,11 @@ async def _run_terminal_ui(
     except DexcliInstallError as error:
         print(f"Plain chat: {error}")
         return None
-    described = await describe_terminal_ui(dexcli, environment.terminal_variables)
+    described = await describe_terminal_ui(
+        dexcli,
+        environment.terminal_variables,
+        is_payload_encrypted=inputs.connection.is_payload_encrypted,
+    )
     if described.contract is None:
         print(described.plain_line)
         return None

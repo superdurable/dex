@@ -52,11 +52,11 @@ of at most 1 MiB on stdout, followed by a newline, and exits 0. It prints
 nothing else on stdout and no update notice anywhere.
 
 ```json
-{"dexcli_version":"1.46.0",
+{"dexcli_version":"1.48.2",
  "contracts":{"1":{"modes":{"chat":{"uses_methods":["put_image","start_session","list_connectors","open_url","get_request_result"]},
                             "sessions":{"uses_methods":[]},
                             "connectors":{"uses_methods":["list_connectors","open_url"]}},
-                   "capabilities":["images","plan_mode","turn_control","reasoning_effort"]}}}
+                   "capabilities":["images","plan_mode","turn_control","reasoning_effort","launcher_session_switch","payload_codec"]}}}
 ```
 
 - `contracts` is keyed by the contract version as a decimal string without
@@ -65,6 +65,8 @@ nothing else on stdout and no update notice anywhere.
   the local request methods the mode may call. It is informational: the
   terminal UI only calls methods the launch document lists.
 - `capabilities` lists the launch document capabilities `dexcli` reads.
+  `payload_codec` means it reads `dex.payload_codec` and decrypts encrypted
+  sessions; see [Payload encryption](#payload-encryption).
 
 ### Choosing a contract
 
@@ -200,6 +202,7 @@ right after the spawn. It holds no secret.
 | `dex.tls` | `enabled`, plus a CA bundle path and a server name, each `null` for the default. |
 | `dex.auth` | How to authenticate, as in the table above. A launch document whose `auth` carries `credential`, `api_key`, `token`, or `access_token` fails the schema. |
 | `dex.web_url` | The Dex Web base URL, or `null`. `open_url` only opens URLs under it. |
+| `dex.payload_codec` | Only for encrypted sessions: `{"key_file":"<absolute path>"}`, the payload key file `dexcli` encrypts and decrypts the session's values with. It names the file and never holds a key; a `payload_codec` with `keys` or `key` fails the schema. See [Payload encryption](#payload-encryption). |
 | `session` | chat: `flow_type`, `session_id`, and `is_resumed` (`true` loads the history), plus `previous_session_id` after a [Session switch](#session-switch). sessions: `flow_type`. `flow_type` is the session's own Flow type. `dexcli` registers only it, and `/sessions` lists only sessions of it. Since agents 0.6.8, a new CLI session has the harness's Flow type, such as `DexAgentsOpenAISdkCliSession`, and its own task queue. A session from an earlier release has the environment-hashed Flow type of the example. |
 | `display` | Text to show and never log. Paths write the home directory as `~`. All optional. `models` lists the model IDs `/model` offers: the configured model first, then the harness command's suggestions. See [Model and reasoning effort](#model-and-reasoning-effort). |
 | `methods` | The local requests the launcher side serves. |
@@ -232,7 +235,7 @@ leaves the terminal mode as it found it, and exits.
 | The document passes the contract's schema | `invalid_launch` | 2 |
 | The variable `dex.auth` needs is set and not empty | `auth_missing` | 2 |
 | The terminal could be set up (raw mode, window size) | `terminal_failed` | 1 |
-| The Dex client could be set up: the credential that `dex.auth` names is usable, `dex.tls.ca_file` is readable | `dex_setup_failed` | 1 |
+| The Dex client could be set up: the credential that `dex.auth` names is usable, `dex.tls.ca_file` is readable, the key file that `dex.payload_codec` names is readable and a valid payload key file | `dex_setup_failed` | 1 |
 
 The last row runs only after every check above it passed, so it never hides
 one of them. A launcher treats `dex_setup_failed` like any failed handoff.
@@ -686,6 +689,61 @@ every unknown field. A launcher that sends neither, such as one of agents
 the command has no reasoning effort setting. A Worker of agents 0.6.0 ignores
 a `reasoning_effort` setting and reports it as an unknown key.
 
+## Payload encryption
+
+When the command encrypts its sessions with a payload key file, the terminal
+UI needs the same key file to read and write them.
+
+- After choosing a contract, the launcher hands off only when that contract's
+  `capabilities` in `--describe` list `payload_codec`. Every launch document
+  it then writes, also after a [Session switch](#session-switch), carries
+  `dex.payload_codec` with the key file's absolute path.
+- Otherwise the launcher prints one line that names dexcli 1.48.2 and chats
+  in plain text. It checks `payload_codec` before `launcher_session_switch`,
+  so a `dexcli` that lacks both gets the same line. A `dexcli` that cannot
+  decrypt never shows an encrypted session.
+- The launcher probes `--describe` once per command. It does not probe again
+  before a relaunch after a [Session switch](#session-switch).
+- Without encryption, the launcher never sends `dex.payload_codec`, whatever
+  `--describe` lists.
+- On this channel the path travels only in the launch document. The
+  environment allow-list does not change, and no key is ever on the channel.
+- `dexcli` reads the key file once, before `ready`, and builds its Dex client
+  with it. A key file it cannot read or parse is `dex_setup_failed`, whose
+  message does not name the path.
+- Text the terminal UI shows never names the key file's path. It keeps the
+  failure category, the key ID, and the settings to check
+  (`dex.payload_encryption.key_file` or `DEX_CODEC_KEY_FILE`):
+  - A snapshot read that hits a value the key file cannot decrypt shows one
+    error notice, `Cannot read the session: the payload key file cannot
+    decrypt or encrypt a session value (<category>, key ID <id>). …`. An
+    encrypted value read without `dex.payload_codec` shows the notice that
+    payload encryption is off. The guidance shows once per session, also
+    after an earlier `Session not loaded yet` notice.
+  - A live event read that hits such a value shows the same guidance, as
+    `Cannot read live output: …`, unless a snapshot already showed it. It
+    also turns live output off with a warning, and the chat then updates
+    from snapshots.
+  - The history's turn markers, read from earlier events, are best effort:
+    an event there that cannot be decrypted shows no notice.
+  - The chat stays open, and the terminal UI keeps retrying snapshots.
+    Other snapshot failures, such as a timeout or an unreachable server,
+    keep their own notices.
+  - The chat never shows ciphertext.
+
+The Worker host's settings, including the key file's path, travel on the
+launcher's private channel to its Worker host. That channel belongs to one
+CLI core version and is not part of this contract. The Worker host reads the
+key file again when it starts. Every line it sends back for the launcher to
+show leaves out the path. When the Worker host cannot open the session, the
+launcher prints that line and exits: exit 1 for a value the key file cannot
+decrypt, exit 2 for a key file it cannot read, such as one moved while the
+command ran. So keep the key file in place while the command runs.
+
+dexcli 1.48.2 is the first release that reads `dex.payload_codec`. Older
+releases do not list `payload_codec`, so a launcher never hands an encrypted
+session to them. `describe.json`'s `payload_codec` cases fix the decision.
+
 ## Notices
 
 The launcher turns the Worker host's user-facing log lines into `notice`
@@ -735,7 +793,7 @@ cases. The launchers (TypeScript and Python CLI cores) and the terminal UI
 | File | Cases |
 | --- | --- |
 | `launch.json` | Launch lines and the check order: accepted, or the rejection code and exit code. Each schema case has exactly one violation. An implementation that uses a schema validator passes when the expected instance location and keyword are among its validator's errors; one that checks the rules in code passes on the code and exit code. |
-| `describe.json` | `--describe` documents, valid and invalid, and contract choices. |
+| `describe.json` | `--describe` documents, valid and invalid, contract choices, and the `payload_codec` decision for encrypted sessions. |
 | `messages.json` | Valid and invalid channel messages, and method results. |
 | `session_ids.json` | Key to session ID vectors, and keys that must be rejected. |
 | `open_url.json` | URLs `open_url` opens or refuses. |

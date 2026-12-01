@@ -542,6 +542,7 @@ class TerminalUiHandoff {
       serverAddress: launch.start.server.serverAddress,
       tls: launch.start.connection.tls,
       auth: terminalUiAuth,
+      payloadCodec: launch.start.connection.payload_encryption,
       webUrl: launch.start.server.webUrl,
       flowType: ready.flowType,
       sessionId: ready.sessionId,

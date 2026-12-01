@@ -199,8 +199,9 @@ Worker and Client of the sessions.
   advice. The command cannot check that the running codec server has the
   same keys. Start it with the same key file.
 - A value that the key file cannot decrypt, such as a session written with
-  another key, stops the command with exit code 1. The line names the key
-  file, the failure category, and the key ID. An encrypted session opened,
+  another key, stops the command with exit code 1 when the command opens or
+  reads the session. The line names the failure category and the key ID, and
+  in plain chat also the key file. An encrypted session opened,
   listed, or forked without a key file stops the command with exit code 1
   and a line that says to restore `dex.payload_encryption.key_file` or
   `DEX_CODEC_KEY_FILE`; with a terminal, it stops before the terminal UI
@@ -218,8 +219,14 @@ Worker and Client of the sessions.
   activity time, and turn count. `sessions.summary: on` keeps it, and `run`
   and `fork` print one warning that titles are stored in plaintext. A session
   that already had a title keeps it.
-- The terminal UI cannot read encrypted sessions yet. With encryption on, the
-  command says so and chats in plain text.
+- The terminal UI reads and writes encrypted sessions with the same key file
+  when `dexcli` supports it (1.48.2 or later). With an older `dexcli`, the
+  command says so and chats in plain text. The terminal UI's processes read
+  the key file when they start, so keep it in place while the command runs:
+  a key file that cannot be read when the terminal UI opens a session stops
+  the command with exit code 2. Once the chat is open, a value the key file
+  cannot decrypt shows one error notice in the chat, which stays open. Text
+  the terminal UI shows never names the key file's path.
 - Identifiers, such as session IDs, Flow types, and Attribute names, stay in
   plaintext, and so do the images in `media.store`.
 

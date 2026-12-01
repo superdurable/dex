@@ -215,6 +215,18 @@ func checkDex(rules *jsonRules, value any) {
 	}
 	checkAuth(rules, dex["auth"])
 	rules.nullableString("/dex/web_url", dex["web_url"])
+	if payloadCodec, isPresent := dex["payload_codec"]; isPresent {
+		checkPayloadCodec(rules, payloadCodec)
+	}
+}
+
+func checkPayloadCodec(rules *jsonRules, value any) {
+	payloadCodec, isObject := rules.object("/dex/payload_codec", value)
+	if !isObject || !rules.required("/dex/payload_codec", payloadCodec, "key_file") {
+		return
+	}
+	rules.pattern("/dex/payload_codec/key_file", payloadCodec["key_file"], absolutePathPattern)
+	rules.forbidden("/dex/payload_codec", payloadCodec, "keys", "key")
 }
 
 func checkAuth(rules *jsonRules, value any) {

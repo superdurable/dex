@@ -46,6 +46,7 @@ var (
 	idempotencyKeyPattern  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z`)
 	sha256HexPattern       = regexp.MustCompile(`^[0-9a-f]{64}\z`)
 	sessionIDPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*-[0-9]{8}-[0-9]{6}-(?:[0-9a-f]{6}|[0-9a-f]{12})\z`)
+	absolutePathPattern    = regexp.MustCompile(`^/`)
 )
 
 // maximumRequestID is 2^53-1, the largest ID every JSON reader keeps exactly.

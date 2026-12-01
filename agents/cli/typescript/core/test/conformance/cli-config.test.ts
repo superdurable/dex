@@ -18,13 +18,14 @@ import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 
 import {
   describePayloadEncryptionFailure,
+  describePayloadKeyFileFailureWithoutPath,
   describePayloadKeyFileSource,
-  encryptedPlainChatLine,
   isPlaintextSessionTitleWarned,
   openPayloadCodec,
   plaintextSessionTitleWarning,
 } from "../../src/dex-connection.js";
 import { requireCodecServerAnswer } from "../../src/dex-server.js";
+import { encryptedPlainChatDetail } from "../../src/terminal-ui/terminal-ui-negotiation.js";
 import {
   ConfigError,
   DexConnectionSettingsError,
@@ -370,6 +371,30 @@ describe("CLI configuration conformance", () => {
     );
   });
 
+  test("payload encryption: the Worker host's lines leave out the key file's path", () => {
+    const keyFile = "/home/user/.dex/payload-keys.json";
+    const settings = {
+      tls: { enabled: false, ca_file: null, server_name: null },
+      auth: { mode: "none" },
+      payload_encryption: { key_file: keyFile },
+    } as const;
+    const undecryptable = new Error("the session did not open", {
+      cause: new PayloadEncryptionError("decode", "authentication_failed", "bad", "k1"),
+    });
+    assert.equal(
+      describePayloadKeyFileFailureWithoutPath(undecryptable, settings),
+      payloadMessage("undecryptable_value_without_path", { category: "authentication_failed", key_id: "k1" }),
+    );
+    const unreadable = new Error("the Worker did not start", {
+      cause: new DexConnectionSettingsError("dex.payload_encryption.key_file", `cannot read ${keyFile}`),
+    });
+    assert.equal(
+      describePayloadKeyFileFailureWithoutPath(unreadable, settings),
+      payloadMessage("unusable_key_file_without_path", {}),
+    );
+    assert.equal(describePayloadKeyFileFailureWithoutPath(new Error("x"), settings), undefined);
+  });
+
   test("payload encryption: an encrypted value without a key file uses the fixed sentence", () => {
     const settings = { tls: { enabled: false, ca_file: null, server_name: null }, auth: { mode: "none" } } as const;
     const failure = new Error("the session did not open", {
@@ -442,7 +467,11 @@ describe("CLI configuration conformance", () => {
 
   test("payload encryption: the summary warning and the plain chat line use the fixed sentences", () => {
     assert.equal(plaintextSessionTitleWarning, payloadMessage("summary_warning", {}));
-    assert.equal(encryptedPlainChatLine, payloadMessage("terminal_ui_off", {}));
+    // The command prints the detail as `Plain chat: <detail>.`.
+    assert.equal(
+      `Plain chat: ${encryptedPlainChatDetail("1.48.1")}.`,
+      payloadMessage("terminal_ui_off", { dexcli_version: "1.48.1" }),
+    );
   });
 
   const mcpServers = fixture.mcp_servers;

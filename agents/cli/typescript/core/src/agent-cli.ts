@@ -67,7 +67,6 @@ import {
   describeRefusedTlsOptions,
   describePayloadEncryptionFailure,
   describePayloadKeyFileSource,
-  encryptedPlainChatLine,
   isPayloadEncryptionFailure,
   isPlaintextSessionTitleWarned,
   isSessionSummaryRemovedFromForks,
@@ -1114,13 +1113,9 @@ export class AgentCliCommand {
     if (!isSelected) {
       return undefined;
     }
-    if (connection.payload_encryption !== undefined) {
-      // The launch document carries no codec yet, so dexcli agents-tui would read ciphertext.
-      this.log(encryptedPlainChatLine);
-      return undefined;
-    }
+    const isPayloadEncrypted = connection.payload_encryption !== undefined;
     const resumeSessionId = this.resumedSessionId();
-    if (resumeSessionId !== undefined) {
+    if (resumeSessionId !== undefined && !isPayloadEncrypted) {
       await this.requireSessionWithoutEncryption(resumeSessionId, server, connection);
     }
     let dexcli: string;
@@ -1133,7 +1128,7 @@ export class AgentCliCommand {
       this.log(`Plain chat: ${describe(error)}.`);
       return undefined;
     }
-    const choice = await negotiateTerminalUi(dexcli, "chat");
+    const choice = await negotiateTerminalUi(dexcli, "chat", isPayloadEncrypted);
     if ("plainReason" in choice) {
       this.log(`Plain chat: ${choice.detail}.`);
       return undefined;

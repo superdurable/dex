@@ -244,6 +244,21 @@ def choose_contract(
     return ContractChoice(None, "mode_missing")
 
 
+def payload_codec_for_launch(
+    key_file: str | None, capabilities: Sequence[str]
+) -> tuple[bool, dict[str, str] | None]:
+    """Return whether a launcher hands off, and the ``dex.payload_codec`` it sends.
+
+    ``key_file`` is the payload key file of encrypted sessions, or ``None``.
+    ``capabilities`` are the chosen contract's ``--describe`` capabilities.
+    """
+    if key_file is None:
+        return True, None
+    if "payload_codec" not in capabilities:
+        return False, None
+    return True, {"key_file": key_file}
+
+
 def required_auth_variable(auth: Mapping[str, Any]) -> str | None:
     """Return the one environment variable that holds the secret of ``dex.auth``, if any."""
     match auth.get("mode"):
@@ -960,6 +975,9 @@ CHANNEL_FIELD_NAMES: Final = frozenset(
         "images",
         "is_enabled",
         "is_resumed",
+        "key",
+        "key_file",
+        "keys",
         "language",
         "launcher_session_switch",
         "level",
@@ -980,6 +998,7 @@ CHANNEL_FIELD_NAMES: Final = frozenset(
         "operation",
         "params",
         "path",
+        "payload_codec",
         "plan_mode",
         "previous_session_id",
         "reasoning_effort",

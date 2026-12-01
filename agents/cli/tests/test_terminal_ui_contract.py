@@ -233,6 +233,23 @@ def test_negotiation_cases(case: dict[str, Any]) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "case", load_fixture("describe.json")["payload_codec"]["cases"], ids=case_name
+)
+def test_payload_codec_cases(case: dict[str, Any]) -> None:
+    is_terminal_ui, payload_codec = host.payload_codec_for_launch(
+        case["key_file"], case["capabilities"]
+    )
+    assert (is_terminal_ui, payload_codec) == (
+        case["expected"]["is_terminal_ui"],
+        case["expected"]["payload_codec"],
+    )
+    if payload_codec is not None:
+        launch = dict(load_fixture("launch.json")["cases"][0]["launch"])
+        launch["dex"] = {**launch["dex"], "payload_codec": payload_codec}
+        assert not schema_errors(LAUNCH_VALIDATOR, launch)
+
+
 # Channel messages.
 
 

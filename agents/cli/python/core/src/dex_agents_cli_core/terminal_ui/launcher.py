@@ -92,6 +92,10 @@ _TUI_ONLY_TYPES = frozenset({"ready", "launch_rejected", "result", "switch_sessi
 _LAUNCHER_SESSION_SWITCH = "launcher_session_switch"
 # The first dexcli release that hands session switches back to the launcher.
 _LAUNCHER_SESSION_SWITCH_MINIMUM_DEXCLI_VERSION = "1.47.2"
+# The --describe capability of a dexcli that reads dex.payload_codec.
+_PAYLOAD_CODEC = "payload_codec"
+# The first dexcli release that reads dex.payload_codec.
+_PAYLOAD_CODEC_MINIMUM_DEXCLI_VERSION = "1.48.2"
 _LAUNCHER_ONLY_TYPES = frozenset({"launch", "response", "notice", "worker"})
 _NEWER_DEXCLI_HINT = (
     f"The terminal UI needs dexcli {TERMINAL_UI_MINIMUM_DEXCLI_VERSION} or later; "
@@ -202,13 +206,15 @@ class HostedSessionLeaseResult(SessionTerminalLeaseResult):
 
 
 async def describe_terminal_ui(
-    dexcli: Path, terminal_variables: Mapping[str, str]
+    dexcli: Path, terminal_variables: Mapping[str, str], *, is_payload_encrypted: bool = False
 ) -> DescribeResult:
     """Run ``dexcli agents-tui --describe`` and choose a contract for the chat mode.
 
     Args:
         dexcli: The ``dexcli`` executable.
         terminal_variables: The launcher variables the terminal UI may get.
+        is_payload_encrypted: Whether the command encrypts its sessions; the
+            chosen contract must then list ``payload_codec``.
 
     Returns:
         The contract, or the line that says why the chat uses plain text.
@@ -258,6 +264,9 @@ async def describe_terminal_ui(
         )
     # Each session runs on its own task queue, so an in-place switch would show an unserved session.
     capabilities = describe["contracts"].get(str(choice.contract), {}).get("capabilities", [])
+    # Checked first: 1.48.2, which decrypts, also hands session switches back.
+    if not is_terminal_ui_able_to_decrypt(is_payload_encrypted, capabilities):
+        return DescribeResult(None, encrypted_plain_chat_line(str(describe.get("dexcli_version"))))
     if _LAUNCHER_SESSION_SWITCH not in capabilities:
         return DescribeResult(
             None,
@@ -266,6 +275,28 @@ async def describe_terminal_ui(
             f"{_LAUNCHER_SESSION_SWITCH_MINIMUM_DEXCLI_VERSION} or later; point DEXCLI at one.",
         )
     return DescribeResult(choice.contract, None)
+
+
+def is_terminal_ui_able_to_decrypt(is_payload_encrypted: bool, capabilities: Sequence[str]) -> bool:
+    """Report whether a handoff keeps encrypted sessions readable.
+
+    Args:
+        is_payload_encrypted: Whether the command encrypts its sessions with a key file.
+        capabilities: The chosen contract's ``--describe`` capabilities.
+
+    Returns:
+        ``True`` without encryption, or when ``dexcli`` reads ``dex.payload_codec``.
+    """
+    return not is_payload_encrypted or _PAYLOAD_CODEC in capabilities
+
+
+def encrypted_plain_chat_line(dexcli_version: str) -> str:
+    """Return the line printed when ``dexcli`` cannot decrypt the command's encrypted sessions."""
+    return (
+        f"Plain chat: dexcli {dexcli_version} cannot read encrypted sessions, and payload "
+        f"encryption is on. The terminal UI needs dexcli {_PAYLOAD_CODEC_MINIMUM_DEXCLI_VERSION} "
+        "or later; point DEXCLI at one."
+    )
 
 
 def _describe_failed(dexcli: Path, detail: str) -> DescribeResult:
@@ -930,6 +961,15 @@ class _Handoff:
     def _launch_document(self) -> dict[str, Any]:
         launch = self._launch
         connection = DexConnectionSettings.from_json(launch.start.dex_connection)
+        dex: dict[str, Any] = {
+            "server_address": launch.start.server_address,
+            "tls": connection.launch_tls(),
+            "auth": connection.launch_auth(),
+            "web_url": launch.start.web_url,
+        }
+        payload_codec = connection.launch_payload_codec()
+        if payload_codec is not None:
+            dex["payload_codec"] = payload_codec
         return {
             "type": "launch",
             "contract": launch.contract,
@@ -940,12 +980,7 @@ class _Handoff:
                 "language": "python",
                 "version": launch.version,
             },
-            "dex": {
-                "server_address": launch.start.server_address,
-                "tls": connection.launch_tls(),
-                "auth": connection.launch_auth(),
-                "web_url": launch.start.web_url,
-            },
+            "dex": dex,
             "session": {
                 "flow_type": self._session.flow_type or self._ready.flow_type,
                 "session_id": self._session.session_id,

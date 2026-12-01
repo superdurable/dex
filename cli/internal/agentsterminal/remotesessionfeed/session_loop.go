@@ -51,6 +51,12 @@ type eventsUnavailable struct {
 	reason string
 }
 
+// eventsUndecryptable stops live output at an event the key file cannot decrypt.
+type eventsUndecryptable struct {
+	epoch   int64
+	failure string
+}
+
 // localSendStarted asks whether the screen printed a message it sends now.
 type localSendStarted struct {
 	text  string
@@ -81,6 +87,7 @@ type sessionSwitchRequested struct {
 func (snapshotFetched) isLoopInput()        {}
 func (eventReceived) isLoopInput()          {}
 func (eventsUnavailable) isLoopInput()      {}
+func (eventsUndecryptable) isLoopInput()    {}
 func (localSendStarted) isLoopInput()       {}
 func (localSendRejected) isLoopInput()      {}
 func (interruptResolving) isLoopInput()     {}
@@ -100,7 +107,9 @@ type sessionLoop struct {
 	refreshTimer      *time.Timer
 	loadFailures      int
 	isLoadNoticeShown bool
-	isUnreachable     bool
+	// isPayloadFailureShown shows the decryption guidance once per session.
+	isPayloadFailureShown bool
+	isUnreachable         bool
 	// pendingSwitch is the launch session, opened once the previous one loaded.
 	pendingSwitch *sessionSwitchRequested
 }
@@ -153,6 +162,7 @@ func (loop *sessionLoop) openSession(sessionID string, epoch int64, isResumed bo
 	loop.isFetching = false
 	loop.loadFailures = 0
 	loop.isLoadNoticeShown = false
+	loop.isPayloadFailureShown = false
 	loop.scheduleRefresh(0)
 }
 
@@ -174,6 +184,13 @@ func (loop *sessionLoop) handleInput(input loopInput) {
 			model.isEventsAvailable = false
 			model.trySettle()
 			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Live output is off: "+typed.reason+". The chat updates from the session record.")
+		}
+	case eventsUndecryptable:
+		if typed.epoch == model.epoch {
+			model.isEventsAvailable = false
+			model.trySettle()
+			loop.showPayloadFailure("Cannot read live output", typed.failure)
+			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Live output is off: an event cannot be decrypted. The chat updates from the session record.")
 		}
 	case localSendStarted:
 		model.recordLocalSend(typed.text)
@@ -247,7 +264,7 @@ func (loop *sessionLoop) startFetch() {
 			page, err := feed.sessions.ListAgentMessages(historyContext, model.sessionID, nil, historyPageSize)
 			cancelHistory()
 			if err != nil {
-				feed.notice(sessionfeed.NoticeSeverityWarning, "Could not load the history: "+describeError(err)+".")
+				feed.notice(sessionfeed.NoticeSeverityWarning, "Could not load the history: "+feed.describeFailure(err)+".")
 			} else {
 				fetched.history = &page
 				if len(page.Messages) > 0 {
@@ -314,6 +331,10 @@ func (loop *sessionLoop) applyFetchFailure(err error) {
 		loop.feed.emit(sessionfeed.ServerReachabilityChanged{IsReachable: false})
 		loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Dex server unreachable; retrying.")
 	}
+	payloadFailure, isPayloadFailure := loop.feed.describePayloadFailure(err)
+	if isPayloadFailure {
+		loop.showPayloadFailure("Cannot read the session", payloadFailure)
+	}
 	if model.isLoaded {
 		loop.scheduleRefresh(loop.feed.timings.RunningPoll)
 		return
@@ -321,13 +342,23 @@ func (loop *sessionLoop) applyFetchFailure(err error) {
 	if loop.switchToPendingSession() {
 		return
 	}
-	if !loop.isLoadNoticeShown && !isServerDown {
+	if !loop.isLoadNoticeShown && !isServerDown && !isPayloadFailure {
 		loop.isLoadNoticeShown = true
 		loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Session not loaded yet: the Worker is busy or unreachable. Retrying.")
 	}
 	loop.loadFailures++
 	backoff := time.Second << min(loop.loadFailures-1, 4)
 	loop.scheduleRefresh(min(backoff, loop.feed.timings.MaxLoadBackoff))
+}
+
+// showPayloadFailure shows the decryption guidance once per session, after
+// what could not be read; it never decrypts on a retry.
+func (loop *sessionLoop) showPayloadFailure(unreadable string, failure string) {
+	if loop.isPayloadFailureShown {
+		return
+	}
+	loop.isPayloadFailureShown = true
+	loop.feed.notice(sessionfeed.NoticeSeverityError, unreadable+": "+failure+".")
 }
 
 // The history reads end events back to its oldest turn, at most this many
@@ -371,7 +402,8 @@ func readHistoryTurnEnds(ctx context.Context, feed *RemoteSessionFeed, sessionID
 var turnEndEventTypes = map[string]bool{"turn_completed": true, "turn_failed": true, "turn_cancelled": true, "turn_steered": true}
 
 // followAgentEvents reads the session's AgentEvents from now on and hands
-// them to the loop until ctx ends or the Stream store is off.
+// them to the loop until ctx ends, the Stream store is off, or an event
+// cannot be decrypted.
 func followAgentEvents(ctx context.Context, feed *RemoteSessionFeed, sessionID string, epoch int64) {
 	send := func(input loopInput) bool {
 		select {
@@ -390,6 +422,10 @@ func followAgentEvents(ctx context.Context, feed *RemoteSessionFeed, sessionID s
 			if err != nil {
 				if isStreamStoreOff(err) {
 					send(eventsUnavailable{epoch: epoch, reason: describeError(err)})
+					return
+				}
+				if failure, isPayloadFailure := feed.describePayloadFailure(err); isPayloadFailure {
+					send(eventsUndecryptable{epoch: epoch, failure: failure})
 					return
 				}
 				if !sleepFor(ctx, time.Second) {
@@ -418,6 +454,10 @@ func followAgentEvents(ctx context.Context, feed *RemoteSessionFeed, sessionID s
 			send(eventsUnavailable{epoch: epoch, reason: describeError(err)})
 			return
 		default:
+			if failure, isPayloadFailure := feed.describePayloadFailure(err); isPayloadFailure {
+				send(eventsUndecryptable{epoch: epoch, failure: failure})
+				return
+			}
 			feed.debugf("read events", err)
 			if !sleepFor(ctx, time.Second) {
 				return

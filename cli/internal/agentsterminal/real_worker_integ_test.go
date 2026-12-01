@@ -62,6 +62,8 @@ type realWorkerStack struct {
 	worker         *agentstest.KillableProcess
 	starter        *dexagents.AgentSessionClient
 	sessions       *remotesession.RemoteSessionClient
+	// payloadEncryption is the codec of the stack's clients; zero for plaintext.
+	payloadEncryption dex.PayloadEncryptionOptions
 }
 
 // dexcli drives real sessions of a Python Worker: a tool approval
@@ -330,6 +332,19 @@ func newRealWorkerStack(t *testing.T) *realWorkerStack {
 // newRealWorkerStackWithSummary starts the stack; isSummaryIndexed turns on
 // the session summary Attributes, which registers their index keys.
 func newRealWorkerStackWithSummary(t *testing.T, isSummaryIndexed bool) *realWorkerStack {
+	return newRealWorkerStackWithOptions(t, realWorkerStackOptions{isSummaryIndexed: isSummaryIndexed})
+}
+
+// realWorkerStackOptions change how the stack's Worker and clients run.
+type realWorkerStackOptions struct {
+	isSummaryIndexed bool
+	// payloadKeyFile makes the Worker and the test's clients encrypt with
+	// this payload key file; "" for plaintext.
+	payloadKeyFile string
+}
+
+func newRealWorkerStackWithOptions(t *testing.T, stackOptions realWorkerStackOptions) *realWorkerStack {
+	isSummaryIndexed := stackOptions.isSummaryIndexed
 	uvPath, uvErr := exec.LookPath("uv")
 	pythonPath, pythonErr := exec.LookPath("python3")
 	serverZD := os.Getenv(agentstest.DexServerZDEnvironmentVariable)
@@ -371,6 +386,10 @@ func newRealWorkerStackWithSummary(t *testing.T, isSummaryIndexed bool) *realWor
 	if isSummaryIndexed {
 		workerEnvironment = append(workerEnvironment, "REMOTE_SESSION_SUMMARY_INDEXED=1")
 	}
+	if stackOptions.payloadKeyFile != "" {
+		workerEnvironment = append(workerEnvironment, "REMOTE_SESSION_PAYLOAD_KEY_FILE="+stackOptions.payloadKeyFile)
+		stack.payloadEncryption = newTestPayloadEncryption(t, stackOptions.payloadKeyFile)
+	}
 	require.NoError(t, stack.worker.Start(context.Background(),
 		[]string{uvPath, "run", "--project", pythonCore, "--frozen", "python", script, realWorkerFlowType},
 		workerEnvironment, agentstest.WorkerReadyLine, realWorkerTimeout))
@@ -407,7 +426,7 @@ func (stack *realWorkerStack) newClient(flow dex.Flow, cacheName string) *dex.Cl
 	require.NoError(t, err)
 	cache, err := agentstest.OpenTestBlobCache(filepath.Join(stack.stateDirectory, cacheName))
 	require.NoError(t, err)
-	client, err := dex.NewClient(registry, cache, dex.ClientOptions{FlowServiceAddress: stack.address})
+	client, err := dex.NewClient(registry, cache, dex.ClientOptions{FlowServiceAddress: stack.address, PayloadEncryption: stack.payloadEncryption})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	return client
@@ -553,6 +572,9 @@ type chatLaunch struct {
 	hasImages     bool
 	launcherSteps []any
 	isDebugLogOn  bool
+	// payloadKeyFile is the launch document's dex.payload_codec key file; ""
+	// leaves dex.payload_codec out.
+	payloadKeyFile string
 	// resumeSessionID launches the sessions mode instead, which must send
 	// this result.
 	resumeSessionID string
@@ -568,15 +590,19 @@ func (stack *realWorkerStack) openChatWithLaunch(t *testing.T, sessionID string,
 	if options.hasImages {
 		capabilities["images"] = map[string]any{"max_per_message": 20, "max_bytes": 3750000}
 	}
+	dexConnection := map[string]any{
+		"server_address": stack.address,
+		"tls":            map[string]any{"enabled": false, "ca_file": nil, "server_name": nil},
+		"auth":           map[string]any{"mode": "none"},
+		"web_url":        nil,
+	}
+	if options.payloadKeyFile != "" {
+		dexConnection["payload_codec"] = map[string]any{"key_file": options.payloadKeyFile}
+	}
 	launch := map[string]any{
 		"type": "launch", "contract": 1, "mode": "chat",
-		"command": map[string]any{"name": "dex-agents-test", "harness": "test", "language": "python", "version": "0.0.0"},
-		"dex": map[string]any{
-			"server_address": stack.address,
-			"tls":            map[string]any{"enabled": false, "ca_file": nil, "server_name": nil},
-			"auth":           map[string]any{"mode": "none"},
-			"web_url":        nil,
-		},
+		"command":      map[string]any{"name": "dex-agents-test", "harness": "test", "language": "python", "version": "0.0.0"},
+		"dex":          dexConnection,
 		"session":      map[string]any{"flow_type": realWorkerFlowType, "session_id": sessionID, "is_resumed": isResumed},
 		"display":      map[string]any{"workspace": "~/workspace"},
 		"methods":      options.methods,

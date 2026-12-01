@@ -310,10 +310,6 @@ export function createDexConnectionOptions(
 /** The setting that a payload key file error names. */
 export const payloadKeyFileSetting = "dex.payload_encryption.key_file";
 
-/** The line a chat prints instead of starting the terminal UI while payload encryption is on. */
-export const encryptedPlainChatLine =
-  "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on.";
-
 /** The warning a chat prints once when `sessions.summary: on` keeps a plaintext title with payload encryption. */
 export const plaintextSessionTitleWarning =
   "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +
@@ -401,11 +397,13 @@ export async function openPayloadCodec(settings: DexConnectionSettings): Promise
  *
  * @param failure - The failure, whose cause chain is searched for the SDK's `PayloadEncryptionError`.
  * @param settings - The command's connection settings.
+ * @param options - `isKeyFileNamed: false` leaves the key file's path out of the line; the default names it.
  * @returns The line, or `undefined` when no payload encryption error caused the failure.
  */
 export function describePayloadEncryptionFailure(
   failure: unknown,
   settings: DexConnectionSettings,
+  options: { readonly isKeyFileNamed?: boolean } = {},
 ): string | undefined {
   const error = payloadEncryptionErrorOf(failure);
   if (error === undefined) {
@@ -419,10 +417,35 @@ export function describePayloadEncryptionFailure(
       : undefined;
   }
   const keyId = error.keyId === undefined || error.keyId === "" ? "" : `, key ID ${error.keyId}`;
+  const keyFile = options.isKeyFileNamed === false ? "" : ` ${path}`;
   return (
-    `the payload key file ${path} cannot decrypt or encrypt a session value (${error.category}${keyId}). ` +
+    `the payload key file${keyFile} cannot decrypt or encrypt a session value (${error.category}${keyId}). ` +
     "Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it."
   );
+}
+
+/**
+ * Returns the Worker host's line for a payload key file failure, without the file's path: the Worker host settings
+ * name the key file, but the lines the Worker host sends the launcher, which the terminal shows, do not.
+ * @param failure - The failure, whose cause chain is searched.
+ * @param settings - The Worker host's connection settings.
+ * @returns A fixed line for a key file that cannot be read or is not valid, the {@link describePayloadEncryptionFailure}
+ * line without the path for a value it cannot decrypt or encrypt, or `undefined` otherwise.
+ */
+export function describePayloadKeyFileFailureWithoutPath(
+  failure: unknown,
+  settings: DexConnectionSettings,
+): string | undefined {
+  const isKeyFileFailure = causeChain(failure).some(
+    (link) => link instanceof DexConnectionSettingsError && link.setting === payloadKeyFileSetting,
+  );
+  if (isKeyFileFailure) {
+    return (
+      "the payload key file that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names cannot be read or is " +
+      "not a valid key file."
+    );
+  }
+  return describePayloadEncryptionFailure(failure, settings, { isKeyFileNamed: false });
 }
 
 /**

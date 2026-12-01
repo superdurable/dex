@@ -223,6 +223,30 @@
             "null"
           ],
           "description": "The Dex Web base URL, or null when none is known. open_url only opens URLs under it."
+        },
+        "payload_codec": {
+          "$ref": "#/$defs/payload_codec"
+        }
+      }
+    },
+    "payload_codec": {
+      "type": "object",
+      "description": "Present only when the session's values are encrypted: the payload key file dexcli encrypts and decrypts them with. A launcher sends it only to a dexcli whose --describe lists the payload_codec capability. It names the file and never holds a key.",
+      "required": [
+        "key_file"
+      ],
+      "properties": {
+        "key_file": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "The absolute path of the payload key file."
+        },
+        "keys": {
+          "not": {},
+          "description": "Never: keys stay in the key file."
+        },
+        "key": {
+          "not": {}
         }
       }
     },
