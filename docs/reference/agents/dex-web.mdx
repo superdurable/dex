@@ -221,6 +221,13 @@ start sessions; start one with a command or a Client. See
 The session declares no Summary or Display fields, so Dex Web shows a session
 without calling a Worker. Actions still need a Worker.
 
+Changed in Dex Web 1.45.20: with a codec endpoint, the agent session pages and
+the agent inbox decrypt session values and encrypt what they send, in the
+browser. Values that cannot be decrypted show locked. Without a codec
+endpoint, the pages send plaintext, and settings that are locked stay
+read-only. The generic run page Action form sends plaintext inputs. See
+[Payload encryption](/reference/server/payload-encryption#agents).
+
 ### Sender names {#sender-names}
 
 Since 0.6.2, a user message can carry a sender name. Set **sender_name** on
