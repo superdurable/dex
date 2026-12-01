@@ -51,6 +51,7 @@ from dex_agents import (
     AGENT_SESSION_TURN_COUNT,
     AGENT_STATE,
     SESSION_LAST_TERMINAL_ENVIRONMENT,
+    SESSION_TERMINAL_LEASE,
     AgentSessionFlow,
     AgentSessionFork,
     AgentSessionForkingFlow,
@@ -357,8 +358,10 @@ def run_agent_cli(harness: AgentHarness, argv: Sequence[str] | None = None) -> i
                 return server.run(_list_connectors(loaded, environment, harness, server))
             case "fork":
                 forked: list[str] = []
+                # Resolved once, so the fork and the session it opens use the same key file read.
+                resolved = _resolve_connection(loaded, environment)
                 exit_code = server.run(
-                    _fork_session(arguments, loaded, environment, harness, server, forked)
+                    _fork_session(arguments, loaded, environment, harness, server, forked, resolved)
                 )
                 if exit_code != 0 or not forked or not _ask_to_open(forked[0], harness):
                     return exit_code
@@ -369,7 +372,9 @@ def run_agent_cli(harness: AgentHarness, argv: Sequence[str] | None = None) -> i
                     are_payload_encryption_notices_printed=True,
                 )
                 try:
-                    return server.run(_run(opened, loaded, environment, harness, log_path, server))
+                    return server.run(
+                        _run(opened, loaded, environment, harness, log_path, server, resolved)
+                    )
                 except (CommandError, CommandFailure, DexServerError) as error:
                     raise type(error)(build_open_failure_error(forked[0], str(error))) from error
             case _:
@@ -677,7 +682,7 @@ async def _open_hosted_run(
         session,
         hosted,
         declared_reasoning_efforts(harness),
-        _HostedSessionLease(session_worker, lease, reports),
+        _HostedSessionLease(session_worker, lease, reports, inputs.connection),
     )
 
 
@@ -689,10 +694,12 @@ class _HostedSessionLease:
         session_worker: _SessionWorker,
         lease: HeldSessionLease,
         reports: WorkerHostReports,
+        connection_settings: DexConnectionSettings,
     ) -> None:
         self._session_worker = session_worker
         self._lease = lease
         self._reports = reports
+        self._connection_settings = connection_settings
         lease.lost.add_done_callback(self._report_lost)
         lease.unconfirmed.add_done_callback(self._report_unconfirmed)
 
@@ -718,6 +725,12 @@ class _HostedSessionLease:
             return RequestOutcome.failed(
                 "lease_call_failed", str(error) or type(error).__name__, is_remembered=False
             )
+        except Exception as error:
+            # A value this process cannot decrypt never decrypts on a retry, so the launcher stops.
+            undecryptable = describe_payload_encryption_failure(error, self._connection_settings)
+            if undecryptable is None:
+                raise
+            return RequestOutcome.failed(SESSION_UNAVAILABLE, undecryptable, is_remembered=False)
         lease = None if result.lease is None else dataclasses.asdict(result.lease)
         if not result.is_acquired:
             return RequestOutcome.succeeded({"is_acquired": False, "lease": lease})
@@ -959,8 +972,11 @@ async def _run(
     harness: AgentHarness,
     log_path: Path | None,
     server: _CommandDexServer,
+    resolved: _ResolvedConnection | None = None,
 ) -> int:
-    resolved = _resolve_connection(loaded, environment)
+    """Chat in one session; ``resolved`` is the connection that a fork of this command read."""
+    if resolved is None:
+        resolved = _resolve_connection(loaded, environment)
     connection = resolved.settings
     inputs = _prepare_run(
         arguments.model,
@@ -1040,7 +1056,7 @@ async def _require_session_without_encryption(
 ) -> None:
     """Fail before the terminal UI opens a session whose values it cannot decrypt.
 
-    Only reading the session's state tells; any other failure is left to the session's opening.
+    It reads what the session opener reads; any other failure is left to the session's opening.
     """
     blob_cache = open_blob_cache(
         BlobCacheConfig(str(environment.agents_directory / "cache" / "sessions"), _BLOB_CACHE_BYTES)
@@ -1054,7 +1070,10 @@ async def _require_session_without_encryption(
             blob_cache,
             connection.client_options(endpoint.address),
         )
-        await client.get_attributes(session_id, AGENT_STATE)
+        # The Attributes the session opener reads; a terminal may have encrypted any of them.
+        await client.get_attributes(
+            session_id, AGENT_STATE, SESSION_LAST_TERMINAL_ENVIRONMENT, SESSION_TERMINAL_LEASE
+        )
     except Exception as failure:
         described = describe_payload_encryption_failure(failure, connection.settings)
         if described is not None:
@@ -1335,11 +1354,11 @@ async def _run_plain_chat(
                 command_name(harness),
                 media_store=inputs.media_store,
                 home=environment.home,
-                fork_session=_chat_session_forker(
+                fork_session=_ChatSessionForker(
                     session_worker,
                     session_id,
                     _is_session_summary_removed_from_forks(inputs.config, inputs.connection),
-                ),
+                ).fork,
             )
             is_failed = not await _chat_while_lease_held(chat, lease)
             if chat.switch_session_id is None:
@@ -1358,27 +1377,35 @@ async def _run_plain_chat(
     return 1 if is_failed else 0
 
 
-def _chat_session_forker(
-    session_worker: _SessionWorker, source_session_id: str, is_session_summary_removed: bool
-) -> Callable[[int | None], Awaitable[AgentSessionFork]]:
-    """Return what ``/fork`` calls: a fork of the open session into a new CLI session ID."""
-    flows = {
-        flow.get_flow_type(): flow for flow in (session_worker.flow, session_worker.legacy_flow)
-    }
+class _ChatSessionForker:
+    """What ``/fork`` calls: a fork of the open session into a new CLI session ID."""
 
-    def fork(after_message: int | None) -> Awaitable[AgentSessionFork]:
+    def __init__(
+        self,
+        session_worker: _SessionWorker,
+        source_session_id: str,
+        is_session_summary_removed: bool,
+    ) -> None:
+        self._session_worker = session_worker
+        self._source_session_id = source_session_id
+        self._is_session_summary_removed = is_session_summary_removed
+        self._flows = {
+            flow.get_flow_type(): flow for flow in (session_worker.flow, session_worker.legacy_flow)
+        }
+
+    def fork(self, after_message: int | None) -> Awaitable[AgentSessionFork]:
+        """Fork the open session after ``after_message``, or at its current state for ``None``."""
+        harness = self._session_worker.harness
         return fork_cli_session(
-            session_worker.client,
-            flows,
-            session_worker.harness.flow_type,
-            source_session_id,
-            new_cli_session_id(session_worker.harness.name),
+            self._session_worker.client,
+            self._flows,
+            harness.flow_type,
+            self._source_session_id,
+            new_cli_session_id(harness.name),
             after_message=after_message,
-            command_name=command_name(session_worker.harness),
-            is_session_summary_removed=is_session_summary_removed,
+            command_name=command_name(harness),
+            is_session_summary_removed=self._is_session_summary_removed,
         )
-
-    return fork
 
 
 async def _wait_for_session_lease(
@@ -2113,11 +2140,11 @@ async def _fork_session(
     harness: AgentHarness,
     server: _CommandDexServer,
     forked: list[str],
+    resolved: _ResolvedConnection,
 ) -> int:
     """Fork ``arguments.fork_session_id`` without a Worker; append the new ID to ``forked``."""
     source_session_id = arguments.fork_session_id
     assert source_session_id is not None, "the parser requires a session ID for fork"
-    resolved = _resolve_connection(loaded, environment)
     settings = resolved.settings
     if not arguments.are_payload_encryption_notices_printed:
         _print_payload_encryption_notices(loaded.config, settings)

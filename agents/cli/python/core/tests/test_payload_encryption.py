@@ -19,15 +19,21 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx2
 import pexpect
 import pytest
+from dex import ValueMappingError
+from dex._payload_message_codec import MISSING_PAYLOAD_CODEC_MESSAGE
 
 from dex_agents.testing import DEXCLI_ENVIRONMENT_VARIABLE, find_free_ports
+from dex_agents_cli_core.cli import _HostedSessionLease
+from dex_agents_cli_core.dex_connection import DexConnectionSettings
 from dex_agents_cli_core.dex_server import _read_codec_server
 from dex_agents_cli_core.environment import remove_dex_secret_variables
+from dex_agents_cli_core.terminal_ui.worker_host import SESSION_UNAVAILABLE
 from tests.conftest import CliHome, config_yaml, expect, wait_for_exit
 
 _NO_CONNECTORS = {"connectors": {"enabled": []}, "local_tools": {"browser": False}}
@@ -37,6 +43,11 @@ _ENCRYPTED_MARKER = "__dexEncryptedValue"
 _TITLE_WARNING = (
     "Warning: sessions.summary is on, so each session's title, the start of its first "
     "message, is stored in plaintext although payload encryption is on."
+)
+_MISSING_KEY_FILE = (
+    "the session holds encrypted values, but payload encryption is off. Set "
+    "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted "
+    "the session."
 )
 _PLAIN_CHAT_LINE = (
     "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on."
@@ -224,15 +235,77 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     await _exit(warned)
     assert output.getvalue().count(_TITLE_WARNING) == 1
 
-    # A fork that the same command then opens warns once, before the fork.
+    # A fork that the same command then opens warns once, before the fork, and opens the
+    # new session with the keys it read at startup, even after the key file is gone.
     forking = home.spawn("fork", plain_id)
     output = _record_output(forking)
     await expect(forking, "Open session ")
+    moved_key_file = key_file.rename(tmp_path / "moved-keys.json")
     forking.sendline("y")
     await expect(forking, _PROMPT)
+    await _say(forking, "after the move", "echo: after the move")
     await _exit(forking)
+    moved_key_file.rename(key_file)
     assert output.getvalue().count(_TITLE_WARNING) == 1
     assert output.getvalue().index(_TITLE_WARNING) < output.getvalue().index("Forked session")
+
+
+_RECORDING_DEXCLI = """#!/bin/sh
+if [ "$1" = agents-tui ]; then printf '%s\\n' "$*" >> "$DEX_TEST_TUI_RECORD"; fi
+exec "$DEX_TEST_REAL_DEXCLI" "$@"
+"""
+
+
+async def test_a_session_a_terminal_opened_with_encryption_fails_before_the_terminal_ui(
+    private_ports_home: CliHome, tmp_path: Path
+) -> None:
+    home = private_ports_home
+    key_file = _generate_key_file(home.config_path.parent / _KEY_FILE_NAME)
+    home.write_config(config_yaml(_NO_CONNECTORS))
+    plain, session_id = await _open_session(home)
+    await _say(plain, "plain apple", "echo: plain apple")
+    await _exit(plain)
+
+    # Opening it once with encryption encrypts the terminal lease and environment only.
+    encrypted = {**_NO_CONNECTORS, "dex": {"payload_encryption": {"key_file": str(key_file)}}}
+    home.write_config(config_yaml(encrypted))
+    opened, _ = await _open_session(home, "--resume", session_id)
+    await _exit(opened)
+
+    home.write_config(config_yaml(_NO_CONNECTORS))
+    wrapper = tmp_path / "dexcli"
+    wrapper.write_text(_RECORDING_DEXCLI, encoding="utf-8")
+    wrapper.chmod(0o755)
+    record = tmp_path / "tui-invocations"
+    home.extra_environment.update(
+        TERM="xterm-256color",
+        DEXCLI=str(wrapper),
+        DEX_TEST_REAL_DEXCLI=_dexcli(),
+        DEX_TEST_TUI_RECORD=str(record),
+    )
+    refused = home.spawn("--resume", session_id)
+    output = _record_output(refused)
+    assert await wait_for_exit(refused, timeout=120) == 1
+    assert output.getvalue().count(_MISSING_KEY_FILE) == 1
+    assert "Traceback" not in output.getvalue()
+    assert not record.exists()
+
+
+async def test_the_worker_host_stops_the_lease_wait_for_a_value_it_cannot_decrypt() -> None:
+    class Opener:
+        async def describe_openable_session(self, session_id: str) -> Any:
+            raise ValueMappingError("decode", MISSING_PAYLOAD_CODEC_MESSAGE)
+
+    loop = asyncio.get_running_loop()
+    lease = SimpleNamespace(lost=loop.create_future(), unconfirmed=loop.create_future())
+    hosted = _HostedSessionLease(
+        cast(Any, SimpleNamespace(opener=Opener())),
+        cast(Any, lease),
+        cast(Any, None),
+        DexConnectionSettings(),
+    )
+    outcome = await hosted.acquire({"session_id": "s-1"}, "key-1")
+    assert outcome.error == {"code": SESSION_UNAVAILABLE, "message": _MISSING_KEY_FILE}
 
 
 def _record_output(child: pexpect.spawn) -> io.StringIO:
@@ -262,11 +335,7 @@ async def test_encryption_from_the_variable_alone_and_a_session_read_without_its
     await _exit(chat)
     del home.extra_environment["DEX_CODEC_KEY_FILE"]
 
-    missing = (
-        "the session holds encrypted values, but payload encryption is off. Set "
-        "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted "
-        "the session."
-    )
+    missing = _MISSING_KEY_FILE
     for arguments in (("--resume", session_id), ("sessions",), ("fork", session_id)):
         completed = await asyncio.to_thread(home.run, *arguments)
         assert completed.returncode == 1, (arguments, completed.stdout, completed.stderr)
