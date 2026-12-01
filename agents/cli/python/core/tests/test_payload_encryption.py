@@ -14,6 +14,8 @@ import asyncio
 import io
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import threading
 from collections.abc import Iterator
@@ -250,10 +252,34 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     assert output.getvalue().index(_TITLE_WARNING) < output.getvalue().index("Forked session")
 
 
-_RECORDING_DEXCLI = """#!/bin/sh
-if [ "$1" = agents-tui ]; then printf '%s\\n' "$*" >> "$DEX_TEST_TUI_RECORD"; fi
-exec "$DEX_TEST_REAL_DEXCLI" "$@"
-"""
+def _write_recording_dexcli(directory: Path) -> tuple[Path, Path]:
+    """Write a dexcli that records each agents-tui call and whose chat exits at once.
+
+    The paths are written into the script: agents-tui runs with only the terminal variables.
+    """
+    real_dexcli = shutil.which(_dexcli())
+    assert real_dexcli is not None
+    record = directory / "tui-invocations"
+    wrapper = directory / "dexcli"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = agents-tui ]; then\n'
+        f"  printf '%s\\n' \"$*\" >> {shlex.quote(str(record))}\n"
+        '  if [ "$2" = --channel-fd ]; then exit 5; fi\n'
+        "fi\n"
+        f'exec {shlex.quote(str(Path(real_dexcli).resolve()))} "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    return wrapper, record
+
+
+async def _wait_for_record(record: Path, text: str, timeout: float = 90) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not (record.exists() and text in record.read_text(encoding="utf-8")):
+        assert loop.time() < deadline, f"{record} never recorded {text!r}"
+        await asyncio.sleep(0.1)
 
 
 async def test_a_session_a_terminal_opened_with_encryption_fails_before_the_terminal_ui(
@@ -266,6 +292,17 @@ async def test_a_session_a_terminal_opened_with_encryption_fails_before_the_term
     await _say(plain, "plain apple", "echo: plain apple")
     await _exit(plain)
 
+    # Control: a plaintext session in a terminal reaches the terminal UI probe.
+    wrapper, record = _write_recording_dexcli(tmp_path)
+    home.extra_environment.update(TERM="xterm-256color", DEXCLI=str(wrapper))
+    probed = home.spawn("--resume", session_id)
+    await _wait_for_record(record, "agents-tui --describe")
+    # The recording agents-tui exits at once, so the command chats in plain text.
+    await expect(probed, _PROMPT)
+    await _exit(probed)
+    record.unlink()
+    del home.extra_environment["TERM"]
+
     # Opening it once with encryption encrypts the terminal lease and environment only.
     encrypted = {**_NO_CONNECTORS, "dex": {"payload_encryption": {"key_file": str(key_file)}}}
     home.write_config(config_yaml(encrypted))
@@ -273,16 +310,7 @@ async def test_a_session_a_terminal_opened_with_encryption_fails_before_the_term
     await _exit(opened)
 
     home.write_config(config_yaml(_NO_CONNECTORS))
-    wrapper = tmp_path / "dexcli"
-    wrapper.write_text(_RECORDING_DEXCLI, encoding="utf-8")
-    wrapper.chmod(0o755)
-    record = tmp_path / "tui-invocations"
-    home.extra_environment.update(
-        TERM="xterm-256color",
-        DEXCLI=str(wrapper),
-        DEX_TEST_REAL_DEXCLI=_dexcli(),
-        DEX_TEST_TUI_RECORD=str(record),
-    )
+    home.extra_environment["TERM"] = "xterm-256color"
     refused = home.spawn("--resume", session_id)
     output = _record_output(refused)
     assert await wait_for_exit(refused, timeout=120) == 1
