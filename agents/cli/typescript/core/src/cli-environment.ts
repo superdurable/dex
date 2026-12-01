@@ -92,7 +92,10 @@ export interface CliEnvironment {
   readonly sessionLeaseTtlSeconds?: number | undefined;
   /**
    * The environment that `${NAME}` references in `mcp_servers` header values read. {@link readCliEnvironment} always
-   * sets it to the whole environment it reads. An environment built by hand may omit it, which means none is set.
+   * sets it to the whole environment it reads, except `DEX_CODEC_KEY_FILE`, so the key file's path never leaves in a
+   * header. An environment built by hand may omit it, which means none is set.
+   *
+   * Changed in 0.6.19: it lacks `DEX_CODEC_KEY_FILE`.
    *
    * @since 0.6.4
    */
@@ -239,9 +242,15 @@ export function readCliEnvironment(environment: NodeJS.ProcessEnv): CliEnvironme
     isBrowserOpeningEnabled: !["0", "false"].includes((environment.DEX_AGENTS_OPEN_BROWSER ?? "").trim().toLowerCase()),
     dexConnectionVariables: readDexConnectionVariables(environment),
     sessionLeaseTtlSeconds: readSessionLeaseTtlOverrideSeconds(environment.DEX_AGENTS_SESSION_LEASE_TTL_SECONDS),
-    mcpServerHeaderVariables: { ...environment },
+    mcpServerHeaderVariables: withoutPayloadKeyFileVariable(environment),
     childProcessVariables: { ...withoutDexSecretVariables(environment), HOME: homeDirectory },
   };
+}
+
+function withoutPayloadKeyFileVariable(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy = { ...environment };
+  delete copy[payloadKeyFileVariableName];
+  return copy;
 }
 
 function withoutDexSecretVariables(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

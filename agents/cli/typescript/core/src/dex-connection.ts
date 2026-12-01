@@ -15,6 +15,7 @@ import {
   ApiKeyCredential,
   FileCredential,
   FilePayloadEncryptionKeyProvider,
+  PayloadEncryptionError,
   type Credential,
   type FlowServiceTlsOptions,
   type PayloadCodec,
@@ -432,20 +433,9 @@ export function isPayloadEncryptionFailure(failure: unknown): boolean {
   return payloadEncryptionErrorOf(failure) !== undefined;
 }
 
-/** Returns the SDK's `PayloadEncryptionError` in the cause chain, matched by name and shape. */
-function payloadEncryptionErrorOf(
-  failure: unknown,
-): { readonly category: string; readonly keyId?: string | undefined } | undefined {
-  for (const link of causeChain(failure)) {
-    const candidate = link as { readonly name?: unknown; readonly category?: unknown; readonly keyId?: unknown };
-    if (candidate.name === "PayloadEncryptionError" && typeof candidate.category === "string") {
-      return {
-        category: candidate.category,
-        keyId: typeof candidate.keyId === "string" ? candidate.keyId : undefined,
-      };
-    }
-  }
-  return undefined;
+/** Returns the SDK's `PayloadEncryptionError` in the cause chain. */
+function payloadEncryptionErrorOf(failure: unknown): PayloadEncryptionError | undefined {
+  return causeChain(failure).find((link): link is PayloadEncryptionError => link instanceof PayloadEncryptionError);
 }
 
 /** Returns a system error's description, such as `no such file or directory`, without the path. */

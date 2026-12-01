@@ -34,6 +34,7 @@ import {
   isSessionSummaryIndexed,
   isShellCommandAllowed,
   parseConfigYaml,
+  readCliEnvironment,
   readDexConnectionVariables,
   readSchema,
   resolveConfig,
@@ -128,6 +129,12 @@ interface ConformanceFixture {
       config: unknown;
       environment: Readonly<Record<string, string>>;
       notice: string | null;
+    }[];
+    readonly header_variable_cases: readonly {
+      name: string;
+      config: unknown;
+      environment: Readonly<Record<string, string>>;
+      error: { setting: string; message: string };
     }[];
     readonly summary_cases: readonly {
       name: string;
@@ -413,6 +420,23 @@ describe("CLI configuration conformance", () => {
         workingDirectory: context.working_directory,
       });
       assert.equal(describePayloadKeyFileSource(effective, settings) ?? null, testCase.notice);
+    });
+  }
+
+  for (const testCase of payloadEncryption.header_variable_cases) {
+    test(`payload encryption headers: ${testCase.name}`, () => {
+      const context = payloadEncryption.context;
+      const effective = resolveConfig(testCase.config, context.harness_section, context.harness_default_model);
+      // The command expands header references from the variables its environment reading keeps.
+      const variables = readCliEnvironment({ ...testCase.environment, HOME: context.home }).mcpServerHeaderVariables ?? {};
+      assert.throws(
+        () => resolveMcpServers(effective, variables),
+        (error: unknown) => {
+          assert.ok(error instanceof McpServerSettingsError, String(error));
+          assert.deepEqual({ setting: error.setting, message: error.message }, testCase.error);
+          return true;
+        },
+      );
     });
   }
 

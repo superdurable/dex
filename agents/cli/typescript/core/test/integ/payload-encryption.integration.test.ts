@@ -11,7 +11,7 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -22,9 +22,16 @@ import { promisify } from "node:util";
 import { findFreeLoopbackPorts, PrivateDexEngine } from "@superdurable/dex-agents/testing";
 
 import { removeDexSecretVariables } from "../../src/index.js";
-import { readCodecServerAnswer, type CodecServerAnswer } from "../../src/dex-server.js";
+import { readCodecServerAnswer, requireCodecServerAnswer, type CodecServerAnswer } from "../../src/dex-server.js";
 import { CliProcess, TestHome, enginePorts } from "../fixtures/cli-test-support.js";
-import { PseudoTerminalCli } from "../fixtures/terminal-ui-test-support.js";
+import {
+  FakeTerminalUi,
+  PseudoTerminalCli,
+  chatTranscript,
+  ignoringLaunchNotices,
+  readTranscript,
+  type Transcript,
+} from "../fixtures/terminal-ui-test-support.js";
 
 const runFile = promisify(execFile);
 
@@ -35,10 +42,15 @@ const titleWarning =
   "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +
   "plaintext although payload encryption is on.";
 const plainChatLine = "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on.";
-const recordingDexcliScript = `#!/bin/sh
-if [ "$1" = agents-tui ]; then printf '%s\\n' "$*" >> "$DEX_TEST_TUI_RECORD"; fi
-exec "$DEX_TEST_REAL_DEXCLI" "$@"
-`;
+/** Returns `chat_ready_then_exit` for a resumed session of a command that starts its own `dexcli dev`. */
+function resumedTranscript(): Transcript {
+  const transcript = ignoringLaunchNotices(readTranscript("chat_ready_then_exit"));
+  const [launch, ...rest] = transcript.steps;
+  const message = launch?.message as { session: Record<string, unknown> };
+  const ignore = [...((launch as { ignore?: string[] }).ignore ?? []), "session.previous_session_id"];
+  const resumed = { ...launch, ignore, message: { ...message, session: { ...message.session, is_resumed: true } } };
+  return { ...transcript, steps: [resumed, ...rest] };
+}
 const missingKeyFileLine =
   "the session holds encrypted values, but payload encryption is off. Set dex.payload_encryption.key_file or " +
   "DEX_CODEC_KEY_FILE to the key file that encrypted the session.";
@@ -65,6 +77,7 @@ describe("payload encryption", () => {
   const processes: CliProcess[] = [];
   const terminals: PseudoTerminalCli[] = [];
   const scratch = mkdtempSync(join(tmpdir(), "dex-agents-payload-encryption-"));
+  const homes: TestHome[] = [];
 
   afterEach(async () => {
     // SIGTERM lets each command stop the dexcli dev it started.
@@ -74,7 +87,21 @@ describe("payload encryption", () => {
     for (const terminal of terminals.splice(0)) {
       await terminal.kill();
     }
+    // The homes hold the key files and the sessions' data, which the stopped dexcli dev no longer uses.
+    for (const home of homes.splice(0)) {
+      rmSync(home.directory, { recursive: true, force: true });
+    }
   });
+
+  after(() => {
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  function newHome(ports: { readonly dexPort: number; readonly webPort: number }): TestHome {
+    const home = new TestHome(ports);
+    homes.push(home);
+    return home;
+  }
 
   function start(home: TestHome, commandArguments: readonly string[] = [], environment: NodeJS.ProcessEnv = {}): CliProcess {
     const cli = CliProcess.start(home, commandArguments, environment);
@@ -115,7 +142,7 @@ describe("payload encryption", () => {
 
   test("encrypted sessions resume and fork, a wrong key is refused, and plaintext sessions keep working", async () => {
     const [dexPort, webPort] = await findFreeLoopbackPorts(2);
-    const home = new TestHome({ dexPort: dexPort ?? 0, webPort: webPort ?? 0 });
+    const home = newHome({ dexPort: dexPort ?? 0, webPort: webPort ?? 0 });
     const address = `127.0.0.1:${dexPort}`;
     const keyFile = await generateKeyFile(join(dirname(home.configPath), keyFileName));
     const wrongKeyFile = await generateKeyFile(join(scratch, "wrong-keys.json"));
@@ -257,7 +284,7 @@ describe("payload encryption", () => {
 
   test("encryption from the variable alone, and a session read without its key file", async () => {
     const [dexPort, webPort] = await findFreeLoopbackPorts(2);
-    const home = new TestHome({ dexPort: dexPort ?? 0, webPort: webPort ?? 0 });
+    const home = newHome({ dexPort: dexPort ?? 0, webPort: webPort ?? 0 });
     const keyFile = await generateKeyFile(join(scratch, "variable-keys.json"));
     home.writeConfig(noConnectorsConfig);
     const chat = start(home, [], { DEX_CODEC_KEY_FILE: keyFile });
@@ -288,27 +315,45 @@ describe("payload encryption", () => {
     const plainId = await plain.waitForSession();
     await say(plain, "plain fig", "echo: plain fig");
     await exit(plain);
+
+    // Control: before that, the same session in a terminal reaches the terminal UI.
+    const control = new FakeTerminalUi([resumedTranscript()]);
+    const probed = PseudoTerminalCli.start(home, ["--resume", plainId], { DEXCLI: control.executable });
+    terminals.push(probed);
+    await probed.waitForExit(120_000);
+    assert.equal(control.describeCount, 1, probed.terminal.all);
+    assert.equal(control.launchCount, 1, probed.terminal.all);
+
     const opened = start(home, ["--resume", plainId], { DEX_CODEC_KEY_FILE: keyFile });
     await opened.waitForSession();
     await exit(opened);
-    // A dexcli wrapper records whether the terminal UI started.
-    const wrapper = join(scratch, "dexcli");
-    writeFileSync(wrapper, recordingDexcliScript, { mode: 0o755 });
-    const tuiRecord = join(scratch, "tui-invocations");
-    const terminalRefused = PseudoTerminalCli.start(home, ["--resume", plainId], {
-      DEXCLI: wrapper,
-      DEX_TEST_REAL_DEXCLI: dexcli(),
-      DEX_TEST_TUI_RECORD: tuiRecord,
-    });
+    const refusing = new FakeTerminalUi([resumedTranscript()]);
+    const terminalRefused = PseudoTerminalCli.start(home, ["--resume", plainId], { DEXCLI: refusing.executable });
     terminals.push(terminalRefused);
     assert.equal(await terminalRefused.waitForExit(120_000), 1);
     const terminalOutput = terminalRefused.terminal.all;
     assert.equal(terminalOutput.split(`dex-agents-scripted: ${missingKeyFileLine}`).length - 1, 1, terminalOutput);
     assert.ok(!/\n\s+at /.test(terminalOutput), terminalOutput);
-    assert.ok(!existsSync(tuiRecord), "the terminal UI never started");
+    assert.equal(refusing.describeCount + refusing.launchCount, 0, "the terminal UI was never probed or started");
     const plainRefused = await run(home, ["--resume", plainId]);
     assert.equal(plainRefused.code, 1, plainRefused.stderr);
     assert.ok(plainRefused.stderr.includes(`dex-agents-scripted: ${missingKeyFileLine}`), plainRefused.stderr);
+
+    // A switch from the terminal UI to that session stops at the Worker host's lease, once, without a retry.
+    const switching = ignoringLaunchNotices(
+      chatTranscript("chat_switch_session", [
+        { from: "tui", message: { type: "switch_session", session_id: plainId, is_resumed: true } },
+      ]),
+    );
+    const switchFake = new FakeTerminalUi([switching, resumedTranscript()]);
+    const switcher = PseudoTerminalCli.start(home, [], { DEXCLI: switchFake.executable });
+    terminals.push(switcher);
+    assert.equal(await switcher.waitForExit(120_000), 1, switcher.terminal.all);
+    const switchOutput = switcher.terminal.all;
+    assert.equal(switchOutput.split(`dex-agents-scripted: ${missingKeyFileLine}`).length - 1, 1, switchOutput);
+    assert.ok(!/\n\s+at /.test(switchOutput), switchOutput);
+    assert.ok(!switchOutput.includes("is open in another terminal"), switchOutput);
+    assert.equal(switchFake.launchCount, 1, "no second handoff");
   });
 
   test("child processes do not inherit the key file variable", () => {
@@ -339,6 +384,29 @@ describe("payload encryption", () => {
         await new Promise((resolve) => server.close(resolve));
       }
     }
+    // A redirect to a valid answer is not this Dex Web's answer, so reuse is refused.
+    const redirecting = createServer((request, response) => {
+      if (request.url === "/api/codec-server") {
+        response.writeHead(302, { Location: "/elsewhere" });
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end('{"configured": true, "endpoint": "http://127.0.0.1:1", "token": "t"}');
+    });
+    await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+    try {
+      const webUrl = `http://127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
+      const answer = await readCodecServerAnswer(webUrl);
+      assert.deepEqual(answer, { isConfigured: false, unverifiedReason: "HTTP status 302" });
+      assert.throws(
+        () => requireCodecServerAnswer(answer, webUrl, "/run/keys.json"),
+        (error: unknown) => error instanceof Error && error.message.includes("(HTTP status 302)"),
+      );
+    } finally {
+      await new Promise((resolve) => redirecting.close(resolve));
+    }
+
     const [unusedPort] = await findFreeLoopbackPorts(1);
     assert.deepEqual(await readCodecServerAnswer(`http://127.0.0.1:${unusedPort}`), {
       isConfigured: false,
@@ -358,7 +426,7 @@ describe("payload encryption", () => {
     });
 
     test("the command refuses to reuse it", async () => {
-      const home = new TestHome(enginePorts(engine));
+      const home = newHome(enginePorts(engine));
       const keyFile = await generateKeyFile(join(scratch, "reuse-keys.json"));
       home.writeConfig(encryptedConfig(keyFile));
       const completed = await run(home, ["sessions"]);
@@ -377,7 +445,7 @@ describe("payload encryption", () => {
 
   test("an invalid or missing key file fails before any Dex server", async () => {
     const [dexPort, webPort] = await findFreeLoopbackPorts(2);
-    const home = new TestHome({ dexPort: dexPort ?? 0, webPort: webPort ?? 0 });
+    const home = newHome({ dexPort: dexPort ?? 0, webPort: webPort ?? 0 });
     const invalid = join(scratch, "invalid-keys.json");
     writeFileSync(invalid, '{"keys": {}}', { mode: 0o600 });
     home.writeConfig(encryptedConfig(invalid));

@@ -475,7 +475,11 @@ export interface CodecServerAnswer {
 export async function readCodecServerAnswer(webUrl: string): Promise<CodecServerAnswer> {
   let response: Response;
   try {
-    response = await fetch(`${webUrl}/api/codec-server`, { signal: AbortSignal.timeout(readinessProbeTimeoutMs) });
+    // A redirect is no answer from this Dex Web, so a 3xx counts as unverified.
+    response = await fetch(`${webUrl}/api/codec-server`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(readinessProbeTimeoutMs),
+    });
   } catch {
     return { isConfigured: false, unverifiedReason: "the request failed" };
   }
