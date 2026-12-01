@@ -79,6 +79,26 @@ See [Connector tools](/reference/agents/0.6.x/connector-tools#install).
 To chat with an agent in your terminal without writing an application, install
 one of the CLI commands. See [CLI commands](/reference/agents/0.6.x/cli#install).
 
+## Payload encryption {#payload-encryption}
+
+Payload encryption works through the Worker and the Client that your
+application builds and passes to the packages. Configure the codec on that
+Worker and that Client as on any other, and the packages read and write
+encrypted session values. See [Payload encryption](/reference/server/payload-encryption#agents)
+for the setup and the key file.
+
+Since 0.6.19, the packages need the Dex SDK release that supports it:
+`@superdurable/dex` 1.45.17 for the TypeScript packages, and
+`github.com/superdurable/dex/sdk-go` v1.45.17 for the Go packages. The
+Python packages pin `dex-python-sdk` 1.45.17.
+
+Set `is_session_summary_removed` in Python `fork_agent_session`, or
+`isSessionSummaryRemoved` in TypeScript `forkAgentSession`, to omit the source
+summary from the new session. See the package doc comments for both options.
+
+The CLI commands set this up from a key file; see
+[Payload encryption in the CLI commands](/reference/agents/0.6.x/cli#payload-encryption).
+
 ## Versions {#versions}
 
 All agents packages share one version line. A Python adapter requires the core
