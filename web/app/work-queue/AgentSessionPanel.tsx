@@ -79,7 +79,11 @@ export function AgentSessionPanel({
           <EncryptedSessionNotice values={session.view.encrypted} />
           <div className="sc-block">
             <div className="sc-blockhead">{AGENT_INBOX_COPY.pendingCalls(waiting.length)}</div>
-            {waiting.length === 0 && <p className="sc-state">{AGENT_INBOX_COPY.nothingPending}</p>}
+            {waiting.length === 0 && (
+              <p className="sc-state">
+                {session.view.pendingInterrupts === null ? AGENT_INBOX_COPY.pendingUnknown : AGENT_INBOX_COPY.nothingPending}
+              </p>
+            )}
             {[...waiting, ...handledCalls].map((call) => (
               <ToolCallCard call={call} key={call.toolCallId} now={now}>
                 <InterruptControls

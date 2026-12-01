@@ -178,7 +178,16 @@ test('decrypts the agent session conversation, its approval card, and the inbox 
 
   await page.goto(sessionPath);
   const conversation = page.locator('.ses-stream');
+  // The Worker keeps a 4-message window, so the first turns are in encrypted AgentMessageChunks.
+  await expect(conversation.getByText('Please refund order 42')).toBeVisible();
+  await expect(conversation.getByText('Hello, who are you?', { exact: true })).toHaveCount(0);
+  await conversation.getByRole('button', { name: /Show earlier messages/ }).click();
+  await expect(conversation.getByText('Hello, who are you?', { exact: true })).toBeVisible();
   await expect(conversation.getByText('Where is my order?')).toBeVisible();
+  // A finished call keeps its record only in Flow history; its effect shows only when that record decrypts.
+  const historyCard = conversation.locator('article.atc[data-source="history"]', { hasText: 'lookup_order' });
+  await expect(historyCard).toBeVisible();
+  await expect(historyCard.locator('.atc-effect')).toHaveText('read');
   await expect(conversation.getByText('Your order is: order 42: shipped, arrives Friday')).toBeVisible();
   await expect(conversation.getByText('Please refund order 42')).toBeVisible();
   const approvalCard = conversation.locator('article.atc[data-state="awaiting_approval"]', { hasText: 'issue_refund' });
@@ -187,8 +196,10 @@ test('decrypts the agent session conversation, its approval card, and the inbox 
   await expect(page.locator('[data-kind="encrypted"]')).toHaveCount(0);
   expect(await page.locator('body').innerText()).not.toContain(ciphertext);
   if (screenshotDir) {
-    await approvalCard.scrollIntoViewIfNeeded();
+    // A tall window fits the whole conversation, so the sticky run header does not cover it.
+    await page.setViewportSize({ width: 1280, height: 1800 });
     await conversation.screenshot({ path: `${screenshotDir}/agent-session-decrypted.png` });
+    await page.setViewportSize({ width: 1280, height: 800 });
   }
 
   await page.goto(inboxPath);
@@ -203,7 +214,7 @@ test('shows the agent session and the inbox row locked when no codec endpoint is
   await page.goto(sessionPath);
   await chooseCodecMode(page, 'Off');
   const conversation = page.locator('.ses-stream');
-  await expect(conversation.getByText('Message 1: Encrypted (key id: k1)')).toBeVisible();
+  await expect(conversation.getByText(/^Message \d+: Encrypted \(key id: k1\)$/).first()).toBeVisible();
   await expect(page.locator('[data-kind="encrypted"]')).toContainText('Set a codec endpoint in Settings');
   await expect(page.getByText('Where is my order?')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
@@ -214,6 +225,8 @@ test('shows the agent session and the inbox row locked when no codec endpoint is
   await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(row.getByText('Encrypted (key id: k1)')).toBeVisible();
   await expect(page.getByText('issue_refund · order_id: 42')).toHaveCount(0);
+  await row.click();
+  await expect(page.locator('.ai-panel').getByText(/What waits in this session is unknown/)).toBeVisible();
 
   await chooseCodecMode(page, 'Auto');
   await expect(row.getByText('issue_refund · order_id: 42')).toBeVisible();

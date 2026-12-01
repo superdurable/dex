@@ -33,6 +33,7 @@ export function SessionSettingsPanel({
   settings,
   routeContext,
   blockedReason,
+  readOnlyReason = null,
   isBlockedReasonShownAbove = false,
   onSaved,
 }: {
@@ -40,6 +41,8 @@ export function SessionSettingsPanel({
   routeContext: SessionRouteContext;
   /** Why saving cannot run now, such as a closed session; null when it can. */
   blockedReason: string | null;
+  /** Why these settings cannot be edited at all, such as encrypted ones; null when they can. */
+  readOnlyReason?: string | null;
   /** True when the tab already shows blockedReason at its top, as the Working as hint. */
   isBlockedReasonShownAbove?: boolean;
   onSaved: () => void;
@@ -68,6 +71,8 @@ export function SessionSettingsPanel({
   const isEdited = draft !== stored;
   const hasStoredChangedUnderEdit = isEdited && editBase !== stored;
   const save = async () => {
+    // The button state can be stale or bypassed, so the save itself refuses.
+    if (readOnlyReason !== null || blockedReason !== null) return;
     const parsed = parseSessionSettings(draft, true);
     if (!parsed.ok) {
       setMessage({ tone: 'error', text: parsed.message });
@@ -111,6 +116,7 @@ export function SessionSettingsPanel({
           aria-label={SESSION_COPY.settingsLabel}
           className="ses-settings-json"
           disabled={saving}
+          readOnly={readOnlyReason !== null}
           placeholder="{}"
           rows={Math.min(14, Math.max(4, draft.split('\n').length + 1))}
           spellCheck={false}
@@ -122,8 +128,11 @@ export function SessionSettingsPanel({
         />
         <p className="agc-note">{SESSION_COPY.settingsReplace} {SESSION_COPY.settingsNextTurn}</p>
         {hasStoredChangedUnderEdit && <p className="agc-blocked">{SESSION_COPY.settingsChangedElsewhere}</p>}
-        {blockedReason !== null && !isBlockedReasonShownAbove && <BlockedReason reason={blockedReason} />}
-        <div className="ses-settings-buttons">
+        {readOnlyReason !== null && <p className="agc-note" data-testid="settings-read-only">{readOnlyReason}</p>}
+        {readOnlyReason === null && blockedReason !== null && !isBlockedReasonShownAbove && (
+          <BlockedReason reason={blockedReason} />
+        )}
+        {readOnlyReason === null && <div className="ses-settings-buttons">
           <button
             className="agc-secondary"
             disabled={saving || !isEdited}
@@ -139,7 +148,7 @@ export function SessionSettingsPanel({
           <button className="agc-primary" disabled={saving || blockedReason !== null || !isEdited} type="submit">
             {saving ? SESSION_COPY.settingsSaving : SESSION_COPY.settingsSave}
           </button>
-        </div>
+        </div>}
         {message && <p className={message.tone === 'error' ? 'agc-error' : 'agc-note'} role="status">{message.text}</p>}
       </form>
     </details>

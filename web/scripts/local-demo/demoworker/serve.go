@@ -39,11 +39,11 @@ func FlowServiceAddress() string {
 //
 // After the Worker registered its pull queues, Serve calls startDemo once with
 // a Client. blobCacheDir holds the Worker and Client BlobCaches; an empty value
-// uses a temporary directory that Serve removes on return. payloadEncryption
-// configures both the Worker and the Client; its zero value stores every value
-// in plaintext. Serve returns the
+// uses a temporary directory that Serve removes on return. Serve returns the
 // first startup or startDemo error joined with every shutdown error, or only the
 // shutdown errors after ctx ends, also when it ends during startup.
+//
+// payloadEncryption configures the Worker and the Client; its zero value stores plaintext.
 func Serve(
 	ctx context.Context,
 	registry *dex.Registry,

@@ -17,6 +17,7 @@ import type { SessionActionInvoker } from './InterruptControls';
 import { MAX_SESSION_SETTINGS_BYTES, parseSessionSettings, sessionRouteBlockedReason } from './sessionRequests';
 import type { AgentStateRecord } from './sessionSchema';
 import { SessionSettingsPanel, sessionSettingsSummary } from './SessionSettingsPanel';
+import { settingsReadOnlyReason } from './SessionView';
 import type { LoadedAgentSession } from './useAgentSession';
 
 const operate = (rpcName: string): FlowV2Action => ({
@@ -62,7 +63,7 @@ function sessionWith(state: Partial<AgentStateRecord>): LoadedAgentSession {
         status: 'waiting_for_user_message', turnCount: 1, activeTurnId: null, lastTurnError: null, acceptsTurnControl: true,
         ...state,
       },
-      usage: null, sessionSettings: null, messageIndex: null, pendingInterrupts: [], items: [], waitingCalls: [],
+      usage: null, sessionSettings: null, sessionSettingsAccess: 'absent', messageIndex: null, pendingInterrupts: [], items: [], waitingCalls: [],
       missing: [], encrypted: [], hasCallsFromMessagesOnly: false, chunkKeys: [], latestTurnEndEventId: null,
     },
     activeSteps: [], hasHistory: true, unreadableChunks: 0, readAt: 0, taskQueue: '',
@@ -359,6 +360,31 @@ describe('SessionSettingsPanel', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v2/agent-sessions/settings');
     expect(postedBody().sessionSettings).toEqual({ model: 'mock/other', system_prompt: 'Be brief' });
     expect(screen.getByText(SESSION_COPY.settingsSaved)).toBeTruthy();
+  });
+
+  it('shows decrypted or locked settings read-only and never sends them, even on a direct submit', () => {
+    for (const access of ['decrypted', 'locked', 'unavailable'] as const) {
+      const reason = settingsReadOnlyReason(access) ?? '';
+      const { unmount, container } = render(
+        <SessionSettingsPanel
+          blockedReason={null}
+          readOnlyReason={reason}
+          routeContext={routeContext}
+          settings={access === 'decrypted' ? { model: 'secret-model' } : null}
+          onSaved={vi.fn()}
+        />,
+      );
+      const textbox = screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
+      expect(textbox.readOnly).toBe(true);
+      expect(screen.getByText(reason)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: SESSION_COPY.settingsSave })).toBeNull();
+      fireEvent.change(textbox, { target: { value: '{"model": "edited"}' } });
+      fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+      unmount();
+    }
+    expect(settingsReadOnlyReason('plaintext')).toBeNull();
+    expect(settingsReadOnlyReason('absent')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('refuses text that is not one JSON object before sending', () => {

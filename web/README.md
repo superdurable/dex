@@ -697,10 +697,11 @@ do not work with encrypted values. Declare the Attributes they use plaintext:
   the RPC returned an encrypted value.
 
 Agent session pages and the agent inbox decrypt session values in the browser,
-as run pages do. A value they cannot decrypt shows locked with the reason, and
-the session settings cannot be saved while they are locked. What these pages
-send, such as messages, settings, approvals, answers, and fork reasons, is
-still sent in plaintext.
+as run pages do. A value they cannot decrypt shows locked with the reason.
+Encrypted session settings show read-only, decrypted or locked, so Dex Web never
+saves them back as plaintext. What these pages send, such as messages,
+plaintext settings, approvals, answers, and fork reasons, is still sent in
+plaintext.
 
 `web/scripts/run-payload-encryption-e2e.sh` runs the Playwright test of this
 feature. It starts `dexcli dev -codec-key-file`, the

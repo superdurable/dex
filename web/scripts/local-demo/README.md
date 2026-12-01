@@ -94,6 +94,7 @@ directory; without it they use a temporary directory and delete it on exit.
 Web CI runs `go vet` on this module.
 
 `agent-session` also takes `-approval-turn`, which adds a third turn whose
-`issue_refund` call waits for approval, and `-key-file`, which encrypts every
-session value with a key file that `dexcli codec-server keygen` writes. The
-payload encryption E2E test uses both.
+`issue_refund` call waits for approval; `-key-file`, which encrypts every
+session value with a key file that `dexcli codec-server keygen` writes; and
+`-message-window`, which keeps fewer messages in `AgentMessages` so older ones
+move into `AgentMessageChunks`. The payload encryption E2E test uses all three.

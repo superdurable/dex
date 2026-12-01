@@ -72,6 +72,7 @@ function sessionOf(view: Partial<SessionReadView>): LoadedAgentSession {
       state: { status: 'waiting_for_user_message', turnCount: 1, activeTurnId: null, lastTurnError: null, acceptsTurnControl: true },
       usage: { modelCalls: 4, inputTokens: 18780, outputTokens: 1331, cachedInputTokens: 17065, reasoningTokens: 0 },
       sessionSettings: null,
+      sessionSettingsAccess: 'absent',
       messageIndex: null,
       pendingInterrupts: [],
       items: [],
@@ -693,7 +694,7 @@ describe('SessionView fork', () => {
   });
 
   it('hides Fork session while an interrupt waits, even one without a matching tool call', () => {
-    const interrupt = { interruptId: 'i1', toolCallId: 'gone', kind: 'approval' } as unknown as SessionReadView['pendingInterrupts'][number];
+    const interrupt = { interruptId: 'i1', toolCallId: 'gone', kind: 'approval' } as unknown as NonNullable<SessionReadView['pendingInterrupts']>[number];
     loaded = sessionOf({ latestTurnEndEventId: '14', pendingInterrupts: [interrupt], items: [agentMessage(3, 'turn-1', '14')] });
     renderForkable();
     expect(screen.queryByRole('button', { name: SESSION_COPY.forkSession })).toBeNull();

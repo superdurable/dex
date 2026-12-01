@@ -94,7 +94,7 @@ done
 
 session_flow_id="encrypted-agent-session-$RANDOM"
 DEX_FLOW_SERVICE_ADDRESS="127.0.0.1:$dex_port" "$work_dir/agent-session" \
-  -key-file "$work_dir/payload-keys.json" -session-id "$session_flow_id" -approval-turn \
+  -key-file "$work_dir/payload-keys.json" -session-id "$session_flow_id" -approval-turn -message-window 4 \
   -blob-cache-dir "$work_dir/agent-session-blobs" \
   >"$work_dir/agent-session.log" 2>&1 &
 agent_pid=$!

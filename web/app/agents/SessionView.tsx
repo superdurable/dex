@@ -39,10 +39,10 @@ import { SessionComposer } from './SessionComposer';
 import { SessionForkDialog } from './SessionForkDialog';
 import { forkEventIdOf, latestSessionForkPoint, type SessionForkPoint } from './sessionFork';
 import { EncryptedSessionNotice } from './EncryptedSessionNotice';
-import type { ConversationItem, ToolCallView } from './sessionModel';
+import type { ConversationItem, SessionSettingsAccess, ToolCallView } from './sessionModel';
 import { lockedSessionValueReason } from './sessionPayloads';
 import { sessionActionPermission, sessionRouteBlockedReason, type SessionRouteContext } from './sessionRequests';
-import { SESSION_ATTRIBUTE, SESSION_RPC, type AgentSessionSchema } from './sessionSchema';
+import { SESSION_RPC, type AgentSessionSchema } from './sessionSchema';
 import { SessionSettingsPanel } from './SessionSettingsPanel';
 import { ToolCallCard } from './ToolCallCard';
 import { useAgentSession, type LoadedAgentSession } from './useAgentSession';
@@ -154,10 +154,8 @@ export function SessionView({
   );
 
   const { view } = session;
-  // Saving over settings this browser cannot read would replace them unseen.
-  const settingsBlocked = view.encrypted.some((value) => value.name === SESSION_ATTRIBUTE.sessionSettings)
-    ? SESSION_COPY.settingsEncrypted
-    : sessionRouteBlockedReason(schema, SESSION_RPC.updateSessionSettings, controlContext);
+  const settingsBlocked = sessionRouteBlockedReason(schema, SESSION_RPC.updateSessionSettings, controlContext);
+  const settingsReadOnly = settingsReadOnlyReason(view.sessionSettingsAccess);
   const sessionForkPoint = latestSessionForkPoint(session);
   // Sending checks this permission, which can differ from the first one Working as lacks.
   const sendPermission = sessionActionPermission(schema);
@@ -206,6 +204,7 @@ export function SessionView({
       {schema.language === 'go' && <SessionNote>{SESSION_COPY.goReduced}</SessionNote>}
       <SessionSettingsPanel
         blockedReason={settingsBlocked}
+        readOnlyReason={settingsReadOnly}
         routeContext={routeContext}
         settings={view.sessionSettings}
         onSaved={reload}
@@ -388,6 +387,16 @@ function ReloadButton({ onReload }: { onReload: () => void }) {
 }
 
 /** A quiet one-line note: secondary to the conversation, never framed. */
+/** Why the settings editor is read-only; decrypted settings stay read-only until Dex Web encrypts writes. */
+export function settingsReadOnlyReason(access: SessionSettingsAccess): string | null {
+  switch (access) {
+    case 'decrypted': return SESSION_COPY.settingsDecryptedReadOnly;
+    case 'locked': return SESSION_COPY.settingsEncrypted;
+    case 'unavailable': return SESSION_COPY.settingsUnavailable;
+    default: return null;
+  }
+}
+
 function SessionNote({ children, icon: Icon = Info, kind }: { children: ReactNode; icon?: LucideIcon; kind?: string }) {
   return (
     <p className="ses-note" data-kind={kind}>

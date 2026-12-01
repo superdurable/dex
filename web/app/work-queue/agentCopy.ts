@@ -33,6 +33,7 @@ export const AGENT_INBOX_COPY = {
     return count <= 1 ? 'Waiting for you' : `Waiting for you (${count})`;
   },
   nothingPending: 'Nothing is waiting in this session now.',
+  pendingUnknown: 'What waits in this session is unknown: its pending calls could not be read.',
   openSession: 'Open session',
   close: 'Close this session',
 } as const;

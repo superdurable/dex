@@ -19,6 +19,7 @@ import { useWorkingAs } from '../workspace/useWorkingAs';
 import { Lock } from 'lucide-react';
 import { SESSION_COPY } from '../agents/copy';
 import { lockedSessionValueLabel, lockedSessionValueReason } from '../agents/sessionPayloads';
+import type { PayloadDecodeStore } from '@/lib/payloadCodec';
 import { usePayloadCodec } from '../payloadCodecContext';
 import { AGENT_INBOX_COPY } from './agentCopy';
 import {
@@ -212,28 +213,37 @@ function InboxRowButton({ row, nowMs, onSelect }: { row: AgentInboxRow; nowMs: n
 }
 
 /** Reads each listed session once per search answer, a few at a time, keeping the last good read. */
-function useSessionReads(flowIDs: readonly string[]) {
+export function useSessionReads(flowIDs: readonly string[]) {
   const { store } = usePayloadCodec();
-  const [held, setHeld] = useState<Map<string, HeldRead>>(() => new Map());
+  const [slot, setSlot] = useState<{ store: PayloadDecodeStore; reads: Map<string, HeldRead> }>(
+    () => ({ store, reads: new Map() }),
+  );
   const [rereadKey, setRereadKey] = useState(0);
   const key = flowIDs.join('\n');
+  // Reads decrypted with another codec store are never shown, so plaintext hides at once.
+  const emptyReads = useMemo(() => new Map<string, HeldRead>(), [store]);
+  const held = slot.store === store ? slot.reads : emptyReads;
 
   // A new codec endpoint brings a new store, so the rows are read and decrypted again.
   useEffect(() => {
     const controller = new AbortController();
     const queue = [...flowIDs];
+    const keep = (flowID: string, next: (prior: HeldRead | undefined) => HeldRead) => {
+      if (controller.signal.aborted) return;
+      setSlot((current) => {
+        const reads = current.store === store ? current.reads : new Map<string, HeldRead>();
+        return { store, reads: new Map(reads).set(flowID, next(reads.get(flowID))) };
+      });
+    };
     const worker = async () => {
       for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
         const flowID = next;
         try {
           const read = await readInboxSession(flowID, store, controller.signal);
-          setHeld((current) => new Map(current).set(flowID, { read, error: '' }));
+          keep(flowID, () => ({ read, error: '' }));
         } catch (readError) {
           if (controller.signal.aborted) return;
-          setHeld((current) => new Map(current).set(flowID, {
-            read: current.get(flowID)?.read ?? null,
-            error: readFailureReason(readError),
-          }));
+          keep(flowID, (prior) => ({ read: prior?.read ?? null, error: readFailureReason(readError) }));
         }
       }
     };

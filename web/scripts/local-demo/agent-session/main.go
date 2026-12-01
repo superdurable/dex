@@ -7,10 +7,11 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 // Command agent-session serves a scripted Dex Agents session Flow and starts one
-// two-turn session, so Dex Web's Conversation tab has content. With
-// -approval-turn, a third turn asks for a refund that waits for approval. With
-// -key-file, the Go SDK encrypts every session value. It keeps serving as a
-// Worker until it is stopped.
+// two-turn session, so Dex Web's Conversation tab has content. It keeps serving
+// as a Worker until it is stopped.
+//
+// -approval-turn adds a refund turn that waits for approval. -key-file encrypts
+// every session value. -message-window archives older messages early.
 package main
 
 import (
@@ -55,13 +56,14 @@ func run() error {
 	blobCacheDir := flag.String("blob-cache-dir", "", "BlobCache directory; empty uses a temporary directory")
 	keyFile := flag.String("key-file", "", "payload key file, as dexcli codec-server keygen writes it; empty stores plaintext")
 	isApprovalTurn := flag.Bool("approval-turn", false, "after two turns, ask for a refund that waits for approval")
+	messageWindow := flag.Int64("message-window", 0, "most messages in the AgentMessages window; 0 keeps the default")
 	flag.Parse()
 
 	encryption, err := payloadEncryption(*keyFile)
 	if err != nil {
 		return err
 	}
-	flow, err := newDemoAgentSessionFlow()
+	flow, err := newDemoAgentSessionFlow(*isApprovalTurn, *messageWindow)
 	if err != nil {
 		return err
 	}
@@ -71,19 +73,36 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return demoworker.Serve(ctx, registry, *blobCacheDir, encryption, func(ctx context.Context, client *dex.Client) error {
-		sessions := dexagents.NewAgentSessionClient(client, flow)
-		if err := startTwoTurnSession(ctx, sessions, *sessionID); err != nil {
-			return err
-		}
-		if !*isApprovalTurn {
-			return nil
-		}
-		return askForRefund(ctx, sessions, *sessionID)
-	})
+	demo := demoSession{flow: flow, sessionID: *sessionID, isApprovalTurn: *isApprovalTurn}
+	return demoworker.Serve(ctx, registry, *blobCacheDir, encryption, demo.start)
 }
 
-// payloadEncryption encrypts with the keys in keyFile, or returns the zero options for plaintext when it is empty.
+// demoSession starts the scripted session once the Worker serves its Flow.
+type demoSession struct {
+	flow           *dexagents.AgentSessionFlow
+	sessionID      string
+	isApprovalTurn bool
+}
+
+// start runs two turns, then the refund turn when isApprovalTurn is set.
+func (demo demoSession) start(ctx context.Context, client *dex.Client) error {
+	sessions := dexagents.NewAgentSessionClient(client, demo.flow)
+	options := dex.StartFlowOptions{}
+	if demo.isApprovalTurn {
+		// The agent inbox finds a session by the Step it waits in.
+		searchMode := dex.SearchActiveStepsWithWaitFor
+		options.ConfigOverride = &dex.FlowConfig{ActiveStepSearchMode: &searchMode}
+	}
+	if err := startTwoTurnSession(ctx, sessions, demo.sessionID, options); err != nil {
+		return err
+	}
+	if !demo.isApprovalTurn {
+		return nil
+	}
+	return askForRefund(ctx, sessions, demo.sessionID)
+}
+
+// payloadEncryption encrypts with the keys in keyFile; an empty keyFile stores plaintext.
 func payloadEncryption(keyFile string) (dex.PayloadEncryptionOptions, error) {
 	if keyFile == "" {
 		return dex.PayloadEncryptionOptions{}, nil
@@ -100,7 +119,7 @@ func payloadEncryption(keyFile string) (dex.PayloadEncryptionOptions, error) {
 }
 
 // newDemoAgentSessionFlow builds a session Flow whose scripted model answers without a network call.
-func newDemoAgentSessionFlow() (*dexagents.AgentSessionFlow, error) {
+func newDemoAgentSessionFlow(isApprovalTurn bool, messageWindow int64) (*dexagents.AgentSessionFlow, error) {
 	lookupOrder, err := builtinloop.NewFunctionTool(
 		"lookup_order",
 		"Look up an order by its ID.",
@@ -112,8 +131,33 @@ func newDemoAgentSessionFlow() (*dexagents.AgentSessionFlow, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A non-idempotent write waits for a person to approve each call.
-	issueRefund, err := builtinloop.NewFunctionTool(
+	tools := []*builtinloop.FunctionTool{lookupOrder}
+	respond := replyToLatestUserMessage
+	if isApprovalTurn {
+		issueRefund, err := newIssueRefundTool()
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, issueRefund)
+		respond = replyWithRefund
+	}
+	model := agentstest.NewScriptedModelClient(respond)
+	definition, err := builtinloop.NewAgentDefinition("demo", "You are a demo agent.", model,
+		builtinloop.WithFunctionTools(tools...))
+	if err != nil {
+		return nil, err
+	}
+	var sessionOptions []dexagents.AgentSessionOption
+	if messageWindow > 0 {
+		sessionOptions = append(sessionOptions,
+			dexagents.WithMessageWindowSize(messageWindow), dexagents.WithMessageChunkSize(max(1, messageWindow/2)))
+	}
+	return builtinloop.NewBuiltinAgentSessionFlow(definition, demoAgentFlowType, sessionOptions...)
+}
+
+// newIssueRefundTool is a non-idempotent write, so each call waits for approval.
+func newIssueRefundTool() (*builtinloop.FunctionTool, error) {
+	return builtinloop.NewFunctionTool(
 		"issue_refund",
 		"Refund an order by its ID.",
 		json.RawMessage(`{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}`),
@@ -121,16 +165,6 @@ func newDemoAgentSessionFlow() (*dexagents.AgentSessionFlow, error) {
 		func(_ context.Context, _ json.RawMessage, _ builtinloop.ToolCallContext) (string, error) {
 			return "order 42: refunded", nil
 		})
-	if err != nil {
-		return nil, err
-	}
-	model := agentstest.NewScriptedModelClient(replyToLatestUserMessage)
-	definition, err := builtinloop.NewAgentDefinition("demo", "You are a demo agent.", model,
-		builtinloop.WithFunctionTools(lookupOrder, issueRefund))
-	if err != nil {
-		return nil, err
-	}
-	return builtinloop.NewBuiltinAgentSessionFlow(definition, demoAgentFlowType)
 }
 
 // replyToLatestUserMessage calls lookup_order for an order question and echoes anything else.
@@ -140,18 +174,10 @@ func replyToLatestUserMessage(request builtinloop.ModelRequest) (agentstest.Scri
 		return agentstest.ScriptedModelReply{Text: "How can I help?"}, nil
 	}
 	latest := userTexts[len(userTexts)-1]
-	toolResults := agentstest.ToolResults(request)
-	if strings.Contains(latest, "refund") {
-		if len(toolResults) == 0 {
-			return agentstest.ScriptedModelReply{
-				ToolCalls: []agentstest.ScriptedToolCall{{ToolName: "issue_refund", Arguments: `{"order_id": "42"}`}},
-			}, nil
-		}
-		return agentstest.ScriptedModelReply{Text: "Refund result: " + toolResults[0].Output}, nil
-	}
 	if !strings.Contains(latest, "order") {
 		return agentstest.ScriptedModelReply{Text: "You said: " + latest}, nil
 	}
+	toolResults := agentstest.ToolResults(request)
 	if len(toolResults) == 0 {
 		reasoning := "The user asks about an order; I will look it up."
 		return agentstest.ScriptedModelReply{
@@ -162,12 +188,29 @@ func replyToLatestUserMessage(request builtinloop.ModelRequest) (agentstest.Scri
 	return agentstest.ScriptedModelReply{Text: "Your order is: " + toolResults[0].Output}, nil
 }
 
+// replyWithRefund calls issue_refund for a refund request and answers anything else as replyToLatestUserMessage.
+func replyWithRefund(request builtinloop.ModelRequest) (agentstest.ScriptedModelReply, error) {
+	userTexts := agentstest.UserTexts(request)
+	if len(userTexts) == 0 || !strings.Contains(userTexts[len(userTexts)-1], "refund") {
+		return replyToLatestUserMessage(request)
+	}
+	toolResults := agentstest.ToolResults(request)
+	if len(toolResults) == 0 {
+		return agentstest.ScriptedModelReply{
+			ToolCalls: []agentstest.ScriptedToolCall{{ToolName: "issue_refund", Arguments: `{"order_id": "42"}`}},
+		}, nil
+	}
+	return agentstest.ScriptedModelReply{Text: "Refund result: " + toolResults[0].Output}, nil
+}
+
 // startTwoTurnSession sends the second message only after the first turn finished, so each turn stays separate.
-func startTwoTurnSession(ctx context.Context, sessions *dexagents.AgentSessionClient, sessionID string) error {
+func startTwoTurnSession(
+	ctx context.Context,
+	sessions *dexagents.AgentSessionClient,
+	sessionID string,
+	options dex.StartFlowOptions,
+) error {
 	firstMessage := firstUserMessage
-	// The Dex Web agent inbox finds a session by the Step it waits in, so index Steps after WaitFor runs.
-	searchMode := dex.SearchActiveStepsWithWaitFor
-	options := dex.StartFlowOptions{ConfigOverride: &dex.FlowConfig{ActiveStepSearchMode: &searchMode}}
 	runID, err := sessions.StartSession(ctx, sessionID, &firstMessage, options)
 	if err != nil {
 		return fmt.Errorf("start session %s: %w", sessionID, err)

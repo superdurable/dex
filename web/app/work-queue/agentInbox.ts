@@ -97,12 +97,12 @@ export interface AgentInboxGroup {
 /**
  * Rows grouped by agent, which is the session's Flow type, groups in name order.
  *
- * A session read that found nothing pending has moved on, so its row leaves before the index does. A row whose
- * pending calls are encrypted stays, since the index says it waits.
+ * A session read that found nothing pending has moved on, so its row leaves before the index does.
  */
 export function groupInboxRows(rows: readonly AgentInboxRow[]): AgentInboxGroup[] {
   const groups = new Map<string, AgentInboxRow[]>();
   for (const row of rows) {
+    // A locked row stays: its pending calls are unknown, and the index says it waits.
     if (row.read !== null && row.read.interrupts.length === 0 && row.read.locked === null) continue;
     const group = groups.get(row.flow.flowType) ?? [];
     group.push(row);
