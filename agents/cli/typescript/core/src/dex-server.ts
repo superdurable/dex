@@ -122,12 +122,19 @@ export async function resolveDexServer(
   return resolveDexServerForCommand(server, environment, log, undefined);
 }
 
-/** Resolves `dex.server` as {@link resolveDexServer} does; `startedDexcliDev` owns a `dexcli dev` it starts. */
+/**
+ * Resolves `dex.server` as {@link resolveDexServer} does; `startedDexcliDev` owns a `dexcli dev` it starts.
+ *
+ * With `payloadKeyFile`, a started `dexcli dev` gets `-codec-key-file`, so Dex Web decrypts the sessions through its
+ * codec server, and a running one is reused only when its Dex Web reports a codec server. Whether that codec server
+ * has the same keys is not checked.
+ */
 export async function resolveDexServerForCommand(
   server: string,
   environment: CliEnvironment,
   log: (line: string) => void,
   startedDexcliDev: StartedDexcliDevProcess | undefined,
+  payloadKeyFile: string | undefined = undefined,
 ): Promise<DexServerConnection> {
   if (server !== "auto") {
     const url = new URL(server);
@@ -150,6 +157,9 @@ export async function resolveDexServerForCommand(
     }
     const ready = readiness.state === "ready" ? readiness : await waitForReadiness(webUrl, reuseWaitTimeoutMs);
     await requireDexcliDevIdentity(webUrl, serverAddress, ready);
+    if (payloadKeyFile !== undefined) {
+      await requireCodecServer(webUrl, payloadKeyFile);
+    }
     return {
       serverAddress,
       isTls: false,
@@ -158,7 +168,7 @@ export async function resolveDexServerForCommand(
       origin: "reused",
     };
   }
-  const connectorsMcpUrl = await startDexcliDev(environment, log, startedDexcliDev);
+  const connectorsMcpUrl = await startDexcliDev(environment, log, startedDexcliDev, payloadKeyFile);
   return {
     serverAddress,
     isTls: false,
@@ -382,6 +392,7 @@ async function startDexcliDev(
   environment: CliEnvironment,
   log: (line: string) => void,
   startedDexcliDev: StartedDexcliDevProcess | undefined,
+  payloadKeyFile: string | undefined,
 ): Promise<string | undefined> {
   const dexcli = await resolveDexcliExecutable(environment, log);
   mkdirSync(environment.agentsDirectory, { recursive: true });
@@ -395,6 +406,7 @@ async function startDexcliDev(
     String(environment.dexcliDevDexPort),
     "-web-port",
     String(environment.dexcliDevWebPort),
+    ...(payloadKeyFile === undefined ? [] : [`-codec-key-file=${payloadKeyFile}`]),
   ];
   log(`Starting dexcli dev (Dex Web ${environment.dexcliDevWebPort}, Dex ${environment.dexcliDevDexPort}); log: ${logPath}`);
   const child = spawn(dexcli, commandArguments, {
@@ -443,6 +455,92 @@ async function startDexcliDev(
     }
     await delay(pollIntervalMs);
   }
+}
+
+async function requireCodecServer(webUrl: string, payloadKeyFile: string): Promise<void> {
+  requireCodecServerAnswer(await readCodecServerAnswer(webUrl), webUrl, payloadKeyFile);
+}
+
+/** What `GET /api/codec-server` said: configured, not configured, or why it is unknown. */
+export interface CodecServerAnswer {
+  readonly isConfigured: boolean;
+  /** Why the answer could not be read, or `undefined` when it could. */
+  readonly unverifiedReason?: string;
+}
+
+/**
+ * Asks Dex Web whether it names a codec server; a `dexcli` before 1.47.18 answers 404.
+ * @param webUrl - The Dex Web URL.
+ */
+export async function readCodecServerAnswer(webUrl: string): Promise<CodecServerAnswer> {
+  let response: Response;
+  try {
+    // A redirect is no answer from this Dex Web, so a 3xx counts as unverified.
+    response = await fetch(`${webUrl}/api/codec-server`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(readinessProbeTimeoutMs),
+    });
+  } catch {
+    return { isConfigured: false, unverifiedReason: "the request failed" };
+  }
+  if (response.status === 404) {
+    return { isConfigured: false };
+  }
+  if (response.status !== 200) {
+    return { isConfigured: false, unverifiedReason: `HTTP status ${response.status}` };
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  // The body holds the codec server's token, so only these two fields are read.
+  const fields = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  const endpoint = fields["endpoint"];
+  if (fields["configured"] === true && typeof endpoint === "string" && endpoint !== "") {
+    return { isConfigured: true };
+  }
+  if (fields["configured"] === false) {
+    return { isConfigured: false };
+  }
+  return { isConfigured: false, unverifiedReason: "the answer is not codec server JSON" };
+}
+
+/**
+ * Refuses a running `dexcli dev` unless it reported a codec server.
+ * @param answer - What its Dex Web answered.
+ * @param webUrl - Its Dex Web URL.
+ * @param payloadKeyFile - The command's payload key file, for the restart hint.
+ * @throws {Error} When the answer is not a configured codec server.
+ */
+export function requireCodecServerAnswer(answer: CodecServerAnswer, webUrl: string, payloadKeyFile: string): void {
+  if (answer.isConfigured) {
+    return;
+  }
+  const restart = `dexcli dev -codec-key-file ${quoteForPosixShell(payloadKeyFile)}`;
+  if (answer.unverifiedReason === undefined) {
+    throw new Error(
+      `the running dexcli dev at ${webUrl} has no codec server, so Dex Web cannot decrypt the encrypted sessions. ` +
+        `Stop that dexcli dev and run this command again, or restart it with: ${restart}`,
+    );
+  }
+  throw new Error(
+    `cannot check whether the running dexcli dev at ${webUrl} has a codec server (${answer.unverifiedReason}). ` +
+      `Try again, or stop that dexcli dev and run this command again, or restart it with: ${restart}`,
+  );
+}
+
+/**
+ * Quotes a word for a POSIX shell as Python's `shlex.quote` does.
+ * @param word - The word.
+ * @returns The word itself when it is safe, otherwise single-quoted.
+ */
+export function quoteForPosixShell(word: string): string {
+  if (/^[A-Za-z0-9@%+=:,./_-]+$/.test(word)) {
+    return word;
+  }
+  return `'${word.replaceAll("'", `'"'"'`)}'`;
 }
 
 /** A ready `/readyz` answer: its body, content type, and entity tag. */

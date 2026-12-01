@@ -27,7 +27,7 @@ import {
 } from "./worker-host-protocol.js";
 import { removeWorkerHostRunRecord, workerHostRunRecordPath } from "./worker-host-run-record.js";
 import { WorkerHostWatchdog } from "./worker-host-watchdog.js";
-import { describeFailureWithoutDexDetails } from "../dex-connection.js";
+import { describeFailureWithoutDexDetails, describePayloadEncryptionFailure } from "../dex-connection.js";
 
 /** Builds the command object the Worker host opens its session with. */
 export type WorkerHostCommandFactory = (log: (line: string) => void) => AgentCliCommand;
@@ -220,6 +220,12 @@ class WorkerHost {
     } catch (error: unknown) {
       if (error instanceof UnopenableSessionError || error instanceof SessionWorkerStartError) {
         return refusal("session_unavailable", describe(error));
+      }
+      // A value the key settings cannot read fails every later attempt the same way.
+      const undecryptable =
+        this.start === undefined ? undefined : describePayloadEncryptionFailure(error, this.start.connection);
+      if (undecryptable !== undefined) {
+        return refusal("session_unavailable", undecryptable);
       }
       return refusal("lease_failed", describe(error));
     }

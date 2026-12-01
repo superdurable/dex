@@ -69,6 +69,8 @@ export function forkTaskQueue(sourceFlowType: string, harnessFlowType: string, s
  * @param sessionId - The new session's ID.
  * @param afterMessage - The last message the fork keeps, or `null` for the current state.
  * @param commandName - `dex-agents-<harness>`, for the lines.
+ * @param isSessionSummaryRemoved - Whether the fork leaves out the source's indexed session summary; see
+ * `AgentSessionForkOptions.isSessionSummaryRemoved`.
  * @throws {SessionForkFailure} When the session cannot be forked; its message says why.
  */
 export async function forkCliSession(
@@ -79,6 +81,7 @@ export async function forkCliSession(
   sessionId: string,
   afterMessage: number | null,
   commandName: string,
+  isSessionSummaryRemoved: boolean,
 ): Promise<AgentSessionFork> {
   let flowType: string;
   try {
@@ -97,6 +100,7 @@ export async function forkCliSession(
     return await forkAgentSession(client, flow, sourceSessionId, sessionId, {
       afterMessage,
       taskQueue: forkTaskQueue(flowType, harnessFlowType, sessionId),
+      isSessionSummaryRemoved,
     });
   } catch (error: unknown) {
     if (error instanceof AgentSessionForkError) {

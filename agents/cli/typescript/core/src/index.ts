@@ -52,6 +52,7 @@ export {
   type ConfigErrorCode,
   type ConnectorEntry,
   type DexAuthConfig,
+  type DexPayloadEncryptionConfig,
   type DexTlsConfig,
   type EffectiveConfig,
   type LocalToolsConfig,
@@ -78,6 +79,7 @@ export {
   type DexAuthSettings,
   type DexConnectionPaths,
   type DexConnectionSettings,
+  type DexPayloadEncryptionSettings,
   type DexTlsSettings,
 } from "./dex-connection.js";
 export {

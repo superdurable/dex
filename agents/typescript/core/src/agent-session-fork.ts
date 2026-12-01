@@ -47,6 +47,8 @@ const eventPageSize = 200;
 const maximumEventPages = 100;
 // gRPC FAILED_PRECONDITION.
 const failedPreconditionCode = 9;
+// The indexed session summary, which a fork may delete in its change.
+const sessionSummaryPersistence = createAgentSessionPersistence(defaultAgentEventsCapacityBytes);
 
 /**
  * The rule that refused a session fork, as `agents/conformance/session_fork.json` names it.
@@ -156,6 +158,20 @@ export interface AgentSessionForkOptions {
   readonly taskQueue?: string;
   /** The clone fork request ID; omitted generates one. */
   readonly requestId?: string;
+  /**
+   * Whether the fork's change also deletes the new session's indexed session summary: `AgentSessionTitle`,
+   * `AgentSessionLastActivityAt`, and `AgentSessionTurnCount`.
+   *
+   * Omitted or `false` copies them from the source. Pass `true` when the new session must not keep the source's
+   * searchable plaintext title, such as with payload encryption. The source keeps its summary.
+   *
+   * @example
+   * ```ts
+   * await forkAgentSession(client, flow, "session-42", "session-42-b", { isSessionSummaryRemoved: true });
+   * ```
+   * @since 0.6.19
+   */
+  readonly isSessionSummaryRemoved?: boolean;
 }
 
 /**
@@ -198,7 +214,8 @@ export function createAgentSessionForkingFlow(flowType: string): AgentSessionFor
  * The new session copies the source session's state at one point between turns: its messages, settings, usage, and
  * plan. It has no Flow history and no `AgentEvents` of the source. The source session never changes and keeps
  * running. Dex deletes two Attributes in the same change that creates the new session: `SessionTerminalLease`, so
- * no terminal holds the new session, and `SessionLastTerminalEnvironment`, so opening it is no takeover. The new
+ * no terminal holds the new session, and `SessionLastTerminalEnvironment`, so opening it is no takeover. With
+ * {@link AgentSessionForkOptions.isSessionSummaryRemoved}, it also deletes the indexed session summary. The new
  * Flow ID must be unused: the fork never reuses an ID.
  *
  * Every point is the start of the WaitFor of one `AwaitUserMessage` execution, so a turn that starts during the call
@@ -225,7 +242,7 @@ export function createAgentSessionForkingFlow(flowType: string): AgentSessionFor
  * @param flow - The source session's Flow type: its session Flow, or one from {@link createAgentSessionForkingFlow}.
  * @param sourceSessionId - The session to fork.
  * @param sessionId - The new session's Flow ID. It must differ from the source.
- * @param options - The point, the task queue, and the request ID.
+ * @param options - The point, the task queue, the request ID, and, since 0.6.19, whether to delete the summary.
  * @returns The new session and the copied point.
  * @throws {AgentSessionForkError} When the point is not between turns, cannot be found, or Dex refuses it. Nothing
  * was created.
@@ -433,6 +450,13 @@ async function cloneFork(
       attributes: [
         InitialAttribute.of<SessionTerminalLease | null>(flow.sessionTerminalLease, null),
         InitialAttribute.of<Readonly<Record<string, string>> | null>(flow.sessionLastTerminalEnvironment, null),
+        ...(options.isSessionSummaryRemoved === true
+          ? [
+              InitialAttribute.of<string | null>(sessionSummaryPersistence.agentSessionTitle, null),
+              InitialAttribute.of<string | null>(sessionSummaryPersistence.agentSessionLastActivityAt, null),
+              InitialAttribute.of<number | null>(sessionSummaryPersistence.agentSessionTurnCount, null),
+            ]
+          : []),
       ],
     });
   } catch (failure) {

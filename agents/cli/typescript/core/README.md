@@ -584,6 +584,12 @@ user that binds the ports first and imitates both answers is trusted. Without
 any server, it starts `dexcli dev` in the background on those ports. Its output goes to `~/.dex/agents/dexcli-dev.log`,
 and its pid and ports to `~/.dex/agents/dexcli-dev.json`.
 
+With a payload key file, a started `dexcli dev` gets `-codec-key-file=<absolute path>`, and a running one is reused
+only when `GET /api/codec-server` answers `configured: true`; otherwise the command stops with exit code 1. A 404,
+which a `dexcli` before 1.47.18 answers, or `configured: false` means no codec server. A failed request, another HTTP
+status, or an answer that is not that JSON stops it with a line that says the codec server could not be checked. See
+[Payload encryption](../../README.md#payload-encryption).
+
 A `dexcli dev` that the command started stops when the command exits: on
 `/exit`, the end of input, the Ctrl-C that exits, a failure, SIGTERM, or
 SIGHUP. The command owns it from its spawn on. It removes

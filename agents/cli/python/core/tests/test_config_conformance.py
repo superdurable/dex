@@ -48,7 +48,7 @@ from dex_agents_cli_core.dex_connection import (
     resolve_dex_connection_settings,
 )
 from dex_agents_cli_core.dex_server import DexServerError, _CodecServerAnswer, _require_codec_server
-from dex_agents_cli_core.environment import CommandEnvironment
+from dex_agents_cli_core.environment import CommandEnvironment, remove_dex_secret_variables
 from dex_agents_cli_core.mcp_servers import McpServerSettingsError, resolve_mcp_servers
 
 AGENTS_DIR = Path(__file__).resolve().parents[4]
@@ -332,6 +332,22 @@ def test_payload_encryption_from_the_variable_alone_names_its_source(case: dict[
     )
     settings = _resolve_payload_settings(case["config"], case["environment"])
     assert describe_payload_key_file_source(effective, settings) == case["notice"]
+
+
+@pytest.mark.parametrize(
+    "case", FIXTURE["payload_encryption"]["header_variable_cases"], ids=case_id
+)
+def test_mcp_server_headers_never_read_the_key_file_variable(case: dict[str, Any]) -> None:
+    context = FIXTURE["payload_encryption"]["context"]
+    effective = resolve_config(
+        case["config"], context["harness_section"], context["harness_default_model"]
+    )
+    # The command expands header references from os.environ after this removal.
+    environ = dict(case["environment"])
+    remove_dex_secret_variables(environ)
+    with pytest.raises(McpServerSettingsError) as raised:
+        resolve_mcp_servers(effective, environ)
+    assert {"setting": raised.value.setting, "message": raised.value.message} == case["error"]
 
 
 @pytest.mark.parametrize("case", FIXTURE["mcp_servers"]["cases"], ids=case_id)

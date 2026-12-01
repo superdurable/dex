@@ -8,8 +8,18 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { getSystemErrorMap } from "node:util";
 
-import { ApiKeyCredential, FileCredential, type Credential, type FlowServiceTlsOptions } from "@superdurable/dex";
+import {
+  AesGcmPayloadCodec,
+  ApiKeyCredential,
+  FileCredential,
+  FilePayloadEncryptionKeyProvider,
+  PayloadEncryptionError,
+  type Credential,
+  type FlowServiceTlsOptions,
+  type PayloadCodec,
+} from "@superdurable/dex";
 
 import { isSecureTokenUrl, isValidUrl, readSchema, type DexAuthConfig, type EffectiveConfig } from "./cli-config.js";
 import type { DexConnectionVariables } from "./cli-environment.js";
@@ -51,9 +61,22 @@ export type DexAuthSettings =
   | { readonly mode: "bearer"; readonly source: "file"; readonly file: string };
 
 /**
+ * The payload key file of a command, with `DEX_CODEC_KEY_FILE` applied. Only the path travels to other processes,
+ * never a key.
+ *
+ * @since 0.6.19
+ */
+export interface DexPayloadEncryptionSettings {
+  /** The absolute path of the payload key file. */
+  readonly key_file: string;
+}
+
+/**
  * The Dex connection settings of a command: TLS and how to authenticate, with every variable applied and no
  * secret. Field names are snake case, so the value is the same JSON in every CLI core, as
  * `agents/conformance/cli_config.json` fixes it.
+ *
+ * Changed in 0.6.19: adds `payload_encryption`.
  *
  * @since 0.6.2
  */
@@ -62,6 +85,12 @@ export interface DexConnectionSettings {
   readonly tls: DexTlsSettings;
   /** How to authenticate. */
   readonly auth: DexAuthSettings;
+  /**
+   * The payload key file that every Client and Worker encrypts payloads with. Absent without payload encryption.
+   *
+   * @since 0.6.19
+   */
+  readonly payload_encryption?: DexPayloadEncryptionSettings;
 }
 
 /**
@@ -112,9 +141,11 @@ export interface DexConnectionPaths {
  *
  * Only `dex.auth.mode` turns authentication on: with mode `none`, every auth variable is ignored. A variable
  * overrides the matching field of the selected mode: `DEX_TOKEN_URL`, `DEX_SERVER_ID`, and `DEX_CREDENTIAL_FILE`.
- * `DEX_TLS_CA_FILE` and `DEX_TLS_SERVER_NAME` override `dex.tls`, and apply only to an `https` `dex.server`. A path
- * from the file expands a leading `~` and is relative to the file's directory; a path from a variable expands `~`
- * and is relative to the working directory. Paths are resolved lexically; no file is read.
+ * `DEX_TLS_CA_FILE` and `DEX_TLS_SERVER_NAME` override `dex.tls`, and apply only to an `https` `dex.server`.
+ * `DEX_CODEC_KEY_FILE` overrides `dex.payload_encryption.key_file` for any `dex.server`, and turns payload encryption
+ * on without that section. A path from the file expands a leading `~` and is relative to the file's directory; a
+ * path from a variable expands `~` and is relative to the working directory. Paths are resolved lexically; no file
+ * is read.
  *
  * For `api_key` it checks the token URL (a `DEX_TOKEN_URL` as soon as it is set), the server ID, then that
  * `DEX_API_KEY` is set. For `bearer` it checks that `DEX_CREDENTIAL`, or a token file path, is set.
@@ -133,6 +164,9 @@ export interface DexConnectionPaths {
  * @param paths - What relative paths resolve against.
  * @returns The settings, without a secret.
  * @throws {DexConnectionSettingsError} The first missing or invalid setting.
+ *
+ * Changed in 0.6.19: resolves the payload key file.
+ *
  * @since 0.6.2
  */
 export function resolveDexConnectionSettings(
@@ -154,7 +188,10 @@ export function resolveDexConnectionSettings(
         server_name: variables.DEX_TLS_SERVER_NAME ?? fileTls.server_name,
       }
     : { enabled: false, ca_file: null, server_name: null };
-  return { tls, auth: resolveAuth(effective.dex.auth ?? { mode: "none" }, variables, fromVariable, fromFile) };
+  const auth = resolveAuth(effective.dex.auth ?? { mode: "none" }, variables, fromVariable, fromFile);
+  const keyFile =
+    fromVariable(variables.DEX_CODEC_KEY_FILE) ?? fromFile(effective.dex.payload_encryption?.key_file ?? null);
+  return { tls, auth, ...(keyFile === null ? {} : { payload_encryption: { key_file: keyFile } }) };
 }
 
 function resolveAuth(
@@ -246,24 +283,166 @@ export interface DexConnectionOptions {
   readonly serverAddress: string;
   readonly flowServiceTls?: FlowServiceTlsOptions;
   readonly credential?: Credential;
+  readonly payloadCodec?: PayloadCodec;
 }
 
 /**
- * Returns the Client and Worker options of the settings: the TLS options and one credential, which the caller
- * shares between its Client and Worker. It reads the CA file and the token file once to check them.
+ * Returns the Client and Worker options of the settings: the TLS options, one credential, and the payload codec, which
+ * the caller shares between its Client and Worker. It reads the CA file and the token file once to check them.
  *
+ * @param payloadCodec - The codec from {@link openPayloadCodec}, or `undefined` without payload encryption.
  * @throws {DexConnectionSettingsError} When the CA file or the token file cannot be read, or the token file is empty.
  */
 export function createDexConnectionOptions(
   serverAddress: string,
   settings: DexConnectionSettings,
   variables: DexConnectionVariables,
+  payloadCodec: PayloadCodec | undefined,
 ): DexConnectionOptions {
   return {
     serverAddress,
     ...(settings.tls.enabled ? { flowServiceTls: flowServiceTlsOptions(settings.tls) } : {}),
     ...credentialOption(settings.auth, variables),
+    ...(payloadCodec === undefined ? {} : { payloadCodec }),
   };
+}
+
+/** The setting that a payload key file error names. */
+export const payloadKeyFileSetting = "dex.payload_encryption.key_file";
+
+/** The line a chat prints instead of starting the terminal UI while payload encryption is on. */
+export const encryptedPlainChatLine =
+  "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on.";
+
+/** The warning a chat prints once when `sessions.summary: on` keeps a plaintext title with payload encryption. */
+export const plaintextSessionTitleWarning =
+  "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +
+  "plaintext although payload encryption is on.";
+
+/**
+ * Returns whether `sessions.summary: on` keeps a plaintext title although payloads are encrypted.
+ * @param config - The effective configuration.
+ * @param settings - The command's connection settings.
+ */
+export function isPlaintextSessionTitleWarned(config: EffectiveConfig, settings: DexConnectionSettings): boolean {
+  return settings.payload_encryption !== undefined && config.sessions?.summary === "on";
+}
+
+/**
+ * Returns whether a fork leaves out the source's indexed session summary, whose title is plaintext.
+ * @param config - The effective configuration.
+ * @param settings - The command's connection settings.
+ */
+export function isSessionSummaryRemovedFromForks(config: EffectiveConfig, settings: DexConnectionSettings): boolean {
+  return settings.payload_encryption !== undefined && config.sessions?.summary !== "on";
+}
+
+/**
+ * Returns the line for payload encryption that only `DEX_CODEC_KEY_FILE` turned on, so a variable exported for
+ * `dexcli` does not encrypt a remote session by surprise.
+ * @param config - The effective configuration.
+ * @param settings - The command's connection settings.
+ * @returns The line, or `undefined` without encryption or with `dex.payload_encryption` in the file.
+ */
+export function describePayloadKeyFileSource(config: EffectiveConfig, settings: DexConnectionSettings): string | undefined {
+  const path = settings.payload_encryption?.key_file;
+  if (path === undefined || config.dex.payload_encryption !== undefined) {
+    return undefined;
+  }
+  const target = config.dex.server === "auto" ? "the dexcli dev on this machine" : config.dex.server;
+  return (
+    "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to " +
+    `${target} with ${path}.`
+  );
+}
+
+/**
+ * Reads and checks the payload key file, and returns the codec of every Client and Worker of the command.
+ *
+ * A command calls it before it starts or reuses a Dex server, so a bad key file fails first.
+ *
+ * @param settings - The command's connection settings.
+ * @returns The AES-GCM codec of the key file, or `undefined` without payload encryption.
+ * @throws {DexConnectionSettingsError} When the key file cannot be read or is not a valid payload key file. The
+ * message never holds key bytes.
+ */
+export async function openPayloadCodec(settings: DexConnectionSettings): Promise<PayloadCodec | undefined> {
+  const path = settings.payload_encryption?.key_file;
+  if (path === undefined) {
+    return undefined;
+  }
+  let keyProvider: FilePayloadEncryptionKeyProvider;
+  try {
+    keyProvider = await FilePayloadEncryptionKeyProvider.fromFile(path);
+  } catch (error: unknown) {
+    // A file system error carries a code such as ENOENT; a format error does not.
+    if (typeof (error as { readonly code?: unknown }).code === "string") {
+      throw new DexConnectionSettingsError(
+        payloadKeyFileSetting,
+        `cannot read the payload key file ${path} that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names: ` +
+          describeSystemError(error),
+      );
+    }
+    throw new DexConnectionSettingsError(
+      payloadKeyFileSetting,
+      `the payload key file ${path} that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names is not a ` +
+        `valid key file: ${describe(error)}`,
+    );
+  }
+  return new AesGcmPayloadCodec(keyProvider);
+}
+
+/**
+ * Returns the one-line error for a session value that the command's payload settings cannot decrypt or encrypt.
+ *
+ * With a key file, it names the SDK's category, the envelope's key ID, and the settings to check. Without one, it
+ * recognizes only an encrypted value read without a codec, category `codec_not_configured`, and says to restore the
+ * key file setting.
+ *
+ * @param failure - The failure, whose cause chain is searched for the SDK's `PayloadEncryptionError`.
+ * @param settings - The command's connection settings.
+ * @returns The line, or `undefined` when no payload encryption error caused the failure.
+ */
+export function describePayloadEncryptionFailure(
+  failure: unknown,
+  settings: DexConnectionSettings,
+): string | undefined {
+  const error = payloadEncryptionErrorOf(failure);
+  if (error === undefined) {
+    return undefined;
+  }
+  const path = settings.payload_encryption?.key_file;
+  if (path === undefined) {
+    return error.category === "codec_not_configured"
+      ? "the session holds encrypted values, but payload encryption is off. Set dex.payload_encryption.key_file " +
+          "or DEX_CODEC_KEY_FILE to the key file that encrypted the session."
+      : undefined;
+  }
+  const keyId = error.keyId === undefined || error.keyId === "" ? "" : `, key ID ${error.keyId}`;
+  return (
+    `the payload key file ${path} cannot decrypt or encrypt a session value (${error.category}${keyId}). ` +
+    "Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it."
+  );
+}
+
+/**
+ * Returns whether the SDK's `PayloadEncryptionError` caused a failure.
+ * @param failure - The failure, whose cause chain is searched.
+ */
+export function isPayloadEncryptionFailure(failure: unknown): boolean {
+  return payloadEncryptionErrorOf(failure) !== undefined;
+}
+
+/** Returns the SDK's `PayloadEncryptionError` in the cause chain. */
+function payloadEncryptionErrorOf(failure: unknown): PayloadEncryptionError | undefined {
+  return causeChain(failure).find((link): link is PayloadEncryptionError => link instanceof PayloadEncryptionError);
+}
+
+/** Returns a system error's description, such as `no such file or directory`, without the path. */
+function describeSystemError(error: unknown): string {
+  const errno = (error as { readonly errno?: unknown }).errno;
+  const known = typeof errno === "number" ? getSystemErrorMap().get(errno)?.[1] : undefined;
+  return known ?? describe(error);
 }
 
 function flowServiceTlsOptions(tls: DexTlsSettings): FlowServiceTlsOptions {

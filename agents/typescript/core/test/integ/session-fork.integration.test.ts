@@ -42,7 +42,12 @@ interface PointCase {
     | { error: string; values: Record<string, string | number> };
 }
 
-const suite = readConformanceJson<{ errors: Record<string, string>; points: PointCase[] }>("session_fork.json");
+const suite = readConformanceJson<{
+  errors: Record<string, string>;
+  points: PointCase[];
+  reset_attributes: string[];
+  removed_summary_attributes: string[];
+}>("session_fork.json");
 const sourceSessionId = "source-1";
 
 function format(template: string, values: Record<string, string | number>): string {
@@ -125,6 +130,35 @@ describe("session fork refusals without an engine", () => {
         error.message === format(suite.errors.point_refused ?? "", { session_id: sourceSessionId, after_message: 4, detail }),
     );
   });
+
+  for (const isSessionSummaryRemoved of [false, true]) {
+    test(`a fork deletes the session summary only when asked (${String(isSessionSummaryRemoved)})`, async () => {
+      const scripted = scriptedClient(null, []);
+      const written: { name: string; value: unknown }[] = [];
+      const recording = {
+        ...(scripted.client as unknown as Record<string, unknown>),
+        cloneForkFlow: (
+          _flow: unknown,
+          _source: string,
+          _sessionId: string,
+          options: { attributes: { attribute: { name: string }; value: unknown }[] },
+        ) => {
+          written.push(...options.attributes.map((initial) => ({ name: initial.attribute.name, value: initial.value })));
+          return Promise.resolve({ runId: "run-1", sourceRunId: "run-0", sourceEventId: 9 });
+        },
+      } as unknown as Client;
+      await forkAgentSession(recording, createAgentSessionForkingFlow("T"), sourceSessionId, "fork-1", {
+        isSessionSummaryRemoved,
+      });
+      const expected = isSessionSummaryRemoved
+        ? [...suite.reset_attributes, ...suite.removed_summary_attributes]
+        : suite.reset_attributes;
+      assert.deepEqual(
+        written,
+        expected.map((name) => ({ name, value: null })),
+      );
+    });
+  }
 
   test("events trimmed past the message refuse the fork before any copy", async () => {
     const scripted = scriptedClient(null, [turnStarted(5, "AwaitUserMessage-3")]);
