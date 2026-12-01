@@ -148,34 +148,84 @@ export async function readSessionRPCAnswer(
   if (!codec || envelope.encoding !== PAYLOAD_ENVELOPE_ENCODING) return 'unreadable';
   try {
     const [value] = await decodePayloadEnvelopes(codec, payloadFlow, [envelope.payload], fetcher);
-    if (!isValueJSON(value)) return 'unreadable';
-    return value.boolValue === false ? 'declined' : 'acted';
+    const answer = valueAnswerKind(value);
+    if (answer === null) return 'unreadable';
+    return answer.kind === 'boolValue' && answer.value === false ? 'declined' : 'acted';
   } catch {
     return 'unreadable';
   }
 }
 
-/** Whether decoded JSON is one protojson Value: exactly one kind, holding the JSON type that kind takes. */
-function isValueJSON(value: Record<string, unknown>): boolean {
-  const kinds = Object.keys(value);
-  if (kinds.length !== 1) return false;
-  const kindValue = value[kinds[0]];
-  switch (kinds[0]) {
-    case 'boolValue':
-      return typeof kindValue === 'boolean';
-    case 'stringValue':
-      return typeof kindValue === 'string';
-    case 'intValue':
-      return typeof kindValue === 'number' ? Number.isInteger(kindValue) : typeof kindValue === 'string' && /^-?\d+$/.test(kindValue);
-    case 'doubleValue':
-      return typeof kindValue === 'number' || ['NaN', 'Infinity', '-Infinity'].includes(String(kindValue));
-    case 'nullValue':
-      return kindValue === null || kindValue === 'NULL_VALUE' || kindValue === 0;
-    case 'objValue':
-      return typeof kindValue === 'object' && kindValue !== null && !Array.isArray(kindValue);
-    default:
+const VALUE_KIND_BY_JSON_NAME: Readonly<Record<string, string>> = {
+  stringValue: 'stringValue', string_value: 'stringValue',
+  objValue: 'objValue', obj_value: 'objValue',
+  intValue: 'intValue', int_value: 'intValue',
+  doubleValue: 'doubleValue', double_value: 'doubleValue',
+  boolValue: 'boolValue', bool_value: 'boolValue',
+  nullValue: 'nullValue', null_value: 'nullValue',
+};
+const INT64_MINIMUM = -(2n ** 63n);
+const INT64_MAXIMUM = 2n ** 63n - 1n;
+
+/**
+ * Returns the one kind of a decoded protojson Value and its JSON, or null where protojson.Unmarshal refuses it.
+ * A blob ID kind is null too: its value is not loaded, so the answer cannot be read.
+ */
+function valueAnswerKind(value: Record<string, unknown>): { kind: string; value: unknown } | null {
+  const names = Object.keys(value);
+  if (names.length !== 1) return null;
+  const kind = VALUE_KIND_BY_JSON_NAME[names[0]];
+  const kindValue = value[names[0]];
+  if (kind === undefined) return null;
+  const isValid = (() => {
+    switch (kind) {
+      case 'stringValue':
+        return typeof kindValue === 'string';
+      case 'boolValue':
+        return typeof kindValue === 'boolean';
+      case 'intValue':
+        return isInt64JSON(kindValue);
+      case 'doubleValue':
+        return typeof kindValue === 'number' || kindValue === 'NaN' || kindValue === 'Infinity' || kindValue === '-Infinity';
+      case 'nullValue':
+        return kindValue === null || kindValue === 'NULL_VALUE' || kindValue === 0;
+      default:
+        return isEncodedObjectJSON(kindValue);
+    }
+  })();
+  return isValid ? { kind, value: kindValue } : null;
+}
+
+/** An int64 as protojson writes it: a decimal string or an integer number, within the signed 64-bit range. */
+function isInt64JSON(value: unknown): boolean {
+  let text: string;
+  if (typeof value === 'string') text = value;
+  else if (typeof value === 'number' && Number.isInteger(value)) text = BigInt(value).toString();
+  else return false;
+  if (!/^-?\d+$/.test(text)) return false;
+  const integer = BigInt(text);
+  return integer >= INT64_MINIMUM && integer <= INT64_MAXIMUM;
+}
+
+/** Base64 as protojson reads bytes: one alphabet, standard or URL-safe, padded to whole groups or unpadded. */
+function isProtoJSONBase64(text: string): boolean {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) && !/^[A-Za-z0-9_-]*={0,2}$/.test(text)) return false;
+  return text.includes('=') ? text.length % 4 === 0 : text.length % 4 !== 1;
+}
+
+/** An EncodedObject: only a string encoding and a base64 payload, each optional. */
+function isEncodedObjectJSON(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  for (const [name, field] of Object.entries(value)) {
+    if (name === 'encoding') {
+      if (typeof field !== 'string') return false;
+    } else if (name === 'payload') {
+      if (typeof field !== 'string' || !isProtoJSONBase64(field)) return false;
+    } else {
       return false;
+    }
   }
+  return true;
 }
 
 /** classifyActionFailure, with an encrypted error message decrypted through the codec endpoint. */

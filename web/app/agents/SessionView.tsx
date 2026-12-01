@@ -92,25 +92,33 @@ export function SessionView({
   const [steerText, setSteerText] = useState('');
   const { store: payloadStore, codec } = usePayloadCodec();
   /**
-   * The codec store of the decrypted text "Tell the agent" put into the draft; null when it holds none.
+   * The decrypted text "Tell the agent" put into the draft: its codec store and fill number; null when none.
    * Only a successful send clears it, since edits cannot prove the text is gone.
    */
-  const steerDecryptedFillStore = useRef<PayloadDecodeStore | null>(null);
+  const steerDecryptedFill = useRef<{ store: PayloadDecodeStore; fillNumber: number } | null>(null);
+  const latestFillNumber = useRef(0);
+  /** Changing it mounts a new text box, so the browser's undo history cannot bring the text back. */
+  const [steerBoxKey, setSteerBoxKey] = useState(0);
   const [isSteerDraftDropped, setIsSteerDraftDropped] = useState(false);
   useEffect(() => {
-    const fillStore = steerDecryptedFillStore.current;
-    if (!fillStore || fillStore === payloadStore) return;
-    // Another codec store may not show that plaintext, so the whole draft goes.
-    steerDecryptedFillStore.current = null;
+    const fill = steerDecryptedFill.current;
+    if (!fill || fill.store === payloadStore) return;
+    // Another codec store may not show that plaintext, so the whole draft and its undo history go.
+    steerDecryptedFill.current = null;
     setSteerText('');
+    setSteerBoxKey((key) => key + 1);
     setIsSteerDraftDropped(true);
   }, [payloadStore]);
   const changeSteerText = (text: string) => {
     setIsSteerDraftDropped(false);
     setSteerText(text);
   };
-  const forgetSentSteerDraft = () => {
-    steerDecryptedFillStore.current = null;
+  const steerDraftSendToken = () => steerDecryptedFill.current?.fillNumber ?? null;
+  const forgetSentSteerDraft = (fillNumber: number | null) => {
+    if (fillNumber === null) return;
+    setSteerBoxKey((key) => key + 1);
+    // A fill made while the send ran is not the one sent.
+    if (steerDecryptedFill.current?.fillNumber === fillNumber) steerDecryptedFill.current = null;
   };
   /** Kept outside the card: the reload that follows removes the card's own controls. */
   const [handledElsewhere, setHandledElsewhere] = useState<ReadonlySet<string>>(new Set());
@@ -157,7 +165,8 @@ export function SessionView({
     codec,
   };
   const tellAgent = (call: ToolCallView) => {
-    steerDecryptedFillStore.current = payloadStore;
+    latestFillNumber.current += 1;
+    steerDecryptedFill.current = { store: payloadStore, fillNumber: latestFillNumber.current };
     setIsSteerDraftDropped(false);
     setSteerText(SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId));
     steerRef.current?.focus();
@@ -300,6 +309,8 @@ export function SessionView({
         schema={schema}
         session={session}
         setText={changeSteerText}
+        textBoxKey={steerBoxKey}
+        onDraftSendStart={steerDraftSendToken}
         onDraftSent={forgetSentSteerDraft}
         text={steerText}
         textRef={steerRef}

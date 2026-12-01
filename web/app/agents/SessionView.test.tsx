@@ -419,13 +419,37 @@ describe('SessionView codec switches', () => {
     }
   }
 
+  it('keeps the text box after a send of a draft that never held decrypted text', async () => {
+    fetchBodies();
+    loaded = sessionOf({ items: [] });
+    render(renderOperable());
+    const box = steerBox();
+    fireEvent.change(box, { target: { value: 'Plain question.' } });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.send }));
+    await waitFor(() => expect(steerBox().value).toBe(''));
+    expect(steerBox()).toBe(box);
+  });
+
+  it('mounts a new text box when a codec switch clears a filled draft', () => {
+    loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
+    const { rerender } = render(renderOperable());
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.tellAgent }));
+    const filledBox = steerBox();
+    codecState.store = { codec: null };
+    rerender(renderOperable());
+    expect(steerBox()).not.toBe(filledBox);
+  });
+
   it('keeps a new draft after a send took the decrypted text', async () => {
     fetchBodies();
     loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
     const { rerender } = render(renderOperable());
     fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.tellAgent }));
+    const filledBox = steerBox();
     fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.send }));
     await waitFor(() => expect(steerBox().value).toBe(''));
+    // A new text box has no undo history that could bring the decrypted text back.
+    expect(steerBox()).not.toBe(filledBox);
     fireEvent.change(steerBox(), { target: { value: 'A new question.' } });
 
     codecState.store = { codec: null };

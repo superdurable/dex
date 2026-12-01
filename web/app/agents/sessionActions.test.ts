@@ -105,6 +105,26 @@ describe('invokeSessionAction with a codec endpoint', () => {
     await expect(invokeSessionAction(request, text)).resolves.toEqual({ kind: 'done' });
   });
 
+  it('reads a decoded output as protojson.Unmarshal would read a Value', async () => {
+    const answerOf = (decoded: Record<string, unknown>) => readSessionRPCAnswer(
+      encryptedOutput, codec, { flowId: 'ses-1', flowType: 'SupportAgent' }, codecAndRouteFetcher({}, decoded),
+    );
+    // Values protojson.Unmarshal refuses.
+    await expect(answerOf({ objValue: { encoding: 7, payload: 'e30=' } })).resolves.toBe('unreadable');
+    await expect(answerOf({ objValue: { encoding: 'json', payload: 'not base64!' } })).resolves.toBe('unreadable');
+    await expect(answerOf({ objValue: { encoding: 'json', payload: 'e30=', extra: 1 } })).resolves.toBe('unreadable');
+    await expect(answerOf({ intValue: '9223372036854775808' })).resolves.toBe('unreadable');
+    await expect(answerOf({ intValue: 1.5 })).resolves.toBe('unreadable');
+    await expect(answerOf({ doubleValue: ['NaN'] })).resolves.toBe('unreadable');
+    await expect(answerOf({ doubleValue: 'nan' })).resolves.toBe('unreadable');
+    // Values it accepts.
+    await expect(answerOf({ doubleValue: 'NaN' })).resolves.toBe('acted');
+    await expect(answerOf({ stringValue: 'queued' })).resolves.toBe('acted');
+    await expect(answerOf({ intValue: '-9223372036854775808' })).resolves.toBe('acted');
+    await expect(answerOf({ objValue: { encoding: 'json', payload: 'e30' } })).resolves.toBe('acted');
+    await expect(answerOf({ bool_value: false })).resolves.toBe('declined');
+  });
+
   it('fails without a request to Dex Web when the codec endpoint cannot be reached', async () => {
     const fetcher = vi.fn(async () => { throw new TypeError('network'); });
     await expect(invokeSessionAction(request, fetcher)).resolves.toEqual({
