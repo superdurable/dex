@@ -11,7 +11,7 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -35,6 +35,10 @@ const titleWarning =
   "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +
   "plaintext although payload encryption is on.";
 const plainChatLine = "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on.";
+const recordingDexcliScript = `#!/bin/sh
+if [ "$1" = agents-tui ]; then printf '%s\\n' "$*" >> "$DEX_TEST_TUI_RECORD"; fi
+exec "$DEX_TEST_REAL_DEXCLI" "$@"
+`;
 const missingKeyFileLine =
   "the session holds encrypted values, but payload encryption is off. Set dex.payload_encryption.key_file or " +
   "DEX_CODEC_KEY_FILE to the key file that encrypted the session.";
@@ -228,14 +232,23 @@ describe("payload encryption", () => {
     await exit(warned);
     assert.equal(warned.stderr.all.split(titleWarning).length - 1, 1, warned.stderr.all);
 
-    // A fork that the same command then opens warns once, before the fork.
+    // A fork that the same command then opens warns once, before the fork, and opens the new session with the keys
+    // it read at startup, even after the key file is gone.
     const forking = PseudoTerminalCli.start(home, ["fork", plainId]);
     terminals.push(forking);
     await forking.terminal.waitFor(/Open session \S+ now\?/);
-    forking.type("y\r");
-    await forking.terminal.waitFor(/Session \S+\. Type a message/);
-    forking.type("/exit\r");
-    assert.equal(await forking.waitForExit(), 0);
+    const movedKeyFile = join(scratch, "moved-keys.json");
+    renameSync(keyFile, movedKeyFile);
+    try {
+      forking.type("y\r");
+      await forking.terminal.waitFor(/Session \S+\. Type a message/);
+      forking.type("after the move\r");
+      await forking.terminal.waitFor("echo: after the move");
+      forking.type("/exit\r");
+      assert.equal(await forking.waitForExit(), 0);
+    } finally {
+      renameSync(movedKeyFile, keyFile);
+    }
     const forkingOutput = forking.terminal.all;
     assert.equal(forkingOutput.split(titleWarning).length - 1, 1, forkingOutput);
     assert.ok(forkingOutput.indexOf(titleWarning) < forkingOutput.indexOf("Forked session"), forkingOutput);
@@ -278,11 +291,21 @@ describe("payload encryption", () => {
     const opened = start(home, ["--resume", plainId], { DEX_CODEC_KEY_FILE: keyFile });
     await opened.waitForSession();
     await exit(opened);
-    const terminalRefused = PseudoTerminalCli.start(home, ["--resume", plainId]);
+    // A dexcli wrapper records whether the terminal UI started.
+    const wrapper = join(scratch, "dexcli");
+    writeFileSync(wrapper, recordingDexcliScript, { mode: 0o755 });
+    const tuiRecord = join(scratch, "tui-invocations");
+    const terminalRefused = PseudoTerminalCli.start(home, ["--resume", plainId], {
+      DEXCLI: wrapper,
+      DEX_TEST_REAL_DEXCLI: dexcli(),
+      DEX_TEST_TUI_RECORD: tuiRecord,
+    });
     terminals.push(terminalRefused);
-    await terminalRefused.terminal.waitFor(`dex-agents-scripted: ${missingKeyFileLine}`);
-    assert.equal(await terminalRefused.waitForExit(), 1);
-    assert.ok(!/\n\s+at /.test(terminalRefused.terminal.all), terminalRefused.terminal.all);
+    assert.equal(await terminalRefused.waitForExit(120_000), 1);
+    const terminalOutput = terminalRefused.terminal.all;
+    assert.equal(terminalOutput.split(`dex-agents-scripted: ${missingKeyFileLine}`).length - 1, 1, terminalOutput);
+    assert.ok(!/\n\s+at /.test(terminalOutput), terminalOutput);
+    assert.ok(!existsSync(tuiRecord), "the terminal UI never started");
     const plainRefused = await run(home, ["--resume", plainId]);
     assert.equal(plainRefused.code, 1, plainRefused.stderr);
     assert.ok(plainRefused.stderr.includes(`dex-agents-scripted: ${missingKeyFileLine}`), plainRefused.stderr);
