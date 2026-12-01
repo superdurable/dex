@@ -585,8 +585,8 @@ def describe_payload_encryption_failure(
                 and error.detail == MISSING_PAYLOAD_CODEC_MESSAGE
             ):
                 return (
-                    "a session value is encrypted, but no payload key file is set. Restore "
-                    "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE with the key file "
+                    "the session holds encrypted values, but payload encryption is off. Set "
+                    "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file "
                     "that encrypted the session."
                 )
         return None

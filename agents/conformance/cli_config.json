@@ -7926,7 +7926,7 @@
       "dexcli_dev_without_codec": "the running dexcli dev at {web_url} has no codec server, so Dex Web cannot decrypt the encrypted sessions. Stop that dexcli dev and run this command again, or restart it with: dexcli dev -codec-key-file {shell_path}",
       "dexcli_dev_codec_unverified": "cannot check whether the running dexcli dev at {web_url} has a codec server ({reason}). Try again, or stop that dexcli dev and run this command again, or restart it with: dexcli dev -codec-key-file {shell_path}",
       "undecryptable_value": "the payload key file {path} cannot decrypt or encrypt a session value ({category}, key ID {key_id}). Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it.",
-      "missing_key_file": "a session value is encrypted, but no payload key file is set. Restore dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE with the key file that encrypted the session.",
+      "missing_key_file": "the session holds encrypted values, but payload encryption is off. Set dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted the session.",
       "variable_only_notice": "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to {target} with {path}.",
       "summary_warning": "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in plaintext although payload encryption is on.",
       "terminal_ui_off": "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on."

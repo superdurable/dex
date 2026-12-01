@@ -263,8 +263,8 @@ async def test_encryption_from_the_variable_alone_and_a_session_read_without_its
     del home.extra_environment["DEX_CODEC_KEY_FILE"]
 
     missing = (
-        "a session value is encrypted, but no payload key file is set. Restore "
-        "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE with the key file that encrypted "
+        "the session holds encrypted values, but payload encryption is off. Set "
+        "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted "
         "the session."
     )
     for arguments in (("--resume", session_id), ("sessions",), ("fork", session_id)):
