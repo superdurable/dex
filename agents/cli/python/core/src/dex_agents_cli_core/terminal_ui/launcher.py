@@ -264,6 +264,9 @@ async def describe_terminal_ui(
         )
     # Each session runs on its own task queue, so an in-place switch would show an unserved session.
     capabilities = describe["contracts"].get(str(choice.contract), {}).get("capabilities", [])
+    # Checked first: 1.48.2, which decrypts, also hands session switches back.
+    if not is_terminal_ui_able_to_decrypt(is_payload_encrypted, capabilities):
+        return DescribeResult(None, encrypted_plain_chat_line(str(describe.get("dexcli_version"))))
     if _LAUNCHER_SESSION_SWITCH not in capabilities:
         return DescribeResult(
             None,
@@ -271,8 +274,6 @@ async def describe_terminal_ui(
             "back to this command. The terminal UI needs dexcli "
             f"{_LAUNCHER_SESSION_SWITCH_MINIMUM_DEXCLI_VERSION} or later; point DEXCLI at one.",
         )
-    if not is_terminal_ui_able_to_decrypt(is_payload_encrypted, capabilities):
-        return DescribeResult(None, encrypted_plain_chat_line(str(describe.get("dexcli_version"))))
     return DescribeResult(choice.contract, None)
 
 

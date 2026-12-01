@@ -400,12 +400,7 @@ func newDexClient(launch launchcontract.LaunchDocument) (*dex.Client, *remoteses
 // dex.payload_codec names, or a dex_setup_failed rejection that holds no
 // key bytes.
 func openPayloadEncryption(keyFile string) (dex.PayloadEncryptionOptions, *launchcontract.LaunchRejection) {
-	// The SDK warns about a shared key file through slog.Default, which would
-	// write on the terminal before ready.
-	previousLogger := slog.Default()
-	slog.SetDefault(slog.New(slog.DiscardHandler))
-	keys, err := dex.NewFilePayloadEncryptionKeyProvider(keyFile)
-	slog.SetDefault(previousLogger)
+	keys, err := readPayloadKeyFileSilently(keyFile)
 	if err != nil {
 		var pathError *fs.PathError
 		if errors.As(err, &pathError) {
@@ -418,6 +413,15 @@ func openPayloadEncryption(keyFile string) (dex.PayloadEncryptionOptions, *launc
 		return dex.PayloadEncryptionOptions{}, launchcontract.DexSetupFailed("The payload key file of dex.payload_codec is not a valid key file.")
 	}
 	return dex.PayloadEncryptionOptions{Codec: codec}, nil
+}
+
+// readPayloadKeyFileSilently reads the key file once at startup, before ready.
+func readPayloadKeyFileSilently(keyFile string) (*dex.FilePayloadEncryptionKeyProvider, error) {
+	// The SDK's shared-file warning uses slog.Default, which would write on the terminal.
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	defer slog.SetDefault(previousLogger)
+	return dex.NewFilePayloadEncryptionKeyProvider(keyFile)
 }
 
 // launchCredential reads the one auth variable dex.auth names.

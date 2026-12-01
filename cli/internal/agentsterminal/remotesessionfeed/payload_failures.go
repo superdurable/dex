@@ -11,17 +11,22 @@ package remotesessionfeed
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/superdurable/dex/sdk-go/dex"
 )
 
-// describePayloadFailure returns the agents CLI's fixed sentence, without
-// its final period, for a value the launch document's key file cannot
-// decrypt, or for an encrypted value read without one. It returns false for
-// any other error.
+// describeFailure shows a payload failure as describePayloadFailure does,
+// and any other error as describeError does.
+func (feed *RemoteSessionFeed) describeFailure(err error) string {
+	if text, isPayloadFailure := feed.describePayloadFailure(err); isPayloadFailure {
+		return text
+	}
+	return describeError(err)
+}
+
+// describePayloadFailure returns the CLI's decryption guidance, without the
+// key file's path or a final period, or false for other errors.
 func (feed *RemoteSessionFeed) describePayloadFailure(err error) (string, bool) {
-	var sentence string
 	var decodeError *dex.PayloadDecodeError
 	switch {
 	case feed.launch.Dex.PayloadCodec != nil && errors.As(err, &decodeError):
@@ -29,23 +34,12 @@ func (feed *RemoteSessionFeed) describePayloadFailure(err error) (string, bool) 
 		if decodeError.KeyID != "" {
 			keyID = ", key ID " + decodeError.KeyID
 		}
-		sentence = fmt.Sprintf("the payload key file %s cannot decrypt or encrypt a session value (%s%s). "+
-			"Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it.",
-			feed.launch.Dex.PayloadCodec.KeyFile, decodeError.Category, keyID)
+		return fmt.Sprintf("the payload key file cannot decrypt or encrypt a session value (%s%s). "+
+			"Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it",
+			decodeError.Category, keyID), true
 	case feed.launch.Dex.PayloadCodec == nil && errors.Is(err, dex.ErrPayloadCodecNotConfigured):
-		sentence = "the session holds encrypted values, but payload encryption is off. " +
-			"Set dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted the session."
-	default:
-		return "", false
+		return "the session holds encrypted values, but payload encryption is off. " +
+			"Set dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted the session", true
 	}
-	return strings.TrimSuffix(sentence, "."), true
-}
-
-// describeFailure shows err as describePayloadFailure does, else as
-// describeError does.
-func (feed *RemoteSessionFeed) describeFailure(err error) string {
-	if text, isPayloadFailure := feed.describePayloadFailure(err); isPayloadFailure {
-		return text
-	}
-	return describeError(err)
+	return "", false
 }

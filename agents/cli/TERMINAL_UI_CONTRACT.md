@@ -52,11 +52,11 @@ of at most 1 MiB on stdout, followed by a newline, and exits 0. It prints
 nothing else on stdout and no update notice anywhere.
 
 ```json
-{"dexcli_version":"1.46.0",
+{"dexcli_version":"1.48.2",
  "contracts":{"1":{"modes":{"chat":{"uses_methods":["put_image","start_session","list_connectors","open_url","get_request_result"]},
                             "sessions":{"uses_methods":[]},
                             "connectors":{"uses_methods":["list_connectors","open_url"]}},
-                   "capabilities":["images","plan_mode","turn_control","reasoning_effort","payload_codec"]}}}
+                   "capabilities":["images","plan_mode","turn_control","reasoning_effort","launcher_session_switch","payload_codec"]}}}
 ```
 
 - `contracts` is keyed by the contract version as a decimal string without
@@ -698,18 +698,43 @@ UI needs the same key file to read and write them.
   `capabilities` in `--describe` list `payload_codec`. Every launch document
   it then writes, also after a [Session switch](#session-switch), carries
   `dex.payload_codec` with the key file's absolute path.
-- Otherwise the launcher prints one line that names the `dexcli` version
-  needed and chats in plain text. A `dexcli` that cannot decrypt never shows
-  an encrypted session.
+- Otherwise the launcher prints one line that names dexcli 1.48.2 and chats
+  in plain text. It checks `payload_codec` before `launcher_session_switch`,
+  so a `dexcli` that lacks both gets the same line. A `dexcli` that cannot
+  decrypt never shows an encrypted session.
+- The launcher probes `--describe` once per command. It does not probe again
+  before a relaunch after a [Session switch](#session-switch).
 - Without encryption, the launcher never sends `dex.payload_codec`, whatever
   `--describe` lists.
-- The path travels only in the launch document. The environment allow-list
-  does not change, and no key is ever on the channel.
-- `dexcli` builds its Dex client with the key file before `ready`. A key file
-  it cannot read or parse is `dex_setup_failed`.
-- A value the key file cannot decrypt, or an encrypted value read without
-  `dex.payload_codec`, is shown with the agents CLI's own sentence for it.
-  The chat never shows ciphertext.
+- On this channel the path travels only in the launch document. The
+  environment allow-list does not change, and no key is ever on the channel.
+- `dexcli` reads the key file once, before `ready`, and builds its Dex client
+  with it. A key file it cannot read or parse is `dex_setup_failed`, whose
+  message does not name the path.
+- Text the terminal UI shows never names the key file's path. It keeps the
+  failure category, the key ID, and the settings to check
+  (`dex.payload_encryption.key_file` or `DEX_CODEC_KEY_FILE`):
+  - A snapshot read, or an event read, that hits a value the key file cannot
+    decrypt shows one error notice, `Cannot read the session: the payload
+    key file cannot decrypt or encrypt a session value (<category>, key ID
+    <id>). …`. An encrypted value read without `dex.payload_codec` shows the
+    notice that payload encryption is off. The notice shows once per
+    session, also after an earlier `Session not loaded yet` notice.
+  - An event it cannot decrypt also turns live output off; the chat then
+    updates from snapshots.
+  - The chat stays open, and the terminal UI keeps retrying snapshots.
+    Other snapshot failures, such as a timeout or an unreachable server,
+    keep their own notices.
+  - The chat never shows ciphertext.
+
+The Worker host's settings, including the key file's path, travel on the
+launcher's private channel to its Worker host. That channel belongs to one
+CLI core version and is not part of this contract. The Worker host reads the
+key file again when it starts. Every line it sends back for the launcher to
+show leaves out the path. When the Worker host cannot open the session, the
+launcher prints that line and exits: exit 1 for a value the key file cannot
+decrypt, exit 2 for a key file it cannot read, such as one moved while the
+command ran. So keep the key file in place while the command runs.
 
 dexcli 1.48.2 is the first release that reads `dex.payload_codec`. Older
 releases do not list `payload_codec`, so a launcher never hands an encrypted

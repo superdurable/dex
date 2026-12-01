@@ -507,6 +507,16 @@
         }
       },
       {
+        "name": "encryption-on-dexcli-without-session-switch",
+        "description": "Encryption with a dexcli that lacks both launcher_session_switch and payload_codec: plain chat, and the line names the release that has both.",
+        "key_file": "/home/user/.dex/payload-keys.json",
+        "capabilities": ["images", "plan_mode", "turn_control"],
+        "expected": {
+          "is_terminal_ui": false,
+          "payload_codec": null
+        }
+      },
+      {
         "name": "encryption-on-older-dexcli",
         "description": "Encryption with a dexcli that does not read payload_codec: plain chat.",
         "key_file": "/home/user/.dex/payload-keys.json",

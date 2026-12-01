@@ -18,6 +18,7 @@ import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 
 import {
   describePayloadEncryptionFailure,
+  describePayloadKeyFileFailureWithoutPath,
   describePayloadKeyFileSource,
   isPlaintextSessionTitleWarned,
   openPayloadCodec,
@@ -368,6 +369,30 @@ describe("CLI configuration conformance", () => {
       describePayloadEncryptionFailure(failure, { tls: settings.tls, auth: settings.auth }),
       undefined,
     );
+  });
+
+  test("payload encryption: the Worker host's lines leave out the key file's path", () => {
+    const keyFile = "/home/user/.dex/payload-keys.json";
+    const settings = {
+      tls: { enabled: false, ca_file: null, server_name: null },
+      auth: { mode: "none" },
+      payload_encryption: { key_file: keyFile },
+    } as const;
+    const undecryptable = new Error("the session did not open", {
+      cause: new PayloadEncryptionError("decode", "authentication_failed", "bad", "k1"),
+    });
+    assert.equal(
+      describePayloadKeyFileFailureWithoutPath(undecryptable, settings),
+      payloadMessage("undecryptable_value_without_path", { category: "authentication_failed", key_id: "k1" }),
+    );
+    const unreadable = new Error("the Worker did not start", {
+      cause: new DexConnectionSettingsError("dex.payload_encryption.key_file", `cannot read ${keyFile}`),
+    });
+    assert.equal(
+      describePayloadKeyFileFailureWithoutPath(unreadable, settings),
+      payloadMessage("unusable_key_file_without_path", {}),
+    );
+    assert.equal(describePayloadKeyFileFailureWithoutPath(new Error("x"), settings), undefined);
   });
 
   test("payload encryption: an encrypted value without a key file uses the fixed sentence", () => {

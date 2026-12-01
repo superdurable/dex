@@ -63,6 +63,10 @@ export function requireChatCapabilities(
     return choice;
   }
   const capabilities = description.contracts[String(choice.contract)]?.capabilities ?? [];
+  // Checked first: 1.48.2, which decrypts, also hands session switches back.
+  if (!isTerminalUiAbleToDecrypt(isPayloadEncrypted, capabilities)) {
+    return { plainReason: "capability_missing", detail: encryptedPlainChatDetail(description.dexcli_version) };
+  }
   if (!capabilities.includes(launcherSessionSwitchCapability)) {
     return {
       plainReason: "capability_missing",
@@ -70,9 +74,6 @@ export function requireChatCapabilities(
         `dexcli ${description.dexcli_version} cannot hand session switches back to this command. ` +
         `The terminal UI needs dexcli ${launcherSessionSwitchMinimumDexcliVersion} or later; point DEXCLI at one`,
     };
-  }
-  if (!isTerminalUiAbleToDecrypt(isPayloadEncrypted, capabilities)) {
-    return { plainReason: "capability_missing", detail: encryptedPlainChatDetail(description.dexcli_version) };
   }
   return choice;
 }

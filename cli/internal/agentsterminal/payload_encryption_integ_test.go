@@ -28,9 +28,7 @@ import (
 	"github.com/superdurable/dex/sdk-go/dex"
 )
 
-// dexcli shows and drives an encrypted session of a real Python Worker with
-// the launch document's dex.payload_codec, and names a key file that cannot
-// decrypt it, or its absence, with the agents CLI's sentences.
+// dexcli chats in an encrypted session with dex.payload_codec and names undecryptable values.
 func TestChatWithAnEncryptedPythonWorker(t *testing.T) {
 	keyDirectory := t.TempDir()
 	keyFile := writeTestPayloadKeyFile(t, filepath.Join(keyDirectory, "payload-keys.json"))
@@ -62,6 +60,7 @@ func TestChatWithAnEncryptedPythonWorker(t *testing.T) {
 		chat.waitForScreen("Cannot read the session: the payload key file")
 		chat.waitForScreen("authentication_failed, key ID k1")
 		require.NotContains(t, chat.screen(), "secret apple")
+		require.NotContains(t, chat.screen(), "wrong-keys.json")
 		chat.exit()
 	})
 

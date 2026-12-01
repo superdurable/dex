@@ -27,7 +27,7 @@ import {
 } from "./worker-host-protocol.js";
 import { removeWorkerHostRunRecord, workerHostRunRecordPath } from "./worker-host-run-record.js";
 import { WorkerHostWatchdog } from "./worker-host-watchdog.js";
-import { describeFailureWithoutDexDetails, describePayloadEncryptionFailure } from "../dex-connection.js";
+import { describeFailureWithoutDexDetails, describePayloadKeyFileFailureWithoutPath } from "../dex-connection.js";
 
 /** Builds the command object the Worker host opens its session with. */
 export type WorkerHostCommandFactory = (log: (line: string) => void) => AgentCliCommand;
@@ -127,7 +127,9 @@ class WorkerHost {
         },
       );
     } catch (error: unknown) {
-      this.send({ type: "startup_failed", exitCode: this.command.exitCodeOf(error), message: describe(error) });
+      // Lines to the launcher never name the key file's path.
+      const message = describePayloadKeyFileFailureWithoutPath(error, start.connection) ?? describe(error);
+      this.send({ type: "startup_failed", exitCode: this.command.exitCodeOf(error), message });
       return this.stop();
     }
     this.send({
@@ -223,7 +225,7 @@ class WorkerHost {
       }
       // A value the key settings cannot read fails every later attempt the same way.
       const undecryptable =
-        this.start === undefined ? undefined : describePayloadEncryptionFailure(error, this.start.connection);
+        this.start === undefined ? undefined : describePayloadKeyFileFailureWithoutPath(error, this.start.connection);
       if (undecryptable !== undefined) {
         return refusal("session_unavailable", undecryptable);
       }

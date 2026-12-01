@@ -41,6 +41,9 @@ const encryptedMarker = "__dexEncryptedValue";
 const titleWarning =
   "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +
   "plaintext although payload encryption is on.";
+const unusableKeyFileLine =
+  "the payload key file that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names cannot be read or is not " +
+  "a valid key file.";
 const plainChatLine =
   "Plain chat: dexcli 1.48.1 cannot read encrypted sessions, and payload encryption is on. " +
   "The terminal UI needs dexcli 1.48.2 or later; point DEXCLI at one.";
@@ -320,6 +323,22 @@ describe("payload encryption", () => {
     assert.equal(forkingOutput.split(titleWarning).length - 1, 1, forkingOutput);
     assert.ok(forkingOutput.indexOf(titleWarning) < forkingOutput.indexOf("Forked session"), forkingOutput);
 
+    // With a dexcli that reads dex.payload_codec, the terminal UI's Worker host reads the key file again: a key file
+    // moved before the new session opens stops the command with a line that leaves out the path.
+    const forkingWithTerminalUi = PseudoTerminalCli.start(home, ["fork", plainId]);
+    terminals.push(forkingWithTerminalUi);
+    await forkingWithTerminalUi.terminal.waitFor(/Open session \S+ now\?/);
+    renameSync(keyFile, movedKeyFile);
+    try {
+      forkingWithTerminalUi.type("y\r");
+      const code = await forkingWithTerminalUi.waitForExit();
+      const output = forkingWithTerminalUi.terminal.all;
+      assert.equal(code, 2, output);
+      assert.ok(output.replace(/\s+/g, " ").includes(unusableKeyFileLine), output);
+      assert.ok(!output.replace(/\s+/g, " ").includes(`payload key file ${keyFile}`), output);
+    } finally {
+      renameSync(movedKeyFile, keyFile);
+    }
   });
 
   test("encryption from the variable alone, and a session read without its key file", async () => {
