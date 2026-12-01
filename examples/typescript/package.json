@@ -15,12 +15,14 @@
     "test:integ": "npm run build && node --test --experimental-test-isolation=none --test-force-exit --test-concurrency=1 'dist/test/integ/*.test.js'",
     "smoke": "npm run build && node --test --experimental-test-isolation=none --test-force-exit --test-concurrency=1 'dist/test/e2e/flow-smoke.test.js'",
     "build:ai-agent-ui": "esbuild src/products/ai-agent/ui/chat-app.tsx src/products/ai-agent/ui/index.html --bundle --format=esm --minify --loader:.html=copy --outdir=dist/src/products/ai-agent/ui --log-level=warning",
-    "agent-quick-start": "npm run build && node dist/src/products/agent-harnesses/quick-start/quick-start-main.js"
+    "agent-quick-start": "npm run build && node dist/src/products/agent-harnesses/quick-start/quick-start-main.js",
+    "sandbox-coding-agent": "npm run build && node dist/src/products/agent-harnesses/sandbox/sandbox-coding-agent-main.js"
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.106",
     "@ai-sdk/react": "4.0.163",
     "@anthropic-ai/claude-agent-sdk": "0.3.316",
+    "@daytona/sdk": "2.4.0",
     "@earendil-works/pi-agent-core": "1.5.1",
     "@earendil-works/pi-ai": "1.5.1",
     "@earendil-works/pi-schema": "1.5.1",

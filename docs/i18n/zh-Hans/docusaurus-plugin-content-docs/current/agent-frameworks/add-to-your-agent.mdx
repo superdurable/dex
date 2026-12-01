@@ -719,7 +719,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 
 ### 给每个 tool 设置策略 {#tool-policy}
 
-按重复一次会造成什么来给每个 tool 分类。**read** 或 `idempotent_write` 可以再次运行。`non_idempotent_write` 或未分类的 tool 最多运行一次，并且默认等待审批。一次调用的每次尝试都得到同一个幂等键；把它传给 tool 写入的服务。完整规则见 [Tool 策略](/agent-frameworks/tool-calls#tool-policies-and-approvals)。
+按重复一次会造成什么来给每个 tool 分类。**read** 或 `idempotent_write` 可以再次运行。`non_idempotent_write` 或未分类的 tool 最多运行一次，并且默认等待审批。一次调用的每次尝试都得到同一个幂等键；把它传给 tool 写入的服务。完整规则见 [Tool 策略](/agent-frameworks/tool-calls#tool-policies-and-approvals)。运行模型所写代码的 tool 应该放在 sandbox 里，见 [Sandbox](/agent-frameworks/sandboxes)。
 
 ## 完整文件 {#complete-files}
 

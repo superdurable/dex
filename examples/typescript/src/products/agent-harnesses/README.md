@@ -110,6 +110,52 @@ An invalid project configuration stops the process at startup, so a broken Slack
 silent. Examples are a `connections.json` that is not mode `0600`, `DEX_CONNECTOR_CONFIG_FILE` set
 together with `DEX_PROJECT_*` variables, or an incomplete set of `DEX_PROJECT_*` variables.
 
+## Sandbox coding agent
+
+[`sandbox/`](./sandbox) is a coding agent on the built-in agent loop whose tools work in a
+[Daytona](https://www.daytona.io) sandbox, through `@daytona/sdk` 2.4.0 (its `v2` API). Flow type
+`SandboxCodingAgent`.
+
+- **One sandbox per session.** Each tool call finds the newest sandbox named after the session's Flow
+  ID, or creates it with that name and an idempotency key derived from the Flow ID, so two racing
+  Workers end with one sandbox. A stopped or paused sandbox is started again.
+- **Lifecycle set at create.** The sandbox is persistent, so files survive stop and start. Daytona
+  stops it after 15 idle minutes and deletes it 30 days after its last start
+  (`sandboxLifecyclePolicy` in [`daytona-workspaces.ts`](./sandbox/daytona-workspaces.ts)).
+- **Results stay in Dex.** Tool results are recorded in the session, not in the sandbox.
+
+| Tool | Arguments | Effect | Approval | Returns |
+| --- | --- | --- | --- | --- |
+| `read_file` | `path` | `read` | No | `{path, content, truncated, size_bytes}`; content cut at 64 KiB |
+| `list_files` | `path` | `read` | No | `{path, entries: [{name, is_dir, size_bytes}]}` |
+| `write_file` | `path`, `content` | `idempotent_write` | No | `{path, size_bytes}`; creates missing parent directories |
+| `run_command` | `command` | `non_idempotent_write` | No (`requiresApproval: false`) | `{exit_code, timed_out, stdout, stderr}`, the last 32 KiB of each stream; waits at most 10 minutes, and a cancelled attempt kills the command |
+| `start_command` | `command` | `non_idempotent_write` | No (`requiresApproval: false`) | `{command_id}` at once; the command stops after 4 hours |
+| `read_command_output` | `command_id` | `read` | No | `{command_id, running, exit_code, output_tail}`; `output_tail` is the last 64 KiB |
+
+Cut command output starts with `[earlier output truncated]`. Commands run with `sh -c`.
+Paths are relative to the workspace root, `/home/daytona/workspace`. A non-zero exit
+code is a result the model reads, not a tool failure.
+
+[`sandbox-tools.ts`](./sandbox/sandbox-tools.ts) holds the tools and the small `SandboxWorkspaces`
+interface they use; [`daytona-workspaces.ts`](./sandbox/daytona-workspaces.ts) implements it with
+Daytona. Run one turn from the command line, with the model from `DEX_SANDBOX_AGENT_MODEL` (default
+`gpt-5-mini`, through `@ai-sdk/openai`) and an optional registered Daytona image in
+`DEX_SANDBOX_IMAGE`:
+
+```bash
+dexcli dev
+cd examples/typescript
+DAYTONA_API_KEY=... OPENAI_API_KEY=... npm run sandbox-coding-agent -- "Write hello.py and run it"
+DAYTONA_API_KEY=... OPENAI_API_KEY=... npm run sandbox-coding-agent -- "Add a test" --session-id ID
+```
+
+The tests need no Daytona account. `test/workflow/sandbox/sandbox-tools.test.ts` runs the tools
+against in-memory sandboxes: one sandbox per Flow ID, a non-zero exit code as a result, a background
+command that reads as running and then finished, and a cancelled `run_command` that kills its
+command. `test/integ/agent-harness-sandbox.test.ts` runs the session Flow on a real Dex Server with a
+scripted model.
+
 ## Configuration
 
 Each harness reads its model from the environment. The provider key stays in the Worker's

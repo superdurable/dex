@@ -99,7 +99,7 @@ after E2E tests for manual HTTP exploration.
 - [Deal DSL](./src/products/deal-dsl)
 - [Customer refund](./src/products/customer-refund): a manager approval Action, a retried refund, Time Travel, and payload encryption; `/products/customer-refund/manager-approval/{start,decide,describe}` on the shared server, plus its own Worker and commands. Stop the shared server before you run its own Worker.
 - [AI Agent](./src/products/ai-agent)
-- [Agent harnesses](./src/products/agent-harnesses): one order-support agent per agent framework
+- [Agent harnesses](./src/products/agent-harnesses): one order-support agent per agent framework, and a [sandbox coding agent](./src/products/agent-harnesses/README.md#sandbox-coding-agent) on Daytona
 - [Quick Start](./quick-start): the code for the docs Quick Start: charge, wait on a Timer, then ship; a separate npm package
 - [Slack thread agent](./slack-thread-agent): Slack Connector Triggers start one agent session per thread and send each reply to it once while Dex Server keeps its request ID; a separate npm package
 - [Codec server](./codec-server): a deployable payload encryption codec server for Dex Web and dexcli, not a Worker; a separate npm package

@@ -20,6 +20,7 @@ Dex 把 AI Agent 作为持久化的 Agent Session 运行。你可以用 Dex Agen
 - **按策略执行的 Tool Call。** 每次 Tool Call 都在自己的 Step 中运行：读操作会重试，非幂等写操作最多运行一次。
 - **可以长时间等待的审批。** 需要人来审批的调用可以等几分钟或几天，重启和部署之后依然有效。
 - **把 Connector 用作 tool。** Agent 调用官方 Connector 的操作，遵循同样的 tool 策略。
+- **在 sandbox 里运行的 tool。** 运行模型所写代码的 tool，在 sandbox 里执行。每次调用依然是一个独立的 Step。
 - **可观测与可控。** Dex Web 展示每个 Session，tracing 覆盖每次模型调用和 Tool Call，花费上限（spend limit）hook 让你的代码在每次模型调用前后检查模型花费。
 
 想亲手试一试，可以运行 [Agent 快速开始](/agent-frameworks/quick-start)。[术语表](/glossary)解释了这些页面用到的术语。
@@ -72,4 +73,4 @@ Harness（运行框架）负责运行 Agent Loop：内置 Agent Loop 或某个�
 - [在生产环境运行 Agent](/agent-frameworks/production)：在生产环境运行 Session 之前的检查清单。
 - 示例：基于内置 Agent Loop 的 [AI Agent](/agent-frameworks/built-in-agent-loop#the-example)，以及在每个框架上实现的[订单客服 Agent](/use-cases/order-support-agent)。
 
-[深入了解 Agent](/reference/agents-in-depth)包含 Session、tool call、审批、Connector 作为 tool、内置 Agent Loop 以及各框架如何在 Dex 上运行的完整页面。[Agents 参考](/reference/agents/)（英文）中有 [Tracing](/reference/agents/tracing)、[Upgrades](/reference/agents/upgrades)、[Session limits](/reference/agents/session-limits)、[Spend limits](/reference/agents/spend-limits) 和 [CLI commands](/reference/agents/cli)。
+[深入了解 Agent](/reference/agents-in-depth)包含 Session、tool call、审批、Connector 作为 tool、sandbox、内置 Agent Loop 以及各框架如何在 Dex 上运行的完整页面。[Agents 参考](/reference/agents/)（英文）中有 [Tracing](/reference/agents/tracing)、[Upgrades](/reference/agents/upgrades)、[Session limits](/reference/agents/session-limits)、[Spend limits](/reference/agents/spend-limits) 和 [CLI commands](/reference/agents/cli)。

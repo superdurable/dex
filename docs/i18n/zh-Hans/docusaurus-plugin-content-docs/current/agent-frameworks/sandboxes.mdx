@@ -1,0 +1,476 @@
+---
+title: Sandbox
+sidebar_label: Sandbox
+slug: /agent-frameworks/sandboxes
+---
+
+# Sandbox
+
+Sandbox 是一台隔离的机器，Agent 的 tool 在里面运行没人审查过的代码，比如模型写的代码。每次 sandbox 调用都是一个独立的 tool Step，所以 Dex 会像对待其他 [Tool Call](/agent-frameworks/tool-calls) 一样，对它重试、审批和记录。
+
+## 开始之前 {#before-you-start}
+
+你需要一个带 function tool 的 Agent，比如运行在[内置 Agent Loop](/agent-frameworks/built-in-agent-loop) 上的 Agent，以及一个 sandbox 提供方的账号。本页的示例使用 Daytona。把提供方的 API key 放在 Worker 的环境变量里，做法见 [Credentials](/reference/agents/credentials)（英文）。
+
+## 用 Session 给 sandbox 命名 {#name-the-sandbox}
+
+用 Session 的 Flow ID 给每个 sandbox 命名。每次 tool 调用开始时，都按这个名字获取或创建 sandbox。这样重试的调用会找到同一个 sandbox，两个 Worker 也不会创建出两个。Fork 有新的 Flow ID，所以会得到自己的 sandbox。
+
+示例用 tool 调用里的 Flow ID 查找 sandbox。找不到时，用幂等键创建一个；如果提供方已经停止了它，就先启动它。
+
+<SdkTabs
+  examples={{
+    python: 'examples/python/agent-harnesses/agent_harness_examples/daytona_workspaces.py',
+    typescript: 'examples/typescript/src/products/agent-harnesses/sandbox/daytona-workspaces.ts',
+    go: 'examples/go/agent-harnesses/sandboxagent/daytona_workspaces.go',
+  }}>
+<SdkSnippet lang="python">
+
+```python
+async def open_workspace(self, flow_id: str) -> DaytonaWorkspace:
+    # Daytona names are free-form labels, so the Flow ID is the name unchanged.
+    matches = await self._daytona.find_by_name(flow_id)
+    if matches:
+        sandbox = matches[0]
+    else:
+        # Racing Workers send the same key, so Daytona creates one sandbox and returns it to both.
+        sandbox = await self._daytona.create(
+            name=flow_id,
+            idempotency_key="dex-flow:" + hashlib.sha256(flow_id.encode("utf-8")).hexdigest(),
+            persistent=True,
+            lifecycle_policy=SANDBOX_LIFECYCLE_POLICY,
+        )
+    # Starts a stopped sandbox, resumes a paused one, and returns at once when it runs.
+    await sandbox.start(timeout=SANDBOX_START_TIMEOUT_SECONDS)
+    if not matches:
+        await sandbox.process.run(f"mkdir -p {WORKSPACE_DIR}")
+    return DaytonaWorkspace(sandbox)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+public async open(flowId: string): Promise<SandboxWorkspace> {
+  // Newest first; deleted sandboxes are left out.
+  const [existing] = await this.daytona.findByName(flowId);
+  const sandbox = existing ?? (await this.createSandbox(flowId));
+  // Reads the current state: starts a stopped sandbox, resumes a paused one, returns at once when started.
+  await sandbox.start({ timeoutSeconds: sandboxStartTimeoutSeconds });
+  if (existing === undefined) {
+    await sandbox.process.run({ argv: ["mkdir", "-p", this.workspaceRoot] });
+  }
+  return new DaytonaWorkspace(sandbox, this.workspaceRoot);
+}
+
+private async createSandbox(flowId: string): Promise<Sandbox> {
+  // Two racing Workers send the same key and get one sandbox. Hashing keeps the key printable ASCII.
+  const idempotencyKey = `dex-flow:${createHash("sha256").update(flowId).digest("hex")}`;
+  return await this.daytona.create(this.image, {
+    name: flowId,
+    idempotencyKey,
+    persistent: sandboxPersistent,
+    lifecyclePolicy: sandboxLifecyclePolicy,
+  });
+}
+```
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```go
+func (workspaces *DaytonaWorkspaces) OpenWorkspace(ctx context.Context, flowID string) (SandboxWorkspace, error) {
+	sandbox, err := workspaces.findNewestLiveSandbox(ctx, flowID)
+	if err != nil {
+		return nil, err
+	}
+	isCreated := false
+	if sandbox == nil {
+		sandbox, err = workspaces.createSandbox(ctx, flowID)
+		if err != nil {
+			return nil, err
+		}
+		isCreated = true
+	}
+	// Start resumes a stopped or paused sandbox; it only reads one that already runs.
+	if err := sandbox.Start(ctx, &daytona.LifecycleWaitOptions{Timeout: sandboxStartTimeout}); err != nil {
+		return nil, fmt.Errorf("start sandbox %s: %w", sandbox.ID(), err)
+	}
+	if isCreated {
+		if err := createWorkspaceRoot(ctx, sandbox); err != nil {
+			return nil, err
+		}
+	}
+	return &daytonaWorkspace{sandbox: sandbox}, nil
+}
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+使用 Flow ID，也就是 Session ID。[Run ID](/concepts/flow#identifiers) 只标识 Flow ID 的一次运行，不标识 Session。
+
+## 给每个 tool 设置策略 {#tool-policies}
+
+按重复一次会造成什么，给每个 sandbox tool 设置 effect。示例有六个 tool：
+
+| Tool | Effect | 是否等待审批 |
+| --- | --- | --- |
+| `read_file`、`list_files`、`read_command_output` | `read` | 否 |
+| `write_file` | `idempotent_write` | 否 |
+| `run_command`、`start_command` | `non_idempotent_write` | 否：`requiresApproval` 为 false |
+
+`run_command` 最多运行一次，因为重复执行一条 shell 命令可能会重复它的效果。`non_idempotent_write` 默认要等待审批。这里 sandbox 就是隔离边界，所以示例关掉了审批。会影响 sandbox 之外的命令，比如推送到共享仓库，应该做成单独的 tool，并保留审批。
+
+代码里的 `run_command` 还会在 Dex 取消这次尝试时停止它的命令。什么时候会取消，见[在后台运行长命令](#long-commands)。
+
+<SdkTabs
+  examples={{
+    python: 'examples/python/agent-harnesses/agent_harness_examples/sandbox_tools.py',
+    typescript: 'examples/typescript/src/products/agent-harnesses/sandbox/sandbox-tools.ts',
+    go: 'examples/go/agent-harnesses/sandboxagent/sandbox_tools.go',
+  }}>
+<SdkSnippet lang="python">
+
+```python
+# A command can do anything, so it runs at most once; this agent runs it without approval.
+@function_tool(effect=ToolEffect.NON_IDEMPOTENT_WRITE, requires_approval=False)
+async def run_command(
+    command: Annotated[str, COMMAND_DESCRIPTION],
+    context: ToolCallContext,
+) -> dict[str, object]:
+    """Run a shell command in the workspace, wait up to 10 minutes, and return its exit code and output."""
+    workspace = await workspaces.open_workspace(context.flow_id)
+    tag = command_tag(context)
+    try:
+        result = await workspace.run_command(
+            command, tag=tag, timeout_seconds=RUN_COMMAND_TIMEOUT_SECONDS
+        )
+    except asyncio.CancelledError:
+        # Dex cancelled this attempt; stop the command so it does not keep running unseen.
+        await asyncio.shield(workspace.kill_commands(tag))
+        raise
+    # A non-zero exit code is a result for the model, not a tool error.
+    return {
+        "exit_code": result.exit_code,
+        "timed_out": result.timed_out,
+        "stdout": output_tail(result.stdout, COMMAND_OUTPUT_LIMIT_BYTES),
+        "stderr": output_tail(result.stderr, COMMAND_OUTPUT_LIMIT_BYTES),
+    }
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+const runCommand = functionTool<{ command: string }>({
+  name: "run_command",
+  description: "Run a shell command in the workspace, wait up to 10 minutes, and return its exit code and output.",
+  parameters: commandParameters,
+  effect: "non_idempotent_write",
+  // The command only touches this session's sandbox, so it runs without approval.
+  requiresApproval: false,
+  execute: async ({ command }, context) => {
+    const signal = context.cancellationSignal;
+    const workspace = await workspaces.open(context.flowId);
+    signal.throwIfAborted();
+    const commandId = await workspace.startCommand(command, {
+      timeoutSeconds: runCommandTimeoutSeconds,
+      keepOutput: false,
+    });
+    try {
+      // A little longer than the deadline, so the sandbox's own kill decides first.
+      const status = await untilAborted(workspace.waitForCommand(commandId, runCommandTimeoutSeconds + 30), signal);
+      if (status.running) {
+        await workspace.killCommand(commandId);
+      }
+      return {
+        exit_code: status.exitCode,
+        timed_out: status.timedOut || status.running,
+        stdout: status.stdout,
+        stderr: status.stderr,
+      };
+    } catch (error) {
+      if (signal.aborted) {
+        // Dex cancelled this attempt: stop the command so nothing keeps running unseen.
+        await workspace.killCommand(commandId);
+      }
+      throw error;
+    }
+  },
+});
+```
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```go
+// Commands run at most once; the sandbox, not a person, bounds what they can do.
+build(builtinloop.NewTypedFunctionTool(RunCommandToolName,
+	"Run a shell command in the workspace, wait up to 10 minutes, and return its exit code and output.",
+	commandParameters, dexagents.ToolEffectNonIdempotentWrite, tools.runCommand,
+	builtinloop.WithRequiresApproval(false))),
+
+func (tools *SandboxTools) runCommand(
+	ctx context.Context, arguments commandArguments, call builtinloop.ToolCallContext,
+) (runCommandResult, error) {
+	workspace, err := tools.workspaces.OpenWorkspace(ctx, call.FlowID)
+	if err != nil {
+		return runCommandResult{}, err
+	}
+	// The tag finds the command even when cancellation lands before Daytona returns its ID.
+	tag := commandTag(call.IdempotencyKey)
+	result, err := workspace.RunCommand(ctx, CommandRequest{Command: arguments.Command, Tag: tag, Timeout: RunCommandTimeout})
+	if ctx.Err() != nil {
+		killContext, cancel := context.WithTimeout(context.Background(), commandKillTimeout)
+		defer cancel()
+		return runCommandResult{}, errors.Join(ctx.Err(), workspace.KillCommands(killContext, tag))
+	}
+	if err != nil {
+		return runCommandResult{}, visibleToModel(err)
+	}
+	return runCommandResult{
+		ExitCode: result.ExitCode, IsTimedOut: result.IsTimedOut,
+		Stdout: keepTail(result.Stdout, false, MaxCommandStreamBytes),
+		Stderr: keepTail(result.Stderr, false, MaxCommandStreamBytes),
+	}, nil
+}
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+## 让提供方停止空闲的 sandbox {#provider-lifecycle}
+
+在创建 sandbox 时设置它的生命周期。之后提供方会停止空闲的 sandbox，保留其中的文件，并在下一次 tool 调用时重新启动它。一个 Agent Session 可能要等好几天才收到回复，而 sandbox 停止期间花费很少。
+
+示例在 sandbox 空闲 15 分钟后停止它，并在它最后一次启动 30 天后删除它。在 Daytona 里，仍在运行的命令算作活动，所以后台命令会让它的 sandbox 一直运行。
+
+<SdkTabs
+  examples={{
+    python: 'examples/python/agent-harnesses/agent_harness_examples/daytona_workspaces.py',
+    typescript: 'examples/typescript/src/products/agent-harnesses/sandbox/daytona-workspaces.ts',
+    go: 'examples/go/agent-harnesses/sandboxagent/daytona_workspaces.go',
+  }}>
+<SdkSnippet lang="python">
+
+```python
+# Daytona project lifecycle defaults fill omitted fields; see LifecyclePolicyOptions in the Daytona v2 SDK.
+SANDBOX_LIFECYCLE_POLICY: LifecyclePolicyOptions = {
+    # Any running process-API command counts as activity for the idle timer.
+    "idle_expiry_seconds": 15 * 60,
+    "on_idle_timeout": "stop",
+    # Re-arms on every start or resume, so the sandbox is deleted 30 days after its last start.
+    "timeout_seconds": 30 * 24 * 60 * 60,
+    "on_timeout": "delete",
+}
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+// Daytona runs these; see the sandbox lifecycle settings in the Daytona dashboard and docs.
+export const sandboxLifecyclePolicy: LifecyclePolicyOptions = {
+  // A running command counts as activity, so only an idle sandbox stops.
+  idleExpirySeconds: 15 * 60,
+  onIdleTimeout: "stop",
+  // Re-armed on every start and resume: the sandbox is deleted 30 days after its last start.
+  timeoutSeconds: 30 * 24 * 60 * 60,
+  onTimeout: "delete",
+};
+/** Disk and files survive stop and start. */
+export const sandboxPersistent = true;
+```
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```go
+// Lifecycle of every session sandbox, set at create. See Daytona's sandbox lifecycle policy settings.
+const (
+	// Running commands count as activity, so only an idle sandbox stops.
+	sandboxIdleStopAfter = 15 * time.Minute
+	// The timeout re-arms at every start, so the sandbox is deleted 30 days after its last start.
+	sandboxDeleteAfter  = 30 * 24 * time.Hour
+	sandboxStartTimeout = 2 * time.Minute
+
+	commandWaitSlack    = 30 * time.Second
+	commandLogPageLimit = 1000
+	maxCommandLogPages  = 100
+)
+
+func (workspaces *DaytonaWorkspaces) createSandbox(ctx context.Context, flowID string) (*daytona.Sandbox, error) {
+	isPersistent := true
+	sandbox, err := workspaces.client.Create(ctx, "", &daytona.CreateOptions{
+		Name: flowID,
+		// Two Workers racing on one session send the same key and get one sandbox.
+		IdempotencyKey: sandboxIdempotencyKey(flowID),
+		Persistent:     &isPersistent,
+		LifecyclePolicy: &daytona.LifecyclePolicyOptions{
+			IdleExpiry:    sandboxIdleStopAfter,
+			OnIdleTimeout: daytona.LifecycleActionStop,
+			Timeout:       sandboxDeleteAfter,
+			OnTimeout:     daytona.LifecycleActionDelete,
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create the sandbox of %s: %w", flowID, err)
+	}
+	return sandbox, nil
+}
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+每条规则都要明确设置。提供方的默认值可能比长命令需要的时间更早停止 sandbox。
+
+按时间删除 sandbox，用提供方自己的规则。Session 没有固定的结束点，用户还可以重新打开它，所以在一轮结束时删除 sandbox 会丢掉已经做的工作。有些提供方不会重新启动因空闲而停止的 sandbox。在这类提供方上，请在 tool 里打快照，或者把工作区放在持久化存储卷上。
+
+## 在后台运行长命令 {#long-commands}
+
+可能要运行几分钟的命令，放到后台运行。`start_command` 启动命令并返回命令 ID。之后 `read_command_output` 报告它是否还在运行，并显示输出的末尾部分。两次检查之间，Agent 可以用内置的 `durable_wait` tool 等待，不占用 Worker。示例会在 4 小时后停止后台命令，所以失控的命令不会让 sandbox 一直运行。
+
+两个 tool 都先打开 Session 的 sandbox，所以从另一个 Worker 检查，读到的也是同一条命令。
+
+<SdkTabs
+  examples={{
+    python: 'examples/python/agent-harnesses/agent_harness_examples/sandbox_tools.py',
+    typescript: 'examples/typescript/src/products/agent-harnesses/sandbox/sandbox-tools.ts',
+    go: 'examples/go/agent-harnesses/sandboxagent/sandbox_tools.go',
+  }}>
+<SdkSnippet lang="python">
+
+```python
+@function_tool(effect=ToolEffect.NON_IDEMPOTENT_WRITE, requires_approval=False)
+async def start_command(
+    command: Annotated[str, COMMAND_DESCRIPTION],
+    context: ToolCallContext,
+) -> dict[str, object]:
+    """Start a long shell command in the background and return its command ID at once. The command stops after 4 hours."""
+    workspace = await workspaces.open_workspace(context.flow_id)
+    command_id = await workspace.start_command(
+        command, timeout_seconds=START_COMMAND_TIMEOUT_SECONDS
+    )
+    return {"command_id": command_id}
+
+@function_tool(effect=ToolEffect.READ)
+async def read_command_output(
+    command_id: Annotated[str, "The ID that start_command returned."],
+    context: ToolCallContext,
+) -> dict[str, object]:
+    """Report whether a background command still runs, its exit code once it ends, and the end of its output."""
+    workspace = await workspaces.open_workspace(context.flow_id)
+    status = await workspace.read_command(
+        command_id, tail_bytes=COMMAND_OUTPUT_TAIL_LIMIT_BYTES
+    )
+    prefix = TRUNCATED_OUTPUT_PREFIX if status.output_truncated else ""
+    return {
+        "command_id": command_id,
+        "running": status.running,
+        "exit_code": status.exit_code,
+        "output_tail": prefix + status.output_tail,
+    }
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+const startCommand = functionTool<{ command: string }>({
+  name: "start_command",
+  description:
+    "Start a long shell command in the background and return its command ID at once. The command stops after 4 hours.",
+  parameters: commandParameters,
+  effect: "non_idempotent_write",
+  requiresApproval: false,
+  execute: async ({ command }, context) => {
+    const workspace = await workspaces.open(context.flowId);
+    const commandId = await workspace.startCommand(command, {
+      timeoutSeconds: backgroundCommandTimeoutSeconds,
+      keepOutput: true,
+    });
+    return { command_id: commandId };
+  },
+});
+
+const readCommandOutput = functionTool<{ command_id: string }>({
+  name: "read_command_output",
+  description:
+    "Report whether a background command still runs, its exit code once it ends, and the end of its output.",
+  parameters: commandIdParameters,
+  effect: "read",
+  execute: async ({ command_id }, context) => {
+    const workspace = await workspaces.open(context.flowId);
+    const status = await workspace.readCommand(command_id);
+    return { command_id, running: status.running, exit_code: status.exitCode, output_tail: status.outputTail };
+  },
+});
+```
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```go
+func (tools *SandboxTools) startCommand(
+	ctx context.Context, arguments commandArguments, call builtinloop.ToolCallContext,
+) (startCommandResult, error) {
+	workspace, err := tools.workspaces.OpenWorkspace(ctx, call.FlowID)
+	if err != nil {
+		return startCommandResult{}, err
+	}
+	commandID, err := workspace.StartCommand(ctx, arguments.Command, StartCommandTimeout)
+	if err != nil {
+		return startCommandResult{}, visibleToModel(err)
+	}
+	return startCommandResult{CommandID: commandID}, nil
+}
+
+func (tools *SandboxTools) readCommandOutput(
+	ctx context.Context, arguments commandIDArguments, call builtinloop.ToolCallContext,
+) (readCommandOutputResult, error) {
+	workspace, err := tools.workspaces.OpenWorkspace(ctx, call.FlowID)
+	if err != nil {
+		return readCommandOutputResult{}, err
+	}
+	status, err := workspace.ReadCommand(ctx, arguments.CommandID, MaxCommandOutputTailBytes)
+	if err != nil {
+		return readCommandOutputResult{}, visibleToModel(err)
+	}
+	return readCommandOutputResult{
+		CommandID: arguments.CommandID, IsRunning: status.IsRunning, ExitCode: status.ExitCode,
+		OutputTail: keepTail(status.Output, status.IsOutputTruncated, MaxCommandOutputTailBytes),
+	}, nil
+}
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+Tool Step 的 method timeout 默认是 2 小时，具体数值见 [Workers and timeouts](/reference/agents/workers#timeouts)（英文）。如果 Dex 因为超时或 Worker 停止而取消一次尝试，tool 会收到取消信号。`run_command` 用这个信号停止 sandbox 里的命令，所以被取消的命令不会继续在里面运行。
+
+## 把结果保存在 sandbox 之外 {#keep-results-outside}
+
+把重要的内容作为 tool 输出返回，这样 Session 会保存它。把代码改动以 diff 或推送的分支带出 sandbox。把 sandbox 当作可以重建的缓存：如果提供方删除了它，下一次 tool 调用会创建一个新的，Agent 再从仓库重新准备环境。
+
+## 用 function tool 包装框架的 sandbox tool {#framework-sandbox-tools}
+
+通过 function tool 把 sandbox 交给 Agent，就像本页这样。这样每次调用都有自己的 Step，写操作最多运行一次。由框架自己运行的 sandbox tool 会失去其中一部分保证：
+
+- OpenAI Agents SDK adapter 拒绝 `SandboxAgent`。Python adapter 只有在设置 `allow_at_least_once_tools=True` 时，才会在 `RunModel` 里运行这类 tool，而 `RunModel` 重试时它们会再次运行。
+- Claude Agent SDK 在 Claude Code CLI 里运行 **Bash** 和 **Edit**。一轮进行中 Worker 停止时，其中一个可能运行两次。
+
+[各框架如何在 Dex 上运行](/agent-frameworks/framework-details#limits)列出了每个框架的这些限制。
+
+## 限制 {#limits}
+
+- 被 Worker 崩溃打断的命令会记录为 `outcome_unknown`，Dex 不会再次运行它。Sandbox 里可能留下它的部分改动，所以模型要先检查 sandbox 再重试。
+- Dex 保存的是 tool 调用，而不是 sandbox。Worker 崩溃时仍在运行的命令，会在 sandbox 里继续运行，直到它结束或提供方停止 sandbox。
+- 提供方自己的限制同样适用，比如 sandbox 不停机最多能运行多久。
+
+## 下一步 {#next}
+
+- [内置 Agent Loop](/agent-frameworks/built-in-agent-loop)：示例运行在这个 harness 上。
+- [Tool Call](/agent-frameworks/tool-calls)：tool 策略、调用结果，以及怎样核对未知结果。
+- [Workers and timeouts](/reference/agents/workers)（英文）：tool 调用的 Step 超时和 Worker 规格。

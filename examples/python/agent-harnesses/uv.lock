@@ -477,6 +477,22 @@ wheels = [
 ]
 
 [[package]]
+name = "daytona"
+version = "2.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+    { name = "websockets" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b5/d5/6c44fbedd504ce1a03e35d8fe7a48cfd37c2dc78c966694b9804f723821c/daytona-2.4.0.tar.gz", hash = "sha256:5fe05f006eb560b73df35b90b7f85e73b4bb54027971caac641a4feb50755b35", size = 1330947, upload-time = "2026-11-30T13:14:06.281Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a7/e8/bada2adaa3299fc4b9836e165ff5e6a8cc395e3544dfced02c4ab405c18a/daytona-2.4.0-py3-none-any.whl", hash = "sha256:28e41170dc22bb7b10bad884ddc3871bc950d03d0dff0eedb131970132717e5f", size = 1801723, upload-time = "2026-11-30T13:14:04.28Z" },
+]
+
+[[package]]
 name = "dex-agents"
 version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -610,6 +626,7 @@ name = "dex-examples-python-agent-harnesses"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "daytona" },
     { name = "dex-agents", extra = ["connectors"] },
     { name = "dex-agents-claude-agent-sdk" },
     { name = "dex-agents-google-adk" },
@@ -632,6 +649,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "daytona", specifier = ">=2.4,<3" },
     { name = "dex-agents", extras = ["connectors"], specifier = "==0.5.0" },
     { name = "dex-agents-claude-agent-sdk", specifier = "==0.5.0" },
     { name = "dex-agents-google-adk", specifier = "==0.5.0" },
