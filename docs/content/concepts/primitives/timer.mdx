@@ -135,6 +135,26 @@ impl Step for TimerExampleStep {
 </SdkSnippet>
 </SdkTabs>
 
+## Anchor a deadline to a business time {#anchor-a-deadline-to-a-business-time}
+
+A Timer's deadline is the time its `WaitFor` result is saved, plus its
+duration. When `WaitFor` runs again, it declares a new Timer. A fixed duration
+then starts the clock over. `WaitFor` runs again after a
+[Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) to it, and in
+a new Step execution after a deploy.
+
+When a deadline is measured from a business start time, store that deadline,
+or the start time, in an Attribute or the start input. In `WaitFor`, read the
+current clock. Use the stored deadline minus now as the Timer's duration,
+rounded up to whole seconds and never below zero.
+
+This is safe. Only the saved `WaitFor` result defines the wait, and a retry
+just computes the remaining time again. The gap between reading the clock and
+saving the result can make the Timer fire slightly late, never early.
+
+Use the current clock here, not the first-attempt time from the Step's
+context. Time Travel keeps the original first-attempt time.
+
 <a id="how-to-skip-a-timer"></a>
 
 ## Skip a Timer

@@ -19,6 +19,7 @@ A Timer is a durable Dex Server timer used as a WaitFor Condition. It survives W
 - In Execute, check whether the Timer fired, through the Context, before you assume which Condition won.
 - Timers in Until, AnyOf, and AllOf need no names. Give a Timer an ID when an operation selects it by ID, and always inside AnyCombinationOf.
 - After each accepted activity in an inactivity window, return to a Step that creates a new Timer.
+- A business deadline in a WaitFor that can run again, after time travel or a deploy, comes from a stored deadline minus the current clock, not a hard-coded duration. See [Timers](../../SKILL.md#timers).
 
 ## Skip a Timer
 

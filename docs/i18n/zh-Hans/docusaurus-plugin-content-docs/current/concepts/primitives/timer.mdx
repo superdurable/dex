@@ -129,6 +129,16 @@ impl Step for TimerExampleStep {
 </SdkSnippet>
 </SdkTabs>
 
+## 把截止时间锚定到业务时间 {#anchor-a-deadline-to-a-business-time}
+
+Timer 的截止时间是它的 `WaitFor` 结果被保存的时间，加上它的时长。`WaitFor` 再次运行时，会声明一个新的 Timer。这时固定的时长会让计时重新开始。对 `WaitFor` 做 [Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) 之后，以及部署之后新的 Step execution 中，`WaitFor` 都会再次运行。
+
+截止时间从业务开始时间算起时，把这个截止时间（或开始时间）保存在 Attribute 或启动输入中。在 `WaitFor` 中读取当前时钟。用保存的截止时间减去当前时间作为 Timer 的时长，向上取整到整秒，并且不小于零。
+
+这样做是安全的。只有保存下来的 `WaitFor` 结果定义等待，重试只是重新计算剩余时间。读取时钟和保存结果之间的间隔只会让 Timer 稍晚触发，不会提前触发。
+
+这里用当前时钟，而不是 Step context 中的 first-attempt 时间。Time Travel 会保留原来的 first-attempt 时间。
+
 <a id="如何跳过-timer"></a>
 
 ## 跳过 Timer

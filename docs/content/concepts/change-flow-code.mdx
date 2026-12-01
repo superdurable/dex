@@ -184,10 +184,10 @@ Channel publications, and Attribute writes, is applied again by default. Keep
 it on, so messages that already reached the waiting Step still count. Skip it
 only when that input must not count again.
 
-The new `WaitFor` declares its Timers again. Their deadlines count from the
-re-run, not from the original wait. To end an old Timer earlier and keep its
-clock, skip it instead. A Flow timeout that has not fired also restarts with
-its full duration.
+The new `WaitFor` declares its Timers again. A deadline measured from a
+business start time must come from a stored deadline, as
+[Anchor a deadline to a business time](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)
+shows. A Flow timeout that has not fired also restarts with its full duration.
 
 [Time travel](/reference/server/runtime-client#time-travel) in the server
 reference lists the point types, and
