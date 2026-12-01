@@ -67,7 +67,8 @@ func (h *v2Handler) sendAgentSessionMessage(response http.ResponseWriter, reques
 		return
 	}
 	if hasEncodedValue(body.EncodedInput) {
-		if body.Text != "" || hasEncodedValue(body.SenderName) {
+		senderName, isSenderNameReadable := decodeAgentSessionSenderName(body.SenderName)
+		if body.Text != "" || !isSenderNameReadable || senderName != "" {
 			WriteError(response, http.StatusBadRequest, "send either encodedInput or text and senderName, not both", nil)
 			return
 		}
@@ -106,7 +107,7 @@ func agentSessionJSONInputValue(input []byte) *dexpb.Value {
 }
 
 // invokeAgentSessionEncodedRPC passes a browser-encrypted RPC input through unchanged.
-// Dex Web cannot check it; the browser checked the plaintext input before encoding.
+// The Worker checks it after decrypting it.
 func (h *v2Handler) invokeAgentSessionEncodedRPC(
 	response http.ResponseWriter,
 	request *http.Request,

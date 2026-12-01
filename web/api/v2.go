@@ -1466,8 +1466,8 @@ func encodeV2Value(value interface{}, valueType string) (*dexpb.Value, error) {
 	}
 }
 
-// actionRequestInput returns the encoded input unchanged, or builds the plaintext input from the request.
-// Dex Web cannot check an encoded input; the browser built it from the declared user fields before encoding.
+// actionRequestInput returns the encoded input unchanged, or builds the plaintext input.
+// The Worker checks an encoded input after decrypting it.
 func actionRequestInput(action V2Action, body v2ActionRequest) (*dexpb.Value, error) {
 	if !hasEncodedValue(body.EncodedInput) {
 		return buildActionInput(action, body.Input, body.AttributeSnapshot)

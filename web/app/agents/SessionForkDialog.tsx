@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { newCloneForkRequestId } from '@/lib/cloneFork';
 import { useModalFocus } from '../components/useModalFocus';
 import { usePayloadCodec } from '../payloadCodecContext';
+import { readableErrorMessage } from '@/lib/payloadCodec';
 import {
   forkAgentSession,
   randomSessionIdSuffix,
@@ -83,7 +84,8 @@ export function SessionForkDialog({
       });
       onForked(trimmedSessionId, runId);
     } catch (forkError) {
-      setError(forkError instanceof Error ? forkError.message : 'Fork failed');
+      // The source session is the Flow that exists when clone fork fails, so it is the codec context.
+      setError(await readableErrorMessage(forkError, codec, { flowId: sourceSessionId, flowType: sourceFlowType }, 'Fork failed'));
     } finally {
       setSubmitting(false);
     }

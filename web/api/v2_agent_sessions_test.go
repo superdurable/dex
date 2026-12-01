@@ -183,6 +183,42 @@ func TestAgentSessionRoutesRefuseEncodedInputsWithPlaintextOrInvalidValues(t *te
 	}
 }
 
+func TestAgentSessionRoutesIgnoreEmptyPlaintextFieldsBesideEncodedInputs(t *testing.T) {
+	const prefix = `{"flowType":"SupportAgent","flowId":"s","workQueuePermissions":["agent.operate"],`
+	for _, testCase := range []struct {
+		name   string
+		path   string
+		fields string
+		status int
+	}{
+		{"empty text", "/api/v2/agent-sessions/messages", `"text":"",`, http.StatusOK},
+		{"null sender name", "/api/v2/agent-sessions/messages", `"senderName":null,`, http.StatusOK},
+		{"empty sender name", "/api/v2/agent-sessions/messages", `"senderName":"",`, http.StatusOK},
+		{"blank text", "/api/v2/agent-sessions/messages", `"text":" ",`, http.StatusBadRequest},
+		{"blank sender name", "/api/v2/agent-sessions/messages", `"senderName":" ",`, http.StatusBadRequest},
+		{"non-string sender name", "/api/v2/agent-sessions/messages", `"senderName":42,`, http.StatusBadRequest},
+		{"null settings", "/api/v2/agent-sessions/settings", `"sessionSettings":null,`, http.StatusOK},
+		{"empty settings object", "/api/v2/agent-sessions/settings", `"sessionSettings":{},`, http.StatusBadRequest},
+		{"empty Action input and snapshot", "/api/v2/actions",
+			`"rpcName":"resolve_interrupt","input":{},"attributeSnapshot":{},`, http.StatusOK},
+		{"Action snapshot", "/api/v2/actions",
+			`"rpcName":"resolve_interrupt","attributeSnapshot":{"K":"v"},`, http.StatusBadRequest},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := &v2TestClient{}
+			mux := newAgentSessionTestMux(client)
+			body := prefix + testCase.fields + `"encodedInput":` + testEncodedValueJSON + `}`
+			response := performAgentSessionRequest(mux, testCase.path, testAgentSessionRevision, body)
+			if response.Code != testCase.status {
+				t.Fatalf("status = %d body=%q", response.Code, response.Body.String())
+			}
+			if testCase.status == http.StatusOK {
+				wantEnvelopeValue(t, client.rpcRequests[0].GetInput())
+			}
+		})
+	}
+}
+
 func TestActionEncodedInputNeedsAnInputOfUserFieldsOnly(t *testing.T) {
 	encoded := v2ActionRequest{EncodedInput: json.RawMessage(testEncodedValueJSON)}
 	userFields := V2Action{Input: V2ActionInput{Kind: "object", Fields: []V2ActionInputField{{

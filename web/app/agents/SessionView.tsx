@@ -98,8 +98,13 @@ export function SessionView({
     if (!prefill || prefill.store === payloadStore) return;
     // Another codec store may not show that plaintext; text the operator changed stays theirs.
     steerPrefill.current = null;
-    setSteerText((text) => (text === prefill.text ? '' : text));
+    setSteerText((text) => steerTextWithoutPrefill(text, prefill.text));
   }, [payloadStore]);
+  const changeSteerText = (text: string) => {
+    // An emptied box no longer holds the filled text.
+    if (text === '') steerPrefill.current = null;
+    setSteerText(text);
+  };
   /** Kept outside the card: the reload that follows removes the card's own controls. */
   const [handledElsewhere, setHandledElsewhere] = useState<ReadonlySet<string>>(new Set());
   const steerRef = useRef<HTMLTextAreaElement>(null);
@@ -285,7 +290,7 @@ export function SessionView({
         routeContext={routeContext}
         schema={schema}
         session={session}
-        setText={setSteerText}
+        setText={changeSteerText}
         text={steerText}
         textRef={steerRef}
       />
@@ -402,6 +407,17 @@ function ReloadButton({ onReload }: { onReload: () => void }) {
       {SESSION_COPY.reload}
     </button>
   );
+}
+
+/**
+ * Returns the steer text without the Tell the agent text filled for another codec store.
+ * Text the operator added stays; text that no longer holds the filled text stays whole.
+ */
+export function steerTextWithoutPrefill(text: string, prefill: string): string {
+  const index = text.indexOf(prefill);
+  if (index < 0) return text;
+  const rest = text.slice(0, index) + text.slice(index + prefill.length);
+  return rest.trim() === '' ? '' : rest;
 }
 
 /** Why the settings editor is read-only; settings this browser could not read stay read-only. */

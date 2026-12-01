@@ -36,18 +36,11 @@ export const SESSION_COPY = {
   settingsNeedCodec: 'These settings are encrypted. Set a codec endpoint in Settings to save them encrypted.',
   plaintextWrites: 'Without a codec endpoint, what this page sends, such as messages and approvals, is stored in plaintext.',
   encryptedWrites: 'Messages, approvals, answers, and settings are encrypted in your browser with the codec endpoint.',
-  inputNotEncryptable(rpcName: string): string {
-    return `The ${rpcName} Action input cannot be encrypted in this browser.`;
+  noInputAction(rpcName: string): string {
+    return `This Flow's definition declares the ${rpcName} Action with no input, so Dex Web cannot send it what it needs.`;
   },
-  inputRequired(fieldName: string): string {
-    return `The Action input ${fieldName} is required.`;
-  },
-  inputWrongType(fieldName: string, valueType: string): string {
-    return `The Action input ${fieldName} must be a ${valueType}.`;
-  },
-  inputUnknown(fieldName: string): string {
-    return `The Action declares no input ${fieldName}.`;
-  },
+  resultUnreadable:
+    'The request reached the session, but this browser could not read its encrypted answer. Check the session after it reloads before you try again.',
   emptyMessage: 'Type a message first.',
   invalidSenderName: 'The sender name must have at most 64 characters, with no control, format, or line break characters.',
   settingsUnavailable: 'The session settings could not be loaded, so they cannot be edited here.',

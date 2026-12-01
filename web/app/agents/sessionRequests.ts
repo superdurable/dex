@@ -12,7 +12,7 @@ import { encodeStoredValue, type CodecEndpoint } from '@/lib/payloadCodec';
 import { debugValueJSON } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
 import {
-  isFalseSessionRPCOutput,
+  readSessionRPCAnswer,
   readableActionFailure,
   type SessionActionOutcome,
   type SessionControlContext,
@@ -110,9 +110,11 @@ async function postSessionRoute(
   } catch (error) {
     return readableActionFailure(error, context.codec, payloadFlow, fetcher);
   }
-  return await isFalseSessionRPCOutput(output, context.codec, payloadFlow, fetcher)
-    ? { kind: 'refused', message: refusedMessage }
-    : { kind: 'done' };
+  switch (await readSessionRPCAnswer(output, context.codec, payloadFlow, fetcher)) {
+    case 'acted': return { kind: 'done' };
+    case 'declined': return { kind: 'refused', message: refusedMessage };
+    case 'unreadable': return { kind: 'unconfirmed', message: SESSION_COPY.resultUnreadable };
+  }
 }
 
 /** The permission the session's Actions require; sending and settings use it too. */

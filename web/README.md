@@ -679,12 +679,24 @@ Writing: with a codec endpoint, the browser encodes the value with
 | `POST /api/v2/agent-sessions/messages` | `text`, `senderName` | `encodedInput` |
 | `POST /api/v2/agent-sessions/settings` | `sessionSettings` | `encodedInput` |
 
-A request sends one form, not both. Dex Web cannot check an `encodedInput`
-against the Start input schema; the browser checks the input before it encodes
-it. An Action or agent session `encodedInput` is the whole RPC input that Dex
-Web would build from the plaintext fields, so the browser builds and checks it
-the same way. Dex Web refuses an encoded Action input when the Action reads an
-input from an Attribute. Stop, reset, and clone fork reasons use the `dex-encoded:` format. Without
+A request sends one form, not both. A plaintext field counts when it holds a
+value: Dex Web answers 400 for an encoded field next to a non-empty `input` or
+`attributeSnapshot`, a non-empty `text` or `senderName`, or a non-null
+`sessionSettings`. It ignores `{}`, `""`, and `null` there. Dex Web cannot check
+an `encodedInput` against the Start input schema; the browser checks the input
+before it encodes it. An Action or agent session `encodedInput` is the whole RPC
+input that Dex Web would build from the plaintext fields, so the browser builds
+and checks it with the same rules (`web/lib/actionRPCInput.ts` and the shared
+cases in `web/api/testdata/action_input_value_types.json`). Dex Web refuses an
+encoded Action input when the Action takes no input or reads an input from an
+Attribute.
+
+These browser checks are not a trust boundary. A client with the Action
+permission can encrypt any input, and Dex Web cannot read it. The Worker
+enforces its business rules after it decrypts the input, as it does for any
+Client.
+
+Stop, reset, and clone fork reasons use the `dex-encoded:` format. Without
 a codec endpoint, a reason that starts with `dex-encoded:` gets one leading
 space, so readers never try to decode it.
 
@@ -708,7 +720,8 @@ as run pages do. A value they cannot decrypt shows locked with the reason.
 With a codec endpoint, they encrypt what they send in the browser: messages,
 steering, Stop turn, approvals, answers, settings, and fork reasons. A
 session RPC output that the Worker encrypted is decoded to tell a `false`
-answer apart. Without a codec endpoint, they send plaintext, and a session with
+answer apart. When it cannot be decoded, the page reloads, keeps the draft,
+and asks the operator to check the result before trying again. Without a codec endpoint, they send plaintext, and a session with
 locked values says so. Settings that do not decrypt stay read-only, and
 decrypted settings are never saved back without a codec endpoint.
 

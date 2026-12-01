@@ -422,6 +422,47 @@ describe('SessionSettingsPanel', () => {
     expect(body).not.toHaveProperty('sessionSettings');
   });
 
+  it('keeps the saved settings while a slow reload still shows the old ones, then follows newer reads', async () => {
+    const onSaved = vi.fn();
+    const panel = (settings: Record<string, unknown>) => (
+      <SessionSettingsPanel blockedReason={null} routeContext={routeContext} settings={settings} onSaved={onSaved} />
+    );
+    const { rerender } = render(panel({ model: 'old' }));
+    const textbox = () => screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
+    fireEvent.change(textbox(), { target: { value: '{"model":"new"}' } });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+
+    // The reload that follows the save still reads the old settings.
+    rerender(panel({ model: 'old' }));
+    expect(JSON.parse(textbox().value)).toEqual({ model: 'new' });
+    expect(screen.getByText('model: new')).toBeTruthy();
+    expect(screen.queryByText(SESSION_COPY.settingsChangedElsewhere)).toBeNull();
+
+    rerender(panel({ model: 'new' }));
+    expect(JSON.parse(textbox().value)).toEqual({ model: 'new' });
+    expect(screen.queryByText(SESSION_COPY.settingsChangedElsewhere)).toBeNull();
+
+    // A change made elsewhere afterwards shows, as for any unedited draft.
+    rerender(panel({ model: 'elsewhere' }));
+    expect(JSON.parse(textbox().value)).toEqual({ model: 'elsewhere' });
+  });
+
+  it('keeps the draft and never says saved when the answer cannot be read', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+      invoked: true, output: { __dexEnvelope: { encoding: 'dex/1', payload: 'b3V0cHV0' } },
+    })));
+    const onSaved = vi.fn();
+    render(<SessionSettingsPanel blockedReason={null} routeContext={routeContext} settings={{ model: 'old' }} onSaved={onSaved} />);
+    const textbox = screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
+    fireEvent.change(textbox, { target: { value: '{"model":"new"}' } });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.settingsSave }));
+    expect(await screen.findByText(SESSION_COPY.resultUnreadable)).toBeTruthy();
+    expect(screen.queryByText(SESSION_COPY.settingsSaved)).toBeNull();
+    expect(textbox.value).toBe('{"model":"new"}');
+    expect(onSaved).toHaveBeenCalled();
+  });
+
   it('drops an unsaved plaintext draft and shows the stored value once the settings become locked', () => {
     const panel = (settings: Record<string, unknown> | null, readOnlyReason: string | null) => (
       <SessionSettingsPanel

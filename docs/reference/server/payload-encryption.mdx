@@ -779,6 +779,10 @@ can be edited and are saved encrypted. Without a codec endpoint, the pages send
 plaintext, and a session with locked values warns about it. Settings that do
 not decrypt stay read-only.
 
+The browser checks an input before it encrypts it, but that check is not a
+trust boundary. Dex Web cannot read an encrypted input, so your Worker enforces
+the session's rules after it decrypts the input, as it does for any Client.
+
 ## Request IDs {#request-ids}
 
 A request that your application sends again with the same request ID is

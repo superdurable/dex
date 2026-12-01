@@ -15,8 +15,10 @@ import {
   type CodecEndpoint,
   type PayloadFlowContext,
 } from '@/lib/payloadCodec';
+import { actionRPCInputJSON } from '@/lib/actionRPCInput';
+import { isBlobReferenceValue } from '@/lib/blobs';
 import { PAYLOAD_ENVELOPE_ENCODING, reservedObjectOfStoredValue } from '@/lib/payloadEncryption';
-import { debugValueJSON } from '@/lib/payloadWrites';
+import { naturalJSONValue } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
 import { SESSION_RPC } from './sessionSchema';
 import { webURL } from '@/lib/basePath';
@@ -27,6 +29,8 @@ export type SessionActionOutcome =
   | { kind: 'already_handled' }
   /** The RPC ran and said no, such as a steer the turn does not accept. */
   | { kind: 'refused'; message: string }
+  /** The RPC ran, but this browser cannot read its answer; check the session before trying again. */
+  | { kind: 'unconfirmed'; message: string }
   | { kind: 'failed'; message: string };
 
 export interface SessionActionRequest {
@@ -50,8 +54,8 @@ export const LOCK_CONFLICT_RETRY_DELAYS_MS: readonly number[] = [200, 500, 1000]
 /**
  * Invokes one session Action through POST /api/v2/actions and says what happened.
  *
- * A lock conflict is retried after each delay in `retryDelaysMs`, then reported as busy. With a codec endpoint,
- * the input is encrypted once in this browser, and every retry sends the same ciphertext.
+ * A lock conflict is retried after each delay in `retryDelaysMs`, then reported as busy.
+ * With a codec endpoint, every retry sends the input encrypted once.
  */
 export async function invokeSessionAction(
   request: SessionActionRequest,
@@ -61,14 +65,7 @@ export async function invokeSessionAction(
   const payloadFlow = { flowId: request.flowId, flowType: request.flowType };
   let inputFields: Record<string, unknown>;
   try {
-    // A no-input Action sends null, which is never encrypted.
-    inputFields = request.codec && request.action.input.kind !== 'none'
-      ? {
-        encodedInput: await encodeStoredValue(
-          request.codec, payloadFlow, debugValueJSON('json', sessionActionInputValue(request.action, request.input)), fetcher,
-        ),
-      }
-      : { input: request.input, attributeSnapshot: {} };
+    inputFields = await sessionActionInputFields(request, payloadFlow, fetcher);
   } catch (error) {
     return { kind: 'failed', message: error instanceof Error ? error.message : String(error) };
   }
@@ -83,10 +80,30 @@ export async function invokeSessionAction(
       }
       return readableActionFailure(error, request.codec, payloadFlow, fetcher);
     }
-    if (!await isFalseSessionRPCOutput(output, request.codec, payloadFlow, fetcher)) return { kind: 'done' };
+    const answer = await readSessionRPCAnswer(output, request.codec, payloadFlow, fetcher);
+    if (answer === 'acted') return { kind: 'done' };
+    if (answer === 'unreadable') return { kind: 'unconfirmed', message: SESSION_COPY.resultUnreadable };
     if (RPCS_ANSWERING_ONE_INTERRUPT.includes(request.action.rpcName)) return { kind: 'already_handled' };
     return { kind: 'refused', message: SESSION_COPY.refused(request.action.rpcName) };
   }
+}
+
+/**
+ * The request fields that carry the Action input: none for a no-input Action, else encrypted or plaintext.
+ * Throws for input a no-input Action cannot take, and where the encrypted input cannot be built.
+ */
+async function sessionActionInputFields(
+  request: SessionActionRequest,
+  payloadFlow: PayloadFlowContext,
+  fetcher: typeof fetch,
+): Promise<Record<string, unknown>> {
+  if (request.action.input.kind === 'none') {
+    if (Object.keys(request.input).length > 0) throw new Error(SESSION_COPY.noInputAction(request.action.rpcName));
+    return {};
+  }
+  if (!request.codec) return { input: request.input, attributeSnapshot: {} };
+  const inputJSON = actionRPCInputJSON(request.action, request.input);
+  return { encodedInput: await encodeStoredValue(request.codec, payloadFlow, naturalJSONValue(inputJSON), fetcher) };
 }
 
 async function postSessionAction(
@@ -111,66 +128,29 @@ async function postSessionAction(
   return (await readResponseJSON<{ output?: unknown }>(response)).output;
 }
 
-/**
- * Returns the RPC input Dex Web would build: every declared user field, null when not given.
- * Throws where the Dex Web server would refuse, since it cannot check ciphertext.
- */
-export function sessionActionInputValue(action: FlowV2Action, input: Record<string, unknown>): Record<string, unknown> {
-  if (action.input.kind === 'none') throw new Error(SESSION_COPY.inputNotEncryptable(action.rpcName));
-  const fields = action.input.fields ?? [];
-  const value: Record<string, unknown> = {};
-  for (const field of fields) {
-    if (field.source !== 'user') throw new Error(SESSION_COPY.inputNotEncryptable(action.rpcName));
-    const given = input[field.fieldName];
-    if (given === undefined || given === null) {
-      if (field.required) throw new Error(SESSION_COPY.inputRequired(field.fieldName));
-      value[field.fieldName] = null;
-      continue;
-    }
-    if (!matchesActionValueType(given, field.valueType)) {
-      throw new Error(SESSION_COPY.inputWrongType(field.fieldName, field.valueType));
-    }
-    value[field.fieldName] = given;
-  }
-  const unknown = Object.keys(input).find((name) => !fields.some((field) => field.fieldName === name));
-  if (unknown !== undefined) throw new Error(SESSION_COPY.inputUnknown(unknown));
-  return value;
-}
-
-/** Session Actions send strings and Booleans; other types are checked only by their JSON kind. */
-function matchesActionValueType(value: unknown, valueType: string): boolean {
-  switch (valueType) {
-    case 'string':
-      return typeof value === 'string';
-    case 'bool':
-      return typeof value === 'boolean';
-    case 'double':
-      return typeof value === 'number' && Number.isFinite(value);
-    case 'int64':
-      return Number.isSafeInteger(value);
-    default:
-      return false;
-  }
-}
+/** What a session RPC answered: it acted, it declined with false, or this browser cannot read the answer. */
+export type SessionRPCAnswer = 'acted' | 'declined' | 'unreadable';
 
 /**
- * Returns true when a session RPC answered false, decoding an encrypted output with the codec endpoint.
- * An output it cannot decode returns false; the following reload shows what happened.
+ * Returns the session RPC's answer, decoding an encrypted output with the codec endpoint.
+ * Returns 'unreadable' for an output without a codec, one that fails to decode, or an unloaded blob.
  */
-export async function isFalseSessionRPCOutput(
+export async function readSessionRPCAnswer(
   output: unknown,
   codec: CodecEndpoint | null,
   payloadFlow: PayloadFlowContext,
   fetcher: typeof fetch = fetch,
-): Promise<boolean> {
-  if (output === false) return true;
+): Promise<SessionRPCAnswer> {
+  if (output === false) return 'declined';
+  if (isBlobReferenceValue(output)) return 'unreadable';
   const envelope = reservedObjectOfStoredValue(output);
-  if (!codec || envelope?.encoding !== PAYLOAD_ENVELOPE_ENCODING) return false;
+  if (!envelope) return 'acted';
+  if (!codec || envelope.encoding !== PAYLOAD_ENVELOPE_ENCODING) return 'unreadable';
   try {
     const [value] = await decodePayloadEnvelopes(codec, payloadFlow, [envelope.payload], fetcher);
-    return value.boolValue === false;
+    return value.boolValue === false ? 'declined' : 'acted';
   } catch {
-    return false;
+    return 'unreadable';
   }
 }
 

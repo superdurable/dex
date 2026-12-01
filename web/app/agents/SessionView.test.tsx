@@ -355,6 +355,19 @@ describe('SessionView codec switches', () => {
     expect(steerBox().value).toBe('');
   });
 
+  it('drops the filled text but keeps what the operator appended when the codec store changes', () => {
+    loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
+    const { rerender } = render(renderSession());
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.tellAgent }));
+    const prefill = SESSION_COPY.tellAgentPrefix('issue_refund', 'call-7');
+    fireEvent.change(steerBox(), { target: { value: `${prefill}check it before retrying` } });
+
+    codecState.store = { codec: null };
+    rerender(renderSession());
+    expect(steerBox().value).toBe('check it before retrying');
+    expect(steerBox().value).not.toContain('call-7');
+  });
+
   it('keeps what the operator typed over the filled text', () => {
     loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
     const { rerender } = render(renderSession());

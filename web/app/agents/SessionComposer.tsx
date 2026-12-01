@@ -99,6 +99,10 @@ export function SessionComposer({
         onActed();
       } else if (outcome.kind === 'already_handled') {
         onActed();
+      } else if (outcome.kind === 'unconfirmed') {
+        // The draft stays, so nothing is lost if the request did not take.
+        setMessage({ tone: 'error', text: outcome.message });
+        onActed();
       } else {
         setMessage({ tone: 'error', text: outcome.message });
       }

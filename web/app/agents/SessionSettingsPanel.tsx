@@ -28,6 +28,12 @@ export function sessionSettingsSummary(settings: Record<string, unknown> | null)
   return keys.join(', ');
 }
 
+/** Settings a save confirmed, kept until a read newer than readTextBefore arrives. */
+interface ConfirmedSettingsSave {
+  readTextBefore: string;
+  settings: Record<string, unknown>;
+}
+
 /** The SessionSettings Attribute as editable JSON, saved through update_session_settings. */
 export function SessionSettingsPanel({
   settings,
@@ -42,7 +48,7 @@ export function SessionSettingsPanel({
   routeContext: SessionRouteContext;
   /** Why saving cannot run now, such as a closed session; null when it can. */
   blockedReason: string | null;
-  /** Why these settings cannot be edited at all, such as ones this browser could not decrypt; null when they can. */
+  /** Why these settings cannot be edited at all, such as locked ones; null when they can. */
   readOnlyReason?: string | null;
   /** True when the stored settings were decrypted; saving them then needs the codec endpoint. */
   isStoredEncrypted?: boolean;
@@ -50,7 +56,15 @@ export function SessionSettingsPanel({
   isBlockedReasonShownAbove?: boolean;
   onSaved: () => void;
 }) {
-  const stored = sessionSettingsText(settings);
+  const [confirmedSave, setConfirmedSave] = useState<ConfirmedSettingsSave | null>(null);
+  const readText = sessionSettingsText(settings);
+  // Until a newer read arrives, the confirmed settings replace the read from before the save.
+  const isConfirmedSaveShown = confirmedSave !== null && readText === confirmedSave.readTextBefore;
+  const shownSettings = isConfirmedSaveShown ? confirmedSave.settings : settings;
+  const stored = sessionSettingsText(shownSettings);
+  useEffect(() => {
+    if (confirmedSave !== null && !isConfirmedSaveShown) setConfirmedSave(null);
+  }, [confirmedSave, isConfirmedSaveShown]);
   const [draft, setDraft] = useState(stored);
   /** The stored text the draft started from. */
   const [editBase, setEditBase] = useState(stored);
@@ -97,15 +111,21 @@ export function SessionSettingsPanel({
     }
     setSaving(true);
     setMessage(null);
+    const readTextBefore = readText;
     try {
       const outcome = await updateSessionSettings(routeContext, parsed.value);
       if (!isMounted.current) return;
       if (outcome.kind === 'done') {
-        // The reload shows the saved settings indented, so the draft takes that form and reads as unedited.
+        // Shown indented, as a read shows them, so the draft reads as unedited.
         const saved = sessionSettingsText(parsed.value);
+        setConfirmedSave({ readTextBefore, settings: parsed.value });
         setDraft(saved);
         setEditBase(saved);
         setMessage({ tone: 'note', text: SESSION_COPY.settingsSaved });
+        onSaved();
+      } else if (outcome.kind === 'unconfirmed') {
+        // The draft stays, and the reload shows what is stored.
+        setMessage({ tone: 'error', text: outcome.message });
         onSaved();
       } else if (outcome.kind !== 'already_handled') {
         setMessage({ tone: 'error', text: outcome.message });
@@ -120,7 +140,7 @@ export function SessionSettingsPanel({
       <summary>
         <Settings2 aria-hidden="true" size={14} strokeWidth={2} />
         <span className="ses-settings-title">{SESSION_COPY.settingsHeading}</span>
-        <span className="ses-settings-summary">{sessionSettingsSummary(settings)}</span>
+        <span className="ses-settings-summary">{sessionSettingsSummary(shownSettings)}</span>
       </summary>
       <form
         className="ses-settings-body"
