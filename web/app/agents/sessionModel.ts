@@ -244,7 +244,12 @@ export function readSession(input: SessionReadInput): SessionView {
 
   const fromHistory = historyRecords(input.events);
   for (const entry of fromHistory.locked) lockedOf(entry.name, entry.value);
-  for (const step of input.activeSteps) lockedOf(`Step input of ${step.stepExecutionId}`, asData(step.movement).stepInput);
+  for (const name of fromHistory.unavailable) missing.push(`${name} could not be loaded`);
+  for (const step of input.activeSteps) {
+    const name = `Step input of ${step.stepExecutionId}`;
+    const stepInput = asData(step.movement).stepInput;
+    if (!lockedOf(name, stepInput) && isUnreadable(stepInput)) missing.push(`${name} could not be loaded`);
+  }
   const results = new Map<string, AgentMessageRecord>();
   for (const message of ordered) {
     if (message.role === 'tool' && message.toolCallId) results.set(message.toolCallId, message);
@@ -457,6 +462,8 @@ interface HistoryRecords {
   latestTurnEndEventId: string | null;
   /** AgentToolCalls writes this browser could not decrypt, named for the encrypted notice. */
   locked: Array<{ name: string; value: unknown }>;
+  /** AgentToolCalls writes whose stored value could not be loaded. */
+  unavailable: string[];
 }
 
 /** Reads AgentToolCalls and AgentMessages writes from the loaded history window. */
@@ -464,7 +471,8 @@ export function historyRecords(events: readonly FlowHistoryEvent[]): HistoryReco
   const calls = new Map<string, AgentToolCallRecord>();
   const messageWriters = new Map<number, string>();
   const turnEndEvents = new Map<number, string>();
-  const locked: Array<{ name: string; value: unknown }> = [];
+  // Only each instance's latest write counts; an unreadable one hides the older records.
+  const latestWrites = new Map<string, { key: string; value: unknown }>();
   let latestTurnEndEventId: string | null = null;
   for (const event of events) {
     const turnEndEventId = isTurnEnd(event) ? historyEventIdText(event.eventId) : null;
@@ -482,18 +490,30 @@ export function historyRecords(events: readonly FlowHistoryEvent[]): HistoryReco
         lastMessageSequence = Math.max(lastMessageSequence ?? 0, Number(messageKey));
         continue;
       }
-      if (attributeMapInstance(key, SESSION_ATTRIBUTE.toolCalls) === null) continue;
+      const callKey = attributeMapInstance(key, SESSION_ATTRIBUTE.toolCalls);
       const value = asData(upsert).value;
-      if (lockedSessionValueOf(value)) {
-        locked.push({ name: `${key} in Flow history`, value });
-        continue;
-      }
-      const record = decodeAgentToolCall(decodeDexValue(value));
-      if (record) calls.set(record.toolCallId, record);
+      // A turn end removes the record; history keeps showing the last record it had.
+      const isRemoval = value === undefined || value === null || 'nullValue' in asData(value);
+      if (callKey !== null && !isRemoval) latestWrites.set(callKey, { key, value });
     }
     if (lastMessageSequence !== null && turnEndEventId !== null) turnEndEvents.set(lastMessageSequence, turnEndEventId);
   }
-  return { calls, messageWriters, turnEndEvents, latestTurnEndEventId, locked };
+  const locked: Array<{ name: string; value: unknown }> = [];
+  const unavailable: string[] = [];
+  for (const { key, value } of latestWrites.values()) {
+    const name = `${key} in Flow history`;
+    if (lockedSessionValueOf(value)) {
+      locked.push({ name, value });
+      continue;
+    }
+    if (isUnreadable(value)) {
+      unavailable.push(name);
+      continue;
+    }
+    const record = decodeAgentToolCall(decodeDexValue(value));
+    if (record) calls.set(record.toolCallId, record);
+  }
+  return { calls, messageWriters, turnEndEvents, latestTurnEndEventId, locked, unavailable };
 }
 
 /**

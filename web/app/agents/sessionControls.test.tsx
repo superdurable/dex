@@ -387,6 +387,26 @@ describe('SessionSettingsPanel', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('drops an unsaved plaintext draft and shows the stored value once the settings become decrypted', () => {
+    const panel = (settings: Record<string, unknown>, readOnlyReason: string | null) => (
+      <SessionSettingsPanel
+        blockedReason={null}
+        readOnlyReason={readOnlyReason}
+        routeContext={routeContext}
+        settings={settings}
+        onSaved={vi.fn()}
+      />
+    );
+    const { rerender } = render(panel({ model: 'plain' }, null));
+    const textbox = () => screen.getByRole('textbox', { name: SESSION_COPY.settingsLabel }) as HTMLTextAreaElement;
+    fireEvent.change(textbox(), { target: { value: '{"model": "my-unsaved-draft"}' } });
+
+    rerender(panel({ model: 'from-ciphertext' }, settingsReadOnlyReason('decrypted')));
+    expect(JSON.parse(textbox().value)).toEqual({ model: 'from-ciphertext' });
+    expect(textbox().readOnly).toBe(true);
+    expect(screen.queryByText(SESSION_COPY.settingsChangedElsewhere)).toBeNull();
+  });
+
   it('refuses text that is not one JSON object before sending', () => {
     const { textbox } = renderPanel(null);
     fireEvent.change(textbox, { target: { value: '["model"]' } });

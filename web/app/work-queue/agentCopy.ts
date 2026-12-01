@@ -34,6 +34,7 @@ export const AGENT_INBOX_COPY = {
   },
   nothingPending: 'Nothing is waiting in this session now.',
   pendingUnknown: 'What waits in this session is unknown: its pending calls could not be read.',
+  recordUnreadable: 'Its tool call record could not be read, so it cannot be answered here.',
   openSession: 'Open session',
   close: 'Close this session',
 } as const;

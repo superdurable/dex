@@ -15,6 +15,7 @@ import type { AgentSessionSchema } from '../agents/sessionSchema';
 import { ToolCallCard } from '../agents/ToolCallCard';
 import { useAgentSession } from '../agents/useAgentSession';
 import { AGENT_INBOX_COPY } from './agentCopy';
+import { askedText } from './agentInbox';
 import { isOpenFlowStatusCode } from './liveness';
 
 /**
@@ -52,6 +53,9 @@ export function AgentSessionPanel({
 
   const waiting = session?.view.waitingCalls ?? [];
   const waitingIDs = new Set(waiting.map((call) => call.toolCallId));
+  // Interrupts whose tool call record is unreadable, such as locked: shown, but not answerable here.
+  const unplacedInterrupts = (session?.view.pendingInterrupts ?? [])
+    .filter((interrupt) => !waitingIDs.has(interrupt.toolCallId));
   const handledCalls = session?.view.items
     .flatMap((item) => (item.kind === 'tool' && handledElsewhere.has(item.call.toolCallId) && !waitingIDs.has(item.call.toolCallId)
       ? [item.call]
@@ -78,12 +82,17 @@ export function AgentSessionPanel({
         <>
           <EncryptedSessionNotice values={session.view.encrypted} />
           <div className="sc-block">
-            <div className="sc-blockhead">{AGENT_INBOX_COPY.pendingCalls(waiting.length)}</div>
-            {waiting.length === 0 && (
+            <div className="sc-blockhead">{AGENT_INBOX_COPY.pendingCalls(waiting.length + unplacedInterrupts.length)}</div>
+            {waiting.length === 0 && unplacedInterrupts.length === 0 && (
               <p className="sc-state">
                 {session.view.pendingInterrupts === null ? AGENT_INBOX_COPY.pendingUnknown : AGENT_INBOX_COPY.nothingPending}
               </p>
             )}
+            {unplacedInterrupts.map((interrupt) => (
+              <p className="sc-state" data-testid="unplaced-interrupt" key={interrupt.interruptId}>
+                <b>{askedText(interrupt)}</b> {AGENT_INBOX_COPY.recordUnreadable}
+              </p>
+            ))}
             {[...waiting, ...handledCalls].map((call) => (
               <ToolCallCard call={call} key={call.toolCallId} now={now}>
                 <InterruptControls

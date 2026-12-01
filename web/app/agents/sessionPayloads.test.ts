@@ -212,6 +212,14 @@ describe('blob-referenced history and Step input Values', () => {
     expect(liveCall).toMatchObject({ source: 'live', stepType: 'CallSingleAttemptTool' });
   });
 
+  it('reports a history record blob that did not load instead of dropping it', async () => {
+    stubBlobLoad({});
+    const hydrated = await hydrateSessionValueJSON(flow.flowId, [historyEvent(blobReference('b-gone'))], [], new Map());
+    const view = readSession({ attributes: [callRequest(2, 'c1')], activeSteps: [], events: hydrated.events });
+    expect(callsOf(view)[0]).toMatchObject({ source: 'messages' });
+    expect(view.missing).toContain('AgentToolCalls/c1 in Flow history could not be loaded');
+  });
+
   it('decrypts an encrypted record that a blob holds', async () => {
     stubBlobLoad({ 'object:b-call': marker(3), 'object:b-input': marker(4) });
     const hydrated = await hydrateSessionValueJSON(
@@ -229,6 +237,53 @@ describe('blob-referenced history and Step input Values', () => {
       ['c1', 'history', null],
       ['c2', 'live', 'CallSingleAttemptTool'],
     ]);
+  });
+});
+
+describe('the latest history write of a tool record', () => {
+  const writes = (...values: unknown[]) => values.map((value, index) => ({
+    ...historyEvent(value), eventId: 7 + index,
+  }) as FlowHistoryEvent);
+  const awaiting = jsonValue({ ...callRecord, status: 'awaiting_approval', output: null });
+
+  it('hides an older readable record when the latest write is locked', () => {
+    const view = readSession({
+      attributes: [callRequest(2, 'c1')],
+      activeSteps: [],
+      events: writes(awaiting, { __dexEncryptedValue: { keyId: 'k2', problem: 'unknown_key' } }),
+    });
+    expect(callsOf(view)[0]).toMatchObject({ toolCallId: 'c1', source: 'messages' });
+    expect(view.encrypted).toEqual([{ name: 'AgentToolCalls/c1 in Flow history', keyId: 'k2', problem: 'unknown_key' }]);
+  });
+
+  it('hides an older readable record when the latest write did not load, and says so', () => {
+    const view = readSession({
+      attributes: [callRequest(2, 'c1')],
+      activeSteps: [activeStep({ __dexStoredValueUnavailable: true })],
+      events: writes(awaiting, { __dexStoredValueUnavailable: true }),
+    });
+    expect(callsOf(view)[0]).toMatchObject({ toolCallId: 'c1', source: 'messages' });
+    expect(view.missing).toEqual(expect.arrayContaining([
+      'AgentToolCalls/c1 in Flow history could not be loaded',
+      'Step input of CallSingleAttemptTool-2 could not be loaded',
+    ]));
+  });
+
+  it('keeps the last record when a turn end removes it', () => {
+    for (const removal of [undefined, { nullValue: 'NULL_VALUE' }]) {
+      const view = readSession({ attributes: [callRequest(2, 'c1')], activeSteps: [], events: writes(jsonValue(callRecord), removal) });
+      expect(callsOf(view)[0]).toMatchObject({ source: 'history', state: 'done', effect: 'non_idempotent_write' });
+    }
+  });
+
+  it('uses the latest readable write', () => {
+    const view = readSession({
+      attributes: [callRequest(2, 'c1')],
+      activeSteps: [],
+      events: writes({ __dexEncryptedValue: { keyId: 'k2', problem: 'unknown_key' } }, jsonValue(callRecord)),
+    });
+    expect(callsOf(view)[0]).toMatchObject({ source: 'history', state: 'done' });
+    expect(view.encrypted).toEqual([]);
   });
 });
 

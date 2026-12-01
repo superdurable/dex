@@ -68,7 +68,16 @@ export function SessionSettingsPanel({
     }
   }, [stored, editBase, draft]);
 
-  const isEdited = draft !== stored;
+  // Drafts exist only while the settings are editable; read-only settings show what is stored.
+  const isReadOnly = readOnlyReason !== null;
+  useEffect(() => {
+    if (!isReadOnly) return;
+    setDraft(stored);
+    setEditBase(stored);
+  }, [isReadOnly, stored]);
+  const shownText = isReadOnly ? stored : draft;
+
+  const isEdited = !isReadOnly && draft !== stored;
   const hasStoredChangedUnderEdit = isEdited && editBase !== stored;
   const save = async () => {
     // The button state can be stale or bypassed, so the save itself refuses.
@@ -118,9 +127,9 @@ export function SessionSettingsPanel({
           disabled={saving}
           readOnly={readOnlyReason !== null}
           placeholder="{}"
-          rows={Math.min(14, Math.max(4, draft.split('\n').length + 1))}
+          rows={Math.min(14, Math.max(4, shownText.split('\n').length + 1))}
           spellCheck={false}
-          value={draft}
+          value={shownText}
           onChange={(event) => {
             setDraft(event.target.value);
             setMessage(null);

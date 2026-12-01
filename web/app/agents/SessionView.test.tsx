@@ -20,6 +20,9 @@ import { messageTextParts, SessionView } from './SessionView';
 const reload = vi.fn();
 let loaded: LoadedAgentSession;
 
+const codecState = vi.hoisted(() => ({ store: { codec: null } as unknown }));
+vi.mock('../payloadCodecContext', () => ({ usePayloadCodec: () => ({ store: codecState.store }) }));
+
 vi.mock('./useAgentSession', () => ({
   useAgentSession: () => ({
     held: { value: loaded, liveness: 'ok', reason: null },
@@ -326,6 +329,43 @@ const waitingCall = (toolCallId: string): ToolCallView => ({
 function renderSession(reloadKey = 0) {
   return <SessionView flowId="session-1" flowType="CodingAgent" reloadKey={reloadKey} schema={schema} workQueuePermissions={[]} />;
 }
+
+describe('SessionView codec switches', () => {
+  const unknownOutcome: ToolCallView = { ...pastCall('call-7', 'issue_refund', '{}'), state: 'outcome_unknown', source: 'live' };
+  const steerBox = () => screen.getByRole('textbox', { name: SESSION_COPY.steerLabel }) as HTMLTextAreaElement;
+  const steerSchema = {
+    ...schema,
+    steerUserMessage: {
+      rpcName: 'steer_user_message', label: 'steer_user_message', requiredPermission: 'coding.operate',
+      input: { kind: 'object', fields: [] },
+    },
+  } as unknown as typeof schema;
+  const renderSession = () => (
+    <SessionView flowId="session-1" flowType="CodingAgent" reloadKey={0} schema={steerSchema} workQueuePermissions={[]} />
+  );
+
+  it('drops the Tell the agent text filled from a decrypted card when the codec store changes', () => {
+    loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
+    const { rerender } = render(renderSession());
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.tellAgent }));
+    expect(steerBox().value).toBe(SESSION_COPY.tellAgentPrefix('issue_refund', 'call-7'));
+
+    codecState.store = { codec: null };
+    rerender(renderSession());
+    expect(steerBox().value).toBe('');
+  });
+
+  it('keeps what the operator typed over the filled text', () => {
+    loaded = sessionOf({ items: [{ kind: 'tool', key: 'tool:call-7', call: unknownOutcome }] });
+    const { rerender } = render(renderSession());
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.tellAgent }));
+    fireEvent.change(steerBox(), { target: { value: 'Check the refund before retrying.' } });
+
+    codecState.store = { codec: null };
+    rerender(renderSession());
+    expect(steerBox().value).toBe('Check the refund before retrying.');
+  });
+});
 
 describe('SessionView notes and long text', () => {
   it('shows a note the session wrote as a closed Dex note row, not as a user message', () => {

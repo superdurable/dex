@@ -38,18 +38,33 @@ const plaintexts = new Map<string, unknown>([
   [envelope(3), jsonValue([interrupt])],
 ]);
 
-/** A codec store whose decode answers only after release() runs. */
+/**
+ * A codec store whose decode answers only after release() runs. started settles once a decode request is waiting;
+ * the store version moves past 0 once its answer is stored.
+ */
 function slowCodecStore() {
   let release = () => {};
+  let markStarted = () => {};
   const gate = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => { markStarted = resolve; });
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    markStarted();
     await gate;
     const body = JSON.parse(String(init?.body)) as { envelopes: string[] };
     return new Response(JSON.stringify({ values: body.envelopes.map((entry) => plaintexts.get(entry)) }), {
       status: 200, headers: { 'Content-Type': 'application/json' },
     });
   });
-  return { store: new PayloadDecodeStore(codec, fetcher as typeof fetch), release };
+  const store = new PayloadDecodeStore(codec, fetcher as typeof fetch);
+  /** Lets the waiting decode answer, then waits until the store has kept that answer. */
+  const finish = async () => {
+    release();
+    await waitFor(() => expect(store.getVersion()).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  return { store, release, started, finish };
 }
 
 /** Serves summary and state for session-1; history reads fail, and summary fails while isDown is set. */
@@ -97,16 +112,14 @@ describe('useAgentSession codec switches', () => {
     const slow = slowCodecStore();
     codecState.store = slow.store;
     const { result, rerender } = renderHook(() => useAgentSession('session-1', 0));
-    await waitFor(() => expect(slow.store.getVersion()).toBe(0));
+    await act(() => slow.started);
 
     codecState.store = new PayloadDecodeStore(null);
     rerender();
     await waitFor(() => expect(result.current.held.value?.view.items[0]).toMatchObject({ kind: 'missing', locked: {} }));
-    await act(async () => {
-      slow.release();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await slow.finish();
     expect(messageTexts(result.current.held)).not.toContain(plaintextMessage);
+    expect(result.current.held.value?.view.items[0]).toMatchObject({ kind: 'missing', locked: { problem: 'not_configured' } });
   });
 
   it('hides old plaintext at once and keeps it hidden when the read for the new store fails', async () => {
@@ -133,16 +146,15 @@ describe('agent inbox reads across codec switches', () => {
     const slow = slowCodecStore();
     codecState.store = slow.store;
     const { result, rerender } = renderHook(() => useSessionReads(['session-1']));
-    await waitFor(() => expect(slow.store.getVersion()).toBe(0));
+    await act(() => slow.started);
 
     codecState.store = new PayloadDecodeStore(null);
     rerender();
     await waitFor(() => expect(result.current.held.get('session-1')?.read?.locked).toMatchObject({ keyId: 'k1' }));
-    await act(async () => {
-      slow.release();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    await slow.finish();
+    expect(result.current.held.get('session-1')?.read).toMatchObject({
+      interrupts: [], locked: { keyId: 'k1', problem: 'not_configured' },
     });
-    expect(result.current.held.get('session-1')?.read?.interrupts).toEqual([]);
   });
 
   it('hides decrypted rows at once and keeps them hidden when the read for the new store fails', async () => {
