@@ -28,7 +28,65 @@ export const flowConfigFieldHints = {
     + `Empty turns sync off. ${CHANGE_NOT_CLEAR}`,
   offloadHistory: 'Whether Dex moves this run\'s history to object storage and keeps only recent history on local disk. '
     + 'Chosen when the run starts and fixed for the run.',
+  stateSize: 'This run\'s active state against the state budget it recorded when it started. '
+    + 'It counts current Attributes, Channel messages, active Steps with their inputs and snapshots, timers, locks, '
+    + 'and kept request IDs. History and the older values kept for Time Travel do not count. '
+    + 'While the run is over its budget, operations that the state budget checks fail when they would grow the state. '
+    + 'The server configuration reference, under Flow state budget, lists which operations it checks.',
 } as const;
+
+/** Fraction of the state budget at which the size shows as near the limit. */
+const nearStateBudgetFraction = 0.8;
+const byteUnits = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
+
+/** Splits a byte count into a 1024-based number and unit, with one decimal below 10. */
+function byteSizeParts(bytes: number): { amount: string; unit: string } {
+  let amount = bytes;
+  let unitIndex = 0;
+  while (amount >= 1024 && unitIndex < byteUnits.length - 1) {
+    amount /= 1024;
+    unitIndex += 1;
+  }
+  const isWhole = unitIndex === 0 || amount >= 10 || Number.isInteger(amount);
+  return { amount: isWhole ? String(Math.round(amount)) : amount.toFixed(1), unit: byteUnits[unitIndex] };
+}
+
+/** Formats used and maximum bytes as `30 / 64 MB`, naming each unit when they differ. */
+export function formatStateSize(stateBytes: number, maxStateBytes: number): string {
+  const used = byteSizeParts(stateBytes);
+  const max = byteSizeParts(maxStateBytes);
+  return used.unit === max.unit
+    ? `${used.amount} / ${max.amount} ${max.unit}`
+    : `${used.amount} ${used.unit} / ${max.amount} ${max.unit}`;
+}
+
+/** The run's state size against its budget; unknown when the server does not report both numbers. */
+function StateSizeValue({ stateBytes, maxStateBytes }: { stateBytes?: number; maxStateBytes?: number }) {
+  if (stateBytes === undefined || maxStateBytes === undefined || maxStateBytes <= 0) {
+    return <span className="flow-config-value overview-quiet">Unknown</span>;
+  }
+  const usedFraction = Math.min(stateBytes / maxStateBytes, 1);
+  const isOverBudget = stateBytes > maxStateBytes;
+  const tone = isOverBudget ? 'is-over' : usedFraction >= nearStateBudgetFraction ? 'is-near' : '';
+  const percent = Math.round((stateBytes / maxStateBytes) * 100);
+  const exactBytes = `${stateBytes.toLocaleString('en-US')} of ${maxStateBytes.toLocaleString('en-US')} bytes`;
+  return (
+    <span className={`flow-config-value state-size ${tone}`.trim()}>
+      <span title={exactBytes}>{formatStateSize(stateBytes, maxStateBytes)}</span>
+      <span
+        aria-label="State budget used"
+        aria-valuemax={100}
+        aria-valuemin={0}
+        aria-valuenow={Math.min(percent, 100)}
+        aria-valuetext={isOverBudget ? `${exactBytes}, over budget` : `${exactBytes}, ${percent}%`}
+        className="state-size-bar"
+        role="progressbar"
+      >
+        {stateBytes > 0 && <span style={{ width: `${usedFraction * 100}%` }} />}
+      </span>
+    </span>
+  );
+}
 const SERVER_DEFAULT = 'Server default';
 const WHOLE_HISTORY = 'Whole history';
 
@@ -130,6 +188,16 @@ function offloadHistoryLabel(flowConfig: Record<string, unknown>): string {
   return value === true ? 'On' : 'On (default)';
 }
 
+/** The State size row of the card, read from the run summary. */
+function StateSizeRow({ summary }: { summary: FlowSummary }) {
+  return (
+    <div>
+      <dt><span>State size</span> <InfoHint text={flowConfigFieldHints.stateSize} /></dt>
+      <dd><StateSizeValue maxStateBytes={summary.maxStateBytes} stateBytes={summary.stateBytes} /></dd>
+    </div>
+  );
+}
+
 /** An info icon whose hint shows on hover and keyboard focus. */
 function InfoHint({ text }: { text: string }) {
   return (
@@ -201,6 +269,10 @@ export function FlowConfigCard({
             )}
           </>
         ) : <p className="overview-quiet">The run&apos;s configuration is not loaded.</p>}
+        {/* The state size comes from the run summary, so it shows while the configuration is missing. */}
+        <dl className="definition-list flow-config-list">
+          <StateSizeRow summary={summary} />
+        </dl>
       </section>
     );
   }
@@ -434,6 +506,7 @@ export function FlowConfigCard({
         )}
         {row('attributeStoreNames', attributeStoresLabel(attributeStoreNames), flowConfigFieldHints.attributeStoreNames)}
         {row('offloadHistory', offloadHistoryLabel(flowConfig), flowConfigFieldHints.offloadHistory)}
+        <StateSizeRow summary={summary} />
       </dl>
       {!isRunning && <p className="overview-note">The run is closed, so its configuration no longer changes.</p>}
     </section>

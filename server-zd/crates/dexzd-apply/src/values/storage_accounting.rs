@@ -361,6 +361,20 @@ pub(crate) fn is_run_over_state_budget(record: &RunRecord) -> bool {
         .is_some_and(|usage| active_run_storage_bytes(usage) > max_run_state_bytes)
 }
 
+/// Returns the run's active state bytes and its state budget, the pair the run state limit compares.
+///
+/// The active state is `None` for a record that has no storage usage. The budget is `None` for a
+/// record without settings or with a zero budget, so a reader never shows a budget of zero.
+pub fn run_state_budget_usage(record: &RunRecord) -> (Option<u64>, Option<u64>) {
+    let active_state_bytes = record.storage.as_ref().map(active_run_storage_bytes);
+    let max_run_state_bytes = record
+        .settings
+        .as_ref()
+        .map(|settings| settings.max_run_state_bytes)
+        .filter(|max_run_state_bytes| *max_run_state_bytes > 0);
+    (active_state_bytes, max_run_state_bytes)
+}
+
 /// Returns the run's current storage without attempt state, which unchecked commands write and
 /// method ends release. The run state limit compares it before and after a command.
 pub(crate) fn active_run_storage_bytes_without_attempts(usage: &RunStorageUsage) -> u64 {

@@ -363,13 +363,21 @@ func resolveRunID(
 
 func flowSummary(response *dexpb.GetFlowSummaryResponse) map[string]any {
 	execution := response.GetFlowRunId()
-	return map[string]any{
+	summary := map[string]any{
 		"flowId": execution.GetFlowId(), "runId": execution.GetRunId(),
 		"firstRunId": response.GetFirstRunId(), "requestId": response.GetRequestId(),
 		"flowType": response.GetFlowType(), "flowStatus": response.GetFlowStatus().String(),
 		"flowStatusCode": int32(response.GetFlowStatus()),
 		"startTime":      protoTimestamp(response.GetStartTime()), "closeTime": protoTimestamp(response.GetCloseTime()),
 	}
+	// Each key appears only when the server reports that field; older servers report neither.
+	if response.StateBytes != nil {
+		summary["stateBytes"] = response.GetStateBytes()
+	}
+	if response.MaxStateBytes != nil {
+		summary["maxStateBytes"] = response.GetMaxStateBytes()
+	}
+	return summary
 }
 
 func protoTimestamp(timestamp *timestamppb.Timestamp) any {

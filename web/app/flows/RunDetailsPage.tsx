@@ -642,6 +642,18 @@ export function RunDetailsPage({
       .then(async (response) => {
         if (generation !== waitGeneration.current) return;
         if (response.status === 408) {
+          // Attribute Sync acknowledgements free state without a History Event, so the state size needs a fresh summary.
+          try {
+            const latestSummary = await readResponseJSON<FlowSummary>(
+              await fetch(summaryURL, { cache: 'no-store', signal: controller.signal }),
+            );
+            if (generation !== waitGeneration.current) return;
+            setSummary(latestSummary);
+          } catch (summaryError) {
+            if (summaryError instanceof DOMException && summaryError.name === 'AbortError') return;
+            console.warn('Unable to refresh the run summary after a History wait timeout.', summaryError);
+          }
+          if (generation !== waitGeneration.current) return;
           setWaitCycle((current) => current + 1);
           return;
         }
@@ -686,6 +698,7 @@ export function RunDetailsPage({
     nextInternalEventId,
     runId,
     summary,
+    summaryURL,
     waitCycle,
   ]);
 

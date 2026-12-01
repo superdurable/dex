@@ -6540,7 +6540,38 @@ type GetFlowSummaryResponse struct {
 	StartTime  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
 	CloseTime  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=close_time,json=closeTime,proto3" json:"close_time,omitempty"`
 	// The current run attempt of this run.
-	RunAttempt    int32 `protobuf:"varint,8,opt,name=run_attempt,json=runAttempt,proto3" json:"run_attempt,omitempty"`
+	RunAttempt int32 `protobuf:"varint,8,opt,name=run_attempt,json=runAttempt,proto3" json:"run_attempt,omitempty"`
+	// The run's active state in bytes, as the run state budget counts it.
+	//
+	// Active state is the run's current rows and the values they hold: Attributes, Channel
+	// messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+	// request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+	// superseded values that history keeps for time travel do not count.
+	//
+	// While state_bytes exceeds max_state_bytes, an operation that the state budget checks fails
+	// when it would grow the run's state. Not every operation is checked, so state_bytes can
+	// exceed max_state_bytes. The Flow state budget section of the server configuration
+	// reference lists the checked operations.
+	//
+	// A closed run reports its last recorded active state.
+	//
+	// Unset when the Server does not report it, or for a run that has no recorded storage usage.
+	// Zero is a real value: the run holds no counted state.
+	//
+	// Since server-zd 0.1.39.
+	StateBytes *uint64 `protobuf:"varint,9,opt,name=state_bytes,json=stateBytes,proto3,oneof" json:"state_bytes,omitempty"`
+	// The run's active state budget in bytes, which state_bytes is compared with.
+	//
+	// Each run records its budget when it starts, so a later Server configuration change does
+	// not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+	// which defaults to 64 MiB.
+	//
+	// Unset when the Server does not report it, or for a run that has no recorded budget. The
+	// Server configuration requires a positive budget, so the Server also leaves it unset
+	// instead of reporting zero for a record whose budget is zero.
+	//
+	// Since server-zd 0.1.39.
+	MaxStateBytes *uint64 `protobuf:"varint,10,opt,name=max_state_bytes,json=maxStateBytes,proto3,oneof" json:"max_state_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6627,6 +6658,20 @@ func (x *GetFlowSummaryResponse) GetCloseTime() *timestamppb.Timestamp {
 func (x *GetFlowSummaryResponse) GetRunAttempt() int32 {
 	if x != nil {
 		return x.RunAttempt
+	}
+	return 0
+}
+
+func (x *GetFlowSummaryResponse) GetStateBytes() uint64 {
+	if x != nil && x.StateBytes != nil {
+		return *x.StateBytes
+	}
+	return 0
+}
+
+func (x *GetFlowSummaryResponse) GetMaxStateBytes() uint64 {
+	if x != nil && x.MaxStateBytes != nil {
+		return *x.MaxStateBytes
 	}
 	return 0
 }
@@ -14525,7 +14570,7 @@ const file_dex_proto_rawDesc = "" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\"G\n" +
 	"\x15GetFlowSummaryRequest\x12\x17\n" +
 	"\aflow_id\x18\x01 \x01(\tR\x06flowId\x12\x15\n" +
-	"\x06run_id\x18\x02 \x01(\tR\x05runId\"\x82\x03\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\"\xf9\x03\n" +
 	"\x16GetFlowSummaryResponse\x12.\n" +
 	"\vflow_run_id\x18\x01 \x01(\v2\x0e.dex.FlowRunIDR\tflowRunId\x12 \n" +
 	"\ffirst_run_id\x18\x02 \x01(\tR\n" +
@@ -14540,7 +14585,13 @@ const file_dex_proto_rawDesc = "" +
 	"\n" +
 	"close_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcloseTime\x12\x1f\n" +
 	"\vrun_attempt\x18\b \x01(\x05R\n" +
-	"runAttemptR\x11flow_execution_id\"\xf7\x01\n" +
+	"runAttempt\x12$\n" +
+	"\vstate_bytes\x18\t \x01(\x04H\x00R\n" +
+	"stateBytes\x88\x01\x01\x12+\n" +
+	"\x0fmax_state_bytes\x18\n" +
+	" \x01(\x04H\x01R\rmaxStateBytes\x88\x01\x01B\x0e\n" +
+	"\f_state_bytesB\x12\n" +
+	"\x10_max_state_bytesR\x11flow_execution_id\"\xf7\x01\n" +
 	"\x17GetHistoryEventsRequest\x12\x17\n" +
 	"\aflow_id\x18\x01 \x01(\tR\x06flowId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x125\n" +
@@ -16112,6 +16163,7 @@ func file_dex_proto_init() {
 		(*Value_NullValue)(nil),
 	}
 	file_dex_proto_msgTypes[27].OneofWrappers = []any{}
+	file_dex_proto_msgTypes[61].OneofWrappers = []any{}
 	file_dex_proto_msgTypes[65].OneofWrappers = []any{
 		(*FlowHistoryEvent_FlowStartedOrContinued)(nil),
 		(*FlowHistoryEvent_FlowClosed)(nil),

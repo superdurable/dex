@@ -23,6 +23,7 @@ use prost::Message;
 
 use crate::CommitUrgency;
 use crate::effects::HardDeleteObjectOwner;
+use crate::flow_coordination::FlowCoordinationConfig;
 use crate::flow_coordination::FlowCoordinationError;
 use crate::flow_coordination::grpc_code;
 use crate::flow_coordination::tests::fixtures::{
@@ -542,6 +543,16 @@ async fn get_flow_summary_reports_run_identity_status_and_times() {
     assert_eq!(response.start_time.unwrap().seconds, 1);
     assert!(response.close_time.is_none());
     assert_eq!(response.run_attempt, 1);
+    // The model applier records no storage usage, like runs written before accounting.
+    assert_eq!(response.state_bytes, None);
+    assert_eq!(
+        response.max_state_bytes,
+        Some(
+            FlowCoordinationConfig::default()
+                .run_settings
+                .max_run_state_bytes
+        )
+    );
 }
 
 #[tokio::test(start_paused = true)]

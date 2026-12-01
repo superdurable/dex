@@ -96,6 +96,10 @@ type flowSummary struct {
 	CloseTime      *string `json:"closeTime"`
 	// RunAttempt is zero on Servers without run attempts.
 	RunAttempt int32 `json:"runAttempt"`
+	// StateBytes is the run's active state as its state budget counts it; omitted when unknown.
+	StateBytes *uint64 `json:"stateBytes,omitempty"`
+	// MaxStateBytes is the run's state budget; omitted when unknown.
+	MaxStateBytes *uint64 `json:"maxStateBytes,omitempty"`
 }
 
 type historyPage struct {

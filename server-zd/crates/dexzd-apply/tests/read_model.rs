@@ -16,6 +16,7 @@ use dexzd_apply::read_model::{
     is_history_event_available, list_search_documents, load_blobs, match_attribute, resolve_run_id,
     search_order_index_keys_of_document, step_completion_state,
 };
+use dexzd_apply::values::run_state_budget_usage;
 use dexzd_apply::{
     ApplyContext, ApplyOutcome, FlowStateReader, StateReadError, StateRow, StateWrite,
     apply_flow_command, apply_staged_time_travel_for_test, is_unstaged_time_travel_for_test,
@@ -44,7 +45,7 @@ use dexzd_protocol::dex::{
 use dexzd_protocol::dexzd::v1::{
     AttemptRecord, AttributesSetCommand, ChannelPublishCommand, ConditionResultsRecord,
     FlowCommand, FlowConfigUpdateCommand, FlowStartCommand, FlowStopCommand, FlowTimeoutTimerId,
-    HardDeleteObjectReference, RetryBackoffTimerId, RunRecord, RunSettings,
+    HardDeleteObjectReference, RetryBackoffTimerId, RunRecord, RunSettings, RunStorageUsage,
     StepAttemptFailedCommand, StepAttemptFailureKind, StepAttemptStartedCommand,
     StepExecutionPhase, StepExecutionRecord, StepInvocationKey, StepMethod,
     StepMethodCompletedCommand, StoredFlowResult, TimeTravelCommand, TimerId, TimerSkipCommand,
@@ -451,6 +452,51 @@ fn assert_work_queue_permissions(harness: &Harness, expected: &[&str]) {
             expected_value.as_ref()
         );
     }
+}
+
+#[test]
+fn run_state_budget_usage_reports_recorded_values_and_omits_unknown_ones() {
+    let settings_with_budget = |max_run_state_bytes| RunSettings {
+        max_run_state_bytes,
+        ..RunSettings::default()
+    };
+    let unknown = RunRecord::default();
+    assert_eq!(run_state_budget_usage(&unknown), (None, None));
+
+    let empty_state = RunRecord {
+        storage: Some(RunStorageUsage::default()),
+        settings: Some(settings_with_budget(64 << 20)),
+        ..RunRecord::default()
+    };
+    assert_eq!(
+        run_state_budget_usage(&empty_state),
+        (Some(0), Some(64 << 20))
+    );
+
+    // Live values count; superseded values and history do not.
+    let counted_state = RunRecord {
+        storage: Some(RunStorageUsage {
+            state_row_bytes: 300,
+            live_value_bytes: 200,
+            superseded_value_bytes: 1_000,
+            history_bytes: 5_000,
+            attempt_state_bytes: 100,
+        }),
+        settings: Some(settings_with_budget(4096)),
+        ..RunRecord::default()
+    };
+    assert_eq!(
+        run_state_budget_usage(&counted_state),
+        (Some(500), Some(4096))
+    );
+
+    // Configuration requires a positive budget, so a zero one is reported as unknown.
+    let zero_budget = RunRecord {
+        storage: Some(RunStorageUsage::default()),
+        settings: Some(settings_with_budget(0)),
+        ..RunRecord::default()
+    };
+    assert_eq!(run_state_budget_usage(&zero_budget), (Some(0), None));
 }
 
 #[test]
@@ -1368,6 +1414,12 @@ fn read_model_returns_sorted_values_channels_and_wait_predicates() {
     assert_eq!(summary.request_id, "start-1");
     assert_eq!(summary.run_attempt, 1);
     assert!(summary.close_time.is_none());
+    assert!(
+        summary
+            .state_bytes
+            .is_some_and(|state_bytes| state_bytes > 0)
+    );
+    assert_eq!(summary.max_state_bytes, Some(1 << 30));
     assert!(!is_flow_closed(&harness.state, harness.context.flow_hash, harness.run_id).unwrap());
     assert!(
         step_completion_state(

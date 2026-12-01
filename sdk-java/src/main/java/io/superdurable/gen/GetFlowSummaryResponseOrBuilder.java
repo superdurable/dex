@@ -119,4 +119,96 @@ public interface GetFlowSummaryResponseOrBuilder extends
    * @return The runAttempt.
    */
   int getRunAttempt();
+
+  /**
+   * <pre>
+   * The run's active state in bytes, as the run state budget counts it.
+   *
+   * Active state is the run's current rows and the values they hold: Attributes, Channel
+   * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+   * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+   * superseded values that history keeps for time travel do not count.
+   *
+   * While state_bytes exceeds max_state_bytes, an operation that the state budget checks fails
+   * when it would grow the run's state. Not every operation is checked, so state_bytes can
+   * exceed max_state_bytes. The Flow state budget section of the server configuration
+   * reference lists the checked operations.
+   *
+   * A closed run reports its last recorded active state.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+   * Zero is a real value: the run holds no counted state.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 state_bytes = 9;</code>
+   * @return Whether the stateBytes field is set.
+   */
+  boolean hasStateBytes();
+  /**
+   * <pre>
+   * The run's active state in bytes, as the run state budget counts it.
+   *
+   * Active state is the run's current rows and the values they hold: Attributes, Channel
+   * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+   * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+   * superseded values that history keeps for time travel do not count.
+   *
+   * While state_bytes exceeds max_state_bytes, an operation that the state budget checks fails
+   * when it would grow the run's state. Not every operation is checked, so state_bytes can
+   * exceed max_state_bytes. The Flow state budget section of the server configuration
+   * reference lists the checked operations.
+   *
+   * A closed run reports its last recorded active state.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+   * Zero is a real value: the run holds no counted state.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 state_bytes = 9;</code>
+   * @return The stateBytes.
+   */
+  long getStateBytes();
+
+  /**
+   * <pre>
+   * The run's active state budget in bytes, which state_bytes is compared with.
+   *
+   * Each run records its budget when it starts, so a later Server configuration change does
+   * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+   * which defaults to 64 MiB.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded budget. The
+   * Server configuration requires a positive budget, so the Server also leaves it unset
+   * instead of reporting zero for a record whose budget is zero.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 max_state_bytes = 10;</code>
+   * @return Whether the maxStateBytes field is set.
+   */
+  boolean hasMaxStateBytes();
+  /**
+   * <pre>
+   * The run's active state budget in bytes, which state_bytes is compared with.
+   *
+   * Each run records its budget when it starts, so a later Server configuration change does
+   * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+   * which defaults to 64 MiB.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded budget. The
+   * Server configuration requires a positive budget, so the Server also leaves it unset
+   * instead of reporting zero for a record whose budget is zero.
+   *
+   * Since server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>optional uint64 max_state_bytes = 10;</code>
+   * @return The maxStateBytes.
+   */
+  long getMaxStateBytes();
 }

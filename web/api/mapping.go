@@ -48,6 +48,8 @@ func mapSummary(summary *dexpb.GetFlowSummaryResponse) flowSummary {
 		StartTime:      timestamp(summary.GetStartTime()),
 		CloseTime:      timestamp(summary.GetCloseTime()),
 		RunAttempt:     summary.GetRunAttempt(),
+		StateBytes:     summary.StateBytes,
+		MaxStateBytes:  summary.MaxStateBytes,
 	}
 }
 

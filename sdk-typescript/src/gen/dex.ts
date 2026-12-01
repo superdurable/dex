@@ -1278,6 +1278,43 @@ export interface GetFlowSummaryResponse {
     | undefined;
   /** The current run attempt of this run. */
   runAttempt: number;
+  /**
+   * The run's active state in bytes, as the run state budget counts it.
+   *
+   * Active state is the run's current rows and the values they hold: Attributes, Channel
+   * messages, Step executions with their inputs, locals, and attempt snapshots, timers, locks,
+   * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
+   * superseded values that history keeps for time travel do not count.
+   *
+   * While state_bytes exceeds max_state_bytes, an operation that the state budget checks fails
+   * when it would grow the run's state. Not every operation is checked, so state_bytes can
+   * exceed max_state_bytes. The Flow state budget section of the server configuration
+   * reference lists the checked operations.
+   *
+   * A closed run reports its last recorded active state.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+   * Zero is a real value: the run holds no counted state.
+   *
+   * Since server-zd 0.1.39.
+   */
+  stateBytes?:
+    | bigint
+    | undefined;
+  /**
+   * The run's active state budget in bytes, which state_bytes is compared with.
+   *
+   * Each run records its budget when it starts, so a later Server configuration change does
+   * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
+   * which defaults to 64 MiB.
+   *
+   * Unset when the Server does not report it, or for a run that has no recorded budget. The
+   * Server configuration requires a positive budget, so the Server also leaves it unset
+   * instead of reporting zero for a record whose budget is zero.
+   *
+   * Since server-zd 0.1.39.
+   */
+  maxStateBytes?: bigint | undefined;
 }
 
 export interface GetHistoryEventsRequest {
@@ -7831,6 +7868,8 @@ function createBaseGetFlowSummaryResponse(): GetFlowSummaryResponse {
     startTime: undefined,
     closeTime: undefined,
     runAttempt: 0,
+    stateBytes: undefined,
+    maxStateBytes: undefined,
   };
 }
 
@@ -7859,6 +7898,18 @@ export const GetFlowSummaryResponse: MessageFns<GetFlowSummaryResponse> = {
     }
     if (message.runAttempt !== 0) {
       writer.uint32(64).int32(message.runAttempt);
+    }
+    if (message.stateBytes !== undefined) {
+      if (BigInt.asUintN(64, message.stateBytes) !== message.stateBytes) {
+        throw new globalThis.Error("value provided for field message.stateBytes of type uint64 too large");
+      }
+      writer.uint32(72).uint64(message.stateBytes);
+    }
+    if (message.maxStateBytes !== undefined) {
+      if (BigInt.asUintN(64, message.maxStateBytes) !== message.maxStateBytes) {
+        throw new globalThis.Error("value provided for field message.maxStateBytes of type uint64 too large");
+      }
+      writer.uint32(80).uint64(message.maxStateBytes);
     }
     return writer;
   },
@@ -7934,6 +7985,22 @@ export const GetFlowSummaryResponse: MessageFns<GetFlowSummaryResponse> = {
           message.runAttempt = reader.int32();
           continue;
         }
+        case 9: {
+          if (tag !== 72) {
+            break;
+          }
+
+          message.stateBytes = reader.uint64() as bigint;
+          continue;
+        }
+        case 10: {
+          if (tag !== 80) {
+            break;
+          }
+
+          message.maxStateBytes = reader.uint64() as bigint;
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -7958,6 +8025,12 @@ export const GetFlowSummaryResponse: MessageFns<GetFlowSummaryResponse> = {
     message.startTime = object.startTime ?? undefined;
     message.closeTime = object.closeTime ?? undefined;
     message.runAttempt = object.runAttempt ?? 0;
+    message.stateBytes = (object.stateBytes !== undefined && object.stateBytes !== null)
+      ? BigInt(object.stateBytes)
+      : undefined;
+    message.maxStateBytes = (object.maxStateBytes !== undefined && object.maxStateBytes !== null)
+      ? BigInt(object.maxStateBytes)
+      : undefined;
     return message;
   },
 };
