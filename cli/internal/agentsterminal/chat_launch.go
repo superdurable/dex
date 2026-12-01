@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"log/slog"
 	"net"
 	"os"
@@ -418,9 +419,14 @@ func openPayloadEncryption(keyFile string) (dex.PayloadEncryptionOptions, *launc
 // readPayloadKeyFileSilently reads the key file once at startup, before ready.
 func readPayloadKeyFileSilently(keyFile string) (*dex.FilePayloadEncryptionKeyProvider, error) {
 	// The SDK's shared-file warning uses slog.Default, which would write on the terminal.
-	previousLogger := slog.Default()
+	previousLogger, previousWriter, previousFlags := slog.Default(), log.Writer(), log.Flags()
 	slog.SetDefault(slog.New(slog.DiscardHandler))
-	defer slog.SetDefault(previousLogger)
+	// slog.SetDefault also redirects the log package; restoring slog alone leaves it discarding.
+	defer func() {
+		slog.SetDefault(previousLogger)
+		log.SetOutput(previousWriter)
+		log.SetFlags(previousFlags)
+	}()
 	return dex.NewFilePayloadEncryptionKeyProvider(keyFile)
 }
 

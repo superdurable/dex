@@ -22,9 +22,13 @@ import (
 	"github.com/superdurable/dex/sdk-go/dex"
 )
 
-const wrongKeyNotice = "Cannot read the session: the payload key file cannot decrypt or encrypt a session value " +
-	"(authentication_failed, key ID k1). Use the key file that encrypted the session; " +
-	"dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it."
+const (
+	wrongKeyGuidance = "the payload key file cannot decrypt or encrypt a session value " +
+		"(authentication_failed, key ID k1). Use the key file that encrypted the session; " +
+		"dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it"
+	wrongKeyNotice      = "Cannot read the session: " + wrongKeyGuidance + "."
+	liveOutputOffNotice = "Live output is off: an event cannot be decrypted. The chat updates from the session record."
+)
 
 func wrongKeyError() error {
 	return fmt.Errorf("read the snapshot: %w", &dex.PayloadDecodeError{Category: dex.PayloadErrorAuthenticationFailed, KeyID: "k1"})
@@ -85,12 +89,31 @@ func TestUndecryptableEventStopsLiveOutputWithTheGuidance(t *testing.T) {
 	}
 	undecryptable, isUndecryptable := input.(eventsUndecryptable)
 	require.True(t, isUndecryptable, "got %T", input)
+	require.Equal(t, wrongKeyGuidance, undecryptable.failure)
+}
 
+// Undecryptable events with a readable snapshot name live output, not the
+// session, and say live output is off.
+func TestUndecryptableEventsWithAReadableSnapshot(t *testing.T) {
 	harness := newModelHarness(t)
 	loop := newEncryptedLoop(t, harness)
 	loop.model.isLoaded = true
-	loop.handleInput(eventsUndecryptable{epoch: loop.model.epoch, failure: undecryptable.failure})
-	loop.applyFetchFailure(wrongKeyError())
+	loop.handleInput(eventsUndecryptable{epoch: loop.model.epoch, failure: wrongKeyGuidance})
 	require.False(t, loop.model.isEventsAvailable)
-	require.Equal(t, []string{wrongKeyNotice}, noticeTexts(updatesOfType[sessionfeed.NoticeRaised](harness.drain())))
+	require.Equal(t, []string{"Cannot read live output: " + wrongKeyGuidance + ".", liveOutputOffNotice},
+		noticeTexts(updatesOfType[sessionfeed.NoticeRaised](harness.drain())))
+	// A later undecryptable snapshot repeats no guidance.
+	loop.applyFetchFailure(wrongKeyError())
+	require.Empty(t, updatesOfType[sessionfeed.NoticeRaised](harness.drain()))
+}
+
+// After the snapshot showed the guidance, undecryptable events still say live output is off.
+func TestUndecryptableEventsAfterTheSnapshotGuidance(t *testing.T) {
+	harness := newModelHarness(t)
+	loop := newEncryptedLoop(t, harness)
+	loop.model.isLoaded = true
+	loop.applyFetchFailure(wrongKeyError())
+	loop.handleInput(eventsUndecryptable{epoch: loop.model.epoch, failure: wrongKeyGuidance})
+	require.False(t, loop.model.isEventsAvailable)
+	require.Equal(t, []string{wrongKeyNotice, liveOutputOffNotice}, noticeTexts(updatesOfType[sessionfeed.NoticeRaised](harness.drain())))
 }

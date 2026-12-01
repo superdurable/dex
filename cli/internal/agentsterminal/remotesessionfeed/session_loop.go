@@ -189,7 +189,8 @@ func (loop *sessionLoop) handleInput(input loopInput) {
 		if typed.epoch == model.epoch {
 			model.isEventsAvailable = false
 			model.trySettle()
-			loop.showPayloadFailure(typed.failure)
+			loop.showPayloadFailure("Cannot read live output", typed.failure)
+			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Live output is off: an event cannot be decrypted. The chat updates from the session record.")
 		}
 	case localSendStarted:
 		model.recordLocalSend(typed.text)
@@ -332,7 +333,7 @@ func (loop *sessionLoop) applyFetchFailure(err error) {
 	}
 	payloadFailure, isPayloadFailure := loop.feed.describePayloadFailure(err)
 	if isPayloadFailure {
-		loop.showPayloadFailure(payloadFailure)
+		loop.showPayloadFailure("Cannot read the session", payloadFailure)
 	}
 	if model.isLoaded {
 		loop.scheduleRefresh(loop.feed.timings.RunningPoll)
@@ -350,14 +351,14 @@ func (loop *sessionLoop) applyFetchFailure(err error) {
 	loop.scheduleRefresh(min(backoff, loop.feed.timings.MaxLoadBackoff))
 }
 
-// showPayloadFailure shows the decryption guidance once per session; it
-// never decrypts on a retry.
-func (loop *sessionLoop) showPayloadFailure(failure string) {
+// showPayloadFailure shows the decryption guidance once per session, after
+// what could not be read; it never decrypts on a retry.
+func (loop *sessionLoop) showPayloadFailure(unreadable string, failure string) {
 	if loop.isPayloadFailureShown {
 		return
 	}
 	loop.isPayloadFailureShown = true
-	loop.feed.notice(sessionfeed.NoticeSeverityError, "Cannot read the session: "+failure+".")
+	loop.feed.notice(sessionfeed.NoticeSeverityError, unreadable+": "+failure+".")
 }
 
 // The history reads end events back to its oldest turn, at most this many

@@ -714,14 +714,18 @@ UI needs the same key file to read and write them.
 - Text the terminal UI shows never names the key file's path. It keeps the
   failure category, the key ID, and the settings to check
   (`dex.payload_encryption.key_file` or `DEX_CODEC_KEY_FILE`):
-  - A snapshot read, or an event read, that hits a value the key file cannot
-    decrypt shows one error notice, `Cannot read the session: the payload
-    key file cannot decrypt or encrypt a session value (<category>, key ID
-    <id>). …`. An encrypted value read without `dex.payload_codec` shows the
-    notice that payload encryption is off. The notice shows once per
-    session, also after an earlier `Session not loaded yet` notice.
-  - An event it cannot decrypt also turns live output off; the chat then
-    updates from snapshots.
+  - A snapshot read that hits a value the key file cannot decrypt shows one
+    error notice, `Cannot read the session: the payload key file cannot
+    decrypt or encrypt a session value (<category>, key ID <id>). …`. An
+    encrypted value read without `dex.payload_codec` shows the notice that
+    payload encryption is off. The guidance shows once per session, also
+    after an earlier `Session not loaded yet` notice.
+  - A live event read that hits such a value shows the same guidance, as
+    `Cannot read live output: …`, unless a snapshot already showed it. It
+    also turns live output off with a warning, and the chat then updates
+    from snapshots.
+  - The history's turn markers, read from earlier events, are best effort:
+    an event there that cannot be decrypted shows no notice.
   - The chat stays open, and the terminal UI keeps retrying snapshots.
     Other snapshot failures, such as a timeout or an unreachable server,
     keep their own notices.
