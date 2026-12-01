@@ -11,7 +11,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/stretchr/testify v1.11.1
-	github.com/superdurable/dex/sdk-go v1.45.6
+	github.com/superdurable/dex/sdk-go v1.45.17
 	github.com/superdurable/dex/web v0.0.0
 	github.com/yuin/goldmark v1.8.6
 	golang.org/x/tools v0.49.0
