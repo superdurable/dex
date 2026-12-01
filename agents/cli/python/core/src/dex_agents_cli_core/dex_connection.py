@@ -546,20 +546,17 @@ def describe_payload_encryption_failure(
 
     Returns:
         The line, which names the category, the key ID, and the settings to
-        check; ``None`` when no payload encryption error caused the failure.
+        check; ``None`` without a payload key file, or when no payload
+        encryption error caused the failure.
 
     .. versionadded:: 0.6.19
     """
+    if settings.payload_key_file is None:
+        return None
     for error in _cause_chain(failure):
         if not isinstance(error, PayloadEncryptionError):
             continue
         key_id = f", key ID {error.key_id}" if error.key_id else ""
-        if settings.payload_key_file is None:
-            return (
-                f"a session value is encrypted ({error.category.value}{key_id}), but no payload "
-                "key file is set. Set dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to "
-                "the key file that encrypted it."
-            )
         return (
             f"the payload key file {settings.payload_key_file} cannot decrypt or encrypt a "
             f"session value ({error.category.value}{key_id}). Use the key file that encrypted "

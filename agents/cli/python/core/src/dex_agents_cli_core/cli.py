@@ -955,7 +955,7 @@ async def _run(
     inputs = _prepare_run(
         arguments.model, loaded, environment, harness, _report_ignored_settings, connection
     )
-    if connection.is_payload_encrypted and inputs.config.sessions.summary == "on":
+    if _is_plaintext_session_title_warned(inputs.config, connection.is_payload_encrypted):
         print(_PLAINTEXT_SESSION_TITLE_WARNING)
     endpoint = await server.resolve_with_connectors(inputs.config, connection)
     is_terminal_ui_wanted = _is_terminal_ui_wanted(arguments, environment, harness)
@@ -973,6 +973,11 @@ async def _run(
     return await _run_plain_chat(
         arguments, environment, harness, loaded, inputs, endpoint, log_path
     )
+
+
+def _is_plaintext_session_title_warned(config: EffectiveConfig, is_payload_encrypted: bool) -> bool:
+    """Report whether ``sessions.summary: on`` keeps a plaintext title despite encryption."""
+    return is_payload_encrypted and config.sessions.summary == "on"
 
 
 def _is_terminal_ui_wanted(
