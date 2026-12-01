@@ -4,6 +4,23 @@ All twenty-six published Dex agents packages share this changelog and one versio
 release is tagged `agents/v<version>`. See [README.md](README.md#versions-and-compatibility)
 for the Dex SDK and framework versions each release supports.
 
+## 0.6.19 (2026-12-01)
+
+### Added
+
+- The Python CLI encrypts session payloads with the key file in `dex.payload_encryption.key_file` or `DEX_CODEC_KEY_FILE`, and starts `dexcli dev` with `-codec-key-file`. [Ref](cli/README.md#payload-encryption)
+- With encryption on, `sessions.summary: auto` leaves out the plaintext session title, also in forks. [Ref](cli/README.md#payload-encryption)
+- Python `fork_agent_session` takes `is_session_summary_removed`, which deletes the new session's indexed session summary in the fork's change.
+- The TypeScript CLI encrypts session payloads with the key file in `dex.payload_encryption.key_file` or `DEX_CODEC_KEY_FILE`, as the Python CLI does, and starts `dexcli dev` with `-codec-key-file`. [Ref](cli/README.md#payload-encryption)
+- TypeScript `forkAgentSession` takes `isSessionSummaryRemoved`, which deletes the new session's indexed session summary in the fork's change.
+
+### Changed
+
+- The Go and TypeScript agents packages require Dex SDK 1.45.17 for payload encryption support.
+- Go `agentstest.ServeAgentWorkerWithOptions` accepts `dex.WorkerOptions` for test Workers.
+- With payload encryption on, the Python and TypeScript CLIs open the terminal UI when `dexcli` supports encrypted sessions (1.48.2 or later) and pass it the key file's path. With an older `dexcli` they chat in plain text and say why. [Ref](cli/README.md#payload-encryption)
+- The Python and TypeScript CLIs pin dexcli 1.48.2: they select dexcli 1.48.2 or later from `PATH` and download 1.48.2 when needed. With payload encryption on, they open the terminal UI instead of plain chat. [Ref](cli/README.md#payload-encryption)
+
 ## 0.6.18 (2026-11-29)
 
 ### Changed
