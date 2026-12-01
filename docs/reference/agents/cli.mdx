@@ -273,7 +273,9 @@ release's checksums, and extracts only **dexcli** and **dex-server-zd**. A
 downloaded copy that changed later stops the command; delete its directory to
 download it again. The same **dexcli** draws the [terminal UI](#terminal-ui),
 which needs **dexcli** 1.46.0 or later. A **DEXCLI** that points at an older
-**dexcli** keeps the plain chat.
+**dexcli** keeps the plain chat. Since 0.6.19, the commands select **dexcli**
+1.48.1 or later, and an encrypted session needs 1.48.2 or later for the
+terminal UI; see [Payload encryption](#payload-encryption).
 
 | Environment variable | Meaning |
 | --- | --- |
@@ -395,6 +397,106 @@ from the host, user, configuration file, and workspace that started them; see
 [Authentication](/reference/server/authentication) for how the server checks
 credentials.
 
+## Payload encryption {#payload-encryption}
+
+Since 0.6.19. A command can encrypt the values of its sessions before Dex
+stores them, so the Dex server holds ciphertext only. Point the command at a
+payload key file:
+
+```yaml
+dex:
+  payload_encryption:
+    key_file: ~/.dex/payload-keys.json
+```
+
+Create the file with **dexcli codec-server keygen -o FILE**. Every Worker and
+Client of the command's sessions then encrypts and decrypts with its keys, as
+the Dex SDKs do with the same file. See
+[Payload encryption](/reference/server/payload-encryption) for the key file,
+the encryption, and what stays plaintext.
+
+| Setting | Meaning |
+| --- | --- |
+| **dex.payload_encryption.key_file** | The payload key file. It applies to every session of the configuration file, and session settings cannot change it. |
+| **DEX_CODEC_KEY_FILE** | Overrides **key_file**, or turns encryption on without it. It is trimmed, and a value that is empty after trimming is not set. It works with any **dex.server**, **http** too. |
+
+Paths follow the rules of **dex.tls.ca_file**: in the file, a leading **~** is
+the home directory and a relative path is relative to the file's directory; in
+the variable, a relative path is relative to the working directory. The
+command reads and checks the file once at startup, before it starts or reuses
+a Dex server. A missing or invalid file stops the command with exit code 2.
+The line names the file and the reason, such as **cannot read the payload key
+file FILE that dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names**.
+It never holds key bytes.
+
+When only **DEX_CODEC_KEY_FILE** turns encryption on, the command prints one
+line before it writes. The line names the variable, the key file, and the Dex
+server. So a variable that you exported for **dexcli** never encrypts a remote
+session by surprise.
+
+Only the key file's path goes to the command's Worker process and to the
+terminal UI, never a key. Shell commands, browsers, and the Connectors MCP
+server that the command starts do not get **DEX_CODEC_KEY_FILE**, so an agent
+cannot read the path with a tool.
+
+### Key file care {#payload-key-file-care}
+
+- Keep the key file and its directory owned by you and not writable by others.
+  Give the file mode **0600**.
+- Keep the file in place while a command runs. The Worker process and the
+  terminal UI read it again when they start.
+- After you replace or rotate the file, restart every process that uses it:
+  the command, **dexcli dev**, and every other Worker and Client of the
+  sessions.
+
+### What encryption changes {#payload-encryption-effects}
+
+- **Local Dex server.** With **dex.server: auto**, a **dexcli dev** that the
+  command starts gets **-codec-key-file** with the same file, so Dex Web
+  decrypts the sessions through its local codec server. The command reuses a
+  running **dexcli dev** only when its Dex Web reports a codec server. When it
+  reports none, the command stops and says to stop that **dexcli dev**, or to
+  restart it with **-codec-key-file**. When the answer cannot be read, such as
+  after a timeout, the command stops with its own line and the same advice.
+  The command cannot check that the running codec server has the same keys, so
+  start it with the same file.
+- **Session title.** The indexed title is the start of the first message, in
+  plaintext. With encryption on, **sessions.summary: auto** leaves the whole
+  session summary out, so **sessions** lists each session with its ID and
+  time, and without the title, the last activity time, and the turn count.
+  **sessions.summary: on** keeps the summary. **run** and **fork** then print
+  one warning that titles are stored in plaintext. A session that already has
+  a title keeps it.
+- **Fork.** The new session copies the source's values as they were:
+  plaintext stays plaintext and ciphertext stays ciphertext. What the new
+  session writes after the fork is encrypted. Unless **sessions.summary** is
+  **on**, the fork leaves out the source's indexed summary, so the title is
+  not copied into the search index. The source keeps its summary.
+- **Existing sessions.** A session written before encryption was on keeps
+  working. Its old values stay plaintext, and new values are encrypted.
+  Nothing is migrated.
+- **Terminal UI.** The terminal UI reads and writes encrypted sessions with the
+  same file when **dexcli** is 1.48.2 or later. With an older **dexcli**, the
+  command prints one line that says so and chats in [plain
+  chat](#plain-chat), because an older **dexcli** cannot decrypt a session.
+- **Dex Web.** The session pages decrypt and encrypt in the browser through a
+  codec endpoint. See [Sessions in Dex Web](#dex-web).
+- **Not encrypted.** Identifiers, such as session IDs, Flow types, and
+  Attribute names, stay plaintext. So do the images in **media.store**.
+
+### Errors {#payload-encryption-errors}
+
+| Situation | What the command does |
+| --- | --- |
+| A value that the key file cannot decrypt, such as a session that another key wrote | Exits with code 1 when it opens or reads the session. The line names the failure category and the key ID, and in plain chat the key file: **the payload key file cannot decrypt or encrypt a session value (CATEGORY, key ID ID). Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it.** |
+| An encrypted session opened, listed, or forked without a key file | Exits with code 1. The line says that the session holds encrypted values and payload encryption is off, and to set **dex.payload_encryption.key_file** or **DEX_CODEC_KEY_FILE**. At a terminal, it stops before the terminal UI opens. |
+| A key file that the terminal UI cannot read when it opens a session, such as one that moved while the command ran | Exits with code 2. The line leaves out the file's path. |
+| A value that the key file cannot decrypt while the terminal UI chat is open | Shows one error notice, never the path or ciphertext. The chat stays open and keeps retrying. |
+
+The Python **fork_agent_session** and the TypeScript **forkAgentSession** take
+an option that removes the new session's indexed summary, which the CLI uses
+for a fork. See [Payload encryption in the packages](/reference/agents/install#payload-encryption).
+
 ## The configuration file {#configuration}
 
 The command reads **~/.dex/agents/HARNESS.yaml** unless **--config** names
@@ -441,6 +543,7 @@ claude: {}
 | **dex.auth.token_url**, **dex.auth.server_id** | None | Since 0.6.2. With **api_key**: the token endpoint that exchanges **DEX_API_KEY**, and the server ID of the access tokens. |
 | **dex.auth.source**, **dex.auth.file** | None | Since 0.6.2. With **bearer**: **env** reads the token from **DEX_CREDENTIAL**; **file** reads it from the file that **file** names. |
 | **dex.tls.ca_file**, **dex.tls.server_name** | None | Since 0.6.2. With an **https** **dex.server**: a PEM file of root CAs to trust as well, and the name the server certificate must match. |
+| **dex.payload_encryption.key_file** | None | Since 0.6.19. A payload key file. The command encrypts its sessions' values with it. **DEX_CODEC_KEY_FILE** overrides it. See [Payload encryption](#payload-encryption). |
 | **connectors.mcp** | **auto** | The Connectors MCP server. **auto** runs **dexcli connectors mcp** for this machine's **~/.dex/connectors/connections.json**, with any **dex.server**; see [Connectors](#connectors). Otherwise an http or https URL on 127.0.0.1, localhost, or [::1]. Changed in 0.6.9: **auto** used the server of **dexcli dev**, and had none with a URL **dex.server**. |
 | **connectors.enabled** | Every authorized connection | The connections, and their operations, that the agent may call. See [Connectors](#connectors). |
 | **mcp_servers** | Empty | Since 0.6.4. Remote MCP servers whose tools the agent may call, by name. See [Remote MCP servers](#mcp-servers). |
@@ -453,7 +556,7 @@ claude: {}
 | **local_tools.browser** | **true** | Drive a local headless browser. |
 | **media.store** | **auto** | Where the session's images are stored. **auto** is **~/.dex/agents/media** on this machine. **s3://BUCKET** or **s3://BUCKET/PREFIX** is an S3 bucket. See [Images](#images). |
 | **media.endpoint** | None, which means AWS S3 | The http or https URL of an S3-compatible service, such as **http://127.0.0.1:9000**. Valid only with an **s3://** store. |
-| **sessions.summary** | **auto** | Since 0.6.0. Whether each session keeps the indexed title, last activity time, and turn count that **sessions** shows. **auto** keeps it with **dex.server: auto** only, and leaves a Dex server URL alone, because that server may be shared. **on** keeps it with any server, and **off** never. The command refuses to start when its harness builds a session Flow whose declared persistence schema does not follow this setting. The check verifies what the Flow declares; it does not sandbox harness code. See [List sessions](/reference/agents/approvals#list-sessions) for what it stores and the index keys it registers. |
+| **sessions.summary** | **auto** | Since 0.6.0. Whether each session keeps the indexed title, last activity time, and turn count that **sessions** shows. **auto** keeps it with **dex.server: auto** only, and leaves a Dex server URL alone, because that server may be shared. Changed in 0.6.19: **auto** also keeps none with payload encryption on, because the title is plaintext; see [Payload encryption](#payload-encryption-effects). **on** keeps it with any server, and **off** never. The command refuses to start when its harness builds a session Flow whose declared persistence schema does not follow this setting. The check verifies what the Flow declares; it does not sandbox harness code. See [List sessions](/reference/agents/approvals#list-sessions) for what it stores and the index keys it registers. |
 | **sessions.lease_ttl_seconds** | **600** | Since 0.6.9. How many seconds a session's terminal lease lasts without a renewal, from 10 to 3600. **DEX_AGENTS_SESSION_LEASE_TTL_SECONDS** overrides it. See [One terminal per session](#one-terminal-per-session). |
 | **claude**, **openai**, **pydantic_ai**, **deepagents**, **google_adk**, **vercel_ai**, **mastra**, **pi**, **builtin** | Empty | The options of one harness. Each command reads only its own section. |
 
@@ -572,7 +675,8 @@ Since 0.6.0. The terminal UI fills the terminal window. Messages, replies,
 and tool calls scroll above an input box. The bottom line shows the keys that
 work at the moment. The line above it shows the command, the model, the
 reasoning effort when the session sets one, and the workspace. The reply streams as it arrives, and Markdown, such as a
-table, is drawn as formatted text.
+table, is drawn as formatted text. Since 0.6.19, it opens encrypted sessions
+with **dexcli** 1.48.2 or later; see [Payload encryption](#payload-encryption).
 
 | Key | Action |
 | --- | --- |
@@ -1259,6 +1363,10 @@ type to the Dex Server. Dex Web then shows each session's Steps and its
   approval card for each pending call, and a message box with **Steer** and
   **Stop turn**. It can also edit the session's settings. See
   [Agent session view](/reference/web/dex-web#agent-session-view).
+- With [payload encryption](#payload-encryption), Dex Web decrypts the session
+  in the browser through the codec endpoint. **dexcli dev** gives it one
+  automatically. Choose **Auto** in **Settings** > **Codec endpoint**; see
+  [Dex Web](/reference/server/payload-encryption#dex-web).
 - The session Actions require the permission **dex-agents-cli.operate**.
   Choose it in **Working as** to send the session messages and to answer its
   approvals and questions in Dex Web. Anyone who opens the session in Dex Web

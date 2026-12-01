@@ -28,6 +28,7 @@ Support by component:
 | Java and Rust SDKs | Not supported. A Worker or Client of these SDKs fails when it reads an encrypted value |
 | dexcli | Decrypts and encrypts through a codec. Since dexcli 1.47.18 |
 | Dex Web | Decrypts and encrypts in the browser through a codec server. Since Dex Web 1.45.16 |
+| Agents packages and CLI commands | Encrypt and decrypt through the Worker and Client that carry a codec; the CLI commands also take a key file. Since agents 0.6.19. See [Agents packages](#agents) |
 | Dex Server | Needs no change. Any server stores encrypted values as ordinary values. Use server-zd 0.1.37 or later; see [Request IDs](#request-ids) |
 
 ## How it works {#how-it-works}
@@ -767,6 +768,29 @@ Your application builds the Dex Worker and Client that the
 payload encryption on that Worker and Client as on any other. See
 [What Dex Web shows](/reference/agents/dex-web#what-dex-web-shows).
 
+Since agents 0.6.19, the packages need the Dex SDK 1.45.17 or later: the
+TypeScript packages need `@superdurable/dex` 1.45.17, and the Go packages need
+`sdk-go` v1.45.17. See [Payload encryption in the packages](/reference/agents/install#payload-encryption).
+
+The [Agents CLI commands](/reference/agents/cli#payload-encryption) build the
+Worker and Client for you. Set a key file in `dex.payload_encryption.key_file`
+or `DEX_CODEC_KEY_FILE`, and the commands encrypt every session value with it.
+The same page covers:
+
+- `dexcli dev`: the commands start it with `-codec-key-file`, and reuse a
+  running one only when it has a codec server;
+- the terminal UI: it needs dexcli 1.48.2 or later, and an older dexcli keeps
+  the plain chat;
+- the key file: keep it in place while a command runs, and restart every
+  process after you replace it;
+- sessions that exist already: they keep working, their old values stay
+  plaintext, and no migration runs.
+
+The indexed session title is plaintext. With encryption on, the CLI commands
+leave the indexed session summary out by default, so the session list shows no
+title. A fork copies values in their existing form, encrypts what it writes
+afterward, and leaves out the source's summary.
+
 Changed in Dex Web 1.45.20: the agent session pages and the agent inbox decrypt
 session values in the browser through the codec endpoint, as run pages do.
 Without a codec endpoint, or when a value does not decrypt, the value shows
@@ -806,6 +830,9 @@ describes how the server answers a repeat.
 - The Dex Web run page Action forms send Action inputs in plaintext. The
   agent session pages and the agent inbox encrypt theirs; see
   [Agents packages](#agents).
+- The images that an agent session keeps in its media store are not
+  encrypted. The indexed session title is plaintext when
+  `sessions.summary` is `on`.
 - Some Dex Web views work only with plaintext values. See [Dex Web](#dex-web).
 - Text that the server composes around an encrypted error text, such as a
   recovery message that starts with its own words, does not start with
