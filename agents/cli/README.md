@@ -218,8 +218,10 @@ Worker and Client of the sessions.
   activity time, and turn count. `sessions.summary: on` keeps it, and `run`
   and `fork` print one warning that titles are stored in plaintext. A session
   that already had a title keeps it.
-- The terminal UI cannot read encrypted sessions yet. With encryption on, the
-  command says so and chats in plain text.
+- The terminal UI reads and writes encrypted sessions with the same key file
+  when `dexcli` supports it (1.48.2 or later). With an older `dexcli`, the
+  command says so and chats in plain text. The terminal UI's processes read
+  the key file when they start, so keep it in place while the command runs.
 - Identifiers, such as session IDs, Flow types, and Attribute names, stay in
   plaintext, and so do the images in `media.store`.
 

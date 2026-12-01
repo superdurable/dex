@@ -28,7 +28,8 @@ result, joined with ``; ``. At startup the Worker stores a PNG in its
 Usage: remote_session_worker.py <Flow type>, with ``REMOTE_SESSION_STATE_DIR``
 naming the state directory. ``REMOTE_SESSION_SUMMARY_INDEXED=1`` turns on
 ``summary_attributes_indexed``, which registers the summary index keys in the
-namespace.
+namespace. ``REMOTE_SESSION_PAYLOAD_KEY_FILE`` names a payload key file; the
+Worker then encrypts the session's values with it.
 """
 
 from __future__ import annotations
@@ -38,9 +39,21 @@ import base64
 import dataclasses
 import json
 import os
+import signal
 import sys
+import tempfile
 from pathlib import Path
 
+from dex import (
+    AesGcmPayloadCodec,
+    AsyncWorker,
+    BlobCacheConfig,
+    FilePayloadEncryptionKeyProvider,
+    PayloadEncryptionOptions,
+    Registry,
+    WorkerOptions,
+    open_blob_cache,
+)
 from dex_agents import AgentSessionFlow, BuiltInTool, LocalDirectoryMediaStore, ToolEffect
 from dex_agents.builtin_loop import (
     AgentDefinition,
@@ -50,6 +63,9 @@ from dex_agents.builtin_loop import (
     function_tool,
 )
 from dex_agents.testing import (
+    BLOB_CACHE_DIR_ENVIRONMENT_VARIABLE,
+    SERVER_ADDRESS_ENVIRONMENT_VARIABLE,
+    WORKER_READY_LINE,
     FileGate,
     ScriptedModelClient,
     ScriptedModelReply,
@@ -59,6 +75,7 @@ from dex_agents.testing import (
 
 STATE_DIR_ENVIRONMENT_VARIABLE = "REMOTE_SESSION_STATE_DIR"
 SUMMARY_INDEXED_ENVIRONMENT_VARIABLE = "REMOTE_SESSION_SUMMARY_INDEXED"
+PAYLOAD_KEY_FILE_ENVIRONMENT_VARIABLE = "REMOTE_SESSION_PAYLOAD_KEY_FILE"
 APPROVED_PLAN_PREFIX = "[Dex] The user approved plan revision"
 # A 1x1 PNG.
 PNG_BYTES = base64.b64decode(
@@ -150,7 +167,39 @@ def main() -> None:
     media_store = LocalDirectoryMediaStore(state_dir / "media")
     reference = asyncio.run(media_store.put_image(PNG_BYTES))
     (state_dir / "image-reference.json").write_text(json.dumps(dataclasses.asdict(reference)))
-    run_agent_worker([build_flow(flow_type, state_dir, media_store)])
+    flow = build_flow(flow_type, state_dir, media_store)
+    key_file = os.environ.get(PAYLOAD_KEY_FILE_ENVIRONMENT_VARIABLE)
+    if key_file:
+        asyncio.run(_serve_encrypted(flow, key_file))
+    else:
+        run_agent_worker([flow])
+
+
+async def _serve_encrypted(flow: AgentSessionFlow, key_file: str) -> None:
+    """Serve ``flow`` as ``run_agent_worker`` does, encrypting with ``key_file``."""
+    cache_dir = os.environ.get(BLOB_CACHE_DIR_ENVIRONMENT_VARIABLE) or tempfile.mkdtemp()
+    blob_cache = open_blob_cache(BlobCacheConfig(cache_dir, 64 * 1024 * 1024))
+    codec = AesGcmPayloadCodec(FilePayloadEncryptionKeyProvider(key_file))
+    worker = AsyncWorker(
+        Registry([flow], allow_async_handlers=True),
+        blob_cache,
+        WorkerOptions(
+            server_address=os.environ[SERVER_ADDRESS_ENVIRONMENT_VARIABLE],
+            payload_encryption=PayloadEncryptionOptions(codec),
+        ),
+    )
+    stop_requested = asyncio.Event()
+    for stop_signal in (signal.SIGTERM, signal.SIGINT):
+        asyncio.get_running_loop().add_signal_handler(stop_signal, stop_requested.set)
+    serving = asyncio.create_task(worker.start())
+    try:
+        await worker.wait_pull_registered(timeout=30.0)
+        print(WORKER_READY_LINE, flush=True)
+        await stop_requested.wait()
+    finally:
+        await worker.stop()
+        await serving
+        blob_cache.close()
 
 
 if __name__ == "__main__":
