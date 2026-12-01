@@ -156,6 +156,6 @@ export function lockedSessionValueLabel(locked: LockedSessionValue): string {
 }
 
 /** Explains why a locked value was not decrypted, such as that no codec endpoint is set. */
-export function lockedSessionValueReason(locked: LockedSessionValue): string {
-  return encryptedPayloadProblemText(locked.problem);
+export function lockedSessionValueReason(locked: LockedSessionValue, needsLocalNetworkAccess = false): string {
+  return encryptedPayloadProblemText(locked.problem, needsLocalNetworkAccess);
 }

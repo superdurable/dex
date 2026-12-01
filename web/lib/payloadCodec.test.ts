@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   chunkCodecEntries,
+  codecEndpointNeedsLocalNetworkAccess,
   effectiveCodecEndpointMode,
   encodeReasonText,
   parseCodecEndpointURL,
@@ -23,7 +24,7 @@ import {
   saveCodecEndpointPreference,
   type CodecEndpoint,
 } from './payloadCodec';
-import { replaceEncryptedPayloads } from './payloadEncryption';
+import { CODEC_LOCAL_NETWORK_ACCESS_HINT, encryptedPayloadProblemText, replaceEncryptedPayloads } from './payloadEncryption';
 import { DexAPIError } from './http';
 
 const local = { configured: true, endpoint: 'http://127.0.0.1:53124', token: 'secret-token' };
@@ -275,6 +276,38 @@ describe('codec request headers', () => {
     expect(wrong).toContain('bearer token');
     expect(wrong).not.toContain('custom-token');
     expect(payloadCodecErrorMessage('unauthenticated', localCodec)).not.toContain('bearer token');
+  });
+
+  it('names local network access when a non-loopback page cannot reach a loopback endpoint', () => {
+    const hostedPage = 'https://dex.example.com';
+    const unreachable = 'The codec endpoint could not be reached.';
+    const hint = `${unreachable} ${CODEC_LOCAL_NETWORK_ACCESS_HINT}`;
+    expect(payloadCodecErrorMessage('unavailable', localCodec, hostedPage)).toBe(hint);
+    expect(payloadCodecErrorMessage('unavailable', localCodec, 'http://localhost:8811')).toBe(unreachable);
+    expect(payloadCodecErrorMessage('unavailable', localCodec, '')).toBe(unreachable);
+    expect(payloadCodecErrorMessage('unavailable', null, hostedPage)).toBe(unreachable);
+    const withCookies = resolveCodecEndpoint(
+      { ...customPreference, endpoint: 'http://localhost:8805', includeCredentials: true }, null,
+    );
+    expect(payloadCodecErrorMessage('unavailable', withCookies, hostedPage)).toBe(
+      `${unreachable} If it does not allow cookies, clear Send cookies. ${CODEC_LOCAL_NETWORK_ACCESS_HINT}`,
+    );
+    expect(encryptedPayloadProblemText('unavailable', true)).toBe(hint);
+    expect(encryptedPayloadProblemText('unavailable')).toBe(unreachable);
+  });
+
+  it('asks for local network access only from a non-loopback page to a loopback endpoint', () => {
+    const hostedPage = 'https://dex.example.com';
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.1.2.3:8805', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://localhost:8805/codec', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://[::1]:8805', hostedPage)).toBe(true);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'http://127.0.0.1:8811')).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'http://localhost:8811')).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'http://[::1]:8811')).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('https://codec.example.com', hostedPage)).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', '')).toBe(false);
+    expect(codecEndpointNeedsLocalNetworkAccess('http://127.0.0.1:8805', 'null')).toBe(false);
   });
 
   it('names the bearer token when /encode answers 401, without echoing it', async () => {

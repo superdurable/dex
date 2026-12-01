@@ -11,6 +11,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   CODEC_BEARER_TOKEN_STORAGE_KEY,
+  codecEndpointNeedsLocalNetworkAccess,
   fetchLocalCodecServer,
   PayloadDecodeStore,
   readCodecBearerTokenRecord,
@@ -188,6 +189,12 @@ export function PayloadCodecProvider({ children, browserTab = window }: PayloadC
 
 export function usePayloadCodec(): PayloadCodecState {
   return useContext(PayloadCodecContext);
+}
+
+/** Whether this page's codec endpoint is loopback while the page is not, so browsers may ask for local network access. */
+export function useCodecEndpointNeedsLocalNetworkAccess(): boolean {
+  const { codec } = usePayloadCodec();
+  return codec !== null && codecEndpointNeedsLocalNetworkAccess(codec.endpoint);
 }
 
 /**
