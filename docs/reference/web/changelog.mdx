@@ -12,6 +12,7 @@ This page lists user-visible changes to Dex Web, newest first. Each section cove
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.45.20](#v1-45-20) | 2026-12-01 | 1 added, 1 fixed | [web/v1.45.20](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.20) |
 | [1.45.19](#v1-45-19) | 2026-11-29 | 1 added, 3 changed, 3 fixed | [web/v1.45.19](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.19) |
 | [1.45.18](#v1-45-18) | 2026-11-21 | 2 changed | [web/v1.45.18](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.18) |
 | [1.45.17](#v1-45-17) | 2026-11-20 | 1 added, 2 changed | [web/v1.45.17](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.17) |
@@ -32,6 +33,16 @@ This page lists user-visible changes to Dex Web, newest first. Each section cove
 | [1.45.2](#v1-45-2) | 2026-11-12 | 1 added | [web/v1.45.2](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.2) |
 | [1.45.1](#v1-45-1) | 2026-11-12 | 3 changed, 5 fixed | [web/v1.45.1](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.1) |
 | [1.45.0](#v1-45-0) | 2026-11-11 | 2 breaking, 5 added, 6 changed | [web/v1.45.0](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.0) |
+
+### 1.45.20 (2026-12-01) {#v1-45-20}
+
+**Added**
+
+- With a codec endpoint, agent session pages and the agent inbox encrypt messages, approvals, answers, settings, and fork reasons in the browser. Decrypted settings are editable again. [Ref](/reference/server/payload-encryption#agents).
+
+**Fixed**
+
+- Agent session pages and the agent inbox decrypt encrypted session values through the codec endpoint. Values that do not decrypt show locked with the reason, and encrypted settings are read-only. [Ref](/reference/server/payload-encryption#agents).
 
 ### 1.45.19 (2026-11-29) {#v1-45-19}
 

@@ -12,8 +12,19 @@ This page lists user-visible changes to dexcli, newest first. Each section cover
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.48.2](#v1-48-2) | 2026-12-01 | 1 added, 1 changed | [cli-v1.48.2](https://github.com/superdurable/dex/releases/tag/cli-v1.48.2) |
 | [1.48.1](#v1-48-1) | 2026-11-29 | 6 added, 4 changed, 5 fixed | [cli-v1.48.1](https://github.com/superdurable/dex/releases/tag/cli-v1.48.1) |
 | [1.48.0](#v1-48-0) | 2026-11-23 | 1 breaking, 4 added, 4 changed | [cli-v1.48.0](https://github.com/superdurable/dex/releases/tag/cli-v1.48.0) |
+
+### 1.48.2 (2026-12-01) {#v1-48-2}
+
+**Added**
+
+- **dexcli agents-tui** reads and writes encrypted agent sessions. It takes the payload key file's path from the launch document's **dex.payload_codec**, lists the **payload_codec** capability in **--describe**, and names a key file that cannot decrypt the session.
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **Dex Web** 1.45.20. See the [Dex Web change log](https://docs.superdurable.io/reference/web/changelog/#v1-45).
 
 ### 1.48.1 (2026-11-29) {#v1-48-1}
 
