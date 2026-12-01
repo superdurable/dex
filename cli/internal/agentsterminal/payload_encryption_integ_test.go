@@ -57,7 +57,8 @@ func TestChatWithAnEncryptedPythonWorker(t *testing.T) {
 
 	t.Run("AWrongKeyFileIsNamed", func(t *testing.T) {
 		chat := stack.openChatWithLaunch(t, sessionID, true, chatLaunch{methods: []string{}, payloadKeyFile: wrongKeyFile})
-		chat.waitForScreen("Cannot read the session: the payload key file")
+		// The snapshot or the live event read may hit the wrong key first.
+		chat.waitForScreen(": the payload key file cannot decrypt or encrypt a session value")
 		chat.waitForScreen("authentication_failed, key ID k1")
 		require.NotContains(t, chat.screen(), "secret apple")
 		require.NotContains(t, chat.screen(), "wrong-keys.json")
