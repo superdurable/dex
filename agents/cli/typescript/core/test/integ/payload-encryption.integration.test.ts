@@ -12,6 +12,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
@@ -19,6 +21,8 @@ import { promisify } from "node:util";
 
 import { findFreeLoopbackPorts, PrivateDexEngine } from "@superdurable/dex-agents/testing";
 
+import { removeDexSecretVariables } from "../../src/index.js";
+import { readCodecServerAnswer, type CodecServerAnswer } from "../../src/dex-server.js";
 import { CliProcess, TestHome, enginePorts } from "../fixtures/cli-test-support.js";
 import { PseudoTerminalCli } from "../fixtures/terminal-ui-test-support.js";
 
@@ -31,6 +35,9 @@ const titleWarning =
   "Warning: sessions.summary is on, so each session's title, the start of its first message, is stored in " +
   "plaintext although payload encryption is on.";
 const plainChatLine = "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on.";
+const missingKeyFileLine =
+  "the session holds encrypted values, but payload encryption is off. Set dex.payload_encryption.key_file or " +
+  "DEX_CODEC_KEY_FILE to the key file that encrypted the session.";
 
 function dexcli(): string {
   const path = process.env.DEXCLI;
@@ -175,6 +182,32 @@ describe("payload encryption", () => {
     await say(forkChat, "history", "history: remember the apple");
     await exit(forkChat);
 
+    // A fork of the titled plaintext source leaves out the title; copied values stay as they were.
+    const titledFork = await run(home, ["fork", plainId]);
+    assert.equal(titledFork.code, 0, titledFork.stderr);
+    const titledForkId = /into session (\S+)\./.exec(titledFork.stdout)?.[1];
+    assert.ok(titledForkId !== undefined, titledFork.stdout);
+    const titledForkChat = start(home, ["--resume", titledForkId]);
+    await titledForkChat.waitForSession();
+    await say(titledForkChat, "fork pear", "echo: fork pear");
+    const forkState = await flowState(address, titledForkId);
+    assert.ok(forkState.includes("plain apple"));
+    assert.ok(!forkState.includes("AgentSessionTitle"), forkState);
+    assert.ok(!forkState.includes("fork pear"));
+    assert.ok(forkState.includes(encryptedMarker));
+    assert.ok((await flowState(address, plainId)).includes("AgentSessionTitle"));
+    const titledListing = await run(home, ["sessions"]);
+    assert.equal(titledListing.code, 0, titledListing.stderr);
+    const listedLines = new Map(
+      titledListing.stdout
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => [line.trim().split(/\s+/)[0] ?? "", line.trimEnd()] as const),
+    );
+    assert.ok(listedLines.get(plainId)?.endsWith("plain apple"), titledListing.stdout);
+    assert.ok(!(listedLines.get(titledForkId) ?? "").includes("plain apple"), titledListing.stdout);
+    await exit(titledForkChat);
+
     // The plaintext session, started with the indexed summary, continues under encryption's auto.
     const continued = start(home, ["--resume", plainId]);
     assert.equal(await continued.waitForSession(), plainId);
@@ -187,26 +220,90 @@ describe("payload encryption", () => {
     assert.ok(!mixed.includes("new pear"));
     await exit(continued);
 
-    // An explicit summary on keeps the plaintext title and warns once.
+    // An explicit summary on keeps the plaintext title and warns once per command.
     home.writeConfig(encryptedConfig(keyFileName, "sessions: {summary: on}\n"));
     const warned = start(home, ["--resume", plainId]);
     await warned.waitForSession();
-    assert.equal(warned.stderr.all.split(titleWarning).length - 1, 1, warned.stderr.all);
     await say(warned, "history", "history: plain apple");
     await exit(warned);
+    assert.equal(warned.stderr.all.split(titleWarning).length - 1, 1, warned.stderr.all);
 
-    // With encryption off again, the encrypted session fails with one line.
+    // A fork that the same command then opens warns once, before the fork.
+    const forking = PseudoTerminalCli.start(home, ["fork", plainId]);
+    terminals.push(forking);
+    await forking.terminal.waitFor(/Open session \S+ now\?/);
+    forking.type("y\r");
+    await forking.terminal.waitFor(/Session \S+\. Type a message/);
+    forking.type("/exit\r");
+    assert.equal(await forking.waitForExit(), 0);
+    const forkingOutput = forking.terminal.all;
+    assert.equal(forkingOutput.split(titleWarning).length - 1, 1, forkingOutput);
+    assert.ok(forkingOutput.indexOf(titleWarning) < forkingOutput.indexOf("Forked session"), forkingOutput);
+
+  });
+
+  test("encryption from the variable alone, and a session read without its key file", async () => {
+    const [dexPort, webPort] = await findFreeLoopbackPorts(2);
+    const home = new TestHome({ dexPort: dexPort ?? 0, webPort: webPort ?? 0 });
+    const keyFile = await generateKeyFile(join(scratch, "variable-keys.json"));
     home.writeConfig(noConnectorsConfig);
-    const unencrypted = await run(home, ["--resume", sessionId]);
-    assert.equal(unencrypted.code, 1, unencrypted.stderr);
-    assert.ok(
-      unencrypted.stderr.includes(
-        "dex-agents-scripted: the session holds encrypted values, but payload encryption is off. Set " +
-          "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to the key file that encrypted the session.",
-      ),
-      unencrypted.stderr,
+    const chat = start(home, [], { DEX_CODEC_KEY_FILE: keyFile });
+    await chat.stderr.waitFor(
+      "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to " +
+        `the dexcli dev on this machine with ${keyFile}.`,
     );
-    assert.ok(!/\n\s+at /.test(unencrypted.stderr), unencrypted.stderr);
+    const sessionId = await chat.waitForSession();
+    await say(chat, "secret plum", "echo: secret plum");
+    await exit(chat);
+
+    for (const commandArguments of [["--resume", sessionId], ["sessions"], ["fork", sessionId]]) {
+      const completed = await run(home, commandArguments);
+      assert.equal(completed.code, 1, `${commandArguments.join(" ")}: ${completed.stderr}`);
+      assert.ok(completed.stderr.includes(`dex-agents-scripted: ${missingKeyFileLine}`), completed.stderr);
+      assert.ok(!/\n\s+at /.test(completed.stderr), completed.stderr);
+    }
+
+    // With a terminal, the check runs before the terminal UI opens.
+    const refused = PseudoTerminalCli.start(home, ["--resume", sessionId]);
+    terminals.push(refused);
+    await refused.terminal.waitFor(`dex-agents-scripted: ${missingKeyFileLine}`);
+    assert.equal(await refused.waitForExit(), 1);
+    assert.ok(!/\n\s+at /.test(refused.terminal.all), refused.terminal.all);
+  });
+
+  test("child processes do not inherit the key file variable", () => {
+    const environment: NodeJS.ProcessEnv = { DEX_CODEC_KEY_FILE: "/run/keys.json", DEX_API_KEY: "k", PATH: "/bin" };
+    removeDexSecretVariables(environment);
+    assert.deepEqual(environment, { PATH: "/bin" });
+  });
+
+  test("the codec server answer tells not configured from unverified", async () => {
+    const cases: readonly [number, string, CodecServerAnswer][] = [
+      [200, '{"configured": true, "endpoint": "http://127.0.0.1:1", "token": "t"}', { isConfigured: true }],
+      [200, '{"configured": false, "endpoint": "", "token": ""}', { isConfigured: false }],
+      [404, "{}", { isConfigured: false }],
+      [500, "{}", { isConfigured: false, unverifiedReason: "HTTP status 500" }],
+      [200, "not json", { isConfigured: false, unverifiedReason: "the answer is not codec server JSON" }],
+      [200, '{"configured": true, "endpoint": ""}', { isConfigured: false, unverifiedReason: "the answer is not codec server JSON" }],
+    ];
+    for (const [status, body, expected] of cases) {
+      const server = createServer((_, response) => {
+        response.writeHead(status, { "Content-Type": "application/json" });
+        response.end(body);
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      try {
+        const port = (server.address() as AddressInfo).port;
+        assert.deepEqual(await readCodecServerAnswer(`http://127.0.0.1:${port}`), expected, `${status} ${body}`);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    }
+    const [unusedPort] = await findFreeLoopbackPorts(1);
+    assert.deepEqual(await readCodecServerAnswer(`http://127.0.0.1:${unusedPort}`), {
+      isConfigured: false,
+      unverifiedReason: "the request failed",
+    });
   });
 
   describe("with a running dexcli dev without a codec server", () => {

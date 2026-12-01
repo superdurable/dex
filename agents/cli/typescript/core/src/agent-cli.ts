@@ -66,8 +66,11 @@ import {
   describeRefusedDexCredential,
   describeRefusedTlsOptions,
   describePayloadEncryptionFailure,
+  describePayloadKeyFileSource,
   encryptedPlainChatLine,
+  isPayloadEncryptionFailure,
   isPlaintextSessionTitleWarned,
+  isSessionSummaryRemovedFromForks,
   openPayloadCodec,
   plaintextSessionTitleWarning,
   resolveDexConnectionSettings,
@@ -396,6 +399,13 @@ export interface OpenedSessionWorker {
   readonly connectors: { readonly source: ConnectorsMcpToolSource; readonly url: string } | undefined;
   /** The workspace's real path. */
   readonly workspace: string;
+  /**
+   * Whether `/fork` leaves out the source's indexed session summary: with payload encryption, unless
+   * `sessions.summary` is `on`.
+   *
+   * @since 0.6.19
+   */
+  readonly isSessionSummaryRemovedFromForks: boolean;
 }
 
 /** The lease the plain chat holds, with what releases it. */
@@ -533,6 +543,10 @@ export class AgentCliCommand {
     this.connection = connection;
     // A bad key file exits 2 before any Dex server starts.
     await this.openPayloadCodecOnce(connection);
+    if (this.parsed.subcommand === "run" || this.parsed.subcommand === "fork") {
+      // Before anything is written; a fork that this command then opens prints them only here.
+      this.printPayloadEncryptionNotices(effective, connection);
+    }
     if (this.parsed.subcommand === "run") {
       // Fails before dexcli dev starts; the Worker expands the headers again when it connects.
       resolveMcpServers(effective, this.environment.mcpServerHeaderVariables ?? {});
@@ -589,9 +603,6 @@ export class AgentCliCommand {
     server: DexServerConnection,
     connection: DexConnectionSettings,
   ): Promise<number> {
-    if (isPlaintextSessionTitleWarned(effective, connection)) {
-      this.log(plaintextSessionTitleWarning);
-    }
     const outcome = await this.chatInTerminalUi(effective, loaded, server, connection);
     if (outcome?.kind === "exited") {
       return outcome.exitCode;
@@ -652,6 +663,7 @@ export class AgentCliCommand {
           newCliSessionId(this.harness.name),
           this.parsed.forkAfterMessage,
           commandName,
+          isSessionSummaryRemovedFromForks(effective, connection),
         ),
       );
     } finally {
@@ -956,6 +968,7 @@ export class AgentCliCommand {
             newCliSessionId(this.harness.name),
             afterMessage,
             commandName,
+            opened.isSessionSummaryRemovedFromForks,
           ),
         commandName,
       },
@@ -1105,6 +1118,10 @@ export class AgentCliCommand {
       // The launch document carries no codec yet, so dexcli agents-tui would read ciphertext.
       this.log(encryptedPlainChatLine);
       return undefined;
+    }
+    const resumeSessionId = this.resumedSessionId();
+    if (resumeSessionId !== undefined) {
+      await this.requireSessionWithoutEncryption(resumeSessionId, server, connection);
     }
     let dexcli: string;
     try {
@@ -1331,6 +1348,7 @@ export class AgentCliCommand {
       connectors:
         connectorsSource === undefined || connectorsUrl === null ? undefined : { source: connectorsSource, url: connectorsUrl },
       workspace,
+      isSessionSummaryRemovedFromForks: isSessionSummaryRemovedFromForks(effective, connection),
     };
   }
 
@@ -1345,6 +1363,46 @@ export class AgentCliCommand {
       this.environment.dexConnectionVariables ?? {},
       await this.openPayloadCodecOnce(connection),
     );
+  }
+
+  /**
+   * Fails before the terminal UI opens a session whose values it cannot decrypt. Only reading the session's state
+   * tells; any other failure is left to the session's opening.
+   */
+  private async requireSessionWithoutEncryption(
+    sessionId: string,
+    server: DexServerConnection,
+    connection: DexConnectionSettings,
+  ): Promise<void> {
+    const cacheDirectory = mkdtempSync(join(tmpdir(), `dex-agents-${this.harness.name}-cache-`));
+    const blobCache = openBlobCache({ directory: cacheDirectory, maxBytes: blobCacheBytes });
+    // Any registered Flow may supply the definition; Dex reads the session by its ID.
+    const forking = createAgentSessionForkingFlow(this.harness.flowType);
+    let client: Client | undefined;
+    try {
+      client = new Client(new Registry([forking]), blobCache, await this.dexConnectionOptions(server, connection));
+      await client.getAttributes(sessionId, forking.agentState);
+    } catch (error: unknown) {
+      const described = describePayloadEncryptionFailure(error, connection);
+      if (described !== undefined) {
+        throw new DescribedDexFailure(described, { cause: error });
+      }
+    } finally {
+      await client?.close().catch(() => undefined);
+      blobCache.close();
+      rmSync(cacheDirectory, { recursive: true, force: true });
+    }
+  }
+
+  /** Prints where payload encryption comes from, when only the variable turned it on, and the plaintext title warning. */
+  private printPayloadEncryptionNotices(effective: EffectiveConfig, connection: DexConnectionSettings): void {
+    const source = describePayloadKeyFileSource(effective, connection);
+    if (source !== undefined) {
+      this.log(source);
+    }
+    if (isPlaintextSessionTitleWarned(effective, connection)) {
+      this.log(plaintextSessionTitleWarning);
+    }
   }
 
   /** Reads the payload key file once per command, so its file mode warning prints once. */
@@ -1805,7 +1863,11 @@ class SessionEnvironmentReadingFlow implements Flow<void> {
           if (environment !== undefined) {
             environments.set(sessionId, environment);
           }
-        } catch {
+        } catch (error: unknown) {
+          // A value the key settings cannot read fails the list, as every other read of the session would.
+          if (isPayloadEncryptionFailure(error)) {
+            throw error;
+          }
           // The row then shows no environment; the list itself still prints.
         }
       }

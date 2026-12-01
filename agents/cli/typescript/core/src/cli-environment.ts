@@ -117,12 +117,19 @@ export const dexSecretVariableNames: readonly string[] = Object.freeze([
   "DEX_CREDENTIAL_FILE",
 ]);
 
+const payloadKeyFileVariableName = "DEX_CODEC_KEY_FILE";
+
 /**
  * Removes the Dex credential variables in {@link dexSecretVariableNames} from an environment.
  *
  * A command calls it on `process.env` right after {@link readCliEnvironment} kept their values, whether or not
  * `dex.auth` is set: a shell exported for `dexcli` may hold them. Shell tools, browsers, downloads, and `dexcli dev`
  * then never see a credential, and the Worker host gets only the one variable its mode needs.
+ *
+ * It also removes `DEX_CODEC_KEY_FILE`: the Worker host gets the key file's path in its connection settings, and
+ * `dexcli dev` in `-codec-key-file`.
+ *
+ * Changed in 0.6.19: also removes `DEX_CODEC_KEY_FILE`.
  *
  * @example
  * ```ts
@@ -133,7 +140,7 @@ export const dexSecretVariableNames: readonly string[] = Object.freeze([
  * @since 0.6.2
  */
 export function removeDexSecretVariables(environment: NodeJS.ProcessEnv): void {
-  for (const name of dexSecretVariableNames) {
+  for (const name of [...dexSecretVariableNames, payloadKeyFileVariableName]) {
     delete environment[name];
   }
 }

@@ -328,6 +328,34 @@ export function isPlaintextSessionTitleWarned(config: EffectiveConfig, settings:
 }
 
 /**
+ * Returns whether a fork leaves out the source's indexed session summary, whose title is plaintext.
+ * @param config - The effective configuration.
+ * @param settings - The command's connection settings.
+ */
+export function isSessionSummaryRemovedFromForks(config: EffectiveConfig, settings: DexConnectionSettings): boolean {
+  return settings.payload_encryption !== undefined && config.sessions?.summary !== "on";
+}
+
+/**
+ * Returns the line for payload encryption that only `DEX_CODEC_KEY_FILE` turned on, so a variable exported for
+ * `dexcli` does not encrypt a remote session by surprise.
+ * @param config - The effective configuration.
+ * @param settings - The command's connection settings.
+ * @returns The line, or `undefined` without encryption or with `dex.payload_encryption` in the file.
+ */
+export function describePayloadKeyFileSource(config: EffectiveConfig, settings: DexConnectionSettings): string | undefined {
+  const path = settings.payload_encryption?.key_file;
+  if (path === undefined || config.dex.payload_encryption !== undefined) {
+    return undefined;
+  }
+  const target = config.dex.server === "auto" ? "the dexcli dev on this machine" : config.dex.server;
+  return (
+    "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to " +
+    `${target} with ${path}.`
+  );
+}
+
+/**
  * Reads and checks the payload key file, and returns the codec of every Client and Worker of the command.
  *
  * A command calls it before it starts or reuses a Dex server, so a bad key file fails first.
@@ -367,7 +395,8 @@ export async function openPayloadCodec(settings: DexConnectionSettings): Promise
  * Returns the one-line error for a session value that the command's payload settings cannot decrypt or encrypt.
  *
  * With a key file, it names the SDK's category, the envelope's key ID, and the settings to check. Without one, it
- * names only an encrypted value that the command read without a codec.
+ * recognizes only an encrypted value read without a codec, category `codec_not_configured`, and says to restore the
+ * key file setting.
  *
  * @param failure - The failure, whose cause chain is searched for the SDK's `PayloadEncryptionError`.
  * @param settings - The command's connection settings.
@@ -393,6 +422,14 @@ export function describePayloadEncryptionFailure(
     `the payload key file ${path} cannot decrypt or encrypt a session value (${error.category}${keyId}). ` +
     "Use the key file that encrypted the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it."
   );
+}
+
+/**
+ * Returns whether the SDK's `PayloadEncryptionError` caused a failure.
+ * @param failure - The failure, whose cause chain is searched.
+ */
+export function isPayloadEncryptionFailure(failure: unknown): boolean {
+  return payloadEncryptionErrorOf(failure) !== undefined;
 }
 
 /** Returns the SDK's `PayloadEncryptionError` in the cause chain, matched by name and shape. */

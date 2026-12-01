@@ -18,11 +18,13 @@ import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 
 import {
   describePayloadEncryptionFailure,
+  describePayloadKeyFileSource,
   encryptedPlainChatLine,
   isPlaintextSessionTitleWarned,
   openPayloadCodec,
   plaintextSessionTitleWarning,
 } from "../../src/dex-connection.js";
+import { requireCodecServerAnswer } from "../../src/dex-server.js";
 import {
   ConfigError,
   DexConnectionSettingsError,
@@ -119,6 +121,13 @@ interface ConformanceFixture {
       config: unknown;
       environment: Readonly<Record<string, string>>;
       key_file: string | null;
+    }[];
+    readonly shell_path_cases: readonly { path: string; shell_path: string }[];
+    readonly variable_only_cases: readonly {
+      name: string;
+      config: unknown;
+      environment: Readonly<Record<string, string>>;
+      notice: string | null;
     }[];
     readonly summary_cases: readonly {
       name: string;
@@ -353,6 +362,59 @@ describe("CLI configuration conformance", () => {
       undefined,
     );
   });
+
+  test("payload encryption: an encrypted value without a key file uses the fixed sentence", () => {
+    const settings = { tls: { enabled: false, ca_file: null, server_name: null }, auth: { mode: "none" } } as const;
+    const failure = new Error("the session did not open", {
+      cause: new PayloadEncryptionError("decode", "codec_not_configured", "value is encrypted; configure a PayloadCodec"),
+    });
+    assert.equal(describePayloadEncryptionFailure(failure, settings), payloadMessage("missing_key_file", {}));
+    assert.equal(describePayloadEncryptionFailure(new Error("the JSON is malformed"), settings), undefined);
+  });
+
+  for (const testCase of payloadEncryption.shell_path_cases) {
+    test(`payload encryption: a running dexcli dev without a codec server names ${testCase.shell_path}`, () => {
+      const webUrl = "http://127.0.0.1:8802";
+      assert.throws(
+        () => requireCodecServerAnswer({ isConfigured: false }, webUrl, testCase.path),
+        (error: unknown) => {
+          assert.equal(
+            (error as Error).message,
+            payloadMessage("dexcli_dev_without_codec", { web_url: webUrl, shell_path: testCase.shell_path }),
+          );
+          return true;
+        },
+      );
+      assert.throws(
+        () => requireCodecServerAnswer({ isConfigured: false, unverifiedReason: "HTTP status 500" }, webUrl, testCase.path),
+        (error: unknown) => {
+          assert.equal(
+            (error as Error).message,
+            payloadMessage("dexcli_dev_codec_unverified", {
+              web_url: webUrl,
+              reason: "HTTP status 500",
+              shell_path: testCase.shell_path,
+            }),
+          );
+          return true;
+        },
+      );
+      requireCodecServerAnswer({ isConfigured: true }, webUrl, testCase.path);
+    });
+  }
+
+  for (const testCase of payloadEncryption.variable_only_cases) {
+    test(`payload encryption notice: ${testCase.name}`, () => {
+      const context = payloadEncryption.context;
+      const effective = resolveConfig(testCase.config, context.harness_section, context.harness_default_model);
+      const settings = resolveDexConnectionSettings(effective, readDexConnectionVariables(testCase.environment), {
+        configPath: context.config_path,
+        homeDirectory: context.home,
+        workingDirectory: context.working_directory,
+      });
+      assert.equal(describePayloadKeyFileSource(effective, settings) ?? null, testCase.notice);
+    });
+  }
 
   test("payload encryption: the summary warning and the plain chat line use the fixed sentences", () => {
     assert.equal(plaintextSessionTitleWarning, payloadMessage("summary_warning", {}));
