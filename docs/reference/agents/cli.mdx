@@ -274,8 +274,8 @@ downloaded copy that changed later stops the command; delete its directory to
 download it again. The same **dexcli** draws the [terminal UI](#terminal-ui),
 which needs **dexcli** 1.46.0 or later. A **DEXCLI** that points at an older
 **dexcli** keeps the plain chat. Changed in 0.6.19: the command looks for
-`dexcli` 1.48.1 or later on `PATH` and downloads 1.48.1 when needed. For the
-terminal UI with encryption, set `DEXCLI` to 1.48.2 or later; see
+`dexcli` 1.48.2 or later on `PATH` and downloads 1.48.2 when needed. That
+release also draws the terminal UI with encryption; see
 [Payload encryption](#payload-encryption-effects).
 
 | Environment variable | Meaning |
@@ -479,11 +479,10 @@ header variable expansion.
 - **Existing sessions.** A session written before encryption was on keeps
   working. Its old values keep their stored form, and nothing is migrated.
 - **Terminal UI.** The terminal UI reads and writes encrypted sessions with the
-  same file when `dexcli` is 1.48.2 or later. The command finds `dexcli` 1.48.1
-  or later on `PATH` and downloads 1.48.1, which chats in
-  [plain chat](#plain-chat) with encrypted sessions. Set `DEXCLI` to 1.48.2 or
-  later for the encrypted terminal UI. With an older `dexcli`, the command
-  prints one line that says so and uses plain chat.
+  same file when `dexcli` is 1.48.2 or later. The command finds `dexcli` 1.48.2
+  or later on `PATH` or downloads 1.48.2. When `DEXCLI` points at an older
+  `dexcli`, the command prints one line that says so and uses
+  [plain chat](#plain-chat).
 - **Dex Web.** The session pages decrypt and encrypt in the browser through a
   codec endpoint. See [Sessions in Dex Web](#dex-web).
 - **Not encrypted.** Identifiers, such as session IDs, Flow types, and
