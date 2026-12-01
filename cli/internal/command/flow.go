@@ -370,7 +370,7 @@ func flowSummary(response *dexpb.GetFlowSummaryResponse) map[string]any {
 		"flowStatusCode": int32(response.GetFlowStatus()),
 		"startTime":      protoTimestamp(response.GetStartTime()), "closeTime": protoTimestamp(response.GetCloseTime()),
 	}
-	// Servers that do not report the run state size leave both keys out.
+	// Each key appears only when the server reports that field; older servers report neither.
 	if response.StateBytes != nil {
 		summary["stateBytes"] = response.GetStateBytes()
 	}

@@ -129,10 +129,15 @@ public interface GetFlowSummaryResponseOrBuilder extends
    * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
    * superseded values that history keeps for time travel do not count.
    *
-   * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+   * While state_bytes exceeds max_state_bytes, an operation that the state budget checks fails
+   * when it would grow the run's state. Not every operation is checked, so state_bytes can
+   * exceed max_state_bytes. The Flow state budget section of the server configuration
+   * reference lists the checked operations.
+   *
    * A closed run reports its last recorded active state.
    *
    * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+   * Zero is a real value: the run holds no counted state.
    *
    * Since server-zd 0.1.39.
    * </pre>
@@ -150,10 +155,15 @@ public interface GetFlowSummaryResponseOrBuilder extends
    * request IDs kept for deduplication, and outbox rows. History records, checkpoints, and the
    * superseded values that history keeps for time travel do not count.
    *
-   * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
+   * While state_bytes exceeds max_state_bytes, an operation that the state budget checks fails
+   * when it would grow the run's state. Not every operation is checked, so state_bytes can
+   * exceed max_state_bytes. The Flow state budget section of the server configuration
+   * reference lists the checked operations.
+   *
    * A closed run reports its last recorded active state.
    *
    * Unset when the Server does not report it, or for a run that has no recorded storage usage.
+   * Zero is a real value: the run holds no counted state.
    *
    * Since server-zd 0.1.39.
    * </pre>
@@ -171,7 +181,9 @@ public interface GetFlowSummaryResponseOrBuilder extends
    * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
    * which defaults to 64 MiB.
    *
-   * Unset when the Server does not report it, or for a run that has no recorded budget.
+   * Unset when the Server does not report it, or for a run that has no recorded budget. The
+   * Server configuration requires a positive budget, so the Server also leaves it unset
+   * instead of reporting zero for a record whose budget is zero.
    *
    * Since server-zd 0.1.39.
    * </pre>
@@ -188,7 +200,9 @@ public interface GetFlowSummaryResponseOrBuilder extends
    * not change it. A run that a client starts gets the Server's limits.maxFlowStateBytes,
    * which defaults to 64 MiB.
    *
-   * Unset when the Server does not report it, or for a run that has no recorded budget.
+   * Unset when the Server does not report it, or for a run that has no recorded budget. The
+   * Server configuration requires a positive budget, so the Server also leaves it unset
+   * instead of reporting zero for a record whose budget is zero.
    *
    * Since server-zd 0.1.39.
    * </pre>

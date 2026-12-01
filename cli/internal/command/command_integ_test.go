@@ -226,11 +226,18 @@ func (s *testFlowService) GetFlowSummary(
 	if request.GetFlowId() == "terminal-flow" {
 		flowStatus = dexpb.FlowStatus_FLOW_STATUS_COMPLETED
 	}
-	return &dexpb.GetFlowSummaryResponse{
+	response := &dexpb.GetFlowSummaryResponse{
 		FlowRunId:  &dexpb.FlowRunID{FlowId: request.GetFlowId(), RunId: "run-1"},
 		FirstRunId: "run-1", FlowType: "OrderFlow", FlowStatus: flowStatus,
 		StateBytes: ptr.Any(uint64(30 << 20)), MaxStateBytes: ptr.Any(uint64(64 << 20)),
-	}, nil
+	}
+	switch request.GetFlowId() {
+	case "old-server-flow":
+		response.StateBytes, response.MaxStateBytes = nil, nil
+	case "budget-only-flow":
+		response.StateBytes = nil
+	}
+	return response, nil
 }
 
 func (s *testFlowService) GetHistoryEvents(
@@ -810,6 +817,21 @@ func TestInspectReportsRunStateSizeOfRunningFlow(t *testing.T) {
 	summary := result["summary"].(map[string]any)
 	if summary["stateBytes"] != float64(30<<20) || summary["maxStateBytes"] != float64(64<<20) {
 		t.Fatalf("unexpected run state size: %#v", summary)
+	}
+}
+
+func TestSummaryOmitsEachUnreportedRunStateSizeField(t *testing.T) {
+	_, address := startTestFlowService(t)
+	oldServer := executeTestCommand(t, nil, "flow", "summary", "old-server-flow", "--server", address)
+	if _, hasStateBytes := oldServer["stateBytes"]; hasStateBytes {
+		t.Fatalf("old server summary has stateBytes: %#v", oldServer)
+	}
+	if _, hasMaxStateBytes := oldServer["maxStateBytes"]; hasMaxStateBytes {
+		t.Fatalf("old server summary has maxStateBytes: %#v", oldServer)
+	}
+	budgetOnly := executeTestCommand(t, nil, "flow", "summary", "budget-only-flow", "--server", address)
+	if _, hasStateBytes := budgetOnly["stateBytes"]; hasStateBytes || budgetOnly["maxStateBytes"] != float64(64<<20) {
+		t.Fatalf("budget-only summary: %#v", budgetOnly)
 	}
 }
 

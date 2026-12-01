@@ -336,6 +336,49 @@ describe('run attempts on the run page', () => {
   });
 });
 
+describe('run state size on the run page', () => {
+  it('reads the summary again when a Live wait times out, so freed state shows without a new event', async () => {
+    const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+    const megabyte = 1024 * 1024;
+    let stateBytes = 60 * megabyte;
+    let liveWaits = 0;
+    let timeOutFirstWait: (() => void) | null = null;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flows/summary') {
+        return json({ ...summary(1), stateBytes, maxStateBytes: 64 * megabyte });
+      }
+      if (url.pathname === '/api/flows/state') return json(emptyState);
+      if (url.pathname === '/api/flows/history') return json(lineagePage(firstAttemptLineage, url.searchParams));
+      if (isNewestEventProbe(url)) return json({ eventAvailable: true, availableInternalEventId: '3' });
+      if (url.pathname === '/api/flows/wait') {
+        liveWaits += 1;
+        // The first Live wait times out after an Attribute Sync acknowledgement freed state.
+        if (liveWaits === 1) {
+          await new Promise<void>((resolve) => { timeOutFirstWait = resolve; });
+          return json({}, 408);
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }
+      throw new Error(`unexpected request ${input}`);
+    }));
+    renderRun();
+
+    const stateSize = () => screen.queryByText('State size', { selector: 'dt > span' })?.closest('dt')?.nextElementSibling;
+    await waitFor(() => expect(stateSize()?.textContent).toBe('60 / 64 MB'));
+    expect(stateSize()?.querySelector('.state-size')?.className).toContain('is-near');
+    await waitFor(() => expect(timeOutFirstWait).not.toBeNull());
+
+    stateBytes = 10 * megabyte;
+    await act(async () => timeOutFirstWait?.());
+    await waitFor(() => expect(stateSize()?.textContent).toBe('10 / 64 MB'));
+    expect(stateSize()?.querySelector('.state-size')?.className).not.toContain('is-near');
+    await waitFor(() => expect(liveWaits).toBe(2));
+  });
+});
+
 describe('time travel on the run page', () => {
   it('navigates to the new run when the Go Server returns a new run ID', async () => {
     const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });

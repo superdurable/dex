@@ -83,7 +83,53 @@ describe('Flow config card', () => {
       />,
     );
     expect(value('State size')?.querySelector('.state-size')?.className).toContain('is-over');
-    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100');
+    const overBar = screen.getByRole('progressbar', { name: 'State budget used' });
+    expect(overBar.getAttribute('aria-valuenow')).toBe('100');
+    expect(overBar.getAttribute('aria-valuetext')).toBe('68,157,440 of 67,108,864 bytes, over budget');
+  });
+
+  it('names the exact bytes for assistive technology and draws no fill at zero usage', () => {
+    const { rerender } = render(
+      <FlowConfigCard summary={{ ...runningSummary, stateBytes: 1536, maxStateBytes: 4096 }} flowConfig={{}} />,
+    );
+    const bar = screen.getByRole('progressbar', { name: 'State budget used' });
+    expect(bar.getAttribute('aria-valuetext')).toBe('1,536 of 4,096 bytes, 38%');
+    expect(bar.children).toHaveLength(1);
+
+    rerender(<FlowConfigCard summary={{ ...runningSummary, stateBytes: 0, maxStateBytes: 64 * 1024 * 1024 }} flowConfig={{}} />);
+    const value = screen.getByText('State size', { selector: 'dt > span' }).closest('dt')?.nextElementSibling;
+    expect(value?.textContent).toBe('0 B / 64 MB');
+    const emptyBar = screen.getByRole('progressbar', { name: 'State budget used' });
+    expect(emptyBar.getAttribute('aria-valuetext')).toBe('0 of 67,108,864 bytes, 0%');
+    expect(emptyBar.children).toHaveLength(0);
+  });
+
+  it('shows Unknown when either number is missing or the budget is zero', () => {
+    const value = () => screen.getByText('State size', { selector: 'dt > span' }).closest('dt')?.nextElementSibling?.textContent;
+    const { rerender } = render(<FlowConfigCard summary={{ ...runningSummary, stateBytes: 1024 }} flowConfig={{}} />);
+    expect(value()).toBe('Unknown');
+    rerender(<FlowConfigCard summary={{ ...runningSummary, maxStateBytes: 64 * 1024 * 1024 }} flowConfig={{}} />);
+    expect(value()).toBe('Unknown');
+    rerender(<FlowConfigCard summary={{ ...runningSummary, stateBytes: 1024, maxStateBytes: 0 }} flowConfig={{}} />);
+    expect(value()).toBe('Unknown');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('shows the state size from the summary while the configuration is not loaded', () => {
+    const onRetryLoad = vi.fn();
+    render(
+      <FlowConfigCard
+        summary={{ ...runningSummary, stateBytes: 30 * 1024 * 1024, maxStateBytes: 64 * 1024 * 1024 }}
+        flowConfig={undefined}
+        loadError="State read failed"
+        onRetryLoad={onRetryLoad}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toBe('State read failed');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryLoad).toHaveBeenCalledTimes(1);
+    const value = screen.getByText('State size', { selector: 'dt > span' }).closest('dt')?.nextElementSibling;
+    expect(value?.textContent).toBe('30 / 64 MB');
   });
 
   it('formats state sizes in 1024-based units with one decimal when small', () => {

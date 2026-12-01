@@ -292,6 +292,22 @@ func testRunStateSizeReportsDefaultBudget(t *testing.T) {
 		FlowStartOptions: withWorkerTarget(nil, workerTarget),
 	})
 	require.NoError(t, err)
+	// The baseline is read once the Idle Step waits, so no Step attempt changes the state meanwhile.
+	require.Eventually(t, func() bool {
+		state, stateErr := runtime.FlowClient.GetFlowState(ctx, &dexpb.GetFlowStateRequest{FlowId: flowID})
+		if stateErr != nil {
+			t.Logf("reading the Flow state failed: %v", stateErr)
+			return false
+		}
+		executions := state.GetActiveStepExecutions()
+		return len(executions) == 1 && executions[0].GetPhase() == dexpb.ActiveStepPhase_ACTIVE_STEP_PHASE_WAITING
+	}, 30*time.Second, 50*time.Millisecond)
+	baseline, err := runtime.FlowClient.GetFlowSummary(ctx, &dexpb.GetFlowSummaryRequest{FlowId: flowID})
+	require.NoError(t, err)
+	require.NotNil(t, baseline.StateBytes)
+	require.Positive(t, baseline.GetStateBytes())
+	require.Equal(t, uint64(64<<20), baseline.GetMaxStateBytes())
+
 	_, err = runtime.FlowClient.InvokeRPC(ctx, &dexpb.InvokeRPCRequest{
 		FlowId:    flowID,
 		RpcName:   runStateLimitAppendRPC,
@@ -303,8 +319,8 @@ func testRunStateSizeReportsDefaultBudget(t *testing.T) {
 	summary, err := runtime.FlowClient.GetFlowSummary(ctx, &dexpb.GetFlowSummaryRequest{FlowId: flowID})
 	require.NoError(t, err)
 	require.Equal(t, dexpb.FlowStatus_FLOW_STATUS_RUNNING, summary.GetFlowStatus())
-	require.NotNil(t, summary.StateBytes)
-	require.Greater(t, summary.GetStateBytes(), uint64(runStateLimitMessageBytes))
+	// The appended Attribute holds a message of runStateLimitMessageBytes, so the state grows by at least that.
+	require.GreaterOrEqual(t, summary.GetStateBytes(), baseline.GetStateBytes()+runStateLimitMessageBytes)
 	require.Equal(t, uint64(64<<20), summary.GetMaxStateBytes())
 }
 
