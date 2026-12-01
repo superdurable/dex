@@ -16,13 +16,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from dex import PayloadEncryptionError, PayloadErrorCategory
+from dex import PayloadEncryptionError, PayloadErrorCategory, ValueMappingError
+from dex._payload_message_codec import MISSING_PAYLOAD_CODEC_MESSAGE
 
 from dex_agents_cli_core.cli import (
     _ENCRYPTED_PLAIN_CHAT_LINE as ENCRYPTED_PLAIN_CHAT_LINE,
 )
 from dex_agents_cli_core.cli import (
     _PLAINTEXT_SESSION_TITLE_WARNING as PLAINTEXT_SESSION_TITLE_WARNING,
+)
+from dex_agents_cli_core.cli import (
+    _describe_payload_key_file_source as describe_payload_key_file_source,
 )
 from dex_agents_cli_core.cli import (
     _is_plaintext_session_title_warned as is_plaintext_session_title_warned,
@@ -43,6 +47,7 @@ from dex_agents_cli_core.dex_connection import (
     open_payload_encryption,
     resolve_dex_connection_settings,
 )
+from dex_agents_cli_core.dex_server import DexServerError, _CodecServerAnswer, _require_codec_server
 from dex_agents_cli_core.environment import CommandEnvironment
 from dex_agents_cli_core.mcp_servers import McpServerSettingsError, resolve_mcp_servers
 
@@ -283,6 +288,50 @@ def test_an_undecryptable_value_uses_the_fixed_sentence(tmp_path: Path) -> None:
 def test_payload_encryption_lines_use_the_fixed_sentences() -> None:
     assert PLAINTEXT_SESSION_TITLE_WARNING == _payload_message("summary_warning")
     assert ENCRYPTED_PLAIN_CHAT_LINE == _payload_message("terminal_ui_off")
+
+
+def test_an_encrypted_value_without_a_key_file_uses_the_fixed_sentence() -> None:
+    failure = RuntimeError("the session did not open")
+    failure.__cause__ = ValueMappingError("decode", MISSING_PAYLOAD_CODEC_MESSAGE)
+    settings = DexConnectionSettings()
+    assert describe_payload_encryption_failure(failure, settings) == _payload_message(
+        "missing_key_file"
+    )
+    other = ValueMappingError("decode", "the JSON is malformed")
+    assert describe_payload_encryption_failure(other, settings) is None
+
+
+@pytest.mark.parametrize(
+    "case", FIXTURE["payload_encryption"]["shell_path_cases"], ids=lambda case: case["path"]
+)
+def test_a_running_dexcli_dev_without_a_codec_server_names_the_quoted_restart(
+    case: dict[str, str],
+) -> None:
+    web_url = "http://127.0.0.1:8802"
+    with pytest.raises(DexServerError) as raised:
+        _require_codec_server(_CodecServerAnswer(False), web_url, case["path"])
+    assert str(raised.value) == _payload_message(
+        "dexcli_dev_without_codec", web_url=web_url, shell_path=case["shell_path"]
+    )
+    with pytest.raises(DexServerError) as raised:
+        _require_codec_server(_CodecServerAnswer(False, "HTTP status 500"), web_url, case["path"])
+    assert str(raised.value) == _payload_message(
+        "dexcli_dev_codec_unverified",
+        web_url=web_url,
+        reason="HTTP status 500",
+        shell_path=case["shell_path"],
+    )
+    _require_codec_server(_CodecServerAnswer(True), web_url, case["path"])
+
+
+@pytest.mark.parametrize("case", FIXTURE["payload_encryption"]["variable_only_cases"], ids=case_id)
+def test_payload_encryption_from_the_variable_alone_names_its_source(case: dict[str, Any]) -> None:
+    context = FIXTURE["payload_encryption"]["context"]
+    effective = resolve_config(
+        case["config"], context["harness_section"], context["harness_default_model"]
+    )
+    settings = _resolve_payload_settings(case["config"], case["environment"])
+    assert describe_payload_key_file_source(effective, settings) == case["notice"]
 
 
 @pytest.mark.parametrize("case", FIXTURE["mcp_servers"]["cases"], ids=case_id)

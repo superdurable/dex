@@ -304,6 +304,38 @@ class _ScriptedForkClient:
         raise AssertionError("the test expects a refusal")
 
 
+class _RecordingForkClient(_ScriptedForkClient):
+    """A Client stand-in whose clone fork succeeds and records its options."""
+
+    def __init__(self) -> None:
+        super().__init__(None, [])
+        self.options: list[Any] = []
+
+    async def clone_fork_flow(self, *arguments: Any) -> Any:
+        self.options.append(arguments[3])
+        return SimpleNamespace(run_id="run-1", source_run_id="run-0", source_event_id=9)
+
+
+@pytest.mark.parametrize("is_removed", [False, True])
+async def test_a_fork_deletes_the_session_summary_only_when_asked(is_removed: bool) -> None:
+    client = _RecordingForkClient()
+
+    await fork_agent_session(
+        cast(Any, client),
+        AgentSessionForkingFlow("T"),
+        SOURCE_SESSION_ID,
+        "fork-1",
+        is_session_summary_removed=is_removed,
+    )
+
+    (options,) = client.options
+    writes = [(write.definition.name, write.value) for write in options._attribute_initializations]
+    expected = CASES["reset_attributes"]
+    if is_removed:
+        expected = [*expected, *CASES["removed_summary_attributes"]]
+    assert writes == [(name, None) for name in expected]
+
+
 def _turn_started(sequence: int, step_execution_id: str) -> AgentEvent:
     return AgentEvent(
         type="turn_started",

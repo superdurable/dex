@@ -175,26 +175,49 @@ applies to every session of the configuration file; session settings cannot
 change it. `DEX_CODEC_KEY_FILE`, when set and not empty after trimming,
 overrides `key_file` and turns encryption on without it, for any `dex.server`.
 Paths follow the rules of `dex.tls.ca_file`. The command reads and checks the
-file at startup, before it starts or reuses a Dex server. A missing or
-invalid file stops it with exit code 2.
+file once at startup, before it starts or reuses a Dex server, and its
+Clients and Workers use the keys it read. A missing or invalid file stops it
+with exit code 2. When only `DEX_CODEC_KEY_FILE` turns encryption on, the
+command prints one line that names the variable, the key file, and the Dex
+server before it writes, so a variable exported for `dexcli` does not
+encrypt a remote session by surprise.
+
+Keep the key file and its directory owned by you and not writable by
+others, and give the file mode `0600`. Shell commands, browsers, and the
+connectors MCP server that the command starts do not get
+`DEX_CODEC_KEY_FILE`. After you replace or rotate the key file, restart
+every process that uses it: the command, `dexcli dev`, and every other
+Worker and Client of the sessions.
 
 - With `dex.server: auto`, a `dexcli dev` that the command starts gets
   `-codec-key-file` with the same file, so Dex Web decrypts the sessions
   through its local codec server. A running `dexcli dev` is reused only when
-  its `GET /api/codec-server` reports a codec server. Otherwise the command
-  stops and tells you to stop that `dexcli dev` or restart it with
-  `-codec-key-file`. The command cannot check that the running codec server
-  has the same keys. Start it with the same key file.
+  its `GET /api/codec-server` reports a codec server. If it reports none, the
+  command stops and tells you to stop that `dexcli dev` or restart it with
+  `-codec-key-file`. If the answer cannot be read, such as a timeout or
+  another HTTP status, the command stops with its own line and the same
+  advice. The command cannot check that the running codec server has the
+  same keys. Start it with the same key file.
 - A value that the key file cannot decrypt, such as a session written with
   another key, stops the command with exit code 1. The line names the key
-  file, the failure category, and the key ID.
+  file, the failure category, and the key ID. An encrypted session opened,
+  listed, or forked without a key file stops the command with exit code 1
+  and a line that says to restore `dex.payload_encryption.key_file` or
+  `DEX_CODEC_KEY_FILE`; with a terminal, it stops before the terminal UI
+  opens.
 - Sessions written before encryption was on keep working. Their old values
   stay in plaintext, and new values are encrypted. Nothing is migrated.
+- A fork copies the source's values as they were: plaintext values stay
+  plaintext and encrypted ones stay encrypted. What the new session writes
+  after the fork is encrypted. Unless `sessions.summary` is `on`, the fork
+  also leaves out the source's indexed session summary, so its plaintext
+  title is not copied into the search index; the source keeps its summary.
 - The session title of the indexed session summary is the plaintext start of
   the first message. With encryption on, `sessions.summary: auto` leaves the
   summary out, so `sessions` lists each session without its title, last
-  activity time, and turn count. `sessions.summary: on` keeps it, and the
-  command prints one warning that titles are stored in plaintext.
+  activity time, and turn count. `sessions.summary: on` keeps it, and `run`
+  and `fork` print one warning that titles are stored in plaintext. A session
+  that already had a title keeps it.
 - The terminal UI cannot read encrypted sessions yet. With encryption on, the
   command says so and chats in plain text.
 - Identifiers, such as session IDs, Flow types, and Attribute names, stay in

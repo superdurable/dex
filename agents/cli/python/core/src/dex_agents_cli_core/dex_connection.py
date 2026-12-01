@@ -36,8 +36,12 @@ from dex import (
     PayloadEncryptionError,
     PayloadEncryptionOptions,
     PullWorkerOptions,
+    ValueMappingError,
     WorkerOptions,
 )
+
+# The SDK exports no code for a value it cannot decode without a codec, only this detail.
+from dex._payload_message_codec import MISSING_PAYLOAD_CODEC_MESSAGE
 
 from dex_agents_cli_core.config import (
     CONFIG_SCHEMA,
@@ -152,6 +156,10 @@ class DexConnectionSettings:
 
         Returns:
             The settings.
+
+        .. versionchanged:: 0.6.19
+           Reads ``payload_encryption``. JSON without it, such as an earlier
+           release wrote, has no payload key file.
         """
         tls = value["tls"]
         payload_encryption = value.get("payload_encryption")
@@ -390,13 +398,24 @@ class DexConnection:
         self._payload_encryption = payload_encryption
 
     @classmethod
-    def open(cls, settings: DexConnectionSettings, variables: Mapping[str, str]) -> DexConnection:
+    def open(
+        cls,
+        settings: DexConnectionSettings,
+        variables: Mapping[str, str],
+        payload_encryption: PayloadEncryptionOptions | None = None,
+    ) -> DexConnection:
         """Read the CA file, the token file, and the payload key file, and create the credential.
 
         Args:
             settings: The resolved settings.
             variables: The trimmed Dex connection variables, which hold the
                 secret that ``settings`` names.
+            payload_encryption: The codec that ``open_payload_encryption``
+                already returned for ``settings``, so one process reads the
+                key file once. ``None``, the default, reads the key file
+                that ``settings`` names, if any.
+
+                .. versionadded:: 0.6.19
 
         Returns:
             The connection.
@@ -415,7 +434,8 @@ class DexConnection:
                 additional_root_cas_pem=_read_ca_file(settings.ca_file),
                 server_name=settings.server_name,
             )
-        payload_encryption = open_payload_encryption(settings)
+        if payload_encryption is None:
+            payload_encryption = open_payload_encryption(settings)
         return cls(settings, tls, _open_credential(settings, variables), payload_encryption)
 
     def client_options(self, server_address: str) -> ClientOptions:
@@ -544,14 +564,31 @@ def describe_payload_encryption_failure(
             ``PayloadEncryptionError``.
         settings: The command's connection settings.
 
+    Without a payload key file, it recognizes the SDK's refusal to decode an
+    encrypted value without a codec: a ``ValueMappingError`` whose
+    ``operation`` is ``decode`` and whose ``detail`` is the SDK's
+    missing-codec text. The SDK gives that case no other field.
+
     Returns:
-        The line, which names the category, the key ID, and the settings to
-        check; ``None`` without a payload key file, or when no payload
-        encryption error caused the failure.
+        The line: with a key file, it names the category, the key ID, and
+        the settings to check; without one, it says to restore them.
+        ``None`` when no such error caused the failure.
 
     .. versionadded:: 0.6.19
     """
     if settings.payload_key_file is None:
+        for error in _cause_chain(failure):
+            if (
+                isinstance(error, ValueMappingError)
+                and not isinstance(error, PayloadEncryptionError)
+                and error.operation == "decode"
+                and error.detail == MISSING_PAYLOAD_CODEC_MESSAGE
+            ):
+                return (
+                    "a session value is encrypted, but no payload key file is set. Restore "
+                    "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE with the key file "
+                    "that encrypted the session."
+                )
         return None
     for error in _cause_chain(failure):
         if not isinstance(error, PayloadEncryptionError):

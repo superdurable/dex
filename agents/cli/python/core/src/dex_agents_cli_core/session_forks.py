@@ -72,8 +72,12 @@ async def fork_cli_session(
     *,
     after_message: int | None,
     command_name: str,
+    is_session_summary_removed: bool = False,
 ) -> AgentSessionFork:
     """Fork a session of one of ``flows``' Flow types into ``session_id``.
+
+    .. versionchanged:: 0.6.19
+       Takes ``is_session_summary_removed``.
 
     Args:
         client: A Client whose Registry has every Flow of ``flows``.
@@ -83,6 +87,8 @@ async def fork_cli_session(
         session_id: The new session's ID.
         after_message: The last message the fork keeps, or ``None`` for the current state.
         command_name: ``dex-agents-<harness>``, for the lines.
+        is_session_summary_removed: Whether the fork leaves out the source's
+            indexed session summary; see ``fork_agent_session``.
 
     Raises:
         SessionForkFailure: If the session cannot be forked; its message says why.
@@ -104,6 +110,7 @@ async def fork_cli_session(
             session_id,
             after_message=after_message,
             task_queue=fork_task_queue(info.flow_type, harness_flow_type, session_id),
+            is_session_summary_removed=is_session_summary_removed,
         )
     except AgentSessionForkError as error:
         raise SessionForkFailure(str(error)) from error

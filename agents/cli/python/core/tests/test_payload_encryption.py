@@ -11,17 +11,23 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import re
 import subprocess
+import threading
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pexpect
 import pytest
 
 from dex_agents.testing import DEXCLI_ENVIRONMENT_VARIABLE, find_free_ports
+from dex_agents_cli_core.dex_server import _read_codec_server
+from dex_agents_cli_core.environment import remove_dex_secret_variables
 from tests.conftest import CliHome, config_yaml, expect, wait_for_exit
 
 _NO_CONNECTORS = {"connectors": {"enabled": []}, "local_tools": {"browser": False}}
@@ -174,6 +180,28 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     await _say(fork_chat, "history", "history: remember the apple")
     await _exit(fork_chat)
 
+    # A fork of the titled plaintext source leaves out the title; copied values stay as they were.
+    titled_fork = await asyncio.to_thread(home.run, "fork", plain_id)
+    assert titled_fork.returncode == 0, titled_fork.stderr
+    found = re.search(r"into session (\S+)\.", titled_fork.stdout)
+    assert found is not None, titled_fork.stdout
+    titled_fork_id = found.group(1)
+    fork_chat, _ = await _open_session(home, "--resume", titled_fork_id)
+    await _say(fork_chat, "fork pear", "echo: fork pear")
+    fork_state = await asyncio.to_thread(_flow_state, home, tmp_path, titled_fork_id)
+    assert "plain apple" in fork_state
+    assert "AgentSessionTitle" not in fork_state
+    assert "fork pear" not in fork_state
+    assert _ENCRYPTED_MARKER in fork_state
+    source_state = await asyncio.to_thread(_flow_state, home, tmp_path, plain_id)
+    assert "AgentSessionTitle" in source_state
+    listed = await asyncio.to_thread(home.run, "sessions")
+    assert listed.returncode == 0, listed.stderr
+    lines = {line.split()[0]: line for line in listed.stdout.splitlines() if line.strip()}
+    assert lines[plain_id].endswith("plain apple")
+    assert "plain apple" not in lines[titled_fork_id]
+    await _exit(fork_chat)
+
     # The plaintext session, started with the indexed summary, continues under encryption's auto.
     continued, continued_id = await _open_session(home, "--resume", plain_id)
     assert continued_id == plain_id
@@ -186,14 +214,129 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     assert "new pear" not in mixed
     await _exit(continued)
 
-    # An explicit summary on keeps the plaintext title and warns once.
+    # An explicit summary on keeps the plaintext title and warns once per command.
     home.write_config(config_yaml({**encrypted_config, "sessions": {"summary": "on"}}))
     warned = home.spawn("--resume", plain_id)
-    await expect(warned, _TITLE_WARNING)
+    output = _record_output(warned)
     await expect(warned, f"Session {plain_id}")
     await expect(warned, _PROMPT)
     await _say(warned, "history", "history: plain apple")
     await _exit(warned)
+    assert output.getvalue().count(_TITLE_WARNING) == 1
+
+    # A fork that the same command then opens warns once, before the fork.
+    forking = home.spawn("fork", plain_id)
+    output = _record_output(forking)
+    await expect(forking, "Open session ")
+    forking.sendline("y")
+    await expect(forking, _PROMPT)
+    await _exit(forking)
+    assert output.getvalue().count(_TITLE_WARNING) == 1
+    assert output.getvalue().index(_TITLE_WARNING) < output.getvalue().index("Forked session")
+
+
+def _record_output(child: pexpect.spawn) -> io.StringIO:
+    """Keep everything the command prints, for counts over its whole output."""
+    output = io.StringIO()
+    child.logfile_read = output
+    return output
+
+
+async def test_encryption_from_the_variable_alone_and_a_session_read_without_its_key_file(
+    private_ports_home: CliHome, tmp_path: Path
+) -> None:
+    home = private_ports_home
+    key_file = _generate_key_file(tmp_path / "keys.json")
+    home.write_config(config_yaml(_NO_CONNECTORS))
+    home.extra_environment["DEX_CODEC_KEY_FILE"] = str(key_file)
+    chat = home.spawn()
+    await expect(
+        chat,
+        "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the "
+        f"values it writes to the dexcli dev on this machine with {key_file}.",
+    )
+    await asyncio.to_thread(chat.expect, r"Session (\S+)\r?\n")
+    session_id = str(chat.match.group(1))
+    await expect(chat, _PROMPT)
+    await _say(chat, "secret plum", "echo: secret plum")
+    await _exit(chat)
+    del home.extra_environment["DEX_CODEC_KEY_FILE"]
+
+    missing = (
+        "a session value is encrypted, but no payload key file is set. Restore "
+        "dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE with the key file that encrypted "
+        "the session."
+    )
+    for arguments in (("--resume", session_id), ("sessions",), ("fork", session_id)):
+        completed = await asyncio.to_thread(home.run, *arguments)
+        assert completed.returncode == 1, (arguments, completed.stdout, completed.stderr)
+        assert f"dex-agents-scripted: {missing}" in completed.stderr, arguments
+        assert "Traceback" not in completed.stderr, arguments
+
+    # With a terminal, the check runs before the terminal UI opens.
+    home.extra_environment["TERM"] = "xterm-256color"
+    refused = home.spawn("--resume", session_id)
+    await expect(refused, f"dex-agents-scripted: {missing}")
+    assert await wait_for_exit(refused) == 1
+    assert "Traceback" not in (refused.before or "")
+
+
+def test_child_processes_do_not_inherit_the_key_file_variable() -> None:
+    environ = {"DEX_CODEC_KEY_FILE": "/run/keys.json", "DEX_API_KEY": "k", "PATH": "/bin"}
+    remove_dex_secret_variables(environ)
+    assert environ == {"PATH": "/bin"}
+
+
+class _CodecServerAnswerHandler(BaseHTTPRequestHandler):
+    status = 200
+    body = b""
+
+    def do_GET(self) -> None:
+        self.send_response(self.status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (
+            200,
+            b'{"configured": true, "endpoint": "http://127.0.0.1:1", "token": "t"}',
+            (True, None),
+        ),
+        (200, b'{"configured": false, "endpoint": "", "token": ""}', (False, None)),
+        (404, b"{}", (False, None)),
+        (500, b"{}", (False, "HTTP status 500")),
+        (200, b"not json", (False, "the answer is not codec server JSON")),
+        (
+            200,
+            b'{"configured": true, "endpoint": ""}',
+            (False, "the answer is not codec server JSON"),
+        ),
+    ],
+)
+async def test_the_codec_server_answer_tells_not_configured_from_unverified(
+    status: int, body: bytes, expected: tuple[bool, str | None]
+) -> None:
+    handler = type("Handler", (_CodecServerAnswerHandler,), {"status": status, "body": body})
+    server = HTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        answer = await _read_codec_server(f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (answer.is_configured, answer.unverified_reason) == expected
+
+    (unused_port,) = find_free_ports(1)
+    answer = await _read_codec_server(f"http://127.0.0.1:{unused_port}")
+    assert (answer.is_configured, answer.unverified_reason) == (False, "the request failed")
 
 
 async def test_a_running_dexcli_dev_without_a_codec_server_is_refused(

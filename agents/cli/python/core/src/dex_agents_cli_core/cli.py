@@ -37,6 +37,7 @@ from dex import (
     DexServiceError,
     Flow,
     FlowNotFoundError,
+    PayloadEncryptionOptions,
     PersistenceSchema,
     PullWorkerOptions,
     Registry,
@@ -48,6 +49,7 @@ from dex_agents import (
     AGENT_SESSION_LAST_ACTIVITY_AT,
     AGENT_SESSION_TITLE,
     AGENT_SESSION_TURN_COUNT,
+    AGENT_STATE,
     SESSION_LAST_TERMINAL_ENVIRONMENT,
     AgentSessionFlow,
     AgentSessionFork,
@@ -284,6 +286,8 @@ class _Arguments:
     is_plain: bool = False
     fork_session_id: str | None = None
     fork_after_message: int | None = None
+    # True when fork already printed them before it opens the new session.
+    are_payload_encryption_notices_printed: bool = False
 
 
 def run_agent_cli(harness: AgentHarness, argv: Sequence[str] | None = None) -> int:
@@ -358,7 +362,12 @@ def run_agent_cli(harness: AgentHarness, argv: Sequence[str] | None = None) -> i
                 )
                 if exit_code != 0 or not forked or not _ask_to_open(forked[0], harness):
                     return exit_code
-                opened = replace(arguments, command="run", resume_session_id=forked[0])
+                opened = replace(
+                    arguments,
+                    command="run",
+                    resume_session_id=forked[0],
+                    are_payload_encryption_notices_printed=True,
+                )
                 try:
                     return server.run(_run(opened, loaded, environment, harness, log_path, server))
                 except (CommandError, CommandFailure, DexServerError) as error:
@@ -951,18 +960,29 @@ async def _run(
     log_path: Path | None,
     server: _CommandDexServer,
 ) -> int:
-    connection = _resolve_connection(loaded, environment)
+    resolved = _resolve_connection(loaded, environment)
+    connection = resolved.settings
     inputs = _prepare_run(
-        arguments.model, loaded, environment, harness, _report_ignored_settings, connection
+        arguments.model,
+        loaded,
+        environment,
+        harness,
+        _report_ignored_settings,
+        connection,
+        resolved.payload_encryption,
     )
-    if _is_plaintext_session_title_warned(inputs.config, connection.is_payload_encrypted):
-        print(_PLAINTEXT_SESSION_TITLE_WARNING)
+    if not arguments.are_payload_encryption_notices_printed:
+        _print_payload_encryption_notices(inputs.config, connection)
     endpoint = await server.resolve_with_connectors(inputs.config, connection)
     is_terminal_ui_wanted = _is_terminal_ui_wanted(arguments, environment, harness)
     if is_terminal_ui_wanted and connection.is_payload_encrypted:
         # The launch document carries no codec yet, so dexcli agents-tui would read ciphertext.
         print(_ENCRYPTED_PLAIN_CHAT_LINE)
     elif is_terminal_ui_wanted:
+        if arguments.resume_session_id is not None:
+            await _require_session_without_encryption(
+                arguments.resume_session_id, harness.flow_type, environment, inputs, endpoint
+            )
         outcome = await _run_terminal_ui(
             arguments, environment, harness, loaded, inputs, endpoint, server
         )
@@ -978,6 +998,72 @@ async def _run(
 def _is_plaintext_session_title_warned(config: EffectiveConfig, is_payload_encrypted: bool) -> bool:
     """Report whether ``sessions.summary: on`` keeps a plaintext title despite encryption."""
     return is_payload_encrypted and config.sessions.summary == "on"
+
+
+def _is_session_summary_removed_from_forks(
+    config: EffectiveConfig, settings: DexConnectionSettings
+) -> bool:
+    """Report whether a fork leaves out the source's plaintext title and the rest of its summary."""
+    return settings.is_payload_encrypted and config.sessions.summary != "on"
+
+
+def _describe_payload_key_file_source(
+    config: EffectiveConfig, settings: DexConnectionSettings
+) -> str | None:
+    """Return the line for encryption that only ``DEX_CODEC_KEY_FILE`` turned on, else ``None``."""
+    if settings.payload_key_file is None or config.dex.payload_encryption is not None:
+        return None
+    target = "the dexcli dev on this machine" if config.dex.server == AUTO else config.dex.server
+    return (
+        f"Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts "
+        f"the values it writes to {target} with {settings.payload_key_file}."
+    )
+
+
+def _print_payload_encryption_notices(
+    config: EffectiveConfig, settings: DexConnectionSettings
+) -> None:
+    """Print, once per command and before any write, where encryption comes from and its title."""
+    source = _describe_payload_key_file_source(config, settings)
+    if source is not None:
+        print(source)
+    if _is_plaintext_session_title_warned(config, settings.is_payload_encrypted):
+        print(_PLAINTEXT_SESSION_TITLE_WARNING)
+
+
+async def _require_session_without_encryption(
+    session_id: str,
+    flow_type: str,
+    environment: CommandEnvironment,
+    inputs: _RunInputs,
+    endpoint: DexServerEndpoint,
+) -> None:
+    """Fail before the terminal UI opens a session whose values it cannot decrypt.
+
+    Only reading the session's state tells; any other failure is left to the session's opening.
+    """
+    blob_cache = open_blob_cache(
+        BlobCacheConfig(str(environment.agents_directory / "cache" / "sessions"), _BLOB_CACHE_BYTES)
+    )
+    connection = _open_connection(inputs.connection, environment, inputs.payload_encryption)
+    client: AsyncClient | None = None
+    try:
+        # Any registered Flow may supply the definition; Dex reads the session by its ID.
+        client = AsyncClient(
+            Registry([AgentSessionForkingFlow(flow_type)], allow_async_handlers=True),
+            blob_cache,
+            connection.client_options(endpoint.address),
+        )
+        await client.get_attributes(session_id, AGENT_STATE)
+    except Exception as failure:
+        described = describe_payload_encryption_failure(failure, connection.settings)
+        if described is not None:
+            raise CommandFailure(described) from failure
+    finally:
+        if client is not None:
+            await client.close()
+        connection.close()
+        blob_cache.close()
 
 
 def _is_terminal_ui_wanted(
@@ -1091,15 +1177,26 @@ class _RunInputs:
     connection: DexConnectionSettings
     mcp_servers: tuple[McpStreamableHttpServerConfig, ...] = ()
     mcp_server_secret_texts: frozenset[str] = frozenset()
+    # The codec read at startup; None in the Worker host, which reads the key file itself.
+    payload_encryption: PayloadEncryptionOptions | None = None
+
+
+@dataclass(frozen=True)
+class _ResolvedConnection:
+    """The connection settings and the payload codec that one command read at startup."""
+
+    settings: DexConnectionSettings
+    payload_encryption: PayloadEncryptionOptions | None
 
 
 def _resolve_connection(
     loaded: LoadedConfig, environment: CommandEnvironment
-) -> DexConnectionSettings:
+) -> _ResolvedConnection:
     """Resolve ``dex.auth``, ``dex.tls``, and the payload key file with the environment.
 
     A missing setting, or a payload key file that is unreadable or invalid,
-    exits 2 before any Dex server starts.
+    exits 2 before any Dex server starts. The codec it reads is the one every
+    Client and Worker of this process uses.
     """
     try:
         settings = resolve_dex_connection_settings(
@@ -1109,17 +1206,20 @@ def _resolve_connection(
             home=environment.home,
             working_directory=Path.cwd(),
         )
-        open_payload_encryption(settings)
+        return _ResolvedConnection(settings, open_payload_encryption(settings))
     except DexConnectionSettingsError as error:
         raise CommandError(error.message) from error
-    return settings
 
 
 def _open_connection(
-    settings: DexConnectionSettings, environment: CommandEnvironment
+    settings: DexConnectionSettings,
+    environment: CommandEnvironment,
+    payload_encryption: PayloadEncryptionOptions | None = None,
 ) -> DexConnection:
     try:
-        return DexConnection.open(settings, environment.dex_connection_variables)
+        return DexConnection.open(
+            settings, environment.dex_connection_variables, payload_encryption
+        )
     except DexConnectionSettingsError as error:
         raise CommandError(error.message) from error
 
@@ -1142,6 +1242,7 @@ def _prepare_run(
     harness: AgentHarness,
     report_ignored_settings: Callable[[Sequence[str]], None],
     connection: DexConnectionSettings,
+    payload_encryption: PayloadEncryptionOptions | None = None,
 ) -> _RunInputs:
     config = loaded.config if model is None else replace(loaded.config, model=model)
     media_store = _build_media_store(config, environment)
@@ -1160,7 +1261,14 @@ def _prepare_run(
     except McpServerSettingsError as error:
         raise CommandError(error.message) from error
     return _RunInputs(
-        config, media_store, workspace, resolver, connection, mcp_servers, secret_texts
+        config,
+        media_store,
+        workspace,
+        resolver,
+        connection,
+        mcp_servers,
+        secret_texts,
+        payload_encryption,
     )
 
 
@@ -1227,7 +1335,11 @@ async def _run_plain_chat(
                 command_name(harness),
                 media_store=inputs.media_store,
                 home=environment.home,
-                fork_session=_chat_session_forker(session_worker, session_id),
+                fork_session=_chat_session_forker(
+                    session_worker,
+                    session_id,
+                    _is_session_summary_removed_from_forks(inputs.config, inputs.connection),
+                ),
             )
             is_failed = not await _chat_while_lease_held(chat, lease)
             if chat.switch_session_id is None:
@@ -1247,7 +1359,7 @@ async def _run_plain_chat(
 
 
 def _chat_session_forker(
-    session_worker: _SessionWorker, source_session_id: str
+    session_worker: _SessionWorker, source_session_id: str, is_session_summary_removed: bool
 ) -> Callable[[int | None], Awaitable[AgentSessionFork]]:
     """Return what ``/fork`` calls: a fork of the open session into a new CLI session ID."""
     flows = {
@@ -1263,6 +1375,7 @@ def _chat_session_forker(
             new_cli_session_id(session_worker.harness.name),
             after_message=after_message,
             command_name=command_name(session_worker.harness),
+            is_session_summary_removed=is_session_summary_removed,
         )
 
     return fork
@@ -1460,7 +1573,7 @@ class _SessionWorker:
         cache_directory = environment.agents_directory / "cache" / harness.name
         cache_directory.mkdir(parents=True, exist_ok=True)
         blob_cache = open_blob_cache(BlobCacheConfig(str(cache_directory), _BLOB_CACHE_BYTES))
-        connection = _open_connection(inputs.connection, environment)
+        connection = _open_connection(inputs.connection, environment, inputs.payload_encryption)
         try:
             client = AsyncClient(
                 Registry([flow, legacy_flow], allow_async_handlers=True),
@@ -1921,8 +2034,8 @@ async def _list_sessions(
     harness: AgentHarness,
     server: _CommandDexServer,
 ) -> int:
-    settings = _resolve_connection(loaded, environment)
-    endpoint = await server.resolve(loaded.config, settings)
+    resolved = _resolve_connection(loaded, environment)
+    endpoint = await server.resolve(loaded.config, resolved.settings)
     workspace = environment.expand_path(loaded.config.workspace, loaded.directory)
     identity = current_session_environment_identity(loaded.path, workspace)
     legacy_flow_type = namespace_session_flow_type(harness.flow_type, identity)
@@ -1930,7 +2043,7 @@ async def _list_sessions(
         BlobCacheConfig(str(environment.agents_directory / "cache" / "sessions"), _BLOB_CACHE_BYTES)
     )
     try:
-        connection = _open_connection(settings, environment)
+        connection = _open_connection(resolved.settings, environment, resolved.payload_encryption)
     except CommandError:
         blob_cache.close()
         raise
@@ -2004,7 +2117,10 @@ async def _fork_session(
     """Fork ``arguments.fork_session_id`` without a Worker; append the new ID to ``forked``."""
     source_session_id = arguments.fork_session_id
     assert source_session_id is not None, "the parser requires a session ID for fork"
-    settings = _resolve_connection(loaded, environment)
+    resolved = _resolve_connection(loaded, environment)
+    settings = resolved.settings
+    if not arguments.are_payload_encryption_notices_printed:
+        _print_payload_encryption_notices(loaded.config, settings)
     endpoint = await server.resolve(loaded.config, settings)
     workspace = environment.expand_path(loaded.config.workspace, loaded.directory)
     identity = current_session_environment_identity(loaded.path, workspace)
@@ -2019,7 +2135,7 @@ async def _fork_session(
         BlobCacheConfig(str(environment.agents_directory / "cache" / "sessions"), _BLOB_CACHE_BYTES)
     )
     try:
-        connection = _open_connection(settings, environment)
+        connection = _open_connection(settings, environment, resolved.payload_encryption)
     except CommandError:
         blob_cache.close()
         raise
@@ -2043,6 +2159,9 @@ async def _fork_session(
             session_id,
             after_message=arguments.fork_after_message,
             command_name=command_name(harness),
+            is_session_summary_removed=_is_session_summary_removed_from_forks(
+                loaded.config, settings
+            ),
         )
     except SessionForkFailure as failure:
         raise CommandFailure(str(failure)) from failure
@@ -2126,7 +2245,7 @@ async def _list_connectors(
 ) -> int:
     config = loaded.config
     # Validated as for the other subcommands, though listing connectors makes no Dex call.
-    connection = _resolve_connection(loaded, environment)
+    connection = _resolve_connection(loaded, environment).settings
     endpoint = await server.resolve_with_connectors(config, connection)
     url = _connectors_mcp_url(config, endpoint)
     if url is None:

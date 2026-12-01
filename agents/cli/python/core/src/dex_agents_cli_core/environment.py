@@ -82,6 +82,10 @@ DEX_CONNECTION_ENVIRONMENT_NAMES = (
 #:
 #: .. versionadded:: 0.6.2
 DEX_SECRET_ENVIRONMENT_NAMES = ("DEX_API_KEY", "DEX_CREDENTIAL", "DEX_CREDENTIAL_FILE")
+#: The variable that names the payload key file, with ``dexcli``'s name.
+#:
+#: .. versionadded:: 0.6.19
+PAYLOAD_KEY_FILE_ENVIRONMENT_VARIABLE = "DEX_CODEC_KEY_FILE"
 
 
 def remove_dex_secret_variables(environ: MutableMapping[str, str]) -> None:
@@ -92,13 +96,19 @@ def remove_dex_secret_variables(environ: MutableMapping[str, str]) -> None:
     not ``dex.auth`` is set: a shell exported for ``dexcli`` may hold them.
     Shell tools, browsers, downloads, and ``dexcli dev`` then never see a
     credential; the Worker host gets the one variable its mode needs.
+    It also removes ``DEX_CODEC_KEY_FILE``: the Worker host gets the key
+    file's path in its connection settings, and ``dexcli dev`` in
+    ``-codec-key-file``.
 
     Args:
         environ: The variables to change, such as ``os.environ``.
 
     .. versionadded:: 0.6.2
+
+    .. versionchanged:: 0.6.19
+       Also removes ``DEX_CODEC_KEY_FILE``.
     """
-    for name in DEX_SECRET_ENVIRONMENT_NAMES:
+    for name in (*DEX_SECRET_ENVIRONMENT_NAMES, PAYLOAD_KEY_FILE_ENVIRONMENT_VARIABLE):
         environ.pop(name, None)
 
 
