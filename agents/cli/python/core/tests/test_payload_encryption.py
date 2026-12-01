@@ -61,12 +61,18 @@ def _dexcli() -> str:
 
 
 def _generate_key_file(path: Path) -> Path:
+    # keygen does not create the directory.
     path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    completed = subprocess.run(
         [_dexcli(), "codec-server", "keygen", "-o", str(path)],
-        check=True,
         capture_output=True,
+        text=True,
         timeout=30,
+        check=False,
+    )
+    assert completed.returncode == 0, (
+        f"{_dexcli()} codec-server keygen failed; payload encryption needs dexcli 1.47.18 or "
+        f"later: {completed.stderr}"
     )
     return path
 
