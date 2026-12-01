@@ -174,12 +174,9 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     await _say(fork_chat, "history", "history: remember the apple")
     await _exit(fork_chat)
 
-    # The plaintext session continues with encryption on; summary on warns once.
-    home.write_config(config_yaml({**encrypted_config, "sessions": {"summary": "on"}}))
-    continued = home.spawn("--resume", plain_id)
-    await expect(continued, _TITLE_WARNING)
-    await expect(continued, f"Session {plain_id}")
-    await expect(continued, _PROMPT)
+    # The plaintext session, started with the indexed summary, continues under encryption's auto.
+    continued, continued_id = await _open_session(home, "--resume", plain_id)
+    assert continued_id == plain_id
     await _say(continued, "history", "history: plain apple")
     await _say(continued, "new pear", "echo: new pear")
     # Values written before encryption stay plaintext; new ones are encrypted.
@@ -188,6 +185,15 @@ async def test_encrypted_sessions_resume_fork_and_refuse_a_wrong_key(
     assert _ENCRYPTED_MARKER in mixed
     assert "new pear" not in mixed
     await _exit(continued)
+
+    # An explicit summary on keeps the plaintext title and warns once.
+    home.write_config(config_yaml({**encrypted_config, "sessions": {"summary": "on"}}))
+    warned = home.spawn("--resume", plain_id)
+    await expect(warned, _TITLE_WARNING)
+    await expect(warned, f"Session {plain_id}")
+    await expect(warned, _PROMPT)
+    await _say(warned, "history", "history: plain apple")
+    await _exit(warned)
 
 
 async def test_a_running_dexcli_dev_without_a_codec_server_is_refused(
