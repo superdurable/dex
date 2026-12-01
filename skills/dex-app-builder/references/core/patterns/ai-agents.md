@@ -30,6 +30,7 @@ This section maps an agent onto Dex. Model context, reasoning output, plan, tool
 - Commit the assistant tool call, with a stable call ID, before the Step that executes it. Retries and replacement Workers then reuse that ID.
 - A tool Step's retries repeat the tool call. Choose its attempts by whether the tool is safe to repeat. Exhausted retries become an explicit failure result or recovery Step.
 - Pass the stable call ID to integrations that support idempotency. Surface an unknown outcome when a timeout cannot prove the effect.
+- The call ID removes duplicates only among retries of one call. A later model call can ask for the same effect under a new call ID, for example after a deploy changes the prompt in the middle of a turn. Key a write that must happen once per business action by that action, such as `order:<id>:refund-email`. See [a changed prompt can repeat a write](https://docs.superdurable.io/reference/agents/upgrades#changed-prompt-repeats-write).
 - After exhausted retries, read the attempt progress: NOT_STARTED proves the tool never ran. Keep a tool Step with external effects SYNC when its recovery relies on that. See [error-handling.md](../error-handling.md#attempt-progress).
 
 ### Approvals and questions
