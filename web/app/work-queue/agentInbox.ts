@@ -21,7 +21,9 @@ import {
 } from '../agents/sessionSchema';
 import { isOpenFlowStatusCode } from './liveness';
 import { webURL } from '@/lib/basePath';
-import { isEncryptedStoredValue, unescapeApplicationJSON } from '@/lib/payloadEncryption';
+import type { PayloadDecodeStore } from '@/lib/payloadCodec';
+import { unescapeApplicationJSON } from '@/lib/payloadEncryption';
+import { decryptedAttributeValue, lockedSessionValueOf, type LockedSessionValue } from '../agents/sessionPayloads';
 
 type AgentInterrupt = AgentInterruptRecord;
 
@@ -32,6 +34,8 @@ export const AGENT_WAITING_STEP_TYPES = [APPROVAL_STEP_TYPE, QUESTION_STEP_TYPE]
 export interface AgentSessionRead {
   interrupts: AgentInterruptRecord[];
   isActive: boolean;
+  /** Set when PendingInterrupts is encrypted and this browser could not decrypt it; interrupts is then empty. */
+  locked: LockedSessionValue | null;
 }
 
 /** The session schema of every loaded Flow type that can ask for an approval. */
@@ -46,8 +50,17 @@ export function inboxSessionSchemas(
   return schemas;
 }
 
-/** Reads only PendingInterrupts, so a page of rows costs one small read each and no Worker. */
-export async function readInboxSession(flowId: string, signal?: AbortSignal): Promise<AgentSessionRead> {
+/**
+ * Reads only PendingInterrupts, so a page of rows costs one small read each and no Worker.
+ *
+ * An encrypted value decrypts in this browser through the codec endpoint of payloadStore; when it cannot, the read
+ * says why instead of failing.
+ */
+export async function readInboxSession(
+  flowId: string,
+  payloadStore: PayloadDecodeStore,
+  signal?: AbortSignal,
+): Promise<AgentSessionRead> {
   const summary = await readResponseJSON<FlowSummary>(
     await fetch(webURL(`/api/flows/summary?flowId=${encodeURIComponent(flowId)}`), { cache: 'no-store', signal }),
   );
@@ -55,14 +68,18 @@ export async function readInboxSession(flowId: string, signal?: AbortSignal): Pr
     webURL(`/api/flows/state?flowId=${encodeURIComponent(flowId)}&runId=${encodeURIComponent(summary.runId)}`),
     { cache: 'no-store', signal },
   ));
+  const isActive = isOpenFlowStatusCode(summary.flowStatusCode);
   const stored = state.attributes.find((entry) => entry.key === SESSION_ATTRIBUTE.pendingInterrupts)?.value;
   const hydrated = await hydrateBlobs(flowId, stored ?? [], new Map(), signal);
-  if (isEncryptedStoredValue(hydrated.value)) {
-    throw new Error(`${SESSION_ATTRIBUTE.pendingInterrupts} is encrypted; the inbox reads only plaintext Attributes`);
-  }
-  const interrupts = hydrated.error ? null : decodePendingInterrupts(unescapeApplicationJSON(hydrated.value));
+  // A stored value is application data, so only its encrypted Values decode.
+  const decrypted = decryptedAttributeValue(await payloadStore.decryptTree(
+    { flowId, flowType: summary.flowType }, hydrated.value, { textReadPoints: false },
+  ));
+  const locked = lockedSessionValueOf(decrypted);
+  if (locked) return { interrupts: [], isActive, locked };
+  const interrupts = hydrated.error ? null : decodePendingInterrupts(unescapeApplicationJSON(decrypted));
   if (interrupts === null) throw new Error(`${SESSION_ATTRIBUTE.pendingInterrupts} could not be read`);
-  return { interrupts, isActive: isOpenFlowStatusCode(summary.flowStatusCode) };
+  return { interrupts, isActive, locked: null };
 }
 
 /** What the inbox knows about one session row: the search result and, once read, what it waits on. */
@@ -85,7 +102,8 @@ export interface AgentInboxGroup {
 export function groupInboxRows(rows: readonly AgentInboxRow[]): AgentInboxGroup[] {
   const groups = new Map<string, AgentInboxRow[]>();
   for (const row of rows) {
-    if (row.read !== null && row.read.interrupts.length === 0) continue;
+    // A locked row stays: its pending calls are unknown, and the index says it waits.
+    if (row.read !== null && row.read.interrupts.length === 0 && row.read.locked === null) continue;
     const group = groups.get(row.flow.flowType) ?? [];
     group.push(row);
     groups.set(row.flow.flowType, group);

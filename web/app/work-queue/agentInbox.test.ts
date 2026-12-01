@@ -24,7 +24,7 @@ function interrupt(overrides: Partial<AgentInterrupt> = {}): AgentInterrupt {
 }
 
 function read(interrupts: AgentInterrupt[], isActive = true): AgentSessionRead {
-  return { interrupts, isActive };
+  return { interrupts, isActive, locked: null };
 }
 
 function row(flowId: string, flowType: string, interrupts: AgentInterrupt[] | null): AgentInboxRow {
@@ -41,11 +41,15 @@ describe('agent inbox rows', () => {
       row('ses-no-deadline', 'SupportAgent', [interrupt({ createdAt: '2026-11-07T08:00:00.000Z' })]),
       row('ses-soon', 'SupportAgent', [interrupt({ deadline: '2026-11-07T12:10:00.000Z' })]),
       row('ses-done', 'SupportAgent', []),
+      {
+        ...row('ses-locked', 'SupportAgent', []),
+        read: { interrupts: [], isActive: true, locked: { keyId: 'k1', problem: 'not_configured' } },
+      },
     ]);
 
     expect(groups.map((group) => [group.flowType, group.rows.map((entry) => entry.flow.flowId)])).toEqual([
       ['FinanceAgent', ['ses-question']],
-      ['SupportAgent', ['ses-soon', 'ses-late', 'ses-no-deadline', 'ses-unread']],
+      ['SupportAgent', ['ses-soon', 'ses-late', 'ses-no-deadline', 'ses-unread', 'ses-locked']],
     ]);
   });
 

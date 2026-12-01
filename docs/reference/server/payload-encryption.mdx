@@ -763,9 +763,14 @@ the key method everywhere before the current key ID method returns it.
 
 Your application builds the Dex Worker and Client that the
 [agents packages](/reference/agents/) run on, and passes them in. Configure
-payload encryption on that Worker and Client as on any other. The Dex Web
-agent session pages cannot show encrypted values; see
+payload encryption on that Worker and Client as on any other. See
 [What Dex Web shows](/reference/agents/dex-web#what-dex-web-shows).
+
+Changed in Dex Web 1.45.20: the agent session pages and the agent inbox decrypt
+session values in the browser through the codec endpoint, as run pages do.
+Without a codec endpoint, or when a value does not decrypt, the value shows
+locked with the reason. Encrypted session settings show read-only. Messages,
+plaintext settings, approvals, and answers that these pages send are plaintext.
 
 ## Request IDs {#request-ids}
 
@@ -788,6 +793,8 @@ describes how the server answers a repeat.
   codec endpoint. The `dexcli flow start` initial Attributes are plaintext
   too.
 - Dex Web sends Action inputs and agent session fork reasons in plaintext.
+  The agent session pages also send messages, approvals, and answers in
+  plaintext. They edit only plaintext session settings.
 - Some Dex Web views work only with plaintext values. See [Dex Web](#dex-web).
 - Text that the server composes around an encrypted error text, such as a
   recovery message that starts with its own words, does not start with

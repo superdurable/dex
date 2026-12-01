@@ -77,6 +77,7 @@ export function latestSessionForkPoint(session: LoadedAgentSession): SessionFork
     && state?.status === 'waiting_for_user_message'
     && !state.activeTurnId
     && waitingCalls.length === 0
+    && pendingInterrupts !== null
     && pendingInterrupts.length === 0;
   if (!isBetweenTurns) return null;
   if (latestTurnEndEventId !== null) return { kind: 'event', eventId: latestTurnEndEventId };

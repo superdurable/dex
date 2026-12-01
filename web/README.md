@@ -695,11 +695,18 @@ do not work with encrypted values. Declare the Attributes they use plaintext:
   that the Attribute is encrypted. Action RPC inputs are sent in plaintext.
 - Display and Summary view RPCs whose output is encrypted. Dex Web answers that
   the RPC returned an encrypted value.
-- Agent sessions and the agent inbox. They report the encrypted Attributes.
+
+Agent session pages and the agent inbox decrypt session values in the browser,
+as run pages do. A value they cannot decrypt shows locked with the reason.
+Encrypted session settings show read-only, decrypted or locked, so Dex Web never
+saves them back as plaintext. What these pages send, such as messages,
+plaintext settings, approvals, answers, and fork reasons, is still sent in
+plaintext.
 
 `web/scripts/run-payload-encryption-e2e.sh` runs the Playwright test of this
-feature. It starts `dexcli dev -codec-key-file` and the
-`web/scripts/local-demo/encrypted-payloads` Worker, which encrypts every value.
+feature. It starts `dexcli dev -codec-key-file`, the
+`web/scripts/local-demo/encrypted-payloads` Worker, and the `agent-session`
+Worker with a session that waits for approval. Both Workers encrypt every value.
 Set `DEX_SERVER_ZD_BINARY`, build `web/assets/dist`, and install Chromium with
 `npx playwright install chromium` first.
 

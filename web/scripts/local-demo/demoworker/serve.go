@@ -42,10 +42,13 @@ func FlowServiceAddress() string {
 // uses a temporary directory that Serve removes on return. Serve returns the
 // first startup or startDemo error joined with every shutdown error, or only the
 // shutdown errors after ctx ends, also when it ends during startup.
+//
+// payloadEncryption configures the Worker and the Client; its zero value stores plaintext.
 func Serve(
 	ctx context.Context,
 	registry *dex.Registry,
 	blobCacheDir string,
+	payloadEncryption dex.PayloadEncryptionOptions,
 	startDemo func(context.Context, *dex.Client) error,
 ) (err error) {
 	if blobCacheDir == "" {
@@ -68,11 +71,13 @@ func Serve(
 	defer func() { err = errors.Join(err, clientCache.Close()) }()
 
 	address := FlowServiceAddress()
-	worker, err := dex.NewWorker(registry, workerCache, dex.WorkerOptions{FlowServiceAddress: address})
+	worker, err := dex.NewWorker(registry, workerCache,
+		dex.WorkerOptions{FlowServiceAddress: address, PayloadEncryption: payloadEncryption})
 	if err != nil {
 		return err
 	}
-	client, err := dex.NewClient(registry, clientCache, dex.ClientOptions{FlowServiceAddress: address})
+	client, err := dex.NewClient(registry, clientCache,
+		dex.ClientOptions{FlowServiceAddress: address, PayloadEncryption: payloadEncryption})
 	if err != nil {
 		return err
 	}

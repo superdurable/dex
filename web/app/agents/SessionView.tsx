@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   Bot,
@@ -18,6 +18,7 @@ import {
   History,
   Info,
   Layers,
+  Lock,
   MessageSquare,
   NotebookText,
   RotateCw,
@@ -37,12 +38,16 @@ import type { SessionControlContext } from './sessionActions';
 import { SessionComposer } from './SessionComposer';
 import { SessionForkDialog } from './SessionForkDialog';
 import { forkEventIdOf, latestSessionForkPoint, type SessionForkPoint } from './sessionFork';
-import type { ConversationItem, ToolCallView } from './sessionModel';
+import { EncryptedSessionNotice } from './EncryptedSessionNotice';
+import type { ConversationItem, SessionSettingsAccess, ToolCallView } from './sessionModel';
+import { lockedSessionValueReason } from './sessionPayloads';
 import { sessionActionPermission, sessionRouteBlockedReason, type SessionRouteContext } from './sessionRequests';
 import { SESSION_RPC, type AgentSessionSchema } from './sessionSchema';
 import { SessionSettingsPanel } from './SessionSettingsPanel';
 import { ToolCallCard } from './ToolCallCard';
 import { useAgentSession, type LoadedAgentSession } from './useAgentSession';
+import type { PayloadDecodeStore } from '@/lib/payloadCodec';
+import { usePayloadCodec } from '../payloadCodecContext';
 import { useSessionStreamScroll } from './useSessionStreamScroll';
 import { WorkingAsChoiceProvider, type WorkingAsChoice } from './WorkingAsChoice';
 import './session.css';
@@ -85,6 +90,16 @@ export function SessionView({
   };
   const { held, reload, includeChunks, loadEarlierMessages } = useAgentSession(flowId, reloadKey);
   const [steerText, setSteerText] = useState('');
+  const { store: payloadStore } = usePayloadCodec();
+  /** Text "Tell the agent" filled from a decrypted card, with the codec store it was read with. */
+  const steerPrefill = useRef<{ text: string; store: PayloadDecodeStore } | null>(null);
+  useEffect(() => {
+    const prefill = steerPrefill.current;
+    if (!prefill || prefill.store === payloadStore) return;
+    // Another codec store may not show that plaintext; text the operator changed stays theirs.
+    steerPrefill.current = null;
+    setSteerText((text) => (text === prefill.text ? '' : text));
+  }, [payloadStore]);
   /** Kept outside the card: the reload that follows removes the card's own controls. */
   const [handledElsewhere, setHandledElsewhere] = useState<ReadonlySet<string>>(new Set());
   const steerRef = useRef<HTMLTextAreaElement>(null);
@@ -129,7 +144,9 @@ export function SessionView({
     definitionRevision: revisionFor([flowType]),
   };
   const tellAgent = (call: ToolCallView) => {
-    setSteerText(SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId));
+    const text = SESSION_COPY.tellAgentPrefix(call.toolName, call.toolCallId);
+    steerPrefill.current = { text, store: payloadStore };
+    setSteerText(text);
     steerRef.current?.focus();
   };
 
@@ -152,6 +169,7 @@ export function SessionView({
 
   const { view } = session;
   const settingsBlocked = sessionRouteBlockedReason(schema, SESSION_RPC.updateSessionSettings, controlContext);
+  const settingsReadOnly = settingsReadOnlyReason(view.sessionSettingsAccess);
   const sessionForkPoint = latestSessionForkPoint(session);
   // Sending checks this permission, which can differ from the first one Working as lacks.
   const sendPermission = sessionActionPermission(schema);
@@ -196,9 +214,11 @@ export function SessionView({
           <ul>{view.missing.map((entry) => <li key={entry}>{entry}</li>)}</ul>
         </div>
       )}
+      <EncryptedSessionNotice values={view.encrypted} />
       {schema.language === 'go' && <SessionNote>{SESSION_COPY.goReduced}</SessionNote>}
       <SessionSettingsPanel
         blockedReason={settingsBlocked}
+        readOnlyReason={settingsReadOnly}
         routeContext={routeContext}
         settings={view.sessionSettings}
         onSaved={reload}
@@ -380,6 +400,16 @@ function ReloadButton({ onReload }: { onReload: () => void }) {
   );
 }
 
+/** Why the settings editor is read-only; decrypted settings stay read-only until Dex Web encrypts writes. */
+export function settingsReadOnlyReason(access: SessionSettingsAccess): string | null {
+  switch (access) {
+    case 'decrypted': return SESSION_COPY.settingsDecryptedReadOnly;
+    case 'locked': return SESSION_COPY.settingsEncrypted;
+    case 'unavailable': return SESSION_COPY.settingsUnavailable;
+    default: return null;
+  }
+}
+
 /** A quiet one-line note: secondary to the conversation, never framed. */
 function SessionNote({ children, icon: Icon = Info, kind }: { children: ReactNode; icon?: LucideIcon; kind?: string }) {
   return (
@@ -408,9 +438,15 @@ function StreamItem({
   activeTurnId?: string | null;
 }) {
   if (item.kind === 'missing') {
+    const Icon = item.locked ? Lock : CircleAlert;
     return (
-      <p className="ses-gap" role="note">
-        <CircleAlert aria-hidden="true" size={14} />
+      <p
+        className="ses-gap"
+        data-locked={item.locked ? 'true' : undefined}
+        role="note"
+        title={item.locked ? lockedSessionValueReason(item.locked) : undefined}
+      >
+        <Icon aria-hidden="true" size={14} />
         <span>{item.label}</span>
       </p>
     );
