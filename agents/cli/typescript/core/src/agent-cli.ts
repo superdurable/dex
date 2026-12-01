@@ -1365,10 +1365,7 @@ export class AgentCliCommand {
     );
   }
 
-  /**
-   * Fails before the terminal UI opens a session whose values it cannot decrypt. Only reading the session's state
-   * tells; any other failure is left to the session's opening.
-   */
+  /** Fails before the terminal UI opens a session whose state, lease, or last environment it cannot decrypt. */
   private async requireSessionWithoutEncryption(
     sessionId: string,
     server: DexServerConnection,
@@ -1381,12 +1378,19 @@ export class AgentCliCommand {
     let client: Client | undefined;
     try {
       client = new Client(new Registry([forking]), blobCache, await this.dexConnectionOptions(server, connection));
-      await client.getAttributes(sessionId, forking.agentState);
+      // A plaintext session opened once with encryption has only these two encrypted.
+      await client.getAttributes(
+        sessionId,
+        forking.agentState,
+        forking.sessionTerminalLease,
+        forking.sessionLastTerminalEnvironment,
+      );
     } catch (error: unknown) {
       const described = describePayloadEncryptionFailure(error, connection);
       if (described !== undefined) {
         throw new DescribedDexFailure(described, { cause: error });
       }
+      // Any other failure is left to the session's opening.
     } finally {
       await client?.close().catch(() => undefined);
       blobCache.close();

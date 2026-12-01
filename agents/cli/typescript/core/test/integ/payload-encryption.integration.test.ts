@@ -269,6 +269,23 @@ describe("payload encryption", () => {
     await refused.terminal.waitFor(`dex-agents-scripted: ${missingKeyFileLine}`);
     assert.equal(await refused.waitForExit(), 1);
     assert.ok(!/\n\s+at /.test(refused.terminal.all), refused.terminal.all);
+
+    // A plaintext session opened once with encryption has an encrypted lease and last environment only.
+    const plain = start(home);
+    const plainId = await plain.waitForSession();
+    await say(plain, "plain fig", "echo: plain fig");
+    await exit(plain);
+    const opened = start(home, ["--resume", plainId], { DEX_CODEC_KEY_FILE: keyFile });
+    await opened.waitForSession();
+    await exit(opened);
+    const terminalRefused = PseudoTerminalCli.start(home, ["--resume", plainId]);
+    terminals.push(terminalRefused);
+    await terminalRefused.terminal.waitFor(`dex-agents-scripted: ${missingKeyFileLine}`);
+    assert.equal(await terminalRefused.waitForExit(), 1);
+    assert.ok(!/\n\s+at /.test(terminalRefused.terminal.all), terminalRefused.terminal.all);
+    const plainRefused = await run(home, ["--resume", plainId]);
+    assert.equal(plainRefused.code, 1, plainRefused.stderr);
+    assert.ok(plainRefused.stderr.includes(`dex-agents-scripted: ${missingKeyFileLine}`), plainRefused.stderr);
   });
 
   test("child processes do not inherit the key file variable", () => {
