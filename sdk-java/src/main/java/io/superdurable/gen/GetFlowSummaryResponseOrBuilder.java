@@ -130,7 +130,7 @@ public interface GetFlowSummaryResponseOrBuilder extends
    * superseded values that history keeps for time travel do not count.
    *
    * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
-   * A closed run reports the active state it held when it closed.
+   * A closed run reports its last recorded active state.
    *
    * Unset when the Server does not report it, or for a run that has no recorded storage usage.
    *
@@ -151,7 +151,7 @@ public interface GetFlowSummaryResponseOrBuilder extends
    * superseded values that history keeps for time travel do not count.
    *
    * The Server rejects commands that grow a run whose state_bytes exceeds max_state_bytes.
-   * A closed run reports the active state it held when it closed.
+   * A closed run reports its last recorded active state.
    *
    * Unset when the Server does not report it, or for a run that has no recorded storage usage.
    *
