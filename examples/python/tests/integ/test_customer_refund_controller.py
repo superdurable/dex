@@ -210,7 +210,7 @@ async def test_decide_refuses_a_closed_run(
     assert refused == {"error": "this refund is closed or missing"}
 
 
-async def test_decide_reports_rpc_lock_conflict(
+async def test_decide_waits_for_the_rpc_lock_then_reports_the_refund_already_decided(
     app: ExampleApp,
     client: AsyncClient,
     new_flow_id: Callable[[str], str],
@@ -218,7 +218,7 @@ async def test_decide_reports_rpc_lock_conflict(
 ) -> None:
     http_client = create_app(app).test_client()
     flow_id = new_flow_id("customer-refund")
-    await _start_refund(http_client, flow_id, "normal")
+    await _start_refund(http_client, flow_id, "fail-then-succeed")
     gate = AsyncRefundRpcGate(flow_id)
 
     async def hold_approval_lock(
@@ -234,16 +234,18 @@ async def test_decide_reports_rpc_lock_conflict(
     )
     try:
         await asyncio.wait_for(gate.lock_acquired.wait(), timeout=5)
-        refused = await asyncio.wait_for(
+        second_decision = asyncio.create_task(
             _get_json(
                 http_client, "decide", {"flowId": flow_id, **APPROVAL}, expected_status=409
-            ),
-            timeout=5,
+            )
         )
-        assert refused == {"error": "another decision is changing this refund; try again"}
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(second_decision), timeout=0.2)
     finally:
         gate.release_lock.set()
     assert await winner == {"flowID": flow_id, "decision": "approve"}
+    refused = await asyncio.wait_for(second_decision, timeout=5)
+    assert refused == {"error": "this refund is not waiting for a manager"}
     await client.wait_for_flow(flow_id, WAIT_TIMEOUT)
 
 
