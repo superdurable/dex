@@ -16,7 +16,7 @@ Flow 可能保持打开几天甚至几个月，所以新代码经常会遇到在
 
 - **Step 运行接手它的那个 Worker 的代码。** Dex 不会重放之前的 Step。已经在某个 Step 中等待的 Flow，条件满足时运行新的 `Execute`。
 - **滚动部署把每个调用交给具备它的 Worker。** 缺少某个 Step 类型或 RPC 的 Worker 会拒绝它，Dex 把调用交给另一个 Worker，这次 Step 尝试不会被用掉。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
-- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step 执行。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer。要让旧 Step 运行新的 `WaitFor`，把它的 run time travel 到这个 Step 的 `WaitFor`。见[对正在等待的 Step 应用新的 WaitFor 代码](#apply-new-waitfor-code)。
+- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step 执行。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer。要让旧 Step 运行新的 `WaitFor`，把它的 run time travel 到这个 Step 的 `WaitFor`。见[用 Time Travel 更新正在等待的 Step](#apply-new-waitfor-code)。
 
 [故障转移和部署](/concepts/failover-and-deploys)列出部署和故障转移期间哪些会重新运行。
 
@@ -86,26 +86,29 @@ Time Travel 把一个 Flow run 移回它历史中更早的某个点，从那里�
 
 那个点之后的 Step 会再运行，它们的外部调用也会再执行。每个外部调用都需要一个[幂等键](/concepts/step#idempotency-keys)，这样重复调用才不会产生效果。
 
-Time Travel 把 run 的状态恢复成那个点时的样子，并且默认会再应用一次那个点之后进入 run 的输入。[用 Time Travel 恢复 Flow](/components/operate-and-debug#time-travel)介绍怎样运行它以及它的选项。
+Time Travel 把 run 的状态恢复成那个点时的样子，并且可以再应用一次那个点之后进入 run 的输入。[用 Time Travel 恢复 Flow](/components/operate-and-debug#time-travel)介绍怎样运行它以及它的选项。
 
-### 对正在等待的 Step 应用新的 WaitFor 代码 {#apply-new-waitfor-code}
+### 用 Time Travel 更新正在等待的 Step {#apply-new-waitfor-code}
 
 Time Travel 也能让已经在等待的 Step 使用新的 `WaitFor` 代码。把 run time travel 到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
 
 运维人员或部署任务对每个受影响的 run 这样做：
 
 1. 等到服务这个 Flow 的每个 Worker 都运行新的构建。
-2. 搜索在这个 Step 类型中等待的未结束 Flow，例如 `ActiveStepTypes = "Review"`。
-3. 对每个 Flow，在它未结束的 Step execution 中找到正在等待的 Step 的确切 Step execution ID，例如 `Review-2`。
-4. 把这个 Flow time travel 到那个 Step execution 的 `WaitFor`。
+2. 找出候选 run，例如用 [`ActiveStepTypes`](/reference/server/search#query-fields)（英文）搜索字段。搜索只给出候选：Flow 可以关闭 active-Step 搜索，匹配结果不说明 Step 是在等待还是在运行某个方法，而且搜索结果可能滞后。
+3. 每次 time travel 之前，确认 run 当前的 Run ID 和 run attempt。在它未结束的 Step execution 中确认那个确切的 Step execution（例如 `Review-2`）仍在等待它的条件。按 Step 类型选点可能选到同一类型更早的 execution，所以要用确切的 execution ID。
+4. 检查这个 run 在那个 Step execution 创建之后做了什么。跳过进展超出批准范围的 run。
+5. 把这个 run time travel 到那个 Step execution 的 `WaitFor`。然后确认这个 Step 在等待新的 Wait。
 
 和每次 Time Travel 一样，这是对 run 的特权修改，需要授权。这个点是那个 Step execution 被创建的时刻，所以它必须在 run 最近的历史窗口内。
 
-那个点之后运行过的每个 Step 都会重新运行，包括它的外部调用。所以只有当那个点之后没有运行其他工作，或者运行过的工作可以安全重复时，这样做才代价小、也安全。那个点之后记录的输入，例如 RPC 结果、Channel 发布和 Attribute 写入，默认会再应用一次。保持这个默认，已经发给这个正在等待的 Step 的消息才仍然有效。只有当这些输入不应该再算一次时，才跳过它们。
+Time Travel 恢复的是整个 run，而不是一个 Step。那个点之后的工作可能再次运行，包括并行的 Step 和它们的外部调用。改过的代码也可能改变之后的路径和 Step execution 编号。之前的外部效果仍然存在。只有当重复这些工作是安全的、并且回退的范围可以接受时，才这样做。
 
-新的 `WaitFor` 会重新声明它的 Timer。从业务开始时间算起的截止时间必须来自保存下来的截止时间，见[把截止时间锚定到业务时间](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)。还没有触发的 Flow timeout 也会以完整的时长重新开始。
+决定之后的输入是否应该再应用一次。如果应该，显式开启 write reapply。Dex 在 `WaitFor` 运行之前应用符合条件的输入。确认新的 Wait 仍然监听那些消息必须算数的 Channel。Dex Web、CLI 和 Client 的默认值不同；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）和 [CLI 参考](/reference/cli#time-travel-and-clone-fork)（英文）。
 
-server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）列出各种点的类型，[Read open Step executions](/reference/server/runtime-client#read-open-step-executions)（英文）说明 Step execution ID 从哪里来。
+新的 `WaitFor` 会重新声明它的 Timer。从业务开始时间算起的截止时间必须来自保存下来的截止时间，见[把截止时间锚定到业务时间](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)。在那个点仍未触发的 Flow timeout 会以完整的时长重新开始。
+
+server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）列出各种点的类型，[Read open Step executions](/reference/server/runtime-client#read-open-step-executions)（英文）说明怎样读取 Step execution 的状态。
 
 ## 下一步 {#next}
 

@@ -54,7 +54,7 @@ ASYNC 方法要能安全地重复运行；见 [Failure and redelivery](/referenc
 
 `WaitFor` 返回一个 Wait，Dex 会保存它。已经在等待的 Step 保留它的 `WaitFor` 当时返回的条件。新的 `WaitFor` 代码作用于部署之后开始的 Step execution。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer，或者启动一个新的 Flow。
 
-要让已经在等待的 Step 运行新的 `WaitFor`，把它的 run time travel 到这个 Step execution 的 `WaitFor`。Flow 保留原来的 Flow ID 和 Run ID。那个点之后的每个 Step 都会重新运行，所以这种做法最适合那个点之后没有运行其他工作的情况。见[对正在等待的 Step 应用新的 WaitFor 代码](/concepts/change-flow-code#apply-new-waitfor-code)。
+要显式更新等待，见[用 Time Travel 更新正在等待的 Step](/concepts/change-flow-code#apply-new-waitfor-code)。
 
 ## ASYNC Step 的开始记录或结果丢失 {#an-async-steps-start-or-result-is-lost}
 

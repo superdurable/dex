@@ -27,7 +27,7 @@ rerun a Flow after a fix.
   applies to Step executions that start after the deploy. To change what an old
   Step waits for, publish to its Channel or skip its Timer. To run the new
   `WaitFor` on an old Step, time travel its run to that Step's `WaitFor`. See
-  [Apply new WaitFor code to waiting Steps](#apply-new-waitfor-code).
+  [Update waiting Steps with Time Travel](#apply-new-waitfor-code).
 
 [Failover and Deploys](/concepts/failover-and-deploys) lists what runs again
 during a deploy and a failover.
@@ -155,9 +155,9 @@ run keeps its Run ID and starts a new attempt.
 Steps after that point run again. So do their external calls. Each external call needs an
 [idempotency key](/concepts/step#idempotency-keys) so a repeat has no effect.
 
-Time Travel restores the run's state at that point and, by default, applies again the input that reached the run after it. [Recover a Flow with Time Travel](/components/operate-and-debug#time-travel) shows how to run it and its options.
+Time Travel restores the run's state at that point and can apply again the input that reached the run after it. [Recover a Flow with Time Travel](/components/operate-and-debug#time-travel) shows how to run it and its options.
 
-### Apply new WaitFor code to waiting Steps {#apply-new-waitfor-code}
+### Update waiting Steps with Time Travel {#apply-new-waitfor-code}
 
 Time Travel also lets a Step that already waits use new `WaitFor` code. Time
 travel the run to that Step execution, before its `WaitFor`. The Worker that
@@ -167,32 +167,47 @@ Run ID stay the same.
 An operator or a deploy job does this for each affected run:
 
 1. Wait until every Worker that serves the Flow runs the new build.
-2. Search the open Flows that wait in the Step type, such as
-   `ActiveStepTypes = "Review"`.
-3. For each Flow, find the exact Step execution ID of the waiting Step, such as
-   `Review-2`, in the Flow's open Step executions.
-4. Time travel the Flow to that Step execution's `WaitFor`.
+2. Find candidate runs, such as with the
+   [`ActiveStepTypes`](/reference/server/search#query-fields) search field.
+   A search gives only candidates. A Flow can turn active-Step search off, a
+   match does not say whether the Step waits or runs a method, and search
+   results can lag.
+3. Before each time travel, check the run's current Run ID and run attempt.
+   Confirm in its open Step executions that the exact Step execution, such as
+   `Review-2`, still waits for its conditions. A Step-type selector can choose
+   an earlier execution of the same type, so use the exact execution ID.
+4. Review what the run did after that Step execution was created. Skip a run
+   that went beyond the approved scope.
+5. Time travel the run to that Step execution's `WaitFor`. Then check that the
+   Step waits on the new Wait.
 
 This is a privileged change to the run, like every Time Travel, so it needs
 authorization. The point is when that Step execution was created, so it must
 be inside the run's recent history window.
 
-Every Step that ran after the point runs again, with its external calls. So
-this is cheap and safe only when nothing else ran after the point, or when what
-ran is safe to repeat. Input recorded after the point, such as RPC results,
-Channel publications, and Attribute writes, is applied again by default. Keep
-it on, so messages that already reached the waiting Step still count. Skip it
-only when that input must not count again.
+Time Travel restores the whole run, not one Step. Work after the point can run
+again, including parallel Steps and their external calls. Changed code can
+also change the later path and the Step execution numbers. Earlier external
+effects remain. Use it only when repeating that work is safe and the rollback
+scope is acceptable.
+
+Choose whether later input should apply again. If it should, enable write
+reapply explicitly. Dex applies eligible input before `WaitFor` runs. Check
+that the new Wait still listens to any Channel whose messages must count. The
+default differs between Dex Web, the CLI, and a Client; see
+[Time travel dialog fields](/reference/web/dex-web#time-travel-dialog) and the
+[CLI reference](/reference/cli#time-travel-and-clone-fork).
 
 The new `WaitFor` declares its Timers again. A deadline measured from a
 business start time must come from a stored deadline, as
 [Anchor a deadline to a business time](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)
-shows. A Flow timeout that has not fired also restarts with its full duration.
+shows. A Flow timeout that was still pending at the point restarts with its
+full duration.
 
 [Time travel](/reference/server/runtime-client#time-travel) in the server
 reference lists the point types, and
 [Read open Step executions](/reference/server/runtime-client#read-open-step-executions)
-shows where the Step execution ID comes from.
+shows how to read a Step execution's state.
 
 ## Next
 

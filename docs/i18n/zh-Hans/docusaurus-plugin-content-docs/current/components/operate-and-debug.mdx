@@ -53,7 +53,7 @@ Time Travel 把 run 的状态恢复成那个点时的样子：它的 Attribute�
 
 目标点必须在 run 最近的历史窗口内。Time Travel 到 run 的开头始终可用。
 
-部署之后，Time Travel 到正在等待的 Step 的 `WaitFor`，也能让这个 Step 使用新的 `WaitFor` 代码。见[对正在等待的 Step 应用新的 WaitFor 代码](/concepts/change-flow-code#apply-new-waitfor-code)。
+部署之后，Time Travel 到正在等待的 Step 的 `WaitFor`，也能让这个 Step 使用新的 `WaitFor` 代码。见[用 Time Travel 更新正在等待的 Step](/concepts/change-flow-code#apply-new-waitfor-code)。
 
 可以从 Dex Web、Client 或 `dexcli flow time-travel` 启动 Time Travel；[CLI 参考](/reference/cli)（英文）列出它的参数。server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）介绍请求、历史窗口和限制。
 

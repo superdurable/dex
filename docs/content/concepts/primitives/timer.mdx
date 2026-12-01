@@ -143,14 +143,20 @@ then starts the clock over. `WaitFor` runs again after a
 [Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) to it, and in
 a new Step execution after a deploy.
 
-When a deadline is measured from a business start time, store that deadline,
-or the start time, in an Attribute or the start input. In `WaitFor`, read the
-current clock. Use the stored deadline minus now as the Timer's duration,
-rounded up to whole seconds and never below zero.
+When a deadline is measured from a business start time, keep that deadline,
+or the start time, where the re-run can read it. Pass it in the Step's input,
+or store it in an Attribute committed by the time that Step execution was
+created. A value from the Flow's start input reaches only the first Step, so
+pass it down as Step input. In `WaitFor`, read the current clock. Use the
+stored deadline minus now as the Timer's duration, rounded up to whole seconds
+and never below zero.
 
-This is safe. Only the saved `WaitFor` result defines the wait, and a retry
-just computes the remaining time again. The gap between reading the clock and
-saving the result can make the Timer fire slightly late, never early.
+Only the saved `WaitFor` result defines the wait, and a retry just computes the
+remaining time again. Dex schedules the Timer from the server timestamp of the
+successful `WaitFor` result. With aligned clocks, rounding up and the time to
+handle the result can move the wake-up later than the business deadline. Clock
+skew between the Worker and the server can move it earlier or later. A busy
+server can delay a Timer further.
 
 Use the current clock here, not the first-attempt time from the Step's
 context. Time Travel keeps the original first-attempt time.

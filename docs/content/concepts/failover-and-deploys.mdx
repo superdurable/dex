@@ -98,11 +98,8 @@ the conditions its `WaitFor` returned. New `WaitFor` code applies to Step
 executions that start after the deploy. To change what an old Step waits for,
 publish to its Channel or skip its Timer, or start a new Flow.
 
-To run the new `WaitFor` on a Step that already waits, time travel its run to
-that Step execution's `WaitFor`. The Flow keeps its Flow ID and Run ID. Every
-Step after that point runs again, so this fits best when nothing else ran after
-it. See
-[Apply new WaitFor code to waiting Steps](/concepts/change-flow-code#apply-new-waitfor-code).
+To update the wait explicitly, see
+[Update waiting Steps with Time Travel](/concepts/change-flow-code#apply-new-waitfor-code).
 
 ## An ASYNC Step's start or result is lost
 
