@@ -29,6 +29,33 @@ session can run on different versions.
   every Worker of the Flow type on the older release before any Worker on the
   newer release starts. [Release notes](#release-notes) lists these releases.
 
+### A changed prompt can repeat a write {#changed-prompt-repeats-write}
+
+A session finishes its turn on the release that takes each next Step. A
+graceful stop drains only the Steps that are running. When one model answer
+asks for several tool calls and a deploy lands while it runs, those calls run
+as the old model asked, often on the new Worker. The next model call of the
+turn then uses the new prompt and tools.
+
+A changed prompt can make the model judge an earlier write as wrong and send it
+again, as a new tool call with a new call ID. For example, a new prompt that
+signs every email can make the next model call send a second, signed copy of an
+email that the old prompt sent unsigned. Dex runs each recorded call once. The
+second email is a new call that the model chose.
+
+Keep one write per business action with one of these:
+
+- **A business idempotency key.** Key the external write by what it does, such
+  as `order:<id>:refund-email`, so that the service refuses the second call.
+  This works for every change and every deploy. See
+  [Idempotency keys](/concepts/step#idempotency-keys).
+- **One Flow type per prompt version.** Lock the agent's behavior when the
+  session starts: register the new prompt under a new Flow type, such as
+  `SupportAgentV2`, and start new sessions on it. Keep registering the old
+  Flow type, with its old prompt and tools, until none of its sessions are
+  still running. See
+  [Lock business behavior at Flow start](/concepts/change-flow-code#lock-business-behavior-at-flow-start).
+
 ### What a stop does to in-flight calls {#in-flight-calls}
 
 A release that needs every older Worker stopped, or a server upgrade that
