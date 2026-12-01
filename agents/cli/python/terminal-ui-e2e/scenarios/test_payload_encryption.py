@@ -60,6 +60,19 @@ def test_terminal_ui_chats_in_an_encrypted_session(
     resumed.press("ctrl_d")
     assert resumed.wait_for_exit(timeout_seconds=90) == 0, resumed.describe()
 
+    # A key file without the session's key stops the command with the fixed sentence.
+    wrong_key_file = _generate_key_file(run, run.case_dir / "wrong-keys.json")
+    refused = run.spawn(
+        "--resume", session_id, extra_environment={"DEX_CODEC_KEY_FILE": str(wrong_key_file)}
+    )
+    assert refused.wait_for_exit(timeout_seconds=180) == 1, refused.describe()
+    refused_output = " ".join(refused.screen.output_text().split())
+    assert (
+        "cannot decrypt or encrypt a session value (authentication_failed" in refused_output
+    ), refused.describe()
+    assert "Traceback" not in refused_output
+    assert "ENCRYPTED-DONE" not in refused_output
+
 
 def _generate_key_file(run: ChatRun, path: Path) -> Path:
     subprocess.run(
