@@ -229,6 +229,8 @@ class _DevServerState:
     dex_address: str
     web_url: str
     connectors_mcp_url: str | None
+    # Records before 0.6.19 lack it; those dexcli dev processes run without a codec.
+    codec_key_file: str | None = None
 
 
 class _Readiness(Enum):
@@ -244,6 +246,7 @@ async def resolve_dex_server(
     *,
     report: Callable[[str], None],
     started_process: StartedDexcliDevProcess | None = None,
+    payload_key_file: str | None = None,
 ) -> DexServerEndpoint:
     """Find the Dex server of a ``dex.server`` value, starting ``dexcli dev`` when needed.
 
@@ -257,18 +260,30 @@ async def resolve_dex_server(
     owns the started ``dexcli dev`` from its spawn on, so the command stops it
     when it exits; without it, the ``dexcli dev`` keeps running.
 
+    With ``payload_key_file``, a started ``dexcli dev`` gets
+    ``-codec-key-file``, so Dex Web decrypts the sessions through its codec
+    server. A running ``dexcli dev`` is reused only when its Dex Web reports
+    a codec server at ``GET /api/codec-server``; whether that codec server
+    has the same keys is not checked.
+
     Args:
         server: ``auto`` or a Dex server URL.
         environment: The machine settings.
         report: Prints one progress line for the user.
         started_process: Takes ownership of a ``dexcli dev`` this call starts.
+        payload_key_file: The absolute path of the payload key file, or
+            ``None`` without payload encryption.
+
+            .. versionadded:: 0.6.19
 
     Returns:
         The endpoint.
 
     Raises:
-        DexServerError: If another service holds the ports, or ``dexcli dev``
-            cannot be found, downloaded, or started.
+        DexServerError: If another service holds the ports, ``dexcli dev``
+            cannot be found, downloaded, or started, or, with
+            ``payload_key_file``, the running ``dexcli dev`` has no codec
+            server.
     """
     if server != AUTO:
         parts = urlsplit(server)
@@ -278,7 +293,7 @@ async def resolve_dex_server(
     address = f"127.0.0.1:{environment.dev_dex_port}"
     readiness = await _read_readiness(web_url)
     if readiness is _Readiness.ABSENT:
-        return await _start_dev_server(environment, report, started_process)
+        return await _start_dev_server(environment, report, started_process, payload_key_file)
     if readiness is _Readiness.STARTING:
         report(f"Waiting for the dexcli dev at {web_url} to become ready.")
         readiness = await _wait_for_readiness(web_url)
@@ -289,6 +304,12 @@ async def resolve_dex_server(
             f"{web_url} answers, but it is not a dexcli dev with Dex at {address}. Stop that "
             "service, or choose other ports with DEX_AGENTS_DEX_PORT and DEX_AGENTS_WEB_PORT, "
             "or set dex.server to a Dex server URL."
+        )
+    if payload_key_file is not None and not await _has_codec_server(web_url):
+        raise DexServerError(
+            f"the running dexcli dev at {web_url} has no codec server, so Dex Web cannot "
+            "decrypt the encrypted sessions. Stop that dexcli dev and run this command again, "
+            f"or restart it with: dexcli dev -codec-key-file {payload_key_file}"
         )
     report(f"Using the running dexcli dev at {address} (Dex Web {web_url}).")
     mcp_url = started.connectors_mcp_url if started is not None else None
@@ -318,6 +339,7 @@ async def _start_dev_server(
     environment: CommandEnvironment,
     report: Callable[[str], None],
     started_process: StartedDexcliDevProcess | None,
+    payload_key_file: str | None,
 ) -> DexServerEndpoint:
     try:
         dexcli = locate_dexcli(environment)
@@ -333,6 +355,8 @@ async def _start_dev_server(
         f"-dex-port={environment.dev_dex_port}",
         f"-web-port={environment.dev_web_port}",
     ]
+    if payload_key_file is not None:
+        arguments.append(f"-codec-key-file={payload_key_file}")
     environment.agents_directory.mkdir(parents=True, exist_ok=True)
     log_path = environment.agents_directory / "dexcli-dev.log"
     report(f"Starting dexcli dev in the background (log: {log_path}).")
@@ -358,6 +382,7 @@ async def _start_dev_server(
         dex_address=ready["dex_address"],
         web_url=ready["web_url"],
         connectors_mcp_url=ready.get("connectors_mcp_url"),
+        codec_key_file=payload_key_file,
     )
     environment.dev_server_state_path.write_text(json.dumps(asdict(state)), encoding="utf-8")
     if started_process is None:
@@ -450,6 +475,23 @@ def _is_dex_web_readiness(body: object) -> bool:
         and isinstance(body.get("source"), str)
         and isinstance(count, int)
         and not isinstance(count, bool)
+    )
+
+
+async def _has_codec_server(web_url: str) -> bool:
+    """Report whether Dex Web names a codec server; a dexcli before 1.47.18 answers 404."""
+    try:
+        async with httpx2.AsyncClient(timeout=_PROBE_TIMEOUT_SECONDS) as http:
+            response = await http.get(f"{web_url}/api/codec-server")
+        body = response.json()
+    except (httpx2.HTTPError, ValueError):
+        return False
+    # The body holds the codec server's token, so only these two fields are read.
+    return (
+        response.status_code == 200
+        and isinstance(body, dict)
+        and body.get("configured") is True
+        and bool(body.get("endpoint"))
     )
 
 

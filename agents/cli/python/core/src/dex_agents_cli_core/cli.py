@@ -109,7 +109,9 @@ from dex_agents_cli_core.dex_connection import (
     DexConnectionSettingsError,
     DexRefusalDetailsFilter,
     describe_dex_refusal_without_details,
+    describe_payload_encryption_failure,
     describe_rejected_dex_credential,
+    open_payload_encryption,
     resolve_dex_connection_settings,
 )
 from dex_agents_cli_core.dex_server import (
@@ -246,6 +248,13 @@ _INTERRUPTED_EXIT_CODE = 130
 _LOGGER = logging.getLogger(__name__)
 _TERMINATION_SIGNALS = tuple(
     getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)
+)
+_PLAINTEXT_SESSION_TITLE_WARNING = (
+    "Warning: sessions.summary is on, so each session's title, the start of its first "
+    "message, is stored in plaintext although payload encryption is on."
+)
+_ENCRYPTED_PLAIN_CHAT_LINE = (
+    "Plain chat: the terminal UI cannot read encrypted sessions yet, and payload encryption is on."
 )
 
 
@@ -388,6 +397,8 @@ class _CommandDexServer:
         self._started_process = StartedDexcliDevProcess(environment)
         self._started_connectors_mcp: StartedConnectorsMcpCommand | None = None
         self._reused_web_url: str | None = None
+        # Set by resolve; it names the payload key file in a decryption failure's line.
+        self._connection: DexConnectionSettings | None = None
         self.started_dexcli_dev_lines: list[str] = []
         self._command_task: asyncio.Task[Any] | None = None
         self._received_signals: list[int] = []
@@ -433,12 +444,16 @@ class _CommandDexServer:
         if self._command_task is not None:
             self._command_task.cancel()
 
-    async def resolve(self, config: EffectiveConfig) -> DexServerEndpoint:
+    async def resolve(
+        self, config: EffectiveConfig, connection: DexConnectionSettings
+    ) -> DexServerEndpoint:
         """Find or start the Dex server of ``dex.server``, printing its progress lines.
 
         When it starts a ``dexcli dev``, those lines stay in
         ``started_dexcli_dev_lines`` too, for the terminal UI to show again.
+        A started ``dexcli dev`` gets the connection's payload key file.
         """
+        self._connection = connection
         lines: list[str] = []
 
         def report(line: str) -> None:
@@ -450,6 +465,7 @@ class _CommandDexServer:
             self._environment,
             report=report,
             started_process=self._started_process,
+            payload_key_file=connection.payload_key_file,
         )
         if endpoint.started_pid is None and endpoint.web_url is not None:
             self._reused_web_url = endpoint.web_url
@@ -457,7 +473,9 @@ class _CommandDexServer:
             self.started_dexcli_dev_lines = lines
         return endpoint
 
-    async def resolve_with_connectors(self, config: EffectiveConfig) -> DexServerEndpoint:
+    async def resolve_with_connectors(
+        self, config: EffectiveConfig, connection: DexConnectionSettings
+    ) -> DexServerEndpoint:
         """Resolve the Dex server, then the URL ``connectors.mcp: auto`` uses.
 
         That URL is the one ``dexcli connectors mcp`` serves for this
@@ -467,7 +485,7 @@ class _CommandDexServer:
         a server URL, Connector tools are off without a local connection or
         when the start fails, and ``connectors_off_reason`` says why.
         """
-        endpoint = await self.resolve(config)
+        endpoint = await self.resolve(config, connection)
         if config.connectors.mcp != AUTO or config.connectors.enabled == ():
             return endpoint
         is_remote = config.dex.server != AUTO
@@ -529,6 +547,14 @@ class _CommandDexServer:
         except (CommandError, ConfigFileError, CommandFailure, DexServerError):
             raise
         except Exception as error:
+            undecryptable = (
+                None
+                if self._connection is None
+                else describe_payload_encryption_failure(error, self._connection)
+            )
+            if undecryptable is not None:
+                _LOGGER.error("a payload could not be decrypted or encrypted", exc_info=error)
+                raise CommandFailure(undecryptable) from error
             lost = (
                 None
                 if self._reused_web_url is None
@@ -929,8 +955,14 @@ async def _run(
     inputs = _prepare_run(
         arguments.model, loaded, environment, harness, _report_ignored_settings, connection
     )
-    endpoint = await server.resolve_with_connectors(inputs.config)
-    if _is_terminal_ui_wanted(arguments, environment, harness):
+    if connection.is_payload_encrypted and inputs.config.sessions.summary == "on":
+        print(_PLAINTEXT_SESSION_TITLE_WARNING)
+    endpoint = await server.resolve_with_connectors(inputs.config, connection)
+    is_terminal_ui_wanted = _is_terminal_ui_wanted(arguments, environment, harness)
+    if is_terminal_ui_wanted and connection.is_payload_encrypted:
+        # The launch document carries no codec yet, so dexcli agents-tui would read ciphertext.
+        print(_ENCRYPTED_PLAIN_CHAT_LINE)
+    elif is_terminal_ui_wanted:
         outcome = await _run_terminal_ui(
             arguments, environment, harness, loaded, inputs, endpoint, server
         )
@@ -1059,17 +1091,23 @@ class _RunInputs:
 def _resolve_connection(
     loaded: LoadedConfig, environment: CommandEnvironment
 ) -> DexConnectionSettings:
-    """Resolve ``dex.auth`` and ``dex.tls`` with the environment; a missing setting exits 2."""
+    """Resolve ``dex.auth``, ``dex.tls``, and the payload key file with the environment.
+
+    A missing setting, or a payload key file that is unreadable or invalid,
+    exits 2 before any Dex server starts.
+    """
     try:
-        return resolve_dex_connection_settings(
+        settings = resolve_dex_connection_settings(
             loaded.config,
             environment.dex_connection_variables,
             config_directory=loaded.directory,
             home=environment.home,
             working_directory=Path.cwd(),
         )
+        open_payload_encryption(settings)
     except DexConnectionSettingsError as error:
         raise CommandError(error.message) from error
+    return settings
 
 
 def _open_connection(
@@ -1084,10 +1122,12 @@ def _open_connection(
 def _describe_dex_failure(
     failure: BaseException, connection: DexConnection, server: str, address: str
 ) -> str | None:
-    """Return the line for a rejected credential, else for an unavailable server, else ``None``."""
-    return describe_rejected_dex_credential(
-        failure, connection.settings, address
-    ) or describe_unavailable_dex_server(failure, server, address)
+    """Return the line for a payload key, a rejected credential, or an unavailable server."""
+    return (
+        describe_payload_encryption_failure(failure, connection.settings)
+        or describe_rejected_dex_credential(failure, connection.settings, address)
+        or describe_unavailable_dex_server(failure, server, address)
+    )
 
 
 def _prepare_run(
@@ -1395,7 +1435,9 @@ class _SessionWorker:
                 tool_sources=tuple(tool_sources),
                 resolver=inputs.resolver,
                 media_store=inputs.media_store,
-                is_session_summary_indexed=is_session_summary_indexed(config),
+                is_session_summary_indexed=is_session_summary_indexed(
+                    config, is_payload_encrypted=inputs.connection.is_payload_encrypted
+                ),
             )
             harness_flow = harness.create_session_flow(context)
             _require_session_summary_setting(harness_flow, context.is_session_summary_indexed)
@@ -1875,7 +1917,7 @@ async def _list_sessions(
     server: _CommandDexServer,
 ) -> int:
     settings = _resolve_connection(loaded, environment)
-    endpoint = await server.resolve(loaded.config)
+    endpoint = await server.resolve(loaded.config, settings)
     workspace = environment.expand_path(loaded.config.workspace, loaded.directory)
     identity = current_session_environment_identity(loaded.path, workspace)
     legacy_flow_type = namespace_session_flow_type(harness.flow_type, identity)
@@ -1958,7 +2000,7 @@ async def _fork_session(
     source_session_id = arguments.fork_session_id
     assert source_session_id is not None, "the parser requires a session ID for fork"
     settings = _resolve_connection(loaded, environment)
-    endpoint = await server.resolve(loaded.config)
+    endpoint = await server.resolve(loaded.config, settings)
     workspace = environment.expand_path(loaded.config.workspace, loaded.directory)
     identity = current_session_environment_identity(loaded.path, workspace)
     flows = {
@@ -2079,8 +2121,8 @@ async def _list_connectors(
 ) -> int:
     config = loaded.config
     # Validated as for the other subcommands, though listing connectors makes no Dex call.
-    _resolve_connection(loaded, environment)
-    endpoint = await server.resolve_with_connectors(config)
+    connection = _resolve_connection(loaded, environment)
+    endpoint = await server.resolve_with_connectors(config, connection)
     url = _connectors_mcp_url(config, endpoint)
     if url is None:
         if endpoint.connectors_off_reason is not None:

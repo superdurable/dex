@@ -25,12 +25,16 @@ from pathlib import Path
 from typing import Any
 
 from dex import (
+    AesGcmPayloadCodec,
     ApiKeyCredential,
     ApiKeyExchangeError,
     ClientOptions,
     Credential,
     FileCredential,
+    FilePayloadEncryptionKeyProvider,
     FlowServiceTlsOptions,
+    PayloadEncryptionError,
+    PayloadEncryptionOptions,
     PullWorkerOptions,
     WorkerOptions,
 )
@@ -92,6 +96,11 @@ class DexConnectionSettings:
         auth: ``{"mode": "none"}``, ``{"mode": "api_key", "token_url": ...,
             "server_id": ...}``, ``{"mode": "bearer", "source": "env"}``, or
             ``{"mode": "bearer", "source": "file", "file": ...}``.
+        payload_key_file: The absolute path of the payload key file, or
+            ``None`` without payload encryption. Only the path travels to
+            other processes, never a key.
+
+            .. versionadded:: 0.6.19
 
     .. versionadded:: 0.6.2
     """
@@ -100,22 +109,39 @@ class DexConnectionSettings:
     ca_file: str | None = None
     server_name: str | None = None
     auth: Mapping[str, Any] = field(default_factory=lambda: {"mode": "none"})
+    payload_key_file: str | None = None
 
     @property
     def mode(self) -> str:
         """Return ``none``, ``api_key``, or ``bearer``."""
         return str(self.auth["mode"])
 
+    @property
+    def is_payload_encrypted(self) -> bool:
+        """Return whether every Client and Worker encrypts payloads with ``payload_key_file``.
+
+        .. versionadded:: 0.6.19
+        """
+        return self.payload_key_file is not None
+
     def to_json(self) -> dict[str, Any]:
         """Return the settings in the conformance file's ``settings`` shape.
 
         Returns:
-            ``{"tls": {"enabled", "ca_file", "server_name"}, "auth": {...}}``.
+            ``{"tls": {"enabled", "ca_file", "server_name"}, "auth": {...}}``,
+            plus ``"payload_encryption": {"key_file": ...}`` with a payload
+            key file.
+
+        .. versionchanged:: 0.6.19
+           Adds ``payload_encryption`` with a payload key file.
         """
-        return {
+        settings: dict[str, Any] = {
             "tls": self.launch_tls(),
             "auth": dict(self.auth),
         }
+        if self.payload_key_file is not None:
+            settings["payload_encryption"] = {"key_file": self.payload_key_file}
+        return settings
 
     @classmethod
     def from_json(cls, value: Mapping[str, Any]) -> DexConnectionSettings:
@@ -128,11 +154,15 @@ class DexConnectionSettings:
             The settings.
         """
         tls = value["tls"]
+        payload_encryption = value.get("payload_encryption")
         return cls(
             is_tls=bool(tls["enabled"]),
             ca_file=tls["ca_file"],
             server_name=tls["server_name"],
             auth=dict(value["auth"]),
+            payload_key_file=None
+            if payload_encryption is None
+            else str(payload_encryption["key_file"]),
         )
 
     def launch_tls(self) -> dict[str, Any]:
@@ -176,7 +206,9 @@ def resolve_dex_connection_settings(
     variable overrides the matching field of the selected mode:
     ``DEX_TOKEN_URL``, ``DEX_SERVER_ID``, and ``DEX_CREDENTIAL_FILE``.
     ``DEX_TLS_CA_FILE`` and ``DEX_TLS_SERVER_NAME`` override ``dex.tls``, and
-    are read only for an ``https`` ``dex.server``. A path from the file
+    are read only for an ``https`` ``dex.server``. ``DEX_CODEC_KEY_FILE``
+    overrides ``dex.payload_encryption.key_file`` for any ``dex.server``, and
+    turns payload encryption on without that section. A path from the file
     expands a leading ``~`` and is relative to the file's directory; a path
     from a variable is relative to the working directory. Paths are
     normalized lexically, without reading the file system. The secret
@@ -210,6 +242,9 @@ def resolve_dex_connection_settings(
             for ``bearer`` the token or the token file.
 
     .. versionadded:: 0.6.2
+
+    .. versionchanged:: 0.6.19
+       Resolves the payload key file.
     """
     trimmed = {name: value.strip() for name, value in variables.items() if value.strip()}
     dex = config.dex
@@ -251,7 +286,11 @@ def resolve_dex_connection_settings(
         resolved_auth = {"mode": "bearer", "source": "file", "file": token_file}
     else:
         resolved_auth = {"mode": "none"}
-    return DexConnectionSettings(is_tls, ca_file, server_name, resolved_auth)
+    payload_encryption = dex.payload_encryption
+    payload_key_file = from_variable("DEX_CODEC_KEY_FILE") or from_file(
+        None if payload_encryption is None else payload_encryption.key_file
+    )
+    return DexConnectionSettings(is_tls, ca_file, server_name, resolved_auth, payload_key_file)
 
 
 def _resolve_api_key(
@@ -333,6 +372,7 @@ class DexConnection:
         settings: DexConnectionSettings,
         tls: FlowServiceTlsOptions | None,
         credential: Credential | None,
+        payload_encryption: PayloadEncryptionOptions | None = None,
     ) -> None:
         """Hold opened options; ``open`` builds them.
 
@@ -340,14 +380,18 @@ class DexConnection:
             settings: The resolved settings.
             tls: The TLS options, or ``None`` for plaintext.
             credential: The credential, or ``None`` for none.
+            payload_encryption: The payload codec, or ``None`` without one.
+
+                .. versionadded:: 0.6.19
         """
         self.settings = settings
         self._tls = tls
         self._credential = credential
+        self._payload_encryption = payload_encryption
 
     @classmethod
     def open(cls, settings: DexConnectionSettings, variables: Mapping[str, str]) -> DexConnection:
-        """Read the CA file and the token file, and create the credential.
+        """Read the CA file, the token file, and the payload key file, and create the credential.
 
         Args:
             settings: The resolved settings.
@@ -358,8 +402,12 @@ class DexConnection:
             The connection.
 
         Raises:
-            DexConnectionSettingsError: A file cannot be read or is empty, or
-                the secret is not set.
+            DexConnectionSettingsError: A file cannot be read or is empty, the
+                payload key file is not a valid key file, or the secret is
+                not set.
+
+        .. versionchanged:: 0.6.19
+           Reads the payload key file.
         """
         tls: FlowServiceTlsOptions | None = None
         if settings.is_tls:
@@ -367,7 +415,8 @@ class DexConnection:
                 additional_root_cas_pem=_read_ca_file(settings.ca_file),
                 server_name=settings.server_name,
             )
-        return cls(settings, tls, _open_credential(settings, variables))
+        payload_encryption = open_payload_encryption(settings)
+        return cls(settings, tls, _open_credential(settings, variables), payload_encryption)
 
     def client_options(self, server_address: str) -> ClientOptions:
         """Return the options of a Client of this server.
@@ -376,10 +425,17 @@ class DexConnection:
             server_address: The ``host:port`` of the Dex server.
 
         Returns:
-            The options with the TLS settings and the credential.
+            The options with the TLS settings, the credential, and the
+            payload codec.
+
+        .. versionchanged:: 0.6.19
+           Adds the payload codec.
         """
         return ClientOptions(
-            server_address=server_address, flow_service_tls=self._tls, credential=self._credential
+            server_address=server_address,
+            flow_service_tls=self._tls,
+            credential=self._credential,
+            payload_encryption=self._payload_encryption,
         )
 
     def worker_options(self, server_address: str, pull: PullWorkerOptions) -> WorkerOptions:
@@ -390,13 +446,18 @@ class DexConnection:
             pull: The pull options.
 
         Returns:
-            The options with the TLS settings and the credential.
+            The options with the TLS settings, the credential, and the
+            payload codec.
+
+        .. versionchanged:: 0.6.19
+           Adds the payload codec.
         """
         return WorkerOptions(
             server_address=server_address,
             flow_service_tls=self._tls,
             credential=self._credential,
             pull=pull,
+            payload_encryption=self._payload_encryption,
         )
 
     def describe_setup_error(self, error: ValueError) -> str:
@@ -432,6 +493,79 @@ def _read_ca_file(path: str | None) -> bytes | None:
             f"cannot read the CA file {path} that dex.tls.ca_file or DEX_TLS_CA_FILE names: "
             f"{error.strerror or error}",
         ) from error
+
+
+def open_payload_encryption(settings: DexConnectionSettings) -> PayloadEncryptionOptions | None:
+    """Read and check the payload key file, and return the payload codec of every Client and Worker.
+
+    A command calls it once before it starts or reuses a Dex server, so a bad
+    key file fails first; ``DexConnection.open`` calls it again.
+
+    Args:
+        settings: The resolved settings.
+
+    Returns:
+        The AES-GCM codec of the key file, or ``None`` without
+        ``payload_key_file``.
+
+    Raises:
+        DexConnectionSettingsError: The key file cannot be read or is not a
+            valid payload key file. The message never holds key bytes.
+
+    .. versionadded:: 0.6.19
+    """
+    path = settings.payload_key_file
+    if path is None:
+        return None
+    try:
+        key_provider = FilePayloadEncryptionKeyProvider(path)
+    except OSError as error:
+        raise DexConnectionSettingsError(
+            "dex.payload_encryption.key_file",
+            f"cannot read the payload key file {path} that dex.payload_encryption.key_file or "
+            f"DEX_CODEC_KEY_FILE names: {error.strerror or error}",
+        ) from error
+    except ValueError as error:
+        raise DexConnectionSettingsError(
+            "dex.payload_encryption.key_file",
+            f"the payload key file {path} that dex.payload_encryption.key_file or "
+            f"DEX_CODEC_KEY_FILE names is not a valid key file: {error}",
+        ) from error
+    return PayloadEncryptionOptions(AesGcmPayloadCodec(key_provider))
+
+
+def describe_payload_encryption_failure(
+    failure: BaseException, settings: DexConnectionSettings
+) -> str | None:
+    """Return the one-line error for a value that the payload key file cannot decrypt or encrypt.
+
+    Args:
+        failure: The failure, whose cause chain is searched for the SDK's
+            ``PayloadEncryptionError``.
+        settings: The command's connection settings.
+
+    Returns:
+        The line, which names the category, the key ID, and the settings to
+        check; ``None`` when no payload encryption error caused the failure.
+
+    .. versionadded:: 0.6.19
+    """
+    for error in _cause_chain(failure):
+        if not isinstance(error, PayloadEncryptionError):
+            continue
+        key_id = f", key ID {error.key_id}" if error.key_id else ""
+        if settings.payload_key_file is None:
+            return (
+                f"a session value is encrypted ({error.category.value}{key_id}), but no payload "
+                "key file is set. Set dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE to "
+                "the key file that encrypted it."
+            )
+        return (
+            f"the payload key file {settings.payload_key_file} cannot decrypt or encrypt a "
+            f"session value ({error.category.value}{key_id}). Use the key file that encrypted "
+            "the session; dex.payload_encryption.key_file or DEX_CODEC_KEY_FILE names it."
+        )
+    return None
 
 
 def _open_credential(

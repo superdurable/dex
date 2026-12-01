@@ -191,6 +191,20 @@
               "description": "The name the server certificate must match, sent as SNI, when it differs from the dex.server host: a DNS name or an IP address, without a port. Omitted: the dex.server host."
             }
           }
+        },
+        "payload_encryption": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "key_file"
+          ],
+          "description": "Client-side payload encryption of the sessions: the Worker and the Client encrypt each value before the Dex server stores it, with AES-256-GCM and the keys of a payload key file, the file that dexcli codec-server keygen writes. Every Worker and Client of the sessions, and Dex Web through a codec server, must use the same keys. Omitted, and without DEX_CODEC_KEY_FILE: values are stored in plaintext. DEX_CODEC_KEY_FILE, when set and not empty after trimming, overrides key_file, and turns encryption on without this section. With encryption, sessions.summary auto leaves the indexed session summary out, because its title is in plaintext.",
+          "properties": {
+            "key_file": {
+              "$ref": "#/$defs/single_line_text",
+              "description": "The payload key file. A leading ~ means the home directory; a relative path is relative to the directory of this configuration file. With dex.server auto, the command starts dexcli dev with -codec-key-file and this file, and refuses a running dexcli dev without a codec server."
+            }
+          }
         }
       }
     },

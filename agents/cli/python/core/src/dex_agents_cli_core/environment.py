@@ -64,6 +64,9 @@ _MAXIMUM_SESSION_LEASE_TTL_SECONDS = 3600
 #: The variables that may give the Dex connection settings, with ``dexcli``'s names.
 #:
 #: .. versionadded:: 0.6.2
+#:
+#: .. versionchanged:: 0.6.19
+#:    Adds ``DEX_CODEC_KEY_FILE``.
 DEX_CONNECTION_ENVIRONMENT_NAMES = (
     "DEX_API_KEY",
     "DEX_TOKEN_URL",
@@ -72,6 +75,7 @@ DEX_CONNECTION_ENVIRONMENT_NAMES = (
     "DEX_CREDENTIAL_FILE",
     "DEX_TLS_CA_FILE",
     "DEX_TLS_SERVER_NAME",
+    "DEX_CODEC_KEY_FILE",
 )
 #: The variables that hold a Dex credential or point at one. Only the Worker
 #: host and ``dexcli agents-tui`` get them, never a tool, browser, or ``dexcli dev``.
