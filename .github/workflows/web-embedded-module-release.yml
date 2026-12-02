@@ -43,29 +43,17 @@ permissions:
   contents: read
 
 jobs:
-  # Tests are optional; run_tests=true runs the Dex Web suite on this commit before publishing.
-  tests:
-    name: Dex Web tests
-    if: inputs.run_tests
-    permissions:
-      contents: read
-    uses: ./.github/workflows/web-ci.yml
-
-  publish:
-    needs: tests
+  # Runs no repository code; later jobs run scripts only after both commits are verified on main.
+  verify-source:
+    name: Verify the release source
     # A release event publishes only for a web/v* release; other components' releases skip.
-    if: >-
-      !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') && (
-      github.event_name != 'release' || startsWith(github.event.release.tag_name, 'web/v'))
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'web/v')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-    # Both spellings become web/vX.Y.Z, so a release run and a dispatch of one version queue.
-    concurrency:
-      group: >-
-        web-embedded-module-${{ inputs.version && format('web/v{0}', inputs.version)
-        || github.event.release.tag_name }}
-      cancel-in-progress: false
+      contents: read
+    outputs:
+      web_version: ${{ steps.version.outputs.web_version }}
+      web_commit: ${{ steps.source.outputs.web_commit }}
     steps:
       - name: Resolve version
         id: version
@@ -87,8 +75,9 @@ jobs:
         with:
           ref: refs/tags/web/v${{ steps.version.outputs.web_version }}
           fetch-depth: 0
-      # This job can push tags and runs the workflow commit's scripts, so both commits must be on main.
+      # Publishing pushes tags and runs the workflow commit's scripts, so both commits must be on main.
       - name: Verify main branch
+        id: source
         env:
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_REF: ${{ github.ref }}
@@ -108,6 +97,42 @@ jobs:
               exit 1
             fi
           done
+          echo "web_commit=${web_commit}" >> "${GITHUB_OUTPUT}"
+
+  # Tests are optional; run_tests=true runs the Dex Web suite on this commit before publishing.
+  tests:
+    name: Dex Web tests
+    needs: verify-source
+    if: inputs.run_tests
+    permissions:
+      contents: read
+    uses: ./.github/workflows/web-ci.yml
+
+  publish:
+    needs: [verify-source, tests]
+    if: >-
+      !cancelled() && needs.verify-source.result == 'success' &&
+      (needs.tests.result == 'success' || needs.tests.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Both spellings become web/vX.Y.Z, so a release run and a dispatch of one version queue.
+    concurrency:
+      group: >-
+        web-embedded-module-${{ inputs.version && format('web/v{0}', inputs.version)
+        || github.event.release.tag_name }}
+      cancel-in-progress: false
+    steps:
+      - name: Use the verified version
+        id: version
+        env:
+          WEB_VERSION: ${{ needs.verify-source.outputs.web_version }}
+        run: echo "web_version=${WEB_VERSION}" >> "${GITHUB_OUTPUT}"
+      # The verified commit, not the tag name, so a tag moved since verification is not published.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify-source.outputs.web_commit }}
+          fetch-depth: 0
       # A rerun, or a manual dispatch after an automatic run, finds the tag and publishes nothing.
       - name: Skip when the module tag exists
         id: existing

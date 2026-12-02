@@ -32,17 +32,34 @@ FAKE_GO = """#!/usr/bin/env python3
 import json
 import os
 import sys
+import time
 
 arguments = " ".join(sys.argv[1:])
-with open(os.environ["FAKE_GO_CALLS"], "a") as calls:
+module_cache = os.environ.get("GOMODCACHE")
+if module_cache:
+    os.makedirs(module_cache, exist_ok=True)
+    open(os.path.join(module_cache, "fake-go-was-here"), "w").close()
+calls_path = os.environ["FAKE_GO_CALLS"]
+previous_calls = []
+if os.path.exists(calls_path):
+    with open(calls_path) as calls:
+        previous_calls = [json.loads(line)["arguments"] for line in calls]
+with open(calls_path, "a") as calls:
     calls.write(json.dumps({"arguments": arguments, "GOENV": os.environ.get("GOENV"),
-                            "GOPROXY": os.environ.get("GOPROXY"), "GOMODCACHE": os.environ.get("GOMODCACHE")}) + "\\n")
+                            "GOFLAGS": os.environ.get("GOFLAGS"), "GOPROXY": os.environ.get("GOPROXY"),
+                            "GOMODCACHE": module_cache}) + "\\n")
 with open(os.environ["FAKE_GO_RESPONSES"]) as responses_file:
     responses = json.load(responses_file)
 for prefix, response in responses.items():
     if arguments.startswith(prefix):
+        # A list answers successive calls in order and repeats its last entry.
+        if isinstance(response, list):
+            response = response[min(previous_calls.count(arguments), len(response) - 1)]
         sys.stdout.write(response.get("stdout", ""))
         sys.stderr.write(response.get("stderr", ""))
+        sys.stdout.flush()
+        sys.stderr.flush()
+        time.sleep(response.get("sleep", 0))
         sys.exit(response.get("exit", 0))
 sys.stderr.write("unexpected go " + arguments)
 sys.exit(97)
@@ -113,6 +130,18 @@ class EmbeddedWebModuleSdkGoTest(unittest.TestCase):
             return []
         return [json.loads(line) for line in self.calls.read_text().splitlines()]
 
+    def assert_temporary_module_caches_removed(self) -> None:
+        """Every go call used a module cache under the temp directory, and none is left behind."""
+        temporary_root = Path(tempfile.gettempdir()).resolve()
+        calls = self.go_calls()
+        self.assertGreater(len(calls), 0)
+        for call in calls:
+            self.assertEqual(call["GOENV"], "off", call)
+            self.assertEqual(call["GOFLAGS"], "-mod=mod -modcacherw", call)
+            module_cache = Path(call["GOMODCACHE"]).resolve()
+            self.assertTrue(module_cache.is_relative_to(temporary_root), call)
+            self.assertFalse(module_cache.exists(), f"{module_cache} was not removed")
+
     def pseudo_version_response(self, commit: str, origin: dict | None) -> dict:
         module = {"Path": packaging.SDK_GO_MODULE, "Version": f"v1.45.18-0.20261202051325-{commit[:12]}"}
         if origin is not None:
@@ -141,9 +170,27 @@ class EmbeddedWebModuleSdkGoTest(unittest.TestCase):
         self.set_go_responses(self.pseudo_version_response(commit, {"VCS": "git", "Hash": commit}))
         self.assertEqual(packaging.resolve_sdk_go_version(), f"v1.45.18-0.20261202051325-{commit[:12]}")
         (call,) = self.go_calls()
-        self.assertEqual(call["GOENV"], "off")
         self.assertEqual(call["GOPROXY"], packaging.PUBLIC_GO_PROXY)
-        self.assertFalse(Path(call["GOMODCACHE"]).exists(), "the lookup's module cache is temporary")
+        self.assert_temporary_module_caches_removed()
+
+    def test_retries_after_a_failed_proxy_lookup(self) -> None:
+        commit = self.commit_unreleased_sdk_go_on_main()
+        (prefix, success), = self.pseudo_version_response(commit, {"VCS": "git", "Hash": commit}).items()
+        self.set_go_responses({prefix: [{"exit": 1, "stderr": "temporary proxy failure"}, success]})
+        self.assertEqual(packaging.resolve_sdk_go_version(), f"v1.45.18-0.20261202051325-{commit[:12]}")
+        self.assertEqual(len(self.go_calls()), 2)
+        self.assert_temporary_module_caches_removed()
+
+    def test_keeps_the_output_of_a_timed_out_proxy_lookup(self) -> None:
+        self.commit_unreleased_sdk_go_on_main()
+        self.set_go_responses({"list -m -json": {"stderr": "still waiting for the proxy", "sleep": 30}})
+        with mock.patch.object(packaging, "PROXY_LOOKUP_TIMEOUT_SECONDS", 2):
+            with self.assertRaises(packaging.PackagingError) as raised:
+                packaging.resolve_sdk_go_version()
+        message = str(raised.exception)
+        self.assertIn("last attempt 2 timed out after 2s", message)
+        self.assertIn("still waiting for the proxy", message)
+        self.assert_temporary_module_caches_removed()
 
     def test_refuses_a_proxy_answer_without_origin_hash(self) -> None:
         commit = self.commit_unreleased_sdk_go_on_main()
@@ -177,6 +224,7 @@ class EmbeddedWebModuleSdkGoTest(unittest.TestCase):
         self.assertIn("after 2 attempts; last attempt 2 exited with 1", message)
         self.assertIn("proxy says 404 Not Found", message)
         self.assertEqual(len(self.go_calls()), 2)
+        self.assert_temporary_module_caches_removed()
 
     def published_responses(self, go_mod: Path, sdk_go_version: str, sdk_go_download: dict) -> dict:
         requirements = {"Require": [{"Path": packaging.SDK_GO_MODULE, "Version": sdk_go_version}]}
@@ -192,8 +240,9 @@ class EmbeddedWebModuleSdkGoTest(unittest.TestCase):
         version = "v1.45.18-0.20261202051325-8927bd8df3bf"
         self.set_go_responses(self.published_responses(go_mod, version, {"stdout": json.dumps({"Zip": "/sdk.zip"})}))
         self.assertEqual(check_embedded_web_module.verify_published_module("1.45.21"), version)
-        downloads = [call for call in self.go_calls() if call["arguments"].startswith("mod download")]
-        self.assertEqual([call["GOENV"] for call in downloads], ["off", "off"])
+        commands = [" ".join(call["arguments"].split()[:2]) for call in self.go_calls()]
+        self.assertEqual(commands, ["mod download", "mod edit", "mod download"])
+        self.assert_temporary_module_caches_removed()
 
     def test_fails_when_the_sdk_go_requirement_does_not_download(self) -> None:
         go_mod = self.directory / "published.mod"
@@ -204,6 +253,7 @@ class EmbeddedWebModuleSdkGoTest(unittest.TestCase):
         with self.assertRaises(packaging.PackagingError) as raised:
             check_embedded_web_module.verify_published_module("1.45.21")
         self.assertIn("unknown revision 8927bd8df3bf", str(raised.exception))
+        self.assert_temporary_module_caches_removed()
 
 
 if __name__ == "__main__":

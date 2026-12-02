@@ -138,8 +138,9 @@ tag's commit:
   proxy.golang.org, and fails when either does not download. Dispatch it by
   hand to retry a failed run.
 
-The module requires the newest `sdk-go/v*` release that the web release
-commit contains, when that release has every sdk-go package web uses.
+The module requires the newest `sdk-go/v*` release reachable from the web
+release commit, when the sdk-go packages web uses are unchanged since that
+release.
 Otherwise it requires the Go pseudo-version of the web release commit, such as
 `v1.45.18-0.20261202051325-8927bd8df3bf`, so web can release without an sdk-go
 release. The workflow reads the pseudo-version from proxy.golang.org. It

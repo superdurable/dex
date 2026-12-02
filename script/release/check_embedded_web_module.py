@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -25,18 +24,23 @@ from pathlib import Path
 
 from package_embedded_web_module import (
     EMBEDDED_MODULE,
+    PUBLIC_GO_PROXY,
     SDK_GO_MODULE,
     PackagingError,
     UnreleasedSdkGoError,
     build_module,
+    isolated_go_environment,
     newest_sdk_go_version,
+    run,
     run_go_through_public_proxy,
+    temporary_module_cache_environment,
 )
 
 # The public proxy can take a few minutes to serve a newly pushed tag.
 PUBLISHED_LOOKUP_ATTEMPTS = 10
 PUBLISHED_LOOKUP_TIMEOUT_SECONDS = 300
 PUBLISHED_LOOKUP_RETRY_DELAY_SECONDS = 30
+GO_MOD_EDIT_TIMEOUT_SECONDS = 60
 
 CHECK_VERSION = "v1.999.0"
 HOST_GO_MOD = f"""module example.com/host
@@ -123,15 +127,13 @@ def check_consumer(work_directory: Path, sdk_go_version: str) -> None:
     host_directory.mkdir()
     (host_directory / "go.mod").write_text(HOST_GO_MOD)
     (host_directory / "host_test.go").write_text(HOST_TEST)
-    upstream_proxy = os.environ.get("GOPROXY", "https://proxy.golang.org,direct")
-    environment = {
-        **os.environ,
-        "GOWORK": "off",
-        "GOFLAGS": "-mod=mod",
-        "GOPROXY": f"{proxy_directory.as_uri()},{upstream_proxy}",
-        "GONOSUMDB": EMBEDDED_MODULE,
-        "GOPRIVATE": "",
-    }
+    # A temporary module cache keeps the check version of the package out of the shared cache.
+    environment = isolated_go_environment(
+        "-mod=mod -modcacherw",
+        proxy=f"{proxy_directory.as_uri()},{PUBLIC_GO_PROXY}",
+        module_cache=work_directory / "module-cache",
+    )
+    environment["GONOSUMDB"] = EMBEDDED_MODULE
     for command in (["go", "mod", "tidy"], ["go", "test", "./..."]):
         result = subprocess.run(command, cwd=host_directory, env=environment, text=True, capture_output=True)
         if result.returncode != 0:
@@ -164,13 +166,11 @@ def verify_published_module(web_version: str) -> str:
         go_mod = Path(embedded.get("GoMod", ""))
         if not go_mod.is_file():
             raise PackagingError(f"go mod download returned no go.mod for {module_query}")
-        go_mod_json = subprocess.run(
-            ["go", "mod", "edit", "-json", str(go_mod)], cwd=work_directory, text=True, capture_output=True,
-            env={**os.environ, "GOENV": "off", "GOWORK": "off"},
+        go_mod_json = run(
+            ["go", "mod", "edit", "-json", str(go_mod)], work_directory,
+            temporary_module_cache_environment(work_directory), GO_MOD_EDIT_TIMEOUT_SECONDS,
         )
-        if go_mod_json.returncode != 0:
-            raise PackagingError(f"go mod edit -json {go_mod} failed:\n{go_mod_json.stdout}{go_mod_json.stderr}")
-        requirements = json.loads(go_mod_json.stdout).get("Require") or []
+        requirements = json.loads(go_mod_json).get("Require") or []
         sdk_go_versions = [requirement["Version"] for requirement in requirements if requirement["Path"] == SDK_GO_MODULE]
         if len(sdk_go_versions) != 1:
             raise PackagingError(f"{module_query} must require {SDK_GO_MODULE} once, not {sdk_go_versions}")

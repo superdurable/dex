@@ -428,9 +428,11 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertIn("types: [released]", workflow)
         self.assertNotIn("published]", workflow)
         self.assertNotIn("prerelease)", workflow)
+        verify_if = workflow_job_if(workflow, "verify-source")
+        self.assertIn("github.event_name != 'release'", verify_if)
+        self.assertIn("startsWith(github.event.release.tag_name, 'web/v')", verify_if)
         publish_if = workflow_job_if(workflow, "publish")
-        self.assertIn("github.event_name != 'release'", publish_if)
-        self.assertIn("startsWith(github.event.release.tag_name, 'web/v')", publish_if)
+        self.assertIn("needs.verify-source.result == 'success'", publish_if)
         self.assertIn("RELEASE_TAG: ${{ github.event.release.tag_name }}", workflow)
         self.assertIn('web_version="${RELEASE_TAG#web/v}"', workflow)
         self.assertIn("ref: refs/tags/web/v${{ steps.version.outputs.web_version }}", workflow)
@@ -507,8 +509,17 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertIn("git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main", guard_step)
         self.assertIn('for commit in "${WORKFLOW_SHA}" "${web_commit}"; do', guard_step)
         self.assertIn('git merge-base --is-ancestor "${commit}" refs/remotes/origin/main', guard_step)
-        # The guard runs before any step that runs workflow scripts or pushes.
-        self.assertLess(workflow.index("- name: Verify main branch"), workflow.index("- name: Use this workflow's"))
+        # The guard job runs no repository code; tests and publish run only after it succeeds.
+        verify_job = workflow.split("\n  verify-source:\n", 1)[1].split("\n  tests:\n", 1)[0]
+        self.assertIn("permissions:\n      contents: read", verify_job)
+        self.assertNotIn("python3", verify_job)
+        self.assertNotIn("npm", verify_job)
+        self.assertIn("web_commit=${web_commit}", verify_job)
+        tests_job = workflow.split("\n  tests:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        self.assertIn("needs: verify-source", tests_job)
+        publish_job = workflow.split("\n  publish:\n", 1)[1]
+        self.assertIn("needs: [verify-source, tests]", publish_job)
+        self.assertIn("ref: ${{ needs.verify-source.outputs.web_commit }}", publish_job)
 
     def test_coordinated_release_publishes_the_embedded_web_module_once(self) -> None:
         # Releases created with GITHUB_TOKEN start no release-event runs, so only the call publishes.

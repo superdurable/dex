@@ -9,8 +9,8 @@
 """Builds the self-contained github.com/superdurable/dex/web/embedded Go module from the web module.
 
 The published module carries copies of the web packages it imports, rewritten under its internal/ directory,
-plus the built SPA, and requires sdk-go without replace directives. It requires the newest sdk-go release when
-that release contains every sdk-go package web uses. Otherwise it requires the Go pseudo-version of the web
+plus the built SPA, and requires sdk-go without replace directives. It requires the newest sdk-go release
+reachable from the web release commit when the sdk-go packages web uses are unchanged since it. Otherwise it requires the Go pseudo-version of the web
 release commit, which must be on origin/main so that proxy.golang.org can serve it.
 """
 
@@ -70,7 +70,7 @@ def build_module(output: Path, sdk_go_version: str) -> None:
         else:
             shutil.copy2(source, output / name)
     write_go_mod(output, sdk_go_version)
-    go_environment = {**os.environ, "GOWORK": "off", "GOFLAGS": "-mod=mod"}
+    go_environment = isolated_go_environment("-mod=mod")
     run(["go", "mod", "tidy"], output, go_environment)
     run(["go", "build", "./..."], output, go_environment)
     run(["go", "vet", "./..."], output, go_environment)
@@ -88,7 +88,8 @@ def newest_sdk_go_version() -> str:
 def resolve_sdk_go_version() -> str:
     """Returns the sdk-go version the published module requires.
 
-    It is the newest sdk-go release when that release contains every sdk-go package web uses. Otherwise it
+    It is the newest sdk-go release reachable from HEAD when the sdk-go packages web uses are unchanged since
+    that release. Otherwise it
     is the canonical Go pseudo-version of the checked-out commit, as proxy.golang.org reports it. Raises
     UnreleasedSdkGoError when the commit is not on origin/main, and PackagingError when the lookup fails.
     """
@@ -146,21 +147,40 @@ def head_sdk_go_pseudo_version() -> str:
     return version
 
 
-def public_go_proxy_environment(module_cache: Path) -> dict[str, str]:
-    """Returns a Go environment that ignores persistent go env settings and uses only the public proxy."""
-    return {
+def isolated_go_environment(
+    flags: str = "", proxy: str = PUBLIC_GO_PROXY, module_cache: Path | None = None,
+) -> dict[str, str]:
+    """Returns a Go environment that ignores go env files, workspaces, and inherited flags and private-module settings.
+
+    flags replaces GOFLAGS and proxy replaces GOPROXY. module_cache, when set, replaces GOMODCACHE; otherwise the
+    inherited GOMODCACHE or Go's default cache applies.
+    """
+    environment = {
         **os.environ,
         "GOENV": "off",
         "GOWORK": "off",
-        "GOFLAGS": "-mod=mod -modcacherw",
-        "GOMODCACHE": str(module_cache),
-        "GOPROXY": PUBLIC_GO_PROXY,
+        "GOFLAGS": flags,
+        "GOPROXY": proxy,
         "GOSUMDB": PUBLIC_GO_CHECKSUM_DATABASE,
         "GOPRIVATE": "",
         "GONOPROXY": "",
         "GONOSUMDB": "",
         "GOINSECURE": "",
     }
+    if module_cache is not None:
+        environment["GOMODCACHE"] = str(module_cache)
+    return environment
+
+
+def temporary_module_cache_environment(directory: Path) -> dict[str, str]:
+    """Returns an isolated Go environment whose writable module cache lives under directory."""
+    return isolated_go_environment("-mod=mod -modcacherw", module_cache=directory / "module-cache")
+
+
+def captured_text(output: str | bytes | None) -> str:
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return output or ""
 
 
 def run_go_through_public_proxy(
@@ -172,15 +192,16 @@ def run_go_through_public_proxy(
     last failed attempt's output when every attempt fails or times out.
     """
     # A directory with no go.mod makes module queries read only the proxy.
-    environment = public_go_proxy_environment(directory / "module-cache")
+    environment = temporary_module_cache_environment(directory)
     last_failure = ""
     for attempt in range(1, attempts + 1):
         try:
             result = subprocess.run(
                 command, cwd=directory, env=environment, text=True, capture_output=True, timeout=timeout_seconds,
             )
-        except subprocess.TimeoutExpired:
-            last_failure = f"attempt {attempt} timed out after {timeout_seconds}s"
+        except subprocess.TimeoutExpired as timeout:
+            output = captured_text(timeout.stdout) + captured_text(timeout.stderr)
+            last_failure = f"attempt {attempt} timed out after {timeout_seconds}s:\n{output}".strip()
         else:
             if result.returncode == 0:
                 return result.stdout
@@ -220,7 +241,7 @@ def web_packages() -> list[dict]:
     packages = []
     for package in go_list_dependencies():
         if package == WEB_MODULE or package.startswith(WEB_MODULE + "/"):
-            listed = json.loads(run(["go", "list", "-json", package], WEB_DIRECTORY, {**os.environ, "GOWORK": "off"}))
+            listed = json.loads(run(["go", "list", "-json", package], WEB_DIRECTORY, isolated_go_environment()))
             packages.append(listed)
     return packages
 
@@ -229,7 +250,7 @@ def go_list_dependencies() -> list[str]:
     output = run(
         ["go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./embedded"],
         WEB_DIRECTORY,
-        {**os.environ, "GOWORK": "off"},
+        isolated_go_environment(),
     )
     return [line for line in output.splitlines() if line]
 
@@ -260,7 +281,7 @@ def copy_package(package: dict, output: Path) -> None:
 
 
 def write_go_mod(output: Path, sdk_go_version: str) -> None:
-    web_go_mod = json.loads(run(["go", "mod", "edit", "-json"], WEB_DIRECTORY))
+    web_go_mod = json.loads(run(["go", "mod", "edit", "-json"], WEB_DIRECTORY, isolated_go_environment()))
     lines = [f"module {EMBEDDED_MODULE}", "", f"go {web_go_mod['Go']}", "", "require ("]
     for requirement in web_go_mod.get("Require") or []:
         version = sdk_go_version if requirement["Path"] == SDK_GO_MODULE else requirement["Version"]
@@ -269,8 +290,17 @@ def write_go_mod(output: Path, sdk_go_version: str) -> None:
     (output / "go.mod").write_text("\n".join(lines) + "\n")
 
 
-def run(command: list[str], directory: Path, environment: dict[str, str] | None = None) -> str:
-    result = subprocess.run(command, cwd=directory, env=environment, text=True, capture_output=True)
+def run(
+    command: list[str], directory: Path, environment: dict[str, str] | None = None,
+    timeout_seconds: float | None = None,
+) -> str:
+    try:
+        result = subprocess.run(
+            command, cwd=directory, env=environment, text=True, capture_output=True, timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as timeout:
+        output = captured_text(timeout.stdout) + captured_text(timeout.stderr)
+        raise PackagingError(f"{' '.join(command)} timed out after {timeout_seconds}s in {directory}:\n{output}")
     if result.returncode != 0:
         raise PackagingError(f"{' '.join(command)} failed in {directory}:\n{result.stdout}{result.stderr}")
     return result.stdout
@@ -287,7 +317,8 @@ def main() -> int:
     parser.add_argument(
         "--resolve-sdk-go-version",
         action="store_true",
-        help="print the newest sdk-go release when it has every package web uses, else HEAD's pseudo-version",
+        help="print the newest reachable sdk-go release when web's sdk-go packages are unchanged since it, "
+        "else HEAD's pseudo-version",
     )
     arguments = parser.parse_args()
     if arguments.resolve_sdk_go_version:
