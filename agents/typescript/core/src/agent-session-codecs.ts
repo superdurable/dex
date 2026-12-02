@@ -407,6 +407,16 @@ function decodeSenderName(reader: WireRecordReader): { senderName?: string } {
   return senderName === null ? {} : { senderName };
 }
 
+/** Encoding omits an absent resolver name, so values without one keep their released bytes. */
+function encodeResolverName(resolverName: string | undefined): { resolver_name?: string } {
+  return resolverName === undefined ? {} : { resolver_name: resolverName };
+}
+
+function decodeResolverName(reader: WireRecordReader): { resolverName?: string } {
+  const resolverName = reader.readNullableString("resolver_name");
+  return resolverName === null ? {} : { resolverName };
+}
+
 /** Keeps an origin this release does not know, so a client still tells the message apart from user text. */
 function decodeAgentMessageOrigin(reader: WireRecordReader): Pick<AgentMessage, "origin"> {
   const origin = reader.readNullableString("origin");
@@ -446,6 +456,7 @@ export function encodeAgentToolCall(value: AgentToolCallRecord): unknown {
     runner_tool_state: value.runnerToolState ?? null,
     approval_display: encodeAgentInterruptDisplay(value.approvalDisplay),
     ...encodeToolStepThrew(value.toolStepThrew),
+    ...encodeResolverName(value.resolverName),
   };
 }
 
@@ -488,6 +499,7 @@ export function decodeAgentToolCall(value: unknown): AgentToolCallRecord {
     ...decodeImages(reader),
     ...omitNullDisplay("approvalDisplay", decodeAgentInterruptDisplay(reader.readObject("approval_display"))),
     ...(reader.readBooleanOrDefault("tool_step_threw", false) ? { toolStepThrew: true } : {}),
+    ...decodeResolverName(reader),
   };
   const toolSourceReference = reader.readNullableString("tool_source_reference");
   return toolSourceReference === null ? toolCall : { ...toolCall, toolSourceReference };
@@ -546,7 +558,12 @@ export function decodeAgentInterrupt(value: unknown): AgentInterrupt {
 }
 
 export function encodeAgentInterruptResolution(value: AgentInterruptResolution): unknown {
-  return { approved: value.approved, rejection_message: value.rejectionMessage, answer: value.answer ?? null };
+  return {
+    approved: value.approved,
+    rejection_message: value.rejectionMessage,
+    answer: value.answer ?? null,
+    ...encodeResolverName(value.resolverName),
+  };
 }
 
 export function decodeAgentInterruptResolution(value: unknown): AgentInterruptResolution {
@@ -555,16 +572,21 @@ export function decodeAgentInterruptResolution(value: unknown): AgentInterruptRe
     approved: reader.readBoolean("approved"),
     rejectionMessage: reader.readNullableString("rejection_message"),
     answer: reader.readNullableString("answer"),
+    ...decodeResolverName(reader),
   };
 }
 
 export function encodeAnswerQuestionRequest(value: AnswerQuestionRequest): unknown {
-  return { interrupt_id: value.interruptId, answer: value.answer };
+  return { interrupt_id: value.interruptId, answer: value.answer, ...encodeResolverName(value.resolverName) };
 }
 
 export function decodeAnswerQuestionRequest(value: unknown): AnswerQuestionRequest {
   const reader = new WireRecordReader(value, "AnswerQuestionRequest");
-  return { interruptId: reader.readString("interrupt_id"), answer: reader.readString("answer") };
+  return {
+    interruptId: reader.readString("interrupt_id"),
+    answer: reader.readString("answer"),
+    ...decodeResolverName(reader),
+  };
 }
 
 export function encodeAgentUsage(value: AgentUsage): unknown {
@@ -841,6 +863,7 @@ export function encodeResolveInterruptInput(value: ResolveInterruptInput): unkno
     interrupt_id: value.interruptId,
     approved: value.approved,
     rejection_message: value.rejectionMessage,
+    ...encodeResolverName(value.resolverName),
   };
 }
 
@@ -850,6 +873,7 @@ export function decodeResolveInterruptInput(value: unknown): ResolveInterruptInp
     interruptId: reader.readString("interrupt_id"),
     approved: reader.readBoolean("approved"),
     rejectionMessage: reader.readNullableString("rejection_message"),
+    ...decodeResolverName(reader),
   };
 }
 

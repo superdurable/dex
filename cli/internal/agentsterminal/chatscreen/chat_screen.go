@@ -1842,6 +1842,9 @@ func (screen *ChatScreen) resolveInterrupt(resolved sessionfeed.InterruptResolve
 		return
 	}
 	switch {
+	case resolved.ResolvedBy != "" && resolved.ResolverName != "":
+		screen.printNotice(sessionfeed.NoticeSeverityInfo,
+			resolutionText(resolved.Resolution)+" by "+resolved.ResolverName+" in "+resolved.ResolvedBy+".")
 	case resolved.ResolvedBy != "":
 		screen.printNotice(sessionfeed.NoticeSeverityInfo, resolutionText(resolved.Resolution)+" in "+resolved.ResolvedBy+".")
 	case hasOutcome && resolved.Resolution != sessionfeed.InterruptWithdrawn:

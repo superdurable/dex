@@ -350,8 +350,8 @@ describe("the session Flow Definition Graph", () => {
 
   test("Action inputs match the fields each RPC's codec writes", () => {
     const fullInputs: Readonly<Record<string, unknown>> = {
-      resolve_interrupt: { interruptId: "a", approved: true, rejectionMessage: null },
-      answer_question: { interruptId: "a", answer: "b" },
+      resolve_interrupt: { interruptId: "a", approved: true, rejectionMessage: null, resolverName: "c" },
+      answer_question: { interruptId: "a", answer: "b", resolverName: "c" },
       steer_user_message: { messageId: null, text: "b", senderName: "c" },
       cancel_turn: { turnId: null },
     };

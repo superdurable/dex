@@ -476,6 +476,7 @@ def full_tool_call(**changes: Any) -> AgentToolCall:
         # Every field is set for the round trip, even where the status rules it out:
         # a real record sets tool_step_threw only when its status is OUTCOME_UNKNOWN.
         tool_step_threw=True,
+        resolver_name="Åsa \U0001f600",
     )
     return replace(record, **changes)
 
@@ -933,6 +934,21 @@ def build_value_documents() -> list[dict[str, Any]]:
                 else TOOL_CALL_CANCELLED_BY_TURN_CANCELLATION_RESULT,
             ),
         )
+    tool_calls.value(
+        "rejected-by-resolver-name",
+        "A call rejected by a person who declared a name.",
+        minimal_tool_call(
+            status=ToolCallStatus.REJECTED,
+            requires_approval=True,
+            rejection_message="not today",
+            resolver_name="Alice",
+        ),
+    )
+    tool_calls.wire(
+        "explicit-null-resolver-name",
+        "An explicit null resolver_name reads as no name, which encoding omits.",
+        {**RELEASED_0_4_0_TOOL_CALL, "resolver_name": None},
+    )
     tool_calls.wire("released-0.1.0", "As dex-agents 0.1.0 wrote it.", RELEASED_TOOL_CALL)
     tool_calls.wire(
         "released-0.4.0",
@@ -993,6 +1009,18 @@ def build_value_documents() -> list[dict[str, Any]]:
             "A question answer.",
             AgentInterruptResolution(approved=True, answer="checking"),
         )
+        .value(
+            "resolver-name",
+            "A rejection by a person who declared a name.",
+            AgentInterruptResolution(
+                approved=False, rejection_message="not today", resolver_name="Åsa \U0001f600"
+            ),
+        )
+        .wire(
+            "explicit-null-resolver-name",
+            "An explicit null resolver_name reads as no name, which encoding omits.",
+            {"approved": True, "rejection_message": None, "answer": None, "resolver_name": None},
+        )
         .wire(
             "released-0.1.0",
             "As dex-agents 0.1.0 wrote it.",
@@ -1012,13 +1040,38 @@ def build_value_documents() -> list[dict[str, Any]]:
                 interrupt_id="call-2", approved=False, rejection_message="not today"
             ),
         )
+        .value(
+            "resolver-name",
+            "An approval by a person who declared a name.",
+            ResolveInterruptRequest(
+                interrupt_id="call-2", approved=True, resolver_name="Åsa \U0001f600"
+            ),
+        )
+        .wire(
+            "explicit-null-resolver-name",
+            "An explicit null resolver_name reads as no name, which encoding omits.",
+            {"interrupt_id": "call-2", "approved": True, "resolver_name": None},
+        )
     )
 
     documents.append(
-        ValueCases("AnswerQuestionRequest", "Input of the answer_question RPC.").value(
+        ValueCases("AnswerQuestionRequest", "Input of the answer_question RPC.")
+        .value(
             "full",
             "An answer.",
             AnswerQuestionRequest(interrupt_id="call-7-input-1", answer=TRICKY_TEXT),
+        )
+        .value(
+            "resolver-name",
+            "An answer by a person who declared a name.",
+            AnswerQuestionRequest(
+                interrupt_id="call-7-input-1", answer="checking", resolver_name="Alice"
+            ),
+        )
+        .wire(
+            "explicit-null-resolver-name",
+            "An explicit null resolver_name reads as no name, which encoding omits.",
+            {"interrupt_id": "call-7-input-1", "answer": "checking", "resolver_name": None},
         )
     )
 

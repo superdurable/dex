@@ -107,9 +107,10 @@ type turnEndEvent struct {
 }
 
 type interruptResolvedPayload struct {
-	Approved bool   `json:"approved"`
-	Answered bool   `json:"answered"`
-	Kind     string `json:"kind"`
+	Approved     bool   `json:"approved"`
+	Answered     bool   `json:"answered"`
+	Kind         string `json:"kind"`
+	ResolverName string `json:"-"`
 }
 
 func newSessionModel(feed *RemoteSessionFeed, sessionID string, epoch int64, isResumed bool) *sessionModel {
@@ -691,6 +692,8 @@ func (model *sessionModel) applyInterrupts(snapshot dexagents.AgentSnapshot) {
 			resolved.Resolution = model.foreignResolution(interrupt, snapshot.ToolCalls)
 			if resolved.Resolution != sessionfeed.InterruptWithdrawn {
 				resolved.ResolvedBy = otherClientOrigin
+				// Only the interrupt's own event names who resolved it.
+				resolved.ResolverName = model.resolvedByEvent[interruptID].ResolverName
 			}
 		}
 		model.emit(resolved)
@@ -880,6 +883,8 @@ func (model *sessionModel) applyEventNow(event dexagents.AgentEvent) bool {
 		if interruptID, isString := payload["interrupt_id"].(string); isString {
 			var resolved interruptResolvedPayload
 			if err := json.Unmarshal([]byte(event.Payload), &resolved); err == nil {
+				// A malformed name must not discard the outcome.
+				resolved.ResolverName, _ = payload["resolver_name"].(string)
 				model.resolvedByEvent[interruptID] = resolved
 			}
 		}

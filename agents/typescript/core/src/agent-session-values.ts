@@ -581,6 +581,20 @@ export interface AgentToolCall {
    * @since 0.6.18
    */
   readonly toolStepThrew?: boolean;
+  /**
+   * The display name that the person who decided the record's outcome declared, from
+   * {@link ResolveInterruptInput.resolverName} or {@link AnswerQuestionRequest.resolverName}.
+   *
+   * It names who approved or rejected the call's approval, answered its `ask_user` question, or declined its
+   * question. Answering a tool's own question keeps the approver's name. It is absent when that person declared no
+   * name, after a passed deadline, after a cancellation, and for a call that no person resolved. The person chose
+   * it: it is not an authenticated identity, so do not base a permission on it.
+   *
+   * Wire field: `resolver_name`, omitted when absent; `null` reads as absent. A Worker before 0.6.20 ignores it,
+   * and drops it when it rewrites the record.
+   * @since 0.6.20
+   */
+  readonly resolverName?: string;
 }
 
 /**
@@ -771,6 +785,12 @@ export interface AgentInterruptResolution {
    * session reads always carry it; it is optional so that 0.1.0 code keeps compiling.
    */
   readonly answer?: string | null;
+  /**
+   * The display name that the person who resolved the interrupt declared, from the request's resolver name.
+   * Wire field: `resolver_name`, omitted when absent; `null` reads as absent.
+   * @since 0.6.20
+   */
+  readonly resolverName?: string;
 }
 
 /**
@@ -1060,6 +1080,7 @@ export interface ToolCallCancellation {
  * - `interrupt_resolved`: `{"interrupt_id","kind","approved","answered","rejection_message",
  *   "cancellation_reason"}`. `answered` is `true` only for an answered question. `cancellation_reason`
  *   is `"steered"` or `"turn_cancelled"` when steering or `cancel_turn` abandoned the call, otherwise `null`.
+ *   Since 0.6.20, `"resolver_name"` holds the request's resolver name; the payload omits it when there is none.
  * - `timer_started`: `{"tool_call_id","wait_until","reason"}`, when a `durable_wait` call starts its Timer.
  * - `plan_updated`: `{"revision","status","task_count"}`, when `write_todos` replaced the plan or an
  *   approval marked a draft `active`.
@@ -1125,6 +1146,22 @@ export interface ResolveInterruptInput {
   readonly approved: boolean;
   /** Text shown to the model when rejected, or `null`. Wire field: `rejection_message`. */
   readonly rejectionMessage: string | null;
+  /**
+   * A display name the person who resolves the interrupt declared, such as a person who approves from Dex Web.
+   *
+   * The session stores it in {@link AgentToolCall.resolverName}, and UIs show who approved or rejected the call. The
+   * person chooses it: it is not an authenticated identity, so do not base a permission on it. A valid name passes
+   * {@link isValidSenderName}; the RPC returns `false` for any other name and changes nothing. A Worker before 0.6.20
+   * ignores it. Wire field: `resolver_name`, omitted when absent; `null` reads as absent.
+   *
+   * @example
+   * ```ts
+   * await client.invokeRPC(flow.resolveInterrupt, sessionId, {
+   *   interruptId: interrupt.interruptId, approved: true, rejectionMessage: null, resolverName: "Alice" });
+   * ```
+   * @since 0.6.20
+   */
+  readonly resolverName?: string;
 }
 
 /**
@@ -1147,6 +1184,14 @@ export interface AnswerQuestionRequest {
    * it must equal one of the choices exactly. Wire field: `answer`.
    */
   readonly answer: string;
+  /**
+   * A display name the person who answers declared, as {@link ResolveInterruptInput.resolverName} describes it. The
+   * session stores it in {@link AgentToolCall.resolverName} for an `ask_user` question. The RPC returns `false` for a
+   * name that {@link isValidSenderName} refuses. A Worker before 0.6.20 ignores it. Wire field: `resolver_name`,
+   * omitted when absent; `null` reads as absent.
+   * @since 0.6.20
+   */
+  readonly resolverName?: string;
 }
 
 /**

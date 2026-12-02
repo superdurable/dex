@@ -1,5 +1,5 @@
 ---
-description: "Options and limits for tool calls that wait for approval: deadlines, RPC locks, and how to find sessions that need a person."
+description: "Options and limits for tool calls that wait for approval: deadlines, RPC locks, resolver names, and how to find sessions that need a person."
 title: Approval deadlines and waiting sessions
 sidebar_label: Approval deadlines
 ---
@@ -36,6 +36,45 @@ The caller of an RPC sends its locks. SDK Clients and Dex Web send the locks
 that the RPC declares. A raw **InvokeRPC** request, such as **dexcli api
 call**, must list them in **lock_attribute_keys**. Without them the RPC runs
 unlocked, and two answers to one approval can both succeed.
+
+## Resolver names {#resolver-names}
+
+Since 0.6.20, an approval or a question can carry the name of the person who
+resolved it. Set `resolver_name` on `ResolveInterruptRequest` for
+`resolve_interrupt`, or on `AnswerQuestionRequest` for `answer_question`. The
+Python `AgentSessionClient` methods and the TypeScript `AgentSessionTestClient`
+methods take it as an optional argument. Dex Web 1.45.21 and later sets it from
+**Your name**; see [Agent session view](/reference/web/dex-web#agent-session-view).
+
+The session stores the name on `AgentToolCall.resolver_name` and in the
+`interrupt_resolved` event's payload as `resolver_name`. The record names who
+approved or rejected the call, answered its `ask_user` question, or declined
+its question. Answering a question that a tool asked keeps the approver's name
+on the record; the event of that answer names who answered. A passed deadline
+leaves no name, including the deadline of a question that a started task asked.
+A cancellation leaves no name too, including a task that `cancel_turn`
+abandons. dexcli 1.48.3 and later shows **Approved by Alice in another
+client.** for an approval made in another client. It reads the name from the
+`interrupt_resolved` event and shows no name when it has not received that
+event.
+
+A valid name follows the [sender name rule](/reference/agents/dex-web#sender-names):
+1 to 64 Unicode code points, with no control, format, or line break character,
+no lone surrogate, and no space at either end. Check it with
+`is_valid_sender_name` (Python), `isValidSenderName` (TypeScript), or
+`IsValidSenderName` (Go). Both RPCs return false for any other name and change
+nothing.
+
+The name is self-declared, not authenticated. Anyone who can call the RPC can
+send any name. Do not base an approval or a permission on it.
+
+A `null` name is the same as no name. The cores omit an absent name from the
+values they store and from the events they write, so values without one keep
+their bytes, and values stored by older Workers still decode. A Worker before
+0.6.20 ignores the field: the call resolves, and the record has no name. Dex
+Web sends the name only when the session graph declares the field, and treats
+an empty or invalid name as not given. The Go core serves `resolve_interrupt`
+only, so it stores names of approvals and rejections.
 
 ## Find sessions that need a person {#find-sessions}
 

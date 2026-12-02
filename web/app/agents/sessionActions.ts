@@ -20,6 +20,7 @@ import { isBlobReferenceValue } from '@/lib/blobs';
 import { PAYLOAD_ENVELOPE_ENCODING, reservedObjectOfStoredValue } from '@/lib/payloadEncryption';
 import { naturalJSONValue } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
+import { isValidSenderName, readStoredSenderName, senderNameToSend } from './senderName';
 import { SESSION_RPC } from './sessionSchema';
 import { webURL } from '@/lib/basePath';
 
@@ -255,14 +256,42 @@ export function classifyActionFailure(error: unknown): SessionActionOutcome {
   return { kind: 'failed', message };
 }
 
-/** Input for resolve_interrupt; an empty reason sends none. */
-export function resolveInterruptInput(interruptId: string, approved: boolean, reason = ''): Record<string, unknown> {
+const RESOLVER_NAME_INPUT = 'resolver_name';
+
+/** Input for resolve_interrupt; an empty reason sends none, and a null resolver name sends none. */
+export function resolveInterruptInput(
+  interruptId: string,
+  approved: boolean,
+  reason = '',
+  resolverName: string | null = null,
+): Record<string, unknown> {
   const trimmed = reason.trim();
   return {
     interrupt_id: interruptId,
     approved,
     ...(approved || trimmed === '' ? {} : { rejection_message: trimmed }),
+    ...(resolverName === null ? {} : { [RESOLVER_NAME_INPUT]: resolverName }),
   };
+}
+
+/** Input for answer_question; a null resolver name sends none. */
+export function answerQuestionInput(interruptId: string, answer: string, resolverName: string | null = null): Record<string, unknown> {
+  return { interrupt_id: interruptId, answer, ...(resolverName === null ? {} : { [RESOLVER_NAME_INPUT]: resolverName }) };
+}
+
+/**
+ * The name from **Your name** to send as the resolver of an approval or answer, or null.
+ *
+ * A blank or invalid name sends none, since the RPC returns false for an invalid one. So does an
+ * Action that does not declare resolver_name: Dex Web refuses an undeclared input, and a Worker
+ * that does not declare it ignores the name anyway.
+ */
+export function storedResolverNameToSend(action: FlowV2Action | undefined): string | null {
+  const isDeclared = action?.input.kind === 'object'
+    && (action.input.fields ?? []).some((field) => field.fieldName === RESOLVER_NAME_INPUT && field.source === 'user');
+  if (!isDeclared) return null;
+  const name = senderNameToSend(readStoredSenderName());
+  return name !== null && isValidSenderName(name) ? name : null;
 }
 
 export interface SessionControlContext {

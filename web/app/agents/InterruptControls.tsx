@@ -12,8 +12,10 @@ import { ApprovalCard, QuestionCard, type SettledOutcome } from './ApprovalCard'
 import { SESSION_COPY } from './copy';
 import {
   actionBlockedReason,
+  answerQuestionInput,
   invokeSessionAction,
   resolveInterruptInput,
+  storedResolverNameToSend,
   type SessionActionOutcome,
   type SessionControlContext,
 } from './sessionActions';
@@ -85,8 +87,14 @@ export function InterruptControls({
         declineBlockedReason={resolveBlocked}
         interrupt={interrupt}
         now={now}
-        onAnswer={(answer) => invoke(schema.answerQuestion, { interrupt_id: interrupt.interruptId, answer })}
-        onDecline={() => invoke(schema.resolveInterrupt, resolveInterruptInput(interrupt.interruptId, false))}
+        onAnswer={(answer) => invoke(
+          schema.answerQuestion,
+          answerQuestionInput(interrupt.interruptId, answer, storedResolverNameToSend(schema.answerQuestion)),
+        )}
+        onDecline={() => invoke(
+          schema.resolveInterrupt,
+          resolveInterruptInput(interrupt.interruptId, false, '', storedResolverNameToSend(schema.resolveInterrupt)),
+        )}
         onSettled={onSettled}
       />
     );
@@ -98,7 +106,7 @@ export function InterruptControls({
       now={now}
       onResolve={(approved, reason) => invoke(
         schema.resolveInterrupt,
-        resolveInterruptInput(interrupt.interruptId, approved, reason),
+        resolveInterruptInput(interrupt.interruptId, approved, reason, storedResolverNameToSend(schema.resolveInterrupt)),
       )}
       onSettled={onSettled}
     />

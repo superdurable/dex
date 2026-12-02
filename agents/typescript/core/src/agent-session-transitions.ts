@@ -110,6 +110,16 @@ export interface InterruptResolvedEvent {
   readonly isAnswered: boolean;
   readonly rejectionMessage: string | null;
   readonly cancellationReason?: ToolCallCancellationReason;
+  readonly resolverName?: string | undefined;
+}
+
+/** Returns the record with the resolver name of the resolution that decided it, or without one. */
+export function withResolverName(
+  toolCall: AgentToolCallRecord,
+  resolverName: string | undefined,
+): AgentToolCallRecord {
+  const { resolverName: _previousResolverName, ...withoutResolverName } = toolCall;
+  return resolverName === undefined ? withoutResolverName : { ...withoutResolverName, resolverName };
 }
 
 // Keeps liveness well inside the shortest heartbeat timeout, one minute.
@@ -469,6 +479,8 @@ export class AgentSessionTransitions {
         answered: resolution.isAnswered,
         rejection_message: resolution.rejectionMessage,
         cancellation_reason: resolution.cancellationReason ?? null,
+        // Omitted when absent, so payloads without a name keep their bytes.
+        ...(resolution.resolverName === undefined ? {} : { resolver_name: resolution.resolverName }),
       }),
     );
   }
@@ -1175,7 +1187,7 @@ export function cancelledToolCall(
   reason: ToolCallCancellationReason,
 ): AgentToolCallRecord {
   return {
-    ...toolCall,
+    ...withResolverName(toolCall, undefined),
     status: "rejected",
     rejectionMessage: toolCallCancellationResults[reason],
     cancellationReason: reason,

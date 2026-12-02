@@ -540,9 +540,10 @@ export interface AgentSessionFlow<
    * `approved` `true` on a `question` interrupt is refused; answer it with {@link answerQuestion}.
    *
    * @param context - RPC Context supplied by Dex.
-   * @param input - Interrupt ID and decision.
+   * @param input - Interrupt ID, decision, and optional resolver name.
    * @returns `true` when the interrupt was pending and is now resolved; `false` when it is unknown,
-   * already resolved, past its deadline, or a question with `approved` `true`.
+   * already resolved, past its deadline, or a question with `approved` `true`, or when `isValidSenderName`
+   * refuses `resolverName`.
    */
   resolveInterrupt(context: Context, input: ResolveInterruptInput): RPCResult<boolean>;
   /**
@@ -563,10 +564,10 @@ export interface AgentSessionFlow<
    * }
    * ```
    * @param context - RPC Context supplied by Dex.
-   * @param input - Interrupt ID and answer.
+   * @param input - Interrupt ID, answer, and optional resolver name.
    * @returns `true` when the question was pending and is now answered; `false` when the interrupt is
-   * not pending, is not a question, or is past its deadline, and when the answer is blank or is not one
-   * of the choices while free text is not allowed.
+   * not pending, is not a question, or is past its deadline, when the answer is blank or is not one
+   * of the choices while free text is not allowed, and when `isValidSenderName` refuses `resolverName`.
    */
   answerQuestion(context: Context, input: AnswerQuestionRequest): RPCResult<boolean>;
   /**
@@ -1008,6 +1009,9 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
       lockAttributes: [persistence.pendingInterrupts.lock()],
     })
     public resolveInterrupt(context: Context, input: ResolveInterruptInput): RPCResult<boolean> {
+      if (input.resolverName !== undefined && !isValidSenderName(input.resolverName)) {
+        return { output: false };
+      }
       const pendingInterrupts = transitions.readPendingInterrupts(context);
       const interrupt = pendingInterrupts.find((pending) => pending.interruptId === input.interruptId);
       // After the deadline, AwaitToolApproval rejects the call; a late answer must not win.
@@ -1026,6 +1030,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
         approved: input.approved,
         rejectionMessage: input.approved ? null : input.rejectionMessage,
         answer: null,
+        ...(input.resolverName === undefined ? {} : { resolverName: input.resolverName }),
       });
       return { output: true };
     }
@@ -1037,6 +1042,9 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
       lockAttributes: [persistence.pendingInterrupts.lock()],
     })
     public answerQuestion(context: Context, input: AnswerQuestionRequest): RPCResult<boolean> {
+      if (input.resolverName !== undefined && !isValidSenderName(input.resolverName)) {
+        return { output: false };
+      }
       const pendingInterrupts = transitions.readPendingInterrupts(context);
       const interrupt = pendingInterrupts.find((pending) => pending.interruptId === input.interruptId);
       if (
@@ -1056,6 +1064,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
         approved: true,
         rejectionMessage: null,
         answer: input.answer,
+        ...(input.resolverName === undefined ? {} : { resolverName: input.resolverName }),
       });
       return { output: true };
     }

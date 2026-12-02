@@ -92,7 +92,7 @@ func replaceUpdateControlCharacters(update sessionfeed.SessionUpdate) sessionfee
 		typed.Choices = choices
 		return typed
 	case sessionfeed.InterruptResolved:
-		typed.ResolvedBy = oneLine(typed.ResolvedBy)
+		typed.ResolvedBy, typed.ResolverName = oneLine(typed.ResolvedBy), oneLine(typed.ResolverName)
 		return typed
 	default:
 		return update

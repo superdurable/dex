@@ -84,9 +84,7 @@ export const SESSION_COPY = {
   steerLabel: 'Message to the agent',
   senderNameLabel: 'Your name',
   senderNamePlaceholder: 'Optional',
-  senderNameTitle: 'Shown with your messages to the agent and to everyone in the session. It is not verified.',
-  senderNameUnverified: 'Name the sender entered; not verified',
-  senderNameUnverifiedShort: 'unverified',
+  senderNameTitle: 'Shown with your messages to the agent and to everyone in the session, and with your approvals and answers.',
   dexNote: 'Dex note',
   dexNoteTitle: 'The session wrote this message for the model. No user typed it.',
   dexNoteSummary(origin: string): string {
@@ -246,11 +244,17 @@ export const SESSION_COPY = {
     if (reason === 'turn_cancelled') return 'It did not run: the turn was stopped.';
     return 'It did not run.';
   },
-  rejectedDetail(message: string | null | undefined): string {
-    return message ? `Rejected. The agent was told: “${message}”` : 'Rejected. It did not run.';
+  rejectedDetail(message: string | null | undefined, resolverName?: string | null): string {
+    const rejected = resolverName ? `Rejected by ${resolverName}.` : 'Rejected.';
+    return message ? `${rejected} The agent was told: “${message}”` : `${rejected} It did not run.`;
   },
   waitingDetail: 'It waits for a Timer or a remote task.',
-  approvedNote: 'Approved.',
+  approvedNote(resolverName?: string | null): string {
+    return resolverName ? `Approved by ${resolverName}.` : 'Approved.';
+  },
+  answeredNote(resolverName: string): string {
+    return `Answered by ${resolverName}.`;
+  },
   noResultDetail: 'The message text keeps no result for this call.',
 
   // Approval and question cards.

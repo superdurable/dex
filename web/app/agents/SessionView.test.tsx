@@ -144,8 +144,8 @@ describe('SessionView', () => {
     render(<SessionView flowId="session-1" flowType="CodingAgent" reloadKey={0} schema={schema} workQueuePermissions={[]} />);
 
     const named = screen.getByText('Alice', { exact: false, selector: '.ses-who' });
-    expect(named.getAttribute('title')).toBe(SESSION_COPY.senderNameUnverified);
-    expect(named.textContent).toBe(`Alice · ${SESSION_COPY.senderNameUnverifiedShort}`);
+    expect(named.getAttribute('title')).toBeNull();
+    expect(named.textContent).toBe('Alice');
     expect(screen.getAllByText(SESSION_COPY.user)).toHaveLength(1);
   });
 

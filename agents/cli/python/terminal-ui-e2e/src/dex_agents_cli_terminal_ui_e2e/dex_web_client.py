@@ -64,10 +64,20 @@ class DexWebSessionClient:
         return self._post_session_route("/api/v2/agent-sessions/messages", fields, permissions)
 
     def resolve_interrupt(
-        self, interrupt_id: str, is_approved: bool, permissions: Sequence[str]
+        self,
+        interrupt_id: str,
+        is_approved: bool,
+        permissions: Sequence[str],
+        resolver_name: str | None = None,
     ) -> DexWebResponse:
-        """Approve or reject one waiting call, as the approval card does."""
+        """Approve or reject one waiting call, as the approval card does.
+
+        ``resolver_name`` is the composer's "Your name"; ``None`` sends no name.
+        """
         flow_type = self.flow_type()
+        action_input: dict[str, Any] = {"interrupt_id": interrupt_id, "approved": is_approved}
+        if resolver_name is not None:
+            action_input["resolver_name"] = resolver_name
         return self._post(
             "/api/v2/actions",
             {
@@ -75,7 +85,7 @@ class DexWebSessionClient:
                 "flowId": self.flow_id,
                 "rpcName": "resolve_interrupt",
                 "workQueuePermissions": list(permissions),
-                "input": {"interrupt_id": interrupt_id, "approved": is_approved},
+                "input": action_input,
                 "attributeSnapshot": {},
             },
             self.definition_revision(flow_type),

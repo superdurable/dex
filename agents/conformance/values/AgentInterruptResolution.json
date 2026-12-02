@@ -22,6 +22,18 @@
       "canonical": "{\"answer\":\"checking\",\"approved\":true,\"rejection_message\":null}"
     },
     {
+      "name": "resolver-name",
+      "description": "A rejection by a person who declared a name.",
+      "wire": "{\"answer\":null,\"approved\":false,\"rejection_message\":\"not today\",\"resolver_name\":\"\\u00c5sa \\ud83d\\ude00\"}",
+      "canonical": "{\"answer\":null,\"approved\":false,\"rejection_message\":\"not today\",\"resolver_name\":\"\\u00c5sa \\ud83d\\ude00\"}"
+    },
+    {
+      "name": "explicit-null-resolver-name",
+      "description": "An explicit null resolver_name reads as no name, which encoding omits.",
+      "wire": "{\"approved\":true,\"rejection_message\":null,\"answer\":null,\"resolver_name\":null}",
+      "canonical": "{\"answer\":null,\"approved\":true,\"rejection_message\":null}"
+    },
+    {
       "name": "released-0.1.0",
       "description": "As dex-agents 0.1.0 wrote it.",
       "wire": "{\"approved\":false,\"rejection_message\":\"not today\"}",

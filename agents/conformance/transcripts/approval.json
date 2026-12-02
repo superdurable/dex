@@ -78,6 +78,15 @@
       "interrupt_id": "RunModel-3-0",
       "approved": false,
       "rejection_message": "Not now, it is a holiday.",
+      "resolver_name": " Alice",
+      "returns": false
+    },
+    {
+      "action": "resolve_interrupt",
+      "interrupt_id": "RunModel-3-0",
+      "approved": false,
+      "rejection_message": "Not now, it is a holiday.",
+      "resolver_name": "Alice",
       "returns": true
     },
     {
@@ -284,7 +293,7 @@
         "turn_id": "turn-2",
         "attempt": 1,
         "step_execution_id": "AwaitToolApproval-2",
-        "payload": "{\"answered\":false,\"approved\":false,\"cancellation_reason\":null,\"interrupt_id\":\"RunModel-3-0\",\"kind\":\"tool_approval\",\"rejection_message\":\"Not now, it is a holiday.\"}"
+        "payload": "{\"answered\":false,\"approved\":false,\"cancellation_reason\":null,\"interrupt_id\":\"RunModel-3-0\",\"kind\":\"tool_approval\",\"rejection_message\":\"Not now, it is a holiday.\",\"resolver_name\":\"Alice\"}"
       },
       {
         "type": "tool_call_finished",

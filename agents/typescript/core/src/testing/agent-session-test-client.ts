@@ -175,16 +175,24 @@ export class AgentSessionTestClient {
    * @param interruptId - Interrupt to resolve.
    * @param approved - Whether the tool call may run.
    * @param rejectionMessage - Text shown to the model on rejection. Defaults to `null`.
-   * @returns The RPC result: `false` when the interrupt was not pending.
+   * @param resolverName - Display name the person who resolves declared; see
+   * `ResolveInterruptInput.resolverName`. Defaults to none. Since 0.6.20.
+   * @returns The RPC result: `false` when the interrupt was not pending or the resolver name was refused.
    */
   public resolveInterrupt(
     sessionId: string,
     interruptId: string,
     approved: boolean,
     rejectionMessage: string | null = null,
+    resolverName?: string,
   ): Promise<boolean> {
     return retryLockConflicts(() =>
-      this.client.invokeRPC(this.flow.resolveInterrupt, sessionId, { interruptId, approved, rejectionMessage }),
+      this.client.invokeRPC(this.flow.resolveInterrupt, sessionId, {
+        interruptId,
+        approved,
+        rejectionMessage,
+        ...(resolverName === undefined ? {} : { resolverName }),
+      }),
     );
   }
 
@@ -193,11 +201,17 @@ export class AgentSessionTestClient {
    * @param sessionId - Session Flow ID.
    * @param interruptId - Pending `question` interrupt to answer.
    * @param answer - The answer text.
-   * @returns The RPC result: `false` when the question was not pending or the answer was refused.
+   * @param resolverName - Display name the person who answers declared; see
+   * `AnswerQuestionRequest.resolverName`. Defaults to none. Since 0.6.20.
+   * @returns The RPC result: `false` when the question was not pending or the answer or resolver name was refused.
    */
-  public answerQuestion(sessionId: string, interruptId: string, answer: string): Promise<boolean> {
+  public answerQuestion(sessionId: string, interruptId: string, answer: string, resolverName?: string): Promise<boolean> {
     return retryLockConflicts(() =>
-      this.client.invokeRPC(this.flow.answerQuestion, sessionId, { interruptId, answer }),
+      this.client.invokeRPC(this.flow.answerQuestion, sessionId, {
+        interruptId,
+        answer,
+        ...(resolverName === undefined ? {} : { resolverName }),
+      }),
     );
   }
 

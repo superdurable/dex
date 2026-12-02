@@ -32,6 +32,7 @@ import {
   cancelledToolCall,
   isAbandonedToolTask,
   isCancellableByTurnControl,
+  withResolverName,
   type AgentSessionTransitions,
 } from "./agent-session-transitions.js";
 import { isFinalToolCallStatus, toolTaskAbandonedError, type AgentToolCallRecord } from "./agent-session-values.js";
@@ -114,7 +115,7 @@ export class FinishTurnCancellationStep implements Step<string> {
       if (isAbandonedToolTask(toolCall)) {
         if ((toolCall.cancellationReason ?? null) === null) {
           const abandoned: AgentToolCallRecord = {
-            ...toolCall,
+            ...withResolverName(toolCall, undefined),
             status: "waiting_for_task",
             cancellationReason: "turn_cancelled",
             taskAnswerPending: false,

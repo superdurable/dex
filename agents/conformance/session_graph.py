@@ -75,13 +75,14 @@ SESSION_ACTIONS = (
             "interrupt_id": "Interrupt ID",
             "approved": "Approve the tool call",
             "rejection_message": "Message the model sees after a rejection",
+            "resolver_name": "Resolver name",
         },
     ),
     SessionAction(
         "answer_question",
         "Answer question",
         AnswerQuestionRequest,
-        {"interrupt_id": "Interrupt ID", "answer": "Answer"},
+        {"interrupt_id": "Interrupt ID", "answer": "Answer", "resolver_name": "Resolver name"},
     ),
     SessionAction(
         "steer_user_message",

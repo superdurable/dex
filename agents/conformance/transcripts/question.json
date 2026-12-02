@@ -52,6 +52,7 @@
       "action": "answer_question",
       "interrupt_id": "RunModel-1-0",
       "answer": "checking",
+      "resolver_name": "Bob",
       "returns": true
     },
     {
@@ -153,7 +154,7 @@
         "turn_id": "turn-1",
         "attempt": 1,
         "step_execution_id": "AwaitQuestionAnswer-1",
-        "payload": "{\"answered\":true,\"approved\":true,\"cancellation_reason\":null,\"interrupt_id\":\"RunModel-1-0\",\"kind\":\"question\",\"rejection_message\":null}"
+        "payload": "{\"answered\":true,\"approved\":true,\"cancellation_reason\":null,\"interrupt_id\":\"RunModel-1-0\",\"kind\":\"question\",\"rejection_message\":null,\"resolver_name\":\"Bob\"}"
       },
       {
         "type": "tool_call_finished",

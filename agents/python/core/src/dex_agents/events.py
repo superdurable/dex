@@ -61,6 +61,8 @@ class AgentEventType(StrEnum):
             ``true`` only for an answered question. ``cancellation_reason`` is
             ``"steered"`` or ``"turn_cancelled"`` when steering or
             ``cancel_turn`` abandoned the call, and ``null`` otherwise.
+            Since 0.6.20, ``"resolver_name"`` holds the request's
+            ``resolver_name``; the payload omits it when there is none.
         USAGE_RECORDED: The session added one model call's usage. Payload
             ``{"recorded", "session"}``, each an ``AgentUsage`` object.
         TIMER_STARTED: A ``durable_wait`` call started its Timer. Payload

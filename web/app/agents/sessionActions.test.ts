@@ -7,16 +7,19 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DexAPIError } from '@/lib/http';
 import type { CodecEndpoint } from '@/lib/payloadCodec';
+import { writeStoredSenderName } from './senderName';
 import {
   actionBlockedReason,
+  answerQuestionInput,
   classifyActionFailure,
   invokeSessionAction,
   LOCK_CONFLICT_RETRY_DELAYS_MS,
   readSessionRPCAnswer,
   resolveInterruptInput,
+  storedResolverNameToSend,
   type SessionControlContext,
 } from './sessionActions';
 import { sendSessionMessage, updateSessionSettings } from './sessionRequests';
@@ -258,6 +261,86 @@ describe('resolveInterruptInput', () => {
     expect(resolveInterruptInput('c1', false, '  too large  ')).toEqual({ interrupt_id: 'c1', approved: false, rejection_message: 'too large' });
     expect(resolveInterruptInput('c1', false, ' ')).toEqual({ interrupt_id: 'c1', approved: false });
     expect(resolveInterruptInput('c1', true, 'ignored')).toEqual({ interrupt_id: 'c1', approved: true });
+  });
+
+  it('sends a resolver name only when there is one', () => {
+    expect(resolveInterruptInput('c1', true, '', 'Alice')).toEqual({ interrupt_id: 'c1', approved: true, resolver_name: 'Alice' });
+    expect(answerQuestionInput('q1', 'red', 'Alice')).toEqual({ interrupt_id: 'q1', answer: 'red', resolver_name: 'Alice' });
+    expect(answerQuestionInput('q1', 'red')).toEqual({ interrupt_id: 'q1', answer: 'red' });
+  });
+});
+
+describe('storedResolverNameToSend', () => {
+  const namedResolveAction: FlowV2Action = {
+    ...declaredResolveAction,
+    input: {
+      kind: 'object',
+      fields: [
+        ...(declaredResolveAction.input.fields ?? []),
+        { fieldName: 'resolver_name', valueType: 'string', source: 'user', required: false, description: '' },
+      ],
+    },
+  };
+  beforeEach(() => {
+    // This file runs in Node; a Map stands in for the browser's storage.
+    const stored = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => { stored.set(key, value); },
+        removeItem: (key: string) => { stored.delete(key); },
+      },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the trimmed Your name when the Action declares resolver_name', () => {
+    writeStoredSenderName('  Alice ');
+    expect(storedResolverNameToSend(namedResolveAction)).toBe('Alice');
+  });
+
+  it('sends none for a blank or invalid name, or an Action of an older Worker', () => {
+    expect(storedResolverNameToSend(namedResolveAction)).toBeNull();
+    writeStoredSenderName('A‮B');
+    expect(storedResolverNameToSend(namedResolveAction)).toBeNull();
+    writeStoredSenderName('Alice');
+    expect(storedResolverNameToSend(declaredResolveAction)).toBeNull();
+    expect(storedResolverNameToSend(undefined)).toBeNull();
+  });
+
+  it('encrypts the resolver name with the rest of the input', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: true });
+    await invokeSessionAction({
+      flowType: 'SupportAgent', flowId: 'ses-1', action: namedResolveAction,
+      input: resolveInterruptInput('c1', true, '', 'Alice'), workQueuePermissions: ['support-agent.operate'],
+      definitionRevision: 'rev', codec,
+    }, fetcher);
+    const [value] = postedBody(fetcher, '/encode').values as { objValue: { payload: string } }[];
+    expect(JSON.parse(atob(value.objValue.payload))).toEqual({
+      interrupt_id: 'c1', approved: true, rejection_message: null, resolver_name: 'Alice',
+    });
+    expect(postedBody(fetcher, '/api/v2/actions')).not.toHaveProperty('input');
+  });
+
+  it('encrypts a null resolver_name when there is no name', async () => {
+    const fetcher = codecAndRouteFetcher({ invoked: true, output: true });
+    await invokeSessionAction({
+      flowType: 'SupportAgent', flowId: 'ses-1', action: namedResolveAction,
+      input: resolveInterruptInput('c1', true, '', storedResolverNameToSend(namedResolveAction)),
+      workQueuePermissions: ['support-agent.operate'], definitionRevision: 'rev', codec,
+    }, fetcher);
+    const [value] = postedBody(fetcher, '/encode').values as { objValue: { payload: string } }[];
+    expect(JSON.parse(atob(value.objValue.payload))).toEqual({ interrupt_id: 'c1', approved: true, rejection_message: null, resolver_name: null });
+  });
+
+  it('sends no resolver_name key in plaintext when there is no name', async () => {
+    const fetcher = respond({ invoked: true, output: true });
+    await invokeSessionAction({
+      flowType: 'SupportAgent', flowId: 'ses-1', action: namedResolveAction,
+      input: resolveInterruptInput('c1', true, '', storedResolverNameToSend(namedResolveAction)),
+      workQueuePermissions: ['support-agent.operate'], definitionRevision: 'rev', codec: null,
+    }, fetcher);
+    expect((postedBody(fetcher, '/api/v2/actions').input as Record<string, unknown>)).toEqual({ interrupt_id: 'c1', approved: true });
   });
 });
 

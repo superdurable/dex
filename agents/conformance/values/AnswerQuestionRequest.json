@@ -8,6 +8,18 @@
       "description": "An answer.",
       "wire": "{\"answer\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"interrupt_id\":\"call-7-input-1\"}",
       "canonical": "{\"answer\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"interrupt_id\":\"call-7-input-1\"}"
+    },
+    {
+      "name": "resolver-name",
+      "description": "An answer by a person who declared a name.",
+      "wire": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\",\"resolver_name\":\"Alice\"}",
+      "canonical": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\",\"resolver_name\":\"Alice\"}"
+    },
+    {
+      "name": "explicit-null-resolver-name",
+      "description": "An explicit null resolver_name reads as no name, which encoding omits.",
+      "wire": "{\"interrupt_id\":\"call-7-input-1\",\"answer\":\"checking\",\"resolver_name\":null}",
+      "canonical": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\"}"
     }
   ]
 }

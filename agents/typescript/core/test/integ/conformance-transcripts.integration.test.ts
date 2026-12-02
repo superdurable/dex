@@ -99,9 +99,15 @@ describe("the conformance suite's scripted-turn transcripts", () => {
           action["interrupt_id"] as string,
           action["approved"] as boolean,
           action["rejection_message"] as string | null,
+          action["resolver_name"] as string | undefined,
         );
       case "answer_question":
-        return sessions.answerQuestion(sessionId, action["interrupt_id"] as string, action["answer"] as string);
+        return sessions.answerQuestion(
+          sessionId,
+          action["interrupt_id"] as string,
+          action["answer"] as string,
+          action["resolver_name"] as string | undefined,
+        );
       case "steer_user_message":
         return sessions.steerUserMessage(sessionId, action["text"] as string);
       case "execute_plan":

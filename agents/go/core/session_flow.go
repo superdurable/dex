@@ -512,9 +512,12 @@ func (flow *AgentSessionFlow) SendUserMessage(ctx dex.Context, input AgentUserMe
 // RejectionMessage.
 //
 // It returns true when the interrupt was pending and is now resolved, and
-// false when it is unknown, already resolved, or past its deadline, or when it
-// approves a question.
+// false when it is unknown, already resolved, or past its deadline, when it
+// approves a question, or when IsValidSenderName refuses ResolverName.
 func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInterruptRequest) (*dex.RPCResult[bool], error) {
+	if input.ResolverName != nil && !IsValidSenderName(*input.ResolverName) {
+		return &dex.RPCResult[bool]{Output: false}, nil
+	}
 	pending, err := readPendingInterrupts(ctx)
 	if err != nil {
 		return nil, err
@@ -535,7 +538,7 @@ func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInt
 	if err := PendingInterruptsAttribute.Set(ctx, remaining); err != nil {
 		return nil, err
 	}
-	resolution := AgentInterruptResolution{Approved: input.Approved}
+	resolution := AgentInterruptResolution{Approved: input.Approved, ResolverName: input.ResolverName}
 	if !input.Approved {
 		resolution.RejectionMessage = input.RejectionMessage
 	}
@@ -1895,16 +1898,22 @@ func (flow *AgentSessionFlow) resolveToolApproval(
 	resolution AgentInterruptResolution,
 	events *AgentEventWriter,
 ) (approvalOutcome, AgentToolCall, error) {
-	if err := events.WriteEvent(AgentEventTypeInterruptResolved, map[string]any{
+	payload := map[string]any{
 		"interrupt_id":        toolCall.ToolCallID,
 		"approved":            resolution.Approved,
 		"rejection_message":   resolution.RejectionMessage,
 		"kind":                string(InterruptKindToolApproval),
 		"answered":            false,
 		"cancellation_reason": nil,
-	}); err != nil {
+	}
+	// Omitted when absent, so payloads without a name keep their bytes.
+	if resolution.ResolverName != nil {
+		payload["resolver_name"] = *resolution.ResolverName
+	}
+	if err := events.WriteEvent(AgentEventTypeInterruptResolved, payload); err != nil {
 		return approvalFinished, toolCall, err
 	}
+	toolCall.ResolverName = resolution.ResolverName
 	if resolution.Approved {
 		toolCall.Status = ToolCallStatusApproved
 		// Without tracing, an approval starts no activation, so the call joins no span.

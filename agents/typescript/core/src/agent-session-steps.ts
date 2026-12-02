@@ -91,6 +91,7 @@ import {
   toRunnerToolCall,
   toolStepTypeForEffect,
   ToolStepHeartbeats,
+  withResolverName,
   writePlanUpdated,
   type AgentSessionTransitions,
 } from "./agent-session-transitions.js";
@@ -1031,9 +1032,16 @@ export class AwaitToolApprovalStep implements Step<string> {
         context,
         pendingInterrupts.filter((interrupt) => interrupt.interruptId !== toolCallId),
       );
-      return this.applyResolution(context, toolCall, false, approvalDeadlinePassed, true);
+      return this.applyResolution(context, toolCall, false, approvalDeadlinePassed, true, undefined);
     }
-    return this.applyResolution(context, toolCall, resolution.approved, resolution.rejectionMessage, false);
+    return this.applyResolution(
+      context,
+      toolCall,
+      resolution.approved,
+      resolution.rejectionMessage,
+      false,
+      resolution.resolverName,
+    );
   }
 
   private applyResolution(
@@ -1042,6 +1050,7 @@ export class AwaitToolApprovalStep implements Step<string> {
     isApproved: boolean,
     rejectionMessage: string | null,
     isDeadlinePassed: boolean,
+    resolverName: string | undefined,
   ): StepDecision {
     return this.transitions.tracer.traceInterruptActivation(
       context,
@@ -1052,10 +1061,10 @@ export class AwaitToolApprovalStep implements Step<string> {
       isDeadlinePassed,
       (activation) => {
         if (!isApproved) {
-          return this.rejectToolCall(context, toolCall, rejectionMessage);
+          return this.rejectToolCall(context, toolCall, rejectionMessage, resolverName);
         }
         // The approval starts a new activation, so the tool's spans join its root, not the RunModel one.
-        const { traceContext: _deferredTraceContext, ...deferredToolCall } = toolCall;
+        const { traceContext: _deferredTraceContext, ...deferredToolCall } = withResolverName(toolCall, resolverName);
         this.transitions.writeToolCall(context, {
           ...deferredToolCall,
           status: "approved",
@@ -1068,6 +1077,7 @@ export class AwaitToolApprovalStep implements Step<string> {
           isApproved: true,
           isAnswered: false,
           rejectionMessage: null,
+          resolverName,
         });
         return goToMany(toolCallMovement(this.transitions, { ...toolCall, status: "approved" }));
       },
@@ -1078,6 +1088,7 @@ export class AwaitToolApprovalStep implements Step<string> {
     context: Context,
     toolCall: AgentToolCallRecord,
     rejectionMessage: string | null,
+    resolverName: string | undefined,
   ): StepDecision {
     this.transitions.writeInterruptResolved(context, toolCall.turnId, {
       interruptId: toolCall.toolCallId,
@@ -1085,9 +1096,10 @@ export class AwaitToolApprovalStep implements Step<string> {
       isApproved: false,
       isAnswered: false,
       rejectionMessage,
+      resolverName,
     });
     this.transitions.finishToolCall(context, {
-      ...toolCall,
+      ...withResolverName(toolCall, resolverName),
       status: "rejected",
       rejectionMessage,
       cancellationReason: null,

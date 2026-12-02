@@ -228,6 +228,59 @@ func TestSenderNamedMessageShowsItsName(t *testing.T) {
 	require.Equal(t, "Alice", update.(sessionfeed.UserMessageRecorded).SenderName)
 }
 
+// An approval another client resolved names its resolver only from the
+// interrupt_resolved event that arrived before the snapshot.
+func TestForeignApprovalNamesTheResolverFromItsEvent(t *testing.T) {
+	alice := "Alice"
+	approval := dexagents.AgentInterrupt{InterruptID: "call-1", Kind: dexagents.InterruptKindToolApproval, ToolCallID: "call-1", ToolName: "publish"}
+	snapshot := func(status dexagents.ToolCallStatus, resolverName *string, interrupts ...dexagents.AgentInterrupt) dexagents.AgentSnapshot {
+		waiting := snapshotOf(runningState("turn-1", 0), message(1, "turn-1", dexagents.MessageRoleUser, "a"))
+		waiting.PendingInterrupts = interrupts
+		waiting.ToolCalls = []dexagents.AgentToolCall{{
+			ToolCallID: "call-1", TurnID: "turn-1", ToolName: "publish", Status: status, RequiresApproval: true, ResolverName: resolverName,
+		}}
+		return waiting
+	}
+	approvedEvent := endEvent("turn-1", "interrupt_resolved",
+		`{"interrupt_id":"call-1","kind":"tool_approval","approved":true,"answered":false,"cancellation_reason":null,"resolver_name":"Alice"}`)
+	start := func(t *testing.T) *modelHarness {
+		harness := newModelHarness(t)
+		startTurnOne(harness)
+		harness.applySnapshot(snapshot(dexagents.ToolCallStatusAwaitingApproval, nil, approval))
+		harness.drain()
+		return harness
+	}
+
+	t.Run("event first", func(t *testing.T) {
+		harness := start(t)
+		harness.model.applyEvent(approvedEvent)
+		harness.applySnapshot(snapshot(dexagents.ToolCallStatusApproved, &alice))
+		require.Equal(t, []sessionfeed.InterruptResolved{
+			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
+		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	})
+	t.Run("snapshot first", func(t *testing.T) {
+		harness := start(t)
+		// The record's name is never read; the late event adds no second resolution.
+		harness.applySnapshot(snapshot(dexagents.ToolCallStatusApproved, &alice))
+		harness.model.applyEvent(approvedEvent)
+		require.Equal(t, []sessionfeed.InterruptResolved{
+			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin},
+		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	})
+	t.Run("malformed name keeps the event outcome", func(t *testing.T) {
+		harness := start(t)
+		harness.model.applyEvent(endEvent("turn-1", "interrupt_resolved",
+			`{"interrupt_id":"call-1","kind":"tool_approval","approved":true,"answered":false,"resolver_name":42}`))
+		withoutRecord := snapshot(dexagents.ToolCallStatusApproved, nil)
+		withoutRecord.ToolCalls = nil
+		harness.applySnapshot(withoutRecord)
+		require.Equal(t, []sessionfeed.InterruptResolved{
+			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin},
+		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	})
+}
+
 // A turn that started and ended between two snapshots still shows its user
 // message, start, reply, and end, after the wait for its end event.
 func TestTurnBetweenTwoSnapshots(t *testing.T) {

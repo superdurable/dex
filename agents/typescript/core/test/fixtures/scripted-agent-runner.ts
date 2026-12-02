@@ -119,7 +119,9 @@ interface ScriptedRunState {
  * `<flowId> continuation <toolCallId> <text|none>` for the `inputContinuation` every poll reads, returns the
  * continuation `pending-<poll>` from each odd-numbered poll that does not finish, and finishes on its fourth.
  * `endless_report_task` and `endless_publish_task` (a single-attempt write) never finish, and neither does
- * `uncancellable_report_task`, whose cancellation always throws. `stubborn_report_task` waits at its FileGate in
+ * `uncancellable_report_task`, whose cancellation always throws. `approved_asking_summary_task`,
+ * `approved_endless_task`, and `approved_uncancellable_task` need approval, act like their unapproved
+ * counterparts, and record `<flowId> resolver <toolCallId> <resolverName|none>` in each poll and cancellation. `stubborn_report_task` waits at its FileGate in
  * every poll, ignores the poll's cancellation signal, records `<flowId> returned <toolCallId>` once the gate is
  * released, and finishes. `cancelToolTask` records
  * `<flowId> cancel-task <toolCallId> attempt <n> <status> <cancellationReason>` on every call.
@@ -328,6 +330,9 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
       case "endless_publish_task":
       case "uncancellable_report_task":
       case "stubborn_report_task":
+      case "approved_asking_summary_task":
+      case "approved_endless_task":
+      case "approved_uncancellable_task":
         return this.startReportTask(call);
       case "sync_inventory":
         throw new Error("inventory service unavailable");
@@ -350,6 +355,7 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
     this.invocationLog("task-runs").record(
       `${poll.flowId} poll ${toolCall.toolCallId} attempt ${poll.attempt} pending ${pending?.resolution ?? "none"}`,
     );
+    this.recordResolverName(poll.flowId, toolCall);
     const task = this.readReportTask(taskId);
     if (toolCall.toolName === "continuing_report_task") {
       this.invocationLog("task-runs").record(
@@ -382,7 +388,7 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
       this.invocationLog("task-runs").record(`${poll.flowId} deliver ${toolCall.toolCallId} ${pending.answer}`);
       task.answer = pending.answer;
     } else if (pending !== null) {
-      if (toolCall.toolName !== "asking_summary_task") {
+      if (toolCall.toolName !== "asking_summary_task" && toolCall.toolName !== "approved_asking_summary_task") {
         this.invocationLog("task-runs").record(`${poll.flowId} cancel ${toolCall.toolCallId}`);
         throw new Error("the report task cannot take a declined question");
       }
@@ -426,8 +432,19 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
       `${cancellation.flowId} cancel-task ${toolCall.toolCallId} attempt ${cancellation.attempt} ` +
         `${toolCall.status} ${toolCall.cancellationReason ?? null}`,
     );
-    if (toolCall.toolName === "uncancellable_report_task") {
+    this.recordResolverName(cancellation.flowId, toolCall);
+    if (toolCall.toolName === "uncancellable_report_task" || toolCall.toolName === "approved_uncancellable_task") {
       throw new Error("the task server refused the cancellation");
+    }
+  }
+
+  /** Records the resolver name an `approved_` task tool's record carries in each poll and cancellation. */
+  private recordResolverName(
+    flowId: string,
+    toolCall: { readonly toolCallId: string; readonly toolName: string; readonly resolverName?: string },
+  ): void {
+    if (toolCall.toolName.startsWith("approved_")) {
+      this.invocationLog("task-runs").record(`${flowId} resolver ${toolCall.toolCallId} ${toolCall.resolverName ?? "none"}`);
     }
   }
 
@@ -497,6 +514,8 @@ function finishingPollOfReportTask(toolName: string): number {
     case "endless_report_task":
     case "endless_publish_task":
     case "uncancellable_report_task":
+    case "approved_endless_task":
+    case "approved_uncancellable_task":
       return Number.POSITIVE_INFINITY;
     case "continuing_report_task":
       return 4;
@@ -575,6 +594,9 @@ export function createScriptedAgentFlow(
       endless_publish_task: { effect: "non_idempotent_write", requiresApproval: false },
       uncancellable_report_task: { effect: "read" },
       stubborn_report_task: { effect: "read" },
+      approved_asking_summary_task: { effect: "read", requiresApproval: true },
+      approved_endless_task: { effect: "read", requiresApproval: true },
+      approved_uncancellable_task: { effect: "read", requiresApproval: true },
       // The graceful completion test's runner handles it; ScriptedAgentRunner does not.
       complete_session: { effect: "idempotent_write", requiresApproval: false },
     },
