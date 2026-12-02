@@ -33,6 +33,9 @@ import { SESSION_COPY } from './copy';
 import type { ToolCallState, ToolCallView } from './sessionModel';
 import './session.css';
 
+/** The built-in tool whose call is a question; its record names who answered. */
+const ASK_USER_TOOL_NAME = 'ask_user';
+
 /** How loudly a call's state reads: colour is spent on what needs a person. */
 type ToolCallTone = 'attention' | 'danger' | 'active' | 'waiting' | 'success' | 'quiet';
 
@@ -167,14 +170,18 @@ export function toolCallDetail(call: ToolCallView, now: number): string {
     case 'recording': return SESSION_COPY.recordingDetail(call.stepType ?? '');
     case 'deciding': return SESSION_COPY.decidingDetail;
     case 'waiting': return SESSION_COPY.waitingDetail;
-    case 'outcome_unknown': return SESSION_COPY.outcomeUnknownDetail;
+    case 'outcome_unknown': return `${approved}${SESSION_COPY.outcomeUnknownDetail}`;
+    case 'failed': return approved.trim();
     case 'skipped':
       return call.skippedAfterWrite ? SESSION_COPY.skippedAfterWriteDetail : SESSION_COPY.skippedDetail;
     case 'write_queued': return SESSION_COPY.writeQueuedDetail;
     case 'cancelled': return SESSION_COPY.cancelledDetail(call.cancellationReason);
     case 'rejected': return SESSION_COPY.rejectedDetail(call.rejectionMessage, call.resolverName);
     case 'no_result': return SESSION_COPY.noResultDetail;
-    case 'done': return approved.trim();
+    case 'done':
+      return call.toolName === ASK_USER_TOOL_NAME && call.resolverName
+        ? SESSION_COPY.answeredNote(call.resolverName)
+        : approved.trim();
     default: return '';
   }
 }

@@ -252,6 +252,9 @@ export const SESSION_COPY = {
   approvedNote(resolverName?: string | null): string {
     return resolverName ? `Approved by ${resolverName}.` : 'Approved.';
   },
+  answeredNote(resolverName: string): string {
+    return `Answered by ${resolverName}.`;
+  },
   noResultDetail: 'The message text keeps no result for this call.',
 
   // Approval and question cards.

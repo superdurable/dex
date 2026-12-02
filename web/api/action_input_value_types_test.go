@@ -59,6 +59,41 @@ func TestActionInputValueTypesMatchTheSharedCases(t *testing.T) {
 	}
 }
 
+// An absent resolver_name of an agent session Action is left out, as the agents cores write it.
+func TestActionInputLeavesOutAnAbsentResolverName(t *testing.T) {
+	fields := []V2ActionInputField{
+		{FieldName: "interrupt_id", ValueType: "string", Source: "user", Required: true},
+		{FieldName: "approved", ValueType: "bool", Source: "user", Required: true},
+		{FieldName: "rejection_message", ValueType: "string", Source: "user"},
+		{FieldName: "resolver_name", ValueType: "string", Source: "user"},
+	}
+	cases := []struct {
+		name    string
+		rpcName string
+		input   map[string]interface{}
+		want    string
+	}{
+		{"no name", "resolve_interrupt", map[string]interface{}{"interrupt_id": "c1", "approved": true},
+			`{"approved":true,"interrupt_id":"c1","rejection_message":null}`},
+		{"a name", "resolve_interrupt", map[string]interface{}{"interrupt_id": "c1", "approved": true, "resolver_name": "Alice"},
+			`{"approved":true,"interrupt_id":"c1","rejection_message":null,"resolver_name":"Alice"}`},
+		{"another RPC", "other_rpc", map[string]interface{}{"interrupt_id": "c1", "approved": true},
+			`{"approved":true,"interrupt_id":"c1","rejection_message":null,"resolver_name":null}`},
+	}
+	for _, testCase := range cases {
+		action := V2Action{RPCName: testCase.rpcName, Input: V2ActionInput{Kind: "object", Fields: fields}}
+		built, err := buildActionInput(action, testCase.input, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", testCase.name, err)
+		}
+		got := decodeJSONWithNumbers(t, built.GetObjValue().GetPayload())
+		want := decodeJSONWithNumbers(t, []byte(testCase.want))
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: input = %s, want %s", testCase.name, built.GetObjValue().GetPayload(), testCase.want)
+		}
+	}
+}
+
 func decodeJSONWithNumbers(t *testing.T, data []byte) interface{} {
 	t.Helper()
 	decoder := json.NewDecoder(bytes.NewReader(data))

@@ -20,6 +20,17 @@ const int64Minimum = -(2n ** 63n);
 const int64Maximum = 2n ** 63n - 1n;
 const rfc3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/;
 
+/** Optional agent session inputs that the agents cores omit when absent, as in web/api/v2.go. */
+const OMITTED_WHEN_ABSENT_ACTION_INPUTS: Readonly<Record<string, readonly string[]>> = {
+  resolve_interrupt: ['resolver_name'],
+  answer_question: ['resolver_name'],
+};
+
+function isOmittedWhenAbsent(rpcName: string, fieldName: string): boolean {
+  return Object.prototype.hasOwnProperty.call(OMITTED_WHEN_ABSENT_ACTION_INPUTS, rpcName)
+    && (OMITTED_WHEN_ABSENT_ACTION_INPUTS[rpcName] ?? []).includes(fieldName);
+}
+
 /** Returns the RPC input JSON text that buildActionInput in web/api/v2.go builds; throws where it refuses. */
 export function actionRPCInputJSON(action: FlowV2Action, input: Record<string, unknown>): string {
   if (action.input.kind === 'none') {
@@ -35,7 +46,7 @@ export function actionRPCInputJSON(action: FlowV2Action, input: Record<string, u
     const given = Object.prototype.hasOwnProperty.call(input, field.fieldName) ? input[field.fieldName] : undefined;
     if (given === undefined || given === null) {
       if (field.required) throw new ActionRPCInputError(`Action input ${field.fieldName} is required.`);
-      entries.push([field.fieldName, 'null']);
+      if (!isOmittedWhenAbsent(action.rpcName, field.fieldName)) entries.push([field.fieldName, 'null']);
       continue;
     }
     const text = actionInputValueJSON(given, field.valueType);

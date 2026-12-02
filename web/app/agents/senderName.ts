@@ -39,6 +39,14 @@ export function limitSenderNameLength(name: string): string {
   return codePoints.length <= MAX_SENDER_NAME_LENGTH ? name : codePoints.slice(0, MAX_SENDER_NAME_LENGTH).join('');
 }
 
+/** The agents cores' sender name rule, which Dex Web checks before it sends a name. */
+export function isValidSenderName(name: string): boolean {
+  const codePoints = [...name];
+  if (codePoints.length < 1 || codePoints.length > MAX_SENDER_NAME_LENGTH) return false;
+  if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) return false;
+  return !/^\p{Zs}|\p{Zs}$/u.test(name);
+}
+
 /** The trimmed name to send with a message, or null to send none. */
 export function senderNameToSend(name: string): string | null {
   const trimmed = name.trim();

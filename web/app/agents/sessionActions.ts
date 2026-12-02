@@ -20,8 +20,7 @@ import { isBlobReferenceValue } from '@/lib/blobs';
 import { PAYLOAD_ENVELOPE_ENCODING, reservedObjectOfStoredValue } from '@/lib/payloadEncryption';
 import { naturalJSONValue } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
-import { readStoredSenderName, senderNameToSend } from './senderName';
-import { isValidSenderName } from './sessionRequests';
+import { isValidSenderName, readStoredSenderName, senderNameToSend } from './senderName';
 import { SESSION_RPC } from './sessionSchema';
 import { webURL } from '@/lib/basePath';
 

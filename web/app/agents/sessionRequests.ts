@@ -18,7 +18,7 @@ import {
   type SessionControlContext,
 } from './sessionActions';
 import type { AgentSessionSchema } from './sessionSchema';
-import { MAX_SENDER_NAME_LENGTH } from './senderName';
+import { isValidSenderName } from './senderName';
 
 /** The largest compact JSON text of session settings, in UTF-8 bytes, that the agents Clients accept. */
 export const MAX_SESSION_SETTINGS_BYTES = 16 * 1024;
@@ -68,14 +68,6 @@ export function updateSessionSettings(
     ? { encodedRPCInput: { session_settings: sessionSettings }, codec: context.codec }
     : { plaintextFields: { sessionSettings } };
   return postSessionRoute(context, 'settings', fields, SESSION_COPY.settingsRefused, fetcher);
-}
-
-/** The agents cores' sender name rule, which Dex Web checks for a plaintext name. */
-export function isValidSenderName(name: string): boolean {
-  const codePoints = [...name];
-  if (codePoints.length < 1 || codePoints.length > MAX_SENDER_NAME_LENGTH) return false;
-  if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) return false;
-  return !/^\p{Zs}|\p{Zs}$/u.test(name);
 }
 
 /** What one session route sends: plaintext request fields, or the RPC input to encrypt first. */

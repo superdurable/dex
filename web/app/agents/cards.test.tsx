@@ -186,5 +186,14 @@ describe('toolCallDetail', () => {
     expect(toolCallDetail(call({ state: 'rejected', rejectionMessage: 'no', resolverName: 'Bob' }), now))
       .toBe('Rejected by Bob. The agent was told: “no”');
     expect(toolCallDetail(call({ state: 'rejected', resolverName: 'Bob' }), now)).toBe('Rejected by Bob. It did not run.');
+    expect(toolCallDetail(call({ state: 'failed', resolverName: 'Alice' }), now)).toBe('Approved by Alice.');
+    expect(toolCallDetail(call({ state: 'outcome_unknown', resolverName: 'Alice' }), now))
+      .toBe(`Approved by Alice. ${SESSION_COPY.outcomeUnknownDetail}`);
+  });
+
+  it('names who answered an ask_user question', () => {
+    const askUser = { toolName: 'ask_user', requiresApproval: false, state: 'done' as const };
+    expect(toolCallDetail(call({ ...askUser, resolverName: 'Bob' }), now)).toBe('Answered by Bob.');
+    expect(toolCallDetail(call(askUser), now)).toBe('');
   });
 });
