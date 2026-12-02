@@ -13,6 +13,7 @@ The model reads ``call <tool> <json>`` from the user message, joined with
 ``<tool>: <result>`` per call, joined with ``; ``. ``say <text>`` answers
 ``<text>`` without a tool call. ``report`` is a ``read``
 tool and ``publish_report`` a ``non_idempotent_write`` tool without approval.
+``approved_report`` is a ``read`` tool that needs approval.
 
 Both start a task stored as a JSON file in the state directory and return
 ``ToolTaskStarted``. The invocation log records ``start <call> attempt <n>``
@@ -42,6 +43,8 @@ for every poll. Arguments:
 * ``continuations``: every poll records ``continuation <call> <text|none>``
   for the ``input_continuation`` it reads, and an odd-numbered poll that does
   not finish returns the continuation ``pending-<poll>``.
+* ``resolvers``: every poll and cancellation records
+  ``resolver <call> <resolver_name|none>`` for the record it reads.
 * ``fail_polls``: every poll raises, as when the task's server is down.
 * ``fail_task``: the task fails with ``the report failed``.
 
@@ -98,6 +101,7 @@ TASK_QUESTION = "Which format?"
 TOOL_POLICIES = {
     "report": ToolPolicy(ToolEffect.READ),
     "publish_report": ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE, requires_approval=False),
+    "approved_report": ToolPolicy(ToolEffect.READ, requires_approval=True),
 }
 _MODEL_CALL_USAGE = AgentUsage(model_calls=1, input_tokens=10, output_tokens=5)
 
@@ -196,6 +200,8 @@ class TaskPollingRunner(TaskStartingRunner):
         )
         task = self._read_task(record.task_id)
         arguments = task["arguments"]
+        if arguments.get("resolvers"):
+            self._invocations.record(f"resolver {record.tool_call_id} {record.resolver_name or 'none'}")
         if arguments.get("continuations"):
             self._invocations.record(
                 f"continuation {record.tool_call_id} {record.input_continuation or 'none'}"
@@ -257,6 +263,8 @@ class TaskPollingRunner(TaskStartingRunner):
         )
         assert record.task_id is not None
         task = self._read_task(record.task_id)
+        if task["arguments"].get("resolvers"):
+            self._invocations.record(f"resolver {record.tool_call_id} {record.resolver_name or 'none'}")
         if task["arguments"].get("fail_cancel"):
             raise RuntimeError("the task server refused the cancellation")
         task["cancelled"] = True

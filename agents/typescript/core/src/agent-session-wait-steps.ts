@@ -302,7 +302,8 @@ export class AwaitQuestionAnswerStep implements Step<string> {
               resolution: "declined",
             };
     const waiting: AgentToolCallRecord = {
-      ...toolCall,
+      // A passed deadline decides the call's next step, so it no longer names the approver.
+      ...(isDeadlinePassed ? withResolverName(toolCall, undefined) : toolCall),
       status: "waiting_for_task",
       inputAnswers: [...toolCall.inputAnswers, resolved],
       taskAnswerPending: true,

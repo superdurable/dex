@@ -2574,6 +2574,8 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             input_answers=[*tool_call.input_answers, resolved],
             task_answer_pending=True,
             cancellation_reason=None,
+            # A passed deadline decides the call's next step, so it no longer names the approver.
+            resolver_name=None if is_deadline_passed else tool_call.resolver_name,
             **_NO_PENDING_TOOL_QUESTION,
         )
         AGENT_TOOL_CALLS.set(context, waiting.tool_call_id, waiting)
@@ -2963,6 +2965,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                         status=ToolCallStatus.WAITING_FOR_TASK,
                         cancellation_reason=ToolCallCancellationReason.TURN_CANCELLED,
                         task_answer_pending=False,
+                        resolver_name=None,
                         **_NO_PENDING_TOOL_QUESTION,
                     )
                     AGENT_TOOL_CALLS.set(context, abandoned.tool_call_id, abandoned)

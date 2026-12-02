@@ -1204,6 +1204,70 @@ describe("agent session turns with an in-process Worker", () => {
     );
   });
 
+  test("an approved task keeps its approver's name through an answered question", async () => {
+    const sessionId = newSessionId("tool-task-resolver-answered");
+    await sessions.startSession(sessionId, "call approved_asking_summary_task");
+    const approval = await sessions.waitForPendingInterrupt(sessionId, "approved_asking_summary_task");
+    assert.equal(await sessions.resolveInterrupt(sessionId, approval.interruptId, true, null, "Alice"), true);
+    const question = await sessions.waitForPendingInterrupt(sessionId, "approved_asking_summary_task");
+    assert.equal(await sessions.answerQuestion(sessionId, question.interruptId, "pdf", "Bob"), true);
+    await sessions.waitForCompletedTurns(sessionId, 1);
+
+    const resolvers = toolLog("task-runs", sessionId).filter((line) => line.includes(" resolver "));
+    assert.ok(resolvers.length >= 2, resolvers.join("\n"));
+    assert.ok(resolvers.every((line) => line.endsWith(" Alice")), resolvers.join("\n"));
+  });
+
+  test("an approved task's expired question clears its approver's name", async () => {
+    const sessionId = newSessionId("tool-task-resolver-deadline");
+    await deadlineSessions.startSession(sessionId, "call approved_asking_summary_task");
+    const approval = await deadlineSessions.waitForPendingInterrupt(sessionId, "approved_asking_summary_task");
+    assert.equal(await deadlineSessions.resolveInterrupt(sessionId, approval.interruptId, true, null, "Alice"), true);
+    await deadlineSessions.waitForCompletedTurns(sessionId, 1);
+
+    assert.equal(
+      (await deadlineSessions.getAgentSnapshot(sessionId)).messages.at(-1)?.text,
+      "approved_asking_summary_task -> report ready without a format (deadline_passed)",
+    );
+    const call = "turn-1-approved_asking_summary_task";
+    assert.deepEqual(
+      toolLog("task-runs", sessionId).filter((line) => line.includes(" resolver ") || line.includes(" deliver ")),
+      [
+        `${sessionId} resolver ${call} Alice`,
+        `${sessionId} resolver ${call} none`,
+        `${sessionId} deliver ${call} deadline_passed`,
+      ],
+    );
+  });
+
+  for (const toolName of ["approved_endless_task", "approved_uncancellable_task"]) {
+    test(`cancel_turn clears the approver's name of an abandoned task (${toolName})`, async () => {
+      const sessionId = newSessionId(`tool-task-resolver-cancel-${toolName}`);
+      await sessions.startSession(sessionId, `call ${toolName}`);
+      const approval = await sessions.waitForPendingInterrupt(sessionId, toolName);
+      assert.equal(await sessions.resolveInterrupt(sessionId, approval.interruptId, true, null, "Alice"), true);
+      await pollUntil(
+        async () => (toolLog("task-runs", sessionId).some((line) => line.includes(" poll ")) ? true : undefined),
+        { description: "the task polled" },
+      );
+
+      assert.equal(await sessions.cancelTurn(sessionId, "turn-1"), true);
+      await sessions.waitForCompletedTurns(sessionId, 1);
+
+      const lines = toolLog("task-runs", sessionId);
+      const cancellations = lines.filter((line) => line.includes(" cancel-task ")).length;
+      assert.ok(cancellations >= 1);
+      const resolvers = lines.filter((line) => line.includes(" resolver "));
+      assert.ok(resolvers[0]?.endsWith(" Alice"), resolvers.join("\n"));
+      assert.deepEqual(
+        resolvers.slice(-cancellations),
+        Array.from({ length: cancellations }, () => `${sessionId} resolver turn-1-${toolName} none`),
+      );
+      const events = await sessions.listAgentEvents(sessionId);
+      assert.deepEqual(finishedStatuses(events), ["outcome_unknown"]);
+    });
+  }
+
   test("declining a started write task's question never claims the tool did not run", async () => {
     const sessionId = newSessionId("tool-task-decline-write");
     await sessions.startSession(sessionId, "call asking_publish_task");
