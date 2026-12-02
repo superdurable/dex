@@ -1,0 +1,396 @@
+# Agents: Auto-Approval of Tool Calls
+
+Status: design only. Nothing in this plan is built.
+Builds on: [long-running-agents.md](../long-running-agents.md) (as built),
+[agents-m3-operate.md](agents-m3-operate.md) ("Conditional approval" in O2, and
+"Policy hook" in C13 under Later).
+
+A session that runs tools asks a person to approve every call whose policy
+requires it. That is right for a session someone watches. A session that runs
+for hours, or one where the operator trusts the agent for this task, stalls on
+every write. Today the only way around it is to change the tool policy in code,
+or for a CLI agent to edit the configuration file and restart.
+
+This plan lets an operator change, for one session and at any time, which
+calls the session approves on its own. It follows the shape users know from
+Claude Code permission modes and Codex approval presets: a mode switch that is
+always one action away, and "don't ask again" on the approval itself. It keeps
+what Dex adds over both: a call nobody approves waits durably instead of being
+rejected, and every approval, by a person or a rule, is recorded with the call.
+
+## Principles
+
+The [M3 principles](agents-m3-operate.md#principles) apply. Four matter most here.
+
+1. **Decide at the moment of approval.** The session decides whether a call
+   waits at the point where it would raise the approval today, from committed
+   state. A mode switch applies to the next call that needs approval, not the
+   next turn.
+2. **Mechanism in the core, policy in the application.** The core owns where
+   and when the decision runs, the floor no policy can lower, the session
+   state, the RPCs, and the record. What a mode covers is application code, so
+   it can change without a core release or a data migration.
+3. **Fail closed.** A mode, rule kind, or layout version that a Worker does not
+   know approves nothing. The call waits, as it does today.
+4. **Inert until enabled.** Without an approval mode provider, a session
+   behaves exactly as it does today, and its Flow Definition Graph offers no new
+   Action.
+
+## Concepts
+
+- **Approval mode.** A named setting of one session, such as **Ask every time**,
+  **Auto-approve low risk**, or **Auto-approve all**. The application declares
+  the modes it offers and what each covers. `ask` is always offered and is the
+  default.
+- **Approval rule.** A standing answer that one session keeps: approve every
+  call of one tool, or every call of one tool whose rule argument has one exact
+  value, such as the `Bash` call whose `command` is `git status`.
+- **Floor.** A call whose `ToolPolicy` marks it `never` always waits for a
+  person, whatever the mode and rules say.
+- **Auto-approval.** A call that needed approval and that a rule or the mode
+  approved. It runs as an approved call does today, and its record says which
+  rule or mode approved it and why.
+
+## Decision order
+
+The session decides where it raises an approval today: for each new call
+`RunModel` defers, and for a queued ordered write when its turn comes. In the
+Python core both go through `_start_deferred_tool_call`; the TypeScript core
+raises the approval in the same two places of `agent-session-steps.ts`. Today
+the approval is raised when `requires_approval` is true. The new order is:
+
+1. `requires_approval` is false: run the call. Unchanged.
+2. The policy's `auto_approval` is `never`: raise the approval. The core checks
+   this before any application code runs.
+3. The session has no approval mode provider: raise the approval.
+4. A session rule matches the call, and the provider accepts that rule for this
+   call: approve, with the rule as the source.
+5. The provider's `decide` approves the call under the session's current mode:
+   approve, with the mode and the provider's reason as the source.
+6. Otherwise raise the approval.
+
+Rules come before the mode so that "don't ask again for `git status`" works in
+**Ask every time**. A rule whose kind the Worker does not know never matches. A
+stored mode that the provider no longer offers, such as after the operator
+removed it from the configuration, counts as `ask`. That is checked at
+decision time, not only when the mode is set, so lowering the limit applies to
+sessions that already run.
+
+Rejection is out of scope. The provider can approve or defer to a person; it
+cannot deny. A deny policy is C13's "Policy hook" and needs its own design.
+
+## Session state
+
+A new Attribute, `ApprovalPolicy`, holds one value:
+
+```text
+AgentApprovalPolicy {
+  version: 1
+  mode: string                 # "ask" when the Attribute is unset
+  rules: [AgentApprovalRule]
+}
+
+AgentApprovalRule {
+  rule_id: string              # assigned by the session
+  kind: "tool" | "exact_argument"
+  tool_name: string
+  argument_value: string?      # exact_argument only
+  created_by: string?          # resolver_name of the person who added it
+  created_at: RFC 3339
+}
+```
+
+It is a separate Attribute, not part of `SessionSettings`, for three reasons.
+`SessionSettings` is the application's free-form JSON, which Dex Web edits as
+raw text and which the session cannot validate when it is written. A separate
+RPC validates the change when it is made, so an operator sees a refusal at
+once instead of a failed turn later. And a separate RPC can later require a
+different permission than `resolve_interrupt` without moving any data.
+
+The layout carries `version`. A Worker that reads a version it does not know
+treats the session as `ask`. Per [principle 6 of
+M3](agents-m3-operate.md#principles), the layout is settled before the first
+release that writes it.
+
+The rules belong to the session. They end with it, and a fork copies them.
+Persistent rules that apply to every session of an agent are application
+configuration and stay outside this plan (see [Later](#later)).
+
+## RPCs
+
+### `set_approval_policy`
+
+Input: an optional `mode`, `add_rules` (kind, tool name, argument value),
+`remove_rule_ids`, and an optional `resolver_name`. It locks `ApprovalPolicy`
+only and applies the change to the current value, so two concurrent changes
+never lose each other's rules. It returns `false`, and changes nothing, when:
+
+- the session has no approval mode provider;
+- the mode is not one the provider offers;
+- a rule's kind is unknown, or the provider refuses the rule for its tool;
+- `resolver_name` is invalid, by the same rule as `resolve_interrupt`.
+
+It never touches `PendingInterrupts`. Switching the mode does not approve a
+call that already waits. Claude Code and Codex behave the same way. Approving
+the waiting call and changing the policy is one decision on the call, below.
+
+### `resolve_interrupt` with `remember`
+
+`ResolveInterruptRequest` gains an optional `remember`: a mode, a rule to add,
+or both, with the same validation as `set_approval_policy`. It applies only
+with `approved=True`. The RPC then locks `PendingInterrupts` and
+`ApprovalPolicy`, resolves the interrupt and changes the policy in one commit,
+or does neither and returns `false`. If another operator resolved the call
+first, the rule is not added either. This matches Codex's
+`acceptWithExecpolicyAmendment` and Claude Code's `PermissionRequest`
+`updatedPermissions`: one answer, one effect.
+
+Both RPCs need the session's existing action permission, the one passed to
+`render_session_flow_graph`. Anyone who may approve one call may set the mode,
+up to what the application offers.
+
+## Application interface
+
+`AgentSessionOptions` gains `approval_modes`, an `ApprovalModeProvider`:
+
+```text
+ApprovalModeProvider
+  modes() -> [ApprovalModeDescriptor]           # id, label, description; "ask" is implied
+  decide(call, mode, turn) -> AutoApproval | None   # reason text when it approves
+  accepts_rule(rule, call) -> bool                  # may this rule approve this call
+```
+
+`call` carries the tool name, arguments, effect, `ToolPolicy`, and the
+approval display. `ToolPolicy` gains two optional fields:
+
+- `auto_approval`: `never`, or an application tag the provider reads, such as
+  `low_risk`. The core interprets only `never`.
+- `approval_rule_argument`: the argument an `exact_argument` rule matches, such
+  as `command` for a shell tool. A tool without one offers only `tool` rules.
+
+A library helper, `StandardApprovalModes(allowed=[...])`, implements the common
+case. It offers `low_risk`, which approves calls tagged `low_risk`, and `all`,
+which approves every call above the floor. It accepts a `tool` rule only for a
+tool that a mode in `allowed` would cover, and an `exact_argument` rule
+whenever `allowed` is not empty. An application replaces the helper when it
+needs something else, such as a classifier like Claude Code's auto mode or
+Codex auto-review. That is a new provider, with no core change.
+
+Clients learn the offered modes from the Flow Definition Graph:
+`render_session_flow_graph` takes the descriptors, as it takes
+`connector_trigger_bindings` today, and the graph lists them with the
+`set_approval_policy` Action. Without descriptors the graph is byte for byte
+what it is today. See [open question 1](#open-questions).
+
+## Record
+
+An auto-approved call's `AgentToolCall` keeps `requires_approval: true`, gets
+status `APPROVED` without an interrupt, and gains `auto_approval`:
+
+```text
+AgentAutoApproval { source: "rule" | "mode", rule_id?, mode?, reason? }
+```
+
+The `TOOL_CALL_DEFERRED` event carries the same object. `reason` is free text
+from the provider, so a future classifier can say why it approved.
+
+The record lives while the turn runs, as every `AgentToolCall` does, and the
+Step that decided stays in Flow history. This keeps [M3 decision
+9](agents-m3-operate.md#decisions): no new persisted log of past calls.
+
+For readers that do not know `auto_approval`, the session also sets
+`resolver_name` to a fixed text, such as "Auto-approved (Low risk)". An older
+Dex Web then shows who approved instead of a call that looks unapproved. See
+[open question 2](#open-questions).
+
+## CLI agents
+
+The `dex-agents-*` commands use `StandardApprovalModes`.
+
+| Configuration | Default | Meaning |
+| --- | --- | --- |
+| `approval.auto_modes` | `[low_risk]` | The modes sessions may choose besides `ask`. `[]` turns auto-approval off. `all` must be listed explicitly. |
+| `approval.default_mode` | `ask` | The mode a new session starts in. Must be `ask` or in `auto_modes`. |
+| `--approval-mode <mode>` | none | Starts the session in this mode, and adds it to `auto_modes` for this run. |
+
+It is a list, not a highest mode, because modes need not be ordered: a later
+classifier mode is neither above nor below `low_risk`. Codex's
+`allowed_approval_policies` is a list for the same reason.
+
+Tagging follows the tool, not its effect. Claude Code's `Write` is an
+`idempotent_write` and its `Edit` is a `non_idempotent_write`, yet both are
+workspace edits.
+
+- `low_risk`: the CLI's own file write tools, and a harness's replacement file
+  tools, for a path inside `workspace` only.
+- `never`: tools in `approval.always`, and any write to the configuration
+  file, the `~/.dex` directory, or `.git` inside the workspace, so an agent
+  cannot raise its own limit. Codex keeps `.git` and `.codex` read-only for the
+  same reason.
+- Untagged: shell commands, browser actions, connector and MCP writes, and file
+  tools of harnesses without a workspace boundary (Pi, Deep Agents). Only `all`
+  or a rule approves them.
+- `approval_rule_argument`: `command` for shell tools.
+
+`local_tools.shell.allow` and `approval.always` in session settings keep their
+meaning. A command on the allow list still never needs approval.
+
+The plain terminal chat adds `a` to its approval prompt: approve, and don't ask
+again for this exact command, or this tool, in this session. `/approvals` shows
+and switches the mode and lists the rules. The terminal UI (`dexcli
+agents-tui`) adds Shift+Tab to cycle the offered modes, the current mode in its
+footer, and an `approval_modes` launch capability.
+
+## Prior art
+
+| Product | Mode switch | "Don't ask again" | Admin limit | Unattended | Record of who approved |
+| --- | --- | --- | --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/permission-modes.md) | Shift+Tab: Manual, Accept edits, Plan, Auto, Bypass | Per session for edits; written to `.claude/settings.local.json` for Bash and WebFetch | Managed settings; `disableBypassPermissionsMode`; deny wins at any level | Headless and SDK deny what needs approval | OTel `tool_decision` says "config", [not which rule](https://code.claude.com/docs/en/monitoring-usage.md) |
+| [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web.md) | Accept edits, Plan, Auto; no Bypass | As above | The environment decides the modes; a VM with limited network | n/a | As above |
+| [Codex CLI](https://learn.chatgpt.com/docs/agent-approvals-security) | `/permissions`: Read only, Default, Full access | Exact command for the session (in memory); prefix rule persisted to `~/.codex/rules` | `requirements.toml` `allowed_approval_policies` | `codex exec` rejects approvals | Rollout files do not keep approvals |
+| [Codex cloud](https://learn.chatgpt.com/docs/cloud) | None | None | Environment and network settings | No per-call approval; isolated VM, review the diff after | n/a |
+
+What we take: the mode switch and its presets, deny before allow, exact-match
+session rules, "approve and remember" as one answer, an allowed list set by
+whoever owns the machine, and the most permissive mode gated hard. Claude Code
+does not offer Bypass in the cloud, and Codex's Full access turns the sandbox
+off. A CLI agent runs on the operator's own machine with no sandbox, so `all`
+is never on by default.
+
+What differs: both reject a call that nobody can approve. A Dex session waits,
+durably, until someone answers or the deadline passes. Neither records which
+rule approved a call. Dex does, on the call.
+
+## Order and PRs
+
+Python and TypeScript first, per [M3 principle 9](agents-m3-operate.md#principles).
+
+1. This design.
+2. Cores, Python and TypeScript: `ApprovalPolicy`, the two RPCs, the decision
+   order, `ToolPolicy` fields, the record, `StandardApprovalModes`, graph
+   descriptors, conformance cases and transcripts.
+3. CLI cores: configuration and schemas, tagging, the plain chat's `a` and
+   `/approvals`, `--approval-mode`.
+4. Dex Web: the mode control, "don't ask again" on the approval card, the rule
+   list, and the auto-approved label on a call.
+5. dexcli terminal UI: Shift+Tab, the footer, the launch capability.
+6. Go core.
+
+## Tests
+
+Integration tests in the Python and TypeScript agents suites, with each case
+also a conformance transcript, so both cores and later Go run the same
+scenarios:
+
+- A call above the floor waits under `ask`, runs without an interrupt under a
+  mode that covers it, and its record carries `auto_approval`.
+- A `never` call waits under `all`, and a provider that tries to approve it
+  cannot.
+- A mode switch committed while a call waits leaves that call waiting; the next
+  call follows the new mode. Both commit orders of `set_approval_policy` and
+  `RunModel` are covered.
+- A queued ordered write is decided when its turn comes, under the mode at that
+  time.
+- `resolve_interrupt` with `remember` racing another `resolve_interrupt`: one
+  wins, and the loser adds no rule.
+- Two concurrent `set_approval_policy` calls each add a rule; both rules remain.
+- A stored mode the provider no longer offers, and an unknown rule kind or
+  layout version, approve nothing.
+- A session without a provider: the RPCs return `false` and the graph is
+  unchanged.
+- A Worker restart while a call waits: the decision and the record survive.
+
+CLI conformance (`cli_config.json`): `auto_modes` and `default_mode`
+validation, `--approval-mode`, the tagging table including the protected paths,
+and a Pi or Deep Agents file write that stays untagged. Terminal UI end to end:
+`a` adds a rule, `/approvals` and Shift+Tab switch the mode. Dex Web component
+tests: the control, disabled modes with their reason, the combined button, the
+rule list, the label.
+
+## Documentation
+
+- Docs, English and Simplified Chinese: a section in
+  `agent-frameworks/approvals.mdx`, "Approve automatically", with the concepts,
+  the decision order, and Dex Web and terminal use.
+- Developer reference: `ApprovalModeProvider`, `StandardApprovalModes`, the
+  RPCs, and the new fields, in SDK doc comments; the Dex Web reference for the
+  controls.
+- `agents/cli/README.md` and both schemas; `TERMINAL_UI_CONTRACT.md` for the
+  capability and keys.
+- Skills: the floor and the fail-closed rule may count as design-relevant
+  facts. That needs the owner's confirmation before any skills fragment.
+- Change-log fragments for `agents-packages`, `web`, `cli`, and `agents`.
+
+## UI/UX
+
+**Dex Web.** The session composer shows the mode control with the offered
+modes. A mode the application does not offer is not shown; a stored mode that
+is no longer offered shows **Ask every time** with a line saying why. Choosing
+**Auto-approve all** first says that tools then run without a person on the
+agent's machine. Each option lists what it covers, such as "Covers: Write,
+Edit". The approval card adds one button, "Approve, and don't ask again for
+`git status` in this session", or "for Bash in this session" for a tool
+without a rule argument. It appears only when the policy accepts that rule. The
+composer's popover lists the session's rules, each with its creator and a
+remove button; a rule of an unknown kind shows its raw text and can still be
+removed. An auto-approved call shows "Auto-approved · Low risk" or
+"Auto-approved · rule: `git status`" where a person's name shows today.
+
+**Terminal.** The footer shows the mode, as Claude Code's does. Shift+Tab cycles
+the offered modes. The prompt offers `a`, labeled as session-only.
+
+## Decisions
+
+1. **The core decides, at the point of approval.** Rejected: the CLI deciding
+   when it builds the call's policy, which reads settings only at turn start,
+   cannot give Dex Web the limit, and leaves no record; and Dex Web clicking
+   Approve, which works only while a tab is open.
+2. **A separate Attribute and RPC, not `SessionSettings`.** Validation at write
+   time, room for a separate permission, and no collision with application
+   keys.
+3. **Modes are application policy behind a provider.** What "low risk" means
+   will change; a classifier mode is likely. Neither should need a core
+   release.
+4. **The floor is the core's.** No provider can approve a `never` call.
+5. **A mode switch does not approve waiting calls.** The approval card offers
+   approve and remember as one answer instead.
+6. **Exact-argument rules, session scope only.** Prefix rules, which both
+   Claude Code and Codex warn are not a security boundary, can come later as a
+   new rule kind; an older Worker will then ignore them and ask.
+7. **The same permission as approving one call.** Setting the mode gives no
+   power an operator lacks today; the application's offered modes are the
+   limit.
+
+## Open questions
+
+For the owner:
+
+1. **Where clients read the offered modes.** Recommended: the Flow Definition
+   Graph, as with `connector_trigger_bindings`, because the offer belongs to
+   the deployed agent, not to one session. Alternative: a Worker-written field
+   in `AgentState`, which is per session but goes stale until the next Step.
+2. **`resolver_name` for auto-approvals.** Setting it keeps older Dex Web
+   readable, but the field means "a name a person chose". Alternative: leave it
+   unset and accept that older Dex Web shows an approved call with no approver.
+3. **The name `low_risk`.** It is the helper's tag, not a core term. **Accept
+   edits** reads better for coding agents but means nothing for a support
+   agent.
+
+## Non-goals
+
+Denying calls by policy (C13). Persistent rules across sessions. Prefix or
+pattern rules. A sandbox for local tools. Changing what `requires_approval`
+means for any existing tool.
+
+## Later
+
+- **Persistent rules for CLI agents.** The terminal user owns the machine and
+  could save a rule to the configuration file, as Claude Code's "don't ask
+  again" writes `.claude/settings.local.json`. Dex Web never writes the file.
+- **A classifier provider.** Both Claude Code and Codex return to asking a
+  person after a run of denials, such as three in a row. A Dex provider would
+  need the same circuit breaker.
+- **A "deny instead of waiting" mode** for batch sessions, like Claude Code's
+  `dontAsk` and `codex exec`.
+- **Hosted sessions with a sandbox** (C12) could offer `all` by default, as the
+  environment, not the operator, makes it safe.

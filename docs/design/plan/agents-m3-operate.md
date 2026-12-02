@@ -462,6 +462,9 @@ core change. "Allow for this session" can read `session_settings`, which applies
 turn. Function tools keep a fixed policy. Editing arguments before approval needs a new field
 on `ResolveInterruptRequest`, and stays out of scope.
 
+[agent-auto-approval.md](agent-auto-approval.md) proposes session approval modes and rules that
+the session applies when it would raise an approval, instead of at the next turn.
+
 ## O3. Adapter session lifetime
 
 Measured at default limits with scripted models, in Python. Real models, TypeScript, and the
