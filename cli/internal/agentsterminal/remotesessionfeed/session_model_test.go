@@ -43,6 +43,11 @@ type fakeSessions struct {
 	listEvents func(pageSize int32, beforePageToken string) (dex.StreamMessagesPage[dexagents.AgentEvent], error)
 	// writtenSettings are the UpdateSessionSettings arguments, in order.
 	writtenSettings []map[string]any
+	// resolveWithRequest and setApprovalPolicy answer those RPCs when set.
+	resolveWithRequest func(dexagents.ResolveInterruptRequest) (bool, error)
+	setApprovalPolicy  func(dexagents.SetApprovalPolicyRequest) (bool, error)
+	resolveRequests    []dexagents.ResolveInterruptRequest
+	policyRequests     []dexagents.SetApprovalPolicyRequest
 }
 
 func (sessions *fakeSessions) SendUserMessage(context.Context, string, dexagents.AgentUserMessage) (bool, error) {
@@ -65,6 +70,28 @@ func (sessions *fakeSessions) CancelTurn(context.Context, string, *string) (bool
 }
 
 func (sessions *fakeSessions) ResolveInterrupt(context.Context, string, string, bool, *string) (bool, error) {
+	return true, nil
+}
+
+func (sessions *fakeSessions) ResolveInterruptWithRequest(_ context.Context, _ string, request dexagents.ResolveInterruptRequest) (bool, error) {
+	sessions.mutex.Lock()
+	defer sessions.mutex.Unlock()
+	sessions.resolveRequests = append(sessions.resolveRequests, request)
+	if sessions.resolveWithRequest != nil {
+		return sessions.resolveWithRequest(request)
+	}
+	return true, nil
+}
+
+// SetApprovalPolicy records the request and answers from setApprovalPolicy,
+// or true.
+func (sessions *fakeSessions) SetApprovalPolicy(_ context.Context, _ string, request dexagents.SetApprovalPolicyRequest) (bool, error) {
+	sessions.mutex.Lock()
+	defer sessions.mutex.Unlock()
+	sessions.policyRequests = append(sessions.policyRequests, request)
+	if sessions.setApprovalPolicy != nil {
+		return sessions.setApprovalPolicy(request)
+	}
 	return true, nil
 }
 

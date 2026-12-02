@@ -82,8 +82,8 @@ func layoutApprovalPopup(
 	if approval.Preview != nil {
 		details = append(append(details, ""), renderFileChangePreview(*approval.Preview, box.contentWidth, theme)...)
 	}
-	isTight := maximumHeight > 0 && !popup.isReadingConsequence && 1+len(consequence)+1+len(approvalOptionLabels) > maximumHeight-2
-	options := renderApprovalOptions(popup, isTight && !popup.hasReadConsequence, box.contentWidth, theme)
+	isTight := maximumHeight > 0 && !popup.isReadingConsequence && 1+len(consequence)+1+approvalOptionCount(approval) > maximumHeight-2
+	options := renderApprovalOptions(approval, popup, isTight && !popup.hasReadConsequence, box.contentWidth, theme)
 	title := "Approve " + approval.ToolName + "?"
 	layout := approvalPopupLayout{consequenceLineCount: len(consequence), readingRoom: max(maximumHeight-3, 1)}
 	room := maximumHeight - 2
@@ -130,12 +130,17 @@ func joinPopupSections(sections ...[]string) []string {
 // approvalOptionLabels are the approval choices in order.
 var approvalOptionLabels = []string{"Approve", "Reject", "Reject with a reason"}
 
-func renderApprovalOptions(popup interruptPopup, isApproveBlocked bool, contentWidth int, theme terminaltheme.Theme) []string {
+func renderApprovalOptions(approval sessionfeed.ApprovalRequested, popup interruptPopup, isApproveBlocked bool, contentWidth int, theme terminaltheme.Theme) []string {
 	if popup.isEnteringText {
 		return renderPopupTextInput("Reason", &popup.textInput, contentWidth, theme)
 	}
 	labels := append([]string{}, approvalOptionLabels...)
 	keys := []string{"y", "n", "r"}
+	if approval.RememberRule != nil {
+		label := "Always approve " + rememberRuleTarget(approval) + " in this session"
+		labels = append(labels, terminaltheme.TruncateToWidth(label, max(contentWidth-4, 8), theme.Symbols.Ellipsis))
+		keys = append(keys, "a")
+	}
 	if isApproveBlocked {
 		labels[0], keys[0] = "Approve after reading the consequence", "e"
 	}

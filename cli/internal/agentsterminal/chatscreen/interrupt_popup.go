@@ -61,12 +61,22 @@ type popupKeyResult struct {
 	isNextRequested bool
 }
 
+// The always option comes last, so the other options keep their rows.
 const (
 	approvalOptionApprove = iota
 	approvalOptionReject
 	approvalOptionRejectWithReason
-	approvalOptionCount
+	approvalOptionAlways
 )
+
+// approvalOptionCount counts the always option only when the session can
+// remember a rule.
+func approvalOptionCount(approval sessionfeed.ApprovalRequested) int {
+	if approval.RememberRule != nil {
+		return approvalOptionAlways + 1
+	}
+	return approvalOptionAlways
+}
 
 // questionOption is one row of the question popup.
 type questionOption struct {
@@ -128,6 +138,11 @@ func (popup *interruptPopup) handleApprovalKey(approval sessionfeed.ApprovalRequ
 	switch key.String() {
 	case "y":
 		return approveResult(approval)
+	case "a":
+		if approval.RememberRule != nil {
+			return alwaysResult(approval)
+		}
+		return popupKeyResult{}
 	case "n":
 		return rejectResult(approval, "")
 	case "r":
@@ -143,6 +158,8 @@ func (popup *interruptPopup) handleApprovalKey(approval sessionfeed.ApprovalRequ
 			return approveResult(approval)
 		case approvalOptionReject:
 			return rejectResult(approval, "")
+		case approvalOptionAlways:
+			return alwaysResult(approval)
 		default:
 			popup.isEnteringText = true
 			return popupKeyResult{}
@@ -205,7 +222,7 @@ func (popup *interruptPopup) handleTextKey(interrupt pendingInterrupt, key tea.K
 
 func (popup *interruptPopup) optionCount(interrupt pendingInterrupt) int {
 	if interrupt.approval != nil {
-		return approvalOptionCount
+		return approvalOptionCount(*interrupt.approval)
 	}
 	return len(questionOptions(*interrupt.question))
 }
@@ -225,6 +242,17 @@ func approveResult(approval sessionfeed.ApprovalRequested) popupKeyResult {
 	return popupKeyResult{
 		action:   sessionfeed.ResolveApproval{InterruptID: approval.InterruptID, IsApproved: true},
 		feedback: "approving " + approval.ToolName + "…",
+	}
+}
+
+// alwaysResult approves and remembers a rule for the rest of the session.
+func alwaysResult(approval sessionfeed.ApprovalRequested) popupKeyResult {
+	return popupKeyResult{
+		action: sessionfeed.ResolveApproval{
+			InterruptID: approval.InterruptID, IsApproved: true, RememberRuleKind: approval.RememberRule.Kind,
+		},
+		feedback:    "approving " + approval.ToolName + "…",
+		outcomeNote: "approved; " + rememberRuleTarget(approval) + " is approved for the rest of the session",
 	}
 }
 

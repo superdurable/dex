@@ -292,10 +292,15 @@ type toolRowColumns struct {
 	isNote            bool
 	duration          string
 	hasDurationColumn bool
+	// approval names the mode or rule that approved the call without asking.
+	approval string
 }
 
 func newToolRowColumns(call sessionfeed.ToolCallChanged, now time.Time, symbols terminaltheme.SymbolSet) toolRowColumns {
 	columns := toolRowColumns{hasSummaryColumn: true, duration: toolDurationText(call, now), hasDurationColumn: true}
+	if call.AutoApprovedBy != "" {
+		columns.approval = "auto-approved (" + call.AutoApprovedBy + ")"
+	}
 	if note := toolStatusNote(call); note != "" {
 		columns.summary, columns.isNote = note, true
 		return columns
@@ -320,6 +325,8 @@ func (columns *toolRowColumns) DropOne() bool {
 		columns.hasSummaryColumn, columns.summary = false, ""
 	case columns.hasDurationColumn:
 		columns.hasDurationColumn, columns.duration = false, ""
+	case columns.approval != "":
+		columns.approval = ""
 	default:
 		return false
 	}
@@ -338,6 +345,9 @@ func (columns toolRowColumns) Render() string {
 	}
 	if columns.hasDurationColumn {
 		builder.WriteString("  " + terminaltheme.PadLeft(columns.duration, toolDurationColumnWidth))
+	}
+	if columns.approval != "" {
+		builder.WriteString("  " + columns.approval)
 	}
 	return builder.String()
 }
@@ -537,6 +547,9 @@ func renderHelpOverlay(registry slashCommandRegistry, width int, theme terminalt
 	descriptionWidth := max(width-len(contentIndent)-keyWidth, 10)
 	for _, row := range helpKeyRows {
 		lines = append(lines, renderHelpRow(row[0], row[1], keyWidth, descriptionWidth)...)
+	}
+	if registry.Has(approvalsCommandName) {
+		lines = append(lines, renderHelpRow("Shift-Tab", "switch the approval mode: ask, then each offered mode", keyWidth, descriptionWidth)...)
 	}
 	lines = append(lines, "", contentIndent+theme.Title.Render("Commands"))
 	for _, command := range registry.Commands() {

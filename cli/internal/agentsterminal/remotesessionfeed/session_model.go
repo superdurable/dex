@@ -649,6 +649,7 @@ func (model *sessionModel) applyToolCalls(snapshot dexagents.AgentSnapshot) {
 			continue
 		}
 		row := liveToolRow(call)
+		row.AutoApprovedBy = autoApprovedBy(call, snapshot)
 		if startedAt, isKnown := model.toolStartedAt[call.ToolCallID]; isKnown {
 			row.StartedAt = startedAt
 			if finishedAt, isFinished := model.toolFinishedAt[call.ToolCallID]; isFinished && row.Status.IsFinished() {
@@ -676,7 +677,12 @@ func (model *sessionModel) applyInterrupts(snapshot dexagents.AgentSnapshot) {
 			continue
 		}
 		model.pendingInterrupts[interrupt.InterruptID] = interrupt
-		model.emit(interruptUpdate(interrupt, snapshot.ToolCalls))
+		update := interruptUpdate(interrupt, snapshot.ToolCalls)
+		if approval, isApproval := update.(sessionfeed.ApprovalRequested); isApproval {
+			approval.RememberRule = rememberRule(interrupt, snapshot)
+			update = approval
+		}
+		model.emit(update)
 	}
 	for _, interruptID := range sortedInterruptIDs(model.pendingInterrupts) {
 		if current[interruptID] {
@@ -814,6 +820,9 @@ func (model *sessionModel) applyOpened(snapshot dexagents.AgentSnapshot) {
 	}
 	// An absent key means the model's default, so it clears the footer.
 	opened.ReasoningEffort, _ = snapshot.SessionSettings[reasoningEffortSettingKey].(string)
+	opened.ApprovalModes = approvalModes(snapshot)
+	opened.ApprovalMode = currentApprovalMode(snapshot, opened.ApprovalModes)
+	opened.ApprovalRules = approvalRules(snapshot)
 	if reflect.DeepEqual(opened, model.opened) {
 		return
 	}

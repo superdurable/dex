@@ -354,6 +354,9 @@ func (screen *ChatScreen) renderStatusBar(width int, now time.Time, spinnerFrame
 	}
 	symbol, statusText := screen.contextStatus(now, spinnerFrame)
 	status := " " + strings.TrimLeft(symbol+" "+statusText, " ")
+	if mode := screen.renderApprovalModeStatus(); mode != "" {
+		status += screen.theme.Secondary.Render(symbols.Separator) + mode
+	}
 	hints := screen.currentHints()
 	metricsText := ""
 	if len(metrics) > 0 {
@@ -454,6 +457,9 @@ func (screen *ChatScreen) popupHints() []string {
 			return []string{"PgUp/PgDn read", "e back"}
 		}
 		hints := []string{"y approve", "n reject", "r reason"}
+		if interrupt.approval.RememberRule != nil {
+			hints = []string{"y approve", "a always", "n reject", "r reason"}
+		}
 		if !screen.canApprove() {
 			hints = []string{"e read the consequence", "n reject", "r reason"}
 		}

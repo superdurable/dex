@@ -336,3 +336,96 @@ func formatThousands(count int64) string {
 	}
 	return builder.String()
 }
+
+// approvalModes returns the modes the snapshot's session offers besides ask.
+func approvalModes(snapshot dexagents.AgentSnapshot) []sessionfeed.ApprovalMode {
+	if snapshot.State == nil {
+		return nil
+	}
+	var modes []sessionfeed.ApprovalMode
+	for _, descriptor := range snapshot.State.ApprovalModes {
+		modes = append(modes, sessionfeed.ApprovalMode{Mode: descriptor.Mode, Label: descriptor.Label, Description: descriptor.Description})
+	}
+	return modes
+}
+
+// currentApprovalMode returns the stored mode, or ask when none is stored or
+// the session no longer offers it.
+func currentApprovalMode(snapshot dexagents.AgentSnapshot, modes []sessionfeed.ApprovalMode) string {
+	if snapshot.ApprovalPolicy == nil {
+		return sessionfeed.AskApprovalMode
+	}
+	for _, mode := range modes {
+		if mode.Mode == snapshot.ApprovalPolicy.Mode {
+			return mode.Mode
+		}
+	}
+	return sessionfeed.AskApprovalMode
+}
+
+func approvalRules(snapshot dexagents.AgentSnapshot) []sessionfeed.ApprovalRule {
+	if snapshot.ApprovalPolicy == nil {
+		return nil
+	}
+	var rules []sessionfeed.ApprovalRule
+	for _, rule := range snapshot.ApprovalPolicy.Rules {
+		shown := sessionfeed.ApprovalRule{RuleID: rule.RuleID, ToolName: rule.ToolName}
+		if rule.ArgumentValue != nil {
+			shown.ArgumentValue = *rule.ArgumentValue
+		}
+		rules = append(rules, shown)
+	}
+	return rules
+}
+
+// autoApprovedBy names the mode or rule that approved call, or is empty for
+// a call a person approved or that needed no approval.
+func autoApprovedBy(call dexagents.AgentToolCall, snapshot dexagents.AgentSnapshot) string {
+	approval := call.AutoApproval
+	if approval == nil {
+		return ""
+	}
+	switch {
+	case approval.Source == "mode" && approval.Mode != nil:
+		for _, mode := range approvalModes(snapshot) {
+			if mode.Mode == *approval.Mode {
+				return mode.Label
+			}
+		}
+		return *approval.Mode
+	case approval.Source == "rule" && approval.RuleID != nil:
+		for _, rule := range approvalRules(snapshot) {
+			if rule.RuleID != *approval.RuleID {
+				continue
+			}
+			if rule.ArgumentValue != "" {
+				return "rule: " + rule.ArgumentValue
+			}
+			return "rule: " + rule.ToolName
+		}
+		// A removed rule keeps only its ID.
+		return "rule: " + *approval.RuleID
+	}
+	// A source this terminal does not know shows as itself.
+	return approval.Source
+}
+
+// rememberRule is the rule "always" adds for interrupt's call, or nil when
+// the session offers no approval modes.
+func rememberRule(interrupt dexagents.AgentInterrupt, snapshot dexagents.AgentSnapshot) *sessionfeed.ApprovalRememberRule {
+	if len(approvalModes(snapshot)) == 0 || interrupt.Kind == dexagents.InterruptKindQuestion {
+		return nil
+	}
+	for _, call := range snapshot.ToolCalls {
+		if call.ToolCallID != interrupt.ToolCallID || call.ApprovalRuleArgument == nil {
+			continue
+		}
+		rule := &sessionfeed.ApprovalRememberRule{Kind: sessionfeed.RememberExactArgumentRule}
+		var arguments map[string]any
+		if json.Unmarshal([]byte(call.Arguments), &arguments) == nil {
+			rule.ArgumentValue, _ = arguments[*call.ApprovalRuleArgument].(string)
+		}
+		return rule
+	}
+	return &sessionfeed.ApprovalRememberRule{Kind: sessionfeed.RememberToolRule}
+}

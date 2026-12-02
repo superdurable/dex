@@ -87,6 +87,9 @@ type ToolCallChanged struct {
 	// PlanItems are the steps a write_todos call wrote; nil for other
 	// tools.
 	PlanItems []PlanItem
+	// AutoApprovedBy names what approved the call without asking, such as
+	// "Accept edits" or "rule: git status"; empty for none.
+	AutoApprovedBy string
 }
 
 // ApprovalArgument is one tool argument shown in an approval popup or the
@@ -164,7 +167,27 @@ type ApprovalRequested struct {
 	EffectSummary string
 	// Deadline is when the approval expires, or the zero time.
 	Deadline time.Time
+	// RememberRule is the rule "always" adds, or nil when the session
+	// offers no approval modes.
+	RememberRule *ApprovalRememberRule
 }
+
+// ApprovalRememberRule is the approval rule that approving a call "always"
+// adds for the rest of the session.
+type ApprovalRememberRule struct {
+	// Kind is "exact_argument" for a call with an approval rule argument,
+	// otherwise "tool".
+	Kind string
+	// ArgumentValue is the exact value an "exact_argument" rule approves,
+	// such as "git status"; empty for "tool" or a non-text value.
+	ArgumentValue string
+}
+
+// The ApprovalRememberRule kinds.
+const (
+	RememberToolRule          = "tool"
+	RememberExactArgumentRule = "exact_argument"
+)
 
 // QuestionAsked reports a question from the agent.
 type QuestionAsked struct {

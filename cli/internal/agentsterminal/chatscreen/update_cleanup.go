@@ -25,6 +25,8 @@ func replaceUpdateControlCharacters(update sessionfeed.SessionUpdate) sessionfee
 		typed.Workspace, typed.WebURL = oneLine(typed.Workspace), oneLine(typed.WebURL)
 		typed.Models, typed.ReasoningEffort = oneLineEach(typed.Models), oneLine(typed.ReasoningEffort)
 		typed.ReasoningEffortValues = oneLineEach(typed.ReasoningEffortValues)
+		typed.ApprovalModes, typed.ApprovalRules = cleanApprovalModes(typed.ApprovalModes), cleanApprovalRules(typed.ApprovalRules)
+		typed.ApprovalMode = oneLine(typed.ApprovalMode)
 		return typed
 	case sessionfeed.UserMessageRecorded:
 		typed.Text, typed.Origin, typed.SenderName = manyLines(typed.Text), oneLine(typed.Origin), oneLine(typed.SenderName)
@@ -108,7 +110,7 @@ func cleanToolCall(call sessionfeed.ToolCallChanged) sessionfeed.ToolCallChanged
 	}
 	call.OutputTail = outputTail
 	call.Arguments = cleanArguments(call.Arguments)
-	call.OutputText = manyLines(call.OutputText)
+	call.OutputText, call.AutoApprovedBy = manyLines(call.OutputText), oneLine(call.AutoApprovedBy)
 	if call.PlanItems != nil {
 		call.PlanItems = cleanPlanItems(call.PlanItems)
 	}
@@ -136,6 +138,11 @@ func cleanApproval(approval sessionfeed.ApprovalRequested) sessionfeed.ApprovalR
 	approval.ScopeLabel, approval.EffectLabel = oneLine(approval.ScopeLabel), oneLine(approval.EffectLabel)
 	approval.EffectSummary = oneLine(approval.EffectSummary)
 	approval.Arguments = cleanArguments(approval.Arguments)
+	if approval.RememberRule != nil {
+		rule := *approval.RememberRule
+		rule.ArgumentValue = oneLine(rule.ArgumentValue)
+		approval.RememberRule = &rule
+	}
 	if approval.Preview != nil {
 		preview := *approval.Preview
 		preview.Path = oneLine(preview.Path)
@@ -148,6 +155,30 @@ func cleanApproval(approval sessionfeed.ApprovalRequested) sessionfeed.ApprovalR
 		approval.Preview = &preview
 	}
 	return approval
+}
+
+// cleanApprovalModes returns a new slice; nil stays nil.
+func cleanApprovalModes(modes []sessionfeed.ApprovalMode) []sessionfeed.ApprovalMode {
+	if modes == nil {
+		return nil
+	}
+	cleaned := make([]sessionfeed.ApprovalMode, len(modes))
+	for index, mode := range modes {
+		cleaned[index] = sessionfeed.ApprovalMode{Mode: oneLine(mode.Mode), Label: oneLine(mode.Label), Description: oneLine(mode.Description)}
+	}
+	return cleaned
+}
+
+// cleanApprovalRules returns a new slice; nil stays nil.
+func cleanApprovalRules(rules []sessionfeed.ApprovalRule) []sessionfeed.ApprovalRule {
+	if rules == nil {
+		return nil
+	}
+	cleaned := make([]sessionfeed.ApprovalRule, len(rules))
+	for index, rule := range rules {
+		cleaned[index] = sessionfeed.ApprovalRule{RuleID: oneLine(rule.RuleID), ToolName: oneLine(rule.ToolName), ArgumentValue: oneLine(rule.ArgumentValue)}
+	}
+	return cleaned
 }
 
 func cleanAttachments(attachments []sessionfeed.ImageAttachment) []sessionfeed.ImageAttachment {

@@ -49,6 +49,61 @@ type SessionOpened struct {
 	Workspace string
 	// WebURL is the Dex Web base URL, or empty without Dex Web.
 	WebURL string
+	// ApprovalModes are the approval modes the session offers besides
+	// "ask", in the Worker's order; nil means no mode control.
+	ApprovalModes []ApprovalMode
+	// ApprovalMode is the session's mode: AskApprovalMode or the Mode of one
+	// of ApprovalModes. A stored mode the session no longer offers is "ask".
+	ApprovalMode string
+	// ApprovalRules are the session's approval rules, oldest first.
+	ApprovalRules []ApprovalRule
+}
+
+// AskApprovalMode is the approval mode that asks a person for every call.
+const AskApprovalMode = "ask"
+
+// AskApprovalModeLabel is the label of AskApprovalMode.
+const AskApprovalModeLabel = "Ask every time"
+
+// AllApprovalMode approves every call; the footer shows it most prominently.
+const AllApprovalMode = "all"
+
+// ApprovalMode is one approval mode a session offers.
+type ApprovalMode struct {
+	// Mode is the ID SetApprovalPolicy takes, such as "low_risk".
+	Mode string
+	// Label is the name people see, such as "Accept edits".
+	Label string
+	// Description says what the mode approves; empty for none.
+	Description string
+}
+
+// ApprovalRule approves later calls of one tool in the session.
+type ApprovalRule struct {
+	// RuleID identifies the rule for SetApprovalPolicy.RemoveRuleID.
+	RuleID string
+	// ToolName is the tool the rule approves.
+	ToolName string
+	// ArgumentValue is the exact argument value it approves, such as
+	// "git status"; empty for a rule that approves every call of the tool.
+	ArgumentValue string
+}
+
+// ApprovalPolicyAnswered answers one SetApprovalPolicy action that reached
+// the session.
+type ApprovalPolicyAnswered struct {
+	// Request is the action it answers.
+	Request SetApprovalPolicy
+	// IsStored reports that the session stored the change; false means it
+	// refused, and nothing changed.
+	IsStored bool
+}
+
+// ApprovalRememberRefused reports that the session refused to approve a call
+// and remember a rule for it. The call still waits for an answer.
+type ApprovalRememberRefused struct {
+	// InterruptID identifies the approval.
+	InterruptID string
 }
 
 // SessionLoaded reports that the first snapshot arrived. The screen holds
@@ -399,3 +454,5 @@ func (WorkerStateChanged) isSessionUpdate()        {}
 func (ServerReachabilityChanged) isSessionUpdate() {}
 func (QueuedMessagesChanged) isSessionUpdate()     {}
 func (PlanChanged) isSessionUpdate()               {}
+func (ApprovalPolicyAnswered) isSessionUpdate()    {}
+func (ApprovalRememberRefused) isSessionUpdate()   {}

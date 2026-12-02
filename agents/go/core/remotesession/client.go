@@ -154,6 +154,27 @@ func (sessions *RemoteSessionClient) ResolveInterrupt(
 	rejectionMessage *string,
 ) (bool, error) {
 	request := dexagents.ResolveInterruptRequest{InterruptID: interruptID, Approved: isApproved, RejectionMessage: rejectionMessage}
+	return sessions.ResolveInterruptWithRequest(ctx, sessionID, request)
+}
+
+// ResolveInterruptWithRequest resolves one pending interrupt through resolve_interrupt with every
+// field of dexagents.ResolveInterruptRequest.
+//
+// Use it instead of ResolveInterrupt to set the fields ResolveInterrupt does not take, such as
+// RememberRuleKind, which approves the call and adds an approval rule in one commit, or
+// ResolverName. It returns what ResolveInterrupt returns, and also false when the session refuses
+// a field: for example a RememberRuleKind on a question, on a rejection, on a session without
+// approval modes, or of a kind the call cannot get. A refused request changes nothing, so the
+// interrupt stays pending. It locks ApprovalPolicy and PendingInterrupts, so a concurrent call can
+// fail with *dex.RPCLockConflictError, which is safe to retry. Since 0.6.20.
+//
+//	request := dexagents.ResolveInterruptRequest{InterruptID: interrupt.InterruptID, Approved: true, RememberRuleKind: "exact_argument"}
+//	isResolved, err := sessions.ResolveInterruptWithRequest(ctx, "session-42", request)
+func (sessions *RemoteSessionClient) ResolveInterruptWithRequest(
+	ctx context.Context,
+	sessionID string,
+	request dexagents.ResolveInterruptRequest,
+) (bool, error) {
 	return sessions.invokeBoolRPC(ctx, sessionID, sessions.flow.ResolveInterrupt, request)
 }
 
