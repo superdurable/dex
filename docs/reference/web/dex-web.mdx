@@ -574,6 +574,18 @@ The name is self-declared. Dex Web does not check who typed it, and anyone who c
 
 The tab also has **Session settings**. See [Session settings](#agent-session-settings). Dex Web does not start sessions; see [Start a session](#agent-new-session).
 
+### Approval modes and rules {#agent-approval-modes}
+
+Since 1.45.22, the **Conversation** tab shows the session's [approval mode and rules](/reference/agents/approvals#approval-modes). The controls appear only when the session's **AgentState.approval_modes** lists at least one mode and the session graph declares the **set_approval_policy** Action, from agents 0.6.20 on. A session without modes shows none of them, and its approval cards stay as before.
+
+- **Approvals** above the message box names the current mode and opens a popover. It lists **Ask every time** and each offered mode, with the mode's **label** and its **description**, such as "Covers: Write, Edit". Choosing one calls **set_approval_policy** with **mode**. The current mode is the **mode** of the **ApprovalPolicy** Attribute. Dex Web shows **Ask every time** when the Attribute is unset, has a layout **version** other than 1, or stores a mode the session no longer offers; for that last case it says the stored mode is no longer offered.
+- Choosing the mode **all** first asks you to confirm that tools then run without a person approving them. Nothing is sent until you confirm.
+- The popover lists the session's rules: the tool, the exact value for an exact-argument rule, and **Added by** with the rule's **created_by**. **Remove** calls **set_approval_policy** with **remove_rule_id**. A rule of a kind Dex Web does not know shows as its stored JSON and can still be removed.
+- An approval card adds **Approve, and don't ask again for `<value>` in this session** when the call's **AgentToolCall.approval_rule_argument** names an argument whose value is a string. It sends **remember_rule_kind** `exact_argument`. Otherwise the button names the tool and sends `tool`. It appears only when the session offers modes and the **resolve_interrupt** Action declares **remember_rule_kind**. When the RPC returns false, the card says the session did not add the rule or someone else answered first, and the call stays if it still waits. The [Work Queue agent inbox](#agent-inbox) shows the same button.
+- A call that a mode or a rule approved says **Auto-approved · Accept edits.** with the mode's label, or **Auto-approved · rule: git status.** with the rule's value or tool, where a person's name shows for a call a person approved. A rule removed since shows its rule ID.
+
+Every control needs the permission of **set_approval_policy**, the session's Action permission. Without it, **Working as** offers that permission, as for the other session controls, and the modes and **Remove** stay disabled. The generic **Actions** list of a session's run does not offer **set_approval_policy**, and its **resolve_interrupt** form has no **remember_rule_kind** field, because this tab sends both.
+
 ### Read path {#agent-session-read-path}
 
 The tab reads the session's Attributes with **GET /api/flows/state** and loads their stored values with **POST /api/blobs/load**. It reads the active Steps from the same response and the newest Flow history window with **GET /api/flows/history**. It calls no session RPC, so it works while the session's Workers are down. When a value cannot be read, the tab lists each missing Attribute or message. It never shows an empty conversation in place of a failed read.

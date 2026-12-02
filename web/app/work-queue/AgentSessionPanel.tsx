@@ -104,6 +104,7 @@ export function AgentSessionPanel({
                   flowType={flowType}
                   isHandledElsewhere={handledElsewhere.has(call.toolCallId)}
                   now={now}
+                  offersApprovalModes={(session.view.state?.approvalModes?.length ?? 0) > 0}
                   schema={schema}
                   onSettled={settle(call.toolCallId)}
                 />

@@ -13,10 +13,14 @@ import type { V2Catalog, V2CatalogEntry } from '@/lib/types';
 import {
   agentSessionSchema,
   decodeAgentMessage,
+  decodeAgentState,
   decodeAgentToolCall,
+  decodeApprovalPolicy,
   decodePendingInterrupts,
   REQUIRED_SESSION_ATTRIBUTES,
+  SESSION_ATTRIBUTE,
   SESSION_RPC,
+  sessionActionsForGenericList,
 } from './sessionSchema';
 
 /** The graph Dex Agents publishes; a rename there fails here first. */
@@ -51,6 +55,22 @@ describe('agentSessionSchema', () => {
     expect(schema?.cancelTurn?.rpcName).toBe(SESSION_RPC.cancelTurn);
     expect(schema?.hasQuestions).toBe(true);
     expect(schema?.rpcNames).toEqual(expect.arrayContaining([SESSION_RPC.sendUserMessage, SESSION_RPC.updateSessionSettings]));
+  });
+
+  it('reads set_approval_policy and the ApprovalPolicy Attribute from the published graph', () => {
+    const schema = agentSessionSchema(sessionEntry('SupportAgent'));
+    expect(schema?.setApprovalPolicy?.input.fields?.map((field) => field.fieldName)).toEqual(['mode', 'remove_rule_id']);
+    expect(schema?.resolveInterrupt?.input.fields?.map((field) => field.fieldName)).toContain('remember_rule_kind');
+    const names = publishedSessionGraph().nodes.filter((node) => node.kind === 'attribute').map((node) => node.name);
+    expect(names).toContain(SESSION_ATTRIBUTE.approvalPolicy);
+  });
+
+  it('reads a session graph from before approval modes', () => {
+    const entry = sessionEntry('OlderAgent');
+    const older = sessionEntry('OlderAgent', {
+      definition: { ...entry.definition, actions: entry.definition.actions.filter((action) => action.rpcName !== 'set_approval_policy') },
+    });
+    expect(agentSessionSchema(older)?.setApprovalPolicy).toBeUndefined();
   });
 
   it('declares every Attribute the view requires', () => {
@@ -115,9 +135,68 @@ describe('decoders', () => {
     expect(message('user', item('<synthetic>'))?.isFrameworkSynthetic).toBe(false);
   });
 
+  it('reads the offered approval modes, dropping ask and entries without a mode', () => {
+    const state = decodeAgentState({
+      status: 'waiting_for_user_message',
+      approval_modes: [
+        { mode: 'low_risk', label: 'Accept edits', description: 'Covers: Write, Edit' },
+        { mode: 'ask', label: 'Ask' },
+        { label: 'No mode' },
+        { mode: 'all' },
+      ],
+    });
+    expect(state?.approvalModes).toEqual([
+      { mode: 'low_risk', label: 'Accept edits', description: 'Covers: Write, Edit' },
+      { mode: 'all', label: 'all', description: '' },
+    ]);
+    expect(decodeAgentState({ status: 'waiting_for_user_message' })?.approvalModes).toEqual([]);
+  });
+
+  it('reads the approval policy and keeps a rule of an unknown kind as raw text', () => {
+    const policy = decodeApprovalPolicy({
+      version: 1, mode: 'low_risk', next_rule_number: 3,
+      rules: [
+        { rule_id: 'rule-1', kind: 'exact_argument', tool_name: 'Bash', argument_value: 'git status', created_by: 'Alice', created_at: '2026-12-01T00:00:00Z' },
+        { rule_id: 'rule-2', kind: 'prefix', tool_name: 'Bash', argument_value: 'git' },
+        { kind: 'tool', tool_name: 'Write' },
+      ],
+    });
+    expect(policy?.mode).toBe('low_risk');
+    expect(policy?.rules.map((rule) => [rule.ruleId, rule.kind, rule.argumentValue, rule.createdBy])).toEqual([
+      ['rule-1', 'exact_argument', 'git status', 'Alice'],
+      ['rule-2', 'prefix', 'git', null],
+    ]);
+    expect(JSON.parse(policy?.rules[1].rawText ?? '{}')).toMatchObject({ kind: 'prefix', argument_value: 'git' });
+    expect(decodeApprovalPolicy({ version: 1 })).toEqual({ version: 1, mode: 'ask', rules: [] });
+  });
+
+  it('reads how a call was approved without a person, and its rule argument', () => {
+    const record = decodeAgentToolCall({
+      tool_call_id: 'c1', tool_name: 'Bash', status: 'approved', requires_approval: true,
+      approval_rule_argument: 'command', auto_approval: { source: 'rule', rule_id: 'rule-1' },
+    });
+    expect(record?.approvalRuleArgument).toBe('command');
+    expect(record?.autoApproval).toEqual({ source: 'rule', ruleId: 'rule-1', mode: null, reason: null });
+    expect(decodeAgentToolCall({ tool_call_id: 'c2', tool_name: 'Bash', status: 'approved' })?.autoApproval).toBeNull();
+  });
+
   it('refuses a record without its identity', () => {
     expect(decodeAgentToolCall({ tool_name: 'refund', status: 'succeeded' })).toBeNull();
     expect(decodePendingInterrupts([{ kind: 'tool_approval' }])).toBeNull();
     expect(decodePendingInterrupts(null)).toEqual([]);
+  });
+});
+
+describe('sessionActionsForGenericList', () => {
+  it('leaves out what the Session tab owns and keeps every other Action and field', () => {
+    const actions = sessionEntry('SupportAgent').definition.actions;
+    const listed = sessionActionsForGenericList(actions);
+    expect(listed.map((action) => action.rpcName)).toEqual(
+      actions.map((action) => action.rpcName).filter((rpcName) => rpcName !== SESSION_RPC.setApprovalPolicy),
+    );
+    const resolve = listed.find((action) => action.rpcName === SESSION_RPC.resolveInterrupt);
+    expect(resolve?.input.fields?.map((field) => field.fieldName)).toEqual(['interrupt_id', 'approved', 'rejection_message', 'resolver_name']);
+    const steer = (name: string) => actions.find((action) => action.rpcName === name);
+    expect(listed.find((action) => action.rpcName === SESSION_RPC.steerUserMessage)).toBe(steer(SESSION_RPC.steerUserMessage));
   });
 });

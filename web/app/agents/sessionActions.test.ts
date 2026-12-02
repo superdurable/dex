@@ -12,6 +12,7 @@ import { DexAPIError } from '@/lib/http';
 import type { CodecEndpoint } from '@/lib/payloadCodec';
 import { writeStoredSenderName } from './senderName';
 import {
+  acceptsRememberRuleKind,
   actionBlockedReason,
   answerQuestionInput,
   classifyActionFailure,
@@ -19,6 +20,7 @@ import {
   LOCK_CONFLICT_RETRY_DELAYS_MS,
   readSessionRPCAnswer,
   resolveInterruptInput,
+  setApprovalPolicyInput,
   storedResolverNameToSend,
   type SessionControlContext,
 } from './sessionActions';
@@ -261,6 +263,44 @@ describe('resolveInterruptInput', () => {
     expect(resolveInterruptInput('c1', false, '  too large  ')).toEqual({ interrupt_id: 'c1', approved: false, rejection_message: 'too large' });
     expect(resolveInterruptInput('c1', false, ' ')).toEqual({ interrupt_id: 'c1', approved: false });
     expect(resolveInterruptInput('c1', true, 'ignored')).toEqual({ interrupt_id: 'c1', approved: true });
+  });
+
+  it('sends a rule kind only with an approval', () => {
+    expect(resolveInterruptInput('c1', true, '', null, 'exact_argument'))
+      .toEqual({ interrupt_id: 'c1', approved: true, remember_rule_kind: 'exact_argument' });
+    expect(resolveInterruptInput('c1', true, '', 'Alice', 'tool'))
+      .toEqual({ interrupt_id: 'c1', approved: true, resolver_name: 'Alice', remember_rule_kind: 'tool' });
+    expect(resolveInterruptInput('c1', false, 'no', null, 'tool'))
+      .toEqual({ interrupt_id: 'c1', approved: false, rejection_message: 'no' });
+  });
+
+  it('offers a rule only where the Action declares remember_rule_kind', () => {
+    const remembering: FlowV2Action = {
+      ...declaredResolveAction,
+      input: {
+        kind: 'object',
+        fields: [
+          ...(declaredResolveAction.input.fields ?? []),
+          { fieldName: 'remember_rule_kind', valueType: 'string', source: 'user', required: false, description: '' },
+        ],
+      },
+    };
+    expect(acceptsRememberRuleKind(remembering)).toBe(true);
+    expect(acceptsRememberRuleKind(declaredResolveAction)).toBe(false);
+    expect(acceptsRememberRuleKind(undefined)).toBe(false);
+  });
+
+  it('builds one set_approval_policy change', () => {
+    expect(setApprovalPolicyInput({ mode: 'low_risk' })).toEqual({ mode: 'low_risk' });
+    expect(setApprovalPolicyInput({ removeRuleId: 'rule-2' })).toEqual({ remove_rule_id: 'rule-2' });
+  });
+
+  it('reports false from set_approval_policy as refused, not as handled', async () => {
+    const setPolicy = {
+      flowType: 'SupportAgent', flowId: 'ses-1', action: { ...resolveAction, rpcName: 'set_approval_policy' },
+      input: { mode: 'all' }, workQueuePermissions: ['support-agent.operate'], definitionRevision: 'rev', codec: null,
+    };
+    await expect(invokeSessionAction(setPolicy, respond({ invoked: true, output: false }))).resolves.toMatchObject({ kind: 'refused' });
   });
 
   it('sends a resolver name only when there is one', () => {

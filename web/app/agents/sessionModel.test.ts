@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActiveStepExecution, FlowHistoryEvent, KeyValue } from '@/lib/types';
 import { escapeApplicationJSON } from '@/lib/payloadEncryption';
-import { readSession, type ToolCallView } from './sessionModel';
+import { effectiveApprovalMode, readSession, type ToolCallView } from './sessionModel';
 
 const message = (sequence: number, role: string, extra: Record<string, unknown> = {}) => ({
   key: `AgentMessages/${String(sequence).padStart(12, '0')}`,
@@ -281,5 +281,36 @@ describe('readSession', () => {
       'AgentToolCalls/c9 does not match the session schema',
     ]);
     expect(view.items.map((item) => item.kind)).toEqual(['message', 'missing']);
+  });
+});
+
+describe('approval modes in the session view', () => {
+  const modes = [{ mode: 'low_risk', label: 'Accept edits', description: 'Covers: Write, Edit' }];
+  const policy = (extra: Record<string, unknown>): KeyValue => ({
+    key: 'ApprovalPolicy',
+    value: { version: 1, mode: 'ask', rules: [], next_rule_number: 1, ...extra },
+  });
+
+  it('labels an auto-approved call with the mode label or the rule value', () => {
+    const calls = callsOf([
+      state({ approval_modes: modes }),
+      policy({ rules: [{ rule_id: 'rule-1', kind: 'exact_argument', tool_name: 'tool_b', argument_value: 'git status' }] }),
+      toolCall('a', 'approved', { auto_approval: { source: 'mode', mode: 'low_risk' } }),
+      toolCall('b', 'approved', { auto_approval: { source: 'rule', rule_id: 'rule-1' } }),
+      toolCall('c', 'approved', { auto_approval: { source: 'rule', rule_id: 'rule-9' } }),
+      toolCall('d', 'approved'),
+    ]);
+    expect(calls.map((call) => call.autoApprovalLabel)).toEqual(['Accept edits', 'rule: git status', 'rule: rule-9', undefined]);
+  });
+
+  it('reads an unset, unknown, or no longer offered mode as ask', () => {
+    const read = (attributes: KeyValue[]) => {
+      const view = readSession({ attributes: [state({ approval_modes: modes }), ...attributes], activeSteps: [], events: [] });
+      return effectiveApprovalMode(view.approvalPolicy, view.state?.approvalModes ?? []);
+    };
+    expect(read([])).toEqual({ mode: 'ask', notOffered: null });
+    expect(read([policy({ mode: 'low_risk' })])).toEqual({ mode: 'low_risk', notOffered: null });
+    expect(read([policy({ mode: 'all' })])).toEqual({ mode: 'ask', notOffered: 'all' });
+    expect(read([policy({ version: 2, mode: 'low_risk' })])).toEqual({ mode: 'ask', notOffered: null });
   });
 });

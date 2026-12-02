@@ -11,6 +11,8 @@ import { unescapeApplicationJSON } from '@/lib/payloadEncryption';
 import type { ActiveStepExecution, FlowHistoryEvent, KeyValue } from '@/lib/types';
 import { lockedSessionValueLabel, lockedSessionValueOf, type LockedSessionValue } from './sessionPayloads';
 import {
+  APPROVAL_POLICY_VERSION,
+  ASK_APPROVAL_MODE,
   AWAIT_USER_MESSAGE_STEP_TYPE,
   SESSION_ATTRIBUTE,
   TOOL_CALL_NOT_RUN_PREFIX,
@@ -23,14 +25,19 @@ import {
   decodeAgentState,
   decodeAgentToolCall,
   decodeAgentUsage,
+  decodeApprovalPolicy,
   decodeSessionSettings,
   decodePendingInterrupts,
+  type AgentApprovalPolicyRecord,
+  type AgentAutoApprovalRecord,
   type AgentInterruptRecord,
   type AgentMessageIndexRecord,
   type AgentMessageRecord,
   type AgentStateRecord,
   type AgentToolCallRecord,
   type AgentUsageRecord,
+  type ApprovalModeDescriptor,
+  type ApprovalRuleKind,
 } from './sessionSchema';
 
 /** How one tool call reads to an operator. Each value has its own wording and colour. */
@@ -83,6 +90,11 @@ export interface ToolCallView {
   cancellationReason?: string | null;
   /** Write ordering skipped the call, by the record's skipped marker. */
   skippedAfterWrite?: boolean;
+  /** The argument an exact-argument rule matches; null when the tool has none. */
+  approvalRuleArgument?: string | null;
+  autoApproval?: AgentAutoApprovalRecord | null;
+  /** What approved the call without a person, such as a mode's label or a rule's value. */
+  autoApprovalLabel?: string;
 }
 
 export type ConversationItem =
@@ -123,6 +135,8 @@ export interface SessionView {
   /** The session's settings; null when the session has none, or they could not be read. */
   sessionSettings: Record<string, unknown> | null;
   sessionSettingsAccess: SessionSettingsAccess;
+  /** The ApprovalPolicy Attribute; null or absent means mode ask and no rules. */
+  approvalPolicy?: AgentApprovalPolicyRecord | null;
   messageIndex: AgentMessageIndexRecord | null;
   /** Null when PendingInterrupts is set but unreadable, such as locked; then what waits is unknown. */
   pendingInterrupts: AgentInterruptRecord[] | null;
@@ -202,6 +216,7 @@ export function readSession(input: SessionReadInput): SessionView {
     input.decryptedKeys?.has(SESSION_ATTRIBUTE.sessionSettings) ?? false,
   );
   const messageIndex = readSingle(SESSION_ATTRIBUTE.messageIndex, decodeAgentMessageIndex, false);
+  const approvalPolicy = readSingle(SESSION_ATTRIBUTE.approvalPolicy, decodeApprovalPolicy, false);
   const pendingInterrupts = values.has(SESSION_ATTRIBUTE.pendingInterrupts)
     ? readSingle(SESSION_ATTRIBUTE.pendingInterrupts, decodePendingInterrupts, false)
     : [];
@@ -310,6 +325,12 @@ export function readSession(input: SessionReadInput): SessionView {
   for (; missingIndex < missingBySequence.length; missingIndex += 1) items.push(messageGapItem(missingBySequence[missingIndex]));
   for (const turnId of new Set([...liveCalls.values()].map((call) => call.turnId))) placeLiveCallsOfTurn(turnId);
 
+  for (const item of items) {
+    if (item.kind === 'tool' && item.call.autoApproval) {
+      item.call.autoApprovalLabel = autoApprovalLabelOf(item.call.autoApproval, state?.approvalModes ?? [], approvalPolicy);
+    }
+  }
+
   const waitingCalls = items
     .flatMap((item) => item.kind === 'tool' ? [item.call] : [])
     .filter((call) => call.interrupt !== undefined);
@@ -319,6 +340,7 @@ export function readSession(input: SessionReadInput): SessionView {
     usage,
     sessionSettings,
     sessionSettingsAccess,
+    approvalPolicy,
     messageIndex,
     pendingInterrupts,
     items,
@@ -417,7 +439,63 @@ function recordView(record: AgentToolCallRecord, source: ToolCallSource): ToolCa
     resolverName: record.resolverName,
     cancellationReason: record.cancellationReason,
     skippedAfterWrite: record.skipped,
+    approvalRuleArgument: record.approvalRuleArgument ?? null,
+    autoApproval: record.autoApproval ?? null,
   };
+}
+
+/** A mode's label, or a rule's value or tool; a rule removed since shows its ID. */
+function autoApprovalLabelOf(
+  autoApproval: AgentAutoApprovalRecord,
+  modes: readonly ApprovalModeDescriptor[],
+  policy: AgentApprovalPolicyRecord | null,
+): string {
+  if (autoApproval.source === 'rule') {
+    const rule = policy?.rules.find((candidate) => candidate.ruleId === autoApproval.ruleId);
+    return `rule: ${rule ? rule.argumentValue ?? rule.toolName : autoApproval.ruleId ?? ''}`.trim();
+  }
+  const mode = autoApproval.mode ?? '';
+  return modes.find((candidate) => candidate.mode === mode)?.label ?? mode;
+}
+
+/**
+ * The mode a session runs in, as a Worker reads it.
+ *
+ * Returns `mode` as the effective mode, ask for an unset policy, an unknown layout version, or a
+ * stored mode not offered; `notOffered` holds such a stored mode, else null.
+ */
+export function effectiveApprovalMode(
+  policy: AgentApprovalPolicyRecord | null | undefined,
+  modes: readonly ApprovalModeDescriptor[],
+): { mode: string; notOffered: string | null } {
+  if (!policy || policy.version !== APPROVAL_POLICY_VERSION || policy.mode === ASK_APPROVAL_MODE) {
+    return { mode: ASK_APPROVAL_MODE, notOffered: null };
+  }
+  return modes.some((candidate) => candidate.mode === policy.mode)
+    ? { mode: policy.mode, notOffered: null }
+    : { mode: ASK_APPROVAL_MODE, notOffered: policy.mode };
+}
+
+/**
+ * The rule "don't ask again" adds for a waiting call.
+ *
+ * Returns kind exact_argument with the string value of the call's rule argument, or kind tool with
+ * the tool name when the call has no rule argument or its value is not a string.
+ */
+export function rememberRuleOf(call: ToolCallView): { kind: ApprovalRuleKind; value: string } {
+  if (call.approvalRuleArgument) {
+    const value = argumentsObject(call.argumentsText)[call.approvalRuleArgument];
+    if (typeof value === 'string') return { kind: 'exact_argument', value };
+  }
+  return { kind: 'tool', value: call.toolName };
+}
+
+function argumentsObject(argumentsText: string): Data {
+  try {
+    return asData(JSON.parse(argumentsText));
+  } catch {
+    return {};
+  }
 }
 
 /** The state a record's status alone gives; a live call refines it from its Step. */

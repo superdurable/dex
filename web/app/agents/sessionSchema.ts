@@ -19,6 +19,8 @@ export const SESSION_ATTRIBUTE = {
   pendingInterrupts: 'PendingInterrupts',
   usage: 'AgentUsage',
   sessionSettings: 'SessionSettings',
+  /** Optional: a session graph from before approval modes does not declare it. */
+  approvalPolicy: 'ApprovalPolicy',
 } as const;
 
 /** A Flow shows the Session tab only when its graph declares all of these. */
@@ -36,7 +38,18 @@ export const SESSION_RPC = {
   cancelTurn: 'cancel_turn',
   sendUserMessage: 'send_user_message',
   updateSessionSettings: 'update_session_settings',
+  setApprovalPolicy: 'set_approval_policy',
 } as const;
+
+/** The approval mode every session offers; a stored mode that is not offered counts as it. */
+export const ASK_APPROVAL_MODE = 'ask';
+/** The mode that approves every call above the floor, so choosing it asks for confirmation first. */
+export const ALL_APPROVAL_MODE = 'all';
+/** The ApprovalPolicy layout this view reads; a Worker treats any other version as ask. */
+export const APPROVAL_POLICY_VERSION = 1;
+/** The resolve_interrupt input that approves and adds a rule at once. */
+export const REMEMBER_RULE_KIND_INPUT = 'remember_rule_kind';
+export type ApprovalRuleKind = 'tool' | 'exact_argument';
 
 /** Step types whose input is one tool call ID. */
 export const TOOL_CALL_STEP_TYPES: readonly string[] = ['CallTool', 'CallSingleAttemptTool', 'PollToolTask'];
@@ -59,6 +72,8 @@ export interface AgentSessionSchema {
   answerQuestion?: FlowV2Action;
   steerUserMessage?: FlowV2Action;
   cancelTurn?: FlowV2Action;
+  /** Absent in a session graph from before approval modes. */
+  setApprovalPolicy?: FlowV2Action;
   /** False for a session Flow without the question Step, such as a Go session. */
   hasQuestions: boolean;
   /** The RPCs the graph declares; sending and settings need theirs. */
@@ -81,9 +96,21 @@ export function agentSessionSchema(entry: V2CatalogEntry | null | undefined): Ag
     answerQuestion: action(SESSION_RPC.answerQuestion),
     steerUserMessage: action(SESSION_RPC.steerUserMessage),
     cancelTurn: action(SESSION_RPC.cancelTurn),
+    setApprovalPolicy: action(SESSION_RPC.setApprovalPolicy),
     hasQuestions: session.hasQuestions,
     rpcNames: session.rpcNames,
   };
+}
+
+/** A session's Actions for the generic list, without set_approval_policy and remember_rule_kind, which the Session tab sends. */
+export function sessionActionsForGenericList(actions: readonly FlowV2Action[]): FlowV2Action[] {
+  return actions
+    .filter((action) => action.rpcName !== SESSION_RPC.setApprovalPolicy)
+    .map((action) => {
+      if (action.rpcName !== SESSION_RPC.resolveInterrupt || action.input.kind !== 'object') return action;
+      const fields = (action.input.fields ?? []).filter((field) => field.fieldName !== REMEMBER_RULE_KIND_INPUT);
+      return { ...action, input: { ...action.input, fields } };
+    });
 }
 
 export interface AgentStateRecord {
@@ -92,6 +119,41 @@ export interface AgentStateRecord {
   activeTurnId: string | null;
   lastTurnError: string | null;
   acceptsTurnControl: boolean;
+  /** The modes the Worker offers besides ask; empty when the session offers none. */
+  approvalModes?: ApprovalModeDescriptor[];
+}
+
+export interface ApprovalModeDescriptor {
+  mode: string;
+  label: string;
+  /** What the mode covers, such as "Covers: Write, Edit". */
+  description: string;
+}
+
+export interface AgentApprovalRuleRecord {
+  ruleId: string;
+  /** `tool` or `exact_argument`; any other kind shows as raw text. */
+  kind: string;
+  toolName: string;
+  argumentValue: string | null;
+  createdBy: string | null;
+  createdAt: string | null;
+  /** The rule as stored, shown for a kind this view does not know. */
+  rawText: string;
+}
+
+export interface AgentApprovalPolicyRecord {
+  version: number;
+  mode: string;
+  rules: AgentApprovalRuleRecord[];
+}
+
+/** How the session approved a call without a person. */
+export interface AgentAutoApprovalRecord {
+  source: string;
+  ruleId: string | null;
+  mode: string | null;
+  reason: string | null;
 }
 
 export interface AgentMessageRecord {
@@ -134,6 +196,10 @@ export interface AgentToolCallRecord {
   skipped: boolean;
   /** The call waits for an earlier write of its turn; no Step runs it yet. */
   writeQueued: boolean;
+  /** The argument an exact-argument rule matches, such as `command`; null when the tool has none. */
+  approvalRuleArgument?: string | null;
+  /** Set when a rule or a mode approved the call without a person. */
+  autoApproval?: AgentAutoApprovalRecord | null;
 }
 
 export interface AgentInterruptRecord {
@@ -187,7 +253,49 @@ export function decodeAgentState(value: unknown): AgentStateRecord | null {
     activeTurnId: text(value.active_turn_id),
     lastTurnError: text(value.last_turn_error),
     acceptsTurnControl: value.accepts_turn_control === true,
+    approvalModes: decodeApprovalModes(value.approval_modes),
   };
+}
+
+function decodeApprovalModes(value: unknown): ApprovalModeDescriptor[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!isData(item)) return [];
+    const mode = text(item.mode);
+    if (!mode || mode === ASK_APPROVAL_MODE) return [];
+    return [{ mode, label: text(item.label) || mode, description: text(item.description) ?? '' }];
+  });
+}
+
+/** Decodes the ApprovalPolicy Attribute; a rule without an ID is dropped, since it cannot be removed. */
+export function decodeApprovalPolicy(value: unknown): AgentApprovalPolicyRecord | null {
+  if (!isData(value)) return null;
+  const rules = Array.isArray(value.rules) ? value.rules : [];
+  return {
+    version: integer(value.version) ?? 0,
+    mode: text(value.mode) ?? ASK_APPROVAL_MODE,
+    rules: rules.flatMap((rule) => {
+      if (!isData(rule)) return [];
+      const ruleId = text(rule.rule_id);
+      if (!ruleId) return [];
+      return [{
+        ruleId,
+        kind: text(rule.kind) ?? '',
+        toolName: text(rule.tool_name) ?? '',
+        argumentValue: text(rule.argument_value),
+        createdBy: text(rule.created_by),
+        createdAt: text(rule.created_at),
+        rawText: JSON.stringify(rule),
+      }];
+    }),
+  };
+}
+
+function decodeAutoApproval(value: unknown): AgentAutoApprovalRecord | null {
+  if (!isData(value)) return null;
+  const source = text(value.source);
+  if (!source) return null;
+  return { source, ruleId: text(value.rule_id), mode: text(value.mode), reason: text(value.reason) };
 }
 
 export function decodeAgentMessage(value: unknown): AgentMessageRecord | null {
@@ -260,6 +368,8 @@ export function decodeAgentToolCall(value: unknown): AgentToolCallRecord | null 
     taskId: text(value.task_id),
     skipped: value.skipped === true,
     writeQueued: value.write_queued === true,
+    approvalRuleArgument: text(value.approval_rule_argument),
+    autoApproval: decodeAutoApproval(value.auto_approval),
   };
 }
 

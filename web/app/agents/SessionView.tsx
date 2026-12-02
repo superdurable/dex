@@ -184,6 +184,7 @@ export function SessionView({
       flowType={flowType}
       isHandledElsewhere={handledElsewhere.has(call.toolCallId)}
       now={now}
+      offersApprovalModes={(session.view.state?.approvalModes?.length ?? 0) > 0}
       schema={schema}
       onSettled={settle(call.toolCallId)}
     />
@@ -330,7 +331,7 @@ interface PinnedSessionFork {
 
 /** The Flow type's permissions, with every permission the session's controls check. */
 function workingAsChoiceOptions(schema: AgentSessionSchema, declared: readonly string[]): string[] {
-  const checked = [schema.resolveInterrupt, schema.answerQuestion, schema.steerUserMessage, schema.cancelTurn]
+  const checked = [schema.resolveInterrupt, schema.answerQuestion, schema.steerUserMessage, schema.cancelTurn, schema.setApprovalPolicy]
     .map((action) => action?.requiredPermission);
   return [...new Set([...declared, ...checked, sessionActionPermission(schema)])]
     .filter((permission): permission is string => typeof permission === 'string' && permission !== '');

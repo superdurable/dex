@@ -149,7 +149,7 @@ export function ToolCallCard({
 /** The sentence under a call's name, which says what the state means for the operator. */
 export function toolCallDetail(call: ToolCallView, now: number): string {
   const approved = call.requiresApproval === true && !['awaiting_approval', 'rejected', 'cancelled'].includes(call.state)
-    ? `${SESSION_COPY.approvedNote(call.resolverName)} `
+    ? `${call.autoApproval ? SESSION_COPY.autoApprovedNote(call.autoApprovalLabel ?? '') : SESSION_COPY.approvedNote(call.resolverName)} `
     : '';
   switch (call.state) {
     case 'queued': {

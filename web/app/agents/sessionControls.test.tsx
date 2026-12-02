@@ -15,7 +15,7 @@ import { SESSION_COPY } from './copy';
 import { SessionComposer, type ComposerWorkingAsChoice } from './SessionComposer';
 import type { SessionActionInvoker } from './InterruptControls';
 import { MAX_SESSION_SETTINGS_BYTES, parseSessionSettings, sessionRouteBlockedReason } from './sessionRequests';
-import type { AgentStateRecord } from './sessionSchema';
+import type { AgentApprovalPolicyRecord, AgentSessionSchema, AgentStateRecord } from './sessionSchema';
 import { SessionSettingsPanel, sessionSettingsSummary } from './SessionSettingsPanel';
 import { settingsReadOnlyReason } from './SessionView';
 import { sessionReadSequence, type LoadedAgentSession } from './useAgentSession';
@@ -73,7 +73,7 @@ function sessionWith(state: Partial<AgentStateRecord>): LoadedAgentSession {
 
 interface ComposerSetup {
   invoke?: SessionActionInvoker;
-  composerSchema?: typeof schema;
+  composerSchema?: AgentSessionSchema;
   composerContext?: typeof context;
   workingAsChoice?: ComposerWorkingAsChoice | null;
 }
@@ -338,6 +338,113 @@ describe('SessionComposer', () => {
   it('blocks sending and settings for a graph that lacks the RPC', () => {
     expect(sessionRouteBlockedReason({ ...schema, rpcNames: ['send_user_message'] }, 'update_session_settings', context))
       .toBe(SESSION_COPY.noSessionRPC('update_session_settings'));
+  });
+});
+
+describe('ApprovalModeControl in the composer', () => {
+  const modes = [
+    { mode: 'low_risk', label: 'Accept edits', description: 'Covers: Write, Edit' },
+    { mode: 'all', label: 'Auto-approve all', description: 'Covers: every tool not marked never' },
+  ];
+  const modeSchema: AgentSessionSchema = { ...schema, setApprovalPolicy: operate('set_approval_policy') };
+  const withPolicy = (policy: AgentApprovalPolicyRecord | null, offered = modes): LoadedAgentSession => {
+    const session = sessionWith({ approvalModes: offered });
+    return { ...session, view: { ...session.view, approvalPolicy: policy } };
+  };
+  const policyOf = (mode: string, rules: AgentApprovalPolicyRecord['rules'] = []): AgentApprovalPolicyRecord => ({ version: 1, mode, rules });
+  const toggle = () => screen.getByRole('button', { name: /^Approvals:/ });
+  const open = () => fireEvent.click(toggle());
+
+  it('shows no control when the session offers no modes or the graph has no set_approval_policy', () => {
+    renderComposer(withPolicy(null, []), { composerSchema: modeSchema });
+    expect(screen.queryByRole('button', { name: /^Approvals:/ })).toBeNull();
+    cleanup();
+    renderComposer(withPolicy(null), { composerSchema: schema });
+    expect(screen.queryByRole('button', { name: /^Approvals:/ })).toBeNull();
+  });
+
+  it('lists Ask every time and each offered mode with what it covers', () => {
+    renderComposer(withPolicy(null), { composerSchema: modeSchema });
+    expect(toggle().textContent).toBe(SESSION_COPY.approvalModeButton(SESSION_COPY.askEveryTime));
+    open();
+    const radios = screen.getAllByRole('radio') as HTMLInputElement[];
+    expect(radios.map((radio) => radio.value)).toEqual(['ask', 'low_risk', 'all']);
+    expect(radios[0].checked).toBe(true);
+    expect(screen.getByText('Covers: Write, Edit')).toBeTruthy();
+  });
+
+  it('switches the mode through set_approval_policy and reloads', async () => {
+    const { invoke, onActed } = renderComposer(withPolicy(null), { composerSchema: modeSchema });
+    open();
+    fireEvent.click(screen.getByRole('radio', { name: /Accept edits/ }));
+    await waitFor(() => expect(onActed).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith(modeSchema.setApprovalPolicy, { mode: 'low_risk' });
+  });
+
+  it('asks for confirmation before Auto-approve all, and sends nothing on Cancel', async () => {
+    const { invoke, onActed } = renderComposer(withPolicy(policyOf('low_risk')), { composerSchema: modeSchema });
+    expect(toggle().textContent).toBe(SESSION_COPY.approvalModeButton('Accept edits'));
+    open();
+    fireEvent.click(screen.getByRole('radio', { name: /Auto-approve all/ }));
+    expect(invoke).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain(SESSION_COPY.approvalModeAllWarning);
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.cancel }));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: /Auto-approve all/ }));
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.approvalModeConfirm('Auto-approve all') }));
+    await waitFor(() => expect(onActed).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith(modeSchema.setApprovalPolicy, { mode: 'all' });
+  });
+
+  it('shows Ask every time and says why when the stored mode is no longer offered', () => {
+    renderComposer(withPolicy(policyOf('all'), modes.slice(0, 1)), { composerSchema: modeSchema });
+    expect(toggle().textContent).toBe(SESSION_COPY.approvalModeButton(SESSION_COPY.askEveryTime));
+    open();
+    expect(screen.getByText(SESSION_COPY.approvalModeNotOffered('all'))).toBeTruthy();
+  });
+
+  it('shows a refusal and keeps the popover open', async () => {
+    const invoke = vi.fn(async () => ({ kind: 'refused' as const, message: SESSION_COPY.refused('set_approval_policy') }));
+    const { onActed } = renderComposer(withPolicy(null), { composerSchema: modeSchema, invoke });
+    open();
+    fireEvent.click(screen.getByRole('radio', { name: /Accept edits/ }));
+    expect((await screen.findByRole('status')).textContent).toBe(SESSION_COPY.refused('set_approval_policy'));
+    expect(onActed).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: SESSION_COPY.approvalModeTitle })).toBeTruthy();
+  });
+
+  it('lists the rules with their creator and removes one by its ID, including a rule of an unknown kind', async () => {
+    const rules = [
+      { ruleId: 'rule-1', kind: 'exact_argument', toolName: 'Bash', argumentValue: 'git status', createdBy: 'Alice', createdAt: null, rawText: '{}' },
+      { ruleId: 'rule-2', kind: 'tool', toolName: 'Write', argumentValue: null, createdBy: null, createdAt: null, rawText: '{}' },
+      {
+        ruleId: 'rule-3', kind: 'prefix', toolName: 'Bash', argumentValue: 'git', createdBy: null, createdAt: null,
+        rawText: '{"rule_id":"rule-3","kind":"prefix"}',
+      },
+    ];
+    const { invoke, onActed } = renderComposer(withPolicy(policyOf('ask', rules)), { composerSchema: modeSchema });
+    open();
+    expect(screen.getByText('git status')).toBeTruthy();
+    expect(screen.getByText(SESSION_COPY.approvalRuleCreatedBy('Alice'))).toBeTruthy();
+    expect(screen.getByText(SESSION_COPY.approvalRuleUnknownKind)).toBeTruthy();
+    expect(screen.getByText('{"rule_id":"rule-3","kind":"prefix"}')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.removeApprovalRuleLabel('rule-3') }));
+    await waitFor(() => expect(onActed).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith(modeSchema.setApprovalPolicy, { remove_rule_id: 'rule-3' });
+    fireEvent.click(screen.getByRole('button', { name: SESSION_COPY.removeApprovalRuleLabel('git status') }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith(modeSchema.setApprovalPolicy, { remove_rule_id: 'rule-1' }));
+  });
+
+  it('disables the modes and the rule buttons with the reason when Working as lacks the permission', () => {
+    const rules = [{ ruleId: 'rule-1', kind: 'tool', toolName: 'Write', argumentValue: null, createdBy: null, createdAt: null, rawText: '{}' }];
+    renderComposer(withPolicy(policyOf('ask', rules)), {
+      composerSchema: { ...modeSchema, setApprovalPolicy: { ...operate('set_approval_policy'), requiredPermission: 'agent.admin' } },
+    });
+    open();
+    expect((screen.getByRole('radio', { name: /Accept edits/ }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: SESSION_COPY.removeApprovalRuleLabel('Write') }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(SESSION_COPY.chooseWorkingAs('agent.admin'))).toBeTruthy();
   });
 });
 

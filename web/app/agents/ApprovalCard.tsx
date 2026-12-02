@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { formatElapsedDuration } from '@/lib/timeline';
 import { SESSION_COPY } from './copy';
 import type { SessionActionOutcome } from './sessionActions';
-import type { AgentInterruptRecord } from './sessionSchema';
+import type { AgentInterruptRecord, ApprovalRuleKind } from './sessionSchema';
 import './session.css';
 
 /** How a request ended when the host must reload: it changed the session, or someone else did. */
@@ -21,7 +21,8 @@ export type SettledOutcome = 'done' | 'already_handled';
 function useInterruptRequest(onSettled: (outcome: SettledOutcome) => void) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'note' | 'error'; text: string } | null>(null);
-  const run = async (request: () => Promise<SessionActionOutcome>) => {
+  /** `declinedMessage` replaces the already-handled note when false has another meaning too. */
+  const run = async (request: () => Promise<SessionActionOutcome>, declinedMessage: string = SESSION_COPY.alreadyHandled) => {
     setBusy(true);
     setMessage(null);
     try {
@@ -31,7 +32,7 @@ function useInterruptRequest(onSettled: (outcome: SettledOutcome) => void) {
         return;
       }
       if (outcome.kind === 'already_handled') {
-        setMessage({ tone: 'note', text: SESSION_COPY.alreadyHandled });
+        setMessage({ tone: 'note', text: declinedMessage });
         onSettled('already_handled');
         return;
       }
@@ -49,10 +50,14 @@ function useInterruptRequest(onSettled: (outcome: SettledOutcome) => void) {
   return { busy, message, run };
 }
 
+/** The longest rule value the remember button shows; the title holds all of it. */
+const REMEMBER_VALUE_SHOWN_LENGTH = 60;
+
 /** Approve or reject one pending tool call; a reject may carry a reason for the model. */
 export function ApprovalCard({
   interrupt,
   blockedReason,
+  rememberRule = null,
   onResolve,
   onSettled,
   now = Date.now(),
@@ -60,7 +65,9 @@ export function ApprovalCard({
   interrupt: AgentInterruptRecord;
   /** Non-null disables both buttons and says why. */
   blockedReason: string | null;
-  onResolve: (approved: boolean, reason: string) => Promise<SessionActionOutcome>;
+  /** The rule "don't ask again" adds; null offers no such button. */
+  rememberRule?: { kind: ApprovalRuleKind; value: string } | null;
+  onResolve: (approved: boolean, reason: string, rememberRuleKind?: ApprovalRuleKind) => Promise<SessionActionOutcome>;
   /** Called after the session changed or someone else acted, so the host reloads. */
   onSettled: (outcome: SettledOutcome) => void;
   now?: number;
@@ -109,6 +116,20 @@ export function ApprovalCard({
           >
             {busy ? SESSION_COPY.working : SESSION_COPY.approve}
           </button>
+          {rememberRule && (
+            <button
+              className="agc-secondary agc-remember"
+              data-rule-kind={rememberRule.kind}
+              disabled={disabled}
+              onClick={() => void run(() => onResolve(true, '', rememberRule.kind), SESSION_COPY.rememberRefused)}
+              title={`${SESSION_COPY.rememberApprovePrefix} ${rememberRule.value} ${SESSION_COPY.rememberApproveSuffix}`}
+              type="button"
+            >
+              {SESSION_COPY.rememberApprovePrefix}{' '}
+              <code>{shortRuleValue(rememberRule.value)}</code>{' '}
+              {SESSION_COPY.rememberApproveSuffix}
+            </button>
+          )}
           <button className="agc-danger" disabled={disabled} onClick={() => setRejecting(true)} type="button">
             {SESSION_COPY.reject}
           </button>
@@ -199,6 +220,11 @@ export function QuestionCard({
       {message && <p className={message.tone === 'error' ? 'agc-error' : 'agc-note'} role="status">{message.text}</p>}
     </div>
   );
+}
+
+function shortRuleValue(value: string): string {
+  const codePoints = [...value];
+  return codePoints.length <= REMEMBER_VALUE_SHOWN_LENGTH ? value : `${codePoints.slice(0, REMEMBER_VALUE_SHOWN_LENGTH).join('')}…`;
 }
 
 function InterruptDeadline({ deadline, now }: { deadline: string | null; now: number }) {

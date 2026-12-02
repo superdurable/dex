@@ -1253,3 +1253,227 @@ html .ses-settings-json {
   font: inherit;
 }
 
+
+/* ---------- approval mode: a pill above the composer that opens upward ---------- */
+.ses-composer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ses-composer-top .ses-sender {
+  margin-left: auto;
+}
+
+.ses-approval {
+  position: relative;
+}
+
+.ses-approval-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--as-track);
+  color: var(--as-ink-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ses-approval-toggle:hover {
+  color: var(--as-ink);
+}
+
+/* A mode other than ask is worth noticing at a glance. */
+.ses-approval-toggle:not([data-mode='ask']) {
+  background: var(--as-accent-wash);
+  color: var(--as-accent);
+}
+
+.ses-approval-toggle[data-mode='all'] {
+  background: var(--as-attention-fill);
+  color: var(--as-attention-ink);
+}
+
+.ses-approval-toggle[aria-expanded='false'] .ses-approval-chevron {
+  transform: rotate(180deg);
+}
+
+.ses-approval-pop {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 8px);
+  left: 0;
+  display: grid;
+  gap: 10px;
+  width: min(400px, calc(100vw - 32px));
+  max-height: min(70vh, 560px);
+  padding: 14px;
+  overflow: auto;
+  border-radius: 16px;
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow), inset 0 0 0 1px color-mix(in srgb, var(--as-ink-3) 18%, transparent);
+  color: var(--as-ink);
+  font-size: 13px;
+}
+
+.ses-approval-pop :is(.agc-note, .agc-blocked) {
+  padding-left: 0;
+}
+
+.ses-approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ses-approval-close {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--as-ink-3);
+  cursor: pointer;
+}
+
+.ses-approval-close:hover {
+  background: var(--as-track);
+  color: var(--as-ink);
+}
+
+.ses-approval-modes {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ses-approval-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+.ses-approval-option:hover {
+  background: var(--as-track);
+}
+
+.ses-approval-option[data-selected='true'] {
+  background: var(--as-accent-wash);
+}
+
+.ses-approval-modes:disabled .ses-approval-option {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ses-approval-option input {
+  margin: 3px 0 0;
+  accent-color: var(--as-accent);
+}
+
+.ses-approval-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ses-approval-label {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.ses-approval-words small {
+  color: var(--as-ink-3);
+  font-size: 12px;
+}
+
+.ses-approval-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--as-attention-fill);
+  color: var(--as-attention-ink);
+}
+
+.ses-approval-confirm p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ses-approval-rules {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--as-ink-3) 18%, transparent);
+}
+
+.ses-approval-subhead {
+  color: var(--as-ink-2);
+  font-size: 12px;
+}
+
+.ses-approval-rules ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ses-approval-rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px 6px 10px;
+  border-radius: 10px;
+  background: var(--as-track);
+}
+
+.ses-approval-every {
+  color: var(--as-ink-3);
+  font-weight: 500;
+}
+
+.ses-approval-raw {
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+:is(.agc, .ses, .atc) .ses-approval-remove {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 12px;
+}
+
+/* The rule value sits inline in the label, so the button flows as text. */
+:is(.agc, .ses, .atc) .agc-remember {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.agc-remember code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--as-ink-3) 14%, transparent);
+  font-family: var(--as-mono);
+  font-size: 12px;
+}
