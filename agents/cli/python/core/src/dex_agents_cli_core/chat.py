@@ -431,10 +431,12 @@ class TerminalChat:
             arguments = arguments[:_MAX_SHOWN_ARGUMENT_CHARACTERS] + " ..."
         snapshot = await self._sessions.get_agent_snapshot(self._session_id)
         offers_rules = snapshot.state is not None and bool(snapshot.state.approval_modes)
-        remember_hint = ", a = yes and don't ask again in this session" if offers_rules else ""
+        remember_hint = (
+            "a approves and stops asking for it in this session\n" if offers_rules else ""
+        )
         self._terminal.write(
             f"\n[approval] {interrupt.tool_name} {arguments}\n"
-            f"Approve? [y/N{remember_hint}, or n <reason>] "
+            f"{remember_hint}Approve? [y/N, or n <reason>] "
         )
         answer = await self._next_answer()
         if answer is None:

@@ -690,3 +690,44 @@ async def test_a_worker_whose_config_switches_shell_off_refuses_a_shell_step_mad
     assert not (workspace / "ran.txt").exists()
     second.sendeof()
     assert await wait_for_exit(second) == 0
+
+
+async def test_a_remembered_command_and_the_approvals_command_in_the_plain_chat(
+    cli_home: CliHome,
+) -> None:
+    cli_home.write_config(config_yaml(NO_CONNECTORS))
+    workspace = cli_home.home / "dex-agent-workspace"
+    child = cli_home.spawn()
+    await read_session_id(child)
+    await expect(child, "> ")
+    child.sendline("/approvals")
+    await expect(child, " * ask: Ask every time")
+    await expect(child, "   low_risk: Accept edits")
+    await expect(child, "  no rules")
+    child.sendline("/approvals all")
+    await expect(child, "usage: /approvals")
+    child.sendline("/approvals low_risk")
+    await expect(child, "[approval mode low_risk]")
+    await expect(child, "> ")
+    child.sendline('call write_file {"path": "edited.txt", "content": "ok"}')
+    await expect(child, "done: write_file=wrote 2 bytes to edited.txt")
+    await expect(child, "> ")
+    assert (workspace / "edited.txt").read_text() == "ok"
+
+    child.sendline('call run_shell_command {"command": "echo hi"}')
+    await expect(child, "a approves and stops asking for it in this session")
+    child.sendline("a")
+    await expect(child, "this exact command is approved for the rest of the session")
+    await expect(child, "done: run_shell_command=exit code 0")
+    await expect(child, "> ")
+    child.sendline('call run_shell_command {"command": "echo hi"}')
+    await expect(child, "done: run_shell_command=exit code 0")
+    await expect(child, "> ")
+    child.sendline("/approvals")
+    await expect(child, " * low_risk: Accept edits")
+    await expect(child, "    rule-1: run_shell_command echo hi")
+    child.sendline("/approvals remove rule-1")
+    await expect(child, "[removed rule-1]")
+    await expect(child, "> ")
+    child.sendeof()
+    assert await wait_for_exit(child) == 0

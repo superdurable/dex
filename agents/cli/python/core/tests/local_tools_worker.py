@@ -30,6 +30,7 @@ from dex_agents_cli_core import (
     LocalToolGroup,
     LocalToolSource,
     TurnConfigResolver,
+    cli_approval_modes,
     resolve_config,
     with_turn_config,
 )
@@ -37,6 +38,8 @@ from tests.scripted_harness import DEFAULT_SCRIPTED_MODEL, ScriptedHarness
 
 CONFIG_ENVIRONMENT_VARIABLE = "DEX_AGENTS_TEST_CONFIG"
 WORKSPACE_ENVIRONMENT_VARIABLE = "DEX_AGENTS_TEST_WORKSPACE"
+#: A workspace file the tests treat as the command's configuration file.
+PROTECTED_CONFIG_NAME = "agent.yaml"
 
 
 #: Session policies that try to lower one local tool and raise another; only raising holds.
@@ -51,7 +54,10 @@ def build_local_tools_flow(workspace: Path, values: dict[str, Any]) -> AgentSess
     harness = ScriptedHarness(TOOL_POLICIES, has_replacement_shell_tool=True)
     config = resolve_config(values, harness.config_section, DEFAULT_SCRIPTED_MODEL)
     resolver = TurnConfigResolver(config, None, lambda warnings: None)
-    source = LocalToolSource(workspace, frozenset(LocalToolGroup), resolver)
+    protected_paths = frozenset({workspace.resolve() / PROTECTED_CONFIG_NAME})
+    source = LocalToolSource(
+        workspace, frozenset(LocalToolGroup), resolver, protected_paths=protected_paths
+    )
     context = HarnessContext(
         flow_type=harness.flow_type,
         config=config,
@@ -60,8 +66,13 @@ def build_local_tools_flow(workspace: Path, values: dict[str, Any]) -> AgentSess
         harness_options={},
         tool_sources=(source,),
         resolver=resolver,
+        protected_paths=protected_paths,
     )
-    return with_turn_config(harness.create_session_flow(context), resolver)
+    return with_turn_config(
+        harness.create_session_flow(context),
+        resolver,
+        approval_modes=cli_approval_modes(config.approval),
+    )
 
 
 if __name__ == "__main__":
