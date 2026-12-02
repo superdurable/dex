@@ -360,6 +360,21 @@ export function offeredApprovalModes(provider: ApprovalModeProvider | undefined)
 }
 
 /**
+ * Returns the policy a new session stores, so readers see its starting mode.
+ * @param provider - `AgentSessionOptions.approvalModes`, or `undefined`.
+ * @returns A policy with the provider's default mode and no rules, or `null` when there is no provider or the
+ * default mode is `"ask"`.
+ * @since 0.6.20
+ */
+export function initialApprovalPolicy(provider: ApprovalModeProvider | undefined): AgentApprovalPolicy | null {
+  if (provider === undefined) {
+    return null;
+  }
+  const mode = effectiveApprovalMode(provider, null);
+  return mode === askApprovalMode ? null : { version: approvalPolicyVersion, mode, rules: [], nextRuleNumber: 1 };
+}
+
+/**
  * Returns the mode the session applies now.
  * @param provider - The session's provider.
  * @param policy - The `ApprovalPolicy` Attribute, or `null` when unset.
@@ -510,7 +525,7 @@ export function newApprovalRule(
   if (provider === undefined || call.autoApprovalTag === autoApprovalNever || !knownApprovalRuleKinds.includes(kind)) {
     return null;
   }
-  const base = policy ?? initialApprovalPolicy(provider);
+  const base = policy ?? basePolicy(provider);
   if (base.version !== approvalPolicyVersion || base.rules.length >= maxApprovalRules) {
     return null;
   }
@@ -578,7 +593,7 @@ export function changedApprovalPolicy(
   if (provider === undefined || (mode === null && removeRuleId === null)) {
     return null;
   }
-  const base = policy ?? initialApprovalPolicy(provider);
+  const base = policy ?? basePolicy(provider);
   if (base.version !== approvalPolicyVersion) {
     return null;
   }
@@ -599,7 +614,7 @@ export function changedApprovalPolicy(
   return { version: approvalPolicyVersion, mode: newMode, rules, nextRuleNumber: base.nextRuleNumber };
 }
 
-function initialApprovalPolicy(provider: ApprovalModeProvider): AgentApprovalPolicy {
+function basePolicy(provider: ApprovalModeProvider): AgentApprovalPolicy {
   return {
     version: approvalPolicyVersion,
     mode: effectiveApprovalMode(provider, null),

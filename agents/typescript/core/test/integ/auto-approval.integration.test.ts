@@ -36,6 +36,7 @@ describe("approval modes and approval rules", () => {
   let environment: AgentTestEnvironment;
   let plainSessions: AgentSessionTestClient;
   let sessions: AgentSessionTestClient;
+  let allByDefaultSessions: AgentSessionTestClient;
   let markerDirectory: string;
 
   before(async () => {
@@ -46,13 +47,18 @@ describe("approval modes and approval rules", () => {
       flowType: "ScriptedAgentWithApprovalModes",
       approvalModes: new StandardApprovalModes(["low_risk", "all"]),
     });
+    const allByDefaultFlow = createScriptedAgentFlow(markerDirectory, {
+      flowType: "ScriptedAgentApprovingAllByDefault",
+      approvalModes: new StandardApprovalModes(["all"], { defaultMode: "all" }),
+    });
     environment = await AgentTestEnvironment.start({
       serverAddress: engine.serverAddress,
-      flows: [plainFlow, approvingFlow],
+      flows: [plainFlow, approvingFlow, allByDefaultFlow],
       isWorkerInProcess: true,
     });
     plainSessions = new AgentSessionTestClient(environment.client, plainFlow);
     sessions = new AgentSessionTestClient(environment.client, approvingFlow);
+    allByDefaultSessions = new AgentSessionTestClient(environment.client, allByDefaultFlow);
   });
 
   after(async () => {
@@ -205,6 +211,15 @@ describe("approval modes and approval rules", () => {
       policy?.rules.map((rule) => rule.ruleId),
       ["rule-1"],
     );
+  });
+
+  test("a default mode other than ask is stored when the session starts", async () => {
+    const sessionId = newSessionId("all-by-default");
+    await allByDefaultSessions.startSession(sessionId, "call shell(ls)");
+    await allByDefaultSessions.waitForCompletedTurns(sessionId, 1);
+    const snapshot = await allByDefaultSessions.getAgentSnapshot(sessionId);
+    assert.deepEqual(snapshot.approvalPolicy, { version: 1, mode: "all", rules: [], nextRuleNumber: 1 });
+    assert.equal(snapshot.pendingInterrupts.length, 0);
   });
 
   test("values without approval fields decode and omit them when encoded", () => {

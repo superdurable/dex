@@ -675,9 +675,10 @@ class AgentApprovalPolicy:
     """Hold one session's approval mode and approval rules.
 
     The ``ApprovalPolicy`` Attribute holds one value. ``set_approval_policy``
-    and ``resolve_interrupt`` with ``remember_rule_kind`` change it. When the
-    Attribute is unset, the session uses its provider's default mode and has
-    no rules.
+    and ``resolve_interrupt`` with ``remember_rule_kind`` change it. A session
+    whose provider's default mode is not ``"ask"`` stores it when the session
+    starts. When the Attribute is unset, the session uses its provider's
+    default mode and has no rules.
 
     Attributes:
         version: The layout version, 1. A Worker that reads a version it does

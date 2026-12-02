@@ -48,6 +48,7 @@ from dex_agents.approval_modes import (
     AutoApprovalDecision,
     StandardApprovalModes,
     decide_auto_approval,
+    initial_approval_policy,
     is_valid_approval_mode,
 )
 from dex_agents.built_in_tools import (
@@ -561,6 +562,7 @@ __all__ = [
     "estimate_text_tokens",
     "fork_agent_session",
     "image_uri",
+    "initial_approval_policy",
     "is_credential_like_name",
     "is_valid_approval_mode",
     "is_valid_sender_name",

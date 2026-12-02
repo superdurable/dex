@@ -157,6 +157,8 @@ added. `resolve_interrupt` therefore also locks `ApprovalPolicy` and loads the
 
 Rules belong to the session. A fork copies them, and they end with the
 session. `get_agent_snapshot` returns them in `approval_policy`.
+When the provider's default mode is not `ask`, the session stores it in
+`approval_policy` when it starts, so clients show the mode it runs in.
 
 ### Compatibility {#approval-modes-compatibility}
 

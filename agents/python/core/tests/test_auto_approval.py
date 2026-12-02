@@ -203,6 +203,19 @@ async def test_a_mode_the_worker_no_longer_offers_counts_as_ask(
     assert await _auto_approved_payloads(harness, session_id) == []
 
 
+async def test_a_default_mode_other_than_ask_is_stored_when_the_session_starts(
+    harness: ScriptedAgentHarness,
+) -> None:
+    await harness.stack.start_worker({APPROVAL_MODES_ENVIRONMENT_VARIABLE: "all;all"})
+    session_id = harness.new_session_id()
+    await harness.sessions.start_session(session_id, 'call shell {"command": "ls"}')
+    snapshot = await harness.wait_for_turns(session_id, 1)
+    assert snapshot.approval_policy == AgentApprovalPolicy(mode="all")
+    assert await _auto_approved_payloads(harness, session_id) == [
+        {"tool_call_id": "turn-1-call-0", "source": "mode", "mode": "all"}
+    ]
+
+
 def test_values_without_approval_fields_decode_and_omit_them_when_encoded() -> None:
     state_codec = CODECS.resolve(AgentState)
     old_state = _decode(state_codec, {"status": "waiting_for_user_message"})

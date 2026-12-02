@@ -34,7 +34,7 @@ import {
 } from "@superdurable/dex";
 
 import { boundApprovalDisplay } from "./agent-approval-display.js";
-import { decideAutoApproval } from "./agent-approval-modes.js";
+import { decideAutoApproval, initialApprovalPolicy } from "./agent-approval-modes.js";
 import {
   buildPlanClearedOutput,
   buildPlanUpdatedOutput,
@@ -182,6 +182,10 @@ export class StartAgentSessionStep implements Step<AgentSessionStartInput> {
       }
     }
     this.transitions.writeAgentState(context, this.transitions.withOfferedApprovalModes(state));
+    const initialPolicy = initialApprovalPolicy(this.transitions.config.approvalModes);
+    if (initialPolicy !== null) {
+      persistence.approvalPolicy.set(context, initialPolicy);
+    }
     this.transitions.recordSessionActivity(context, 0);
     persistence.agentUsage.set(context, emptyAgentUsage());
     persistence.pendingInterrupts.set(context, []);

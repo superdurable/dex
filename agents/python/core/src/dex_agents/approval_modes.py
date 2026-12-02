@@ -389,6 +389,24 @@ def effective_approval_mode(
     return mode if mode in offered else ASK_APPROVAL_MODE
 
 
+def initial_approval_policy(provider: ApprovalModeProvider | None) -> AgentApprovalPolicy | None:
+    """Return the policy a new session stores, so readers see its starting mode.
+
+    Args:
+        provider: ``AgentSessionOptions.approval_modes``, or ``None``.
+
+    Returns:
+        A policy with the provider's default mode and no rules, or ``None``
+        when there is no provider or the default mode is ``"ask"``.
+
+    .. versionadded:: 0.6.20
+    """
+    if provider is None:
+        return None
+    mode = effective_approval_mode(provider, None)
+    return None if mode == ASK_APPROVAL_MODE else AgentApprovalPolicy(mode=mode)
+
+
 def decide_auto_approval(
     provider: ApprovalModeProvider | None,
     policy: AgentApprovalPolicy | None,

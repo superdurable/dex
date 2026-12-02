@@ -135,8 +135,9 @@ CONTEXT_SUMMARY: Attribute[ContextSummary] = Attribute("ContextSummary", Context
 #: each ``update_session_settings``. Unset when the session has none.
 SESSION_SETTINGS: Attribute[dict[str, Any]] = Attribute("SessionSettings", dict[str, Any])
 
-#: The session's approval mode and rules. Only ``set_approval_policy`` and
-#: ``resolve_interrupt`` with ``remember_rule_kind`` write it. Since 0.6.20.
+#: The session's approval mode and rules. ``StartAgentSession`` writes a default mode
+#: other than ask; then only ``set_approval_policy`` and ``resolve_interrupt`` with
+#: ``remember_rule_kind`` write it. Since 0.6.20.
 APPROVAL_POLICY: Attribute[AgentApprovalPolicy] = Attribute("ApprovalPolicy", AgentApprovalPolicy)
 
 #: The terminal that has the session open, if any: see ``SessionTerminalLease``. Only the

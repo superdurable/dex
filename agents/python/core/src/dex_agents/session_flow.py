@@ -80,6 +80,7 @@ from dex_agents.approval_modes import (
     ApprovalModeProvider,
     changed_approval_policy,
     decide_auto_approval,
+    initial_approval_policy,
     new_approval_rule,
     offered_approval_modes,
 )
@@ -3507,6 +3508,9 @@ class StartAgentSession(Step[AgentSessionStartInput]):
                 approval_modes=offered_approval_modes(self._session._options.approval_modes),
             ),
         )
+        initial_policy = initial_approval_policy(self._session._options.approval_modes)
+        if initial_policy is not None:
+            APPROVAL_POLICY.set(context, initial_policy)
         self._session._record_session_activity(context, 0)
         AGENT_USAGE.set(context, AgentUsage())
         PENDING_INTERRUPTS.set(context, [])

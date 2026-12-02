@@ -404,11 +404,16 @@ def build_scripted_agent_flow(
 
 
 def _approval_mode_options(allowed: str) -> tuple[Any, dict[str, ToolPolicy]]:
-    """Return approval modes and the tools that exercise them; earlier Workers never call it."""
+    """Return approval modes, ``"<mode>,...[;<default mode>]"``, and tools that exercise them.
+
+    Earlier Workers never call it.
+    """
     from dex_agents import AUTO_APPROVAL_NEVER, LOW_RISK_APPROVAL_MODE, StandardApprovalModes
 
     write = ToolEffect.NON_IDEMPOTENT_WRITE
-    return StandardApprovalModes([mode for mode in allowed.split(",") if mode]), {
+    modes, _, default_mode = allowed.partition(";")
+    allowed_modes = [mode for mode in modes.split(",") if mode]
+    return StandardApprovalModes(allowed_modes, default_mode=default_mode or "ask"), {
         "edit_file": ToolPolicy(write, auto_approval_tag=LOW_RISK_APPROVAL_MODE),
         "shell": ToolPolicy(write, approval_rule_argument="command"),
         "deploy": ToolPolicy(write, auto_approval_tag=AUTO_APPROVAL_NEVER),

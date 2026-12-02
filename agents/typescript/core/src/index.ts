@@ -25,6 +25,7 @@ export {
   changedApprovalPolicy,
   decideAutoApproval,
   effectiveApprovalMode,
+  initialApprovalPolicy,
   exactArgumentApprovalRule,
   isValidApprovalMode,
   lowRiskApprovalMode,
