@@ -54,7 +54,9 @@ on the record; the event of that answer names who answered. A passed deadline
 leaves no name, including the deadline of a question that a started task asked.
 A cancellation leaves no name too, including a task that `cancel_turn`
 abandons. dexcli 1.48.3 and later shows **Approved by Alice in another
-client.** for an approval made in another client.
+client.** for an approval made in another client. It reads the name from the
+`interrupt_resolved` event and shows no name when it has not received that
+event.
 
 A valid name follows the [sender name rule](/reference/agents/dex-web#sender-names):
 1 to 64 Unicode code points, with no control, format, or line break character,
@@ -66,11 +68,12 @@ nothing.
 The name is self-declared, not authenticated. Anyone who can call the RPC can
 send any name. Do not base an approval or a permission on it.
 
-An absent name is omitted from the encoded values, so values without one keep
+A `null` name is the same as no name. The cores omit an absent name from the
+values they store and from the events they write, so values without one keep
 their bytes, and values stored by older Workers still decode. A Worker before
 0.6.20 ignores the field: the call resolves, and the record has no name. Dex
-Web sends the name only when the session graph declares the field, and leaves
-the key out when there is no name. The Go core serves `resolve_interrupt`
+Web sends the name only when the session graph declares the field, and treats
+an empty or invalid name as not given. The Go core serves `resolve_interrupt`
 only, so it stores names of approvals and rejections.
 
 ## Find sessions that need a person {#find-sessions}
