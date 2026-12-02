@@ -107,9 +107,10 @@ type turnEndEvent struct {
 }
 
 type interruptResolvedPayload struct {
-	Approved bool   `json:"approved"`
-	Answered bool   `json:"answered"`
-	Kind     string `json:"kind"`
+	Approved     bool   `json:"approved"`
+	Answered     bool   `json:"answered"`
+	Kind         string `json:"kind"`
+	ResolverName string `json:"resolver_name"`
 }
 
 func newSessionModel(feed *RemoteSessionFeed, sessionID string, epoch int64, isResumed bool) *sessionModel {
@@ -691,6 +692,7 @@ func (model *sessionModel) applyInterrupts(snapshot dexagents.AgentSnapshot) {
 			resolved.Resolution = model.foreignResolution(interrupt, snapshot.ToolCalls)
 			if resolved.Resolution != sessionfeed.InterruptWithdrawn {
 				resolved.ResolvedBy = otherClientOrigin
+				resolved.ResolverName = model.foreignResolverName(interrupt, snapshot.ToolCalls)
 			}
 		}
 		model.emit(resolved)
@@ -734,6 +736,23 @@ func (model *sessionModel) foreignResolution(interrupt dexagents.AgentInterrupt,
 		}
 	}
 	return sessionfeed.InterruptWithdrawn
+}
+
+// foreignResolverName is the name another client declared, from the interrupt_resolved event or,
+// for an approval, the call's record; a tool's answered question keeps its approver's name there.
+func (model *sessionModel) foreignResolverName(interrupt dexagents.AgentInterrupt, calls []dexagents.AgentToolCall) string {
+	if payload, hasEvent := model.resolvedByEvent[interrupt.InterruptID]; hasEvent {
+		return payload.ResolverName
+	}
+	if interrupt.Kind != dexagents.InterruptKindToolApproval {
+		return ""
+	}
+	for _, call := range calls {
+		if call.ToolCallID == interrupt.ToolCallID && call.ResolverName != nil {
+			return *call.ResolverName
+		}
+	}
+	return ""
 }
 
 func (model *sessionModel) applyActivity(snapshot dexagents.AgentSnapshot) {

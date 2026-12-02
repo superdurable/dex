@@ -111,10 +111,15 @@ def test_dex_web_answers_an_approval_of_a_local_write(
     assert refused.status == 403, refused
 
     approved = web.resolve_interrupt(
-        str(interrupt["interrupt_id"]), True, permissions=[SESSION_ACTION_PERMISSION]
+        str(interrupt["interrupt_id"]),
+        True,
+        permissions=[SESSION_ACTION_PERMISSION],
+        resolver_name="Alice",
     )
     assert approved.status == 200, approved
+    assert approved.body.get("output") is True, approved
     session.wait_for_text("WEB-APPROVED-DONE", timeout_seconds=90)
+    session.wait_for_text("Approved by Alice in another client.", timeout_seconds=30)
     assert (run.workspace / "from-web.txt").read_text(encoding="utf-8") == "approved in dex web\n"
     session.wait_for_display_gone(f"Approve {tools.write_tool}?", timeout_seconds=30)
     session.wait_for_display(READY_STATUS)

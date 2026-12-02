@@ -228,6 +228,42 @@ func TestSenderNamedMessageShowsItsName(t *testing.T) {
 	require.Equal(t, "Alice", update.(sessionfeed.UserMessageRecorded).SenderName)
 }
 
+// An approval another client resolved carries the name that client declared,
+// from the interrupt_resolved event, or from the call's record without one.
+func TestForeignApprovalCarriesTheDeclaredResolverName(t *testing.T) {
+	harness := newModelHarness(t)
+	startTurnOne(harness)
+	approval := func(toolCallID string) dexagents.AgentInterrupt {
+		return dexagents.AgentInterrupt{InterruptID: toolCallID, Kind: dexagents.InterruptKindToolApproval, ToolCallID: toolCallID, ToolName: "publish"}
+	}
+	call := func(toolCallID string, status dexagents.ToolCallStatus, resolverName *string) dexagents.AgentToolCall {
+		return dexagents.AgentToolCall{ToolCallID: toolCallID, TurnID: "turn-1", ToolName: "publish", Status: status, RequiresApproval: true, ResolverName: resolverName}
+	}
+	waiting := snapshotOf(runningState("turn-1", 0), message(1, "turn-1", dexagents.MessageRoleUser, "a"))
+	waiting.PendingInterrupts = []dexagents.AgentInterrupt{approval("call-1"), approval("call-2")}
+	waiting.ToolCalls = []dexagents.AgentToolCall{
+		call("call-1", dexagents.ToolCallStatusAwaitingApproval, nil),
+		call("call-2", dexagents.ToolCallStatusAwaitingApproval, nil),
+	}
+	harness.applySnapshot(waiting)
+	harness.drain()
+
+	harness.model.applyEvent(endEvent("turn-1", "interrupt_resolved",
+		`{"interrupt_id":"call-1","kind":"tool_approval","approved":true,"answered":false,"resolver_name":"Alice"}`))
+	bob := "Bob"
+	resolved := snapshotOf(runningState("turn-1", 0), message(1, "turn-1", dexagents.MessageRoleUser, "a"))
+	resolved.ToolCalls = []dexagents.AgentToolCall{
+		call("call-1", dexagents.ToolCallStatusApproved, nil),
+		call("call-2", dexagents.ToolCallStatusRejected, &bob),
+	}
+	harness.applySnapshot(resolved)
+	updates := updatesOfType[sessionfeed.InterruptResolved](harness.drain())
+	require.Equal(t, []sessionfeed.InterruptResolved{
+		{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
+		{InterruptID: "call-2", Resolution: sessionfeed.InterruptRejected, ResolvedBy: otherClientOrigin, ResolverName: "Bob"},
+	}, updates)
+}
+
 // A turn that started and ended between two snapshots still shows its user
 // message, start, reply, and end, after the wait for its end event.
 func TestTurnBetweenTwoSnapshots(t *testing.T) {

@@ -206,6 +206,9 @@ type InterruptResolved struct {
 	// ResolvedBy names another client that resolved it, such as "Dex Web";
 	// empty when this screen resolved it.
 	ResolvedBy string
+	// ResolverName is the display name the person who resolved it declared, such as
+	// Dex Web's "Your name"; empty when none. The person chose it.
+	ResolverName string
 }
 
 func (ToolCallChanged) isSessionUpdate()   {}

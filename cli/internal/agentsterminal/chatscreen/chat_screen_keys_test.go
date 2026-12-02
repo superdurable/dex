@@ -97,6 +97,16 @@ func TestApprovalResolvedElsewhereClosesPopup(t *testing.T) {
 	require.NotContains(t, harness.plainFrame(), "waiting")
 }
 
+func TestApprovalResolvedElsewhereNamesTheDeclaredResolver(t *testing.T) {
+	harness := newScreenHarness(t, harnessOptions{})
+	startTurn(harness, "Post it.")
+	harness.feed(connectorApproval("approval-1"))
+	harness.feed(sessionfeed.InterruptResolved{
+		InterruptID: "approval-1", Resolution: sessionfeed.InterruptRejected, ResolvedBy: "another client", ResolverName: "Alice",
+	})
+	require.Contains(t, harness.plainFrame(), "· Rejected by Alice in another client.")
+}
+
 func TestApprovalSendFailureRestoresApproval(t *testing.T) {
 	harness := newScreenHarness(t, harnessOptions{})
 	startTurn(harness, "Post it.")
