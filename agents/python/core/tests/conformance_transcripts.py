@@ -159,9 +159,15 @@ async def run_action(
             action["interrupt_id"],
             approved=action["approved"],
             rejection_message=action["rejection_message"],
+            resolver_name=action.get("resolver_name"),
         )
     if kind == "answer_question":
-        return await sessions.answer_question(session_id, action["interrupt_id"], action["answer"])
+        return await sessions.answer_question(
+            session_id,
+            action["interrupt_id"],
+            action["answer"],
+            resolver_name=action.get("resolver_name"),
+        )
     if kind == "steer_user_message":
         return await sessions.steer_user_message(session_id, text=action["text"])
     if kind == "execute_plan":

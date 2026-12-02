@@ -2180,6 +2180,13 @@
               "source": "user",
               "required": false,
               "description": "Message the model sees after a rejection"
+            },
+            {
+              "fieldName": "resolver_name",
+              "valueType": "string",
+              "source": "user",
+              "required": false,
+              "description": "Resolver name"
             }
           ]
         }
@@ -2204,6 +2211,13 @@
               "source": "user",
               "required": true,
               "description": "Answer"
+            },
+            {
+              "fieldName": "resolver_name",
+              "valueType": "string",
+              "source": "user",
+              "required": false,
+              "description": "Resolver name"
             }
           ]
         }

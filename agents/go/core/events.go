@@ -65,6 +65,7 @@ const (
 	AgentEventTypeInterruptRaised AgentEventType = "interrupt_raised"
 	// AgentEventTypeInterruptResolved means an interrupt was answered or expired. Payload
 	// {"interrupt_id", "approved", "rejection_message", "kind", "answered", "cancellation_reason"}.
+	// Since 0.6.20, "resolver_name" holds the request's ResolverName; the payload omits it when nil.
 	AgentEventTypeInterruptResolved AgentEventType = "interrupt_resolved"
 	// AgentEventTypeUsageRecorded means the session added one model call's usage. Payload
 	// {"recorded", "session"}, each an AgentUsage object.

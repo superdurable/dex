@@ -132,6 +132,7 @@ TOOL_CALLS = [
         approval_display=AgentInterruptDisplay(
             target="orders/7", summary="Refunds order 7 \u00fc <now>.", preview="--- a\n+++ b\n"
         ),
+        resolver_name="\u00c5sa \U0001f600",
     ),
     AgentToolCall(
         tool_call_id="call-3",
@@ -240,9 +241,19 @@ VALUES: list[tuple[str, type, object]] = [
         AgentInterruptResolution(approved=False, rejection_message="no"),
     ),
     (
+        "AgentInterruptResolution/with-resolver-name",
+        AgentInterruptResolution,
+        AgentInterruptResolution(approved=True, resolver_name="Alice"),
+    ),
+    (
         "ResolveInterruptRequest",
         ResolveInterruptRequest,
         ResolveInterruptRequest(interrupt_id="call-2", approved=True),
+    ),
+    (
+        "ResolveInterruptRequest/with-resolver-name",
+        ResolveInterruptRequest,
+        ResolveInterruptRequest(interrupt_id="call-2", approved=False, resolver_name="Alice"),
     ),
     ("AgentUsage", AgentUsage, USAGE),
     ("AgentUserMessage", AgentUserMessage, AgentUserMessage(text="hello")),

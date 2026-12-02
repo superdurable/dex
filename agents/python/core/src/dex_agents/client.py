@@ -412,6 +412,7 @@ class AgentSessionClient:
         *,
         approved: bool,
         rejection_message: str | None = None,
+        resolver_name: str | None = None,
     ) -> bool:
         """Approve or reject one pending interrupt.
 
@@ -424,23 +425,38 @@ class AgentSessionClient:
             interrupt_id: ``AgentInterrupt.interrupt_id``.
             approved: ``True`` to run the tool call.
             rejection_message: Message the model sees after a rejection.
+            resolver_name: Display name the person who resolves declared, or
+                ``None``. See ``ResolveInterruptRequest.resolver_name``; it is
+                not authenticated.
+
+                .. versionadded:: 0.6.20
 
         Returns:
             ``True`` when resolved; ``False`` when it is unknown, already resolved,
-            or past its deadline.
+            or past its deadline, or when ``resolver_name`` is not a valid name.
 
         Raises:
             RpcLockConflictError: If the lock stays busy past the retry timeout.
             FlowNotActiveOrNotFoundError: If the session is not running.
         """
         request = ResolveInterruptRequest(
-            interrupt_id=interrupt_id, approved=approved, rejection_message=rejection_message
+            interrupt_id=interrupt_id,
+            approved=approved,
+            rejection_message=rejection_message,
+            resolver_name=resolver_name,
         )
         return await self._retry_lock_conflicts(
             lambda: self._client.invoke_rpc(self._flow.resolve_interrupt, session_id, request)
         )
 
-    async def answer_question(self, session_id: str, interrupt_id: str, answer: str) -> bool:
+    async def answer_question(
+        self,
+        session_id: str,
+        interrupt_id: str,
+        answer: str,
+        *,
+        resolver_name: str | None = None,
+    ) -> bool:
         """Answer one pending ``question`` interrupt.
 
         The call retries ``RpcLockConflictError`` until
@@ -460,17 +476,25 @@ class AgentSessionClient:
             interrupt_id: ``AgentInterrupt.interrupt_id`` of the question.
             answer: Answer text. It must not be blank, and it must be one of
                 ``choices`` when the question does not allow free text.
+            resolver_name: Display name the person who answers declared, or
+                ``None``. See ``AnswerQuestionRequest.resolver_name``; it is
+                not authenticated.
+
+                .. versionadded:: 0.6.20
 
         Returns:
             ``True`` when answered; ``False`` when the question is unknown,
-            already resolved, past its deadline, or not a question, or when the
-            answer is blank or not an allowed choice.
+            already resolved, past its deadline, or not a question, when the
+            answer is blank or not an allowed choice, or when ``resolver_name``
+            is not a valid name.
 
         Raises:
             RpcLockConflictError: If the lock stays busy past the retry timeout.
             FlowNotActiveOrNotFoundError: If the session is not running.
         """
-        request = AnswerQuestionRequest(interrupt_id=interrupt_id, answer=answer)
+        request = AnswerQuestionRequest(
+            interrupt_id=interrupt_id, answer=answer, resolver_name=resolver_name
+        )
         return await self._retry_lock_conflicts(
             lambda: self._client.invoke_rpc(self._flow.answer_question, session_id, request)
         )

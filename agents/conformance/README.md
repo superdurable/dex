@@ -262,7 +262,8 @@ count once it reaches `count`), `wait_for_gate` and `release_gate` (for a
 scripted tool call with `gate`), `graceful_complete` (`StopFlow` with graceful
 complete), and `wait_for_flow_closed` (returns the closed Flow's status in
 lowercase, such as `completed`). An action with `returns` must return that
-value.
+value. `resolve_interrupt` and `answer_question` send `resolver_name` when the
+action has it.
 
 `expected` holds:
 

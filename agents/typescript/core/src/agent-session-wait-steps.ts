@@ -48,6 +48,7 @@ import {
   cancelledToolCall,
   finishTurnCancellationMovement,
   isCancellableByTurnControl,
+  withResolverName,
   type AgentSessionTransitions,
 } from "./agent-session-transitions.js";
 import {
@@ -243,13 +244,14 @@ export class AwaitQuestionAnswerStep implements Step<string> {
       isApproved: resolution.approved,
       isAnswered,
       rejectionMessage: resolution.rejectionMessage,
+      resolverName: resolution.resolverName,
     });
     if ((toolCall.taskId ?? null) !== null && toolCall.inputQuestion !== null) {
       return this.returnQuestionToTask(context, toolCall, interruptId, resolution, isDeadlinePassed);
     }
     if (!isAnswered || answer === null) {
       transitions.finishToolCall(context, {
-        ...toolCall,
+        ...withResolverName(toolCall, resolution.resolverName),
         status: "rejected",
         rejectionMessage: declineText(resolution.rejectionMessage),
         cancellationReason: null,
@@ -259,7 +261,7 @@ export class AwaitQuestionAnswerStep implements Step<string> {
     }
     if (toolCall.inputQuestion === null) {
       transitions.finishToolCall(context, {
-        ...toolCall,
+        ...withResolverName(toolCall, resolution.resolverName),
         status: "succeeded",
         output: buildQuestionAnsweredOutput(answer),
         cancellationReason: null,

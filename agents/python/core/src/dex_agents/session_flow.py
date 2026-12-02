@@ -1271,13 +1271,17 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
 
         Args:
             context: RPC Context supplied by Dex.
-            input: Interrupt ID, decision, and optional rejection message.
+            input: Interrupt ID, decision, optional rejection message, and
+                optional resolver name.
 
         Returns:
             ``True`` when the interrupt was pending and is now resolved;
             ``False`` when it is unknown, already resolved, or past its
-            deadline, which rejects the call, or when it approves a question.
+            deadline, which rejects the call, when it approves a question, or
+            when ``is_valid_sender_name`` refuses ``resolver_name``.
         """
+        if input.resolver_name is not None and not is_valid_sender_name(input.resolver_name):
+            return RPCResult(False)
         pending = _pending_interrupts(context)
         resolved = next(
             (interrupt for interrupt in pending if interrupt.interrupt_id == input.interrupt_id),
@@ -1296,6 +1300,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             AgentInterruptResolution(
                 approved=input.approved,
                 rejection_message=None if input.approved else input.rejection_message,
+                resolver_name=input.resolver_name,
             ),
         )
         return RPCResult(True)
@@ -1320,14 +1325,17 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
 
         Args:
             context: RPC Context supplied by Dex.
-            input: Interrupt ID and answer text.
+            input: Interrupt ID, answer text, and optional resolver name.
 
         Returns:
             ``True`` when the question was pending and is now answered;
             ``False`` when the interrupt is unknown, already resolved, past its
-            deadline, or not a question, when the answer is blank, or when the
-            answer is not one of ``choices`` and free text is not allowed.
+            deadline, or not a question, when the answer is blank, when the
+            answer is not one of ``choices`` and free text is not allowed, or
+            when ``is_valid_sender_name`` refuses ``resolver_name``.
         """
+        if input.resolver_name is not None and not is_valid_sender_name(input.resolver_name):
+            return RPCResult(False)
         pending = _pending_interrupts(context)
         answered = next(
             (interrupt for interrupt in pending if interrupt.interrupt_id == input.interrupt_id),
@@ -1348,7 +1356,9 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         INTERRUPT_RESOLUTIONS.publish(
             context,
             answered.interrupt_id,
-            AgentInterruptResolution(approved=True, answer=input.answer),
+            AgentInterruptResolution(
+                approved=True, answer=input.answer, resolver_name=input.resolver_name
+            ),
         )
         return RPCResult(True)
 
@@ -2371,6 +2381,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                     status=ToolCallStatus.APPROVED,
                     trace_context=activation.traceparent,
                     cancellation_reason=None,
+                    resolver_name=resolution.resolver_name,
                 )
                 AGENT_TOOL_CALLS.set(context, approved.tool_call_id, approved)
                 return go_to_many(self._tool_call_movement(approved))
@@ -2379,6 +2390,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 status=ToolCallStatus.REJECTED,
                 rejection_message=resolution.rejection_message,
                 cancellation_reason=None,
+                resolver_name=resolution.resolver_name,
             )
             return _finish_tool_call(context, rejected, events)
 
@@ -2508,6 +2520,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 status=ToolCallStatus.REJECTED,
                 rejection_message=resolution.rejection_message or QUESTION_DECLINED_TOOL_RESULT,
                 cancellation_reason=None,
+                resolver_name=resolution.resolver_name,
                 **_NO_PENDING_TOOL_QUESTION,
             )
             return _finish_tool_call(context, rejected, events)
@@ -2517,6 +2530,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 status=ToolCallStatus.SUCCEEDED,
                 output=build_question_answered_output(resolution.answer),
                 cancellation_reason=None,
+                resolver_name=resolution.resolver_name,
             )
             return _finish_tool_call(context, answered, events)
         answer = QuestionAnswer(
@@ -3916,6 +3930,12 @@ def _write_interrupt_resolved(
             "cancellation_reason": None
             if cancellation_reason is None
             else str(cancellation_reason),
+            # Omitted when absent, so payloads without a name keep their bytes.
+            **(
+                {}
+                if resolution.resolver_name is None
+                else {"resolver_name": resolution.resolver_name}
+            ),
         },
     )
 
@@ -4037,6 +4057,7 @@ def _cancelled_tool_call(
         status=ToolCallStatus.REJECTED,
         rejection_message=TOOL_CALL_CANCELLATION_RESULTS[reason],
         cancellation_reason=reason,
+        resolver_name=None,
         **_NO_PENDING_TOOL_QUESTION,
     )
 

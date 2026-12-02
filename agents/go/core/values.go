@@ -795,6 +795,15 @@ type AgentToolCall struct {
 	// the field so a record written by another core round-trips. Encoding omits it when it is false.
 	// Since 0.6.18.
 	ToolStepThrew bool `json:"tool_step_threw,omitempty"`
+	// ResolverName is the display name that the person who decided the record's outcome declared,
+	// from ResolveInterruptRequest.ResolverName or the answer_question request, or nil. It names who
+	// approved or rejected the call's approval, answered its ask_user question, or declined its
+	// question; answering a tool's own question keeps the approver's name. It is nil when that
+	// person declared no name, after a passed deadline, after a cancellation, and for a call that no
+	// person resolved. The person chose it; it is not an authenticated identity, so do not base a
+	// permission on it. Encoding omits it when nil. A Worker before 0.6.20 ignores it, and drops it
+	// when it rewrites the record. Since 0.6.20.
+	ResolverName *string `json:"resolver_name,omitempty"`
 }
 
 // MarshalJSON encodes the wire object, writing empty lists as [] rather than null.
@@ -930,6 +939,9 @@ type AgentInterruptResolution struct {
 	RejectionMessage *string `json:"rejection_message"`
 	// Answer is the answer to a question interrupt, or nil.
 	Answer *string `json:"answer"`
+	// ResolverName is the display name that the person who resolved the interrupt declared, from
+	// the request's resolver name, or nil. Encoding omits it when nil. Since 0.6.20.
+	ResolverName *string `json:"resolver_name,omitempty"`
 }
 
 // UnmarshalJSON decodes the wire object and checks its required field.
@@ -954,6 +966,16 @@ type ResolveInterruptRequest struct {
 	// RejectionMessage is the message the model sees after a rejection. Nil makes the model see
 	// "The user rejected this tool call."
 	RejectionMessage *string `json:"rejection_message"`
+	// ResolverName is a display name the person who resolves the interrupt declared, such as a
+	// person who approves from Dex Web, or nil for none. The session stores it in
+	// AgentToolCall.ResolverName, and UIs show who approved or rejected the call. The person chooses
+	// it; it is not an authenticated identity, so do not base a permission on it. resolve_interrupt
+	// returns false for a name that IsValidSenderName refuses and changes nothing. Encoding omits it
+	// when nil. A Worker before 0.6.20 ignores it. Since 0.6.20.
+	//
+	//	name := "Alice"
+	//	request := dexagents.ResolveInterruptRequest{InterruptID: interrupt.InterruptID, Approved: true, ResolverName: &name}
+	ResolverName *string `json:"resolver_name,omitempty"`
 }
 
 // UnmarshalJSON decodes the wire object and checks its required fields.
@@ -1204,6 +1226,10 @@ type AnswerQuestionRequest struct {
 	// Answer is the answer text. The RPC returns false for blank text, and for text outside
 	// AgentInterrupt.Choices when AgentInterrupt.AllowsFreeText is false.
 	Answer string `json:"answer"`
+	// ResolverName is a display name the person who answers declared, as
+	// ResolveInterruptRequest.ResolverName describes it, or nil. The RPC returns false for a name
+	// that IsValidSenderName refuses. Encoding omits it when nil. Since 0.6.20.
+	ResolverName *string `json:"resolver_name,omitempty"`
 }
 
 // UnmarshalJSON decodes the wire object and checks its required fields.

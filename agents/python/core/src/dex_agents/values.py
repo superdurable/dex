@@ -691,6 +691,19 @@ class AgentToolCall:
             ignores it, and drops it when it rewrites the record.
 
             .. versionadded:: 0.6.18
+        resolver_name: The display name that the person who decided the
+            record's outcome declared, from ``ResolveInterruptRequest.resolver_name``
+            or ``AnswerQuestionRequest.resolver_name``, or ``None``. It names who
+            approved or rejected the call's approval, answered its ``ask_user``
+            question, or declined its question. Answering a tool's own question
+            keeps the approver's name. It is ``None`` when that person declared
+            no name, after a passed deadline, after a cancellation, and for a
+            call that no person resolved. The person chose it; it is not an
+            authenticated identity, so do not base a permission on it. Encoding
+            omits it when it is ``None``. A Worker before 0.6.20 ignores it, and
+            drops it when it rewrites the record.
+
+            .. versionadded:: 0.6.20
     """
 
     tool_call_id: str
@@ -724,6 +737,7 @@ class AgentToolCall:
     runner_tool_state: str | None = None
     approval_display: AgentInterruptDisplay | None = None
     tool_step_threw: bool = field(default=False, metadata={"dex_json_omit_default": True})
+    resolver_name: str | None = field(default=None, metadata={"dex_json_omit_default": True})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -786,16 +800,29 @@ class AgentInterruptResolution:
             the user answered it.
         rejection_message: Message the model sees after a rejection, or ``None``.
         answer: The answer to a ``QUESTION`` interrupt, or ``None``.
+        resolver_name: The display name that the person who resolved the
+            interrupt declared, from the request's ``resolver_name``, or
+            ``None``. Encoding omits it when it is ``None``.
+
+            .. versionadded:: 0.6.20
     """
 
     approved: bool
     rejection_message: str | None = None
     answer: str | None = None
+    resolver_name: str | None = field(default=None, metadata={"dex_json_omit_default": True})
 
 
 @dataclass(frozen=True, kw_only=True)
 class ResolveInterruptRequest:
     """Answer one pending interrupt through the ``resolve_interrupt`` RPC.
+
+    ``AgentSessionClient.resolve_interrupt`` builds it from its arguments.
+
+    Example:
+        >>> await sessions.resolve_interrupt(
+        ...     "session-42", interrupt.interrupt_id, approved=True, resolver_name="Alice"
+        ... )
 
     Attributes:
         interrupt_id: ``AgentInterrupt.interrupt_id`` of a pending interrupt.
@@ -803,11 +830,23 @@ class ResolveInterruptRequest:
             decline a question.
         rejection_message: Message the model sees after a rejection. ``None``
             makes the model see a generic rejection.
+        resolver_name: A display name the person who resolves the interrupt
+            declared, such as a person who approves from Dex Web, or ``None``
+            for none. The session stores it in
+            ``AgentToolCall.resolver_name``, and UIs show who approved or
+            rejected the call. The person chooses it; it is not an
+            authenticated identity, so do not base a permission on it. A valid
+            name passes ``is_valid_sender_name``; the RPC returns ``False``
+            for any other name and changes nothing. Encoding omits it when it
+            is ``None``. A Worker before 0.6.20 ignores it.
+
+            .. versionadded:: 0.6.20
     """
 
     interrupt_id: str
     approved: bool
     rejection_message: str | None = None
+    resolver_name: str | None = field(default=None, metadata={"dex_json_omit_default": True})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -820,10 +859,19 @@ class AnswerQuestionRequest:
         answer: The answer. It must not be blank. When the interrupt has
             ``choices`` and ``allows_free_text`` is ``False``, it must equal
             one of the choices exactly.
+        resolver_name: A display name the person who answers declared, as
+            ``ResolveInterruptRequest.resolver_name`` describes it, or
+            ``None``. The session stores it in ``AgentToolCall.resolver_name``
+            for an ``ask_user`` question. The RPC returns ``False`` for a name
+            that ``is_valid_sender_name`` refuses. Encoding omits it when it
+            is ``None``. A Worker before 0.6.20 ignores it.
+
+            .. versionadded:: 0.6.20
     """
 
     interrupt_id: str
     answer: str
+    resolver_name: str | None = field(default=None, metadata={"dex_json_omit_default": True})
 
 
 @dataclass(frozen=True, kw_only=True)

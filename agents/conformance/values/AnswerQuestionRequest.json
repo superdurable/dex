@@ -8,6 +8,12 @@
       "description": "An answer.",
       "wire": "{\"answer\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"interrupt_id\":\"call-7-input-1\"}",
       "canonical": "{\"answer\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"interrupt_id\":\"call-7-input-1\"}"
+    },
+    {
+      "name": "resolver-name",
+      "description": "An answer by a person who declared a name.",
+      "wire": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\",\"resolver_name\":\"Alice\"}",
+      "canonical": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\",\"resolver_name\":\"Alice\"}"
     }
   ]
 }
