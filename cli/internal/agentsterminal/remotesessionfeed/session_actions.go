@@ -108,6 +108,9 @@ func (feed *RemoteSessionFeed) runSessionAction(ctx context.Context, sessionID s
 	case sessionfeed.SendUserMessage:
 		return feed.sendUserMessage(ctx, sessionID, typed)
 	case sessionfeed.ResolveApproval:
+		if typed.IsApproved && typed.RememberRuleKind != "" {
+			return feed.approveAndRemember(ctx, sessionID, typed)
+		}
 		var reason *string
 		if !typed.IsApproved && strings.TrimSpace(typed.Reason) != "" {
 			reason = &typed.Reason
@@ -141,6 +144,8 @@ func (feed *RemoteSessionFeed) runSessionAction(ctx context.Context, sessionID s
 		})
 	case sessionfeed.ExecutePlan:
 		return feed.executePlan(ctx, sessionID, typed.Revision)
+	case sessionfeed.SetApprovalPolicy:
+		return feed.setApprovalPolicy(ctx, sessionID, typed)
 	}
 	return fmt.Errorf("remotesessionfeed: unknown action %T", action)
 }
@@ -314,6 +319,50 @@ func (feed *RemoteSessionFeed) resolveInterrupt(
 		return feed.postInput(ctx, refreshRequested{})
 	}
 	return nil
+}
+
+// approveAndRemember approves and adds a rule in one commit. A refusal
+// changed nothing, so the approval stays open for a plain answer.
+func (feed *RemoteSessionFeed) approveAndRemember(ctx context.Context, sessionID string, approval sessionfeed.ResolveApproval) error {
+	if err := feed.postInput(ctx, interruptResolving{interruptID: approval.InterruptID, resolution: sessionfeed.InterruptApproved}); err != nil {
+		return err
+	}
+	request := dexagents.ResolveInterruptRequest{InterruptID: approval.InterruptID, Approved: true, RememberRuleKind: approval.RememberRuleKind}
+	isResolved, err := feed.callWithLockRetries(ctx, func(callContext context.Context) (bool, error) {
+		return feed.sessions.ResolveInterruptWithRequest(callContext, sessionID, request)
+	})
+	if err != nil || !isResolved {
+		if forgetErr := feed.postInput(ctx, interruptResolving{interruptID: approval.InterruptID, isForgotten: true}); forgetErr != nil {
+			return forgetErr
+		}
+	}
+	if err != nil {
+		return errors.New(feed.describeFailure(err))
+	}
+	if !isResolved {
+		feed.emit(sessionfeed.ApprovalRememberRefused{InterruptID: approval.InterruptID})
+	}
+	return feed.postInput(ctx, refreshRequested{})
+}
+
+// setApprovalPolicy answers with ApprovalPolicyAnswered once the session
+// took or refused the change.
+func (feed *RemoteSessionFeed) setApprovalPolicy(ctx context.Context, sessionID string, change sessionfeed.SetApprovalPolicy) error {
+	var request dexagents.SetApprovalPolicyRequest
+	if change.Mode != "" {
+		request.Mode = &change.Mode
+	}
+	if change.RemoveRuleID != "" {
+		request.RemoveRuleID = &change.RemoveRuleID
+	}
+	isStored, err := feed.callWithLockRetries(ctx, func(callContext context.Context) (bool, error) {
+		return feed.sessions.SetApprovalPolicy(callContext, sessionID, request)
+	})
+	if err != nil {
+		return errors.New(feed.describeFailure(err))
+	}
+	feed.emit(sessionfeed.ApprovalPolicyAnswered{Request: change, IsStored: isStored})
+	return feed.postInput(ctx, refreshRequested{})
 }
 
 // cancelTurn reports the answer only from the RPC result and the snapshot:

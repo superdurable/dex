@@ -40,6 +40,22 @@ type ResolveApproval struct {
 	IsApproved bool
 	// Reason explains a rejection to the agent; empty for none.
 	Reason string
+	// RememberRuleKind, with IsApproved, also adds an approval rule:
+	// "tool" or "exact_argument", from ApprovalRequested.RememberRule. Empty
+	// adds none.
+	RememberRuleKind string
+}
+
+// SetApprovalPolicy changes the session's approval mode or removes one of
+// its rules. The answer arrives as ApprovalPolicyAnswered.
+type SetApprovalPolicy struct {
+	// Mode is the new mode, AskApprovalMode or an offered mode; empty keeps it.
+	Mode string
+	// RemoveRuleID is the rule to remove; empty removes none.
+	RemoveRuleID string
+	// IsOutcomeShown asks the screen to print the stored change, as for
+	// /approvals; Shift+Tab only updates the footer.
+	IsOutcomeShown bool
 }
 
 // AnswerQuestion answers the agent's question.
@@ -136,3 +152,4 @@ func (ExecutePlan) isUserAction()         {}
 func (DetachImage) isUserAction()         {}
 func (AttachImage) isUserAction()         {}
 func (ReadEarlierMessages) isUserAction() {}
+func (SetApprovalPolicy) isUserAction()   {}

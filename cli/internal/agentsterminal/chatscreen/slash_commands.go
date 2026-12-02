@@ -59,14 +59,17 @@ type slashCommandRegistry struct {
 	commands []sessionfeed.SlashCommand
 }
 
-func newSlashCommandRegistry(sessionCommands []sessionfeed.SlashCommand, isPlanModeAvailable bool) slashCommandRegistry {
+func newSlashCommandRegistry(sessionCommands []sessionfeed.SlashCommand, isPlanModeAvailable bool, isApprovalModeAvailable bool) slashCommandRegistry {
 	ownCommands := append([]sessionfeed.SlashCommand(nil), screenCommands...)
 	if isPlanModeAvailable {
 		ownCommands = append(ownCommands, planCommands...)
 	}
+	if isApprovalModeAvailable {
+		ownCommands = append(ownCommands, approvalsCommand)
+	}
 	commands := append([]sessionfeed.SlashCommand(nil), ownCommands...)
 	for _, command := range sessionCommands {
-		for _, ownCommand := range append(screenCommands, planCommands...) {
+		for _, ownCommand := range append(append(append([]sessionfeed.SlashCommand(nil), screenCommands...), planCommands...), approvalsCommand) {
 			if command.Name == ownCommand.Name {
 				panic("session commands must not redefine /" + command.Name)
 			}

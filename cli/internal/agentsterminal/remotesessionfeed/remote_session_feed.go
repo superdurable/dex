@@ -33,6 +33,8 @@ type SessionRPCs interface {
 	DeleteQueuedMessage(ctx context.Context, sessionID string, messageID string) (bool, error)
 	CancelTurn(ctx context.Context, sessionID string, turnID *string) (bool, error)
 	ResolveInterrupt(ctx context.Context, sessionID string, interruptID string, isApproved bool, rejectionMessage *string) (bool, error)
+	ResolveInterruptWithRequest(ctx context.Context, sessionID string, request dexagents.ResolveInterruptRequest) (bool, error)
+	SetApprovalPolicy(ctx context.Context, sessionID string, request dexagents.SetApprovalPolicyRequest) (bool, error)
 	AnswerQuestion(ctx context.Context, sessionID string, interruptID string, answer string) (bool, error)
 	ExecutePlan(ctx context.Context, sessionID string, revision int64) (bool, error)
 	UpdateSessionSettings(ctx context.Context, sessionID string, sessionSettings map[string]any) (bool, error)

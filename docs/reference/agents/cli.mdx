@@ -697,7 +697,10 @@ prints the **--resume** line that continues it.
 Since 0.6.0. The terminal UI fills the terminal window. Messages, replies,
 and tool calls scroll above an input box. The bottom line shows the keys that
 work at the moment. The line above it shows the command, the model, the
-reasoning effort when the session sets one, and the workspace. The reply streams as it arrives, and Markdown, such as a
+reasoning effort when the session sets one, and the workspace. Since 0.6.20
+with **dexcli** 1.48.3, when the session offers approval modes, the bottom
+line also shows the current mode, such as **Accept edits**; any mode but
+**Ask every time** stands out, and **Auto-approve all** most. The reply streams as it arrives, and Markdown, such as a
 table, is drawn as formatted text. Since 0.6.19, it opens encrypted sessions
 with `dexcli` 1.48.2 or later; see
 [Payload encryption](#payload-encryption-effects).
@@ -711,6 +714,7 @@ with `dexcli` 1.48.2 or later; see
 | Ctrl-D | Exit when the input is empty. |
 | Backspace | With an empty input, remove the last attached image. |
 | Tab | Complete a slash command or an **/image** path. With an empty input, go to the waiting approvals and queued messages. |
+| Shift-Tab | Since 0.6.20 with **dexcli** 1.48.3. Switch to the next approval mode: **Ask every time**, then each mode the session offers, then **Ask every time** again. Only when the session offers modes. If the session refuses, a line says so and the mode stays. |
 | Up, Down | With an empty input, scroll the messages one line. In a typed message, move between its lines. After Ctrl-P, keep recalling. |
 | Ctrl-P, Ctrl-N | Recall earlier messages, or go back toward the newest. |
 | Ctrl-O | Open the last tool call's full output. |
@@ -724,8 +728,14 @@ address is a link; terminals with hyperlink support open it on a click.
 
 A tool call that waits for approval opens a panel with the tool, its
 arguments, and for a file write, the change. Press **y** to approve, **n** to
-reject, or **r** to reject with a reason. **Esc** closes the panel; the call
-keeps waiting. A question from the agent opens a panel too: choose an answer,
+reject, or **r** to reject with a reason. Since 0.6.20 with **dexcli** 1.48.3,
+when the session offers approval modes, **a** approves and stops asking for
+this exact command, or for this tool when it has no command, for the rest of
+the session. If the session refuses the rule, a line says so and the panel
+stays open for **y** or **n**. **Esc** closes the panel; the call
+keeps waiting. A call that a mode or a rule approved shows
+**auto-approved (Accept edits)** or **auto-approved (rule: git status)** on its
+line. A question from the agent opens a panel too: choose an answer,
 or type one.
 
 A message sent during a turn waits in the queue. **/steer** sends the last
@@ -736,6 +746,7 @@ queued message into the running turn instead, and **/drop** deletes it.
 | **/help** | List the keys and the commands. |
 | **/exit** | Exit. |
 | **/approve** | Open the waiting approvals and questions. |
+| **/approvals** [MODE] | Since 0.6.20 with **dexcli** 1.48.3, only when the session offers approval modes. Alone, list the modes with the current one marked, and the session's rules. **/approvals MODE** switches the mode, such as **/approvals ask**. **/approvals remove ID** removes a rule, such as **rule-1**. |
 | **/steer**, **/drop** | Steer the last queued message into the turn, or delete it. |
 | **/image PATH** | Attach an image to the next message. See [Images](#images). |
 | **/model** [ID] | Pick the model from a list, or change it to ID, from the next turn. Since 0.6.2 with **dexcli** 1.47.0, the list has the command's suggested models; before, only its configured model. |

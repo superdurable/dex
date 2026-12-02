@@ -143,6 +143,9 @@ type ChatScreen struct {
 	toolPickerIndex     int
 	// settingPicker is the open /model or /effort picker, or nil.
 	settingPicker *settingPicker
+	// pendingApprovalMode is the mode a SetApprovalPolicy in flight asks
+	// for; empty when none.
+	pendingApprovalMode string
 	// turnTools are the calls of the newest turn that ran tools, with their
 	// output for Ctrl-O and /tools.
 	turnTools             []sessionfeed.ToolCallChanged
@@ -272,7 +275,7 @@ func NewChatScreen(ctx context.Context, config ChatScreenConfig) *ChatScreen {
 		source:            config.Source,
 		theme:             config.Theme,
 		now:               now,
-		commands:          newSlashCommandRegistry(config.SessionCommands, false),
+		commands:          newSlashCommandRegistry(config.SessionCommands, false, false),
 		sessionCommands:   config.SessionCommands,
 		isLogoAllowed:     config.ShowsStartupLogo,
 		width:             defaultScreenWidth,
@@ -513,6 +516,10 @@ func (screen *ChatScreen) handleInputKey(key tea.KeyPressMsg) tea.Cmd {
 			screen.focusPendingBar()
 		} else {
 			return screen.completeImagePath()
+		}
+	case "shift+tab":
+		if screen.offersApprovalModes() {
+			return screen.cycleApprovalMode()
 		}
 	case "ctrl+o":
 		screen.openLastToolOutput()
@@ -797,6 +804,7 @@ func (screen *ChatScreen) forgetSessionViews(nextSessionID string) {
 	screen.pager, screen.isToolPickerOpen, screen.settingPicker = nil, false, nil
 	screen.pathCompletions, screen.isPathCompletionPartial = nil, false
 	screen.pathCompletionRequestID++
+	screen.pendingApprovalMode = ""
 }
 
 // submitInput sends the input as a message or runs it as a slash command.
@@ -882,6 +890,8 @@ func (screen *ChatScreen) runSlashCommand(parsed parsedSlashCommand) tea.Cmd {
 		return nil
 	case runCommandName:
 		return screen.runPlan()
+	case approvalsCommandName:
+		return screen.runApprovalsCommand(parsed.argument)
 	}
 	if parsed.argument == "" && (parsed.name == modelCommandName || parsed.name == effortCommandName) {
 		if screen.openSettingPicker(parsed.name) {
@@ -1460,7 +1470,10 @@ func (screen *ChatScreen) applySessionUpdate(update sessionfeed.SessionUpdate) t
 		screen.recordOpenedSession(typed)
 		screen.lastTurnNumber = max(screen.lastTurnNumber, typed.TurnCount)
 		screen.history.Replace(0, screen.welcome())
-		screen.commands = newSlashCommandRegistry(screen.sessionCommands, typed.SupportsPlanMode)
+		if typed.ApprovalMode == screen.pendingApprovalMode {
+			screen.pendingApprovalMode = ""
+		}
+		screen.commands = newSlashCommandRegistry(screen.sessionCommands, typed.SupportsPlanMode, len(typed.ApprovalModes) > 0)
 	case sessionfeed.SessionLoaded:
 		if !screen.isSessionLoaded {
 			screen.isSessionLoaded = true
@@ -1550,6 +1563,10 @@ func (screen *ChatScreen) applySessionUpdate(update sessionfeed.SessionUpdate) t
 		screen.addInterrupt(pendingInterrupt{question: &typed})
 	case sessionfeed.InterruptResolved:
 		screen.resolveInterrupt(typed)
+	case sessionfeed.ApprovalPolicyAnswered:
+		screen.applyApprovalPolicyAnswer(typed)
+	case sessionfeed.ApprovalRememberRefused:
+		screen.applyApprovalRememberRefused(typed.InterruptID)
 	}
 	return tea.Batch(command, screen.startAnimation())
 }
@@ -1755,6 +1772,11 @@ func (screen *ChatScreen) handleActionFailure(failure userActionFailedMsg) {
 	case sessionfeed.DeclineQuestion:
 		screen.restoreInterrupt(action.InterruptID)
 		screen.printNotice(sessionfeed.NoticeSeverityError, fmt.Sprintf("Decline not sent: %v. Press Tab to try again.", failure.err))
+	case sessionfeed.SetApprovalPolicy:
+		if action.Mode != "" && action.Mode == screen.pendingApprovalMode {
+			screen.pendingApprovalMode = ""
+		}
+		screen.printNotice(sessionfeed.NoticeSeverityError, fmt.Sprintf("Approval mode not changed: %v.", failure.err))
 	case sessionfeed.CancelTurn:
 		screen.cancelState = cancelStateNone
 		screen.printNotice(sessionfeed.NoticeSeverityError, fmt.Sprintf("Cancel not confirmed: %v.", failure.err))
