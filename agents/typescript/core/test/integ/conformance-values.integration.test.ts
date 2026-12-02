@@ -445,6 +445,7 @@ describe("the conformance suite's names manifest", () => {
     tool_call_started: true,
     tool_call_finished: true,
     tool_call_deferred: true,
+    tool_call_auto_approved: true,
     interrupt_raised: true,
     interrupt_resolved: true,
     usage_recorded: true,

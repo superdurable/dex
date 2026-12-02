@@ -9,6 +9,9 @@
 import { jsonCodec, type Codec } from "@superdurable/dex";
 
 import type {
+  AgentApprovalPolicy,
+  AgentApprovalRule,
+  AgentAutoApproval,
   AgentEvent,
   AgentImageReference,
   AgentInterrupt,
@@ -32,6 +35,7 @@ import type {
   AgentUsage,
   AgentUserMessage,
   AnswerQuestionRequest,
+  ApprovalModeDescriptor,
   CancelTurnRequest,
   DeleteQueuedMessageRequest,
   ExecutePlanRequest,
@@ -59,6 +63,7 @@ import type {
   TurnControlKind,
   TurnControlRequest,
   SessionSettings,
+  SetApprovalPolicyRequest,
   TurnReplySequence,
   TurnSessionSettings,
   UpdateSessionSettingsRequest,
@@ -283,7 +288,118 @@ export function encodeAgentState(value: AgentState): unknown {
     last_turn_error: value.lastTurnError,
     interaction_mode: value.interactionMode ?? "chat",
     accepts_turn_control: value.acceptsTurnControl ?? false,
+    ...encodeApprovalModes(value.approvalModes),
   };
+}
+
+/** Encoding omits an empty list, so states of sessions without approval modes keep their released bytes. */
+function encodeApprovalModes(
+  approvalModes: readonly ApprovalModeDescriptor[] | undefined,
+): { approval_modes?: unknown[] } {
+  return approvalModes === undefined || approvalModes.length === 0
+    ? {}
+    : { approval_modes: approvalModes.map(encodeApprovalModeDescriptor) };
+}
+
+function decodeApprovalModes(reader: WireRecordReader): { approvalModes?: readonly ApprovalModeDescriptor[] } {
+  const approvalModes = reader.readArrayOrEmpty("approval_modes").map(decodeApprovalModeDescriptor);
+  return approvalModes.length === 0 ? {} : { approvalModes };
+}
+
+export function encodeApprovalModeDescriptor(value: ApprovalModeDescriptor): unknown {
+  return { mode: value.mode, label: value.label, description: value.description ?? "" };
+}
+
+export function decodeApprovalModeDescriptor(value: unknown): ApprovalModeDescriptor {
+  const reader = new WireRecordReader(value, "ApprovalModeDescriptor");
+  return {
+    mode: reader.readString("mode"),
+    label: reader.readString("label"),
+    description: reader.readNullableString("description") ?? "",
+  };
+}
+
+/** Encoding omits each absent field, as the Python core's omit-default fields do. */
+function encodeOptionalFields(fields: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(fields).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+}
+
+function decodeOptionalString<Name extends string>(
+  reader: WireRecordReader,
+  field: string,
+  name: Name,
+): Partial<Record<Name, string>> {
+  const value = reader.readNullableString(field);
+  return (value === null ? {} : { [name]: value }) as Partial<Record<Name, string>>;
+}
+
+export function encodeAgentAutoApproval(value: AgentAutoApproval): unknown {
+  return {
+    source: value.source,
+    ...encodeOptionalFields({ rule_id: value.ruleId, mode: value.mode, reason: value.reason }),
+  };
+}
+
+export function decodeAgentAutoApproval(value: unknown): AgentAutoApproval {
+  const reader = new WireRecordReader(value, "AgentAutoApproval");
+  return {
+    source: reader.readString("source"),
+    ...decodeOptionalString(reader, "rule_id", "ruleId"),
+    ...decodeOptionalString(reader, "mode", "mode"),
+    ...decodeOptionalString(reader, "reason", "reason"),
+  };
+}
+
+export function encodeAgentApprovalRule(value: AgentApprovalRule): unknown {
+  return {
+    rule_id: value.ruleId,
+    kind: value.kind,
+    tool_name: value.toolName,
+    ...encodeOptionalFields({ argument_value: value.argumentValue, created_by: value.createdBy }),
+    created_at: value.createdAt,
+  };
+}
+
+export function decodeAgentApprovalRule(value: unknown): AgentApprovalRule {
+  const reader = new WireRecordReader(value, "AgentApprovalRule");
+  return {
+    ruleId: reader.readString("rule_id"),
+    kind: reader.readString("kind"),
+    toolName: reader.readString("tool_name"),
+    ...decodeOptionalString(reader, "argument_value", "argumentValue"),
+    ...decodeOptionalString(reader, "created_by", "createdBy"),
+    createdAt: reader.readNullableString("created_at") ?? "",
+  };
+}
+
+export function encodeAgentApprovalPolicy(value: AgentApprovalPolicy): unknown {
+  return {
+    version: value.version,
+    mode: value.mode,
+    rules: value.rules.map(encodeAgentApprovalRule),
+    next_rule_number: value.nextRuleNumber,
+  };
+}
+
+export function decodeAgentApprovalPolicy(value: unknown): AgentApprovalPolicy {
+  const reader = new WireRecordReader(value, "AgentApprovalPolicy");
+  return {
+    version: reader.readIntegerOrDefault("version", 1),
+    mode: reader.readNullableString("mode") ?? "ask",
+    rules: reader.readArrayOrEmpty("rules").map(decodeAgentApprovalRule),
+    nextRuleNumber: reader.readIntegerOrDefault("next_rule_number", 1),
+  };
+}
+
+export function encodeSetApprovalPolicyRequest(value: SetApprovalPolicyRequest): unknown {
+  return { mode: value.mode ?? null, remove_rule_id: value.removeRuleId ?? null };
+}
+
+export function decodeSetApprovalPolicyRequest(value: unknown): SetApprovalPolicyRequest {
+  const reader = new WireRecordReader(value, "SetApprovalPolicyRequest");
+  return { mode: reader.readNullableString("mode"), removeRuleId: reader.readNullableString("remove_rule_id") };
 }
 
 export function decodeAgentState(value: unknown): AgentState {
@@ -299,6 +415,7 @@ export function decodeAgentState(value: unknown): AgentState {
     // Fields that plans added are omitted at their defaults, so a session without plans decodes to its 0.1.0 shape.
     ...(interactionMode === "chat" ? {} : { interactionMode }),
     ...(acceptsTurnControl ? { acceptsTurnControl } : {}),
+    ...decodeApprovalModes(reader),
   };
 }
 
@@ -457,6 +574,11 @@ export function encodeAgentToolCall(value: AgentToolCallRecord): unknown {
     approval_display: encodeAgentInterruptDisplay(value.approvalDisplay),
     ...encodeToolStepThrew(value.toolStepThrew),
     ...encodeResolverName(value.resolverName),
+    ...encodeOptionalFields({
+      auto_approval_tag: value.autoApprovalTag,
+      approval_rule_argument: value.approvalRuleArgument,
+    }),
+    ...(value.autoApproval === undefined ? {} : { auto_approval: encodeAgentAutoApproval(value.autoApproval) }),
   };
 }
 
@@ -500,6 +622,11 @@ export function decodeAgentToolCall(value: unknown): AgentToolCallRecord {
     ...omitNullDisplay("approvalDisplay", decodeAgentInterruptDisplay(reader.readObject("approval_display"))),
     ...(reader.readBooleanOrDefault("tool_step_threw", false) ? { toolStepThrew: true } : {}),
     ...decodeResolverName(reader),
+    ...decodeOptionalString(reader, "auto_approval_tag", "autoApprovalTag"),
+    ...decodeOptionalString(reader, "approval_rule_argument", "approvalRuleArgument"),
+    ...(reader.readObject("auto_approval") == null
+      ? {}
+      : { autoApproval: decodeAgentAutoApproval(reader.readObject("auto_approval")) }),
   };
   const toolSourceReference = reader.readNullableString("tool_source_reference");
   return toolSourceReference === null ? toolCall : { ...toolCall, toolSourceReference };
@@ -864,6 +991,7 @@ export function encodeResolveInterruptInput(value: ResolveInterruptInput): unkno
     approved: value.approved,
     rejection_message: value.rejectionMessage,
     ...encodeResolverName(value.resolverName),
+    ...encodeOptionalFields({ remember_rule_kind: value.rememberRuleKind }),
   };
 }
 
@@ -874,6 +1002,7 @@ export function decodeResolveInterruptInput(value: unknown): ResolveInterruptInp
     approved: reader.readBoolean("approved"),
     rejectionMessage: reader.readNullableString("rejection_message"),
     ...decodeResolverName(reader),
+    ...decodeOptionalString(reader, "remember_rule_kind", "rememberRuleKind"),
   };
 }
 
@@ -970,6 +1099,7 @@ export function encodeAgentSnapshot(value: AgentSnapshot): unknown {
         ? null
         : encodeContextSummary(value.contextSummary),
     session_settings: value.sessionSettings ?? null,
+    approval_policy: value.approvalPolicy == null ? null : encodeAgentApprovalPolicy(value.approvalPolicy),
   };
 }
 
@@ -993,6 +1123,10 @@ export function decodeAgentSnapshot(value: unknown): AgentSnapshot {
       reader.readObject("session_settings") == null
         ? null
         : decodeSessionSettings(reader.readObject("session_settings")),
+    approvalPolicy:
+      reader.readObject("approval_policy") == null
+        ? null
+        : decodeAgentApprovalPolicy(reader.readObject("approval_policy")),
   };
 }
 
@@ -1065,6 +1199,16 @@ export const agentInterruptResolutionCodec = snakeCaseJsonCodec(
   decodeAgentInterruptResolution,
 );
 export const agentUsageCodec = snakeCaseJsonCodec("AgentUsage", encodeAgentUsage, decodeAgentUsage);
+export const agentApprovalPolicyCodec = snakeCaseJsonCodec(
+  "AgentApprovalPolicy",
+  encodeAgentApprovalPolicy,
+  decodeAgentApprovalPolicy,
+);
+export const setApprovalPolicyRequestCodec = snakeCaseJsonCodec(
+  "SetApprovalPolicyRequest",
+  encodeSetApprovalPolicyRequest,
+  decodeSetApprovalPolicyRequest,
+);
 export const agentUserMessageCodec = snakeCaseJsonCodec(
   "AgentUserMessage",
   encodeAgentUserMessage,

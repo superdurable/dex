@@ -20,6 +20,7 @@ import {
   RetryAfterError,
 } from "@superdurable/dex";
 
+import { offeredApprovalModes, type ApprovalModeProvider } from "./agent-approval-modes.js";
 import type { BuiltInTool } from "./agent-built-in-tools.js";
 import { agentSessionStepTypes } from "./agent-session-step-types.js";
 import { isContextCompactionRunner, type ResolvedCompactionPolicy } from "./agent-context-compaction.js";
@@ -50,6 +51,7 @@ import {
   buildToolCallNote,
   emptyAgentUsage,
   isFinalToolCallStatus,
+  type AgentApprovalPolicy,
   type AgentInterrupt,
   type AgentInterruptKind,
   type AgentMessage,
@@ -143,6 +145,7 @@ export interface AgentSessionConfig {
   readonly runModelLimit: ResolvedRunModelLimit;
   readonly spendLimit: ModelSpendLimit | undefined;
   readonly summaryAttributesIndexed: boolean;
+  readonly approvalModes: ApprovalModeProvider | undefined;
 }
 
 /** Shared state reads, writes, and routing used by every session Step. */
@@ -214,6 +217,18 @@ export class AgentSessionTransitions {
       (this.persistence.turnSessionSettings.get(context) as TurnSessionSettings | undefined) ?? null,
       this.readOptionalAgentState(context)?.activeTurnId ?? null,
     );
+  }
+
+  /** The `ApprovalPolicy` Attribute, or `null` while nobody changed the session's approval mode or rules. */
+  public readApprovalPolicy(context: Context): AgentApprovalPolicy | null {
+    return (this.persistence.approvalPolicy.get(context) as AgentApprovalPolicy | undefined) ?? null;
+  }
+
+  /** Returns the state with the modes the provider offers now, which the session writes at each turn start. */
+  public withOfferedApprovalModes(state: AgentState): AgentState {
+    const { approvalModes: _previousApprovalModes, ...withoutApprovalModes } = state;
+    const approvalModes = offeredApprovalModes(this.config.approvalModes);
+    return approvalModes.length === 0 ? withoutApprovalModes : { ...withoutApprovalModes, approvalModes };
   }
 
   public readContextSummary(context: Context): ContextSummary | null {
@@ -824,7 +839,7 @@ export class AgentSessionTransitions {
           messages.map((message) => message.senderName),
         );
         this.writeAgentState(context, {
-          ...stateWithMessage,
+          ...this.withOfferedApprovalModes(stateWithMessage),
           status: "running_model",
           activeTurnId: turnId,
           interactionMode,

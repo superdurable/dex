@@ -203,7 +203,7 @@ describe("the session Flow Definition Graph", () => {
     assert.equal(rendered.flow.name, "SupportAgent");
     assert.deepEqual(
       rendered.v2.actions.map((action) => [action.rpcName, action.requiredPermission, action.condition]),
-      ["resolve_interrupt", "answer_question", "steer_user_message", "cancel_turn"].map((name) => [
+      ["resolve_interrupt", "answer_question", "steer_user_message", "cancel_turn", "set_approval_policy"].map((name) => [
         name,
         "support-agent.operate",
         undefined,
@@ -350,10 +350,17 @@ describe("the session Flow Definition Graph", () => {
 
   test("Action inputs match the fields each RPC's codec writes", () => {
     const fullInputs: Readonly<Record<string, unknown>> = {
-      resolve_interrupt: { interruptId: "a", approved: true, rejectionMessage: null, resolverName: "c" },
+      resolve_interrupt: {
+        interruptId: "a",
+        approved: true,
+        rejectionMessage: null,
+        resolverName: "c",
+        rememberRuleKind: "tool",
+      },
       answer_question: { interruptId: "a", answer: "b", resolverName: "c" },
       steer_user_message: { messageId: null, text: "b", senderName: "c" },
       cancel_turn: { turnId: null },
+      set_approval_policy: { mode: "ask", removeRuleId: "rule-1" },
     };
     for (const action of graph.v2.actions) {
       const codec = rpcs.find((rpc) => rpc.name === action.rpcName)?.options.inputCodec;

@@ -79,11 +79,23 @@ var sessionRPCContracts = []sessionRPCContract{
 		},
 	},
 	{
-		name:             dexagents.ResolveInterruptRPCName,
-		goMethodName:     "ResolveInterrupt",
-		lockedAttributes: []namedAttributeLock{lockAttribute(dexagents.PendingInterruptsAttribute)},
+		name:         dexagents.ResolveInterruptRPCName,
+		goMethodName: "ResolveInterrupt",
+		lockedAttributes: []namedAttributeLock{
+			lockAttribute(dexagents.ApprovalPolicyAttribute),
+			lockAttribute(dexagents.PendingInterruptsAttribute),
+		},
+		loadedAttributeMaps: []namedAttributeDef{loadAttributeMap(dexagents.AgentToolCallsAttributeMap)},
 		define: func(flow *RemoteSessionFlow, options *dex.RPCOptions) dex.RPCDef {
 			return dex.DefineRPC(flow.ResolveInterrupt, options)
+		},
+	},
+	{
+		name:             SetApprovalPolicyRPCName,
+		goMethodName:     "SetApprovalPolicy",
+		lockedAttributes: []namedAttributeLock{lockAttribute(dexagents.ApprovalPolicyAttribute)},
+		define: func(flow *RemoteSessionFlow, options *dex.RPCOptions) dex.RPCDef {
+			return dex.DefineRPC(flow.SetApprovalPolicy, options)
 		},
 	},
 	{

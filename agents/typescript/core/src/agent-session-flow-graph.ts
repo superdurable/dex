@@ -48,8 +48,9 @@ export interface SessionFlowGraphOptions {
  * `dexcli visualize` cannot read the session Flow: the Flow lives in this library, and the application chooses its
  * Flow type. This function fills both choices into the graph that ships with the package. Write the text to a file in
  * the directory that Dex Web reads with `--flow-rendering-dir`. Dex Web then draws the session Steps and offers the
- * `resolve_interrupt`, `answer_question`, `steer_user_message`, and `cancel_turn` Actions. Those Actions have no
- * condition, because each RPC checks current state itself.
+ * `resolve_interrupt`, `answer_question`, `steer_user_message`, `cancel_turn`, and `set_approval_policy` Actions. Those
+ * Actions have no condition, because each RPC checks current state itself. Changed in 0.6.20: added
+ * `set_approval_policy`.
  *
  * The Python core renders the same bytes, so a graph from either core serves a session on Workers of either language.
  * Render the file again after you upgrade this package. The `dex-agents-session-graph` command does the same from a

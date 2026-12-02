@@ -46,6 +46,7 @@ var conformanceGoTypes = map[string]reflect.Type{
 	"ReleaseSessionTerminalLeaseRequest": reflect.TypeFor[dexagents.ReleaseSessionTerminalLeaseRequest](),
 	"SessionTerminalLeaseResult":         reflect.TypeFor[dexagents.SessionTerminalLeaseResult](),
 	"SessionTerminalLease":               reflect.TypeFor[dexagents.SessionTerminalLease](),
+	"SetApprovalPolicyRequest":           reflect.TypeFor[dexagents.SetApprovalPolicyRequest](),
 	"bool":                               reflect.TypeFor[bool](),
 }
 

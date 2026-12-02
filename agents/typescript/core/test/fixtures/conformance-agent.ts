@@ -17,6 +17,7 @@ import type {
   ToolTaskPoll,
   ToolTaskPollOutcome,
 } from "../../src/agent-framework-runner.js";
+import { StandardApprovalModes, lowRiskApprovalMode } from "../../src/agent-approval-modes.js";
 import { createAgentSessionFlow, type AgentSessionFlow, type AgentSessionOptions } from "../../src/agent-session-flow.js";
 import { BuiltinLoopAgentRunner, functionTool, type AgentDefinition, type ModelRequest } from "../../src/builtin-loop/index.js";
 import { FileGate, ScriptedModelClient, type ScriptedModelReply } from "../../src/testing/index.js";
@@ -39,13 +40,17 @@ export interface ScriptedReplyToolCall {
 
 export interface ConformanceScenario {
   readonly name: string;
-  readonly agent: "chat" | "compacting";
+  readonly agent: keyof typeof conformanceFlowTypes;
   readonly replies: Readonly<Record<string, readonly ScriptedReply[]>>;
   readonly actions: readonly Readonly<Record<string, unknown>>[];
   readonly expected: unknown;
 }
 
-export const conformanceFlowTypes = { chat: "ConformanceAgent", compacting: "ConformanceCompactingAgent" } as const;
+export const conformanceFlowTypes = {
+  chat: "ConformanceAgent",
+  compacting: "ConformanceCompactingAgent",
+  approving: "ConformanceApprovingAgent",
+} as const;
 
 export function readConformanceScenarios(): ConformanceScenario[] {
   return readdirSync(new URL("../../../../../conformance/transcripts/", import.meta.url))
@@ -176,6 +181,14 @@ export function createConformanceAgents(): ConformanceAgents {
       builtInTools: definition.builtInTools ?? [],
       planModeEnabled: true,
       ...(definition.compaction === undefined ? {} : { compaction: definition.compaction }),
+      ...(profile === "approving"
+        ? {
+            toolPolicies: { send_email: { effect: "non_idempotent_write", approvalRuleArgument: "to" } },
+            approvalModes: new StandardApprovalModes([lowRiskApprovalMode], {
+              labels: { [lowRiskApprovalMode]: "Accept edits" },
+            }),
+          }
+        : {}),
     };
     return createAgentSessionFlow(
       new ConformanceRunner(definition, gateDirectory, gatedCalls),
@@ -183,7 +196,11 @@ export function createConformanceAgents(): ConformanceAgents {
       options,
     );
   };
-  return { flows: { chat: createFlow("chat"), compacting: createFlow("compacting") }, modelRequests, gateDirectory };
+  return {
+    flows: { chat: createFlow("chat"), compacting: createFlow("compacting"), approving: createFlow("approving") },
+    modelRequests,
+    gateDirectory,
+  };
 }
 
 function toScriptedModelReply(scripted: ScriptedReply): ScriptedModelReply {

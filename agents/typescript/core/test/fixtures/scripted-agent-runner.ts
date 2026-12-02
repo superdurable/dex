@@ -13,11 +13,14 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import {
   ToolExecutionError,
+  autoApprovalNever,
   createAgentSessionFlow,
   describeToolCallOutcome,
   isFinalToolCallStatus,
+  lowRiskApprovalMode,
   maxApprovalPreviewBytes,
   type AgentInterruptDisplay,
+  type ApprovalModeProvider,
   type AgentFrameworkRunner,
   type AgentSessionFlow,
   type AgentTracingOptions,
@@ -29,6 +32,7 @@ import {
   type BuiltInTool,
   type DeferredToolOutcome,
   type FrameworkMessage,
+  type ToolPolicy,
   type ToolTaskCancellation,
   type ToolTaskPoll,
   type ToolTaskPollOutcome,
@@ -66,8 +70,18 @@ type ScriptedModelAction =
   | { readonly kind: "answer"; readonly text: string }
   | {
       readonly kind: "call_tools";
-      readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string }[];
+      readonly toolCalls: readonly ScriptedModelToolCall[];
     };
+
+interface ScriptedModelToolCall {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  /** The text of a `<tool>(<argument>)` token, which the call's arguments carry. */
+  readonly argument?: string;
+}
+
+/** The argument name a `<tool>(<argument>)` token fills, as the approval mode tools read it. */
+const scriptedArgumentNames: Readonly<Record<string, string>> = { edit_file: "path", shell: "command", deploy: "target" };
 
 interface ScriptedRunState {
   readonly turnItems: readonly ScriptedItem[];
@@ -80,7 +94,8 @@ interface ScriptedRunState {
  * Each `runModelStep` makes one scripted model decision. User commands:
  * - `call <tool> [and <tool> ...][, then call <tool> [and <tool> ...] ...]`: each model call requests
  *   the next batch of tools in one response, then the model answers `<tool> -> <result>` per tool,
- *   joined with ` | `.
+ *   joined with ` | `. A `<tool>(<text>)` token calls the tool with `<text>` as its one argument, under the
+ *   tool call ID `<turnId>-<tool>-<position>`, so one batch can call a tool twice.
  * - `call ..., then repeat`: after the batches, the model requests the first batch again, with the same
  *   tool call IDs, which the session rejects.
  * - `history`: the model answers with every earlier user and assistant text it was replayed.
@@ -125,6 +140,8 @@ interface ScriptedRunState {
  * every poll, ignores the poll's cancellation signal, records `<flowId> returned <toolCallId>` once the gate is
  * released, and finishes. `cancelToolTask` records
  * `<flowId> cancel-task <toolCallId> attempt <n> <status> <cancellationReason>` on every call.
+ *
+ * `edit_file`, `shell`, and `deploy`, the approval mode tools, return `<tool> ran <arguments>`.
  *
  * `buildUnfinishedTurnMessages` always throws, so the failure tests prove the note is still stored.
  */
@@ -183,7 +200,7 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
       turnItems.push({ kind: "assistant", text: action.text });
       return { kind: "completed", newMessages: turnItems.map(toFrameworkMessage), usage };
     }
-    const toolCalls: DeferredToolCall[] = action.toolCalls.map(({ toolCallId, toolName }) => {
+    const toolCalls: DeferredToolCall[] = action.toolCalls.map(({ toolCallId, toolName, argument }) => {
       // An adapter exposes an enabled built-in tool like any tool; its call carries the built-in's arguments.
       const isAskUserCall = toolName === "ask_user" && turn.enabledBuiltInTools?.has("ask_user") === true;
       const isWriteTodosCall = toolName === "write_todos" && turn.enabledBuiltInTools?.has("write_todos") === true;
@@ -191,7 +208,9 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
         ? JSON.stringify({ question: "Proceed?", choices: ["yes", "no"] })
         : isWriteTodosCall
           ? JSON.stringify({ todos: [{ content: "Ship it", status: "pending" }] })
-          : JSON.stringify({ requested_by: userText });
+          : argument !== undefined
+            ? JSON.stringify({ [scriptedArgumentNames[toolName] ?? "value"]: argument })
+            : JSON.stringify({ requested_by: userText });
       turnItems.push({ kind: "tool_call", toolCallId, toolName, arguments: toolArguments });
       const approvalDisplay = scriptedApprovalDisplay(toolName);
       return {
@@ -249,6 +268,10 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
       }
       case "send_email":
         return { output: `email sent for ${call.idempotencyKey}` };
+      case "edit_file":
+      case "shell":
+      case "deploy":
+        return { output: `${toolCall.toolName} ran ${toolCall.arguments}` };
       case "approve_framework_write":
         return { output: "approved for the resumed turn", isFinishedByResumedTurn: true };
       case "charge_card": {
@@ -549,6 +572,8 @@ export function createScriptedAgentFlow(
     readonly unfinishedTurnMessages?: "throw" | "malformed";
     readonly spendLimit?: ModelSpendLimit;
     readonly summaryAttributesIndexed?: boolean;
+    /** Approval modes; the Flow then also has the `edit_file`, `shell`, and `deploy` tools that exercise them. */
+    readonly approvalModes?: ApprovalModeProvider;
   } = {},
 ): AgentSessionFlow<AgentFrameworkRunner<DeferredToolOutcome>> {
   const runner =
@@ -563,7 +588,9 @@ export function createScriptedAgentFlow(
     ...(flowOptions.summaryAttributesIndexed === undefined
       ? {}
       : { summaryAttributesIndexed: flowOptions.summaryAttributesIndexed }),
+    ...(flowOptions.approvalModes === undefined ? {} : { approvalModes: flowOptions.approvalModes }),
     toolPolicies: {
+      ...(flowOptions.approvalModes === undefined ? {} : approvalModeToolPolicies),
       get_weather: { effect: "read" },
       lookup_a: { effect: "read" },
       lookup_b: { effect: "read" },
@@ -603,6 +630,12 @@ export function createScriptedAgentFlow(
   });
 }
 
+const approvalModeToolPolicies: Readonly<Record<string, ToolPolicy>> = {
+  edit_file: { effect: "non_idempotent_write", autoApprovalTag: lowRiskApprovalMode },
+  shell: { effect: "non_idempotent_write", approvalRuleArgument: "command" },
+  deploy: { effect: "non_idempotent_write", autoApprovalTag: autoApprovalNever },
+};
+
 /**
  * `displayed_send` carries an approval display, `oversized_display_send` one whose preview is over the bound, and
  * `huge_display_send` one whose target and summary are.
@@ -631,10 +664,18 @@ function decideScriptedModelAction(
     const isRepeat = body.endsWith(", then repeat");
     body = body.replace(/, then repeat$/, "");
     const batches = body.split(", then call ").map((batch, batchIndex) =>
-      batch.split(" and ").map((toolName) => ({
-        toolName: toolName.trim(),
-        toolCallId: scriptedToolCallId(turnId, batchIndex, toolName.trim()),
-      })),
+      batch.split(" and ").map((token, position): ScriptedModelToolCall => {
+        const withArgument = /^([a-z_]+)\((.*)\)$/.exec(token.trim());
+        if (withArgument === null) {
+          return { toolName: token.trim(), toolCallId: scriptedToolCallId(turnId, batchIndex, token.trim()) };
+        }
+        const toolName = withArgument[1] ?? "";
+        return {
+          toolName,
+          toolCallId: scriptedToolCallId(turnId, batchIndex, `${toolName}-${position}`),
+          argument: withArgument[2] ?? "",
+        };
+      }),
     );
     const resultOf = (toolCallId: string) =>
       turnItems.find(

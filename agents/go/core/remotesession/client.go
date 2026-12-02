@@ -145,7 +145,7 @@ func (sessions *RemoteSessionClient) CancelTurn(ctx context.Context, sessionID s
 // with AnswerQuestion. It returns true when the interrupt was pending and is
 // now resolved, and false when it is unknown, already resolved, past its
 // deadline, or a question with isApproved true. Only one call succeeds per
-// interrupt. It locks PendingInterrupts.
+// interrupt. It locks ApprovalPolicy and PendingInterrupts.
 func (sessions *RemoteSessionClient) ResolveInterrupt(
 	ctx context.Context,
 	sessionID string,
@@ -206,6 +206,26 @@ func (sessions *RemoteSessionClient) UpdateSessionSettings(
 	}
 	request := dexagents.UpdateSessionSettingsRequest{SessionSettings: sessionSettings}
 	return sessions.invokeBoolRPC(ctx, sessionID, sessions.flow.UpdateSessionSettings, request)
+}
+
+// SetApprovalPolicy changes a session's approval mode, or removes one of its approval rules, through
+// set_approval_policy.
+//
+// Set request.Mode to "ask" or a mode in AgentState.ApprovalModes, and request.RemoveRuleID to an
+// AgentApprovalRule.RuleID from AgentSnapshot.ApprovalPolicy; nil leaves that part unchanged. Only a
+// Python or TypeScript Worker serves the RPC. It locks ApprovalPolicy, so a concurrent call can fail
+// with *dex.RPCLockConflictError, which is safe to retry because the failed call changed nothing.
+// It returns true when the change is stored, and false when the session offers no approval modes,
+// the mode is not offered, the rule does not exist, or both fields are nil. Since 0.6.20.
+//
+//	mode := "low_risk"
+//	isStored, err := sessions.SetApprovalPolicy(ctx, "session-42", dexagents.SetApprovalPolicyRequest{Mode: &mode})
+func (sessions *RemoteSessionClient) SetApprovalPolicy(
+	ctx context.Context,
+	sessionID string,
+	request dexagents.SetApprovalPolicyRequest,
+) (bool, error) {
+	return sessions.invokeBoolRPC(ctx, sessionID, sessions.flow.SetApprovalPolicy, request)
 }
 
 // AcquireSessionTerminalLease takes or renews the session's terminal lease through
