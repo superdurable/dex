@@ -84,7 +84,7 @@ func TestShortLivedQuestionDuringTheWaitIsReplayed(t *testing.T) {
 	}
 	asking := snapshotOf(runningState("turn-2", 1), messages...)
 	asking.PendingInterrupts = []dexagents.AgentInterrupt{{
-		InterruptID: "question-1", Kind: dexagents.InterruptKindQuestion, ToolCallID: "call-1", ToolName: "ask_user", Question: &question,
+		InterruptID: "call-1", Kind: dexagents.InterruptKindQuestion, ToolCallID: "call-1", ToolName: "ask_user", Question: &question,
 	}}
 	answered := snapshotOf(runningState("turn-2", 1), messages...)
 	answered.ToolCalls = []dexagents.AgentToolCall{{ToolCallID: "call-1", TurnID: "turn-2", ToolName: "ask_user", Status: dexagents.ToolCallStatusSucceeded}}

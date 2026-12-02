@@ -64,6 +64,7 @@ type sessionModel struct {
 	pendingInterrupts   map[string]dexagents.AgentInterrupt
 	ownResolutions      map[string]sessionfeed.InterruptResolution
 	resolvedByEvent     map[string]interruptResolvedPayload
+	unsettledInterrupts map[string]unsettledInterrupt
 	cancelAcceptedTurns map[string]bool
 	endEvents           map[string]turnEndEvent
 
@@ -107,10 +108,17 @@ type turnEndEvent struct {
 }
 
 type interruptResolvedPayload struct {
-	Approved     bool   `json:"approved"`
-	Answered     bool   `json:"answered"`
-	Kind         string `json:"kind"`
-	ResolverName string `json:"resolver_name"`
+	Approved           bool    `json:"approved"`
+	Answered           bool    `json:"answered"`
+	Kind               string  `json:"kind"`
+	CancellationReason *string `json:"cancellation_reason"`
+	ResolverName       string  `json:"resolver_name"`
+}
+
+// unsettledInterrupt is another client's resolution whose outcome the terminal has not read yet.
+type unsettledInterrupt struct {
+	interrupt dexagents.AgentInterrupt
+	deadline  time.Time
 }
 
 func newSessionModel(feed *RemoteSessionFeed, sessionID string, epoch int64, isResumed bool) *sessionModel {
@@ -125,6 +133,7 @@ func newSessionModel(feed *RemoteSessionFeed, sessionID string, epoch int64, isR
 		pendingInterrupts:   map[string]dexagents.AgentInterrupt{},
 		ownResolutions:      map[string]sessionfeed.InterruptResolution{},
 		resolvedByEvent:     map[string]interruptResolvedPayload{},
+		unsettledInterrupts: map[string]unsettledInterrupt{},
 		cancelAcceptedTurns: map[string]bool{},
 		endEvents:           map[string]turnEndEvent{},
 		liveToolCalls:       map[string]sessionfeed.ToolCallChanged{},
@@ -175,7 +184,8 @@ func (model *sessionModel) emitOpened() {
 
 // isBusy reports a session that runs or will soon run a turn.
 func (model *sessionModel) isBusy() bool {
-	return model.currentTurnID != "" || len(model.pendingInterrupts) > 0 || len(model.queuedMessages) > 0 ||
+	return model.currentTurnID != "" || len(model.pendingInterrupts) > 0 || len(model.unsettledInterrupts) > 0 ||
+		len(model.queuedMessages) > 0 ||
 		len(model.turnEndDeadlines) > 0 || len(model.localSends) > 0
 }
 
@@ -684,75 +694,126 @@ func (model *sessionModel) applyInterrupts(snapshot dexagents.AgentSnapshot) {
 		}
 		interrupt := model.pendingInterrupts[interruptID]
 		delete(model.pendingInterrupts, interruptID)
-		resolved := sessionfeed.InterruptResolved{InterruptID: interruptID}
 		if own, isOwn := model.ownResolutions[interruptID]; isOwn {
-			resolved.Resolution = own
 			delete(model.ownResolutions, interruptID)
-		} else {
-			resolved.Resolution = model.foreignResolution(interrupt, snapshot.ToolCalls)
-			if resolved.Resolution != sessionfeed.InterruptWithdrawn {
-				resolved.ResolvedBy = otherClientOrigin
-				resolved.ResolverName = model.foreignResolverName(interrupt, snapshot.ToolCalls)
-			}
-		}
-		model.emit(resolved)
-	}
-}
-
-func (model *sessionModel) foreignResolution(interrupt dexagents.AgentInterrupt, calls []dexagents.AgentToolCall) sessionfeed.InterruptResolution {
-	isQuestion := interrupt.Kind == dexagents.InterruptKindQuestion
-	if payload, hasEvent := model.resolvedByEvent[interrupt.InterruptID]; hasEvent {
-		switch {
-		case isQuestion && payload.Answered:
-			return sessionfeed.InterruptAnswered
-		case isQuestion:
-			return sessionfeed.InterruptDeclined
-		case payload.Approved:
-			return sessionfeed.InterruptApproved
-		default:
-			return sessionfeed.InterruptRejected
-		}
-	}
-	for _, call := range calls {
-		if call.ToolCallID != interrupt.ToolCallID {
+			model.emit(sessionfeed.InterruptResolved{InterruptID: interruptID, Resolution: own})
 			continue
 		}
-		if call.CancellationReason != nil {
-			return sessionfeed.InterruptWithdrawn
-		}
-		switch call.Status {
-		case dexagents.ToolCallStatusRejected:
-			if isQuestion {
-				return sessionfeed.InterruptDeclined
-			}
-			return sessionfeed.InterruptRejected
-		case dexagents.ToolCallStatusAwaitingApproval, dexagents.ToolCallStatusAwaitingAnswer:
-			return sessionfeed.InterruptWithdrawn
-		default:
-			if isQuestion {
-				return sessionfeed.InterruptAnswered
-			}
-			return sessionfeed.InterruptApproved
+		model.unsettledInterrupts[interruptID] = unsettledInterrupt{
+			interrupt: interrupt,
+			deadline:  model.feed.now().Add(model.feed.timings.TurnEndEventWait),
 		}
 	}
-	return sessionfeed.InterruptWithdrawn
+	for _, interruptID := range sortedInterruptIDs(model.unsettledInterruptsByID()) {
+		model.settleForeignInterrupt(interruptID, snapshot.ToolCalls, true)
+	}
 }
 
-// foreignResolverName is the name another client declared, from the interrupt_resolved event or,
-// for an approval, the call's record; a tool's answered question keeps its approver's name there.
-func (model *sessionModel) foreignResolverName(interrupt dexagents.AgentInterrupt, calls []dexagents.AgentToolCall) string {
-	if payload, hasEvent := model.resolvedByEvent[interrupt.InterruptID]; hasEvent {
-		return payload.ResolverName
+// settleForeignInterrupt shows how another client resolved an interrupt once its event, or a decided record, tells.
+func (model *sessionModel) settleForeignInterrupt(interruptID string, calls []dexagents.AgentToolCall, hasCalls bool) {
+	unsettled, isUnsettled := model.unsettledInterrupts[interruptID]
+	if !isUnsettled {
+		return
 	}
-	if interrupt.Kind != dexagents.InterruptKindToolApproval {
-		return ""
+	interrupt := unsettled.interrupt
+	resolved := sessionfeed.InterruptResolved{InterruptID: interruptID}
+	if payload, hasEvent := model.resolvedByEvent[interruptID]; hasEvent {
+		resolved.Resolution = eventResolution(interrupt, payload)
+		resolved.ResolverName = payload.ResolverName
+	} else {
+		if !hasCalls {
+			return
+		}
+		call, hasCall := toolCallOf(calls, interrupt.ToolCallID)
+		if hasCall && call.CancellationReason == nil &&
+			(call.Status == dexagents.ToolCallStatusAwaitingApproval || call.Status == dexagents.ToolCallStatusAwaitingAnswer) {
+			// The RPC removed the interrupt; the Step that applies the decision has not run yet.
+			return
+		}
+		name, isNameSure := recordResolverName(interrupt, call, hasCall)
+		if !isNameSure && model.isEventsAvailable && model.feed.now().Before(unsettled.deadline) {
+			return
+		}
+		resolved.Resolution = recordResolution(interrupt, call, hasCall)
+		resolved.ResolverName = name
 	}
+	if resolved.Resolution == sessionfeed.InterruptWithdrawn {
+		resolved.ResolverName = ""
+	} else {
+		resolved.ResolvedBy = otherClientOrigin
+	}
+	delete(model.unsettledInterrupts, interruptID)
+	model.emit(resolved)
+}
+
+func (model *sessionModel) unsettledInterruptsByID() map[string]dexagents.AgentInterrupt {
+	interrupts := make(map[string]dexagents.AgentInterrupt, len(model.unsettledInterrupts))
+	for interruptID, unsettled := range model.unsettledInterrupts {
+		interrupts[interruptID] = unsettled.interrupt
+	}
+	return interrupts
+}
+
+func eventResolution(interrupt dexagents.AgentInterrupt, payload interruptResolvedPayload) sessionfeed.InterruptResolution {
+	isQuestion := interrupt.Kind == dexagents.InterruptKindQuestion
+	switch {
+	case payload.CancellationReason != nil:
+		return sessionfeed.InterruptWithdrawn
+	case isQuestion && payload.Answered:
+		return sessionfeed.InterruptAnswered
+	case isQuestion:
+		return sessionfeed.InterruptDeclined
+	case payload.Approved:
+		return sessionfeed.InterruptApproved
+	default:
+		return sessionfeed.InterruptRejected
+	}
+}
+
+func recordResolution(interrupt dexagents.AgentInterrupt, call dexagents.AgentToolCall, hasCall bool) sessionfeed.InterruptResolution {
+	isQuestion := interrupt.Kind == dexagents.InterruptKindQuestion
+	switch {
+	case !hasCall || call.CancellationReason != nil:
+		return sessionfeed.InterruptWithdrawn
+	case call.Status == dexagents.ToolCallStatusRejected && isQuestion:
+		return sessionfeed.InterruptDeclined
+	case call.Status == dexagents.ToolCallStatusRejected:
+		return sessionfeed.InterruptRejected
+	case isQuestion:
+		return sessionfeed.InterruptAnswered
+	default:
+		return sessionfeed.InterruptApproved
+	}
+}
+
+// recordResolverName returns the record's resolver name and whether it surely belongs to interrupt.
+func recordResolverName(interrupt dexagents.AgentInterrupt, call dexagents.AgentToolCall, hasCall bool) (string, bool) {
+	if !hasCall {
+		// The turn ended and deleted its records; only the event tells.
+		return "", false
+	}
+	if call.CancellationReason != nil {
+		return "", true
+	}
+	// A rejected record may be a later declined question; a tool's question keeps the approver.
+	isApproval := interrupt.Kind == dexagents.InterruptKindToolApproval
+	isAskUser := interrupt.Kind == dexagents.InterruptKindQuestion && interrupt.InterruptID == interrupt.ToolCallID
+	if (isApproval && call.Status != dexagents.ToolCallStatusRejected) || isAskUser {
+		if call.ResolverName == nil {
+			return "", true
+		}
+		return *call.ResolverName, true
+	}
+	return "", false
+}
+
+func toolCallOf(calls []dexagents.AgentToolCall, toolCallID string) (dexagents.AgentToolCall, bool) {
 	for _, call := range calls {
-		if call.ToolCallID == interrupt.ToolCallID && call.ResolverName != nil {
-			return *call.ResolverName
+		if call.ToolCallID == toolCallID {
+			return call, true
 		}
 	}
-	return ""
+	return dexagents.AgentToolCall{}, false
 }
 
 func (model *sessionModel) applyActivity(snapshot dexagents.AgentSnapshot) {
@@ -900,6 +961,7 @@ func (model *sessionModel) applyEventNow(event dexagents.AgentEvent) bool {
 			var resolved interruptResolvedPayload
 			if err := json.Unmarshal([]byte(event.Payload), &resolved); err == nil {
 				model.resolvedByEvent[interruptID] = resolved
+				model.settleForeignInterrupt(interruptID, nil, false)
 			}
 		}
 		return true
@@ -959,6 +1021,9 @@ func (model *sessionModel) leave() {
 		model.currentTurnID = ""
 	}
 	for _, interruptID := range sortedInterruptIDs(model.pendingInterrupts) {
+		model.emit(sessionfeed.InterruptResolved{InterruptID: interruptID, Resolution: sessionfeed.InterruptWithdrawn})
+	}
+	for _, interruptID := range sortedInterruptIDs(model.unsettledInterruptsByID()) {
 		model.emit(sessionfeed.InterruptResolved{InterruptID: interruptID, Resolution: sessionfeed.InterruptWithdrawn})
 	}
 	if len(model.queuedMessages) > 0 {
