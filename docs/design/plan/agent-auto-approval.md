@@ -33,8 +33,8 @@ The [M3 principles](agents-m3-operate.md#principles) apply. Four matter most her
 3. **Fail closed.** A mode, rule kind, or layout version that a Worker does not
    know approves nothing. The call waits, as it does today.
 4. **Inert until enabled.** Without an approval mode provider, a session
-   behaves exactly as it does today, and its Flow Definition Graph offers no new
-   Action.
+   behaves exactly as it does today. Its state offers no modes, so clients show
+   no control, and the new RPC returns `false`.
 
 ## Concepts
 
@@ -176,11 +176,14 @@ whenever `allowed` is not empty. An application replaces the helper when it
 needs something else, such as a classifier like Claude Code's auto mode or
 Codex auto-review. That is a new provider, with no core change.
 
-Clients learn the offered modes from the Flow Definition Graph:
-`render_session_flow_graph` takes the descriptors, as it takes
-`connector_trigger_bindings` today, and the graph lists them with the
-`set_approval_policy` Action. Without descriptors the graph is byte for byte
-what it is today. See [open question 1](#open-questions).
+Clients learn the offered modes from `AgentState`, which gains
+`approval_modes: [ApprovalModeDescriptor]`. The session writes the provider's
+descriptors with every `AgentState` it commits, as it writes
+`accepts_turn_control` today. Without a provider the field is empty. A session
+started before the upgrade gets it at its next `AgentState` write. The graph
+template adds the `set_approval_policy` Action with the session's action
+permission and no condition, like the other session Actions. See [decision
+8](#decisions).
 
 ## Record
 
@@ -198,10 +201,9 @@ The record lives while the turn runs, as every `AgentToolCall` does, and the
 Step that decided stays in Flow history. This keeps [M3 decision
 9](agents-m3-operate.md#decisions): no new persisted log of past calls.
 
-For readers that do not know `auto_approval`, the session also sets
-`resolver_name` to a fixed text, such as "Auto-approved (Low risk)". An older
-Dex Web then shows who approved instead of a call that looks unapproved. See
-[open question 2](#open-questions).
+An auto-approved call has no `resolver_name`. That field holds a name a person
+declared. An older Dex Web that does not know `auto_approval` shows the call as
+one that ran without asking, as it shows a read. See [decision 9](#decisions).
 
 ## CLI agents
 
@@ -221,7 +223,7 @@ Tagging follows the tool, not its effect. Claude Code's `Write` is an
 `idempotent_write` and its `Edit` is a `non_idempotent_write`, yet both are
 workspace edits.
 
-- `low_risk`: the CLI's own file write tools, and a harness's replacement file
+- `low_risk`, labeled **Accept edits**: the CLI's own file write tools, and a harness's replacement file
   tools, for a path inside `workspace` only.
 - `never`: tools in `approval.always`, and any write to the configuration
   file, the `~/.dex` directory, or `.git` inside the workspace, so an agent
@@ -267,8 +269,9 @@ Python and TypeScript first, per [M3 principle 9](agents-m3-operate.md#principle
 
 1. This design.
 2. Cores, Python and TypeScript: `ApprovalPolicy`, the two RPCs, the decision
-   order, `ToolPolicy` fields, the record, `StandardApprovalModes`, graph
-   descriptors, conformance cases and transcripts.
+   order, `ToolPolicy` fields, the record, `StandardApprovalModes`,
+   `AgentState.approval_modes`, the graph Action, conformance cases and
+   transcripts.
 3. CLI cores: configuration and schemas, tagging, the plain chat's `a` and
    `/approvals`, `--approval-mode`.
 4. Dex Web: the mode control, "don't ask again" on the approval card, the rule
@@ -296,8 +299,8 @@ scenarios:
 - Two concurrent `set_approval_policy` calls each add a rule; both rules remain.
 - A stored mode the provider no longer offers, and an unknown rule kind or
   layout version, approve nothing.
-- A session without a provider: the RPCs return `false` and the graph is
-  unchanged.
+- A session without a provider: `set_approval_policy` and `remember` return
+  `false`, and `AgentState.approval_modes` is empty.
 - A Worker restart while a call waits: the decision and the record survive.
 
 CLI conformance (`cli_config.json`): `auto_modes` and `default_mode`
@@ -317,8 +320,10 @@ rule list, the label.
   controls.
 - `agents/cli/README.md` and both schemas; `TERMINAL_UI_CONTRACT.md` for the
   capability and keys.
-- Skills: the floor and the fail-closed rule may count as design-relevant
-  facts. That needs the owner's confirmation before any skills fragment.
+- Skills: no change. The floor, the provider, and the RPCs are dex-agents API
+  behavior, which belongs in the Developer reference. The skills pattern "Keep
+  per-session configuration ... a change applies at the next turn" stays true:
+  approval modes are not turn configuration.
 - Change-log fragments for `agents-packages`, `web`, `cli`, and `agents`.
 
 ## UI/UX
@@ -333,7 +338,7 @@ Edit". The approval card adds one button, "Approve, and don't ask again for
 without a rule argument. It appears only when the policy accepts that rule. The
 composer's popover lists the session's rules, each with its creator and a
 remove button; a rule of an unknown kind shows its raw text and can still be
-removed. An auto-approved call shows "Auto-approved · Low risk" or
+removed. An auto-approved call shows "Auto-approved · Accept edits" (the mode's label) or
 "Auto-approved · rule: `git status`" where a person's name shows today.
 
 **Terminal.** The footer shows the mode, as Claude Code's does. Shift+Tab cycles
@@ -360,21 +365,22 @@ the offered modes. The prompt offers `a`, labeled as session-only.
 7. **The same permission as approving one call.** Setting the mode gives no
    power an operator lacks today; the application's offered modes are the
    limit.
-
-## Open questions
-
-For the owner:
-
-1. **Where clients read the offered modes.** Recommended: the Flow Definition
-   Graph, as with `connector_trigger_bindings`, because the offer belongs to
-   the deployed agent, not to one session. Alternative: a Worker-written field
-   in `AgentState`, which is per session but goes stale until the next Step.
-2. **`resolver_name` for auto-approvals.** Setting it keeps older Dex Web
-   readable, but the field means "a name a person chose". Alternative: leave it
-   unset and accept that older Dex Web shows an approved call with no approver.
-3. **The name `low_risk`.** It is the helper's tag, not a core term. **Accept
-   edits** reads better for coding agents but means nothing for a support
-   agent.
+8. **Clients read the offered modes from `AgentState`.** Rejected: the Flow
+   Definition Graph. The server keeps a stored graph whose `generated_at` is
+   the same or later, so a changed offer would not replace it without a forced
+   upload. And a CLI agent's offer comes from its configuration at launch, not
+   from the deployed package. `accepts_turn_control` is the same kind of fact
+   and already lives in `AgentState`. A stale offer cannot widen anything,
+   because `set_approval_policy` and every decision check the provider.
+9. **No `resolver_name` on auto-approvals.** The field means a name a person
+   declared; a fixed text would give it a second meaning. Leaving it unset can
+   be reversed later; setting it could not.
+10. **Mode ids are generic; labels belong to the application.** The id is
+    stored in `ApprovalPolicy`, so renaming it needs a migration;
+    `StandardApprovalModes` keeps `low_risk`. The label is display only. The
+    CLI agents label `low_risk` **Accept edits**, which is what it covers there
+    and matches Claude Code. Another application can label it by its own
+    tools.
 
 ## Non-goals
 
