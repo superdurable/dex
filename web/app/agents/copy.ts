@@ -84,7 +84,7 @@ export const SESSION_COPY = {
   steerLabel: 'Message to the agent',
   senderNameLabel: 'Your name',
   senderNamePlaceholder: 'Optional',
-  senderNameTitle: 'Shown with your messages to the agent and to everyone in the session. It is not verified.',
+  senderNameTitle: 'Shown with your messages to the agent and to everyone in the session, and with your approvals and answers.',
   dexNote: 'Dex note',
   dexNoteTitle: 'The session wrote this message for the model. No user typed it.',
   dexNoteSummary(origin: string): string {
