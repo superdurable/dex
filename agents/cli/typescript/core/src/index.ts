@@ -36,6 +36,8 @@ export {
   ConfigError,
   canonicalOperationName,
   compareCodePoints,
+  defaultApprovalAutoModes,
+  defaultApprovalMode,
   defaultConnectorsMcp,
   defaultDexServer,
   defaultMediaStore,
@@ -49,6 +51,8 @@ export {
   readSchema,
   resolveConfig,
   resolveTurn,
+  type ApprovalConfig,
+  type CliApprovalMode,
   type ConfigErrorCode,
   type ConnectorEntry,
   type DexAuthConfig,
@@ -122,4 +126,5 @@ export {
   type ToolStepTurn,
   type TurnSessionSettingsReader,
 } from "./turn-config-resolver.js";
-export { resolveTurnToolPolicy } from "./tool-policy.js";
+export { protectedWorkspaceNames, resolveTurnToolPolicy, workspaceFileWriteTag } from "./tool-policy.js";
+export { cliApprovalModeLabels, cliApprovalModes } from "./cli-approval-modes.js";

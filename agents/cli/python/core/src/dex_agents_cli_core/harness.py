@@ -22,7 +22,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from dex_agents import AgentSessionFlow, DeferredToolExecution, MediaStore
+from dex_agents import AgentSessionFlow, ApprovalModeProvider, DeferredToolExecution, MediaStore
 from dex_agents.builtin_loop import ToolSource
 from dex_agents_cli_core.config import EffectiveConfig
 from dex_agents_cli_core.turns import (
@@ -262,6 +262,18 @@ class HarnessContext:
             without it.
 
             .. versionadded:: 0.6.0
+        approval_modes: The approval modes of the command's sessions, from the
+            file's ``approval`` section and ``--approval-mode``, or ``None``
+            when ``approval.auto_modes`` is empty. The CLI core sets it on the
+            Flow's ``AgentSessionOptions.approval_modes`` when the harness
+            leaves that unset, so a harness need not pass it.
+
+            .. versionadded:: 0.6.20
+        protected_paths: Absolute paths no approval mode or rule may write,
+            such as the configuration file. A harness that replaces the file
+            tools passes them to ``workspace_file_write_tag``.
+
+            .. versionadded:: 0.6.20
     """
 
     flow_type: str
@@ -273,6 +285,8 @@ class HarnessContext:
     resolver: TurnConfigResolver = field(repr=False)
     media_store: MediaStore | None = field(default=None, repr=False)
     is_session_summary_indexed: bool = False
+    approval_modes: ApprovalModeProvider | None = field(default=None, repr=False)
+    protected_paths: frozenset[Path] = frozenset()
 
     def resolve_turn(self, session_settings: Mapping[str, Any] | None) -> ResolvedTurn:
         """Return a turn's model, instructions, and narrowed configuration.

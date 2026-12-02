@@ -9,6 +9,7 @@
 import type {
   AgentFrameworkRunner,
   AgentSessionFlow,
+  ApprovalModeProvider,
   DeferredToolOutcome,
   MediaStore,
   SessionSettings,
@@ -284,6 +285,23 @@ export interface HarnessContext {
    * @since 0.6.0
    */
   readonly isSessionSummaryIndexed?: boolean;
+  /**
+   * The approval modes of the command's sessions, from the file's `approval` section and `--approval-mode`, or
+   * absent when `approval.auto_modes` is empty, which turns approval modes and approval rules off.
+   *
+   * The CLI core sets it on the Flow's `AgentSessionOptions.approvalModes` when the harness leaves that unset, so a
+   * harness need not pass it. A harness that passes its own provider keeps it.
+   *
+   * @since 0.6.20
+   */
+  readonly approvalModes?: ApprovalModeProvider;
+  /**
+   * Absolute paths that no approval mode or approval rule may write, such as the configuration file. A harness that
+   * replaces the file tools passes them to `workspaceFileWriteTag`. Absent means none.
+   *
+   * @since 0.6.20
+   */
+  readonly protectedPaths?: ReadonlySet<string>;
   /**
    * Returns one turn's configuration and instructions from the session settings the turn started with.
    *

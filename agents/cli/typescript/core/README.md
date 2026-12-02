@@ -330,9 +330,20 @@ type LocalToolGroup = "files" | "shell" | "web_fetch" | "browser";
     group on, from `local_tools` and the session's narrowing;
   - `isShellCommandApprovalRequired(turn, command)`: whether a command waits
     for approval, which is unless the allow list has its exact text;
-  - `resolveTurnToolPolicy(turnContext, toolName, effect, requiresApproval, turn)`:
+  - `resolveTurnToolPolicy(turnContext, toolName, effect, requiresApproval, turn, { autoApprovalTag, approvalRuleArgument })`:
     the call's policy, with the tool's effect and approval as floors and the
-    turn's `approval.always`;
+    turn's `approval.always`, which also tags the call `never`. Pass a
+    replacement file tool's tag and a shell tool's
+    `approvalRuleArgument: "command"`;
+  - `workspaceFileWriteTag(workspace, path, protectedPaths)`: `low_risk` for a
+    file write inside the workspace; `never` outside it, into a `.git` or
+    `.dex` directory (`protectedWorkspaceNames`), or to a protected path such
+    as `context.protectedPaths`;
+  - `cliApprovalModes(approval)`: the command's approval modes from the
+    `approval` section, with the labels **Accept edits** and
+    **Auto-approve all** (`cliApprovalModeLabels`), or `undefined` when
+    `auto_modes` is empty. The CLI core sets them on each harness Flow that
+    leaves `approvalModes` unset;
   - `context.currentTurn()`: the running turn's configuration, for callbacks
     that run during the model call;
   - `context.resolveToolStepPermissions({ flowId, turnId })`: the permissions
@@ -378,13 +389,15 @@ The Python CLI core uses the same names in snake case:
 | `AgentHarness` | `AgentHarness` (Protocol) |
 | `name`, `configSection`, `flowType`, `defaultModel`, `replacedLocalTools` | `name`, `config_section`, `flow_type`, `default_model`, `replaced_local_tools` |
 | `createSessionFlow(context)` | `create_session_flow(context)` |
-| `HarnessContext` with `flowType`, `config`, `workspace`, `instructions`, `harnessOptions`, `toolSources`, `mediaStore`, `resolveTurn`, `currentTurn` | `HarnessContext` with the same fields in snake case; `mediaStore` and `media_store` are absent only in a context a test builds |
+| `HarnessContext` with `flowType`, `config`, `workspace`, `instructions`, `harnessOptions`, `toolSources`, `mediaStore`, `approvalModes`, `protectedPaths`, `resolveTurn`, `currentTurn` | `HarnessContext` with the same fields in snake case; `mediaStore` and `media_store` are absent only in a context a test builds |
 | `LocalToolGroup` | `LocalToolGroup` (`files`, `shell`, `web_fetch`, `browser`) |
 | `terminalInterface` (`"dexcli"` or `"plain"`) | `terminal_interface` |
 | `supportedReasoningEfforts`, `suggestedModels` | `supported_reasoning_efforts`, `suggested_models` |
 | `ResolvedTurn.reasoningEffort` | `ResolvedTurn.reasoning_effort` |
 | `runAgentCli(harness)` | `run_agent_cli(harness)` |
-| `isLocalToolGroupEnabled`, `isShellCommandApprovalRequired`, `resolveTurnToolPolicy` | the same names in snake case |
+| `isLocalToolGroupEnabled`, `isShellCommandApprovalRequired`, `resolveTurnToolPolicy`, `workspaceFileWriteTag`, `cliApprovalModes` | the same names in snake case |
+| `protectedWorkspaceNames`, `cliApprovalModeLabels` | `PROTECTED_WORKSPACE_NAMES`, `CLI_APPROVAL_MODE_LABELS` |
+| `resolveTurnToolPolicy(..., { autoApprovalTag, approvalRuleArgument })` | `resolve_turn_tool_policy(..., *, auto_approval_tag=None, approval_rule_argument=None)` |
 | `HarnessContext.resolveToolStepPermissions(step)` | `HarnessContext.resolve_tool_step_permissions(step)` |
 
 ## Local tools

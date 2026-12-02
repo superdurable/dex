@@ -36,6 +36,7 @@ import {
   namespaceSessionFlowType,
   resolveConfig,
   resolveTurnToolPolicy,
+  workspaceFileWriteTag,
 } from "../../src/index.js";
 import { WorkspaceFileRefusedError, WorkspaceFiles } from "../../src/local-tools/workspace-files.js";
 
@@ -409,10 +410,45 @@ describe("local tool policies", () => {
     });
   });
 
-  test("approval.always wins over an explicit policy", () => {
+  test("approval.always wins over an explicit policy, and no approval mode or rule approves it", () => {
     assert.deepEqual(
       resolveTurnToolPolicy(turnWith({ read_file: { effect: "read", requiresApproval: false } }), "read_file", "read", false, turnConfig),
-      { effect: "read", requiresApproval: true },
+      { effect: "read", requiresApproval: true, autoApprovalTag: "never" },
     );
+    assert.deepEqual(
+      resolveTurnToolPolicy(turnWith({}), "read_file", "read", false, turnConfig, {
+        autoApprovalTag: "low_risk",
+        approvalRuleArgument: "path",
+      }),
+      { effect: "read", requiresApproval: true, autoApprovalTag: "never", approvalRuleArgument: "path" },
+    );
+  });
+
+  test("an explicit never tag wins over the tool's own tag", () => {
+    const noAlways = { ...turnConfig, approval: { always: [] } };
+    assert.deepEqual(
+      resolveTurnToolPolicy(
+        turnWith({ write_file: { effect: "idempotent_write", autoApprovalTag: "never" } }),
+        "write_file",
+        "idempotent_write",
+        true,
+        noAlways,
+        { autoApprovalTag: "low_risk" },
+      ),
+      { effect: "idempotent_write", requiresApproval: true, autoApprovalTag: "never" },
+    );
+  });
+
+  test("a file write is low_risk inside the workspace and never outside it, in .git or .dex, or at a protected path", () => {
+    const workspace = "/work/space";
+    const protectedPaths = new Set(["/work/space/agent.yaml"]);
+    assert.equal(workspaceFileWriteTag(workspace, "src/app.ts", protectedPaths), "low_risk");
+    assert.equal(workspaceFileWriteTag(workspace, "/work/space/notes.md", protectedPaths), "low_risk");
+    assert.equal(workspaceFileWriteTag(workspace, "../outside.txt", protectedPaths), "never");
+    assert.equal(workspaceFileWriteTag(workspace, "/tmp/outside.txt", protectedPaths), "never");
+    assert.equal(workspaceFileWriteTag(workspace, ".git/config", protectedPaths), "never");
+    assert.equal(workspaceFileWriteTag(workspace, "sub/.dex/state", protectedPaths), "never");
+    assert.equal(workspaceFileWriteTag(workspace, "agent.yaml", protectedPaths), "never");
+    assert.equal(workspaceFileWriteTag(workspace, "sub/../agent.yaml", protectedPaths), "never");
   });
 });

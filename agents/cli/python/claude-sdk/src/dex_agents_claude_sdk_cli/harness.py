@@ -27,6 +27,7 @@ import dex_agents_cli_core  # noqa: F401  # first: it configures gRPC before any
 from claude_agent_sdk import ClaudeAgentOptions, EffortLevel
 
 from dex_agents import (
+    AUTO_APPROVAL_NEVER,
     AgentSessionFlow,
     AgentSessionOptions,
     AgentTracingOptions,
@@ -53,6 +54,7 @@ from dex_agents_cli_core import (
     is_local_tool_group_enabled,
     is_shell_command_approval_required,
     resolve_turn_tool_policy,
+    workspace_file_write_tag,
 )
 
 #: The Flow type of the command's sessions, before the CLI core namespaces it.
@@ -282,8 +284,24 @@ class ClaudeCodeLocalTools:
                 is_shell_command_approval_required(turn_config, str(tool_input.get("command", "")))
                 or tool_input.get("run_in_background") is True
             )
+        auto_approval_tag = None
+        if tool.group is LocalToolGroup.FILES and tool.effect is not ToolEffect.READ:
+            path = tool_input.get(tool.path_argument or "")
+            auto_approval_tag = (
+                workspace_file_write_tag(
+                    self._workspace, self._resolved_path(path), self._context.protected_paths
+                )
+                if isinstance(path, str)
+                else AUTO_APPROVAL_NEVER
+            )
         return resolve_turn_tool_policy(
-            turn, tool_name, tool.effect, is_approval_required, turn_config
+            turn,
+            tool_name,
+            tool.effect,
+            is_approval_required,
+            turn_config,
+            auto_approval_tag=auto_approval_tag,
+            approval_rule_argument="command" if tool_name == "Bash" else None,
         )
 
     def refusal_reason(
@@ -319,6 +337,13 @@ class ClaudeCodeLocalTools:
             if not self._is_inside_workspace(path):
                 return f"{tool_name} may only use paths inside the workspace {self._workspace}"
         return None
+
+    def _resolved_path(self, path_text: str) -> str:
+        # The same resolution as the workspace check, so a "~" path is tagged as written to disk.
+        candidate = Path(os.path.expanduser(path_text))
+        if not candidate.is_absolute():
+            candidate = self._workspace / candidate
+        return os.path.realpath(candidate)
 
     def _is_inside_workspace(self, path_text: str) -> bool:
         if ".." in Path(path_text).parts:

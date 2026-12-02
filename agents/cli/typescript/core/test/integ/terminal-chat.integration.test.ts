@@ -701,6 +701,52 @@ describe("terminal chat with connectors and session settings", () => {
     resumeInB.writeLine("/exit");
     assert.equal(await resumeInB.waitForExit(), 0);
   });
+
+  test("a remembered command and the approvals command in the plain chat", async () => {
+    const home = newHome("connectors: {enabled: []}\nlocal_tools: {browser: false, shell: {enabled: true}}\n");
+    const cli = start(home);
+    await cli.waitForSession();
+    cli.writeLine("/approvals");
+    await cli.stdout.waitFor("[approvals]\n * ask: Ask every time\n   low_risk: Accept edits\n  no rules\n");
+    cli.writeLine("/approvals all");
+    await cli.stdout.waitFor("usage: /approvals [ask | <mode> | remove <rule ID>]; /approvals alone lists the modes and rules\n");
+    cli.writeLine("/approvals low_risk");
+    await cli.stdout.waitFor("[approval mode low_risk]\n");
+    cli.writeLine('call write_file {"path":"edited.txt","content":"ok"}');
+    await cli.stdout.waitFor("result: wrote 2 bytes to edited.txt");
+    assert.equal(readFileSync(join(home.workspace, "edited.txt"), "utf8"), "ok");
+    assert.doesNotMatch(cli.stdout.all, /Approve write_file\?/);
+
+    cli.writeLine('call run_shell_command {"command":"echo hi"}');
+    await cli.stdout.waitFor("a approves and stops asking for it in this session\nApprove run_shell_command? [y/n, or n <reason>]: ");
+    cli.writeLine("a");
+    await cli.stdout.waitFor("[approved; this exact command is approved for the rest of the session]\n");
+    await cli.stdout.waitFor(/result: exit code 0\n--- stdout ---\nhi\n/);
+    cli.writeLine('call run_shell_command {"command":"echo hi"}');
+    await cli.stdout.waitFor(/result: exit code 0\n--- stdout ---\nhi\n/);
+    assert.equal(cli.stdout.all.match(/Approve run_shell_command\?/g)?.length, 1);
+    cli.writeLine("/approvals");
+    await cli.stdout.waitFor("   ask: Ask every time\n * low_risk: Accept edits\n  rules:\n    rule-1: run_shell_command echo hi\n");
+    cli.writeLine("/approvals remove rule-1");
+    await cli.stdout.waitFor("[removed rule-1]\n");
+    cli.writeLine("/approvals remove rule-1");
+    await cli.stdout.waitFor("[no rule rule-1]\n");
+    cli.writeLine("/exit");
+    assert.equal(await cli.waitForExit(), 0);
+  });
+
+  test("--approval-mode starts a new session in that mode and allows it for the run", async () => {
+    const home = newHome("connectors: {enabled: []}\nlocal_tools: {browser: false}\n");
+    const cli = start(home, ["--approval-mode", "all"]);
+    await cli.waitForSession();
+    cli.writeLine("/approvals");
+    await cli.stdout.waitFor("[approvals]\n   ask: Ask every time\n   low_risk: Accept edits\n * all: Auto-approve all\n  no rules\n");
+    cli.writeLine('call run_shell_command {"command":"echo all"}');
+    await cli.stdout.waitFor(/result: exit code 0\n--- stdout ---\nall\n/);
+    assert.doesNotMatch(cli.stdout.all, /Approve run_shell_command\?/);
+    cli.writeLine("/exit");
+    assert.equal(await cli.waitForExit(), 0);
+  });
 });
 
 /** The payload of the history event that starts a Flow, as dexcli flow history prints it. */

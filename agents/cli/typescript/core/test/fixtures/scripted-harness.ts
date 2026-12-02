@@ -64,6 +64,7 @@ const loadedImages = new AsyncLocalStorage<ReadonlyMap<string, Uint8Array>>();
  * - `images`: answers with the session's images that the model call loaded from the media store, as
  *   `saw image <sha256> <bytes>` joined by `; `, or `saw no images`.
  * - `call <tool> <json>`: calls the tool, then answers `result: <output>`.
+ * - `calls [[<tool>, <arguments>], ...]`: calls every tool in one reply, then answers `results: <outputs>`.
  * - `wait <gate>`: writes `<gate>.reached` and waits for `<gate>.release` or cancellation.
  * - `leak`: writes to fd 1 and fd 2 and runs a child that inherits them, then answers `leaked`.
  * - anything else: answers `echo: <text>`.
@@ -257,6 +258,16 @@ async function respond(request: ModelRequest, model: string): Promise<ScriptedMo
       ([sha256, data]) => `saw image ${sha256} ${data.length}`,
     );
     return { text: seen.length === 0 ? "saw no images" : seen.join("; ") };
+  }
+  const calls = /^calls (\[.*\])$/s.exec(text);
+  if (calls !== null) {
+    if (results.length > 0) {
+      return { text: `results: ${results.map((result) => result.output).join(" | ")}` };
+    }
+    const requested = JSON.parse(calls[1] ?? "[]") as [string, Record<string, unknown>][];
+    return {
+      toolCalls: requested.map(([toolName, toolArguments]) => ({ toolName, arguments: JSON.stringify(toolArguments) })),
+    };
   }
   const call = /^call (\S+)(?: (.*))?$/s.exec(text);
   if (call !== null) {

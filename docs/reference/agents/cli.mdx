@@ -45,7 +45,9 @@ TypeScript commands need Node.js 22 or 24. **dex-agents-pi** needs Node.js
 
 The Python and TypeScript commands share the configuration format, the chat,
 and the session rules. This page notes the differences where they apply.
-**--model** overrides the configured model for one run.
+**--model** overrides the configured model for one run. Since 0.6.20,
+**--approval-mode** starts new sessions in an approval mode; see
+[Approval modes](#approval-modes).
 
 ## Install and run {#install}
 
@@ -195,6 +197,7 @@ dex-agents-NAME [run|init|connectors|sessions] [options]
   -y, --yes             Write and use the defaults instead of asking.
   -r, --resume <id>     Continue a session.
   -m, --model <id>      Override the configured model.
+      --approval-mode <m>   Start new sessions in ask, low_risk, or all.
       --plain           Chat in plain text, without the terminal UI.
   -h, --help            Show this help.
 ```
@@ -570,7 +573,9 @@ claude: {}
 | **connectors.mcp** | **auto** | The Connectors MCP server. **auto** runs **dexcli connectors mcp** for this machine's **~/.dex/connectors/connections.json**, with any **dex.server**; see [Connectors](#connectors). Otherwise an http or https URL on 127.0.0.1, localhost, or [::1]. Changed in 0.6.9: **auto** used the server of **dexcli dev**, and had none with a URL **dex.server**. |
 | **connectors.enabled** | Every authorized connection | The connections, and their operations, that the agent may call. See [Connectors](#connectors). |
 | **mcp_servers** | Empty | Since 0.6.4. Remote MCP servers whose tools the agent may call, by name. See [Remote MCP servers](#mcp-servers). |
-| **approval.always** | Empty | Tool names, as the agent sees them, whose every call waits for approval. They add to the approvals the tools already require. |
+| **approval.always** | Empty | Tool names, as the agent sees them, whose every call waits for approval. They add to the approvals the tools already require. No approval mode or rule approves them. |
+| **approval.auto_modes** | **[low_risk]** | Since 0.6.20. The approval modes sessions may switch to besides **ask**. **[]** turns approval modes and rules off. **all** is on only when listed. See [Approval modes](#approval-modes). |
+| **approval.default_mode** | **ask** | Since 0.6.20. The mode a new session starts in: **ask** or a mode in **auto_modes**. |
 | **workspace** | **~/dex-agent-workspace**; for **dex-agents-pi**, the directory the command starts in | The only directory the file tools use, and the working directory of shell commands. **dex-agents-pi** uses it only as the working directory; see [Harnesses with their own tools](#harness-tools). |
 | **local_tools.files** | **true** | Read, write, list, and search files in the workspace. |
 | **local_tools.shell.enabled** | **true** | Run shell commands in the workspace. |
@@ -776,7 +781,12 @@ Each line you type is a user message. The model's text streams as it arrives,
 and each tool call prints a line when it starts and when it ends.
 
 - A call that waits for approval shows the tool and its arguments. Answer
-  **y**, or **n** with an optional reason.
+  **y**, or **n** with an optional reason. Since 0.6.20, when the command
+  offers approval modes, **a** approves and adds a rule for the rest of the
+  session: for this exact command of a shell tool, otherwise for the tool.
+- **/approvals** lists the modes, marks the current one, and lists the rules.
+  **/approvals MODE** switches the mode, and **/approvals remove RULE** removes
+  a rule. Since 0.6.20.
 - A question from the agent asks for an answer. Answer with text or a choice
   number. In the Python commands, an empty line declines.
 - **/image PATH** attaches an image to the next message. See [Images](#images).
@@ -1063,6 +1073,32 @@ recorded in the session.
   After a Worker restart, a session has no page until the agent navigates
   again.
 - **approval.always** adds approval to any tool by the name the agent sees.
+
+### Approval modes {#approval-modes}
+
+Since 0.6.20, a session can approve some calls without asking. Each session
+has an approval mode, which you switch in the chat or in Dex Web, and rules
+that you add when you approve a call. The session decides when the call would
+wait, so a switch applies from the next model call on. A call that already
+waits keeps waiting. See [Approval modes and rules](/reference/agents/approvals#approval-modes)
+for how the session decides.
+
+| Mode | Label | Approves |
+| --- | --- | --- |
+| **ask** | Ask every time | Nothing; every call that needs approval waits. |
+| **low_risk** | Accept edits | File writes inside the workspace by the file tools and by Claude Code's **Write** and **Edit**. |
+| **all** | Auto-approve all | Every call, when **approval.auto_modes** lists it. |
+
+No mode or rule approves a tool in **approval.always**, or a file write into a
+**.git** or **.dex** directory of the workspace or to the configuration file,
+so an agent cannot raise its own limits. Shell commands, browser actions,
+connector and remote MCP tool writes, and the file tools of Pi and Deep Agents
+are approved only by **all** or by a rule.
+
+A rule for a shell command matches that exact command text, as
+**local_tools.shell.allow** does. A rule for another tool approves every
+later call of it, and is accepted only when an allowed mode would approve the
+call. Rules last as long as the session, and a fork copies them.
 
 The workspace checks are not a sandbox. An approved shell command runs with
 your permissions and can change anything, inside the workspace or outside it.

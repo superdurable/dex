@@ -14,7 +14,7 @@ import dataclasses
 import json
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from dex_agents import (
@@ -22,6 +22,7 @@ from dex_agents import (
     AgentSessionFlow,
     AgentTurnContext,
     AgentTurnOutcome,
+    ApprovalModeProvider,
     DeferredToolExecution,
 )
 from dex_agents_cli_core.config import EffectiveConfig, resolve_turn_config
@@ -176,7 +177,12 @@ def current_turn_config() -> ResolvedTurn | None:
     return _CURRENT_TURN.get(None)
 
 
-def with_turn_config(flow: AgentSessionFlow, resolver: TurnConfigResolver) -> AgentSessionFlow:
+def with_turn_config(
+    flow: AgentSessionFlow,
+    resolver: TurnConfigResolver,
+    *,
+    approval_modes: ApprovalModeProvider | None = None,
+) -> AgentSessionFlow:
     """Return the same agent session Flow, with each turn's configuration resolved first.
 
     Every ``run_model_step`` resolves the turn's session settings, which fails
@@ -186,12 +192,19 @@ def with_turn_config(flow: AgentSessionFlow, resolver: TurnConfigResolver) -> Ag
     Args:
         flow: The Flow a harness built.
         resolver: The resolver of the command's configuration file.
+        approval_modes: The command's approval modes, set on the options when
+            the harness left ``approval_modes`` unset.
+
+            .. versionadded:: 0.6.20
 
     Returns:
         A new Flow with the same type and options around the wrapped runner.
     """
     runner = _wrap_runner(flow.runner, resolver)
-    return AgentSessionFlow(runner, flow_type=flow.get_flow_type(), options=flow.options)
+    options = flow.options
+    if options.approval_modes is None and approval_modes is not None:
+        options = replace(options, approval_modes=approval_modes)
+    return AgentSessionFlow(runner, flow_type=flow.get_flow_type(), options=options)
 
 
 class _TurnConfiguredRunner:

@@ -62,8 +62,8 @@ class ConfigError(Exception):
             ``insecure_mcp_server_url``, ``auth_needs_server_url``,
             ``tls_needs_https_server``, ``duplicate_tool``,
             ``duplicate_connection``, ``model_required``,
-            ``widens_connectors``, ``widens_local_tools``, or
-            ``unsupported_reasoning_effort``.
+            ``widens_connectors``, ``widens_local_tools``,
+            ``unsupported_reasoning_effort``, or ``approval_mode_not_allowed``.
         path: JSON Pointer of the first problem, ``""`` for the whole value.
         keyword: For ``schema``, the JSON Schema keyword of the first error,
             such as ``anyOf``; ``None`` otherwise.
@@ -326,9 +326,20 @@ class ApprovalConfig:
 
     Attributes:
         always: Tool names whose every call waits for approval.
+        auto_modes: The approval modes a session may switch to besides
+            ``ask``, from ``low_risk`` and ``all``. Empty turns approval modes
+            and approval rules off.
+
+            .. versionadded:: 0.6.20
+        default_mode: The approval mode a new session starts in: ``ask`` or
+            one of ``auto_modes``.
+
+            .. versionadded:: 0.6.20
     """
 
     always: tuple[str, ...] = ()
+    auto_modes: tuple[str, ...] = ("low_risk",)
+    default_mode: str = "ask"
 
 
 @dataclass(frozen=True)
@@ -489,7 +500,11 @@ class EffectiveConfig:
                 }
                 for name, server in self.mcp_servers.items()
             },
-            "approval": {"always": list(self.approval.always)},
+            "approval": {
+                "always": list(self.approval.always),
+                "auto_modes": list(self.approval.auto_modes),
+                "default_mode": self.approval.default_mode,
+            },
             "workspace": self.workspace,
             "local_tools": {
                 "files": self.local_tools.files,
@@ -614,6 +629,11 @@ def resolve_config(
     model = config.get("model", harness_default_model)
     if model is None:
         raise ConfigError("model_required", "/model")
+    approval = config.get("approval", {})
+    auto_modes = tuple(approval.get("auto_modes", ("low_risk",)))
+    default_mode = approval.get("default_mode", "ask")
+    if default_mode != "ask" and default_mode not in auto_modes:
+        raise ConfigError("approval_mode_not_allowed", "/approval/default_mode")
     local_tools = config.get("local_tools", {})
     shell = local_tools.get("shell", {})
     sessions = config.get("sessions", {})
@@ -636,7 +656,11 @@ def resolve_config(
             else DexPayloadEncryptionConfig(key_file=payload_encryption["key_file"]),
         ),
         connectors=ConnectorsConfig(mcp=mcp, enabled=entries),
-        approval=ApprovalConfig(always=tuple(config.get("approval", {}).get("always", []))),
+        approval=ApprovalConfig(
+            always=tuple(approval.get("always", [])),
+            auto_modes=auto_modes,
+            default_mode=default_mode,
+        ),
         workspace=config.get("workspace", DEFAULT_WORKSPACE),
         local_tools=LocalToolsConfig(
             files=local_tools.get("files", True),
@@ -776,7 +800,9 @@ def resolve_turn_config(
         for tool in dict.fromkeys(session_settings.get("approval", {}).get("always", []))
         if tool not in effective.approval.always
     ]
-    turn = replace(turn, approval=ApprovalConfig(always=(*effective.approval.always, *added)))
+    turn = replace(
+        turn, approval=replace(effective.approval, always=(*effective.approval.always, *added))
+    )
     local_tools = _narrow_local_tools(
         effective.local_tools, session_settings.get("local_tools", {})
     )

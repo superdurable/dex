@@ -638,3 +638,87 @@ async def test_browser_reads_run_at_once_and_a_form_submit_waits_for_approval(
     assert submitted[0] == "browser_submit_form"
     assert "title: Thanks" in submitted[1]
     assert submissions == ["email=me%40example.com"]
+
+
+async def wait_for_turns(
+    sessions: AgentSessionClient, session_id: str, turn_count: int
+) -> AgentSnapshot:
+    def finished(snapshot: AgentSnapshot) -> AgentSnapshot | None:
+        state = snapshot.state
+        is_done = (
+            state is not None and state.turn_count >= turn_count and state.active_turn_id is None
+        )
+        return snapshot if is_done else None
+
+    return await wait_for_agent_snapshot(
+        sessions, session_id, finished, description=f"{turn_count} finished turns"
+    )
+
+
+async def test_accept_edits_approves_workspace_file_writes_but_never_protected_paths(
+    local_tools_stack: LocalToolsStack,
+) -> None:
+    sessions = local_tools_stack.sessions
+    session_id = await start_turn(sessions, "hello")
+    snapshot = await wait_for_turn_end(sessions, session_id)
+    assert snapshot.state is not None
+    assert [(mode.mode, mode.label) for mode in snapshot.state.approval_modes] == [
+        ("low_risk", "Accept edits")
+    ]
+    assert not await sessions.set_approval_policy(session_id, mode="all")
+    assert await sessions.set_approval_policy(session_id, mode="low_risk")
+
+    calls: list[list[Any]] = [
+        ["write_file", {"path": "accepted.txt", "content": "ok"}],
+        ["write_file", {"path": ".git/config", "content": "x"}],
+        ["write_file", {"path": "agent.yaml", "content": "x"}],
+        ["run_shell_command", {"command": "echo not covered"}],
+    ]
+    await sessions.send_user_message(session_id, "calls " + json.dumps(calls))
+
+    def three_waiting(snapshot: AgentSnapshot) -> AgentSnapshot | None:
+        return snapshot if len(snapshot.pending_interrupts) == 3 else None
+
+    waiting = await wait_for_agent_snapshot(
+        sessions, session_id, three_waiting, description="three approvals"
+    )
+    assert sorted(
+        json.loads(i.arguments).get("path", "shell") for i in waiting.pending_interrupts
+    ) == [
+        ".git/config",
+        "agent.yaml",
+        "shell",
+    ]
+    for interrupt in waiting.pending_interrupts:
+        assert await sessions.resolve_interrupt(session_id, interrupt.interrupt_id, approved=False)
+    await wait_for_turns(sessions, session_id, 2)
+    assert (local_tools_stack.workspace / "accepted.txt").read_text() == "ok"
+    assert not (local_tools_stack.workspace / ".git" / "config").exists()
+    assert not (local_tools_stack.workspace / "agent.yaml").exists()
+
+
+async def test_a_remembered_shell_command_runs_without_asking_and_another_still_asks(
+    local_tools_stack: LocalToolsStack,
+) -> None:
+    sessions = local_tools_stack.sessions
+    session_id = await start_turn(sessions, 'call run_shell_command {"command": "echo remembered"}')
+    interrupt = await wait_for_approval(sessions, session_id, "run_shell_command")
+    assert await sessions.resolve_interrupt(
+        session_id, interrupt.interrupt_id, approved=True, remember_rule_kind="exact_argument"
+    )
+    await wait_for_turn_end(sessions, session_id)
+
+    await sessions.send_user_message(
+        session_id, 'call run_shell_command {"command": "echo remembered"}'
+    )
+    snapshot = await wait_for_turns(sessions, session_id, 2)
+    assert tool_outputs(snapshot)[-1] == (
+        "run_shell_command",
+        "exit code 0\n--- stdout ---\nremembered\n\n--- stderr ---\n",
+    )
+    await sessions.send_user_message(
+        session_id, 'call run_shell_command {"command": "echo remembered twice"}'
+    )
+    other = await wait_for_approval(sessions, session_id, "run_shell_command")
+    assert await sessions.resolve_interrupt(session_id, other.interrupt_id, approved=False)
+    await wait_for_turns(sessions, session_id, 3)
