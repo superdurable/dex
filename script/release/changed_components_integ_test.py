@@ -498,9 +498,20 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
         verify_step = workflow.split("- name: Check the published module and its sdk-go requirement resolve", 1)[1]
         self.assertIn("if: ${{ !inputs.dry_run }}", verify_step)
-        self.assertIn("GOPROXY: https://proxy.golang.org", verify_step)
-        self.assertIn('go mod download -json "${module}"', verify_step)
-        self.assertIn('go list -m "github.com/superdurable/dex/sdk-go@${sdk_go_version}"', verify_step)
+        self.assertIn('check_embedded_web_module.py --verify-published-version "${WEB_VERSION}"', verify_step)
+        setup_go = workflow.split("- uses: actions/setup-go@", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: steps.existing.outputs.is_published == 'false' || !inputs.dry_run", setup_go)
+
+    def test_embedded_web_module_publishes_only_commits_on_main(self) -> None:
+        workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        guard_step = workflow.split("- name: Verify main branch", 1)[1].split("\n      - ", 1)[0]
+        self.assertNotIn("if:", guard_step.split("run:", 1)[0])
+        self.assertIn('"${EVENT_NAME}" != "release" && "${WORKFLOW_REF}" != "refs/heads/main"', guard_step)
+        self.assertIn("git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main", guard_step)
+        self.assertIn('for commit in "${WORKFLOW_SHA}" "${web_commit}"; do', guard_step)
+        self.assertIn('git merge-base --is-ancestor "${commit}" refs/remotes/origin/main', guard_step)
+        # The guard runs before any step that runs workflow scripts or pushes.
+        self.assertLess(workflow.index("- name: Verify main branch"), workflow.index("- name: Use this workflow's"))
 
     def test_coordinated_release_publishes_the_embedded_web_module_once(self) -> None:
         # Releases created with GITHUB_TOKEN start no release-event runs, so only the call publishes.

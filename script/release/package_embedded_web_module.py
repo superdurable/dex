@@ -39,6 +39,7 @@ NOTICE_FILES = ("LICENSE", "LEGACY_NOTICES.md", "LICENSES")
 PSEUDO_VERSION_PATTERN = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+-(?:[0-9A-Za-z.-]*\.)?[0-9]{14}-([0-9a-f]{12})$")
 PUBLIC_GO_PROXY = "https://proxy.golang.org"
 MAIN_BRANCH_REF = "refs/remotes/origin/main"
+PUBLIC_GO_CHECKSUM_DATABASE = "sum.golang.org"
 PROXY_LOOKUP_ATTEMPTS = 3
 PROXY_LOOKUP_TIMEOUT_SECONDS = 300
 PROXY_LOOKUP_RETRY_DELAY_SECONDS = 30
@@ -120,53 +121,89 @@ def head_sdk_go_pseudo_version() -> str:
     """Asks proxy.golang.org for the sdk-go pseudo-version of HEAD, so Go itself picks the base and timestamp."""
     commit = head_commit()
     require_head_on_main(commit)
-    environment = {
+    with tempfile.TemporaryDirectory(prefix="dex-sdk-go-pseudo-version-") as directory:
+        output = run_go_through_public_proxy(
+            ["go", "list", "-m", "-json", f"{SDK_GO_MODULE}@{commit}"], Path(directory),
+            PROXY_LOOKUP_ATTEMPTS, PROXY_LOOKUP_TIMEOUT_SECONDS, PROXY_LOOKUP_RETRY_DELAY_SECONDS,
+        )
+    try:
+        module = json.loads(output)
+    except json.JSONDecodeError as error:
+        raise PackagingError(f"{PUBLIC_GO_PROXY} returned unreadable module information for {commit}: {error}")
+    version = module.get("Version", "")
+    origin_hash = (module.get("Origin") or {}).get("Hash", "")
+    if origin_hash != commit:
+        raise PackagingError(
+            f"{PUBLIC_GO_PROXY} resolved {SDK_GO_MODULE}@{commit} to {version!r} with Origin.Hash "
+            f"{origin_hash or 'missing'}; expected Origin.Hash {commit}"
+        )
+    match = PSEUDO_VERSION_PATTERN.match(version)
+    if not match or not commit.startswith(match.group(1)):
+        raise PackagingError(
+            f"{PUBLIC_GO_PROXY} resolved {SDK_GO_MODULE}@{commit} to {version!r}, "
+            f"which is not a pseudo-version ending in {commit[:12]}"
+        )
+    return version
+
+
+def public_go_proxy_environment(module_cache: Path) -> dict[str, str]:
+    """Returns a Go environment that ignores persistent go env settings and uses only the public proxy."""
+    return {
         **os.environ,
+        "GOENV": "off",
         "GOWORK": "off",
-        "GOFLAGS": "-mod=mod",
+        "GOFLAGS": "-mod=mod -modcacherw",
+        "GOMODCACHE": str(module_cache),
         "GOPROXY": PUBLIC_GO_PROXY,
+        "GOSUMDB": PUBLIC_GO_CHECKSUM_DATABASE,
         "GOPRIVATE": "",
         "GONOPROXY": "",
         "GONOSUMDB": "",
+        "GOINSECURE": "",
     }
-    command = ["go", "list", "-m", "-json", f"{SDK_GO_MODULE}@{commit}"]
-    failures = []
-    # A module query outside any module directory reads no go.mod and resolves only through the proxy.
-    with tempfile.TemporaryDirectory(prefix="dex-sdk-go-pseudo-version-") as directory:
-        for attempt in range(1, PROXY_LOOKUP_ATTEMPTS + 1):
-            try:
-                result = subprocess.run(
-                    command, cwd=directory, env=environment, text=True, capture_output=True,
-                    timeout=PROXY_LOOKUP_TIMEOUT_SECONDS,
-                )
-            except subprocess.TimeoutExpired:
-                failures.append(f"attempt {attempt}: timed out after {PROXY_LOOKUP_TIMEOUT_SECONDS}s")
-            else:
-                if result.returncode == 0:
-                    module = json.loads(result.stdout)
-                    version = module.get("Version", "")
-                    origin_hash = (module.get("Origin") or {}).get("Hash", commit)
-                    match = PSEUDO_VERSION_PATTERN.match(version)
-                    if not match or not commit.startswith(match.group(1)) or origin_hash != commit:
-                        raise PackagingError(f"{PUBLIC_GO_PROXY} resolved {SDK_GO_MODULE}@{commit} to {version}")
-                    return version
-                failures.append(f"attempt {attempt}: {result.stdout}{result.stderr}".strip())
-            if attempt < PROXY_LOOKUP_ATTEMPTS:
-                time.sleep(PROXY_LOOKUP_RETRY_DELAY_SECONDS)
-    raise PackagingError(f"{' '.join(command)} failed through {PUBLIC_GO_PROXY}:\n" + "\n".join(failures))
+
+
+def run_go_through_public_proxy(
+    command: list[str], directory: Path, attempts: int, timeout_seconds: float, retry_delay_seconds: float,
+) -> str:
+    """Runs a go command in directory through proxy.golang.org with a module cache under directory.
+
+    Returns the command's standard output from the first successful attempt. Raises PackagingError with the
+    last failed attempt's output when every attempt fails or times out.
+    """
+    # A directory with no go.mod makes module queries read only the proxy.
+    environment = public_go_proxy_environment(directory / "module-cache")
+    last_failure = ""
+    for attempt in range(1, attempts + 1):
+        try:
+            result = subprocess.run(
+                command, cwd=directory, env=environment, text=True, capture_output=True, timeout=timeout_seconds,
+            )
+        except subprocess.TimeoutExpired:
+            last_failure = f"attempt {attempt} timed out after {timeout_seconds}s"
+        else:
+            if result.returncode == 0:
+                return result.stdout
+            last_failure = f"attempt {attempt} exited with {result.returncode}:\n{result.stdout}{result.stderr}".strip()
+        print(f"{' '.join(command)}: {last_failure}", file=sys.stderr)
+        if attempt < attempts:
+            time.sleep(retry_delay_seconds)
+    raise PackagingError(
+        f"{' '.join(command)} failed through {PUBLIC_GO_PROXY} after {attempts} attempts; last {last_failure}"
+    )
 
 
 def check_sdk_go_compatibility(sdk_go_version: str) -> None:
     """Fails when the web code would compile against sdk-go packages that the required version lacks.
 
-    A pseudo-version must name HEAD, which then holds exactly the sdk-go code web compiles against.
+    A pseudo-version must be the one proxy.golang.org reports for HEAD, which holds the sdk-go code web uses.
     """
-    pseudo_version = PSEUDO_VERSION_PATTERN.match(sdk_go_version)
-    if pseudo_version:
-        commit = head_commit()
-        if not commit.startswith(pseudo_version.group(1)):
-            raise PackagingError(f"sdk-go {sdk_go_version} does not name the checked-out commit {commit}")
-        require_head_on_main(commit)
+    if PSEUDO_VERSION_PATTERN.match(sdk_go_version):
+        head_pseudo_version = head_sdk_go_pseudo_version()
+        if sdk_go_version != head_pseudo_version:
+            raise PackagingError(
+                f"sdk-go {sdk_go_version} is not the checked-out commit's pseudo-version {head_pseudo_version}"
+            )
         return
     tag = "sdk-go/" + sdk_go_version
     run(["git", "rev-parse", "--verify", "--quiet", tag + "^{commit}"], ROOT)

@@ -87,6 +87,27 @@ jobs:
         with:
           ref: refs/tags/web/v${{ steps.version.outputs.web_version }}
           fetch-depth: 0
+      # This job can push tags and runs the workflow commit's scripts, so both commits must be on main.
+      - name: Verify main branch
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          WEB_VERSION: ${{ steps.version.outputs.web_version }}
+        run: |
+          # A release event runs from its tag; workflow_call inherits the caller's ref.
+          if [[ "${EVENT_NAME}" != "release" && "${WORKFLOW_REF}" != "refs/heads/main" ]]; then
+            echo "The embedded Dex Web module can be published only from main, not ${WORKFLOW_REF}" >&2
+            exit 1
+          fi
+          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+          web_commit="$(git rev-parse "refs/tags/web/v${WEB_VERSION}^{commit}")"
+          for commit in "${WORKFLOW_SHA}" "${web_commit}"; do
+            if ! git merge-base --is-ancestor "${commit}" refs/remotes/origin/main; then
+              echo "${commit} is not on origin/main; the embedded Dex Web module is not published" >&2
+              exit 1
+            fi
+          done
       # A rerun, or a manual dispatch after an automatic run, finds the tag and publishes nothing.
       - name: Skip when the module tag exists
         id: existing
@@ -108,7 +129,7 @@ jobs:
           fi
       # A dispatch from main retries an old release with main's scripts; only web/embedded is committed.
       - name: Use this workflow's release scripts
-        if: steps.existing.outputs.is_published == 'false'
+        if: steps.existing.outputs.is_published == 'false' || !inputs.dry_run
         env:
           WORKFLOW_SHA: ${{ github.sha }}
         run: |
@@ -121,7 +142,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: actions/setup-go@v7
-        if: steps.existing.outputs.is_published == 'false'
+        if: steps.existing.outputs.is_published == 'false' || !inputs.dry_run
         with:
           go-version-file: web/go.mod
       - name: Build Dex Web assets
@@ -178,38 +199,14 @@ jobs:
         env:
           WEB_VERSION: ${{ steps.version.outputs.web_version }}
         run: git push origin "refs/tags/web/embedded/v${WEB_VERSION}"
-      # The public proxy can take a few minutes to serve a new tag, so the download retries.
+      # Downloads both modules from proxy.golang.org, retrying while the proxy picks up a new tag.
       - name: Check the published module and its sdk-go requirement resolve
         if: ${{ !inputs.dry_run }}
         env:
           WEB_VERSION: ${{ steps.version.outputs.web_version }}
-          GOWORK: "off"
-          GOFLAGS: -mod=mod
-          GOPROXY: https://proxy.golang.org
-          GOPRIVATE: ""
-          GONOPROXY: ""
-          GONOSUMDB: ""
         run: |
-          module="github.com/superdurable/dex/web/embedded@v${WEB_VERSION}"
-          GOMODCACHE="$(mktemp -d)"
-          export GOMODCACHE
-          cd "$(mktemp -d)"
-          for attempt in $(seq 1 10); do
-            if download="$(go mod download -json "${module}")"; then
-              break
-            fi
-            if [[ "${attempt}" -eq 10 ]]; then
-              echo "::error title=Embedded Dex Web module not resolvable::${module} does not resolve through ${GOPROXY}"
-              exit 1
-            fi
-            sleep 30
-          done
-          sdk_go_version="$(go mod edit -json "$(jq -r .GoMod <<< "${download}")" |
-            jq -r '.Require[] | select(.Path == "github.com/superdurable/dex/sdk-go") | .Version')"
-          if [[ -z "${sdk_go_version}" ]]; then
-            echo "::error title=Embedded Dex Web module has no sdk-go requirement::${module}"
+          if ! result="$(python3 script/release/check_embedded_web_module.py --verify-published-version "${WEB_VERSION}")"; then
+            echo "::error title=Embedded Dex Web module not resolvable::web/embedded/v${WEB_VERSION} or its sdk-go does not download"
             exit 1
           fi
-          go list -m "github.com/superdurable/dex/sdk-go@${sdk_go_version}"
-          echo "${module} resolves and requires github.com/superdurable/dex/sdk-go ${sdk_go_version}" |
-            tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "${result}" | tee -a "${GITHUB_STEP_SUMMARY}"
