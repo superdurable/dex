@@ -11,6 +11,7 @@ import { usePayloadCodec } from '../payloadCodecContext';
 import { ApprovalCard, QuestionCard, type SettledOutcome } from './ApprovalCard';
 import { SESSION_COPY } from './copy';
 import {
+  acceptsRememberRuleKind,
   actionBlockedReason,
   answerQuestionInput,
   invokeSessionAction,
@@ -19,7 +20,7 @@ import {
   type SessionActionOutcome,
   type SessionControlContext,
 } from './sessionActions';
-import type { ToolCallView } from './sessionModel';
+import { rememberRuleOf, type ToolCallView } from './sessionModel';
 import { SESSION_RPC, type AgentSessionSchema } from './sessionSchema';
 
 export type SessionActionInvoker = (
@@ -63,6 +64,7 @@ export function InterruptControls({
   isHandledElsewhere,
   onSettled,
   now,
+  offersApprovalModes = false,
 }: {
   flowType: string;
   flowId: string;
@@ -73,6 +75,8 @@ export function InterruptControls({
   isHandledElsewhere: boolean;
   onSettled: (outcome: SettledOutcome) => void;
   now: number;
+  /** The session's AgentState lists approval modes, so "don't ask again" can add a rule. */
+  offersApprovalModes?: boolean;
 }) {
   const invoke = useSessionActionInvoker(flowType, flowId, controlContext.workQueuePermissions);
   const interrupt = call.interrupt;
@@ -104,9 +108,16 @@ export function InterruptControls({
       blockedReason={resolveBlocked}
       interrupt={interrupt}
       now={now}
-      onResolve={(approved, reason) => invoke(
+      rememberRule={offersApprovalModes && acceptsRememberRuleKind(schema.resolveInterrupt) ? rememberRuleOf(call) : null}
+      onResolve={(approved, reason, rememberRuleKind) => invoke(
         schema.resolveInterrupt,
-        resolveInterruptInput(interrupt.interruptId, approved, reason, storedResolverNameToSend(schema.resolveInterrupt)),
+        resolveInterruptInput(
+          interrupt.interruptId,
+          approved,
+          reason,
+          storedResolverNameToSend(schema.resolveInterrupt),
+          rememberRuleKind ?? null,
+        ),
       )}
       onSettled={onSettled}
     />

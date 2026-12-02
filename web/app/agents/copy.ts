@@ -252,6 +252,9 @@ export const SESSION_COPY = {
   approvedNote(resolverName?: string | null): string {
     return resolverName ? `Approved by ${resolverName}.` : 'Approved.';
   },
+  autoApprovedNote(label: string): string {
+    return label ? `Auto-approved · ${label}.` : 'Auto-approved.';
+  },
   answeredNote(resolverName: string): string {
     return `Answered by ${resolverName}.`;
   },
@@ -273,4 +276,37 @@ export const SESSION_COPY = {
   },
   deadlinePassed: 'Its deadline has passed. The session rejects it.',
   alreadyHandled: 'Already handled. Someone else answered this, or its deadline passed. Showing the latest state.',
+  rememberApprovePrefix: 'Approve, and don’t ask again for',
+  rememberApproveSuffix: 'in this session',
+  rememberRefused:
+    'The session did not add this rule, or someone else answered first. If the call still waits, approve it once instead.',
+
+  // Approval mode control and rules in the composer.
+  approvalModeTitle: 'Approval mode',
+  approvalModeButton(label: string): string {
+    return `Approvals: ${label}`;
+  },
+  askEveryTime: 'Ask every time',
+  askEveryTimeDescription: 'Every call that needs approval waits for a person.',
+  approvalModeNotOffered(mode: string): string {
+    return `The stored mode “${mode}” is no longer offered, so every call asks a person.`;
+  },
+  approvalModeAllWarning:
+    'With this mode, tools run without a person approving them, on the machine where the agent runs.',
+  approvalModeConfirm(label: string): string {
+    return `Switch to ${label}`;
+  },
+  approvalModeChanging: 'Changing…',
+  approvalRulesHeading: 'Don’t ask again in this session',
+  approvalRulesEmpty: 'No rules yet. Add one when you approve a call.',
+  approvalRuleCreatedBy(name: string): string {
+    return `Added by ${name}`;
+  },
+  approvalRuleEveryCall: 'every call',
+  approvalRuleUnknownKind: 'A rule of a kind this page does not know',
+  removeApprovalRule: 'Remove',
+  removeApprovalRuleLabel(rule: string): string {
+    return `Remove the rule for ${rule}`;
+  },
+  close: 'Close',
 } as const;

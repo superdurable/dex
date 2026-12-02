@@ -21,6 +21,7 @@ import { usePayloadCodec } from '../payloadCodecContext';
 import type { V2Display } from '@/lib/types';
 import { parseTypedValue, v2ActionUserFields, v2ActionUserInput, visibleV2Actions } from '../catalog/definitionContract';
 import { SESSION_COPY } from '../agents/copy';
+import { sessionActionsForGenericList } from '../agents/sessionSchema';
 import { ActingAsLine, BlockedReason } from '../agents/WorkingAsChoice';
 import { WORK_QUEUE_COPY } from '../work-queue/copy';
 import { absorb, classifyReadFailure, nothingHeld, readFailureReason } from '../work-queue/liveness';
@@ -49,6 +50,7 @@ export function SelectedRunPanel({
   onActed,
   onStranded,
   workQueuePermissions = [],
+  isAgentSession = false,
 }: {
   flowType: string;
   flowId: string;
@@ -70,6 +72,8 @@ export function SelectedRunPanel({
   /** Reported up so the list can mark the row; a search cannot discover this. */
   onStranded?: (flowID: string) => void;
   workQueuePermissions?: readonly string[];
+  /** A Dex Agents session Flow, whose Session tab owns some of its Actions. */
+  isAgentSession?: boolean;
 }) {
   const { revisionFor, definitionUpdateKey, handleDefinitionError } = useWebCatalog();
   const { codec } = usePayloadCodec();
@@ -248,14 +252,15 @@ export function SelectedRunPanel({
 
         const lead = leadFields(definition);
         const detail = definition.display.fields.filter((field) => !lead.includes(field));
-        const eligible = new Set(visibleV2Actions(definition.actions, result.eligibleActions).map((action) => action.rpcName));
+        const actions = isAgentSession ? sessionActionsForGenericList(definition.actions) : definition.actions;
+        const eligible = new Set(visibleV2Actions(actions, result.eligibleActions).map((action) => action.rpcName));
 
-        const actionsBlock = definition.actions.length === 0 ? null : (
+        const actionsBlock = actions.length === 0 ? null : (
           <section className="sc-block sc-actions-block" aria-label={RUN_COPY.actions}>
             <h4 className="sc-blockhead">{RUN_COPY.actions}</h4>
             <ActingAsLine />
             <div className="sc-action-list">
-              {definition.actions.map((action) => {
+              {actions.map((action) => {
                 const state = actionState(action, eligible, workQueuePermissions, result.isActive);
                 const userFields = v2ActionUserFields(action);
                 const StateIcon = state.kind === 'ready' ? Zap : state.kind === 'needs-permission' ? Lock : CircleSlash;

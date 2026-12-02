@@ -975,3 +975,57 @@ describe('SessionView fork', () => {
     expect(body).not.toHaveProperty('taskQueue');
   });
 });
+
+describe('SessionView approval rules', () => {
+  const rememberingResolve: FlowV2Action = {
+    rpcName: 'resolve_interrupt', label: 'resolve_interrupt', requiredPermission: 'coding.operate',
+    input: {
+      kind: 'object',
+      fields: ['interrupt_id', 'approved', 'rejection_message', 'remember_rule_kind'].map((fieldName) => ({
+        fieldName, valueType: fieldName === 'approved' ? 'bool' : 'string', source: 'user', required: false, description: '',
+      })) as NonNullable<FlowV2Action['input']['fields']>,
+    },
+  };
+  const bashCall: ToolCallView = {
+    ...waitingCall('call-1'),
+    toolName: 'Bash',
+    argumentsText: '{"command":"git status"}',
+    approvalRuleArgument: 'command',
+  };
+  const sessionWithModes = (approvalModes: { mode: string; label: string; description: string }[]) => sessionOf({
+    state: {
+      status: 'running_tools', turnCount: 1, activeTurnId: 'turn-1', lastTurnError: null, acceptsTurnControl: true, approvalModes,
+    },
+    items: [{ kind: 'tool', key: 'call-1', call: bashCall }],
+    waitingCalls: [bashCall],
+  });
+  const renderOperable = () => (
+    <SessionView
+      flowId="session-1"
+      flowType="CodingAgent"
+      reloadKey={0}
+      schema={{ ...schema, resolveInterrupt: rememberingResolve }}
+      workQueuePermissions={['coding.operate']}
+    />
+  );
+
+  it('approves and adds an exact-argument rule from the approval card', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ invoked: true, output: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    loaded = sessionWithModes([{ mode: 'low_risk', label: 'Accept edits', description: '' }]);
+    render(renderOperable());
+    fireEvent.click(screen.getByRole('button', { name: 'Approve, and don’t ask again for git status in this session' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).input).toEqual({
+      interrupt_id: 'interrupt-call-1', approved: true, remember_rule_kind: 'exact_argument',
+    });
+  });
+
+  it('offers no rule when the session offers no modes', () => {
+    loaded = sessionWithModes([]);
+    render(renderOperable());
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /don’t ask again/ })).toBeNull();
+  });
+});

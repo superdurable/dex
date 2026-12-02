@@ -261,6 +261,13 @@ after every Worker of the Flow type runs 0.6.2 or later.
 Since 0.6.20, approvals and answers can carry a name under the same rule. See
 [Resolver names](/reference/agents/approvals#resolver-names).
 
+Since 0.6.20, a session with an approval mode provider also offers the
+**set_approval_policy** Action, and **resolve_interrupt** takes an optional
+**remember_rule_kind**. The **Conversation** tab sends both from its approval
+mode control and its approval cards, so the run page's generic Action list
+leaves them out. See
+[Approval modes and rules](/reference/web/dex-web#agent-approval-modes).
+
 Dex Web shows an Action form only to a user **Working as** its permission.
 The session Actions have no condition, so **Working as** hides no session of
 the agent. It lists every session whose Flow type offers the permission.

@@ -21,7 +21,7 @@ import { PAYLOAD_ENVELOPE_ENCODING, reservedObjectOfStoredValue } from '@/lib/pa
 import { naturalJSONValue } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
 import { isValidSenderName, readStoredSenderName, senderNameToSend } from './senderName';
-import { SESSION_RPC } from './sessionSchema';
+import { REMEMBER_RULE_KIND_INPUT, SESSION_RPC, type ApprovalRuleKind } from './sessionSchema';
 import { webURL } from '@/lib/basePath';
 
 export type SessionActionOutcome =
@@ -258,12 +258,16 @@ export function classifyActionFailure(error: unknown): SessionActionOutcome {
 
 const RESOLVER_NAME_INPUT = 'resolver_name';
 
-/** Input for resolve_interrupt; an empty reason sends none, and a null resolver name sends none. */
+/**
+ * Input for resolve_interrupt; an empty reason sends none, and a null resolver name sends none.
+ * A rule kind is sent only with an approval, since the RPC refuses it otherwise.
+ */
 export function resolveInterruptInput(
   interruptId: string,
   approved: boolean,
   reason = '',
   resolverName: string | null = null,
+  rememberRuleKind: ApprovalRuleKind | null = null,
 ): Record<string, unknown> {
   const trimmed = reason.trim();
   return {
@@ -271,7 +275,19 @@ export function resolveInterruptInput(
     approved,
     ...(approved || trimmed === '' ? {} : { rejection_message: trimmed }),
     ...(resolverName === null ? {} : { [RESOLVER_NAME_INPUT]: resolverName }),
+    ...(approved && rememberRuleKind !== null ? { [REMEMBER_RULE_KIND_INPUT]: rememberRuleKind } : {}),
   };
+}
+
+/** True when the resolve_interrupt Action declares remember_rule_kind; an older graph refuses it. */
+export function acceptsRememberRuleKind(action: FlowV2Action | undefined): boolean {
+  return action?.input.kind === 'object'
+    && (action.input.fields ?? []).some((field) => field.fieldName === REMEMBER_RULE_KIND_INPUT && field.source === 'user');
+}
+
+/** Input for set_approval_policy: one change, a mode or a rule to remove. */
+export function setApprovalPolicyInput(change: { mode: string } | { removeRuleId: string }): Record<string, unknown> {
+  return 'mode' in change ? { mode: change.mode } : { remove_rule_id: change.removeRuleId };
 }
 
 /** Input for answer_question; a null resolver name sends none. */

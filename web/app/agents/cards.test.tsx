@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApprovalCard } from './ApprovalCard';
 import { SESSION_COPY } from './copy';
-import type { ToolCallView } from './sessionModel';
+import { rememberRuleOf, type ToolCallView } from './sessionModel';
 import type { AgentInterruptRecord } from './sessionSchema';
 import { ToolCallCard, toolArgumentSummary, toolCallDetail } from './ToolCallCard';
 import { WorkingAsChoiceProvider } from './WorkingAsChoice';
@@ -89,6 +89,43 @@ describe('ApprovalCard', () => {
     expect((await screen.findByRole('status')).textContent).toBe('The session is busy. Try again.');
     expect(onSettled).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('approves and adds the rule it names in one request', async () => {
+    const onResolve = vi.fn(async () => ({ kind: 'done' as const }));
+    const onSettled = vi.fn();
+    render(<ApprovalCard
+      blockedReason={null}
+      interrupt={interrupt}
+      rememberRule={{ kind: 'exact_argument', value: 'git status' }}
+      onResolve={onResolve}
+      onSettled={onSettled}
+    />);
+    const remember = screen.getByRole('button', { name: 'Approve, and don’t ask again for git status in this session' });
+    expect(remember.querySelector('code')?.textContent).toBe('git status');
+    fireEvent.click(remember);
+    await waitFor(() => expect(onSettled).toHaveBeenCalledWith('done'));
+    expect(onResolve).toHaveBeenCalledWith(true, '', 'exact_argument');
+  });
+
+  it('keeps the card and says so when the session does not add the rule', async () => {
+    const onSettled = vi.fn();
+    render(<ApprovalCard
+      blockedReason={null}
+      interrupt={interrupt}
+      rememberRule={{ kind: 'tool', value: 'create_refund' }}
+      onResolve={async () => ({ kind: 'already_handled' })}
+      onSettled={onSettled}
+    />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve, and don’t ask again for create_refund in this session' }));
+    expect((await screen.findByRole('status')).textContent).toBe(SESSION_COPY.rememberRefused);
+    expect(onSettled).toHaveBeenCalledWith('already_handled');
+    expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('offers no rule without one', () => {
+    render(<ApprovalCard blockedReason={null} interrupt={interrupt} onResolve={vi.fn()} onSettled={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /don’t ask again/ })).toBeNull();
   });
 
   it('disables both decisions with the reason', () => {
@@ -195,5 +232,32 @@ describe('toolCallDetail', () => {
     const askUser = { toolName: 'ask_user', requiresApproval: false, state: 'done' as const };
     expect(toolCallDetail(call({ ...askUser, resolverName: 'Bob' }), now)).toBe('Answered by Bob.');
     expect(toolCallDetail(call(askUser), now)).toBe('');
+  });
+});
+
+describe('rememberRuleOf', () => {
+  const bash = (argumentsText: string, approvalRuleArgument: string | null) => call({
+    toolName: 'Bash', argumentsText, approvalRuleArgument, state: 'awaiting_approval',
+  });
+
+  it('matches the exact string value of the rule argument', () => {
+    expect(rememberRuleOf(bash('{"command":"git status"}', 'command'))).toEqual({ kind: 'exact_argument', value: 'git status' });
+  });
+
+  it('falls back to the tool without a rule argument or a string value', () => {
+    expect(rememberRuleOf(bash('{"command":"git status"}', null))).toEqual({ kind: 'tool', value: 'Bash' });
+    expect(rememberRuleOf(bash('{"command":["git","status"]}', 'command'))).toEqual({ kind: 'tool', value: 'Bash' });
+    expect(rememberRuleOf(bash('not json', 'command'))).toEqual({ kind: 'tool', value: 'Bash' });
+  });
+});
+
+describe('auto-approved calls', () => {
+  it('names the mode or the rule where a person would be named', () => {
+    const now = Date.parse('2026-11-07T22:00:00Z');
+    const byMode = call({ state: 'done', autoApproval: { source: 'mode', ruleId: null, mode: 'low_risk', reason: null }, autoApprovalLabel: 'Accept edits' });
+    expect(toolCallDetail(byMode, now)).toBe('Auto-approved · Accept edits.');
+    const byRule = call({ state: 'done', autoApproval: { source: 'rule', ruleId: 'rule-1', mode: null, reason: null }, autoApprovalLabel: 'rule: git status' });
+    expect(toolCallDetail(byRule, now)).toBe('Auto-approved · rule: git status.');
+    expect(toolCallDetail({ ...byRule, resolverName: 'Alice' }, now)).toBe('Auto-approved · rule: git status.');
   });
 });

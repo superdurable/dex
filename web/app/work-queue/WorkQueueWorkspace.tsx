@@ -211,6 +211,7 @@ function RunQueueWorkspace() {
                   flowId={flowId}
                   flowStatusCode={selectedFlow?.flowStatusCode}
                   flowType={entry.flowType}
+                  isAgentSession={entry.agentSession !== undefined}
                   order="evidence-first"
                   onStranded={rememberStranded}
                   workQueuePermissions={workQueuePermissions}

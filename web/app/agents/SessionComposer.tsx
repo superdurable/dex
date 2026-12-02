@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { ActingAsLine, BlockedReason } from './WorkingAsChoice';
+import { ApprovalModeControl } from './ApprovalModeControl';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ListPlus, SendHorizontal, ShieldCheck, Square } from 'lucide-react';
 import { SESSION_COPY } from './copy';
@@ -90,6 +91,8 @@ export function SessionComposer({
     ? workingAsChoice
     : null;
   const hasText = text.trim() !== '';
+  const approvalModes = state?.approvalModes ?? [];
+  const isApprovalModeShown = approvalModes.length > 0 && schema.setApprovalPolicy !== undefined;
   const [workingAsChoiceCount, setWorkingAsChoiceCount] = useState(0);
 
   // Runs once per choice, in the render the choice produced; a choice that leaves the box blocked focuses nothing.
@@ -167,22 +170,36 @@ export function SessionComposer({
           void (sendBlocked === null ? send() : steer());
         }}
       >
-        {!isComposerBlocked && (
-          <label className="ses-sender" title={SESSION_COPY.senderNameTitle}>
-            <span>{SESSION_COPY.senderNameLabel}</span>
-            <input
-              autoComplete="nickname"
-              placeholder={SESSION_COPY.senderNamePlaceholder}
-              type="text"
-              value={senderName}
-              onChange={(event) => changeSenderName(event.target.value)}
-              onCompositionStart={() => { isComposingSenderNameRef.current = true; }}
-              onCompositionEnd={(event) => {
-                isComposingSenderNameRef.current = false;
-                changeSenderName(event.currentTarget.value);
-              }}
-            />
-          </label>
+        {(isApprovalModeShown || !isComposerBlocked) && (
+          <div className="ses-composer-top">
+            {isApprovalModeShown && (
+              <ApprovalModeControl
+                context={context}
+                invoke={invoke}
+                modes={approvalModes}
+                policy={session.view.approvalPolicy ?? null}
+                schema={schema}
+                onActed={onActed}
+              />
+            )}
+            {!isComposerBlocked && (
+              <label className="ses-sender" title={SESSION_COPY.senderNameTitle}>
+                <span>{SESSION_COPY.senderNameLabel}</span>
+                <input
+                  autoComplete="nickname"
+                  placeholder={SESSION_COPY.senderNamePlaceholder}
+                  type="text"
+                  value={senderName}
+                  onChange={(event) => changeSenderName(event.target.value)}
+                  onCompositionStart={() => { isComposingSenderNameRef.current = true; }}
+                  onCompositionEnd={(event) => {
+                    isComposingSenderNameRef.current = false;
+                    changeSenderName(event.currentTarget.value);
+                  }}
+                />
+              </label>
+            )}
+          </div>
         )}
         <div className="ses-composer" data-disabled={isComposerBlocked ? 'true' : undefined}>
           <textarea
