@@ -1,6 +1,7 @@
 # Agents: Auto-Approval of Tool Calls
 
-Status: design only. Nothing in this plan is built.
+Status: the Python and TypeScript cores are being built (PR 2 below); the
+rest is design only.
 Builds on: [long-running-agents.md](../long-running-agents.md) (as built),
 [agents-m3-operate.md](agents-m3-operate.md) ("Conditional approval" in O2, and
 "Policy hook" in C13 under Later).
@@ -60,7 +61,7 @@ raises the approval in the same two places of `agent-session-steps.ts`. Today
 the approval is raised when `requires_approval` is true. The new order is:
 
 1. `requires_approval` is false: run the call. Unchanged.
-2. The policy's `auto_approval` is `never`: raise the approval. The core checks
+2. The policy's `auto_approval_tag` is `never`: raise the approval. The core checks
    this before any application code runs.
 3. The session has no approval mode provider: raise the approval.
 4. A session rule matches the call, and the provider accepts that rule for this
@@ -76,6 +77,15 @@ removed it from the configuration, counts as `ask`. That is checked at
 decision time, not only when the mode is set, so lowering the limit applies to
 sessions that already run.
 
+The decision reads `ApprovalPolicy` from the snapshot of the `RunModel` Step
+that defers or starts the call. That Step makes the model call and holds no
+lock, and its retries reuse their first snapshot. So a change applies to every
+model call that starts after it commits, and the calls of a model call already
+running follow the mode it started with. Locking `ApprovalPolicy` in `RunModel`
+would make `set_approval_policy` wait out every model call. A stricter mode
+therefore does not stop calls the current model response asks for; Stop does.
+See [decision 11](#decisions).
+
 Rejection is out of scope. The provider can approve or defer to a person; it
 cannot deny. A deny policy is C13's "Policy hook" and needs its own design.
 
@@ -86,8 +96,9 @@ A new Attribute, `ApprovalPolicy`, holds one value:
 ```text
 AgentApprovalPolicy {
   version: 1
-  mode: string                 # "ask" when the Attribute is unset
+  mode: string                 # the provider's default mode when the Attribute is unset
   rules: [AgentApprovalRule]
+  next_rule_number: int        # rule IDs are "rule-<n>"
 }
 
 AgentApprovalRule {
@@ -120,25 +131,32 @@ configuration and stay outside this plan (see [Later](#later)).
 
 ### `set_approval_policy`
 
-Input: an optional `mode`, `add_rules` (kind, tool name, argument value),
-`remove_rule_ids`, and an optional `resolver_name`. It locks `ApprovalPolicy`
-only and applies the change to the current value, so two concurrent changes
-never lose each other's rules. It returns `false`, and changes nothing, when:
+Input: an optional `mode` and an optional `remove_rule_id`. It locks
+`ApprovalPolicy` only and applies the change to the current value, so two
+concurrent changes never lose each other's rules. It returns `false`, and
+changes nothing, when:
 
 - the session has no approval mode provider;
-- the mode is not one the provider offers;
-- a rule's kind is unknown, or the provider refuses the rule for its tool;
-- `resolver_name` is invalid, by the same rule as `resolve_interrupt`.
+- both fields are empty;
+- the mode is neither `ask` nor one the provider offers;
+- no rule has the ID.
+
+It adds no rules. A rule is added only while approving a concrete call, so the
+provider can check it against that call and the argument value comes from the
+call, not from the client. One rule ID per call keeps the input within the
+scalar types a graph Action declares.
 
 It never touches `PendingInterrupts`. Switching the mode does not approve a
 call that already waits. Claude Code and Codex behave the same way. Approving
 the waiting call and changing the policy is one decision on the call, below.
 
-### `resolve_interrupt` with `remember`
+### `resolve_interrupt` with `remember_rule_kind`
 
-`ResolveInterruptRequest` gains an optional `remember`: a mode, a rule to add,
-or both, with the same validation as `set_approval_policy`. It applies only
-with `approved=True`. The RPC then locks `PendingInterrupts` and
+`ResolveInterruptRequest` gains an optional `remember_rule_kind`: `tool` or
+`exact_argument`. The session builds the rule from the call: its tool, and for
+`exact_argument` the string value of its `approval_rule_argument`. It applies
+only with `approved=True` on a tool approval. A mode switch is a separate
+`set_approval_policy` call, because it needs no atomicity with the approval. The RPC then locks `PendingInterrupts` and
 `ApprovalPolicy`, resolves the interrupt and changes the policy in one commit,
 or does neither and returns `false`. If another operator resolved the call
 first, the rule is not added either. This matches Codex's
@@ -155,16 +173,19 @@ up to what the application offers.
 
 ```text
 ApprovalModeProvider
-  modes() -> [ApprovalModeDescriptor]           # id, label, description; "ask" is implied
-  decide(call, mode, turn) -> AutoApproval | None   # reason text when it approves
-  accepts_rule(rule, call) -> bool                  # may this rule approve this call
+  modes() -> [ApprovalModeDescriptor]           # mode, label, description; "ask" is implied
+  default_mode() -> string                      # "ask" or one of modes()
+  decide(call, mode) -> AutoApprovalDecision | None   # optional reason when it approves
+  accepts_rule(rule, call) -> bool              # may this rule approve this call
 ```
 
-`call` carries the tool name, arguments, effect, `ToolPolicy`, and the
-approval display. `ToolPolicy` gains two optional fields:
+`call` is the call's `AgentToolCall` record: tool name, arguments, effect,
+approval display, and the two policy fields below, which the record keeps so a
+queued ordered write is decided later with the policy it was deferred with. A
+method that raises counts as "ask". `ToolPolicy` gains two optional fields:
 
-- `auto_approval`: `never`, or an application tag the provider reads, such as
-  `low_risk`. The core interprets only `never`.
+- `auto_approval_tag`: `never`, or an application tag the provider reads, such
+  as `low_risk`. The core interprets only `never`.
 - `approval_rule_argument`: the argument an `exact_argument` rule matches, such
   as `command` for a shell tool. A tool without one offers only `tool` rules.
 
@@ -178,9 +199,9 @@ Codex auto-review. That is a new provider, with no core change.
 
 Clients learn the offered modes from `AgentState`, which gains
 `approval_modes: [ApprovalModeDescriptor]`. The session writes the provider's
-descriptors with every `AgentState` it commits, as it writes
+descriptors when the session starts and when each turn starts, where it sets
 `accepts_turn_control` today. Without a provider the field is empty. A session
-started before the upgrade gets it at its next `AgentState` write. The graph
+started before the upgrade gets it at its next turn. The graph
 template adds the `set_approval_policy` Action with the session's action
 permission and no condition, like the other session Actions. See [decision
 8](#decisions).
@@ -194,8 +215,10 @@ status `APPROVED` without an interrupt, and gains `auto_approval`:
 AgentAutoApproval { source: "rule" | "mode", rule_id?, mode?, reason? }
 ```
 
-The `TOOL_CALL_DEFERRED` event carries the same object. `reason` is free text
-from the provider, so a future classifier can say why it approved.
+A new `tool_call_auto_approved` event carries the same fields. It is a new
+event, not a field of `tool_call_deferred`, because a queued ordered write is
+deferred long before it is decided. `reason` is free text from the provider, cut
+to 500 characters, so a future classifier can say why it approved.
 
 The record lives while the turn runs, as every `AgentToolCall` does, and the
 Step that decided stays in Flow history. This keeps [M3 decision
@@ -294,12 +317,12 @@ scenarios:
   `RunModel` are covered.
 - A queued ordered write is decided when its turn comes, under the mode at that
   time.
-- `resolve_interrupt` with `remember` racing another `resolve_interrupt`: one
+- `resolve_interrupt` with `remember_rule_kind` racing another `resolve_interrupt`: one
   wins, and the loser adds no rule.
 - Two concurrent `set_approval_policy` calls each add a rule; both rules remain.
 - A stored mode the provider no longer offers, and an unknown rule kind or
   layout version, approve nothing.
-- A session without a provider: `set_approval_policy` and `remember` return
+- A session without a provider: `set_approval_policy` and `remember_rule_kind` return
   `false`, and `AgentState.approval_modes` is empty.
 - A Worker restart while a call waits: the decision and the record survive.
 
@@ -375,13 +398,22 @@ the offered modes. The prompt offers `a`, labeled as session-only.
 9. **No `resolver_name` on auto-approvals.** The field means a name a person
    declared; a fixed text would give it a second meaning. Leaving it unset can
    be reversed later; setting it could not.
-10. **Mode ids are generic; labels belong to the application.** The id is
+10. **Mode IDs are generic; labels belong to the application.** The id is
     stored in `ApprovalPolicy`, so renaming it needs a migration;
     `StandardApprovalModes` keeps `low_risk`. The label is display only. The
     CLI agents label `low_risk` **Accept edits**, which is what it covers there
     and matches Claude Code. Another application can label it by its own
     tools.
 
+11. **Decide from `RunModel`'s snapshot, without a lock.** Rejected: a new
+    short Step that locks `ApprovalPolicy` before raising approvals, which
+    adds a Step type to every core and a Step per tool call for an edge case
+    that Stop already covers; and locking `ApprovalPolicy` in `RunModel`,
+    which blocks mode changes for the length of each model call.
+12. **Rules are added only with an approval.** `set_approval_policy` changes
+    the mode and removes rules. Rejected: free-form `add_rules`, which would
+    let a client add a rule for a value no call ever had, unchecked by the
+    provider against a real call.
 ## Non-goals
 
 Denying calls by policy (C13). Persistent rules across sessions. Prefix or

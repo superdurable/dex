@@ -86,6 +86,14 @@
       }
     },
     {
+      "id": "resource:attribute:ApprovalPolicy",
+      "kind": "attribute",
+      "name": "ApprovalPolicy",
+      "resource": {
+        "valueType": "AgentApprovalPolicy"
+      }
+    },
+    {
       "id": "resource:attribute:ContextSummary",
       "kind": "attribute",
       "name": "ContextSummary",
@@ -1235,6 +1243,11 @@
       "name": "send_user_message"
     },
     {
+      "id": "rpc:set_approval_policy",
+      "kind": "rpc",
+      "name": "set_approval_policy"
+    },
+    {
       "id": "rpc:steer_user_message",
       "kind": "rpc",
       "name": "steer_user_message"
@@ -2050,39 +2063,53 @@
       "id": "edge:0099",
       "kind": "resource_lock",
       "from": "rpc:resolve_interrupt",
-      "to": "resource:attribute:PendingInterrupts",
+      "to": "resource:attribute:ApprovalPolicy",
       "label": "Lock"
     },
     {
       "id": "edge:0100",
+      "kind": "resource_lock",
+      "from": "rpc:resolve_interrupt",
+      "to": "resource:attribute:PendingInterrupts",
+      "label": "Lock"
+    },
+    {
+      "id": "edge:0101",
       "kind": "resource_publish",
       "from": "rpc:resolve_interrupt",
       "to": "resource:channel:InterruptResolutions",
       "label": "Publish"
     },
     {
-      "id": "edge:0101",
+      "id": "edge:0102",
       "kind": "resource_publish",
       "from": "rpc:send_user_message",
       "to": "resource:channel:QueuedUserMessages",
       "label": "Publish"
     },
     {
-      "id": "edge:0102",
+      "id": "edge:0103",
+      "kind": "resource_lock",
+      "from": "rpc:set_approval_policy",
+      "to": "resource:attribute:ApprovalPolicy",
+      "label": "Lock"
+    },
+    {
+      "id": "edge:0104",
       "kind": "resource_publish",
       "from": "rpc:steer_user_message",
       "to": "resource:channel:QueuedUserMessages",
       "label": "Publish"
     },
     {
-      "id": "edge:0103",
+      "id": "edge:0105",
       "kind": "resource_publish",
       "from": "rpc:steer_user_message",
       "to": "resource:channel:SteeredUserMessages",
       "label": "Publish"
     },
     {
-      "id": "edge:0104",
+      "id": "edge:0106",
       "kind": "resource_publish",
       "from": "rpc:steer_user_message",
       "to": "resource:channel:TurnControlRequests",
@@ -2187,6 +2214,13 @@
               "source": "user",
               "required": false,
               "description": "Resolver name"
+            },
+            {
+              "fieldName": "remember_rule_kind",
+              "valueType": "string",
+              "source": "user",
+              "required": false,
+              "description": "Don't ask again: tool or exact_argument"
             }
           ]
         }
@@ -2266,6 +2300,30 @@
               "source": "user",
               "required": false,
               "description": "Turn ID"
+            }
+          ]
+        }
+      },
+      {
+        "rpcName": "set_approval_policy",
+        "label": "Set approval mode",
+        "requiredPermission": "<action-permission>",
+        "input": {
+          "kind": "object",
+          "fields": [
+            {
+              "fieldName": "mode",
+              "valueType": "string",
+              "source": "user",
+              "required": false,
+              "description": "Approval mode"
+            },
+            {
+              "fieldName": "remove_rule_id",
+              "valueType": "string",
+              "source": "user",
+              "required": false,
+              "description": "Rule ID to remove"
             }
           ]
         }

@@ -72,6 +72,8 @@ const (
 	// ReleaseSessionTerminalLeaseRPCName is the protocol name of
 	// RemoteSessionFlow.ReleaseSessionTerminalLease. Since 0.6.3.
 	ReleaseSessionTerminalLeaseRPCName = "release_session_terminal_lease"
+	// SetApprovalPolicyRPCName is the protocol name of RemoteSessionFlow.SetApprovalPolicy. Since 0.6.20.
+	SetApprovalPolicyRPCName = "set_approval_policy"
 )
 
 // RemoteSessionFlow is the client-only description of one agent session Flow type.
@@ -162,6 +164,7 @@ func (flow *RemoteSessionFlow) GetPersistenceSchema() dex.PersistenceSchema {
 			dexagents.TurnSessionSettingsAttribute,
 			dexagents.SessionTerminalLeaseAttribute,
 			dexagents.SessionLastTerminalEnvironmentAttribute,
+			dexagents.ApprovalPolicyAttribute,
 		},
 		Channels: []dex.ChannelDef{
 			dexagents.QueuedUserMessagesChannel,
@@ -243,6 +246,11 @@ func (flow *RemoteSessionFlow) UpdateSessionSettings(
 	dexagents.UpdateSessionSettingsRequest,
 ) (*dex.RPCResult[bool], error) {
 	return nil, flow.clientOnlyError(dexagents.UpdateSessionSettingsRPCName)
+}
+
+// SetApprovalPolicy types the set_approval_policy RPC. It never runs; it returns an error. Since 0.6.20.
+func (flow *RemoteSessionFlow) SetApprovalPolicy(dex.Context, dexagents.SetApprovalPolicyRequest) (*dex.RPCResult[bool], error) {
+	return nil, flow.clientOnlyError(SetApprovalPolicyRPCName)
 }
 
 // GetAgentSnapshot types the get_agent_snapshot RPC. It never runs; it returns an error.

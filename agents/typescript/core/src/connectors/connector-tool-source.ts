@@ -27,6 +27,7 @@ import { buildConnectorToolApprovalDisplay } from "../agent-approval-display.js"
 import {
   ToolExecutionError,
   ToolOutcomeUnknownError,
+  approvalModeFieldsOf,
   type AgentTurnContext,
   type DeferredToolCall,
   type DeferredToolExecution,
@@ -604,7 +605,7 @@ export class ConnectorToolSource implements ToolSource {
       toolCallId: call.toolCallId,
       toolName: call.toolName,
       arguments: call.arguments,
-      policy: { effect: tool.effect, requiresApproval },
+      policy: { effect: tool.effect, requiresApproval, ...approvalModeFieldsOf(sessionPolicy) },
       toolSourceReference: serializeJsonWithSpacedSeparators(
         callMaxSends === undefined ? { tool: tool.name } : { tool: tool.name, maxSends: callMaxSends },
       ),

@@ -1,0 +1,1098 @@
+{
+  "name": "auto_approval",
+  "description": "An approval that remembers its exact argument, a later call that the rule approves, and a mode switch.",
+  "agent": "approving",
+  "replies": {
+    "Email the release notes to ops.": [
+      {
+        "tool_calls": [
+          {
+            "tool_name": "send_email",
+            "arguments": {
+              "to": "ops@example.com",
+              "body": "Release 7 notes"
+            }
+          }
+        ]
+      },
+      {
+        "text": "Sent."
+      }
+    ],
+    "Email ops and finance.": [
+      {
+        "tool_calls": [
+          {
+            "tool_name": "send_email",
+            "arguments": {
+              "to": "ops@example.com",
+              "body": "Release 8 notes"
+            }
+          },
+          {
+            "tool_name": "send_email",
+            "arguments": {
+              "to": "finance@example.com",
+              "body": "Release 8 costs"
+            }
+          }
+        ]
+      },
+      {
+        "text": "Sent both."
+      }
+    ]
+  },
+  "actions": [
+    {
+      "action": "start_session"
+    },
+    {
+      "action": "send_user_message",
+      "text": "Email the release notes to ops.",
+      "returns": true
+    },
+    {
+      "action": "wait_for_interrupt",
+      "interrupt_id": "RunModel-1-0"
+    },
+    {
+      "action": "set_approval_policy",
+      "mode": "all",
+      "returns": false
+    },
+    {
+      "action": "resolve_interrupt",
+      "interrupt_id": "RunModel-1-0",
+      "approved": true,
+      "rejection_message": null,
+      "remember_rule_kind": "prefix",
+      "returns": false
+    },
+    {
+      "action": "resolve_interrupt",
+      "interrupt_id": "RunModel-1-0",
+      "approved": true,
+      "rejection_message": null,
+      "resolver_name": "Alice",
+      "remember_rule_kind": "exact_argument",
+      "returns": true
+    },
+    {
+      "action": "wait_for_idle",
+      "turn_count": 1
+    },
+    {
+      "action": "set_approval_policy",
+      "mode": "low_risk",
+      "returns": true
+    },
+    {
+      "action": "send_user_message",
+      "text": "Email ops and finance.",
+      "returns": true
+    },
+    {
+      "action": "wait_for_interrupt",
+      "interrupt_id": "RunModel-3-1"
+    },
+    {
+      "action": "snapshot",
+      "label": "rule-approved-one"
+    },
+    {
+      "action": "resolve_interrupt",
+      "interrupt_id": "RunModel-3-1",
+      "approved": true,
+      "rejection_message": null,
+      "returns": true
+    },
+    {
+      "action": "wait_for_idle",
+      "turn_count": 2
+    },
+    {
+      "action": "set_approval_policy",
+      "remove_rule_id": "rule-1",
+      "returns": true
+    }
+  ],
+  "expected": {
+    "steps": {
+      "executed": [
+        [
+          "StartAgentSession",
+          "StartAgentSession-1",
+          1
+        ],
+        [
+          "AwaitUserMessage",
+          "AwaitUserMessage-1",
+          1
+        ],
+        [
+          "RunModel",
+          "RunModel-1",
+          1
+        ],
+        [
+          "AwaitToolApproval",
+          "AwaitToolApproval-1",
+          1
+        ],
+        [
+          "CallSingleAttemptTool",
+          "CallSingleAttemptTool-1",
+          1
+        ],
+        [
+          "ResumeTurn",
+          "ResumeTurn-1",
+          1
+        ],
+        [
+          "RunModel",
+          "RunModel-2",
+          1
+        ],
+        [
+          "AwaitUserMessage",
+          "AwaitUserMessage-2",
+          1
+        ],
+        [
+          "RunModel",
+          "RunModel-3",
+          1
+        ],
+        [
+          "CallSingleAttemptTool",
+          "CallSingleAttemptTool-2",
+          1
+        ],
+        [
+          "AwaitToolApproval",
+          "AwaitToolApproval-2",
+          1
+        ],
+        [
+          "CallSingleAttemptTool",
+          "CallSingleAttemptTool-3",
+          1
+        ],
+        [
+          "ResumeTurn",
+          "ResumeTurn-2",
+          1
+        ],
+        [
+          "RunModel",
+          "RunModel-4",
+          1
+        ]
+      ],
+      "waits_completed": [
+        [
+          "AwaitToolApproval",
+          "AwaitToolApproval-1"
+        ],
+        [
+          "AwaitToolApproval",
+          "AwaitToolApproval-2"
+        ],
+        [
+          "AwaitUserMessage",
+          "AwaitUserMessage-1"
+        ],
+        [
+          "AwaitUserMessage",
+          "AwaitUserMessage-2"
+        ],
+        [
+          "AwaitUserMessage",
+          "AwaitUserMessage-3"
+        ],
+        [
+          "ResumeTurn",
+          "ResumeTurn-1"
+        ],
+        [
+          "ResumeTurn",
+          "ResumeTurn-2"
+        ]
+      ]
+    },
+    "events": [
+      {
+        "type": "turn_started",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "AwaitUserMessage-1",
+        "payload": "{\"sequence\":1}"
+      },
+      {
+        "type": "tool_call_deferred",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "RunModel-1",
+        "payload": "{\"effect\":\"non_idempotent_write\",\"requires_approval\":true,\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "interrupt_raised",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "RunModel-1",
+        "payload": "{\"allows_free_text\":true,\"choices\":[],\"deadline\":null,\"display\":null,\"interrupt_id\":\"RunModel-1-0\",\"kind\":\"tool_approval\",\"question\":null,\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "usage_recorded",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "RunModel-1",
+        "payload": "{\"recorded\":{\"cached_input_tokens\":0,\"input_tokens\":10,\"model_calls\":1,\"output_tokens\":5,\"reasoning_tokens\":0},\"session\":{\"cached_input_tokens\":0,\"input_tokens\":10,\"model_calls\":1,\"output_tokens\":5,\"reasoning_tokens\":0}}"
+      },
+      {
+        "type": "interrupt_resolved",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "AwaitToolApproval-1",
+        "payload": "{\"answered\":false,\"approved\":true,\"cancellation_reason\":null,\"interrupt_id\":\"RunModel-1-0\",\"kind\":\"tool_approval\",\"rejection_message\":null,\"resolver_name\":\"Alice\"}"
+      },
+      {
+        "type": "tool_call_started",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "CallSingleAttemptTool-1",
+        "payload": "{\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "tool_call_finished",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "CallSingleAttemptTool-1",
+        "payload": "{\"status\":\"succeeded\",\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "text_delta",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "RunModel-2",
+        "payload": "{\"text\":\"Sent.\"}"
+      },
+      {
+        "type": "usage_recorded",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "RunModel-2",
+        "payload": "{\"recorded\":{\"cached_input_tokens\":0,\"input_tokens\":10,\"model_calls\":1,\"output_tokens\":5,\"reasoning_tokens\":0},\"session\":{\"cached_input_tokens\":0,\"input_tokens\":20,\"model_calls\":2,\"output_tokens\":10,\"reasoning_tokens\":0}}"
+      },
+      {
+        "type": "turn_completed",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "step_execution_id": "RunModel-2",
+        "payload": "{\"message_count\":3}"
+      },
+      {
+        "type": "turn_started",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "AwaitUserMessage-2",
+        "payload": "{\"sequence\":5}"
+      },
+      {
+        "type": "tool_call_deferred",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-3",
+        "payload": "{\"effect\":\"non_idempotent_write\",\"requires_approval\":true,\"tool_call_id\":\"RunModel-3-0\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "tool_call_auto_approved",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-3",
+        "payload": "{\"rule_id\":\"rule-1\",\"source\":\"rule\",\"tool_call_id\":\"RunModel-3-0\"}"
+      },
+      {
+        "type": "tool_call_deferred",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-3",
+        "payload": "{\"effect\":\"non_idempotent_write\",\"requires_approval\":true,\"tool_call_id\":\"RunModel-3-1\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "interrupt_raised",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-3",
+        "payload": "{\"allows_free_text\":true,\"choices\":[],\"deadline\":null,\"display\":null,\"interrupt_id\":\"RunModel-3-1\",\"kind\":\"tool_approval\",\"question\":null,\"tool_call_id\":\"RunModel-3-1\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "usage_recorded",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-3",
+        "payload": "{\"recorded\":{\"cached_input_tokens\":0,\"input_tokens\":10,\"model_calls\":1,\"output_tokens\":5,\"reasoning_tokens\":0},\"session\":{\"cached_input_tokens\":0,\"input_tokens\":30,\"model_calls\":3,\"output_tokens\":15,\"reasoning_tokens\":0}}"
+      },
+      {
+        "type": "tool_call_started",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "CallSingleAttemptTool-2",
+        "payload": "{\"tool_call_id\":\"RunModel-3-0\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "tool_call_finished",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "CallSingleAttemptTool-2",
+        "payload": "{\"status\":\"succeeded\",\"tool_call_id\":\"RunModel-3-0\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "interrupt_resolved",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "AwaitToolApproval-2",
+        "payload": "{\"answered\":false,\"approved\":true,\"cancellation_reason\":null,\"interrupt_id\":\"RunModel-3-1\",\"kind\":\"tool_approval\",\"rejection_message\":null}"
+      },
+      {
+        "type": "tool_call_started",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "CallSingleAttemptTool-3",
+        "payload": "{\"tool_call_id\":\"RunModel-3-1\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "tool_call_finished",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "CallSingleAttemptTool-3",
+        "payload": "{\"status\":\"succeeded\",\"tool_call_id\":\"RunModel-3-1\",\"tool_name\":\"send_email\"}"
+      },
+      {
+        "type": "text_delta",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-4",
+        "payload": "{\"text\":\"Sent both.\"}"
+      },
+      {
+        "type": "usage_recorded",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-4",
+        "payload": "{\"recorded\":{\"cached_input_tokens\":0,\"input_tokens\":10,\"model_calls\":1,\"output_tokens\":5,\"reasoning_tokens\":0},\"session\":{\"cached_input_tokens\":0,\"input_tokens\":40,\"model_calls\":4,\"output_tokens\":20,\"reasoning_tokens\":0}}"
+      },
+      {
+        "type": "turn_completed",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "step_execution_id": "RunModel-4",
+        "payload": "{\"message_count\":5}"
+      }
+    ],
+    "snapshots": {
+      "rule-approved-one": {
+        "approval_policy": {
+          "mode": "low_risk",
+          "next_rule_number": 2,
+          "rules": [
+            {
+              "argument_value": "ops@example.com",
+              "created_at": "<timestamp>",
+              "created_by": "Alice",
+              "kind": "exact_argument",
+              "rule_id": "rule-1",
+              "tool_name": "send_email"
+            }
+          ],
+          "version": 1
+        },
+        "context_summary": null,
+        "messages": [
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"user_text\",\"text\":\"Email the release notes to ops.\"}",
+            "images": [],
+            "origin": null,
+            "role": "user",
+            "sequence": 1,
+            "text": "Email the release notes to ops.",
+            "tool_arguments": null,
+            "tool_call_id": null,
+            "tool_name": null,
+            "tool_output": null,
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"function_call\\\",\\\"call_id\\\":\\\"RunModel-1-0\\\",\\\"name\\\":\\\"send_email\\\",\\\"arguments\\\":\\\"{\\\\\\\"to\\\\\\\": \\\\\\\"ops@example.com\\\\\\\", \\\\\\\"body\\\\\\\": \\\\\\\"Release 7 notes\\\\\\\"}\\\"}\",\"text\":null,\"tool_calls\":[{\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 7 notes\\\"}\"}]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 2,
+            "text": null,
+            "tool_arguments": "{\"to\": \"ops@example.com\", \"body\": \"Release 7 notes\"}",
+            "tool_call_id": "RunModel-1-0",
+            "tool_name": "send_email",
+            "tool_output": null,
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"tool_result\",\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\",\"output\":\"{\\\"sent_to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 7 notes\\\"}\"}",
+            "images": [],
+            "origin": null,
+            "role": "tool",
+            "sequence": 3,
+            "text": null,
+            "tool_arguments": null,
+            "tool_call_id": "RunModel-1-0",
+            "tool_name": "send_email",
+            "tool_output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 7 notes\"}",
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"message\\\",\\\"text\\\":\\\"Sent.\\\"}\",\"text\":\"Sent.\",\"tool_calls\":[]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 4,
+            "text": "Sent.",
+            "tool_arguments": null,
+            "tool_call_id": null,
+            "tool_name": null,
+            "tool_output": null,
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"user_text\",\"text\":\"Email ops and finance.\"}",
+            "images": [],
+            "origin": null,
+            "role": "user",
+            "sequence": 5,
+            "text": "Email ops and finance.",
+            "tool_arguments": null,
+            "tool_call_id": null,
+            "tool_name": null,
+            "tool_output": null,
+            "turn_id": "turn-2"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"function_call\\\",\\\"call_id\\\":\\\"RunModel-3-0\\\",\\\"name\\\":\\\"send_email\\\",\\\"arguments\\\":\\\"{\\\\\\\"to\\\\\\\": \\\\\\\"ops@example.com\\\\\\\", \\\\\\\"body\\\\\\\": \\\\\\\"Release 8 notes\\\\\\\"}\\\"}\",\"text\":null,\"tool_calls\":[{\"tool_call_id\":\"RunModel-3-0\",\"tool_name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 8 notes\\\"}\"}]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 6,
+            "text": null,
+            "tool_arguments": "{\"to\": \"ops@example.com\", \"body\": \"Release 8 notes\"}",
+            "tool_call_id": "RunModel-3-0",
+            "tool_name": "send_email",
+            "tool_output": null,
+            "turn_id": "turn-2"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"function_call\\\",\\\"call_id\\\":\\\"RunModel-3-1\\\",\\\"name\\\":\\\"send_email\\\",\\\"arguments\\\":\\\"{\\\\\\\"to\\\\\\\": \\\\\\\"finance@example.com\\\\\\\", \\\\\\\"body\\\\\\\": \\\\\\\"Release 8 costs\\\\\\\"}\\\"}\",\"text\":null,\"tool_calls\":[{\"tool_call_id\":\"RunModel-3-1\",\"tool_name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"finance@example.com\\\", \\\"body\\\": \\\"Release 8 costs\\\"}\"}]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 7,
+            "text": null,
+            "tool_arguments": "{\"to\": \"finance@example.com\", \"body\": \"Release 8 costs\"}",
+            "tool_call_id": "RunModel-3-1",
+            "tool_name": "send_email",
+            "tool_output": null,
+            "turn_id": "turn-2"
+          }
+        ],
+        "pending_interrupts": [
+          {
+            "allows_free_text": true,
+            "arguments": "{\"to\": \"finance@example.com\", \"body\": \"Release 8 costs\"}",
+            "choices": [],
+            "created_at": "<timestamp>",
+            "deadline": null,
+            "display": null,
+            "interrupt_id": "RunModel-3-1",
+            "kind": "tool_approval",
+            "question": null,
+            "tool_call_id": "RunModel-3-1",
+            "tool_name": "send_email"
+          }
+        ],
+        "plan": null,
+        "queued_message_count": 0,
+        "queued_messages": [],
+        "session_settings": null,
+        "state": {
+          "accepts_turn_control": true,
+          "active_turn_id": "turn-2",
+          "approval_modes": [
+            {
+              "description": "Approves calls the application marks low risk.",
+              "label": "Accept edits",
+              "mode": "low_risk"
+            }
+          ],
+          "interaction_mode": "chat",
+          "last_turn_error": null,
+          "next_message_sequence": 8,
+          "status": "running_tools",
+          "turn_count": 1
+        },
+        "steered_messages": [],
+        "tool_calls": [
+          {
+            "approval_display": null,
+            "approval_rule_argument": "to",
+            "arguments": "{\"to\": \"ops@example.com\", \"body\": \"Release 8 notes\"}",
+            "auto_approval": {
+              "rule_id": "rule-1",
+              "source": "rule"
+            },
+            "cancellation_reason": null,
+            "deferral_order": 0,
+            "effect": "non_idempotent_write",
+            "error": null,
+            "images": [],
+            "input_allows_free_text": true,
+            "input_answers": [],
+            "input_choices": [],
+            "input_continuation": null,
+            "input_question": null,
+            "ordered_write": false,
+            "output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 8 notes\"}",
+            "rejection_message": null,
+            "requires_approval": true,
+            "runner_tool_state": null,
+            "skipped": false,
+            "status": "succeeded",
+            "task_answer_pending": false,
+            "task_id": null,
+            "task_poll_interval_seconds": null,
+            "tool_call_id": "RunModel-3-0",
+            "tool_name": "send_email",
+            "tool_source_reference": null,
+            "trace_context": null,
+            "truncated_output_bytes": null,
+            "turn_id": "turn-2",
+            "wait_until": null,
+            "write_queued": false
+          },
+          {
+            "approval_display": null,
+            "approval_rule_argument": "to",
+            "arguments": "{\"to\": \"finance@example.com\", \"body\": \"Release 8 costs\"}",
+            "cancellation_reason": null,
+            "deferral_order": 1,
+            "effect": "non_idempotent_write",
+            "error": null,
+            "images": [],
+            "input_allows_free_text": true,
+            "input_answers": [],
+            "input_choices": [],
+            "input_continuation": null,
+            "input_question": null,
+            "ordered_write": false,
+            "output": null,
+            "rejection_message": null,
+            "requires_approval": true,
+            "runner_tool_state": null,
+            "skipped": false,
+            "status": "awaiting_approval",
+            "task_answer_pending": false,
+            "task_id": null,
+            "task_poll_interval_seconds": null,
+            "tool_call_id": "RunModel-3-1",
+            "tool_name": "send_email",
+            "tool_source_reference": null,
+            "trace_context": null,
+            "truncated_output_bytes": null,
+            "turn_id": "turn-2",
+            "wait_until": null,
+            "write_queued": false
+          }
+        ],
+        "usage": {
+          "cached_input_tokens": 0,
+          "input_tokens": 30,
+          "model_calls": 3,
+          "output_tokens": 15,
+          "reasoning_tokens": 0
+        }
+      },
+      "final": {
+        "approval_policy": {
+          "mode": "low_risk",
+          "next_rule_number": 2,
+          "rules": [],
+          "version": 1
+        },
+        "context_summary": null,
+        "messages": [
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"user_text\",\"text\":\"Email the release notes to ops.\"}",
+            "images": [],
+            "origin": null,
+            "role": "user",
+            "sequence": 1,
+            "text": "Email the release notes to ops.",
+            "tool_arguments": null,
+            "tool_call_id": null,
+            "tool_name": null,
+            "tool_output": null,
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"function_call\\\",\\\"call_id\\\":\\\"RunModel-1-0\\\",\\\"name\\\":\\\"send_email\\\",\\\"arguments\\\":\\\"{\\\\\\\"to\\\\\\\": \\\\\\\"ops@example.com\\\\\\\", \\\\\\\"body\\\\\\\": \\\\\\\"Release 7 notes\\\\\\\"}\\\"}\",\"text\":null,\"tool_calls\":[{\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 7 notes\\\"}\"}]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 2,
+            "text": null,
+            "tool_arguments": "{\"to\": \"ops@example.com\", \"body\": \"Release 7 notes\"}",
+            "tool_call_id": "RunModel-1-0",
+            "tool_name": "send_email",
+            "tool_output": null,
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"tool_result\",\"tool_call_id\":\"RunModel-1-0\",\"tool_name\":\"send_email\",\"output\":\"{\\\"sent_to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 7 notes\\\"}\"}",
+            "images": [],
+            "origin": null,
+            "role": "tool",
+            "sequence": 3,
+            "text": null,
+            "tool_arguments": null,
+            "tool_call_id": "RunModel-1-0",
+            "tool_name": "send_email",
+            "tool_output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 7 notes\"}",
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"message\\\",\\\"text\\\":\\\"Sent.\\\"}\",\"text\":\"Sent.\",\"tool_calls\":[]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 4,
+            "text": "Sent.",
+            "tool_arguments": null,
+            "tool_call_id": null,
+            "tool_name": null,
+            "tool_output": null,
+            "turn_id": "turn-1"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"user_text\",\"text\":\"Email ops and finance.\"}",
+            "images": [],
+            "origin": null,
+            "role": "user",
+            "sequence": 5,
+            "text": "Email ops and finance.",
+            "tool_arguments": null,
+            "tool_call_id": null,
+            "tool_name": null,
+            "tool_output": null,
+            "turn_id": "turn-2"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"function_call\\\",\\\"call_id\\\":\\\"RunModel-3-0\\\",\\\"name\\\":\\\"send_email\\\",\\\"arguments\\\":\\\"{\\\\\\\"to\\\\\\\": \\\\\\\"ops@example.com\\\\\\\", \\\\\\\"body\\\\\\\": \\\\\\\"Release 8 notes\\\\\\\"}\\\"}\",\"text\":null,\"tool_calls\":[{\"tool_call_id\":\"RunModel-3-0\",\"tool_name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 8 notes\\\"}\"}]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 6,
+            "text": null,
+            "tool_arguments": "{\"to\": \"ops@example.com\", \"body\": \"Release 8 notes\"}",
+            "tool_call_id": "RunModel-3-0",
+            "tool_name": "send_email",
+            "tool_output": null,
+            "turn_id": "turn-2"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"function_call\\\",\\\"call_id\\\":\\\"RunModel-3-1\\\",\\\"name\\\":\\\"send_email\\\",\\\"arguments\\\":\\\"{\\\\\\\"to\\\\\\\": \\\\\\\"finance@example.com\\\\\\\", \\\\\\\"body\\\\\\\": \\\\\\\"Release 8 costs\\\\\\\"}\\\"}\",\"text\":null,\"tool_calls\":[{\"tool_call_id\":\"RunModel-3-1\",\"tool_name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"finance@example.com\\\", \\\"body\\\": \\\"Release 8 costs\\\"}\"}]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 7,
+            "text": null,
+            "tool_arguments": "{\"to\": \"finance@example.com\", \"body\": \"Release 8 costs\"}",
+            "tool_call_id": "RunModel-3-1",
+            "tool_name": "send_email",
+            "tool_output": null,
+            "turn_id": "turn-2"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"tool_result\",\"tool_call_id\":\"RunModel-3-0\",\"tool_name\":\"send_email\",\"output\":\"{\\\"sent_to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 8 notes\\\"}\"}",
+            "images": [],
+            "origin": null,
+            "role": "tool",
+            "sequence": 8,
+            "text": null,
+            "tool_arguments": null,
+            "tool_call_id": "RunModel-3-0",
+            "tool_name": "send_email",
+            "tool_output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 8 notes\"}",
+            "turn_id": "turn-2"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"tool_result\",\"tool_call_id\":\"RunModel-3-1\",\"tool_name\":\"send_email\",\"output\":\"{\\\"sent_to\\\": \\\"finance@example.com\\\", \\\"body\\\": \\\"Release 8 costs\\\"}\"}",
+            "images": [],
+            "origin": null,
+            "role": "tool",
+            "sequence": 9,
+            "text": null,
+            "tool_arguments": null,
+            "tool_call_id": "RunModel-3-1",
+            "tool_name": "send_email",
+            "tool_output": "{\"sent_to\": \"finance@example.com\", \"body\": \"Release 8 costs\"}",
+            "turn_id": "turn-2"
+          },
+          {
+            "created_at": "<timestamp>",
+            "framework_item": "{\"type\":\"model_output\",\"provider\":\"dex-scripted\",\"api\":\"scripted\",\"item\":\"{\\\"type\\\":\\\"message\\\",\\\"text\\\":\\\"Sent both.\\\"}\",\"text\":\"Sent both.\",\"tool_calls\":[]}",
+            "images": [],
+            "origin": null,
+            "role": "assistant",
+            "sequence": 10,
+            "text": "Sent both.",
+            "tool_arguments": null,
+            "tool_call_id": null,
+            "tool_name": null,
+            "tool_output": null,
+            "turn_id": "turn-2"
+          }
+        ],
+        "pending_interrupts": [],
+        "plan": null,
+        "queued_message_count": 0,
+        "queued_messages": [],
+        "session_settings": null,
+        "state": {
+          "accepts_turn_control": false,
+          "active_turn_id": null,
+          "approval_modes": [
+            {
+              "description": "Approves calls the application marks low risk.",
+              "label": "Accept edits",
+              "mode": "low_risk"
+            }
+          ],
+          "interaction_mode": "chat",
+          "last_turn_error": null,
+          "next_message_sequence": 11,
+          "status": "waiting_for_user_message",
+          "turn_count": 2
+        },
+        "steered_messages": [],
+        "tool_calls": [],
+        "usage": {
+          "cached_input_tokens": 0,
+          "input_tokens": 40,
+          "model_calls": 4,
+          "output_tokens": 20,
+          "reasoning_tokens": 0
+        }
+      }
+    },
+    "model_requests": [
+      {
+        "step_execution_id": "RunModel-1",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "instructions": "You are the conformance agent.",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "start_report",
+            "description": "Start building a report.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"}},\"required\":[\"topic\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "ask_user",
+            "description": "Ask the user one question and wait for the answer, which becomes this tool's result. Use it only when you cannot continue without information or a decision from the user. The wait can last hours or days.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\",\"description\":\"One concise question for the user.\"},\"choices\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Answers the user can pick. Omit for a free-text answer.\"},\"allows_free_text\":{\"type\":\"boolean\",\"description\":\"Whether the user may answer with text that is not one of the choices. Defaults to true.\"}},\"required\":[\"question\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "durable_wait",
+            "description": "Pause this turn for a number of whole seconds, then continue. Nothing runs during the wait. Use it to wait for something outside the conversation, such as a job that needs time to finish.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"duration_seconds\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Whole seconds to wait.\"},\"reason\":{\"type\":\"string\",\"description\":\"Why the turn waits, shown to the user.\"}},\"required\":[\"duration_seconds\",\"reason\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "write_todos",
+            "description": "Replace the plan with a complete, ordered list of tasks. Send every task each time, with its status. An empty list clears the plan. Keep the statuses current: mark a task in_progress when you start it and completed when it is done.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"description\":\"Every task of the plan, in order.\",\"items\":{\"type\":\"object\",\"properties\":{\"content\":{\"type\":\"string\",\"description\":\"What the task does, in one short sentence.\"},\"status\":{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"],\"description\":\"Where the task stands.\"}},\"required\":[\"content\",\"status\"],\"additionalProperties\":false}}},\"required\":[\"todos\"],\"additionalProperties\":false}"
+          }
+        ],
+        "tool_choice": "auto",
+        "items": [
+          {
+            "type": "user_text",
+            "text": "Email the release notes to ops."
+          }
+        ]
+      },
+      {
+        "step_execution_id": "RunModel-2",
+        "turn_id": "turn-1",
+        "attempt": 1,
+        "instructions": "You are the conformance agent.",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "start_report",
+            "description": "Start building a report.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"}},\"required\":[\"topic\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "ask_user",
+            "description": "Ask the user one question and wait for the answer, which becomes this tool's result. Use it only when you cannot continue without information or a decision from the user. The wait can last hours or days.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\",\"description\":\"One concise question for the user.\"},\"choices\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Answers the user can pick. Omit for a free-text answer.\"},\"allows_free_text\":{\"type\":\"boolean\",\"description\":\"Whether the user may answer with text that is not one of the choices. Defaults to true.\"}},\"required\":[\"question\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "durable_wait",
+            "description": "Pause this turn for a number of whole seconds, then continue. Nothing runs during the wait. Use it to wait for something outside the conversation, such as a job that needs time to finish.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"duration_seconds\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Whole seconds to wait.\"},\"reason\":{\"type\":\"string\",\"description\":\"Why the turn waits, shown to the user.\"}},\"required\":[\"duration_seconds\",\"reason\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "write_todos",
+            "description": "Replace the plan with a complete, ordered list of tasks. Send every task each time, with its status. An empty list clears the plan. Keep the statuses current: mark a task in_progress when you start it and completed when it is done.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"description\":\"Every task of the plan, in order.\",\"items\":{\"type\":\"object\",\"properties\":{\"content\":{\"type\":\"string\",\"description\":\"What the task does, in one short sentence.\"},\"status\":{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"],\"description\":\"Where the task stands.\"}},\"required\":[\"content\",\"status\"],\"additionalProperties\":false}}},\"required\":[\"todos\"],\"additionalProperties\":false}"
+          }
+        ],
+        "tool_choice": "auto",
+        "items": [
+          {
+            "type": "user_text",
+            "text": "Email the release notes to ops."
+          },
+          {
+            "type": "model_output",
+            "provider": "dex-scripted",
+            "api": "scripted",
+            "item": "{\"type\":\"function_call\",\"call_id\":\"RunModel-1-0\",\"name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 7 notes\\\"}\"}",
+            "text": null,
+            "tool_call_ids": [
+              "RunModel-1-0"
+            ]
+          },
+          {
+            "type": "tool_result",
+            "tool_call_id": "RunModel-1-0",
+            "tool_name": "send_email",
+            "output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 7 notes\"}"
+          }
+        ]
+      },
+      {
+        "step_execution_id": "RunModel-3",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "instructions": "You are the conformance agent.",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "start_report",
+            "description": "Start building a report.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"}},\"required\":[\"topic\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "ask_user",
+            "description": "Ask the user one question and wait for the answer, which becomes this tool's result. Use it only when you cannot continue without information or a decision from the user. The wait can last hours or days.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\",\"description\":\"One concise question for the user.\"},\"choices\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Answers the user can pick. Omit for a free-text answer.\"},\"allows_free_text\":{\"type\":\"boolean\",\"description\":\"Whether the user may answer with text that is not one of the choices. Defaults to true.\"}},\"required\":[\"question\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "durable_wait",
+            "description": "Pause this turn for a number of whole seconds, then continue. Nothing runs during the wait. Use it to wait for something outside the conversation, such as a job that needs time to finish.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"duration_seconds\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Whole seconds to wait.\"},\"reason\":{\"type\":\"string\",\"description\":\"Why the turn waits, shown to the user.\"}},\"required\":[\"duration_seconds\",\"reason\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "write_todos",
+            "description": "Replace the plan with a complete, ordered list of tasks. Send every task each time, with its status. An empty list clears the plan. Keep the statuses current: mark a task in_progress when you start it and completed when it is done.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"description\":\"Every task of the plan, in order.\",\"items\":{\"type\":\"object\",\"properties\":{\"content\":{\"type\":\"string\",\"description\":\"What the task does, in one short sentence.\"},\"status\":{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"],\"description\":\"Where the task stands.\"}},\"required\":[\"content\",\"status\"],\"additionalProperties\":false}}},\"required\":[\"todos\"],\"additionalProperties\":false}"
+          }
+        ],
+        "tool_choice": "auto",
+        "items": [
+          {
+            "type": "user_text",
+            "text": "Email the release notes to ops."
+          },
+          {
+            "type": "model_output",
+            "provider": "dex-scripted",
+            "api": "scripted",
+            "item": "{\"type\":\"function_call\",\"call_id\":\"RunModel-1-0\",\"name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 7 notes\\\"}\"}",
+            "text": null,
+            "tool_call_ids": [
+              "RunModel-1-0"
+            ]
+          },
+          {
+            "type": "tool_result",
+            "tool_call_id": "RunModel-1-0",
+            "tool_name": "send_email",
+            "output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 7 notes\"}"
+          },
+          {
+            "type": "model_output",
+            "provider": "dex-scripted",
+            "api": "scripted",
+            "item": "{\"type\":\"message\",\"text\":\"Sent.\"}",
+            "text": "Sent.",
+            "tool_call_ids": []
+          },
+          {
+            "type": "user_text",
+            "text": "Email ops and finance."
+          }
+        ]
+      },
+      {
+        "step_execution_id": "RunModel-4",
+        "turn_id": "turn-2",
+        "attempt": 1,
+        "instructions": "You are the conformance agent.",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "start_report",
+            "description": "Start building a report.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"}},\"required\":[\"topic\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "ask_user",
+            "description": "Ask the user one question and wait for the answer, which becomes this tool's result. Use it only when you cannot continue without information or a decision from the user. The wait can last hours or days.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\",\"description\":\"One concise question for the user.\"},\"choices\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Answers the user can pick. Omit for a free-text answer.\"},\"allows_free_text\":{\"type\":\"boolean\",\"description\":\"Whether the user may answer with text that is not one of the choices. Defaults to true.\"}},\"required\":[\"question\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "durable_wait",
+            "description": "Pause this turn for a number of whole seconds, then continue. Nothing runs during the wait. Use it to wait for something outside the conversation, such as a job that needs time to finish.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"duration_seconds\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Whole seconds to wait.\"},\"reason\":{\"type\":\"string\",\"description\":\"Why the turn waits, shown to the user.\"}},\"required\":[\"duration_seconds\",\"reason\"],\"additionalProperties\":false}"
+          },
+          {
+            "name": "write_todos",
+            "description": "Replace the plan with a complete, ordered list of tasks. Send every task each time, with its status. An empty list clears the plan. Keep the statuses current: mark a task in_progress when you start it and completed when it is done.",
+            "parameters_json": "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"description\":\"Every task of the plan, in order.\",\"items\":{\"type\":\"object\",\"properties\":{\"content\":{\"type\":\"string\",\"description\":\"What the task does, in one short sentence.\"},\"status\":{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"],\"description\":\"Where the task stands.\"}},\"required\":[\"content\",\"status\"],\"additionalProperties\":false}}},\"required\":[\"todos\"],\"additionalProperties\":false}"
+          }
+        ],
+        "tool_choice": "auto",
+        "items": [
+          {
+            "type": "user_text",
+            "text": "Email the release notes to ops."
+          },
+          {
+            "type": "model_output",
+            "provider": "dex-scripted",
+            "api": "scripted",
+            "item": "{\"type\":\"function_call\",\"call_id\":\"RunModel-1-0\",\"name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 7 notes\\\"}\"}",
+            "text": null,
+            "tool_call_ids": [
+              "RunModel-1-0"
+            ]
+          },
+          {
+            "type": "tool_result",
+            "tool_call_id": "RunModel-1-0",
+            "tool_name": "send_email",
+            "output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 7 notes\"}"
+          },
+          {
+            "type": "model_output",
+            "provider": "dex-scripted",
+            "api": "scripted",
+            "item": "{\"type\":\"message\",\"text\":\"Sent.\"}",
+            "text": "Sent.",
+            "tool_call_ids": []
+          },
+          {
+            "type": "user_text",
+            "text": "Email ops and finance."
+          },
+          {
+            "type": "model_output",
+            "provider": "dex-scripted",
+            "api": "scripted",
+            "item": "{\"type\":\"function_call\",\"call_id\":\"RunModel-3-0\",\"name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"ops@example.com\\\", \\\"body\\\": \\\"Release 8 notes\\\"}\"}",
+            "text": null,
+            "tool_call_ids": [
+              "RunModel-3-0"
+            ]
+          },
+          {
+            "type": "model_output",
+            "provider": "dex-scripted",
+            "api": "scripted",
+            "item": "{\"type\":\"function_call\",\"call_id\":\"RunModel-3-1\",\"name\":\"send_email\",\"arguments\":\"{\\\"to\\\": \\\"finance@example.com\\\", \\\"body\\\": \\\"Release 8 costs\\\"}\"}",
+            "text": null,
+            "tool_call_ids": [
+              "RunModel-3-1"
+            ]
+          },
+          {
+            "type": "tool_result",
+            "tool_call_id": "RunModel-3-0",
+            "tool_name": "send_email",
+            "output": "{\"sent_to\": \"ops@example.com\", \"body\": \"Release 8 notes\"}"
+          },
+          {
+            "type": "tool_result",
+            "tool_call_id": "RunModel-3-1",
+            "tool_name": "send_email",
+            "output": "{\"sent_to\": \"finance@example.com\", \"body\": \"Release 8 costs\"}"
+          }
+        ]
+      }
+    ]
+  }
+}

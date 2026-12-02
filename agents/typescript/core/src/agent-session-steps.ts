@@ -34,6 +34,7 @@ import {
 } from "@superdurable/dex";
 
 import { boundApprovalDisplay } from "./agent-approval-display.js";
+import { decideAutoApproval, initialApprovalPolicy } from "./agent-approval-modes.js";
 import {
   buildPlanClearedOutput,
   buildPlanUpdatedOutput,
@@ -55,6 +56,7 @@ import type { StreamAgentEventWriter } from "./agent-event-writer.js";
 import {
   ToolExecutionError,
   ToolOutcomeUnknownError,
+  approvalModeFieldsOf,
   type AgentTurnContext,
   type DeferredToolCall,
   type DeferredToolExecution,
@@ -113,6 +115,7 @@ import {
   toolCallNotRunErrorPrefix,
   toolCallSkippedAfterWriteDetail,
   toolTaskAbandonedError,
+  type AgentAutoApproval,
   type AgentInterrupt,
   type AgentInterruptDisplay,
   type AgentPlan,
@@ -178,7 +181,11 @@ export class StartAgentSessionStep implements Step<AgentSessionStartInput> {
         persistence.sessionSettings.set(context, sessionSettings);
       }
     }
-    this.transitions.writeAgentState(context, state);
+    this.transitions.writeAgentState(context, this.transitions.withOfferedApprovalModes(state));
+    const initialPolicy = initialApprovalPolicy(this.transitions.config.approvalModes);
+    if (initialPolicy !== null) {
+      persistence.approvalPolicy.set(context, initialPolicy);
+    }
     this.transitions.recordSessionActivity(context, 0);
     persistence.agentUsage.set(context, emptyAgentUsage());
     persistence.pendingInterrupts.set(context, []);
@@ -473,15 +480,22 @@ export class RunModelStep implements Step<void> {
     const createdAt = new Date();
     const traceContext = transitions.tracer.readActivationTraceparent(context);
     const { traceContext: _queuedTraceContext, ...queuedWrite } = nextWrite;
+    const autoApproval = decideToolCallAutoApproval(transitions, context, nextWrite);
     const started: AgentToolCallRecord = {
       ...queuedWrite,
       writeQueued: false,
-      status: nextWrite.requiresApproval ? "awaiting_approval" : "approved",
+      status: nextWrite.requiresApproval && autoApproval === null ? "awaiting_approval" : "approved",
       ...(traceContext === null ? {} : { traceContext }),
+      ...(autoApproval === null ? {} : { autoApproval }),
     };
+    if (autoApproval !== null) {
+      transitions.writeEvents(context, turnId, (events) =>
+        writeToolCallAutoApproved(events, started.toolCallId, autoApproval),
+      );
+    }
     transitions.writeToolCall(context, started);
     let movement: StepMovement<string>;
-    if (started.requiresApproval) {
+    if (started.status === "awaiting_approval") {
       const interrupt = toolApprovalInterrupt(
         started,
         createdAt.toISOString(),
@@ -705,9 +719,17 @@ export class RunModelStep implements Step<void> {
       return;
     }
     batch.hasStartedOrderedWrite ||= isOrderedWrite;
-    const deferred: AgentToolCallRecord = { ...record, status: requiresApproval ? "awaiting_approval" : "approved" };
+    const autoApproval = decideToolCallAutoApproval(transitions, batch.context, record);
+    if (autoApproval !== null) {
+      writeToolCallAutoApproved(batch.events, record.toolCallId, autoApproval);
+    }
+    const deferred: AgentToolCallRecord = {
+      ...record,
+      status: requiresApproval && autoApproval === null ? "awaiting_approval" : "approved",
+      ...(autoApproval === null ? {} : { autoApproval }),
+    };
     transitions.writeToolCall(batch.context, deferred);
-    if (!requiresApproval) {
+    if (deferred.status === "approved") {
       batch.movements.push(toolCallMovement(transitions, deferred));
       return;
     }
@@ -2040,7 +2062,34 @@ function createToolCallRecord(
     truncatedOutputBytes: null,
     runnerToolState: null,
     ...approvalDisplayOf(requestedToolCall, requiresApproval),
+    ...(requiresApproval ? approvalModeFieldsOf(requestedToolCall.policy) : {}),
   };
+}
+
+/**
+ * Decides a call's approval from the session's mode and rules, where both raise paths would raise it.
+ * @returns The approval, or `null` when a person decides.
+ */
+function decideToolCallAutoApproval(
+  transitions: AgentSessionTransitions,
+  context: Context,
+  toolCall: AgentToolCallRecord,
+): AgentAutoApproval | null {
+  return decideAutoApproval(transitions.config.approvalModes, transitions.readApprovalPolicy(context), toolCall);
+}
+
+function writeToolCallAutoApproved(
+  events: StreamAgentEventWriter,
+  toolCallId: string,
+  autoApproval: AgentAutoApproval,
+): void {
+  events.writeEvent("tool_call_auto_approved", {
+    tool_call_id: toolCallId,
+    source: autoApproval.source,
+    ...(autoApproval.ruleId === undefined ? {} : { rule_id: autoApproval.ruleId }),
+    ...(autoApproval.mode === undefined ? {} : { mode: autoApproval.mode }),
+    ...(autoApproval.reason === undefined ? {} : { reason: autoApproval.reason }),
+  });
 }
 
 function approvalDisplayOf(

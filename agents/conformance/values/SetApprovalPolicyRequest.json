@@ -1,0 +1,19 @@
+{
+  "type": "SetApprovalPolicyRequest",
+  "wire_kind": "json",
+  "description": "Input of the set_approval_policy RPC.",
+  "cases": [
+    {
+      "name": "full",
+      "description": "A new mode and a rule to remove.",
+      "wire": "{\"mode\":\"low_risk\",\"remove_rule_id\":\"rule-1\"}",
+      "canonical": "{\"mode\":\"low_risk\",\"remove_rule_id\":\"rule-1\"}"
+    },
+    {
+      "name": "empty",
+      "description": "No change: the RPC returns false.",
+      "wire": "{\"mode\":null,\"remove_rule_id\":null}",
+      "canonical": "{\"mode\":null,\"remove_rule_id\":null}"
+    }
+  ]
+}

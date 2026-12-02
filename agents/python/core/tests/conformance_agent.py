@@ -22,18 +22,21 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from dex_agents import (
+    LOW_RISK_APPROVAL_MODE,
     AgentSessionFlow,
     BuiltInTool,
     CompactionPolicy,
     DeferredToolExecution,
     DeferredToolOutcome,
+    StandardApprovalModes,
     ToolEffect,
     ToolExecutionResult,
+    ToolPolicy,
     ToolTaskPoll,
     ToolTaskPollOutcome,
     ToolTaskStarted,
@@ -60,7 +63,11 @@ STATE_DIR_ENVIRONMENT_VARIABLE = "CONFORMANCE_AGENT_STATE_DIR"
 MODEL_REQUEST_LOG_NAME = "model-requests.jsonl"
 INSTRUCTIONS = "You are the conformance agent."
 #: Flow type of each agent profile a scenario names.
-FLOW_TYPES = {"chat": "ConformanceAgent", "compacting": "ConformanceCompactingAgent"}
+FLOW_TYPES = {
+    "chat": "ConformanceAgent",
+    "compacting": "ConformanceCompactingAgent",
+    "approving": "ConformanceApprovingAgent",
+}
 COMPACTION_POLICY = CompactionPolicy(
     context_window_tokens=1000, trigger_ratio=0.3, retained_ratio=0.15
 )
@@ -171,11 +178,24 @@ def build_conformance_flows(state_dir: Path) -> list[AgentSessionFlow]:
             plan_mode_enabled=True,
             compaction=COMPACTION_POLICY if profile == "compacting" else None,
         )
+        options = builtin_agent_session_options(definition)
+        if profile == "approving":
+            options = replace(
+                options,
+                tool_policies={
+                    "send_email": ToolPolicy(
+                        ToolEffect.NON_IDEMPOTENT_WRITE, approval_rule_argument="to"
+                    )
+                },
+                approval_modes=StandardApprovalModes(
+                    [LOW_RISK_APPROVAL_MODE], labels={LOW_RISK_APPROVAL_MODE: "Accept edits"}
+                ),
+            )
         flows.append(
             AgentSessionFlow(
                 ConformanceRunner(definition, state_dir, gated_calls),
                 flow_type=flow_type,
-                options=builtin_agent_session_options(definition),
+                options=options,
             )
         )
     return flows

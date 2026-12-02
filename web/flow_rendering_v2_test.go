@@ -441,7 +441,7 @@ func TestLoadFlowDefinitionsAcceptsTheAgentSessionGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 	definition, found := handler.V2Definitions()["SupportAgent"]
-	if !found || len(definition.Actions) != 4 {
+	if !found || len(definition.Actions) != 5 {
 		t.Fatalf("v2 definitions = %+v", handler.V2Definitions())
 	}
 	for _, action := range definition.Actions {
@@ -538,9 +538,10 @@ func TestLoadFlowDefinitionsReadsSessionGraphRPCLocks(t *testing.T) {
 	}
 	locks := definition.V2.RPCLocks
 	for rpcName, want := range map[string]string{
-		"resolve_interrupt": "PendingInterrupts",
-		"answer_question":   "PendingInterrupts",
-		"cancel_turn":       "PendingInterrupts,TurnCancellationRequest",
+		"resolve_interrupt":   "ApprovalPolicy,PendingInterrupts",
+		"answer_question":     "PendingInterrupts",
+		"cancel_turn":         "PendingInterrupts,TurnCancellationRequest",
+		"set_approval_policy": "ApprovalPolicy",
 	} {
 		if got := strings.Join(locks[rpcName].AttributeKeys, ","); got != want || locks[rpcName].UnresolvedReason != "" {
 			t.Fatalf("%s locks = %+v, want %s", rpcName, locks[rpcName], want)
@@ -572,7 +573,7 @@ func TestLoadFlowDefinitionsMarksOnlyTheSessionGraphAsAnAgentSession(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if impostor.V2.AgentSession != nil || len(impostor.V2.Actions) != 4 {
+	if impostor.V2.AgentSession != nil || len(impostor.V2.Actions) != 5 {
 		t.Fatalf("impostor agent session = %+v, actions = %d", impostor.V2.AgentSession, len(impostor.V2.Actions))
 	}
 

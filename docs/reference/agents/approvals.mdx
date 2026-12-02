@@ -1,5 +1,5 @@
 ---
-description: "Options and limits for tool calls that wait for approval: deadlines, RPC locks, resolver names, and how to find sessions that need a person."
+description: "Options and limits for tool calls that wait for approval: deadlines, RPC locks, resolver names, approval modes and rules, and how to find sessions that need a person."
 title: Approval deadlines and waiting sessions
 sidebar_label: Approval deadlines
 ---
@@ -75,6 +75,99 @@ their bytes, and values stored by older Workers still decode. A Worker before
 Web sends the name only when the session graph declares the field, and treats
 an empty or invalid name as not given. The Go core serves `resolve_interrupt`
 only, so it stores names of approvals and rejections.
+
+## Approval modes and rules {#approval-modes}
+
+Since 0.6.20, a session can approve some calls that need approval without
+asking a person. The people who operate the session pick an **approval mode**,
+such as one that approves file edits, and keep **approval rules**, such as
+"don't ask again for `git status` in this session". The application decides
+which modes exist and what each covers. Without it, every call that needs
+approval waits for a person, as before.
+
+Pass an `ApprovalModeProvider` in `AgentSessionOptions.approval_modes`
+(Python) or `approvalModes` (TypeScript). `StandardApprovalModes` covers the
+common case. It offers `low_risk`, which approves calls whose tool policy is
+tagged `low_risk`, and `all`, which approves every call except those tagged
+`never`. List only the modes your sessions may use; an empty list turns modes
+and rules off. Tag tools in their `ToolPolicy`:
+
+- `auto_approval_tag` (`autoApprovalTag`): `"never"` makes every call of the
+  tool wait for a person, whatever the mode and rules say. Any other text is a
+  tag the provider reads, such as `"low_risk"`.
+- `approval_rule_argument` (`approvalRuleArgument`): the top-level argument
+  that an exact-argument rule matches, such as `command` for a shell tool.
+
+The session decides when it would raise the call's approval, in this order:
+
+| Order | Check | Result |
+| --- | --- | --- |
+| 1 | The call needs no approval | Runs, as before |
+| 2 | Its tag is `never` | Waits for a person |
+| 3 | The session has no provider | Waits for a person |
+| 4 | A session rule matches and the provider accepts it for this call | Approved by the rule |
+| 5 | The provider's `decide` approves it under the current mode | Approved by the mode |
+| 6 | Otherwise | Waits for a person |
+
+An auto-approved call keeps `requires_approval` true, has status `approved`
+without an interrupt, and records `AgentToolCall.auto_approval` with its
+`source` (`rule` or `mode`), `rule_id` or `mode`, and the provider's optional
+`reason`. The session also writes a `tool_call_auto_approved` event. It never
+sets `resolver_name` on such a call.
+
+### Change the mode {#set-approval-mode}
+
+`set_approval_policy` takes an optional `mode` and an optional
+`remove_rule_id`. It returns false and changes nothing when the session has no
+provider, the mode is neither `ask` nor offered, or the rule does not exist.
+The Python `AgentSessionClient.set_approval_policy` retries lock conflicts.
+
+A new mode applies to every model call that starts after the RPC commits. A
+call that already waits keeps waiting; approve it with `resolve_interrupt`.
+The calls that a running model call asks for follow the mode that model call
+started with, including its retries. To keep them from running after you
+switch to a stricter mode, stop the turn with `cancel_turn`.
+
+The session lists the offered modes in `AgentState.approval_modes`, with each
+mode's `label` and `description`, and writes them when the session starts and
+when each turn starts. Show only those modes. A stored mode that the Worker no
+longer offers counts as `ask`, so removing a mode from the provider applies to
+running sessions at once.
+
+### Add a rule {#add-approval-rule}
+
+A person adds a rule when they approve a call: pass `remember_rule_kind` with
+`approved=True` to `resolve_interrupt`.
+
+- `tool` approves every later call of the tool. `StandardApprovalModes`
+  accepts it only for a call that an allowed mode would approve, so a rule
+  never goes past the application's limit.
+- `exact_argument` approves later calls whose rule argument is the same
+  string as this call's. `StandardApprovalModes` accepts it whenever any mode
+  is allowed.
+
+The approval and the rule commit together, or neither does. The RPC returns
+false and the call keeps waiting when the rule cannot be added: on a
+rejection or a question, without a provider, for a call tagged `never`, for
+an unknown kind, for an exact-argument call without a string rule argument,
+at 100 rules, for a value over 4096 UTF-8 bytes, or when the provider refuses
+it. When two people approve the same call, one wins, and only its rule is
+added. `resolve_interrupt` therefore also locks `ApprovalPolicy` and loads the
+`AgentToolCalls` map.
+
+Rules belong to the session. A fork copies them, and they end with the
+session. `get_agent_snapshot` returns them in `approval_policy`.
+When the provider's default mode is not `ask`, the session stores it in
+`approval_policy` when it starts, so clients show the mode it runs in.
+
+### Compatibility {#approval-modes-compatibility}
+
+Enable a provider only after every Worker of the Flow type runs 0.6.20 or
+later. An earlier Worker asks a person for every call, drops
+`AgentState.approval_modes` when it writes the state, and ignores
+`remember_rule_kind`. The Go core does not serve `set_approval_policy` yet. A
+Worker that reads an `ApprovalPolicy` layout `version` it does not know, or a
+rule `kind` it does not know, asks a person for the calls they would cover.
 
 ## Find sessions that need a person {#find-sessions}
 

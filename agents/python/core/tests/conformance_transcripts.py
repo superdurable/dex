@@ -160,6 +160,11 @@ async def run_action(
             approved=action["approved"],
             rejection_message=action["rejection_message"],
             resolver_name=action.get("resolver_name"),
+            remember_rule_kind=action.get("remember_rule_kind"),
+        )
+    if kind == "set_approval_policy":
+        return await sessions.set_approval_policy(
+            session_id, mode=action.get("mode"), remove_rule_id=action.get("remove_rule_id")
         )
     if kind == "answer_question":
         return await sessions.answer_question(

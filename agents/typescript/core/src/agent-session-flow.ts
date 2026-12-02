@@ -18,6 +18,11 @@ import {
   type RPCResult,
 } from "@superdurable/dex";
 
+import {
+  changedApprovalPolicy,
+  newApprovalRule,
+  type ApprovalModeProvider,
+} from "./agent-approval-modes.js";
 import { builtInToolNames, isBlankText, type BuiltInTool } from "./agent-built-in-tools.js";
 import { areValidImageReferences } from "./agent-media.js";
 import { isValidSenderName } from "./agent-sender-names.js";
@@ -45,6 +50,7 @@ import {
   releaseSessionTerminalLeaseRequestCodec,
   resolveInterruptInputCodec,
   sessionTerminalLeaseResultCodec,
+  setApprovalPolicyRequestCodec,
   steerUserMessageRequestCodec,
   updateSessionSettingsRequestCodec,
 } from "./agent-session-codecs.js";
@@ -90,7 +96,9 @@ import type {
   AcquireSessionTerminalLeaseRequest,
   AgentMessagesPage,
   AgentSessionStartInput,
+  AgentInterrupt,
   AgentSnapshot,
+  AgentToolCallRecord,
   AgentUserMessage,
   AnswerQuestionRequest,
   CancelTurnRequest,
@@ -101,6 +109,7 @@ import type {
   ReleaseSessionTerminalLeaseRequest,
   ResolveInterruptInput,
   SessionTerminalLeaseResult,
+  SetApprovalPolicyRequest,
   SteerUserMessageRequest,
   ToolEffect,
   UpdateSessionSettingsRequest,
@@ -253,6 +262,24 @@ export interface AgentSessionOptions {
    * @since 0.6.0
    */
   readonly summaryAttributesIndexed?: boolean;
+  /**
+   * Decides which calls that need approval the session approves without asking, from the session's approval mode
+   * and rules. Omit it, the default, to ask a person for every such call; `set_approval_policy` then returns `false`.
+   *
+   * Use {@link StandardApprovalModes} for the common case. See `agent-approval-modes` for the decision order. The
+   * session writes the provider's modes in {@link AgentState.approvalModes}. Pass it only after every Worker of the
+   * Flow type runs 0.6.20 or later: an earlier Worker asks for every call.
+   *
+   * @example
+   * ```ts
+   * const flow = createAgentSessionFlow(runner, "CodingAgent", {
+   *   toolPolicies: { write_file: { effect: "idempotent_write", requiresApproval: true, autoApprovalTag: "low_risk" } },
+   *   approvalModes: new StandardApprovalModes([lowRiskApprovalMode]),
+   * });
+   * ```
+   * @since 0.6.20
+   */
+  readonly approvalModes?: ApprovalModeProvider;
 }
 
 /** Options applied by an {@link AgentSessionFlow}, with every default filled in. */
@@ -299,6 +326,12 @@ export interface ResolvedAgentSessionOptions {
    * @since 0.6.0
    */
   readonly summaryAttributesIndexed?: boolean;
+  /**
+   * The approval mode provider, or `undefined` when the session asks a person for every call that needs approval.
+   *
+   * @since 0.6.20
+   */
+  readonly approvalModes?: ApprovalModeProvider;
 }
 
 /**
@@ -307,8 +340,9 @@ export interface ResolvedAgentSessionOptions {
  * Create one per agent with {@link createAgentSessionFlow}, register it in the process `Registry`, and
  * call its RPCs with `Client.invokeRPC`. The RPC names are `send_user_message`, `steer_user_message`,
  * `delete_queued_message`, `cancel_turn`, `resolve_interrupt`, `answer_question`, `execute_plan`,
- * `update_session_settings`, `acquire_session_terminal_lease`, `release_session_terminal_lease`, `get_agent_snapshot`,
- * and `list_agent_messages`, the same as the Python core. After every turn the session waits for the next user
+ * `update_session_settings`, `set_approval_policy`, `acquire_session_terminal_lease`, `release_session_terminal_lease`,
+ * `get_agent_snapshot`, and `list_agent_messages`, the same as the Python core. Changed in 0.6.20: added
+ * `set_approval_policy`. After every turn the session waits for the next user
  * message. To end it as `COMPLETED`, call `Client.stopFlow` with `StopType.GRACEFUL_COMPLETE`, from a client or from
  * one of the session's own tools. The running turn finishes first, and so do user messages queued before the request.
  * Then the session Flow completes. This needs server-zd 0.1.34 or later; older servers reject the request, and the
@@ -540,12 +574,45 @@ export interface AgentSessionFlow<
    * `approved` `true` on a `question` interrupt is refused; answer it with {@link answerQuestion}.
    *
    * @param context - RPC Context supplied by Dex.
-   * @param input - Interrupt ID, decision, and optional resolver name.
+   * With {@link ResolveInterruptInput.rememberRuleKind}, the RPC also adds a session rule that approves later calls
+   * like this one, in the same commit. It also locks `ApprovalPolicy` and loads the `AgentToolCalls` map. When the
+   * rule cannot be added, such as when the session has no {@link AgentSessionOptions.approvalModes} or the provider
+   * refuses the rule, the RPC returns `false` and the call still waits.
+   *
+   * Changed in 0.6.20: added `rememberRuleKind`; the RPC also locks `ApprovalPolicy`.
+   *
+   * @param context - RPC Context supplied by Dex.
+   * @param input - Interrupt ID, decision, optional resolver name, and optional rule kind to remember.
    * @returns `true` when the interrupt was pending and is now resolved; `false` when it is unknown,
-   * already resolved, past its deadline, or a question with `approved` `true`, or when `isValidSenderName`
-   * refuses `resolverName`.
+   * already resolved, past its deadline, or a question with `approved` `true`, when `isValidSenderName`
+   * refuses `resolverName`, or when `rememberRuleKind` is set and the rule cannot be added: on a rejection or a
+   * question, without approval modes, for a call tagged `autoApprovalNever`, for an unknown kind, for an
+   * `"exact_argument"` call without a string rule argument, at `maxApprovalRules`, or when the provider refuses it.
    */
   resolveInterrupt(context: Context, input: ResolveInterruptInput): RPCResult<boolean>;
+  /**
+   * RPC `set_approval_policy`: changes the session's approval mode, or removes one of its approval rules.
+   *
+   * A new mode applies to every model call that starts after this RPC commits. Calls already waiting for approval
+   * keep waiting: approve them with {@link resolveInterrupt}. Calls of a model call that is running follow the mode
+   * it started with; stop the turn with {@link cancelTurn} to keep them from running. The RPC locks only
+   * `ApprovalPolicy`, so two changes never lose each other's rules; one may fail with `RpcLockConflictError`, which
+   * is safe to retry. Add rules with {@link resolveInterrupt} and {@link ResolveInterruptInput.rememberRuleKind}.
+   *
+   * @example
+   * ```ts
+   * await client.invokeRPC(flow.setApprovalPolicy, sessionId, { mode: "low_risk", removeRuleId: null });
+   * await client.invokeRPC(flow.setApprovalPolicy, sessionId, { mode: null, removeRuleId: "rule-1" });
+   * ```
+   * @param context - RPC Context supplied by Dex.
+   * @param input - The new mode, the rule to remove, or both.
+   * @returns `true` when the change is stored; `false`, changing nothing, when the session has no
+   * {@link AgentSessionOptions.approvalModes}, before `StartAgentSession` committed, when both fields are `null`,
+   * when the mode is neither `"ask"` nor offered, when no rule has the ID, or when the stored layout version is
+   * unknown.
+   * @since 0.6.20
+   */
+  setApprovalPolicy(context: Context, input: SetApprovalPolicyRequest): RPCResult<boolean>;
   /**
    * RPC `answer_question`: answers one pending `question` interrupt.
    *
@@ -663,6 +730,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
     runModelLimit: config.runModelLimit,
     ...(config.spendLimit === undefined ? {} : { spendLimit: config.spendLimit }),
     summaryAttributesIndexed: config.summaryAttributesIndexed,
+    ...(config.approvalModes === undefined ? {} : { approvalModes: config.approvalModes }),
   });
 
   // A class per Flow gives each Flow its own RPC methods, which the Dex Client identifies by function.
@@ -692,6 +760,8 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
     public readonly contextSummary = persistence.contextSummary;
     public readonly sessionSettings = persistence.sessionSettings;
     public readonly turnSessionSettings = persistence.turnSessionSettings;
+    /** The `ApprovalPolicy` Attribute; see {@link AgentSessionPersistence.approvalPolicy}. Since 0.6.20. */
+    public readonly approvalPolicy = persistence.approvalPolicy;
     /** The `SessionTerminalLease` Attribute; see {@link AgentSessionPersistence.sessionTerminalLease}. */
     public readonly sessionTerminalLease = persistence.sessionTerminalLease;
     /**
@@ -760,6 +830,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
           persistence.contextSummary,
           persistence.sessionSettings,
           persistence.turnSessionSettings,
+          persistence.approvalPolicy,
           persistence.turnReplySequence,
           persistence.sessionTerminalLease,
           persistence.sessionLastTerminalEnvironment,
@@ -1006,7 +1077,8 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
       name: "resolve_interrupt",
       inputCodec: resolveInterruptInputCodec,
       outputCodec: booleanCodec,
-      lockAttributes: [persistence.pendingInterrupts.lock()],
+      lockAttributes: [persistence.pendingInterrupts.lock(), persistence.approvalPolicy.lock()],
+      loadAttributeMaps: [persistence.agentToolCalls],
     })
     public resolveInterrupt(context: Context, input: ResolveInterruptInput): RPCResult<boolean> {
       if (input.resolverName !== undefined && !isValidSenderName(input.resolverName)) {
@@ -1022,6 +1094,9 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
       ) {
         return { output: false };
       }
+      if (input.rememberRuleKind !== undefined && !this.rememberApprovalRule(context, input, interrupt)) {
+        return { output: false };
+      }
       persistence.pendingInterrupts.set(
         context,
         pendingInterrupts.filter((interrupt) => interrupt.interruptId !== input.interruptId),
@@ -1032,6 +1107,50 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
         answer: null,
         ...(input.resolverName === undefined ? {} : { resolverName: input.resolverName }),
       });
+      return { output: true };
+    }
+
+    /** Stores the rule `rememberRuleKind` asks for; returns `false` when it cannot be added. */
+    private rememberApprovalRule(context: Context, input: ResolveInterruptInput, interrupt: AgentInterrupt): boolean {
+      if (!input.approved || interrupt.kind !== "tool_approval" || input.rememberRuleKind === undefined) {
+        return false;
+      }
+      const toolCall = persistence.agentToolCalls.get(context, interrupt.toolCallId) as AgentToolCallRecord | undefined;
+      if (toolCall === undefined) {
+        return false;
+      }
+      const policy = newApprovalRule(
+        config.approvalModes,
+        transitions.readApprovalPolicy(context),
+        toolCall,
+        input.rememberRuleKind,
+        {
+          ...(input.resolverName === undefined ? {} : { createdBy: input.resolverName }),
+          createdAt: new Date().toISOString(),
+        },
+      );
+      if (policy === null) {
+        return false;
+      }
+      persistence.approvalPolicy.set(context, policy);
+      return true;
+    }
+
+    @rpc<SetApprovalPolicyRequest, boolean>({
+      name: "set_approval_policy",
+      inputCodec: setApprovalPolicyRequestCodec,
+      outputCodec: booleanCodec,
+      lockAttributes: [persistence.approvalPolicy.lock()],
+    })
+    public setApprovalPolicy(context: Context, input: SetApprovalPolicyRequest): RPCResult<boolean> {
+      if (transitions.readOptionalAgentState(context) === null) {
+        return { output: false };
+      }
+      const policy = changedApprovalPolicy(config.approvalModes, transitions.readApprovalPolicy(context), input);
+      if (policy === null) {
+        return { output: false };
+      }
+      persistence.approvalPolicy.set(context, policy);
       return { output: true };
     }
 
@@ -1091,6 +1210,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
             steeredMessages: [],
             contextSummary: null,
             sessionSettings: null,
+            approvalPolicy: null,
           },
         };
       }
@@ -1108,6 +1228,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
           steeredMessages: readPendingUserMessages(context, persistence.steeredUserMessages),
           contextSummary: transitions.readContextSummary(context),
           sessionSettings: transitions.readSessionSettings(context),
+          approvalPolicy: transitions.readApprovalPolicy(context),
         },
       };
     }
@@ -1168,6 +1289,12 @@ function resolveAgentSessionConfig(
     requireToolEffect(policy.effect, `tool policy ${toolName}`);
     if (policy.maxSends !== undefined && !isConnectorMaxSends(policy.maxSends)) {
       throw new RangeError(`tool policy ${toolName} maxSends must be an integer from 1 to ${connectorMaxSendsCeiling}`);
+    }
+    for (const field of ["autoApprovalTag", "approvalRuleArgument"] as const) {
+      const value = policy[field];
+      if (value !== undefined && (typeof value !== "string" || value.trim() === "")) {
+        throw new TypeError(`tool policy ${toolName} ${field} must not be blank`);
+      }
     }
     toolPolicies[toolName] = Object.freeze({ ...policy });
   }
@@ -1251,7 +1378,21 @@ function resolveAgentSessionConfig(
     runModelLimit: resolveRunModelLimit(options.runModelLimit),
     spendLimit: options.spendLimit,
     summaryAttributesIndexed: options.summaryAttributesIndexed ?? false,
+    approvalModes: requireApprovalModeProvider(options.approvalModes),
   };
+}
+
+function requireApprovalModeProvider(provider: ApprovalModeProvider | undefined): ApprovalModeProvider | undefined {
+  if (
+    provider !== undefined &&
+    (typeof provider?.modes !== "function" ||
+      typeof provider.defaultMode !== "function" ||
+      typeof provider.decide !== "function" ||
+      typeof provider.acceptsRule !== "function")
+  ) {
+    throw new TypeError("approvalModes must be an ApprovalModeProvider");
+  }
+  return provider;
 }
 
 function resolveAgentTracingOptions(

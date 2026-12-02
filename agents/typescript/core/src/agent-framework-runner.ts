@@ -67,6 +67,31 @@ export interface ToolPolicy {
    * @since 0.6.12
    */
   readonly maxSends?: number;
+  /**
+   * How the session's approval modes treat a call of the tool that needs approval.
+   *
+   * {@link autoApprovalNever}, `"never"`, makes every call wait for a person, whatever the session's mode and rules
+   * say. Any other text is a tag that the application's {@link ApprovalModeProvider} reads, such as `"low_risk"` for
+   * {@link StandardApprovalModes}. Omitted, the default, is no tag: only a mode that approves every call, or a session
+   * rule, approves it. It has no effect on a call that needs no approval. A blank tag is refused.
+   *
+   * @example
+   * ```ts
+   * const toolPolicies = {
+   *   write_file: { effect: "idempotent_write", requiresApproval: true, autoApprovalTag: lowRiskApprovalMode },
+   *   deploy: { effect: "non_idempotent_write", autoApprovalTag: autoApprovalNever },
+   * } satisfies Record<string, ToolPolicy>;
+   * ```
+   * @since 0.6.20
+   */
+  readonly autoApprovalTag?: string;
+  /**
+   * The name of the top-level argument that an `exact_argument` approval rule matches, such as `"command"` for a shell
+   * tool. A rule then approves later calls whose argument has the same string value. Omitted, the default, lets a
+   * person add only a rule for the whole tool. A blank name is refused.
+   * @since 0.6.20
+   */
+  readonly approvalRuleArgument?: string;
 }
 
 /** Effective policy of one tool, returned by {@link resolveToolPolicy}. */
@@ -75,6 +100,28 @@ export interface ResolvedToolPolicy {
   readonly effect: ToolEffect;
   /** Effective approval requirement. */
   readonly requiresApproval: boolean;
+  /**
+   * {@link ToolPolicy.autoApprovalTag} of the tool's explicit policy, or absent. The session copies it into the
+   * record of a call that needs approval.
+   * @since 0.6.20
+   */
+  readonly autoApprovalTag?: string;
+  /**
+   * {@link ToolPolicy.approvalRuleArgument} of the tool's explicit policy, or absent. The session copies it into the
+   * record of a call that needs approval.
+   * @since 0.6.20
+   */
+  readonly approvalRuleArgument?: string;
+}
+
+/** Returns a policy's approval mode fields, without the absent ones. */
+export function approvalModeFieldsOf(
+  policy: Pick<ToolPolicy, "autoApprovalTag" | "approvalRuleArgument"> | undefined,
+): Pick<ResolvedToolPolicy, "autoApprovalTag" | "approvalRuleArgument"> {
+  return {
+    ...(policy?.autoApprovalTag === undefined ? {} : { autoApprovalTag: policy.autoApprovalTag }),
+    ...(policy?.approvalRuleArgument === undefined ? {} : { approvalRuleArgument: policy.approvalRuleArgument }),
+  };
 }
 
 /**
@@ -93,7 +140,9 @@ export interface ResolvedToolPolicy {
  * @param toolPolicies - Explicit policies by tool name.
  * @param defaultToolEffect - Effect of a tool without a policy or framework metadata.
  * @param frameworkEffect - Effect declared by framework metadata, or `undefined`.
- * @returns The effective policy.
+ * @returns The effective policy. It keeps the explicit policy's `autoApprovalTag` and `approvalRuleArgument`.
+ *
+ * Changed in 0.6.20: keeps `autoApprovalTag` and `approvalRuleArgument`.
  */
 export function resolveToolPolicy(
   toolName: string,
@@ -105,7 +154,7 @@ export function resolveToolPolicy(
   const effect = policy?.effect ?? frameworkEffect ?? defaultToolEffect;
   const requiresApproval =
     policy?.requiresApproval ?? (effect === "non_idempotent_write" || effect === "unclassified");
-  return { effect, requiresApproval };
+  return { effect, requiresApproval, ...approvalModeFieldsOf(policy) };
 }
 
 /**

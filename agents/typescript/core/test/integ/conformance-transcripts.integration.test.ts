@@ -46,7 +46,7 @@ describe("the conformance suite's scripted-turn transcripts", () => {
     agents = createConformanceAgents();
     environment = await AgentTestEnvironment.start({
       serverAddress: engine.serverAddress,
-      flows: [agents.flows.chat, agents.flows.compacting],
+      flows: [agents.flows.chat, agents.flows.compacting, agents.flows.approving],
       isWorkerInProcess: true,
     });
   });
@@ -100,7 +100,13 @@ describe("the conformance suite's scripted-turn transcripts", () => {
           action["approved"] as boolean,
           action["rejection_message"] as string | null,
           action["resolver_name"] as string | undefined,
+          action["remember_rule_kind"] as string | undefined,
         );
+      case "set_approval_policy":
+        return sessions.setApprovalPolicy(sessionId, {
+          mode: (action["mode"] as string | undefined) ?? null,
+          removeRuleId: (action["remove_rule_id"] as string | undefined) ?? null,
+        });
       case "answer_question":
         return sessions.answerQuestion(
           sessionId,

@@ -87,6 +87,9 @@ from dex_agents import (
     TURN_STEERED_NOTE_HEADER,
     WRITE_TODOS_CALLED_MORE_THAN_ONCE,
     AcquireSessionTerminalLeaseRequest,
+    AgentApprovalPolicy,
+    AgentApprovalRule,
+    AgentAutoApproval,
     AgentEvent,
     AgentEventType,
     AgentEventWriter,
@@ -111,6 +114,7 @@ from dex_agents import (
     AgentUsage,
     AgentUserMessage,
     AnswerQuestionRequest,
+    ApprovalModeDescriptor,
     BuiltInTool,
     CancelTurnRequest,
     CompactContextInput,
@@ -132,6 +136,7 @@ from dex_agents import (
     ResolveInterruptRequest,
     SessionTerminalLease,
     SessionTerminalLeaseResult,
+    SetApprovalPolicyRequest,
     SteerUserMessageRequest,
     ToolCallCancellation,
     ToolCallCancellationReason,
@@ -277,6 +282,8 @@ VALUE_TYPES: dict[str, object] = {
     "TurnCancellationRequest": TurnCancellationRequest,
     "SessionSettings": dict[str, Any],
     "UpdateSessionSettingsRequest": UpdateSessionSettingsRequest,
+    "AgentApprovalPolicy": AgentApprovalPolicy,
+    "SetApprovalPolicyRequest": SetApprovalPolicyRequest,
     "TurnSessionSettings": TurnSessionSettings,
     "SessionTerminalLease": SessionTerminalLease,
     "SessionTerminalEnvironment": dict[str, str],
@@ -477,6 +484,11 @@ def full_tool_call(**changes: Any) -> AgentToolCall:
         # a real record sets tool_step_threw only when its status is OUTCOME_UNKNOWN.
         tool_step_threw=True,
         resolver_name="Åsa \U0001f600",
+        auto_approval_tag="low_risk",
+        approval_rule_argument="memo",
+        auto_approval=AgentAutoApproval(
+            source="mode", rule_id="rule-1", mode="low_risk", reason=TRICKY_TEXT
+        ),
     )
     return replace(record, **changes)
 
@@ -540,6 +552,30 @@ def full_state() -> AgentState:
         last_turn_error="RuntimeError: the model call failed",
         interaction_mode=InteractionMode.PLANNING,
         accepts_turn_control=True,
+        approval_modes=[
+            ApprovalModeDescriptor(mode="low_risk", label="Accept edits", description=TRICKY_TEXT),
+            ApprovalModeDescriptor(mode="all", label="Auto-approve all"),
+        ],
+    )
+
+
+def full_approval_policy() -> AgentApprovalPolicy:
+    return AgentApprovalPolicy(
+        mode="low_risk",
+        rules=[
+            AgentApprovalRule(
+                rule_id="rule-1",
+                kind="exact_argument",
+                tool_name="shell",
+                argument_value=TRICKY_TEXT,
+                created_by="Åsa \U0001f600",
+                created_at=LATER,
+            ),
+            AgentApprovalRule(
+                rule_id="rule-2", kind="tool", tool_name="edit_file", created_at=LATER
+            ),
+        ],
+        next_rule_number=3,
     )
 
 
@@ -1052,6 +1088,13 @@ def build_value_documents() -> list[dict[str, Any]]:
             "An explicit null resolver_name reads as no name, which encoding omits.",
             {"interrupt_id": "call-2", "approved": True, "resolver_name": None},
         )
+        .value(
+            "remember-rule",
+            "An approval that also adds a session rule for the call's exact argument.",
+            ResolveInterruptRequest(
+                interrupt_id="call-2", approved=True, remember_rule_kind="exact_argument"
+            ),
+        )
     )
 
     documents.append(
@@ -1169,6 +1212,30 @@ def build_value_documents() -> list[dict[str, Any]]:
             "Every JSON kind, nested.",
             TurnSessionSettings(turn_id="turn-4", session_settings=FULL_SESSION_SETTINGS),
         )
+    )
+    documents.append(
+        ValueCases("AgentApprovalPolicy", "The ApprovalPolicy Attribute.")
+        .value("full", "A mode and two rules.", full_approval_policy())
+        .value("defaults", "Mode ask without rules.", AgentApprovalPolicy())
+        .wire(
+            "future-version",
+            "A later layout: it decodes, and a Worker that reads it asks for every call.",
+            {
+                "version": 2,
+                "mode": "classifier",
+                "rules": [{"rule_id": "rule-1", "kind": "prefix", "tool_name": "shell"}],
+                "next_rule_number": 2,
+            },
+        )
+    )
+    documents.append(
+        ValueCases("SetApprovalPolicyRequest", "Input of the set_approval_policy RPC.")
+        .value(
+            "full",
+            "A new mode and a rule to remove.",
+            SetApprovalPolicyRequest(mode="low_risk", remove_rule_id="rule-1"),
+        )
+        .value("empty", "No change: the RPC returns false.", SetApprovalPolicyRequest())
     )
     documents.append(
         ValueCases("UpdateSessionSettingsRequest", "Input of the update_session_settings RPC.")
@@ -1431,6 +1498,7 @@ def build_value_documents() -> list[dict[str, Any]]:
             ],
             context_summary=full_summary(),
             session_settings={"model": "gpt-5-mini"},
+            approval_policy=full_approval_policy(),
         ),
     )
     snapshots.value("defaults", "Before StartAgentSession commits.", AgentSnapshot(state=None))
@@ -1548,6 +1616,10 @@ def build_event_cases() -> ValueCases:
                 "effect": "non_idempotent_write",
                 "requires_approval": True,
             },
+        ),
+        (
+            AgentEventType.TOOL_CALL_AUTO_APPROVED,
+            {"tool_call_id": "call-7", "source": "rule", "rule_id": "rule-1"},
         ),
         (
             AgentEventType.INTERRUPT_RAISED,

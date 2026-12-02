@@ -28,6 +28,7 @@ import {
 import {
   ToolExecutionError,
   ToolOutcomeUnknownError,
+  approvalModeFieldsOf,
   toolEffectFromMcpToolAnnotations,
   type AgentEventWriter,
   type AgentTurnContext,
@@ -1621,6 +1622,7 @@ function combineDeclaredToolPolicy(
   return {
     effect,
     requiresApproval: sessionPolicy.requiresApproval ?? (isApprovalRecommended || isApprovalRequiredBySessionEffect),
+    ...approvalModeFieldsOf(sessionPolicy),
   };
 }
 

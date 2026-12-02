@@ -31,6 +31,9 @@ from dex_agents.builtin_loop.model import ModelOutputItem, ModelToolCall, ToolRe
 from dex_agents.builtin_loop.function_tools import function_tool
 from dex_agents.builtin_loop.transcript import encode_builtin_loop_message
 from dex_agents.values import (
+    AgentApprovalPolicy,
+    AgentApprovalRule,
+    AgentAutoApproval,
     AgentEvent,
     AgentInterrupt,
     AgentInterruptDisplay,
@@ -50,6 +53,7 @@ from dex_agents.values import (
     AgentToolCall,
     AgentUsage,
     AgentUserMessage,
+    ApprovalModeDescriptor,
     ContextSummary,
     InteractionMode,
     InterruptKind,
@@ -61,6 +65,7 @@ from dex_agents.values import (
     QuestionAnswer,
     QuestionResolution,
     ResolveInterruptRequest,
+    SetApprovalPolicyRequest,
     ToolCallCancellationReason,
     ToolCallCompleted,
     ToolCallStatus,
@@ -78,6 +83,25 @@ STATE = AgentState(
     last_turn_error=None,
     interaction_mode=InteractionMode.PLANNING,
     accepts_turn_control=True,
+    approval_modes=[
+        ApprovalModeDescriptor(mode="low_risk", label="Accept edits", description="Edits \u00fc <ok>."),
+        ApprovalModeDescriptor(mode="all", label="Auto-approve all"),
+    ],
+)
+APPROVAL_POLICY = AgentApprovalPolicy(
+    mode="low_risk",
+    rules=[
+        AgentApprovalRule(
+            rule_id="rule-1",
+            kind="exact_argument",
+            tool_name="shell",
+            argument_value="ls \u00fc",
+            created_by="\u00c5sa \U0001f600",
+            created_at="2026-11-01T12:00:00.000Z",
+        ),
+        AgentApprovalRule(rule_id="rule-2", kind="tool", tool_name="edit_file", created_at="2026-11-01T12:00:00.000Z"),
+    ],
+    next_rule_number=3,
 )
 MESSAGE = AgentMessage(
     sequence=7,
@@ -133,6 +157,9 @@ TOOL_CALLS = [
             target="orders/7", summary="Refunds order 7 \u00fc <now>.", preview="--- a\n+++ b\n"
         ),
         resolver_name="\u00c5sa \U0001f600",
+        auto_approval_tag="low_risk",
+        approval_rule_argument="command",
+        auto_approval=AgentAutoApproval(source="rule", rule_id="rule-1"),
     ),
     AgentToolCall(
         tool_call_id="call-3",
@@ -255,6 +282,19 @@ VALUES: list[tuple[str, type, object]] = [
         ResolveInterruptRequest,
         ResolveInterruptRequest(interrupt_id="call-2", approved=False, resolver_name="Alice"),
     ),
+    (
+        "ResolveInterruptRequest/with-remember-rule-kind",
+        ResolveInterruptRequest,
+        ResolveInterruptRequest(interrupt_id="call-2", approved=True, remember_rule_kind="exact_argument"),
+    ),
+    ("AgentApprovalPolicy", AgentApprovalPolicy, APPROVAL_POLICY),
+    ("AgentApprovalPolicy/defaults", AgentApprovalPolicy, AgentApprovalPolicy()),
+    ("SetApprovalPolicyRequest", SetApprovalPolicyRequest, SetApprovalPolicyRequest(mode="low_risk")),
+    (
+        "SetApprovalPolicyRequest/remove-rule",
+        SetApprovalPolicyRequest,
+        SetApprovalPolicyRequest(remove_rule_id="rule-1"),
+    ),
     ("AgentUsage", AgentUsage, USAGE),
     ("AgentUserMessage", AgentUserMessage, AgentUserMessage(text="hello")),
     ("ToolCallCompleted", ToolCallCompleted, ToolCallCompleted(tool_call_id="call-1")),
@@ -285,6 +325,7 @@ VALUES: list[tuple[str, type, object]] = [
                 PendingUserMessage(message_id="m-1", message=AgentUserMessage(text="queued"))
             ],
             context_summary=SUMMARY,
+            approval_policy=APPROVAL_POLICY,
         ),
     ),
     ("AgentSnapshot/empty", AgentSnapshot, AgentSnapshot(state=None)),

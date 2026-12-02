@@ -19,6 +19,7 @@ import {
 } from "@superdurable/dex";
 
 import {
+  agentApprovalPolicyCodec,
   agentEventCodec,
   agentInterruptListCodec,
   agentInterruptResolutionCodec,
@@ -43,6 +44,7 @@ import {
   turnControlRequestCodec,
 } from "./agent-session-codecs.js";
 import type {
+  AgentApprovalPolicy,
   AgentEvent,
   AgentInterrupt,
   AgentInterruptResolution,
@@ -179,6 +181,13 @@ export interface AgentSessionPersistence {
    */
   readonly turnSessionSettings: Attribute<TurnSessionSettings>;
   /**
+   * The `ApprovalPolicy` Attribute: the session's approval mode and rules. Only `set_approval_policy` and
+   * `resolve_interrupt` with `rememberRuleKind` write it. Unset while nobody changed them.
+   *
+   * @since 0.6.20
+   */
+  readonly approvalPolicy: Attribute<AgentApprovalPolicy>;
+  /**
    * The `TurnReplySequence` Attribute: where the latest turn's replies start, tagged with its turn. The Step
    * that starts a turn writes it; turn events count the replies from it.
    */
@@ -254,6 +263,7 @@ export function createAgentSessionPersistence(
     contextSummary: new Attribute("ContextSummary", contextSummaryCodec),
     sessionSettings: new Attribute("SessionSettings", sessionSettingsCodec),
     turnSessionSettings: new Attribute("TurnSessionSettings", turnSessionSettingsCodec),
+    approvalPolicy: new Attribute("ApprovalPolicy", agentApprovalPolicyCodec),
     turnReplySequence: new Attribute("TurnReplySequence", turnReplySequenceCodec),
     sessionTerminalLease: new Attribute("SessionTerminalLease", sessionTerminalLeaseCodec),
     sessionLastTerminalEnvironment: new Attribute("SessionLastTerminalEnvironment", sessionTerminalEnvironmentCodec),

@@ -114,6 +114,10 @@ var (
 	// stays after a release, so it says where the session was last open. It is
 	// unset until such a call carries an Environment. Since 0.6.8.
 	SessionLastTerminalEnvironmentAttribute = dex.DefineAttribute[map[string]string]("SessionLastTerminalEnvironment")
+	// ApprovalPolicyAttribute holds the session's approval mode and approval rules, which a Python or
+	// TypeScript Worker with approval modes writes. This Go core only reads it for get_agent_snapshot.
+	// It is unset until someone changes the mode or rules. Since 0.6.20.
+	ApprovalPolicyAttribute = dex.DefineAttribute[AgentApprovalPolicy]("ApprovalPolicy")
 )
 
 const (
@@ -464,6 +468,7 @@ func (flow *AgentSessionFlow) GetPersistenceSchema() dex.PersistenceSchema {
 			TurnSessionSettingsAttribute,
 			SessionTerminalLeaseAttribute,
 			SessionLastTerminalEnvironmentAttribute,
+			ApprovalPolicyAttribute,
 		},
 		Channels: []dex.ChannelDef{
 			QueuedUserMessagesChannel,
@@ -513,8 +518,12 @@ func (flow *AgentSessionFlow) SendUserMessage(ctx dex.Context, input AgentUserMe
 //
 // It returns true when the interrupt was pending and is now resolved, and
 // false when it is unknown, already resolved, or past its deadline, when it
-// approves a question, or when IsValidSenderName refuses ResolverName.
+// approves a question, when IsValidSenderName refuses ResolverName, or when
+// RememberRuleKind is set, because this Go core has no approval modes.
 func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInterruptRequest) (*dex.RPCResult[bool], error) {
+	if input.RememberRuleKind != "" {
+		return &dex.RPCResult[bool]{Output: false}, nil
+	}
 	if input.ResolverName != nil && !IsValidSenderName(*input.ResolverName) {
 		return &dex.RPCResult[bool]{Output: false}, nil
 	}
@@ -557,7 +566,8 @@ func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInt
 // It returns the state, the last 200 messages, pending interrupts, the active
 // turn's tool calls, usage, the queued message count, and the queued and
 // steered messages with their Channel message IDs; the plan and context
-// summary when a Worker with those additions wrote them.
+// summary when a Worker with those additions wrote them; and the approval
+// policy when a Worker with approval modes wrote it.
 func (flow *AgentSessionFlow) GetAgentSnapshot(ctx dex.Context, _ dex.None) (*dex.RPCResult[AgentSnapshot], error) {
 	state, err := readOptionalAttribute(ctx, AgentStateAttribute)
 	if err != nil {
@@ -598,6 +608,9 @@ func (flow *AgentSessionFlow) GetAgentSnapshot(ctx dex.Context, _ dex.None) (*de
 		return nil, err
 	}
 	if snapshot.SessionSettings, err = readSessionSettings(ctx, SessionSettingsAttribute); err != nil {
+		return nil, err
+	}
+	if snapshot.ApprovalPolicy, err = readOptionalAttribute(ctx, ApprovalPolicyAttribute); err != nil {
 		return nil, err
 	}
 	return &dex.RPCResult[AgentSnapshot]{Output: snapshot}, nil

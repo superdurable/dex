@@ -225,6 +225,162 @@ export interface AgentState {
    * state keeps its 0.1.0 shape.
    */
   readonly acceptsTurnControl?: boolean;
+  /**
+   * The approval modes, besides `"ask"`, that the Worker's {@link AgentSessionOptions.approvalModes} provider offers,
+   * in the provider's order.
+   *
+   * The session writes them when it starts and when each turn starts. The list is absent when the Worker has no
+   * provider, or before a Worker that has one first wrote `AgentState`; a UI then offers no mode control. Pass one of
+   * the modes, or `"ask"`, to `set_approval_policy`.
+   *
+   * Wire field: `approval_modes`, omitted when empty; a decoded state omits it then. A Worker before 0.6.20 ignores
+   * it, and drops it when it writes `AgentState`.
+   * @since 0.6.20
+   */
+  readonly approvalModes?: readonly ApprovalModeDescriptor[];
+}
+
+/**
+ * One approval mode that a session offers, for the people who pick it.
+ *
+ * An {@link ApprovalModeProvider} returns these from `modes()`. The session copies them into
+ * {@link AgentState.approvalModes}, so Dex Web and terminals show the modes the Worker offers. `"ask"` is always
+ * offered and never listed.
+ *
+ * @example
+ * ```ts
+ * const descriptor: ApprovalModeDescriptor = {
+ *   mode: "low_risk",
+ *   label: "Accept edits",
+ *   description: "Approves file edits inside the workspace.",
+ * };
+ * ```
+ * @since 0.6.20
+ */
+export interface ApprovalModeDescriptor {
+  /**
+   * The mode ID that `set_approval_policy` takes and {@link AgentApprovalPolicy.mode} stores, such as `"low_risk"`.
+   * It is lowercase letters, digits, and underscores, starts with a letter, and has at most 64 characters; see
+   * {@link isValidApprovalMode}. It is stored with sessions, so keep it stable and change {@link label} instead.
+   * Wire field: `mode`.
+   */
+  readonly mode: string;
+  /** The short name a UI shows, such as `"Accept edits"`. Wire field: `label`. */
+  readonly label: string;
+  /**
+   * One sentence on what the mode approves. Wire field: `description`, `""` when absent; a decoded descriptor always
+   * carries it.
+   */
+  readonly description?: string;
+}
+
+/**
+ * Which session rule or approval mode approved a tool call without asking a person.
+ *
+ * The session stores it in {@link AgentToolCall.autoApproval} and in the `tool_call_auto_approved` event.
+ *
+ * @since 0.6.20
+ */
+export interface AgentAutoApproval {
+  /**
+   * `"rule"` when a session rule approved the call, or `"mode"` when the session's approval mode did. Read any
+   * other text as an approval whose source this reader does not know. Wire field: `source`.
+   */
+  readonly source: string;
+  /**
+   * {@link AgentApprovalRule.ruleId} of the rule, for `"rule"`. Wire field: `rule_id`, omitted when absent; `null`
+   * reads as absent.
+   */
+  readonly ruleId?: string;
+  /** The approval mode, for `"mode"`. Wire field: `mode`, omitted when absent; `null` reads as absent. */
+  readonly mode?: string;
+  /**
+   * Text from the {@link ApprovalModeProvider} on why the mode approved the call. Wire field: `reason`, omitted when
+   * absent; `null` reads as absent.
+   */
+  readonly reason?: string;
+}
+
+/**
+ * A session rule that approves later calls of one tool without asking.
+ *
+ * A person adds a rule when they approve a call with {@link ResolveInterruptInput.rememberRuleKind}. The session
+ * keeps its rules in {@link AgentApprovalPolicy.rules} until the session ends or a person removes one with
+ * `set_approval_policy`. A fork copies them.
+ *
+ * @since 0.6.20
+ */
+export interface AgentApprovalRule {
+  /** `"rule-<n>"`, assigned by the session. Wire field: `rule_id`. */
+  readonly ruleId: string;
+  /**
+   * `"tool"` approves every call of {@link toolName}. `"exact_argument"` approves a call of {@link toolName} whose
+   * {@link ToolPolicy.approvalRuleArgument} argument is the string {@link argumentValue}. A Worker never applies a
+   * kind it does not know, so such a rule approves nothing there. Wire field: `kind`.
+   */
+  readonly kind: string;
+  /** The tool the rule approves. Wire field: `tool_name`. */
+  readonly toolName: string;
+  /**
+   * The exact argument value, for `"exact_argument"`. Wire field: `argument_value`, omitted when absent; `null`
+   * reads as absent.
+   */
+  readonly argumentValue?: string;
+  /**
+   * {@link ResolveInterruptInput.resolverName} of the person who added the rule. The person chose it: it is not an
+   * authenticated identity. Wire field: `created_by`, omitted when absent; `null` reads as absent.
+   */
+  readonly createdBy?: string;
+  /** RFC 3339 UTC time the rule was added. Wire field: `created_at`, `""` when missing. */
+  readonly createdAt: string;
+}
+
+/**
+ * One session's approval mode and approval rules, stored in the `ApprovalPolicy` Attribute.
+ *
+ * `set_approval_policy` and `resolve_interrupt` with {@link ResolveInterruptInput.rememberRuleKind} change it. While
+ * the Attribute is unset, the session uses its provider's default mode and has no rules, and
+ * {@link AgentSnapshot.approvalPolicy} is `null`.
+ *
+ * @since 0.6.20
+ */
+export interface AgentApprovalPolicy {
+  /**
+   * The layout version, {@link approvalPolicyVersion}. A Worker that reads a version it does not know asks a person
+   * for every call, as in mode `"ask"`. Wire field: `version`, `1` when missing.
+   */
+  readonly version: number;
+  /**
+   * The session's approval mode: `"ask"` or a mode the provider offers. A stored mode the provider no longer offers
+   * counts as `"ask"`. Wire field: `mode`, `"ask"` when missing.
+   */
+  readonly mode: string;
+  /** The session's approval rules, oldest first. Wire field: `rules`. */
+  readonly rules: readonly AgentApprovalRule[];
+  /** The `n` of the next rule's `"rule-<n>"`. Wire field: `next_rule_number`, `1` when missing. */
+  readonly nextRuleNumber: number;
+}
+
+/**
+ * Input of the `set_approval_policy` RPC: a new approval mode, a rule to remove, or both.
+ *
+ * @example
+ * ```ts
+ * await client.invokeRPC(flow.setApprovalPolicy, sessionId, { mode: "low_risk", removeRuleId: null });
+ * ```
+ * @since 0.6.20
+ */
+export interface SetApprovalPolicyRequest {
+  /**
+   * The new approval mode: `"ask"` or a mode in {@link AgentState.approvalModes}. `null` or absent keeps the mode.
+   * Wire field: `mode`, `null` when absent.
+   */
+  readonly mode?: string | null;
+  /**
+   * {@link AgentApprovalRule.ruleId} of a rule to remove, or `null` or absent for none. Wire field:
+   * `remove_rule_id`, `null` when absent.
+   */
+  readonly removeRuleId?: string | null;
 }
 
 /** Author of one stored agent message. */
@@ -595,6 +751,28 @@ export interface AgentToolCall {
    * @since 0.6.20
    */
   readonly resolverName?: string;
+  /**
+   * {@link ToolPolicy.autoApprovalTag} of the call's policy, for a call that needs approval; otherwise absent. The
+   * session reads it when it decides the call's approval, which for a queued ordered write happens later. Wire field:
+   * `auto_approval_tag`, omitted when absent; `null` reads as absent.
+   * @since 0.6.20
+   */
+  readonly autoApprovalTag?: string;
+  /**
+   * {@link ToolPolicy.approvalRuleArgument} of the call's policy, for a call that needs approval; otherwise absent.
+   * Wire field: `approval_rule_argument`, omitted when absent; `null` reads as absent.
+   * @since 0.6.20
+   */
+  readonly approvalRuleArgument?: string;
+  /**
+   * Which session rule or approval mode approved the call without asking a person, or absent.
+   *
+   * A call with it keeps {@link requiresApproval} `true`, has status `approved` or later, and never had an
+   * interrupt. Wire field: `auto_approval`, omitted when absent; `null` reads as absent. A Worker before 0.6.20
+   * ignores it, and drops it when it rewrites the record.
+   * @since 0.6.20
+   */
+  readonly autoApproval?: AgentAutoApproval;
 }
 
 /**
@@ -1074,6 +1252,9 @@ export interface ToolCallCancellation {
  *   writes it from the resumed turn's `RunModel` instead, when the call really ran.
  * - `tool_call_deferred`: `{"tool_call_id","tool_name","effect","requires_approval"}`, when the model
  *   asks for a call, which then runs in its own Step or, for a built-in tool, waits in the session.
+ * - `tool_call_auto_approved`: `{"tool_call_id","source"}`, plus `"rule_id"`, `"mode"`, and `"reason"` when set, as in
+ *   {@link AgentAutoApproval}, when a session rule or the session's approval mode approved a call that needs approval,
+ *   so no interrupt was raised. Since 0.6.20.
  * - `interrupt_raised`: `{"interrupt_id","kind","tool_call_id","tool_name","deadline","question",
  *   "choices","allows_free_text"}`. For a tool approval, `question` is `null`, `choices` is empty, and
  *   `allows_free_text` is `true`.
@@ -1105,6 +1286,7 @@ export type AgentEventType =
   | "tool_call_started"
   | "tool_call_finished"
   | "tool_call_deferred"
+  | "tool_call_auto_approved"
   | "interrupt_raised"
   | "interrupt_resolved"
   | "timer_started"
@@ -1162,6 +1344,23 @@ export interface ResolveInterruptInput {
    * @since 0.6.20
    */
   readonly resolverName?: string;
+  /**
+   * With `approved` `true` on a tool approval, also add a session rule that approves later calls like this one:
+   * `"tool"` for every call of the tool, or `"exact_argument"` for calls whose {@link ToolPolicy.approvalRuleArgument}
+   * argument has this call's value.
+   *
+   * The approval and the rule commit together, or neither does: when the rule cannot be added, the RPC returns
+   * `false` and the call still waits. Absent adds no rule. A Worker before 0.6.20 ignores it and adds no rule. Wire
+   * field: `remember_rule_kind`, omitted when absent; `null` reads as absent.
+   *
+   * @example
+   * ```ts
+   * await client.invokeRPC(flow.resolveInterrupt, sessionId, {
+   *   interruptId: interrupt.interruptId, approved: true, rejectionMessage: null, rememberRuleKind: "exact_argument" });
+   * ```
+   * @since 0.6.20
+   */
+  readonly rememberRuleKind?: string;
 }
 
 /**
@@ -1346,6 +1545,13 @@ export interface AgentSnapshot {
    * RPC always sets it; it is optional so that 0.1.0 code that builds a snapshot keeps compiling.
    */
   readonly sessionSettings?: SessionSettings | null;
+  /**
+   * The `ApprovalPolicy` Attribute, or `null` when nobody changed the session's approval mode or rules. Wire field:
+   * `approval_policy`. The RPC always sets it; it is optional so that earlier code that builds a snapshot keeps
+   * compiling.
+   * @since 0.6.20
+   */
+  readonly approvalPolicy?: AgentApprovalPolicy | null;
 }
 
 /** Input of the `list_agent_messages` RPC. */

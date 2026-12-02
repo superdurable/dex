@@ -81,6 +81,8 @@ func TestGoReEncodesPythonWireValuesByteForByte(t *testing.T) {
 		"ListAgentMessagesRequest": func() any { return &dexagents.ListAgentMessagesRequest{} },
 		"AgentMessagesPage":        func() any { return &dexagents.AgentMessagesPage{} },
 		"AgentSnapshot":            func() any { return &dexagents.AgentSnapshot{} },
+		"AgentApprovalPolicy":      func() any { return &dexagents.AgentApprovalPolicy{} },
+		"SetApprovalPolicyRequest": func() any { return &dexagents.SetApprovalPolicyRequest{} },
 	}
 	toolCalls := []dexagents.AgentToolCall{}
 	for name, pythonJSON := range python.Values {

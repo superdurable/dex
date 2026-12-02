@@ -423,6 +423,46 @@ type AgentState struct {
 	// steering, so it always writes false, which makes steer_user_message and cancel_turn
 	// refuse a turn it started or advanced.
 	AcceptsTurnControl bool `json:"accepts_turn_control"`
+	// ApprovalModes are the approval modes, besides "ask", that the Worker offers, in the Worker's
+	// order. A Python or TypeScript Worker with an approval mode provider writes them when the
+	// session starts and when each turn starts. This Go core offers no approval modes, so it never
+	// sets them; it keeps the field so a state written by another core round-trips. Empty means a
+	// UI offers no mode control. Encoding omits it when it is empty. Since 0.6.20.
+	ApprovalModes []ApprovalModeDescriptor `json:"approval_modes,omitempty"`
+}
+
+// ApprovalModeDescriptor describes one approval mode that a session offers, for the people who pick it.
+//
+// AgentState.ApprovalModes lists them, so Dex Web and terminals show the modes the Worker offers.
+// Pass Mode to remotesession.RemoteSessionClient.SetApprovalPolicy to switch the session to it.
+// "ask" is always offered and never listed. This Go core offers no approval modes; it decodes
+// descriptors that a Python or TypeScript Worker wrote. Since 0.6.20.
+//
+//	for _, descriptor := range snapshot.State.ApprovalModes {
+//		fmt.Printf("%s: %s\n", descriptor.Label, descriptor.Description)
+//	}
+type ApprovalModeDescriptor struct {
+	// Mode is the mode ID that set_approval_policy takes and AgentApprovalPolicy.Mode stores, such
+	// as "low_risk". It has lowercase letters, digits, and underscores, starts with a letter, and
+	// has at most 64 characters.
+	Mode string `json:"mode"`
+	// Label is the short name a UI shows, such as "Accept edits".
+	Label string `json:"label"`
+	// Description is one sentence on what the mode approves, or "" when the Worker gave none.
+	Description string `json:"description"`
+}
+
+// UnmarshalJSON decodes the wire object, requiring mode and label.
+//
+// It returns an error for a missing required field or a wrong JSON type.
+func (descriptor *ApprovalModeDescriptor) UnmarshalJSON(data []byte) error {
+	type wireApprovalModeDescriptor ApprovalModeDescriptor
+	var decoded wireApprovalModeDescriptor
+	if err := decodeWireObject(data, &decoded, "ApprovalModeDescriptor", "mode", "label"); err != nil {
+		return err
+	}
+	*descriptor = ApprovalModeDescriptor(decoded)
+	return nil
 }
 
 // UnmarshalJSON decodes the wire object, filling contract defaults for absent fields.
@@ -804,6 +844,22 @@ type AgentToolCall struct {
 	// permission on it. Encoding omits it when nil. A Worker before 0.6.20 ignores it, and drops it
 	// when it rewrites the record. Since 0.6.20.
 	ResolverName *string `json:"resolver_name,omitempty"`
+	// AutoApprovalTag is the auto-approval tag of the call's tool policy, for a call that needs
+	// approval, or nil. A Python or TypeScript session with approval modes reads it when it decides
+	// the call's approval. The Go core never sets it; it keeps the field so a record written by
+	// another core round-trips. Encoding omits it when nil. Since 0.6.20.
+	AutoApprovalTag *string `json:"auto_approval_tag,omitempty"`
+	// ApprovalRuleArgument is the name of the argument that an "exact_argument" approval rule
+	// matches, from the call's tool policy, for a call that needs approval, or nil. The Go core never
+	// sets it; it keeps the field so a record written by another core round-trips. Encoding omits it
+	// when nil. Since 0.6.20.
+	ApprovalRuleArgument *string `json:"approval_rule_argument,omitempty"`
+	// AutoApproval says which session rule or approval mode approved the call without asking a
+	// person, or nil. A call with it keeps RequiresApproval true, has status approved or later, and
+	// never had an interrupt. The Go core never sets it; it keeps the field so a record written by
+	// another core round-trips. Encoding omits it when nil. A Worker before 0.6.20 ignores it, and
+	// drops it when it rewrites the record. Since 0.6.20.
+	AutoApproval *AgentAutoApproval `json:"auto_approval,omitempty"`
 }
 
 // MarshalJSON encodes the wire object, writing empty lists as [] rather than null.
@@ -976,6 +1032,16 @@ type ResolveInterruptRequest struct {
 	//	name := "Alice"
 	//	request := dexagents.ResolveInterruptRequest{InterruptID: interrupt.InterruptID, Approved: true, ResolverName: &name}
 	ResolverName *string `json:"resolver_name,omitempty"`
+	// RememberRuleKind, with Approved true on a tool approval, asks the session to also add an
+	// approval rule that approves later calls like this one: "tool" for every call of the tool, or
+	// "exact_argument" for calls whose approval rule argument has this call's value. A Python or
+	// TypeScript session with approval modes commits the approval and the rule together, or
+	// neither. This Go core has no approval modes, so its resolve_interrupt returns false for a
+	// request that sets it and changes nothing. "" adds no rule, and encoding omits it then. A Worker
+	// before 0.6.20 ignores it and adds no rule. Since 0.6.20.
+	//
+	//	request := dexagents.ResolveInterruptRequest{InterruptID: interrupt.InterruptID, Approved: true, RememberRuleKind: "tool"}
+	RememberRuleKind string `json:"remember_rule_kind,omitempty"`
 }
 
 // UnmarshalJSON decodes the wire object and checks its required fields.
@@ -992,6 +1058,158 @@ func (request *ResolveInterruptRequest) UnmarshalJSON(data []byte) error {
 	}
 	decoded.wireResolveInterruptRequest.ResolverName = decoded.ResolverName.name
 	*request = ResolveInterruptRequest(decoded.wireResolveInterruptRequest)
+	return nil
+}
+
+// AgentAutoApproval says which session rule or approval mode approved a tool call on its own.
+//
+// A Python or TypeScript session with approval modes stores it in AgentToolCall.AutoApproval and in
+// the payload of an AgentEventTypeToolCallAutoApproved event. This Go core never writes it; it
+// decodes and re-encodes it unchanged. Since 0.6.20.
+//
+//	if toolCall.AutoApproval != nil && toolCall.AutoApproval.Source == "rule" {
+//		fmt.Println("approved by rule", *toolCall.AutoApproval.RuleID)
+//	}
+type AgentAutoApproval struct {
+	// Source is "rule" when a session rule approved the call, or "mode" when the session's
+	// approval mode did. Read any other text as an approval whose source this reader does not know.
+	Source string `json:"source"`
+	// RuleID is AgentApprovalRule.RuleID of the rule, for "rule", or nil. Encoding omits it when nil.
+	RuleID *string `json:"rule_id,omitempty"`
+	// Mode is the approval mode, for "mode", or nil. Encoding omits it when nil.
+	Mode *string `json:"mode,omitempty"`
+	// Reason is text from the approval mode provider on why the mode approved the call, or nil.
+	// Encoding omits it when nil.
+	Reason *string `json:"reason,omitempty"`
+}
+
+// UnmarshalJSON decodes the wire object, requiring source.
+//
+// It returns an error for a missing source field or a wrong JSON type.
+func (autoApproval *AgentAutoApproval) UnmarshalJSON(data []byte) error {
+	type wireAgentAutoApproval AgentAutoApproval
+	var decoded wireAgentAutoApproval
+	if err := decodeWireObject(data, &decoded, "AgentAutoApproval", "source"); err != nil {
+		return err
+	}
+	*autoApproval = AgentAutoApproval(decoded)
+	return nil
+}
+
+// AgentApprovalRule approves later calls of one tool in one session without asking.
+//
+// A person adds a rule when they approve a call with ResolveInterruptRequest.RememberRuleKind on a
+// Python or TypeScript Worker with approval modes. The session keeps its rules in
+// AgentApprovalPolicy.Rules until the session ends or a person removes one with
+// SetApprovalPolicyRequest.RemoveRuleID. A fork copies them. This Go core never applies rules.
+// Since 0.6.20.
+type AgentApprovalRule struct {
+	// RuleID is "rule-<n>", assigned by the session.
+	RuleID string `json:"rule_id"`
+	// Kind is "tool", which approves every call of ToolName, or "exact_argument", which approves a
+	// call of ToolName whose approval rule argument is the string ArgumentValue. A Worker never
+	// applies a kind it does not know, so such a rule approves nothing there.
+	Kind string `json:"kind"`
+	// ToolName is the tool the rule approves.
+	ToolName string `json:"tool_name"`
+	// ArgumentValue is the exact argument value, for "exact_argument", or nil. Encoding omits it
+	// when nil.
+	ArgumentValue *string `json:"argument_value,omitempty"`
+	// CreatedBy is ResolveInterruptRequest.ResolverName of the person who added the rule, or nil.
+	// The person chose it; it is not an authenticated identity. Encoding omits it when nil.
+	CreatedBy *string `json:"created_by,omitempty"`
+	// CreatedAt is the RFC 3339 UTC time the rule was added. Decoding fills "" when it is absent.
+	CreatedAt string `json:"created_at"`
+}
+
+// UnmarshalJSON decodes the wire object, requiring rule_id, kind, and tool_name.
+//
+// It returns an error for a missing required field or a wrong JSON type.
+func (rule *AgentApprovalRule) UnmarshalJSON(data []byte) error {
+	type wireAgentApprovalRule AgentApprovalRule
+	var decoded wireAgentApprovalRule
+	if err := decodeWireObject(data, &decoded, "AgentApprovalRule", "rule_id", "kind", "tool_name"); err != nil {
+		return err
+	}
+	*rule = AgentApprovalRule(decoded)
+	return nil
+}
+
+// AgentApprovalPolicy holds one session's approval mode and approval rules.
+//
+// The ApprovalPolicy Attribute holds one value, and AgentSnapshot.ApprovalPolicy returns it. A
+// Python or TypeScript Worker with approval modes changes it through set_approval_policy and
+// resolve_interrupt with RememberRuleKind. When the Attribute is unset, the session uses its
+// provider's default mode and has no rules. This Go core never writes it. Decoding fills the
+// contract defaults for absent fields: Version 1, Mode "ask", empty Rules, NextRuleNumber 1.
+// Since 0.6.20.
+//
+//	if snapshot.ApprovalPolicy != nil {
+//		fmt.Println("mode", snapshot.ApprovalPolicy.Mode, "rules", len(snapshot.ApprovalPolicy.Rules))
+//	}
+type AgentApprovalPolicy struct {
+	// Version is the layout version, 1. A Worker that reads a version it does not know asks a
+	// person for every call, as in mode "ask".
+	Version int64 `json:"version"`
+	// Mode is the session's approval mode: "ask" or a mode the Worker offers. A stored mode the
+	// Worker no longer offers counts as "ask".
+	Mode string `json:"mode"`
+	// Rules are the session's approval rules, oldest first.
+	Rules []AgentApprovalRule `json:"rules"`
+	// NextRuleNumber is the n of the next rule's "rule-<n>".
+	NextRuleNumber int64 `json:"next_rule_number"`
+}
+
+// MarshalJSON encodes the wire object, writing empty Rules as [].
+//
+// It returns an error only when a field cannot be encoded.
+func (policy AgentApprovalPolicy) MarshalJSON() ([]byte, error) {
+	type wireAgentApprovalPolicy AgentApprovalPolicy
+	encoded := wireAgentApprovalPolicy(policy)
+	encoded.Rules = nonNilSlice(encoded.Rules)
+	return json.Marshal(encoded)
+}
+
+// UnmarshalJSON decodes the wire object, filling contract defaults for absent fields.
+//
+// It returns an error for a value that is not a JSON object or a wrong JSON type.
+func (policy *AgentApprovalPolicy) UnmarshalJSON(data []byte) error {
+	type wireAgentApprovalPolicy AgentApprovalPolicy
+	decoded := wireAgentApprovalPolicy{Version: 1, Mode: "ask", NextRuleNumber: 1}
+	if err := decodeWireObject(data, &decoded, "AgentApprovalPolicy"); err != nil {
+		return err
+	}
+	decoded.Rules = nonNilSlice(decoded.Rules)
+	*policy = AgentApprovalPolicy(decoded)
+	return nil
+}
+
+// SetApprovalPolicyRequest changes the session's approval mode or removes one rule through the
+// set_approval_policy RPC.
+//
+// Only a Python or TypeScript Worker serves the RPC; the Go core's own session Flow does not
+// register it. Call it through remotesession.RemoteSessionClient.SetApprovalPolicy. A request that
+// changes nothing makes the RPC return false. Since 0.6.20.
+//
+//	mode := "low_risk"
+//	request := dexagents.SetApprovalPolicyRequest{Mode: &mode}
+type SetApprovalPolicyRequest struct {
+	// Mode is the new approval mode: "ask" or a mode in AgentState.ApprovalModes. Nil keeps the mode.
+	Mode *string `json:"mode"`
+	// RemoveRuleID is AgentApprovalRule.RuleID of a rule to remove, or nil.
+	RemoveRuleID *string `json:"remove_rule_id"`
+}
+
+// UnmarshalJSON decodes the wire object.
+//
+// It returns an error for a value that is not a JSON object or a wrong JSON type.
+func (request *SetApprovalPolicyRequest) UnmarshalJSON(data []byte) error {
+	type wireSetApprovalPolicyRequest SetApprovalPolicyRequest
+	var decoded wireSetApprovalPolicyRequest
+	if err := decodeWireObject(data, &decoded, "SetApprovalPolicyRequest"); err != nil {
+		return err
+	}
+	*request = SetApprovalPolicyRequest(decoded)
 	return nil
 }
 
@@ -1507,6 +1725,9 @@ type AgentSnapshot struct {
 	// SessionSettings are the settings the next turn starts with, or nil when the session has
 	// none. The active turn may still run with the settings it started with.
 	SessionSettings map[string]any `json:"session_settings"`
+	// ApprovalPolicy is the ApprovalPolicy Attribute, or nil when nobody changed the session's
+	// approval mode or rules. This Go core never writes it. Since 0.6.20.
+	ApprovalPolicy *AgentApprovalPolicy `json:"approval_policy"`
 }
 
 // MarshalJSON encodes the wire object, writing empty lists as [].

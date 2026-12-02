@@ -1769,7 +1769,12 @@ def _combine_declared_tool_policy(
         if session_policy.requires_approval is not None
         else is_approval_recommended or session_policy.is_approval_required
     )
-    return ToolPolicy(effect, requires_approval)
+    return ToolPolicy(
+        effect,
+        requires_approval,
+        auto_approval_tag=session_policy.auto_approval_tag,
+        approval_rule_argument=session_policy.approval_rule_argument,
+    )
 
 
 def _parse_tool_arguments(arguments_json: str) -> dict[str, Any]:

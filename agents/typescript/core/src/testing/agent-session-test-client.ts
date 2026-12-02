@@ -177,7 +177,10 @@ export class AgentSessionTestClient {
    * @param rejectionMessage - Text shown to the model on rejection. Defaults to `null`.
    * @param resolverName - Display name the person who resolves declared; see
    * `ResolveInterruptInput.resolverName`. Defaults to none. Since 0.6.20.
-   * @returns The RPC result: `false` when the interrupt was not pending or the resolver name was refused.
+   * @param rememberRuleKind - With `approved` `true`, also add a session rule for later calls like this one:
+   * `"tool"` or `"exact_argument"`; see `ResolveInterruptInput.rememberRuleKind`. Defaults to none. Since 0.6.20.
+   * @returns The RPC result: `false` when the interrupt was not pending, the resolver name was refused, or the rule
+   * could not be added.
    */
   public resolveInterrupt(
     sessionId: string,
@@ -185,6 +188,7 @@ export class AgentSessionTestClient {
     approved: boolean,
     rejectionMessage: string | null = null,
     resolverName?: string,
+    rememberRuleKind?: string,
   ): Promise<boolean> {
     return retryLockConflicts(() =>
       this.client.invokeRPC(this.flow.resolveInterrupt, sessionId, {
@@ -192,6 +196,32 @@ export class AgentSessionTestClient {
         approved,
         rejectionMessage,
         ...(resolverName === undefined ? {} : { resolverName }),
+        ...(rememberRuleKind === undefined ? {} : { rememberRuleKind }),
+      }),
+    );
+  }
+
+  /**
+   * Calls `set_approval_policy`, retrying an `RpcLockConflictError` for up to 30 seconds.
+   *
+   * @example
+   * ```ts
+   * assert.equal(await sessions.setApprovalPolicy(sessionId, { mode: "low_risk" }), true);
+   * ```
+   * @param sessionId - Session Flow ID.
+   * @param change - The new mode, the rule to remove, or both; an absent field is `null`.
+   * @returns The RPC result: `false` when the session offers no approval modes, the mode is not offered, the rule
+   * does not exist, or both fields are `null`.
+   * @since 0.6.20
+   */
+  public setApprovalPolicy(
+    sessionId: string,
+    change: { readonly mode?: string | null; readonly removeRuleId?: string | null },
+  ): Promise<boolean> {
+    return retryLockConflicts(() =>
+      this.client.invokeRPC(this.flow.setApprovalPolicy, sessionId, {
+        mode: change.mode ?? null,
+        removeRuleId: change.removeRuleId ?? null,
       }),
     );
   }
