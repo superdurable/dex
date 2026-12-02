@@ -14,6 +14,12 @@
       "description": "An answer by a person who declared a name.",
       "wire": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\",\"resolver_name\":\"Alice\"}",
       "canonical": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\",\"resolver_name\":\"Alice\"}"
+    },
+    {
+      "name": "explicit-null-resolver-name",
+      "description": "An explicit null resolver_name reads as no name, which encoding omits.",
+      "wire": "{\"interrupt_id\":\"call-7-input-1\",\"answer\":\"checking\",\"resolver_name\":null}",
+      "canonical": "{\"answer\":\"checking\",\"interrupt_id\":\"call-7-input-1\"}"
     }
   ]
 }

@@ -1068,6 +1068,11 @@ def build_value_documents() -> list[dict[str, Any]]:
                 interrupt_id="call-7-input-1", answer="checking", resolver_name="Alice"
             ),
         )
+        .wire(
+            "explicit-null-resolver-name",
+            "An explicit null resolver_name reads as no name, which encoding omits.",
+            {"interrupt_id": "call-7-input-1", "answer": "checking", "resolver_name": None},
+        )
     )
 
     documents.append(
