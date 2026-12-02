@@ -462,12 +462,7 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertIn('git ls-remote --exit-code --tags origin "refs/tags/${module_tag}"', workflow)
         self.assertIn("is_published=true", workflow)
         self.assertIn('if [[ "${status}" -ne 2 ]]; then', workflow)
-        for step in (
-            "Use this workflow's release scripts",
-            "Build Dex Web assets",
-            "Check a host module builds",
-            "Create the module release commit",
-        ):
+        for step in ("Build Dex Web assets", "Check a host module builds", "Create the module release commit"):
             step_text = workflow.split(f"- name: {step}", 1)[1].split("\n      - ", 1)[0]
             self.assertIn("if: steps.existing.outputs.is_published == 'false'", step_text, step)
         self.assertIn("if: steps.existing.outputs.is_published == 'false' && !inputs.dry_run", workflow)
@@ -490,6 +485,8 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
         overlay_step = workflow.split("- name: Use this workflow's release scripts", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("WORKFLOW_SHA: ${{ github.sha }}", overlay_step)
+        # The published-module check also runs these scripts for an existing tag.
+        self.assertIn("if: steps.existing.outputs.is_published == 'false' || !inputs.dry_run", overlay_step)
         # --worktree leaves the index alone, so the release commit stages only web/embedded.
         self.assertIn('git restore --source "${WORKFLOW_SHA}" --worktree', overlay_step)
         self.assertLess(workflow.index("Use this workflow's release scripts"), workflow.index("Check a host module builds"))
