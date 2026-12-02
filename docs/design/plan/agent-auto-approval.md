@@ -264,7 +264,8 @@ The plain terminal chat adds `a` to its approval prompt: approve, and don't ask
 again for this exact command, or this tool, in this session. `/approvals` shows
 and switches the mode and lists the rules. The terminal UI (`dexcli
 agents-tui`) adds Shift+Tab to cycle the offered modes, the current mode in its
-footer, and an `approval_modes` launch capability.
+footer. It reads the offered modes from the session's `AgentState`, as Dex
+Web does, so the launch document needs no new capability.
 
 ## Prior art
 
@@ -299,7 +300,8 @@ Python and TypeScript first, per [M3 principle 9](agents-m3-operate.md#principle
    `/approvals`, `--approval-mode`.
 4. Dex Web: the mode control, "don't ask again" on the approval card, the rule
    list, and the auto-approved label on a call.
-5. dexcli terminal UI: Shift+Tab, the footer, the launch capability.
+5. dexcli terminal UI: Shift+Tab, the footer, `/approvals`, and `a` on the
+   approval panel.
 6. Go core.
 
 ## Tests
