@@ -62,7 +62,9 @@ claude: {}
 | `connectors.mcp` | `auto` | The connectors MCP server. `auto` uses the one `dexcli dev` provides. Otherwise an `http` or `https` URL on `127.0.0.1`, `localhost`, or `[::1]`. See URLs below. |
 | `connectors.enabled` | every authorized connection | Which connections, and which of their operations, the agent may call. See below. |
 | `mcp_servers` | `{}` | Remote MCP servers whose tools the agent may call, by name, over Streamable HTTP. See Remote MCP servers below. |
-| `approval.always` | `[]` | Tool names, as the agent sees them, whose every call waits for approval. This adds to what the connectors and local tools already require. |
+| `approval.always` | `[]` | Tool names, as the agent sees them, whose every call waits for approval. This adds to what the connectors and local tools already require. No approval mode or rule approves them. |
+| `approval.auto_modes` | `[low_risk]` | The approval modes sessions may switch to besides `ask`: `low_risk` (labeled **Accept edits**) approves workspace file writes; `all` approves every call. `[]` turns modes and rules off. See [Approval modes](https://docs.superdurable.io/reference/agents/cli#approval-modes). |
+| `approval.default_mode` | `ask` | The mode a new session starts in: `ask` or a mode in `auto_modes`. Otherwise the error is `approval_mode_not_allowed` at `/approval/default_mode`. `--approval-mode` sets it, and adds the mode to `auto_modes`, for one run. |
 | `workspace` | `~/dex-agent-workspace`; for `dex-agents-pi`, the directory the command starts in | The only directory the local file tools use, and the working directory of shell commands. |
 | `local_tools.files` | `true` | Read, write, list, and search files in `workspace`. Reads run at once; writes wait for approval. |
 | `local_tools.shell.enabled` | `true` | Run shell commands in `workspace`. Each command waits for approval unless the allow list has it. |

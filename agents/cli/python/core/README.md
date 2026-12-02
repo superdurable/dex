@@ -812,7 +812,9 @@ rules with these helpers:
 | --- | --- |
 | `is_local_tool_group_enabled(turn, group) -> bool` | Offer the group's tools only while the turn switches it on. |
 | `is_shell_command_approval_required(turn, command) -> bool` | Approval is required unless the turn's allow list has the command's whole text. |
-| `resolve_turn_tool_policy(turn_context, tool_name, effect, requires_approval, turn) -> ToolPolicy` | The call's policy: the tool's effect and approval as a floor, raised by an explicit session policy, and `approval.always`. |
+| `resolve_turn_tool_policy(turn_context, tool_name, effect, requires_approval, turn, *, auto_approval_tag=None, approval_rule_argument=None) -> ToolPolicy` | The call's policy: the tool's effect and approval as a floor, raised by an explicit session policy, and `approval.always`, which also tags the call `never`. Pass a replacement file tool's tag and a shell tool's `approval_rule_argument="command"`. |
+| `workspace_file_write_tag(workspace, path, protected_paths) -> str` | `low_risk` for a file write inside the workspace; `never` outside it, into a `.git` or `.dex` directory, or to a protected path such as `HarnessContext.protected_paths`. |
+| `cli_approval_modes(approval) -> StandardApprovalModes \| None` | The command's approval modes from the `approval` section, with the labels **Accept edits** and **Auto-approve all**. The CLI core sets them on each harness Flow that leaves `approval_modes` unset. |
 
 A runner-based adapter passes the sources to its flow builder. Where its hook
 receives no session settings, it reads the running turn with
