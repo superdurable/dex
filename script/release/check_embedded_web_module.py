@@ -9,13 +9,13 @@
 """Builds the embedded Dex Web module and compiles a host module against it as a consumer would.
 
 The host module requires the packaged version with no replace directive. A file:// module proxy serves the
-package; every other module, including the released sdk-go, comes from the regular Go module proxy.
+package; every other module, including the required sdk-go version, comes from the regular Go module proxy.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
+import json
 import subprocess
 import sys
 import tempfile
@@ -24,11 +24,23 @@ from pathlib import Path
 
 from package_embedded_web_module import (
     EMBEDDED_MODULE,
+    PUBLIC_GO_PROXY,
+    SDK_GO_MODULE,
     PackagingError,
     UnreleasedSdkGoError,
     build_module,
+    isolated_go_environment,
     newest_sdk_go_version,
+    run,
+    run_go_through_public_proxy,
+    temporary_module_cache_environment,
 )
+
+# The public proxy can take a few minutes to serve a newly pushed tag.
+PUBLISHED_LOOKUP_ATTEMPTS = 10
+PUBLISHED_LOOKUP_TIMEOUT_SECONDS = 300
+PUBLISHED_LOOKUP_RETRY_DELAY_SECONDS = 30
+GO_MOD_EDIT_TIMEOUT_SECONDS = 60
 
 CHECK_VERSION = "v1.999.0"
 HOST_GO_MOD = f"""module example.com/host
@@ -115,15 +127,13 @@ def check_consumer(work_directory: Path, sdk_go_version: str) -> None:
     host_directory.mkdir()
     (host_directory / "go.mod").write_text(HOST_GO_MOD)
     (host_directory / "host_test.go").write_text(HOST_TEST)
-    upstream_proxy = os.environ.get("GOPROXY", "https://proxy.golang.org,direct")
-    environment = {
-        **os.environ,
-        "GOWORK": "off",
-        "GOFLAGS": "-mod=mod",
-        "GOPROXY": f"{proxy_directory.as_uri()},{upstream_proxy}",
-        "GONOSUMDB": EMBEDDED_MODULE,
-        "GOPRIVATE": "",
-    }
+    # A temporary module cache keeps the check version of the package out of the shared cache.
+    environment = isolated_go_environment(
+        "-mod=mod -modcacherw",
+        proxy=f"{proxy_directory.as_uri()},{PUBLIC_GO_PROXY}",
+        module_cache=work_directory / "module-cache",
+    )
+    environment["GONOSUMDB"] = EMBEDDED_MODULE
     for command in (["go", "mod", "tidy"], ["go", "test", "./..."]):
         result = subprocess.run(command, cwd=host_directory, env=environment, text=True, capture_output=True)
         if result.returncode != 0:
@@ -132,15 +142,73 @@ def check_consumer(work_directory: Path, sdk_go_version: str) -> None:
         raise PackagingError("The host module must not need a replace directive")
 
 
+def download_through_public_proxy(module_query: str, directory: Path) -> dict:
+    output = run_go_through_public_proxy(
+        ["go", "mod", "download", "-json", module_query], directory,
+        PUBLISHED_LOOKUP_ATTEMPTS, PUBLISHED_LOOKUP_TIMEOUT_SECONDS, PUBLISHED_LOOKUP_RETRY_DELAY_SECONDS,
+    )
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError as error:
+        raise PackagingError(f"go mod download returned unreadable JSON for {module_query}: {error}")
+
+
+def verify_published_module(web_version: str) -> str:
+    """Downloads the published module and its sdk-go requirement from proxy.golang.org.
+
+    Returns the sdk-go version that the published go.mod requires. Raises PackagingError when either module
+    does not download or the go.mod has no sdk-go requirement.
+    """
+    module_query = f"{EMBEDDED_MODULE}@v{web_version}"
+    with tempfile.TemporaryDirectory(prefix="dex-web-embedded-published-") as directory:
+        work_directory = Path(directory)
+        embedded = download_through_public_proxy(module_query, work_directory)
+        go_mod = Path(embedded.get("GoMod", ""))
+        if not go_mod.is_file():
+            raise PackagingError(f"go mod download returned no go.mod for {module_query}")
+        go_mod_json = run(
+            ["go", "mod", "edit", "-json", str(go_mod)], work_directory,
+            temporary_module_cache_environment(work_directory), GO_MOD_EDIT_TIMEOUT_SECONDS,
+        )
+        requirements = json.loads(go_mod_json).get("Require") or []
+        sdk_go_versions = [requirement["Version"] for requirement in requirements if requirement["Path"] == SDK_GO_MODULE]
+        if len(sdk_go_versions) != 1:
+            raise PackagingError(f"{module_query} must require {SDK_GO_MODULE} once, not {sdk_go_versions}")
+        sdk_go = download_through_public_proxy(f"{SDK_GO_MODULE}@{sdk_go_versions[0]}", work_directory)
+        if not sdk_go.get("Zip"):
+            raise PackagingError(f"go mod download returned no module zip for {SDK_GO_MODULE}@{sdk_go_versions[0]}")
+    return sdk_go_versions[0]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compile a host module against the packaged embedded Dex Web")
-    parser.add_argument("--sdk-go-version", default="", help="released sdk-go version; default newest sdk-go/v* tag")
+    parser.add_argument(
+        "--sdk-go-version",
+        default="",
+        help="sdk-go release or HEAD's pseudo-version to require; default newest sdk-go/v* tag",
+    )
     parser.add_argument(
         "--skip-if-sdk-go-unreleased",
         action="store_true",
         help="exit 0 when web needs sdk-go changes that are not released yet, as on a protocol pull request",
     )
+    parser.add_argument(
+        "--verify-published-version",
+        default="",
+        help="Dex Web version, such as 1.45.21; download the published module and its sdk-go from proxy.golang.org",
+    )
     arguments = parser.parse_args()
+    if arguments.verify_published_version:
+        try:
+            sdk_go_version = verify_published_module(arguments.verify_published_version)
+        except PackagingError as error:
+            print(error, file=sys.stderr)
+            return 1
+        print(
+            f"{EMBEDDED_MODULE}@v{arguments.verify_published_version} and its requirement "
+            f"{SDK_GO_MODULE}@{sdk_go_version} download through proxy.golang.org"
+        )
+        return 0
     try:
         sdk_go_version = arguments.sdk_go_version or newest_sdk_go_version()
         with tempfile.TemporaryDirectory(prefix="dex-web-embedded-") as work_directory:

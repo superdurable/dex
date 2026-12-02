@@ -428,9 +428,11 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertIn("types: [released]", workflow)
         self.assertNotIn("published]", workflow)
         self.assertNotIn("prerelease)", workflow)
+        verify_if = workflow_job_if(workflow, "verify-source")
+        self.assertIn("github.event_name != 'release'", verify_if)
+        self.assertIn("startsWith(github.event.release.tag_name, 'web/v')", verify_if)
         publish_if = workflow_job_if(workflow, "publish")
-        self.assertIn("github.event_name != 'release'", publish_if)
-        self.assertIn("startsWith(github.event.release.tag_name, 'web/v')", publish_if)
+        self.assertIn("needs.verify-source.result == 'success'", publish_if)
         self.assertIn("RELEASE_TAG: ${{ github.event.release.tag_name }}", workflow)
         self.assertIn('web_version="${RELEASE_TAG#web/v}"', workflow)
         self.assertIn("ref: refs/tags/web/v${{ steps.version.outputs.web_version }}", workflow)
@@ -467,14 +469,57 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
             self.assertIn("if: steps.existing.outputs.is_published == 'false'", step_text, step)
         self.assertIn("if: steps.existing.outputs.is_published == 'false' && !inputs.dry_run", workflow)
 
-    def test_embedded_web_module_fails_loudly_while_sdk_go_is_unreleased(self) -> None:
+    def test_embedded_web_module_requires_one_resolved_sdk_go_version_and_fails_loudly(self) -> None:
         workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
         check_step = workflow.split("- name: Check a host module builds against the package", 1)[1]
         check_step = check_step.split("\n      - ", 1)[0]
-        self.assertIn("python3 script/release/check_embedded_web_module.py", check_step)
+        self.assertIn("package_embedded_web_module.py --resolve-sdk-go-version", check_step)
+        self.assertIn('check_embedded_web_module.py --sdk-go-version "${sdk_go_version}"', check_step)
         self.assertNotIn("--skip-if-sdk-go-unreleased", check_step)
         self.assertIn("::error title=Embedded Dex Web module not published::", check_step)
         self.assertIn("exit 1", check_step)
+        self.assertIn('echo "sdk_go_version=${sdk_go_version}" >> "${GITHUB_OUTPUT}"', check_step)
+        package_step = workflow.split("- name: Create the module release commit and tag", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("SDK_GO_VERSION: ${{ steps.check.outputs.sdk_go_version }}", package_step)
+        self.assertIn('--sdk-go-version "${SDK_GO_VERSION}"', package_step)
+
+    def test_embedded_web_module_uses_this_workflows_scripts_without_committing_them(self) -> None:
+        workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        overlay_step = workflow.split("- name: Use this workflow's release scripts", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("WORKFLOW_SHA: ${{ github.sha }}", overlay_step)
+        # The published-module check also runs these scripts for an existing tag.
+        self.assertIn("if: steps.existing.outputs.is_published == 'false' || !inputs.dry_run", overlay_step)
+        # --worktree leaves the index alone, so the release commit stages only web/embedded.
+        self.assertIn('git restore --source "${WORKFLOW_SHA}" --worktree', overlay_step)
+        self.assertLess(workflow.index("Use this workflow's release scripts"), workflow.index("Check a host module builds"))
+
+    def test_embedded_web_module_checks_the_published_module_resolves(self) -> None:
+        workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        verify_step = workflow.split("- name: Check the published module and its sdk-go requirement resolve", 1)[1]
+        self.assertIn("if: ${{ !inputs.dry_run }}", verify_step)
+        self.assertIn('check_embedded_web_module.py --verify-published-version "${WEB_VERSION}"', verify_step)
+        setup_go = workflow.split("- uses: actions/setup-go@", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: steps.existing.outputs.is_published == 'false' || !inputs.dry_run", setup_go)
+
+    def test_embedded_web_module_publishes_only_commits_on_main(self) -> None:
+        workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        guard_step = workflow.split("- name: Verify main branch", 1)[1].split("\n      - ", 1)[0]
+        self.assertNotIn("if:", guard_step.split("run:", 1)[0])
+        self.assertIn('"${EVENT_NAME}" != "release" && "${WORKFLOW_REF}" != "refs/heads/main"', guard_step)
+        self.assertIn("git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main", guard_step)
+        self.assertIn('for commit in "${WORKFLOW_SHA}" "${web_commit}"; do', guard_step)
+        self.assertIn('git merge-base --is-ancestor "${commit}" refs/remotes/origin/main', guard_step)
+        # The guard job runs no repository code; tests and publish run only after it succeeds.
+        verify_job = workflow.split("\n  verify-source:\n", 1)[1].split("\n  tests:\n", 1)[0]
+        self.assertIn("permissions:\n      contents: read", verify_job)
+        self.assertNotIn("python3", verify_job)
+        self.assertNotIn("npm", verify_job)
+        self.assertIn("web_commit=${web_commit}", verify_job)
+        tests_job = workflow.split("\n  tests:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        self.assertIn("needs: verify-source", tests_job)
+        publish_job = workflow.split("\n  publish:\n", 1)[1]
+        self.assertIn("needs: [verify-source, tests]", publish_job)
+        self.assertIn("ref: ${{ needs.verify-source.outputs.web_commit }}", publish_job)
 
     def test_coordinated_release_publishes_the_embedded_web_module_once(self) -> None:
         # Releases created with GITHUB_TOKEN start no release-event runs, so only the call publishes.

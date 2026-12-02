@@ -130,14 +130,27 @@ tag's commit:
 - A stable `web/v*` Release published by hand starts it through the
   `released` event. A prerelease starts it when it is marked stable.
 - Runs for the same version wait for each other.
-- When `web/embedded/vX.Y.Z` already exists, it publishes nothing and
-  succeeds. Dispatch it by hand to retry a failed run.
+- A dispatch or call runs only from `main`. Every run, including a dry run,
+  stops unless the workflow commit and the `web/vX.Y.Z` commit are both on
+  `origin/main`.
+- When `web/embedded/vX.Y.Z` already exists, it publishes nothing. Outside a
+  dry run it still downloads that module and its sdk-go requirement from
+  proxy.golang.org, and fails when either does not download. Dispatch it by
+  hand to retry a failed run.
 
-The module requires a released sdk-go. When web uses sdk-go code that no
-`sdk-go/v*` tag contains, the workflow fails with "release sdk-go first".
-Release sdk-go before such a web release, or in the same **Release changed
-components** run. After such a failure, release sdk-go, then dispatch the
-module workflow with the web version.
+The module requires the newest `sdk-go/v*` release reachable from the web
+release commit, when the sdk-go packages web uses are unchanged since that
+release.
+Otherwise it requires the Go pseudo-version of the web release commit, such as
+`v1.45.18-0.20261202051325-8927bd8df3bf`, so web can release without an sdk-go
+release. The workflow reads the pseudo-version from proxy.golang.org. It
+refuses a commit that is not on `origin/main`, because the proxy might not
+serve it. After publishing, it downloads the module and its sdk-go requirement
+from proxy.golang.org, retrying while the proxy picks up the new tag.
+
+The workflow packages the web release commit with the release scripts of the
+commit it runs from. A dispatch from `main` can therefore retry an older failed
+release with fixed scripts.
 
 ### Release notes
 

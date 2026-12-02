@@ -81,7 +81,10 @@ The `embedded` package serves Dex Web for many Dex Servers from a host Go HTTP
 server; see the Developer reference page "Embed Dex Web in a Go server". Each
 `web/vX.Y.Z` release publishes it as the module
 `github.com/superdurable/dex/web/embedded` at tag `web/embedded/vX.Y.Z`, built by
-`script/release/package_embedded_web_module.py`.
+`script/release/package_embedded_web_module.py`. It requires the newest sdk-go
+release reachable from the Web release commit when the sdk-go packages Web uses
+are unchanged since that release, and otherwise that commit's sdk-go
+pseudo-version.
 
 TLS encrypts the FlowService gRPC connection and verifies its certificate. A
 custom PEM CA file adds certificates to the system trust roots. CA and server
