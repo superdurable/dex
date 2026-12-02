@@ -52,25 +52,6 @@ describe('actionRPCInputJSON', () => {
       .toBe('{"approved":true,"interrupt_id":"c1","rejection_message":null}');
   });
 
-  it('leaves out an absent resolver_name of an agent session Action, as the agents cores write it', () => {
-    const named: FlowV2Action = {
-      ...resolveAction,
-      input: {
-        kind: 'object',
-        fields: [
-          ...(resolveAction.input.fields ?? []),
-          { fieldName: 'resolver_name', valueType: 'string', source: 'user', required: false, description: '' },
-        ],
-      },
-    };
-    expect(actionRPCInputJSON(named, { interrupt_id: 'c1', approved: true }))
-      .toBe('{"approved":true,"interrupt_id":"c1","rejection_message":null}');
-    expect(actionRPCInputJSON(named, { interrupt_id: 'c1', approved: true, resolver_name: 'Alice' }))
-      .toBe('{"approved":true,"interrupt_id":"c1","rejection_message":null,"resolver_name":"Alice"}');
-    expect(actionRPCInputJSON({ ...named, rpcName: 'other_rpc' }, { interrupt_id: 'c1', approved: true }))
-      .toBe('{"approved":true,"interrupt_id":"c1","rejection_message":null,"resolver_name":null}');
-  });
-
   it('reads only fields the input itself has, never inherited names', () => {
     const action: FlowV2Action = {
       ...resolveAction,

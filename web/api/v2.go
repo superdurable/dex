@@ -1490,17 +1490,6 @@ func actionRequestInput(action V2Action, body v2ActionRequest) (*dexpb.Value, er
 	return value, nil
 }
 
-// omittedWhenAbsentActionInputs are optional agent session inputs that the agents cores omit when absent.
-var omittedWhenAbsentActionInputs = map[string]map[string]bool{
-	"resolve_interrupt": {"resolver_name": true},
-	"answer_question":   {"resolver_name": true},
-}
-
-// isOmittedWhenAbsent reports whether an absent optional input leaves its key out instead of sending null.
-func isOmittedWhenAbsent(rpcName string, fieldName string) bool {
-	return omittedWhenAbsentActionInputs[rpcName][fieldName]
-}
-
 func buildActionInput(
 	action V2Action,
 	userInput map[string]interface{},
@@ -1527,9 +1516,7 @@ func buildActionInput(
 			if field.Required {
 				return nil, fmt.Errorf("Action input %q is required", field.FieldName)
 			}
-			if !isOmittedWhenAbsent(action.RPCName, field.FieldName) {
-				input[field.FieldName] = nil
-			}
+			input[field.FieldName] = nil
 			continue
 		}
 		if field.Source == "attribute" && isEncryptedMappedValue(value) {
