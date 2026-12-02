@@ -34,8 +34,11 @@ from dex import (
 )
 
 from dex_agents import (
+    ASK_APPROVAL_MODE,
+    EXACT_ARGUMENT_APPROVAL_RULE,
     MAX_IMAGE_BYTES,
     MAX_IMAGES_PER_MESSAGE,
+    TOOL_APPROVAL_RULE,
     AgentEvent,
     AgentEventType,
     AgentImageReference,
@@ -44,6 +47,7 @@ from dex_agents import (
     AgentSessionFork,
     AgentSessionStatus,
     AgentSnapshot,
+    ApprovalModeDescriptor,
     ImageValidationError,
     InterruptKind,
     MediaStore,
@@ -65,6 +69,12 @@ from dex_agents_cli_core.session_forks import (
 EXIT_COMMAND = "/exit"
 #: The command that attaches an image file to the next message: ``/image <path>``.
 IMAGE_COMMAND = "/image"
+#: The command that shows and changes the session's approval mode and rules.
+APPROVALS_COMMAND = "/approvals"
+APPROVALS_USAGE_LINE = (
+    f"usage: {APPROVALS_COMMAND} [ask | <mode> | remove <rule ID>]; "
+    f"{APPROVALS_COMMAND} alone lists the modes and rules"
+)
 _POLL_INTERVAL_SECONDS = 0.3
 _EVENT_LONG_POLL = timedelta(seconds=5)
 _MAX_SHOWN_ARGUMENT_CHARACTERS = 2000
@@ -235,7 +245,8 @@ class TerminalChat:
         """
         self._terminal.write(
             f"Type a message; {IMAGE_COMMAND} <path> attaches an image to the next one; "
-            f"{EXIT_COMMAND} quits. Ctrl-C cancels a turn, and again exits.\n"
+            f"{APPROVALS_COMMAND} shows the approval mode; {EXIT_COMMAND} quits. "
+            "Ctrl-C cancels a turn, and again exits.\n"
         )
         snapshot = await _retry_at_chat_start(
             lambda: self._sessions.get_agent_snapshot(self._session_id)
@@ -256,6 +267,9 @@ class TerminalChat:
             command, _, argument = line.strip().partition(" ")
             if command == IMAGE_COMMAND:
                 await self._attach_image(argument)
+                continue
+            if command == APPROVALS_COMMAND:
+                await self._approvals(argument)
                 continue
             if command == FORK_COMMAND and self._fork_session is not None:
                 await self._fork(argument)
@@ -415,12 +429,18 @@ class TerminalChat:
         arguments = interrupt.arguments
         if len(arguments) > _MAX_SHOWN_ARGUMENT_CHARACTERS:
             arguments = arguments[:_MAX_SHOWN_ARGUMENT_CHARACTERS] + " ..."
+        snapshot = await self._sessions.get_agent_snapshot(self._session_id)
+        offers_rules = snapshot.state is not None and bool(snapshot.state.approval_modes)
+        remember_hint = ", a = yes and don't ask again in this session" if offers_rules else ""
         self._terminal.write(
-            f"\n[approval] {interrupt.tool_name} {arguments}\nApprove? [y/N, or n <reason>] "
+            f"\n[approval] {interrupt.tool_name} {arguments}\n"
+            f"Approve? [y/N{remember_hint}, or n <reason>] "
         )
         answer = await self._next_answer()
         if answer is None:
             return False
+        if offers_rules and answer.strip().lower() == "a":
+            return await self._approve_and_remember(interrupt, snapshot)
         approved = answer.strip().lower() in ("y", "yes")
         reason = None
         if not approved:
@@ -435,6 +455,53 @@ class TerminalChat:
             ("[approved]\n" if approved else "[rejected]\n") if resolved else "[already resolved]\n"
         )
         return True
+
+    async def _approve_and_remember(
+        self, interrupt: AgentInterrupt, snapshot: AgentSnapshot
+    ) -> bool:
+        """Approve and add a rule: for this exact command when the tool has one, else the tool."""
+        call = next(
+            (call for call in snapshot.tool_calls if call.tool_call_id == interrupt.tool_call_id),
+            None,
+        )
+        kind = (
+            EXACT_ARGUMENT_APPROVAL_RULE
+            if call is not None and call.approval_rule_argument is not None
+            else TOOL_APPROVAL_RULE
+        )
+        if await self._sessions.resolve_interrupt(
+            self._session_id, interrupt.interrupt_id, approved=True, remember_rule_kind=kind
+        ):
+            scope = "this exact command" if kind == EXACT_ARGUMENT_APPROVAL_RULE else "this tool"
+            self._terminal.write(f"[approved; {scope} is approved for the rest of the session]\n")
+            return True
+        self._terminal.write("[not remembered] this call cannot get a rule; answer y or n\n")
+        return await self._answer_interrupt(interrupt)
+
+    async def _approvals(self, argument: str) -> None:
+        """Show the approval mode and rules, switch the mode, or remove a rule."""
+        snapshot = await self._sessions.get_agent_snapshot(self._session_id)
+        offered = [] if snapshot.state is None else snapshot.state.approval_modes
+        if not offered:
+            self._terminal.write("[approvals] this command offers no approval modes\n")
+            return
+        words = argument.split()
+        if not words:
+            self._terminal.write(_describe_approvals(snapshot) + "\n")
+            return
+        if words[0] == "remove" and len(words) == 2:
+            changed = await self._sessions.set_approval_policy(
+                self._session_id, remove_rule_id=words[1]
+            )
+            self._terminal.write(
+                f"[removed {words[1]}]\n" if changed else f"[no rule {words[1]}]\n"
+            )
+            return
+        if len(words) == 1:
+            if await self._sessions.set_approval_policy(self._session_id, mode=words[0]):
+                self._terminal.write(f"[approval mode {words[0]}]\n")
+                return
+        self._terminal.write(APPROVALS_USAGE_LINE + "\n")
 
     async def _answer_question(self, interrupt: AgentInterrupt) -> bool:
         choices = "".join(
@@ -616,3 +683,25 @@ def _read_payload(payload: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _describe_approvals(snapshot: AgentSnapshot) -> str:
+    """List the current mode, the offered modes, and the session's rules."""
+    assert snapshot.state is not None, "only a started session offers modes"
+    policy = snapshot.approval_policy
+    current = None if policy is None else policy.mode
+    lines = ["[approvals]"]
+    ask = ApprovalModeDescriptor(mode=ASK_APPROVAL_MODE, label="Ask every time")
+    for descriptor in [ask, *snapshot.state.approval_modes]:
+        marker = "*" if descriptor.mode == (current or ASK_APPROVAL_MODE) else " "
+        lines.append(f" {marker} {descriptor.mode}: {descriptor.label}")
+    rules = [] if policy is None else policy.rules
+    lines.append("  rules:" if rules else "  no rules")
+    for rule in rules:
+        target = (
+            rule.tool_name
+            if rule.argument_value is None
+            else f"{rule.tool_name} {rule.argument_value}"
+        )
+        lines.append(f"    {rule.rule_id}: {target}")
+    return "\n".join(lines)

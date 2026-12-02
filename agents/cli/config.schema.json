@@ -252,13 +252,40 @@
       "additionalProperties": false,
       "description": "Approval beyond what each tool already requires.",
       "default": {
-        "always": []
+        "always": [],
+        "auto_modes": [
+          "low_risk"
+        ],
+        "default_mode": "ask"
       },
       "properties": {
         "always": {
           "$ref": "#/$defs/tool_names",
           "default": [],
           "description": "Tool names, as the agent sees them, whose every call waits for approval, in addition to the tools whose connector or local tool policy asks for it."
+        },
+        "auto_modes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "low_risk",
+              "all"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [
+            "low_risk"
+          ],
+          "description": "The approval modes sessions may switch to besides ask: low_risk approves file edits inside the workspace, and all approves every call except the tools in approval.always and writes to protected paths. [] turns approval modes and approval rules off. all is never on unless listed. Since 0.6.20."
+        },
+        "default_mode": {
+          "enum": [
+            "ask",
+            "low_risk",
+            "all"
+          ],
+          "default": "ask",
+          "description": "The approval mode a new session starts in: ask, or a mode in auto_modes. Since 0.6.20."
         }
       }
     },

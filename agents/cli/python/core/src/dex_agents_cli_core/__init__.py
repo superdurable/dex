@@ -20,6 +20,7 @@ os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "false")
 
 # isort: split
 
+from dex_agents_cli_core.approval_modes import CLI_APPROVAL_MODE_LABELS, cli_approval_modes
 from dex_agents_cli_core.cli import command_name, run_agent_cli
 from dex_agents_cli_core.config import (
     AUTO,
@@ -64,9 +65,11 @@ from dex_agents_cli_core.mcp_servers import (
 )
 from dex_agents_cli_core.session_task_queues import session_task_queue
 from dex_agents_cli_core.tool_policy import (
+    PROTECTED_WORKSPACE_NAMES,
     is_local_tool_group_enabled,
     is_shell_command_approval_required,
     resolve_turn_tool_policy,
+    workspace_file_write_tag,
 )
 from dex_agents_cli_core.turns import (
     ResolvedTurn,
@@ -77,10 +80,12 @@ from dex_agents_cli_core.turns import (
 
 __all__ = [
     "AUTO",
+    "CLI_APPROVAL_MODE_LABELS",
     "CONNECTORS_TOOL_SOURCE_NAME",
     "CONNECTOR_TOOL_META_KEYS",
     "LOCAL_TOOL_SOURCE_NAME",
     "MCP_SERVERS_TOOL_SOURCE_NAME",
+    "PROTECTED_WORKSPACE_NAMES",
     "SESSION_ACTION_PERMISSION",
     "AgentHarness",
     "ConfigError",
@@ -102,6 +107,7 @@ __all__ = [
     "TurnConfigResolution",
     "TurnConfigResolver",
     "canonical_operation_name",
+    "cli_approval_modes",
     "command_name",
     "current_session_environment_identity",
     "current_turn_config",
@@ -120,4 +126,5 @@ __all__ = [
     "session_flow_type",
     "session_task_queue",
     "with_turn_config",
+    "workspace_file_write_tag",
 ]

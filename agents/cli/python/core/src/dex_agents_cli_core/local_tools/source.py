@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from dex_agents import (
+    AUTO_APPROVAL_NEVER,
     AgentInterruptDisplay,
     AgentTurnContext,
     DeferredToolCall,
@@ -50,6 +51,7 @@ from dex_agents_cli_core.tool_policy import (
     is_shell_command_approval_required,
     raise_if_disabled,
     resolve_turn_tool_policy,
+    workspace_file_write_tag,
 )
 from dex_agents_cli_core.turns import (
     TurnConfigResolver,
@@ -252,6 +254,7 @@ class LocalToolSource:
         resolver: TurnConfigResolver,
         browser: BrowserSessions | None = None,
         process_groups: ShellProcessGroups | None = None,
+        protected_paths: frozenset[Path] = frozenset(),
     ) -> None:
         """Offer some groups of local tools.
 
@@ -262,9 +265,16 @@ class LocalToolSource:
             browser: The browser pages; ``None`` creates them on first use.
             process_groups: Where shell commands register their process groups, so a
                 Worker host can stop them when it exits; ``None`` registers nothing.
+            protected_paths: Absolute paths that no approval mode or rule may
+                write, such as the configuration file.
 
         .. versionchanged:: 0.6.0
             Added ``process_groups``.
+
+        .. versionchanged:: 0.6.20
+            Added ``protected_paths``. File writes are tagged ``low_risk``,
+            or ``never`` for protected paths, and a shell command's
+            ``command`` is its approval rule argument.
         """
         self._workspace = workspace
         self._files = WorkspaceFiles(workspace)
@@ -272,6 +282,7 @@ class LocalToolSource:
         self._resolver = resolver
         self._browser = browser or BrowserSessions()
         self._process_groups = process_groups
+        self._protected_paths = protected_paths
         # Until the first model call lists, the file's tools are cached for runners built before it.
         self._last_listing = self._enabled_tools(resolver.file_config)
 
@@ -342,7 +353,13 @@ class LocalToolSource:
                 turn_config, command
             )
         policy = resolve_turn_tool_policy(
-            turn, tool_name, definition.effect, requires_approval, turn_config
+            turn,
+            tool_name,
+            definition.effect,
+            requires_approval,
+            turn_config,
+            auto_approval_tag=self._auto_approval_tag(tool_name, arguments),
+            approval_rule_argument="command" if tool_name == SHELL_TOOL_NAME else None,
         )
         return DeferredToolCall(
             tool_call_id=tool_call_id,
@@ -355,6 +372,17 @@ class LocalToolSource:
                 else None
             ),
         )
+
+    def _auto_approval_tag(self, tool_name: str, arguments: str) -> str | None:
+        if tool_name not in ("write_file", "edit_file"):
+            return None
+        try:
+            path = json.loads(arguments or "{}").get("path")
+        except (json.JSONDecodeError, AttributeError):
+            return AUTO_APPROVAL_NEVER
+        if not isinstance(path, str):
+            return AUTO_APPROVAL_NEVER
+        return workspace_file_write_tag(self._workspace.resolve(), path, self._protected_paths)
 
     def _approval_display(self, tool_name: str, arguments: str) -> AgentInterruptDisplay | None:
         """Return what a file write or shell command acts on, for its approval.

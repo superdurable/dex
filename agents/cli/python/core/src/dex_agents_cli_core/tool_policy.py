@@ -11,8 +11,12 @@
 from __future__ import annotations
 
 import json
+import posixpath
+from pathlib import Path
 
 from dex_agents import (
+    AUTO_APPROVAL_NEVER,
+    LOW_RISK_APPROVAL_MODE,
     AgentTurnContext,
     DeferredToolCall,
     DeferredToolExecution,
@@ -39,6 +43,9 @@ def resolve_turn_tool_policy(
     effect: ToolEffect,
     requires_approval: bool,
     turn_config: EffectiveConfig,
+    *,
+    auto_approval_tag: str | None = None,
+    approval_rule_argument: str | None = None,
 ) -> ToolPolicy:
     """Return one tool call's policy from the tool's own, an explicit session policy, and the turn.
 
@@ -51,7 +58,8 @@ def resolve_turn_tool_policy(
     the explicit policy asks for it, or, when the explicit policy leaves it
     unset, when the combined effect needs approval by default. An explicit
     ``requires_approval=False`` never removes the tool's own approval. A tool
-    in the turn's ``approval.always`` always waits.
+    in the turn's ``approval.always`` always waits, and its approval mode
+    and approval rules never approve it: its tag becomes ``"never"``.
 
     A harness that replaces a local tool group, such as with Claude Code's own
     tools, uses it to give those tools the CLI core's policy.
@@ -68,14 +76,35 @@ def resolve_turn_tool_policy(
         effect: The tool's own effect.
         requires_approval: Whether the tool itself asks for approval.
         turn_config: The turn's configuration, for ``approval.always``.
+        auto_approval_tag: The call's tag for approval modes, such as
+            ``"low_risk"`` from ``workspace_file_write_tag``, or ``None``.
+            An explicit session policy's ``"never"`` wins over it.
+
+            .. versionadded:: 0.6.20
+        approval_rule_argument: The argument an exact-argument approval rule
+            matches, such as ``"command"`` for a shell tool, or ``None``.
+
+            .. versionadded:: 0.6.20
 
     Returns:
         The policy for ``DeferredToolCall.policy``.
+
+    .. versionchanged:: 0.6.20
+        Added ``auto_approval_tag`` and ``approval_rule_argument``.
     """
     is_always_approved = tool_name in turn_config.approval.always
     explicit = turn.tool_policies.get(tool_name)
+    if explicit is not None and explicit.auto_approval_tag == AUTO_APPROVAL_NEVER:
+        auto_approval_tag = AUTO_APPROVAL_NEVER
+    if is_always_approved:
+        auto_approval_tag = AUTO_APPROVAL_NEVER
     if explicit is None:
-        return ToolPolicy(effect, requires_approval=requires_approval or is_always_approved)
+        return ToolPolicy(
+            effect,
+            requires_approval=requires_approval or is_always_approved,
+            auto_approval_tag=auto_approval_tag,
+            approval_rule_argument=approval_rule_argument,
+        )
     if _EFFECT_CAUTION[explicit.effect] > _EFFECT_CAUTION[effect]:
         effect = explicit.effect
     if explicit.requires_approval is None:
@@ -85,7 +114,48 @@ def resolve_turn_tool_policy(
     return ToolPolicy(
         effect,
         requires_approval=requires_approval or is_explicitly_approved or is_always_approved,
+        auto_approval_tag=auto_approval_tag,
+        approval_rule_argument=approval_rule_argument,
     )
+
+
+#: Path names that no approval mode or rule may write, inside any workspace.
+PROTECTED_WORKSPACE_NAMES = frozenset({".git", ".dex"})
+
+
+def workspace_file_write_tag(
+    workspace: Path, path: str, protected_paths: frozenset[Path] = frozenset()
+) -> str:
+    """Return the approval tag of a file write inside the workspace.
+
+    A path outside the workspace, a write into a ``.git`` or ``.dex``
+    directory, and a protected path such as the command's configuration file
+    are ``"never"``, so an agent cannot raise its own limits. Every other
+    write is ``"low_risk"``. The path is compared as written; the file tool
+    itself refuses links that leave the workspace.
+
+    Example:
+        >>> tag = workspace_file_write_tag(context.workspace, "src/app.py")
+
+    Args:
+        workspace: The absolute workspace directory.
+        path: The tool's path, relative to the workspace or absolute.
+        protected_paths: Absolute paths no mode or rule may write.
+
+    Returns:
+        ``"never"`` or ``"low_risk"``.
+
+    .. versionadded:: 0.6.20
+    """
+    absolute = posixpath.normpath(posixpath.join(workspace.as_posix(), path))
+    relative = posixpath.relpath(absolute, workspace.as_posix())
+    if relative == ".." or relative.startswith("../"):
+        return AUTO_APPROVAL_NEVER
+    if any(part in PROTECTED_WORKSPACE_NAMES for part in relative.split("/")):
+        return AUTO_APPROVAL_NEVER
+    if any(Path(absolute) == protected for protected in protected_paths):
+        return AUTO_APPROVAL_NEVER
+    return LOW_RISK_APPROVAL_MODE
 
 
 def is_local_tool_group_enabled(turn: EffectiveConfig, group: LocalToolGroup) -> bool:

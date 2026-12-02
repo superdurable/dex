@@ -66,6 +66,11 @@ from dex_agents import (
 )
 from dex_agents.builtin_loop import ToolSource
 from dex_agents.mcp import McpStreamableHttpServerConfig
+from dex_agents_cli_core.approval_modes import (
+    approval_protected_paths,
+    cli_approval_modes,
+    with_approval_mode_override,
+)
 from dex_agents_cli_core.chat import Terminal, TerminalChat
 from dex_agents_cli_core.config import (
     AUTO,
@@ -283,6 +288,7 @@ class _Arguments:
     resume_session_id: str | None
     model: str | None
     is_plain: bool = False
+    approval_mode: str | None = None
     fork_session_id: str | None = None
     fork_after_message: int | None = None
     # True when fork already printed them before it opens the new session.
@@ -625,6 +631,7 @@ async def _open_hosted_run(
             harness,
             report_ignored_settings,
             DexConnectionSettings.from_json(start.dex_connection),
+            approval_mode=start.approval_mode,
         )
         endpoint = DexServerEndpoint(
             address=start.server_address,
@@ -880,6 +887,12 @@ def _parse_arguments(harness: AgentHarness, argv: Sequence[str] | None) -> _Argu
     parser.add_argument("-r", "--resume", metavar="SESSION_ID", help="continue a session")
     parser.add_argument("-m", "--model", help="override the configured model")
     parser.add_argument(
+        "--approval-mode",
+        choices=("ask", "low_risk", "all"),
+        default=None,
+        help="start new sessions in this approval mode and allow it for this run",
+    )
+    parser.add_argument(
         "--plain",
         action="store_true",
         help="chat in plain text lines, without the dexcli terminal UI",
@@ -898,6 +911,7 @@ def _parse_arguments(harness: AgentHarness, argv: Sequence[str] | None) -> _Argu
         resume_session_id=namespace.resume,
         model=namespace.model,
         is_plain=namespace.plain,
+        approval_mode=namespace.approval_mode,
         fork_session_id=namespace.session_id,
         fork_after_message=namespace.at,
     )
@@ -1004,6 +1018,7 @@ async def _run(
         _report_ignored_settings,
         connection,
         resolved.payload_encryption,
+        approval_mode=arguments.approval_mode,
     )
     if not arguments.are_payload_encryption_notices_printed:
         _print_payload_encryption_notices(inputs.config, connection)
@@ -1154,6 +1169,7 @@ async def _run_terminal_ui(
         start=WorkerHostStart(
             config_path=None if loaded.path is None else str(loaded.path),
             model=arguments.model,
+            approval_mode=arguments.approval_mode,
             resume_session_id=arguments.resume_session_id,
             server_address=endpoint.address,
             is_tls=endpoint.is_tls,
@@ -1280,8 +1296,10 @@ def _prepare_run(
     report_ignored_settings: Callable[[Sequence[str]], None],
     connection: DexConnectionSettings,
     payload_encryption: PayloadEncryptionOptions | None = None,
+    approval_mode: str | None = None,
 ) -> _RunInputs:
     config = loaded.config if model is None else replace(loaded.config, model=model)
+    config = with_approval_mode_override(config, approval_mode)
     media_store = _build_media_store(config, environment)
     prompt_text = _read_system_prompt_file(config, loaded, environment)
     workspace = environment.expand_path(config.workspace, loaded.directory)
@@ -1578,8 +1596,9 @@ class _SessionWorker:
             reports.log_path,
             reports=reports,
         )
+        protected_paths = approval_protected_paths(loaded.path)
         local_tools = _local_tool_source(
-            config, inputs.workspace, harness, inputs.resolver, process_groups
+            config, inputs.workspace, harness, inputs.resolver, process_groups, protected_paths
         )
         mcp_servers = await _connect_mcp_servers(inputs, reports)
         tool_sources: list[ToolSource] = [
@@ -1601,10 +1620,14 @@ class _SessionWorker:
                 is_session_summary_indexed=is_session_summary_indexed(
                     config, is_payload_encrypted=inputs.connection.is_payload_encrypted
                 ),
+                approval_modes=cli_approval_modes(config.approval),
+                protected_paths=protected_paths,
             )
             harness_flow = harness.create_session_flow(context)
             _require_session_summary_setting(harness_flow, context.is_session_summary_indexed)
-            flow = with_turn_config(harness_flow, inputs.resolver)
+            flow = with_turn_config(
+                harness_flow, inputs.resolver, approval_modes=context.approval_modes
+            )
             _require_session_summary_setting(flow, context.is_session_summary_indexed)
             if flow.get_flow_type() != flow_type:
                 raise CommandError(
@@ -1992,6 +2015,7 @@ def _local_tool_source(
     harness: AgentHarness,
     resolver: TurnConfigResolver,
     process_groups: ShellProcessGroups | None = None,
+    protected_paths: frozenset[Path] = frozenset(),
 ) -> LocalToolSource | None:
     switches = {
         LocalToolGroup.FILES: config.local_tools.files,
@@ -2006,7 +2030,13 @@ def _local_tool_source(
     )
     if not groups:
         return None
-    return LocalToolSource(workspace, groups, resolver, process_groups=process_groups)
+    return LocalToolSource(
+        workspace,
+        groups,
+        resolver,
+        process_groups=process_groups,
+        protected_paths=protected_paths,
+    )
 
 
 async def _check_dex_credential(

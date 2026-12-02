@@ -17,10 +17,11 @@
     "model_required": "Neither the file nor the harness command gives a model.",
     "widens_connectors": "A session entry is not inside any entry of the file. path is the entry.",
     "widens_local_tools": "A session switches on what the file switches off, or allows a command the file does not.",
-    "unsupported_reasoning_effort": "A session's reasoning_effort passes the schema but is not one of the values the harness command declares, or the command declares none. path is \"/reasoning_effort\"."
+    "unsupported_reasoning_effort": "A session's reasoning_effort passes the schema but is not one of the values the harness command declares, or the command declares none. path is \"/reasoning_effort\".",
+    "approval_mode_not_allowed": "approval.default_mode is not ask and is not in approval.auto_modes, which default to [low_risk]. path is \"/approval/default_mode\"."
   },
   "warnings": "Resolving session settings also returns warnings: the JSON Pointer of every top-level key the session settings schema does not define, sorted by key in Unicode code point order. Those keys are ignored. Settings that fail resolution report no warnings. A TypeScript CLI core must compare code points: the default Array sort compares UTF-16 code units and puts U+10000 before U+E000.",
-  "check_order": "Report the first failure in this order: yaml; schema; invalid_url for dex.server, then dex.auth.token_url, then connectors.mcp, then media.endpoint, then each mcp_servers URL; then insecure_token_url; then insecure_mcp_server_url for each mcp_servers URL; then auth_needs_server_url; then tls_needs_https_server; then connector entries in list order, each checked for duplicate_tool, duplicate_connection against earlier entries, and (sessions only) widens_connectors; then model_required; then local_tools in the order files, shell.enabled, shell.allow by index, web_fetch, browser; then, for sessions only, reasoning_effort against the harness command's values. The mcp_servers checks take the servers in Unicode code point order of their names.",
+  "check_order": "Report the first failure in this order: yaml; schema; invalid_url for dex.server, then dex.auth.token_url, then connectors.mcp, then media.endpoint, then each mcp_servers URL; then insecure_token_url; then insecure_mcp_server_url for each mcp_servers URL; then auth_needs_server_url; then tls_needs_https_server; then connector entries in list order, each checked for duplicate_tool, duplicate_connection against earlier entries, and (sessions only) widens_connectors; then model_required; then approval_mode_not_allowed; then local_tools in the order files, shell.enabled, shell.allow by index, web_fetch, browser; then, for sessions only, reasoning_effort against the harness command's values. The mcp_servers checks take the servers in Unicode code point order of their names.",
   "harness_sections": [
     "claude",
     "openai",
@@ -208,7 +209,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -264,7 +269,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -317,7 +326,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -386,7 +399,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -483,7 +500,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -535,7 +556,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -593,7 +618,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -650,7 +679,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -710,7 +743,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -770,7 +807,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "../agent workspace",
         "local_tools": {
@@ -826,7 +867,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -882,7 +927,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -935,7 +984,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -988,7 +1041,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1041,7 +1098,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1094,7 +1155,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1181,7 +1246,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1254,7 +1323,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1321,7 +1394,11 @@
           "always": [
             "Bash",
             "mcp__dex__slack_post_thread_reply"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1372,7 +1449,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1423,7 +1504,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1476,7 +1561,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -1530,7 +1619,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2560,7 +2653,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2618,7 +2715,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2678,7 +2779,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2737,7 +2842,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2796,7 +2905,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2854,7 +2967,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2914,7 +3031,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -2973,7 +3094,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -3028,7 +3153,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -3085,7 +3214,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -3138,7 +3271,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -3914,7 +4051,11 @@
           }
         },
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -3965,7 +4106,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -4050,7 +4195,11 @@
           }
         },
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -4118,7 +4267,11 @@
           }
         },
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -4662,7 +4815,11 @@
           }
         },
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -4706,6 +4863,175 @@
       "error": {
         "code": "insecure_mcp_server_url",
         "path": "/mcp_servers/zeta/url"
+      }
+    },
+    {
+      "name": "approval-modes-all-and-default",
+      "description": "auto_modes may list all, and default_mode may be any listed mode.",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "approval": {
+          "auto_modes": [
+            "low_risk",
+            "all"
+          ],
+          "default_mode": "all"
+        }
+      },
+      "effective": {
+        "model": "claude-opus-5-5",
+        "system_prompt": null,
+        "system_prompt_file": null,
+        "dex": {
+          "server": "auto",
+          "auth": {
+            "mode": "none"
+          },
+          "tls": {
+            "ca_file": null,
+            "server_name": null
+          }
+        },
+        "connectors": {
+          "mcp": "auto",
+          "enabled": null
+        },
+        "mcp_servers": {},
+        "approval": {
+          "always": [],
+          "auto_modes": [
+            "low_risk",
+            "all"
+          ],
+          "default_mode": "all"
+        },
+        "workspace": "~/dex-agent-workspace",
+        "local_tools": {
+          "files": true,
+          "shell": {
+            "enabled": true,
+            "allow": []
+          },
+          "web_fetch": true,
+          "browser": true
+        },
+        "media": {
+          "store": "auto",
+          "endpoint": null
+        },
+        "sessions": {
+          "summary": "auto",
+          "lease_ttl_seconds": 600
+        },
+        "harness_options": {}
+      }
+    },
+    {
+      "name": "approval-modes-off",
+      "description": "auto_modes [] turns approval modes and rules off.",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "approval": {
+          "auto_modes": []
+        }
+      },
+      "effective": {
+        "model": "claude-opus-5-5",
+        "system_prompt": null,
+        "system_prompt_file": null,
+        "dex": {
+          "server": "auto",
+          "auth": {
+            "mode": "none"
+          },
+          "tls": {
+            "ca_file": null,
+            "server_name": null
+          }
+        },
+        "connectors": {
+          "mcp": "auto",
+          "enabled": null
+        },
+        "mcp_servers": {},
+        "approval": {
+          "always": [],
+          "auto_modes": [],
+          "default_mode": "ask"
+        },
+        "workspace": "~/dex-agent-workspace",
+        "local_tools": {
+          "files": true,
+          "shell": {
+            "enabled": true,
+            "allow": []
+          },
+          "web_fetch": true,
+          "browser": true
+        },
+        "media": {
+          "store": "auto",
+          "endpoint": null
+        },
+        "sessions": {
+          "summary": "auto",
+          "lease_ttl_seconds": 600
+        },
+        "harness_options": {}
+      }
+    },
+    {
+      "name": "approval-default-mode-not-allowed",
+      "description": "default_mode all needs all in auto_modes, which default to [low_risk].",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "approval": {
+          "default_mode": "all"
+        }
+      },
+      "error": {
+        "code": "approval_mode_not_allowed",
+        "path": "/approval/default_mode"
+      }
+    },
+    {
+      "name": "approval-auto-modes-unknown-mode",
+      "description": "auto_modes takes only low_risk and all.",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "approval": {
+          "auto_modes": [
+            "edits"
+          ]
+        }
+      },
+      "error": {
+        "code": "schema",
+        "path": "/approval/auto_modes/0",
+        "keyword": "enum"
+      }
+    },
+    {
+      "name": "approval-auto-modes-repeated",
+      "description": "auto_modes lists each mode once.",
+      "harness_section": "claude",
+      "harness_default_model": "claude-opus-5-5",
+      "config": {
+        "approval": {
+          "auto_modes": [
+            "all",
+            "all"
+          ]
+        }
+      },
+      "error": {
+        "code": "schema",
+        "path": "/approval/auto_modes",
+        "keyword": "uniqueItems"
       }
     }
   ],
@@ -4813,7 +5139,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -4886,7 +5216,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -4962,7 +5296,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5042,7 +5380,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5122,7 +5464,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5198,7 +5544,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5256,7 +5606,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5334,7 +5688,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5414,7 +5772,11 @@
             "slack_post_channel_message",
             "gmail_personal__send_message",
             "Bash"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5499,7 +5861,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5579,7 +5945,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5635,7 +6005,11 @@
         },
         "mcp_servers": {},
         "approval": {
-          "always": []
+          "always": [],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5712,7 +6086,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5794,7 +6172,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5874,7 +6256,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -5954,7 +6340,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -6035,7 +6425,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -6114,7 +6508,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -6523,7 +6921,11 @@
         "approval": {
           "always": [
             "slack_post_channel_message"
-          ]
+          ],
+          "auto_modes": [
+            "low_risk"
+          ],
+          "default_mode": "ask"
         },
         "workspace": "~/dex-agent-workspace",
         "local_tools": {
@@ -8085,19 +8487,35 @@
       {
         "name": "variable-only-with-auto",
         "config": {},
-        "environment": {"DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"},
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"
+        },
         "notice": "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to the dexcli dev on this machine with /run/dex/payload-keys.json."
       },
       {
         "name": "variable-only-with-a-server-url",
-        "config": {"dex": {"server": "https://dex.example.com"}},
-        "environment": {"DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"},
+        "config": {
+          "dex": {
+            "server": "https://dex.example.com"
+          }
+        },
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"
+        },
         "notice": "Payload encryption is on because DEX_CODEC_KEY_FILE is set: this command encrypts the values it writes to https://dex.example.com with /run/dex/payload-keys.json."
       },
       {
         "name": "variable-over-the-file-section-prints-nothing",
-        "config": {"dex": {"payload_encryption": {"key_file": "payload-keys.json"}}},
-        "environment": {"DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"},
+        "config": {
+          "dex": {
+            "payload_encryption": {
+              "key_file": "payload-keys.json"
+            }
+          }
+        },
+        "environment": {
+          "DEX_CODEC_KEY_FILE": "/run/dex/payload-keys.json"
+        },
         "notice": null
       },
       {

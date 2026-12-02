@@ -93,6 +93,9 @@ class WorkerHostStart:
         connectors_off_reason: Why ``connectors.mcp: auto`` has no URL, or ``None``.
 
             .. versionadded:: 0.6.9
+        approval_mode: The ``--approval-mode`` override, or ``None``.
+
+            .. versionadded:: 0.6.20
     """
 
     config_path: str | None
@@ -104,6 +107,7 @@ class WorkerHostStart:
     connectors_mcp_url: str | None
     dex_connection: Mapping[str, Any]
     connectors_off_reason: str | None = None
+    approval_mode: str | None = None
 
     def to_message(self) -> dict[str, Any]:
         """Return the ``start`` message."""
@@ -118,7 +122,7 @@ class WorkerHostStart:
         """
         if message.get("type") != "start":
             raise ChannelProtocolError("the launcher's first message is not start")
-        optional_names = {"connectors_off_reason"}
+        optional_names = {"connectors_off_reason", "approval_mode"}
         try:
             return cls(
                 **{

@@ -77,7 +77,8 @@ def resolve_config(
 
     Raises:
         ConfigError: ``schema``, ``invalid_url``, ``duplicate_tool``,
-            ``duplicate_connection``, or ``model_required``.
+            ``duplicate_connection``, ``model_required``, or
+            ``approval_mode_not_allowed``.
     """
     if config is None:
         config = {}
@@ -115,6 +116,10 @@ def resolve_config(
     model = config.get("model", harness_default_model)
     if model is None:
         raise ConfigError("model_required", "/model")
+    approval = config.get("approval", {})
+    default_mode = approval.get("default_mode", "ask")
+    if default_mode != "ask" and default_mode not in approval.get("auto_modes", ["low_risk"]):
+        raise ConfigError("approval_mode_not_allowed", "/approval/default_mode")
     local_tools = config.get("local_tools", {})
     shell = local_tools.get("shell", {})
     sessions = config.get("sessions", {})
@@ -142,7 +147,11 @@ def resolve_config(
             }
             for name, server in mcp_servers.items()
         },
-        "approval": {"always": list(config.get("approval", {}).get("always", []))},
+        "approval": {
+            "always": list(config.get("approval", {}).get("always", [])),
+            "auto_modes": list(config.get("approval", {}).get("auto_modes", ["low_risk"])),
+            "default_mode": config.get("approval", {}).get("default_mode", "ask"),
+        },
         "workspace": config.get("workspace", DEFAULT_WORKSPACE),
         "local_tools": {
             "files": local_tools.get("files", True),
