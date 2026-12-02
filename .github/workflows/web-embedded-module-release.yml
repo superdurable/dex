@@ -106,6 +106,14 @@ jobs:
             fi
             echo "is_published=false" >> "${GITHUB_OUTPUT}"
           fi
+      # A dispatch from main retries an old release with main's scripts; only web/embedded is committed.
+      - name: Use this workflow's release scripts
+        if: steps.existing.outputs.is_published == 'false'
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          git restore --source "${WORKFLOW_SHA}" --worktree -- \
+            script/release/package_embedded_web_module.py script/release/check_embedded_web_module.py
       - uses: actions/setup-node@v6
         if: steps.existing.outputs.is_published == 'false'
         with:
@@ -120,12 +128,14 @@ jobs:
         if: steps.existing.outputs.is_published == 'false'
         working-directory: web
         run: npm ci && npm run build
-      # Fails while web needs sdk-go code that no sdk-go/v* tag contains; release sdk-go first.
+      # Requires the newest sdk-go release, or else this commit's pseudo-version, which needs it on origin/main.
       - name: Check a host module builds against the package
+        id: check
         if: steps.existing.outputs.is_published == 'false'
         run: |
           errors="$(mktemp)"
-          if ! python3 script/release/check_embedded_web_module.py 2> "${errors}"; then
+          if ! sdk_go_version="$(python3 script/release/package_embedded_web_module.py --resolve-sdk-go-version 2> "${errors}")" ||
+            ! python3 script/release/check_embedded_web_module.py --sdk-go-version "${sdk_go_version}" 2> "${errors}"; then
             cat "${errors}" >&2
             {
               echo "### Embedded Dex Web module not published"
@@ -137,14 +147,24 @@ jobs:
             echo "::error title=Embedded Dex Web module not published::$(head -n 1 "${errors}")"
             exit 1
           fi
+          echo "sdk_go_version=${sdk_go_version}" >> "${GITHUB_OUTPUT}"
       - name: Create the module release commit and tag
         if: steps.existing.outputs.is_published == 'false'
         env:
           WEB_VERSION: ${{ steps.version.outputs.web_version }}
+          SDK_GO_VERSION: ${{ steps.check.outputs.sdk_go_version }}
         run: |
           module_tag="web/embedded/v${WEB_VERSION}"
           module_directory="$(mktemp -d)/module"
-          python3 script/release/package_embedded_web_module.py --output "${module_directory}"
+          python3 script/release/package_embedded_web_module.py --output "${module_directory}" \
+            --sdk-go-version "${SDK_GO_VERSION}"
+          {
+            echo "### ${module_tag} go.mod"
+            echo
+            echo '```text'
+            cat "${module_directory}/go.mod"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
           rm -rf web/embedded
           cp -R "${module_directory}" web/embedded
           git config user.name 'github-actions[bot]'
@@ -158,3 +178,38 @@ jobs:
         env:
           WEB_VERSION: ${{ steps.version.outputs.web_version }}
         run: git push origin "refs/tags/web/embedded/v${WEB_VERSION}"
+      # The public proxy can take a few minutes to serve a new tag, so the download retries.
+      - name: Check the published module and its sdk-go requirement resolve
+        if: ${{ !inputs.dry_run }}
+        env:
+          WEB_VERSION: ${{ steps.version.outputs.web_version }}
+          GOWORK: "off"
+          GOFLAGS: -mod=mod
+          GOPROXY: https://proxy.golang.org
+          GOPRIVATE: ""
+          GONOPROXY: ""
+          GONOSUMDB: ""
+        run: |
+          module="github.com/superdurable/dex/web/embedded@v${WEB_VERSION}"
+          GOMODCACHE="$(mktemp -d)"
+          export GOMODCACHE
+          cd "$(mktemp -d)"
+          for attempt in $(seq 1 10); do
+            if download="$(go mod download -json "${module}")"; then
+              break
+            fi
+            if [[ "${attempt}" -eq 10 ]]; then
+              echo "::error title=Embedded Dex Web module not resolvable::${module} does not resolve through ${GOPROXY}"
+              exit 1
+            fi
+            sleep 30
+          done
+          sdk_go_version="$(go mod edit -json "$(jq -r .GoMod <<< "${download}")" |
+            jq -r '.Require[] | select(.Path == "github.com/superdurable/dex/sdk-go") | .Version')"
+          if [[ -z "${sdk_go_version}" ]]; then
+            echo "::error title=Embedded Dex Web module has no sdk-go requirement::${module}"
+            exit 1
+          fi
+          go list -m "github.com/superdurable/dex/sdk-go@${sdk_go_version}"
+          echo "${module} resolves and requires github.com/superdurable/dex/sdk-go ${sdk_go_version}" |
+            tee -a "${GITHUB_STEP_SUMMARY}"

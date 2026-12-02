@@ -9,7 +9,7 @@
 """Builds the embedded Dex Web module and compiles a host module against it as a consumer would.
 
 The host module requires the packaged version with no replace directive. A file:// module proxy serves the
-package; every other module, including the released sdk-go, comes from the regular Go module proxy.
+package; every other module, including the required sdk-go version, comes from the regular Go module proxy.
 """
 
 from __future__ import annotations
@@ -134,7 +134,11 @@ def check_consumer(work_directory: Path, sdk_go_version: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compile a host module against the packaged embedded Dex Web")
-    parser.add_argument("--sdk-go-version", default="", help="released sdk-go version; default newest sdk-go/v* tag")
+    parser.add_argument(
+        "--sdk-go-version",
+        default="",
+        help="sdk-go release or HEAD's pseudo-version to require; default newest sdk-go/v* tag",
+    )
     parser.add_argument(
         "--skip-if-sdk-go-unreleased",
         action="store_true",

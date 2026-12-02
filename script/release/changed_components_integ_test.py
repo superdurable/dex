@@ -462,19 +462,45 @@ class ChangedComponentsIntegrationTest(unittest.TestCase):
         self.assertIn('git ls-remote --exit-code --tags origin "refs/tags/${module_tag}"', workflow)
         self.assertIn("is_published=true", workflow)
         self.assertIn('if [[ "${status}" -ne 2 ]]; then', workflow)
-        for step in ("Build Dex Web assets", "Check a host module builds", "Create the module release commit"):
+        for step in (
+            "Use this workflow's release scripts",
+            "Build Dex Web assets",
+            "Check a host module builds",
+            "Create the module release commit",
+        ):
             step_text = workflow.split(f"- name: {step}", 1)[1].split("\n      - ", 1)[0]
             self.assertIn("if: steps.existing.outputs.is_published == 'false'", step_text, step)
         self.assertIn("if: steps.existing.outputs.is_published == 'false' && !inputs.dry_run", workflow)
 
-    def test_embedded_web_module_fails_loudly_while_sdk_go_is_unreleased(self) -> None:
+    def test_embedded_web_module_requires_one_resolved_sdk_go_version_and_fails_loudly(self) -> None:
         workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
         check_step = workflow.split("- name: Check a host module builds against the package", 1)[1]
         check_step = check_step.split("\n      - ", 1)[0]
-        self.assertIn("python3 script/release/check_embedded_web_module.py", check_step)
+        self.assertIn("package_embedded_web_module.py --resolve-sdk-go-version", check_step)
+        self.assertIn('check_embedded_web_module.py --sdk-go-version "${sdk_go_version}"', check_step)
         self.assertNotIn("--skip-if-sdk-go-unreleased", check_step)
         self.assertIn("::error title=Embedded Dex Web module not published::", check_step)
         self.assertIn("exit 1", check_step)
+        self.assertIn('echo "sdk_go_version=${sdk_go_version}" >> "${GITHUB_OUTPUT}"', check_step)
+        package_step = workflow.split("- name: Create the module release commit and tag", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("SDK_GO_VERSION: ${{ steps.check.outputs.sdk_go_version }}", package_step)
+        self.assertIn('--sdk-go-version "${SDK_GO_VERSION}"', package_step)
+
+    def test_embedded_web_module_uses_this_workflows_scripts_without_committing_them(self) -> None:
+        workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        overlay_step = workflow.split("- name: Use this workflow's release scripts", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("WORKFLOW_SHA: ${{ github.sha }}", overlay_step)
+        # --worktree leaves the index alone, so the release commit stages only web/embedded.
+        self.assertIn('git restore --source "${WORKFLOW_SHA}" --worktree', overlay_step)
+        self.assertLess(workflow.index("Use this workflow's release scripts"), workflow.index("Check a host module builds"))
+
+    def test_embedded_web_module_checks_the_published_module_resolves(self) -> None:
+        workflow = WEB_EMBEDDED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        verify_step = workflow.split("- name: Check the published module and its sdk-go requirement resolve", 1)[1]
+        self.assertIn("if: ${{ !inputs.dry_run }}", verify_step)
+        self.assertIn("GOPROXY: https://proxy.golang.org", verify_step)
+        self.assertIn('go mod download -json "${module}"', verify_step)
+        self.assertIn('go list -m "github.com/superdurable/dex/sdk-go@${sdk_go_version}"', verify_step)
 
     def test_coordinated_release_publishes_the_embedded_web_module_once(self) -> None:
         # Releases created with GITHUB_TOKEN start no release-event runs, so only the call publishes.

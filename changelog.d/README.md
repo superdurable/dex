@@ -133,11 +133,18 @@ tag's commit:
 - When `web/embedded/vX.Y.Z` already exists, it publishes nothing and
   succeeds. Dispatch it by hand to retry a failed run.
 
-The module requires a released sdk-go. When web uses sdk-go code that no
-`sdk-go/v*` tag contains, the workflow fails with "release sdk-go first".
-Release sdk-go before such a web release, or in the same **Release changed
-components** run. After such a failure, release sdk-go, then dispatch the
-module workflow with the web version.
+The module requires the newest `sdk-go/v*` release that the web release
+commit contains, when that release has every sdk-go package web uses.
+Otherwise it requires the Go pseudo-version of the web release commit, such as
+`v1.45.18-0.20261202051325-8927bd8df3bf`, so web can release without an sdk-go
+release. The workflow reads the pseudo-version from proxy.golang.org. It
+refuses a commit that is not on `origin/main`, because the proxy might not
+serve it. After publishing, it checks that the module and its sdk-go
+requirement resolve through proxy.golang.org.
+
+The workflow packages the web release commit with the release scripts of the
+commit it runs from. A dispatch from `main` can therefore retry an older failed
+release with fixed scripts.
 
 ### Release notes
 
