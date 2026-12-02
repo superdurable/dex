@@ -31,7 +31,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncGenerator, Generator, Mapping
-from dataclasses import Field, dataclass, fields, is_dataclass
+from dataclasses import MISSING, Field, dataclass, fields, is_dataclass
 from datetime import timedelta
 from enum import Enum
 from types import MappingProxyType
@@ -169,7 +169,7 @@ def agent_snapshot_to_json(snapshot: AgentSnapshot) -> dict[str, Any]:
     ``tool_source_reference``, ``trace_context``, ``input_continuation``,
     ``input_answers``, ``task_answer_pending``, and ``runner_tool_state``.
 
-    ``session_settings`` is included as stored, so the browser sees the
+    ``session_settings`` and ``approval_policy`` are included as stored, so the browser sees the
     settings the next turn starts with. Keep anything a browser must not see
     out of session settings, or remove the key before serving the JSON.
 
@@ -671,6 +671,12 @@ def _convert_wire_value(value: Any) -> Any:
 
 def _is_omitted_default(definition: Field[Any], field_value: Any) -> bool:
     # Matches the Dex codec, which leaves out such a field when it holds its default.
-    return (
-        bool(definition.metadata.get("dex_json_omit_default")) and field_value == definition.default
+    return bool(definition.metadata.get("dex_json_omit_default")) and field_value == _field_default(
+        definition
     )
+
+
+def _field_default(definition: Field[Any]) -> Any:
+    if definition.default_factory is not MISSING:
+        return definition.default_factory()
+    return definition.default

@@ -1214,7 +1214,7 @@ describe("agent snapshot JSON for browsers", () => {
         '"updated_at":"2026-11-01T12:00:02.000Z"},"queued_messages":[],"steered_messages":[],' +
         '"context_summary":{"generation":1,"first_sequence":1,"last_sequence":2,' +
         '"text":"The user asked to refund order 42.","created_at":"2026-11-01T12:00:03.000Z"},' +
-        '"session_settings":{"model":"gpt-5-mini"}}',
+        '"session_settings":{"model":"gpt-5-mini"},"approval_policy":null}',
     );
   });
 });
