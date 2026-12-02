@@ -26,6 +26,12 @@
       "description": "An explicit null resolver_name reads as no name, which encoding omits.",
       "wire": "{\"interrupt_id\":\"call-2\",\"approved\":true,\"resolver_name\":null}",
       "canonical": "{\"approved\":true,\"interrupt_id\":\"call-2\",\"rejection_message\":null}"
+    },
+    {
+      "name": "remember-rule",
+      "description": "An approval that also adds a session rule for the call's exact argument.",
+      "wire": "{\"approved\":true,\"interrupt_id\":\"call-2\",\"rejection_message\":null,\"remember_rule_kind\":\"exact_argument\"}",
+      "canonical": "{\"approved\":true,\"interrupt_id\":\"call-2\",\"rejection_message\":null,\"remember_rule_kind\":\"exact_argument\"}"
     }
   ]
 }

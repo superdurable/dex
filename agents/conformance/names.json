@@ -189,9 +189,12 @@
       "output": "bool",
       "is_transactional": false,
       "locks": [
+        "ApprovalPolicy",
         "PendingInterrupts"
       ],
-      "load_attribute_maps": [],
+      "load_attribute_maps": [
+        "AgentToolCalls"
+      ],
       "load_channels": []
     },
     {
@@ -200,6 +203,17 @@
       "output": "bool",
       "is_transactional": true,
       "locks": [],
+      "load_attribute_maps": [],
+      "load_channels": []
+    },
+    {
+      "name": "set_approval_policy",
+      "input": "SetApprovalPolicyRequest",
+      "output": "bool",
+      "is_transactional": false,
+      "locks": [
+        "ApprovalPolicy"
+      ],
       "load_attribute_maps": [],
       "load_channels": []
     },
@@ -296,6 +310,11 @@
       "name": "AgentUsage",
       "kind": "attribute",
       "value_type": "AgentUsage"
+    },
+    {
+      "name": "ApprovalPolicy",
+      "kind": "attribute",
+      "value_type": "AgentApprovalPolicy"
     },
     {
       "name": "ContextSummary",
@@ -395,6 +414,7 @@
     "tool_call_started",
     "tool_call_finished",
     "tool_call_deferred",
+    "tool_call_auto_approved",
     "interrupt_raised",
     "interrupt_resolved",
     "usage_recorded",

@@ -352,6 +352,39 @@ class AgentSessionStartInput:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ApprovalModeDescriptor:
+    """Describe one approval mode that a session offers, for the people who pick it.
+
+    An ``ApprovalModeProvider`` returns these from ``modes()``. The session
+    copies them into ``AgentState.approval_modes``, so Dex Web and terminals
+    show the modes the Worker offers. ``"ask"`` is always offered and never
+    listed.
+
+    Example:
+        >>> ApprovalModeDescriptor(
+        ...     mode="low_risk",
+        ...     label="Accept edits",
+        ...     description="Approves file edits inside the workspace.",
+        ... )
+
+    Attributes:
+        mode: The mode ID that ``set_approval_policy`` takes and
+            ``AgentApprovalPolicy.mode`` stores, such as ``"low_risk"``.
+            Lowercase letters, digits, and underscores, starting with a
+            letter, at most 64 characters. It is stored with sessions, so
+            keep it stable; change ``label`` instead.
+        label: The short name a UI shows, such as ``"Accept edits"``.
+        description: One sentence on what the mode approves.
+
+    .. versionadded:: 0.6.20
+    """
+
+    mode: str
+    label: str
+    description: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
 class AgentState:
     """Describe the current position of one agent session.
 
@@ -377,6 +410,15 @@ class AgentState:
             them sets it when a turn starts and clears it when the turn ends.
             An earlier Worker drops it whenever it writes ``AgentState``, so
             the RPCs refuse a turn that such a Worker started or advanced.
+        approval_modes: The approval modes, besides ``"ask"``, that the
+            Worker's ``ApprovalModeProvider`` offers, in the provider's order.
+            The session writes them when it starts and when each turn starts.
+            Empty when the Worker has no provider, or before a Worker that has
+            one first wrote ``AgentState``; a UI then offers no mode control.
+            Encoding omits it when it is empty. A Worker before 0.6.20 ignores
+            it, and drops it when it writes ``AgentState``.
+
+            .. versionadded:: 0.6.20
     """
 
     status: AgentSessionStatus
@@ -386,6 +428,9 @@ class AgentState:
     last_turn_error: str | None = None
     interaction_mode: InteractionMode | None = InteractionMode.CHAT
     accepts_turn_control: bool = False
+    approval_modes: list[ApprovalModeDescriptor] = field(
+        default_factory=list, metadata={"dex_json_omit_default": True}
+    )
 
     def __post_init__(self) -> None:
         if self.interaction_mode is None:
@@ -565,6 +610,116 @@ class AgentInterruptDisplay:
 
 
 @dataclass(frozen=True, kw_only=True)
+class AgentAutoApproval:
+    """Say which session rule or approval mode approved a tool call on its own.
+
+    The session stores it in ``AgentToolCall.auto_approval`` and in the
+    ``TOOL_CALL_AUTO_APPROVED`` event.
+
+    Attributes:
+        source: ``"rule"`` when a session rule approved the call, or
+            ``"mode"`` when the session's approval mode did. Read any other
+            text as an approval whose source this reader does not know.
+        rule_id: ``AgentApprovalRule.rule_id`` of the rule, for ``"rule"``,
+            or ``None``.
+        mode: The approval mode, for ``"mode"``, or ``None``.
+        reason: Text from the ``ApprovalModeProvider`` on why the mode
+            approved the call, or ``None``.
+
+    .. versionadded:: 0.6.20
+    """
+
+    source: str
+    rule_id: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+    mode: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+    reason: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class AgentApprovalRule:
+    """Approve later calls of one tool in one session without asking.
+
+    A person adds a rule when they approve a call with
+    ``ResolveInterruptRequest.remember_rule_kind``. The session keeps its
+    rules in ``AgentApprovalPolicy.rules`` until the session ends or a person
+    removes one with ``set_approval_policy``. A fork copies them.
+
+    Attributes:
+        rule_id: ``"rule-<n>"``, assigned by the session.
+        kind: ``"tool"`` approves every call of ``tool_name``.
+            ``"exact_argument"`` approves a call of ``tool_name`` whose
+            ``ToolPolicy.approval_rule_argument`` argument is the string
+            ``argument_value``. A Worker never applies a kind it does not
+            know, so such a rule approves nothing there.
+        tool_name: The tool the rule approves.
+        argument_value: The exact argument value, for ``"exact_argument"``,
+            or ``None``.
+        created_by: ``resolver_name`` of the person who added the rule, or
+            ``None``. The person chose it; it is not an authenticated
+            identity.
+        created_at: RFC 3339 UTC time the rule was added.
+
+    .. versionadded:: 0.6.20
+    """
+
+    rule_id: str
+    kind: str
+    tool_name: str
+    argument_value: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+    created_by: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+    created_at: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class AgentApprovalPolicy:
+    """Hold one session's approval mode and approval rules.
+
+    The ``ApprovalPolicy`` Attribute holds one value. ``set_approval_policy``
+    and ``resolve_interrupt`` with ``remember_rule_kind`` change it. When the
+    Attribute is unset, the session uses its provider's default mode and has
+    no rules.
+
+    Attributes:
+        version: The layout version, 1. A Worker that reads a version it does
+            not know asks a person for every call, as in mode ``"ask"``.
+        mode: The session's approval mode: ``"ask"`` or a mode the provider
+            offers. A stored mode the provider no longer offers counts as
+            ``"ask"``.
+        rules: The session's approval rules, oldest first.
+        next_rule_number: The ``n`` of the next rule's ``"rule-<n>"``.
+
+    .. versionadded:: 0.6.20
+    """
+
+    version: int = 1
+    mode: str = "ask"
+    rules: list[AgentApprovalRule] = field(default_factory=list)
+    next_rule_number: int = 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class SetApprovalPolicyRequest:
+    """Change the session's approval mode or remove one rule through ``set_approval_policy``.
+
+    ``AgentSessionClient.set_approval_policy`` builds it from its arguments.
+
+    Example:
+        >>> await sessions.set_approval_policy("session-42", mode="low_risk")
+
+    Attributes:
+        mode: The new approval mode: ``"ask"`` or a mode in
+            ``AgentState.approval_modes``. ``None`` keeps the mode.
+        remove_rule_id: ``AgentApprovalRule.rule_id`` of a rule to remove, or
+            ``None``.
+
+    .. versionadded:: 0.6.20
+    """
+
+    mode: str | None = None
+    remove_rule_id: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class AgentToolCall:
     """Record one tool call that a turn deferred to a Dex Step.
 
@@ -704,6 +859,25 @@ class AgentToolCall:
             drops it when it rewrites the record.
 
             .. versionadded:: 0.6.20
+        auto_approval_tag: ``ToolPolicy.auto_approval_tag`` of the call's
+            policy, for a call that needs approval, or ``None``. The session
+            reads it when it decides the call's approval, which for a queued
+            ordered write happens later. Encoding omits it when it is ``None``.
+
+            .. versionadded:: 0.6.20
+        approval_rule_argument: ``ToolPolicy.approval_rule_argument`` of the
+            call's policy, for a call that needs approval, or ``None``.
+            Encoding omits it when it is ``None``.
+
+            .. versionadded:: 0.6.20
+        auto_approval: Which session rule or approval mode approved the call
+            without asking a person, or ``None``. A call with it keeps
+            ``requires_approval`` ``True``, has status ``APPROVED`` or later,
+            and never had an interrupt. Encoding omits it when it is ``None``.
+            A Worker before 0.6.20 ignores it, and drops it when it rewrites
+            the record.
+
+            .. versionadded:: 0.6.20
     """
 
     tool_call_id: str
@@ -738,6 +912,13 @@ class AgentToolCall:
     approval_display: AgentInterruptDisplay | None = None
     tool_step_threw: bool = field(default=False, metadata={"dex_json_omit_default": True})
     resolver_name: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+    auto_approval_tag: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+    approval_rule_argument: str | None = field(
+        default=None, metadata={"dex_json_omit_default": True}
+    )
+    auto_approval: AgentAutoApproval | None = field(
+        default=None, metadata={"dex_json_omit_default": True}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -841,12 +1022,23 @@ class ResolveInterruptRequest:
             is ``None``. A Worker before 0.6.20 ignores it.
 
             .. versionadded:: 0.6.20
+        remember_rule_kind: With ``approved=True`` on a tool approval, also
+            add a session rule that approves later calls like this one:
+            ``"tool"`` for every call of the tool, or ``"exact_argument"`` for
+            calls whose ``ToolPolicy.approval_rule_argument`` argument has this
+            call's value. The approval and the rule commit together, or
+            neither does. ``None``, the default, adds no rule. Encoding omits
+            it when it is ``None``. A Worker before 0.6.20 ignores it and adds
+            no rule.
+
+            .. versionadded:: 0.6.20
     """
 
     interrupt_id: str
     approved: bool
     rejection_message: str | None = None
     resolver_name: str | None = field(default=None, metadata={"dex_json_omit_default": True})
+    remember_rule_kind: str | None = field(default=None, metadata={"dex_json_omit_default": True})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1487,6 +1679,10 @@ class AgentSnapshot:
         session_settings: The ``SessionSettings`` Attribute: the settings the
             next turn starts with, or ``None`` when the session has none.
             The active turn may still run with the settings it started with.
+        approval_policy: The ``ApprovalPolicy`` Attribute, or ``None`` when
+            nobody changed the session's approval mode or rules.
+
+            .. versionadded:: 0.6.20
     """
 
     state: AgentState | None
@@ -1500,6 +1696,7 @@ class AgentSnapshot:
     steered_messages: list[PendingUserMessage] = field(default_factory=list)
     context_summary: ContextSummary | None = None
     session_settings: dict[str, Any] | None = None
+    approval_policy: AgentApprovalPolicy | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

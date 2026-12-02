@@ -622,7 +622,14 @@ class ConnectorToolSource:
             tool_call_id=tool_call_id,
             tool_name=tool_name,
             arguments=arguments,
-            policy=ToolPolicy(tool.effect, requires_approval),
+            policy=ToolPolicy(
+                tool.effect,
+                requires_approval,
+                auto_approval_tag=_policy_tag(session_policy),
+                approval_rule_argument=(
+                    None if session_policy is None else session_policy.approval_rule_argument
+                ),
+            ),
             tool_source_reference=json.dumps(reference),
             ordered=tool.effect is not ToolEffect.READ,
             approval_display=(
@@ -799,6 +806,10 @@ def _connector_call(
             max_sends=send_cap,  # type: ignore[call-arg, unused-ignore]
         )
     return Call(call_id, tool.connection, operation_ref, context=cast(AsyncContext, step_context))
+
+
+def _policy_tag(policy: ToolPolicy | None) -> str | None:
+    return None if policy is None else policy.auto_approval_tag
 
 
 def _requires_approval(tool: ConnectorTool, arguments: str) -> bool:

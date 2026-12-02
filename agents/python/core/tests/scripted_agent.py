@@ -95,6 +95,7 @@ SPEND_LIMIT_TIMEOUT_ENVIRONMENT_VARIABLE = "TEST_AGENT_SPEND_LIMIT_TIMEOUT_SECON
 BUILT_IN_TOOLS_ENVIRONMENT_VARIABLE = "SCRIPTED_AGENT_BUILT_IN_TOOLS"
 MESSAGE_WINDOW_ENVIRONMENT_VARIABLE = "SCRIPTED_AGENT_MESSAGE_WINDOW"
 SUMMARY_INDEXED_ENVIRONMENT_VARIABLE = "SCRIPTED_AGENT_SUMMARY_INDEXED"
+APPROVAL_MODES_ENVIRONMENT_VARIABLE = "SCRIPTED_AGENT_APPROVAL_MODES"
 WITHOUT_GRACEFUL_COMPLETION_CONDITION_ENVIRONMENT_VARIABLE = (
     "SCRIPTED_AGENT_WITHOUT_GRACEFUL_COMPLETION_CONDITION"
 )
@@ -224,6 +225,8 @@ class ScriptedRunner(AgentFrameworkRunner):
             return ToolExecutionResult(
                 output=f"charged {arguments['amount']} with key {call.idempotency_key}"
             )
+        if record.tool_name in ("edit_file", "shell", "deploy"):
+            return ToolExecutionResult(output=f"{record.tool_name} ran {record.arguments}")
         if record.tool_name == "slow_write":
             return ToolExecutionResult(output=f"wrote {arguments['message']}")
         if record.tool_name == "complete_session":
@@ -371,6 +374,11 @@ def build_scripted_agent_flow(
         options["built_in_tools"] = frozenset(BuiltInTool(name) for name in built_in_tool_names)
     if os.environ.get(SUMMARY_INDEXED_ENVIRONMENT_VARIABLE):
         options["summary_attributes_indexed"] = True
+    tool_policies = dict(TOOL_POLICIES)
+    approval_modes = os.environ.get(APPROVAL_MODES_ENVIRONMENT_VARIABLE)
+    if approval_modes is not None:
+        options["approval_modes"], approval_tool_policies = _approval_mode_options(approval_modes)
+        tool_policies.update(approval_tool_policies)
     if os.environ.get(WITHOUT_GRACEFUL_COMPLETION_CONDITION_ENVIRONMENT_VARIABLE):
         from dex_agents import session_flow
 
@@ -390,9 +398,21 @@ def build_scripted_agent_flow(
         ScriptedRunner(state_dir),
         flow_type=SCRIPTED_AGENT_FLOW_TYPE,
         options=AgentSessionOptions(
-            tool_policies=TOOL_POLICIES, interrupt_deadline=interrupt_deadline, **options
+            tool_policies=tool_policies, interrupt_deadline=interrupt_deadline, **options
         ),
     )
+
+
+def _approval_mode_options(allowed: str) -> tuple[Any, dict[str, ToolPolicy]]:
+    """Return approval modes and the tools that exercise them; earlier Workers never call it."""
+    from dex_agents import AUTO_APPROVAL_NEVER, LOW_RISK_APPROVAL_MODE, StandardApprovalModes
+
+    write = ToolEffect.NON_IDEMPOTENT_WRITE
+    return StandardApprovalModes([mode for mode in allowed.split(",") if mode]), {
+        "edit_file": ToolPolicy(write, auto_approval_tag=LOW_RISK_APPROVAL_MODE),
+        "shell": ToolPolicy(write, approval_rule_argument="command"),
+        "deploy": ToolPolicy(write, auto_approval_tag=AUTO_APPROVAL_NEVER),
+    }
 
 
 def build_scripted_agent_flow_from_environment() -> AgentSessionFlow:

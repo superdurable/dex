@@ -76,6 +76,13 @@ from dex.condition import Condition
 
 from dex_agents._session_tracing import AgentSessionTracer
 from dex_agents.approval_display import bound_approval_display
+from dex_agents.approval_modes import (
+    ApprovalModeProvider,
+    changed_approval_policy,
+    decide_auto_approval,
+    new_approval_rule,
+    offered_approval_modes,
+)
 from dex_agents.built_in_tools import (
     DEFAULT_MAX_DURABLE_WAIT,
     QUESTION_DEADLINE_PASSED,
@@ -118,6 +125,7 @@ from dex_agents.persistence import (
     AGENT_TOOL_CALLS,
     AGENT_TRACE_CONTEXT,
     AGENT_USAGE,
+    APPROVAL_POLICY,
     CONTEXT_SUMMARY,
     DEFAULT_AGENT_EVENTS_CAPACITY_BYTES,
     DEFAULT_MESSAGE_CHUNK_MAX_BYTES,
@@ -201,6 +209,8 @@ from dex_agents.spend_limit import (
 from dex_agents.tracing import AgentTracingOptions
 from dex_agents.values import (
     AcquireSessionTerminalLeaseRequest,
+    AgentApprovalPolicy,
+    AgentAutoApproval,
     AgentEvent,
     AgentImageReference,
     AgentInterrupt,
@@ -239,6 +249,7 @@ from dex_agents.values import (
     ResolveInterruptRequest,
     SessionTerminalLease,
     SessionTerminalLeaseResult,
+    SetApprovalPolicyRequest,
     SteerUserMessageRequest,
     ToolCallCancellation,
     ToolCallCancellationReason,
@@ -513,6 +524,16 @@ class AgentSessionOptions:
             before stay in the index.
 
             .. versionadded:: 0.6.0
+        approval_modes: Decides which calls that need approval the session
+            approves without asking, from the session's approval mode and
+            rules. ``None``, the default, asks a person for every such call,
+            and ``set_approval_policy`` returns ``False``. Use
+            ``StandardApprovalModes`` for the common case. See
+            ``dex_agents.approval_modes`` for the decision order. Pass it only
+            after every Worker of the Flow type runs 0.6.20 or later: an
+            earlier Worker asks for every call.
+
+            .. versionadded:: 0.6.20
 
     Raises:
         ValueError: If ``event_stream_capacity_bytes`` or ``interrupt_deadline``
@@ -542,6 +563,7 @@ class AgentSessionOptions:
     run_model_limit: RunModelLimit = field(default_factory=RunModelLimit)
     spend_limit: ModelSpendLimit | None = None
     summary_attributes_indexed: bool = False
+    approval_modes: ApprovalModeProvider | None = None
 
     def __post_init__(self) -> None:
         if self.message_chunk_size <= 0:
@@ -679,6 +701,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
     context_summary = CONTEXT_SUMMARY
     session_settings = SESSION_SETTINGS
     turn_session_settings = TURN_SESSION_SETTINGS
+    approval_policy = APPROVAL_POLICY
     session_terminal_lease = SESSION_TERMINAL_LEASE
     session_last_terminal_environment = SESSION_LAST_TERMINAL_ENVIRONMENT
 
@@ -837,6 +860,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             CONTEXT_SUMMARY,
             SESSION_SETTINGS,
             TURN_SESSION_SETTINGS,
+            APPROVAL_POLICY,
             SESSION_TERMINAL_LEASE,
             SESSION_LAST_TERMINAL_ENVIRONMENT,
             *(
@@ -1248,7 +1272,10 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             self._poll_tool_task,
         )
 
-    @rpc(lock_attributes=(PENDING_INTERRUPTS.lock(),))
+    @rpc(
+        lock_attributes=(PENDING_INTERRUPTS.lock(), APPROVAL_POLICY.lock()),
+        load_attribute_maps=(AGENT_TOOL_CALLS,),
+    )
     def resolve_interrupt(
         self,
         context: Context,
@@ -1264,6 +1291,13 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         ``InvokeRPC`` request without them runs unlocked, and then more than one
         call can succeed.
 
+        With ``remember_rule_kind``, the RPC also adds a session rule that
+        approves later calls like this one, in the same commit. It then also
+        locks ``ApprovalPolicy``. When the rule cannot be added, such as when
+        the session has no ``AgentSessionOptions.approval_modes`` or the
+        provider refuses the rule, the RPC returns ``False`` and the call
+        still waits.
+
         For a ``question`` interrupt, ``approved=False`` declines the question:
         the model sees ``rejection_message``, or ``"The user declined to
         answer."``. A question needs an answer, so ``approved=True`` on a
@@ -1277,8 +1311,16 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         Returns:
             ``True`` when the interrupt was pending and is now resolved;
             ``False`` when it is unknown, already resolved, or past its
-            deadline, which rejects the call, when it approves a question, or
-            when ``is_valid_sender_name`` refuses ``resolver_name``.
+            deadline, which rejects the call, when it approves a question, when
+            ``is_valid_sender_name`` refuses ``resolver_name``, or when
+            ``remember_rule_kind`` is set and the rule cannot be added: on a
+            rejection or a question, without approval modes, for a call tagged
+            ``AUTO_APPROVAL_NEVER``, for an unknown kind, for an
+            ``"exact_argument"`` call without a string rule argument, at
+            ``MAX_APPROVAL_RULES``, or when the provider refuses it.
+
+        .. versionchanged:: 0.6.20
+            Added ``remember_rule_kind``; the RPC also locks ``ApprovalPolicy``.
         """
         if input.resolver_name is not None and not is_valid_sender_name(input.resolver_name):
             return RPCResult(False)
@@ -1291,6 +1333,25 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             return RPCResult(False)
         if resolved.kind is InterruptKind.QUESTION and input.approved:
             return RPCResult(False)
+        if input.remember_rule_kind is not None:
+            if not input.approved or resolved.kind is not InterruptKind.TOOL_APPROVAL:
+                return RPCResult(False)
+            tool_call = cast(
+                AgentToolCall | None, AGENT_TOOL_CALLS.get(context, resolved.tool_call_id)
+            )
+            if tool_call is None:
+                return RPCResult(False)
+            policy = new_approval_rule(
+                self._options.approval_modes,
+                _approval_policy(context),
+                tool_call,
+                input.remember_rule_kind,
+                created_by=input.resolver_name,
+                created_at=_rfc3339(datetime.now(UTC)),
+            )
+            if policy is None:
+                return RPCResult(False)
+            APPROVAL_POLICY.set(context, policy)
         PENDING_INTERRUPTS.set(
             context, [interrupt for interrupt in pending if interrupt is not resolved]
         )
@@ -1303,6 +1364,52 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 resolver_name=input.resolver_name,
             ),
         )
+        return RPCResult(True)
+
+    @rpc(lock_attributes=(APPROVAL_POLICY.lock(),))
+    def set_approval_policy(
+        self,
+        context: Context,
+        input: SetApprovalPolicyRequest,
+    ) -> RPCResult[bool]:
+        """Change the session's approval mode, or remove one of its approval rules.
+
+        A new mode applies to every model call that starts after this RPC
+        commits. Calls already waiting for approval keep waiting: approve them
+        with ``resolve_interrupt``. Calls of a model call that is running
+        follow the mode it started with; stop the turn with ``cancel_turn``
+        to keep them from running. The RPC locks only ``ApprovalPolicy``, so
+        two changes never lose each other's rules; one may raise
+        ``RpcLockConflictError``, which is safe to retry. Add rules with
+        ``resolve_interrupt`` and ``remember_rule_kind``.
+
+        Example:
+            >>> await sessions.set_approval_policy("session-42", mode="low_risk")
+
+        Args:
+            context: RPC Context supplied by Dex.
+            input: The new mode, the rule to remove, or both.
+
+        Returns:
+            ``True`` when the change is stored; ``False``, changing nothing,
+            when the session has no ``AgentSessionOptions.approval_modes``,
+            before ``StartAgentSession`` committed, when both fields are
+            ``None``, when the mode is neither ``"ask"`` nor offered, when no
+            rule has the ID, or when the stored layout version is unknown.
+
+        .. versionadded:: 0.6.20
+        """
+        if _optional_agent_state(context) is None:
+            return RPCResult(False)
+        policy = changed_approval_policy(
+            self._options.approval_modes,
+            _approval_policy(context),
+            mode=input.mode,
+            remove_rule_id=input.remove_rule_id,
+        )
+        if policy is None:
+            return RPCResult(False)
+        APPROVAL_POLICY.set(context, policy)
         return RPCResult(True)
 
     @rpc(lock_attributes=(PENDING_INTERRUPTS.lock(),))
@@ -1401,6 +1508,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 steered_messages=_pending_user_messages(context, STEERED_USER_MESSAGES),
                 context_summary=_context_summary(context),
                 session_settings=_session_settings(context),
+                approval_policy=_approval_policy(context),
             )
         )
 
@@ -1489,6 +1597,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                     active_turn_id=turn_id,
                     interaction_mode=interaction_mode,
                     accepts_turn_control=True,
+                    approval_modes=offered_approval_modes(self._options.approval_modes),
                 ),
             )
             self._record_session_activity(context, state.turn_count)
@@ -2083,6 +2192,10 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                     if requires_approval
                     else None
                 ),
+                auto_approval_tag=policy.auto_approval_tag if requires_approval else None,
+                approval_rule_argument=(
+                    policy.approval_rule_argument if requires_approval else None
+                ),
             )
             events.write_event(
                 AgentEventType.TOOL_CALL_DEFERRED,
@@ -2144,8 +2257,16 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         events: AgentEventWriter,
     ) -> StepMovement[str]:
         """Store a call and return its tool Step, or raise its approval and return the wait."""
+        auto_approval = decide_auto_approval(
+            self._options.approval_modes, _approval_policy(context), tool_call
+        )
+        if auto_approval is not None:
+            tool_call = replace(
+                tool_call, status=ToolCallStatus.APPROVED, auto_approval=auto_approval
+            )
+            _write_tool_call_auto_approved(events, tool_call.tool_call_id, auto_approval)
         AGENT_TOOL_CALLS.set(context, tool_call.tool_call_id, tool_call)
-        if not tool_call.requires_approval:
+        if tool_call.status is ToolCallStatus.APPROVED:
             return self._tool_call_movement(tool_call)
         interrupt = AgentInterrupt(
             interrupt_id=tool_call.tool_call_id,
@@ -3379,7 +3500,13 @@ class StartAgentSession(Step[AgentSessionStartInput]):
                 return force_fail(f"{INVALID_START_SESSION_SETTINGS_REASON}: {error}")
             if input.session_settings:
                 SESSION_SETTINGS.set(context, input.session_settings)
-        AGENT_STATE.set(context, AgentState(status=AgentSessionStatus.WAITING_FOR_USER_MESSAGE))
+        AGENT_STATE.set(
+            context,
+            AgentState(
+                status=AgentSessionStatus.WAITING_FOR_USER_MESSAGE,
+                approval_modes=offered_approval_modes(self._session._options.approval_modes),
+            ),
+        )
         self._session._record_session_activity(context, 0)
         AGENT_USAGE.set(context, AgentUsage())
         PENDING_INTERRUPTS.set(context, [])
@@ -3905,6 +4032,20 @@ def _write_interrupt_raised(events: AgentEventWriter, interrupt: AgentInterrupt)
             "display": _display_payload(interrupt.display),
         },
     )
+
+
+def _write_tool_call_auto_approved(
+    events: AgentEventWriter, tool_call_id: str, auto_approval: AgentAutoApproval
+) -> None:
+    payload: dict[str, str] = {"tool_call_id": tool_call_id, "source": auto_approval.source}
+    for key, value in (
+        ("rule_id", auto_approval.rule_id),
+        ("mode", auto_approval.mode),
+        ("reason", auto_approval.reason),
+    ):
+        if value is not None:
+            payload[key] = value
+    events.write_event(AgentEventType.TOOL_CALL_AUTO_APPROVED, payload)
 
 
 def _display_payload(display: AgentInterruptDisplay | None) -> dict[str, str | None] | None:
@@ -4790,6 +4931,10 @@ def _agent_usage(context: Context) -> AgentUsage:
 
 def _context_summary(context: Context) -> ContextSummary | None:
     return cast(ContextSummary | None, CONTEXT_SUMMARY.get(context))
+
+
+def _approval_policy(context: Context) -> AgentApprovalPolicy | None:
+    return cast(AgentApprovalPolicy | None, APPROVAL_POLICY.get(context))
 
 
 def _session_settings(context: Context) -> dict[str, Any] | None:

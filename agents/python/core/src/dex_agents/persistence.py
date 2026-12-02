@@ -25,6 +25,7 @@ from typing import Any
 from dex import Attribute, AttributeIndex, AttributeMap, Channel, ChannelMap, IndexType
 
 from dex_agents.values import (
+    AgentApprovalPolicy,
     AgentInterrupt,
     AgentInterruptResolution,
     AgentMessage,
@@ -133,6 +134,10 @@ CONTEXT_SUMMARY: Attribute[ContextSummary] = Attribute("ContextSummary", Context
 #: The settings the next turn starts with: the start input's ``session_settings``, then
 #: each ``update_session_settings``. Unset when the session has none.
 SESSION_SETTINGS: Attribute[dict[str, Any]] = Attribute("SessionSettings", dict[str, Any])
+
+#: The session's approval mode and rules. Only ``set_approval_policy`` and
+#: ``resolve_interrupt`` with ``remember_rule_kind`` write it. Since 0.6.20.
+APPROVAL_POLICY: Attribute[AgentApprovalPolicy] = Attribute("ApprovalPolicy", AgentApprovalPolicy)
 
 #: The terminal that has the session open, if any: see ``SessionTerminalLease``. Only the
 #: ``acquire_session_terminal_lease`` and ``release_session_terminal_lease`` RPCs write it.

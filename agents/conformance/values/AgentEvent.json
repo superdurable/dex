@@ -64,6 +64,12 @@
       "canonical": "{\"attempt\":2,\"payload\":\"{\\\"effect\\\":\\\"non_idempotent_write\\\",\\\"requires_approval\\\":true,\\\"tool_call_id\\\":\\\"call-7\\\",\\\"tool_name\\\":\\\"transfer_funds\\\"}\",\"step_execution_id\":\"RunModel-4\",\"turn_id\":\"turn-3\",\"type\":\"tool_call_deferred\"}"
     },
     {
+      "name": "type-tool_call_auto_approved",
+      "description": "A tool_call_auto_approved event.",
+      "wire": "{\"attempt\":2,\"payload\":\"{\\\"rule_id\\\": \\\"rule-1\\\", \\\"source\\\": \\\"rule\\\", \\\"tool_call_id\\\": \\\"call-7\\\"}\",\"step_execution_id\":\"RunModel-4\",\"turn_id\":\"turn-3\",\"type\":\"tool_call_auto_approved\"}",
+      "canonical": "{\"attempt\":2,\"payload\":\"{\\\"rule_id\\\":\\\"rule-1\\\",\\\"source\\\":\\\"rule\\\",\\\"tool_call_id\\\":\\\"call-7\\\"}\",\"step_execution_id\":\"RunModel-4\",\"turn_id\":\"turn-3\",\"type\":\"tool_call_auto_approved\"}"
+    },
+    {
       "name": "type-interrupt_raised",
       "description": "A interrupt_raised event.",
       "wire": "{\"attempt\":2,\"payload\":\"{\\\"allows_free_text\\\": false, \\\"choices\\\": [\\\"EUR\\\", \\\"USD\\\"], \\\"deadline\\\": \\\"2026-11-02T09:45:30.125Z\\\", \\\"interrupt_id\\\": \\\"call-7-input-3\\\", \\\"kind\\\": \\\"question\\\", \\\"question\\\": \\\"Which currency?\\\", \\\"tool_call_id\\\": \\\"call-7\\\", \\\"tool_name\\\": \\\"transfer_funds\\\"}\",\"step_execution_id\":\"RunModel-4\",\"turn_id\":\"turn-3\",\"type\":\"interrupt_raised\"}",

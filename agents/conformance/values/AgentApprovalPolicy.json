@@ -1,0 +1,25 @@
+{
+  "type": "AgentApprovalPolicy",
+  "wire_kind": "json",
+  "description": "The ApprovalPolicy Attribute.",
+  "cases": [
+    {
+      "name": "full",
+      "description": "A mode and two rules.",
+      "wire": "{\"mode\":\"low_risk\",\"next_rule_number\":3,\"rules\":[{\"argument_value\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"created_at\":\"2026-11-02T09:45:30.125Z\",\"created_by\":\"\\u00c5sa \\ud83d\\ude00\",\"kind\":\"exact_argument\",\"rule_id\":\"rule-1\",\"tool_name\":\"shell\"},{\"created_at\":\"2026-11-02T09:45:30.125Z\",\"kind\":\"tool\",\"rule_id\":\"rule-2\",\"tool_name\":\"edit_file\"}],\"version\":1}",
+      "canonical": "{\"mode\":\"low_risk\",\"next_rule_number\":3,\"rules\":[{\"argument_value\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"created_at\":\"2026-11-02T09:45:30.125Z\",\"created_by\":\"\\u00c5sa \\ud83d\\ude00\",\"kind\":\"exact_argument\",\"rule_id\":\"rule-1\",\"tool_name\":\"shell\"},{\"created_at\":\"2026-11-02T09:45:30.125Z\",\"kind\":\"tool\",\"rule_id\":\"rule-2\",\"tool_name\":\"edit_file\"}],\"version\":1}"
+    },
+    {
+      "name": "defaults",
+      "description": "Mode ask without rules.",
+      "wire": "{\"mode\":\"ask\",\"next_rule_number\":1,\"rules\":[],\"version\":1}",
+      "canonical": "{\"mode\":\"ask\",\"next_rule_number\":1,\"rules\":[],\"version\":1}"
+    },
+    {
+      "name": "future-version",
+      "description": "A later layout: it decodes, and a Worker that reads it asks for every call.",
+      "wire": "{\"version\":2,\"mode\":\"classifier\",\"rules\":[{\"rule_id\":\"rule-1\",\"kind\":\"prefix\",\"tool_name\":\"shell\"}],\"next_rule_number\":2}",
+      "canonical": "{\"mode\":\"classifier\",\"next_rule_number\":2,\"rules\":[{\"created_at\":\"\",\"kind\":\"prefix\",\"rule_id\":\"rule-1\",\"tool_name\":\"shell\"}],\"version\":2}"
+    }
+  ]
+}

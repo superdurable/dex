@@ -51,6 +51,7 @@ from dex_agents.values import (
     ReleaseSessionTerminalLeaseRequest,
     ResolveInterruptRequest,
     SessionTerminalLeaseResult,
+    SetApprovalPolicyRequest,
     SteerUserMessageRequest,
     UpdateSessionSettingsRequest,
 )
@@ -413,6 +414,7 @@ class AgentSessionClient:
         approved: bool,
         rejection_message: str | None = None,
         resolver_name: str | None = None,
+        remember_rule_kind: str | None = None,
     ) -> bool:
         """Approve or reject one pending interrupt.
 
@@ -430,10 +432,17 @@ class AgentSessionClient:
                 not authenticated.
 
                 .. versionadded:: 0.6.20
+            remember_rule_kind: With ``approved=True``, also add a session rule
+                for later calls like this one: ``"tool"`` or
+                ``"exact_argument"``. See
+                ``ResolveInterruptRequest.remember_rule_kind``.
+
+                .. versionadded:: 0.6.20
 
         Returns:
             ``True`` when resolved; ``False`` when it is unknown, already resolved,
-            or past its deadline, or when ``resolver_name`` is not a valid name.
+            or past its deadline, when ``resolver_name`` is not a valid name, or
+            when ``remember_rule_kind`` is set and the rule cannot be added.
 
         Raises:
             RpcLockConflictError: If the lock stays busy past the retry timeout.
@@ -444,9 +453,50 @@ class AgentSessionClient:
             approved=approved,
             rejection_message=rejection_message,
             resolver_name=resolver_name,
+            remember_rule_kind=remember_rule_kind,
         )
         return await self._retry_lock_conflicts(
             lambda: self._client.invoke_rpc(self._flow.resolve_interrupt, session_id, request)
+        )
+
+    async def set_approval_policy(
+        self,
+        session_id: str,
+        *,
+        mode: str | None = None,
+        remove_rule_id: str | None = None,
+    ) -> bool:
+        """Change a session's approval mode, or remove one of its approval rules.
+
+        The call retries ``RpcLockConflictError`` until
+        ``lock_conflict_retry_timeout`` passes. A retry is safe because a
+        conflicting call makes no change. See
+        ``AgentSessionFlow.set_approval_policy`` for when a change applies.
+
+        Example:
+            >>> await sessions.set_approval_policy("session-42", mode="low_risk")
+            >>> await sessions.set_approval_policy("session-42", remove_rule_id="rule-1")
+
+        Args:
+            session_id: Running session.
+            mode: ``"ask"`` or a mode in ``AgentState.approval_modes``, or
+                ``None`` to keep the mode.
+            remove_rule_id: ``AgentApprovalRule.rule_id`` to remove, or ``None``.
+
+        Returns:
+            ``True`` when stored; ``False`` when the session offers no approval
+            modes, the mode is not offered, the rule does not exist, or both
+            arguments are ``None``.
+
+        Raises:
+            RpcLockConflictError: If the lock stays busy past the retry timeout.
+            FlowNotActiveOrNotFoundError: If the session is not running.
+
+        .. versionadded:: 0.6.20
+        """
+        request = SetApprovalPolicyRequest(mode=mode, remove_rule_id=remove_rule_id)
+        return await self._retry_lock_conflicts(
+            lambda: self._client.invoke_rpc(self._flow.set_approval_policy, session_id, request)
         )
 
     async def answer_question(

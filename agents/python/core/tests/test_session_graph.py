@@ -24,7 +24,13 @@ from dex_agents import render_session_flow_graph, session_flow_definition_docume
 from dex_agents.session_graph import SESSION_FLOW_GRAPH_GENERATED_AT, main
 from tests.test_conformance import SUITE_DIR, generate
 
-SESSION_ACTIONS = ["resolve_interrupt", "answer_question", "steer_user_message", "cancel_turn"]
+SESSION_ACTIONS = [
+    "resolve_interrupt",
+    "answer_question",
+    "steer_user_message",
+    "cancel_turn",
+    "set_approval_policy",
+]
 
 
 def read_suite_json(name: str) -> Any:

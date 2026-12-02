@@ -208,8 +208,27 @@ class ToolPolicy:
             later; an earlier Connector SDK never resends. ``None`` keeps the
             manifest's cap.
 
+        auto_approval_tag: How the session's approval modes treat a call that
+            needs approval. ``AUTO_APPROVAL_NEVER``, ``"never"``, makes every
+            call wait for a person, whatever the session's mode and rules say.
+            Any other text is a tag that the application's
+            ``ApprovalModeProvider`` reads, such as ``"low_risk"`` for
+            ``StandardApprovalModes``. ``None``, the default, is no tag: only a
+            mode that approves every call, or a session rule, approves it. It
+            has no effect on a call that needs no approval.
+
+            .. versionadded:: 0.6.20
+        approval_rule_argument: The name of the top-level argument that an
+            ``exact_argument`` approval rule matches, such as ``"command"`` for
+            a shell tool. A rule then approves later calls whose argument has
+            the same string value. ``None``, the default, lets a person add
+            only a rule for the whole tool.
+
+            .. versionadded:: 0.6.20
+
     Raises:
-        ValueError: If ``max_sends`` is not an integer from 1 to 10.
+        ValueError: If ``max_sends`` is not an integer from 1 to 10, or if
+            ``auto_approval_tag`` or ``approval_rule_argument`` is blank.
 
     .. versionchanged:: 0.6.12
         Added ``max_sends``.
@@ -218,12 +237,18 @@ class ToolPolicy:
     effect: ToolEffect
     requires_approval: bool | None = None
     max_sends: int | None = None
+    auto_approval_tag: str | None = None
+    approval_rule_argument: str | None = None
 
     def __post_init__(self) -> None:
         if self.max_sends is not None and not is_connector_max_sends(self.max_sends):
             raise ValueError(
                 f"max_sends must be an integer from 1 to {CONNECTOR_MAX_SENDS_CEILING}"
             )
+        if self.auto_approval_tag is not None and not self.auto_approval_tag.strip():
+            raise ValueError("auto_approval_tag must not be blank")
+        if self.approval_rule_argument is not None and not self.approval_rule_argument.strip():
+            raise ValueError("approval_rule_argument must not be blank")
 
     @property
     def is_approval_required(self) -> bool:
@@ -255,12 +280,21 @@ def resolve_tool_policy(
             annotations, or ``None`` when the framework says nothing.
 
     Returns:
-        A policy whose ``requires_approval`` is never ``None``.
+        A policy whose ``requires_approval`` is never ``None``. It keeps the
+        explicit policy's ``auto_approval_tag`` and ``approval_rule_argument``.
+
+    .. versionchanged:: 0.6.20
+        Keeps ``auto_approval_tag`` and ``approval_rule_argument``.
     """
     policy = tool_policies.get(tool_name)
     if policy is None:
         policy = ToolPolicy(framework_effect or default_tool_effect)
-    return ToolPolicy(policy.effect, policy.is_approval_required)
+    return ToolPolicy(
+        policy.effect,
+        policy.is_approval_required,
+        auto_approval_tag=policy.auto_approval_tag,
+        approval_rule_argument=policy.approval_rule_argument,
+    )
 
 
 def describe_tool_call_outcome(tool_call: AgentToolCall) -> str:

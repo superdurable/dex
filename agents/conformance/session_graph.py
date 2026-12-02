@@ -35,6 +35,7 @@ from dex_agents import (
     AnswerQuestionRequest,
     CancelTurnRequest,
     ResolveInterruptRequest,
+    SetApprovalPolicyRequest,
     SteerUserMessageRequest,
     ToolCallStatus,
     ToolEffect,
@@ -76,6 +77,7 @@ SESSION_ACTIONS = (
             "approved": "Approve the tool call",
             "rejection_message": "Message the model sees after a rejection",
             "resolver_name": "Resolver name",
+            "remember_rule_kind": "Don't ask again: tool or exact_argument",
         },
     ),
     SessionAction(
@@ -91,6 +93,12 @@ SESSION_ACTIONS = (
         {"message_id": "Queued message ID", "text": "New message", "sender_name": "Sender name"},
     ),
     SessionAction("cancel_turn", "Stop turn", CancelTurnRequest, {"turn_id": "Turn ID"}),
+    SessionAction(
+        "set_approval_policy",
+        "Set approval mode",
+        SetApprovalPolicyRequest,
+        {"mode": "Approval mode", "remove_rule_id": "Rule ID to remove"},
+    ),
 )
 
 _ACTION_VALUE_TYPES: Mapping[type, str] = {str: "string", bool: "bool", int: "int64"}

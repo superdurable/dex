@@ -50,6 +50,11 @@ class AgentEventType(StrEnum):
             call really ran.
         TOOL_CALL_DEFERRED: The model asked for a tool call, which runs in its own Step.
             Payload ``{"tool_call_id", "tool_name", "effect", "requires_approval"}``.
+        TOOL_CALL_AUTO_APPROVED: A session rule or the session's approval mode
+            approved a call that needs approval, so no interrupt was raised.
+            Payload ``{"tool_call_id", "source"}`` with ``"rule_id"``,
+            ``"mode"``, and ``"reason"`` when set, as in ``AgentAutoApproval``.
+            Since 0.6.20.
         INTERRUPT_RAISED: A tool call waits for approval, or a question waits
             for an answer. Payload ``{"interrupt_id", "tool_call_id",
             "tool_name", "deadline", "kind", "question", "choices",
@@ -92,6 +97,7 @@ class AgentEventType(StrEnum):
     TOOL_CALL_STARTED = "tool_call_started"
     TOOL_CALL_FINISHED = "tool_call_finished"
     TOOL_CALL_DEFERRED = "tool_call_deferred"
+    TOOL_CALL_AUTO_APPROVED = "tool_call_auto_approved"
     INTERRUPT_RAISED = "interrupt_raised"
     INTERRUPT_RESOLVED = "interrupt_resolved"
     USAGE_RECORDED = "usage_recorded"

@@ -6,8 +6,8 @@
     {
       "name": "full",
       "description": "Every field set away from its default.",
-      "wire": "{\"accepts_turn_control\":true,\"active_turn_id\":\"turn-4\",\"interaction_mode\":\"planning\",\"last_turn_error\":\"RuntimeError: the model call failed\",\"next_message_sequence\":12,\"status\":\"running_tools\",\"turn_count\":3}",
-      "canonical": "{\"accepts_turn_control\":true,\"active_turn_id\":\"turn-4\",\"interaction_mode\":\"planning\",\"last_turn_error\":\"RuntimeError: the model call failed\",\"next_message_sequence\":12,\"status\":\"running_tools\",\"turn_count\":3}"
+      "wire": "{\"accepts_turn_control\":true,\"active_turn_id\":\"turn-4\",\"approval_modes\":[{\"description\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"label\":\"Accept edits\",\"mode\":\"low_risk\"},{\"description\":\"\",\"label\":\"Auto-approve all\",\"mode\":\"all\"}],\"interaction_mode\":\"planning\",\"last_turn_error\":\"RuntimeError: the model call failed\",\"next_message_sequence\":12,\"status\":\"running_tools\",\"turn_count\":3}",
+      "canonical": "{\"accepts_turn_control\":true,\"active_turn_id\":\"turn-4\",\"approval_modes\":[{\"description\":\"Gr\\u00fc\\u00dfe \\\"quoted\\\" \\\\ back\\nline\\ttab \\u2615 \\ud83d\\ude00 </script> & <ok>\",\"label\":\"Accept edits\",\"mode\":\"low_risk\"},{\"description\":\"\",\"label\":\"Auto-approve all\",\"mode\":\"all\"}],\"interaction_mode\":\"planning\",\"last_turn_error\":\"RuntimeError: the model call failed\",\"next_message_sequence\":12,\"status\":\"running_tools\",\"turn_count\":3}"
     },
     {
       "name": "defaults",

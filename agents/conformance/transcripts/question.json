@@ -187,6 +187,7 @@
     ],
     "snapshots": {
       "awaiting-answer": {
+        "approval_policy": null,
         "context_summary": null,
         "messages": [
           {
@@ -307,6 +308,7 @@
         }
       },
       "final": {
+        "approval_policy": null,
         "context_summary": null,
         "messages": [
           {

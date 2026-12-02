@@ -233,6 +233,7 @@
     ],
     "snapshots": {
       "final": {
+        "approval_policy": null,
         "context_summary": {
           "created_at": "<timestamp>",
           "first_sequence": 1,
