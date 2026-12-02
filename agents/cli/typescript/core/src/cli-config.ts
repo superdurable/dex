@@ -192,6 +192,44 @@ export interface RemoteMcpServerConfig {
 }
 
 /**
+ * An approval mode the configuration file can name: `ask`, `low_risk`, or `all`.
+ *
+ * @since 0.6.20
+ */
+export type CliApprovalMode = "ask" | "low_risk" | "all";
+
+/**
+ * The default `approval.auto_modes`: sessions may switch to `low_risk`, and `all` is off.
+ *
+ * @since 0.6.20
+ */
+export const defaultApprovalAutoModes: readonly ("low_risk" | "all")[] = ["low_risk"];
+
+/**
+ * The default `approval.default_mode`: new sessions ask for every approval.
+ *
+ * @since 0.6.20
+ */
+export const defaultApprovalMode: CliApprovalMode = "ask";
+
+/**
+ * The effective `approval` section.
+ *
+ * @since 0.6.20
+ */
+export interface ApprovalConfig {
+  /** Tool names whose every call waits for approval. */
+  readonly always: readonly string[];
+  /**
+   * The approval modes a session may switch to besides `ask`. Empty turns approval modes and approval rules off.
+   * Absent means {@link defaultApprovalAutoModes}.
+   */
+  readonly auto_modes?: readonly ("low_risk" | "all")[];
+  /** The approval mode a new session starts in: `ask` or one of `auto_modes`. Absent means `ask`. */
+  readonly default_mode?: CliApprovalMode;
+}
+
+/**
  * The effective configuration of a configuration file: every default filled in, connector entries parsed, and
  * the command's own harness section copied to `harness_options`.
  *
@@ -238,8 +276,17 @@ export interface EffectiveConfig {
    * @since 0.6.4
    */
   readonly mcp_servers?: Readonly<Record<string, RemoteMcpServerConfig>>;
-  /** Tools whose every call waits for approval. */
-  readonly approval: { readonly always: readonly string[] };
+  /**
+   * Approval beyond what each tool already requires: `always`, tools whose every call waits for approval, and the
+   * approval modes. `auto_modes` lists the modes a session may switch to besides `ask`, from `low_risk` and `all`;
+   * `[]` turns approval modes and approval rules off. `default_mode` is the mode a new session starts in: `ask` or
+   * one of `auto_modes`. {@link resolveConfig} always sets both; they are optional so that code that builds an
+   * `EffectiveConfig` itself keeps compiling, and absent means `["low_risk"]` and `ask`. A turn's configuration
+   * always has the file's.
+   *
+   * Changed in 0.6.20: adds `auto_modes` and `default_mode`.
+   */
+  readonly approval: ApprovalConfig;
   /** The local tools' directory, as written in the file. */
   readonly workspace: string;
   /** The local tool switches. */
@@ -279,6 +326,11 @@ export type TurnConfig = EffectiveConfig;
  * `insecure_mcp_server_url` rejects an http `mcp_servers` URL whose host is not loopback, at
  * `/mcp_servers/<name>/url`.
  *
+ * `approval_mode_not_allowed` rejects an `approval.default_mode` that is not `ask` and is not in
+ * `approval.auto_modes`, at `/approval/default_mode`.
+ *
+ * Changed in 0.6.20: adds `approval_mode_not_allowed`.
+ *
  * Changed in 0.6.4: adds `insecure_mcp_server_url`.
  *
  * Changed in 0.6.2: adds `unsupported_reasoning_effort`.
@@ -300,7 +352,8 @@ export type ConfigErrorCode =
   | "model_required"
   | "widens_connectors"
   | "widens_local_tools"
-  | "unsupported_reasoning_effort";
+  | "unsupported_reasoning_effort"
+  | "approval_mode_not_allowed";
 
 /**
  * A rejected configuration file or session settings, with a stable code and the JSON Pointer of the first
@@ -394,7 +447,10 @@ export function parseConfigYaml(text: string): unknown {
  * Since 0.6.0.
  * @returns The effective configuration.
  * @throws {ConfigError} `schema`, `invalid_url`, `insecure_token_url`, `insecure_mcp_server_url`,
- * `auth_needs_server_url`, `tls_needs_https_server`, `duplicate_tool`, `duplicate_connection`, or `model_required`.
+ * `auth_needs_server_url`, `tls_needs_https_server`, `duplicate_tool`, `duplicate_connection`, `model_required`, or
+ * `approval_mode_not_allowed`.
+ *
+ * Changed in 0.6.20: reads `approval.auto_modes` and `approval.default_mode`.
  *
  * Changed in 0.6.2: reads `dex.auth` and `dex.tls`, and checks them against `dex.server`.
  *
@@ -447,6 +503,11 @@ export function resolveConfig(
   if (model === null) {
     throw new ConfigError("model_required", "/model");
   }
+  const autoModes = [...(file.approval?.auto_modes ?? defaultApprovalAutoModes)];
+  const defaultMode = file.approval?.default_mode ?? defaultApprovalMode;
+  if (defaultMode !== "ask" && !autoModes.includes(defaultMode)) {
+    throw new ConfigError("approval_mode_not_allowed", "/approval/default_mode");
+  }
   const shell = file.local_tools?.shell;
   const harnessOptions = (value as Record<string, unknown>)[harnessSection];
   return {
@@ -463,7 +524,7 @@ export function resolveConfig(
     },
     connectors: { mcp: connectorsMcp, enabled: entries },
     mcp_servers: effectiveMcpServers(fileMcpServers),
-    approval: { always: [...(file.approval?.always ?? [])] },
+    approval: { always: [...(file.approval?.always ?? [])], auto_modes: autoModes, default_mode: defaultMode },
     workspace: file.workspace ?? harnessDefaultWorkspace,
     local_tools: {
       files: file.local_tools?.files ?? true,
@@ -592,7 +653,8 @@ export function resolveTurn(
       ? {}
       : { system_prompt: settings.system_prompt, system_prompt_file: null }),
     connectors: { mcp: effective.connectors.mcp, enabled: structuredClone(enabled) },
-    approval: { always },
+    // The session adds tools to always; it keeps the file's approval modes.
+    approval: { ...structuredClone(effective.approval), always },
     local_tools: narrowLocalTools(effective.local_tools, settings.local_tools ?? {}),
   };
   const reasoningEffort = settings.reasoning_effort;
@@ -705,7 +767,11 @@ interface FileConfig {
   };
   readonly connectors?: { readonly mcp?: string; readonly enabled?: readonly RawConnectorEntry[] };
   readonly mcp_servers?: Readonly<Record<string, FileMcpServer>>;
-  readonly approval?: { readonly always?: readonly string[] };
+  readonly approval?: {
+    readonly always?: readonly string[];
+    readonly auto_modes?: readonly ("low_risk" | "all")[];
+    readonly default_mode?: CliApprovalMode;
+  };
   readonly workspace?: string;
   readonly local_tools?: SessionLocalTools;
   readonly media?: { readonly store?: string; readonly endpoint?: string };

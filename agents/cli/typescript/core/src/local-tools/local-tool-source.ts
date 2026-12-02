@@ -8,6 +8,7 @@
 
 import {
   ToolExecutionError,
+  autoApprovalNever,
   type AgentInterruptDisplay,
   type AgentTurnContext,
   type DeferredToolCall,
@@ -22,7 +23,7 @@ import {
 
 import { isLocalToolGroupEnabled, isShellCommandApprovalRequired, type LocalToolGroup } from "../agent-harness.js";
 import type { TurnConfig } from "../cli-config.js";
-import { resolveTurnToolPolicy } from "../tool-policy.js";
+import { resolveTurnToolPolicy, workspaceFileWriteTag } from "../tool-policy.js";
 import type { TurnConfigResolver } from "../turn-config-resolver.js";
 import { buildEditFileDisplay, buildShellCommandDisplay, buildWriteFileDisplay } from "./approval-display.js";
 import { BrowserSessions } from "./browser-sessions.js";
@@ -227,6 +228,12 @@ const disabledReferenceKey = "disabled_tool";
  * diff against the file as it is when the model asks, and a shell command's carries the working directory and the
  * full command (see `AgentInterrupt.display`).
  *
+ * `write_file` and `edit_file` calls are tagged `"low_risk"` for approval modes, or `"never"` for a path outside the
+ * workspace, inside `.git` or `.dex`, or in `protectedPaths`. A shell command's `command` is its approval rule
+ * argument, so a person can approve one exact command for the rest of the session.
+ *
+ * Changed in 0.6.20: tags file writes for approval modes and gives the shell tool an approval rule argument.
+ *
  * @since 0.5.0
  */
 export class LocalToolSource implements ToolSource {
@@ -244,6 +251,8 @@ export class LocalToolSource implements ToolSource {
    * @param log - Writes progress for the person at the terminal.
    * @param toolProcessGroups - Where a shell command's process group is registered, so the command can stop it when
    * it shuts down; `undefined` registers nothing. Since 0.6.0.
+   * @param protectedPaths - Absolute paths that no approval mode or approval rule may write, such as the
+   * configuration file. Defaults to none. Since 0.6.20.
    */
   public constructor(
     private readonly workspace: string,
@@ -251,6 +260,7 @@ export class LocalToolSource implements ToolSource {
     private readonly turns: TurnConfigResolver,
     log: (line: string) => void,
     private readonly toolProcessGroups?: ToolProcessGroupRegistry,
+    private readonly protectedPaths: ReadonlySet<string> = new Set(),
   ) {
     this.files = new WorkspaceFiles(workspace);
     this.browser = new BrowserSessions(log);
@@ -300,7 +310,11 @@ export class LocalToolSource implements ToolSource {
       const command = readShellCommand(call.arguments);
       requiresApproval = command === undefined || isShellCommandApprovalRequired(turnConfig, command);
     }
-    const policy = resolveTurnToolPolicy(turn, call.toolName, tool.effect, requiresApproval, turnConfig);
+    const autoApprovalTag = this.autoApprovalTag(call.toolName, call.arguments);
+    const policy = resolveTurnToolPolicy(turn, call.toolName, tool.effect, requiresApproval, turnConfig, {
+      ...(autoApprovalTag === undefined ? {} : { autoApprovalTag }),
+      ...(tool.group === "shell" ? { approvalRuleArgument: "command" } : {}),
+    });
     const approvalDisplay = policy.requiresApproval ? this.approvalDisplay(call.toolName, call.arguments) : undefined;
     return {
       toolCallId: call.toolCallId,
@@ -309,6 +323,21 @@ export class LocalToolSource implements ToolSource {
       policy,
       ...(approvalDisplay === undefined ? {} : { approvalDisplay }),
     };
+  }
+
+  /** A file write's approval mode tag: `"never"` when its `path` is missing or invalid. */
+  private autoApprovalTag(toolName: string, argumentsText: string): string | undefined {
+    if (toolName !== "write_file" && toolName !== "edit_file") {
+      return undefined;
+    }
+    let path: unknown;
+    try {
+      const parsed: unknown = JSON.parse(argumentsText === "" ? "{}" : argumentsText);
+      path = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>).path : undefined;
+    } catch {
+      return autoApprovalNever;
+    }
+    return typeof path === "string" ? workspaceFileWriteTag(this.workspace, path, this.protectedPaths) : autoApprovalNever;
   }
 
   /**

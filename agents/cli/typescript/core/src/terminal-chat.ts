@@ -20,11 +20,14 @@ import {
 } from "@superdurable/dex";
 import {
   ImageValidationError,
+  askApprovalMode,
   detectImageMimeType,
+  exactArgumentApprovalRule,
   maxImageBytes,
   maxImagesPerMessage,
   readAgentSnapshot,
   sendAgentUserMessage,
+  toolApprovalRule,
   type AgentEvent,
   type AgentFrameworkRunner,
   type AgentImageReference,
@@ -52,6 +55,9 @@ import { describeFailureWithoutDexDetails } from "./dex-connection.js";
 
 /** The command that attaches an image file to the next message: `/image <path>`. */
 const imageCommand = "/image";
+/** The command that shows and changes the session's approval mode and rules. */
+const approvalsCommand = "/approvals";
+const approvalsUsageLine = `usage: ${approvalsCommand} [ask | <mode> | remove <rule ID>]; ${approvalsCommand} alone lists the modes and rules`;
 const bytesPerKibibyte = 1024;
 const snapshotPollIntervalMs = 250;
 const eventPollTimeoutMs = 2_000;
@@ -149,6 +155,10 @@ export class TerminalChat {
         }
         if (text === imageCommand || text.startsWith(`${imageCommand} `)) {
           await this.attachImage(text.slice(imageCommand.length));
+          continue;
+        }
+        if (text === approvalsCommand || text.startsWith(`${approvalsCommand} `)) {
+          await this.approvals(text.slice(approvalsCommand.length));
           continue;
         }
         if (this.forks !== undefined && (text === forkCommand || text.startsWith(`${forkCommand} `))) {
@@ -373,12 +383,26 @@ export class TerminalChat {
       return;
     }
     this.write(`Tool ${interrupt.toolName} wants to run with ${interrupt.arguments}\n`);
+    await this.answerApproval(interrupt, signal);
+  }
+
+  /** Asks for one tool approval; `a` approves and adds a rule when the session offers approval modes. */
+  private async answerApproval(interrupt: AgentInterrupt, signal: AbortSignal | undefined): Promise<void> {
+    const snapshot = await readAgentSnapshot(this.client, this.flow, this.sessionId);
+    const offersRules = (snapshot.state?.approvalModes ?? []).length > 0;
+    if (offersRules) {
+      this.write("a approves and stops asking for it in this session\n");
+    }
     this.write(`Approve ${interrupt.toolName}? [y/n, or n <reason>]: `);
     const line = await this.input.nextLine(signal);
     if (line === null || line === lineWaitAborted) {
       return;
     }
     const answer = line.trim();
+    if (offersRules && answer.toLowerCase() === "a") {
+      await this.approveAndRemember(interrupt, snapshot, signal);
+      return;
+    }
     const isApproved = /^y(es)?$/i.test(answer);
     const reason = isApproved ? null : answer.replace(/^no?\b\s*/i, "");
     const isResolved = await this.retryLockConflicts(() =>
@@ -389,6 +413,63 @@ export class TerminalChat {
       }),
     );
     this.write(isResolved ? (isApproved ? "Approved.\n" : "Rejected.\n") : "The approval is no longer pending.\n");
+  }
+
+  /** Approves and adds a rule: for this exact command when the tool has one, else for the tool. */
+  private async approveAndRemember(
+    interrupt: AgentInterrupt,
+    snapshot: AgentSnapshot,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const call = snapshot.toolCalls.find((record) => record.toolCallId === interrupt.toolCallId);
+    const kind = call?.approvalRuleArgument === undefined ? toolApprovalRule : exactArgumentApprovalRule;
+    const isRemembered = await this.retryLockConflicts(() =>
+      this.client.invokeRPC(this.flow.resolveInterrupt, this.sessionId, {
+        interruptId: interrupt.interruptId,
+        approved: true,
+        rejectionMessage: null,
+        rememberRuleKind: kind,
+      }),
+    );
+    if (isRemembered) {
+      const scope = kind === exactArgumentApprovalRule ? "this exact command" : "this tool";
+      this.write(`[approved; ${scope} is approved for the rest of the session]\n`);
+      return;
+    }
+    this.write("[not remembered] this call cannot get a rule; answer y or n\n");
+    await this.answerApproval(interrupt, signal);
+  }
+
+  /** Shows the approval mode and rules, switches the mode, or removes a rule. */
+  private async approvals(argument: string): Promise<void> {
+    const snapshot = await readAgentSnapshot(this.client, this.flow, this.sessionId);
+    if ((snapshot.state?.approvalModes ?? []).length === 0) {
+      this.write("[approvals] this command offers no approval modes\n");
+      return;
+    }
+    const words = argument.split(/\s+/).filter((word) => word !== "");
+    const [first, second] = words;
+    if (first === undefined) {
+      this.write(`${describeApprovals(snapshot)}\n`);
+      return;
+    }
+    if (first === "remove" && second !== undefined && words.length === 2) {
+      const isRemoved = await this.retryLockConflicts(() =>
+        this.client.invokeRPC(this.flow.setApprovalPolicy, this.sessionId, { mode: null, removeRuleId: second }),
+      );
+      this.write(isRemoved ? `[removed ${second}]\n` : `[no rule ${second}]\n`);
+      return;
+    }
+    if (words.length === 1) {
+      const isChanged = await this.retryLockConflicts(() =>
+        this.client.invokeRPC(this.flow.setApprovalPolicy, this.sessionId, { mode: first, removeRuleId: null }),
+      );
+      if (isChanged) {
+        this.write(`[approval mode ${first}]\n`);
+        return;
+      }
+    }
+    this.write(`${approvalsUsageLine}\n`);
   }
 
   private handleInterrupt(): void {
@@ -497,6 +578,24 @@ export class TerminalChat {
       this.output.write(text);
     }
   }
+}
+
+/** Lists the current approval mode, the offered modes, and the session's rules. */
+function describeApprovals(snapshot: AgentSnapshot): string {
+  const policy = snapshot.approvalPolicy ?? null;
+  const current = policy?.mode ?? askApprovalMode;
+  const descriptors = [{ mode: askApprovalMode, label: "Ask every time" }, ...(snapshot.state?.approvalModes ?? [])];
+  const lines = ["[approvals]"];
+  for (const descriptor of descriptors) {
+    lines.push(` ${descriptor.mode === current ? "*" : " "} ${descriptor.mode}: ${descriptor.label}`);
+  }
+  const rules = policy?.rules ?? [];
+  lines.push(rules.length === 0 ? "  no rules" : "  rules:");
+  for (const rule of rules) {
+    const target = rule.argumentValue === undefined ? rule.toolName : `${rule.toolName} ${rule.argumentValue}`;
+    lines.push(`    ${rule.ruleId}: ${target}`);
+  }
+  return lines.join("\n");
 }
 
 /** Reads an image file, refusing a missing, special, or oversized file before reading it. */

@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import {
+  autoApprovalNever,
   createAgentSessionFlow,
   ToolExecutionError,
   type AgentSessionFlow,
@@ -27,6 +28,7 @@ import {
   isLocalToolGroupEnabled,
   isShellCommandApprovalRequired,
   resolveTurnToolPolicy,
+  workspaceFileWriteTag,
   type AgentHarness,
   type HarnessContext,
   type LocalToolGroup,
@@ -232,6 +234,12 @@ export class ClaudeCodeLocalTools {
   /**
    * Decides one call of a Claude Code tool in the model call.
    *
+   * Write and Edit calls are tagged with `workspaceFileWriteTag` on their path, so approval mode `low_risk` approves
+   * edits inside the workspace but never writes to `.git`, `.dex`, or the configuration file. A Bash command's
+   * `command` is its approval rule argument.
+   *
+   * Changed in 0.6.20: tags Write and Edit for approval modes and gives Bash an approval rule argument.
+   *
    * @param turn - The `RunModel` context.
    * @param toolName - The tool's Claude Code name.
    * @param toolInput - The call's input.
@@ -258,7 +266,20 @@ export class ClaudeCodeLocalTools {
       isApprovalRequired =
         isShellCommandApprovalRequired(turnConfig, command) || toolInput["run_in_background"] === true;
     }
-    return resolveTurnToolPolicy(turn, toolName, tool.effect, isApprovalRequired, turnConfig);
+    const autoApprovalTag = tool.group === "files" && tool.effect !== "read" ? this.fileWriteTag(tool, toolInput) : undefined;
+    return resolveTurnToolPolicy(turn, toolName, tool.effect, isApprovalRequired, turnConfig, {
+      ...(autoApprovalTag === undefined ? {} : { autoApprovalTag }),
+      ...(toolName === "Bash" ? { approvalRuleArgument: "command" } : {}),
+    });
+  }
+
+  /** A Write or Edit call's approval mode tag, from its path with `~` expanded as the workspace check does. */
+  private fileWriteTag(tool: ClaudeCodeLocalTool, toolInput: Readonly<Record<string, unknown>>): string {
+    const pathValue = tool.pathArgument === null ? undefined : toolInput[tool.pathArgument];
+    if (typeof pathValue !== "string") {
+      return autoApprovalNever;
+    }
+    return workspaceFileWriteTag(this.workspace, expandHomePath(pathValue), this.context.protectedPaths);
   }
 
   /**
@@ -308,7 +329,7 @@ export class ClaudeCodeLocalTools {
     if (pathText.split(/[\\/]/).includes("..")) {
       return false;
     }
-    const expanded = pathText === "~" || pathText.startsWith("~/") ? join(homedir(), pathText.slice(1)) : pathText;
+    const expanded = expandHomePath(pathText);
     const candidate = isAbsolute(expanded) ? expanded : join(this.workspace, expanded);
     const resolved = resolveSymbolicLinks(candidate);
     if (resolved === null) {
@@ -318,6 +339,10 @@ export class ClaudeCodeLocalTools {
     const isOutside = fromWorkspace === ".." || fromWorkspace.startsWith(`..${sep}`) || isAbsolute(fromWorkspace);
     return !isOutside;
   }
+}
+
+function expandHomePath(pathText: string): string {
+  return pathText === "~" || pathText.startsWith("~/") ? join(homedir(), pathText.slice(1)) : pathText;
 }
 
 /** Gives the options their turn, and checks an approved Claude Code tool call in its tool Step. */

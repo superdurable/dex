@@ -197,4 +197,4 @@ def test_a_raised_effect_needs_approval_and_explicit_false_never_removes_it(
     always = resolver.resolve({"approval": {"always": ["read_file"]}})
     assert resolve_turn_tool_policy(
         turn_context({}), "read_file", ToolEffect.READ, False, always
-    ) == ToolPolicy(ToolEffect.READ, requires_approval=True)
+    ) == ToolPolicy(ToolEffect.READ, requires_approval=True, auto_approval_tag="never")

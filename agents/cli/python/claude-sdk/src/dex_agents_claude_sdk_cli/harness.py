@@ -288,7 +288,9 @@ class ClaudeCodeLocalTools:
         if tool.group is LocalToolGroup.FILES and tool.effect is not ToolEffect.READ:
             path = tool_input.get(tool.path_argument or "")
             auto_approval_tag = (
-                workspace_file_write_tag(self._workspace, path, self._context.protected_paths)
+                workspace_file_write_tag(
+                    self._workspace, self._resolved_path(path), self._context.protected_paths
+                )
                 if isinstance(path, str)
                 else AUTO_APPROVAL_NEVER
             )
@@ -335,6 +337,13 @@ class ClaudeCodeLocalTools:
             if not self._is_inside_workspace(path):
                 return f"{tool_name} may only use paths inside the workspace {self._workspace}"
         return None
+
+    def _resolved_path(self, path_text: str) -> str:
+        # The same resolution as the workspace check, so a "~" path is tagged as written to disk.
+        candidate = Path(os.path.expanduser(path_text))
+        if not candidate.is_absolute():
+            candidate = self._workspace / candidate
+        return os.path.realpath(candidate)
 
     def _is_inside_workspace(self, path_text: str) -> bool:
         if ".." in Path(path_text).parts:

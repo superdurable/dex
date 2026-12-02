@@ -212,4 +212,88 @@ describe("local tools", () => {
     }
     assert.equal(readFileSync(startsLog, "utf8"), "started\n");
   });
+
+  test("accept edits approves workspace file writes but never protected paths", async () => {
+    const home = new TestHome(enginePorts(engine));
+    mkdirSync(home.workspace, { recursive: true });
+    // The configuration file sits in the workspace, so only its protection stops a low_risk write.
+    const configPath = join(home.workspace, "agent.yaml");
+    writeFileSync(configPath, "connectors: {enabled: []}\nlocal_tools: {browser: false, shell: {enabled: true}}\n");
+    const { cli } = startWith("", ["--config", configPath], home);
+    const sessionId = await cli.waitForSession();
+    const sessions = await sessionClients.of(home);
+    const started = await sessions.getAgentSnapshot(sessionId);
+    assert.deepEqual(
+      (started.state?.approvalModes ?? []).map((mode) => [mode.mode, mode.label]),
+      [["low_risk", "Accept edits"]],
+    );
+    assert.equal(await sessions.setApprovalPolicy(sessionId, { mode: "all" }), false);
+    assert.equal(await sessions.setApprovalPolicy(sessionId, { mode: "low_risk" }), true);
+
+    const calls = [
+      ["write_file", { path: "accepted.txt", content: "ok" }],
+      ["write_file", { path: ".git/config", content: "x" }],
+      ["write_file", { path: "agent.yaml", content: "x" }],
+      ["run_shell_command", { command: "echo not covered" }],
+    ];
+    cli.writeLine(`calls ${JSON.stringify(calls)}`);
+    const waiting = await pollUntil(
+      async () => {
+        const snapshot = await sessions.getAgentSnapshot(sessionId);
+        return snapshot.pendingInterrupts.length === 3 ? snapshot : undefined;
+      },
+      { description: "three approvals", timeoutMs: 60_000 },
+    );
+    assert.deepEqual(
+      waiting.pendingInterrupts
+        .map((interrupt) => (JSON.parse(interrupt.arguments) as { path?: string }).path ?? "shell")
+        .sort(),
+      [".git/config", "agent.yaml", "shell"],
+    );
+    for (let answered = 1; answered <= 3; answered += 1) {
+      await pollUntil(() => (cli.stdout.all.match(/Approve \w+\?/g)?.length ?? 0) >= answered || undefined, {
+        description: `approval prompt ${answered}`,
+      });
+      cli.writeLine("n");
+    }
+    await cli.stdout.waitFor("results: ");
+    assert.equal(readFileSync(join(home.workspace, "accepted.txt"), "utf8"), "ok");
+    assert.equal(existsSync(join(home.workspace, ".git", "config")), false);
+    assert.match(readFileSync(configPath, "utf8"), /connectors/);
+    cli.writeLine("/exit");
+    assert.equal(await cli.waitForExit(), 0);
+  });
+
+  test("a remembered shell command runs without asking and another still asks", async () => {
+    const { cli, home } = startWith("connectors: {enabled: []}\nlocal_tools: {browser: false, shell: {enabled: true}}\n");
+    const sessionId = await cli.waitForSession();
+    cli.writeLine('call run_shell_command {"command":"echo remembered"}');
+    await cli.stdout.waitFor("a approves and stops asking for it in this session\nApprove run_shell_command?");
+    cli.writeLine("a");
+    await cli.stdout.waitFor("[approved; this exact command is approved for the rest of the session]");
+    await cli.stdout.waitFor(/result: exit code 0\n--- stdout ---\nremembered\n/);
+    const sessions = await sessionClients.of(home);
+    const remembered = await sessions.getAgentSnapshot(sessionId);
+    assert.deepEqual(
+      remembered.approvalPolicy?.rules.map((rule) => [rule.kind, rule.toolName, rule.argumentValue]),
+      [["exact_argument", "run_shell_command", "echo remembered"]],
+    );
+
+    const promptsBefore = cli.stdout.all.match(/Approve run_shell_command\?/g)?.length;
+    cli.writeLine('call run_shell_command {"command":"echo remembered"}');
+    await pollUntil(
+      async () => ((await sessions.getAgentSnapshot(sessionId)).state?.turnCount ?? 0) >= 2 || undefined,
+      { description: "the second turn to end" },
+    );
+    await cli.stdout.waitFor(/result: exit code 0\n--- stdout ---\nremembered\n/);
+    assert.equal(cli.stdout.all.match(/Approve run_shell_command\?/g)?.length, promptsBefore);
+    cli.writeLine('call run_shell_command {"command":"echo remembered twice"}');
+    await pollUntil(() => (cli.stdout.all.match(/Approve run_shell_command\?/g)?.length ?? 0) > (promptsBefore ?? 0) || undefined, {
+      description: "the other command's approval",
+    });
+    cli.writeLine("n");
+    await cli.stdout.waitFor("Rejected.");
+    cli.writeLine("/exit");
+    assert.equal(await cli.waitForExit(), 0);
+  });
 });

@@ -29,6 +29,7 @@ import {
 } from "@superdurable/dex";
 import {
   LocalDirectoryMediaStore,
+  createAgentSessionFlow,
   createAgentSessionForkingFlow,
   listAgentSessions,
   sessionFlowDefinitionDocument,
@@ -39,6 +40,7 @@ import {
   type AgentSessionFork,
   type AgentSessionForkSource,
   type AgentSessionSummary,
+  type ApprovalModeProvider,
   type DeferredToolOutcome,
   type MediaStore,
   type SessionTerminalLeaseResult,
@@ -53,9 +55,11 @@ import {
   canonicalOperationName,
   isCoveredByConnectorEntry,
   isSessionSummaryIndexed,
+  type CliApprovalMode,
   type EffectiveConfig,
   type MediaConfig,
 } from "./cli-config.js";
+import { approvalProtectedPaths, cliApprovalModes, withApprovalModeOverride } from "./cli-approval-modes.js";
 import { readCliEnvironment, removeDexSecretVariables, type CliEnvironment } from "./cli-environment.js";
 import {
   DexConnectionSettingsError,
@@ -226,6 +230,35 @@ const sessionSummaryAttributeNames: ReadonlySet<string> = new Set([
   "AgentSessionTurnCount",
 ]);
 
+/** Returns the harness Flow, rebuilt with the command's approval modes when the harness left them unset. */
+function withSessionApprovalModes(
+  flow: AgentSessionFlow<AgentFrameworkRunner<DeferredToolOutcome>>,
+  approvalModes: ApprovalModeProvider | undefined,
+): AgentSessionFlow<AgentFrameworkRunner<DeferredToolOutcome>> {
+  if (approvalModes === undefined || flow.options.approvalModes !== undefined) {
+    return flow;
+  }
+  // The provider is fixed when a Flow is built, so the same runner and options build a new one.
+  const { interruptDeadlineMs, tracing, ...options } = flow.options;
+  const tracerProvider = tracing?.tracerProvider;
+  return createAgentSessionFlow(flow.runner, flow.getFlowType(), {
+    ...options,
+    ...(interruptDeadlineMs === undefined ? {} : { interruptDeadlineMs }),
+    ...(tracing === undefined
+      ? {}
+      : {
+          tracing: {
+            isEnabled: tracing.isEnabled,
+            agentName: tracing.agentName,
+            shouldCaptureMessageContent: tracing.shouldCaptureMessageContent,
+            semanticConventionsVersion: tracing.semanticConventionsVersion,
+            ...(tracerProvider === undefined ? {} : { tracerProvider }),
+          },
+        }),
+    approvalModes,
+  });
+}
+
 /** Refuses a harness Flow whose declared indexed session summary differs from the file's `sessions.summary`. */
 function requireSessionSummarySetting(
   flow: AgentSessionFlow<AgentFrameworkRunner<DeferredToolOutcome>>,
@@ -351,6 +384,7 @@ interface ParsedArguments {
   readonly isYes: boolean;
   readonly resumeSessionId: string | undefined;
   readonly model: string | undefined;
+  readonly approvalMode: CliApprovalMode | undefined;
   readonly isPlainRequested: boolean;
   readonly isHelpRequested: boolean;
   /** The session that `fork` copies. */
@@ -497,6 +531,8 @@ export class AgentCliCommand {
       isYes: false,
       resumeSessionId: undefined,
       model: undefined,
+      // The launcher already applied --approval-mode to the start request's effective configuration.
+      approvalMode: undefined,
       isPlainRequested: true,
       isHelpRequested: false,
       forkSessionId: undefined,
@@ -850,7 +886,8 @@ export class AgentCliCommand {
   }
 
   private applyOverrides(effective: EffectiveConfig): EffectiveConfig {
-    return this.parsed.model === undefined ? effective : { ...effective, model: this.parsed.model };
+    const withModel = this.parsed.model === undefined ? effective : { ...effective, model: this.parsed.model };
+    return withApprovalModeOverride(withModel, this.parsed.approvalMode);
   }
 
   private async chat(
@@ -976,7 +1013,7 @@ export class AgentCliCommand {
       this.io.stdout.write(`Resumed session ${sessionId}.\n`);
     }
     this.io.stdout.write(
-      `Session ${sessionId}. Type a message; /image <path> attaches an image to the next one; /exit quits. Ctrl-C cancels a turn, and again exits.\n`,
+      `Session ${sessionId}. Type a message; /image <path> attaches an image to the next one; /approvals shows the approval mode; /exit quits. Ctrl-C cancels a turn, and again exits.\n`,
     );
     let isFailed: boolean;
     try {
@@ -1227,12 +1264,15 @@ export class AgentCliCommand {
     // Both sources stay registered even when switched off, so they refuse calls another process requested.
     const connectorsSource = await this.connectConnectors(effective, server, turns, options.isOpeningConnectorsPage, mediaStore);
     const connectorSource = connectorsSource ?? new DisabledConnectorsToolSource();
+    const protectedPaths = approvalProtectedPaths(loaded.isFromFile ? loaded.configPath : null);
+    const approvalModes = cliApprovalModes(effective.approval);
     this.localTools = new LocalToolSource(
       workspace,
       this.offeredLocalToolGroups(effective),
       turns,
       this.log,
       options.toolProcessGroups,
+      protectedPaths,
     );
     const mcpServersSource = await this.connectMcpServers(effective, turns, mediaStore);
     const toolSources: ToolSource[] = [connectorSource, mcpServersSource, this.localTools];
@@ -1251,8 +1291,12 @@ export class AgentCliCommand {
         resolveTurn: (sessionSettings) => turns.resolveTurn(sessionSettings),
         currentTurn: () => turns.currentTurn(),
         resolveToolStepPermissions: (step) => turns.resolveToolStep(step),
+        ...(approvalModes === undefined ? {} : { approvalModes }),
+        protectedPaths,
       };
-      const flow = this.harness.createSessionFlow(context);
+      const harnessFlow = this.harness.createSessionFlow(context);
+      requireSessionSummarySetting(harnessFlow, context.isSessionSummaryIndexed === true);
+      const flow = withSessionApprovalModes(harnessFlow, context.approvalModes);
       requireSessionSummarySetting(flow, context.isSessionSummaryIndexed === true);
       if (flow.getFlowType() !== flowType) {
         throw new Error(`the harness built a ${flow.getFlowType()} Flow; build it with HarnessContext.flowType ${flowType}`);
@@ -2038,6 +2082,8 @@ function currentUserName(): string | undefined {
   }
 }
 
+const cliApprovalModeNames: readonly CliApprovalMode[] = ["ask", "low_risk", "all"];
+
 function parseCommandArguments(argv: readonly string[], commandName: string): ParsedArguments {
   const { values, positionals } = parseArgs({
     args: [...argv],
@@ -2048,6 +2094,7 @@ function parseCommandArguments(argv: readonly string[], commandName: string): Pa
       yes: { type: "boolean", short: "y" },
       resume: { type: "string", short: "r" },
       model: { type: "string", short: "m" },
+      "approval-mode": { type: "string" },
       plain: { type: "boolean" },
       at: { type: "string" },
       help: { type: "boolean", short: "h" },
@@ -2075,12 +2122,17 @@ function parseCommandArguments(argv: readonly string[], commandName: string): Pa
   if (values.model !== undefined && values.model.trim() === "") {
     throw new UsageError("--model must not be empty");
   }
+  const approvalMode = values["approval-mode"];
+  if (approvalMode !== undefined && !cliApprovalModeNames.includes(approvalMode as CliApprovalMode)) {
+    throw new UsageError(`--approval-mode must be one of ${cliApprovalModeNames.join(", ")}`);
+  }
   return {
     subcommand: subcommand as Subcommand,
     configPath: values.config,
     isYes: values.yes === true,
     resumeSessionId: values.resume,
     model: values.model,
+    approvalMode: approvalMode as CliApprovalMode | undefined,
     isPlainRequested: values.plain === true,
     isHelpRequested: values.help === true,
     forkSessionId,
@@ -2104,6 +2156,8 @@ function usage(harness: AgentHarness): string {
     "  -y, --yes             Write and use the defaults instead of asking.",
     "  -r, --resume <id>     Continue a session.",
     "  -m, --model <id>      Override the configured model.",
+    "      --approval-mode <ask|low_risk|all>",
+    "                        Start new sessions in this approval mode and allow it for this run.",
     "      --at <n>          With fork: fork after message n, the last of a turn.",
     "      --plain           Chat in plain text, without the terminal UI.",
     "  -h, --help            Show this help.",
