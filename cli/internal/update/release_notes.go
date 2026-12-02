@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,14 +24,19 @@ const (
 	// releaseNotesMaxPages bounds paging through the releases of every Dex component.
 	releaseNotesMaxPages = 5
 	ansiBold             = "\033[1m"
-	breakingSectionTitle = "Breaking Changes"
-	fullChangeLogPrefix  = "Full change log:"
-	cliChangeLogURL      = "https://docs.superdurable.io/reference/cli/changelog"
+	// breakingSectionTitle is the GitHub release body title; the docs change log uses docsBreakingSectionTitle.
+	breakingSectionTitle     = "Breaking Changes"
+	docsBreakingSectionTitle = "Breaking"
+	fullChangeLogPrefix      = "Full change log:"
+	changeLogLinkPrefix      = "Change log:"
+	cliChangeLogURL          = "https://docs.superdurable.io/reference/cli/changelog"
+	// maxMissingVersionsInNote bounds the versions named by the note about releases without docs details.
+	maxMissingVersionsInNote = 3
 )
 
 var markdownLinkPattern = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 
-// releaseNotesSection is one "## Title" part of a release body.
+// releaseNotesSection is one titled part of a release: a "## Title" of a release body or a "**Title**" of the docs.
 type releaseNotesSection struct {
 	title string
 	lines []string
@@ -40,8 +44,9 @@ type releaseNotesSection struct {
 
 // parsedReleaseNotes is a release body split into sections, with its change-log links removed.
 type parsedReleaseNotes struct {
-	sections       []releaseNotesSection
-	changeLogLinks []string
+	sections []releaseNotesSection
+	// changeLogLink is the body's "Change log:" link of this release, or "" when the body has none.
+	changeLogLink string
 }
 
 // ExecuteReleaseNotes runs dexcli release-notes. It prints the dexcli releases after a version, newest first.
@@ -89,7 +94,16 @@ func executeReleaseNotes(
 		fmt.Fprintln(stdout, "Pass an older version to see the releases after it, such as: dexcli release-notes v1.47.0")
 		return nil
 	}
-	writeReleaseNotesReport(stdout, selectedReleases, baselineVersion, isStdoutTerminal)
+	// The docs change log only adds detail, so a failed fetch falls back to each release's GitHub body.
+	changeLogMarkdown, changeLogErr := checker.ChangeLogMarkdown(ctx)
+	versionsWithoutEntry := writeReleaseNotesReport(stdout, selectedReleases, baselineVersion, isStdoutTerminal, changeLogMarkdown)
+	if changeLogErr != nil {
+		fmt.Fprintln(stdout)
+		fmt.Fprintf(stdout, "Note: could not read the docs change log, so releases show their GitHub notes (%v).\n", changeLogErr)
+	} else if note := versionsWithoutEntry.note(); note != "" {
+		fmt.Fprintln(stdout)
+		fmt.Fprintln(stdout, note)
+	}
 	if !isComplete {
 		fmt.Fprintln(stdout)
 		fmt.Fprintf(stdout, "Older releases omitted: see %s\n", cliChangeLogURL)
@@ -102,10 +116,13 @@ func printReleaseNotesUsage(output io.Writer) {
 	fmt.Fprintln(output)
 	fmt.Fprintln(output, "Print the notes of every dexcli release after VERSION, newest first.")
 	fmt.Fprintln(output, "VERSION defaults to the running dexcli version. A development build shows the newest release.")
+	fmt.Fprintln(output, "Each release shows its entry from the docs change log, then its change-log link.")
 }
 
 // writeReleaseNotesReport writes releases, given oldest first, as one report with the newest release first.
-func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersion string, useColor bool) {
+// Each release shows its entry in changeLogMarkdown, or else the notes of its GitHub release body.
+// It returns the versions, newest first, whose entry in changeLogMarkdown is missing or malformed.
+func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersion string, useColor bool, changeLogMarkdown string) versionsWithoutChangeLogEntry {
 	style := releaseNotesStyle{useColor: useColor}
 	latestVersion := displayVersion(releases[len(releases)-1].TagName)
 	if isReleaseVersion(baselineVersion) {
@@ -114,48 +131,84 @@ func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersi
 	} else {
 		fmt.Fprintf(output, "%s\n", style.wrap(ansiWarning, "dexcli release notes for "+latestVersion))
 	}
-	var changeLogLinks []string
+	var versionsWithoutEntry versionsWithoutChangeLogEntry
 	for index := len(releases) - 1; index >= 0; index-- {
 		release := releases[index]
 		notes := parseReleaseNotes(release.Body)
-		for _, link := range notes.changeLogLinks {
-			if !slices.Contains(changeLogLinks, link) {
-				changeLogLinks = append(changeLogLinks, link)
-			}
-		}
 		fmt.Fprintln(output)
 		heading := displayVersion(release.TagName)
 		if date := releaseDate(release.PublishedAt); date != "" {
 			heading += "  (" + date + ")"
 		}
 		fmt.Fprintln(output, style.wrap(ansiInformation, heading))
-		writeReleaseSections(output, notes.sections, style)
+		sections, entryState := changeLogReleaseSections(changeLogMarkdown, release.TagName)
+		switch entryState {
+		case changeLogEntryMissing:
+			versionsWithoutEntry.missing = append(versionsWithoutEntry.missing, displayVersion(release.TagName))
+			sections = notes.sections
+		case changeLogEntryMalformed:
+			versionsWithoutEntry.malformed = append(versionsWithoutEntry.malformed, displayVersion(release.TagName))
+			sections = notes.sections
+		}
+		changeLogLink := notes.changeLogLink
+		if changeLogLink == "" {
+			changeLogLink = releaseChangeLogURL(release.TagName)
+		}
+		writeReleaseSections(output, sections, style)
+		fmt.Fprintf(output, "  %s %s\n", changeLogLinkPrefix, changeLogLink)
 	}
-	for _, link := range changeLogLinks {
-		fmt.Fprintln(output)
-		fmt.Fprintf(output, "%s %s\n", fullChangeLogPrefix, link)
-	}
+	return versionsWithoutEntry
 }
 
-// writeReleaseSections writes the Breaking Changes section first and skips sections that say only "None.".
+// versionsWithoutChangeLogEntry lists the releases, newest first, that show their GitHub notes instead of docs entries.
+type versionsWithoutChangeLogEntry struct {
+	missing   []string
+	malformed []string
+}
+
+// note returns one line naming those releases, or "" when every release has a docs entry.
+func (versions versionsWithoutChangeLogEntry) note() string {
+	var reasons []string
+	if len(versions.missing) > 0 {
+		reasons = append(reasons, "has no entry yet for "+summarizeVersions(versions.missing))
+	}
+	if len(versions.malformed) > 0 {
+		reasons = append(reasons, "has an unreadable entry for "+summarizeVersions(versions.malformed))
+	}
+	if len(reasons) == 0 {
+		return ""
+	}
+	return "Note: the docs change log " + strings.Join(reasons, " and ") + "; see the change-log link."
+}
+
+// summarizeVersions joins versions for a note, naming at most maxMissingVersionsInNote of them.
+func summarizeVersions(versions []string) string {
+	if len(versions) <= maxMissingVersionsInNote {
+		return strings.Join(versions, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(versions[:maxMissingVersionsInNote], ", "), len(versions)-maxMissingVersionsInNote)
+}
+
+func isBreakingSectionTitle(title string) bool {
+	return title == breakingSectionTitle || title == docsBreakingSectionTitle
+}
+
+// writeReleaseSections writes the breaking section first and skips sections that say only "None.".
+// It writes nothing when no section has content, since the change-log link follows.
 func writeReleaseSections(output io.Writer, sections []releaseNotesSection, style releaseNotesStyle) {
 	var orderedSections []releaseNotesSection
 	for _, section := range sections {
-		if section.title == breakingSectionTitle && !isEmptySection(section) {
+		if isBreakingSectionTitle(section.title) && !isEmptySection(section) {
 			orderedSections = append(orderedSections, section)
 		}
 	}
 	for _, section := range sections {
-		if section.title != breakingSectionTitle && !isEmptySection(section) {
+		if !isBreakingSectionTitle(section.title) && !isEmptySection(section) {
 			orderedSections = append(orderedSections, section)
 		}
 	}
-	if len(orderedSections) == 0 {
-		fmt.Fprintln(output, "  No release notes were provided.")
-		return
-	}
 	for _, section := range orderedSections {
-		isBreaking := section.title == breakingSectionTitle
+		isBreaking := isBreakingSectionTitle(section.title)
 		if section.title != "" {
 			titleColor := ansiBold
 			if isBreaking {
@@ -183,7 +236,7 @@ func writeReleaseSections(output io.Writer, sections []releaseNotesSection, styl
 // hasBreakingChanges reports whether a release body lists a breaking change other than "None.".
 func hasBreakingChanges(releaseBody string) bool {
 	for _, section := range parseReleaseNotes(releaseBody).sections {
-		if section.title == breakingSectionTitle && !isEmptySection(section) {
+		if isBreakingSectionTitle(section.title) && !isEmptySection(section) {
 			return true
 		}
 	}
@@ -200,7 +253,11 @@ func parseReleaseNotes(releaseBody string) parsedReleaseNotes {
 			notes.sections = append(notes.sections, current)
 			current = releaseNotesSection{title: strings.TrimSpace(strings.TrimLeft(trimmedLine, "#"))}
 		case strings.HasPrefix(trimmedLine, fullChangeLogPrefix):
-			notes.changeLogLinks = append(notes.changeLogLinks, strings.TrimSpace(strings.TrimPrefix(trimmedLine, fullChangeLogPrefix)))
+			// A "Full change log:" link points at a whole minor; each release prints its own link instead.
+		case strings.HasPrefix(trimmedLine, changeLogLinkPrefix):
+			if notes.changeLogLink == "" {
+				notes.changeLogLink = strings.TrimSpace(strings.TrimPrefix(trimmedLine, changeLogLinkPrefix))
+			}
 		default:
 			current.lines = append(current.lines, strings.TrimRight(line, " \t\r"))
 		}
