@@ -82,6 +82,7 @@ func TestChangeLogReleaseSectionsParsesDocsEntries(t *testing.T) {
 		name     string
 		tagName  string
 		sections []releaseNotesSection
+		state    changeLogEntryState
 	}{
 		{
 			name:    "breaking section",
@@ -116,38 +117,116 @@ func TestChangeLogReleaseSectionsParsesDocsEntries(t *testing.T) {
 				{title: "Changed", lines: []string{"- **dexcli dev** now bundles server-zd 0.1.15, which supports hot standby takeover and administrative step-down. Reference (https://docs.superdurable.io/reference/cli/#start-locally)."}},
 			},
 		},
-		{name: "missing entry", tagName: "cli-v1.47.22"},
-		{name: "not a version", tagName: "cli-vnext"},
+		{
+			name:     "paragraph only",
+			tagName:  "cli-v1.47.19",
+			sections: []releaseNotesSection{{lines: []string{"No user-visible changes."}}},
+		},
+		{name: "missing entry", tagName: "cli-v1.47.22", state: changeLogEntryMissing},
+		{name: "not a version", tagName: "cli-vnext", state: changeLogEntryMissing},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			sections := changeLogReleaseSections(changeLogMarkdown, testCase.tagName)
-			if !reflect.DeepEqual(sections, testCase.sections) {
-				t.Fatalf("sections = %#v, want %#v", sections, testCase.sections)
+			sections, state := changeLogReleaseSections(changeLogMarkdown, testCase.tagName)
+			if !reflect.DeepEqual(sections, testCase.sections) || state != testCase.state {
+				t.Fatalf("sections = %#v, state %d, want %#v, state %d", sections, state, testCase.sections, testCase.state)
 			}
 		})
 	}
 }
 
-func TestChangeLogReleaseSectionsRejectsUnexpectedShapes(t *testing.T) {
-	testCases := []struct {
-		name              string
-		changeLogMarkdown string
-	}{
-		{name: "empty sections only", changeLogMarkdown: "<a id=\"v1-48-2\"></a>\n\n### 1.48.2 (2026-12-01)\n\n**Added**\n\n**Fixed**\n\nNone.\n"},
-		{name: "heading of another version", changeLogMarkdown: "<a id=\"v1-48-2\"></a>\n\n### 1.48.20 (2026-12-01)\n\n**Added**\n\n- Something.\n"},
-		{name: "no version heading", changeLogMarkdown: "<a id=\"v1-48-2\"></a>\n\n**Added**\n\n- Something.\n"},
+func TestChangeLogReleaseSectionsRejectsMalformedEntries(t *testing.T) {
+	const anchor = "<a id=\"v1-48-2\"></a>\n\n"
+	testCases := map[string]string{
+		"empty sections only":         anchor + "### 1.48.2 (2026-12-01)\n\n**Added**\n\n**Fixed**\n\nNone.\n",
+		"heading of another version":  anchor + "### 1.48.20 (2026-12-01)\n\n**Added**\n\n- Something.\n",
+		"heading without a date":      anchor + "### 1.48.2\n\n**Added**\n\n- Something.\n",
+		"heading with extra text":     anchor + "### 1.48.2 (2026-12-01) draft\n\n**Added**\n\n- Something.\n",
+		"no version heading":          anchor + "**Added**\n\n- Something.\n",
+		"sections before the heading": anchor + "**Added**\n\n- Something.\n\n### 1.48.2 (2026-12-01)\n\n**Fixed**\n\n- Other.\n",
+		"bullet outside a section":    anchor + "### 1.48.2 (2026-12-01)\n\n- Something.\n",
+		"heading only":                anchor + "### 1.48.2 (2026-12-01)\n\n<a id=\"v1-48-1\"></a>\n",
 	}
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			if sections := changeLogReleaseSections(testCase.changeLogMarkdown, "cli-v1.48.2"); sections != nil {
-				t.Fatalf("sections = %#v, want nil", sections)
+	for name, changeLogMarkdown := range testCases {
+		t.Run(name, func(t *testing.T) {
+			sections, state := changeLogReleaseSections(changeLogMarkdown, "cli-v1.48.2")
+			if sections != nil || state != changeLogEntryMalformed {
+				t.Fatalf("sections = %#v, state %d, want a malformed entry", sections, state)
 			}
 		})
 	}
-	sections := changeLogReleaseSections("<a id=\"v1-48-2\"></a>\n\n### 1.48.2 (2026-12-01)\n\n**Added**\n\n**Fixed**\n\n- Kept.\n", "cli-v1.48.2")
-	if len(sections) != 1 || sections[0].title != "Fixed" {
-		t.Fatalf("empty section was not dropped: %#v", sections)
+	sections, state := changeLogReleaseSections(anchor+"### 1.48.2 (2026-12-01)\n\n**Added**\n\n**Fixed**\n\n- Kept.\n", "cli-v1.48.2")
+	if len(sections) != 1 || sections[0].title != "Fixed" || state != changeLogEntryFound {
+		t.Fatalf("empty section was not dropped: %#v, state %d", sections, state)
+	}
+}
+
+// TestReleaseNotesShowParagraphEntriesAndUnreadableEntries covers a docs entry that holds only a paragraph,
+// and a malformed entry, which falls back to the GitHub release body.
+func TestReleaseNotesShowParagraphEntriesAndUnreadableEntries(t *testing.T) {
+	releasesJSON := `[
+		{"tag_name":"cli-v1.47.20","published_at":"2026-11-20T12:00:00Z","body":"## Fixed\n\n- GitHub note.\n\nChange log: https://docs.superdurable.io/reference/cli/changelog/#v1-47-20\n"},
+		{"tag_name":"cli-v1.47.19","published_at":"2026-11-20T08:00:00Z","body":"Change log: https://docs.superdurable.io/reference/cli/changelog/#v1-47-19\n"},
+		{"tag_name":"cli-v1.47.18","published_at":"2026-11-19T08:00:00Z","body":"Change log: https://docs.superdurable.io/reference/cli/changelog/#v1-47-18\n"}
+	]`
+	changeLogMarkdown := readChangeLogFixture(t) + "\n<a id=\"v1-47-20\"></a>\n\n### 1.47.20\n\n**Fixed**\n\n- Docs note.\n"
+	var output bytes.Buffer
+	checker := newReleaseAndDocsChecker(t, releasesJSON, changeLogMarkdown)
+	if err := executeReleaseNotes(context.Background(), []string{"v1.47.18"}, &output, "v1.47.18", false, checker); err != nil {
+		t.Fatal(err)
+	}
+	expected := `dexcli release notes since v1.47.18, through v1.47.20 (2 releases)
+
+v1.47.20  (2026-11-20)
+  Fixed
+  - GitHub note.
+  Change log: https://docs.superdurable.io/reference/cli/changelog/#v1-47-20
+
+v1.47.19  (2026-11-20)
+  No user-visible changes.
+  Change log: https://docs.superdurable.io/reference/cli/changelog/#v1-47-19
+
+Note: the docs change log has an unreadable entry for v1.47.20; see the change-log link.
+`
+	if output.String() != expected {
+		t.Fatalf("release notes =\n%s\nwant\n%s", output.String(), expected)
+	}
+}
+
+func TestChangeLogMarkdownRejectsPagesOverTheSizeCap(t *testing.T) {
+	testCases := []struct {
+		name       string
+		size       int
+		isAccepted bool
+	}{
+		{name: "exactly at the cap", size: changeLogMarkdownMaxBytes, isAccepted: true},
+		{name: "over the cap", size: changeLogMarkdownMaxBytes + 1, isAccepted: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			changeLogMarkdown := readChangeLogFixture(t)
+			changeLogMarkdown += strings.Repeat("x", testCase.size-len(changeLogMarkdown))
+			checker := newReleaseAndDocsChecker(t, docsReleasesJSON, changeLogMarkdown)
+			content, err := checker.ChangeLogMarkdown(context.Background())
+			if testCase.isAccepted {
+				if err != nil || len(content) != testCase.size {
+					t.Fatalf("read %d bytes, error %v", len(content), err)
+				}
+				return
+			}
+			if err == nil || err.Error() != "read docs change log: larger than 4194304 bytes" || content != "" {
+				t.Fatalf("read %d bytes, error %v", len(content), err)
+			}
+			var output bytes.Buffer
+			if err := executeReleaseNotes(context.Background(), []string{"v1.48.1"}, &output, "v1.48.1", false, checker); err != nil {
+				t.Fatal(err)
+			}
+			notes := output.String()
+			if strings.Contains(notes, "Added") || strings.Count(notes, "Note:") != 1 ||
+				!strings.HasSuffix(notes, "Note: could not read the docs change log, so releases show their GitHub notes (read docs change log: larger than 4194304 bytes).\n") {
+				t.Fatalf("release notes =\n%s", notes)
+			}
+		})
 	}
 }
 
@@ -212,7 +291,7 @@ v1.48.0  (2026-11-24)
     (https://docs.superdurable.io/reference/web/changelog/#v1-45).
   Change log: https://docs.superdurable.io/reference/cli/changelog/#v1-48-0
 
-Note: the docs change log has no details yet for v1.48.3; see the change-log link.
+Note: the docs change log has no entry yet for v1.48.3; see the change-log link.
 `
 	if output.String() != expected {
 		t.Fatalf("release notes =\n%s\nwant\n%s", output.String(), expected)

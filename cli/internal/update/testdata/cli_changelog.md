@@ -72,7 +72,14 @@ This page lists user-visible changes to dexcli, newest first. Each section cover
 
 | Version                                                                     | Released   | Changes                     | Release                                                                       |
 | --------------------------------------------------------------------------- | ---------- | --------------------------- | ----------------------------------------------------------------------------- |
+| [1.47.19](https://docs.superdurable.io/reference/cli/changelog.md#v1-47-19) | 2026-11-20 | no user-visible changes     | [cli-v1.47.19](https://github.com/superdurable/dex/releases/tag/cli-v1.47.19) |
 | [1.47.10](https://docs.superdurable.io/reference/cli/changelog.md#v1-47-10) | 2026-11-16 | 1 added, 1 changed          | [cli-v1.47.10](https://github.com/superdurable/dex/releases/tag/cli-v1.47.10) |
+
+<a id="v1-47-19"></a>
+
+### 1.47.19 (2026-11-20)
+
+No user-visible changes.
 
 <a id="v1-47-10"></a>
 

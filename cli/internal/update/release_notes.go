@@ -96,14 +96,13 @@ func executeReleaseNotes(
 	}
 	// The docs change log only adds detail, so a failed fetch falls back to each release's GitHub body.
 	changeLogMarkdown, changeLogErr := checker.ChangeLogMarkdown(ctx)
-	versionsWithoutDetails := writeReleaseNotesReport(stdout, selectedReleases, baselineVersion, isStdoutTerminal, changeLogMarkdown)
+	versionsWithoutEntry := writeReleaseNotesReport(stdout, selectedReleases, baselineVersion, isStdoutTerminal, changeLogMarkdown)
 	if changeLogErr != nil {
 		fmt.Fprintln(stdout)
 		fmt.Fprintf(stdout, "Note: could not read the docs change log, so releases show their GitHub notes (%v).\n", changeLogErr)
-	} else if len(versionsWithoutDetails) > 0 {
+	} else if note := versionsWithoutEntry.note(); note != "" {
 		fmt.Fprintln(stdout)
-		fmt.Fprintf(stdout, "Note: the docs change log has no details yet for %s; see the change-log link.\n",
-			summarizeVersions(versionsWithoutDetails))
+		fmt.Fprintln(stdout, note)
 	}
 	if !isComplete {
 		fmt.Fprintln(stdout)
@@ -122,8 +121,8 @@ func printReleaseNotesUsage(output io.Writer) {
 
 // writeReleaseNotesReport writes releases, given oldest first, as one report with the newest release first.
 // Each release shows its entry in changeLogMarkdown, or else the notes of its GitHub release body.
-// It returns the versions, newest first, that have no entry in changeLogMarkdown.
-func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersion string, useColor bool, changeLogMarkdown string) []string {
+// It returns the versions, newest first, whose entry in changeLogMarkdown is missing or malformed.
+func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersion string, useColor bool, changeLogMarkdown string) versionsWithoutChangeLogEntry {
 	style := releaseNotesStyle{useColor: useColor}
 	latestVersion := displayVersion(releases[len(releases)-1].TagName)
 	if isReleaseVersion(baselineVersion) {
@@ -132,7 +131,7 @@ func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersi
 	} else {
 		fmt.Fprintf(output, "%s\n", style.wrap(ansiWarning, "dexcli release notes for "+latestVersion))
 	}
-	var versionsWithoutDetails []string
+	var versionsWithoutEntry versionsWithoutChangeLogEntry
 	for index := len(releases) - 1; index >= 0; index-- {
 		release := releases[index]
 		notes := parseReleaseNotes(release.Body)
@@ -142,9 +141,13 @@ func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersi
 			heading += "  (" + date + ")"
 		}
 		fmt.Fprintln(output, style.wrap(ansiInformation, heading))
-		sections := changeLogReleaseSections(changeLogMarkdown, release.TagName)
-		if sections == nil {
-			versionsWithoutDetails = append(versionsWithoutDetails, displayVersion(release.TagName))
+		sections, entryState := changeLogReleaseSections(changeLogMarkdown, release.TagName)
+		switch entryState {
+		case changeLogEntryMissing:
+			versionsWithoutEntry.missing = append(versionsWithoutEntry.missing, displayVersion(release.TagName))
+			sections = notes.sections
+		case changeLogEntryMalformed:
+			versionsWithoutEntry.malformed = append(versionsWithoutEntry.malformed, displayVersion(release.TagName))
 			sections = notes.sections
 		}
 		changeLogLink := notes.changeLogLink
@@ -154,7 +157,28 @@ func writeReleaseNotesReport(output io.Writer, releases []Release, baselineVersi
 		writeReleaseSections(output, sections, style)
 		fmt.Fprintf(output, "  %s %s\n", changeLogLinkPrefix, changeLogLink)
 	}
-	return versionsWithoutDetails
+	return versionsWithoutEntry
+}
+
+// versionsWithoutChangeLogEntry lists the releases, newest first, that show their GitHub notes instead of docs entries.
+type versionsWithoutChangeLogEntry struct {
+	missing   []string
+	malformed []string
+}
+
+// note returns one line naming those releases, or "" when every release has a docs entry.
+func (versions versionsWithoutChangeLogEntry) note() string {
+	var reasons []string
+	if len(versions.missing) > 0 {
+		reasons = append(reasons, "has no entry yet for "+summarizeVersions(versions.missing))
+	}
+	if len(versions.malformed) > 0 {
+		reasons = append(reasons, "has an unreadable entry for "+summarizeVersions(versions.malformed))
+	}
+	if len(reasons) == 0 {
+		return ""
+	}
+	return "Note: the docs change log " + strings.Join(reasons, " and ") + "; see the change-log link."
 }
 
 // summarizeVersions joins versions for a note, naming at most maxMissingVersionsInNote of them.

@@ -120,7 +120,7 @@ v0.1.11  (2026-11-17)
   - First update.
   Change log: https://docs.superdurable.io/reference/cli/changelog/#v0-1-11
 
-Note: the docs change log has no details yet for v0.2.1, v0.2.0, v0.1.11; see the change-log link.
+Note: the docs change log has no entry yet for v0.2.1, v0.2.0, v0.1.11; see the change-log link.
 `
 	if output.String() != expected {
 		t.Fatalf("release notes =\n%s\nwant\n%s", output.String(), expected)
