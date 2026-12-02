@@ -86,7 +86,7 @@ func TestRejectedWriteNeverRuns(t *testing.T) {
 	_, err := sessions.StartSession(ctx, "rejection", ptr("refund 9"), dex.StartFlowOptions{})
 	require.NoError(t, err)
 	snapshot := stack.waitForPendingInterrupts(scriptedAgentFlowType, "rejection", 1)
-	// The Go core has no approval modes, so a request to remember a rule is refused unchanged.
+	// The scripted agent has no approval modes, so a request to remember a rule is refused unchanged.
 	var isRemembered bool
 	require.NoError(t, stack.client.InvokeRPC(ctx, "rejection", stack.flows[scriptedAgentFlowType].ResolveInterrupt,
 		dexagents.ResolveInterruptRequest{

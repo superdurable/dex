@@ -86,16 +86,17 @@ which modes exist and what each covers. Without it, every call that needs
 approval waits for a person, as before.
 
 Pass an `ApprovalModeProvider` in `AgentSessionOptions.approval_modes`
-(Python) or `approvalModes` (TypeScript). `StandardApprovalModes` covers the
-common case. It offers `low_risk`, which approves calls whose tool policy is
+(Python), `approvalModes` (TypeScript), or `WithApprovalModes` (Go).
+`StandardApprovalModes` covers the common case; Go builds it with
+`NewStandardApprovalModes`. It offers `low_risk`, which approves calls whose tool policy is
 tagged `low_risk`, and `all`, which approves every call except those tagged
 `never`. List only the modes your sessions may use; an empty list turns modes
 and rules off. Tag tools in their `ToolPolicy`:
 
-- `auto_approval_tag` (`autoApprovalTag`): `"never"` makes every call of the
+- `auto_approval_tag` (`autoApprovalTag`, Go `AutoApprovalTag`): `"never"` makes every call of the
   tool wait for a person, whatever the mode and rules say. Any other text is a
   tag the provider reads, such as `"low_risk"`.
-- `approval_rule_argument` (`approvalRuleArgument`): the top-level argument
+- `approval_rule_argument` (`approvalRuleArgument`, Go `ApprovalRuleArgument`): the top-level argument
   that an exact-argument rule matches, such as `command` for a shell tool.
 
 The session decides when it would raise the call's approval, in this order:
@@ -120,7 +121,8 @@ sets `resolver_name` on such a call.
 `set_approval_policy` takes an optional `mode` and an optional
 `remove_rule_id`. It returns false and changes nothing when the session has no
 provider, the mode is neither `ask` nor offered, or the rule does not exist.
-The Python `AgentSessionClient.set_approval_policy` retries lock conflicts.
+The Python `AgentSessionClient.set_approval_policy` and the Go
+`AgentSessionClient.SetApprovalPolicy` retry lock conflicts.
 
 A new mode applies to every model call that starts after the RPC commits. A
 call that already waits keeps waiting; approve it with `resolve_interrupt`.
@@ -165,7 +167,9 @@ When the provider's default mode is not `ask`, the session stores it in
 Enable a provider only after every Worker of the Flow type runs 0.6.20 or
 later. An earlier Worker asks a person for every call, drops
 `AgentState.approval_modes` when it writes the state, and ignores
-`remember_rule_kind`. The Go core does not serve `set_approval_policy` yet. A
+`remember_rule_kind`. Go Workers serve approval modes since 0.6.20, with the
+same decision order, limits, and wire values. A Go Worker before 0.6.20 does
+not serve `set_approval_policy` and returns false for `remember_rule_kind`. A
 Worker that reads an `ApprovalPolicy` layout `version` it does not know, or a
 rule `kind` it does not know, asks a person for the calls they would cover.
 

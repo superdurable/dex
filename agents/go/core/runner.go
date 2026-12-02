@@ -118,6 +118,23 @@ type ToolPolicy struct {
 	//
 	// Since 0.6.16.
 	MaxSends *int32
+	// AutoApprovalTag says how the session's approval modes treat a call that needs approval.
+	// AutoApprovalNever, "never", makes every call wait for a person, whatever the session's mode
+	// and rules say. Any other text is a tag that the application's ApprovalModeProvider reads,
+	// such as LowRiskApprovalMode for StandardApprovalModes. "", the default, is no tag: only a
+	// mode that approves every call, or a session rule, approves the call. It has no effect on a
+	// call that needs no approval. NewAgentSessionFlow returns an error for a tag of only
+	// whitespace.
+	//
+	// Since 0.6.20.
+	AutoApprovalTag string
+	// ApprovalRuleArgument is the name of the top-level argument that an "exact_argument" approval
+	// rule matches, such as "command" for a shell tool. A rule then approves later calls whose
+	// argument has the same string value. "", the default, lets a person add only a rule for the
+	// whole tool. NewAgentSessionFlow returns an error for a name of only whitespace.
+	//
+	// Since 0.6.20.
+	ApprovalRuleArgument string
 }
 
 // IsApprovalRequired reports whether each call waits for the resolve_interrupt RPC.
@@ -136,9 +153,11 @@ func (policy ToolPolicy) IsApprovalRequired() bool {
 // explicit policy in toolPolicies wins over frameworkEffect, which wins over
 // defaultToolEffect; pass nil for frameworkEffect when the framework says
 // nothing. The returned policy always has RequiresApproval set, and keeps an
-// explicit policy's MaxSends.
+// explicit policy's MaxSends, AutoApprovalTag, and ApprovalRuleArgument.
 //
 // Changed in 0.6.16: the returned policy keeps MaxSends.
+//
+// Changed in 0.6.20: the returned policy keeps AutoApprovalTag and ApprovalRuleArgument.
 func ResolveToolPolicy(
 	toolName string,
 	toolPolicies map[string]ToolPolicy,
@@ -154,7 +173,13 @@ func ResolveToolPolicy(
 		policy = ToolPolicy{Effect: effect}
 	}
 	isApprovalRequired := policy.IsApprovalRequired()
-	return ToolPolicy{Effect: policy.Effect, RequiresApproval: &isApprovalRequired, MaxSends: policy.MaxSends}
+	return ToolPolicy{
+		Effect:               policy.Effect,
+		RequiresApproval:     &isApprovalRequired,
+		MaxSends:             policy.MaxSends,
+		AutoApprovalTag:      policy.AutoApprovalTag,
+		ApprovalRuleArgument: policy.ApprovalRuleArgument,
+	}
 }
 
 // DescribeToolCallOutcome returns the tool result text the model should see for a final record.
