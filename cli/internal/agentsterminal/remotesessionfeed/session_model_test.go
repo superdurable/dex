@@ -268,6 +268,17 @@ func TestForeignApprovalNamesTheResolverFromItsEvent(t *testing.T) {
 			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin},
 		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 	})
+	t.Run("malformed name keeps the event outcome", func(t *testing.T) {
+		harness := start(t)
+		harness.model.applyEvent(endEvent("turn-1", "interrupt_resolved",
+			`{"interrupt_id":"call-1","kind":"tool_approval","approved":true,"answered":false,"resolver_name":42}`))
+		withoutRecord := snapshot(dexagents.ToolCallStatusApproved, nil)
+		withoutRecord.ToolCalls = nil
+		harness.applySnapshot(withoutRecord)
+		require.Equal(t, []sessionfeed.InterruptResolved{
+			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin},
+		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	})
 }
 
 // A turn that started and ended between two snapshots still shows its user

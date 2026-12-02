@@ -52,9 +52,7 @@ func IsValidSenderName(senderName string) bool {
 	return !unicode.Is(unicode.Zs, runes[0]) && !unicode.Is(unicode.Zs, runes[len(runes)-1])
 }
 
-// wireDeclaredName decodes a declared name field, keeping lone surrogates so IsValidSenderName refuses them.
-//
-// encoding/json picks the field and the last value as for *string, then calls UnmarshalJSON with that value.
+// wireDeclaredName preserves lone surrogates while encoding/json selects and overwrites matching fields.
 type wireDeclaredName struct {
 	name *string
 }

@@ -110,7 +110,7 @@ type interruptResolvedPayload struct {
 	Approved     bool   `json:"approved"`
 	Answered     bool   `json:"answered"`
 	Kind         string `json:"kind"`
-	ResolverName string `json:"resolver_name"`
+	ResolverName string `json:"-"`
 }
 
 func newSessionModel(feed *RemoteSessionFeed, sessionID string, epoch int64, isResumed bool) *sessionModel {
@@ -883,6 +883,8 @@ func (model *sessionModel) applyEventNow(event dexagents.AgentEvent) bool {
 		if interruptID, isString := payload["interrupt_id"].(string); isString {
 			var resolved interruptResolvedPayload
 			if err := json.Unmarshal([]byte(event.Payload), &resolved); err == nil {
+				// A malformed name must not discard the outcome.
+				resolved.ResolverName, _ = payload["resolver_name"].(string)
 				model.resolvedByEvent[interruptID] = resolved
 			}
 		}
