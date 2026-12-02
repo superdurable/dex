@@ -35,6 +35,7 @@ const (
 	blobCacheDirEnvironmentVariable     = "DEX_AGENTS_BLOB_CACHE_DIR"
 	coordinationDirEnvironmentVariable  = "DEX_AGENTS_COORDINATION_DIR"
 	refundToolDeployEnvironmentVariable = "DEX_AGENTS_REFUND_TOOL_DEPLOY"
+	approvalModesEnvironmentVariable    = "DEX_AGENTS_APPROVAL_MODES"
 	sessionConvergenceTimeout           = 90 * time.Second
 	sessionConvergencePollInterval      = 100 * time.Millisecond
 	workerReadyTimeout                  = time.Minute
@@ -157,6 +158,18 @@ func (stack *agentTestStack) startWorker() *agentstest.KillableProcess {
 // startWorkerWithRefundTool starts a Worker child whose issue_refund tool is as deploy leaves it.
 func (stack *agentTestStack) startWorkerWithRefundTool(deploy refundToolDeploy) *agentstest.KillableProcess {
 	stack.t.Helper()
+	return stack.startWorkerWithEnvironment(deploy)
+}
+
+// startWorkerWithApprovalModes starts a Worker child whose ApprovingAgent offers the modes in spec.
+func (stack *agentTestStack) startWorkerWithApprovalModes(spec string) *agentstest.KillableProcess {
+	stack.t.Helper()
+	return stack.startWorkerWithEnvironment(refundToolDeployed, approvalModesEnvironmentVariable+"="+spec)
+}
+
+// startWorkerWithEnvironment starts a Worker child with extra environment entries.
+func (stack *agentTestStack) startWorkerWithEnvironment(deploy refundToolDeploy, extra ...string) *agentstest.KillableProcess {
+	stack.t.Helper()
 	index := len(stack.workers) + 1
 	worker := agentstest.NewKillableProcess(fmt.Sprintf("Worker %d", index),
 		filepath.Join(stack.stateDir, fmt.Sprintf("worker-%d.log", index)))
@@ -168,6 +181,7 @@ func (stack *agentTestStack) startWorkerWithRefundTool(deploy refundToolDeploy) 
 		coordinationDirEnvironmentVariable+"="+stack.coordinationDir,
 		refundToolDeployEnvironmentVariable+"="+string(deploy),
 	)
+	environment = append(environment, extra...)
 	require.NoError(stack.t, worker.Start(context.Background(), []string{os.Args[0], "-test.run=^$"},
 		environment, agentstest.WorkerReadyLine, workerReadyTimeout))
 	return worker

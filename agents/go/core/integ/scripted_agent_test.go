@@ -169,7 +169,11 @@ func newScriptedAgentFlows(coordinationDir string, refundDeploy refundToolDeploy
 	if err != nil {
 		return nil, err
 	}
-	return []dex.Flow{scripted, deadline, checkpoint, chunked, chunkedBytes, settings, connector, toolNodeConnector}, nil
+	approving, err := newApprovingAgentFlow(coordinationDir, os.Getenv(approvalModesEnvironmentVariable))
+	if err != nil {
+		return nil, err
+	}
+	return []dex.Flow{scripted, deadline, checkpoint, chunked, chunkedBytes, settings, connector, toolNodeConnector, approving}, nil
 }
 
 // newSettingsAgentFlow builds an agent whose model resolver picks the model the session settings name.

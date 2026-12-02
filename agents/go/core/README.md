@@ -30,6 +30,9 @@ Supported:
 - the session core: the session Flow and its Steps, persistence, RPCs, and the
   `AgentEvents` Stream;
 - approvals and approval deadlines;
+- approval modes and approval rules: `WithApprovalModes`,
+  `set_approval_policy`, and `remember_rule_kind` on `resolve_interrupt`
+  (since 0.6.20; see [Approval modes](#approval-modes));
 - effect classes, including single-attempt tools;
 - the turn-failure note;
 - incremental turn messages (A1: `ToolCallsRequested.NewMessages` and
@@ -105,7 +108,8 @@ plus the `AgentEvents` Stream. It embeds `dex.ClientOnlyFlow` and has no Steps,
 so `dex.NewWorker` refuses a Registry that holds it. The Go Worker's
 `AgentSessionFlow` keeps serving only its existing RPCs: `send_user_message`,
 `resolve_interrupt`, `get_agent_snapshot`, `list_agent_messages`, and
-`update_session_settings`. `remotesession` starts no sessions; the serving
+`update_session_settings`, and, since 0.6.20, `set_approval_policy`.
+`remotesession` starts no sessions; the serving
 application does.
 
 ```go
@@ -466,8 +470,54 @@ type AgentFrameworkRunner interface {
 `WithDefaultToolEffect` (default `unclassified`), `WithEventStreamCapacityBytes`
 (default 10 MiB), `WithInterruptDeadline` (default none),
 `WithMessageWindowSize` (default 64), `WithMessageChunkSize` (default 32),
-`WithMessageChunkMaxBytes` (default 1 MiB), `WithModelRetryPolicy` (default waits of 1 to 30 seconds, about two minutes in all), and `WithLogger`. `builtinloop.NewBuiltinAgentSessionFlow` accepts the same options
+`WithMessageChunkMaxBytes` (default 1 MiB), `WithModelRetryPolicy` (default waits of 1 to 30 seconds, about two minutes in all), `WithApprovalModes` (default none), and `WithLogger`. `builtinloop.NewBuiltinAgentSessionFlow` accepts the same options
 after the Flow type.
+
+### Approval modes
+
+Since 0.6.20, a session can approve some calls that need approval without
+asking a person, as the Python and TypeScript cores do. Pass an
+`ApprovalModeProvider` with `WithApprovalModes`; `NewStandardApprovalModes`
+offers `low_risk` and `all`. Tag tools in their `ToolPolicy`:
+`AutoApprovalTag` (`AutoApprovalNever` always asks; `LowRiskApprovalMode` for
+`low_risk`) and `ApprovalRuleArgument`, the argument an `exact_argument` rule
+matches. A connector tool takes both from its session `ToolPolicy`.
+
+```go
+modes, err := dexagents.NewStandardApprovalModes(
+	[]string{dexagents.LowRiskApprovalMode, dexagents.AllApprovalMode},
+	dexagents.StandardApprovalModesOptions{Labels: map[string]string{"low_risk": "Accept edits"}})
+if err != nil {
+	return err
+}
+yes := true
+flow, err := builtinloop.NewBuiltinAgentSessionFlow(definition, "CodingAgent",
+	dexagents.WithToolPolicies(map[string]dexagents.ToolPolicy{
+		"write_file": {Effect: dexagents.ToolEffectIdempotentWrite, RequiresApproval: &yes,
+			AutoApprovalTag: dexagents.LowRiskApprovalMode},
+		"shell":  {Effect: dexagents.ToolEffectNonIdempotentWrite, ApprovalRuleArgument: "command"},
+		"deploy": {Effect: dexagents.ToolEffectNonIdempotentWrite, AutoApprovalTag: dexagents.AutoApprovalNever},
+	}),
+	dexagents.WithApprovalModes(modes))
+```
+
+`RunModel` decides each call that needs approval when it would raise the
+interrupt, and a queued ordered write when its turn comes: a call tagged
+`never` waits; then a session rule the provider accepts, then the provider's
+`Decide` under the session's mode, approves it; otherwise it waits. An
+approved call keeps `RequiresApproval`, records `AutoApproval`, moves straight
+to its tool Step, and writes `tool_call_auto_approved`. `AgentState.ApprovalModes`
+is written when the session starts and when each turn starts, and the
+`ApprovalPolicy` Attribute when the session starts with a default mode other
+than `ask`. `AgentSessionClient.SetApprovalPolicy` changes the mode or removes
+a rule; `ResolveInterruptWithRequest` with `RememberRuleKind` approves a call
+and adds a rule in one commit, or returns false and changes nothing. Both
+retry lock conflicts. `DecideAutoApproval`, `NewApprovalRule`, and
+`ChangedApprovalPolicy` are the pure functions behind them, with the same
+limits as the other cores: 100 rules, 4096-byte argument values, 500-character
+reasons, and an unknown layout version or rule kind that approves nothing. A
+provider method that panics or returns an error counts as asking a person.
+See [Approval modes and rules](https://docs.superdurable.io/reference/agents/approvals#approval-modes).
 
 ## Connectors as tools
 
@@ -677,8 +727,8 @@ StartAgentSession -> AwaitUserMessage -> RunModel
 AwaitUserMessage -> DeadEnd   graceful completion request, no message
 RunModel -> TurnCompleted -> AwaitUserMessage
 RunModel -> ToolCallsRequested -> GoToMany(
-              AwaitToolApproval(id) -> CallTool(id) or CallSingleAttemptTool(id)   per call needing approval
-              CallTool(id) or CallSingleAttemptTool(id)                            per other call
+              AwaitToolApproval(id) -> CallTool(id) or CallSingleAttemptTool(id)   per call waiting for approval
+              CallTool(id) or CallSingleAttemptTool(id)                            per other call, auto-approved included
               ResumeTurn(expected result count))
 RunModel -> queued ordered write -> GoToMany(its approval or tool Step, ResumeTurn(1))
 RunModel -> skipped ordered writes -> RunModel
@@ -719,6 +769,11 @@ as children of the test binary:
 - a turn with a read tool, and the next turn replaying the history;
 - an approval that survives a Worker restart and runs once, a rejection, and
   an approval deadline;
+- approval modes and rules: a session without a provider refusing every
+  change, a mode approving only the calls it covers while `never` waits, a
+  remembered exact command until its rule is removed, two racing remembering
+  approvals adding one rule, a stored mode the restarted Worker no longer
+  offers counting as `ask`, and a default mode stored at session start;
 - SIGKILL during `CallSingleAttemptTool` (`outcome_unknown`) and during
   `RunModel` (only that model call reruns);
 - the turn-failure note after a write ran;

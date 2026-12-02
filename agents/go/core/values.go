@@ -424,19 +424,18 @@ type AgentState struct {
 	// refuse a turn it started or advanced.
 	AcceptsTurnControl bool `json:"accepts_turn_control"`
 	// ApprovalModes are the approval modes, besides "ask", that the Worker offers, in the Worker's
-	// order. A Python or TypeScript Worker with an approval mode provider writes them when the
-	// session starts and when each turn starts. This Go core offers no approval modes, so it never
-	// sets them; it keeps the field so a state written by another core round-trips. Empty means a
-	// UI offers no mode control. Encoding omits it when it is empty. Since 0.6.20.
+	// order. A Worker with an approval mode provider, WithApprovalModes in this Go core, writes them
+	// when the session starts and when each turn starts. Empty means a UI offers no mode control.
+	// Encoding omits it when it is empty. Since 0.6.20.
 	ApprovalModes []ApprovalModeDescriptor `json:"approval_modes,omitempty"`
 }
 
 // ApprovalModeDescriptor describes one approval mode that a session offers, for the people who pick it.
 //
 // AgentState.ApprovalModes lists them, so Dex Web and terminals show the modes the Worker offers.
-// Pass Mode to remotesession.RemoteSessionClient.SetApprovalPolicy to switch the session to it.
-// "ask" is always offered and never listed. This Go core offers no approval modes; it decodes
-// descriptors that a Python or TypeScript Worker wrote. Since 0.6.20.
+// Pass Mode to AgentSessionClient.SetApprovalPolicy or remotesession.RemoteSessionClient.SetApprovalPolicy
+// to switch the session to it. "ask" is always offered and never listed. ApprovalModeProvider.Modes
+// returns them. Since 0.6.20.
 //
 //	for _, descriptor := range snapshot.State.ApprovalModes {
 //		fmt.Printf("%s: %s\n", descriptor.Label, descriptor.Description)
@@ -844,20 +843,17 @@ type AgentToolCall struct {
 	// permission on it. Encoding omits it when nil. A Worker before 0.6.20 ignores it, and drops it
 	// when it rewrites the record. Since 0.6.20.
 	ResolverName *string `json:"resolver_name,omitempty"`
-	// AutoApprovalTag is the auto-approval tag of the call's tool policy, for a call that needs
-	// approval, or nil. A Python or TypeScript session with approval modes reads it when it decides
-	// the call's approval. The Go core never sets it; it keeps the field so a record written by
-	// another core round-trips. Encoding omits it when nil. Since 0.6.20.
+	// AutoApprovalTag is ToolPolicy.AutoApprovalTag of the call's tool policy, for a call that needs
+	// approval, or nil. A session with approval modes reads it when it decides the call's approval.
+	// Encoding omits it when nil. Since 0.6.20.
 	AutoApprovalTag *string `json:"auto_approval_tag,omitempty"`
 	// ApprovalRuleArgument is the name of the argument that an "exact_argument" approval rule
-	// matches, from the call's tool policy, for a call that needs approval, or nil. The Go core never
-	// sets it; it keeps the field so a record written by another core round-trips. Encoding omits it
-	// when nil. Since 0.6.20.
+	// matches, ToolPolicy.ApprovalRuleArgument of the call's tool policy, for a call that needs
+	// approval, or nil. Encoding omits it when nil. Since 0.6.20.
 	ApprovalRuleArgument *string `json:"approval_rule_argument,omitempty"`
 	// AutoApproval says which session rule or approval mode approved the call without asking a
 	// person, or nil. A call with it keeps RequiresApproval true, has status approved or later, and
-	// never had an interrupt. The Go core never sets it; it keeps the field so a record written by
-	// another core round-trips. Encoding omits it when nil. A Worker before 0.6.20 ignores it, and
+	// never had an interrupt. Encoding omits it when nil. A Worker before 0.6.20 ignores it, and
 	// drops it when it rewrites the record. Since 0.6.20.
 	AutoApproval *AgentAutoApproval `json:"auto_approval,omitempty"`
 }
@@ -1034,11 +1030,10 @@ type ResolveInterruptRequest struct {
 	ResolverName *string `json:"resolver_name,omitempty"`
 	// RememberRuleKind, with Approved true on a tool approval, asks the session to also add an
 	// approval rule that approves later calls like this one: "tool" for every call of the tool, or
-	// "exact_argument" for calls whose approval rule argument has this call's value. A Python or
-	// TypeScript session with approval modes commits the approval and the rule together, or
-	// neither. This Go core has no approval modes, so its resolve_interrupt returns false for a
-	// request that sets it and changes nothing. "" adds no rule, and encoding omits it then. A Worker
-	// before 0.6.20 ignores it and adds no rule. Since 0.6.20.
+	// "exact_argument" for calls whose approval rule argument has this call's value. A session with
+	// approval modes commits the approval and the rule together, or neither: when the rule cannot
+	// be added, resolve_interrupt returns false and changes nothing. "" adds no rule, and encoding
+	// omits it then. A Worker before 0.6.20 ignores it and adds no rule. Since 0.6.20.
 	//
 	//	request := dexagents.ResolveInterruptRequest{InterruptID: interrupt.InterruptID, Approved: true, RememberRuleKind: "tool"}
 	RememberRuleKind string `json:"remember_rule_kind,omitempty"`
@@ -1063,9 +1058,8 @@ func (request *ResolveInterruptRequest) UnmarshalJSON(data []byte) error {
 
 // AgentAutoApproval says which session rule or approval mode approved a tool call on its own.
 //
-// A Python or TypeScript session with approval modes stores it in AgentToolCall.AutoApproval and in
-// the payload of an AgentEventTypeToolCallAutoApproved event. This Go core never writes it; it
-// decodes and re-encodes it unchanged. Since 0.6.20.
+// A session with approval modes stores it in AgentToolCall.AutoApproval and in the payload of an
+// AgentEventTypeToolCallAutoApproved event. DecideAutoApproval returns it. Since 0.6.20.
 //
 //	if toolCall.AutoApproval != nil && toolCall.AutoApproval.Source == "rule" {
 //		fmt.Println("approved by rule", *toolCall.AutoApproval.RuleID)
@@ -1099,10 +1093,9 @@ func (autoApproval *AgentAutoApproval) UnmarshalJSON(data []byte) error {
 // AgentApprovalRule approves later calls of one tool in one session without asking.
 //
 // A person adds a rule when they approve a call with ResolveInterruptRequest.RememberRuleKind on a
-// Python or TypeScript Worker with approval modes. The session keeps its rules in
-// AgentApprovalPolicy.Rules until the session ends or a person removes one with
-// SetApprovalPolicyRequest.RemoveRuleID. A fork copies them. This Go core never applies rules.
-// Since 0.6.20.
+// session with approval modes. The session keeps its rules in AgentApprovalPolicy.Rules until the
+// session ends or a person removes one with SetApprovalPolicyRequest.RemoveRuleID. A fork copies
+// them. Since 0.6.20.
 type AgentApprovalRule struct {
 	// RuleID is "rule-<n>", assigned by the session.
 	RuleID string `json:"rule_id"`
@@ -1138,11 +1131,10 @@ func (rule *AgentApprovalRule) UnmarshalJSON(data []byte) error {
 // AgentApprovalPolicy holds one session's approval mode and approval rules.
 //
 // The ApprovalPolicy Attribute holds one value, and AgentSnapshot.ApprovalPolicy returns it. A
-// Python or TypeScript Worker with approval modes changes it through set_approval_policy and
-// resolve_interrupt with RememberRuleKind. When the Attribute is unset, the session uses its
-// provider's default mode and has no rules. This Go core never writes it. Decoding fills the
-// contract defaults for absent fields: Version 1, Mode "ask", empty Rules, NextRuleNumber 1.
-// Since 0.6.20.
+// session with approval modes changes it through set_approval_policy and resolve_interrupt with
+// RememberRuleKind. When the Attribute is unset, the session uses its provider's default mode and
+// has no rules. Decoding fills the contract defaults for absent fields: Version 1, Mode "ask",
+// empty Rules, NextRuleNumber 1. Since 0.6.20.
 //
 //	if snapshot.ApprovalPolicy != nil {
 //		fmt.Println("mode", snapshot.ApprovalPolicy.Mode, "rules", len(snapshot.ApprovalPolicy.Rules))
@@ -1187,9 +1179,9 @@ func (policy *AgentApprovalPolicy) UnmarshalJSON(data []byte) error {
 // SetApprovalPolicyRequest changes the session's approval mode or removes one rule through the
 // set_approval_policy RPC.
 //
-// Only a Python or TypeScript Worker serves the RPC; the Go core's own session Flow does not
-// register it. Call it through remotesession.RemoteSessionClient.SetApprovalPolicy. A request that
-// changes nothing makes the RPC return false. Since 0.6.20.
+// Call it through AgentSessionClient.SetApprovalPolicy, or
+// remotesession.RemoteSessionClient.SetApprovalPolicy for a Python or TypeScript Worker. A request
+// that changes nothing makes the RPC return false. Since 0.6.20.
 //
 //	mode := "low_risk"
 //	request := dexagents.SetApprovalPolicyRequest{Mode: &mode}
@@ -1726,7 +1718,7 @@ type AgentSnapshot struct {
 	// none. The active turn may still run with the settings it started with.
 	SessionSettings map[string]any `json:"session_settings"`
 	// ApprovalPolicy is the ApprovalPolicy Attribute, or nil when nobody changed the session's
-	// approval mode or rules. This Go core never writes it. Since 0.6.20.
+	// approval mode or rules and its default mode is "ask". Since 0.6.20.
 	ApprovalPolicy *AgentApprovalPolicy `json:"approval_policy"`
 }
 

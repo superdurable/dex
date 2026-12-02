@@ -185,12 +185,13 @@ func (source *ConnectorToolSource) DeclaredToolNames() []string {
 // DeferredToolCall builds the call with the metadata's effect and the call's approval.
 //
 // A session tool policy for the tool changes only whether the call waits for
-// approval and, for a tool with MaxSends, the send cap the call pins. The
-// reference is {"tool": "<name>"}, or {"tool": "<name>", "maxSends": <n>} for
+// approval, its AutoApprovalTag and ApprovalRuleArgument, and, for a tool with
+// MaxSends, the send cap the call pins. The reference is {"tool": "<name>"}, or {"tool": "<name>", "maxSends": <n>} for
 // a tool with MaxSends, written as the other cores write it. A write is
 // ordered. It returns an error when the source has no tool of that name.
 //
-// Since 0.6.16.
+// Since 0.6.16. Changed in 0.6.20: the call keeps the session policy's
+// AutoApprovalTag and ApprovalRuleArgument.
 func (source *ConnectorToolSource) DeferredToolCall(
 	turn dexagents.AgentTurnContext,
 	call dexagents.SourceToolCall,
@@ -220,10 +221,15 @@ func (source *ConnectorToolSource) DeferredToolCall(
 		return dexagents.DeferredToolCall{}, err
 	}
 	return dexagents.DeferredToolCall{
-		ToolCallID:          call.ToolCallID,
-		ToolName:            call.ToolName,
-		Arguments:           call.Arguments,
-		Policy:              dexagents.ToolPolicy{Effect: tool.effect, RequiresApproval: &requiresApproval},
+		ToolCallID: call.ToolCallID,
+		ToolName:   call.ToolName,
+		Arguments:  call.Arguments,
+		Policy: dexagents.ToolPolicy{
+			Effect:               tool.effect,
+			RequiresApproval:     &requiresApproval,
+			AutoApprovalTag:      sessionPolicy.AutoApprovalTag,
+			ApprovalRuleArgument: sessionPolicy.ApprovalRuleArgument,
+		},
 		ToolSourceReference: &referenceText,
 		Ordered:             tool.effect != dexagents.ToolEffectRead,
 	}, nil

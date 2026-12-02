@@ -61,8 +61,8 @@ const (
 	AgentEventTypeToolCallDeferred AgentEventType = "tool_call_deferred"
 	// AgentEventTypeToolCallAutoApproved means a session rule or the session's approval mode approved
 	// a call that needs approval, so no interrupt was raised. Payload {"tool_call_id", "source"},
-	// with "rule_id", "mode", and "reason" when set, as in AgentAutoApproval. Only a Python or
-	// TypeScript Worker with approval modes writes it; this Go core never does. Since 0.6.20.
+	// with "rule_id", "mode", and "reason" when set, as in AgentAutoApproval. Only a session with
+	// approval modes writes it. Since 0.6.20.
 	AgentEventTypeToolCallAutoApproved AgentEventType = "tool_call_auto_approved"
 	// AgentEventTypeInterruptRaised means a tool call waits for approval. Payload
 	// {"interrupt_id", "tool_call_id", "tool_name", "deadline", "kind", "question", "choices",

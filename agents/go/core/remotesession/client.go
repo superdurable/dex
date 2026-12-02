@@ -212,9 +212,9 @@ func (sessions *RemoteSessionClient) UpdateSessionSettings(
 // set_approval_policy.
 //
 // Set request.Mode to "ask" or a mode in AgentState.ApprovalModes, and request.RemoveRuleID to an
-// AgentApprovalRule.RuleID from AgentSnapshot.ApprovalPolicy; nil leaves that part unchanged. Only a
-// Python or TypeScript Worker serves the RPC. It locks ApprovalPolicy, so a concurrent call can fail
-// with *dex.RPCLockConflictError, which is safe to retry because the failed call changed nothing.
+// AgentApprovalRule.RuleID from AgentSnapshot.ApprovalPolicy; nil leaves that part unchanged. It
+// locks ApprovalPolicy, so a concurrent call can fail with *dex.RPCLockConflictError, which is
+// safe to retry because the failed call changed nothing.
 // It returns true when the change is stored, and false when the session offers no approval modes,
 // the mode is not offered, the rule does not exist, or both fields are nil. Since 0.6.20.
 //

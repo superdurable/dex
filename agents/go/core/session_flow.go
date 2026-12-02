@@ -35,6 +35,8 @@ const (
 	ListAgentMessagesRPCName = "list_agent_messages"
 	// UpdateSessionSettingsRPCName is the protocol name of AgentSessionFlow.UpdateSessionSettings.
 	UpdateSessionSettingsRPCName = "update_session_settings"
+	// SetApprovalPolicyRPCName is the protocol name of AgentSessionFlow.SetApprovalPolicy. Since 0.6.20.
+	SetApprovalPolicyRPCName = "set_approval_policy"
 )
 
 // The persistence definitions that every agent session Flow type registers.
@@ -114,9 +116,10 @@ var (
 	// stays after a release, so it says where the session was last open. It is
 	// unset until such a call carries an Environment. Since 0.6.8.
 	SessionLastTerminalEnvironmentAttribute = dex.DefineAttribute[map[string]string]("SessionLastTerminalEnvironment")
-	// ApprovalPolicyAttribute holds the session's approval mode and approval rules, which a Python or
-	// TypeScript Worker with approval modes writes. This Go core only reads it for get_agent_snapshot.
-	// It is unset until someone changes the mode or rules. Since 0.6.20.
+	// ApprovalPolicyAttribute holds the session's approval mode and approval rules. A session with
+	// WithApprovalModes writes it through set_approval_policy and resolve_interrupt with
+	// RememberRuleKind, and when it starts with a default mode other than "ask". It is unset
+	// until then. Since 0.6.20.
 	ApprovalPolicyAttribute = dex.DefineAttribute[AgentApprovalPolicy]("ApprovalPolicy")
 )
 
@@ -159,6 +162,7 @@ type agentSessionOptions struct {
 	messageChunkMaxBytes     int64
 	modelRetry               ModelRetryPolicy
 	resolvedModelRetry       resolvedModelRetryPolicy
+	approvalModes            ApprovalModeProvider
 }
 
 type agentSessionOptionFunc func(options *agentSessionOptions)
@@ -248,6 +252,33 @@ func WithMessageChunkMaxBytes(chunkMaxBytes int64) AgentSessionOption {
 	})
 }
 
+// WithApprovalModes sets the provider that decides which calls that need approval the session
+// approves without asking.
+//
+// The session decides from the session's approval mode and approval rules,
+// in the order ApprovalModeProvider describes. It lists the provider's modes
+// in AgentState.ApprovalModes when the session starts and when each turn
+// starts, and stores InitialApprovalPolicy when the session starts. Without
+// it, the default, every call that needs approval waits for a person,
+// RememberRuleKind makes resolve_interrupt return false, and
+// set_approval_policy returns false. Use StandardApprovalModes for the common
+// case. Enable it only after every Worker of the Flow type runs 0.6.20 or
+// later; an earlier Worker asks a person for every call.
+//
+//	modes, err := dexagents.NewStandardApprovalModes([]string{dexagents.LowRiskApprovalMode, dexagents.AllApprovalMode},
+//		dexagents.StandardApprovalModesOptions{})
+//	if err != nil {
+//		return err
+//	}
+//	flow, err := dexagents.NewAgentSessionFlow(runner, "CodingAgent", dexagents.WithApprovalModes(modes))
+//
+// Since 0.6.20.
+func WithApprovalModes(provider ApprovalModeProvider) AgentSessionOption {
+	return agentSessionOptionFunc(func(options *agentSessionOptions) {
+		options.approvalModes = provider
+	})
+}
+
 // WithLogger sets the logger for warnings the session logs instead of failing a Step.
 //
 // The default is slog.Default().
@@ -305,7 +336,8 @@ type AgentSessionFlow struct {
 //
 // It returns an error when flowType is blank, the default tool effect or a
 // tool policy's effect is not a contract value, a tool policy's MaxSends is
-// outside 1 to ConnectorMaxSendsCeiling, the Stream capacity or the
+// outside 1 to ConnectorMaxSendsCeiling, a tool policy's AutoApprovalTag or
+// ApprovalRuleArgument is only whitespace, the Stream capacity or the
 // interrupt deadline is not positive, the message chunk size is not positive,
 // or the message window size is smaller than the message chunk size.
 func NewAgentSessionFlow(
@@ -367,6 +399,12 @@ func validateAgentSessionOptions(options agentSessionOptions, hasInterruptDeadli
 			return fmt.Errorf("tool policy for %q has max sends %d, which must be from 1 to %d",
 				toolName, *policy.MaxSends, ConnectorMaxSendsCeiling)
 		}
+		if policy.AutoApprovalTag != "" && isBlankText(policy.AutoApprovalTag) {
+			return fmt.Errorf("tool policy for %q has a blank auto-approval tag", toolName)
+		}
+		if policy.ApprovalRuleArgument != "" && isBlankText(policy.ApprovalRuleArgument) {
+			return fmt.Errorf("tool policy for %q has a blank approval rule argument", toolName)
+		}
 	}
 	if options.eventStreamCapacityBytes <= 0 {
 		return errors.New("event stream capacity bytes must be positive")
@@ -425,8 +463,15 @@ func (flow *AgentSessionFlow) GetRPCs() []dex.RPCDef {
 	return []dex.RPCDef{
 		dex.DefineRPC(flow.SendUserMessage, &dex.RPCOptions{Name: SendUserMessageRPCName, IsTransactional: true}),
 		dex.DefineRPC(flow.ResolveInterrupt, &dex.RPCOptions{
-			Name:           ResolveInterruptRPCName,
-			LockAttributes: []dex.AttributeLock{dex.LockAttribute(PendingInterruptsAttribute)},
+			Name: ResolveInterruptRPCName,
+			LockAttributes: []dex.AttributeLock{
+				dex.LockAttribute(ApprovalPolicyAttribute), dex.LockAttribute(PendingInterruptsAttribute),
+			},
+			LoadAttributeMaps: []dex.AttributeDef{AgentToolCallsAttributeMap},
+		}),
+		dex.DefineRPC(flow.SetApprovalPolicy, &dex.RPCOptions{
+			Name:           SetApprovalPolicyRPCName,
+			LockAttributes: []dex.AttributeLock{dex.LockAttribute(ApprovalPolicyAttribute)},
 		}),
 		dex.DefineRPC(flow.GetAgentSnapshot, &dex.RPCOptions{
 			Name: GetAgentSnapshotRPCName,
@@ -511,19 +556,29 @@ func (flow *AgentSessionFlow) SendUserMessage(ctx dex.Context, input AgentUserMe
 //
 // The RPC removes the interrupt from PendingInterrupts and publishes the
 // answer in the same commit, so only one call succeeds for each interrupt. It
-// locks PendingInterrupts: a concurrent session Step can make it fail with
-// dex.RPCLockConflictError, which is safe to retry and which
+// locks PendingInterrupts and ApprovalPolicy: a concurrent session Step can
+// make it fail with dex.RPCLockConflictError, which is safe to retry and which
 // AgentSessionClient.ResolveInterrupt retries. An approval drops
 // RejectionMessage.
+//
+// With RememberRuleKind, the RPC also adds a session rule that approves later
+// calls like this one, in the same commit. It loads the AgentToolCalls map
+// for the call's record.
 //
 // It returns true when the interrupt was pending and is now resolved, and
 // false when it is unknown, already resolved, or past its deadline, when it
 // approves a question, when IsValidSenderName refuses ResolverName, or when
-// RememberRuleKind is set, because this Go core has no approval modes.
+// RememberRuleKind is set and the rule cannot be added: on a rejection or a
+// question, without WithApprovalModes, for a call tagged AutoApprovalNever,
+// for an unknown kind, for an "exact_argument" call without a string rule
+// argument or with one over MaxApprovalRuleArgumentBytes, at
+// MaxApprovalRules, or when the provider refuses it. A false result changes
+// nothing.
+//
+// Changed in 0.6.20: RememberRuleKind adds a rule when the session has
+// approval modes, and the RPC also locks ApprovalPolicy and loads
+// AgentToolCalls.
 func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInterruptRequest) (*dex.RPCResult[bool], error) {
-	if input.RememberRuleKind != "" {
-		return &dex.RPCResult[bool]{Output: false}, nil
-	}
 	if input.ResolverName != nil && !IsValidSenderName(*input.ResolverName) {
 		return &dex.RPCResult[bool]{Output: false}, nil
 	}
@@ -543,6 +598,12 @@ func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInt
 	if isPassed || (resolved.Kind == InterruptKindQuestion && input.Approved) {
 		return &dex.RPCResult[bool]{Output: false}, nil
 	}
+	if input.RememberRuleKind != "" {
+		isAdded, err := flow.rememberApprovalRule(ctx, resolved, input)
+		if err != nil || !isAdded {
+			return &dex.RPCResult[bool]{Output: false}, err
+		}
+	}
 	remaining := append(append([]AgentInterrupt{}, pending[:index]...), pending[index+1:]...)
 	if err := PendingInterruptsAttribute.Set(ctx, remaining); err != nil {
 		return nil, err
@@ -552,6 +613,77 @@ func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInt
 		resolution.RejectionMessage = input.RejectionMessage
 	}
 	if err := InterruptResolutionsChannelMap.Publish(ctx, resolved.InterruptID, resolution); err != nil {
+		return nil, err
+	}
+	return &dex.RPCResult[bool]{Output: true}, nil
+}
+
+// rememberApprovalRule stores the policy with the rule that input.RememberRuleKind asks for.
+//
+// It returns false, writing nothing, when the rule cannot be added.
+func (flow *AgentSessionFlow) rememberApprovalRule(
+	ctx dex.Context,
+	resolved AgentInterrupt,
+	input ResolveInterruptRequest,
+) (bool, error) {
+	if !input.Approved || resolved.Kind != InterruptKindToolApproval {
+		return false, nil
+	}
+	toolCall, err := AgentToolCallsAttributeMap.Get(ctx, resolved.ToolCallID)
+	var notFound *dex.AttributeNotFoundError
+	if errors.As(err, &notFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	policy, err := readOptionalAttribute(ctx, ApprovalPolicyAttribute)
+	if err != nil {
+		return false, err
+	}
+	changed := newApprovalRule(flow.options.logger, flow.options.approvalModes, policy, toolCall,
+		input.RememberRuleKind, input.ResolverName, formatRFC3339(time.Now()))
+	if changed == nil {
+		return false, nil
+	}
+	return true, ApprovalPolicyAttribute.Set(ctx, *changed)
+}
+
+// SetApprovalPolicy changes the session's approval mode, or removes one of its approval rules; its
+// RPC name is set_approval_policy.
+//
+// A new mode applies to every model call that starts after this RPC commits.
+// Calls already waiting for approval keep waiting: approve them with
+// resolve_interrupt. Calls of a model call that is running follow the mode it
+// started with. The RPC locks only ApprovalPolicy, so two changes never lose
+// each other's rules; one may fail with dex.RPCLockConflictError, which is
+// safe to retry and which AgentSessionClient.SetApprovalPolicy retries. Add
+// rules with resolve_interrupt and ResolveInterruptRequest.RememberRuleKind.
+//
+//	mode := dexagents.LowRiskApprovalMode
+//	isStored, err := sessions.SetApprovalPolicy(ctx, "session-42", dexagents.SetApprovalPolicyRequest{Mode: &mode})
+//
+// It returns true when the change is stored, and false, changing nothing,
+// when the session has no WithApprovalModes, before StartAgentSession
+// committed, when both fields are nil, when the mode is neither "ask" nor
+// offered, when no rule has the ID, or when the stored layout version is
+// unknown.
+//
+// Since 0.6.20.
+func (flow *AgentSessionFlow) SetApprovalPolicy(ctx dex.Context, input SetApprovalPolicyRequest) (*dex.RPCResult[bool], error) {
+	state, err := readOptionalAttribute(ctx, AgentStateAttribute)
+	if err != nil || state == nil {
+		return &dex.RPCResult[bool]{Output: false}, err
+	}
+	policy, err := readOptionalAttribute(ctx, ApprovalPolicyAttribute)
+	if err != nil {
+		return nil, err
+	}
+	changed := changedApprovalPolicy(flow.options.logger, flow.options.approvalModes, policy, input.Mode, input.RemoveRuleID)
+	if changed == nil {
+		return &dex.RPCResult[bool]{Output: false}, nil
+	}
+	if err := ApprovalPolicyAttribute.Set(ctx, *changed); err != nil {
 		return nil, err
 	}
 	return &dex.RPCResult[bool]{Output: true}, nil
@@ -567,7 +699,7 @@ func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInt
 // turn's tool calls, usage, the queued message count, and the queued and
 // steered messages with their Channel message IDs; the plan and context
 // summary when a Worker with those additions wrote them; and the approval
-// policy when a Worker with approval modes wrote it.
+// policy when a session with approval modes wrote it.
 func (flow *AgentSessionFlow) GetAgentSnapshot(ctx dex.Context, _ dex.None) (*dex.RPCResult[AgentSnapshot], error) {
 	state, err := readOptionalAttribute(ctx, AgentStateAttribute)
 	if err != nil {
@@ -701,7 +833,9 @@ func isPythonWhitespace(character rune) bool {
 
 // StartAgentSession initializes the session and starts its first turn when a message is given.
 //
-// It initializes AgentState, AgentUsage, and an empty PendingInterrupts. A
+// It initializes AgentState, with the offered approval modes, AgentUsage, an
+// empty PendingInterrupts, and ApprovalPolicy when the default approval mode
+// is not "ask". A
 // non-blank initial message starts the first turn in RunModel; otherwise the
 // session moves to AwaitUserMessage.
 //
@@ -733,9 +867,15 @@ func (step StartAgentSession) Execute(ctx dex.Context, input AgentSessionStartIn
 		Status:              AgentSessionStatusWaitingForUserMessage,
 		NextMessageSequence: 1,
 		InteractionMode:     InteractionModeChat,
+		ApprovalModes:       offeredApprovalModes(step.session.options.logger, step.session.options.approvalModes),
 	}
 	if err := AgentStateAttribute.Set(ctx, state); err != nil {
 		return nil, err
+	}
+	if initial := initialApprovalPolicy(step.session.options.logger, step.session.options.approvalModes); initial != nil {
+		if err := ApprovalPolicyAttribute.Set(ctx, *initial); err != nil {
+			return nil, err
+		}
 	}
 	if err := AgentUsageAttribute.Set(ctx, AgentUsage{}); err != nil {
 		return nil, err
@@ -836,7 +976,7 @@ func (step AwaitUserMessage) Execute(ctx dex.Context, _ dex.None) (*dex.StepDeci
 // Its input is always nil; the pointer type matches RecordTurnFailure, its
 // failure route, as the contract requires. A final answer ends the turn. Tool
 // calls start one tool Step per call, or AwaitToolApproval when a call needs
-// approval, plus ResumeTurn, which waits for every result. An ordered write
+// approval that no approval rule or mode gave, plus ResumeTurn, which waits for every result. An ordered write
 // that waits for an earlier one starts in a later RunModel, before its model
 // call, or is skipped there when that earlier write did not succeed.
 //
@@ -915,7 +1055,7 @@ func (step RunModel) Execute(ctx dex.Context, _ *CompactContextInput) (*dex.Step
 	movements := make([]dex.StepMovement, 0, len(startedToolCalls)+1)
 	for _, toolCall := range startedToolCalls {
 		switch {
-		case toolCall.RequiresApproval:
+		case toolCall.Status == ToolCallStatusAwaitingApproval:
 			movements = append(movements, dex.MovementOf(AwaitToolApproval{session: step.session}, toolCall.ToolCallID,
 				dex.WithStepOptions(toolApprovalMovementOptions(toolCall.ToolCallID))))
 		case toolCall.Effect.isMultiAttempt():
@@ -1436,6 +1576,7 @@ func (flow *AgentSessionFlow) beginTurn(ctx dex.Context, state AgentState, messa
 	state.ActiveTurnID = &turnID
 	state.InteractionMode = InteractionModeChat
 	state.AcceptsTurnControl = false
+	state.ApprovalModes = offeredApprovalModes(flow.options.logger, flow.options.approvalModes)
 	if err := AgentStateAttribute.Set(ctx, state); err != nil {
 		return err
 	}
@@ -1662,6 +1803,10 @@ func (flow *AgentSessionFlow) startToolCalls(
 	if err != nil {
 		return nil, err
 	}
+	approvalPolicy, err := readOptionalAttribute(ctx, ApprovalPolicyAttribute)
+	if err != nil {
+		return nil, err
+	}
 	started := make([]AgentToolCall, 0, len(outcome.ToolCalls))
 	hasStartedOrderedWrite := false
 	for index, requested := range outcome.ToolCalls {
@@ -1686,6 +1831,8 @@ func (flow *AgentSessionFlow) startToolCalls(
 		}
 		if isApprovalRequired {
 			toolCall.Status = ToolCallStatusAwaitingApproval
+			toolCall.AutoApprovalTag = optionalText(requested.Policy.AutoApprovalTag)
+			toolCall.ApprovalRuleArgument = optionalText(requested.Policy.ApprovalRuleArgument)
 		}
 		if err := events.WriteEvent(AgentEventTypeToolCallDeferred, map[string]any{
 			"tool_call_id":      toolCall.ToolCallID,
@@ -1705,7 +1852,7 @@ func (flow *AgentSessionFlow) startToolCalls(
 			continue
 		}
 		hasStartedOrderedWrite = hasStartedOrderedWrite || isOrderedWrite
-		interrupts, err = flow.recordStartedToolCall(ctx, toolCall, interrupts, now, events)
+		toolCall, interrupts, err = flow.recordStartedToolCall(ctx, toolCall, approvalPolicy, interrupts, now, events)
 		if err != nil {
 			return nil, err
 		}
@@ -1725,19 +1872,32 @@ func (flow *AgentSessionFlow) startToolCalls(
 	return started, nil
 }
 
-// recordStartedToolCall stores a call that starts now and, when it needs approval, raises its interrupt.
+// recordStartedToolCall stores a call that starts now and, when it waits for approval, raises its interrupt.
+//
+// A call that needs approval is first decided under the session's approval
+// rules and mode. It returns the stored record and the interrupts.
 func (flow *AgentSessionFlow) recordStartedToolCall(
 	ctx dex.Context,
 	toolCall AgentToolCall,
+	approvalPolicy *AgentApprovalPolicy,
 	interrupts []AgentInterrupt,
 	now time.Time,
 	events *AgentEventWriter,
-) ([]AgentInterrupt, error) {
-	if err := AgentToolCallsAttributeMap.Set(ctx, toolCall.ToolCallID, toolCall); err != nil {
-		return nil, err
+) (AgentToolCall, []AgentInterrupt, error) {
+	if toolCall.Status == ToolCallStatusAwaitingApproval {
+		if autoApproval := decideAutoApproval(flow.options.logger, flow.options.approvalModes, approvalPolicy, toolCall); autoApproval != nil {
+			toolCall.Status = ToolCallStatusApproved
+			toolCall.AutoApproval = autoApproval
+			if err := writeToolCallAutoApproved(events, toolCall.ToolCallID, *autoApproval); err != nil {
+				return toolCall, nil, err
+			}
+		}
 	}
-	if !toolCall.RequiresApproval {
-		return interrupts, nil
+	if err := AgentToolCallsAttributeMap.Set(ctx, toolCall.ToolCallID, toolCall); err != nil {
+		return toolCall, nil, err
+	}
+	if toolCall.Status != ToolCallStatusAwaitingApproval {
+		return toolCall, interrupts, nil
 	}
 	interrupt := AgentInterrupt{
 		InterruptID:    toolCall.ToolCallID,
@@ -1751,9 +1911,30 @@ func (flow *AgentSessionFlow) recordStartedToolCall(
 		AllowsFreeText: true,
 	}
 	if err := writeInterruptRaised(events, interrupt); err != nil {
-		return nil, err
+		return toolCall, nil, err
 	}
-	return append(interrupts, interrupt), nil
+	return toolCall, append(interrupts, interrupt), nil
+}
+
+// writeToolCallAutoApproved writes the tool_call_auto_approved event, omitting unset fields as Python does.
+func writeToolCallAutoApproved(events *AgentEventWriter, toolCallID string, autoApproval AgentAutoApproval) error {
+	payload := map[string]any{"tool_call_id": toolCallID, "source": autoApproval.Source}
+	for key, value := range map[string]*string{
+		"rule_id": autoApproval.RuleID, "mode": autoApproval.Mode, "reason": autoApproval.Reason,
+	} {
+		if value != nil {
+			payload[key] = *value
+		}
+	}
+	return events.WriteEvent(AgentEventTypeToolCallAutoApproved, payload)
+}
+
+// optionalText returns nil for "", so a record omits an unset policy field.
+func optionalText(text string) *string {
+	if text == "" {
+		return nil
+	}
+	return &text
 }
 
 // continueOrderedWrites starts the turn's next queued write, or skips every queued write after one
@@ -1807,12 +1988,17 @@ func (flow *AgentSessionFlow) continueOrderedWrites(ctx dex.Context) (*AgentTool
 	if err != nil {
 		return nil, false, err
 	}
+	approvalPolicy, err := readOptionalAttribute(ctx, ApprovalPolicyAttribute)
+	if err != nil {
+		return nil, false, err
+	}
 	next.WriteQueued = false
 	next.Status = ToolCallStatusApproved
 	if next.RequiresApproval {
 		next.Status = ToolCallStatusAwaitingApproval
 	}
-	interrupts, err = flow.recordStartedToolCall(ctx, next, interrupts, time.Now(), events)
+	// The write is decided now, under the mode and rules at its turn.
+	next, interrupts, err = flow.recordStartedToolCall(ctx, next, approvalPolicy, interrupts, time.Now(), events)
 	if err != nil {
 		return nil, false, err
 	}

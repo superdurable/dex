@@ -35,7 +35,8 @@ func (option agentSessionClientOptionFunc) applyAgentSessionClient(client *Agent
 // WithLockConflictRetryTimeout sets how long ResolveInterrupt retries a dex.RPCLockConflictError.
 //
 // A retry is safe because a conflicting call makes no change. The default is
-// 5 seconds; zero disables retries.
+// 5 seconds; zero disables retries. Since 0.6.20, ResolveInterruptWithRequest
+// and SetApprovalPolicy use it too.
 func WithLockConflictRetryTimeout(timeout time.Duration) AgentSessionClientOption {
 	return agentSessionClientOptionFunc(func(client *AgentSessionClient) {
 		client.lockConflictRetryTimeout = timeout
@@ -188,13 +189,61 @@ func (sessions *AgentSessionClient) ResolveInterrupt(
 	rejectionMessage *string,
 ) (bool, error) {
 	request := ResolveInterruptRequest{InterruptID: interruptID, Approved: isApproved, RejectionMessage: rejectionMessage}
+	return sessions.ResolveInterruptWithRequest(ctx, sessionID, request)
+}
+
+// ResolveInterruptWithRequest answers one pending interrupt through resolve_interrupt with every
+// request field, such as ResolverName and RememberRuleKind.
+//
+// It retries a dex.RPCLockConflictError until the lock conflict retry
+// timeout passes. It returns true when resolved, and false in the cases
+// AgentSessionFlow.ResolveInterrupt lists, such as a RememberRuleKind rule
+// that cannot be added; then nothing changed and the call still waits.
+//
+//	request := dexagents.ResolveInterruptRequest{InterruptID: interrupt.InterruptID, Approved: true,
+//		RememberRuleKind: dexagents.ExactArgumentApprovalRule}
+//	isResolved, err := sessions.ResolveInterruptWithRequest(ctx, "session-42", request)
+//
+// Since 0.6.20.
+func (sessions *AgentSessionClient) ResolveInterruptWithRequest(
+	ctx context.Context,
+	sessionID string,
+	request ResolveInterruptRequest,
+) (bool, error) {
+	return sessions.invokeLockingBoolRPC(ctx, sessionID, sessions.flow.ResolveInterrupt, request)
+}
+
+// SetApprovalPolicy changes the session's approval mode, or removes one of its approval rules,
+// through set_approval_policy.
+//
+// Set request.Mode to "ask" or a mode in AgentState.ApprovalModes, and
+// request.RemoveRuleID to an AgentApprovalRule.RuleID from
+// AgentSnapshot.ApprovalPolicy; nil leaves that part unchanged. It retries a
+// dex.RPCLockConflictError until the lock conflict retry timeout passes. It
+// returns true when the change is stored, and false in the cases
+// AgentSessionFlow.SetApprovalPolicy lists.
+//
+//	mode := dexagents.AllApprovalMode
+//	isStored, err := sessions.SetApprovalPolicy(ctx, "session-42", dexagents.SetApprovalPolicyRequest{Mode: &mode})
+//
+// Since 0.6.20.
+func (sessions *AgentSessionClient) SetApprovalPolicy(
+	ctx context.Context,
+	sessionID string,
+	request SetApprovalPolicyRequest,
+) (bool, error) {
+	return sessions.invokeLockingBoolRPC(ctx, sessionID, sessions.flow.SetApprovalPolicy, request)
+}
+
+// invokeLockingBoolRPC calls an RPC that locks Attributes, retrying lock conflicts until the timeout.
+func (sessions *AgentSessionClient) invokeLockingBoolRPC(ctx context.Context, sessionID string, rpc any, request any) (bool, error) {
 	deadline := time.Now().Add(sessions.lockConflictRetryTimeout)
 	for {
-		var isResolved bool
-		err := sessions.client.InvokeRPC(ctx, sessionID, sessions.flow.ResolveInterrupt, request, &isResolved)
+		var isDone bool
+		err := sessions.client.InvokeRPC(ctx, sessionID, rpc, request, &isDone)
 		var lockConflict *dex.RPCLockConflictError
 		if !errors.As(err, &lockConflict) || !time.Now().Before(deadline) {
-			return isResolved, err
+			return isDone, err
 		}
 		timer := time.NewTimer(lockConflictRetryInterval)
 		select {

@@ -73,7 +73,7 @@ const (
 	// RemoteSessionFlow.ReleaseSessionTerminalLease. Since 0.6.3.
 	ReleaseSessionTerminalLeaseRPCName = "release_session_terminal_lease"
 	// SetApprovalPolicyRPCName is the protocol name of RemoteSessionFlow.SetApprovalPolicy. Since 0.6.20.
-	SetApprovalPolicyRPCName = "set_approval_policy"
+	SetApprovalPolicyRPCName = dexagents.SetApprovalPolicyRPCName
 )
 
 // RemoteSessionFlow is the client-only description of one agent session Flow type.
