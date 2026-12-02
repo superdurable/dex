@@ -78,6 +78,8 @@ export interface ToolCallView {
   output?: string | null;
   error?: string | null;
   rejectionMessage?: string | null;
+  /** The name the person who approved, rejected, or answered declared; null when none. */
+  resolverName?: string | null;
   cancellationReason?: string | null;
   /** Write ordering skipped the call, by the record's skipped marker. */
   skippedAfterWrite?: boolean;
@@ -412,6 +414,7 @@ function recordView(record: AgentToolCallRecord, source: ToolCallSource): ToolCa
     output: record.output,
     error: record.error,
     rejectionMessage: record.rejectionMessage,
+    resolverName: record.resolverName,
     cancellationReason: record.cancellationReason,
     skippedAfterWrite: record.skipped,
   };

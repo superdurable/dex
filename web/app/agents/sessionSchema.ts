@@ -123,6 +123,8 @@ export interface AgentToolCallRecord {
   output: string | null;
   error: string | null;
   rejectionMessage: string | null;
+  /** The name the person who decided the call declared; null when none. */
+  resolverName?: string | null;
   deferralOrder: number;
   cancellationReason: string | null;
   inputQuestion: string | null;
@@ -250,6 +252,7 @@ export function decodeAgentToolCall(value: unknown): AgentToolCallRecord | null 
     output: text(value.output),
     error: text(value.error),
     rejectionMessage: text(value.rejection_message),
+    resolverName: text(value.resolver_name),
     deferralOrder: integer(value.deferral_order) ?? 0,
     cancellationReason: text(value.cancellation_reason),
     inputQuestion: text(value.input_question),

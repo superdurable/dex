@@ -146,7 +146,7 @@ export function ToolCallCard({
 /** The sentence under a call's name, which says what the state means for the operator. */
 export function toolCallDetail(call: ToolCallView, now: number): string {
   const approved = call.requiresApproval === true && !['awaiting_approval', 'rejected', 'cancelled'].includes(call.state)
-    ? `${SESSION_COPY.approvedNote} `
+    ? `${SESSION_COPY.approvedNote(call.resolverName)} `
     : '';
   switch (call.state) {
     case 'queued': {
@@ -172,7 +172,7 @@ export function toolCallDetail(call: ToolCallView, now: number): string {
       return call.skippedAfterWrite ? SESSION_COPY.skippedAfterWriteDetail : SESSION_COPY.skippedDetail;
     case 'write_queued': return SESSION_COPY.writeQueuedDetail;
     case 'cancelled': return SESSION_COPY.cancelledDetail(call.cancellationReason);
-    case 'rejected': return SESSION_COPY.rejectedDetail(call.rejectionMessage);
+    case 'rejected': return SESSION_COPY.rejectedDetail(call.rejectionMessage, call.resolverName);
     case 'no_result': return SESSION_COPY.noResultDetail;
     case 'done': return approved.trim();
     default: return '';

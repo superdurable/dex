@@ -516,12 +516,9 @@ function StreamItem({
         <div className="ses-bubble">
           <span
             className="ses-who"
-            title={item.stepExecutionId
-              ? `${SESSION_COPY.writtenBy} ${item.stepExecutionId}`
-              : isUser && message.senderName ? SESSION_COPY.senderNameUnverified : undefined}
+            title={item.stepExecutionId ? `${SESSION_COPY.writtenBy} ${item.stepExecutionId}` : undefined}
           >
             {isUser ? message.senderName ?? SESSION_COPY.user : SESSION_COPY.assistant}
-            {isUser && message.senderName && <span className="ses-who-note"> · {SESSION_COPY.senderNameUnverifiedShort}</span>}
           </span>
           {message.text === null ? <p className="ses-text" /> : <MessageText text={message.text} />}
           {forkEventId !== null && onForkAfter && (

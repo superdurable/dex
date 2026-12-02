@@ -180,4 +180,11 @@ describe('toolCallDetail', () => {
       .toBe('It runs after the earlier writes of this turn succeed.');
     expect(toolCallDetail(call({ state: 'rejected', rejectionMessage: 'no' }), now)).toBe('Rejected. The agent was told: “no”');
   });
+
+  it('names the person who approved or rejected, as they declared it', () => {
+    expect(toolCallDetail(call({ state: 'done', resolverName: 'Alice' }), now)).toBe('Approved by Alice.');
+    expect(toolCallDetail(call({ state: 'rejected', rejectionMessage: 'no', resolverName: 'Bob' }), now))
+      .toBe('Rejected by Bob. The agent was told: “no”');
+    expect(toolCallDetail(call({ state: 'rejected', resolverName: 'Bob' }), now)).toBe('Rejected by Bob. It did not run.');
+  });
 });

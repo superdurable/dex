@@ -402,11 +402,6 @@ button.ses-status:hover {
   color: var(--as-accent);
 }
 
-.ses-msg[data-role='user'] .ses-who-note {
-  color: var(--as-ink-3);
-  font-weight: 500;
-}
-
 /* A long message shows about 30 lines until the reader asks for more. */
 .ses-text[data-collapsed='true'] {
   overflow: hidden;
