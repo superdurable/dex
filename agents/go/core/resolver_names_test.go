@@ -10,8 +10,10 @@ package dexagents
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -83,50 +85,85 @@ func TestResolverNameConformanceValuesRoundTrip(t *testing.T) {
 // A lone surrogate escape in a declared name is refused, as in Python and TypeScript; U+FFFD itself is not.
 func TestDeclaredNamesKeepLoneSurrogatesSoTheRuleRefusesThem(t *testing.T) {
 	t.Parallel()
-	decodeNames := map[string]func(name string) (*string, error){
-		"ResolveInterruptRequest": func(name string) (*string, error) {
+	decoders := []struct {
+		typeName   string
+		key        string
+		decodeName func(members string) (*string, error)
+	}{
+		{"ResolveInterruptRequest", "resolver_name", func(members string) (*string, error) {
 			var request ResolveInterruptRequest
-			err := json.Unmarshal([]byte(`{"interrupt_id":"call-1","approved":true,"resolver_name":"`+name+`"}`), &request)
+			err := json.Unmarshal([]byte(`{"interrupt_id":"call-1","approved":true,`+members+`}`), &request)
 			return request.ResolverName, err
-		},
-		"AnswerQuestionRequest": func(name string) (*string, error) {
+		}},
+		{"AnswerQuestionRequest", "resolver_name", func(members string) (*string, error) {
 			var request AnswerQuestionRequest
-			err := json.Unmarshal([]byte(`{"interrupt_id":"call-1","answer":"yes","resolver_name":"`+name+`"}`), &request)
+			err := json.Unmarshal([]byte(`{"interrupt_id":"call-1","answer":"yes",`+members+`}`), &request)
 			return request.ResolverName, err
-		},
-		"AgentUserMessage": func(name string) (*string, error) {
+		}},
+		{"AgentUserMessage", "sender_name", func(members string) (*string, error) {
 			var message AgentUserMessage
-			err := json.Unmarshal([]byte(`{"text":"hello","sender_name":"`+name+`"}`), &message)
+			err := json.Unmarshal([]byte(`{"text":"hello",`+members+`}`), &message)
 			return message.SenderName, err
-		},
-		"SteerUserMessageRequest": func(name string) (*string, error) {
+		}},
+		{"SteerUserMessageRequest", "sender_name", func(members string) (*string, error) {
 			var request SteerUserMessageRequest
-			err := json.Unmarshal([]byte(`{"message_id":null,"text":"hello","sender_name":"`+name+`"}`), &request)
+			err := json.Unmarshal([]byte(`{"message_id":null,"text":"hello",`+members+`}`), &request)
 			return request.SenderName, err
-		},
+		}},
+	}
+	replacement := string(rune(0xFFFD))
+	type member struct {
+		isUpperCaseKey bool
+		value          string
 	}
 	cases := []struct {
 		name     string
-		escaped  string
-		expected string
+		members  []member
+		expected *string
 		isValid  bool
 	}{
-		{name: "lone high surrogate", escaped: `\ud800`, expected: "\xed\xa0\x80", isValid: false},
-		{name: "lone low surrogate after text", escaped: `Al\udc00ice`, expected: "Al\xed\xb0\x80ice", isValid: false},
-		{name: "reversed pair", escaped: `\ude00\ud83d`, expected: "\xed\xb8\x80\xed\xa0\xbd", isValid: false},
-		{name: "replacement character escape", escaped: `�`, expected: "�", isValid: true},
-		{name: "literal replacement character", escaped: "� Alice", expected: "� Alice", isValid: true},
-		{name: "surrogate pair", escaped: `😀 �`, expected: "\U0001F600 �", isValid: true},
+		{"lone high surrogate", []member{{value: quoted(jsonEscape(0xD800))}}, ptr("\xed\xa0\x80"), false},
+		{"lone low surrogate after text", []member{{value: quoted("Al" + jsonEscape(0xDC00) + "ice")}}, ptr("Al\xed\xb0\x80ice"), false},
+		{"reversed pair", []member{{value: quoted(jsonEscape(0xDE00) + jsonEscape(0xD83D))}}, ptr("\xed\xb8\x80\xed\xa0\xbd"), false},
+		{"replacement character escape", []member{{value: quoted(jsonEscape(0xFFFD))}}, ptr(replacement), true},
+		{"literal replacement character", []member{{value: quoted(replacement + " Alice")}}, ptr(replacement + " Alice"), true},
+		{"surrogate pair escape", []member{{value: quoted(jsonEscape(0xD83D) + jsonEscape(0xDE00) + " " + jsonEscape(0xFFFD))}},
+			ptr(string(rune(0x1F600)) + " " + replacement), true},
+		{"upper-case key", []member{{isUpperCaseKey: true, value: quoted(jsonEscape(0xD800))}}, ptr("\xed\xa0\x80"), false},
+		{"a later upper-case key wins", []member{{value: quoted(jsonEscape(0xD800))}, {isUpperCaseKey: true, value: quoted(jsonEscape(0xFFFD))}},
+			ptr(replacement), true},
+		{"a later exact key wins", []member{{isUpperCaseKey: true, value: quoted(jsonEscape(0xFFFD))}, {value: quoted(jsonEscape(0xD800))}},
+			ptr("\xed\xa0\x80"), false},
+		{"a later null wins", []member{{value: quoted(jsonEscape(0xD800))}, {value: "null"}}, nil, false},
 	}
-	for typeName, decodeName := range decodeNames {
+	for _, decoder := range decoders {
 		for _, testCase := range cases {
-			name, err := decodeName(testCase.escaped)
-			require.NoError(t, err, typeName+" "+testCase.name)
-			require.NotNil(t, name, typeName+" "+testCase.name)
-			require.Equal(t, testCase.expected, *name, typeName+" "+testCase.name)
-			require.Equal(t, testCase.isValid, IsValidSenderName(*name), typeName+" "+testCase.name)
+			label := decoder.typeName + " " + testCase.name
+			members := make([]string, 0, len(testCase.members))
+			for _, entry := range testCase.members {
+				key := decoder.key
+				if entry.isUpperCaseKey {
+					key = strings.ToUpper(key)
+				}
+				members = append(members, quoted(key)+":"+entry.value)
+			}
+			name, err := decoder.decodeName(strings.Join(members, ","))
+			require.NoError(t, err, label)
+			require.Equal(t, testCase.expected, name, label)
+			if name != nil {
+				require.Equal(t, testCase.isValid, IsValidSenderName(*name), label)
+			}
 		}
 	}
+}
+
+// jsonEscape returns the JSON escape of one UTF-16 code unit.
+func jsonEscape(unit rune) string {
+	return fmt.Sprintf("\\u%04x", unit)
+}
+
+func quoted(text string) string {
+	return `"` + text + `"`
 }
 
 type valueCase struct {

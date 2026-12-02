@@ -983,14 +983,15 @@ type ResolveInterruptRequest struct {
 // It returns an error for a missing required field or a wrong JSON type.
 func (request *ResolveInterruptRequest) UnmarshalJSON(data []byte) error {
 	type wireResolveInterruptRequest ResolveInterruptRequest
-	var decoded wireResolveInterruptRequest
+	var decoded struct {
+		wireResolveInterruptRequest
+		ResolverName wireDeclaredName `json:"resolver_name"`
+	}
 	if err := decodeWireObject(data, &decoded, "ResolveInterruptRequest", "interrupt_id", "approved"); err != nil {
 		return err
 	}
-	if err := restoreLoneSurrogates(data, "resolver_name", &decoded.ResolverName); err != nil {
-		return err
-	}
-	*request = ResolveInterruptRequest(decoded)
+	decoded.wireResolveInterruptRequest.ResolverName = decoded.ResolverName.name
+	*request = ResolveInterruptRequest(decoded.wireResolveInterruptRequest)
 	return nil
 }
 
@@ -1061,15 +1062,16 @@ func (message AgentUserMessage) MarshalJSON() ([]byte, error) {
 // It returns an error for a missing text field or a wrong JSON type.
 func (message *AgentUserMessage) UnmarshalJSON(data []byte) error {
 	type wireAgentUserMessage AgentUserMessage
-	var decoded wireAgentUserMessage
+	var decoded struct {
+		wireAgentUserMessage
+		SenderName wireDeclaredName `json:"sender_name"`
+	}
 	if err := decodeWireObject(data, &decoded, "AgentUserMessage", "text"); err != nil {
 		return err
 	}
-	if err := restoreLoneSurrogates(data, "sender_name", &decoded.SenderName); err != nil {
-		return err
-	}
+	decoded.wireAgentUserMessage.SenderName = decoded.SenderName.name
 	decoded.Images = nonNilSlice(decoded.Images)
-	*message = AgentUserMessage(decoded)
+	*message = AgentUserMessage(decoded.wireAgentUserMessage)
 	return nil
 }
 
@@ -1168,14 +1170,15 @@ type SteerUserMessageRequest struct {
 // field may be null.
 func (request *SteerUserMessageRequest) UnmarshalJSON(data []byte) error {
 	type wireSteerUserMessageRequest SteerUserMessageRequest
-	var decoded wireSteerUserMessageRequest
+	var decoded struct {
+		wireSteerUserMessageRequest
+		SenderName wireDeclaredName `json:"sender_name"`
+	}
 	if err := decodeWireObject(data, &decoded, "SteerUserMessageRequest", "message_id", "text"); err != nil {
 		return err
 	}
-	if err := restoreLoneSurrogates(data, "sender_name", &decoded.SenderName); err != nil {
-		return err
-	}
-	*request = SteerUserMessageRequest(decoded)
+	decoded.wireSteerUserMessageRequest.SenderName = decoded.SenderName.name
+	*request = SteerUserMessageRequest(decoded.wireSteerUserMessageRequest)
 	return nil
 }
 
@@ -1246,14 +1249,15 @@ type AnswerQuestionRequest struct {
 // It returns an error for a missing or null interrupt_id or answer field, or a wrong JSON type.
 func (request *AnswerQuestionRequest) UnmarshalJSON(data []byte) error {
 	type wireAnswerQuestionRequest AnswerQuestionRequest
-	var decoded wireAnswerQuestionRequest
+	var decoded struct {
+		wireAnswerQuestionRequest
+		ResolverName wireDeclaredName `json:"resolver_name"`
+	}
 	if err := decodeNonNullWireObject(data, &decoded, "AnswerQuestionRequest", "interrupt_id", "answer"); err != nil {
 		return err
 	}
-	if err := restoreLoneSurrogates(data, "resolver_name", &decoded.ResolverName); err != nil {
-		return err
-	}
-	*request = AnswerQuestionRequest(decoded)
+	decoded.wireAnswerQuestionRequest.ResolverName = decoded.ResolverName.name
+	*request = AnswerQuestionRequest(decoded.wireAnswerQuestionRequest)
 	return nil
 }
 

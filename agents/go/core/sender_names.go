@@ -52,20 +52,29 @@ func IsValidSenderName(senderName string) bool {
 	return !unicode.Is(unicode.Zs, runes[0]) && !unicode.Is(unicode.Zs, runes[len(runes)-1])
 }
 
-// restoreLoneSurrogates re-decodes a name that encoding/json read as U+FFFD, keeping lone surrogates for IsValidSenderName.
+// wireDeclaredName decodes a declared name field, keeping lone surrogates so IsValidSenderName refuses them.
 //
-// It returns an error only when data is not a JSON object.
-func restoreLoneSurrogates(data []byte, fieldName string, name **string) error {
-	if *name == nil || !strings.ContainsRune(**name, utf8.RuneError) {
+// encoding/json picks the field and the last value as for *string, then calls UnmarshalJSON with that value.
+type wireDeclaredName struct {
+	name *string
+}
+
+// UnmarshalJSON decodes a JSON string or null.
+//
+// It returns an error when data is neither.
+func (declared *wireDeclaredName) UnmarshalJSON(data []byte) error {
+	if strings.TrimSpace(string(data)) == "null" {
+		declared.name = nil
 		return nil
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
 		return err
 	}
-	if restored, hasLoneSurrogate := decodeJSONStringKeepingSurrogates(fields[fieldName]); hasLoneSurrogate {
-		*name = &restored
+	if restored, hasLoneSurrogate := decodeJSONStringKeepingSurrogates(data); hasLoneSurrogate {
+		name = restored
 	}
+	declared.name = &name
 	return nil
 }
 
