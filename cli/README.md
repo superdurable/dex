@@ -52,10 +52,14 @@ dexcli release-notes          # releases after the running version
 dexcli release-notes v1.47.0  # releases after v1.47.0
 ```
 
-It prints the newest release first, with its date. Breaking changes come
-first in each release; sections that say only "None." are left out, and the
-change-log link is printed once at the end. Colors are used only when stdout
-is a terminal. A development build prints the newest release.
+It prints the newest release first, with its date. Each release shows its
+entry from the [dexcli change log](https://docs.superdurable.io/reference/cli/changelog/),
+read from the docs site's Markdown export once per run, followed by its
+change-log link. Breaking changes come first in each release; sections that
+say only "None." are left out. When the docs cannot be read or have no entry
+for a release yet, that release shows its GitHub release notes instead, and
+one note at the end says so. Colors are used only when stdout is a terminal.
+A development build prints the newest release.
 
 When `GITHUB_TOKEN` (or else `GH_TOKEN`) is set, the reminder and
 `dexcli release-notes` send it to the GitHub API as a Bearer token, which

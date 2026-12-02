@@ -57,15 +57,10 @@ const fixtureReleasesJSON = `[
 	{"tag_name":"cli-v0.1.10","published_at":"2026-11-16T00:00:00Z","draft":false,"prerelease":false,"body":"## Fixed\n\n- Current."}
 ]`
 
+// newFixtureReleaseChecker serves fixtureReleasesJSON and a docs change log without entries for those releases.
 func newFixtureReleaseChecker(t *testing.T) *releaseChecker {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if _, err := writer.Write([]byte(fixtureReleasesJSON)); err != nil {
-			t.Error(err)
-		}
-	}))
-	t.Cleanup(server.Close)
-	return &releaseChecker{httpClient: server.Client(), releasesURL: server.URL + "/releases?per_page=100"}
+	return newReleaseAndDocsChecker(t, fixtureReleasesJSON, readChangeLogFixture(t))
 }
 
 func TestPrintNoticeIsShortAndPointsToReleaseNotes(t *testing.T) {
@@ -96,6 +91,8 @@ func TestPrintNoticeOmitsBreakingChangesWhenNone(t *testing.T) {
 	}
 }
 
+// TestReleaseNotesRenderNewestFirstWithoutEmptySections also covers releases without docs entries,
+// which fall back to their GitHub release bodies.
 func TestReleaseNotesRenderNewestFirstWithoutEmptySections(t *testing.T) {
 	var output bytes.Buffer
 	if err := executeReleaseNotes(context.Background(), nil, &output, "v0.1.10", false, newFixtureReleaseChecker(t)); err != nil {
@@ -107,6 +104,7 @@ v0.2.1  (2026-11-19)
   Fixed
   - dexcli visualize lists enum values in the same order on every run, even when the constants are
     declared across several files of one package. Since 0.2.1.
+  Change log: https://docs.superdurable.io/reference/cli/changelog/#v0-2-1
 
 v0.2.0  (2026-11-18)
   Breaking Changes
@@ -115,14 +113,14 @@ v0.2.0  (2026-11-18)
   - New command.
   Changed
   - Late change.
+  Change log: https://docs.superdurable.io/reference/cli/changelog/#v0-2-0
 
 v0.1.11  (2026-11-17)
   Fixed
   - First update.
+  Change log: https://docs.superdurable.io/reference/cli/changelog/#v0-1-11
 
-Full change log: https://docs.example.test/cli/changelog#v0-2
-
-Full change log: https://docs.example.test/cli/changelog#v0-1
+Note: the docs change log has no details yet for v0.2.1, v0.2.0, v0.1.11; see the change-log link.
 `
 	if output.String() != expected {
 		t.Fatalf("release notes =\n%s\nwant\n%s", output.String(), expected)

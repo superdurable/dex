@@ -28,6 +28,8 @@ type releaseChecker struct {
 	releasesURL string
 	// githubToken is sent as a Bearer token when non-empty, for the higher authenticated rate limit.
 	githubToken string
+	// changeLogMarkdownURL is the docs change log that dexcli release-notes reads release details from.
+	changeLogMarkdownURL string
 }
 
 type Release struct {
@@ -47,9 +49,10 @@ var errGitHubRateLimit = errors.New("GitHub rate limit reached. Read the release
 
 func newReleaseChecker(githubToken string) *releaseChecker {
 	return &releaseChecker{
-		httpClient:  &http.Client{Timeout: 2 * time.Second},
-		releasesURL: dexReleasesURL,
-		githubToken: githubToken,
+		httpClient:           &http.Client{Timeout: 2 * time.Second},
+		releasesURL:          dexReleasesURL,
+		githubToken:          githubToken,
+		changeLogMarkdownURL: cliChangeLogMarkdownURL,
 	}
 }
 
