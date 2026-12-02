@@ -987,6 +987,9 @@ func (request *ResolveInterruptRequest) UnmarshalJSON(data []byte) error {
 	if err := decodeWireObject(data, &decoded, "ResolveInterruptRequest", "interrupt_id", "approved"); err != nil {
 		return err
 	}
+	if err := restoreLoneSurrogates(data, "resolver_name", &decoded.ResolverName); err != nil {
+		return err
+	}
 	*request = ResolveInterruptRequest(decoded)
 	return nil
 }
@@ -1060,6 +1063,9 @@ func (message *AgentUserMessage) UnmarshalJSON(data []byte) error {
 	type wireAgentUserMessage AgentUserMessage
 	var decoded wireAgentUserMessage
 	if err := decodeWireObject(data, &decoded, "AgentUserMessage", "text"); err != nil {
+		return err
+	}
+	if err := restoreLoneSurrogates(data, "sender_name", &decoded.SenderName); err != nil {
 		return err
 	}
 	decoded.Images = nonNilSlice(decoded.Images)
@@ -1166,6 +1172,9 @@ func (request *SteerUserMessageRequest) UnmarshalJSON(data []byte) error {
 	if err := decodeWireObject(data, &decoded, "SteerUserMessageRequest", "message_id", "text"); err != nil {
 		return err
 	}
+	if err := restoreLoneSurrogates(data, "sender_name", &decoded.SenderName); err != nil {
+		return err
+	}
 	*request = SteerUserMessageRequest(decoded)
 	return nil
 }
@@ -1239,6 +1248,9 @@ func (request *AnswerQuestionRequest) UnmarshalJSON(data []byte) error {
 	type wireAnswerQuestionRequest AnswerQuestionRequest
 	var decoded wireAnswerQuestionRequest
 	if err := decodeNonNullWireObject(data, &decoded, "AnswerQuestionRequest", "interrupt_id", "answer"); err != nil {
+		return err
+	}
+	if err := restoreLoneSurrogates(data, "resolver_name", &decoded.ResolverName); err != nil {
 		return err
 	}
 	*request = AnswerQuestionRequest(decoded)

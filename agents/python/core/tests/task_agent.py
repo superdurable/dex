@@ -201,7 +201,9 @@ class TaskPollingRunner(TaskStartingRunner):
         task = self._read_task(record.task_id)
         arguments = task["arguments"]
         if arguments.get("resolvers"):
-            self._invocations.record(f"resolver {record.tool_call_id} {record.resolver_name or 'none'}")
+            self._invocations.record(
+                f"resolver {record.tool_call_id} {record.resolver_name or 'none'}"
+            )
         if arguments.get("continuations"):
             self._invocations.record(
                 f"continuation {record.tool_call_id} {record.input_continuation or 'none'}"
@@ -264,7 +266,9 @@ class TaskPollingRunner(TaskStartingRunner):
         assert record.task_id is not None
         task = self._read_task(record.task_id)
         if task["arguments"].get("resolvers"):
-            self._invocations.record(f"resolver {record.tool_call_id} {record.resolver_name or 'none'}")
+            self._invocations.record(
+                f"resolver {record.tool_call_id} {record.resolver_name or 'none'}"
+            )
         if task["arguments"].get("fail_cancel"):
             raise RuntimeError("the task server refused the cancellation")
         task["cancelled"] = True

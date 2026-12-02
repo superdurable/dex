@@ -32,7 +32,7 @@ from tests.conftest import ScriptedAgentHarness
 from tests.task_agent import INTERRUPT_DEADLINE_ENVIRONMENT_VARIABLE
 
 TASK_CALL = "turn-1-call-0"
-REFUSED_RESOLVER_NAMES = ["", " Alice", "A\nB", "‮Admin‬", "x" * 65]
+REFUSED_RESOLVER_NAMES = ["\ud800", "", " Alice", "A\nB", "‮Admin‬", "x" * 65]
 CODECS = CodecRegistry()
 
 
@@ -210,7 +210,9 @@ async def test_cancel_turn_clears_the_approver_of_an_abandoned_task(
     await harness.stack.start_worker()
     session_id = harness.new_session_id()
     arguments = {"topic": "q3", "poll_gate": "never", "resolvers": True, "fail_cancel": fail_cancel}
-    await harness.sessions.start_session(session_id, f"call approved_report {json.dumps(arguments)}")
+    await harness.sessions.start_session(
+        session_id, f"call approved_report {json.dumps(arguments)}"
+    )
     approval = await _wait_for_interrupt(harness, session_id)
     assert await harness.sessions.resolve_interrupt(
         session_id, approval.interrupt_id, approved=True, resolver_name="Alice"
