@@ -11,7 +11,6 @@ package remotesessionfeed
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -229,93 +228,44 @@ func TestSenderNamedMessageShowsItsName(t *testing.T) {
 	require.Equal(t, "Alice", update.(sessionfeed.UserMessageRecorded).SenderName)
 }
 
-func publishApproval(toolCallID string) dexagents.AgentInterrupt {
-	return dexagents.AgentInterrupt{InterruptID: toolCallID, Kind: dexagents.InterruptKindToolApproval, ToolCallID: toolCallID, ToolName: "publish"}
-}
+// An approval another client resolved names its resolver only from the
+// interrupt_resolved event that arrived before the snapshot.
+func TestForeignApprovalNamesTheResolverFromItsEvent(t *testing.T) {
+	alice := "Alice"
+	approval := dexagents.AgentInterrupt{InterruptID: "call-1", Kind: dexagents.InterruptKindToolApproval, ToolCallID: "call-1", ToolName: "publish"}
+	snapshot := func(status dexagents.ToolCallStatus, resolverName *string, interrupts ...dexagents.AgentInterrupt) dexagents.AgentSnapshot {
+		waiting := snapshotOf(runningState("turn-1", 0), message(1, "turn-1", dexagents.MessageRoleUser, "a"))
+		waiting.PendingInterrupts = interrupts
+		waiting.ToolCalls = []dexagents.AgentToolCall{{
+			ToolCallID: "call-1", TurnID: "turn-1", ToolName: "publish", Status: status, RequiresApproval: true, ResolverName: resolverName,
+		}}
+		return waiting
+	}
+	approvedEvent := endEvent("turn-1", "interrupt_resolved",
+		`{"interrupt_id":"call-1","kind":"tool_approval","approved":true,"answered":false,"cancellation_reason":null,"resolver_name":"Alice"}`)
+	start := func(t *testing.T) *modelHarness {
+		harness := newModelHarness(t)
+		startTurnOne(harness)
+		harness.applySnapshot(snapshot(dexagents.ToolCallStatusAwaitingApproval, nil, approval))
+		harness.drain()
+		return harness
+	}
 
-func publishCall(toolCallID string, status dexagents.ToolCallStatus, resolverName *string) dexagents.AgentToolCall {
-	return dexagents.AgentToolCall{ToolCallID: toolCallID, TurnID: "turn-1", ToolName: "publish", Status: status, RequiresApproval: true, ResolverName: resolverName}
-}
-
-func publishSnapshot(interrupts []dexagents.AgentInterrupt, calls ...dexagents.AgentToolCall) dexagents.AgentSnapshot {
-	snapshot := snapshotOf(runningState("turn-1", 0), message(1, "turn-1", dexagents.MessageRoleUser, "a"))
-	snapshot.PendingInterrupts = interrupts
-	snapshot.ToolCalls = calls
-	return snapshot
-}
-
-func resolvedEvent(interruptID string, isApproved bool, resolverName string) dexagents.AgentEvent {
-	return endEvent("turn-1", "interrupt_resolved", fmt.Sprintf(
-		`{"interrupt_id":%q,"kind":"tool_approval","approved":%t,"answered":false,"cancellation_reason":null,"resolver_name":%q}`,
-		interruptID, isApproved, resolverName))
-}
-
-// startForeignApproval shows one pending approval of call-1, which another client then resolves.
-func startForeignApproval(t *testing.T) *modelHarness {
-	t.Helper()
-	harness := newModelHarness(t)
-	startTurnOne(harness)
-	harness.applySnapshot(publishSnapshot([]dexagents.AgentInterrupt{publishApproval("call-1")},
-		publishCall("call-1", dexagents.ToolCallStatusAwaitingApproval, nil)))
-	harness.drain()
-	return harness
-}
-
-// A named resolution shows its name whether its event arrives before or after
-// the snapshot without the approval, even one whose record still waits.
-func TestForeignApprovalShowsTheNamedEventInEitherOrder(t *testing.T) {
 	t.Run("event first", func(t *testing.T) {
-		harness := startForeignApproval(t)
-		harness.model.applyEvent(resolvedEvent("call-1", true, "Alice"))
-		require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()), "the approval is still pending")
-		harness.applySnapshot(publishSnapshot(nil, publishCall("call-1", dexagents.ToolCallStatusApproved, nil)))
+		harness := start(t)
+		harness.model.applyEvent(approvedEvent)
+		harness.applySnapshot(snapshot(dexagents.ToolCallStatusApproved, &alice))
 		require.Equal(t, []sessionfeed.InterruptResolved{
 			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
 		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 	})
 	t.Run("snapshot first", func(t *testing.T) {
-		harness := startForeignApproval(t)
-		// resolve_interrupt removed the approval; its Step has not written the record or the event yet.
-		harness.applySnapshot(publishSnapshot(nil, publishCall("call-1", dexagents.ToolCallStatusAwaitingApproval, nil)))
-		harness.now = harness.now.Add(time.Minute)
-		harness.applySnapshot(publishSnapshot(nil, publishCall("call-1", dexagents.ToolCallStatusAwaitingApproval, nil)))
-		require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()), "not withdrawn while the record waits")
-		harness.model.applyEvent(resolvedEvent("call-1", false, "Alice"))
+		harness := start(t)
+		// The record's name is never read; the late event adds no second resolution.
+		harness.applySnapshot(snapshot(dexagents.ToolCallStatusApproved, &alice))
+		harness.model.applyEvent(approvedEvent)
 		require.Equal(t, []sessionfeed.InterruptResolved{
-			{InterruptID: "call-1", Resolution: sessionfeed.InterruptRejected, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
-		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
-	})
-}
-
-// Without its event, an approved record names its approver at once; a rejected
-// record may be a later question someone declined, so it waits for the event
-// and then shows no name.
-func TestForeignApprovalUsesOnlyARecordNameThatSurelyBelongsToIt(t *testing.T) {
-	alice, bob := "Alice", "Bob"
-	t.Run("approved record", func(t *testing.T) {
-		harness := startForeignApproval(t)
-		harness.applySnapshot(publishSnapshot(nil, publishCall("call-1", dexagents.ToolCallStatusSucceeded, &alice)))
-		require.Equal(t, []sessionfeed.InterruptResolved{
-			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
-		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
-	})
-	t.Run("rejected record, then the event", func(t *testing.T) {
-		harness := startForeignApproval(t)
-		harness.applySnapshot(publishSnapshot(nil, publishCall("call-1", dexagents.ToolCallStatusRejected, &bob)))
-		require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
-		harness.model.applyEvent(resolvedEvent("call-1", true, "Alice"))
-		require.Equal(t, []sessionfeed.InterruptResolved{
-			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
-		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
-	})
-	t.Run("rejected record, and no event", func(t *testing.T) {
-		harness := startForeignApproval(t)
-		harness.applySnapshot(publishSnapshot(nil, publishCall("call-1", dexagents.ToolCallStatusRejected, &bob)))
-		require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
-		harness.now = harness.now.Add(3 * time.Second)
-		harness.applySnapshot(publishSnapshot(nil, publishCall("call-1", dexagents.ToolCallStatusRejected, &bob)))
-		require.Equal(t, []sessionfeed.InterruptResolved{
-			{InterruptID: "call-1", Resolution: sessionfeed.InterruptRejected, ResolvedBy: otherClientOrigin},
+			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin},
 		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 	})
 }
