@@ -246,6 +246,13 @@
   color: var(--p-run-failed);
 }
 
+.sc-conversation-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
 .sc-why {
   display: block;
   color: var(--p-ink-2);

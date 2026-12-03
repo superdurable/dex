@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Pencil } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type {
   FlowV2Action,
   FlowV2ActionInputField,
@@ -31,6 +32,7 @@ import { useWebCatalog } from '../catalog/WebCatalogProvider';
 import { QRCodeScannerDialog } from './QRCodeScannerDialog';
 import { actionState, RunActions } from './RunActions';
 import { webURL } from '@/lib/basePath';
+import { sessionRunPath } from '../routes';
 
 interface ActiveQRScanner {
   actionRPCName: string;
@@ -258,7 +260,17 @@ export function SelectedRunPanel({
         const actions = isAgentSession ? sessionActionsForGenericList(definition.actions) : definition.actions;
         const eligible = new Set(visibleV2Actions(actions, result.eligibleActions).map((action) => action.rpcName));
 
-        const actionsBlock = actions.length === 0 ? null : (
+        const isEveryActionInConversation = isAgentSession && actions.length === 0 && definition.actions.length > 0;
+
+        const actionsBlock = isEveryActionInConversation ? (
+          <section className="sc-block sc-actions-block" aria-label={RUN_COPY.actions}>
+            <h4 className="sc-blockhead">{RUN_COPY.actions}</h4>
+            <p className="sc-state sc-conversation-hint">
+              {RUN_COPY.sessionActionsInConversation}
+              <Link className="v2-ghost" to={sessionRunPath(flowId)}>{RUN_COPY.openConversation}</Link>
+            </p>
+          </section>
+        ) : actions.length === 0 ? null : (
           <section className="sc-block sc-actions-block" aria-label={RUN_COPY.actions}>
             <h4 className="sc-blockhead">{RUN_COPY.actions}</h4>
             <ActingAsLine />

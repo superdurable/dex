@@ -102,15 +102,18 @@ export function agentSessionSchema(entry: V2CatalogEntry | null | undefined): Ag
   };
 }
 
-/** A session's Actions for the generic list, without set_approval_policy and remember_rule_kind, which the Session tab sends. */
+/** The session Actions the Session tab sends; the generic Actions list leaves them out. */
+export const SESSION_TAB_ACTION_RPCS: readonly string[] = [
+  SESSION_RPC.resolveInterrupt,
+  SESSION_RPC.answerQuestion,
+  SESSION_RPC.steerUserMessage,
+  SESSION_RPC.cancelTurn,
+  SESSION_RPC.setApprovalPolicy,
+];
+
+/** A session's Actions for the generic list: every Action its Flow declares except those the Session tab sends. */
 export function sessionActionsForGenericList(actions: readonly FlowV2Action[]): FlowV2Action[] {
-  return actions
-    .filter((action) => action.rpcName !== SESSION_RPC.setApprovalPolicy)
-    .map((action) => {
-      if (action.rpcName !== SESSION_RPC.resolveInterrupt || action.input.kind !== 'object') return action;
-      const fields = (action.input.fields ?? []).filter((field) => field.fieldName !== REMEMBER_RULE_KIND_INPUT);
-      return { ...action, input: { ...action.input, fields } };
-    });
+  return actions.filter((action) => !SESSION_TAB_ACTION_RPCS.includes(action.rpcName));
 }
 
 export interface AgentStateRecord {

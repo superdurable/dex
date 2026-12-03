@@ -201,14 +201,17 @@ described in [Upload the session graph](#upload-the-graph).
 ## What Dex Web shows {#what-dex-web-shows}
 
 The graph shows every session Step, its wait conditions, the RPCs, and the
-Channels between them. It leaves out Attribute reads and writes. Dex Web offers
-four Actions: **resolve_interrupt**, **answer_question**, **steer_user_message**,
-and **cancel_turn**. Each takes its request fields as input, such as the
-interrupt ID and the decision, and requires the permission you chose. The
-Actions have no condition, because each RPC checks the session state itself.
-Dex Web offers all four while the session runs, and an RPC that does not apply
-returns false. Read the interrupt ID from **PendingInterrupts** in the run's
-state, or from the session snapshot.
+Channels between them. It leaves out Attribute reads and writes. The graph
+declares four Actions: **resolve_interrupt**, **answer_question**,
+**steer_user_message**, and **cancel_turn**. Each takes its request fields as
+input, such as the interrupt ID and the decision, and requires the permission
+you chose. The Actions have no condition, because each RPC checks the session
+state itself, and an RPC that does not apply returns false. The
+**Conversation** tab sends them, so Dex Web's generic **Actions** list leaves
+them out; see
+[Session controls](/reference/web/dex-web#agent-session-controls). Read the
+interrupt ID from **PendingInterrupts** in the run's state, or from the session
+snapshot.
 
 The run page of a session also has a **Conversation** tab. It shows the
 conversation with each tool call where the agent made it, one approval card for
