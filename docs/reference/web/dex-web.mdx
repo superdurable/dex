@@ -593,7 +593,7 @@ Since 1.45.22, the **Conversation** tab shows the session's [approval mode and r
 - An approval card adds **Approve, and don't ask again for `<value>` in this session** when the call's **AgentToolCall.approval_rule_argument** names an argument whose value is a string. It sends **remember_rule_kind** `exact_argument`. Otherwise the button names the tool and sends `tool`. It appears only when the session offers modes and the **resolve_interrupt** Action declares **remember_rule_kind**. When the RPC returns false, the card says the session did not add the rule or someone else answered first, and the call stays if it still waits. The [Work Queue agent inbox](#agent-inbox) shows the same button.
 - A call that a mode or a rule approved says **Auto-approved · Accept edits.** with the mode's label, or **Auto-approved · rule: git status.** with the rule's value or tool, where a person's name shows for a call a person approved. A rule removed since shows its rule ID.
 
-Every control needs the permission of **set_approval_policy**, the session's Action permission. Without it, **Working as** offers that permission, as for the other session controls, and the modes and **Remove** stay disabled. The generic **Actions** list of a session's run does not offer **set_approval_policy**, and its **resolve_interrupt** form has no **remember_rule_kind** field, because this tab sends both.
+Every control needs the permission of **set_approval_policy**, the session's Action permission. Without it, **Working as** offers that permission, as for the other session controls, and the modes and **Remove** stay disabled. The generic **Actions** list of a session's run does not offer **set_approval_policy** or the other session Actions, because this tab sends them. See [Session controls](#agent-session-controls).
 
 ### Read path {#agent-session-read-path}
 
@@ -629,6 +629,8 @@ Changed in 1.45.6: Dex Web no longer has **New session** or **POST /api/v2/agent
 ### Session controls {#agent-session-controls}
 
 Approvals, questions, **Steer**, and **Stop turn** are Actions. Each goes through **POST /api/v2/actions** with its own input.
+
+Changed in 1.45.22: the **Actions** tab and the Work Queue run panel no longer list **resolve_interrupt**, **answer_question**, **steer_user_message**, **cancel_turn**, or **set_approval_policy**, because the **Conversation** tab sends them. Other Actions that the application declares on its session Flow stay in the list. When the session Flow declares no other Action, **Actions** says to use the **Conversation** tab and links to it (**?view=session**).
 
 Since 1.43.0, sending a message and saving settings go through **POST /api/v2/agent-sessions/messages** and **POST /api/v2/agent-sessions/settings**. The session graph declares no Action for **send_user_message** or **update_session_settings**. So these routes apply the checks of **POST /api/v2/actions** themselves: the Flow Definition revision, an open session of that Flow type, and **Working as** the permission that the session's Actions declare. All session Actions declare one permission.
 

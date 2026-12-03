@@ -18,6 +18,8 @@ export const RUN_COPY = {
   actionsHeading: 'Actions',
   displayHeading: 'Reported',
   noActions: 'No Actions are available in the current state.',
+  sessionActionsInConversation: 'Answer, approve, steer or stop this agent in the Conversation tab.',
+  openConversation: 'Open Conversation',
   stop: 'Stop',
   stopped: 'Stopping…',
   inspect: 'Inspect',

@@ -21,6 +21,7 @@ import {
   SESSION_ATTRIBUTE,
   SESSION_RPC,
   sessionActionsForGenericList,
+  SESSION_TAB_ACTION_RPCS,
 } from './sessionSchema';
 
 /** The graph Dex Agents publishes; a rename there fails here first. */
@@ -188,15 +189,15 @@ describe('decoders', () => {
 });
 
 describe('sessionActionsForGenericList', () => {
-  it('leaves out what the Session tab owns and keeps every other Action and field', () => {
+  it('leaves out every Action the Session tab sends', () => {
     const actions = sessionEntry('SupportAgent').definition.actions;
-    const listed = sessionActionsForGenericList(actions);
-    expect(listed.map((action) => action.rpcName)).toEqual(
-      actions.map((action) => action.rpcName).filter((rpcName) => rpcName !== SESSION_RPC.setApprovalPolicy),
-    );
-    const resolve = listed.find((action) => action.rpcName === SESSION_RPC.resolveInterrupt);
-    expect(resolve?.input.fields?.map((field) => field.fieldName)).toEqual(['interrupt_id', 'approved', 'rejection_message', 'resolver_name']);
-    const steer = (name: string) => actions.find((action) => action.rpcName === name);
-    expect(listed.find((action) => action.rpcName === SESSION_RPC.steerUserMessage)).toBe(steer(SESSION_RPC.steerUserMessage));
+    expect(actions.map((action) => action.rpcName).sort()).toEqual([...SESSION_TAB_ACTION_RPCS].sort());
+    expect(sessionActionsForGenericList(actions)).toEqual([]);
+  });
+
+  it('keeps every other Action the session Flow declares, unchanged', () => {
+    const actions = sessionEntry('SupportAgent').definition.actions;
+    const escalate = { ...actions[0], rpcName: 'escalate_to_support', label: 'Escalate to support' };
+    expect(sessionActionsForGenericList([...actions, escalate])[0]).toBe(escalate);
   });
 });
