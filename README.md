@@ -11,7 +11,7 @@
   <a href="docs/legal/LICENSING.md"><img src="https://img.shields.io/badge/license-Sustainable%20Use%201.0-blue" alt="License: Sustainable Use License 1.0" /></a>
 </p>
 
-**Dex** is a highly performant and efficient durable execution platform for building reliable [AI agents](https://docs.superdurable.io/agent-frameworks) and workflows. Write normal code as a Flow of Steps, and Dex keeps it running through crashes, deploys, and long waits: every finished Step is saved, so an agent or a workflow picks up exactly where it left off.
+**Dex** is a highly performant and efficient durable execution platform for building reliable [AI agents](https://docs.superdurable.io/agent-frameworks) and workflows. Write normal code as a Flow of Steps and RPCs, and Dex keeps it running through crashes, deploys, and long waits: every finished Step is saved, so an agent or a workflow picks up exactly where it left off.
 
 Dex is forked from [iWF](https://github.com/indeedeng/iwf), by the core contributor to Temporal/Cadence/LangGraph ([Quanzheng Long](https://superdurable.io/about/)).
 
