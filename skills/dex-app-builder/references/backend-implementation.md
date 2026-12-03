@@ -16,7 +16,7 @@ documentation before you edit it:
   do not fit;
 - Connector boundaries.
 
-Read [FDG authoring](fdg-authoring.md) before you edit a Flow.
+When Dex Web renders the Flow, read [FDG authoring](fdg-authoring.md) before you edit it.
 
 ## Dex-first storage
 

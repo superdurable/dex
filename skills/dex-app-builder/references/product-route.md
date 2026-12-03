@@ -22,14 +22,14 @@ Workers, and the application API that the UI or callers use. Read only the
 sections the next decision needs. Record decisions in the application's own
 documentation and do not reread a reference once its facts are recorded.
 
-| Stage | Goal | Reference |
-| --- | --- | --- |
-| 0. Workspace | Classify the repository, choose or keep the language, install tools | [Workspace bootstrap](workspace-bootstrap.md) |
-| 1. Discovery | Actors, roles, permissions, lifecycle, Flow boundaries, storage, external systems; ask once about UI and Connectors | [Product discovery](product-discovery.md) |
-| 2. Backend | Flow design, Dex-first state, Workers, the application API contract when a UI or caller needs one | [Backend implementation](backend-implementation.md) |
-| 2a. FDG | Start input, Step groups, explanations, Summary, Display, Actions, diagnostics | [FDG authoring](fdg-authoring.md) |
-| 3. Verify and hand off | Source gate, local `dexcli dev` stack, real journeys, packaging, handoff | [Verification and handoff](verification-handoff.md) |
-| 3'. Managed Dex App | Repository rules, checks, import, and Live for Dex Cloud | [Managed Dex App](managed-dex-app.md) |
+| Stage | Goal | Reference | Read when |
+| --- | --- | --- | --- |
+| 0. Workspace | Classify the repository, choose or keep the language, install tools | [Workspace bootstrap](workspace-bootstrap.md) | The repository is empty, or the language or tools are not set |
+| 1. Discovery | Actors, roles, permissions, lifecycle, Flow boundaries, storage, external systems; ask once about UI and Connectors | [Product discovery](product-discovery.md) | A business fact or choice that changes the design is missing |
+| 2. Backend | Flow design, Dex-first state, Workers, the application API contract when a UI or caller needs one | [Backend implementation](backend-implementation.md) | Always |
+| 2a. FDG | Start input, Step groups, explanations, Summary, Display, Actions, diagnostics | [FDG authoring](fdg-authoring.md) | Dex Web renders the Flow |
+| 3. Verify and hand off | Source gate, local `dexcli dev` stack, real journeys, packaging, handoff | [Verification and handoff](verification-handoff.md) | You deliver a running application; for code only, read its [Source gate](verification-handoff.md#source-gate) |
+| 3'. Managed Dex App | Repository rules, checks, import, and Live for Dex Cloud | [Managed Dex App](managed-dex-app.md) | The application targets Dex Cloud |
 
 The UI and Connectors are optional; discovery asks once about each. Load
 these only for the options the user chose:
