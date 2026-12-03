@@ -6,7 +6,7 @@ Part of the [design patterns](../patterns.md), which hold the pseudocode convent
 
 Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds), [Snapshots](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Streams](../../../SKILL.md#streams).
 
-Use Polling whenever a Flow waits for an external system to become ready or finish: a cloud build, a rollout, a provisioning job, a third-party status. Business signals inside Dex (Channels, RPCs) and business timers (TTL, reminders, inactivity) still use WaitFor; they are not polling. Polling has two shapes. Choose one per wait:
+Use Polling whenever a Flow waits for an external system to become ready or finish, such as a build, rollout, provisioning job, or third-party status. Signals inside Dex (Channels, RPCs) and business timers (TTL, reminders, inactivity) use WaitFor, not polling. Choose one shape per wait:
 
 | Question | [WaitFor Timer](#polling-with-waitfor-timer) | [Long-running Step heartbeat](#polling-with-long-running-step-heartbeat) |
 | --- | --- | --- |
@@ -15,9 +15,9 @@ Use Polling whenever a Flow waits for an external system to become ready or fini
 | Between rounds | A durable Timer wait; no Worker task slot is held | The attempt holds a Worker task slot |
 | Choose it for | Long intervals, seeing every round, Time Travel back to a round | Short intervals, the lightest loop |
 
-The Timer shape records every round in the Flow's history, so each round is visible and Time Travel can move the run back to a round inside its recent history window. The heartbeat shape is lighter. What a Dex Server failover does to a waiting or running round is in the [high availability reference](https://docs.superdurable.io/reference/server/high-availability#lease).
+Failover effects on a waiting or running round are in the [high availability reference](https://docs.superdurable.io/reference/server/high-availability#lease).
 
-"Not ready yet" is a normal loop branch, not a retry, as the [suggestion](../../../SKILL.md#suggestions) says. A status that an RPC or another Step writes into Dex is not seen by a retry, because retries reuse the first attempt's snapshot.
+"Not ready yet" is a normal loop branch, not a retry ([suggestion](../../../SKILL.md#suggestions)). A retry reuses the first attempt's snapshot, so it does not see a status that an RPC or another Step wrote into Dex.
 
 ### Polling with WaitFor Timer
 
@@ -43,12 +43,11 @@ CheckJobStatus.execute(context, input)
     return goTo(CheckJobStatus, {input.jobId, input.round + 1})
 ```
 
-- Bound the loop with a round limit, the Flow timeout, or a watchdog Timer, unless the business wants it to run until stopped; then give it an explicit stop path, such as a stop Channel or a closing RPC. A round number in the input bounds the number of checks, not elapsed time: calls, retries, and queueing add time to each round.
-- The polling interval Timer has already fired when Execute begins, so it cannot enforce a deadline while Execute retries. Computing the next round's Timer from a stored deadline does not cover that retrying round. Use a [deadline watchdog](#deadline-watchdog) when the deadline must trigger work during a retry.
-- Keep the input small and fixed in size, such as the job ID and round number. Keep accumulated state in Attributes, never in a growing input.
-- This shape calls the provider from Execute, where a read gets Execute's retries and failure route and its result commits; see the [Poll from Execute suggestion](../../../SKILL.md#suggestions).
-- The retry policy covers transient errors and Worker crashes. Route exhausted retries with the execute failure route.
-- Usually prefer the heartbeat shape for an interval of a few seconds or less.
+- Bound the loop with a round limit, the Flow timeout, or a watchdog Timer, or, if it runs until stopped, give it an explicit stop path such as a stop Channel or closing RPC. A round number bounds checks, not elapsed time.
+- The interval Timer has already fired when Execute begins, so neither it nor a next Timer computed from a stored deadline acts while Execute retries. Use a [deadline watchdog](#deadline-watchdog) when the deadline must trigger work during a retry.
+- Keep the input small and fixed, such as job ID and round. Keep accumulated state in Attributes, never in a growing input.
+- Retries cover transient errors and Worker crashes; route exhausted retries with the execute failure route.
+- For an interval of a few seconds or less, usually prefer the heartbeat shape.
 
 Never:
 
@@ -59,7 +58,7 @@ Never:
 
 Derived from: [Timers](../../../SKILL.md#timers), [Time bounds](../../../SKILL.md#workers-attempts-and-time-bounds), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [Joins](../../../SKILL.md#joins).
 
-Use it only when work must happen at a deadline shorter than the Flow, such as a notice or a withdrawal, while work, such as a polling loop or a retrying Step, is still running. When an overrun past the retry budget is acceptable, the retry total duration alone is enough: with Workers promptly available the overrun is about one method timeout, and queueing can make it longer. The watchdog requests the deadline action independently of the retrying method. A round count or a deadline that the polling method computes from the Worker clock does not replace it: a round count bounds the number of checks, not elapsed time, and a clock check runs only when an attempt runs, so it cannot act while the Step waits in backoff or in the queue. Timers may fire late, and cancellation cannot undo or forcibly stop external calls, so a strict external cutoff needs a deadline check or fence at the receiver. The work runs as the only branch of a Join, and the join Step races the branch's result against a Timer.
+Use it only when work, such as a notice or a withdrawal, must happen at a deadline shorter than the Flow while a polling loop or retrying Step still runs. If an overrun past the retry budget is acceptable, the retry total duration alone is enough; the overrun is about one method timeout with Workers available, longer with queueing. A round count or a Worker-clock deadline check does not replace the watchdog: a clock check runs only during an attempt, not in backoff or the queue. Timers may fire late, and cancellation cannot stop external calls, so a strict external cutoff needs a deadline check or fence at the receiver. The work runs as the only branch of a Join, and the join Step races its result against a Timer.
 
 ```text
 JobResult = Join<JobOutcome>("job-result")        // register it with the Flow's Channels
@@ -88,10 +87,9 @@ AwaitJob.execute(context, round)
     return gracefulComplete(result)
 ```
 
-- The join Step is the only decider. It needs no lock. Branches report with endBranch.
-- Execute checks which Condition fired: the Timer means overdue; otherwise it reads the branch result.
-- The poller's next rounds come from goTo, not from the fork, so they are not siblings of the join Step. Cancel the branch's Step types with cancelSteps. A cancel by Step type is correct while one round is active.
-- A result that the branch reports after the Timer won stays pending in its round. It is harmless and does not block gracefulComplete.
+- The join Step is the only decider and needs no lock. Branches report with endBranch.
+- The poller's later rounds come from goTo, not the fork, so they are not siblings of the join Step: cancel them by Step type with cancelSteps, which is correct while one round is active.
+- A result reported after the Timer won stays pending in its round; it does not block gracefulComplete.
 
 ### Polling with long-running Step heartbeat
 
@@ -123,17 +121,16 @@ RecordJobWaitFailure.execute(context)
     read context.recoveryError() (detail, error type); record the business failure
 ```
 
-- Keep the longest gap between heartbeats and Stream writes, including the slowest healthy call and the interval, below the Step's [heartbeat timeout](../../../SKILL.md#workers-attempts-and-time-bounds), with a margin. Usually keep the default heartbeat timeout when the loop fits it, so a stalled Worker is detected quickly; raise it only when a healthy call is silent longer.
-- A business deadline that is shorter than the whole wait, or that the loop's Step options cannot hold because the Step re-enters itself to commit each status change, uses the [deadline watchdog](#deadline-watchdog): the waiting Step is the Join's branch, and the join Step races its result against a Timer.
-- The retry policy covers Worker crashes and transient errors. Use a few attempts with backoff, and set the total duration to the maximum wait. Never use a large attempt count as a time bound.
-- The total duration is the retry budget. It is checked after an attempt fails, before scheduling another retry. An already scheduled retry may wait past the budget in the queue and still run for a full method timeout. With Workers promptly available, the whole wait lasts about the total duration plus one method timeout; queueing can make it longer. When that overrun is acceptable, the Step code computes no deadline of its own, and neither the checkpoint nor the input carries one. Otherwise use the [deadline watchdog](#deadline-watchdog).
-- Use the language's plain sleep. Pass the cancellation signal to provider calls that accept it, as the [suggestion](../../../SKILL.md#suggestions) says; the loop exits at the next boundary that can report it. See [Make the Step stop](https://docs.superdurable.io/reference/server/runtime-data#cancel-honour).
-- The checkpoint is only resume state, such as the last reported status. Resuming from the last stored checkpoint reduces repeated progress frames; it can be lost, so consumers tolerate duplicates and gaps. See [Heartbeat](https://docs.superdurable.io/reference/go/step-options#heartbeat).
-- A business condition that is not a fixed duration, such as a lease the Flow does not own expiring, is still checked inside the loop.
+- Keep the longest gap between heartbeats and Stream writes, including the slowest healthy call and the interval, below the Step's [heartbeat timeout](../../../SKILL.md#workers-attempts-and-time-bounds) with a margin. Keep the default timeout when the loop fits it; raise it only when a healthy call is silent longer.
+- A business deadline shorter than the whole wait, or one the Step options cannot hold because the Step re-enters itself to commit each status change, uses the [deadline watchdog](#deadline-watchdog).
+- Never use a large attempt count as a time bound; the total duration is the bound. It is checked after a failed attempt, so a scheduled retry can still wait in the queue and run a full method timeout: the wait lasts about total duration plus one method timeout, longer with queueing. When that is acceptable, compute no deadline in code, checkpoint, or input; otherwise use the deadline watchdog.
+- Use the language's plain sleep. Pass the cancellation signal to provider calls that accept it ([suggestion](../../../SKILL.md#suggestions)); the loop exits at the next boundary that reports it. See [Make the Step stop](https://docs.superdurable.io/reference/server/runtime-data#cancel-honour).
+- The checkpoint is only resume state, such as the last reported status. It can be lost, so consumers tolerate duplicate and missing frames. See [Heartbeat](https://docs.superdurable.io/reference/go/step-options#heartbeat).
+- A condition that is not a fixed duration, such as an external lease expiring, is checked inside the loop.
 - Write Stream frames only on status changes. Consumers recover from Attributes or a read-only RPC.
-- Do not hold, for the whole wait, a lock that an RPC takes or that other Steps must use meanwhile: the Steps queue until the loop ends, and the RPCs fail. Commit locked results in a short following Step.
-- The recovery error does not carry the last status. The Stream and logs do. To branch on which limit ended the wait, follow [recovery error types](../error-handling.md#recovery-error-types).
-- Either durability works. With ASYNC, work whose result was not yet saved can run again; the checkpoint is only a resume hint.
+- Do not hold, for the whole wait, a lock that an RPC or other Steps need: those Steps queue and the RPCs fail. Commit locked results in a short following Step.
+- The recovery error does not carry the last status; the Stream and logs do. To branch on which limit ended the wait, follow [recovery error types](../error-handling.md#recovery-error-types).
+- Either durability works. With ASYNC, unsaved work can run again.
 
 Never:
 
@@ -144,13 +141,11 @@ To page through results, keep paging inside the attempt and checkpoint the page 
 
 ## Durable timers
 
-A Timer is a durable Condition, not an in-process timer. A skipped Timer acts as if it fired.
-
 ### Cron schedule
 
 Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), the Must to [make each external effect safe to repeat](../../../SKILL.md#must).
 
-Fixed-interval recurring work in one durable Flow. It is not calendar cron. Go folder: `cron`.
+Fixed-interval recurring work in one durable Flow, not calendar cron. Go folder: `cron`.
 
 ```text
 ValidateSchedule.execute(schedule) -> validate positive interval and run count, else forceFail
@@ -181,11 +176,10 @@ Remind.execute(occurrence) -> if the Timer did not fire: gracefulComplete()
 rpc optOutReminders -> OptOut.publish()
 ```
 
-- Only one Step consumes the opt-out Channel. The Execute checks `OptOut.size()` also when the Timer won. An opt-out that arrives while this reminder is being sent may not stop it; the next wait includes the opt-out, so it stops the following one.
-- When the business needs the opt-out to stop the reminder up to the decision commit, the opt-out RPC and the deciding Step share a lock, and an unlocked Step sends after the commit.
-- Parallel waiters each need their own stop message, such as one per branch on a ChannelMap. A stop Attribute records the fact but wakes no waiter, because WaitFor has no Attribute Condition.
-- Key each send by a stable occurrence ID that the receiver recognizes and deduplicates ([Must](../../../SKILL.md#must)).
-- The runnable reminders examples show the single-consumer relative-Timer loop. Their send call has no occurrence idempotency key.
+- Only one Step consumes the opt-out Channel, and Execute checks `OptOut.size()` also when the Timer won. An opt-out during a send may not stop that send; it stops the next one.
+- To stop the reminder up to the decision commit, the opt-out RPC and the deciding Step share a lock, and an unlocked Step sends after the commit.
+- Parallel waiters each need their own stop message, such as one per branch on a ChannelMap. A stop Attribute wakes no waiter; WaitFor has no Attribute Condition.
+- Key each send by a stable occurrence ID the receiver deduplicates ([Must](../../../SKILL.md#must)). The runnable reminders examples omit this key.
 
 ### Idle Timer
 
@@ -200,15 +194,13 @@ Track.execute -> if the Timer fired: goTo(ProcessInactivity)
 rpc recordActivity -> Activity.publish()
 ```
 
-After each activity, the next WaitFor starts a full Timer(window). Computing the rest of the window from a stored timestamp also works; a fresh Timer is less code and skippable in tests.
-
-Usually keep the deadline in the Flow where the activity happens: a separate Flow needs a call on every operation. Cross-Flow calls add network and coordination cost and repeat when the calling method retries, and each activity message adds durable work and history to the target. See the [Flow boundaries suggestion](../../../SKILL.md#suggestions).
+Usually keep the deadline in the Flow where the activity happens: a separate Flow needs a cross-Flow call on every operation, which repeats when the calling method retries and adds durable work to the target ([Flow boundaries suggestion](../../../SKILL.md#suggestions)).
 
 ### Idle Timer with Resolution
 
 Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Flow completion](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs).
 
-Take inbound messages, such as replies in a conversation or ticket, until a resolution arrives or the conversation goes quiet. This extends the Idle Timer. Go folder: `inbound-event-loop`. Runnable examples: [Go](https://github.com/superdurable/dex/tree/main/examples/go/patterns/inbound-event-loop), [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/patterns/inbound-event-loop), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/patterns/inboundeventloop), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/patterns/inbound-event-loop), [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/control_patterns/inbound_event_loop).
+Take inbound messages, such as replies in a conversation or ticket, until a resolution arrives or the conversation goes quiet. Go folder: `inbound-event-loop`. Runnable examples: [Go](https://github.com/superdurable/dex/tree/main/examples/go/patterns/inbound-event-loop), [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/patterns/inbound-event-loop), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/patterns/inboundeventloop), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/patterns/inbound-event-loop), [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/control_patterns/inbound_event_loop).
 
 ```text
 rpc sendReply(text)       -> validate text; if invalid: return a rejection
@@ -234,12 +226,12 @@ CloseInactive.execute      // a reply or resolution committed before the empty c
     forceCompleteIfChannelsEmpty([Replies, Resolutions], else goTo(AwaitInbound, none))
 ```
 
-- The RPC only validates its input and publishes it to a Channel. It writes no Attribute that the waiting Step reads or locks, except the reply window, which may hold the admitted reply, as in [Close a reply window](control-structures.md#close-a-reply-window-with-an-attribute-lock). In the publish-only variant the RPC declares no locks, and the Channel requires none, so concurrent replies can publish without waiting for a transcript lock. In the reply-window variant the RPC locks the window, and callers handle lock conflicts.
-- The waiting Step is the only writer of the transcript. It appends every message it consumed, then loops back to itself. The new execution registers a new wait, so the inactivity Timer restarts after each message.
-- Prefer the explicit Timer result in Execute. Empty Channel results identify the Timer only when every other path to Execute consumes at least one message. A reply or resolution can still commit after the Timer won; the closing Step's ForceCompleteIfChannelsEmpty catches it and returns to the waiting Step, which handles it.
-- Declare the reply Channel before the resolution Channel in AnyOf, so when both are ready in one check, replies accepted before the resolution are recorded first ([AnyOf order](../../../SKILL.md#conditions-and-channel-messages)). If the order must differ, drain the pending replies before you resolve.
-- Use `AtLeast(1)` on the reply Channel to take every queued reply in one execution, or `ForOne` to take one at a time.
-- Keep the transcript bounded. A long conversation stores its messages in a [sequentially chunked AttributeMap](flow-shapes-and-state.md#sequentially-chunked-attributemap).
-- Every closing Step completes with ForceCompleteIfChannelsEmpty on the reply Channel, never a size check first, as in [Drain an external Channel](channels-and-updates.md#drain-an-external-channel). A non-empty reply Channel at the atomic check blocks the close and takes the fallback. The fallback returns to the waiting Step with the resolution in its input; that Step records the remaining replies and moves to Resolve again. The inactivity close also checks the resolution Channel, because a resolution can commit after the Timer won; its fallback reopens the wait. Keep the waiting Step the only consumer of the reply Channel.
+- The RPC only validates and publishes to a Channel. It writes no Attribute that the waiting Step reads or locks, except a reply window, as in [Close a reply window](control-structures.md#close-a-reply-window-with-an-attribute-lock). Publish-only RPCs declare no locks, so concurrent replies never wait on a transcript lock; in the reply-window variant the RPC locks the window and callers handle lock conflicts.
+- The waiting Step is the only writer of the transcript and the only consumer of the reply Channel. It appends every consumed message and loops to itself, which restarts the inactivity Timer.
+- Prefer the explicit Timer result in Execute. Empty Channel results identify the Timer only when every other path to Execute consumes a message.
+- Declare the reply Channel before the resolution Channel in AnyOf, so replies ready in the same check are recorded first ([AnyOf order](../step.md#waits-and-conditions)). If the order must differ, drain pending replies before you resolve.
+- Use `AtLeast(1)` on the reply Channel to take every queued reply in one execution, or `ForOne` for one at a time.
+- Keep the transcript bounded; a long conversation uses a [sequentially chunked AttributeMap](flow-shapes-and-state.md#sequentially-chunked-attributemap).
+- Every closing Step completes with ForceCompleteIfChannelsEmpty on the reply Channel, never a size check first ([Drain an external Channel](channels-and-updates.md#drain-an-external-channel)). A queued reply blocks the close; the fallback returns to the waiting Step with the resolution in its input, which records the replies and moves to Resolve again. The inactivity close also checks the resolution Channel, because a resolution can commit after the Timer won.
 - The resolution RPC rejects an empty reason, because an empty pending resolution means "none".
-- When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit and the caller reads that record; see [Confirm that a message was handled](https://docs.superdurable.io/reference/server/runtime-client#confirm-message-handled).
+- When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit and the caller reads it; see [Confirm that a message was handled](https://docs.superdurable.io/reference/server/runtime-client#confirm-message-handled).

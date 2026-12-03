@@ -1,19 +1,14 @@
 # Testing Python applications
 
-Python setup for the strategy and scenarios in [testing](../core/testing.md).
-
 ## Harness
 
-Run an isolated `dexcli dev` on its own ports and data directory; see
-[core testing](../core/testing.md#dex-facts-for-tests) for the Dex facts that
-shape the tests. Start the application's
-Worker and Client from the same Registry and BlobCache, once per test session,
-and close them in the fixture.
+Run an isolated `dexcli dev` on its own ports and data directory. Start the
+application's Worker and Client from the same Registry and BlobCache once per
+test session, and close them in the fixture.
 
-A session-scoped async fixture and its tests must share one event loop. The
+A session-scoped async fixture and its tests must share one event loop; the
 Worker task and the gRPC channel belong to the loop that created them, so a
-test on another loop hangs or fails with a different-loop error. Set the loop
-scope in `pyproject.toml`:
+test on another loop hangs or fails. Set the loop scope in `pyproject.toml`:
 
 ```toml
 [tool.pytest.ini_options]
@@ -22,8 +17,8 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 ```
 
-Without those settings, pass `loop_scope="session"` to the fixture and to every
-`pytest.mark.asyncio` mark, as the skeleton below does.
+Or pass `loop_scope="session"` to the fixture and every `pytest.mark.asyncio`
+mark, as below.
 
 ```python
 import asyncio
@@ -92,52 +87,24 @@ async def test_greeting_completes(client: AsyncClient) -> None:
     assert result.single_output(str) == "Hello, Ada!"
 ```
 
-Client calls take the registered Flow instance. In a real suite, import it
-from the application's composition module.
-
-- Generate every test Flow ID with `uuid4().hex`; application Flow IDs derive
-  from the business key.
-- Bound every wait: `wait_for_flow(flow_id, timeout)`, `request_timeout` on
-  Attribute and Step waits. Never `await asyncio.sleep(...)` as the assertion.
+- In a real suite, import the registered Flow instances from the
+  application's composition module.
 - Skip the suite with a clear message when `health_check()` fails.
-- Mark async tests with `pytest.mark.asyncio` and use `pytest_asyncio`
-  fixtures on the same session loop; a sync suite uses `Client` and a Worker
-  thread.
-- Close the Worker and await its task before closing the Client and the
-  cache.
+- A sync suite uses `Client` and a Worker thread.
+- When the product ships both surfaces, run the core scenarios on each.
+- The [example integration harness](https://github.com/superdurable/dex/blob/main/examples/python/tests/integ/conftest.py)
+  shows the server probe and bounded polling helpers.
 
 ## Crash a Worker
 
 `stop()` drains running handlers, so it cannot simulate a crash. Run the
 Worker with `asyncio.create_subprocess_exec`, send `SIGKILL` at the boundary
-under test, and start a replacement Worker with the same definitions. A
-Worker starts only once, so a replacement is always a new Worker.
+under test, and start a new replacement Worker; a Worker starts only once.
 
-- Keep every test parallel-safe. Never stop a Worker that other tests share. A
-  replacement test starts the replacement Worker before it stops the old one,
-  or starts its own Worker. A crash test kills only its own subprocess.
+- Never stop a Worker that other tests share. A replacement test starts the
+  replacement before it stops the old one, or starts its own Worker.
 - To act while a Step runs, have the fake set an `asyncio.Event` (or a
-  `threading.Event` for the sync surface) when it is called, and wait on it
-  with `asyncio.wait_for(event.wait(), timeout)`. Never sleep to guess.
+  `threading.Event` on the sync surface) when called, and wait with
+  `asyncio.wait_for(event.wait(), timeout)`. Never sleep to guess.
 - Fakes record every call and never deduplicate, so a test can count
   duplicate effects.
-
-## Scenarios
-
-Run the core scenarios. When the product ships both surfaces, run them on the
-async and the sync surface.
-
-## Commands
-
-```bash
-dexcli dev
-cd examples/python
-uv sync --locked
-make unitTests
-make e2eTests
-make syncIntegTests
-```
-
-The [example integration harness](https://github.com/superdurable/dex/blob/main/examples/python/tests/integ/conftest.py)
-shows a session-scoped application fixture, the server probe, and bounded
-polling helpers.

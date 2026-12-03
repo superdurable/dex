@@ -1,8 +1,5 @@
 # Python error handling
 
-Python exceptions and idioms for the rules in
-[error handling](../core/error-handling.md).
-
 ## Error layers
 
 | Layer | Python form | Who handles it |
@@ -13,27 +10,27 @@ Python exceptions and idioms for the rules in
 | Local definition or mapping defect | `FlowDefinitionError`, `ValueMappingError`, `ValueError`, `TypeError` | fix the code; do not retry |
 | Caller cancellation or deadline | `asyncio.CancelledError`, `TimeoutError` | the caller |
 
-Catch the narrowest documented type. Never parse `str(error)`. Let unexpected
-defects keep their traceback.
+Catch the narrowest type, never parse `str(error)`, and let unexpected defects
+propagate.
 
 | Exception | Meaning |
 | --- | --- |
-| `FlowAlreadyStartedError` | The Flow ID is taken by a start Dex could not match to this request |
-| `FlowNotFoundError` | No Flow with that ID, or its latest run is being purged |
-| `FlowNotActiveOrNotFoundError` | No active run accepted the call; it says nothing about whether the action happened |
-| `FlowClosingError` | The Flow is closing; re-read its retained terminal state before acting again |
-| `RpcLockConflictError` | Lock contention; retry the call with bounded backoff |
-| `LongPollTimeoutError` | A long poll expired; the Flow is still running; call again |
-| `RequestTimeoutError` | The caller's total request budget expired; the Flow did not fail |
+| `FlowAlreadyStartedError` | Flow already started |
+| `FlowNotFoundError` | No readable run |
+| `FlowNotActiveOrNotFoundError` | No active run accepted the call; does not tell whether the action happened |
+| `FlowClosingError` | The Flow is closing; the request was not accepted |
+| `RpcLockConflictError` | Lock contention; retry with bounded backoff |
+| `LongPollTimeoutError` | A long poll expired; the Flow still runs; call again |
+| `RequestTimeoutError` | The caller's request timeout expired; the Flow did not fail |
 | `WorkerInvocationError` | The Worker handler failed; see `worker_error_type` and `worker_error_detail` |
-| `ChannelMessageNotFoundError` | A pending message ID was already consumed or deleted |
+| `ChannelMessageNotFoundError` | The message is no longer pending |
 | `AttributeMapNotLoadedError`, `ChannelMessagesNotLoadedError` | The handler read a map instance or pending messages it did not load |
 | `DexServiceError` | Base of every remote Dex outcome; has `code`, `sub_status`, `detail`, `operation`, `flow_id` |
 
-`DexServiceError` subclasses `RuntimeError`, but so do local SDK defects.
-Catching `RuntimeError` is never a substitute for a specific type. Catch
-`DexServiceError` itself only at a narrow boundary whose policy treats every
-remote outcome the same, such as a best-effort external `write_stream`.
+`DexServiceError` subclasses `RuntimeError`, as do local SDK defects, so never
+catch `RuntimeError` in place of a specific type. Catch `DexServiceError`
+itself only where every remote outcome gets one policy, such as a best-effort
+external `write_stream`.
 
 ## Start a Flow idempotently
 
@@ -69,29 +66,17 @@ async def start_signup(
         raise SignupConflictError(request.email) from error
 ```
 
-- Pass the same `request_id` and `ignore_already_started=True` on every
-  retry of one logical start. A `None` request ID gets a fresh one per call.
-- Catch `FlowAlreadyStartedError` after `start_flow`; never preflight with an
-  RPC, `describe_flow`, or `search_flows`. The decision rules are in
-  [error handling](../core/error-handling.md).
-- For a completed-work promise, follow the start with a bounded
-  `wait_for_attribute_match` or `wait_for_step_completion`.
+Keep `request_id` and `ignore_already_started=True` the same on every retry
+of one logical start; a `None` `request_id` gets a fresh ID per call.
 
-## Closed-Flow races
+## Closed-Flow races and query-only reads
 
-Catch `FlowNotActiveOrNotFoundError` from a mutation, then reconcile as
-[error handling](../core/error-handling.md) describes. When the terminal status
-matters, call `describe_flow(flow_id)`; `FlowInfo` has `flow_id`, `run_id`,
-`flow_type`, `status`, and `started_at`. Compare `status` with
-`FlowStatus.COMPLETED` and other `FlowStatus` members.
-
-## Query-only reads
-
-- At a confirmed query-only RPC boundary, catch `FlowNotActiveOrNotFoundError`
-  or `FlowNotFoundError` and return the not-found result directly.
-- `get_attributes` never raises `FlowNotActiveOrNotFoundError`; translate its
-  `FlowNotFoundError` the same way. Let `FlowDefinitionError`,
-  `ValueMappingError`, `ValueError`, and `TypeError` surface as defects.
+- `describe_flow(flow_id)` returns `FlowInfo` with `flow_id`, `run_id`,
+  `flow_type`, `status`, and `started_at`; compare `status` with `FlowStatus`
+  members such as `FlowStatus.COMPLETED`.
+- At a query-only boundary, map `FlowNotActiveOrNotFoundError` or
+  `FlowNotFoundError` to not found. `get_attributes` raises only
+  `FlowNotFoundError`.
 
 ## Recovery and attempt progress
 
@@ -110,27 +95,20 @@ class ReconcilePayment(Step[SignupRequest]):
 ```
 
 - `context.recovery_error` is `RecoveryErrorInfo` with `detail`,
-  `error_type`, and `attempt_progress`. It is `None` outside a recovery path.
-- Compare `attempt_progress` with `StepAttemptProgress.NOT_STARTED`; treat
-  `NOT_COMPLETED` and `UNSPECIFIED` as possibly run.
-- Python has no time-limit predicates. Never compare `error_type` with a
-  fixed Dex string; branch only on error types your application raises.
+  `error_type`, and `attempt_progress`, or `None` outside a recovery path.
+- Python has no time-limit predicates.
 
 ## Retry ownership
 
-- Raise to let Step retry decide.
 - `raise retry_after(seconds, cause)` sets the next retry delay when the
   application knows it, such as a provider rate-limit hint.
 - Every Context call can raise. Let it propagate.
-- Do not catch `asyncio.CancelledError` to keep working after cancellation.
-- In a sync generator, yield every heartbeat and Stream output; a swallowed
-  output never reaches Dex.
 
 ## Client Attribute read errors
 
 | Exception | Cause |
 | --- | --- |
-| `FlowNotFoundError` | No Flow, or the latest run is being purged; a closed run is still readable |
+| `FlowNotFoundError` | No Flow, or the latest run is being purged |
 | `FlowDefinitionError` | No registered Flow declares a matching definition (raised before any request) |
 | `ValueError` | Empty Flow ID, no reads, a duplicate read, or an invalid server response |
 | `TypeError` | A read that is not an `Attribute` or `AttributeMapInstance`, such as a bare `AttributeMap` |

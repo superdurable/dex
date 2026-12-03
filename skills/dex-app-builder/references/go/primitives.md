@@ -1,9 +1,5 @@
 # Go primitives
 
-This page shows each Primitive in Go. Read the matching core file for what it
-guarantees. The running example is an order that waits for approval, then
-ships.
-
 ## Flow, Step, and decisions
 
 ```go
@@ -135,8 +131,7 @@ func (step shipOrder) Execute(ctx dex.Context, order Order) (*dex.StepDecision, 
 
 - A Flow embeds `dex.FlowDefaults` and implements `GetSteps` and
   `GetPersistenceSchema`. It overrides `GetRPCs` when it has RPCs.
-- `DefineStartStep` marks at most one start Step. Its input type is the Flow's
-  start input. A Flow with no start Step runs no Step until an RPC moves one.
+- `DefineStartStep` marks at most one start Step.
 - Register every Step a decision, failure route, or RPC can reach with
   `DefineStep`.
 
@@ -171,10 +166,6 @@ func (step shipOrder) Execute(ctx dex.Context, order Order) (*dex.StepDecision, 
 - In `Execute`, read the outcome with `ctx.HasTimerFired()`,
   `ctx.HasTimerFiredByIndex(i)`, `channel.GetConditionResults(ctx)`, and
   `dex.SubFlowResult(ctx)`.
-- `WaitFor` decides what to wait for. It may write Attributes, publish, and
-  set Step execution local values. It may retry. See the [WaitFor rule](../core/step.md#waitfor-versus-execute).
-- A Timer is a durable condition. It survives Worker loss. Never use
-  `time.Sleep` for business time.
 
 ## Attribute and AttributeMap
 
@@ -184,28 +175,22 @@ func (step shipOrder) Execute(ctx dex.Context, order Order) (*dex.StepDecision, 
 - Options: `dex.Indexed(dex.AttributeIndex{Type, IndexKey})` for search,
   `dex.SyncToAttributeStore()` for the external store, and
   `dex.HardDeleteOnNull()` for secrets.
-- `SyncToAttributeStore()` alone projects nothing. The Flow must also name
-  its stores: `FlowConfig.AttributeStoreNames`, set at start through
+- `SyncToAttributeStore()` also needs the Flow's store names:
+  `FlowConfig.AttributeStoreNames`, set at start through
   `StartFlowOptions.ConfigOverride`.
-- Index keys are typed generic slots such as `keyword1`, `int1`, or `text1`.
-  Reuse a slot across Flow types only with the same index type. Scope searches
-  by Flow type. An AttributeMap index needs an explicit `IndexKey`.
-- `Get` returns `*dex.AttributeNotFoundError` for an unset value. `Set` and
-  `Delete` stage a write. Writes commit only when the handler returns
-  successfully.
-- A map handler reads only instances it loaded. A missing load returns
-  `*dex.AttributeMapNotLoadedError`. That is a modeling bug, not an absent key.
+- An AttributeMap index needs an explicit `IndexKey`.
+- `Get` returns `*dex.AttributeNotFoundError` for an unset value. Match it with
+  `errors.As`; the zero value does not mean "unset".
+- Reading an unloaded map instance returns `*dex.AttributeMapNotLoadedError`.
 - `MapSize(ctx)` and `AllInstanceKeys(ctx)` need a whole-map load
-  (`ExecuteLoadAttributeMaps`, `RPCOptions.LoadAttributeMaps`). To test one
-  known key, load that instance and call `Get`.
+  (`ExecuteLoadAttributeMaps`, `RPCOptions.LoadAttributeMaps`).
 - Load on registration with `StepOptions.ExecuteLoadAttributeMapInstances`,
   `WaitForLoadAttributeMapInstances`, or `RPCOptions.LoadAttributeMapInstances`.
   Load a request-chosen instance per call with `RPCInvokeOptions`.
 - Lock with `dex.LockAttribute(attribute)` or
   `dex.LockAttributeMap(attributeMap, instance)` in
   `StepOptions.{WaitFor,Execute}LockAttributes`, `RPCOptions.LockAttributes`,
-  or `RPCInvokeOptions.LockAttributeMapInstances`. A lock does not load the
-  value. A read-modify-write needs both the lock and the load.
+  or `RPCInvokeOptions.LockAttributeMapInstances`.
 
 ```go
 var (
@@ -255,24 +240,17 @@ func updateNote(ctx context.Context, client *dex.Client, flow *CaseFlow, flowID 
 }
 ```
 
-The singleton `CaseRevision` lock serializes every writer that requests it.
-Every cooperating Step and RPC must request the same lock. The lock is held by
-the request, not by the value: never toggle an Attribute to "acquire" it.
-
 ### Hard-delete Attributes
 
 ```go
 var ModelAPIKey = dex.DefineAttribute[string]("model-api-key", dex.HardDeleteOnNull())
 ```
 
-- Use it for a short-lived secret, such as an API key passed at start with
-  `dex.InitialAttribute(ModelAPIKey, apiKey)` in `StartFlowOptions.Attributes`.
-  `InitialAttribute` returns an error; check it.
-- `Delete`, or `Set` with nil, removes the value permanently. Delete it as soon
-  as the Flow no longer needs it. A deleted value reads as
-  `*dex.AttributeNotFoundError`.
-- Only string and object value types are allowed. It cannot be indexed or
-  synced, and Attribute-match waits reject it.
+- Pass it at start with `dex.InitialAttribute(ModelAPIKey, apiKey)` in
+  `StartFlowOptions.Attributes`. `InitialAttribute` returns an error; check it.
+- `Delete`, or `Set` with nil, removes the value permanently. A deleted value
+  reads as `*dex.AttributeNotFoundError`.
+- Only string and object value types are allowed.
 - A write or delete can become visible before its attempt commits. Keep the
   handler safe to repeat, and never read-modify-write the value.
 
@@ -280,19 +258,13 @@ var ModelAPIKey = dex.DefineAttribute[string]("model-api-key", dex.HardDeleteOnN
 
 - `dex.DefineChannel[T](name)` is a durable FIFO queue. `dex.DefineChannelMap[T]`
   gives one queue per instance name. List them in `PersistenceSchema.Channels`.
-- Publish from an RPC or a Step with `channel.Publish(ctx, value)`. External
-  callers publish through a typed RPC; the Client has no direct publish.
-- A condition consumes messages only when it wins. `GetConditionResults(ctx)`
-  returns the consumed values.
+- Publish from an RPC or a Step with `channel.Publish(ctx, value)`.
+  `GetConditionResults(ctx)` returns the consumed values.
 - `PendingMessages` and `FindPendingMessage` need the Channel loaded
   through `ExecuteLoadChannels`, `RPCOptions.LoadChannels`, or the map
-  variants. A missing load returns `*dex.ChannelMessagesNotLoadedError`.
-  `Delete` needs no load, but the handler usually loads the queue to find the
-  message ID.
-- Pending reads are a snapshot of the invocation. Other handlers may publish
-  or consume concurrently. Set `RPCOptions.IsTransactional` when an RPC deletes
-  and publishes as one unit. When a decision needs the queue unchanged, every
-  cooperating writer requests the same Attribute lock.
+  variants; otherwise they return `*dex.ChannelMessagesNotLoadedError`.
+- Set `RPCOptions.IsTransactional` when an RPC deletes and publishes as one
+  unit.
 - Runnable: [Channel example](https://github.com/superdurable/dex/blob/main/examples/go/primitives/channel/workflow.go).
 
 ## RPC
@@ -339,25 +311,15 @@ func (*ReportFlow) RestartReport(_ dex.Context, query string) (*dex.RPCResult[bo
 - An RPC is a bound Flow method with the shape
   `func (flow *F) VerbNoun(ctx dex.Context, input IN) (*dex.RPCResult[OUT], error)`.
   Only methods listed in `GetRPCs` through `dex.DefineRPC` are RPCs.
-- Start every RPC name with a verb, such as `GetOrderStatus` or
-  `SubmitApproval`.
 - `dex.RPCOptions` fixes the timeout, locks, `IsTransactional`, and loads at
-  registration. `RPCOptions.Name` sets the protocol name that every language's
-  Client calls. Set it when another language's code names the RPC. Keep it
-  stable.
+  registration. `RPCOptions.Name` sets the protocol name every language's
+  Client calls; set it, as a stable compile-time string, when another
+  language's code names the RPC.
 - Callers invoke `client.InvokeRPC(ctx, flowID, flow.Method, input, &output)`.
   Use `InvokeRPCWithOptions` only to add request-chosen map locks and loads.
-- `RPCResult.NextSteps` moves Steps. `RPCResult.CancelSteps(...)` cancels
-  every current execution of a Step type, Flow-wide. An RPC has no Step
-  lineage, so it has no sibling cancellation.
-- Steps scheduled by the same result are never canceled by it. That is why
-  `RestartReport` can cancel `generateReport` and start a new one in one
-  result. The same holds for `StepDecision.CancelSteps` and
-  `CancelSiblingSteps`.
-- An RPC without locks, transaction, or returned effects can read a retained
-  closed run. Locks, `IsTransactional`, `NextSteps`, or cancellation require an
-  open run.
-- Keep RPC handlers short. Do no remote I/O while holding locks.
+- `RPCResult.NextSteps` moves Steps. `RPCResult.CancelSteps(...)` cancels a
+  Step type Flow-wide; `RestartReport` cancels and restarts `generateReport`
+  in one result.
 
 ## Stream
 
@@ -367,14 +329,9 @@ func (*ReportFlow) RestartReport(_ dex.Context, query string) (*dex.RPCResult[bo
   Stream with `dex.NewBufferedTextStream(ctx, stream, options...)`; it flushes
   when the invocation ends.
 - A reader calls `client.ReadStream(ctx, flowID, stream, resumeToken, &value)`
-  and keeps `StreamMessage.ResumeToken` for the next call. An empty token
-  starts at the beginning.
+  and keeps `StreamMessage.ResumeToken` for the next call.
 - `client.ListStreamMessages(ctx, flowID, stream, pageSize, beforePageToken, &page)`
-  returns newest-first pages. Pass `NextPageToken` back unchanged. The Server
-  rejects a page size outside its allowed range with `INVALID_ARGUMENT`; see
-  the [server reference](https://docs.superdurable.io/reference/server/).
-- A Stream is best-effort output, not authoritative state. Readers tolerate
-  duplicates.
+  returns newest-first pages. Pass `NextPageToken` back unchanged.
 
 ## SubFlow
 
@@ -401,8 +358,8 @@ func (awaitReview) Execute(ctx dex.Context, _ string) (*dex.StepDecision, error)
 }
 ```
 
-- `dex.SubFlow(childFlow, input, dex.SubFlowOptions{...})` is a Wait condition
-  owned by the parent. Register parent and child in the same Registry.
+- `dex.SubFlow(childFlow, input, dex.SubFlowOptions{...})` is a Wait condition.
+  Register parent and child in the same Registry.
 - `SubFlowOptions` sets the child's timeout, reuse policy, initial Attributes,
   and condition ID. `dex.SubFlowID(ctx)` returns the child's Flow ID.
 - Runnable: [SubFlow example](https://github.com/superdurable/dex/blob/main/examples/go/primitives/subflow/parent_flow.go).
@@ -456,67 +413,46 @@ func waitForCaseRevision(ctx context.Context, client *dex.Client, flowID string,
 
 - `StopFlow` returns `*dex.FlowNotActiveOrNotFoundError` when no active run
   exists and `*dex.FlowClosingError` while the Flow closes. Treat both as
-  already stopped (`errors.As`). When the outcome matters, read the terminal
-  state with `DescribeFlow` or the outcome Attribute. Return any other error.
-- Pass a bounded `context.Context` to every call.
+  already stopped (`errors.As`). Return any other error.
 - `WaitForFlow` may return `*dex.LongPollTimeoutError` when the Server ends one
-  long poll. Call it again. A failed Flow is a `FlowResult.Status`, not a Go
-  error.
-- `WaitForAttributeMatch` needs an open run. After the run closes it returns
+  long poll. Call it again.
+- After the run closes, `WaitForAttributeMatch` returns
   `*dex.FlowNotActiveOrNotFoundError`; read the final value with
-  `GetAttributes`.
-- The output pointer of an Attribute-match wait receives the actual matched
-  value. A revision Attribute is a coalescing watermark: one wait can skip
-  intermediate values. Reload state after the wait.
-- The Client has no direct state write. Write Flow-owned state through a typed
-  RPC.
+  `GetAttributes`. Its output pointer receives the actual matched value.
 
 ## Client Attribute reads
 
-- `client.GetAttributes(ctx, flowID, reads...)` reads committed values of
-  registered Attributes in one call, without a Worker. It reads a retained
-  closed run too.
 - Pass `dex.ReadAttribute(attribute, &value)` or
-  `dex.ReadAttributeMapInstance(attributeMap, instance, &value)` for each value.
+  `dex.ReadAttributeMapInstance(attributeMap, instance, &value)` for each value
+  to `client.GetAttributes(ctx, flowID, reads...)`.
 - An unset value leaves its destination unchanged. Use the returned
   `AttributeReadResult.IsSet` or `IsMapInstanceSet` when unset must differ
   from a stored zero value.
-- On any error no destination is written.
-- Each definition must equal one registered by a Flow in the Client's
-  Registry: same name, kind, value type, and options.
 
 ## StepOptions, durability, and heartbeat
 
 - `StepOptions` holds per-method timeouts, `HeartbeatTimeout`, `WaitForRetry`
   and `ExecuteRetry` (`*dex.RetryPolicy`), failure routes, durability, locks,
   and loads. Leave a field zero to use the default.
-- The default `HeartbeatTimeout` is short. If the attempt reaches its
-  heartbeat deadline without a heartbeat or a Dex Stream write, Dex times out
-  the attempt; raising only `ExecuteMethodTimeout` keeps that deadline. A Step
-  with a call that can stay silent that long sets `HeartbeatTimeout` to at least that call's `ExecuteMethodTimeout`, or
+- A Step with a call that can stay silent past `HeartbeatTimeout` sets
+  `HeartbeatTimeout` to at least that call's `ExecuteMethodTimeout`, or
   heartbeats from a loop of short calls. It also sets
   `ExecuteRetry: &dex.RetryPolicy{MaximumAttempts: n, TotalDuration: d}` with
-  `d` sized as in [step.md](../core/step.md#time-bounds), such as about `n`
-  times `ExecuteMethodTimeout` plus backoff. The defaults are
-  in the [StepOptions reference](https://docs.superdurable.io/reference/go/step-options#defaults).
+  `d` sized as in [step.md](../core/step.md#time-bounds).
 - Route an exhausted `Execute` with
   `ExecuteFailure: dex.ProceedToOnExecuteFailure(recoveryStep{}, nil)`. Route an
   exhausted `WaitFor` with `WaitForFailure: dex.ProceedOnWaitForFailure`; the
   following `Execute` sees `ctx.WaitForMethodFailed()`.
-- Durability: `StepDurabilitySync` persists before the next move.
-  `StepDurabilityAsync` is faster but can rerun recent work after a node
-  failure. Set a Flow default with `FlowConfig.StepDurability` through
+- Durability is `StepDurabilitySync` or `StepDurabilityAsync`. Set a Flow
+  default with `FlowConfig.StepDurability` through
   `StartFlowOptions.ConfigOverride`, and override `WaitForDurability` or
   `ExecuteDurability` per method.
 - `Context` embeds `context.Context`. Pass `ctx` into external calls; its
-  deadline is the attempt deadline. Check `ctx.Err()` in long loops; Dex
-  cancels the context on timeout, heartbeat loss, Step cancellation, or when a
-  stopping Worker reaches its drain deadline.
-- `ctx.FlowID()` plus `ctx.StepExecutionID()` is stable across retries of one
-  Step execution. Use it as an idempotency key, with `ctx.RunID()` when the
-  Flow ID can have later runs. `ctx.Attempt()` is not one.
-- `ctx.FlowStartedAt()` is the run's start time. Use it, not `time.Now()`, for
-  deterministic identities.
+  deadline is the attempt deadline. Check `ctx.Err()` in long loops.
+- Key an effect with `ctx.FlowID()` plus `ctx.StepExecutionID()`, adding
+  `ctx.RunID()` when the Flow ID can have later runs; never `ctx.Attempt()`.
+- `ctx.FlowStartedAt()` is the run's start time; use it, not `time.Now()`, for
+  stable values.
 
 ```go
 type ImportCheckpoint struct {
@@ -553,9 +489,6 @@ func (importRecords) Execute(ctx dex.Context, batchCount int) (*dex.StepDecision
 ```
 
 - `RecordHeartbeat` keeps a long attempt alive and stores a checkpoint for the
-  next attempt. Checkpoints are lossy: a retry can see an older value. Never
-  use a checkpoint as the only proof of an external effect.
+  next attempt.
 - `GetLastHeartbeatValue` returns false and leaves the target unchanged when
   no checkpoint exists.
-- Step cancellation is cooperative. A canceled attempt's late writes and
-  decision are discarded, but its external calls already happened.

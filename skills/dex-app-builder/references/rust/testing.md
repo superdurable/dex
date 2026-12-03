@@ -1,15 +1,9 @@
 # Testing Rust Dex applications
 
-Read [../core/testing.md](../core/testing.md) for what to test and why. Durable
-behavior needs a real Dex Server: start one locally with `dexcli dev`. Unit
-tests cover only pure helpers and serde mapping; they cannot prove commit
-boundaries, retries, Worker replacement, Channel delivery, RPC locks, Timers,
-or terminal behavior.
-
 ## Harness
 
-Build the production Registry, a temporary `BlobCache`, a Worker on its own
-thread, and a Client. Tear them down in `Drop`.
+The production Registry, a temporary `BlobCache`, a Worker on its own thread,
+and a Client, torn down in `Drop`:
 
 ```rust
 struct DexTestEnvironment {
@@ -108,19 +102,14 @@ fn approved_order_is_charged() {
 ```
 
 - Tests may `expect` and `unwrap`; production code may not.
-- Give every test a unique Flow ID; never reuse a fixed ID.
-- Use `tempfile::TempDir` for the cache; keep it alive as long as the cache.
-- Register every Flow the tests start, including SubFlow children.
-- Replace external services with fakes injected into the Step structs. Keep
-  the Dex Server real.
-- Real-server tests in the Dex examples carry `#[ignore = "requires dexcli dev"]`
-  and run with `cargo test --test <name> -- --ignored --test-threads=1` from a
-  script that starts the server first. Never skip them silently in CI; start
-  the server in the CI job.
+- Keep the cache's `TempDir` alive as long as the cache.
+- Inject fakes for external services into the Step structs; keep the Dex
+  Server real.
+- Mark real-server tests `#[ignore = "requires dexcli dev"]` and run them with
+  `cargo test --test <name> -- --ignored --test-threads=1` after starting the
+  server. In CI, start the server; never skip them silently.
 
 ## Waiting in tests
-
-Wait on Dex state with a deadline. Never use a fixed sleep as the assertion.
 
 | Wait for | Use |
 | --- | --- |
@@ -147,42 +136,12 @@ fn await_order_status(&self, flow_id: &str, expected: &str) {
 }
 ```
 
-Report the last observed value in the panic message.
+## Scenarios
 
-## Scenarios to cover
-
-Cover the matching scenarios in [../core/testing.md](../core/testing.md). In
-this language:
-
-- Worker replacement: while the Flow waits or retries, start a new Worker
-  with the same Registry, then stop the old Worker, and assert progress
-  continues. Start the replacement first, or give the test its own Worker, so
-  the test can run in parallel with the others. Never stop a shared Worker.
-- Running Steps: to test drain, cancellation, or replacement while a Step
-  runs, have the fake signal an `std::sync::mpsc` sender when it is called, and wait
-  with `recv_timeout`. Never sleep to guess that the Step
-  started.
+- Worker replacement: start a new Worker with the same Registry, then stop the
+  old one. Use a Worker of the test's own; never stop a shared Worker.
+- To act while a Step runs, have the fake send on an `std::sync::mpsc` sender
+  when called, and wait with `recv_timeout`. Never sleep to guess that the
+  Step started.
 - Fakes record every call and never deduplicate, so a test can count
   duplicate effects.
-- Timers: assert a generous bound, and use `client.skip_timer` to shorten long ones.
-- Failure paths: make the fake dependency fail deterministically and assert
-  the recovery Step or the terminal status.
-
-## Running
-
-- Start a local server with `dexcli dev`. A short-lived test server can use the
-  faster development durability mode described in
-  [../core/testing.md](../core/testing.md).
-- Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
-  `cargo test`, then the ignored real-server tests.
-- The Dex repository's examples show a full suite:
-  [tests/dex_integration.rs](https://github.com/superdurable/dex/blob/main/examples/rust/tests/dex_integration.rs)
-  and [run-integration-tests.sh](https://github.com/superdurable/dex/blob/main/examples/rust/run-integration-tests.sh).
-
-## Checklist
-
-- [ ] Tests use the production Registry and a real Dex Server.
-- [ ] Unique Flow IDs and a temporary cache directory.
-- [ ] Waits use Dex APIs or deadline polling, never fixed sleeps.
-- [ ] Failure, recovery, Worker replacement, and terminal paths are covered.
-- [ ] Assertions check `FlowStatus` before decoding output.

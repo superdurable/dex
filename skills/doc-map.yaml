@@ -168,10 +168,6 @@ mappings:
       - docs/content/design-patterns/data-storage/sequentially-chunked-attribute-map.mdx
       - docs/content/design-patterns/workflow-dsl.mdx
 
-  - skill: dex-app-builder/references/backend-implementation.md
-    docs:
-      - docs/content/components/application.mdx
-
   - skill: dex-app-builder/references/connector-architecture.md
     docs:
       - docs/content/concepts/connector.mdx
@@ -184,20 +180,6 @@ mappings:
     docs:
       - docs/content/components/web.mdx
 
-  - skill: dex-app-builder/references/ui-workflow.md
-    docs:
-      - docs/content/components/web.mdx
-
-  - skill: dex-app-builder/references/verification-handoff.md
-    docs:
-      - docs/content/components/cli.mdx
-      - docs/content/components/web.mdx
-      - docs/content/components/server.mdx
-
-  - skill: dex-app-builder/references/workspace-bootstrap.md
-    docs:
-      - docs/content/components/application.mdx
-
   - skill: dex-app-builder/references/managed-dex-app.md
     docs:
       - docs/content/components/managed-dex-app.mdx
@@ -206,8 +188,8 @@ unmapped:
   # Entry points and skill-only guidance; dex-sdk is a transition stub.
   - skills/dex-sdk/SKILL.md
   - skills/dex-app-builder/references/core/error-handling.md
+  - skills/dex-app-builder/references/core/diagnosis-and-recovery.md
   - skills/dex-app-builder/references/core/plugin-version-check.md
-  - skills/dex-app-builder/references/core/self-check.md
   # Language idioms on top of the core rules.
   - skills/dex-app-builder/references/go/*.md
   - skills/dex-app-builder/references/java/*.md
@@ -217,7 +199,6 @@ unmapped:
   # App Builder workflow.
   # A short onboarding route; it reuses the SKILL.md mental model and the CLI reference.
   - skills/dex-app-builder/references/getting-started.md
-  - skills/dex-app-builder/references/product-discovery.md
   # The product route's workflow stages and constraints, moved out of SKILL.md.
   - skills/dex-app-builder/references/product-route.md
   # Durable AI agents have no Design pattern page.
