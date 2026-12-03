@@ -226,17 +226,17 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ### Default limits
 
-The Server rejects a request that would exceed a limit, except the request ID limit. The [Server configuration reference](https://docs.superdurable.io/reference/server/configuration#limits) has the current values.
+The Server rejects a request that would exceed a limit, except the request ID limit. Values are defaults; see the [Server configuration reference](https://docs.superdurable.io/reference/server/configuration#limits).
 
-| Limit | When exceeded | Workarounds |
-| --- | --- | --- |
-| Active state of one run | Requests that grow it fail with RESOURCE_EXHAUSTED; deletes still run. | A [sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) with old chunks deleted, [back pressure](references/core/patterns/parallel.md#back-pressure), or an external store with references. |
-| One value, such as an Attribute value or a Channel message | INVALID_ARGUMENT, on every retry too. | Chunk it, or store it externally with a reference. |
-| Pending messages in one Channel | The whole publication fails. | Split the list across Channels. |
-| Active Step executions in one run, waiting ones included | The start, RPC, or Step completion fails. | Batch, or fan out to SubFlows or top-level Flows, each level within these limits. |
-| Request IDs kept per run, all RPC names together | Never rejects: an older ID runs as a new request. | Reject a late repeat by a business key in state. |
-| Concurrent Client waits on one Flow ID, and per Server node | RESOURCE_EXHAUSTED. | One reader waits and shares the result. |
-| Results a child Flow hands to its parent | The child's completing attempt fails without retry. | Return a small reference. |
+| Limit | Default | When exceeded | Workarounds |
+| --- | --- | --- | --- |
+| Active state of one run | 64 MiB | Requests that grow it fail with RESOURCE_EXHAUSTED; deletes still run. | A [sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) with old chunks deleted, [back pressure](references/core/patterns/parallel.md#back-pressure), or an external store with references. |
+| One value, such as an Attribute value or a Channel message | 16 MiB | INVALID_ARGUMENT, on every retry too. | Chunk it, or store it externally with a reference. |
+| Pending messages in one Channel | 1000 | The whole publication fails. | Split the list across Channels. |
+| Active Step executions in one run, waiting ones included | 1000 | The start, RPC, or Step completion fails. | Batch, or fan out to SubFlows or top-level Flows, each level within these limits. |
+| Request IDs kept per run, all RPC names together | 1000 | Never rejects: an older ID runs as a new request. | Reject a late repeat by a business key in state. |
+| Concurrent Client waits on one Flow ID | 1000; 100,000 per Server node | RESOURCE_EXHAUSTED. | One reader waits and shares the result. |
+| Results a child Flow hands to its parent | 16 MiB total | The child's completing attempt fails without retry. | Return a small reference. |
 
 ## Must
 
