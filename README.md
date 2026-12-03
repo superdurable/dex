@@ -31,8 +31,6 @@ Dex runs on object storage alone: Amazon S3 or an S3-compatible service, Azure B
 
 <p align="center">
   <a href="https://youtube.com/shorts/b0IyH3H5DpE"><img width="560" alt="Video: why Dex is more lightweight than Temporal" src="https://img.youtube.com/vi/b0IyH3H5DpE/maxresdefault.jpg" /></a>
-  <br />
-  Watch <a href="https://youtube.com/shorts/b0IyH3H5DpE">why Dex is more lightweight than Temporal</a>. Full walkthrough: <a href="https://youtu.be/fzl88JWt734">Dex vs Temporal, Ep. 1</a>. Code: <a href="https://github.com/superdurable/dex-vs-temporal-demo">dex-vs-temporal-demo</a>.
 </p>
 
 More short videos:
