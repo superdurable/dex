@@ -75,10 +75,12 @@ const graphs: Record<string, ReturnType<typeof graphEntry>> = {
 
 /** The Flow types whose graphs the page read, one entry per read. */
 let definitionReads: string[] = [];
+let actionPosts: Record<string, unknown>[] = [];
 
 function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '') {
   const searches: SearchBody[] = [];
   definitionReads = [];
+  actionPosts = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
     if (url === '/api/flow-definition-types') {
@@ -116,6 +118,10 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
         attributeSnapshot: {},
         eligibleActions: ['Approve'],
       });
+    }
+    if (url === '/api/v2/actions') {
+      actionPosts.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return json({});
     }
     if (url === '/api/v2/search') {
       const body = JSON.parse(String(init?.body)) as SearchBody;
@@ -401,18 +407,22 @@ describe('Work Queue search', () => {
     expect(screen.getByText(WORK_QUEUE_COPY.noRunsPrompt)).toBeTruthy();
   });
 
-  it('offers Work as on an Action that only Working as locks, and then makes it available', async () => {
+  it('runs an Action that only Working as locks in one click, as its one permission, and remembers it', async () => {
     const searches = stubServer(() => [run('refund-1', 'RefundFlow', { 'case-title': 'Damaged item' })]);
     renderQueue();
     fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
 
-    const workAs = await screen.findByRole('button', { name: 'Work as refund.manage' });
-    expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(workAs);
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    expect(approve.getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Work as refund.manage' })).toBeNull();
+    expect(screen.getByText('as refund.manage')).toBeTruthy();
+    fireEvent.click(approve);
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
+    await waitFor(() => expect(actionPosts).toHaveLength(1));
+    expect(actionPosts[0]).toMatchObject({ rpcName: 'Approve', workQueuePermissions: ['refund.manage'] });
     expect((screen.getByLabelText('Working as') as HTMLSelectElement).value).toBe('refund.manage');
     expect(screen.getByText('Acting as refund.manage')).toBeTruthy();
+    expect(screen.queryByText('as refund.manage')).toBeNull();
     await waitFor(() => expect(lastSearch(searches).workQueuePermissions).toEqual(['refund.manage']));
   });
 });

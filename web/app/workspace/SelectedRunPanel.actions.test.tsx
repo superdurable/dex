@@ -11,7 +11,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FlowV2Action, FlowV2Definition } from '@superdurable/flow-definition-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WorkingAsChoiceProvider } from '../agents/WorkingAsChoice';
+import { actionState, oneClickPermission } from './RunActions';
 import { SelectedRunPanel } from './SelectedRunPanel';
+import { readStoredWorkingAs, useWorkingAs, writeStoredWorkingAs } from './useWorkingAs';
 
 vi.mock('../catalog/WebCatalogProvider', () => ({
   useWebCatalog: () => ({ revisionFor: () => '', definitionUpdateKey: 0, handleDefinitionError: () => false }),
@@ -21,6 +24,7 @@ vi.mock('../payloadCodecContext', () => ({ usePayloadCodec: () => ({ codec: null
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
 
 function textInput(fieldName: string, description: string) {
@@ -52,8 +56,8 @@ function definition(actions: FlowV2Action[]): FlowV2Definition {
   };
 }
 
-/** Renders a run whose eligible Actions are all but Reopen, and records each Action call. */
-async function renderRun() {
+/** Records each Action call; the run offers every Action but Reopen. */
+function stubRun() {
   const calls: Record<string, unknown>[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === 'POST') {
@@ -65,6 +69,12 @@ async function renderRun() {
       display: {}, attributeSnapshot: {}, eligibleActions: ['approve', 'reject', 'pause', 'cancel', 'reassign'],
     }));
   }));
+  return calls;
+}
+
+/** Renders a run whose eligible Actions are all but Reopen, and records each Action call. */
+async function renderRun() {
+  const calls = stubRun();
   render(
     <SelectedRunPanel
       definition={definition([approve, reject, pause, cancel, reassign, reopen])}
@@ -173,5 +183,117 @@ describe('SelectedRunPanel Actions', () => {
     fireEvent.click(reassignButton);
     expect(reassignButton.getAttribute('aria-expanded')).toBeNull();
     expect(document.querySelector('.sc-action-panel')).toBeNull();
+  });
+});
+
+const allActions = definition([approve, reject, pause, cancel, reassign, reopen]);
+
+/** The Work Queue's host: Working as from useWorkingAs, so the choice is remembered as there. */
+function WorkingAsHost() {
+  const workingAs = useWorkingAs([allActions]);
+  return (
+    <WorkingAsChoiceProvider
+      value={{ permission: workingAs.permission, options: workingAs.permissionOptions, choose: workingAs.setPermission }}
+    >
+      <SelectedRunPanel
+        definition={allActions}
+        flowId="case-1"
+        flowType="CaseFlow"
+        order="actions-first"
+        workQueuePermissions={workingAs.workQueuePermissions}
+      />
+    </WorkingAsChoiceProvider>
+  );
+}
+
+async function renderWithWorkingAs() {
+  const calls = stubRun();
+  render(<WorkingAsHost />);
+  await screen.findByRole('button', { name: 'Approve' });
+  return calls;
+}
+
+describe('SelectedRunPanel Actions that one click can run', () => {
+  it('shows a locked Action enabled with its one permission, runs it as that, and remembers it', async () => {
+    writeStoredWorkingAs('case.review');
+    const calls = await renderWithWorkingAs();
+    const reassignButton = screen.getByRole('button', { name: 'Reassign' });
+    expect(reassignButton.getAttribute('aria-disabled')).toBeNull();
+    expect(reassignButton.dataset.state).toBe('ready');
+    expect(document.getElementById(reassignButton.getAttribute('aria-describedby') ?? '')?.textContent)
+      .toBe('as case.admin · change');
+    expect(screen.queryByText(/Choose Working as/)).toBeNull();
+
+    fireEvent.click(reassignButton);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ rpcName: 'reassign', workQueuePermissions: ['case.admin'] });
+    expect(readStoredWorkingAs()).toBe('case.admin');
+    expect(screen.getByText('Acting as case.admin')).toBeTruthy();
+    expect(screen.queryByText('as case.admin')).toBeNull();
+  });
+
+  it('honours a remembered choice: Actions it covers read as ready, with no extra line', async () => {
+    writeStoredWorkingAs('case.review');
+    await renderWithWorkingAs();
+    expect(screen.getByText('Acting as case.review')).toBeTruthy();
+    expect(screen.queryByText('as case.review')).toBeNull();
+    expect(screen.getByText('as case.admin')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('opens a form Action after setting Working as, and submits it as that permission', async () => {
+    const calls = await renderWithWorkingAs();
+    expect(readStoredWorkingAs()).toBe('');
+    const approveButton = screen.getByRole('button', { name: 'Approve' });
+    expect(document.getElementById(approveButton.getAttribute('aria-describedby') ?? '')?.textContent)
+      .toBe('as case.review · change');
+
+    fireEvent.click(approveButton);
+    const note = await screen.findByLabelText('Approval note');
+    expect(document.activeElement).toBe(note);
+    expect(readStoredWorkingAs()).toBe('case.review');
+    expect(calls).toHaveLength(0);
+
+    fireEvent.change(note, { target: { value: 'ok' } });
+    fireEvent.submit(note.closest('form')!);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ rpcName: 'approve', input: { note: 'ok' }, workQueuePermissions: ['case.review'] });
+  });
+
+  it('opens the Working as picker from change without running the Action', async () => {
+    const calls = await renderWithWorkingAs();
+    fireEvent.click(screen.getByRole('button', { name: 'Change Working as for Reassign' }));
+    const picker = screen.getByLabelText('Working as') as HTMLSelectElement;
+    expect([...picker.options].map((option) => option.value)).toEqual(['', 'case.admin', 'case.review']);
+    fireEvent.change(picker, { target: { value: 'case.admin' } });
+    expect(readStoredWorkingAs()).toBe('case.admin');
+    expect(calls).toHaveLength(0);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reassign' }).getAttribute('aria-describedby')).toBeNull());
+  });
+
+  it('keeps the selector when no host offers Working as', async () => {
+    await renderRun();
+    expect(screen.getByRole('button', { name: 'Reassign' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByText('as case.admin')).toBeNull();
+  });
+});
+
+describe('oneClickPermission', () => {
+  const locked = actionState(reassign, new Set(['reassign']), [], true);
+
+  it('names the one offered permission that could run a locked Action', () => {
+    expect(oneClickPermission(reassign, locked, ['case.admin', 'case.review'])).toBe('case.admin');
+  });
+
+  it('keeps the selector when two or more offered permissions could run it, or none', () => {
+    expect(oneClickPermission(reassign, locked, ['case.admin', 'case.admin'])).toBe('');
+    expect(oneClickPermission(reassign, locked, ['case.review'])).toBe('');
+  });
+
+  it('leaves Actions locked for other reasons, and ready ones, alone', () => {
+    const notOffered = actionState(reassign, new Set(), [], true);
+    const ready = actionState(reassign, new Set(['reassign']), ['case.admin'], true);
+    expect(oneClickPermission(reassign, notOffered, ['case.admin'])).toBe('');
+    expect(oneClickPermission(reassign, ready, ['case.admin'])).toBe('');
   });
 });
