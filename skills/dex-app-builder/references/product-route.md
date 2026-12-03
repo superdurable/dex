@@ -1,17 +1,5 @@
 # Product route
 
-## Delivery
-
-Build the smallest coherent Dex product that satisfies the request. A clear
-build request authorizes its stated UI and routine engineering choices; do
-not turn discovery, design, wireframes, or source checks into approval gates.
-Ask only for missing business facts, access, or consequential choices. The
-request is done only when every requested deliverable exists; never hand
-back part of it only described. Pause only the part that depends on a
-missing business fact, access, a required approval, an open consequential
-decision, or an API you cannot verify in the installed package. Name what is
-missing and finish the rest.
-
 ## Topics
 
 | Topic | Reference | Read when |
@@ -38,5 +26,3 @@ imported into Dex Cloud as a Managed Dex App. A Managed Dex App starts from
 the example repository instead of the workspace bootstrap and hands off with its
 checks and import steps instead of `dexcli dev`. Import and publishing stay
 the user's steps.
-
-Never report compilation as provider or end-to-end success.
