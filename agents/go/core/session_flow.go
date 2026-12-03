@@ -77,16 +77,17 @@ var (
 	PendingInterruptsAttribute = dex.DefineAttribute[[]AgentInterrupt]("PendingInterrupts")
 	// HasPendingInterruptAttribute says whether PendingInterruptsAttribute holds any interrupt.
 	// Every write of PendingInterruptsAttribute writes it in the same commit. The resolve_interrupt
-	// Action's condition in the session Flow Definition Graph reads it. Since 0.6.20.
-	HasPendingInterruptAttribute = dex.DefineAttribute[bool]("HasPendingInterrupt")
+	// Action's condition in the session Flow Definition Graph reads it. Payload encryption leaves
+	// the three condition Attributes in plaintext, so Dex Web can read them. Since 0.6.20.
+	HasPendingInterruptAttribute = dex.DefineAttribute[bool]("HasPendingInterrupt", dex.Plaintext())
 	// HasPendingQuestionAttribute says whether PendingInterruptsAttribute holds a question
 	// interrupt. It is written with HasPendingInterruptAttribute; the answer_question Action's
 	// condition reads it. Since 0.6.20.
-	HasPendingQuestionAttribute = dex.DefineAttribute[bool]("HasPendingQuestion")
+	HasPendingQuestionAttribute = dex.DefineAttribute[bool]("HasPendingQuestion", dex.Plaintext())
 	// HasControllableTurnAttribute says whether a turn runs that accepts steer_user_message and
 	// cancel_turn. Every write of AgentStateAttribute writes it in the same commit. This Go core
 	// never accepts turn control, so it writes false. Since 0.6.20.
-	HasControllableTurnAttribute = dex.DefineAttribute[bool]("HasControllableTurn")
+	HasControllableTurnAttribute = dex.DefineAttribute[bool]("HasControllableTurn", dex.Plaintext())
 	// AgentUsageAttribute is the model usage of the whole session.
 	AgentUsageAttribute = dex.DefineAttribute[AgentUsage]("AgentUsage")
 	// QueuedUserMessagesChannel holds user messages waiting to start their turns.

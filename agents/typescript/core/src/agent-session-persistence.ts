@@ -126,6 +126,7 @@ export interface AgentSessionPersistence {
    * The `HasPendingInterrupt` Attribute: whether {@link pendingInterrupts} holds any interrupt, so
    * `resolve_interrupt` can answer one. Every write of `PendingInterrupts` writes it in the same commit. The
    * `resolve_interrupt` Action's condition reads it. Unset until the first such write by a 0.6.20 or later Worker.
+   * Payload encryption leaves it, like the other condition Attributes, in plaintext, so Dex Web can read it.
    *
    * @since 0.6.20
    */
@@ -273,9 +274,9 @@ export function createAgentSessionPersistence(
     frameworkRunState: new Attribute("FrameworkRunState", stringCodec),
     agentToolCalls: new AttributeMap("AgentToolCalls", agentToolCallCodec),
     pendingInterrupts: new Attribute("PendingInterrupts", agentInterruptListCodec),
-    hasPendingInterrupt: new Attribute("HasPendingInterrupt", booleanCodec),
-    hasPendingQuestion: new Attribute("HasPendingQuestion", booleanCodec),
-    hasControllableTurn: new Attribute("HasControllableTurn", booleanCodec),
+    hasPendingInterrupt: new Attribute("HasPendingInterrupt", booleanCodec).plaintext(),
+    hasPendingQuestion: new Attribute("HasPendingQuestion", booleanCodec).plaintext(),
+    hasControllableTurn: new Attribute("HasControllableTurn", booleanCodec).plaintext(),
     agentUsage: new Attribute("AgentUsage", agentUsageCodec),
     queuedUserMessages: new Channel("QueuedUserMessages", agentUserMessageCodec),
     interruptResolutions: new ChannelMap("InterruptResolutions", agentInterruptResolutionCodec),

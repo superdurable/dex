@@ -219,7 +219,7 @@ writes in the same commit as the state it describes:
 | **steer_user_message** | **HasControllableTurn** | a turn runs that accepts steering and cancellation |
 | **cancel_turn** | **HasControllableTurn** | a turn runs that accepts steering and cancellation |
 
-Dex Web also refuses a call whose condition no longer matches. The RPCs still
+The three Attributes stay in plaintext under payload encryption, so Dex Web can read them. Dex Web also refuses a call whose condition no longer matches. The RPCs still
 check the session state themselves. A session that no 0.6.20 or later Worker
 has advanced has none of the Attributes, so Dex Web offers none of the four
 Actions until such a Worker writes them, such as at the next turn. Upgrade

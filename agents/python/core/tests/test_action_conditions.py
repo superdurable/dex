@@ -43,6 +43,8 @@ def test_each_session_action_reads_the_attribute_of_its_state() -> None:
             "values": [True],
         }
     assert conditions["set_approval_policy"] is None
+    # Dex Web reads them, so payload encryption must leave them in plaintext.
+    assert all(attribute.plaintext for attribute in CONDITION_ATTRIBUTES)
     attributes = {node["name"] for node in graph["nodes"] if node["kind"] == "attribute"}
     assert set(expected_keys.values()) <= attributes
 
