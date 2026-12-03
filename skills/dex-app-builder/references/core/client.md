@@ -6,9 +6,6 @@ A handler usually reads and changes its own Flow through its Context, not the Cl
 
 A Client never writes Flow state directly; beyond that, prefer that the Flow owns its decisions and status. Pass business facts as start input or initial Attributes; Steps and RPC handlers apply the business rules and write the resulting state. Compute a rule-dependent initial status in the first Step.
 
-- The caller chooses the Flow ID and Request ID, starts Flows, invokes RPCs, waits, and reads.
-- A caller that precomputes a rule-dependent decision, such as "needs a second approval", keeps a second copy of the rule that drifts apart.
-
 ## Application API contract
 
 Map each operation of the application's API to a Flow start, a typed RPC, a query, or confirmed ingress. The contract never exposes Dex Steps, Channels, Attributes, connection credentials, or other execution internals.
@@ -81,7 +78,6 @@ A returned call, a completed future, or a nil error proves only one of three gua
 
 - StartFlow and TimeTravel are not state writes. When the response must prove business acceptance, wait for a named Step or the result.
 - Strong read-after-write needs a successful write, a read started afterward, the same Flow, and the right selections. It adds no isolation and does not make a sequence of RPCs atomic.
-- Set a read deadline that allows the Server to catch up.
 
 ## Waits
 
@@ -101,8 +97,6 @@ Attribute match:
 - A revision watermark coalesces: a wait for greater than 0 after `0 -> 1 -> 2 -> 3` may return 3. It is not an event stream.
 
 Step completion confirms that one Step execution committed; it does not wait for the Flow. WaitForFlow returns the terminal status and output.
-
-A report that must survive a failure or stay readable while the Flow runs goes to an Attribute, not only to the output.
 
 ## Lifecycle APIs
 

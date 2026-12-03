@@ -5,7 +5,7 @@
 Use Execute for work and WaitFor for durable waiting.
 
 - WaitFor may make read-only, idempotent calls, such as reading a due date for a Timer.
-- On the product route, external effects run only in Execute, and WaitFor writes only Step execution local values. An RPC that needs provider work commits its state and moves to the Step that does it.
+- An RPC that needs provider work commits its state and moves to the Step that does it.
 - When a WaitFor read can fail permanently, let Execute route on it: record the error in a [Step execution local value](#step-execution-local-values) and return a Wait that is ready immediately, such as Go's SkipWaitImmediately, or use the WaitFor failure policy that proceeds to Execute. Left to retry, a permanent error only delays the outcome.
 - To wait for an external system, usually use a [Polling](patterns/polling-and-timers.md#polling) shape, not a poll from WaitFor: a WaitFor Timer with one provider call per Execute and a GoTo to the same Step, or one long-running Execute that loops and heartbeats.
 - Starting or changing another Flow through the Client is an external call; usually make it from Execute. To wait on a child Flow, return a SubFlow Condition.
@@ -119,7 +119,6 @@ Every retry reuses the first attempt's snapshot, selections included, and keeps 
 ### Retry and failure policy
 
 - When a provider confirms a permanent error, Execute usually routes to a failure-handling Step or returns ForceFail. An error an operator can fix while retries run, such as a missing credential scope, may stay in retry.
-- On the product route, route a deterministic, non-retryable condition with an ordinary decision. Use ForceFail only when the whole Flow must end at once, and return an error only for a provider error to retry.
 - RetryAfter from a handler overrides the next retry delay after a failed attempt. For "not ready yet", a GoTo loop usually fits better: retries mix not-ready with real failures and spend the budget.
 - While retries run, the Context exposes the latest attempt's failure. Failure policy decides only what happens after retries end.
 - Read [error-handling.md](error-handling.md#recovery-error-types) before branching on the recovery error.
@@ -132,18 +131,6 @@ A Flow may register one Step class several times under distinct Step types. A de
 - Channel size, and ChannelMap keys and sizes, need no load. AttributeMap size and keys need the whole map loaded.
 - Execute loads its snapshot after the Wait consumed its messages.
 - Lock the exact AttributeMap instance for a read-modify-write that can race. For a whole-map invariant, see [attribute.md](attribute.md#locks).
-
-## Context
-
-The Step Context exposes, among others:
-
-- the Flow ID, Run ID, Step execution ID, and attempt number;
-- the run's start time, the same for every Step, retry, and RPC of the run; it is not a unique run identity;
-- the last heartbeat value;
-- the recovery error and whether WaitFor failed;
-- Timer and SubFlow results of the Wait;
-- the cancellation signal, and in Go, Python, and TypeScript the attempt deadline;
-- Attribute, AttributeMap, and Channel access for the loaded snapshot.
 
 ## Configure the method policy where defaults do not fit
 
