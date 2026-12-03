@@ -47,7 +47,7 @@ More videos:
 
 Most durable execution engines recover by running your code again from the top, so the code must be deterministic. Dex saves each Step's result and continues from the next Step. Without [replay](https://docs.superdurable.io/intro/compared-to-temporal#the-main-difference-an-explicit-step-graph-not-replayed-code), Dex:
 
-- has no non-determinism errors: a Step can read the clock, use random values, and call any library.
+- has no non-determinism errors: Steps and RPCs are ordinary code, no new paradigm.
 - needs no "continueAsNew": a Flow can have any history size and length.
 - needs no "sticky cache" in Worker memory.
 
