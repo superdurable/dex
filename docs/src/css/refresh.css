@@ -195,7 +195,7 @@ html[data-theme='dark'] {
   color: var(--docs-heading);
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .agent-prompt-block__shortcut) {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .docs-path-card a, .agent-prompt-block__shortcut) {
   color: var(--docs-heading);
   text-decoration: underline;
   text-decoration-color: var(--section-accent-soft);
@@ -204,7 +204,7 @@ html[data-theme='dark'] {
   transition: color 120ms ease, text-decoration-color 120ms ease;
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .agent-prompt-block__shortcut):hover {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .docs-path-card a, .agent-prompt-block__shortcut):hover {
   color: var(--section-accent);
   text-decoration-color: var(--section-accent);
 }
@@ -555,9 +555,19 @@ main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
 
 .docs-path-card {
   min-width: 0;
-  padding: 1rem 1.2rem;
+  padding: 1.6rem;
   border: 1px solid var(--docs-hairline);
   border-radius: 16px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sd-accent) 6%, var(--ifm-background-color)) 0%,
+    var(--ifm-background-color) 55%
+  );
+}
+
+.docs-path-card:hover,
+.docs-path-card:focus-within {
+  border-color: var(--sd-accent);
 }
 
 .docs-path-card p {
@@ -565,15 +575,43 @@ main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
 }
 
 .docs-path-card a {
+  color: var(--sd-accent-hover);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--sd-accent-hover);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.25em;
   word-break: keep-all;
 }
 
+.docs-path-card a:hover,
+.docs-path-card a:focus-visible {
+  color: var(--sd-accent-hover);
+  text-decoration-thickness: 2.5px;
+}
+
+.docs-path-arrow {
+  display: inline-block;
+  transition: transform 150ms ease;
+}
+
+.docs-path-card a:hover .docs-path-arrow,
+.docs-path-card a:focus-visible .docs-path-arrow {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-path-arrow {
+    transition: none;
+  }
+}
+
 .docs-path-card p:first-child {
-  font-size: 1.1rem;
+  font-size: 1.2rem;
 }
 
 .docs-path-card p:has(> a) {
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.7rem;
 }
 
 .docs-path-card p:last-child {
@@ -600,33 +638,68 @@ main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
   height: auto;
 }
 
-.markdown .agent-prompt-block__shortcut:focus-visible {
-  outline: 2px solid var(--sd-accent);
-  outline-offset: 2px;
-}
-
 .agent-prompt-block__shortcuts {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  margin-top: 0.85rem;
+  margin-top: 0.9rem;
 }
 
 .markdown .agent-prompt-block__shortcut {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 1rem;
-  border: 1px solid var(--sd-accent);
+  gap: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--ide-text) 14%, transparent);
   border-radius: 10px;
-  color: var(--sd-accent);
+  background: var(--ide-bg);
+  color: var(--ide-text);
   font-size: 0.9rem;
   font-weight: 600;
   text-decoration: none;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 
-.markdown .agent-prompt-block__shortcut:hover {
-  background: color-mix(in srgb, var(--sd-accent) 10%, transparent);
+.markdown .agent-prompt-block__shortcut:hover,
+.markdown .agent-prompt-block__shortcut:focus-visible {
+  background: var(--ide-bar);
+  color: var(--ide-text);
+  transform: translateY(-1px);
+}
+
+.markdown .agent-prompt-block__shortcut:focus-visible {
+  outline: 2px solid var(--ide-focus);
+  outline-offset: 2px;
+}
+
+.agent-prompt-block__mark--claude {
+  color: #d97757;
+}
+
+.agent-prompt-block__external {
+  color: var(--ide-muted);
+  transition: transform 120ms ease;
+}
+
+.agent-prompt-block__shortcut:hover .agent-prompt-block__external,
+.agent-prompt-block__shortcut:focus-visible .agent-prompt-block__external {
+  transform: translate(2px, -2px);
+}
+
+.agent-prompt-block__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown .agent-prompt-block__shortcut,
+  .agent-prompt-block__external {
+    transition: none;
+  }
 }
 
 /* The home page's SDK shortcuts. */
