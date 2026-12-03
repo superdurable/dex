@@ -195,7 +195,7 @@ html[data-theme='dark'] {
   color: var(--docs-heading);
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a) {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .agent-prompt-block__shortcut) {
   color: var(--docs-heading);
   text-decoration: underline;
   text-decoration-color: var(--section-accent-soft);
@@ -204,7 +204,7 @@ html[data-theme='dark'] {
   transition: color 120ms ease, text-decoration-color 120ms ease;
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a):hover {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .agent-prompt-block__shortcut):hover {
   color: var(--section-accent);
   text-decoration-color: var(--section-accent);
 }
@@ -566,12 +566,86 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   margin-bottom: 0;
 }
 
-/* The home page prompt wraps instead of scrolling; the copy button still copies one line. */
-.docs-agent-prompt pre,
-.docs-agent-prompt code,
-.docs-agent-prompt .token-line {
+/* Agent prompt block: dark in both themes, wrapping text, copy button at the top right. */
+.agent-prompt-block {
+  margin: 1rem 0 1.25rem;
+}
+
+.agent-prompt-block__terminal {
+  position: relative;
+  border-radius: 16px;
+  background: #10131a;
+}
+
+.markdown .agent-prompt-block__text {
+  margin: 0;
+  padding: 1.4rem 3.5rem 1.4rem 1.5rem;
+  border: 0;
+  background: transparent;
+  color: #e6e9ef;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.9rem;
+  line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.agent-prompt-block__copy {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #aab2c0;
+  cursor: pointer;
+}
+
+.agent-prompt-block__copy:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.agent-prompt-block__copy:focus-visible,
+.markdown .agent-prompt-block__shortcut:focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 2px;
+}
+
+.agent-prompt-block__copied {
+  font-size: 0.78rem;
+}
+
+.agent-prompt-block__copied:empty {
+  display: none;
+}
+
+.agent-prompt-block__shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.markdown .agent-prompt-block__shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--sd-accent);
+  border-radius: 10px;
+  color: var(--sd-accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.markdown .agent-prompt-block__shortcut:hover {
+  background: color-mix(in srgb, var(--sd-accent) 10%, transparent);
 }
 
 /* The home page's SDK shortcuts. */

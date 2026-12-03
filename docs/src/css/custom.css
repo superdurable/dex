@@ -144,7 +144,7 @@ summary:focus-visible {
   outline-offset: 4px;
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-home-actions a) {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-home-actions a, .agent-prompt-block__shortcut) {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;

@@ -38,6 +38,8 @@ const localeCopies = {
     steps: 'Steps',
     when: 'when',
     diagram: 'Diagram',
+    openInChatGpt: 'Open in ChatGPT',
+    openInClaude: 'Open in Claude',
     watchOnYouTube: 'Watch on YouTube',
     graph: {
       conditionOpen: ' when its condition holds (', timerOpen: words => ` when ${words} (`, isCaseLowered: true, sentenceEnd: '.', clauseJoiner: '; ', groupJoiner: ' ',
@@ -85,6 +87,8 @@ const localeCopies = {
     steps: 'Step 列表',
     when: '条件',
     diagram: '图示',
+    openInChatGpt: '在 ChatGPT 中打开',
+    openInClaude: '在 Claude 中打开',
     watchOnYouTube: '在 YouTube 上观看',
     graph: {
       conditionOpen: '（条件 ', timerOpen: words => `（${words}：`, isCaseLowered: false, sentenceEnd: '。', clauseJoiner: '；', groupJoiner: ' ',
@@ -549,6 +553,7 @@ async function expandJsx(node, context) {
   if (name === 'DexSkillHostTabs') return expandHostTabs(node, context);
   if (name === 'DocsSection') return expandDocsSection(node, context);
   if (name === 'CodingAgentBox') return expandCodingAgentBox(node, context);
+  if (name === 'AgentPromptBlock') return expandAgentPromptBlock(node, context);
   if (name === 'FrameworkTabs') return expandFrameworkTabs(node, context);
   if (name === 'CrashTimeline') return expandCrashTimeline(node, context);
   if (name === 'ServerZdCompatibilityMatrix') return expandServerZdCompatibilityMatrix(context);
@@ -750,6 +755,20 @@ async function expandCodingAgentBox(node, context) {
   if (typeof prompt !== 'string' || !prompt.trim()) fail(context, node, 'CodingAgentBox needs a prompt string');
   if (/["$`!\\]/.test(prompt)) fail(context, node, 'CodingAgentBox prompt must not contain " $ ` ! or \\');
   return [];
+}
+
+// Mirrors AgentPromptBlock.tsx: the prompt as a text block, then the two chat assistant shortcuts as plain links.
+async function expandAgentPromptBlock(node, context) {
+  const prompt = attribute(node, 'prompt', context);
+  if (typeof prompt !== 'string' || !prompt.trim()) fail(context, node, 'AgentPromptBlock needs a prompt string');
+  const link = (label, url) => ({type: 'link', url, children: [text(label)]});
+  const query = encodeURIComponent(prompt.trim());
+  return [
+    {type: 'code', lang: 'text', value: prompt.trim()},
+    {type: 'paragraph', children: [
+      link(context.copy.openInChatGpt, `https://chatgpt.com/?q=${query}`), text(' | '),
+      link(context.copy.openInClaude, `https://claude.ai/new?q=${query}`)]},
+  ];
 }
 
 // A group of section cards exports as a bullet list, one card per item.
