@@ -1,4 +1,4 @@
-# Stage 1: product discovery and the business contract
+# Product discovery and the business contract
 
 Resolve the business model from the request, retained answers, the existing
 host, and its source. Record reasonable defaults and continue. Never ask

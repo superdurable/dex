@@ -47,5 +47,4 @@ Ask one question: start from an example, or describe their own process.
   [Java](https://github.com/superdurable/dex/tree/main/examples/java/quick-start), or
   [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/quick-start).
   Run its Worker against the local stack and show the Run in Dex Web.
-- **Their own process.** Continue with the App Builder workflow from
-  Stage 0.
+- **Their own process.** Continue with the [product route](product-route.md).

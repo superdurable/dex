@@ -20,7 +20,7 @@ Pick the route first:
 
 | Request | Route |
 | --- | --- |
-| A Dex product, application, or business process, end to end | **Product route**: read [product-route.md](references/product-route.md) first |
+| A Dex product, application, or business process, end to end | **Product route**: read [product-route.md](references/product-route.md) |
 | Learn, install, set up, or understand Dex, with no concrete process yet | [Getting started](references/getting-started.md) |
 | Implement, debug, test, or operate code that uses the Dex SDK | **SDK-only route**: skip product-route.md; keep the application's language and structure |
 | Add or change an official Connector, operation, Trigger, or UI unit | [Connector Contributor](../dex-connector-contributor/SKILL.md) |

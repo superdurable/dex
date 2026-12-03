@@ -1,4 +1,4 @@
-# Stage 0: workspace, language, and local tooling
+# Workspace, language, and local tooling
 
 Inspect the repository before you select a language, create manifests, or
 install dependencies. A repository with no application source or build

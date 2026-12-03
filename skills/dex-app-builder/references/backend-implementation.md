@@ -1,4 +1,4 @@
-# Stage 2: design the Flow and the API contract, then implement the backend
+# Design the Flow and the API contract, then implement the backend
 
 Load only the core and language references the approved design needs; do not
 restate them in the application.

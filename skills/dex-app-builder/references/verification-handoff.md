@@ -1,4 +1,4 @@
-# Stage 3: build, verify, and hand off
+# Build, verify, and hand off
 
 Report source readiness and real business acceptance separately. A source
 gate never proves business execution, and a missing test service is never a
