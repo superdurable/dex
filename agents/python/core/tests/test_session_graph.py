@@ -81,13 +81,7 @@ def test_the_graph_names_every_registered_step_and_rpc() -> None:
     actions = graph["v2"]["actions"]
     assert [action["rpcName"] for action in actions] == SESSION_ACTIONS
     assert all(action["requiredPermission"] == "support-agent.operate" for action in actions)
-    assert [action.get("condition", {}).get("attributeKey") for action in actions] == [
-        "HasPendingInterrupt",
-        "HasPendingQuestion",
-        "HasControllableTurn",
-        "HasControllableTurn",
-        None,
-    ]
+    assert all("condition" not in action for action in actions)
 
 
 def test_a_waiting_step_names_the_rpcs_that_answer_it() -> None:

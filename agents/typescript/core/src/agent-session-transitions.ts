@@ -36,7 +36,7 @@ import {
   type ResolvedToolPolicy,
   type ToolPolicy,
 } from "./agent-framework-runner.js";
-import { messageSequenceKey, writeAgentState, type AgentSessionPersistence } from "./agent-session-persistence.js";
+import { messageSequenceKey, type AgentSessionPersistence } from "./agent-session-persistence.js";
 import { buildSessionTitle } from "./agent-session-summary.js";
 import {
   modelCallRefusedErrorPrefix,
@@ -170,7 +170,7 @@ export class AgentSessionTransitions {
   }
 
   public writeAgentState(context: Context, state: AgentState): void {
-    writeAgentState(this.persistence, context, state);
+    this.persistence.agentState.set(context, state);
   }
 
   /** Writes the session's last activity time and turn count. */

@@ -202,10 +202,11 @@ describe("the session Flow Definition Graph", () => {
     ) as SessionGraph;
     assert.equal(rendered.flow.name, "SupportAgent");
     assert.deepEqual(
-      rendered.v2.actions.map((action) => [action.rpcName, action.requiredPermission]),
+      rendered.v2.actions.map((action) => [action.rpcName, action.requiredPermission, action.condition]),
       ["resolve_interrupt", "answer_question", "steer_user_message", "cancel_turn", "set_approval_policy"].map((name) => [
         name,
         "support-agent.operate",
+        undefined,
       ]),
     );
     assert.throws(() => renderSessionFlowGraph({ flowType: " ", actionPermission: "a" }), TypeError);

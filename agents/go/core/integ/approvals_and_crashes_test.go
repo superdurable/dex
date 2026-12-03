@@ -95,8 +95,6 @@ func TestRejectedWriteNeverRuns(t *testing.T) {
 	require.False(t, isRemembered)
 	snapshot = stack.waitForPendingInterrupts(scriptedAgentFlowType, "rejection", 1)
 	require.Nil(t, snapshot.ApprovalPolicy)
-	// This Go core accepts no turn control, so only resolve_interrupt's condition holds.
-	require.Equal(t, [3]bool{true, false, false}, stack.actionConditionValues("rejection"))
 	isResolved, err := sessions.ResolveInterrupt(ctx, "rejection", snapshot.PendingInterrupts[0].InterruptID, false, ptr("refunds need a manager"))
 	require.NoError(t, err)
 	require.True(t, isResolved)
@@ -106,20 +104,6 @@ func TestRejectedWriteNeverRuns(t *testing.T) {
 	require.Equal(t, "refunds need a manager", *snapshot.Messages[2].ToolOutput)
 	require.Equal(t, "Refund result: refunds need a manager", *snapshot.Messages[3].Text)
 	require.NotContains(t, stack.executedStepTypes("rejection"), "CallSingleAttemptTool")
-	require.Equal(t, [3]bool{false, false, false}, stack.actionConditionValues("rejection"))
-}
-
-// actionConditionValues reads the Attributes the session Actions' conditions read: HasPendingInterrupt,
-// HasPendingQuestion, and HasControllableTurn. An unset one reads as false.
-func (stack *agentTestStack) actionConditionValues(sessionID string) [3]bool {
-	stack.t.Helper()
-	var values [3]bool
-	_, err := stack.client.GetAttributes(context.Background(), sessionID,
-		dex.ReadAttribute(dexagents.HasPendingInterruptAttribute, &values[0]),
-		dex.ReadAttribute(dexagents.HasPendingQuestionAttribute, &values[1]),
-		dex.ReadAttribute(dexagents.HasControllableTurnAttribute, &values[2]))
-	require.NoError(stack.t, err)
-	return values
 }
 
 // An approval deadline rejects the call with "approval deadline passed", and a late answer is refused.
