@@ -274,6 +274,8 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$"
         },
+        "primary": {"type": "boolean"},
+        "confirm": {"type": "boolean"},
         "condition": {"$ref": "#/$defs/actionCondition"},
         "input": {"$ref": "#/$defs/actionInput"}
       }

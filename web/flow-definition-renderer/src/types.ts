@@ -156,6 +156,10 @@ export interface FlowV2Action {
   label: string;
   /** Permission required to discover and authorize this Action. */
   requiredPermission: string;
+  /** The Action most runs take next; Dex Web fills its button. */
+  primary?: boolean;
+  /** Dex Web asks inline before running this Action when it has no user input. */
+  confirm?: boolean;
   /** Absent when the RPC checks current state itself. */
   condition?: {
     attributeKey: string;

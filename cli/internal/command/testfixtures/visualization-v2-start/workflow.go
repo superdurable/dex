@@ -42,6 +42,8 @@ func (flow *StartSchemaFlow) GetRPCs() []dex.RPCDef {
 			"Submit scan",
 			dex.WhenAttributeMatches(scanState, dex.AttributeMatchEqual("open")),
 			dex.ActionRequiresPermission("scan.submit"),
+			dex.ActionPrimary(),
+			dex.ActionConfirm(),
 		)}),
 	}
 }

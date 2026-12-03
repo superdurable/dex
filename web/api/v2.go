@@ -182,6 +182,10 @@ type V2Action struct {
 	RPCName            string `json:"rpcName"`
 	Label              string `json:"label"`
 	RequiredPermission string `json:"requiredPermission"`
+	// Primary marks the Action most runs take next; Dex Web fills its button.
+	Primary bool `json:"primary,omitempty"`
+	// Confirm makes Dex Web ask inline before running an Action without user input.
+	Confirm bool `json:"confirm,omitempty"`
 	// Condition is nil for an Action whose RPC checks current state itself.
 	Condition *V2ActionCondition `json:"condition,omitempty"`
 	Input     V2ActionInput      `json:"input"`

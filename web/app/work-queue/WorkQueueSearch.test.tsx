@@ -407,10 +407,10 @@ describe('Work Queue search', () => {
     fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
 
     const workAs = await screen.findByRole('button', { name: 'Work as refund.manage' });
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(workAs);
 
-    expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
     expect((screen.getByLabelText('Working as') as HTMLSelectElement).value).toBe('refund.manage');
     expect(screen.getByText('Acting as refund.manage')).toBeTruthy();
     await waitFor(() => expect(lastSearch(searches).workQueuePermissions).toEqual(['refund.manage']));

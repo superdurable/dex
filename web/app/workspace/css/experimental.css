@@ -161,100 +161,135 @@ html :is(.xp, .v2-work-queue-case) .sc-blockhead {
   text-transform: uppercase;
 }
 
-/* Actions are the focal point: one card each, the ready ones in colour. */
-.sc-action-list {
+/* Actions are one row of buttons; a ready Action opens its own form below the row. */
+.sc-action-area {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 12px;
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card {
+.sc-action-row {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-  padding: 16px 18px;
-  border-radius: 16px;
-  background: var(--xp-surface);
-  box-shadow: var(--xp-shadow);
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='ready'] {
+html :is(.xp, .v2-work-queue-case) .sc-action-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--xp-surface);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--xp-accent) 40%, transparent);
+  color: var(--xp-ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-button[data-state='ready']:not([data-primary='true']):hover:not(:disabled) {
+  background: var(--xp-accent-wash);
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-button[data-state='ready'][data-primary='true']:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-button[data-state='ready']:not([data-primary='true'])[aria-expanded='true'] {
+  background: var(--xp-accent-wash);
+  box-shadow: inset 0 0 0 2px var(--xp-accent);
+}
+
+html :is(.xp, .v2-work-queue-case) :is(.sc-action-button[data-state='ready'][data-primary='true'], .sc-action-submit) {
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  box-shadow: 0 8px 18px -8px rgba(109, 40, 217, 0.8);
+  color: #ffffff;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-button[data-state='ready'][data-primary='true'][aria-expanded='true'] {
+  box-shadow: 0 0 0 3px var(--xp-accent-wash), 0 8px 18px -8px rgba(109, 40, 217, 0.8);
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-button:not([data-state='ready']) {
+  background: var(--xp-track);
+  box-shadow: none;
+  color: var(--xp-ink-3);
+  cursor: not-allowed;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.sc-action-chevron {
+  transition: transform 120ms ease;
+}
+
+.sc-action-button[aria-expanded='true'] .sc-action-chevron {
+  transform: rotate(180deg);
+}
+
+html :is(.xp, .v2-work-queue-case) :is(.sc-action-button, .sc-action-submit, .sc-action-secondary):focus-visible {
+  outline: 2px solid var(--xp-accent);
+  outline-offset: 2px;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-panel {
+  padding: 18px 20px;
+  border-radius: 16px;
   background: linear-gradient(160deg, var(--xp-accent-wash), var(--xp-surface) 70%);
   box-shadow: var(--xp-shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--xp-accent) 28%, transparent);
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card:not([data-state='ready']) {
-  background: var(--xp-track);
-  box-shadow: none;
-}
-
-.sc-action-head {
+.sc-action-form,
+.sc-action-confirm {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
 }
 
-.sc-action-icon {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex: none;
-  place-items: center;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #a78bfa, #7c3aed);
-  color: #ffffff;
-  box-shadow: 0 6px 14px -6px rgba(124, 58, 237, 0.7);
-}
-
-.sc-action-card:not([data-state='ready']) .sc-action-icon {
-  background: var(--xp-track);
-  color: var(--xp-ink-3);
-  box-shadow: none;
-}
-
-.sc-action-words {
-  display: grid;
-  gap: 2px;
-}
-
-.sc-action-words b {
-  font-size: 15px;
+html :is(.xp, .v2-work-queue-case) .sc-action-panel-title {
+  margin: 0;
+  color: var(--xp-ink);
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
-.sc-action-card:not([data-state='ready']) .sc-action-words b {
-  color: var(--xp-ink-2);
-}
-
-.sc-action-words small {
-  color: var(--xp-ink-3);
-  font-size: 12px;
+.sc-action-panel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 /* Locked is not waiting on a person: Work as stays neutral, with a lock, no attention hue. */
-html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .agc-blocked {
+html :is(.xp, .v2-work-queue-case) .sc-action-why .agc-blocked {
   color: var(--xp-ink-3);
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas {
+html :is(.xp, .v2-work-queue-case) .sc-action-why .ses-workas {
   background: var(--xp-surface);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp-ink-3) 35%, transparent);
   color: var(--xp-ink-2);
   filter: none;
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas:hover {
+html :is(.xp, .v2-work-queue-case) .sc-action-why .ses-workas:hover {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp-ink-2) 60%, transparent);
   color: var(--xp-ink);
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas > svg {
+html :is(.xp, .v2-work-queue-case) .sc-action-why .ses-workas > svg {
   display: none;
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas::before {
+html :is(.xp, .v2-work-queue-case) .sc-action-why .ses-workas::before {
   width: 12px;
   height: 12px;
   flex: none;
@@ -265,13 +300,14 @@ html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2' ry='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card label {
+html :is(.xp, .v2-work-queue-case) .sc-action-panel label {
   display: grid;
-  gap: 5px;
+  gap: 6px;
+  font-size: 14px;
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-card input,
-html :is(.xp, .v2-work-queue-case) .sc-action-card select,
+html :is(.xp, .v2-work-queue-case) .sc-action-panel input,
+html :is(.xp, .v2-work-queue-case) .sc-action-panel select,
 html :is(.xp, .v2-work-queue-case) .sc-fvalue input,
 html :is(.xp, .v2-work-queue-case) .sc-fvalue select {
   padding: 9px 12px;
@@ -281,19 +317,41 @@ html :is(.xp, .v2-work-queue-case) .sc-fvalue select {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp-ink-3) 30%, transparent);
   color: var(--xp-ink);
   font: inherit;
+  font-size: 14.5px;
 }
 
-html :is(.xp, .v2-work-queue-case) .sc-action-submit {
-  align-self: flex-start;
-  padding: 9px 18px;
+html :is(.xp, .v2-work-queue-case) :is(.sc-action-submit, .sc-action-secondary) {
+  min-height: 40px;
+  padding: 8px 20px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
-  color: #ffffff;
-  font-size: 13px;
+  font: inherit;
+  font-size: 14.5px;
   font-weight: 700;
-  box-shadow: 0 8px 18px -8px rgba(109, 40, 217, 0.8);
   cursor: pointer;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-secondary {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp-ink-3) 40%, transparent);
+  color: var(--xp-ink-2);
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-submit:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-why {
+  display: grid;
+  gap: 4px;
+  color: var(--xp-ink-3);
+  font-size: 13.5px;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-why .agc-blocked {
+  color: var(--xp-ink-3);
+  font-size: 13.5px;
 }
 
 /* ---------- details: readable labels above values, status as a chip ---------- */

@@ -156,6 +156,8 @@ func TestVisualizeV2BuildsRecursiveStartInputSchema(t *testing.T) {
 	require.Len(t, graph.V2.Actions, 1)
 	require.Equal(t, "submit_scan", graph.V2.Actions[0].RPCName, "Dex Web invokes the Action by its RPCOptions.Name")
 	require.Equal(t, "qr-code", graph.V2.Actions[0].Input.Fields[0].Capture)
+	require.True(t, graph.V2.Actions[0].Primary)
+	require.True(t, graph.V2.Actions[0].Confirm)
 }
 
 func TestVisualizeV2BuildsTopLevelScalarAndNullStartSchemas(t *testing.T) {
@@ -438,6 +440,7 @@ func TestVisualizeV2ReportsMalformedNamedDirectives(t *testing.T) {
 	require.Contains(t, messages, "dex:input capture must be qr-code")
 	require.Contains(t, messages, "dex:input capture requires a source:user string input field")
 	require.Contains(t, messages, "RPC RejectBadPermission Action requires exactly one valid permission")
+	require.Contains(t, messages, "RPC RejectInvalidCapture Action is primary, but RPC BreakActionInput Action already is; mark at most one")
 	require.Contains(t, messages, `dex:field ui-slot "headline" is not a UI slot this view has`)
 	require.Contains(t, messages, `dex:field ui-slot "title" is already taken by Attribute "state"`)
 	require.Contains(t, diagnosticCodes(graph.Diagnostics), "v2_start_input")
