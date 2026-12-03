@@ -509,6 +509,56 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   border-color: var(--section-accent);
 }
 
+/* Home page install and quick start buttons. */
+.docs-home-actions p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.markdown .docs-home-actions a {
+  padding: 0.55rem 1.4rem;
+  border: 1px solid var(--sd-accent);
+  border-radius: 10px;
+  color: var(--sd-accent);
+  font-weight: 600;
+  text-decoration: none !important;
+}
+
+.markdown .docs-home-actions a:first-child {
+  background: var(--sd-accent);
+  color: var(--docs-tint, #fff);
+}
+
+/* Home page path cards: two in a row, each with a lead sentence and its links. */
+.docs-path-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.docs-path-card {
+  min-width: 0;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--docs-hairline);
+  border-radius: 16px;
+}
+
+.docs-path-card p {
+  margin: 0 0 0.75rem;
+}
+
+.docs-path-card p a {
+  margin-right: 1.25rem;
+}
+
+.docs-path-card p:last-child,
+.docs-path-card pre:last-child {
+  margin-bottom: 0;
+}
+
 /* The home page's SDK shortcuts. */
 .docs-home-sdks p {
   display: flex;

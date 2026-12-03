@@ -14,6 +14,34 @@ Dex 和 Temporal 都能让流程在崩溃、重启和长时间等待之后继续
 
 <YouTubeVideo videoId="b0IyH3H5DpE" title="Why Dex is lighter than Temporal" poster="/img/videos/dex-vs-temporal-short1.jpg" orientation="vertical" />
 
+## 术语对照 {#term-map}
+
+| Temporal | Dex | 说明 |
+| --- | --- | --- |
+| Workflow、Workflow ID、Run ID | [Flow](/concepts/flow)、Flow ID、Run ID | 角色相同。 |
+| Activity 之间的 workflow 代码 | Step 决定：`GoTo`、`GoToMany`、`GracefulComplete`、`DeadEnd` | 控制流是 Dex 随每个 Step 保存的数据。 |
+| Activity | [Step](/concepts/step) 的 `Execute` 方法 | 一个 retry 单元。每个需要持久化的调用放在自己的 Step 里。 |
+| Local Activity | 最接近的是 ASYNC Step | 两者都用一部分持久性换取延迟。见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)。 |
+| Timer、`sleep` | Step 的 `WaitFor` 里的 [Timer](/concepts/primitives/timer) | 两者都是持久化的。 |
+| Signal | [Channel](/concepts/primitives/channel) 消息 | 没有 Worker 在线时，Temporal 也接收 Signal。在 Dex 里，FlowService 请求 `PublishToChannel` 在没有 Worker 在线时保存 Channel 消息。见[一个命令最多处理一次](/concepts/client#inbound-commands)。 |
+| Query | `GetAttributes`，或只读 [RPC](/concepts/primitives/rpc) | Dex Server 自己回答 `GetAttributes`，不需要 Worker 在线。Query 和只读 RPC 都在 Worker 上运行 handler。见[由 server 读取 Attribute](/intro/compared-to-temporal/features#read-without-worker)。 |
+| Update | 写入 Attribute 或发布到 Channel 的 [RPC](/concepts/primitives/rpc) | 两者都需要 Worker。 |
+| Workflow 变量 | [Attribute](/concepts/primitives/attribute) | Dex 保存它们。Temporal 通过重放重建它们。 |
+| Child Workflow | [SubFlow](/concepts/primitives/subflow) | |
+| Task Queue | Task queue | Flow 在启动时指定自己的 task queue，之后保持不变。在一个 task queue 内，Dex 按 Flow 类型路由。 |
+| Sticky execution | sticky 路由 | 两者都是尽力而为：先在几秒内把任务交给上一个 Worker，之后交给任意 Worker。Temporal 的 Worker 缓存未命中时要重放 Event History。Dex 的 Worker 不需要 history 缓存。 |
+| Search Attributes | 带索引的 Attribute | |
+| Workflow ID 冲突策略，用于仍打开的 Workflow ID。Workflow ID 复用策略，用于已关闭的 Workflow ID。 | ID 复用策略，同时用于打开和已关闭的 Flow ID。启动 request ID。 | 启动 request ID 让 Dex 识别重试的启动请求。见 [StartFlowOptions](/reference/python/start-flow-options)（英文）。 |
+| 取消 | RPC 按 Step 类型取消 Step。`StopFlow` 停止 Flow。 | 两者都由 Worker 代码以协作的方式停止外部工作。被取消的 attempt 之后返回的任何结果，Dex 都会丢弃。见[取消运行中的 Step](/reference/server/runtime-data#cancel-running-steps)。 |
+| Reset | [Time Travel](/components/operate-and-debug#time-travel) | 见[回到较早的时间点](/intro/compared-to-temporal/shared-features#time-travel)。 |
+| Continue-As-New，用于控制 history 大小 | 不需要 | 见 [history 上限](/intro/compared-to-temporal/operations#history-limit)。 |
+| Patching、Worker Versioning | 不需要 | 见[改代码](/intro/compared-to-temporal/programming-model#change-code)。 |
+| Schedule | 在 Timer 上循环的 Flow | 见 [Cron 定时](/design-patterns/durable-timer/cron)。 |
+| Nexus | 没有直接对应 | 其他团队的服务通过 FlowService API 启动 Flow 或调用 RPC。 |
+| Temporal Web UI | [Dex Web](/components/web) | |
+
+Dex 由 iWF 演进而来。iWF 的 State 对应 Dex 的 Step，`WaitUntil` 对应 `WaitFor`。
+
 ## 区别一览 {#differences-at-a-glance}
 
 实测数字来自 [dex-vs-temporal-demo](https://github.com/superdurable/dex-vs-temporal-demo) 仓库和 Dex 的[性能](/intro/performance)页面。
@@ -54,34 +82,6 @@ Worker 停止之后，两个引擎用不同的方式继续一次运行。
 - Temporal 的 Activity 和 Dex 的 Step 方法都有 retry 策略和超时。它们的默认 backoff 相同：1 秒，每次翻倍，最多 100 秒，不限次数。Dex 默认在 4 小时后停止重试一个 Step；见[限制](/intro/limits)。Temporal 的 Workflow Task 按自己的方式重试，Temporal 的 Workflow Execution 默认没有 retry 策略。
 - 每次运行有一个业务 ID。同一个 ID 同时最多有一个打开的运行。
 - 一个工作单元可能运行不止一次。调用其他系统的代码要传入幂等键。
-
-## 术语对照 {#term-map}
-
-| Temporal | Dex | 说明 |
-| --- | --- | --- |
-| Workflow、Workflow ID、Run ID | [Flow](/concepts/flow)、Flow ID、Run ID | 角色相同。 |
-| Activity 之间的 workflow 代码 | Step 决定：`GoTo`、`GoToMany`、`GracefulComplete`、`DeadEnd` | 控制流是 Dex 随每个 Step 保存的数据。 |
-| Activity | [Step](/concepts/step) 的 `Execute` 方法 | 一个 retry 单元。每个需要持久化的调用放在自己的 Step 里。 |
-| Local Activity | 最接近的是 ASYNC Step | 两者都用一部分持久性换取延迟。见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)。 |
-| Timer、`sleep` | Step 的 `WaitFor` 里的 [Timer](/concepts/primitives/timer) | 两者都是持久化的。 |
-| Signal | [Channel](/concepts/primitives/channel) 消息 | 没有 Worker 在线时，Temporal 也接收 Signal。在 Dex 里，FlowService 请求 `PublishToChannel` 在没有 Worker 在线时保存 Channel 消息。见[一个命令最多处理一次](/concepts/client#inbound-commands)。 |
-| Query | `GetAttributes`，或只读 [RPC](/concepts/primitives/rpc) | Dex Server 自己回答 `GetAttributes`，不需要 Worker 在线。Query 和只读 RPC 都在 Worker 上运行 handler。见[由 server 读取 Attribute](/intro/compared-to-temporal/features#read-without-worker)。 |
-| Update | 写入 Attribute 或发布到 Channel 的 [RPC](/concepts/primitives/rpc) | 两者都需要 Worker。 |
-| Workflow 变量 | [Attribute](/concepts/primitives/attribute) | Dex 保存它们。Temporal 通过重放重建它们。 |
-| Child Workflow | [SubFlow](/concepts/primitives/subflow) | |
-| Task Queue | Task queue | Flow 在启动时指定自己的 task queue，之后保持不变。在一个 task queue 内，Dex 按 Flow 类型路由。 |
-| Sticky execution | sticky 路由 | 两者都是尽力而为：先在几秒内把任务交给上一个 Worker，之后交给任意 Worker。Temporal 的 Worker 缓存未命中时要重放 Event History。Dex 的 Worker 不需要 history 缓存。 |
-| Search Attributes | 带索引的 Attribute | |
-| Workflow ID 冲突策略，用于仍打开的 Workflow ID。Workflow ID 复用策略，用于已关闭的 Workflow ID。 | ID 复用策略，同时用于打开和已关闭的 Flow ID。启动 request ID。 | 启动 request ID 让 Dex 识别重试的启动请求。见 [StartFlowOptions](/reference/python/start-flow-options)（英文）。 |
-| 取消 | RPC 按 Step 类型取消 Step。`StopFlow` 停止 Flow。 | 两者都由 Worker 代码以协作的方式停止外部工作。被取消的 attempt 之后返回的任何结果，Dex 都会丢弃。见[取消运行中的 Step](/reference/server/runtime-data#cancel-running-steps)。 |
-| Reset | [Time Travel](/components/operate-and-debug#time-travel) | 见[回到较早的时间点](/intro/compared-to-temporal/shared-features#time-travel)。 |
-| Continue-As-New，用于控制 history 大小 | 不需要 | 见 [history 上限](/intro/compared-to-temporal/operations#history-limit)。 |
-| Patching、Worker Versioning | 不需要 | 见[改代码](/intro/compared-to-temporal/programming-model#change-code)。 |
-| Schedule | 在 Timer 上循环的 Flow | 见 [Cron 定时](/design-patterns/durable-timer/cron)。 |
-| Nexus | 没有直接对应 | 其他团队的服务通过 FlowService API 启动 Flow 或调用 RPC。 |
-| Temporal Web UI | [Dex Web](/components/web) | |
-
-Dex 由 iWF 演进而来。iWF 的 State 对应 Dex 的 Step，`WaitUntil` 对应 `WaitFor`。
 
 ## 视频 {#videos}
 

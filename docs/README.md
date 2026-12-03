@@ -497,6 +497,11 @@ the absolute Markdown URL, and the page description. Only the current version of
 each versioned docs instance is listed; archived reference versions keep their
 Markdown twins but stay out of `llms.txt`.
 
+[`static/agent-guide.md`](static/agent-guide.md) is hand-written and English only.
+Docusaurus copies it to `/agent-guide.md`. It is not a docs page, so the exporter
+neither generates nor lists it. Both `llms.txt` files mention it in their note. The
+home page prompt points coding agents at it. Keep its page links on the `.md` twin URLs.
+
 Exports start with YAML containing `title`, `description`, `canonical_url` for the
 HTML page, repository-relative `source`, and `locale`. The description is the HTML
 meta description: the front matter `description`, or the excerpt Docusaurus
