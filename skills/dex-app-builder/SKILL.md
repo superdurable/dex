@@ -240,8 +240,6 @@ The Server rejects a request that would exceed a limit, except the request ID li
 
 ## Must
 
-Hard design rules; everything else here is a fact, pattern, or suggestion.
-
 **Make each external effect safe to repeat.** An old attempt can still be calling a provider when its retry starts. Unless repeating the effect, even late after other work, leaves the same business result, key it by an ID that stays the same across these runs ([IDs across repeats](#ids-across-repeats)) and that the receiver deduplicates, or reconcile the applied effects against the intended result, undoing duplicates and late writes from overlapping attempts.
 
 **Learn a top-level child's outcome from its run status.** A parent that must know how a top-level child ended reads the status of the run it started or claimed, by Run ID (or Flow ID while that names one run), until it is closed or not found, such as with DescribeFlow on a reconcile Timer; never only the child's report, Attributes, or read-only RPCs. A run the parent did not start or claim is not its child. Unless the parent's own cancel, fail, or terminate StopFlow of that Run ID succeeded; then that is the status.
