@@ -1,10 +1,10 @@
 # Failure handling patterns
 
-Part of the [design patterns](../patterns.md), which hold the pseudocode conventions and the runnable examples.
+Part of the [design patterns](../patterns.md).
 
 ## Failure handling
 
-Dex already retries a failed method with backoff. Use these when retries alone are not enough. Compensation Steps are idempotent, because Dex retries them. Without a failure route, a compensation that exhausts its retries fails the Flow; add one when the Flow must record that outcome.
+Use these when retries alone are not enough. Make compensation Steps idempotent, because Dex retries them. A compensation that exhausts its retries fails the Flow unless it has a failure route; add one when the Flow must record that outcome.
 
 ### WaitFor failure recovery
 
@@ -20,7 +20,7 @@ Lookup.execute(context, input)
     else: normal path
 ```
 
-Dex does not route directly to another Step. It runs the same Step's Execute with unchanged input, and Execute decides.
+Dex runs the same Step's Execute with unchanged input, and Execute decides the route.
 
 ### Execute failure recovery
 
@@ -35,17 +35,15 @@ VoidPayment.execute    -> compensate; goTo(RestoreQuantity)       // reads conte
 RestoreQuantity.execute -> compensate; forceFail("payment failed")
 ```
 
-- A Step whose retries ran out may still have taken effect, for example when the provider applied the change and then timed out. When the failed Step made an external call, compensation starts with that Step, as `VoidPayment` does for `ChargePayment`: undo it with its original reference, and make every undo a no-op for an action that never happened.
-- A recovery Step receives the failed Step's input unchanged, and gets the failure through the recovery error on the Context.
-- Failing the Flow after compensation is a legitimate outcome.
+- A Step whose retries ran out may still have taken effect, such as a provider that applied the change and then timed out. So compensation starts with the failed Step's own external call, as `VoidPayment` does for `ChargePayment`: undo it with its original reference, and make every undo a no-op for an action that never happened.
 
 ### Fail fast on permanent errors
 
 Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds).
 
-A returned error is retried until the budget runs out, even when the provider confirmed it is permanent. Route a confirmed permanent error from Execute to a failure-handling Step or ForceFail instead; for a permanent error in a WaitFor read, see [step.md](../step.md#waitfor-versus-execute).
+Route a provider-confirmed permanent error from Execute to a failure-handling Step or ForceFail instead of returning it, which would retry until the budget runs out. For a permanent error in a WaitFor read, see [step.md](../step.md#waitfor-versus-execute).
 
-Runnable examples: [Go](https://github.com/superdurable/dex/tree/main/examples/go/patterns/fail-fast), [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/patterns/fail-fast), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/patterns/failfast), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/patterns/fail-fast), [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/control_patterns/fail_fast).
+Go folder: `fail-fast`; in Rust, [control_patterns/fail_fast](https://github.com/superdurable/dex/tree/main/examples/rust/src/control_patterns/fail_fast).
 
 ### Manual recovery
 
@@ -62,7 +60,7 @@ rpc retry -> Retry.publish();  rpc skip -> Skip.publish()
 ```
 
 - The decision is durable through the Channel. When operators use the application's own UI, persist the failure in an Attribute that UI reads.
-- Only the winning Channel consumes, so a losing retry or skip stays queued. When the work can fail again and that leftover decision must not decide the next failure, or when the RPC caller must learn whether its decision counted, the decision RPCs check that the work waits for a decision and claim it in the same commit, under a lock on that work's record, as in [Close a reply window](control-structures.md#close-a-reply-window-with-an-attribute-lock). Otherwise the RPCs only publish.
+- A losing retry or skip stays queued. When the work can fail again and that leftover must not decide the next failure, or the RPC caller must learn whether its decision counted, the decision RPCs check that the work waits for a decision and claim it in the same commit, under a lock on that work's record ([Close a reply window](control-structures.md#close-a-reply-window-with-an-attribute-lock)). Otherwise the RPCs only publish.
 
 ### Graceful timeout
 
@@ -70,8 +68,8 @@ Derived from: [Flow timeout](../../../SKILL.md#flow-timeout-completion-and-cance
 
 Handle the overall Flow deadline with application logic. Go folder: `timeout`.
 
-- A fixed deadline for the whole Flow, known at start, is the Flow timeout, not a competing Step. The exception is a business that accepts that closing waits for a Worker to run the Execute after a Timer, such as when the deadline is one Condition of the single Wait that decides the Flow, as in [Decision with Deadline](control-structures.md#decision-with-deadline). When the run must start closing without any Worker, use a Fail or Cancel Flow timeout even in that shape. A time travel restarts a Flow timeout still pending at the restored point with its full duration, so a limit that must hold at its original time is also a stored deadline checked at admission or by the receiver. A deadline that can move while the Flow runs is a Timer raced with the change Channel, or the [deadline watchdog](polling-and-timers.md#deadline-watchdog), because start options cannot change.
+- A deadline fixed at start is the Flow timeout, not a competing Step; the exceptions are in the [Must](../../../SKILL.md#must). A time travel restarts a Flow timeout still pending at the restored point with its full duration, so a limit that must hold at its original time is also a stored deadline checked at admission or by the receiver.
 - Use the handler policy and a timeout handler when the Flow must record a business outcome or clean up; otherwise the fail or cancel policy is enough. See [flow.md](../flow.md#timeout-handler).
-- Active Steps keep running while the handler runs, and its ForceComplete or ForceFail cancels them, so waiting Steps need no deadline check of their own. To start closing when the Timer fires, use the fail or cancel policy.
-- When no new Step may start once Dex processes the timeout, use the fail or cancel timeout policy. Under the handler policy, active Steps can start successors until the handler commits a closing decision, also while it waits for a Worker. A shorter handler retry budget can reduce time spent retrying a failed handler, but it does not bound when closing begins. When late effects must be prevented or reconciled, name the receiver that rejects them or the owner that reconciles them after the close. The timeout can fire late, so a strict external cutoff is also enforced at admission or at the receiver.
+- The handler's ForceComplete or ForceFail cancels active Steps, so waiting Steps need no deadline check of their own.
+- When closing must start when the Timer fires, or no new Step may start after it, use the fail or cancel policy: under the handler policy, active Steps can start successors until the handler commits a closing decision, even while it waits for a Worker, and a shorter handler retry budget does not bound when closing begins. When late effects must be prevented or reconciled, name the receiver that rejects them or the owner that reconciles them after the close. The timeout can fire late, so a strict external cutoff is also enforced at admission or at the receiver.
 - When the handler must also report to another system and holds a lock an RPC takes, it records the outcome and moves to an unlocked Step that reports idempotently and then force-closes. Keep that handler SYNC, so the outcome is stored before the report.

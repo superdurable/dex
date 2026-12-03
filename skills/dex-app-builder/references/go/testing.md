@@ -1,22 +1,16 @@
 # Testing Go applications
 
-Read [core testing](../core/testing.md) for when to write tests, the
-scenarios, and the `dexcli dev` setup. This page gives the Go harness.
+Read [core testing](../core/testing.md) first. This page gives the Go harness.
 
 ## Rules
 
-- Test durable behavior against a real Dex Server, such as `dexcli dev`. Mocks
-  cannot prove registration, serialization, waits, retries, Worker
-  replacement, or terminal behavior. Unit-test only pure helpers.
-- Build the test Worker and Client from the same Registry constructor the
-  application uses.
-- Give every test a unique Flow ID and unique AttributeMap instances.
+- Build the test Worker and Client with the application's own
+  `StartApplication` and Registry constructor.
 - Bound every call with `context.WithTimeout`.
 - Wait with Client long polls (`WaitForFlow`, `WaitForAttributeMatch`,
-  `WaitForStepCompletion`, `ReadStream`) or `require.Eventually`. Never sleep
-  for convergence.
+  `WaitForStepCompletion`, `ReadStream`) or `require.Eventually`, never
+  `time.Sleep`.
 - On failure, report the Flow ID, run ID, status, and error message.
-- Assert business invariants, not the scheduling order of parallel Steps.
 
 ## Harness
 
@@ -83,14 +77,11 @@ func TestOrderApprovalShipsApprovedOrder(t *testing.T) {
 ```
 
 `StartApplication` is the bootstrap from [go.md](go.md#bootstrap). A Client
-call may pass any value of the registered Flow type; the Registry resolves
-Flows by type.
+call may pass any value of the registered Flow type.
 
 ## Failure assertions
 
-Assert the typed error and the terminal state, not just that something failed.
-Workers that serve the same Flow type share its tasks, so a fake decides its
-behavior from the input, never from which Worker runs it:
+A fake decides its behavior from the input, never from which Worker runs it:
 
 ```go
 type fakeShipping struct{}
@@ -133,26 +124,22 @@ func TestOrderApprovalFailsWhenShippingFails(t *testing.T) {
 
 - A failed or canceled Flow is a `FlowResult.Status`, not a Go error from
   `WaitForFlow`. Check `ErrorType` and `ErrorMessage` too.
-- When a failure route runs a recovery Step, assert its durable outcome, such
-  as an Attribute it writes, with `client.GetAttributes`. To wait for the
-  recovery Step while the Flow stays open, use `WaitForStepCompletion` with
+- Assert a recovery Step's durable outcome with `client.GetAttributes`. To
+  wait for it while the Flow stays open, use `WaitForStepCompletion` with
   `dex.StepExecutionID{StepType: dex.GetFinalStepType[Order](recoveryStep{})}`.
 
 ## Crash and replacement tests
 
 - `Worker.Stop` drains running handlers, so it cannot simulate a crash during
   `Execute`. Run the Worker as a subprocess and send `SIGKILL`.
-- Replace the Worker with one built from identical definitions, then prove the
-  Flow resumes from its last durable boundary.
-- Keep every test parallel-safe. Never stop the shared `testApplication`
-  Worker. A replacement test starts the replacement Worker before it stops the
-  old one, or starts its own Worker. A crash test kills only its own subprocess.
+- Never stop the shared `testApplication` Worker. A replacement test starts
+  the replacement Worker before it stops the old one, or starts its own Worker.
 - To act while a Step runs, have the fake close a `started` channel when it is
-  called, and wait on it under a `context.WithTimeout`. Never sleep to guess.
+  called, and wait on it under a `context.WithTimeout`.
 - Fakes record every call and never deduplicate, so a test can count
   duplicate effects.
-- To prove a type rename is safe, start a Flow on the old code, stop at a
-  durable boundary, and finish it on the renamed code.
+- Prove a type rename by finishing, on the renamed code, a Flow run started
+  on the old code.
 
 ## Commands
 

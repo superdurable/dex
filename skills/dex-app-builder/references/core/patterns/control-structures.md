@@ -1,25 +1,25 @@
 # Control structure patterns
 
-Part of the [design patterns](../patterns.md), which hold the pseudocode conventions and the runnable examples.
+Part of the [design patterns](../patterns.md).
 
 ## Control structures
 
-Map each control structure of a process to its Dex recipe. Each row names what decides correctness, with the facts in [SKILL.md](../../../SKILL.md#facts); the sections below add skeletons for the last recipes.
+Each row maps a control structure of a process to its Dex recipe and the rules that make it correct; the facts are in [SKILL.md](../../../SKILL.md#facts).
 
 | Control structure | Dex recipe | Rules |
 | --- | --- | --- |
 | Sequence | Execute returns GoTo to the next Step | Each Step is one commit. Split Steps by recovery boundary, not by line of code. |
 | Exclusive choice | Execute returns one GoTo, chosen from its input and Attributes | — |
 | Parallel split | GoToMany | Each branch is its own Step execution and runs concurrently. A branch ends when its last Step returns DeadEnd or a closing decision. |
-| Fork and join | A Join's fork starts the branches and the join Step; each branch ends with endBranch; the join waits forAllBranches, forFirstBranch, or forBranches(n) | Every branch that ends while the Flow stays open reports exactly one result: on success, early exit, and the failure recovery route. [Canceling a branch produces no result](../../../SKILL.md#joins), so cancel the join together with the branches, wait for the join and a Timer with AnyOf, or do not cancel branches the join counts. See [Await parallel Steps](parallel.md#await-parallel-steps). |
-| Several waiters for one event | One message per waiter | One message satisfies one wait ([waiters](../../../SKILL.md#conditions-and-channel-messages)). Use a ChannelMap with one key per waiter and publish to every key, or publish one message per waiter. |
-| First result of internal work | GoToMany of one Step type; the first to finish returns its result with a decision that cancels its sibling Steps | The sibling selector cancels executions of the same Step type started by the same parent. Losers must be safe to cancel or harmless to finish; cancellation does not undo an external effect. |
+| Fork and join | A Join's fork starts the branches and the join Step; each branch ends with endBranch; the join waits forAllBranches, forFirstBranch, or forBranches(n) | Every branch that ends while the Flow stays open reports exactly one result: on success, early exit, and the failure recovery route. A canceled branch reports nothing, so cancel the join with the branches, wait AnyOf the join and a Timer, or do not cancel branches the join counts. See [Await parallel Steps](parallel.md#await-parallel-steps). |
+| Several waiters for one event | One message per waiter | One message satisfies one wait. Use a ChannelMap with one key per waiter and publish to every key, or publish one message per waiter. |
+| First result of internal work | GoToMany of one Step type; the first to finish returns its result with a decision that cancels its sibling Steps | Losers must be safe to cancel or harmless to finish; cancellation does not undo an external effect. |
 | First external event wins | One Step waits AnyOf over one Channel per event and a Timer for the deadline | Execute checks which Condition fired and moves to one branch. See [Decision with Deadline](#decision-with-deadline); when a caller must learn whether its reply was accepted before the deadline, [close the reply window](#close-a-reply-window-with-an-attribute-lock). |
-| Mutual exclusion inside one Execute | An Execute lock on a shared Attribute | A lock covers one method call. It is not held across a wait or from one Step to the next. |
-| Critical section across Steps | A Channel that holds one token message | A handoff Step takes the token with ForOne and does no protected work. Every exit that leaves the Flow running publishes the token back. Never cancel a Step that does protected work. See [Critical section](#critical-section). |
+| Mutual exclusion inside one Execute | An Execute lock on a shared Attribute | A lock covers one method call, not a wait or the next Step. |
+| Critical section across Steps | A Channel that holds one token message | A handoff Step takes the token; every exit that leaves the Flow running returns it. See [Critical section](#critical-section). |
 | Cancel one task | An RPC result or a decision cancels Steps by Step type and starts the replacement Step | The canceled Step may already have committed; see [cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation) and [RPCs](../../../SKILL.md#rpcs). |
-| Cancel the case and its child Flows | The Step that starts the SubFlow waits AnyOf(cancel Channel, SubFlow) and, on cancel, stops the child with Client StopFlow before ForceFail | Every later waiting Step before the decision is final also waits for the cancel Channel. See [Cancel with child Flows](#cancel-with-child-flows). |
-| Loop | Execute returns GoTo to the same or an earlier Step with the next input | Each iteration is a new Step execution and a new commit. Bound the loop unless it is meant to run until stopped. Keep accumulated results in Attributes, not in a growing Step input. When iterations must be spaced, wait with a Timer in WaitFor, not a sleep in Execute (except the heartbeat [Polling](polling-and-timers.md#polling) shape). |
+| Cancel the case and its child Flows | The Step that starts the SubFlow waits AnyOf(cancel Channel, SubFlow) and, on cancel, stops the child with Client StopFlow before ForceFail | See [Cancel with child Flows](#cancel-with-child-flows). |
+| Loop | Execute returns GoTo to the same or an earlier Step with the next input | Bound the loop unless it runs until stopped. Keep accumulated results in Attributes, not a growing Step input. Space iterations with a Timer in WaitFor, not a sleep in Execute (except the heartbeat [Polling](polling-and-timers.md#polling) shape). |
 | Repeat on a schedule | A scheduler Step waits for a Timer to the next occurrence, then GoToMany starts the run Step and the next scheduler wait together | See [Cron schedule](polling-and-timers.md#cron-schedule). |
 | Multiple instances | GoToMany of one Step type, one execution per item | Bound the fan-out and batch large inputs. When the Flow needs the results, fork a Join with one branch per item. A Join needs the instance count when it forks; instances added while others run need an explicit count and a loop. Use child Flows for instances with their own lifecycle or for a fan-out too large for one Flow. |
 
@@ -48,11 +48,11 @@ RouteResponseBeforeExpiry.waitFor -> AnyOf(OfferAccepted.ForOne(), OfferRejected
 ```
 
 - In Execute, prefer the Timer result. Here both other Conditions consume one message, so if the wait succeeded and neither consumed a message, the Timer won.
-- Only the winning Condition consumes. A Timer fires in its own commit, so between the Timer and a response the first committed event wins ([AnyOf order](../step.md#waits-and-conditions)). When the business ranks responses, see [Arbitrate by business priority](#arbitrate-by-business-priority).
-- A response can commit after the Timer won and before Execute runs. Without the window lock its RPC succeeds and the Flow still expires the offer. Two responses can also both be accepted before the wait takes one. With the window, the first response closes it: it is recorded and decides, and every later caller gets "window closed". See [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
+- Between the Timer and a response, the first committed event wins ([AnyOf order](../step.md#waits-and-conditions)). When the business ranks responses, see [Arbitrate by business priority](#arbitrate-by-business-priority).
+- The window lock makes the first response decide and every later caller get "window closed". Without it, a response that commits after the Timer won, or a second response, succeeds and is then ignored. See [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
 - The Timer branch's size check takes a response that committed before the locked Execute closed the window, even one that committed after the Timer won.
-- Decide once: after the deciding Execute commits, a later delivery never reopens the decision; it stays queued or is rejected according to the application's admission policy and the Flow's state. A business-defined window, such as a cooling-off period or a debounce, is a decision input: wait for it with a Timer before deciding.
-- The runnable deferred-choice examples show only this first-committed-response window. They have no ranked rounds, recovery route, or reply Step.
+- Decide once: after the deciding Execute commits, a later delivery never reopens the decision; it stays queued or is rejected by the application's admission policy and the Flow's state. A business-defined window, such as a cooling-off period or a debounce, is a decision input: wait for it with a Timer before deciding.
+- The runnable deferred-choice examples show only this first-committed-response window: no ranked rounds, recovery route, or reply Step.
 - Test the deadline branch with the business duration and a skipped Timer; see [testing.md](../testing.md).
 - Anti-patterns: one parallel Step per event that cancels the others; a Timer loop that checks an Attribute; a separate Flow or job that enforces the deadline.
 
@@ -60,12 +60,12 @@ RouteResponseBeforeExpiry.waitFor -> AnyOf(OfferAccepted.ForOne(), OfferRejected
 
 Derived from: [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), [RPCs](../../../SKILL.md#rpcs), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers).
 
-Use this when a caller must learn whether its reply was accepted before the deadline: it must never be told a reply was accepted when the Flow ignored it. When the business accepts that a reply arriving just after the deadline is ignored, skip the window; the reply RPC only publishes and takes no lock. Two races need the window:
+Use this when a caller must never be told a reply was accepted when the Flow ignored it. When the business accepts that a reply just after the deadline is ignored, skip the window; the reply RPC only publishes and takes no lock. Two races need the window:
 
-- The Timer wins, Execute is about to run, and a reply RPC publishes and returns success. Execute then escalates as if no reply came, and the reply is silently ignored.
-- Two reply RPCs both publish and return success before the wait takes one. The wait consumes only one, so the other caller was told a reply was accepted that never decides.
+- The Timer wins, and before Execute runs a reply RPC publishes and returns success. Execute escalates as if no reply came.
+- Two reply RPCs both publish and return success before the wait takes one; the other reply never decides.
 
-A Channel size read in Execute is a snapshot, and a closing check such as ForceCompleteIfChannelsEmpty guards only the Flow close, so neither closes these gaps. Every RPC that can decide, such as a confirmation, a decline, or a cancel, checks and closes the same window. Runnable examples: [Decision with Deadline](#decision-with-deadline).
+A Channel size read in Execute is a snapshot, and ForceCompleteIfChannelsEmpty guards only the Flow close, so neither closes these gaps. Every RPC that can decide, such as a confirmation, a decline, or a cancel, checks and closes the same window. Runnable examples: [Decision with Deadline](#decision-with-deadline).
 
 ```text
 Attribute replyWindow: open | closed            // unset reads as open
@@ -80,7 +80,7 @@ rpc sendReply(reply), transactional, locks replyWindow
 
 AwaitReply.waitFor -> AnyOf(Reply.ForOne(), Timer(until the deadline))   // no lock on WaitFor
 AwaitReply.execute, locks replyWindow
-    replyWindow.set(closed)
+    replyWindow.set(closed)                       // on every branch
     if Reply won: goTo(HandleReply, the consumed reply)
     // the Timer won
     if Reply.size() > 0: goTo(TakeLateReply)      // committed before this Execute took the lock
@@ -91,21 +91,19 @@ TakeLateReply.execute -> goTo(HandleReply, the consumed reply)
 
 Why it holds:
 
-- Execute takes the window lock, closes the window, and checks the reply Channel size. A reply that committed before that is taken through `TakeLateReply`, and a reply that acquires the lock after that commit sees the closed window.
-- A transactional RPC commits its handler, its publish, and its window write together. The first reply closes the window, so at most one reply is ever queued, and the wait or the size check takes exactly that one.
-- **Soft cutoff**, without the deadline check in the RPC: the business deadline is the moment the locked Execute closes the window, not the instant the Timer fires, because the Timer can fire late and Execute runs after it. Every caller still gets a truthful answer.
-- **Hard cutoff**: the RPC compares its current time with the stored deadline under the lock and rejects every later reply. The Timer can fire late, so the size check still takes every reply the RPC admitted before the deadline.
+- The first reply closes the window in the same commit as its publish, so at most one reply is ever queued, and the wait or the size check takes exactly that one.
+- **Soft cutoff**, without the deadline check in the RPC: the business deadline is the moment the locked Execute closes the window, not when the Timer fires, which can be late. Every caller still gets a truthful answer.
+- **Hard cutoff**: the RPC compares its current time with the stored deadline under the lock and rejects every later reply. The size check still takes every reply admitted before the deadline.
 
 Rules:
 
 - Every RPC that writes the reply Channel declares the same lock. Locks are cooperative; an RPC without it bypasses the window. Prefer one entry RPC per reply Channel.
-- Lock only Execute. WaitFor and Execute have separate lock sets, and the wait itself holds no lock.
-- Reply RPCs have a bounded wait for this lock, and a Step holds it through retry backoff, so the locked Execute makes no external call: set the window, check the winner and the size, and route. Put side effects, such as escalation notices or provider calls, in the next Step.
-- Usually give the locked Execute an explicit short retry budget, a maximum attempt count, and a per-attempt timeout, because the default retry budget is long; see [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds).
+- Lock only Execute, not WaitFor.
+- Reply RPCs have a bounded wait for this lock, and a Step holds it through retry backoff, so the locked Execute makes no external call: it sets the window, checks the winner and the size, and routes. Put side effects, such as escalation notices or provider calls, in the next Step.
+- Usually give the locked Execute an explicit short retry budget, a maximum attempt count, and a per-attempt timeout; the default retry budget is long ([Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds)).
 - Callers retry a lock conflict with bounded backoff. Keep the reply idempotent, for example with a business reply ID.
 - After the Flow closes, a reply RPC fails before its handler runs. A caller that must answer "window closed" then reads the retained Flow to tell a closed Flow from one that never existed.
 - The reply RPC may also record the admitted reply as the outcome in the same locked commit. Execute still checks which Condition fired; it never infers the Timer from an open window or an unset outcome.
-- Close the window in the reply RPC and in the Execute on every branch, so a reply after the first reply or after the decision gets "window closed".
 - To wait again, such as a new reply round, reopen the window under the same lock, in the Execute that starts the next wait.
 - A reply left pending after the window closed stays in the Channel, and the next Wait on that Channel consumes it. Delete it or key replies by round before waiting again.
 - Scenarios to test: a reply before the deadline decides; two replies sent back to back give one "recorded" and one "window closed"; a reply after the window closed gets "window closed"; a reply that commits after the Timer won but before the locked Execute runs is taken through the size check; with a hard cutoff, a reply past the stored deadline gets "window closed".
@@ -122,11 +120,7 @@ Use this when the business ranks events against each other, such as a withdrawal
 | Rank competing Channels ready in the same check | Declare the Channels in rank order and use the messages the winning Condition consumed. This never ranks a Channel against a Timer ([AnyOf order](../step.md#waits-and-conditions)). |
 | Rank every event admitted before the decision closes | A locked round, below. |
 
-**Locked round.** Keep each round's window and candidates in AttributeMaps keyed by a round ID that is never reused. The key steps:
-
-- Each RPC names its round. Under that round's instance locks it rejects a closed or unknown round, appends its candidate with its rank and admission order, deduplicated by event ID, and publishes one data-free wake-up when the round's candidate set becomes non-empty. It answers "received", which confirms admission only.
-- One arbitration Step per round waits on the wake-up or the deadline Timer. Under the same locks it closes the window and picks the winner from the stored candidates, never from the wake-up. Its Execute failure route does the same under the same locks, so an exhausted Execute does not leave the round open.
-- Keep the arbitration Step and its recovery Step SYNC, even when the Flow defaults to ASYNC, so the decision and one answer per candidate are stored before an unlocked Step sends the answers ([SYNC and ASYNC](../../../SKILL.md#workers-attempts-and-time-bounds)).
+**Locked round.** Keep each round's window and candidates in AttributeMaps keyed by a round ID that is never reused. Keep the arbitration Step and its recovery Step SYNC, even when the Flow defaults to ASYNC, so the decision and one answer per candidate are stored before an unlocked Step sends the answers ([SYNC and ASYNC](../../../SKILL.md#workers-attempts-and-time-bounds)).
 
 This shape has no runnable example. Never present an RPC that decides by lock order as business priority: lock order is commit order.
 
@@ -143,7 +137,7 @@ rpc submitWithdrawal(roundId, w), the round's locks
     if key is already a candidate: return received                   // idempotent retry
     RoundCandidates[roundId].append({key, ref: w.eventId, rank: 1, order: next})
     if the set was empty: RoundWakeups[roundId].publish()            // one data-free wake-up per round
-    return received
+    return received                                                  // confirms admission only
 rpc submitDecision(roundId, d): the same, with rank 2
 
 Arbitrate.waitFor(roundId) -> AnyOf(Timer(deadline), RoundWakeups[roundId].ForOne())
@@ -164,13 +158,13 @@ AnswerSenders.execute({outcome, answers})      // no lock and no round read: the
     route on the outcome
 ```
 
-- Every RPC and Step that reads or changes a round's window or candidates holds that round's locks. The RPCs have a bounded wait for those locks, so the arbitration Step and the recovery Step only commit the outcome and the answers; the unlocked answering Step makes the external calls. An RPC names its target round, so a late RPC for a closed round gets "closed" and never reaches a newer round.
+- Every RPC and Step that reads or changes a round's window or candidates holds that round's locks. The RPCs have a bounded wait for them, so the arbitration and recovery Steps only commit the outcome and the answers; the unlocked answering Step makes the external calls. An RPC names its target round, so a late RPC for a closed round gets "closed" and never reaches a newer round.
 - Each round's candidates hold everything that decides the outcome: a key of round ID, event type, and event ID, a payload reference, rank, and admission order. The key also deduplicates retries and keys the answers.
-- The wake-up only starts the arbitration wait. Publish it in the same commit in which a round's candidate set goes from empty to non-empty; later admissions only append. It carries no data, and its ChannelMap key is the round ID. The candidates and the outcome come from the round's Attributes, never from the wake-up. When the Timer wins, one wake-up may stay pending; delete it with the round's other state when a long-running Flow must reclaim state.
-- The arbitration Step and the recovery Step both recheck the round's window under its locks. When the round is closed or missing, they end the branch with a dead end: no decision and no business route, rather than an empty decision.
-- Start only one arbitration wait per round. A retried Execute reuses its first snapshot and holds the locks through its retries and backoff, so no candidate joins meanwhile and the retry reaches the same decision ([Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks)).
-- The Timer is not the cutoff; the successful locked close is. A candidate admitted before that close is eligible, even after the Timer fired, because the Timer can fire late and Execute runs after it.
-- When Execute exhausts its retries, neither the close nor the decision commits, and the round stays open. The failure route's Step, under the same locks, arbitrates again from the stored candidates or closes the round and records the failure, with the answers, and moves to the same answering Step. Without a failure route the Flow fails, and senders learn the outcome from its terminal state.
+- The wake-up only starts the arbitration wait. Publish it in the commit in which the round's candidate set becomes non-empty; later admissions only append. It carries no data, and its ChannelMap key is the round ID. The candidates and the outcome come from the round's Attributes, never from the wake-up. When the Timer wins, one wake-up may stay pending; delete it with the round's other state when a long-running Flow must reclaim state.
+- When the round is closed or missing, the arbitration and recovery Steps end the branch with a dead end, not an empty decision.
+- Start only one arbitration wait per round. A retried Execute reuses its first snapshot and holds the locks through its retries and backoff, so no candidate joins meanwhile and the retry reaches the same decision.
+- The Timer is not the cutoff; the successful locked close is. A candidate admitted before that close is eligible, even after the Timer fired.
+- When Execute exhausts its retries, nothing commits and the round stays open; the failure route's Step settles it as shown. Without a failure route the Flow fails, and senders learn the outcome from its terminal state.
 - Losing candidates stay in the record, and the answering Step answers their senders too.
 - A reply window can be combined with ranked replies this way: the closed window defines which events are eligible, and the arbitration Step ranks them.
 
@@ -196,18 +190,18 @@ Join.waitFor(count) -> Until(Done.ForN(count))
 ```
 
 - Use an Attribute lock when the protected work fits in one Execute. Use a token when it spans Steps or a WaitFor.
-- The Step that takes the token is a pure handoff. Its Execute does no protected work and only moves to the first working Step. Canceling it is then safe: messages a canceled Step consumed return to the front of the Channel, so another branch enters.
+- The Step that takes the token is a pure handoff: its Execute only moves to the first working Step. Canceling it is then safe, because its consumed token returns to the Channel.
 - Every exit that leaves the Flow running publishes the token back:
   - the last Step of the section, on success;
   - an ExecuteFailure route on every Step of the section, including the handoff, to a Step that publishes the token;
   - a WaitForFailure policy that proceeds to Execute on any later Step of the section that has its own WaitFor; that Execute publishes the token;
   - any Execute that leaves the section early with a business decision.
 - An exit that closes the Flow (ForceComplete, ForceFail, a Flow timeout, or Client StopFlow) ends every branch and needs no token.
-- Never cancel a Step that does protected work. A canceled Step publishes nothing and its failure route does not run. The canceller cannot publish the token for it: Dex picks the cancel set at commit time, the Step may already have published it, and a second token breaks mutual exclusion. Cancellation is also cooperative, so a canceled Execute can keep writing externally. To stop a branch early, set a stop request, such as an Attribute from an RPC, that the section's Steps check; the Step that sees it leaves through an early exit that publishes the token.
+- Never cancel a Step that does protected work: it publishes nothing, its failure route does not run, and the canceller cannot safely publish for it, because the Step may already have published and a second token breaks mutual exclusion. To stop a branch early, set a stop request, such as an Attribute from an RPC, that the section's Steps check; the Step that sees it leaves through an early exit that publishes the token.
 - A failed attempt never publishes, so a retry cannot create a second token.
 - Which waiting branch gets the token next follows the [waiter order](https://docs.superdurable.io/reference/server/runtime-data#channel-waiter-order).
 - Use the token Channel for nothing else. Keep the token value meaningless and the protected state in Attributes.
-- Anti-patterns: protected work in the Step that waits for the token; a boolean Attribute that Steps check and set; returning the token only on success; canceling a Step that does protected work; publishing a replacement token while the old one may still exist.
+- Anti-patterns: a boolean Attribute that Steps check and set; publishing a replacement token while the old one may still exist.
 
 ### Cancel with child Flows
 
@@ -230,13 +224,11 @@ AwaitUnderwriterDecision.waitFor -> AnyOf(ApplicationCanceled.ForOne(), Underwri
 AwaitUnderwriterDecision.execute -> if canceled: forceFail(...); else gracefulComplete(decision)
 ```
 
-- A [child keeps running](../../../SKILL.md#subflows-and-child-flows) when its parent closes. The recipe works only on the cancel-Channel path: a Client StopFlow on the parent, the parent's Flow timeout, or a ForceFail or ForceComplete from another Step closes the parent and leaves the children running. Clients cancel a case through the cancel RPC, not StopFlow.
+- The recipe works only on the cancel-Channel path: a Client StopFlow on the parent, the parent's Flow timeout, or a ForceFail or ForceComplete from another Step closes the parent and [leaves the children running](../../../SKILL.md#subflows-and-child-flows). Clients cancel a case through the cancel RPC, not StopFlow.
 - Give a child its own Flow timeout when it has a wait that may never resolve and nothing else will stop it. A child meant to outlive the parent gets an explicit stop path instead. A limit that can move after the child starts needs a Timer, such as the [deadline watchdog](polling-and-timers.md#deadline-watchdog).
 - Every later Step that waits before the decision is final also waits on the cancel Channel, so a cancel after the child finished still closes the case.
-- Declare the cancel Channel before every other Channel in each wait, so a queued cancel wins over another ready Channel. Across kinds the order is fixed: the cancel Channel already wins over a SubFlow, and a ready Timer wins over the cancel ([AnyOf order](../step.md#waits-and-conditions)). A cancel can also commit after a Timer won, before the Timer branch runs. Make the Timer branch handle a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step, or close the window as in [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
-- A cancel that arrives after the last decision was consumed, or after the Flow closed, cannot change the outcome.
-- Once the decision is final, close without consuming the cancel Channel. Do not close with ForceCompleteIfChannelsEmpty on it and fall back to a cancel path: a late cancel would then override the decision. A cancel accepted after the decision stays pending until the Flow closes.
-- Treat not found, not active, and closing from StopFlow as already stopped. Execute may retry, and the child may finish at the same moment.
+- Declare the cancel Channel before every other Channel in each wait, so a queued cancel wins over another ready Channel. Across kinds the order is fixed: the cancel Channel wins over a SubFlow, and a ready Timer wins over the cancel ([AnyOf order](../step.md#waits-and-conditions)). A cancel can also commit after a Timer won, so the Timer branch handles a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step, or closes the window as in [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
+- Once the decision is final, close without consuming the cancel Channel; a cancel that arrives later cannot change the outcome. Do not close with ForceCompleteIfChannelsEmpty on it and fall back to a cancel path: a late cancel would then override the decision.
 - Inject a Client provider through the Flow constructor. Record the stopped child Flow ID in an Attribute when operators or tests need it.
 - When several Steps each hold a child, each needs its own cancel message: a ChannelMap key per Step, or one publish per Step.
 - With several children, do not ForceFail from the first Step that sees a cancel message; that cancels the other Steps before they stop their children. Every Step that holds a child stops its own child before anything closes the Flow.

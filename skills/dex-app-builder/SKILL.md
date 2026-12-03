@@ -146,7 +146,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 - Initial Attributes are written atomically with the Flow's creation; the first Step sees them.
 - The Flow ID is the business identity. StartFlow resolves concurrent starts of one Flow ID atomically; do not check before starting.
-- Choose the ID reuse policy by which latest-run states the business may reopen from; only Terminate if running closes a running run. See [flow.md](references/core/flow.md#id-reuse-policy).
+- ID reuse policy, by the latest run's status: Disallow reuse (default) never starts again; Allow if previous failed starts after FAILED, CANCELED, or TERMINATED; Allow if no running starts after any closed run; Terminate if running also terminates a running run. A run that records a business failure and completes is COMPLETED.
 - A retried start is recognized only by the same Request ID (the SDK otherwise sends a random one) and only while its run is the latest; derive the Request ID from a stored operation ID or the complete logical request, and set ignore-already-started to get the existing Run ID back.
 - Start deduplication, even under Disallow reuse, ends when the closed run is purged after retention; deduplication that must last longer lives in the application's own record or at the receiver.
 
@@ -256,30 +256,30 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ## Patterns
 
-| Business need | Pattern |
-| --- | --- |
-| A decision with a deadline or escalation | [Decision with Deadline](references/core/patterns/control-structures.md#decision-with-deadline) |
-| A caller must learn whether its reply made the deadline | [Close a reply window](references/core/patterns/control-structures.md#close-a-reply-window-with-an-attribute-lock) |
-| One event outranks another | [Arbitrate by business priority](references/core/patterns/control-structures.md#arbitrate-by-business-priority) |
-| Act after inactivity, or take replies until a resolution or idle | [Idle Timer](references/core/patterns/polling-and-timers.md#idle-timer), [with Resolution](references/core/patterns/polling-and-timers.md#idle-timer-with-resolution) |
-| Bursts of events per entity, handled in order | [Drain an external Channel](references/core/patterns/channels-and-updates.md#drain-an-external-channel) |
-| A collection with no small bound | [Sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) |
-| Keyed records with direct lookup, or a hot counter | [Hash-partitioned AttributeMap](references/core/patterns/flow-shapes-and-state.md#hash-partitioned-attributemap) |
-| Wait for an external system to become ready | [Polling](references/core/patterns/polling-and-timers.md#polling) |
-| Work at a deadline that spans retrying work | [Deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog) |
-| Recurring work, or reminders until opt-out | [Cron schedule](references/core/patterns/polling-and-timers.md#cron-schedule), [Reminder](references/core/patterns/polling-and-timers.md#reminder) |
-| A failure a person must resolve | [Manual recovery](references/core/patterns/failure-handling.md#manual-recovery) |
-| Undo earlier Steps after a failure | [Execute failure recovery](references/core/patterns/failure-handling.md#execute-failure-recovery) |
-| Keep retrying a call for up to a time | [Time bounds](references/core/step.md#time-bounds) |
-| A fixed deadline for the whole process | [Graceful timeout](references/core/patterns/failure-handling.md#graceful-timeout) |
-| Independent branches, then a join | [Parallel Steps](references/core/patterns/parallel.md#parallel-steps) |
-| Branches take turns on shared multi-Step work | [Critical section](references/core/patterns/control-structures.md#critical-section) |
-| A multi-step mutation started from an API | [Own downstream starts durably](references/core/flow.md#own-downstream-starts-durably) |
-| Child jobs with their own number | [Top-level child Flows](references/core/flow.md#child-jobs-with-their-own-identity) |
-| At most N jobs per owner, with a bounded queue | [Long-lived parent](references/core/patterns/parallel.md#long-lived-parent), [Back pressure](references/core/patterns/parallel.md#back-pressure) |
-| Pause, stop, or resize running work | [Control Long-Running Work](references/core/patterns/channels-and-updates.md#control-long-running-work) |
-| Change Flow code while runs are open | [Versioning Flow code](references/core/application.md#versioning-flow-code) |
-| Interrupt one turn of a conversation or job | [Stop a turn](references/core/patterns/ai-agents.md#stop-a-turn-with-canceling-steps) |
+| Business need | Pattern | Shape |
+| --- | --- | --- |
+| A decision with a deadline or escalation | [Decision with Deadline](references/core/patterns/control-structures.md#decision-with-deadline) | One Step: AnyOf decision Channels and a Timer; Execute routes on which fired. |
+| A caller must learn whether its reply made the deadline | [Close a reply window](references/core/patterns/control-structures.md#close-a-reply-window-with-an-attribute-lock) | Reply RPCs and the deciding Execute share one lock and close the same window. |
+| One event outranks another | [Arbitrate by business priority](references/core/patterns/control-structures.md#arbitrate-by-business-priority) | Execute applies the priority rule; do not rely on AnyOf order. |
+| Act after inactivity, or take replies until a resolution or idle | [Idle Timer](references/core/patterns/polling-and-timers.md#idle-timer), [with Resolution](references/core/patterns/polling-and-timers.md#idle-timer-with-resolution) | AnyOf activity Channel and idle Timer; activity loops back for a fresh Timer. |
+| Bursts of events per entity, handled in order | [Drain an external Channel](references/core/patterns/channels-and-updates.md#drain-an-external-channel) | One Flow ID per entity, Allow if no running; RPCs publish; close with ForceCompleteIfChannelsEmpty. |
+| A collection with no small bound | [Sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) | Append to the current chunk; read one page; delete old chunks. |
+| Keyed records with direct lookup, or a hot counter | [Hash-partitioned AttributeMap](references/core/patterns/flow-shapes-and-state.md#hash-partitioned-attributemap) | A stable key hash picks one of a fixed number of instances; lock and load only it. |
+| Wait for an external system to become ready | [Polling](references/core/patterns/polling-and-timers.md#polling) | WaitFor Timer loop with one provider call per Execute. |
+| Work at a deadline that spans retrying work | [Deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog) | The work is a Join branch; a join Step waits on its result or the deadline Timer. |
+| Recurring work, or reminders until opt-out | [Cron schedule](references/core/patterns/polling-and-timers.md#cron-schedule), [Reminder](references/core/patterns/polling-and-timers.md#reminder) | Timer loop; Reminder races the Timer with the opt-out Channel, then rearms. |
+| A failure a person must resolve | [Manual recovery](references/core/patterns/failure-handling.md#manual-recovery) | Failure route to a Step waiting on retry and skip Channels. |
+| Undo earlier Steps after a failure | [Execute failure recovery](references/core/patterns/failure-handling.md#execute-failure-recovery) | Failure route compensates each attempted effect by its original reference. |
+| Keep retrying a call for up to a time | [Time bounds](references/core/step.md#time-bounds) | Retry total duration plus an Execute failure route. |
+| A fixed deadline for the whole process | [Graceful timeout](references/core/patterns/failure-handling.md#graceful-timeout) | Flow timeout; Handler only to record an outcome or clean up. |
+| Independent branches, then a join | [Parallel Steps](references/core/patterns/parallel.md#parallel-steps) | GoToMany; a Join waits for all, the first, or n. |
+| Branches take turns on shared multi-Step work | [Critical section](references/core/patterns/control-structures.md#critical-section) | A handoff Step takes the only token; every exit returns it. |
+| A multi-step mutation started from an API | [Own downstream starts durably](references/core/flow.md#own-downstream-starts-durably) | The API starts one Flow; its Steps start the rest with stable IDs. |
+| Child jobs with their own number | [Top-level child Flows](references/core/flow.md#child-jobs-with-their-own-identity) | A Step starts each child with a stable Flow ID and Request ID; the parent reads the run status. |
+| At most N jobs per owner, with a bounded queue | [Long-lived parent](references/core/patterns/parallel.md#long-lived-parent), [Back pressure](references/core/patterns/parallel.md#back-pressure) | One Flow per owner; N worker Steps take requests from a shared Channel. |
+| Pause, stop, or resize running work | [Control Long-Running Work](references/core/patterns/channels-and-updates.md#control-long-running-work) | RPCs write control Attributes each new Execute reads; publish to interrupt a wait. |
+| Change Flow code while runs are open | [Versioning Flow code](references/core/application.md#versioning-flow-code) | Each run stores its behavior version at start; Workers handle old and new. |
+| Interrupt one turn of a conversation or job | [Stop a turn](references/core/patterns/ai-agents.md#stop-a-turn-with-canceling-steps) | A stop RPC records the stop, cancels the turn's Step, and starts a reconcile Step. |
 
 More patterns: [pattern index](references/core/patterns.md).
 
@@ -311,7 +311,7 @@ Defaults a design may leave when the business differs.
 ## Load references
 
 1. Read the language entry file for the project: [Go](references/go/go.md), [Python](references/python/python.md), [Java](references/java/java.md), [TypeScript](references/typescript/typescript.md), or [Rust](references/rust/rust.md). Load only that language.
-2. Before writing a Client call, read [error handling](references/core/error-handling.md) and the language's error handling file.
+2. When a Client call can fail, repeat, or return an unknown outcome, read [error handling](references/core/error-handling.md) and the language's error handling file.
 3. For other topics, open the core reference linked in [Mental model](#mental-model), or:
 
 | Task | Core reference |
@@ -323,4 +323,4 @@ Defaults a design may leave when the business differs.
 
 For a new Flow, register every Flow, Step, and persistence-schema definition, and wire the registry, Worker, and Client. When Dex Web renders the Flow, the graph reads from source: return analyzer-visible decisions from Execute, use targets the analyzer can resolve, compose Steps instead of subclassing them, and fix every `dexcli visualize` error diagnostic before handoff.
 
-Before handoff, list any unmet [code check](references/core/self-check.md#code-check) items.
+Optionally review the code against the [code check](references/core/self-check.md#code-check) before handoff; list only unmet items.

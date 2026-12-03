@@ -1,36 +1,33 @@
 # Go error handling
 
-Read [core error handling](../core/error-handling.md) first. It defines the
-start identity, closed-Flow races, recovery, and attempt progress. This page
-gives the Go error types and idioms.
+Read [core error handling](../core/error-handling.md) first. This page gives
+the Go error types and idioms.
 
-## Three error layers
+## Error types
 
 | Layer | Where it comes from | What to do |
 | --- | --- | --- |
-| Handler error | Your `WaitFor`, `Execute`, or `HandleTimeout` returns an error; or your RPC handler does | For a Step method or timeout handler, Dex applies the retry policy, then the failure route. An RPC error goes to its caller, and Dex does not retry it |
-| Typed Client error | A Dex outcome, such as "already started" or "not found" | Match the concrete type with `errors.As` and decide |
+| Handler error | Your `WaitFor`, `Execute`, `HandleTimeout`, or RPC handler returns an error | A Step method or timeout handler follows its retry policy, then the failure route. An RPC error goes to its caller unretried |
+| Typed Client error | A Dex outcome, such as "already started" or "not found" | Match the concrete type with `errors.As` |
 | Context or transport error | Caller cancellation, deadline, connectivity | Retry or report at the caller; it says nothing about the Flow |
 
-- Match errors with `errors.As` or `errors.Is`. Never parse error text.
-- Every remote Client error unwraps to `*dex.ServiceError`, which carries
-  `Code` and `SubStatus` for diagnostics. Catch `*dex.ServiceError` only at a
-  narrow boundary that treats every remote outcome the same.
+- Every remote Client error unwraps to `*dex.ServiceError` (`Code`,
+  `SubStatus`). Catch it only at a boundary that treats every remote outcome
+  the same.
 - Local definition, value-mapping, and argument errors are not service errors.
-  Let them surface as defects.
 
 | Go type | Meaning |
 | --- | --- |
-| `*dex.FlowAlreadyStartedError` | The Flow ID belongs to another start request |
-| `*dex.FlowNotFoundError` | No Flow with this ID exists (or it is being purged) |
-| `*dex.FlowNotActiveOrNotFoundError` | No open run accepted the call; it does not say the action happened |
-| `*dex.FlowClosingError` | The run is closing; wait for or re-read the terminal state |
-| `*dex.RPCLockConflictError` | The RPC lock wait expired or the queue was full; retry the call |
+| `*dex.FlowAlreadyStartedError` | Flow already started |
+| `*dex.FlowNotFoundError` | No readable run |
+| `*dex.FlowNotActiveOrNotFoundError` | No open run accepted the call |
+| `*dex.FlowClosingError` | The run is closing |
+| `*dex.RPCLockConflictError` | RPC lock wait expired or queue full |
 | `*dex.LongPollTimeoutError` | One server long poll ended; call again |
-| `*dex.RequestTimeoutError` | The caller's request budget expired; the Flow did not fail |
+| `*dex.RequestTimeoutError` | The caller's request timeout expired |
 | `*dex.WorkerInvocationError` | The RPC handler returned an error |
 | `*dex.FlowDefinitionError` | A definition is not registered in this Registry |
-| `*dex.ValueMappingError` | A value cannot be encoded or decoded as its type |
+| `*dex.ValueMappingError` | A value cannot be encoded or decoded |
 | `*dex.AttributeNotFoundError` | Inside a handler: the Attribute is unset |
 | `*dex.AttributeMapNotLoadedError`, `*dex.ChannelMessagesNotLoadedError` | Inside a handler: the instance or Channel was not loaded |
 
@@ -53,20 +50,10 @@ func StartOrder(ctx context.Context, client *dex.Client, flow *OrderApprovalFlow
 }
 ```
 
-- The stable start identity is `StartFlowOptions.RequestID` (a `*string`)
-  plus `AlreadyStarted: &dex.AlreadyStartedOptions{IgnoreError: true}`. Keep
-  both across retries. Either one alone still returns
-  `*dex.FlowAlreadyStartedError`.
-- A nil `RequestID` makes the SDK generate a new one for each call. A pointer
-  to an empty string is invalid.
-- `IDReusePolicy: dex.IDReuseDisallow` prevents a second run after the
-  first one closes.
-- Wait for a required business milestone with `WaitForAttributeMatch` or
-  `WaitForStepCompletion` under a deadline.
+- `StartFlowOptions.RequestID` is a `*string`. Nil makes the SDK generate a
+  new one for each call; a pointer to an empty string is invalid.
 - A Step starts a dependent top-level Flow through a late-bound Client, with
-  a request ID derived from its own Flow ID. The dependent Flow has its own
-  Flow type and ID; `ShipmentFlow` is another Flow registered in the same
-  Registry:
+  a request ID derived from its own Flow ID:
 
 ```go
 type ClientProvider func() *dex.Client
@@ -112,18 +99,10 @@ func GetOrder(ctx context.Context, client *dex.Client, flow *OrderApprovalFlow, 
 - Translate only for a query RPC: no `RPCOptions.LockAttributes`, no
   `RPCInvokeOptions` locks, no `IsTransactional`, and no `NextSteps` or
   cancellation in the result.
-- `GetAttributes` returns only `*dex.FlowNotFoundError` for a missing Flow;
-  translate it the same way.
-
-## Closed-Flow races
-
-- `*dex.FlowNotActiveOrNotFoundError` from a mutation means no open run took
-  the call, not that the action happened. Reconcile from domain state first.
+- `GetAttributes` returns only `*dex.FlowNotFoundError` for a missing Flow.
 - When the terminal status changes the answer, call
   `client.DescribeFlow(ctx, flowID)` and read `FlowInfo.Status`
   (`dex.FlowCompleted`, `dex.FlowFailed`, `dex.FlowCanceled`, ...).
-- `*dex.FlowClosingError`: wait for or re-read the terminal state before
-  deciding.
 
 ## Retry ownership
 
@@ -184,21 +163,18 @@ func (recordChargeFailure) Execute(ctx dex.Context, order Order) (*dex.StepDecis
 }
 ```
 
-- The recovery Step receives the failed Step's input unchanged.
-- `ctx.RecoveryError()` returns the final failure that selected this route, or
-  nil outside a recovery path. It has `ErrorType`, `Detail`, and
-  `AttemptProgress`.
-- `dex.StepAttemptProgressNotStarted` guarantees the handler never ran.
-  `StepAttemptProgressNotCompleted` and `StepAttemptProgressUnspecified` mean
-  it may have run: reconcile external effects before repeating them.
-- Tell Dex time limits apart with `IsMethodTimeout()`, `IsHeartbeatTimeout()`,
-  and `IsRetryTotalDurationExceeded()`. Never compare `ErrorType` with a
-  string. The predicates are nil-safe.
+- `ctx.RecoveryError()` returns the final failure, or nil outside a recovery
+  path. It has `ErrorType`, `Detail`, and `AttemptProgress`
+  (`dex.StepAttemptProgressNotStarted`, `StepAttemptProgressNotCompleted`,
+  `StepAttemptProgressUnspecified`).
+- Tell Dex time limits apart with the nil-safe `IsMethodTimeout()`,
+  `IsHeartbeatTimeout()`, and `IsRetryTotalDurationExceeded()`. Never compare
+  `ErrorType` with a string.
 - A Flow-level soft timeout: implement `HandleTimeout(ctx dex.Context)
   (*dex.StepDecision, error)` on the Flow and set a positive
-  `StartFlowOptions.Timeout`. It returns an explicit decision.
+  `StartFlowOptions.Timeout`.
 - `StartFlowOptions.TimeoutHandlerOptions` sets the handler's timeouts,
   retry, loads, and locks. Its `Failure:
   dex.ProceedToOnFlowTimeoutHandlerFailure(step, nil)` routes an exhausted
-  handler to a recovery Step. That Step is a `dex.Step[dex.None]` registered
-  in the same Flow, and it reads the final error from `ctx.RecoveryError()`.
+  handler to a recovery Step: a `dex.Step[dex.None]` registered in the same
+  Flow.

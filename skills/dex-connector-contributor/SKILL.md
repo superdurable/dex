@@ -1,73 +1,51 @@
 ---
 name: dex-connector-contributor
-description: Thin bootstrap for creating or modifying official Superdurable Dex connectors, operations, Triggers, and configuration UI units in superdurable/dex-connectors-library. Use for standalone official connector-library work and when dex-app-builder routes a confirmed connector gap to it. Do not use as the primary workflow for an application that only consumes released connectors.
+description: Bootstrap for creating or modifying official Superdurable Dex connectors, operations, Triggers, and configuration UI units in superdurable/dex-connectors-library. Use for standalone connector-library work and when dex-app-builder routes a confirmed connector gap here. Not for applications that only consume released connectors.
 ---
 
 # Dex Connector Contributor
 
-Enter the correct official Connector library checkout, load its current rules,
-and let that repository own the contribution workflow.
+Enter a verified official Connector library checkout, load its rules, and let
+that repository own the contribution workflow. Route SDK work and
+applications that only consume released connectors to the
+[Dex App Builder skill](../dex-app-builder/SKILL.md).
 
-The host-neutral request template is:
-
-```text
-Add <XYZ> to Dex official connector library
-```
-
-## Session start
-
-Before the first substantive Dex-related response, run the shared Dex Skills
-version check that the [Dex App Builder skill](../dex-app-builder/SKILL.md) describes. Prefer
-the lifecycle hook status; run the Skill fallback only when that status is
-`unavailable` or absent. Run it only once and never delay or block the task.
-
-## Scope
-
-Use this skill only for changes to the official
-`superdurable/dex-connectors-library`. Route standalone Dex SDK work, and any
-product or application that only consumes a released connector, to the
-sibling [Dex App Builder skill](../dex-app-builder/SKILL.md).
+Once per session, run the
+[Dex Skills version check](../dex-app-builder/references/core/plugin-version-check.md);
+it never blocks the task.
 
 ## Resolve the checkout
 
-Do not infer the target repository from the current directory or a folder name.
-Verify it through Git remote identity as the official repository or a GitHub
-fork whose parent is the official repository. Prefer a clean existing checkout
-that no other task uses; otherwise create an isolated checkout without changing
-or repointing an in-use clone.
+Never infer the repository from the directory or folder name. Verify by Git
+remote that it is `superdurable/dex-connectors-library` or a GitHub fork
+whose parent is it. Prefer a clean existing checkout no other task uses;
+otherwise create an isolated checkout without changing an in-use clone.
 
-The default contribution path uses the user's verified GitHub fork as `origin`
-and the official repository as `upstream`. Do not guess the user's GitHub
-identity. Obtain explicit authorization before creating a fork, changing a
-remote, pushing a branch, or opening a pull request unless the user has already
-requested that exact external action. Use an official maintainer branch only
-when push access is verified and the user explicitly chooses it.
+By default `origin` is the user's verified fork and `upstream` the official
+repository. Never guess the user's GitHub identity. Get explicit
+authorization before creating a fork, changing a remote, pushing, or opening
+a pull request, unless the user requested that exact action. Use an official
+maintainer branch only with verified push access and the user's explicit
+choice.
 
-Before implementation, report the exact checkout path and the remote identity
-that established it.
+Before implementing, report the checkout path and the remote identity that
+verified it.
 
 ## Hand off to repository authority
 
-After entering the checkout:
+In the checkout:
 
-1. Read its `AGENTS.md` and any host-native repository instructions completely.
-2. Read the relevant files under `docs/` and the owning connector or SDK module
-   README selected by those instructions.
-3. When the change touches Dex application semantics, read the sibling
-   [Dex App Builder skill](../dex-app-builder/SKILL.md) completely and follow
-   its SDK-only route and reference routing for the required Core references and the Go reference, plus the Python or
-   TypeScript reference when the change touches a package in that language.
-   For Dex writes followed by reads or completion checks, include its
-   read-after-write rules.
-4. Treat the checkout's current rules, commands, examples, acceptance criteria,
-   and pull-request template as the sole connector-authoring authority.
+1. Read its `AGENTS.md` and any host-native repository instructions
+   completely, then the `docs/` files and module README they select.
+2. When the change touches Dex application semantics, read the
+   [Dex App Builder skill](../dex-app-builder/SKILL.md) and follow its
+   SDK-only route: the Core and Go references, the Python or TypeScript
+   reference for a package in that language, and the read-after-write rules
+   for writes followed by reads.
+3. The checkout's current rules, commands, examples, acceptance criteria,
+   and pull-request template are the only connector-authoring authority,
+   including the rule that Go is the required reference implementation and
+   Python and TypeScript packages replay its conformance scenarios.
 
-A new official connector requires a Go implementation, which is the verified
-reference. Python and TypeScript packages are optional, may implement a subset
-of capabilities, and must replay the Go-recorded conformance scenarios. The
-checkout's `AGENTS.md` holds the detailed rules, so read them there.
-
-Do not substitute instructions copied into this Skill for the target
-repository's current guidance. If the checkout or its required instructions
-cannot be verified, stop before connector implementation and report the
-blocker.
+If the checkout or its instructions cannot be verified, stop before
+implementation and report the blocker.

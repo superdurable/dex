@@ -1,15 +1,8 @@
 # TypeScript primitives
 
-TypeScript shapes for each Primitive. Read the matching core file first for
-the concept and its guarantees. The blocks on this page form one module that
-type-checks against the current SDK. Every name comes from
-`@superdurable/dex`, except `chargeCard`, an application function.
-
-Core files: [flow](../core/flow.md), [step](../core/step.md),
-[timer](../core/timer.md), [attribute](../core/attribute.md),
-[channel](../core/channel.md), [rpc](../core/rpc.md),
-[stream](../core/stream.md), [subflow](../core/subflow.md),
-[client](../core/client.md).
+TypeScript shapes for each Primitive. Read the matching core file first.
+Every name comes from `@superdurable/dex` except `chargeCard`, an application
+function.
 
 ## Flow and Step
 
@@ -96,27 +89,20 @@ export class OrderFlow implements Flow<Order> {
   other reachable Step. A Flow driven only by RPCs uses
   `StepList.withoutStartStep(...)` or `StepList.empty()`. The start Step input
   type equals the Flow's `I`.
-- A Step without `waitFor` executes immediately.
 - A movement target (`goTo`, `StepMovement.of`, failure routes, cancellation)
   is the Step class, the registered instance, or `new StepRef("StepType")`. A
-  class target needs exactly one registered instance of that class. Use
-  `StepRef` for a Step defined later or in another module; only the
-  destination codec checks its input, at run time.
-- Several instances of one Step class may be registered when each returns a
-  distinct `getStepType()`. Target them by instance or `StepRef`.
+  class target needs exactly one registered instance of that class; target
+  several instances of one class by instance or `StepRef`. Use `StepRef` for a
+  Step defined later or in another module; only the destination codec checks
+  its input, at run time.
 - `forceCompleteIfChannelsEmpty(output, fallbackMovement, ...channels)`
   completes only when the named Channels are empty, otherwise it schedules the
   fallback.
-- Derive deterministic identities from `context.flowId`, the Step execution
-  ID, and `context.runId` when the Flow ID can have later runs, never from
-  `Date.now()` or random values.
-- `context.deadline` is the absolute deadline of the current `waitFor`,
-  `execute`, or timeout-handler attempt, or `undefined` in RPC handlers. When
-  a call needs its own timeout, size it from
+- `context.deadline` is the current attempt's absolute deadline, `undefined`
+  in RPC handlers. Size a call's own timeout from
   `context.deadline.getTime() - Date.now()`.
-- `context.attempt` is the retry attempt of this method call.
-  `context.recoveryError` is set on a recovery path
-  ([error handling](error-handling.md#recovery)).
+- `context.attempt` is the retry attempt. `context.recoveryError` is set on a
+  recovery path ([error handling](error-handling.md#recovery)).
 
 ## Wait and Timer
 
@@ -144,13 +130,14 @@ class AwaitApproval implements Step<Order> {
 }
 ```
 
-- `waitFor` returns a `Wait` or a `Promise<Wait>`. It may await a read-only, idempotent call, as the [WaitFor rule](../core/step.md#waitfor-versus-execute) allows. Never sleep for business time; return a Timer Condition.
+- `waitFor` returns a `Wait` or a `Promise<Wait>`. For business time return a
+  Timer Condition; `setTimeout` or `node:timers/promises` is not a durable
+  Timer.
 - In `execute`, find the `anyOf` winner with `context.hasTimerFired(index?)`,
   `channel.results(context)`, or `SubFlow.getConditionResults(context, i)`.
 - `Wait.anyCombinationOf(ConditionCombination.of(...))` requires a non-empty,
   unique `conditionId` on every condition.
-- A Timer `conditionId` lets an operator skip it with `client.skipTimer`.
-- `setTimeout` or `node:timers/promises` in a handler is not a durable Timer.
+- A Timer `conditionId` lets `client.skipTimer` select it.
 
 ## StepOptions, retry, and durability
 
@@ -196,38 +183,28 @@ class RecordChargeFailure implements Step<Order> {
   `waitForRetry`/`executeRetry` (`RetryPolicy`), durability, locks, selective
   loads, `waitForFailure: "proceed"`, and `executeFailure`.
 - `ExecuteFailure.proceedTo(Target)` routes exhausted retries to a registered
-  recovery Step, which receives the failing Step's input.
-- Durability is `"sync"` or `"async"`. Set a Flow-wide default with
-  `StartFlowOptions.configOverride.stepDurability`. Override one method with
+  recovery Step.
+- Durability is `"sync"` or `"async"`: Flow-wide with
+  `StartFlowOptions.configOverride.stepDurability`, per method with
   `waitForDurability` or `executeDurability`.
-- Defaults and units are in the installed declarations and the
+- Size `heartbeatTimeoutMs`, `executeMethodTimeoutMs`, and
+  `executeRetry: { maximumAttempts, totalDurationMs }` by
+  [time bounds](../core/step.md#time-bounds). Defaults:
   [StepOptions reference](https://docs.superdurable.io/reference/typescript/step-options#defaults).
-- The default `heartbeatTimeoutMs` is short. If the attempt reaches its
-  heartbeat deadline without a heartbeat or a Dex Stream write, Dex times out
-  the attempt; raising only `executeMethodTimeoutMs` keeps that deadline. A
-  Step with a call that can stay silent that long sets `heartbeatTimeoutMs` to at least that call's `executeMethodTimeoutMs`, or
-  heartbeats from a loop of short calls. It also sets
-  `executeRetry: { maximumAttempts: n, totalDurationMs: d }` with `d` sized as
-  in [step.md](../core/step.md#time-bounds), such as about `n` times
-  `executeMethodTimeoutMs` plus backoff.
 
 ## Heartbeat and cancellation
 
 - Take `AsyncContext` and `await context.recordHeartbeat(value, codec?)`.
   Read the last checkpoint with `context.getLastHeartbeatValue(codec?)`, with
   the same codec. `context.hasLastHeartbeatValue()` tells absent from `null`.
-- `stream.write` counts as liveness but does not replace a checkpoint.
 - Check `context.cancellationSignal.aborted` between work units and pass the
   signal to `fetch` and other abort-aware calls.
 - `context.recordEvent(name, value, codec)` adds a business milestone to Flow
   history.
-- `context.setStepExecutionLocal(key, value, codec)` and
-  `getStepExecutionLocal(key, codec)` pass a value from `waitFor` to
-  `execute` of the same Step execution. Dex commits it with the method's
-  result and stores it in the Step record, so `execute` reads it even on
-  another Worker. Absence returns `undefined`. Only that Step execution can
-  read it; use an Attribute for state another Step or a Client needs. See
-  [Step execution local values](../core/step.md#step-execution-local-values).
+- `context.setStepExecutionLocal(key, value, codec)` in `waitFor` and
+  `getStepExecutionLocal(key, codec)` in `execute` pass a value within one
+  Step execution; absence returns `undefined`
+  ([rules](../core/step.md#step-execution-local-values)).
 
 ## Attribute and AttributeMap
 
@@ -242,40 +219,33 @@ const apiKey = new Attribute("api-key", stringCodec).hardDeleteOnNull();
 const customerEmail = new Attribute("customer-email", stringCodec).syncToAttributeStore();
 ```
 
-- Define each Attribute, AttributeMap, Channel, ChannelMap, and Stream once, at
-  module scope or as a Flow field. Register it in exactly one Flow's
-  `getPersistenceSchema()`. Reuse the same object in handlers and Client calls.
+- Define each Attribute, AttributeMap, Channel, ChannelMap, and Stream object
+  once, at module scope or as a Flow field, register it in one Flow's
+  `getPersistenceSchema()`, and reuse that object in handlers and Client calls.
 - Handler access: `attribute.get/set/delete(context)`;
   `attributeMap.get/set/delete(context, instance)`,
   `getAllInstanceKeys(context)`, `getMapSize(context)`. Setting `null` or
   `undefined` deletes.
-- AttributeMap instances load only when selected. StepOptions use the method
-  prefix: `waitForLoadAttributeMaps`, `waitForLoadAttributeMapInstances`,
-  `executeLoadAttributeMaps`, `executeLoadAttributeMapInstances`, and the same
-  `waitForLoad*` / `executeLoad*` forms for Channels and ChannelMaps.
-  Registration-time `RPCOptions` use the unprefixed `loadAttributeMaps`,
-  `loadAttributeMapInstances: [map.load(instance)]`, `loadChannels`, and
-  `loadChannelMapInstances`. Per-call `RPCInvokeOptions` add only
-  `lockAttributeMapInstances`, `loadAttributeMapInstances`, and
-  `loadChannelMapInstances`; whole-map and Channel loads belong on
-  `RPCOptions`. Reading an unselected instance throws
-  `AttributeMapNotLoadedError`.
-- `getAllInstanceKeys` and `getMapSize` need a whole-map load. To test one
-  known key, load that instance and check `get(...) !== undefined`.
+- Load selection: StepOptions use `waitForLoadAttributeMaps`,
+  `waitForLoadAttributeMapInstances`, `executeLoadAttributeMaps`,
+  `executeLoadAttributeMapInstances`, and the same `waitForLoad*` /
+  `executeLoad*` forms for Channels and ChannelMaps. `RPCOptions` use
+  `loadAttributeMaps`, `loadAttributeMapInstances: [map.load(instance)]`,
+  `loadChannels`, and `loadChannelMapInstances`. Reading an unselected
+  instance throws `AttributeMapNotLoadedError`.
 - Locks: `attribute.lock()` or `attributeMap.lock(instance)` in
   `waitForLockAttributes`, `executeLockAttributes`, or RPC `lockAttributes`.
   Read-modify-write of a map instance selects both `lock(instance)` and
   `load(instance)`.
 - Index: `{ type: IndexType.KEYWORD, indexKey: "keyword1" }` as the third
   constructor argument. An indexed AttributeMap needs an explicit `indexKey`.
-- `syncToAttributeStore()` projects the value to the stores named in
+- `syncToAttributeStore()` projects to the stores in
   `FlowConfig.attributeStoreNames`.
-- `hardDeleteOnNull()` accepts only string and object codecs and cannot be
-  combined with an index or `syncToAttributeStore()`. Pass the value at start
-  with `InitialAttribute.of(apiKey, value)` in `StartFlowOptions.attributes`.
-  An initial AttributeMap instance uses `InitialAttribute.mapValue(map,
-  instance, value)`.
-  `waitForAttributeMatch` rejects it.
+- `hardDeleteOnNull()` accepts only string and object codecs, cannot combine
+  with an index or `syncToAttributeStore()`, and is rejected by
+  `waitForAttributeMatch`. Pass its value at start with
+  `InitialAttribute.of(apiKey, value)` in `StartFlowOptions.attributes`, or
+  `InitialAttribute.mapValue(map, instance, value)` for a map instance.
 
 ## Channel and ChannelMap
 
@@ -288,17 +258,11 @@ const customerEmail = new Attribute("customer-email", stringCodec).syncToAttribu
   `waitForLoad*` / `executeLoad*` forms in StepOptions. An RPC reads
   `pendingMessages` and `findPendingMessage` and calls
   `delete(context, messageId)`. ChannelMap forms take the instance too.
-- `pendingMessages` returns the loaded snapshot. It ignores this handler's own
-  staged `publish` and `delete` calls, so compute a returned queue from the
-  snapshot and your changes.
-- `isTransactional: true` on an RPC validates its deletions and commits its
-  writes atomically. It does not lock the snapshot; use a shared Attribute
-  lock for that.
+- `isTransactional: true` selects the transactional RPC mode.
 
 ## RPC
 
-The `OrderFlow` methods above show `@rpc`. The decorator-free form works where
-the runtime cannot transform decorators:
+`OrderFlow` above shows `@rpc`. The decorator-free form:
 
 ```typescript
 export class NotebookFlow implements Flow<void> {
@@ -338,24 +302,21 @@ export async function updateOneNote(client: Client, notebookFlow: NotebookFlow, 
 
 - An RPC is a public Flow method whose first parameter is `Context`. It
   returns `RPCResult<T>`, a Promise of it, or `void` for a procedure.
-- The method name is the RPC name. Start it with an action verb.
-  `RPCOptions.name` overrides it, for example to serve an RPC that another
-  language's Flow defines.
-- `declareRPCMethod(FlowClass, "method", options)` takes the same options as
-  `@rpc`. Call it at module top level after the class and before building the
-  Registry. Declare each method once, on the class that defines it. Arrow
-  function fields cannot be RPCs. One Flow may mix both forms.
+- The method name is the RPC name; start it with a verb. `RPCOptions.name`
+  overrides it, for example to serve an RPC another language's Flow defines.
+- `declareRPCMethod(FlowClass, "method", options)` takes the `@rpc` options.
+  Call it at module top level after the class and before building the
+  Registry, once per method, on the class that defines it. Arrow function
+  fields cannot be RPCs. One Flow may mix both forms.
 - Registration fixes codecs, `timeoutMs`, `lockAttributes`,
   `isTransactional`, and loads. `client.invokeRPCWithOptions` adds only
   `lockAttributeMapInstances`, `loadAttributeMapInstances`, and
   `loadChannelMapInstances` for one call.
 - A Step decision cancels Steps Flow-wide with
-  `withCancelingSteps(decision, StepA, ...)`, or only the siblings started by
-  the same parent with `withCancelingSiblingSteps(decision, ...)`. Steps
-  scheduled by the same decision or RPC result are never canceled by it.
+  `withCancelingSteps(decision, StepA, ...)`, or only siblings of the same
+  parent with `withCancelingSiblingSteps(decision, ...)`.
 - `RPCResult.nextSteps` schedules Steps. `RPCResult.cancelingSteps` cancels
   every current execution of the named Step types.
-- An expired lock wait or a full queue returns `RpcLockConflictError`.
 
 ## Stream
 
@@ -390,8 +351,7 @@ export async function readProgress(client: Client, flowId: string, resumeToken: 
   Step) batches chunks and flushes before the result.
 - `client.readStream` reads forward one message. Persist its `resumeToken`.
   `client.listStreamMessages` returns newest-first pages; pass `nextPageToken`
-  back unchanged. The Server rejects an out-of-range page size with
-  `INVALID_ARGUMENT` ([Server reference](https://docs.superdurable.io/reference/server/)).
+  back unchanged.
 - `client.writeStream(flowId, stream, source, value)` writes from outside a
   Flow ([error handling](error-handling.md#best-effort-stream-writes)).
 
@@ -456,24 +416,17 @@ export async function approveOrder(client: Client, orderFlow: OrderFlow): Promis
 }
 ```
 
-- The contract of `approveOrder` is the Flow's terminal result, so it waits
-  with `waitForFlow`. `ChargeOrder` completes the Flow right after it writes
-  `orderStatus`. A `waitForAttributeMatch` or `waitForStepCompletion` issued
-  after the RPC can therefore find the Flow already closed and throw. Use those
-  waits only for a milestone of a Flow that stays open, and handle the
-  closed-Flow error by reading the terminal state.
-- Replaying `approveOrder` after a lost response is safe. The start attaches to
-  the existing run, the approval RPC may find the Flow closed, and the terminal
-  result decides.
-
+- `waitForAttributeMatch` and `waitForStepCompletion` throw once the Flow has
+  closed. Use them only for a milestone of a Flow that stays open; this Flow
+  closes right after `orderStatus` changes, so `approveOrder` waits with
+  `waitForFlow`.
 - `startFlow(flow, flowId, input, options)` resolves to the run ID once Dex
   accepts the start.
 - `invokeRPC(flow.method, flowId, input?)` takes the bound method of the
   registered Flow instance. For an RPC without input, the third positional
-  argument is the optional `runId`, not an input; never pass a payload there.
+  argument is the optional `runId`; never pass a payload there.
 - `waitForFlow(flowId, timeoutMs?)` resolves to a `FlowResult` for a closed
-  Flow and throws `LongPollTimeoutError` while it is open. Check
-  `result.status` before `singleOutput(codec)`.
+  Flow and throws `LongPollTimeoutError` while it is open.
 - `waitForAttributeMatch` (singleton, or map plus instance) and
   `waitForStepCompletion` take `requestTimeoutMs`, which bounds the whole
   call. `AttributeMatch` has `equalTo`, `notEqualTo`, `greaterThan`,
@@ -481,9 +434,8 @@ export async function approveOrder(client: Client, orderFlow: OrderFlow): Promis
 - `describeFlow(flowId)` resolves to `FlowInfo` (`flowId`, `runId`,
   `flowType`, `status`, `startedAt`).
 - `searchFlows(query, pageSize, nextPageToken)` searches indexed Attributes.
-- `stopFlow`, `timeTravel`, `skipTimer`, and `updateFlowConfig` are operator
-  actions.
-- The Client has no direct Attribute or Channel write. Write through RPCs.
+- Operator actions: `stopFlow`, `timeTravel`, `skipTimer`, `updateFlowConfig`.
+  The Client writes Attributes and Channels only through RPCs.
 
 ## Client Attribute reads
 
@@ -494,17 +446,13 @@ export async function readOrderAndNote(client: Client, flowId: string) {
 }
 ```
 
-- `client.getAttributes(flowId, ...reads)` reads committed singleton
-  Attributes and AttributeMap instances in one call, without a Worker,
-  including from a retained closed run.
 - Pass singleton Attributes, or map instances selected with
-  `map.instance(key)`. `map.load(key)` does not compile here. Pass at least
-  one read.
+  `map.instance(key)` (not `map.load(key)`); at least one read.
 - The result is a typed tuple in read order. `undefined` means not set;
   `""`, `0n`, and `false` are set values.
-- Each read must be the exact definition object that a registered Flow
-  returns from `getPersistenceSchema()`. Another object with the same name
-  fails with `FlowDefinitionError` before any request.
+- Each read must be the exact object a registered Flow returns from
+  `getPersistenceSchema()`; another object with the same name fails with
+  `FlowDefinitionError`.
 - Errors: [error handling](error-handling.md#client-errors).
 
 Runnable primitives:

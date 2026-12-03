@@ -1,16 +1,9 @@
 # Testing Java Dex applications
 
-Read [../core/testing.md](../core/testing.md) for what to test and why. Durable
-behavior needs a real Dex Server: start one locally with `dexcli dev`. Unit
-tests cover only pure helpers and DTO mapping; they cannot prove commit
-boundaries, retries, Worker replacement, Channel delivery, RPC locks, Timers,
-or terminal behavior.
-
 ## Harness
 
 Reuse the application's own bootstrap (Registry, BlobCache, Worker, Client).
-Do not import `DexDevTestEnvironment`; it lives only in the Dex repository's
-SDK tests and is not part of the published SDK.
+Do not import `DexDevTestEnvironment`; it is not part of the published SDK.
 
 ```java
 class OrderFlowIntegTest {
@@ -47,20 +40,12 @@ class OrderFlowIntegTest {
 ```
 
 - `DexRuntime` is the bootstrap class from [java.md](java.md#worker-and-client-bootstrap).
-- Give every test a unique Flow ID, such as one with `UUID.randomUUID()`.
-  Never reuse a fixed ID across tests or runs. Application Flow IDs derive
-  from the business key.
 - Use a temporary `BlobCache` directory per test run.
-- Register every Flow the tests start, including SubFlow children.
-- Replace external services with fakes injected through the Flow constructor.
-  Keep the Dex Server real.
-- One shared Worker per JVM is enough for ordinary tests. Use a JUnit
-  extension or `@BeforeAll` to share it across test classes. A test that stops
-  or kills a Worker uses its own.
+- Inject fakes for external services through the Flow constructor.
+- Share one Worker per JVM, through a JUnit extension or `@BeforeAll`. A test
+  that stops or kills a Worker uses its own.
 
 ## Waiting in tests
-
-Wait on Dex state with a deadline. Never use a fixed sleep as the assertion.
 
 | Wait for | Use |
 | --- | --- |
@@ -85,18 +70,11 @@ private static void awaitStatus(String flowId, String expected) throws Interrupt
 }
 ```
 
-Report the last observed value in the failure message. Keep deadlines short
-but not flaky.
+## Scenarios in Java
 
-## Scenarios to cover
-
-Cover the matching scenarios in [../core/testing.md](../core/testing.md). In
-this language:
-
-- Worker replacement: while the Flow waits or retries, start a new Worker
-  with the same Registry, then stop the old Worker, and assert progress
-  continues. A stopped Worker cannot start again; only a newly created Worker
-  may start. Build the replacement like this:
+- Worker replacement: start a new Worker with the same Registry, then stop the
+  test's own Worker, never the shared one. A stopped Worker cannot start
+  again; create a new one:
 
 ```java
 Worker replacement = new Worker(registry, blobCache, WorkerOptions.newBuilder()
@@ -105,20 +83,18 @@ Worker replacement = new Worker(registry, blobCache, WorkerOptions.newBuilder()
 Thread replacementThread = new Thread(replacement::start, "dex-replacement-worker");
 replacementThread.start();
 replacement.waitPullRegistered(Duration.ofSeconds(30));
-testOwnedWorker.close(); // the Worker this test started, never the shared one
+testOwnedWorker.close();
 // assert the Flow continues, then close the replacement and join its thread
 ```
- Start the replacement first, or give the test its own Worker, so
-  the test can run in parallel with the others. Never stop a shared Worker.
-- Running Steps: to test drain, cancellation, or replacement while a Step
-  runs, have the fake signal a `CountDownLatch` when it is called, and wait with
-  `latch.await(timeout, unit)`. Never sleep to guess that the Step
+
+- Running Steps: have the fake count down a `CountDownLatch` when called and
+  wait with `latch.await(timeout, unit)`; never sleep to guess that the Step
   started.
 - Fakes record every call and never deduplicate, so a test can count
   duplicate effects.
-- Timers: assert a generous bound, and use `client.skipTimer` to shorten long
-  ones. A Step registers its Timer only after its `waitFor` commits, so an
-  early `skipTimer` fails. Retry it with a deadline until the Timer exists:
+- Timers: a Timer exists only after its `waitFor` commits, so an early
+  `skipTimer` fails. Retry it until a deadline. Select the Timer with
+  `TimerId.byConditionId` or `TimerId.byConditionIndex`:
 
 ```java
 private static void skipApprovalDeadline(String flowId) throws InterruptedException {
@@ -140,29 +116,12 @@ private static void skipApprovalDeadline(String flowId) throws InterruptedExcept
 }
 ```
 
-  Target the Timer with `TimerId.byConditionId` (its condition ID) or
-  `TimerId.byConditionIndex`.
-- Failure paths: make the fake dependency fail deterministically and assert
-  the recovery Step or the terminal status.
-
 ## Running
 
-- Start a local server with `dexcli dev`. A short-lived test server can use the
-  faster development durability mode described in
-  [../core/testing.md](../core/testing.md).
-- Point the tests at it with an environment variable, and run them with the
-  application's Gradle or Maven integration-test task.
-- Fail, do not skip, when the server is missing in CI. Start it in the CI job.
-- The Dex repository's own Java suite runs with
-  [run-integration-tests.sh](https://github.com/superdurable/dex/blob/main/examples/java/run-integration-tests.sh);
-  its tests under
-  [examples/java/src/test](https://github.com/superdurable/dex/tree/main/examples/java/src/test/java/io/superdurable/dex/integ)
-  show the shared-Worker extension and scenario style.
-
-## Checklist
-
-- [ ] Tests use the application's real bootstrap and a real Dex Server.
-- [ ] Unique Flow IDs and a temporary cache directory.
-- [ ] Waits use Dex APIs or deadline polling, never fixed sleeps.
-- [ ] Failure, recovery, Worker replacement, and terminal paths are covered.
-- [ ] Assertions check `FlowStatus` before decoding output.
+- Start a local server with `dexcli dev`.
+- Point the tests at the server with an environment variable and run them
+  with the application's Gradle or Maven integration-test task.
+- Fail, do not skip, when the server is missing in CI; start it in the CI job.
+- The Dex repository's
+  [Java integration tests](https://github.com/superdurable/dex/tree/main/examples/java/src/test/java/io/superdurable/dex/integ)
+  show the shared-Worker extension.

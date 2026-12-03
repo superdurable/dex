@@ -1,14 +1,13 @@
 # Getting started with Dex
 
-Use this route when the user wants to learn Dex, install it, set it up, or
-understand how it works, and has no concrete business process yet. Keep it
-short. Do not start product discovery until the user picks a next step.
+For a user who wants to learn or set up Dex and has no concrete process yet.
+Keep it short. Do not start product discovery until the user picks a next
+step.
 
 ## 1. Explain the core model
 
-Explain Dex in three to five sentences. Take the content from the
-[Dex mental model](../SKILL.md#mental-model), and do not
-restate its whole table. Cover these points:
+Explain Dex in three to five sentences from the
+[Dex mental model](../SKILL.md#mental-model), without restating its table:
 
 - a Flow is one durable run of a business process, with a stable Flow ID;
 - a Flow is a graph of Steps, and each Step has WaitFor and Execute;
@@ -21,29 +20,27 @@ restate its whole table. Cover these points:
 Run `dexcli version`. If `dexcli` is missing, ask before you install software
 on the user's machine. `dexcli` runs on macOS and Linux.
 
-- With Homebrew, on macOS or Linux: `brew install superdurable/tap/dexcli`.
-- Without Homebrew: download the archive for the system from the latest
-  `cli-v` release of `superdurable/dex` on GitHub. Put `dexcli` and
-  `dex-server-zd` from the archive in the same directory on `PATH`.
+- With Homebrew: `brew install superdurable/tap/dexcli`.
+- Without Homebrew: download the system's archive from the latest `cli-v`
+  release of `superdurable/dex` on GitHub, and put its `dexcli` and
+  `dex-server-zd` in one directory on `PATH`.
 
-Run `dexcli version` again to confirm the install.
+Run `dexcli version` again to confirm.
 
 ## 3. Start Dex locally
 
-Start `dexcli dev --open=false` in the background as a long-lived process. It
-runs Dex Server and Dex Web on the user's machine. Give the user the Dex Web
-URL that it prints. Keep it running for the rest of the session. The
-[CLI reference](https://docs.superdurable.io/reference/cli/#start-locally)
-has its flags.
+Start `dexcli dev --open=false` in the background and keep it running for the
+session. It runs Dex Server and Dex Web locally. Give the user the Dex Web URL
+it prints. Flags are in the
+[CLI reference](https://docs.superdurable.io/reference/cli/#start-locally).
 
 ## 4. Ask for the next step
 
-Ask the user one question: start from an example, or describe their own
-process.
+Ask one question: start from an example, or describe their own process.
 
-- **An example.** Pick the language with the rule in
-  [workspace bootstrap](workspace-bootstrap.md#choose-the-language). Use that
-  language's quick start:
+- **An example.** Pick the language by
+  [workspace bootstrap](workspace-bootstrap.md#choose-the-language) and use its
+  quick start:
   [Go](https://github.com/superdurable/dex/tree/main/examples/go/quick-start),
   [Python](https://github.com/superdurable/dex/tree/main/examples/python/quick-start),
   [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/quick-start),

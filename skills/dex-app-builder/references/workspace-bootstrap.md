@@ -1,116 +1,71 @@
 # Stage 0: workspace, language, and local tooling
 
 Inspect the repository before you select a language, create manifests, or
-install dependencies. A repository is effectively empty when it has no
-application source or build manifests. A README, license, editor
-configuration, or other placeholder does not count.
-
-The installed Dex Skills release that the coding-agent host loads is the only
-skill authority. Never assume a fixed skill filesystem path. Never add a skill
-submodule or a floating skill branch to the application repository.
+install dependencies. A repository with no application source or build
+manifests is effectively empty; a README, license, or editor configuration
+does not count. Never add a skill submodule or skill branch to the
+application repository.
 
 ## Choose the language
 
-App Builder supports Go, Python, TypeScript, Java, and Rust equally. Pick the
-backend language in this order:
+Pick the backend language in this order:
 
 1. An existing application keeps its language and toolchain.
 2. Otherwise, use the language or team stack the user names.
 3. Otherwise, use TypeScript. Say once, in the first implementation update,
-   that the application uses TypeScript and that another language is fine.
-
-Every later stage is the same for each language. Load the SDK
-reference for that language, and copy API shapes from that language's
-runnable examples. For Dex Web metadata, use only the `dex:` directives and
-options that the
-[Flow visualization reference](https://docs.superdurable.io/reference/web/flow-visualization)
-lists for the language. Skip a capability it does not list. Never invent
-syntax, and never ask the user to switch languages for it.
+   that another language is fine.
 
 ## Existing application
 
-Preserve the application's intentional structure, language, package
-manifests, Dex SDK requirement, `dexcli` expectation, lockfiles, generators,
-and commands. Reuse its declared build, generation, and run commands instead
-of inventing parallel ones. Change a dependency only when the user asks or a
-recorded compatibility rule requires it. Explain the verification consequence
+Keep the application's structure, language, manifests, lockfiles, Dex SDK
+and `dexcli` versions, generators, and declared build, generation, and run
+commands. Change a dependency only when the user asks or a recorded
+compatibility rule requires it, and explain the verification consequence
 first.
 
 ## Effectively empty repository
 
-Create an application in the chosen language that depends only on
-source-available Dex:
-
-1. Install `dexcli` with the supported package for the platform. With
-   Homebrew, on macOS or Linux, that is
-   `brew install superdurable/tap/dexcli`. Run `dexcli version`.
-2. Create the project with the language's own package manager. Add the Dex
-   SDK for that language at an exact released version. The SDK
-   language reference and the SDK's Developer reference name the package.
-   Choose the newest stable SDK release that pairs with the installed
-   `dexcli` and the target Server. The
+1. Install `dexcli`, for example `brew install superdurable/tap/dexcli`, and
+   run `dexcli version`.
+2. Create the project with the language's package manager. Add the Dex SDK
+   at the exact newest stable release that pairs with the installed `dexcli`
+   and the target Server; the
    [Developer reference](https://docs.superdurable.io/reference/) has the
-   compatibility matrix. Never copy versions from a neighboring project, and
-   never resolve a branch, pseudo-version, or commit.
-3. Follow the [SDK reference routing](../SKILL.md#load-references) for Core and
-   language references for the Registry, Worker, Client, and first vertical
-   slice. Copy API shapes from the runnable examples for that language:
-   [Go](https://github.com/superdurable/dex/tree/main/examples/go),
-   [Python](https://github.com/superdurable/dex/tree/main/examples/python),
-   [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript),
-   [Java](https://github.com/superdurable/dex/tree/main/examples/java), or
-   [Rust](https://github.com/superdurable/dex/tree/main/examples/rust).
-4. Keep each Flow in its own source file named for its domain. Add one
-   Registry that composes every Flow and one Worker entry point. Add an
-   application HTTP server when the user's own UI, another caller, or
-   integration ingress needs the application API. Add a frontend directory
-   when the user wants their own UI.
-5. Record the project's own commands for FDG rendering, code generation,
-   checks, builds, tests, and local runs in its README or build file. Later
-   work reuses them.
+   package name and compatibility matrix. Never copy versions from another
+   project or use a branch, pseudo-version, or commit.
+3. Follow the [SDK reference routing](../SKILL.md#load-references) for the
+   Registry, Worker, Client, and first vertical slice.
+4. Put each Flow in its own domain-named source file. Add one Registry for
+   all Flows and one Worker entry point. Add an application HTTP server when
+   a UI, caller, or integration ingress needs the application API, and a
+   separate frontend directory when the user wants their own UI.
+5. Record the project's commands for FDG rendering, code generation, checks,
+   builds, tests, and local runs in its README or build file.
 
-In the first implementation update, name the selected language, Dex SDK
-release, and `dexcli` release. If a release cannot be resolved or verified,
-report that blocker. Never fall back to an unreleased dependency.
-
-An optional frontend and its generated client stay separate from the
-backend, whatever its language. When the user chose a released Connector,
-use the official Connector package that the catalog lists for the
-application's language.
+In the first implementation update, name the language, Dex SDK release, and
+`dexcli` release. If a release cannot be resolved or verified, report the
+blocker; never fall back to an unreleased dependency.
 
 ## Pair the SDK and the CLI
 
-Project scripts and FDG rendering call the `dexcli` on `PATH`. Run
-`dexcli version` first. The FDG analyzer must name Flow and Step types the same
-way the Worker's SDK registers them. Pair `dexcli` with the project's SDK
-release so the rendered graph matches the Worker. When the graph and Worker
-names differ, fix the pairing. Do not add Flow or Step type-name overrides as
-a workaround.
+FDG rendering uses the `dexcli` on `PATH`, and its analyzer must name Flow
+and Step types as the Worker's SDK registers them. Pair `dexcli` with the
+project's SDK release; when graph and Worker names differ, fix the pairing,
+never add type-name overrides. When upgrading the global CLI would break
+other projects, put a project-local `dexcli` first on `PATH`.
 
-When upgrading the global CLI would break other projects, install a
-project-local `dexcli` and put its directory first on `PATH` for this project.
-
-Before a Worker connects to a non-local Dex Server, run
-`dexcli version check --server ADDRESS` against that Server. It reports the
-highest common protocol and fails when the SDK and Server do not overlap. The
-[CLI reference](https://docs.superdurable.io/reference/cli/) covers its TLS
-and credential flags.
+Before a Worker connects to a non-local Server, run
+`dexcli version check --server ADDRESS`; it fails when the SDK and Server
+protocols do not overlap.
 
 ## Worker and access topology
 
-Every Worker is a pull Worker. It opens only outbound connections to Dex
-Server, and the Server never calls in. Set the Server address on both the
-Worker and the Client. There is no Worker address to configure. Give each
-process start a unique app Worker ID. [application.md](core/application.md) holds the Worker
-lifecycle rules: startup registration, readiness, capacity, drain on stop,
-and heartbeats. The Workers page of the language's SDK reference, such as the
-[Go Worker reference](https://docs.superdurable.io/reference/go/workers),
-and the [Server Worker reference](https://docs.superdurable.io/reference/server/workers)
-hold the options and defaults.
+Workers only open outbound connections, so set the Server address on the
+Worker and the Client; there is no Worker address. The Worker lifecycle
+rules are in [application.md](core/application.md).
 
-When Dex Server enables authentication, configure a credential separately on
-the Client, the Worker, `dexcli`, and Dex Web. Dex Web's FlowService
-credential does not authenticate Web users, so protect the Web port
-separately. The
+With Server authentication on, configure a credential separately on the
+Client, the Worker, `dexcli`, and Dex Web. Dex Web's credential does not
+authenticate Web users, so protect the Web port separately. The
 [Server authentication reference](https://docs.superdurable.io/reference/server/authentication)
-lists the credential kinds and flags.
+lists the credential kinds.

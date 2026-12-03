@@ -1,19 +1,17 @@
 # TypeScript error handling
 
-TypeScript rules for errors, retries, and recovery. Read
-[core error handling](../core/error-handling.md) first for the boundary
-rules. The blocks on this page form one module that type-checks;
-`Shipment`, `ShipmentFlow`, `ProviderRateLimitedError`, `sendInvoiceEmail`,
-and `invoiceEmailWasSent` are application declarations.
+TypeScript errors, retries, and recovery. Read
+[core error handling](../core/error-handling.md) first. `Shipment`,
+`ShipmentFlow`, `ProviderRateLimitedError`, `sendInvoiceEmail`, and
+`invoiceEmailWasSent` below are application declarations.
 
 ## Matching errors
 
 - A thrown error or rejected Promise from `waitFor`, `execute`, or
-  `handleTimeout` fails that attempt. StepOptions decide retry and recovery.
-  One from an RPC handler fails that call for its caller; Dex does not retry it.
-- In a `catch` block keep the value `unknown` and narrow with `instanceof` on
-  the exported classes. Never compare `error.message`. Keep `cause` when you
-  wrap.
+  `handleTimeout` fails that attempt, and StepOptions decide retry and
+  recovery. One from an RPC handler fails that call; Dex does not retry it.
+- In `catch`, keep the value `unknown` and narrow with `instanceof` on the
+  exported classes. Never compare `error.message`. Keep `cause` when you wrap.
 
 ## Client errors
 
@@ -21,22 +19,21 @@ and `invoiceEmailWasSent` are application declarations.
 | --- | --- | --- |
 | `FlowAlreadyStartedError` | The Flow ID is taken and the start did not attach | Domain conflict, unless the contract lets the existing Flow serve the request |
 | `FlowNotFoundError` | No Flow with that ID is retained | Not-found result |
-| `FlowNotActiveOrNotFoundError` | No active target for this call; missing or closed | Mutation: reconcile. Query-only Get: not-found result |
-| `FlowClosingError` | Rejected during Flow close cleanup | Wait for or re-read the terminal state, then decide |
-| `RpcLockConflictError` | The RPC lock wait expired or the queue was full | Bounded retry of an idempotent call |
+| `FlowNotActiveOrNotFoundError` | No active target; missing or closed | Mutation: reconcile. Query-only Get: not-found result |
+| `FlowClosingError` | Rejected during Flow close cleanup | Read the terminal state, then decide |
+| `RpcLockConflictError` | RPC lock wait expired or queue full | Bounded retry of an idempotent call |
 | `WorkerInvocationError` | The Worker handler failed; see `workerErrorType`, `workerErrorDetail` | Surface or map; do not parse detail |
-| `LongPollTimeoutError` | A long poll such as `waitForFlow` ended while the Flow is still open | Call again |
+| `LongPollTimeoutError` | `waitForFlow` ended while the Flow is still open | Call again |
 | `RequestTimeoutError` | A `requestTimeoutMs` budget expired | The wait ended; the Flow did not fail |
-| `DexServiceError` | Base class of every remote error; has `code`, `subStatus`, `detail`, `operation`, `flowId` | Catch only where every remote outcome is handled the same |
+| `DexServiceError` | Base of every remote error; has `code`, `subStatus`, `detail`, `operation`, `flowId` | Catch only where every remote outcome is handled the same |
 | `FlowDefinitionError` | A Flow, RPC, or definition object is not registered or is invalid | Local defect |
 | `ValueMappingError` | A codec cannot encode or decode a value | Local defect or bad data |
 | `TypeError`, `RangeError` | Invalid arguments, thrown before any request | Local defect |
 | `PullRegistrationError` | A Worker slot kind was rejected permanently | Startup or supervision failure |
 
-Remote errors extend `DexServiceError`; local definition, codec, and argument
-errors do not. `client.getAttributes` rejects with `FlowNotFoundError` for a
-missing Flow, never `FlowNotActiveOrNotFoundError`, and with a plain `Error`
-for an invalid response or a BlobCache failure.
+`client.getAttributes` rejects with `FlowNotFoundError` for a missing Flow,
+never `FlowNotActiveOrNotFoundError`, and with a plain `Error` for an invalid
+response or a BlobCache failure.
 
 ## StartFlow
 
@@ -58,13 +55,10 @@ export async function startShipment(client: Client, flow: ShipmentFlow, request:
 }
 ```
 
-- A retry that may attach to the same logical start keeps the same `flowId`,
-  `requestId`, and `ignoreAlreadyStarted: true`.
-- `requestId` alone still throws `FlowAlreadyStartedError`.
-  `ignoreAlreadyStarted` alone does not attach to a run started with another
-  request ID. An omitted `requestId` gets a fresh UUID on every call.
-- For a promised milestone, follow a successful start with
-  `waitForAttributeMatch` or `waitForStepCompletion` and a `requestTimeoutMs`.
+- A retry keeps the same `flowId`, `requestId`, and
+  `ignoreAlreadyStarted: true`. An omitted `requestId` is a fresh UUID per call.
+- For a promised milestone, follow the start with `waitForAttributeMatch` or
+  `waitForStepCompletion` and a `requestTimeoutMs`.
 
 ## Query-only Get
 
@@ -81,10 +75,8 @@ export async function getShipmentStatus(client: Client, flow: ShipmentFlow, flow
 }
 ```
 
-Apply this translation only when the RPC registration has no
-`lockAttributes`, no `isTransactional`, and returns no `nextSteps` or
-`cancelingSteps`. A Get built on `client.getAttributes` translates
-`FlowNotFoundError` the same way.
+Use this only when the RPC has no `lockAttributes`, no `isTransactional`, and
+returns no `nextSteps` or `cancelingSteps`.
 
 ## Closed-Flow races
 
@@ -110,18 +102,13 @@ export async function cancelShipment(client: Client, flow: ShipmentFlow, flowId:
 }
 ```
 
-- Call `client.describeFlow` only when the terminal status changes the
-  answer. `FlowInfo` has `flowId`, `runId`, `flowType`, `status`, and
-  `startedAt`. Error details come from `waitForFlow` (`errorType`,
-  `errorMessage`).
-- Treat `status === "completed"` as success only when completion guarantees
-  the requested condition.
+Error details of a closed Flow come from `waitForFlow` (`errorType`,
+`errorMessage`), not `describeFlow`.
 
 ## Best-effort Stream writes
 
-For an explicitly best-effort `client.writeStream`, catch only
-`DexServiceError`, log the Flow ID and `error.code`, and continue. Rethrow
-everything else so codec and definition defects stay visible.
+For a best-effort `client.writeStream`, catch only `DexServiceError`, log the
+Flow ID and `error.code`, and continue; rethrow everything else.
 
 ## Handler retries
 
@@ -149,8 +136,7 @@ class SendInvoice implements Step<string> {
 
 - Throw to let `executeRetry` own the retry.
 - `throw retryAfter(seconds, cause)` only for a known delay, such as a
-  provider rate-limit hint. `seconds` is a positive whole number and `cause`
-  is an `Error`.
+  rate-limit hint. `seconds` is a positive whole number; `cause` is an `Error`.
 
 ## Recovery
 
@@ -179,14 +165,10 @@ class RecoverInvoice implements Step<string> {
   `FlowTimeoutHandlerFailure.proceedTo`, or `waitForFailure: "proceed"` reads
   `context.recoveryError` (`detail`, `errorType`, `attemptProgress`). Register
   it in `getSteps()`.
-- Compare `attemptProgress` with the `StepAttemptProgress` constants. Only
-  `NOT_STARTED` proves the handler never ran. Treat `NOT_COMPLETED`,
-  `UNSPECIFIED`, and an omitted value as possibly run.
-- Never branch on a fixed Dex `errorType` spelling for time limits.
+- Compare `attemptProgress` with `StepAttemptProgress` constants. Treat an
+  omitted value like `UNSPECIFIED`: possibly run.
 
 ## Async discipline
 
-- Await every Client call and every `recordHeartbeat`. A deliberate
-  fire-and-forget call gets a rejection handler and a named owner.
-- Bound every Client wait: `timeoutMs` on `waitForFlow` and `readStream`,
-  `requestTimeoutMs` on the match waits.
+Bound every Client wait: `timeoutMs` on `waitForFlow` and `readStream`,
+`requestTimeoutMs` on the match waits.

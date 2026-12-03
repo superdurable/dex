@@ -1,8 +1,6 @@
 # Python
 
-Read this page first for a Python Dex application. Concepts and rules live in
-the core files, starting with [Application](../core/application.md). Then
-open the Python page for the task:
+Open the Python page for the task:
 
 | Task | Page |
 | --- | --- |
@@ -19,19 +17,16 @@ Find the installed SDK version before you rely on an API detail:
 python -c 'import importlib.metadata; print(importlib.metadata.version("dex-python-sdk"))'
 ```
 
-Open the [Python SDK reference](https://docs.superdurable.io/reference/python/)
-and select that minor in the left-sidebar version selector. Parameters,
-defaults, limits, and version differences live there and in the docstrings of
-the installed `dex` package. The installed package wins over this page. Never
-invent an API; check the docstrings or the runnable
+Parameters, defaults, limits, and version differences are in the
+[Python SDK reference](https://docs.superdurable.io/reference/python/) (select
+that minor in the sidebar) and the installed `dex` docstrings; the installed
+package wins. Never invent an API; check the docstrings or the
 [Python examples](https://github.com/superdurable/dex/tree/main/examples/python).
-The PyPI package is `dex-python-sdk`; it imports as `dex`. Pin an exact
-version.
+The PyPI package `dex-python-sdk` imports as `dex`; pin an exact version.
 
 ## Choose async or sync
 
-The SDK has two complete surfaces. Pick one per process and match the whole
-call chain.
+Pick one surface per process and match the whole call chain.
 
 | | Async | Sync |
 | --- | --- | --- |
@@ -43,19 +38,17 @@ call chain.
 | Stream write | `stream.write(context, value)`, not awaited | `yield stream.write(context, value)` |
 | RPC handler | `def` or `async def`, annotated with `Context` | `def`, annotated with `Context` |
 
-- A Registry without `allow_async_handlers=True` rejects every `async def`
-  Step, RPC, or timeout handler. Set it whenever any handler is async.
-- An async Step annotates its context as `AsyncContext`. Async RPCs and
+- Without `allow_async_handlers=True`, the Registry rejects every `async def`
+  Step, RPC, or timeout handler.
+- An async Step annotates its context as `AsyncContext`; async RPCs and
   timeout handlers keep `Context`.
-- Name handler parameters `context` and `input`, as the base classes do;
-  pyright rejects a renamed override parameter.
-- The `Step` base class declares a sync `execute`, so mypy reports an async
-  override. Mark the line `async def execute(  # type: ignore[override]`, as
-  the SDK's own type contracts do.
+- Name handler parameters `context` and `input`; pyright rejects a renamed
+  override parameter.
+- The base `execute` is sync, so mark an async override
+  `async def execute(  # type: ignore[override]`.
 - A sync generator Step is typed `Generator[StepOutput, None, StepDecision]`.
-  It must `yield` every heartbeat and Stream output; an output that is created
-  but not yielded never reaches Dex. The decision is the generator's `return`
-  value, never a yielded item:
+  It must `yield` every heartbeat and Stream output; an unyielded output never
+  reaches Dex. It `return`s the decision, never yields it:
 
   ```python
   def execute(self, context: Context, input: Job) -> Generator[StepOutput, None, StepDecision]:
@@ -67,18 +60,18 @@ call chain.
 
 - An `execute` must not be an async generator; the Registry rejects it.
 - Async handlers share one event loop. A blocking call (sync HTTP client,
-  `time.sleep`, CPU loop) stalls every handler on the Worker. Use async I/O or
+  `time.sleep`, CPU loop) stalls every handler on the Worker; use async I/O or
   `asyncio.to_thread`.
 - Never call the sync `Client` from an event-loop thread.
 
 ## Project shape and wiring
 
-- Construct every Flow instance once, in one composition module. Pass that
-  same instance to `Registry` and to Client calls; a new instance of the same
+- Construct each Flow instance once, in one composition module, and pass that
+  instance to `Registry` and to Client calls; another instance of the same
   class is not registered.
 - Share one `Registry` and one `open_blob_cache(...)` between the Worker and
   the Client.
-- Define every `Attribute`, `Channel`, and `Stream` once at module or class
+- Define each `Attribute`, `Channel`, and `Stream` once at module or class
   scope and return them from `get_persistence_schema`.
 
 ```python
@@ -123,92 +116,83 @@ async def serve_http_until_shutdown(client: AsyncClient) -> None:
     await asyncio.Event().wait()
 ```
 
-The sync surface starts `Worker.start()` on a `threading.Thread`, calls
-`worker.wait_pull_registered(timeout=...)` on the main thread, and on shutdown
-closes the Worker, joins the thread, closes the Client, and closes the cache.
-See the [async composition](https://github.com/superdurable/dex/blob/main/examples/python/dex_examples/app.py)
+The sync surface runs `Worker.start()` on a `threading.Thread` and calls
+`worker.wait_pull_registered(timeout=...)` on the main thread; shutdown is the
+same, with a thread join. See the
+[async composition](https://github.com/superdurable/dex/blob/main/examples/python/dex_examples/app.py)
 and the [sync composition](https://github.com/superdurable/dex/blob/main/examples/python/sync-python/sync_examples/app.py).
 
 ## Worker lifecycle
 
-- `WorkerOptions(server_address=...)` is the only address; the Worker connects
-  outbound.
 - `start` runs once per Worker and returns only after `stop`. Await its task
-  (or join its thread): index and protocol failures surface there.
-- Gate readiness with `wait_pull_registered(timeout=...)` before serving
-  traffic or retiring the old Worker in a rolling deployment. It raises
-  `TimeoutError` on expiry. Probe later readiness with
-  `pull_registration_state().is_ready`.
-- Always call `stop` or `close` (awaited on the async surface).
-- Shut down in this order: stop admitting new requests, close the Worker and
-  await its task, then close the Client and the cache. Running handlers may
-  still use the Client and the cache while they drain.
+  (or join its thread); index and protocol failures surface there.
+- Call `wait_pull_registered(timeout=...)` before serving traffic or retiring
+  the old Worker; it raises `TimeoutError` on expiry. Probe later readiness
+  with `pull_registration_state().is_ready`.
+- Always close the Worker. Shut down in order: stop new requests, close the
+  Worker and await its task, then close the Client and the cache, which
+  draining handlers may still use.
 - `PullWorkerOptions` sets `max_concurrent_tasks`, `reserved_rpc_tasks`, and
-  the drain timeout. See
+  the drain timeout; see
   [Python Workers](https://docs.superdurable.io/reference/python/workers).
 
 ## Authentication and TLS
 
 - `ClientOptions` and `WorkerOptions` each take `credential` and
-  `flow_service_tls`. Set them separately on the Client and the Worker.
+  `flow_service_tls`; set them on both.
 - `FileCredential` reads a rotating bearer-token file. `ApiKeyCredential`
-  exchanges an API key for tokens. A custom `Credential.token()` may return a
+  exchanges an API key for tokens. A custom `Credential.token()` returns a
   string, or an awaitable for async callers.
-- `FlowServiceTlsOptions` turns on TLS; without it the connection is
-  plaintext.
-- Details: [server authentication](https://docs.superdurable.io/reference/server/authentication).
+- Without `FlowServiceTlsOptions` the connection is plaintext. See
+  [server authentication](https://docs.superdurable.io/reference/server/authentication).
 
 ## Names, types, and payloads
 
-- The default Flow type and Step type is the class name. Name each Flow class
-  after its domain, such as `ApprovalFlow`, never just `Flow`. Flow types are
-  unique within one Registry; Step types are unique within one Flow. The module
-  does not separate two classes with the same name.
-- Override `get_flow_type` or `get_step_type` only to keep an identity that is
-  already in production after a class rename, or to register several
-  instances of one Step class. Each instance then returns a distinct Step type.
+- The default Flow type and Step type is the class name, so renaming a class
+  changes it ([Flow](../core/flow.md)). Name each Flow class after its domain,
+  such as `ApprovalFlow`, never just `Flow`. Flow types are unique within one
+  Registry and Step types within one Flow; the module does not tell apart two
+  classes with the same name.
+- Override `get_flow_type` or `get_step_type` only to keep a production
+  identity after a class rename, or to register several instances of one Step
+  class, each with a distinct Step type.
 - A generic Step whose input annotation is a `TypeVar` overrides
-  `get_input_type` to return the concrete type, or `type(None)` for no input.
-- Renaming a Python class changes its default Flow or Step type, which open
-  runs depend on; see [Flow](../core/flow.md).
+  `get_input_type` to return the concrete type, or `type(None)`.
 - Type every payload concretely: frozen dataclasses, enums, `str`, `int`,
   `list[T]`. Avoid `Any`, lambdas, open handles, and mutable defaults (use
   `field(default_factory=...)`).
 - Dataclass field names are the JSON wire names. Add new fields with
   defaults so open runs still decode.
-- The JSON codec checks typed dataclass fields and concrete container
-  elements recursively, but a few cases are lenient. Inside a dataclass field
-  or a container, a union decodes a value that matches no alternative as the
-  raw JSON value, a nested `Literal` is not enforced, and a type-variable field
-  bound to a primitive type, such as `Result[int]`, keeps its raw JSON value. A `float` field can hold a JSON integer as an
-  `int`. Validate those untrusted payload fields in application code.
-- When a payload must match another SDK's JSON shape, use dataclass field
-  metadata: `dex_json_name` for the wire name, `dex_json_omit_default=True` to
-  omit default values, and `dex_json_format="rfc3339"` for Go-compatible
-  timestamps. A custom codec goes in the
-  `CodecRegistry` passed to `Registry`.
+- The JSON codec is lenient inside a dataclass field or container: a union
+  keeps a value that matches no alternative as raw JSON, a nested `Literal` is
+  not enforced, a type-variable field bound to a primitive type (such as
+  `Result[int]`) keeps its raw JSON value, and a `float` field can hold an
+  `int`. Validate those untrusted fields in application code.
+- To match another SDK's JSON shape, use dataclass field metadata:
+  `dex_json_name`, `dex_json_omit_default=True`, and
+  `dex_json_format="rfc3339"` for Go-compatible timestamps. A custom codec goes
+  in the `CodecRegistry` passed to `Registry`.
 - Use `None` for no payload: `Step[None]`, `Channel("ready", type(None))`.
 - An unset Attribute reads as its type's zero value (`0`, `0.0`, `False`) or
   `None`; it does not raise. Model "not set" explicitly when it matters.
 - Writing `None` to an Attribute deletes it. A `None` Flow output reads as no
-  output; return a result dataclass when that difference matters.
+  output; return a result dataclass when that matters.
 
 ## Connectors
 
-- Use an official Connector only when the catalog lists `python` for it.
-- At startup, load the project configuration once with the Connector SDK's
+- Load the project configuration once at startup with the Connector SDK's
   `load_from_environment`, open each connection by its static name, and pass
   it to the operation's Step factory. Close connections and the project on
-  shutdown. Never write your own loader or copy credentials into Flow state.
+  shutdown. Never copy credentials into Flow state.
 - Connector Steps are async: run them on `AsyncWorker` with
-  `allow_async_handlers=True`. Other rules are in [Connector](../core/connector.md).
+  `allow_async_handlers=True`.
 
 ## Dex Web metadata
 
 The FDG 2.0 analyzer reads Python source. Use only the `dex:` directives and
-options that the Flow visualization reference lists for Python. Skip a
-capability it does not list, and never invent syntax for it. Put exactly one
-group line and one explanation line directly above each local Step class:
+options that the Flow visualization reference lists for Python; never invent
+syntax. Put exactly one group line and one explanation line directly above
+each local Step class:
 
 ```python
 # dex:group group-id:lookup group-label:"Lookup"
@@ -218,30 +202,15 @@ class LookupRecord(Step[str]):
         return graceful_complete(input)
 ```
 
-Then run `dexcli visualize <flow-source> --json`. Keep Step objects in
-the Flow file, keep Step types static, and avoid reflection, `setattr`, and
-class decorators other than `dataclass` and `final`. See
+Then run `dexcli visualize <flow-source> --json`. Keep Step objects in the
+Flow file and Step types static; avoid reflection, `setattr`, and class
+decorators other than `dataclass` and `final`. See
 [Flow visualization](https://docs.superdurable.io/reference/web/flow-visualization).
 
 ## Python gotchas
 
-- `asyncio.sleep` or `time.sleep` in `execute` is not a durable Timer. Put
+- `asyncio.sleep` or `time.sleep` in `execute` is not a durable Timer; put
   business time in a `wait_for` Timer.
-- Module globals, `threading.Lock`, `asyncio` tasks, and in-process caches
-  vanish on Worker replacement.
 - Do not swallow `asyncio.CancelledError` or Dex exceptions to keep going.
 - Map instance names are non-empty and contain no `/`.
-- A long-poll expiry (`LongPollTimeoutError`) is not a Flow failure.
-- Do not use `del` to mark unused parameters; leave them unused.
-
-## Completion checklist
-
-- [ ] The installed SDK version is known, and API shapes match its docstrings.
-- [ ] Every reachable Step and every persistence definition is registered.
-- [ ] The Registry sets `allow_async_handlers=True` if any handler is async.
-- [ ] The surface is consistent: async handlers await I/O; sync generators
-      yield every output.
-- [ ] Flow and Step types are domain names and unchanged for open runs.
-- [ ] The Worker waits for registration with a deadline and is always closed.
-- [ ] Client calls have bounded waits and catch typed exceptions.
-- [ ] Tests, when the project has them, run against a real Dex Server with unique Flow IDs.
+- Do not use `del` to mark unused parameters.
