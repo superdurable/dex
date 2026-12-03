@@ -195,7 +195,7 @@ html[data-theme='dark'] {
   color: var(--docs-heading);
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a) {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a) {
   color: var(--docs-heading);
   text-decoration: underline;
   text-decoration-color: var(--section-accent-soft);
@@ -204,7 +204,7 @@ html[data-theme='dark'] {
   transition: color 120ms ease, text-decoration-color 120ms ease;
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a):hover {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a):hover {
   color: var(--section-accent);
   text-decoration-color: var(--section-accent);
 }
@@ -523,16 +523,12 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   border-radius: 10px;
   color: var(--sd-accent);
   font-weight: 600;
-  text-decoration: none !important;
+  text-decoration: none;
 }
 
 .markdown .docs-home-actions a:first-child {
   background: var(--sd-accent);
-  color: #fff;
-}
-
-html[data-theme='dark'] .markdown .docs-home-actions a:first-child {
-  color: #04130c !important;
+  color: var(--sd-on-accent);
 }
 
 /* Home page path cards: three equal columns, fewer when narrow; each has a title, a lead, and stacked links. */
@@ -552,6 +548,10 @@ html[data-theme='dark'] .markdown .docs-home-actions a:first-child {
 
 .docs-path-card p {
   margin: 0 0 0.75rem;
+}
+
+.docs-path-card a {
+  word-break: keep-all;
 }
 
 .docs-path-card p:first-child {
