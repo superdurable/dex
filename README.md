@@ -18,7 +18,7 @@ Dex is forked from [iWF](https://github.com/indeedeng/iwf), by the core contribu
 ## Zero dependencies
 
 <p align="center">
-  <a href="https://docs.superdurable.io/components/server"><img width="860" alt="Fast and efficient: on one 16-vCPU Dex Server, 67.3k read Actions per second and 10.1k Step Actions per second, with a p90 read latency of 1.0 ms at 35k per second. Easy to operate: a 22 MB binary that needs 12 MB of memory to start, and stores everything in your object storage bucket." src=".github/images/readme-zero-dependencies-cards.png" /></a>
+  <a href="https://docs.superdurable.io/components/server"><img width="860" alt="Fast and efficient: on one 16-vCPU Dex Server, 67.3k read Actions per second and 10.1k Step Actions per second, with a p90 read latency of 1.0 ms at 35k per second. Easy to operate: a 22 MB binary that needs 12 MB of memory to start, and stores everything in your object storage bucket. The Easy to operate card switches from Cluster mode to Single node mode, which needs only one process and a local disk." src=".github/images/readme-zero-dependencies.gif" /></a>
 </p>
 
 Dex needs only object storage, such as S3. No database, message queue, or coordination service: just one binary. Even object storage can be optional. See the [benchmark](benchmark/).
@@ -27,13 +27,13 @@ Dex needs only object storage, such as S3. No database, message queue, or coordi
   <img width="860" alt="Simulation of the Dex architecture: Workers with their slots and disk caches, the active and standby Dex Server, Amazon S3, and runs that wait for a person." src=".github/images/readme-architecture.gif" />
 </p>
 
-### Dex vs Temporal
+### Videos
 
 <p align="center">
   <a href="https://youtube.com/shorts/b0IyH3H5DpE"><img width="560" alt="Video: why Dex is more lightweight than Temporal" src="https://img.youtube.com/vi/b0IyH3H5DpE/maxresdefault.jpg" /></a>
 </p>
 
-More short videos:
+More videos:
 
 - [Why Temporal Workers run out of memory](https://youtube.com/shorts/qjeMoeRau7M)
 - [How Dex Server works inside](https://youtube.com/shorts/xZtFv4mOS04)
