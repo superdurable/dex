@@ -29,6 +29,12 @@ export const RUN_COPY = {
   },
   thisStep: 'This step',
   actions: 'Actions',
+  working: 'Working…',
+  closeAction: 'Close',
+  keepAction: 'Not now',
+  confirmAction(label: string): string {
+    return `${label}: run it now?`;
+  },
   stepOnly: 'Step in this flow',
   noPurpose: 'This Flow does not say what this Step is for.',
   close: 'Close the run panel',

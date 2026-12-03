@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { CircleSlash, Lock, Pencil, Zap } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import type {
   FlowV2Action,
   FlowV2ActionInputField,
@@ -20,9 +20,8 @@ import { readableErrorMessage } from '@/lib/payloadCodec';
 import { usePayloadCodec } from '../payloadCodecContext';
 import type { V2Display } from '@/lib/types';
 import { parseTypedValue, v2ActionUserFields, v2ActionUserInput, visibleV2Actions } from '../catalog/definitionContract';
-import { SESSION_COPY } from '../agents/copy';
 import { sessionActionsForGenericList } from '../agents/sessionSchema';
-import { ActingAsLine, BlockedReason } from '../agents/WorkingAsChoice';
+import { ActingAsLine } from '../agents/WorkingAsChoice';
 import { WORK_QUEUE_COPY } from '../work-queue/copy';
 import { absorb, classifyReadFailure, nothingHeld, readFailureReason } from '../work-queue/liveness';
 import { RUN_COPY } from './runCopy';
@@ -30,6 +29,7 @@ import { statusTone } from './statusTone';
 import { leadFields } from './uiSlots';
 import { useWebCatalog } from '../catalog/WebCatalogProvider';
 import { QRCodeScannerDialog } from './QRCodeScannerDialog';
+import { actionState, RunActions } from './RunActions';
 import { webURL } from '@/lib/basePath';
 
 interface ActiveQRScanner {
@@ -151,7 +151,7 @@ export function SelectedRunPanel({
     }
   }
 
-  async function invokeAction(action: FlowV2Action) {
+  async function invokeAction(action: FlowV2Action): Promise<boolean> {
     setBusyKey(action.rpcName);
     setActionError('');
     try {
@@ -169,14 +169,17 @@ export function SelectedRunPanel({
         }),
       });
       await readResponseJSON(response);
+      setActionValues(({ [action.rpcName]: _sent, ...kept }) => kept);
       await loadDisplay();
       onActed?.();
+      return true;
     } catch (actionError) {
-      if (handleDefinitionError(actionError)) return;
+      if (handleDefinitionError(actionError)) return false;
       const encrypted = actionError instanceof DexAPIError && actionError.encodedMessage;
       setActionError(encrypted
         ? await readableErrorMessage(actionError, codec, { flowId, flowType }, readFailureReason(actionError))
         : readFailureReason(actionError));
+      return false;
     } finally {
       setBusyKey('');
     }
@@ -259,64 +262,33 @@ export function SelectedRunPanel({
           <section className="sc-block sc-actions-block" aria-label={RUN_COPY.actions}>
             <h4 className="sc-blockhead">{RUN_COPY.actions}</h4>
             <ActingAsLine />
-            <div className="sc-action-list">
-              {actions.map((action) => {
-                const state = actionState(action, eligible, workQueuePermissions, result.isActive);
-                const userFields = v2ActionUserFields(action);
-                const StateIcon = state.kind === 'ready' ? Zap : state.kind === 'needs-permission' ? Lock : CircleSlash;
-                return (
-                  <form
-                    className="sc-action-card"
-                    data-state={state.kind}
-                    key={action.rpcName}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (state.kind === 'ready') void invokeAction(action);
-                    }}
-                  >
-                    <div className="sc-action-head">
-                      <span className="sc-action-icon"><StateIcon aria-hidden="true" size={16} strokeWidth={2} /></span>
-                      <div className="sc-action-words">
-                        <b>{action.label}</b>
-                        {state.kind === 'needs-permission'
-                          ? <BlockedReason reason={state.note} />
-                          : <small>{state.note}</small>}
-                      </div>
-                    </div>
-                    {state.kind === 'ready' && userFields.map((field) => (
-                      <label key={field.fieldName}>
-                        <span className="sc-fname">{field.description}</span>
-                        <ActionInput
-                          field={field}
-                          value={actionValues[action.rpcName]?.[field.fieldName] ?? ''}
-                          onChange={(fieldValue) => setActionValues((current) => ({
-                            ...current,
-                            [action.rpcName]: {
-                              ...current[action.rpcName],
-                              [field.fieldName]: fieldValue,
-                            },
-                          }))}
-                          onScanRequested={() => setActiveQRScanner({
-                            actionRPCName: action.rpcName,
-                            fieldName: field.fieldName,
-                            fieldDescription: field.description,
-                          })}
-                        />
-                      </label>
-                    ))}
-                    {state.kind === 'ready' && (
-                      <button
-                        className="v2-primary sc-action-submit"
-                        disabled={busyKey === action.rpcName}
-                        type="submit"
-                      >
-                        {busyKey === action.rpcName ? 'Working…' : action.label}
-                      </button>
-                    )}
-                  </form>
-                );
-              })}
-            </div>
+            <RunActions
+              actions={actions}
+              busyRPCName={busyKey}
+              onInvoke={invokeAction}
+              renderFields={(action) => v2ActionUserFields(action).map((field) => (
+                <label key={field.fieldName}>
+                  <span className="sc-fname">{field.description}</span>
+                  <ActionInput
+                    field={field}
+                    value={actionValues[action.rpcName]?.[field.fieldName] ?? ''}
+                    onChange={(fieldValue) => setActionValues((current) => ({
+                      ...current,
+                      [action.rpcName]: {
+                        ...current[action.rpcName],
+                        [field.fieldName]: fieldValue,
+                      },
+                    }))}
+                    onScanRequested={() => setActiveQRScanner({
+                      actionRPCName: action.rpcName,
+                      fieldName: field.fieldName,
+                      fieldDescription: field.description,
+                    })}
+                  />
+                </label>
+              ))}
+              stateOf={(action) => actionState(action, eligible, workQueuePermissions, result.isActive)}
+            />
           </section>
         );
 
@@ -349,26 +321,6 @@ export function SelectedRunPanel({
       )}
     </div>
   );
-}
-
-interface ActionState {
-  kind: 'ready' | 'needs-permission' | 'unavailable';
-  note: string;
-}
-
-/** Whether an Action can be taken now, and if not, why, in words a reader can act on. */
-function actionState(
-  action: FlowV2Action,
-  eligible: ReadonlySet<string>,
-  workQueuePermissions: readonly string[],
-  isActive: boolean,
-): ActionState {
-  if (!isActive) return { kind: 'unavailable', note: 'The run is no longer active' };
-  if (!eligible.has(action.rpcName)) return { kind: 'unavailable', note: 'Not offered in the current state' };
-  if (!workQueuePermissions.includes(action.requiredPermission)) {
-    return { kind: 'needs-permission', note: SESSION_COPY.chooseWorkingAs(action.requiredPermission) };
-  }
-  return { kind: 'ready', note: `Available to ${action.requiredPermission}` };
 }
 
 /** A field that names where the run stands reads as a chip. */

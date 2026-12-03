@@ -56,7 +56,8 @@ type ActionConditionDef interface {
 // ActionOption configures an Action definition.
 //
 // Use [ActionRequiresPermission] to declare the permission required by the
-// Action. Custom implementations are not supported.
+// Action. Use [ActionPrimary] and [ActionConfirm] to give Dex Web
+// presentation hints. Custom implementations are not supported.
 type ActionOption interface {
 	applyAction(*actionImpl)
 }
@@ -120,6 +121,66 @@ func (option actionRequiredPermissionOption) applyAction(action *actionImpl) {
 	action.requiredPermission = option.permission
 	action.requiredPermissionCount++
 }
+
+type actionPrimaryOption struct{}
+
+// ActionPrimary marks the Action that most runs take next.
+//
+// Dex Web shows a run's Actions as a row of buttons and fills the button of
+// the primary Action. Without this option every button looks the same, so
+// Dex Web never suggests an Action the application did not choose. Mark at
+// most one Action of a Flow as primary; the Flow Definition Graph analyzer
+// reports an error for a second one.
+//
+// The hint changes only how Dex Web presents the Action. It does not change
+// availability, authorization, or how the RPC runs.
+//
+// Example:
+//
+//	action := dex.DefineAction(
+//		"Approve",
+//		dex.WhenAttributeMatches(caseStatus, dex.AttributeMatchEqual("awaiting-manager")),
+//		dex.ActionRequiresPermission("refund.approve"),
+//		dex.ActionPrimary(),
+//	)
+//
+// Since 1.45.18.
+func ActionPrimary() ActionOption {
+	return actionPrimaryOption{}
+}
+
+// The analyzer reads this hint from source; the Worker has nothing to apply.
+func (actionPrimaryOption) applyAction(*actionImpl) {}
+
+type actionConfirmOption struct{}
+
+// ActionConfirm asks Dex Web to confirm before it runs the Action.
+//
+// Dex Web runs an Action without user input as soon as its button is clicked.
+// With this option it first shows an inline confirmation next to the button.
+// Use it for an Action that is hard to undo, such as cancelling a run. An
+// Action with user input already needs a submitted form, so Dex Web asks no
+// extra question for it.
+//
+// The hint changes only how Dex Web presents the Action. It does not change
+// availability, authorization, or how the RPC runs.
+//
+// Example:
+//
+//	action := dex.DefineAction(
+//		"Cancel case",
+//		dex.WhenAttributeMatches(caseStatus, dex.AttributeMatchEqual("open")),
+//		dex.ActionRequiresPermission("case.cancel"),
+//		dex.ActionConfirm(),
+//	)
+//
+// Since 1.45.18.
+func ActionConfirm() ActionOption {
+	return actionConfirmOption{}
+}
+
+// The analyzer reads this hint from source; the Worker has nothing to apply.
+func (actionConfirmOption) applyAction(*actionImpl) {}
 
 type attributeActionCondition[T any] struct {
 	attribute Attribute[T]

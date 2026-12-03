@@ -385,6 +385,7 @@ func (analyzer *goAnalyzer) collectV2Actions(
 	registeredRPCs []v2RPCRegistration,
 ) []Action {
 	actions := make([]Action, 0)
+	primaryRPCName := ""
 	for _, rpc := range registeredRPCs {
 		method := analyzer.methods[flowType][rpc.name]
 		if method == nil {
@@ -400,6 +401,12 @@ func (analyzer *goAnalyzer) collectV2Actions(
 		action, actionOK := analyzer.v2ActionFromExpression(rpc.protocolName, rpc.actionExpression, attributes)
 		if !actionOK {
 			continue
+		}
+		if action.Primary && primaryRPCName != "" {
+			analyzer.graph.AddDiagnostic("error", "v2_action", fmt.Sprintf("RPC %s Action is primary, but RPC %s Action already is; mark at most one", rpc.protocolName, primaryRPCName), analyzer.span(rpc.actionExpression))
+			action.Primary = false
+		} else if action.Primary {
+			primaryRPCName = rpc.protocolName
 		}
 		inputDirectives := directivesNamed(directives, "input")
 		input, inputOK := analyzer.v2ActionInput(method, inputDirectives, attributes)
@@ -433,10 +440,22 @@ func (analyzer *goAnalyzer) v2ActionFromExpression(
 	}
 	permission := ""
 	permissionCount := 0
+	isPrimary := false
+	needsConfirm := false
 	for _, optionExpression := range call.Args[2:] {
 		optionCall, optionOK := optionExpression.(*ast.CallExpr)
+		if optionOK && len(optionCall.Args) == 0 {
+			switch analyzer.callName(optionCall) {
+			case "ActionPrimary":
+				isPrimary = true
+				continue
+			case "ActionConfirm":
+				needsConfirm = true
+				continue
+			}
+		}
 		if !optionOK || analyzer.callName(optionCall) != "ActionRequiresPermission" || len(optionCall.Args) != 1 {
-			analyzer.graph.AddDiagnostic("error", "v2_action", fmt.Sprintf("RPC %s Action options must directly call dex.ActionRequiresPermission", rpcName), analyzer.span(optionExpression))
+			analyzer.graph.AddDiagnostic("error", "v2_action", fmt.Sprintf("RPC %s Action options must directly call dex.ActionRequiresPermission, dex.ActionPrimary, or dex.ActionConfirm", rpcName), analyzer.span(optionExpression))
 			return Action{}, false
 		}
 		staticPermission, permissionOK := analyzer.staticString(optionCall.Args[0])
@@ -455,6 +474,8 @@ func (analyzer *goAnalyzer) v2ActionFromExpression(
 		RPCName:            rpcName,
 		Label:              label,
 		RequiredPermission: permission,
+		Primary:            isPrimary,
+		Confirm:            needsConfirm,
 		Condition:          &condition,
 	}, true
 }

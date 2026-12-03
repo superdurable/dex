@@ -425,6 +425,26 @@ func withV2ActionInput(definition string, field string) string {
 	return strings.Replace(definition, `"actions":[]`, `"actions":[`+action+`]`, 1)
 }
 
+func TestLoadFlowDefinitionsKeepsActionPresentationHints(t *testing.T) {
+	directory := t.TempDir()
+	writeFlowDefinitionTestFile(t, directory, "refund.json", withV2Action("RefundFlow", `"primary":true,"confirm":true,`))
+	handler, err := loadFlowDefinitions(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := handler.V2Definitions()["RefundFlow"].Actions[0]
+	if !action.Primary || !action.Confirm {
+		t.Fatalf("Action = %+v", action)
+	}
+	encoded, err := json.Marshal(handler.V2Definitions()["RefundFlow"].Actions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"primary":true,"confirm":true`) {
+		t.Fatalf("encoded Actions = %s", encoded)
+	}
+}
+
 // The agents conformance suite ships this graph; each agents core fills in the two placeholders.
 func TestLoadFlowDefinitionsAcceptsTheAgentSessionGraph(t *testing.T) {
 	template, err := os.ReadFile(filepath.Join("..", "agents", "conformance", "session_graph.json"))

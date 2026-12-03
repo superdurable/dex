@@ -134,6 +134,10 @@ type Action struct {
 	RPCName            string `json:"rpcName"`
 	Label              string `json:"label"`
 	RequiredPermission string `json:"requiredPermission"`
+	// Primary marks the Action most runs take next, so a UI can fill its button.
+	Primary bool `json:"primary,omitempty"`
+	// Confirm asks a UI to confirm before running an Action that has no user input.
+	Confirm bool `json:"confirm,omitempty"`
 	// Condition is nil for an Action offered whenever the run is active.
 	Condition *ActionCondition `json:"condition,omitempty"`
 	Input     ActionInput      `json:"input"`

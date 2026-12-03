@@ -67,6 +67,7 @@ func (flow *InvalidV2Flow) GetRPCs() []dex.RPCDef {
 			"Break input",
 			dex.WhenAttributeMatches(state, dex.AttributeMatchEqual("open")),
 			dex.ActionRequiresPermission("refund.manage"),
+			dex.ActionPrimary(),
 		)}),
 		dex.DefineRPC(flow.RejectBadPermission, &dex.RPCOptions{Action: dex.DefineAction(
 			"Bad permission",
@@ -77,6 +78,7 @@ func (flow *InvalidV2Flow) GetRPCs() []dex.RPCDef {
 			"Bad capture",
 			dex.WhenAttributeMatches(state, dex.AttributeMatchEqual("open")),
 			dex.ActionRequiresPermission("capture.submit"),
+			dex.ActionPrimary(),
 		)}),
 	}
 }

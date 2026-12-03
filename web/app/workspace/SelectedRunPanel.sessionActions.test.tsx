@@ -10,7 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { FlowDefinitionGraph } from '@superdurable/flow-definition-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SelectedRunPanel } from './SelectedRunPanel';
@@ -49,7 +49,8 @@ async function renderActions(isAgentSession: boolean) {
       workQueuePermissions={[permission]}
     />,
   );
-  await screen.findByRole('button', { name: 'Resolve interrupt' });
+  // Fields show once their Action's form is open.
+  fireEvent.click(await screen.findByRole('button', { name: 'Resolve interrupt' }));
 }
 
 describe('SelectedRunPanel for an agent session', () => {

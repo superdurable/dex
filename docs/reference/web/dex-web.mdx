@@ -479,7 +479,7 @@ An Action is an RPC whose registration options declare an Action. Each SDK takes
 
 | SDK | Declaration |
 | --- | --- |
-| Go | **RPCOptions.Action** set to **DefineAction**, with a **WhenAttributeMatches** condition and one **ActionRequiresPermission** option |
+| Go | **RPCOptions.Action** set to **DefineAction**, with a **WhenAttributeMatches** condition, one **ActionRequiresPermission** option, and the optional **ActionPrimary** and **ActionConfirm** hints |
 | Python | **action=Action(...)** on the **rpc** decorator, with **required_permission** and an optional **condition** from **when_attribute_matches** |
 | TypeScript | **action: new Action(options)** in the **rpc** decorator or **declareRPCMethod** options, with **requiredPermission** and an optional **condition** from **whenAttributeMatches** |
 
@@ -494,9 +494,18 @@ Changed in 1.41.0: Actions are a tab on the run page, shown only when the Flow D
   alt="Dex Web Actions tab with Working as chosen and one Action ready to run"
 />
 
+Changed in 1.45.22: the Actions show as one row of buttons instead of one open form per Action. Clicking an Action that has user input opens only its form below the row, and its focus moves to the first field. One form is open at a time. **Close** or **Escape** folds it, and the values typed into a form stay until its Action runs or another run is selected. An Action without user input runs on click. An Action that **Working as** or the run's state blocks stays in the row, locked or crossed out, and the line under the row says why, with a **Work as** button when only **Working as** blocks it.
+
+Two optional Action fields in the Flow Definition Graph change the row. **primary** fills its Action's button; only the first primary Action is filled. Without it, every button looks the same, so Dex Web does not suggest an Action the Flow did not choose. **confirm** makes an Action without user input ask **run it now?** inline, with **Not now** focused, before it runs. An Action with user input already needs its form submitted, so **confirm** adds nothing to it. In Go, set them with the **ActionPrimary** and **ActionConfirm** options of **DefineAction** (Go SDK 1.45.18); the visualizer reports a second primary Action of a Flow as a blocking **v2_action** diagnostic (dexcli 1.48.3). Python and TypeScript Actions do not set them yet.
+
+<img
+  src="/img/production/dex-web-run-action-row.png"
+  alt="Dex Web Actions as a row of buttons, with the primary Action's form open below the row and two blocked Actions with their reasons"
+/>
+
 **POST /api/v2/actions** answers with **invoked** set to true and **output** set to the value the RPC returned, or null when it returned none. An integer output is decimal text so it keeps its exact value. Numbers inside an object stay JSON numbers. Dex Web reads a large output from its blob first. If that read fails, the RPC has still run: the response stays **200** and **output** holds a blob reference for **POST /api/blobs/load**. The Actions tab does not display the output.
 
-An Action without input accepts **dex.None** in Go, or takes no input parameter in Python and TypeScript. It renders as a direct button. An Action with input accepts a named Go struct, a Python dataclass, or a TypeScript interface or object type alias, declared in the Flow's source file. Describe every input field with one **dex:input** directive on the RPC method: a **//** comment above the Go method or TypeScript method or **declareRPCMethod** call, or a **#** comment above the Python decorators. A field is optional when it is a Go pointer, a Python dataclass field with a default, or an optional TypeScript property; set **required** to match. User-sourced fields render controls in directive order. Attribute-sourced fields stay hidden and use the selected run's Attribute snapshot.
+An Action without input accepts **dex.None** in Go, or takes no input parameter in Python and TypeScript. It runs when its button is clicked. An Action with input accepts a named Go struct, a Python dataclass, or a TypeScript interface or object type alias, declared in the Flow's source file. Describe every input field with one **dex:input** directive on the RPC method: a **//** comment above the Go method or TypeScript method or **declareRPCMethod** call, or a **#** comment above the Python decorators. A field is optional when it is a Go pointer, a Python dataclass field with a default, or an optional TypeScript property; set **required** to match. User-sourced fields render controls in directive order. Attribute-sourced fields stay hidden and use the selected run's Attribute snapshot.
 
 A user-sourced string field can declare **capture:qr-code**. Dex Web keeps the text field for scanners, paste, and manual entry, and adds **Scan QR code**. Opening the scanner requests the camera and loads the QR reader. A successful scan copies the decoded text into the field; it does not submit the Action. The user can review the value before choosing the Action.
 
