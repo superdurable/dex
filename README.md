@@ -18,13 +18,13 @@ Dex is forked from [iWF](https://github.com/indeedeng/iwf), by the core contribu
 ## Zero dependencies
 
 <p align="center">
-  <a href="https://docs.superdurable.io/components/server"><img width="860" alt="Fast and efficient: on one 16-vCPU Dex Server, 67.3k read Actions per second and 10.1k Step Actions per second, with a p90 read latency of 1.0 ms at 35k per second. Easy to operate: a 22 MB binary that needs 12 MB of memory to start, and stores everything in your object storage bucket. The Easy to operate card switches from Cluster mode to Single node mode, which needs only one process and a local disk." src=".github/images/readme-zero-dependencies.gif" /></a>
+  <a href="https://docs.superdurable.io/components/server"><img width="860" alt="Fast and efficient: on one 16-vCPU Dex Server, 67.3k read Actions per second and 10.1k Step Actions per second, with a p90 read latency of 1.0 ms at 35k per second. Easy to operate: a 22 MB binary that needs 12 MB of memory to start, and stores everything in your object storage bucket. The Easy to operate card switches from Cluster mode to Single node mode, which needs only one process and a local disk." src=".github/images/readme-zero-dependencies-hd.gif" /></a>
 </p>
 
 Dex needs only object storage, such as S3. No database, message queue, or coordination service: just one binary. Even object storage can be optional. See the [benchmark](benchmark/).
 
 <p align="center">
-  <img width="860" alt="Simulation of the Dex architecture: Workers with their slots and disk caches, the active and standby Dex Server, Amazon S3, and runs that wait for a person." src=".github/images/readme-architecture.gif" />
+  <img width="860" alt="Simulation of the Dex architecture: Workers with their slots and disk caches, the active and standby Dex Server, Amazon S3, and runs that wait for a person." src=".github/images/readme-architecture-hd.gif" />
 </p>
 
 ### Videos
@@ -42,7 +42,7 @@ More videos:
 ## No replay
 
 <p align="center">
-  <img width="860" alt="The same run on Temporal and on Dex. While the run sends its reply, you deploy new code that adds a step before the approval. Temporal replays the new code against the old history, hits a nondeterminism error, and the run is stuck until versioning is added. The Dex run continues from its current Step on the new code and completes, and new runs take the new step." src=".github/images/readme-no-replay.gif" />
+  <img width="860" alt="The same run on Temporal and on Dex. While the run sends its reply, you deploy new code that adds a step before the approval. Temporal replays the new code against the old history, hits a nondeterminism error, and the run is stuck until versioning is added. The Dex run continues from its current Step on the new code and completes, and new runs take the new step." src=".github/images/readme-no-replay-hd.gif" />
 </p>
 
 Most durable execution engines recover by running your code again from the top, so the code must be deterministic. Dex saves each Step's result and continues from the next Step. Without [replay](https://docs.superdurable.io/intro/compared-to-temporal#the-main-difference-an-explicit-step-graph-not-replayed-code), Dex:
@@ -91,6 +91,8 @@ The [engine](https://docs.superdurable.io/components/server#how-it-works) is wri
 
 - Every write goes to object storage first, as a batched **command log**, then to RocksDB.
 - Snapshots are uploaded in the background. After a crash, a node loads the latest snapshot and re-applies the log. A standby [takes over](https://docs.superdurable.io/reference/server/high-availability#lease) within 11 seconds.
+- Run history is offloaded to object storage, so it takes no local disk space and can grow without limit.
+- Workers poll tasks from their task queue. If no Worker polls, tasks stay persisted until a Worker does.
 - The SDKs cache large Attribute values on local disk.
 
 ## SDKs
