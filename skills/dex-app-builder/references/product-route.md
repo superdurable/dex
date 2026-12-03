@@ -90,7 +90,3 @@ product choices; the Dex facts, the Must rules, and patterns in
   configures them. An operator or hosting platform supplies the deployed
   configuration. Dex hosts none. Credentials in Flow state follow the
   [secrets facts](../SKILL.md#attributes-loading-and-secrets).
-- **The graph reads from source.** Return analyzer-visible decisions from
-  `Execute`, use targets the analyzer can resolve, compose Steps instead of
-  subclassing them, and fix every `dexcli visualize` error diagnostic before
-  handoff.

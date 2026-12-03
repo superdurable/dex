@@ -43,7 +43,7 @@ RestoreQuantity.execute -> compensate; forceFail("payment failed")
 
 Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds).
 
-A returned error is retried until the budget runs out, even when the provider confirmed it is permanent. Route a confirmed permanent error instead, as the [suggestion](../../../SKILL.md#suggestions) says; for a permanent error in a WaitFor read, see [step.md](../step.md#waitfor-versus-execute).
+A returned error is retried until the budget runs out, even when the provider confirmed it is permanent. Route a confirmed permanent error from Execute to a failure-handling Step or ForceFail instead; for a permanent error in a WaitFor read, see [step.md](../step.md#waitfor-versus-execute).
 
 Runnable examples: [Go](https://github.com/superdurable/dex/tree/main/examples/go/patterns/fail-fast), [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/patterns/fail-fast), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/patterns/failfast), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/patterns/fail-fast), [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/control_patterns/fail_fast).
 

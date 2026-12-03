@@ -4,7 +4,7 @@ Read this when a Flow stores large documents, conversation history, model contex
 
 ## Dex-first state ownership
 
-Usually start with Dex as the durable system of record for every fact the Flow model can own; see [Dex-first state](../../SKILL.md#suggestions).
+Usually start with Dex as the durable system of record for every fact the Flow model can own.
 
 | Data | Home |
 | --- | --- |

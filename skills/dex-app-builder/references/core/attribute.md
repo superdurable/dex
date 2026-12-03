@@ -40,6 +40,7 @@ Attribute locks serialize Steps and RPCs that declare the same lock within one F
 
 - Lock the exact AttributeMap instance when parallel Steps or RPCs read-modify-write the same value. Unrelated instances stay concurrent.
 - Without a lock, a read-modify-write can lose an update, and a writer that skips the lock bypasses it; see [Commits and isolation](../../SKILL.md#commits-and-isolation) and [Locks](../../SKILL.md#repeated-execution-snapshots-and-locks).
+- An Attribute, AttributeMap, or Channel definition can require a declared lock for every write or publish; the Worker then fails a WaitFor, Execute, or RPC call that wrote without it. The check uses each Client's and Worker's registered definitions and locks, not per-call overrides, and skips the timeout handler. So keep overrides consistent with the registration, and register the same definitions everywhere.
 - A free lock goes to an RPC ahead of queued Steps, so a long locked RPC delays them; usually keep locked RPCs short. Lock order is in the [Attribute lock reference](https://docs.superdurable.io/reference/server/runtime-data#lock-order).
 - A lock does not load data. A read-modify-write of a dynamic instance selects that instance both as a lock and as a load.
 - RPCs wait for busy keys before reading their snapshot. If the lock wait expires or the queue is full, retry with bounded backoff or report busy. See [lock waits and queue limits](../../SKILL.md#repeated-execution-snapshots-and-locks).

@@ -18,6 +18,14 @@ for a standalone Skills installation and also covers hosts where hooks are
 disabled, untrusted, unsupported, blocked by enterprise policy, or cannot run
 Node. Never request permission solely for this check.
 
+## Installation problems
+
+- A missing sibling skill means an incomplete install: update the three-skill
+  bundle. Do not search caches or fall back to superseded skills.
+- If a standalone `dex-developer` install, the former name of this guidance,
+  is present, tell the user to remove it, install the plugin, and start a new
+  session. Do not delete it yourself.
+
 ## Skill fallback
 
 Run this fallback at most once per chat and only after a Dex skill loads:

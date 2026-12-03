@@ -120,7 +120,7 @@ ChildJobFlow:
 - The report carries a stable Request ID derived from the child Flow ID, its run ID, and its purpose, such as `report:<child Flow ID>:<run ID>`. The parent keeps one record per child, keyed by its Flow ID, with the outcome and the terminal status as separate fields; a report or a reconcile read fills in what is missing, and a repeat changes nothing.
 - When people reopen a child by its own business number, that number stays the child Flow ID:
   - A resend of the same start request keeps its Request ID. A deliberate reopen is a new start request with a new Request ID; resends of that request keep the new one. The Request ID of the latest run's start replays that start, so a reopen with it starts nothing.
-  - Every entry point uses the same ID reuse policy, chosen from the [ID reuse table](../../SKILL.md#starting-a-flow-and-id-reuse) by the run states the business reopens from. A policy reads only how the latest run closed: a child that records a business failure and then completes is closed as completed. To reopen it after that failure, close it with ForceFail or allow a completed run.
+  - Every entry point uses the same ID reuse policy, chosen from the [ID reuse table](#id-reuse-policy) by the run states the business reopens from. A policy reads only how the latest run closed: a child that records a business failure and then completes is closed as completed. To reopen it after that failure, close it with ForceFail or allow a completed run.
   - Tie reads, reports, and stops to the claimed run ID when a reopen can happen while the parent still waits and the parent must not mix runs. When a child number has only one run while the parent tracks it, the Flow ID is enough. A parent that ties them records the run ID that its start returned or that it claimed. It accepts a report only when the report carries that run ID.
   - A parent that ties runs reads, waits for, and stops the claimed run by its run ID. The Client's describe, Attribute read, wait, stop, and RPC calls take an optional run ID; with it they address that run even when a newer run of the Flow ID exists, and a closed run keeps its final status and Attribute values. Without it, reads and waits address the latest run and a stop addresses the active run, which may be a newer run.
   - A stop with the claimed run ID never affects a newer run. When the claimed run has already closed, the stop returns the typed not-found error; treat it as "already stopped".
@@ -152,9 +152,16 @@ Start options are immutable after the start. Flow configuration can change while
 
 ### ID reuse policy
 
-The outcome of each policy for each latest-run state, and how the Request ID interacts with it, are in [Starting a Flow and ID reuse](../../SKILL.md#starting-a-flow-and-id-reuse). Pick the policy by which earlier runs the business may start again under the same Flow ID.
+Pick the policy by which earlier runs the business may start again under the same Flow ID. A policy reads only the latest run's status, never what it saved; a run that records a business failure and then completes is COMPLETED.
 
-For replay of one logical start, use a stable Request ID with ignore-already-started; the retry skips the reuse policy.
+| ID reuse policy | Latest run RUNNING | COMPLETED | FAILED, CANCELED, or TERMINATED |
+| --- | --- | --- | --- |
+| Disallow reuse (default) | reject | reject | reject |
+| Allow if previous failed | reject | reject | start |
+| Allow if no running | reject | start | start |
+| Terminate if running | terminate, then start | start | start |
+
+Dex compares only the Request ID with the one that started the latest run, not the input or options. A start with the same Request ID is a retry: the reuse policy is not applied, and it returns an already-started error, or the run's Run ID with ignore-already-started. A different or omitted Request ID goes to the reuse policy; ignore-already-started does not apply. For replay of one logical start, use a stable Request ID with ignore-already-started. An already-started error carries no Run ID; read the latest run with DescribeFlow, and identify its starter only by what the starter stored, such as an initial Attribute.
 
 ### Flow timeout
 

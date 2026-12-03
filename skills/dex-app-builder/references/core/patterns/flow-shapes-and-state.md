@@ -47,7 +47,7 @@ Derived from: [Starting a Flow and ID reuse](../../../SKILL.md#starting-a-flow-a
 
 Start one domain-named root Flow directly from the application boundary.
 
-- Use a stable Flow ID for the logical operation and a Request ID derived from the complete start request. Set a reuse policy from the [ID reuse table](../../../SKILL.md#starting-a-flow-and-id-reuse) when the default does not fit the lifecycle.
+- Use a stable Flow ID for the logical operation and a Request ID derived from the complete start request. Set a reuse policy from the [ID reuse table](../flow.md#id-reuse-policy) when the default does not fit the lifecycle.
 - A retry of the same request reuses both identities. Under a policy that rejects the existing run, the same Flow ID with a different Request ID is another logical request, unless the domain intentionally routes commands to one coordinator. A deliberate reopen after close is a new request with a new Request ID.
 - When Dex owns the triggering fact and retained Flow identity covers the required retry window, start directly; an extra admission store, such as a table, outbox, lease, or cache, adds no guarantee. An external authoritative transaction or a deduplication lifetime longer than the Flow's [retention](../../../SKILL.md#starting-a-flow-and-id-reuse) may need its own durable handoff. When the uniqueness key is not the Flow ID, route starts through a Flow whose ID is that key. Store request fingerprints only when they are real fields of the owning domain record.
 - When the caller needs durable acceptance before completion, wait for the named admission Step, then read the domain record.

@@ -50,7 +50,7 @@ Controller(entityId, message):                   // flowId = entityId; message h
     return unconfirmed with message.id          // outcome unknown; the caller sends it again
 ```
 
-- How a retried or a new start resolves follows the [Request ID and reuse tables](../../../SKILL.md#starting-a-flow-and-id-reuse).
+- How a retried or a new start resolves follows the [Request ID and reuse tables](../flow.md#id-reuse-policy).
 - "Accepted" means the run accepted the message, not that a Step handled it.
 - One stable Flow ID per entity, one active run at a time, messages handled in the order their publications commit. An external business order needs its own ordering mechanism.
 - The RPC only validates the message and publishes it to the Channel. It writes no Attribute that a Step reads or locks, such as a counter or a per-entity status. The consuming Step owns all state, so concurrent RPCs never hit a lock conflict.

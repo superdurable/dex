@@ -6,7 +6,7 @@ A separate top-level Flow that a Step starts through a Client is not a SubFlow. 
 
 ## When to use a SubFlow
 
-Usually prefer parallel Steps inside one Flow; see [Parallel Steps before SubFlows](../../SKILL.md#suggestions). Use a SubFlow when the child needs its own lifecycle, history, or retries, or when one fan-out is very large. Define the child's input, output, cancellation, and failure handling. Code reuse or provider abstraction alone is better served by ordinary language helpers.
+Usually prefer parallel Steps inside one Flow, or a separate top-level Flow for a separate owner. Use a SubFlow when the child needs its own lifecycle, history, or retries, or when one fan-out is very large. Define the child's input, output, cancellation, and failure handling. Code reuse or provider abstraction alone is better served by ordinary language helpers.
 
 ## Shape
 
@@ -26,7 +26,17 @@ ParentStep.execute(context, input)
 
 ## Identity and reuse
 
-The child Flow ID derivation, the rule that a Step type starting a SubFlow must not contain `-`, the SubFlow reuse policy table, and reuse across later parent runs are in [SubFlows and child Flows](../../SKILL.md#subflows-and-child-flows).
+The child Flow ID derivation and the `-` rule are in [SubFlows and child Flows](../../SKILL.md#subflows-and-child-flows). When the generated Request ID does not match, the SubFlow reuse policy decides:
+
+| Existing child | Attach | Restart if previous exits abnormally (default) | Always restart |
+| --- | --- | --- | --- |
+| None | start | start | start |
+| Running | attach | attach | terminate it, then start |
+| COMPLETED | return its result | return its result | start |
+| FAILED, CANCELED, or TERMINATED | return its result | start | start |
+
+- Always restart, or a time travel of the parent under a SubFlow reset policy that restarts or fails the child, terminates a running SubFlow. The default reset policy attaches and leaves it running.
+- Only when a later parent run derives the same child ID and both children must keep running does it need a different parent Flow ID.
 
 - The application cannot choose the child Flow ID, so a child that needs its own business ID is a top-level child Flow.
 - A Step that only waits on Timers or Channels may keep a `-` in its Step type. See [Step types that start SubFlows](https://docs.superdurable.io/reference/server/runtime-data#subflow-step-types).

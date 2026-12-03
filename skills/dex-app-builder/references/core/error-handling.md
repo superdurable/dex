@@ -51,7 +51,7 @@ If the SDK has no typed error for these, they surface as a generic service error
 
 ### StartFlow decides repeats
 
-StartFlow decides repeats itself, atomically per Flow ID: the reuse policy and Request ID tables in [Starting a Flow and ID reuse](../../SKILL.md#starting-a-flow-and-id-reuse) give the outcome of every start, including concurrent ones. Dex compares only the Request ID, not the input or options.
+StartFlow decides repeats itself, atomically per Flow ID: the reuse policy and Request ID rules in [flow.md](flow.md#id-reuse-policy) give the outcome of every start, including concurrent ones. Dex compares only the Request ID, not the input or options.
 
 - Derive the Flow ID from the logical operation or resource.
 - Give each logical start one stable Request ID, such as an operation ID the caller stores or one derived from the complete logical request. Keep it the same across retries of that start. A different logical start with the same Request ID, even one with an identical payload, is treated as a retry of the earlier start.

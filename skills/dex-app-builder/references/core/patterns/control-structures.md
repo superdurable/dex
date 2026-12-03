@@ -48,7 +48,7 @@ RouteResponseBeforeExpiry.waitFor -> AnyOf(OfferAccepted.ForOne(), OfferRejected
 ```
 
 - In Execute, prefer the Timer result. Here both other Conditions consume one message, so if the wait succeeded and neither consumed a message, the Timer won.
-- Only the winning Condition consumes. A Timer fires in its own commit, so between the Timer and a response the first committed event wins ([AnyOf order](../../../SKILL.md#conditions-and-channel-messages)). When the business ranks responses, see [Arbitrate by business priority](#arbitrate-by-business-priority).
+- Only the winning Condition consumes. A Timer fires in its own commit, so between the Timer and a response the first committed event wins ([AnyOf order](../step.md#waits-and-conditions)). When the business ranks responses, see [Arbitrate by business priority](#arbitrate-by-business-priority).
 - A response can commit after the Timer won and before Execute runs. Without the window lock its RPC succeeds and the Flow still expires the offer. Two responses can also both be accepted before the wait takes one. With the window, the first response closes it: it is recorded and decides, and every later caller gets "window closed". See [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
 - The Timer branch's size check takes a response that committed before the locked Execute closed the window, even one that committed after the Timer won.
 - Decide once: after the deciding Execute commits, a later delivery never reopens the decision; it stays queued or is rejected according to the application's admission policy and the Flow's state. A business-defined window, such as a cooling-off period or a debounce, is a decision input: wait for it with a Timer before deciding.
@@ -119,7 +119,7 @@ Use this when the business ranks events against each other, such as a withdrawal
 | Business rule | Recipe |
 | --- | --- |
 | The first committed response wins and later callers get "window closed": Server commit order | [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock). |
-| Rank competing Channels ready in the same check | Declare the Channels in rank order and use the messages the winning Condition consumed. This never ranks a Channel against a Timer ([AnyOf order](../../../SKILL.md#conditions-and-channel-messages)). |
+| Rank competing Channels ready in the same check | Declare the Channels in rank order and use the messages the winning Condition consumed. This never ranks a Channel against a Timer ([AnyOf order](../step.md#waits-and-conditions)). |
 | Rank every event admitted before the decision closes | A locked round, below. |
 
 **Locked round.** Keep each round's window and candidates in AttributeMaps keyed by a round ID that is never reused. The key steps:
@@ -205,7 +205,7 @@ Join.waitFor(count) -> Until(Done.ForN(count))
 - An exit that closes the Flow (ForceComplete, ForceFail, a Flow timeout, or Client StopFlow) ends every branch and needs no token.
 - Never cancel a Step that does protected work. A canceled Step publishes nothing and its failure route does not run. The canceller cannot publish the token for it: Dex picks the cancel set at commit time, the Step may already have published it, and a second token breaks mutual exclusion. Cancellation is also cooperative, so a canceled Execute can keep writing externally. To stop a branch early, set a stop request, such as an Attribute from an RPC, that the section's Steps check; the Step that sees it leaves through an early exit that publishes the token.
 - A failed attempt never publishes, so a retry cannot create a second token.
-- Which waiting branch gets the token next follows the [waiter order](../../../SKILL.md#conditions-and-channel-messages).
+- Which waiting branch gets the token next follows the [waiter order](https://docs.superdurable.io/reference/server/runtime-data#channel-waiter-order).
 - Use the token Channel for nothing else. Keep the token value meaningless and the protected state in Attributes.
 - Anti-patterns: protected work in the Step that waits for the token; a boolean Attribute that Steps check and set; returning the token only on success; canceling a Step that does protected work; publishing a replacement token while the old one may still exist.
 
@@ -233,7 +233,7 @@ AwaitUnderwriterDecision.execute -> if canceled: forceFail(...); else gracefulCo
 - A [child keeps running](../../../SKILL.md#subflows-and-child-flows) when its parent closes. The recipe works only on the cancel-Channel path: a Client StopFlow on the parent, the parent's Flow timeout, or a ForceFail or ForceComplete from another Step closes the parent and leaves the children running. Clients cancel a case through the cancel RPC, not StopFlow.
 - Give a child its own Flow timeout when it has a wait that may never resolve and nothing else will stop it. A child meant to outlive the parent gets an explicit stop path instead. A limit that can move after the child starts needs a Timer, such as the [deadline watchdog](polling-and-timers.md#deadline-watchdog).
 - Every later Step that waits before the decision is final also waits on the cancel Channel, so a cancel after the child finished still closes the case.
-- Declare the cancel Channel before every other Channel in each wait, so a queued cancel wins over another ready Channel. Across kinds the order is fixed: the cancel Channel already wins over a SubFlow, and a ready Timer wins over the cancel ([AnyOf order](../../../SKILL.md#conditions-and-channel-messages)). A cancel can also commit after a Timer won, before the Timer branch runs. Make the Timer branch handle a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step, or close the window as in [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
+- Declare the cancel Channel before every other Channel in each wait, so a queued cancel wins over another ready Channel. Across kinds the order is fixed: the cancel Channel already wins over a SubFlow, and a ready Timer wins over the cancel ([AnyOf order](../step.md#waits-and-conditions)). A cancel can also commit after a Timer won, before the Timer branch runs. Make the Timer branch handle a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step, or close the window as in [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).
 - A cancel that arrives after the last decision was consumed, or after the Flow closed, cannot change the outcome.
 - Once the decision is final, close without consuming the cancel Channel. Do not close with ForceCompleteIfChannelsEmpty on it and fall back to a cancel path: a late cancel would then override the decision. A cancel accepted after the decision stays pending until the Flow closes.
 - Treat not found, not active, and closing from StopFlow as already stopped. Execute may retry, and the child may finish at the same moment.
