@@ -525,6 +525,8 @@ async function transformNode(node, context) {
   if (['link', 'definition'].includes(node.type)) node.url = rewriteLink(node.url, context, node);
   // fold="..." only changes how the site shows a code block.
   if (node.type === 'code' && node.meta) node.meta = node.meta.replace(/\s*\bfold=(["'])[^"']*\1/, '').trim() || null;
+  // A console fence only gives program output the terminal look; agents read it as text.
+  if (node.type === 'code' && node.lang === 'console') node.lang = 'text';
   if (node.type === 'image') node.url = new URL(node.url, context.canonicalUrl).href;
   if (node.children) node.children = await transformChildren(node.children, context);
   if (node.type !== 'heading') return [node];
@@ -759,8 +761,8 @@ async function expandCodingAgentBox(node, context) {
 
 // Mirrors AgentPromptBlock.tsx: the prompt as a text block, then the two chat assistant shortcuts as plain links.
 async function expandAgentPromptBlock(node, context) {
-  const prompt = attribute(node, 'prompt', context);
-  if (typeof prompt !== 'string' || !prompt.trim()) fail(context, node, 'AgentPromptBlock needs a prompt string');
+  const {prompt} = JSON.parse(await readFile(join(context.siteDir, 'src/data/agent-onboarding-prompt.json'), 'utf8'));
+  if (typeof prompt !== 'string' || !prompt.trim()) fail(context, node, 'agent-onboarding-prompt.json needs a prompt string');
   const link = (label, url) => ({type: 'link', url, children: [text(label)]});
   const query = encodeURIComponent(prompt.trim());
   return [

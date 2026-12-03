@@ -30,7 +30,7 @@ dexcli dev
 
 **dexcli dev** starts Dex Server and Dex Web. When it is ready, the first terminal prints:
 
-```text
+```console
 Dex development environment is ready
 
 Dex Web:       http://127.0.0.1:8802
@@ -814,7 +814,7 @@ cargo run --locked --bin worker
 
 The Worker prints its process number:
 
-```text
+```console
 Worker is ready (process 41231). Press Ctrl+C to stop it.
 ```
 
@@ -860,13 +860,13 @@ cargo run --locked --bin start
 
 The start command prints the new Flow's ID, which is also the order ID:
 
-```text
+```console
 Started Flow order-1a2b3c4d. Ship runs in 60 seconds.
 ```
 
 The Worker prints the charge. Ship now waits on its Timer.
 
-```text
+```console
 Charged order-1a2b3c4d with key charge-order-1a2b3c4d
 ```
 
@@ -876,7 +876,7 @@ Within 60 seconds, press Ctrl+C in the Worker's terminal. Then start the Worker 
 
 When the Timer fires, the new Worker prints the shipment:
 
-```text
+```console
 Worker is ready (process 41388). Press Ctrl+C to stop it.
 Shipped order-1a2b3c4d with key ship-order-1a2b3c4d
 ```
@@ -943,7 +943,7 @@ kill -9 PID
 
 Start the Worker again with the command from step 4. Dex never recorded the first Charge, so it runs Charge again. The mock API sees the same key and does not charge twice:
 
-```text
+```console
 Worker is ready (process 41502). Press Ctrl+C to stop it.
 Charge for order-5e6f7a8b already done (key charge-order-5e6f7a8b); not charged again
 ```

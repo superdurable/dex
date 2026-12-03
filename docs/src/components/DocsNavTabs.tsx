@@ -26,7 +26,7 @@ type ActiveDocsNavTab = DocsNavTabKey | 'no-tab-active';
 
 type DocsNavTab = {key: DocsNavTabKey; to: string; icon: LucideIcon; label: string};
 
-// The docs path prefix that selects each tab. The docs home page selects the Home tab; everything else selects no tab.
+// The docs path prefix that selects each tab.
 const tabPrefixes: [DocsNavTabKey, string][] = [
   ['quick-start', 'quick-start'],
   ['agents', 'agent-frameworks'],
@@ -35,10 +35,12 @@ const tabPrefixes: [DocsNavTabKey, string][] = [
 
 /** Picks the active tab from a docs path, with or without a locale prefix. */
 export function activeDocsNavTab(pathname: string, baseUrl: string): ActiveDocsNavTab {
-  const relative = pathname.startsWith(baseUrl) ? pathname.slice(baseUrl.length) : pathname.replace(/^\//, '');
-  const firstSegment = relative.split('/')[0] ?? '';
-  if (firstSegment === '') return 'home';
-  return tabPrefixes.find(([, prefix]) => prefix === firstSegment)?.[0] ?? 'no-tab-active';
+  const docsBasePath = baseUrl.replace(/\/+$/, '');
+  const currentPath = pathname.replace(/\/+$/, '');
+  if (currentPath === docsBasePath) return 'home';
+  if (!currentPath.startsWith(`${docsBasePath}/`)) return 'no-tab-active';
+  const firstPathSegment = currentPath.slice(docsBasePath.length + 1).split('/')[0];
+  return tabPrefixes.find(([, prefix]) => prefix === firstPathSegment)?.[0] ?? 'no-tab-active';
 }
 
 // A second header row: four tabs that repeat the main entry points of the sidebar, and the language switch.

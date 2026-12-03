@@ -514,6 +514,11 @@ main:has(.docs-path-cards) > .container {
   max-width: 1100px;
 }
 
+/* Other docs pages have a breadcrumb row above the H1; the home page has none. */
+.theme-doc-markdown:has(.docs-path-cards) {
+  padding-top: 2.5rem;
+}
+
 main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
 }
@@ -580,57 +585,24 @@ main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
   margin: 1rem 0 1.25rem;
 }
 
-.agent-prompt-block__terminal {
-  position: relative;
-  border-radius: 16px;
-  background: #10131a;
-}
-
-.markdown .agent-prompt-block__text {
-  margin: 0;
-  padding: 1.4rem 3.5rem 1.4rem 1.5rem;
-  border: 0;
-  background: transparent;
-  color: #e6e9ef;
-  font-family: var(--ifm-font-family-monospace);
-  font-size: 0.9rem;
-  line-height: 1.7;
+/* The prompt wraps instead of scrolling; the site's terminal block supplies the rest of the look. */
+.agent-prompt-block .theme-code-block.ide-code .ide-code__scroll {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.agent-prompt-block__copy {
-  position: absolute;
-  top: 0.75rem;
-  right: 0.75rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.4rem;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: #aab2c0;
-  cursor: pointer;
+.agent-prompt-block .theme-code-block.ide-code .ide-code__code {
+  width: auto;
 }
 
-.agent-prompt-block__copy:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+.agent-prompt-block .theme-code-block.ide-code .ide-code__code > .token-line,
+.agent-prompt-block .theme-code-block.ide-code .ide-code__code > span {
+  height: auto;
 }
 
-.agent-prompt-block__copy:focus-visible,
 .markdown .agent-prompt-block__shortcut:focus-visible {
   outline: 2px solid var(--sd-accent);
   outline-offset: 2px;
-}
-
-.agent-prompt-block__copied {
-  font-size: 0.78rem;
-}
-
-.agent-prompt-block__copied:empty {
-  display: none;
 }
 
 .agent-prompt-block__shortcuts {

@@ -30,7 +30,7 @@ dexcli dev
 
 **dexcli dev** 会启动 Dex Server 和 Dex Web。准备就绪后，第一个终端打印：
 
-```text
+```console
 Dex development environment is ready
 
 Dex Web:       http://127.0.0.1:8802
@@ -814,7 +814,7 @@ cargo run --locked --bin worker
 
 Worker 会打印它的进程号：
 
-```text
+```console
 Worker is ready (process 41231). Press Ctrl+C to stop it.
 ```
 
@@ -860,13 +860,13 @@ cargo run --locked --bin start
 
 启动命令打印新 Flow 的 ID，它也是订单 ID：
 
-```text
+```console
 Started Flow order-1a2b3c4d. Ship runs in 60 seconds.
 ```
 
 Worker 打印扣款信息。Ship 现在在它的 Timer 上等待。
 
-```text
+```console
 Charged order-1a2b3c4d with key charge-order-1a2b3c4d
 ```
 
@@ -876,7 +876,7 @@ Charged order-1a2b3c4d with key charge-order-1a2b3c4d
 
 Timer 触发时，新的 Worker 打印发货信息：
 
-```text
+```console
 Worker is ready (process 41388). Press Ctrl+C to stop it.
 Shipped order-1a2b3c4d with key ship-order-1a2b3c4d
 ```
@@ -943,7 +943,7 @@ kill -9 PID
 
 用第 4 步的命令再次启动 Worker。Dex 从未记录第一次 Charge，所以会再次运行 Charge。mock API 看到同一个键，不会扣款两次：
 
-```text
+```console
 Worker is ready (process 41502). Press Ctrl+C to stop it.
 Charge for order-5e6f7a8b already done (key charge-order-5e6f7a8b); not charged again
 ```
