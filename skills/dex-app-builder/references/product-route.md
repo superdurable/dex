@@ -6,7 +6,6 @@
 | --- | --- | --- |
 | Workspace: classify the repository, choose or keep the language, install tools | [Workspace bootstrap](workspace-bootstrap.md) | The repository is empty, or the language or tools are not set |
 | Discovery: actors, roles, permissions, lifecycle, Flow boundaries, storage, external systems; ask once about UI and Connectors | [Product discovery](product-discovery.md) | A business fact or choice that changes the design is missing |
-| Backend: Flow design, Dex-first state, Workers, the application API contract | [Backend implementation](backend-implementation.md) | Always |
 | FDG: start input, Step groups, explanations, Summary, Display, Actions | [FDG authoring](fdg-authoring.md) | Dex Web renders the Flow |
 | Verify and hand off: source gate, local `dexcli dev` stack, real journeys, packaging | [Verification and handoff](verification-handoff.md) | You deliver a running application; for code only, read its [Source gate](verification-handoff.md#source-gate) |
 | Managed Dex App: repository rules, checks, import, and Live for Dex Cloud | [Managed Dex App](managed-dex-app.md) | The application targets Dex Cloud |

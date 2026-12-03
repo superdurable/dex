@@ -84,7 +84,7 @@ An indexed AttributeMap has one search field for all instances, replaced by each
 
 Use a hard-delete Attribute or AttributeMap for a short-lived secret that the Flow itself must hold, such as an API key it uses a few times.
 
-- Dex keeps the value out of Flow history. Delete it, or write null, as soon as the Flow no longer needs it; the stored value is then gone for good.
+- Dex keeps the value out of Flow history. Delete it, or write null, as soon as the Flow no longer needs it; the stored value is then gone for good. Return it only to callers authorized to hold it.
 - It cannot be indexed, synced to an Attribute Store, or used in an Attribute match or an Action condition. Keep a revision in a regular Attribute when something must wait on a change.
 - Time travel keeps its current value or absence, so a re-run Step can read a newer value than the point had, or none. When it can be absent, the Flow requests a fresh secret.
 

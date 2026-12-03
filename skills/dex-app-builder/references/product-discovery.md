@@ -25,8 +25,7 @@ From the supplied intent first:
   recovery, cleanup, audit, and operator intervention;
 - the facts the business compares runs by, such as plan or region. Record
   how the run shows each outcome and fact: a Step it enters, an Action, or a
-  scalar Attribute. See
-  [runs that can be measured](backend-implementation.md#runs-that-can-be-measured-and-improved);
+  scalar Attribute;
 - durable facts with their owning identity, read and write paths, volume,
   contention, search, retention, and cleanup;
 - searchable indexed fields, detail display fields, and every management
@@ -107,7 +106,7 @@ Default every durable fact to Dex before you propose an external dependency.
 For each fact or collection, record its owning Flow or business identity,
 retention and cleanup, reads and writes, volume and contention, the Dex
 primitive and access path
-([backend storage](backend-implementation.md#dex-first-storage)), and any
+([Dex-first state ownership](core/data-handling.md#dex-first-state-ownership)), and any
 proven external-store gap. Cross-Flow reuse alone is not a gap.
 
 Do not choose PostgreSQL, another database, a cache, an ORM, an outbox, or a

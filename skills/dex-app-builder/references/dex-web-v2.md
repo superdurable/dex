@@ -47,16 +47,23 @@ it covers, and keep those needs out of the user's own UI unless asked.
 
 ## Actions, permissions, and Work Queue
 
-An Action is a typed RPC with Action metadata and exactly one permission.
-[Backend implementation](backend-implementation.md#human-operations) has the
-Action and permission-history rules. Dex Web adds:
+An Action is a typed RPC with Action metadata and exactly one permission,
+a lowercase domain key such as `refund.manage`. See
+[FDG authoring](fdg-authoring.md#actions-and-input).
 
 - Each Action is a button and a typed form, shown while its condition holds.
+- After each committed write of an Action condition source, Dex adds newly
+  matching permissions to the Run's permission history. It only grows:
+  later state changes and removed or renamed permissions do not clear it.
+  Do not add locks only to maintain it.
+- A changed Action definition applies at the next condition-source write or
+  in a new Flow. Treat it as a stable contract for open Flows.
 - Work Queue matches a Run whose history contains any requested permission:
   an Action is or was available. Opening the Run rechecks eligibility.
-- **Working as** only filters work by one permission. It authenticates no one
-  and grants nothing. Dex Web's permission check reads the list from the
-  request, so it is a consistency check, not authorization.
+- Permission history and **Working as** are discovery, not authorization.
+  **Working as** filters work by one permission; it authenticates no one and
+  grants nothing. Dex Web's permission check reads the list from the request.
+  The trusted application boundary decides who may invoke an RPC.
 
 ## Start Flow
 

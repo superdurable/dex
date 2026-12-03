@@ -11,6 +11,10 @@ A Client never writes Flow state directly; beyond that, prefer that the Flow own
 - The caller chooses the Flow ID and Request ID, starts Flows, invokes RPCs, waits, and reads.
 - A caller that precomputes a rule-dependent decision, such as "needs a second approval", keeps a second copy of the rule that drifts apart.
 
+## Application API contract
+
+Map each operation of the application's API to a Flow start, a typed RPC, a query, or confirmed ingress. The contract never exposes Dex Steps, Channels, Attributes, connection credentials, or other execution internals.
+
 ## Operations
 
 | Operation | Purpose | Notes |

@@ -32,7 +32,7 @@ about colors, typography, imagery, responsiveness, or dynamic states.
 ### 2. Contract and backend design
 
 Design the contract with the rules in
-[backend implementation](backend-implementation.md#application-api-contract),
+[application API contract](core/client.md#application-api-contract),
 and map every approved UI action to an operation in it. Implement and verify
 the Flows and chosen Connectors before dynamic frontend work.
 

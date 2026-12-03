@@ -168,10 +168,6 @@ mappings:
       - docs/content/design-patterns/data-storage/sequentially-chunked-attribute-map.mdx
       - docs/content/design-patterns/workflow-dsl.mdx
 
-  - skill: dex-app-builder/references/backend-implementation.md
-    docs:
-      - docs/content/components/application.mdx
-
   - skill: dex-app-builder/references/connector-architecture.md
     docs:
       - docs/content/concepts/connector.mdx

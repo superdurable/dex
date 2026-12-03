@@ -52,22 +52,33 @@ before handoff.
 
 ## Local verification with dexcli dev
 
-Use the `dexcli dev` stack from
-[backend implementation](backend-implementation.md#local-dex-stack), and
-report its Dex Web URL again at handoff.
+Show Dex Web early. Start the stack as soon as a Flow source first renders
+with `dexcli visualize --json`, even with warnings, and keep it running for
+the rest of the task.
 
-1. Render every Flow into the stack's definition directory and confirm each
-   Flow type shows its graph in Dex Web.
-2. Run the Worker against the Server address `dexcli dev` printed.
-3. With released Connectors, configure each connection in Dex Web
+1. Render every Flow into one persistent definition directory
+   (`--out DIRECTORY/<flow-name>`). Start one long-lived `dexcli dev` in the
+   background on stable ports with persistent state. Pass that directory with
+   `--flow-rendering-dir`, and any local Connector override a Connector
+   change needs. Give the user the Dex Web URL right away, and again at
+   handoff.
+2. Run the Worker against the addresses `dexcli dev` printed, as soon as it
+   compiles; it binds the next free port when a default is taken.
+3. Re-render after each Flow change and confirm each Flow type shows its
+   graph in Dex Web. Restart the stack only when Dex Web does not pick up
+   the change.
+4. With released Connectors, configure each connection in Dex Web
    **Connectors** and start the application with the command Dex Web shows.
-4. Start Runs through the real entry point: the application API, a Connector
+5. Start Runs through the real entry point: the application API, a Connector
    Trigger, Dex Web **Start Flow**, or `dexcli flow start`.
-5. Exercise each API operation, wait, Timer, retry, and terminal outcome.
+6. Exercise each API operation, wait, Timer, retry, and terminal outcome.
    With Dex Web, also exercise **Working as** discovery, each Action, and
    each editable field.
-6. Diagnose with Dex Web and read-only `dexcli flow` commands. Record the
+7. Diagnose with Dex Web and read-only `dexcli flow` commands. Record the
    observed Flow IDs, Run IDs, and the run attempt after any time travel.
+
+Run automated tests on their own stacks, with free ports and temporary
+state, so they never disturb the user's stack.
 
 ## Optional correctness checks
 
