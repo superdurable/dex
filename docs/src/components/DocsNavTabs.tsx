@@ -15,15 +15,18 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 import {useLocation} from '@docusaurus/router';
 import {translate} from '@docusaurus/Translate';
 import type {LucideIcon} from 'lucide-react';
-import {BookOpen, Bot, LayoutGrid, Rocket} from 'lucide-react';
+import {Bot, House, LayoutGrid, Rocket} from 'lucide-react';
 import {useThemeConfig} from '@docusaurus/theme-common';
 import NavbarItem, {type Props as NavbarItemConfig} from '@theme/NavbarItem';
 
-type DocsNavTabKey = 'docs' | 'quick-start' | 'agents' | 'examples';
+type DocsNavTabKey = 'home' | 'quick-start' | 'agents' | 'examples';
+
+// 'no-tab-active' marks every page that no tab covers.
+type ActiveDocsNavTab = DocsNavTabKey | 'no-tab-active';
 
 type DocsNavTab = {key: DocsNavTabKey; to: string; icon: LucideIcon; label: string};
 
-// The docs path prefix that selects each tab. Everything else is the Docs tab.
+// The docs path prefix that selects each tab.
 const tabPrefixes: [DocsNavTabKey, string][] = [
   ['quick-start', 'quick-start'],
   ['agents', 'agent-frameworks'],
@@ -31,10 +34,13 @@ const tabPrefixes: [DocsNavTabKey, string][] = [
 ];
 
 /** Picks the active tab from a docs path, with or without a locale prefix. */
-export function activeDocsNavTab(pathname: string, baseUrl: string): DocsNavTabKey {
-  const relative = pathname.startsWith(baseUrl) ? pathname.slice(baseUrl.length) : pathname.replace(/^\//, '');
-  const firstSegment = relative.split('/')[0] ?? '';
-  return tabPrefixes.find(([, prefix]) => prefix === firstSegment)?.[0] ?? 'docs';
+export function activeDocsNavTab(pathname: string, baseUrl: string): ActiveDocsNavTab {
+  const docsBasePath = baseUrl.replace(/\/+$/, '');
+  const currentPath = pathname.replace(/\/+$/, '');
+  if (currentPath === docsBasePath) return 'home';
+  if (!currentPath.startsWith(`${docsBasePath}/`)) return 'no-tab-active';
+  const firstPathSegment = currentPath.slice(docsBasePath.length + 1).split('/')[0];
+  return tabPrefixes.find(([, prefix]) => prefix === firstPathSegment)?.[0] ?? 'no-tab-active';
 }
 
 // A second header row: four tabs that repeat the main entry points of the sidebar, and the language switch.
@@ -58,10 +64,10 @@ export default function DocsNavTabs(): ReactNode {
   }, [active]);
   const tabs: DocsNavTab[] = [
     {
-      key: 'docs',
+      key: 'home',
       to: '/',
-      icon: BookOpen,
-      label: translate({id: 'shell.tabs.docs', message: 'Docs', description: 'The header tab for the docs home'}),
+      icon: House,
+      label: translate({id: 'shell.tabs.docs', message: 'Home', description: 'The header tab for the docs home page'}),
     },
     {
       key: 'quick-start',

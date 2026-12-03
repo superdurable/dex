@@ -38,6 +38,8 @@ const localeCopies = {
     steps: 'Steps',
     when: 'when',
     diagram: 'Diagram',
+    openInChatGpt: 'Open in ChatGPT',
+    openInClaude: 'Open in Claude',
     watchOnYouTube: 'Watch on YouTube',
     graph: {
       conditionOpen: ' when its condition holds (', timerOpen: words => ` when ${words} (`, isCaseLowered: true, sentenceEnd: '.', clauseJoiner: '; ', groupJoiner: ' ',
@@ -60,7 +62,7 @@ const localeCopies = {
       messages: count => (count === '1' ? ' (1 message)' : ` (${count} messages)`),
     },
     summary: 'Dex is a Durable Execution platform. Each entry links to the Markdown export of a documentation page.',
-    languageNote: 'Pages with code have per-language Markdown. The .md file shows Python where a page has Python code, and .python.md is the same file; replace .md with .go.md, .java.md, .typescript.md, or .rust.md for another language. llms-full.txt holds every page below in one file with Python code, and llms-full.python.txt is the same file; llms-full.go.txt, llms-full.java.txt, llms-full.typescript.txt, and llms-full.rust.txt hold them with that language\'s code.',
+    languageNote: 'Pages with code have per-language Markdown. The .md file shows Python where a page has Python code, and .python.md is the same file; replace .md with .go.md, .java.md, .typescript.md, or .rust.md for another language. llms-full.txt holds every page below in one file with Python code, and llms-full.python.txt is the same file; llms-full.go.txt, llms-full.java.txt, llms-full.typescript.txt, and llms-full.rust.txt hold them with that language\'s code. AI coding agents can use https://docs.superdurable.io/agent-guide.md to help readers get started with Dex. The guide is in English.',
     indexPointer: url => `> Index of every page for AI agents: ${url}`,
     untranslatedNote: '> This page has no translation for this locale yet, so its text is the English original.',
     codeLanguage: label => `Code on this page is in ${label}. Other languages: `,
@@ -85,6 +87,8 @@ const localeCopies = {
     steps: 'Step 列表',
     when: '条件',
     diagram: '图示',
+    openInChatGpt: '在 ChatGPT 中打开',
+    openInClaude: '在 Claude 中打开',
     watchOnYouTube: '在 YouTube 上观看',
     graph: {
       conditionOpen: '（条件 ', timerOpen: words => `（${words}：`, isCaseLowered: false, sentenceEnd: '。', clauseJoiner: '；', groupJoiner: ' ',
@@ -105,7 +109,7 @@ const localeCopies = {
       messages: count => `（${count} 条消息）`,
     },
     summary: 'Dex 是 Durable Execution 平台。每个条目链接到一个文档页面的 Markdown 版本。',
-    languageNote: '含代码的页面有按语言划分的 Markdown。页面有 Python 代码时，.md 文件显示 Python，.python.md 与它相同；换成其他语言时，把 .md 换成 .go.md、.java.md、.typescript.md 或 .rust.md。llms-full.txt 把下面所有页面合成一个文件，代码为 Python，llms-full.python.txt 与它相同；llms-full.go.txt、llms-full.java.txt、llms-full.typescript.txt 和 llms-full.rust.txt 中的代码为对应语言。',
+    languageNote: '含代码的页面有按语言划分的 Markdown。页面有 Python 代码时，.md 文件显示 Python，.python.md 与它相同；换成其他语言时，把 .md 换成 .go.md、.java.md、.typescript.md 或 .rust.md。llms-full.txt 把下面所有页面合成一个文件，代码为 Python，llms-full.python.txt 与它相同；llms-full.go.txt、llms-full.java.txt、llms-full.typescript.txt 和 llms-full.rust.txt 中的代码为对应语言。AI 编程 Agent 可参照 https://docs.superdurable.io/agent-guide.md 帮读者上手 Dex。指南为英文。',
     indexPointer: url => `> 供 AI Agent 使用的全部页面索引：${url}`,
     untranslatedNote: '> 本页内容是英文原文，中文译文还在准备中。',
     codeLanguage: label => `本页代码为 ${label}。其他语言：`,
@@ -521,6 +525,8 @@ async function transformNode(node, context) {
   if (['link', 'definition'].includes(node.type)) node.url = rewriteLink(node.url, context, node);
   // fold="..." only changes how the site shows a code block.
   if (node.type === 'code' && node.meta) node.meta = node.meta.replace(/\s*\bfold=(["'])[^"']*\1/, '').trim() || null;
+  // A console fence only gives program output the terminal look; agents read it as text.
+  if (node.type === 'code' && node.lang === 'console') node.lang = 'text';
   if (node.type === 'image') node.url = new URL(node.url, context.canonicalUrl).href;
   if (node.children) node.children = await transformChildren(node.children, context);
   if (node.type !== 'heading') return [node];
@@ -549,6 +555,7 @@ async function expandJsx(node, context) {
   if (name === 'DexSkillHostTabs') return expandHostTabs(node, context);
   if (name === 'DocsSection') return expandDocsSection(node, context);
   if (name === 'CodingAgentBox') return expandCodingAgentBox(node, context);
+  if (name === 'AgentPromptBlock') return expandAgentPromptBlock(node, context);
   if (name === 'FrameworkTabs') return expandFrameworkTabs(node, context);
   if (name === 'CrashTimeline') return expandCrashTimeline(node, context);
   if (name === 'ServerZdCompatibilityMatrix') return expandServerZdCompatibilityMatrix(context);
@@ -750,6 +757,20 @@ async function expandCodingAgentBox(node, context) {
   if (typeof prompt !== 'string' || !prompt.trim()) fail(context, node, 'CodingAgentBox needs a prompt string');
   if (/["$`!\\]/.test(prompt)) fail(context, node, 'CodingAgentBox prompt must not contain " $ ` ! or \\');
   return [];
+}
+
+// Mirrors AgentPromptBlock.tsx: the prompt as a text block, then the two chat assistant shortcuts as plain links.
+async function expandAgentPromptBlock(node, context) {
+  const {prompt} = JSON.parse(await readFile(join(context.siteDir, 'src/data/agent-onboarding-prompt.json'), 'utf8'));
+  if (typeof prompt !== 'string' || !prompt.trim()) fail(context, node, 'agent-onboarding-prompt.json needs a prompt string');
+  const link = (label, url) => ({type: 'link', url, children: [text(label)]});
+  const query = encodeURIComponent(prompt.trim());
+  return [
+    {type: 'code', lang: 'text', value: prompt.trim()},
+    {type: 'paragraph', children: [
+      link(context.copy.openInChatGpt, `https://chatgpt.com/?q=${query}`), text(' | '),
+      link(context.copy.openInClaude, `https://claude.ai/new?q=${query}`)]},
+  ];
 }
 
 // A group of section cards exports as a bullet list, one card per item.

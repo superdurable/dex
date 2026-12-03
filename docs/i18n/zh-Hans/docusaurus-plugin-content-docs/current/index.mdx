@@ -3,46 +3,92 @@ id: index
 title: Dex 文档
 sidebar_label: 首页
 slug: /
+displayed_sidebar: null
+hide_table_of_contents: true
 ---
 
-# 欢迎使用 Dex
+# Dex 文档 {#dex-documentation}
 
-Dex 是一个轻量的 **持久化执行（Durable Execution）** 平台，用于 AI Agent 和工作流。你写普通代码，Dex 让它在崩溃、部署和长时间等待中持续运行，而且不重放你的代码。Dex 把状态存放在对象存储中，运行时不需要数据库。
+安装、学习并运行 Dex：一个面向 AI Agent 和工作流的轻量 **持久化执行（Durable Execution）** 平台。选一条适合你的路线开始，不需要有持久化执行的经验。
 
-## 从这里开始
+<div className="docs-home-actions">
+
+[安装](/quick-start#1-install-dex-and-get-the-code) [快速开始](/quick-start)
+
+</div>
+
+<a id="start-here"></a>
+<a id="从这里开始"></a>
+
+## 选择你的路径 {#pick-your-path}
+
+<div className="docs-path-cards">
+  <div className="docs-path-card">
+
+**有 Temporal 背景？**
+
+你已经熟悉持久化执行。看看 Dex 有哪些不同，以及两边的术语如何对应。
+
+[Dex 与 Temporal 对比&nbsp;<span className="docs-path-arrow">→</span>](/intro/compared-to-temporal)
+
+[术语对照&nbsp;<span className="docs-path-arrow">→</span>](/intro/compared-to-temporal#term-map)
+
+  </div>
+  <div className="docs-path-card">
+
+**在构建 Agent？**
+
+让 session、tool call 和审批在崩溃和部署之后继续运行。
+
+[Agent 快速开始&nbsp;<span className="docs-path-arrow">→</span>](/agent-frameworks/quick-start)
+
+[把 Dex 加入你的 Agent&nbsp;<span className="docs-path-arrow">→</span>](/agent-frameworks/add-to-your-agent)
+
+  </div>
+  <div className="docs-path-card">
+
+**在构建工作流？**
+
+写普通代码，Dex 负责让它一直运行。
+
+[快速开始&nbsp;<span className="docs-path-arrow">→</span>](/quick-start)
+
+[概念&nbsp;<span className="docs-path-arrow">→</span>](/concepts)
+
+  </div>
+</div>
+
+## 或者让你的 Agent 带你了解 {#or-let-your-agent-introduce-you}
+
+如果你已经在用 AI 编程 Agent，可以让它来带你上手。把这段提示词粘贴到你的编程 Agent，或者在聊天助手中打开：
+
+<AgentPromptBlock />
+
+这份指南涵盖概念、安装和第一次运行，让你的 Agent 直接依据文档来回答。
+
+<a id="common-tasks"></a>
+<a id="常见任务"></a>
+
+## 核心指南 {#core-guides}
 
 <div className="docs-home-sections docs-home-cards">
-  <DocsSection section="intro" icon="rocket" to="/quick-start" title="快速开始">
-    运行一个 Flow，停掉它的 Worker。
+  <DocsSection section="components" icon="cloud" to="/components" title="运行 Dex">
+    Dex Cloud 或自托管。
   </DocsSection>
-  <DocsSection section="agent-frameworks" to="/agent-frameworks" title="持久化 Agent">
-    Session、tool call 和审批。
+  <DocsSection section="design-patterns" icon="layers" to="/design-patterns" title="设计模式">
+    可复用的 Flow 设计。
   </DocsSection>
   <DocsSection section="product-examples" to="/use-cases" title="示例">
     Agent、订单和支付。
   </DocsSection>
-</div>
-
-## 常见任务
-
-<div className="docs-home-sections docs-home-cards">
-  <DocsSection section="intro" icon="plug" to="/intro/add-to-existing-code" title="把 Dex 加入现有代码">
-    让一个函数变得持久。
-  </DocsSection>
-  <DocsSection section="agent-frameworks" icon="bot" to="/agent-frameworks/quick-start" title="构建持久化 Agent">
-    从一个能运行的 Agent 开始。
-  </DocsSection>
-  <DocsSection section="agent-frameworks" icon="wrench" to="/agent-frameworks/add-to-your-agent" title="把 Dex 加入你的 Agent">
-    保留你的 Agent 框架。
+  <DocsSection section="concepts" icon="refresh" to="/concepts/change-flow-code" title="修改 Flow 代码">
+    了解部署新代码如何影响尚未结束的 Flow run。
   </DocsSection>
   <DocsSection section="agent-skills" to="/build-with-ai/dex-developer-skill" title="使用 AI 构建">
     让 coding agent 来写。
   </DocsSection>
-  <DocsSection section="components" icon="cloud" to="/components" title="运行 Dex">
-    Dex Cloud 或自托管。
-  </DocsSection>
-  <DocsSection section="intro" icon="scale" to="/evaluate" title="评估 Dex">
-    对比、限制和实测数据。
+  <DocsSection section="reference" icon="code" to="/reference" title="开发者参考">
+    API、参数和限制。
   </DocsSection>
 </div>
 

@@ -41,7 +41,7 @@ You need Python 3.11 or later with uv. It calls Claude, so set `ANTHROPIC_API_KE
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -60,7 +60,7 @@ You need Node.js 22.19 or later. It calls a real model, so set your provider key
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -87,7 +87,7 @@ You need Go 1.26 or later. It runs on a local demo model, so it needs no API key
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session eino-quick-start-3dbd0c70
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
@@ -117,7 +117,7 @@ You need Python 3.11 or later with uv. It runs on a local demo model, so it need
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session google-adk-quick-start-6dd3466c
 Skipping missing token usage metadata for agent order_support and model mock/order-support
 Skipping missing token usage metadata for agent order_support and model mock/order-support
@@ -149,7 +149,7 @@ You need Python 3.11 or later with uv. It runs on a local demo model, so it need
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session langchain-quick-start-5fdf8e3b
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
@@ -177,7 +177,7 @@ You need Node.js 22.19 or later. It calls a real model, so set your provider key
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session mastra-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -206,7 +206,7 @@ You need Python 3.11 or later with uv. It runs on a local demo model, so it need
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session openai-agents-quick-start-3980a512
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 OPENAI_API_KEY is not set, skipping trace export
@@ -228,7 +228,7 @@ You need Node.js 22.19 or later. It calls a real model, so set your provider key
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session openai-agents-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -277,7 +277,7 @@ You need Node.js 22.19 or later, because pi-ai needs it. It calls a real model, 
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session pi-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -305,7 +305,7 @@ You need Python 3.11 or later with uv. It runs on a local demo model, so it need
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session pydantic-ai-quick-start-9b54d0be
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
@@ -333,7 +333,7 @@ You need Node.js 22.19 or later. It calls a real model, so set your provider key
 
 It prints the session ID and the agent's reply:
 
-```text
+```console
 Session vercel-ai-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -350,7 +350,7 @@ The agent is a small order support agent with two tools. `look_up_order` reads a
 
 Run the same command with the message **Cancel order 1002**. The program stops and asks:
 
-```text
+```console
 cancel_order wants to run with {"order_id":"1002","reason":"requested by the customer"}. Approve? [y/N]
 ```
 

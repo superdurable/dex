@@ -72,8 +72,8 @@
     "description": "The header link back to the superdurable.io home page"
   },
   "shell.tabs.docs": {
-    "message": "文档",
-    "description": "The header tab for the docs home"
+    "message": "首页",
+    "description": "The header tab for the docs home page"
   },
   "shell.tabs.quickStart": {
     "message": "快速开始",

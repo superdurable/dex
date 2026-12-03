@@ -191,9 +191,13 @@ assert.doesNotMatch(mobileMenu, /sd-locale/);
 const headerTabs = header.match(/<nav class="sd-tabs" aria-label="Docs sections">[\s\S]*?<\/details><\/div><\/nav>/)?.[0] ?? '';
 assert.deepEqual(
   [...headerTabs.matchAll(/<a class="sd-tab[^"]*"[^>]*? href="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)<\/a>/g)].map((match) => [match[2], match[1]]),
-  [['Docs', '/'], ['Quick Start', '/quick-start/'], ['AI Agents', '/agent-frameworks/'], ['Examples', '/use-cases/']],
+  [['Home', '/'], ['Quick Start', '/quick-start/'], ['AI Agents', '/agent-frameworks/'], ['Examples', '/use-cases/']],
 );
 assert.match(headerTabs, /<a class="sd-tab sd-tab--active" aria-current="page" href="\/">/);
+// A page that no tab covers marks no tab active.
+const cronTabLinks = [...(cron.match(/<nav class="sd-tabs"[\s\S]*?<\/nav>/)?.[0] ?? '').matchAll(/<a class="sd-tab[^"]*"[^>]*>/g)].map((match) => match[0]);
+assert.equal(cronTabLinks.length, 4, 'the tab row has four tabs');
+for (const tabLink of cronTabLinks) assert.doesNotMatch(tabLink, /sd-tab--active|aria-current/);
 // The language switch sits at the end of the tab row and names the current language.
 assert.match(headerTabs, /<\/div><details class="sd-locale"><summary class="sd-locale-summary" aria-label="Language: English">[\s\S]*?<span>English<\/span>/);
 
@@ -218,7 +222,11 @@ assert.match(home, /简体中文/);
 // The first group is Quick Start; its header opens the Quick Start page.
 assert.doesNotMatch(home, /href="\/get-started\/"/);
 assert.match(home, /href="\/quick-start\/"[^>]*>(?:(?!<\/a>)[\s\S])*Quick Start<\/a>/);
-assert.match(home, /href="\/evaluate\/"[^>]*>(?:(?!<\/a>)[\s\S])*Evaluate Dex<\/a>/);
+// The home page is a splash page without a sidebar; a docs page shows the sidebar.
+const cronSidebar = cron.match(/<nav aria-label="Docs sidebar" class="menu [^"]*"[\s\S]*?<\/nav>/)?.[0] ?? '';
+assert.ok(cronSidebar, 'a docs page has a sidebar menu');
+assert.match(cronSidebar, /href="\/evaluate\/"[^>]*>(?:(?!<\/a>)[\s\S])*Evaluate Dex<\/a>/);
+assert.doesNotMatch(cronSidebar, /href="\/get-started\/"/);
 
 // The sidebar comes before the page content, so the first match of each label is its sidebar group.
 const sidebarGroupOrder = [
@@ -232,22 +240,34 @@ const sidebarGroupOrder = [
   'Developer Reference',
   'Glossary',
 ];
-// The header's tab row repeats some labels, so the search starts after the header.
-const homeAfterHeader = home.slice(home.indexOf('</header>'));
 let previousGroupPosition = -1;
 for (const label of sidebarGroupOrder) {
-  const position = homeAfterHeader.indexOf(`>${label}<`);
+  const position = cronSidebar.indexOf(`>${label}<`);
   assert.ok(position > previousGroupPosition, `Sidebar group out of order or missing: ${label}`);
   previousGroupPosition = position;
 }
 for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Examples', 'Intro and Quick Start']) {
-  assert.ok(!home.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
+  assert.ok(!cronSidebar.includes(`>${retiredLabel}<`),`Retired sidebar label still present: ${retiredLabel}`);
 }
 
 const zhHome = await readFile(join(root, 'zh-Hans', 'index.html'), 'utf8');
 for (const page of [home, zhHome, cron, zhCron]) {
   assert.match(page, /<a class="sd-icon-link" href="https:\/\/github\.com\/superdurable\/dex"/);
   assert.match(page, /<nav class="sd-tabs"/);
+}
+assert.match(zhHome, /<a class="sd-tab sd-tab--active" aria-current="page" href="\/zh-Hans\/">(?:<svg[\s\S]*?<\/svg>)首页<\/a>/);
+// Both home pages are splash pages without a sidebar or a table of contents.
+for (const splashPage of [home, zhHome]) {
+  assert.doesNotMatch(splashPage, /theme-doc-sidebar-container|theme-doc-toc-(desktop|mobile)/);
+}
+const homeMarkdownPrompt = JSON.parse(await readFile(join(docsRoot, 'src/data/agent-onboarding-prompt.json'), 'utf8')).prompt;
+for (const markdownPath of [join(root, 'index.md'), join(root, 'zh-Hans', 'index.md')]) {
+  const exportedHome = await readFile(markdownPath, 'utf8');
+  const promptBlocks = [...exportedHome.matchAll(/```text\n([\s\S]*?)\n```/g)].filter((match) => match[1] === homeMarkdownPrompt);
+  assert.equal(promptBlocks.length, 1, `${markdownPath} has one prompt text block`);
+  const promptLinks = [...exportedHome.matchAll(/\]\((https:\/\/(?:chatgpt\.com\/|claude\.ai\/new)\?q=[^)]*)\)/g)].map((match) => match[1]);
+  assert.equal(promptLinks.length, 2, `${markdownPath} has two chat assistant links`);
+  for (const promptLink of promptLinks) assert.equal(decodeURIComponent(new URL(promptLink).search.slice(3)), homeMarkdownPrompt);
 }
 assert.match(zhHome, /English/);
 assert.match(zhHome, /简体中文/);
@@ -619,7 +639,7 @@ for (const [canonical, {html, route}] of canonicalPages) {
     groups.push(Object.assign(new Map(snippets.map(snippet => {
       const language = snippet.attributes.find(attribute => attribute.name === 'lang')?.value;
       return [language, snippet.children.filter(child => child.type === 'code')
-        .map(block => ({lang: block.lang || language, value: block.value}))];
+        .map(block => ({lang: block.lang === 'console' ? 'text' : block.lang || language, value: block.value}))];
     })), {framework: node.framework}));
   });
   const assertBlocksInOrder = (filePath, blocks, expectedBlocks) => {

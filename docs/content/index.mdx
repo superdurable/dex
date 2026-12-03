@@ -3,46 +3,90 @@ id: index
 title: Dex Documentation
 sidebar_label: Home
 slug: /
+displayed_sidebar: null
+hide_table_of_contents: true
 ---
 
-# Welcome to Dex
+# Dex Documentation
 
-Dex is a lightweight **Durable Execution** platform for AI agents and workflows. Write normal code, and Dex keeps it running through crashes, deploys, and long waits, without replaying your code. Dex stores state in object storage and needs no database to run.
+Install, learn, and run Dex, a lightweight **Durable Execution** platform for AI agents and workflows. Start on the path that matches you; no durable execution experience required.
 
-## Start here
+<div className="docs-home-actions">
+
+[Install](/quick-start#1-install-dex-and-get-the-code) [Quick start](/quick-start)
+
+</div>
+
+<a id="start-here"></a>
+
+## Pick your path
+
+<div className="docs-path-cards">
+  <div className="docs-path-card">
+
+**Coming from Temporal?**
+
+You know durable execution. See how Dex differs and how the terms map.
+
+[Dex vs. Temporal&nbsp;<span className="docs-path-arrow">→</span>](/intro/compared-to-temporal)
+
+[Terms map&nbsp;<span className="docs-path-arrow">→</span>](/intro/compared-to-temporal#term-map)
+
+  </div>
+  <div className="docs-path-card">
+
+**Building an agent?**
+
+Keep sessions, tool calls, and approvals running through crashes and deploys.
+
+[Agent quick start&nbsp;<span className="docs-path-arrow">→</span>](/agent-frameworks/quick-start)
+
+[Add Dex to your agent&nbsp;<span className="docs-path-arrow">→</span>](/agent-frameworks/add-to-your-agent)
+
+  </div>
+  <div className="docs-path-card">
+
+**Building a workflow?**
+
+Write normal code. Dex keeps it running.
+
+[Quick start&nbsp;<span className="docs-path-arrow">→</span>](/quick-start)
+
+[Concepts&nbsp;<span className="docs-path-arrow">→</span>](/concepts)
+
+  </div>
+</div>
+
+## Or let your agent introduce you
+
+If you already run an AI coding agent, let it handle the onboarding. Paste this prompt into your coding agent, or open it in a chat assistant:
+
+<AgentPromptBlock />
+
+The guide covers concepts, install, and the first run, so your agent answers from the docs.
+
+<a id="common-tasks"></a>
+
+## Core guides
 
 <div className="docs-home-sections docs-home-cards">
-  <DocsSection section="intro" icon="rocket" to="/quick-start" title="Quick Start">
-    Run a Flow and stop its Worker.
+  <DocsSection section="components" icon="cloud" to="/components" title="Run Dex">
+    Dex Cloud or self-hosted.
   </DocsSection>
-  <DocsSection section="agent-frameworks" to="/agent-frameworks" title="Durable Agents">
-    Sessions, tool calls, and approvals.
+  <DocsSection section="design-patterns" icon="layers" to="/design-patterns" title="Design patterns">
+    Reusable Flow shapes.
   </DocsSection>
   <DocsSection section="product-examples" to="/use-cases" title="Examples">
     Agents, orders, and payments.
   </DocsSection>
-</div>
-
-## Common tasks
-
-<div className="docs-home-sections docs-home-cards">
-  <DocsSection section="intro" icon="plug" to="/intro/add-to-existing-code" title="Add Dex to existing code">
-    Make a function durable.
-  </DocsSection>
-  <DocsSection section="agent-frameworks" icon="bot" to="/agent-frameworks/quick-start" title="Build a durable agent">
-    Start from a working agent.
-  </DocsSection>
-  <DocsSection section="agent-frameworks" icon="wrench" to="/agent-frameworks/add-to-your-agent" title="Add Dex to your agent">
-    Keep your agent framework.
+  <DocsSection section="concepts" icon="refresh" to="/concepts/change-flow-code" title="Change Flow code">
+    See how a deploy affects open Flow runs.
   </DocsSection>
   <DocsSection section="agent-skills" to="/build-with-ai/dex-developer-skill" title="Build with AI">
     Let a coding agent write it.
   </DocsSection>
-  <DocsSection section="components" icon="cloud" to="/components" title="Run Dex">
-    Dex Cloud or self-hosted.
-  </DocsSection>
-  <DocsSection section="intro" icon="scale" to="/evaluate" title="Evaluate Dex">
-    Comparisons, limits, and numbers.
+  <DocsSection section="reference" icon="code" to="/reference" title="Developer reference">
+    APIs, flags, and limits.
   </DocsSection>
 </div>
 

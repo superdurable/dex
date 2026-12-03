@@ -41,7 +41,7 @@ uv run --frozen python -m agent_harness_examples.quick_start claude-agent-sdk "L
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -60,7 +60,7 @@ npm run agent-quick-start -- claude-agent-sdk "Look up order 1001"
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -87,7 +87,7 @@ go run ./cmd/agent-quick-start eino "Look up order 1001"
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session eino-quick-start-3dbd0c70
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
@@ -117,7 +117,7 @@ uv run --frozen python -m agent_harness_examples.quick_start google-adk "Look up
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session google-adk-quick-start-6dd3466c
 Skipping missing token usage metadata for agent order_support and model mock/order-support
 Skipping missing token usage metadata for agent order_support and model mock/order-support
@@ -149,7 +149,7 @@ uv run --frozen python -m agent_harness_examples.quick_start langchain "Look up 
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session langchain-quick-start-5fdf8e3b
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
@@ -177,7 +177,7 @@ npm run agent-quick-start -- mastra "Look up order 1001"
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session mastra-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -206,7 +206,7 @@ uv run --frozen python -m agent_harness_examples.quick_start openai-agents "Look
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session openai-agents-quick-start-3980a512
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 OPENAI_API_KEY is not set, skipping trace export
@@ -228,7 +228,7 @@ npm run agent-quick-start -- openai-agents "Look up order 1001"
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session openai-agents-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -277,7 +277,7 @@ npm run agent-quick-start -- pi "Look up order 1001"
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session pi-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -305,7 +305,7 @@ uv run --frozen python -m agent_harness_examples.quick_start pydantic-ai "Look u
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session pydantic-ai-quick-start-9b54d0be
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
@@ -333,7 +333,7 @@ npm run agent-quick-start -- vercel-ai "Look up order 1001"
 
 它会打印 Session ID 和 Agent 的回复：
 
-```text
+```console
 Session vercel-ai-quick-start-<8 hex digits>
 Agent: <the model's reply about order 1001>
 ```
@@ -350,7 +350,7 @@ Agent: <the model's reply about order 1001>
 
 用消息 **Cancel order 1002** 运行同一条命令。程序会停下来询问：
 
-```text
+```console
 cancel_order wants to run with {"order_id":"1002","reason":"requested by the customer"}. Approve? [y/N]
 ```
 

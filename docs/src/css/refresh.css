@@ -195,7 +195,7 @@ html[data-theme='dark'] {
   color: var(--docs-heading);
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a) {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .docs-path-card a, .agent-prompt-block__shortcut) {
   color: var(--docs-heading);
   text-decoration: underline;
   text-decoration-color: var(--section-accent-soft);
@@ -204,7 +204,7 @@ html[data-theme='dark'] {
   transition: color 120ms ease, text-decoration-color 120ms ease;
 }
 
-.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a):hover {
+.markdown a:not(.hash-link, .doc-markdown-link, .docs-section-entry, .docs-home-sdks a, .docs-home-actions a, .docs-path-card a, .agent-prompt-block__shortcut):hover {
   color: var(--section-accent);
   text-decoration-color: var(--section-accent);
 }
@@ -507,6 +507,199 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
 .docs-home-cards .docs-section-entry:hover,
 .docs-home-cards .docs-section-entry:focus-visible {
   border-color: var(--section-accent);
+}
+
+/* The home page has no sidebar or table of contents: a centered, wider column with three-up cards. */
+main:has(.docs-path-cards) > .container {
+  max-width: 1100px;
+}
+
+/* Other docs pages have a breadcrumb row above the H1; the home page has none. */
+.theme-doc-markdown:has(.docs-path-cards) {
+  padding-top: 2.5rem;
+}
+
+main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+}
+
+/* Home page install and quick start buttons. */
+.docs-home-actions p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.markdown .docs-home-actions a {
+  padding: 0.55rem 1.4rem;
+  border: 1px solid var(--sd-accent);
+  border-radius: 10px;
+  color: var(--sd-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.markdown .docs-home-actions a:first-child {
+  background: var(--sd-accent);
+  color: var(--sd-on-accent);
+}
+
+/* Home page path cards: three equal columns, fewer when narrow; each has a title, a lead, and stacked links. */
+.docs-path-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+  gap: 1rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.docs-path-card {
+  min-width: 0;
+  padding: 1.6rem;
+  border: 1px solid var(--docs-hairline);
+  border-radius: 16px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sd-accent) 6%, var(--ifm-background-color)) 0%,
+    var(--ifm-background-color) 55%
+  );
+}
+
+.docs-path-card:hover,
+.docs-path-card:focus-within {
+  border-color: var(--sd-accent);
+}
+
+.docs-path-card p {
+  margin: 0 0 0.75rem;
+}
+
+.docs-path-card a {
+  color: var(--sd-accent-hover);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--sd-accent-hover);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.25em;
+  word-break: keep-all;
+}
+
+.docs-path-card a:hover,
+.docs-path-card a:focus-visible {
+  color: var(--sd-accent-hover);
+  text-decoration-thickness: 2.5px;
+}
+
+.docs-path-arrow {
+  display: inline-block;
+  transition: transform 150ms ease;
+}
+
+.docs-path-card a:hover .docs-path-arrow,
+.docs-path-card a:focus-visible .docs-path-arrow {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-path-arrow {
+    transition: none;
+  }
+}
+
+.docs-path-card p:first-child {
+  font-size: 1.2rem;
+}
+
+.docs-path-card p:has(> a) {
+  margin-bottom: 0.7rem;
+}
+
+.docs-path-card p:last-child {
+  margin-bottom: 0;
+}
+
+/* Agent prompt block: dark in both themes, wrapping text, copy button at the top right. */
+.agent-prompt-block {
+  margin: 1rem 0 1.25rem;
+}
+
+/* The prompt wraps instead of scrolling; the site's terminal block supplies the rest of the look. */
+.agent-prompt-block .theme-code-block.ide-code .ide-code__scroll {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-prompt-block .theme-code-block.ide-code .ide-code__code {
+  width: auto;
+}
+
+.agent-prompt-block .theme-code-block.ide-code .ide-code__code > .token-line,
+.agent-prompt-block .theme-code-block.ide-code .ide-code__code > span {
+  height: auto;
+}
+
+.agent-prompt-block__shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.markdown .agent-prompt-block__shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--ide-text) 14%, transparent);
+  border-radius: 10px;
+  background: var(--ide-bg);
+  color: var(--ide-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.markdown .agent-prompt-block__shortcut:hover,
+.markdown .agent-prompt-block__shortcut:focus-visible {
+  background: var(--ide-bar);
+  color: var(--ide-text);
+  transform: translateY(-1px);
+}
+
+.markdown .agent-prompt-block__shortcut:focus-visible {
+  outline: 2px solid var(--ide-focus);
+  outline-offset: 2px;
+}
+
+.agent-prompt-block__mark--claude {
+  color: #d97757;
+}
+
+.agent-prompt-block__external {
+  color: var(--ide-muted);
+  transition: transform 120ms ease;
+}
+
+.agent-prompt-block__shortcut:hover .agent-prompt-block__external,
+.agent-prompt-block__shortcut:focus-visible .agent-prompt-block__external {
+  transform: translate(2px, -2px);
+}
+
+.agent-prompt-block__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown .agent-prompt-block__shortcut,
+  .agent-prompt-block__external {
+    transition: none;
+  }
 }
 
 /* The home page's SDK shortcuts. */
