@@ -26,7 +26,3 @@ SkipTimer makes a pending Timer behave as fired. It selects the Step execution a
 - Acceptance is not proof of execution. The Timer may fire on its own before the skip applies.
 - The Execute that follows runs asynchronously. Confirm it with a Step-completion wait or a business read.
 - SkipTimer can also fire the Flow timeout early, which starts the timeout policy at once; it takes a dedicated selector, given in [Skip a Timer](https://docs.superdurable.io/reference/server/runtime-client#skip-a-timer).
-
-## Self-check
-
-- Is a Timer loop that polls an external system bounded by a round limit, the Flow timeout, or a watchdog Timer?

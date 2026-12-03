@@ -6,6 +6,7 @@ A ChannelMap partitions one message contract by a runtime key, such as an approv
 
 ## Publish
 
+- Give each Channel a clear producer.
 - From outside a Flow, publish only through a typed RPC. The Client has no direct publish.
 - Messages published before any Step waits stay pending until a later wait consumes them.
 
@@ -56,11 +57,3 @@ rpc moveQueuedMessageToSteeredMessages(messageId)    // transactional, loads que
 - Transactional validation protects an ID-only move from concurrent consumption, but does not isolate a decision based on the whole snapshot. For that, every cooperating Step and RPC uses one shared Attribute lock.
 - Without transactional execution, a missing deletion may be a no-op while the other effects commit. Reconcile from a fresh pending list.
 - Channel-message-not-found means the message is no longer pending: consumed, deleted, or moved by an earlier attempt of this call. Pass a stable RPC request ID so a retried move returns its recorded reply; otherwise reload the pending list before deciding, and in a UI let the user choose again.
-
-## Self-check
-
-- Does each Channel have a clear producer, and do consumers that share it take one message each and handle any message the same way?
-- Does every Execute check which Condition won before reading a Channel result?
-- Are external publications whose late messages must be handled drained before completion, with the atomic complete-if-empty decision?
-- Do moves and edits use a transactional RPC that identifies the message by its ID?
-- Is conversation history kept in Attributes, not in the queue?

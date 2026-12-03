@@ -2,7 +2,7 @@
 
 A pattern combines several [facts](../../SKILL.md#facts) for a common business shape, named in its `Derived from:` line. Patterns are suggestions: when the business differs, derive a variant from the same facts. The [Must rules](../../SKILL.md#must) hold in every variant.
 
-Choose the smallest Flow shape that meets the requirement, and prefer the nearest pattern to an ad hoc coordination loop. Keep its Flow shape, replace the domain and integrations, then read the selected language's pattern guidance and copy API usage from the runnable example.
+Choose the smallest Flow shape that meets the requirement, and prefer the nearest pattern to an ad hoc coordination loop. Before building a workaround, check whether a Dex primitive covers the need, such as canceling Steps, chunked or hash-partitioned AttributeMaps, Attribute locks, durable Timers, Channels with atomic complete-if-empty, or SubFlows. Keep its Flow shape, replace the domain and integrations, then read the selected language's pattern guidance and copy API usage from the runnable example.
 
 Skeletons in the pattern files are language-neutral pseudocode. `A.waitFor` and `A.execute` are the two methods of Step `A`. Open only the file of the pattern you need.
 
@@ -42,12 +42,3 @@ The [Patterns](../../SKILL.md#patterns) table in SKILL.md lists the most common 
 | Return to the caller at a durable milestone | [Responsive update](patterns/channels-and-updates.md#responsive-update) |
 | One long-lived Flow per business entity, optionally queried with SQL | [Entity Flow with Attribute Sync](patterns/flow-shapes-and-state.md#entity-flow-with-attribute-sync) |
 | Durable AI agent | [Durable AI agents](patterns/ai-agents.md#durable-ai-agents) |
-
-## Self-check
-
-- Does the graph expose every success, wait, retry exhaustion, cancellation, timeout, and terminal path?
-- Is every runtime-sized fan-out bounded?
-- Are losing or abandoned branches safe?
-- Is progress classified as durable or best effort?
-- Is every loop and external wait bounded, or given an explicit stop path?
-- Does each pattern you used still fit the business, checked against the facts its `Derived from:` line names?

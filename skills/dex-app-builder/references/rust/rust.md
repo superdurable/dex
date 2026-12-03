@@ -246,12 +246,3 @@ lists for Rust; never invent Rust attributes or syntax for the others.
   `.map_err(HandlerError::from_error)?` on `SdkResult` (such as `SubFlow::run`)
   and library results. `Context` and definition methods already return
   `HandlerResult`.
-
-## Self-check
-
-- [ ] Every local Step struct has one `// dex:group` and one `// dex:explanation` line, as in [Dex Web metadata](#dex-web-metadata).
-- [ ] Definitions are `static LazyLock`; RPCs are `const`.
-- [ ] Every reachable Step in `steps()`; every definition in `persistence()`.
-- [ ] Worker on a dedicated thread; startup waits for registration and fails on error.
-- [ ] Client calls stay off async executor threads; a `tracing` subscriber is installed.
-- [ ] One shared `Arc<BlobCache>`; Worker stopped and joined, cache closed.

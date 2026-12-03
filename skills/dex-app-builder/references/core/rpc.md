@@ -12,6 +12,7 @@ Usually name an RPC with an action verb and its subject, such as `getQueuedMessa
 ## Commit boundary
 
 - Keep RPC handlers short and free of external calls; start a Step for external work.
+- When the caller must get a definite answer about a race with a deciding Step, the RPC takes the same lock as that Step.
 - An RPC result can return output, update or delete Attributes, publish, delete, or move pending messages, start new Steps, and cancel running Steps.
 - When the business ranks events against each other, each event's RPC validates, records its candidate, and answers "received"; an arbitration Step decides. Lock order is commit order, not business priority. See [Arbitrate by business priority](patterns/control-structures.md#arbitrate-by-business-priority).
 
@@ -64,8 +65,3 @@ For a full stop-and-resolve example, see [Durable AI agents](patterns/ai-agents.
 - Make handlers safe to repeat, or reconcile with a typed read before you retry a write.
 - A failed handler that committed nothing records nothing, so a retry runs it again.
 - An RPC name that no connected Worker registers fails with FAILED_PRECONDITION naming the RPC.
-
-## Self-check
-
-- Does every RPC that read-modify-writes a value a concurrent Step also read-modify-writes share that Step's lock, or publish to the Step instead?
-- When the caller must get a definite answer about a race with a deciding Step, does the RPC take the same lock as that Step?

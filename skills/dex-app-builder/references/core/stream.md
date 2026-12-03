@@ -48,9 +48,3 @@ ListStreamMessages:
 - If trimming moves the head past the anchor, Dex returns an empty page instead of restarting from the tail.
 
 Stream Store backends, capacities, and limits are in the [Server configuration reference](https://docs.superdurable.io/reference/server/configuration#streams).
-
-## Self-check
-
-- Does the UI recover from durable state after a refresh or reconnect?
-- Are LLM tokens written through one buffered text writer per invocation?
-- Does best-effort Stream error handling catch only service errors and keep local defects visible?

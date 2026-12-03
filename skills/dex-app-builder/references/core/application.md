@@ -96,7 +96,7 @@ Treat these names as data: Flow types, Step types, RPC names, Attribute, Attribu
 - Add a new Step type and route only new runs to it; add optional Attributes, Channels, Streams, or RPCs.
 - Readers tolerate fields older runs omit and ignore unknown fields. Existing values keep their meaning.
 - For an incompatible payload or output, use a new Step type or RPC name.
-- Settle persisted layouts before the first release. Changing them later means reading both forms while old Flows or stored values exist.
+- Settle persisted layouts before the first release. Changing them later means reading both forms while old Flows or stored values exist. Usually define the partition count and chunk size as named constants commented as persisted layout.
 
 ### Keep old definitions until old Flows finish
 
@@ -156,11 +156,3 @@ When a Step or RPC fails because the Worker API is unavailable:
 4. In Dex Web, the Step's attempt, Worker error, gRPC status, and stack trace separate an unavailable Worker from an application failure.
 5. Let an active retry continue if its budget is valid. Do not restart or time travel a Flow only to test connectivity.
 6. For a terminal Flow, verify the fix with a new run first; time travel from a safe Step boundary only if that is the intended recovery.
-
-## Self-check
-
-- Do the Worker and the Client share one registry and payload configuration?
-- Does the Worker wait for registration before serving, and stop gracefully before exit?
-- In containers, are the slot count and floor set explicitly?
-- Are credentials and TLS configured on both the Client and the Worker?
-- Is business behavior locked at Flow start, with old definitions kept until old Flows finish?

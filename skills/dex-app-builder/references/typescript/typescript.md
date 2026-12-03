@@ -165,13 +165,3 @@ Runnable: [pull-workers.ts](https://github.com/superdurable/dex/blob/main/exampl
 - In a handler, an absent Attribute reads as `0`, `0n`, or `false` for scalar
   numeric and Boolean codecs and as `undefined` otherwise.
   `client.getAttributes` returns `undefined` for absent values.
-
-## Completion checklist
-
-- [ ] Every Step reachable by `goTo`, `StepMovement`, failure routes, or
-      cancellation is in `getSteps()`; every Attribute, Channel, and Stream is
-      in `getPersistenceSchema()`.
-- [ ] Scalar inputs and outputs have explicit codecs; untrusted objects use a
-      validated `jsonCodec`.
-- [ ] Every Promise is awaited. Heartbeats use `AsyncContext`.
-- [ ] Startup waits for registration with a deadline and closes on failure.

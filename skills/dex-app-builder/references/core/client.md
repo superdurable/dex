@@ -90,6 +90,7 @@ A returned call, a completed future, or a nil error proves only one of three gua
 Attribute-match and Step-completion waits observe durable state. They are not an application timeout and not a final result.
 
 - **Request timeout** is the caller's budget for the whole SDK call, across transparent reattachments with the same Request ID. Zero waits until cancellation or a result. Expiry returns the SDK's typed request-timeout error; a later call waits again from current state.
+- At an HTTP boundary, bound every wait with a request timeout.
 - A wait's Request ID is optional; repeating a wait is safe.
 - The Server rejects waits beyond its per-Flow limit ([default limits](../../SKILL.md#default-limits)).
 - Attribute waits target the active run. If the Flow can close before the wait attaches, handle the error through authoritative state.
@@ -112,11 +113,3 @@ A report that must survive a failure or stay readable while the Flow runs goes t
 - A later write to a closed run is rejected. Write what the Flow needs before you stop it.
 - DescribeFlow on a missing ID, or an ID that is not a Flow, returns Flow not found.
 - SearchFlows excludes internal Flow runs. For generic-slot queries see [indexed Attributes](attribute.md#indexed-attributes-and-search).
-
-## Self-check
-
-- Does every business decision and status write live in a Step or RPC, with the caller only supplying facts and reading results?
-- Is a direct read after an RPC write read once, with polling kept for search and Attribute Store tables?
-- Does each response read all its values in one Client Attribute read call or one read-only RPC?
-- Is every wait bounded by a request timeout at an HTTP boundary?
-- Is search used only for discovery, never as proof of a write?

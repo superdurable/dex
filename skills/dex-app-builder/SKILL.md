@@ -209,6 +209,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Select only the AttributeMap instances a method needs, such as the current chunk; loading the whole map defeats chunking. Page by a stable token, not a page number counted from the newest item.
 - Ordinary Attribute values stay in retained history after an overwrite or delete. A short-lived secret the Flow must hold goes in a hard-delete Attribute, deleted after use: after a committed delete or null it is gone for good. Long-lived credentials, including Connector credentials, stay outside Flow state.
 - Payload encryption does not cover indexed or plaintext-declared Attributes, names, or IDs; never put secrets there.
+- Never write secrets to logs or Streams.
 - Search is eventually consistent; a Flow decision reads its own state, not search.
 - Attribute Store sync copies Attribute values into the application's PostgreSQL tables in the background. Commits never wait for it. Its writes can repeat or be dropped, and it never backfills; treat the table as eventually consistent.
 
@@ -308,6 +309,7 @@ Defaults a design may leave when the business differs.
 - Keep an existing project's pinned versions unless the user asks for an upgrade.
 - Copy API shapes from the installed SDK's doc comments and the runnable [examples](https://github.com/superdurable/dex/tree/main/examples/), never from memory; examples track `main`, so check them against the installed SDK.
 - If you cannot verify an exact API for the installed version, stop at the version-independent Flow model and ask to inspect the installed package. Never invent a Dex API.
+- Verify any claim about what Dex can or cannot do against the installed SDK or the matching Developer reference. An unverified premise is a question for the user, not a constraint.
 
 ## Stay at the application boundary
 
@@ -331,5 +333,3 @@ Defaults a design may leave when the business differs.
 ## Complete the vertical slice
 
 For a new Flow, register every Flow, Step, and persistence-schema definition, and wire the registry, Worker, and Client. When Dex Web renders the Flow, the graph reads from source: return analyzer-visible decisions from Execute, use targets the analyzer can resolve, compose Steps instead of subclassing them, and fix every `dexcli visualize` error diagnostic before handoff.
-
-Optionally review the code against the [code check](references/core/self-check.md#code-check) before handoff; list only unmet items.

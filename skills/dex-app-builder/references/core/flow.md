@@ -25,6 +25,9 @@ A Flow definition declares the **Step list**, with one start Step whose input ty
 - One Step type can run many times, also in parallel, told apart by input; that fits the same work on different items. Prefer one Step type per kind of work, such as calls to different services.
 - Initial Attribute values passed at start must match an Attribute or AttributeMap in the schema.
 - A null Flow output stores no output. When "completed with null" must differ from "completed without output", return an explicit result object.
+- The Step graph shows every success, wait, retry exhaustion or business failure, cancellation, timeout, and terminal path. Compensation and operator recovery are explicit Steps.
+- Bound every loop and external wait, or give it an explicit stop path.
+- An operator can identify the current business state from Dex Web or dexcli.
 
 ## Find the Flow boundary
 
@@ -172,24 +175,3 @@ The timeout handler is the Flow's last chance to record a business outcome and c
 - A method's durability is fixed when the method call becomes pending; a changed default affects later calls only.
 - Attribute Store sync requires the Flow to name its stores at start. See [attribute.md](attribute.md#attribute-store-sync).
 - Indexing active Step types for search is an explicit opt-in.
-
-## Turn the business process into a Step graph
-
-Before code, sketch for each Step:
-
-- typed input;
-- the Conditions WaitFor returns;
-- the side effects Execute performs, and their idempotency keys;
-- Attribute and Channel reads and writes, with selective loads and locks;
-- the success transition;
-- the exhausted-retry or business-failure transition;
-- compensation and operator recovery, as explicit Steps.
-
-For every external side effect, also decide which failures are retryable, what happens after retry exhaustion, whether compensation is needed, and what deadline ends the business process.
-
-StepOptions defaults fit short, idempotent methods. Usually decide StepOptions with the graph only for a method that runs long or stays silent, holds a lock, makes a non-idempotent effect, needs a failure route, or loads AttributeMaps or pending messages. See [step.md](step.md#configure-the-method-policy-where-defaults-do-not-fit).
-
-## Self-check
-
-- Can the graph explain every success, wait, failure, cancellation, and timeout path?
-- Can an operator identify the current business state from Dex Web or dexcli?

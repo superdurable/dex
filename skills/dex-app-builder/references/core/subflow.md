@@ -6,7 +6,7 @@ A top-level Flow that a Step starts through a Client is not a SubFlow; see [flow
 
 ## When to use a SubFlow
 
-Usually prefer parallel Steps inside one Flow, or a separate top-level Flow for a separate owner. Use a SubFlow when the child needs its own lifecycle, history, or retries, or when one fan-out is very large; not for code reuse or provider abstraction alone. Define the child's input, output, cancellation, and failure handling.
+Usually prefer parallel Steps inside one Flow, or a separate top-level Flow for a separate owner. Use a SubFlow when the child needs its own lifecycle, history, or retries, or when one fan-out is very large; not for code reuse or provider abstraction alone. Define the child's input, output, cancellation, failure handling, duplicate submission, and what happens to it when the parent completes.
 
 ## Shape
 
@@ -46,8 +46,3 @@ When the generated Request ID does not match, the SubFlow reuse policy decides:
 - A child failure arrives as its result, not as a parent failure; check it.
 - Delivering a child result makes the parent Condition ready; it does not prove the parent consumed it or completed later work.
 - A SubFlow without its own Flow timeout can wait forever when no Worker takes its Steps. When the child must end, stop it explicitly or set its Flow timeout.
-
-## Self-check
-
-- Are parent completion, child cancellation, failure, and duplicate submission defined?
-- Is a fan-out that grows with the data bounded?

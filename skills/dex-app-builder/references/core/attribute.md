@@ -107,13 +107,3 @@ Store types, row keys, column mapping, AttributeMap tables, schema changes, Flow
 
 - Write only through typed RPCs; an RPC may publish to a Channel. The Client has no direct Attribute write.
 - For reads, see [client.md](client.md#read-attributes-from-outside-a-flow).
-
-## Self-check
-
-- Is every Attribute in the persistence schema, with a stable name?
-- Is each growing collection a bounded AttributeMap layout, not one ever-growing value?
-- Does every racing read-modify-write lock the exact instance, and every map-wide invariant use the shared singleton lock?
-- Does every dynamic read-modify-write select the instance as both lock and load?
-- Does every search over a reused generic slot constrain FlowType?
-- Are secrets kept out of indexes, regular Attributes, logs, and Streams, and is personal data indexed only where plaintext on the Server is accepted?
-- Is the Flow the only writer of each projected fact, can the projection be reconciled after a dropped write, and does no Flow decision read it?
