@@ -52,8 +52,6 @@ Prefer parallel Steps when work shares one Flow identity and lifecycle, and lang
 For a product mutation with several actions, cross-service calls, durable waits, retries, reconciliation, or cleanup, start one domain-named Flow directly at the API boundary. That Flow owns admission, orchestration, recovery, completion, and the process state Dex can model.
 
 - When the triggering fact lives in Dex, or the caller retries the start until it succeeds, a replayed StartFlow is the durable handoff; do not add a database outbox and dispatcher, a polling command queue, or a generic event coordinator only to start or sequence the Flow.
-- A single bounded local operation can stay synchronous.
-- Independently owned external integrations may still need explicit events.
 
 ### Own downstream starts durably
 
@@ -150,11 +148,10 @@ Dex compares only the Request ID with the one that started the latest run, not t
 
 - The timeout policy applies only with a positive timeout: fail, cancel (no retry), or handler, which needs a timeout handler.
 - Without a Flow timeout, a Step that no Worker takes, or a SubFlow without its own timeout, waits forever.
-- The timeout is an internal Dex timer. It shows in active-Step diagnostics, and SkipTimer can fire it early.
 
 ### Timeout handler
 
-The timeout handler is the Flow's last chance to record a business outcome and clean up. It has Execute semantics:
+The timeout handler has Execute semantics:
 
 - Its options (method timeout, heartbeat timeout, retry, failure route, durability, locks, and state loads) need a positive Flow timeout and the handler policy.
 - Its timing starts after the deadline fires.
