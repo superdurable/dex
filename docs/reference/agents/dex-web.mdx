@@ -204,11 +204,27 @@ The graph shows every session Step, its wait conditions, the RPCs, and the
 Channels between them. It leaves out Attribute reads and writes. Dex Web offers
 four Actions: **resolve_interrupt**, **answer_question**, **steer_user_message**,
 and **cancel_turn**. Each takes its request fields as input, such as the
-interrupt ID and the decision, and requires the permission you chose. The
-Actions have no condition, because each RPC checks the session state itself.
-Dex Web offers all four while the session runs, and an RPC that does not apply
-returns false. Read the interrupt ID from **PendingInterrupts** in the run's
-state, or from the session snapshot.
+interrupt ID and the decision, and requires the permission you chose. Read
+the interrupt ID from **PendingInterrupts** in the run's state, or from the
+session snapshot.
+
+Since 0.6.20, each of the four Actions has a condition, so Dex Web offers it
+only while it can act. Each condition reads a bool Attribute that the session
+writes in the same commit as the state it describes:
+
+| Action | Attribute | True while |
+| --- | --- | --- |
+| **resolve_interrupt** | **HasPendingInterrupt** | an approval or a question waits. It also declines a question. |
+| **answer_question** | **HasPendingQuestion** | a question waits |
+| **steer_user_message** | **HasControllableTurn** | a turn runs that accepts steering and cancellation |
+| **cancel_turn** | **HasControllableTurn** | a turn runs that accepts steering and cancellation |
+
+Dex Web also refuses a call whose condition no longer matches. The RPCs still
+check the session state themselves. A session that no 0.6.20 or later Worker
+has advanced has none of the Attributes, so Dex Web offers none of the four
+Actions until such a Worker writes them, such as at the next turn. Upgrade
+every Worker of the Flow type: an earlier Worker leaves the Attributes as they
+were.
 
 The run page of a session also has a **Conversation** tab. It shows the
 conversation with each tool call where the agent made it, one approval card for
@@ -269,7 +285,7 @@ leaves them out. See
 [Approval modes and rules](/reference/web/dex-web#agent-approval-modes).
 
 Dex Web shows an Action form only to a user **Working as** its permission.
-The session Actions have no condition, so **Working as** hides no session of
+**set_approval_policy** has no condition, so **Working as** hides no session of
 the agent. It lists every session whose Flow type offers the permission.
 
 The agent mode of Work Queue lists the sessions that wait for a person, grouped

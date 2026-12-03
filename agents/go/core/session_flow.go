@@ -75,6 +75,18 @@ var (
 	AgentToolCallsAttributeMap = dex.DefineAttributeMap[AgentToolCall]("AgentToolCalls")
 	// PendingInterruptsAttribute holds the interrupts that resolve_interrupt can still answer.
 	PendingInterruptsAttribute = dex.DefineAttribute[[]AgentInterrupt]("PendingInterrupts")
+	// HasPendingInterruptAttribute says whether PendingInterruptsAttribute holds any interrupt.
+	// Every write of PendingInterruptsAttribute writes it in the same commit. The resolve_interrupt
+	// Action's condition in the session Flow Definition Graph reads it. Since 0.6.20.
+	HasPendingInterruptAttribute = dex.DefineAttribute[bool]("HasPendingInterrupt")
+	// HasPendingQuestionAttribute says whether PendingInterruptsAttribute holds a question
+	// interrupt. It is written with HasPendingInterruptAttribute; the answer_question Action's
+	// condition reads it. Since 0.6.20.
+	HasPendingQuestionAttribute = dex.DefineAttribute[bool]("HasPendingQuestion")
+	// HasControllableTurnAttribute says whether a turn runs that accepts steer_user_message and
+	// cancel_turn. Every write of AgentStateAttribute writes it in the same commit. This Go core
+	// never accepts turn control, so it writes false. Since 0.6.20.
+	HasControllableTurnAttribute = dex.DefineAttribute[bool]("HasControllableTurn")
 	// AgentUsageAttribute is the model usage of the whole session.
 	AgentUsageAttribute = dex.DefineAttribute[AgentUsage]("AgentUsage")
 	// QueuedUserMessagesChannel holds user messages waiting to start their turns.
@@ -503,6 +515,9 @@ func (flow *AgentSessionFlow) GetPersistenceSchema() dex.PersistenceSchema {
 			FrameworkRunStateAttribute,
 			AgentToolCallsAttributeMap,
 			PendingInterruptsAttribute,
+			HasPendingInterruptAttribute,
+			HasPendingQuestionAttribute,
+			HasControllableTurnAttribute,
 			AgentUsageAttribute,
 			TurnCancellationRequestAttribute,
 			AgentTraceContextAttribute,
@@ -605,7 +620,7 @@ func (flow *AgentSessionFlow) ResolveInterrupt(ctx dex.Context, input ResolveInt
 		}
 	}
 	remaining := append(append([]AgentInterrupt{}, pending[:index]...), pending[index+1:]...)
-	if err := PendingInterruptsAttribute.Set(ctx, remaining); err != nil {
+	if err := setPendingInterrupts(ctx, remaining); err != nil {
 		return nil, err
 	}
 	resolution := AgentInterruptResolution{Approved: input.Approved, ResolverName: input.ResolverName}
@@ -869,7 +884,7 @@ func (step StartAgentSession) Execute(ctx dex.Context, input AgentSessionStartIn
 		InteractionMode:     InteractionModeChat,
 		ApprovalModes:       offeredApprovalModes(step.session.options.logger, step.session.options.approvalModes),
 	}
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return nil, err
 	}
 	if initial := initialApprovalPolicy(step.session.options.logger, step.session.options.approvalModes); initial != nil {
@@ -880,7 +895,7 @@ func (step StartAgentSession) Execute(ctx dex.Context, input AgentSessionStartIn
 	if err := AgentUsageAttribute.Set(ctx, AgentUsage{}); err != nil {
 		return nil, err
 	}
-	if err := PendingInterruptsAttribute.Set(ctx, []AgentInterrupt{}); err != nil {
+	if err := setPendingInterrupts(ctx, []AgentInterrupt{}); err != nil {
 		return nil, err
 	}
 	if err := checkStoredSessionSettings(input.SessionSettings); err != nil {
@@ -1395,7 +1410,7 @@ func (step ResumeTurn) Execute(ctx dex.Context, _ int) (*dex.StepDecision, error
 	}
 	state.Status = AgentSessionStatusRunningModel
 	state.AcceptsTurnControl = false
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return nil, err
 	}
 	return dex.GoTo(RunModel{session: step.session}, (*CompactContextInput)(nil)), nil
@@ -1470,7 +1485,7 @@ func (flow *AgentSessionFlow) failTurnAfterModelCall(ctx dex.Context, cause erro
 	}
 	errorText := cause.Error()
 	state.LastTurnError = &errorText
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return nil, errors.Join(cause, err)
 	}
 	return dex.GoTo(RecordTurnFailure{session: flow}, nil), nil
@@ -1577,7 +1592,7 @@ func (flow *AgentSessionFlow) beginTurn(ctx dex.Context, state AgentState, messa
 	state.InteractionMode = InteractionModeChat
 	state.AcceptsTurnControl = false
 	state.ApprovalModes = offeredApprovalModes(flow.options.logger, flow.options.approvalModes)
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return err
 	}
 	if err := flow.eventWriter(ctx, &turnID).WriteEvent(AgentEventTypeTurnStarted, map[string]any{"sequence": sequence}); err != nil {
@@ -1767,7 +1782,7 @@ func (flow *AgentSessionFlow) completeTurn(
 	state.ActiveTurnID = nil
 	state.AcceptsTurnControl = false
 	state.LastTurnError = outcome.TurnError
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return err
 	}
 	if state.LastTurnError != nil {
@@ -1858,7 +1873,7 @@ func (flow *AgentSessionFlow) startToolCalls(
 		}
 		started = append(started, toolCall)
 	}
-	if err := PendingInterruptsAttribute.Set(ctx, interrupts); err != nil {
+	if err := setPendingInterrupts(ctx, interrupts); err != nil {
 		return nil, err
 	}
 	if err := flow.recordUsage(ctx, events, outcome.Usage); err != nil {
@@ -1866,7 +1881,7 @@ func (flow *AgentSessionFlow) startToolCalls(
 	}
 	state.Status = AgentSessionStatusRunningTools
 	state.AcceptsTurnControl = false
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return nil, err
 	}
 	return started, nil
@@ -2002,11 +2017,11 @@ func (flow *AgentSessionFlow) continueOrderedWrites(ctx dex.Context) (*AgentTool
 	if err != nil {
 		return nil, false, err
 	}
-	if err := PendingInterruptsAttribute.Set(ctx, interrupts); err != nil {
+	if err := setPendingInterrupts(ctx, interrupts); err != nil {
 		return nil, false, err
 	}
 	state.Status = AgentSessionStatusRunningTools
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return nil, false, err
 	}
 	return &next, false, nil
@@ -2308,7 +2323,7 @@ func (flow *AgentSessionFlow) failTurnWithRecords(
 	if err := deleteTurnRecords(ctx, toolCalls); err != nil {
 		return err
 	}
-	if err := PendingInterruptsAttribute.Set(ctx, []AgentInterrupt{}); err != nil {
+	if err := setPendingInterrupts(ctx, []AgentInterrupt{}); err != nil {
 		return err
 	}
 	state.Status = AgentSessionStatusWaitingForUserMessage
@@ -2316,7 +2331,7 @@ func (flow *AgentSessionFlow) failTurnWithRecords(
 	state.ActiveTurnID = nil
 	state.AcceptsTurnControl = false
 	state.LastTurnError = &errorText
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return err
 	}
 	if err := events.WriteEvent(AgentEventTypeTurnFailed, map[string]any{"error": errorText}); err != nil {
@@ -2345,7 +2360,7 @@ func (flow *AgentSessionFlow) recordFailedSession(ctx dex.Context, errorText str
 		return err
 	}
 	if len(pending) > 0 {
-		if err := PendingInterruptsAttribute.Set(ctx, []AgentInterrupt{}); err != nil {
+		if err := setPendingInterrupts(ctx, []AgentInterrupt{}); err != nil {
 			return err
 		}
 	}
@@ -2357,7 +2372,7 @@ func (flow *AgentSessionFlow) recordFailedSession(ctx dex.Context, errorText str
 	state.ActiveTurnID = nil
 	state.AcceptsTurnControl = false
 	state.LastTurnError = &errorText
-	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+	if err := setAgentState(ctx, state); err != nil {
 		return err
 	}
 	return events.WriteEvent(AgentEventTypeTurnFailed, map[string]any{"error": errorText})
@@ -2630,7 +2645,7 @@ func removePendingInterrupt(ctx dex.Context, interruptID string) error {
 			remaining = append(remaining, interrupt)
 		}
 	}
-	return PendingInterruptsAttribute.Set(ctx, remaining)
+	return setPendingInterrupts(ctx, remaining)
 }
 
 func validateToolCallsRequested(outcome *ToolCallsRequested, toolCalls []AgentToolCall) error {
@@ -2724,6 +2739,28 @@ func usagePayload(usage AgentUsage) map[string]any {
 		"cached_input_tokens": usage.CachedInputTokens,
 		"reasoning_tokens":    usage.ReasoningTokens,
 	}
+}
+
+// setAgentState writes AgentState and the Attribute the turn control Action conditions read.
+func setAgentState(ctx dex.Context, state AgentState) error {
+	if err := AgentStateAttribute.Set(ctx, state); err != nil {
+		return err
+	}
+	return HasControllableTurnAttribute.Set(ctx, state.ActiveTurnID != nil && state.AcceptsTurnControl)
+}
+
+// setPendingInterrupts writes PendingInterrupts and the Attributes the interrupt Action conditions read.
+func setPendingInterrupts(ctx dex.Context, interrupts []AgentInterrupt) error {
+	if err := PendingInterruptsAttribute.Set(ctx, interrupts); err != nil {
+		return err
+	}
+	if err := HasPendingInterruptAttribute.Set(ctx, len(interrupts) > 0); err != nil {
+		return err
+	}
+	hasQuestion := slices.ContainsFunc(interrupts, func(interrupt AgentInterrupt) bool {
+		return interrupt.Kind == InterruptKindQuestion
+	})
+	return HasPendingQuestionAttribute.Set(ctx, hasQuestion)
 }
 
 func readOptionalAttribute[Value any](ctx dex.Context, attribute dex.Attribute[Value]) (*Value, error) {

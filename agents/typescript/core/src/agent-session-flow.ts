@@ -58,6 +58,7 @@ import {
   createAgentSessionPersistence,
   defaultAgentEventsCapacityBytes,
   planExecutionKey,
+  writePendingInterrupts,
   type AgentSessionPersistence,
 } from "./agent-session-persistence.js";
 import { checkStoredSessionSettings } from "./agent-session-settings.js";
@@ -744,6 +745,9 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
     public readonly frameworkRunState = persistence.frameworkRunState;
     public readonly agentToolCalls = persistence.agentToolCalls;
     public readonly pendingInterrupts = persistence.pendingInterrupts;
+    public readonly hasPendingInterrupt = persistence.hasPendingInterrupt;
+    public readonly hasPendingQuestion = persistence.hasPendingQuestion;
+    public readonly hasControllableTurn = persistence.hasControllableTurn;
     public readonly agentUsage = persistence.agentUsage;
     public readonly queuedUserMessages = persistence.queuedUserMessages;
     public readonly interruptResolutions = persistence.interruptResolutions;
@@ -822,6 +826,9 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
           persistence.frameworkRunState,
           persistence.agentToolCalls,
           persistence.pendingInterrupts,
+          persistence.hasPendingInterrupt,
+          persistence.hasPendingQuestion,
+          persistence.hasControllableTurn,
           persistence.agentUsage,
           persistence.turnCancellationRequest,
           persistence.agentTraceContext,
@@ -1097,7 +1104,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
       if (input.rememberRuleKind !== undefined && !this.rememberApprovalRule(context, input, interrupt)) {
         return { output: false };
       }
-      persistence.pendingInterrupts.set(
+      writePendingInterrupts(persistence, 
         context,
         pendingInterrupts.filter((interrupt) => interrupt.interruptId !== input.interruptId),
       );
@@ -1175,7 +1182,7 @@ export function createAgentSessionFlow<Runner extends AgentFrameworkRunner<Defer
       ) {
         return { output: false };
       }
-      persistence.pendingInterrupts.set(
+      writePendingInterrupts(persistence, 
         context,
         pendingInterrupts.filter((pending) => pending.interruptId !== input.interruptId),
       );

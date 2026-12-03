@@ -27,9 +27,12 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields
 from typing import Any, get_type_hints
 
-from dex import Step, StepOptions
+from dex import Attribute, Step, StepOptions
 
 from dex_agents import (
+    HAS_CONTROLLABLE_TURN,
+    HAS_PENDING_INTERRUPT,
+    HAS_PENDING_QUESTION,
     AgentSessionFlow,
     AgentToolCall,
     AnswerQuestionRequest,
@@ -59,12 +62,16 @@ STEP_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 @dataclass(frozen=True)
 class SessionAction:
-    """An RPC that an operator can call from Dex Web, with the words Dex Web shows."""
+    """An RPC that an operator can call from Dex Web, with the words Dex Web shows.
+
+    ``condition`` is the session's bool Attribute that is true while the Action can act.
+    """
 
     rpc_name: str
     label: str
     input_type: type
     field_descriptions: Mapping[str, str]
+    condition: Attribute[bool] | None = None
 
 
 SESSION_ACTIONS = (
@@ -79,20 +86,25 @@ SESSION_ACTIONS = (
             "resolver_name": "Resolver name",
             "remember_rule_kind": "Don't ask again: tool or exact_argument",
         },
+        HAS_PENDING_INTERRUPT,
     ),
     SessionAction(
         "answer_question",
         "Answer question",
         AnswerQuestionRequest,
         {"interrupt_id": "Interrupt ID", "answer": "Answer", "resolver_name": "Resolver name"},
+        HAS_PENDING_QUESTION,
     ),
     SessionAction(
         "steer_user_message",
         "Steer turn",
         SteerUserMessageRequest,
         {"message_id": "Queued message ID", "text": "New message", "sender_name": "Sender name"},
+        HAS_CONTROLLABLE_TURN,
     ),
-    SessionAction("cancel_turn", "Stop turn", CancelTurnRequest, {"turn_id": "Turn ID"}),
+    SessionAction(
+        "cancel_turn", "Stop turn", CancelTurnRequest, {"turn_id": "Turn ID"}, HAS_CONTROLLABLE_TURN
+    ),
     SessionAction(
         "set_approval_policy",
         "Set approval mode",
@@ -517,24 +529,31 @@ def _action_definition(action: SessionAction) -> dict[str, Any]:
     input_fields = fields(action.input_type)
     if {field.name for field in input_fields} != set(action.field_descriptions):
         raise ValueError(f"{action.rpc_name}: describe exactly the fields of its input")
-    return {
+    definition: dict[str, Any] = {
         "rpcName": action.rpc_name,
         "label": action.label,
         "requiredPermission": ACTION_PERMISSION_PLACEHOLDER,
-        "input": {
-            "kind": "object",
-            "fields": [
-                {
-                    "fieldName": field.name,
-                    "valueType": _action_value_type(hints[field.name]),
-                    "source": "user",
-                    "required": field.default is MISSING,
-                    "description": action.field_descriptions[field.name],
-                }
-                for field in input_fields
-            ],
-        },
     }
+    if action.condition is not None:
+        definition["condition"] = {
+            "attributeKey": action.condition.name,
+            "operator": "in",
+            "values": [True],
+        }
+    definition["input"] = {
+        "kind": "object",
+        "fields": [
+            {
+                "fieldName": field.name,
+                "valueType": _action_value_type(hints[field.name]),
+                "source": "user",
+                "required": field.default is MISSING,
+                "description": action.field_descriptions[field.name],
+            }
+            for field in input_fields
+        ],
+    }
+    return definition
 
 
 def _action_value_type(hint: object) -> str:

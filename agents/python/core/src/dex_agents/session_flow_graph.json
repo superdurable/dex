@@ -110,6 +110,30 @@
       }
     },
     {
+      "id": "resource:attribute:HasControllableTurn",
+      "kind": "attribute",
+      "name": "HasControllableTurn",
+      "resource": {
+        "valueType": "bool"
+      }
+    },
+    {
+      "id": "resource:attribute:HasPendingInterrupt",
+      "kind": "attribute",
+      "name": "HasPendingInterrupt",
+      "resource": {
+        "valueType": "bool"
+      }
+    },
+    {
+      "id": "resource:attribute:HasPendingQuestion",
+      "kind": "attribute",
+      "name": "HasPendingQuestion",
+      "resource": {
+        "valueType": "bool"
+      }
+    },
+    {
       "id": "resource:channel:InterruptResolutions",
       "kind": "channel",
       "name": "InterruptResolutions",
@@ -2184,6 +2208,13 @@
         "rpcName": "resolve_interrupt",
         "label": "Resolve interrupt",
         "requiredPermission": "<action-permission>",
+        "condition": {
+          "attributeKey": "HasPendingInterrupt",
+          "operator": "in",
+          "values": [
+            true
+          ]
+        },
         "input": {
           "kind": "object",
           "fields": [
@@ -2229,6 +2260,13 @@
         "rpcName": "answer_question",
         "label": "Answer question",
         "requiredPermission": "<action-permission>",
+        "condition": {
+          "attributeKey": "HasPendingQuestion",
+          "operator": "in",
+          "values": [
+            true
+          ]
+        },
         "input": {
           "kind": "object",
           "fields": [
@@ -2260,6 +2298,13 @@
         "rpcName": "steer_user_message",
         "label": "Steer turn",
         "requiredPermission": "<action-permission>",
+        "condition": {
+          "attributeKey": "HasControllableTurn",
+          "operator": "in",
+          "values": [
+            true
+          ]
+        },
         "input": {
           "kind": "object",
           "fields": [
@@ -2291,6 +2336,13 @@
         "rpcName": "cancel_turn",
         "label": "Stop turn",
         "requiredPermission": "<action-permission>",
+        "condition": {
+          "attributeKey": "HasControllableTurn",
+          "operator": "in",
+          "values": [
+            true
+          ]
+        },
         "input": {
           "kind": "object",
           "fields": [

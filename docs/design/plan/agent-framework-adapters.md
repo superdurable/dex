@@ -647,6 +647,8 @@ has no compaction, so it has no retention.
 | `FrameworkRunState` | Attribute | string, opaque framework JSON; present only while a turn waits for tool calls |
 | `AgentToolCalls` | AttributeMap, key = tool call ID | `AgentToolCall`; deleted when the turn ends |
 | `PendingInterrupts` | Attribute | list of `AgentInterrupt` |
+| `HasPendingInterrupt`, `HasPendingQuestion` | Attribute | `bool`, written with `PendingInterrupts` for the session Action conditions |
+| `HasControllableTurn` | Attribute | `bool`, written with `AgentState` for the session Action conditions |
 | `AgentUsage` | Attribute | `AgentUsage` |
 | `QueuedUserMessages` | Channel | `AgentUserMessage` |
 | `InterruptResolutions` | ChannelMap, key = interrupt ID | `AgentInterruptResolution` |
