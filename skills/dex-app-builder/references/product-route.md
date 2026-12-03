@@ -23,8 +23,9 @@ missing and finish the rest.
 | Verify and hand off: source gate, local `dexcli dev` stack, real journeys, packaging | [Verification and handoff](verification-handoff.md) | You deliver a running application; for code only, read its [Source gate](verification-handoff.md#source-gate) |
 | Managed Dex App: repository rules, checks, import, and Live for Dex Cloud | [Managed Dex App](managed-dex-app.md) | The application targets Dex Cloud |
 
-The UI and Connectors are optional; discovery asks once about each. Load
-these only for the options the user chose:
+The UI and Connectors are optional; discovery asks once about each. Most
+products need their own UI; never default to Dex Web alone. Load these only
+for the options the user chose:
 
 | The user wants | Reference |
 | --- | --- |
@@ -39,28 +40,3 @@ checks and import steps instead of `dexcli dev`. Import and publishing stay
 the user's steps.
 
 Never report compilation as provider or end-to-end success.
-
-## Product constraints
-
-These product choices add to the Dex facts, Must rules, and patterns in
-[SKILL.md](../SKILL.md#facts).
-
-- **One backend language, chosen at workspace setup**: an existing application's
-  language, else the one the user names, else TypeScript. Go, Python,
-  TypeScript, Java, and Rust are equal choices. Add a Worker in a second
-  language only for a Flow whose required library exists only there.
-- **Strict FDG 2.0.** Use only the `dex:` directives and options that the
-  [Flow visualization reference](https://docs.superdurable.io/reference/web/flow-visualization)
-  lists for the application's language, and skip a capability it does not
-  list. Never invent syntax or ask the user to switch languages for it. Give
-  each local Step its `dex:group` and `dex:explanation` directives.
-- **The UI is the user's choice.** Most products need their own UI; Dex Web
-  can serve operations and management, alone or next to it. Never default to
-  Dex Web alone, and never ask for a Dex Web gap before building the user's
-  UI. When the user also uses Dex Web, leave its Runs, Work Queue, Actions,
-  edits, history, and diagnostics to it unless the user asks for them in
-  their own UI. Locally, `dexcli dev` always serves Dex Web.
-- **Dex is the default store.** Keep new process state in Attributes and
-  AttributeMaps. Use another store only when another system already owns the
-  fact, or Dex's model does not fit an access pattern or scale need; name one
-  owner per fact. No speculative database, projection, or cache.
