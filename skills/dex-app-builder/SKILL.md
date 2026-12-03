@@ -130,6 +130,8 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 - A Timer waits a whole-second duration from the Server time of the WaitFor result that commits it. It is elapsed time, not a calendar: the application computes calendar dates, and a deadline business logic compares with the clock is stored in an Attribute.
 - A WaitFor that runs again starts a new Timer, so a hard-coded full duration restarts the clock. For a deadline measured from a business start, keep the deadline in Step input or an Attribute committed before the Step execution was created (start input reaches only the start Step), and wait max(0, ceil(deadline - now)). Do not measure this deadline from the Context's first-attempt time: time travel keeps it. Clock skew can move the wake-up either way.
+- An inactivity window that each event restarts re-declares the full-duration Timer on every loop and ends on HasTimerFired; the stored-deadline rule is only for a deadline fixed to a business time.
+- A deadline that spans a polling loop or retries is its own Timer, such as the [deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog), not a clock check inside the polling Execute.
 - A Timer never fires early unless SkipTimer skips it, but it can fire late, with no fixed bound, when the Server is busy or fails over.
 
 ### Flow timeout, completion, and cancellation
@@ -141,6 +143,8 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Dex never closes a Flow because no Step is active; it runs until a timeout, a stop, a failure, or a closing decision.
 - ForceComplete and ForceFail start closing and cancel active Steps when they commit. While a close finishes, the run reads RUNNING and some calls fail with FLOW_CLOSING; see [Pending close](https://docs.superdurable.io/reference/server/runtime-client#pending-close).
 - ForceCompleteIfChannelsEmpty checks the named Channels atomically at commit, counting returned messages and messages consumed by an unfinished Execute. If all are empty, the Flow completes; otherwise it starts the fallback Steps.
+- A decision's writes commit even when it falls back: carry the closing intent into the fallback Steps, and write a final status only once the close is certain.
+- Once a close is decided, RPCs that admit work check it under the same lock and refuse; otherwise accepted messages are dropped at close.
 - Cancellation is cooperative: a handler that ignores the signal keeps running, and its external calls happen. Dex discards a canceled Step's later result, retries, and failure route. A decision or RPC never cancels the Step it starts.
 - StopFlow cancel, fail, or terminate closes the run at commit and runs no more application code: no decision, failure route, or cleanup. StopFlow can instead request graceful completion or force-complete with an output.
 
@@ -202,6 +206,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 ### Attributes, loading, and secrets
 
 - Ordinary Attributes and Channel sizes load automatically. AttributeMap values and pending messages load only when the handler's options select them; reading one that is not loaded fails. A lock loads nothing. A pending-message read shows the snapshot, not the handler's own staged publishes and deletes.
+- Select only the AttributeMap instances a method needs, such as the current chunk; loading the whole map defeats chunking. Page by a stable token, not a page number counted from the newest item.
 - Ordinary Attribute values stay in retained history after an overwrite or delete. A short-lived secret the Flow must hold goes in a hard-delete Attribute, deleted after use: after a committed delete or null it is gone for good. Long-lived credentials, including Connector credentials, stay outside Flow state.
 - Payload encryption does not cover indexed or plaintext-declared Attributes, names, or IDs; never put secrets there.
 - Search is eventually consistent; a Flow decision reads its own state, not search.
@@ -294,6 +299,7 @@ Defaults a design may leave when the business differs.
 - **The Flow owns decisions and status.** Callers pass business facts; Steps compute decisions and status. See [client.md](references/core/client.md#the-flow-owns-decisions-and-status).
 - **Flow boundaries.** Keep parts that call each other on every operation in one Flow; split for a different owner or lifecycle. See [flow.md](references/core/flow.md).
 - **"Not ready yet" loops with GoTo**, not a retry.
+- **Inject the Client and services through the Flow constructor**, not a module global set later.
 - **Pass cancellation into each call**, or give it its own timeout; a call that ignores it keeps its Worker slot after Dex ends the attempt.
 
 ## Find the right reference version
