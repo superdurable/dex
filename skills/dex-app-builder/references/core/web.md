@@ -2,17 +2,6 @@
 
 Dex Web is the operator UI for Dex. It runs as its own process and uses the same Server API as Workers and Clients.
 
-## What it shows
-
-| Area | Use |
-| --- | --- |
-| Search and Summary | Find Flows and show their state. |
-| Run page | A run's active Steps, Attributes, and Channels, and a Timeline of its events with their inputs, outputs, and failures. |
-| Flow canvas | The Flow's Flow Definition Graph. |
-| Start Flow | Start a Flow on your Workers. Dex Web does not check Worker registration first. |
-| Actions | Call RPCs on a selected run. |
-| Connectors | Configure official Connectors in local development only. See [local development configuration](../connector-architecture.md#local-development-configuration). |
-
 ## Flow Definition Graphs
 
 `dexcli visualize` produces a Flow Definition Graph from Flow source. The canvas, Designs, run Design view, Actions, the Agent session view, and Work Queue all read it.
