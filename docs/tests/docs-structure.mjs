@@ -9,14 +9,16 @@
 // Structure rules the docs build does not check on its own:
 // 1. Docs pages never link to a README in the repository. User-facing content lives in the docs;
 //    READMEs keep developer notes and link to the docs.
-// 2. Every sidebar group header opens the group's overview page. That page is not listed again
-//    under the header, and no item is labeled Overview.
+// 2. In the main sidebar, a group header has no link; it only expands and collapses. A group's overview page is
+//    its first item, labeled Overview (概览 in Chinese) by its sidebar_label, and no other item carries that label.
+//    Every group starts with its overview, except the groups listed in groupsWithoutOverview.
 // 3. A page's closing list of links is one section named Next (下一步 in Chinese), and it comes last.
 // 4. The home page links straight to the page that does each job: no ordered reading lists.
-// 5. A group's overview page has the group's name as its title, so the header and the page agree.
+// 5. Every main sidebar group label has a Chinese translation.
 // 6. Every sidebar page that is not a group overview, the home page, or the Glossary ends with Next.
-// 7. Rules 2 and 5 also hold in each Developer reference component's sidebar. Its index page comes first, and the
-//    shared sidebar hides it because the Developer Reference header already opens it.
+// 7. Each Developer reference component's own sidebar keeps its older rule: each group header opens the group's
+//    overview page, titled with the group's name, and no item is labeled Overview. Its index page comes first,
+//    and the shared sidebar hides it because the component entry's header opens it.
 
 import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs';
 import {join, relative} from 'node:path';
@@ -125,71 +127,80 @@ function docId(item) {
   return undefined;
 }
 
-function checkCategories(items, trail) {
-  for (const item of items) {
-    if (item && typeof item === 'object' && item.label === 'Overview') {
-      failures.push(`sidebars.ts: "${[...trail, 'Overview'].join(' > ')}" is labeled Overview. The group header opens the overview; keep each item's own title.`);
-    }
-    if (typeof item !== 'object' || item.type !== 'category') continue;
-    const where = [...trail, item.label].join(' > ');
-    if (!item.link || item.link.type !== 'doc') {
-      failures.push(`sidebars.ts: "${where}" has no overview. Give the group header link: {type: 'doc', id: <its overview page>}.`);
-    } else if ((item.items ?? []).some((child) => docId(child) === item.link.id)) {
-      failures.push(`sidebars.ts: "${where}" lists its overview page (${item.link.id}) again under the header.`);
-    }
-    checkCategories(item.items ?? [], [...trail, item.label]);
-  }
-}
-
-for (const [name, items] of Object.entries(sidebars)) checkCategories(items, [name]);
-
-// Maps each doc ID to its title, read from the English source the way Docusaurus derives IDs.
-function docTitles(root) {
-  const titles = new Map();
+// Maps each doc ID to one front matter field (or the H1 for title), read the way Docusaurus derives IDs.
+function docFields(root, key) {
+  const values = new Map();
   for (const file of mdxFiles(join(docsRoot, root))) {
     const rel = relative(join(docsRoot, root), file).split('\\').join('/');
     const source = readFileSync(file, 'utf8');
     const frontMatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-    const field = (key) => frontMatter.match(new RegExp(`^${key}:\\s*(.+)$`, 'm'))?.[1].trim().replace(/^["']|["']$/g, '');
+    const field = (name) => frontMatter.match(new RegExp(`^${name}:\\s*(.+)$`, 'm'))?.[1].trim().replace(/^["']|["']$/g, '');
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
     const id = `${dir}${field('id') ?? rel.slice(dir.length).replace(/\.mdx?$/, '')}`;
-    const title = field('title') ?? source.match(/^# (.+)$/m)?.[1].trim();
-    if (title) titles.set(id, title);
+    const value = key === 'title' ? field('title') ?? source.match(/^# (.+)$/m)?.[1].trim() : field(key);
+    if (value) values.set(id, value);
   }
-  return titles;
+  return values;
 }
+const docTitles = (root) => docFields(root, 'title');
 
-const englishTitles = docTitles('content');
-function checkOverviewTitles(items) {
-  for (const item of items) {
-    if (typeof item !== 'object' || item.type !== 'category') continue;
-    if (item.link?.type === 'doc') {
-      const title = englishTitles.get(item.link.id);
-      if (title && title !== item.label) {
-        failures.push(`sidebars.ts: the "${item.label}" group opens ${item.link.id}, titled "${title}". Title the overview page "${item.label}".`);
+// Groups that have no overview page: their first item is an ordinary page.
+const groupsWithoutOverview = new Set([
+  'Help',
+  'Parallel Steps',
+  'SubFlows',
+  'Durable Timer',
+  'External Interaction',
+  'Responsive Update',
+  'Drain Channels',
+  'Data Storage',
+  'Failure Handling',
+]);
+const chineseRoot = 'i18n/zh-Hans/docusaurus-plugin-content-docs/current';
+const overviewLabels = [
+  {root: 'content', label: 'Overview', where: 'content'},
+  {root: chineseRoot, label: '概览', where: chineseRoot},
+].map((entry) => ({...entry, labels: docFields(entry.root, 'sidebar_label')}));
+// Doc IDs that open a group as its Overview item. The Next and sidebar checks below use it.
+const overviewDocs = new Set();
+
+function checkCategories(items, trail) {
+  items.forEach((item, index) => {
+    const id = docId(item);
+    for (const {label, labels, where} of overviewLabels) {
+      const isOverviewLabel = (id && labels.get(id) === label) || (item && typeof item === 'object' && item.label === label);
+      if (isOverviewLabel && index !== 0) {
+        failures.push(`${where}: "${[...trail, id ?? item.label].join(' > ')}" is labeled ${label} but is not its group's first item. Only a group's overview is labeled ${label}.`);
       }
     }
-    checkOverviewTitles(item.items ?? []);
-  }
+    if (typeof item !== 'object' || item.type !== 'category') return;
+    const where = [...trail, item.label].join(' > ');
+    if (item.link) {
+      failures.push(`sidebars.ts: "${where}" has a header link. Group headers only expand and collapse; make the overview page the group's first item.`);
+    }
+    const firstId = docId(item.items?.[0]);
+    if (!groupsWithoutOverview.has(item.label)) {
+      for (const {root, label, labels} of overviewLabels) {
+        if (!firstId || labels.get(firstId) !== label) {
+          failures.push(`${root}: the "${where}" group must start with its overview page, labeled "sidebar_label: ${label}" (first item: ${firstId ?? 'none'}).`);
+        }
+      }
+      if (firstId) overviewDocs.add(firstId);
+    }
+    checkCategories(item.items ?? [], [...trail, item.label]);
+  });
 }
-for (const items of Object.values(sidebars)) checkOverviewTitles(items);
 
-// In Chinese, every sidebar group label is translated (i18n/zh-Hans/.../current.json), and its overview page
-// carries that same title.
-const chineseRoot = 'i18n/zh-Hans/docusaurus-plugin-content-docs/current';
+for (const [name, items] of Object.entries(sidebars)) checkCategories(items, [name]);
+
+// In Chinese, every sidebar group label is translated (i18n/zh-Hans/.../current.json).
 const chineseLabels = JSON.parse(readFileSync(join(docsRoot, `${chineseRoot}.json`), 'utf8'));
-const chineseTitles = docTitles(chineseRoot);
 function checkChineseCategories(items, sidebarName) {
   for (const item of items) {
     if (typeof item !== 'object' || item.type !== 'category') continue;
     const label = chineseLabels[`sidebar.${sidebarName}.category.${item.label}`]?.message;
     if (!label || !/[一-鿿]/.test(label)) {
       failures.push(`${chineseRoot}.json: the "${item.label}" group has no Chinese label. Run npx docusaurus write-translations --locale zh-Hans and translate it.`);
-    } else if (item.link?.type === 'doc') {
-      const title = chineseTitles.get(item.link.id);
-      if (title && title !== label) {
-        failures.push(`${chineseRoot}: the "${label}" group opens ${item.link.id}, titled "${title}". Title the Chinese overview page "${label}".`);
-      }
     }
     checkChineseCategories(item.items ?? [], sidebarName);
   }
@@ -270,7 +281,8 @@ for (const root of ['content', 'i18n/zh-Hans/docusaurus-plugin-content-docs/curr
   }
 }
 for (const id of sequenceDocs) {
-  if (routerDocs.has(id)) continue;
+  // A group overview is a wayfinder, not a step in the reading sequence.
+  if (routerDocs.has(id) || overviewDocs.has(id)) continue;
   for (const root of ['content', 'i18n/zh-Hans/docusaurus-plugin-content-docs/current']) {
     const doc = docFiles.get(`${root}:${id}`);
     if (!doc) continue;
@@ -430,4 +442,4 @@ if (failures.length > 0) {
   console.error(failures.join('\n'));
   process.exit(1);
 }
-console.log('Docs structure check passed: no README links, every sidebar group header opens its overview, pages close with Next, the home page has no reading lists, each overview page carries the name of its group, and SDK, server image, and Dex Web pins match the current lines.');
+console.log('Docs structure check passed: no README links, no sidebar group header has a link and each group starts with its Overview item, pages close with Next, the home page has no reading lists, every group label has a Chinese translation, and SDK, server image, and Dex Web pins match the current lines.');

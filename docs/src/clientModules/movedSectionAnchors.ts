@@ -14,17 +14,6 @@ const movedSections: Record<string, {page: string; anchor?: string}> = {
   'run-the-server': {page: 'compared-to-temporal/operations', anchor: 'run-the-server'},
   'concurrency-defaults': {page: 'compared-to-temporal/operations', anchor: 'concurrency-defaults'},
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
-  'other-engines': {page: 'compared-to-other-engines'},
-  'replay-based-workflow-engines': {page: 'compared-to-other-engines', anchor: 'replay-based-workflow-engines'},
-  'journal-based-durable-function-runtimes': {page: 'compared-to-other-engines', anchor: 'journal-based-durable-function-runtimes'},
-  'database-backed-workflow-libraries': {page: 'compared-to-other-engines', anchor: 'database-backed-workflow-libraries'},
-  'when-restate-or-dbos-fits': {page: 'compared-to-other-engines', anchor: 'when-restate-or-dbos-fits'},
-  'step-function-services': {page: 'compared-to-other-engines', anchor: 'step-function-services'},
-  'agent-framework-checkpoints': {page: 'compared-to-other-engines', anchor: 'agent-framework-checkpoints'},
-  'agent-frameworks-on-a-durable-execution-engine': {
-    page: 'compared-to-other-engines',
-    anchor: 'agent-frameworks-on-a-durable-execution-engine',
-  },
 };
 
 const overviewPath = /^(.*\/intro\/)compared-to-temporal\/?$/;

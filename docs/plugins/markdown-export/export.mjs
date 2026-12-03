@@ -22,9 +22,9 @@ import {compatibilityMatrixTable, serverCompatibilityTable} from '../../src/serv
 // Matches the tab order of SdkTabs.tsx.
 export const sdkOrder = ['python', 'go', 'java', 'typescript', 'rust'];
 const sdkLabels = {python: 'Python', go: 'Go', java: 'Java', typescript: 'TypeScript', rust: 'Rust'};
-const diagrams = new Set(['DexSystemDiagram', 'ExecutionApproachDiagram', 'StepWaitExecuteDiagram',
-  'StepDecisionMovementsDiagram', 'RpcRequestDiagram', 'ChannelScopeDiagram', 'ArchitectureComparison',
-  'RequirementChangeComparison', 'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'SessionTurnDiagram', 'FunctionToFlowDiagram', 'RecoveryModelDiagram', 'AgentTermMapDiagram']);
+const diagrams = new Set(['DexSystemDiagram', 'StepWaitExecuteDiagram',
+  'StepDecisionMovementsDiagram', 'RpcRequestDiagram', 'ChannelScopeDiagram',
+  'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'SessionTurnDiagram', 'RecoveryModelDiagram', 'AgentTermMapDiagram']);
 // The Dex vs. Temporal pages name each figure Temporal<Topic>Diagram or Temporal<Topic>Chart.
 const temporalComparisonFigure = /^Temporal[A-Z]\w*(?:Diagram|Chart)$/;
 // Docusaurus default admonition keywords.

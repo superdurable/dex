@@ -1,7 +1,8 @@
 ---
 id: agent-frameworks
 title: Durable Agents
-sidebar_label: Durable Agents
+sidebar_label: Overview
+pagination_label: Durable Agents
 ---
 
 # Durable Agents
@@ -72,4 +73,13 @@ A harness runs the agent loop: the built-in loop or a framework. Pick yours to o
 - [Run Agents in Production](/agent-frameworks/production): the checklist before you run sessions in production.
 - Examples: [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) on the built-in loop, and [Order Support Agent](/use-cases/order-support-agent) on each framework.
 
-[Agents in Depth](/reference/agents-in-depth) has the full pages on sessions, tool calls, approvals, Connectors as tools, the built-in agent loop, and how each framework runs on Dex. The [Agents reference](/reference/agents/) has [Tracing](/reference/agents/tracing), [Upgrades](/reference/agents/upgrades), [Session limits](/reference/agents/session-limits), [Spend limits](/reference/agents/spend-limits), and [CLI commands](/reference/agents/cli).
+These pages hold the full detail behind [How Durable Agents Work](/agent-frameworks/how-it-works) and [Framework Support](/agent-frameworks/framework-support):
+
+- [Sessions](/agent-frameworks/sessions): what a session keeps, what a turn costs, and what a session remembers.
+- [Tool Calls](/agent-frameworks/tool-calls): tool policies, each call outcome, and how to reconcile an unknown one.
+- [Approvals](/agent-frameworks/approvals): answer an approval from your application or in Dex Web.
+- [Connectors as Tools](/agent-frameworks/connectors-as-tools): offer official Connector operations as tools, for each framework.
+- [Built-in Agent Loop](/agent-frameworks/built-in-agent-loop): the harness with durable context, Steer, questions, plans, and live events.
+- [How Each Framework Runs on Dex](/agent-frameworks/framework-details): how each adapter runs a turn as Steps, and its full limits.
+
+The [Agents reference](/reference/agents/) has [Tracing](/reference/agents/tracing), [Upgrades](/reference/agents/upgrades), [Session limits](/reference/agents/session-limits), [Spend limits](/reference/agents/spend-limits), and [CLI commands](/reference/agents/cli).

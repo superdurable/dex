@@ -1,0 +1,53 @@
+---
+id: install
+title: 安装
+sidebar_label: 安装
+slug: /install
+description: 在 macOS 或 Linux 上用 Homebrew 安装 dexcli，然后用 dexcli dev 在你的电脑上启动 Dex Server 和 Dex Web。
+---
+
+# 安装
+
+在 macOS 或 Linux 上安装 Dex 命令行工具 `dexcli`。然后用一条命令在你的电脑上启动 Dex Server 和 Dex Web。
+
+## 安装 dexcli {#install-dexcli}
+
+用 Homebrew 安装 `dexcli`：
+
+```bash
+brew install superdurable/tap/dexcli
+```
+
+要改用发布归档安装，按[本地运行](/components/run-locally#install-dexcli)操作。
+
+## 确认 Dex 能启动 {#check-that-dex-starts}
+
+启动 Dex Server 和 Dex Web：
+
+```bash
+dexcli dev
+```
+
+**dexcli dev** 先打印 server 日志。Dex 准备就绪后，最后打印这段摘要：
+
+```console
+Dex development environment is ready
+
+Dex Web:       http://127.0.0.1:8802
+Connectors MCP: http://127.0.0.1:8802/mcp
+Dex Server:    127.0.0.1:8801
+State dir:     /Users/you/.dex/zd/8801
+
+Press Ctrl+C to stop.
+```
+
+让它一直运行，接着做[快速开始](/quick-start)；或者按 Ctrl+C 停止它。
+
+## 把 SDK 加入你的代码 {#install-the-sdk}
+
+每个快速开始示例都在自己的构建文件里固定了 Dex SDK 的版本，所以快速开始不需要单独安装 SDK。要把 SDK 加入你自己的服务，运行[把 Dex 加入现有服务](/components/application#add-to-a-service)中对应语言的安装命令。
+
+## 下一步 {#next}
+
+- [快速开始](/quick-start)：运行你的第一个 Flow，在它等待的中途停掉 Worker，看 Dex 让它继续运行。
+- [本地运行](/components/run-locally)：**dexcli dev** 使用的端口，以及怎样解决端口或连接问题。

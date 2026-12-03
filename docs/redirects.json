@@ -85,11 +85,11 @@
   },
   {
     "from": "/design-patterns/parallel-subflows",
-    "to": "/design-patterns/subflows"
+    "to": "/design-patterns#subflows"
   },
   {
     "from": "/zh-Hans/design-patterns/parallel-subflows",
-    "to": "/zh-Hans/design-patterns/subflows"
+    "to": "/zh-Hans/design-patterns#subflows"
   },
   {
     "from": "/design-patterns/parallel-subflows/basic",
@@ -213,11 +213,11 @@
   },
   {
     "from": "/design-patterns/attribute-map-partitioning",
-    "to": "/design-patterns/data-storage"
+    "to": "/design-patterns#data-storage"
   },
   {
     "from": "/zh-Hans/design-patterns/attribute-map-partitioning",
-    "to": "/zh-Hans/design-patterns/data-storage"
+    "to": "/zh-Hans/design-patterns#data-storage"
   },
   {
     "from": "/production/server-operations",
@@ -1781,11 +1781,11 @@
   },
   {
     "from": "/intro/what-is-durable-execution",
-    "to": "/intro/compared-to-database"
+    "to": "/concepts"
   },
   {
     "from": "/zh-Hans/intro/what-is-durable-execution",
-    "to": "/zh-Hans/intro/compared-to-database"
+    "to": "/zh-Hans/concepts"
   },
   {
     "from": "/reference/python/flows-and-steps",
@@ -3477,11 +3477,11 @@
   },
   {
     "from": "/intro/port-your-process",
-    "to": "/intro/add-to-existing-code"
+    "to": "/quick-start"
   },
   {
     "from": "/zh-Hans/intro/port-your-process",
-    "to": "/zh-Hans/intro/add-to-existing-code"
+    "to": "/zh-Hans/quick-start"
   },
   {
     "from": "/agent-frameworks/in-your-app",
@@ -4202,5 +4202,125 @@
   {
     "from": "/zh-Hans/intro/compared-to-durable-execution",
     "to": "/zh-Hans/intro/compared-to-temporal"
+  },
+  {
+    "from": "/intro/what-is-dex",
+    "to": "/concepts"
+  },
+  {
+    "from": "/zh-Hans/intro/what-is-dex",
+    "to": "/zh-Hans/concepts"
+  },
+  {
+    "from": "/intro/compared-to-database",
+    "to": "/concepts"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-database",
+    "to": "/zh-Hans/concepts"
+  },
+  {
+    "from": "/intro/compared-to-other-engines",
+    "to": "/intro/compared-to-temporal"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-other-engines",
+    "to": "/zh-Hans/intro/compared-to-temporal"
+  },
+  {
+    "from": "/intro/add-to-existing-code",
+    "to": "/quick-start"
+  },
+  {
+    "from": "/zh-Hans/intro/add-to-existing-code",
+    "to": "/zh-Hans/quick-start"
+  },
+  {
+    "from": "/concepts/primitives",
+    "to": "/concepts"
+  },
+  {
+    "from": "/zh-Hans/concepts/primitives",
+    "to": "/zh-Hans/concepts"
+  },
+  {
+    "from": "/reference/running-dex-in-depth",
+    "to": "/components"
+  },
+  {
+    "from": "/zh-Hans/reference/running-dex-in-depth",
+    "to": "/zh-Hans/components"
+  },
+  {
+    "from": "/reference/agents-in-depth",
+    "to": "/agent-frameworks"
+  },
+  {
+    "from": "/zh-Hans/reference/agents-in-depth",
+    "to": "/zh-Hans/agent-frameworks"
+  },
+  {
+    "from": "/design-patterns/parallel",
+    "to": "/design-patterns#parallel"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/parallel",
+    "to": "/zh-Hans/design-patterns#parallel"
+  },
+  {
+    "from": "/design-patterns/subflows",
+    "to": "/design-patterns#subflows"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/subflows",
+    "to": "/zh-Hans/design-patterns#subflows"
+  },
+  {
+    "from": "/design-patterns/durable-timer",
+    "to": "/design-patterns#durable-timer"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/durable-timer",
+    "to": "/zh-Hans/design-patterns#durable-timer"
+  },
+  {
+    "from": "/design-patterns/external-interaction",
+    "to": "/design-patterns#external-interaction"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/external-interaction",
+    "to": "/zh-Hans/design-patterns#external-interaction"
+  },
+  {
+    "from": "/design-patterns/responsive-update",
+    "to": "/design-patterns#responsive-update"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/responsive-update",
+    "to": "/zh-Hans/design-patterns#responsive-update"
+  },
+  {
+    "from": "/design-patterns/drain-channels",
+    "to": "/design-patterns#drain-channels"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/drain-channels",
+    "to": "/zh-Hans/design-patterns#drain-channels"
+  },
+  {
+    "from": "/design-patterns/data-storage",
+    "to": "/design-patterns#data-storage"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/data-storage",
+    "to": "/zh-Hans/design-patterns#data-storage"
+  },
+  {
+    "from": "/design-patterns/failure-handling",
+    "to": "/design-patterns#failure-handling"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/failure-handling",
+    "to": "/zh-Hans/design-patterns#failure-handling"
   }
 ]

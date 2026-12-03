@@ -17,14 +17,13 @@ import quickStartOrderFlow from '@site/src/data/flow-definitions/quick-start/ord
 <a id="before-you-start"></a>
 <a id="optional-build-it-with-a-coding-agent"></a>
 
-## 1. 安装 Dex 并获取代码 {#1-install-dex-and-get-the-code}
+## 1. 启动 Dex 并获取代码 {#1-install-dex-and-get-the-code}
 
 你需要 macOS 或 Linux，以及三个终端：一个运行 `dexcli dev`，一个运行 Worker，一个用来启动 Flow。
 
-在第一个终端里安装 `dexcli` 并启动 Dex。[本地运行](/components/run-locally)介绍不用 Homebrew 的安装方式。
+在第一个终端里启动 Dex。还没有 `dexcli` 的话，先按[安装](/install)装好它。
 
 ```bash
-brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
@@ -970,7 +969,6 @@ dexcli flow summary -output table order-1a2b3c4d
 
 ## 下一步 {#next}
 
-- [把 Dex 加入现有代码](/intro/add-to-existing-code)：把你自己的函数、任务或队列消费者改写成 Flow。
 - [概念](/concepts)：Flow、Step、等待，以及其他基本构件。
 - [一个最小的服务](/components/application#minimal-service)：从 HTTP handler 启动同一个 Flow，Worker 运行在同一个进程中。
 - [订单处理](/use-cases/order-processing)：一个完整的产品示例，包含审批、重试和退款。

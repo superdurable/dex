@@ -314,7 +314,7 @@ self.progress
 
 ### 拆分持续增长的集合 {#attributemap-partitioning}
 
-持续增长的集合应该拆到多个有大小上限的 AttributeMap instance 里。[数据存储](/design-patterns/data-storage)对比了两种模式：只追加、有顺序的数据用顺序 chunk，按稳定 key 查找用 hash 分区。
+持续增长的集合应该拆到多个有大小上限的 AttributeMap instance 里。[数据存储](/design-patterns#data-storage)对比了两种模式：只追加、有顺序的数据用顺序 chunk，按稳定 key 查找用 hash 分区。
 
 <a id="initial-attribute-values"></a>
 <a id="read-from-outside-a-flow"></a>

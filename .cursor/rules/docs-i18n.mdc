@@ -30,7 +30,7 @@ When you add or change a bilingual page under `docs/content/`:
    Sidebar group labels live in
    `docs/i18n/zh-Hans/docusaurus-plugin-content-docs/current.json` (run
    `npx docusaurus write-translations --locale zh-Hans` after adding a group),
-   and each group's Chinese overview page carries that same label as its title.
+   and each group's Chinese overview page sets `sidebar_label: 概览`.
 7. Give each Chinese heading an explicit `{#anchor}` equal to the English
    heading's anchor, so links to a section work in both locales.
 

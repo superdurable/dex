@@ -148,14 +148,16 @@ can skip a Timer".
 ### Structure
 
 - Docs pages never link to a README in the repository; link an example's folder.
-  Clicking a sidebar group header opens that group's overview page, which is not
-  listed again under it and is titled with the group's name; no item is labelled
-  "Overview". Every page in the reading sequence (not a group overview, the home
-  page, or the Glossary) ends with one section named Next (下一步), and
-  following its first link gives a linear reading order. The home page links
-  straight to the one page that does each job, with no ordered reading lists.
-  The Quick Start group's header opens the Quick Start tutorial, which owns the
-  install; it is the one exception to the wayfinder rule. `npm run lint:structure` (tests/docs-structure.mjs) enforces this.
+  In the main docs sidebar, a group header only expands and collapses; it has no
+  link. A group's overview page is its first item, with `sidebar_label: Overview`
+  (`概览` in Chinese), and keeps its own title and URL. No other item is
+  labelled Overview. Each Developer reference component entry is the one
+  exception: its header opens the component's reference index. Every page in
+  the reading sequence (not a group overview, the home page, or the Glossary)
+  ends with one section named Next (下一步), and following its first link gives
+  a linear reading order. The home page links straight to the one page that
+  does each job, with no ordered reading lists. `npm run lint:structure`
+  (tests/docs-structure.mjs) enforces this.
 
 ### Formatting, code, and diagrams
 

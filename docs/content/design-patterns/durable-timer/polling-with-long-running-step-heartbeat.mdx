@@ -11,7 +11,7 @@ Polling with a long-running Step heartbeat waits for an external system inside o
 
 One Step owns the whole wait. Its `Execute` calls the external API, sleeps, and calls again until the work reaches a terminal state. [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) waits for the same kind of system with one Step execution per round.
 
-Business signals inside Dex, such as Channel messages and RPCs, are not polling. Wait for them with `WaitFor`. Business timers, such as a TTL, a reminder, or an inactivity deadline, also use `WaitFor`; see [Durable Timer](/design-patterns/durable-timer).
+Business signals inside Dex, such as Channel messages and RPCs, are not polling. Wait for them with `WaitFor`. Business timers, such as a TTL, a reminder, or an inactivity deadline, also use `WaitFor`; see [Durable Timer](/design-patterns#durable-timer).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -469,9 +469,9 @@ Choose this pattern for short intervals or the lightest loop. Choose the Timer p
 
 ## Next
 
-- [External Interaction](/design-patterns/external-interaction)
+- [External Interaction](/design-patterns#external-interaction)
 - [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer)
 - [Step options](/reference/python/step-options#timeouts-and-total-duration)
 - [Stream](/concepts/primitives/stream)
-- [Failure Handling](/design-patterns/failure-handling)
+- [Failure Handling](/design-patterns#failure-handling)
 - [Execute Failure Recovery](/design-patterns/failure-handling/execute-failure-recovery)

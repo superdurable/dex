@@ -61,14 +61,16 @@ const redirectRules = JSON.parse(await readFile(redirectsPath, 'utf8'));
 const expectedRedirects = new Map(
   redirectRules.map(({from, to}) => [
     routeWithTrailingSlash(from),
-    new URL(routeWithTrailingSlash(to), siteOrigin).href,
+    // A target may name a section, such as /design-patterns#parallel. Docusaurus keeps the hash and
+    // writes the path without its trailing slash.
+    new URL(new URL(to, siteOrigin).hash ? to : routeWithTrailingSlash(to), siteOrigin).href,
   ]),
 );
 
 const home = await readFile(join(root, 'index.html'), 'utf8');
 const cloud = await readFile(join(root, 'cloud', 'index.html'), 'utf8');
 const cron = await readFile(join(root, 'design-patterns', 'durable-timer', 'cron', 'index.html'), 'utf8');
-const whyDex = await readFile(join(root, 'intro', 'what-is-dex', 'index.html'), 'utf8');
+const quickStart = await readFile(join(root, 'quick-start', 'index.html'), 'utf8');
 const components = await readFile(join(root, 'components', 'index.html'), 'utf8');
 const referenceLanding = await readFile(join(root, 'reference', 'index.html'), 'utf8');
 const zhReferenceLanding = await readFile(join(root, 'zh-Hans', 'reference', 'index.html'), 'utf8');
@@ -105,7 +107,7 @@ const zhDexConnectorContributor = await readFile(
   'utf8',
 );
 const zhConnector = await readFile(join(root, 'zh-Hans', 'concepts', 'connector', 'index.html'), 'utf8');
-const zhWhyDex = await readFile(join(root, 'zh-Hans', 'intro', 'what-is-dex', 'index.html'), 'utf8');
+const zhQuickStart = await readFile(join(root, 'zh-Hans', 'quick-start', 'index.html'), 'utf8');
 const zhSubflow = await readFile(join(root, 'zh-Hans', 'concepts', 'primitives', 'subflow', 'index.html'), 'utf8');
 const dexSkillHostTabsSource = await readFile(join(docsRoot, 'src', 'components', 'DexSkillHostTabs.tsx'), 'utf8');
 const dexSkillHostData = JSON.parse(await readFile(join(docsRoot, 'src', 'data', 'dex-skill-hosts.json'), 'utf8'));
@@ -219,26 +221,53 @@ assert.doesNotMatch(footer, /superdurable\.ai|target="_blank"/);
 assert.doesNotMatch(footer, /Process-centric apps|Simple, reliable|>Team<|Book a/);
 assert.match(home, /English/);
 assert.match(home, /简体中文/);
-// The first group is Quick Start; its header opens the Quick Start page.
+// The header's Quick Start tab opens the Quick Start page.
 assert.doesNotMatch(home, /href="\/get-started\/"/);
 assert.match(home, /href="\/quick-start\/"[^>]*>(?:(?!<\/a>)[\s\S])*Quick Start<\/a>/);
-// The home page is a splash page without a sidebar; a docs page shows the sidebar.
-const cronSidebar = cron.match(/<nav aria-label="Docs sidebar" class="menu [^"]*"[\s\S]*?<\/nav>/)?.[0] ?? '';
+// The aria-label is translated, so the sidebar is found by its menu class.
+const sidebarOf = (html) => html.match(/<nav aria-label="[^"]*" class="menu [^"]*"[\s\S]*?<\/nav>/)?.[0] ?? '';
+// The sidebar links of a page, in order, as [label, href].
+const sidebarLinks = (html) => [...sidebarOf(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)]
+  .map(([, attributes, body]) => [htmlText(body).trim(), attributeValue(`<a ${attributes}>`, 'href'), attributes]);
+const cronSidebar = sidebarOf(cron);
 assert.ok(cronSidebar, 'a docs page has a sidebar menu');
-assert.match(cronSidebar, /href="\/evaluate\/"[^>]*>(?:(?!<\/a>)[\s\S])*Evaluate Dex<\/a>/);
 assert.doesNotMatch(cronSidebar, /href="\/get-started\/"/);
+// A group header only expands and collapses: every main group header is a caret button, never a page link.
+const groupHeaders = [...cronSidebar.matchAll(/<a class="menu__link menu__link--sublist[^"]*"[^>]*>/g)].map(([tag]) => tag);
+assert.ok(groupHeaders.length >= 9, 'the sidebar must render its group headers');
+for (const tag of groupHeaders) {
+  assert.match(tag, /role="button"/, `a sidebar group header opens a page: ${tag}`);
+  assert.match(attributeValue(tag, 'class') ?? '', /menu__link--sublist-caret/, `a sidebar group header has a link: ${tag}`);
+}
+// The page a group header used to open is the group's first item, labeled Overview.
+const groupFirstItems = [
+  [cron, 'Design Patterns', ['Overview', '/design-patterns/']],
+  [quickStart, 'Start here', ['Overview', '/']],
+  [zhQuickStart, '从这里开始', ['概览', '/zh-Hans/']],
+];
+for (const [page, group, [label, href]] of groupFirstItems) {
+  const links = sidebarLinks(page);
+  const headerAt = links.findIndex(([text]) => text === group);
+  assert.notEqual(headerAt, -1, `the sidebar lacks the ${group} group`);
+  assert.deepEqual(links[headerAt + 1]?.slice(0, 2), [label, href], `${group} must start with its ${label} item`);
+}
+assert.deepEqual(
+  sidebarLinks(quickStart).slice(1, 5).map(([text, href]) => [text, href]),
+  [['Overview', '/'], ['Install', '/install/'], ['Quick Start', '/quick-start/'], ['Build with AI', '/build-with-ai/dex-developer-skill/']],
+  'Start here lists the home page, Install, the Quick Start, and Build with AI',
+);
 
 // The sidebar comes before the page content, so the first match of each label is its sidebar group.
 const sidebarGroupOrder = [
-  'Quick Start',
-  'Durable Agents',
-  'Run Dex',
-  'Concepts',
+  'Start here',
+  'Build workflows',
+  'Build AI Agents',
   'Design Patterns',
   'Examples',
+  'Production operations',
   'Evaluate Dex',
   'Developer Reference',
-  'Glossary',
+  'Help',
 ];
 let previousGroupPosition = -1;
 for (const label of sidebarGroupOrder) {
@@ -246,8 +275,9 @@ for (const label of sidebarGroupOrder) {
   assert.ok(position > previousGroupPosition, `Sidebar group out of order or missing: ${label}`);
   previousGroupPosition = position;
 }
-for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Examples', 'Intro and Quick Start']) {
-  assert.ok(!cronSidebar.includes(`>${retiredLabel}<`),`Retired sidebar label still present: ${retiredLabel}`);
+for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Examples', 'Intro and Quick Start', 'Durable Agents',
+  'Run Dex', 'Concepts', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth']) {
+  assert.ok(!cronSidebar.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
 
 const zhHome = await readFile(join(root, 'zh-Hans', 'index.html'), 'utf8');
@@ -287,10 +317,10 @@ assert.match(cron, /docs-flow-canvas-placeholder/);
 assert.match(cron, /CronScheduleFlow/);
 assert.match(zhCron, /docs-flow-canvas-placeholder/);
 assert.match(zhCron, /CronScheduleFlow/);
-assert.match(whyDex, /docs-flow-canvas-placeholder/);
-assert.match(whyDex, /OrderProcessingFlow/);
-assert.match(zhWhyDex, /docs-flow-canvas-placeholder/);
-assert.match(zhWhyDex, /OrderProcessingFlow/);
+assert.match(quickStart, /docs-flow-canvas-placeholder/);
+assert.match(quickStart, /OrderFlow/);
+assert.match(zhQuickStart, /docs-flow-canvas-placeholder/);
+assert.match(zhQuickStart, /OrderFlow/);
 assert.match(components, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/components\/"/);
 assert.match(referenceLanding, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/reference\/"/);
 assert.match(referenceLanding, /id="compatibility-matrix"/);
@@ -431,8 +461,8 @@ assert.match(zhConnector, /rel="canonical" href="https:\/\/docs\.superdurable\.i
 assert.match(zhSubflow, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/zh-Hans\/concepts\/primitives\/subflow\/"/);
 
 await Promise.all([
-  access(join(root, 'intro', 'compared-to-database', 'index.html')),
-  access(join(root, 'intro', 'what-is-dex', 'index.html')),
+  access(join(root, 'install', 'index.html')),
+  access(join(root, 'install.md')),
   access(join(root, 'quick-start', 'index.html')),
   access(join(root, 'concepts', 'index.html')),
   access(join(root, 'primitives', 'connector', 'index.html')),
@@ -447,8 +477,8 @@ await Promise.all([
   access(join(root, 'build-with-ai', 'dex-developer-skill', 'dex-app-builder', 'index.html')),
   access(join(root, 'build-with-ai', 'dex-developer-skill', 'dex-sdk', 'index.html')),
   access(join(root, 'build-with-ai', 'dex-developer-skill', 'dex-connector-contributor', 'index.html')),
-  access(join(root, 'zh-Hans', 'intro', 'compared-to-database', 'index.html')),
-  access(join(root, 'zh-Hans', 'intro', 'what-is-dex', 'index.html')),
+  access(join(root, 'zh-Hans', 'install', 'index.html')),
+  access(join(root, 'zh-Hans', 'install.md')),
   access(join(root, 'zh-Hans', 'quick-start', 'index.html')),
   access(join(root, 'zh-Hans', 'primitives', 'connector', 'index.html')),
   access(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'index.html')),
@@ -456,6 +486,32 @@ await Promise.all([
   access(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-sdk', 'index.html')),
   access(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-connector-contributor', 'index.html')),
 ]);
+
+// Retired pages redirect straight to their successor in both locales.
+const retiredPages = {
+  '/intro/what-is-dex/': '/concepts/',
+  '/intro/compared-to-database/': '/concepts/',
+  '/intro/compared-to-other-engines/': '/intro/compared-to-temporal/',
+  '/intro/add-to-existing-code/': '/quick-start/',
+  '/concepts/primitives/': '/concepts/',
+  '/reference/running-dex-in-depth/': '/components/',
+  '/reference/agents-in-depth/': '/agent-frameworks/',
+  ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
+    'drain-channels', 'data-storage', 'failure-handling'].map((group) => [`/design-patterns/${group}/`, `/design-patterns#${group}`])),
+};
+for (const [route, successor] of Object.entries(retiredPages)) {
+  for (const locale of ['', '/zh-Hans']) {
+    assert.equal(expectedRedirects.get(`${locale}${route}`), new URL(`${locale}${successor}`, siteOrigin).href,
+      `${locale}${route} must redirect to ${locale}${successor}`);
+  }
+}
+// A redirect that names a section lands on a page that has that section.
+for (const target of new Set(expectedRedirects.values())) {
+  const {pathname, hash} = new URL(target);
+  if (!hash) continue;
+  const html = await readFile(join(root, ...pathname.split('/').filter(Boolean), 'index.html'), 'utf8');
+  assert.ok(html.includes(`id="${hash.slice(1)}"`), `redirect target ${target} has no #${hash.slice(1)}`);
+}
 
 const outputFiles = await collectOutputFiles(root);
 const outputFilePaths = new Set(outputFiles.map((filePath) => relativeOutputPath(filePath)));
@@ -551,7 +607,8 @@ for (const [canonical, {html, route}] of canonicalPages) {
     // Archived snapshots are frozen, so their links may reach a moved page through its declared redirect.
     if (archivedCanonicalUrls.has(canonical)) {
       const redirectTarget = expectedRedirects.get(routeWithTrailingSlash(target.pathname));
-      assert.ok(isRoute || canonicalPages.has(redirectTarget) || isApiReferenceVersionPath(target.pathname),
+      const redirectPage = redirectTarget && new URL(new URL(redirectTarget).pathname, siteOrigin).href;
+      assert.ok(isRoute || canonicalPages.has(redirectPage) || isApiReferenceVersionPath(target.pathname),
         `${route} links to missing route ${target.pathname}`);
       continue;
     }

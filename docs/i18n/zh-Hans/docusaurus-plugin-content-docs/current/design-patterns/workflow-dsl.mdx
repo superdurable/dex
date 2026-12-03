@@ -461,9 +461,9 @@ impl Step for ExecuteDealAction {
 
 ## 并行分支 {#parallel-branches}
 
-如果一个状态可以开启多个分支，用 `GoToMany` 启动它们。每个分支在自己的 Step 输入中保存位置，最后在 Join 汇合。并发写入共享状态时使用 Attribute 锁。也可以让各分支分别写入自己的数据，在 Join 之后合并。参见 [并行 Step](/design-patterns/parallel)和[临界区](/design-patterns/parallel/critical-section)。
+如果一个状态可以开启多个分支，用 `GoToMany` 启动它们。每个分支在自己的 Step 输入中保存位置，最后在 Join 汇合。并发写入共享状态时使用 Attribute 锁。也可以让各分支分别写入自己的数据，在 Join 之后合并。参见 [并行 Step](/design-patterns#parallel)和[临界区](/design-patterns/parallel/critical-section)。
 
 ## 下一步 {#next}
 
-- [并行 Step](/design-patterns/parallel)
+- [并行 Step](/design-patterns#parallel)
 - [Deal DSL](/use-cases/deal-dsl)

@@ -461,9 +461,9 @@ impl Step for ExecuteDealAction {
 
 ## Parallel branches {#parallel-branches}
 
-If a state can open several branches, start them with `GoToMany` and keep each branch's position in its own Step input. Bring them together at a Join. Use an Attribute lock for concurrent writes to shared state, or let each branch write its own data and merge it after the Join. See [Parallel Steps](/design-patterns/parallel) and [Critical Section](/design-patterns/parallel/critical-section).
+If a state can open several branches, start them with `GoToMany` and keep each branch's position in its own Step input. Bring them together at a Join. Use an Attribute lock for concurrent writes to shared state, or let each branch write its own data and merge it after the Join. See [Parallel Steps](/design-patterns#parallel) and [Critical Section](/design-patterns/parallel/critical-section).
 
 ## Next {#next}
 
-- [Parallel Steps](/design-patterns/parallel)
+- [Parallel Steps](/design-patterns#parallel)
 - [Deal DSL](/use-cases/deal-dsl)

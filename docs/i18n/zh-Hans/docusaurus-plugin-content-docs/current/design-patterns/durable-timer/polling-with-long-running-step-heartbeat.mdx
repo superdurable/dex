@@ -11,7 +11,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 整个等待由一个 Step 负责。它的 `Execute` 调用外部 API，sleep，然后再次调用，直到工作进入终态。[用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 等待同类系统时，每一轮是一次 Step execution。
 
-Dex 内部的业务信号，例如 Channel message 和 RPC，不属于 polling。用 `WaitFor` 等待它们。TTL、提醒、不活跃截止时间等业务 Timer 也使用 `WaitFor`；见 [持久化定时器](/design-patterns/durable-timer)。
+Dex 内部的业务信号，例如 Channel message 和 RPC，不属于 polling。用 `WaitFor` 等待它们。TTL、提醒、不活跃截止时间等业务 Timer 也使用 `WaitFor`；见 [持久化定时器](/design-patterns#durable-timer)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -440,9 +440,9 @@ impl Step for RecordJobWaitFailure {
 
 ## 下一步
 
-- [外部交互](/design-patterns/external-interaction)
+- [外部交互](/design-patterns#external-interaction)
 - [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer)
 - [Step options](/reference/python/step-options#timeouts-and-total-duration)
 - [Stream](/concepts/primitives/stream)
-- [失败处理](/design-patterns/failure-handling)
+- [失败处理](/design-patterns#failure-handling)
 - [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)

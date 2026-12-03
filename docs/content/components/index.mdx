@@ -1,7 +1,8 @@
 ---
 id: index
 title: Run Dex
-sidebar_label: Run Dex
+sidebar_label: Overview
+pagination_label: Run Dex
 description: "A Dex application runs on four components: your application, Dex Server, dexcli, and Dex Web. You write the application. Dex provides the rest, in Dex Cloud or on your own infrastructure."
 ---
 
@@ -60,6 +61,11 @@ The [Quick Start](/quick-start) runs everything locally. [Run Locally](/componen
 - [Self-Host Dex](/components/self-host): run Dex Server on your own object storage.
 - [Run Dex in Production](/components/production): the checklist before launch.
 - [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it.
-- [Deploy Code Changes](/concepts/change-flow-code): change Flow code while runs are still open.
+- [Failover and Deploys](/concepts/failover-and-deploys): what runs again for each event, from a Worker crash to Time Travel.
+- [Run Locally](/components/run-locally): install `dexcli` with or without Homebrew, start **dexcli dev**, and fix a port or connection problem.
+- [Your Application](/components/application): add the SDK to a service, start a Worker, pass services to a Flow, and start Flows from a handler.
+- [Dex Server](/components/server): what the server depends on, how it stores Flows, and what it does when a dependency fails.
+- [CLI (dexcli)](/components/cli): what each `dexcli` command does.
+- [Web (Dex Web)](/components/web): what Dex Web shows and how to run it in production.
 
-[Running Dex in Depth](/reference/running-dex-in-depth) has the full page for each component, and the [Developer Reference](/reference) has their configuration, limits, and version details.
+To change Flow code while runs are still open, see [Deploy Code Changes](/concepts/change-flow-code). The [Developer Reference](/reference) has the configuration, limits, and version details of each component.

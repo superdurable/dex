@@ -17,14 +17,13 @@ Run your first Flow, stop its Worker in the middle of a wait, and watch Dex cont
 <a id="before-you-start"></a>
 <a id="optional-build-it-with-a-coding-agent"></a>
 
-## 1. Install Dex and get the code
+## 1. Start Dex and get the code {#1-install-dex-and-get-the-code}
 
 You need macOS or Linux and three terminals: one for `dexcli dev`, one for the Worker, and one to start Flows.
 
-In the first terminal, install `dexcli` and start Dex. [Run Locally](/components/run-locally) shows how to install it without Homebrew.
+In the first terminal, start Dex. If `dexcli` is not installed yet, [Install](/install) it first.
 
 ```bash
-brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
@@ -970,7 +969,6 @@ You have run your first durable Flow. Its Worker stopped in the middle of a wait
 
 ## Next
 
-- [Add Dex to Existing Code](/intro/add-to-existing-code): turn your own function, job, or queue consumer into a Flow.
 - [Concepts](/concepts): Flows, Steps, waits, and the other building blocks.
 - [A minimal service](/components/application#minimal-service): the same Flow started from an HTTP handler, with the Worker in the same process.
 - [Order Processing](/use-cases/order-processing): a full product example with approvals, retries, and a refund.

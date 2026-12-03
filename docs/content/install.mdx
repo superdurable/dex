@@ -1,0 +1,53 @@
+---
+id: install
+title: Install
+sidebar_label: Install
+slug: /install
+description: Install dexcli with Homebrew on macOS or Linux, then start Dex Server and Dex Web on your machine with dexcli dev.
+---
+
+# Install
+
+Install `dexcli`, the Dex command-line tool, on macOS or Linux. Then start Dex Server and Dex Web on your machine with one command.
+
+## Install dexcli
+
+Install `dexcli` with Homebrew:
+
+```bash
+brew install superdurable/tap/dexcli
+```
+
+To install from a release archive instead, follow [Run Locally](/components/run-locally#install-dexcli).
+
+## Check that Dex starts
+
+Start Dex Server and Dex Web:
+
+```bash
+dexcli dev
+```
+
+**dexcli dev** first prints server log lines. When Dex is ready, it ends with this summary:
+
+```console
+Dex development environment is ready
+
+Dex Web:       http://127.0.0.1:8802
+Connectors MCP: http://127.0.0.1:8802/mcp
+Dex Server:    127.0.0.1:8801
+State dir:     /Users/you/.dex/zd/8801
+
+Press Ctrl+C to stop.
+```
+
+Keep it running for the [Quick Start](/quick-start), or press Ctrl+C to stop it.
+
+## Add the SDK to your code {#install-the-sdk}
+
+Each Quick Start example pins the Dex SDK in its build file, so the Quick Start needs no separate SDK install. To add the SDK to a service of your own, run the install command for your language in [Add Dex to an existing service](/components/application#add-to-a-service).
+
+## Next
+
+- [Quick Start](/quick-start): run your first Flow, stop its Worker in the middle of a wait, and watch Dex continue it.
+- [Run Locally](/components/run-locally): the ports **dexcli dev** uses, and how to fix a port or connection problem.

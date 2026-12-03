@@ -42,7 +42,7 @@ Items 3 to 8 are the six primitives.
 
 ## 3. Install and run
 
-The Quick Start installs Dex and runs a first Flow. Walk the person through it and let them run each command. https://docs.superdurable.io/quick-start.md
+Install sets up the CLI and checks that Dex starts. https://docs.superdurable.io/install.md
 
 On macOS or Linux with Homebrew, install the CLI and start Dex:
 
@@ -51,7 +51,9 @@ brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
-`dexcli dev` starts Dex Server and Dex Web on the person's machine. Run Locally covers installation without Homebrew: https://docs.superdurable.io/components/run-locally.md. The Quick Start shows what to expect in each terminal.
+`dexcli dev` starts Dex Server and Dex Web on the person's machine. Install shows the message Dex prints when it is ready, and Run Locally covers installation without Homebrew: https://docs.superdurable.io/components/run-locally.md.
+
+The Quick Start then runs a first Flow. Walk the person through it and let them run each command. It shows what to expect in each terminal. https://docs.superdurable.io/quick-start.md
 
 ## 4. Write code
 
