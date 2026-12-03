@@ -109,7 +109,8 @@ and the [examples bootstrap](https://github.com/superdurable/dex/blob/main/examp
   and BlobCache, start it, and wait for its registration.
 - Gate traffic on `WaitPullRegistered(ctx)` with a deadline. Serve readiness
   from `worker.PullRegistrationState().IsReady` plus application health.
-- `Worker.Stop(ctx)` drains until `ctx` ends, then cancels running handlers.
+- `Worker.Stop(ctx)` takes no new tasks and drains until the drain deadline,
+  then cancels running handlers.
   Handlers must honor `ctx` cancellation.
 - `PullWorkerOptions.MaxConcurrentTasks` is the slot count.
   `ReservedRPCTasks` keeps some slots for RPCs only. It is a `*int`; use

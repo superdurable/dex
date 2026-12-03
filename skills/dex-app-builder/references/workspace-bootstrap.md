@@ -3,8 +3,8 @@
 Inspect the repository before you select a language, create manifests, or
 install dependencies. A repository with no application source or build
 manifests is effectively empty; a README, license, or editor configuration
-does not count. Never add a skill submodule or skill branch to the
-application repository.
+does not count. Never assume a fixed skill filesystem path, and never add a
+skill submodule or floating skill branch to the application repository.
 
 ## Choose the language
 

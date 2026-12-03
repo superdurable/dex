@@ -20,7 +20,7 @@ The released dex-agents packages implement this shape; check their [message rete
 ### Plans and output
 
 - For editable plans, keep the approved revision in a regular Attribute replaced as one value, and bind plan approval to the current revision through a Channel.
-- Commit completed assistant messages and tool results to Attributes. Stream only token deltas, tool progress, and status; the UI recovers from durable state.
+- Commit completed assistant messages and tool results to Attributes. Stream token deltas, tool progress, and status; the UI recovers from durable state.
 - Raise the heartbeat timeout for model calls that can stay silent; see [step.md](../step.md#heartbeats-and-checkpoints).
 
 ### Tools
@@ -73,7 +73,7 @@ rpc stopTurn(turn)                   // transactional, locks turnState
                      .goTo(ResolveStoppedTurn, turn)
 ```
 
-- Stop cancels only Step types safe to cancel: model calls, Timer waits, and approval or input waits. See [rpc.md](../rpc.md#cancel-running-steps-from-an-rpc).
+- Stop cancels only Step types safe to cancel, such as model calls, Timer waits, and approval or input waits. See [rpc.md](../rpc.md#cancel-running-steps-from-an-rpc).
 - An admitted call is in flight from its admitting commit, even while RunTool waits in the queue. Never cancel a Step that runs a non-idempotent tool; the call stays in flight until its CommitToolResult, or a later resolve path, records the outcome.
 - A model Step may already have committed when Stop commits. Because each commit Step checks the stop request, no tool call is admitted after Stop, but earlier admitted calls may still start or finish and must be resolved. An external action that must never start after Stop needs its own fence at the receiver.
 - Canceling by Step type selects every active Step of those types in the Flow, so keep turns serial or run each turn in its own Flow. The UI tags live streamed text by turn and replaces it with the committed turn snapshot after Stop or completion.

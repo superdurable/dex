@@ -17,7 +17,7 @@ Consumers rebuild state from Attributes, a read-only RPC, or the Flow result aft
 - RPC handlers cannot write through their Context. They can use an injected Client.
 - A Client write needs a nonempty source. It works even when the Flow does not exist or is inactive.
 - Step messages carry the Step execution ID as their source. It is not an idempotency key: attempts share it and every write appends.
-- Write semantically complete, independent messages. Batch only when the rate would exhaust the capacity shared per Flow type and Stream name.
+- Usually write semantically complete, independent messages directly. Batch when the rate would exhaust the capacity shared per Flow type and Stream name.
 - A Client write that fails with RESOURCE_EXHAUSTED because the node or the Stream is full can be retried after a short delay. A single message larger than the Stream allows never fits; do not retry it.
 
 ### LLM tokens: use the buffered text writer

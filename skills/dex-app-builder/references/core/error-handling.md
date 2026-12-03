@@ -6,7 +6,7 @@ A successful direct-state RPC write followed by a typed read-only RPC or a Clien
 
 ## Classify at the decision boundary
 
-Branch on the SDK's typed Dex errors; use a named status or sub-status only when no more specific type exists. Each SDK has its own error model, so never copy a catch pattern between SDKs.
+Branch on the SDK's typed Dex errors; usually use a named status or sub-status only when no more specific type exists. Each SDK has its own error model, so never copy a catch pattern between SDKs.
 
 ## Error families an application handles
 
@@ -137,7 +137,7 @@ A recovery path receives the final failure that selected it: an Execute after ex
 - A Worker failure keeps the error type the Worker reported, such as an application error type.
 - A Dex time limit (method timeout, heartbeat timeout, retry total duration) has an error type each Dex backend may spell differently. Never compare the error type with a fixed string.
 - Use the SDK's timeout predicates on the recovery error where offered. A Worker API failure, such as an unreachable Worker, is not a method timeout.
-- Otherwise record the detail and error type for operators, branch on error types the application or its provider libraries define, and treat unknown types as infrastructure failures.
+- Otherwise record the detail and error type for operators, usually branch on error types the application or its provider libraries define, and treat unknown types as infrastructure failures.
 - Name application error types so they cannot collide with Dex time-limit names.
 
 ### Attempt progress
@@ -163,7 +163,7 @@ Capture the Flow ID, run ID, run attempt, Flow type, SDK version, Server address
 2. Inspect the Flow in Dex Web: active Steps, pending reasons, routing, and history. See [web.md](web.md).
 3. Use `dexcli flow summary`, `state`, `history`, or `inspect` for a bounded JSON view; add `--no-hydrate` when payloads are not needed or are sensitive.
 4. Compare the active Step, Conditions, Attributes, pending Channels, Timers, and recent events with the intended graph.
-5. When the cause is in Flow code, reproduce it with the smallest real-Server integration test.
+5. When the cause is in Flow code, usually reproduce it with the smallest real-Server integration test.
 6. Fix code or configuration before you decide whether an open run needs recovery.
 
 | Symptom | Check |
@@ -183,7 +183,7 @@ Capture the Flow ID, run ID, run attempt, Flow type, SDK version, Server address
 
 ## Operator recovery
 
-During diagnosis, do not clone fork or skip a Timer either. Before each mutation the user asked for:
+During diagnosis, do not stop, time travel, clone fork, publish, invoke, edit, delete, or skip a Timer unless the user asks. Before each mutation the user asked for:
 
 - resolve the exact current run and run attempt;
 - explain the expected state change;

@@ -187,7 +187,8 @@ class RecordChargeFailure implements Step<Order> {
 - Durability is `"sync"` or `"async"`: Flow-wide with
   `StartFlowOptions.configOverride.stepDurability`, per method with
   `waitForDurability` or `executeDurability`.
-- Size `heartbeatTimeoutMs`, `executeMethodTimeoutMs`, and
+- A Step with a call that can stay silent past the heartbeat timeout sizes
+  `heartbeatTimeoutMs`, `executeMethodTimeoutMs`, and
   `executeRetry: { maximumAttempts, totalDurationMs }` by
   [time bounds](../core/step.md#time-bounds). Defaults:
   [StepOptions reference](https://docs.superdurable.io/reference/typescript/step-options#defaults).

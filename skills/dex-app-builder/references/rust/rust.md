@@ -178,7 +178,7 @@ Shutdown: `worker.stop()`, join the Worker thread and check its
   before reporting ready; outside async code, `block_on` it on a
   current-thread Tokio runtime.
 - `worker.pull_registration_state().is_ready` is the readiness probe.
-- Use `Worker::try_new` and `Client::try_new`; `new` panics on invalid
+- Prefer `Worker::try_new` and `Client::try_new`; `new` panics on invalid
   options.
 - Never open a `BlobCache` per request.
 - `max_concurrent_tasks` bounds parallel handlers in this process. Reserved

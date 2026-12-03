@@ -145,6 +145,7 @@ and the SDK's Workers reference, such as
 
 - Run the Dex Server (server-zd), and Dex Web as [Dex Web](dex-web-v2.md)
   describes when the user chose it.
+- Dex Web does not authenticate users; put it behind a trusted boundary.
 - Run `dexcli version check --server ADDRESS` before deploying a Worker.
 - Deployed Connector configuration comes from the project configuration
   loader, as
@@ -184,8 +185,8 @@ Ensure:
   a Dex Web restart, or the gap is a stated blocker;
 - every Flow renders `valid: true` through one project command, with type
   names that match the Worker;
-- tests, when present, skip business Timers through the Client and keep real
-  durations;
+- tests, when present, preferably skip business Timers through the Client
+  and keep real durations;
 - every dependency and Connector is an exact release, with no local path,
   `go.work`, local `replace`, branch, pseudo-version, or commit in the
   production graph;

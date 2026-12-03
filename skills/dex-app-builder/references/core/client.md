@@ -2,14 +2,14 @@
 
 The Client is the application's boundary to Dex. It needs only the Server address and the same registry and payload configuration as the Workers ([application.md](application.md)).
 
-A handler changes its own Flow through its Context, not the Client ([why](../../SKILL.md#commits-and-isolation)); a Client call from a handler also repeats when the method retries. A Step uses an injected Client to act on another Flow: start a top-level Flow, call its RPCs, stop it, or read its state and result, or stop a SubFlow by the ID its Context supplies.
+A handler usually reads and changes its own Flow through its Context, not the Client ([why](../../SKILL.md#commits-and-isolation)); a Client call from a handler also repeats when the method retries. A Step uses an injected Client to act on another Flow: start a top-level Flow, call its RPCs, stop it, or read its state and result, or stop a SubFlow by the ID its Context supplies.
 
 ## The Flow owns decisions and status
 
-A Client never writes Flow state directly. Pass business facts as start input or initial Attributes; Steps and RPC handlers apply the business rules and write the resulting state. Compute a rule-dependent initial status in the first Step.
+A Client never writes Flow state directly; beyond that, prefer that the Flow owns its decisions and status. Pass business facts as start input or initial Attributes; Steps and RPC handlers apply the business rules and write the resulting state. Compute a rule-dependent initial status in the first Step.
 
 - The caller chooses the Flow ID and Request ID, starts Flows, invokes RPCs, waits, and reads.
-- Do not precompute a rule-dependent decision, such as "needs a second approval", in the caller: the two copies of the rule drift apart.
+- A caller that precomputes a rule-dependent decision, such as "needs a second approval", keeps a second copy of the rule that drifts apart.
 
 ## Operations
 
@@ -35,7 +35,7 @@ The Client has no direct Attribute write, Channel publish, or pending-message me
 
 The Client Attribute read returns committed values of known Attributes and exact AttributeMap instances. It works while no Worker runs, with less latency than an RPC.
 
-- **One call.** There is no single-Attribute method. Separate calls can read different commits, so pass every value the response needs in one call. Some SDKs cap reads per call; when one response needs more values from one commit, use a read-only RPC.
+- **One call.** There is no single-Attribute method. Separate calls can read different commits, so usually pass every value the response needs in one call. Some SDKs cap reads per call; when one response needs more values from one commit, use a read-only RPC.
 - **Closed runs.** It reads the current run, or the latest run when none is open. A closed run stays readable until purged.
 - **Committed state.** It never sees writes that a running Step or RPC has staged, hard-delete values included.
 - **Registered definitions.** Each definition must be registered by some Flow in the Client's registry. Dex reads by name and does not check that the target Flow declares it, so a same-named Attribute of another type fails to decode.

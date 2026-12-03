@@ -270,7 +270,8 @@ class ChargeInBatches(Step[OrderRequest]):
   and the execute failure route. `on_execute_failure_proceed_to` returns a
   copy. The fallback Step receives the failing Step's input unchanged, so the
   Registry rejects one with a different input type.
-- Size `heartbeat_timeout` and
+- A Step with a call that can stay silent past the heartbeat timeout sizes
+  `heartbeat_timeout` and
   `execute_retry=RetryPolicy(maximum_attempts=n, total_duration=d)` as in
   [step.md](../core/step.md#time-bounds). The defaults are in the
   [StepOptions reference](https://docs.superdurable.io/reference/python/step-options#defaults).

@@ -25,9 +25,9 @@ Pick the scenarios that match the application:
 - Replace or restart the Worker while the Flow waits, then verify it continues from durable state.
 - If a Step resumes from a heartbeat checkpoint, test that it resumes correctly.
 - When the provider confirms a permanent rejection, verify Execute routes to the failure Step itself without retrying.
-- Test the recovery Step's logic directly; do not re-test that Dex schedules it after the retry budget by capping attempts or shortening durations.
+- Test the recovery Step's logic directly; usually do not re-test that Dex schedules it after the retry budget by capping attempts or shortening durations.
 - Test your RPCs' business outcomes, including after the Flow closes when the contract allows reads then.
-- Fire and skip Timers. Verify the business deadline and the timeout handler path. Keep the business durations and skip the Timer, the Flow timeout included, instead of shortening them; [Skip a Timer](https://docs.superdurable.io/reference/server/runtime-client#skip-a-timer) shows how to select it.
+- Fire and skip Timers. Verify the business deadline and the timeout handler path. Usually keep the business durations and skip the Timer, the Flow timeout included, instead of shortening them; [Skip a Timer](https://docs.superdurable.io/reference/server/runtime-client#skip-a-timer) shows how to select it.
 - Give each test its own Flow IDs, and wait with bounded polling instead of sleeps.
 - Exercise parallel branches, and SubFlows if any, with a deliberate failure and cancellation.
 - Lose a Stream consumer and recover canonical state from a read-only RPC or a Client Attribute read.

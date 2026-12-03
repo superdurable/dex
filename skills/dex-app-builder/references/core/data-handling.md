@@ -2,7 +2,7 @@
 
 ## Dex-first state ownership
 
-Start with Dex as the durable system of record for every fact the Flow model can own.
+Usually start with Dex as the durable system of record for every fact the Flow model can own.
 
 | Data | Home |
 | --- | --- |
@@ -14,8 +14,8 @@ Start with Dex as the durable system of record for every fact the Flow model can
 | Queued intent | Channels |
 | Large values | the built-in blob path |
 
-- Data shared by several processes does not by itself need a database. Give shared facts one stable domain or entity Flow owner with typed operations, rather than turning a process Flow into a global database or copying one authoritative fact into several process Flows.
-- Add an external store when Dex's model does not fit the access pattern: complex or ad-hoc secondary indexes, full-text or vector search, sustained high-contention writes to one hot record that cannot accept Attribute-lock serialization, relational joins or transactions across independently owned records, or large analytical scans.
+- Data shared by several processes does not by itself need a database. Usually give shared facts one stable domain or entity Flow owner with typed operations, rather than turning a process Flow into a global database or copying one authoritative fact into several process Flows.
+- Add an external store when Dex's model does not fit the access pattern, such as complex or ad-hoc secondary indexes, full-text or vector search, sustained high-contention writes to one hot record that cannot accept Attribute-lock serialization, relational joins or transactions across independently owned records, or large analytical scans.
 - When Dex can stay authoritative and only the query shape is missing, prefer an [Attribute Store projection](attribute.md#attribute-store-sync) over application dual writes.
 - When an external store must own a fact, define that boundary explicitly. Keep the Flow's Attributes to process state, durable references, and recovery facts.
 - A large value within the per-value and active-state [limits](../../SKILL.md#default-limits) needs no separate store; the blob path holds it.

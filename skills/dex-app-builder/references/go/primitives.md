@@ -254,6 +254,8 @@ var ModelAPIKey = dex.DefineAttribute[string]("model-api-key", dex.HardDeleteOnN
 - `Delete`, or `Set` with nil, removes the value permanently. A deleted value
   reads as `*dex.AttributeNotFoundError`.
 - Only string and object value types are allowed.
+- A write or delete can become visible before its attempt commits. Keep the
+  handler safe to repeat, and never read-modify-write the value.
 
 ## Channel and ChannelMap
 

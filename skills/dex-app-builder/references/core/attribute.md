@@ -16,9 +16,9 @@ An Attribute is typed durable state inside one Flow run. Use Attributes for curr
 | One Attribute | The value is cohesive and is read and replaced as a unit. |
 | AttributeMap | Keys are known only at runtime, and instances are read, written, or deleted independently. Changing one instance does not rewrite the others. |
 
-- Instance keys are never encrypted and each instance has its own overhead, so use stable domain keys or monotonic chunk IDs, not volatile or unbounded user text.
+- Instance keys are never encrypted and each instance has its own overhead, so usually use stable domain keys or monotonic chunk IDs, not volatile or unbounded user text.
 - Instance keys cannot contain `/`.
-- Delete instances the Flow no longer needs, so its active state stays under the [limit](../../SKILL.md#default-limits).
+- Usually delete instances the Flow no longer needs, so its active state stays under the [limit](../../SKILL.md#default-limits).
 - Group very small records into bounded chunks when per-instance overhead would dominate.
 - Map size and key enumeration in a handler include its own buffered writes and are not paginated; an unbounded map is expensive to enumerate.
 - For growing collections, use the [sequentially chunked](patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) or [hash-partitioned](patterns/flow-shapes-and-state.md#hash-partitioned-attributemap) layouts.
@@ -35,7 +35,7 @@ Attribute locks serialize the Steps and RPCs of one Flow run that declare the sa
 
 - Lock the exact AttributeMap instance when parallel Steps or RPCs read-modify-write the same value. Unrelated instances stay concurrent.
 - An Attribute, AttributeMap, or Channel definition can require a declared lock for every write or publish; the Worker then fails a WaitFor, Execute, or RPC call that wrote without it. The check uses the registered definitions and locks, not per-call overrides, and skips the timeout handler, so keep overrides consistent and register the same definitions on every Client and Worker.
-- Keep locked RPCs short: a free lock goes to an RPC ahead of queued Steps. Lock order: [Attribute lock reference](https://docs.superdurable.io/reference/server/runtime-data#lock-order).
+- Usually keep locked RPCs short: a free lock goes to an RPC ahead of queued Steps. Lock order: [Attribute lock reference](https://docs.superdurable.io/reference/server/runtime-data#lock-order).
 - A read-modify-write of a dynamic instance selects that instance both as a lock and as a load.
 - A Step takes its locks when Dex hands its attempt to a Worker. See [step.md](step.md#retry-snapshots-and-locks) for queued and retrying attempts.
 - A lock that only Steps share may cover an external call, but it runs those Steps one at a time, long parallel branches included, and a failing Step holds it through its retries.
@@ -60,7 +60,7 @@ When a write invariant spans several instances or the whole map, register a sepa
 
 An indexed Attribute is copied to a Flow search field for SearchFlows, `dexcli flow search`, and Dex Web. Search is eventually consistent ([client.md](client.md#read-after-write)).
 
-Index registrations are permanent on a Server and share its finite search capacity. Assign each application index an explicit generic key from a typed slot pool, reused across Flow types, instead of a business name or the default Attribute-derived key:
+Index registrations are permanent on a Server and share its finite search capacity. Usually assign each application index an explicit generic key from a typed slot pool, reused across Flow types, instead of a business name or the default Attribute-derived key:
 
 ```text
 keyword1, keyword2, ...    keywordList1, keywordList2, ...

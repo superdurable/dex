@@ -184,6 +184,8 @@ Connector only for a provider-native operation.
   prefix.
 - The request's `Model` wins; a blank one uses the connection's model, then
   the provider's default.
+- Run each model call as its own `llm` Step, never inside another Step's
+  `Execute`.
 - Keep requests portable: leave temperature and reasoning effort unset, and
   the output token limit zero or generous.
 - Do not put a per-run model in start input unless the user asks: anyone who

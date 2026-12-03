@@ -18,7 +18,7 @@ A Dex application has two Dex components: the **Worker**, which hosts the regist
 
 ## First vertical slice
 
-Build the smallest end-to-end path first; add Attributes, Channels, RPCs, Streams, or Connectors after it runs.
+Build the smallest end-to-end path first; usually add Attributes, Channels, RPCs, Streams, or Connectors after it runs.
 
 1. One typed start input and one start Step that returns a terminal decision with typed output.
 2. The Flow's Step list and persistence schema, registered in the registry.
@@ -136,7 +136,7 @@ To apply new `WaitFor` code to Steps that already wait, an operator or deploy jo
 
 - The point is when that Step execution was created, so it must still be inside the run's history window.
 - Time travel restores the whole run. Work after the point can run again, including parallel Steps and their external calls, and changed code can change the later path and Step execution numbering. Use it only when repeating that work is safe.
-- If later input should apply again, enable write reapply explicitly ([CLI](https://docs.superdurable.io/reference/cli#time-travel-and-clone-fork), [Dex Web](https://docs.superdurable.io/reference/web/dex-web#time-travel-dialog)). Dex applies eligible input before `WaitFor` runs; check that the new Wait still listens to any Channel whose messages must count.
+- Choose explicitly whether later input applies again (write reapply); the default differs between Dex Web, dexcli, and the Client ([CLI](https://docs.superdurable.io/reference/cli#time-travel-and-clone-fork), [Dex Web](https://docs.superdurable.io/reference/web/dex-web#time-travel-dialog)). Dex applies eligible input before `WaitFor` runs; check that the new Wait still listens to any Channel whose messages must count.
 - A Timer present at the point keeps its fire time, so a past one fires at once. A restored method call's retry total duration restarts, recorded request IDs stay, and a child follows the SubFlow reset policy ([subflow.md](subflow.md#identity-and-reuse)).
 - The re-run `WaitFor` declares its Timers again, so take a business deadline from a stored value ([Timers](../../SKILL.md#timers)). A Flow timeout still pending at the point restarts with its full duration.
 

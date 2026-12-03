@@ -7,7 +7,7 @@
 | Write Flow-owned Attributes, AttributeMaps, Channels, or ChannelMaps from outside | RPC. It is the only application write path. |
 | Enqueue work without synchronous handling | Publish to a Channel through an RPC, and let a Step consume it |
 
-Name an RPC with an action verb and its subject, such as `getQueuedMessages` or `moveQueuedMessageToPrioritizedMessages`. The RPC name is durable for open Flows.
+Usually name an RPC with an action verb and its subject, such as `getQueuedMessages` or `moveQueuedMessageToPrioritizedMessages`. The RPC name is durable for open Flows.
 
 ## Commit boundary
 
@@ -40,7 +40,7 @@ Name an RPC with an action verb and its subject, such as `getQueuedMessages` or 
 
 ## Run ID
 
-Without a Run ID, the Server pins the current run for the whole call, so an ordinary RPC omits it and needs no search for one first. Pass one to target an exact run across Flow ID reuse.
+Without a Run ID, the Server pins the current run for the whole call, so an ordinary RPC usually omits it and needs no search for one first. Pass one to target an exact run across Flow ID reuse.
 
 ## Read models
 
@@ -48,7 +48,7 @@ Separate calls can read different commits. So a page that needs conversation Att
 
 ## Cancel running Steps from an RPC
 
-An RPC result cancels active Steps by Step type across the whole Flow. It has no parent Step, so it cannot select siblings.
+An RPC result can cancel active Steps by Step type across the whole Flow. It has no parent Step, so it cannot select siblings.
 
 - Dex commits Attribute writes and publications, then applies cancellation, then queues the RPC's next Steps. The RPC's own next Steps are never canceled.
 - The cancel set is chosen at commit time, so a new Step of a selected type that started after the handler's snapshot is canceled too. Dex does not reject the RPC when a selected Step already finished.

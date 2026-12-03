@@ -40,7 +40,7 @@ Step requests a fresh one.
 ## Runs that can be measured and improved
 
 When the business wants to measure runs (which succeeded, for whom, at what
-cost, and what a different decision would have done):
+cost, and what a different decision would have done), consider:
 
 - **Outcomes visible in the Run.** Record each business outcome the contract
   names, such as approved, paid, or resolved, as a Step the Run enters, an

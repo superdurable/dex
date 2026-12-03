@@ -93,7 +93,8 @@ export async function startDexApplication(serverAddress: string, blobCacheDirect
 
 - `execute`, `waitFor`, RPC handlers, and `handleTimeout` may be synchronous
   or return a Promise. Await every Promise you start; `void somePromise`
-  hides rejections.
+  hides rejections. A deliberately un-awaited Promise needs a rejection
+  handler and a stated owner of its failure.
 - A handler that records heartbeats takes `AsyncContext`, is `async`, and
   awaits `context.recordHeartbeat`; an unhandled rejection from it can
   terminate Node.js. RPC handlers get `Context` and cannot heartbeat.

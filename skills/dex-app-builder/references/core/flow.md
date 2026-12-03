@@ -6,13 +6,13 @@ A Flow is one durable run of a business process with a stable identity and lifec
 
 | Identifier | Set by | Meaning | Rule |
 | --- | --- | --- | --- |
-| Flow type | the application, from the Flow implementation | Routes Worker calls and groups search results | Name it after the domain, such as `ApprovalFlow`, not just `Flow`; unique, see below. |
+| Flow type | the application, from the Flow implementation | Routes Worker calls and groups search results | Usually name it after the domain, such as `ApprovalFlow`, not just `Flow`; unique, see below. |
 | Flow ID | the caller at start | Business identity of one Flow run | Derive it from the business operation or resource. |
 | Run ID | Dex Server | One run of that Flow ID | Time travel keeps it, so it never tells attempts apart and is never a business revision. With the Flow ID, it addresses one exact run; see [child jobs](#child-jobs-with-their-own-identity). |
 | Run attempt | Dex Server | Increments on each time travel of a run | Capture it before an operator mutation. |
 | Step type | the application | Stable name of a Step definition in the Flow | Part of the durable contract of open runs, not just a function name. |
-| Step execution ID | Dex Server | One execution of a Step type: Step type plus a number | With the Flow ID, it keys an effect when one Step execution is one logical effect. Add the Run ID when the Flow ID can be reused, and an operation key when one execution makes several effects. A later execution that can repeat the same effect, such as a manual retry or a loop, gets a new ID, so key that effect by a business ID. |
-| RPC name | the application | Durable name of an RPC handler | A concrete action verb first. |
+| Step execution ID | Dex Server | One execution of a Step type: Step type plus a number | With the Flow ID, it keys an effect when one Step execution is one logical effect. Add the Run ID when the effect belongs to one run and the Flow ID can be reused, and an operation key when one execution makes several effects. A later execution that can repeat the same effect, such as a manual retry or a loop, gets a new ID, so key that effect by a business ID. |
+| RPC name | the application | Durable name of an RPC handler | Usually a concrete action verb first. |
 
 Go, Java, Python, and Rust default the Flow type to the type or class name without package or module, so Flow types must be unique within one Worker registry and on one Server. A generic Flow or Step type overrides its type name.
 
@@ -22,7 +22,7 @@ A Flow definition declares the **Step list**, with one start Step whose input ty
 
 - Dex rejects a read or write of an undeclared Attribute or Channel name. Register every one before use.
 - A Flow with no start Step, or an empty Step list, is valid when RPCs start Steps later.
-- One Step type can run many times, also in parallel, told apart by input; that fits the same work on different items. Give each kind of work, such as calls to different services, its own Step type.
+- One Step type can run many times, also in parallel, told apart by input; that fits the same work on different items. Prefer one Step type per kind of work, such as calls to different services.
 - Initial Attribute values passed at start must match an Attribute or AttributeMap in the schema.
 - A null Flow output stores no output. When "completed with null" must differ from "completed without output", return an explicit result object.
 
@@ -47,7 +47,7 @@ Keep long-lived authoritative facts in their stable owner. A temporary Flow stor
 
 ### Prefer parallel Steps to SubFlows
 
-Use parallel Steps when work shares one Flow identity and lifecycle, and language helpers or interfaces for code and provider abstraction. Use a SubFlow when the child needs its own lifecycle, history, or retries, or for a very large fan-out; see [subflow.md](subflow.md#when-to-use-a-subflow).
+Prefer parallel Steps when work shares one Flow identity and lifecycle, and language helpers or interfaces for code and provider abstraction. Use a SubFlow when the child needs its own lifecycle, history, or retries, or for a very large fan-out; see [subflow.md](subflow.md#when-to-use-a-subflow).
 
 ### One owning Flow per business operation
 
@@ -59,11 +59,11 @@ For a product mutation with several actions, cross-service calls, durable waits,
 
 ### Own downstream starts durably
 
-The API process can exit after its first start, and an HTTP retry is not a durable recovery owner. So the API starts one owning Flow and returns its accepted response, rather than sequencing starts such as `StartFlow -> read status -> StartFlow`. Put the follow-on work and its typed input in that Flow:
+The API process can exit after its first start, and an HTTP retry is not a durable recovery owner. So the API usually starts one owning Flow and returns its accepted response, rather than sequencing starts such as `StartFlow -> read status -> StartFlow`. Put the follow-on work and its typed input in that Flow:
 
 - Work with the same identity and lifecycle becomes more Steps.
 - Work that needs its own top-level Flow is started by an Execute Step through an injected Client. It is not a SubFlow.
-- Start or mutate another Flow from Execute, not WaitFor; see [WaitFor versus Execute](step.md#waitfor-versus-execute).
+- Usually start or mutate another Flow from Execute, not WaitFor; see [WaitFor versus Execute](step.md#waitfor-versus-execute).
 
 A downstream start is a separate acceptance boundary, not part of the Step's commit. Persist its Flow ID, a Request ID bound to the complete downstream request, and its start options in the owning Flow's input or state, so a retried Execute repeats the same start safely. Never mark downstream work complete only because its start succeeded.
 
@@ -192,7 +192,7 @@ Before code, sketch for each Step:
 
 For every external side effect, also decide which failures are retryable, what happens after retry exhaustion, whether compensation is needed, and what deadline ends the business process.
 
-StepOptions defaults fit short, idempotent methods. Decide StepOptions with the graph only for a method that runs long or stays silent, holds a lock, makes a non-idempotent effect, needs a failure route, or loads AttributeMaps or pending messages. See [step.md](step.md#configure-the-method-policy-where-defaults-do-not-fit).
+StepOptions defaults fit short, idempotent methods. Usually decide StepOptions with the graph only for a method that runs long or stays silent, holds a lock, makes a non-idempotent effect, needs a failure route, or loads AttributeMaps or pending messages. See [step.md](step.md#configure-the-method-policy-where-defaults-do-not-fit).
 
 ## Self-check
 

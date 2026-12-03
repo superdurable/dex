@@ -28,6 +28,7 @@ Pick the route first:
 - A request from the `dex-sdk` skill takes the SDK-only route; do not expand it into the product workflow.
 - An SDK-only task that grows into a new product or process moves to the product route.
 - A missing Connector capability goes to Connector Contributor; the application stays on this route.
+- Honor a skill the user invokes explicitly.
 - A missing sibling skill or an old `dex-developer` install: see [installation problems](references/core/plugin-version-check.md#installation-problems).
 
 ## Mental model
@@ -37,7 +38,7 @@ A **Flow** is a durable business process identified by its Flow ID, made of **St
 | Concept | What it is | Key point |
 | --- | --- | --- |
 | [Flow](references/core/flow.md) | durable execution with identity, schema, and RPCs | one per business lifecycle, named after the domain; a separate owner gets another top-level Flow |
-| [Step](references/core/step.md) | WaitFor plus Execute, with options | one recovery and commit boundary; GoToMany for parallel work in one lifecycle |
+| [Step](references/core/step.md) | WaitFor plus Execute, with options | one recovery boundary; GoToMany for parallel work in one lifecycle |
 | [Attribute](references/core/attribute.md) | typed durable state; AttributeMap for keyed instances | state that later Steps, reads, or search need |
 | [Channel](references/core/channel.md) | durable FIFO queue consumed by a waiting Step | commands, approvals, or events that outside callers publish through an RPC |
 | [RPC](references/core/rpc.md) | typed synchronous handler on a running Flow | the application's write path into a Flow |
@@ -94,14 +95,14 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 | Other, with durable effects | Runs the handler again, repeating its external calls, but returns the recorded reply and applies no second effects. |
 | Other, without durable effects | Runs the handler again and returns its new output; nothing is recorded. |
 
-- A caller timeout, cancellation, or UNAVAILABLE leaves the outcome unknown: the RPC may still commit.
+- A caller timeout or cancellation, or UNAVAILABLE after the commit budget of a transactional or locking RPC, leaves the outcome unknown: the RPC may still commit.
 - An RPC fails with UNAVAILABLE when no Worker takes it in time; a Step waits for a Worker instead.
 - An RPC can cancel Steps by Step type across the Flow. Dex picks them at commit, so a selected Step may already have committed; decide on the outcome in a later Step that reads committed state. It also cancels matching Steps of unrelated work in the same Flow, unless only one such Step is active at a time or each unit of work has its own Flow.
 - A successful RPC that publishes confirms only that the message is stored, not that a Step has handled it.
 
 ### WaitFor and Execute
 
-- WaitFor's result can also write Attributes, publish and delete messages, and set Step execution local values, which pass a value to Execute of the same Step execution. WaitFor may make read-only, idempotent calls; what it reads persists only through its result.
+- WaitFor's result can also write Attributes, publish and delete messages, and set Step execution local values, which pass a value to Execute of the same Step execution. WaitFor can call external systems, such as a read-only, idempotent provider read; what it reads persists only through its result.
 - WaitFor has its own retry policy. When it runs out, the failure policy fails the Flow (default) or proceeds to Execute with the failure in its Context. WaitFor returns no decision; to route a permanent error at once, store it in a local value and return a ready Wait. A retry reuses the snapshot but can read a different provider value; only the committed result defines the Wait.
 - When Execute's retries run out, its failure route Step runs with the failed Step's input and the failure in its Context; without one, the Flow fails.
 - A Wait is Until, AllOf, AnyOf, AnyCombinationOf, or none (straight to Execute).
@@ -119,11 +120,11 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 | Up to n | at once, even when empty | up to n |
 | Between min and max | min are pending | min up to max |
 
-- Only the selected Condition or combination consumes messages; the rest stay queued. When the Timer wins, nothing is consumed, and a later publish still succeeds and stays pending.
+- Only the selected Condition or combination consumes messages; the rest stay queued. When the Timer wins, nothing is consumed, and a later publish while the Flow runs still succeeds if the Channel has room, and stays pending.
 - Message counts do not identify senders: a repeat counts again. Distinct senders need their own Conditions or a record keyed by sender.
 - Execute reads which Condition fired from its Context. Check Channel results before the graceful completion result, which is set whenever a request exists.
 - A Step canceled before its Execute commits returns its consumed messages to the front of their Channel, so a message can be handled twice. When the Flow closes, active Steps' consumed messages are dropped, and pending messages stay unhandled in the closed run.
-- Steps that wait on one Channel at the same time share it only as interchangeable one-message consumers: each message goes to one waiter (no broadcast), and an n-message wait can starve behind one-message waits.
+- Several Steps can wait on one Channel: each message goes to one waiter, in the order their waits started (no broadcast), and an n-message wait can starve behind one-message waits.
 
 ### Timers
 
@@ -133,6 +134,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ### Flow timeout, completion, and cancellation
 
+- A Flow timeout of 0 means none; a positive one defaults to Fail, or to Handler when the Flow has a timeout handler.
 - The Flow timeout and its policy are fixed at start. The timeout is a Timer, so it can fire late. Fail or Cancel (no retry) closes the run without a Worker: Dex stops scheduling Steps and runs no more application code, and external calls already under way are not stopped, so they are reconciled outside the Flow.
 - Handler runs the timeout handler with Execute semantics, once per run; Dex has no Flow-level retry or start delay. Other Steps keep running and can start successors until it commits a closing decision. Its GracefulComplete waits for them; its GoTo or DeadEnd leaves the Flow running with no timeout. The timeout handler receives no input; it reads keys from Attributes.
 - GracefulComplete ends the branch and requests completion, as a StopFlow request can; the Flow completes when no other Step is active, and a later DeadEnd does not withdraw it. It never checks Channels: pending messages stay unhandled in the closed run.
@@ -154,7 +156,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 - A new run under a reused Flow ID inherits nothing from earlier runs: no Attributes, Channel messages, or request IDs, only its start input and initial Attributes.
 - History never fails a run; a long-lived run needs no restart to shed history. History is pruned to a window; a record the business must keep lives in Attributes or outside Dex.
-- For a stable time, use the Context's Flow start time or, in a Step method, its call's first-attempt time; an RPC has no stable call time, so use one the caller supplies. A clock reading changes on every retry.
+- For a stable time, use the Context's Flow start time or, in a Step method, its call's first-attempt time; an RPC has none, so its admission time is the handler's clock reading or a time the caller supplies. A clock reading changes on every retry.
 - A Client Attribute read is answered by the Server without a Worker. One read of several keys sees one committed state. It cannot enumerate a map or read Channels; use a read-only RPC for those. With a Run ID, Client reads, DescribeFlow, and StopFlow target only that run, never a newer one.
 - A read started after a successful write sees that write, or a later one, in the same run. It does not see the Steps the write triggers or Attribute Store projections.
 - Only a COMPLETED Flow has outputs; a failed, canceled, terminated, or Fail/Cancel-timed-out Flow has none, even after an earlier GracefulComplete output.
@@ -219,7 +221,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - A Step that no Worker takes waits in the task queue without failing or using a retry, until the Flow closes or the Step is canceled.
 - The method and heartbeat timeouts start when the task is sent, not while waiting for locks or in the queue. An attempt with no heartbeat or Stream write within the heartbeat timeout (1 minute by default) times out, whatever its method timeout. A call silent for longer needs a higher heartbeat timeout or heartbeats from a background task.
 - A heartbeat can carry a checkpoint value. The next attempt gets the last stored one, which can be older than the last sent: resume state, not proof of an external effect.
-- By default a failing method retries with backoff for hours (retry total duration 4 hours). Dex checks the retry total duration only after an attempt fails and never stops a running attempt, so the last attempt can end about one method timeout past the budget, later when retries queue.
+- By default a failing method retries with backoff for hours (retry total duration 4 hours; method timeout 2 hours per attempt). Dex checks the retry total duration only after an attempt fails and never stops a running attempt, so the last attempt can end about one method timeout past the budget, later when retries queue.
 - Under ASYNC durability a Server node crash can lose a method's result and rerun the method and the work started from it; SYNC, the default, stores the attempt start and the result first.
 - Registered Flow and Step objects are shared by concurrent invocations: keep per-invocation data in the Context and input, never in a mutable field.
 - A returned error is retried until the retry budget runs out, even a confirmed permanent one; no error type stops retrying. A result the Server rejects for a limit fails the attempt without retry.
@@ -240,21 +242,23 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ## Must
 
-**Make each external effect safe to repeat.** An old attempt can still be calling a provider when its retry starts. Unless repeating the effect, even late after other work, leaves the same business result, key it by an ID that stays the same across these runs ([IDs across repeats](#ids-across-repeats)) and that the receiver deduplicates, or reconcile the applied effects against the intended result, undoing duplicates and late writes from overlapping attempts.
+**Make each external effect safe to repeat.** Every Step method and timeout handler may run more than once, and an old attempt can still be calling a provider when its retry starts. An RPC handler runs again when its caller calls again, which an unknown outcome often forces. Unless repeating the effect, even late after other work, leaves the same business result, key it by an ID that stays the same across these runs ([IDs across repeats](#ids-across-repeats)) and that the receiver deduplicates, or reconcile the applied effects against the intended result, undoing duplicates and late writes from overlapping attempts.
 
-**Learn a top-level child's outcome from its run status.** A parent that must know how a top-level child ended reads the status of the run it started or claimed, by Run ID (or Flow ID while that names one run), until it is closed or not found, such as with DescribeFlow on a reconcile Timer; never only the child's report, Attributes, or read-only RPCs. A run the parent did not start or claim is not its child. Unless the parent's own cancel, fail, or terminate StopFlow of that Run ID succeeded; then that is the status.
+**Learn a top-level child's outcome from its run status.** A parent that must know how a top-level child ended reads the status of the run it started or claimed, by Run ID (or Flow ID while that names one run), until it is closed or not found, such as with DescribeFlow on a reconcile Timer; never only the child's report, Attributes, or read-only RPCs. A run the parent neither started nor claimed by its stored business identity is not its child: never wait for, count, stop, or record it. Unless the parent's own cancel, fail, or terminate StopFlow of that Run ID succeeded; then that is the status.
 
 **Do not compute a retry deadline or remaining retry budget in a method.** Size a call's timeout to the call and its method timeout. Work due at a deadline while a method retries needs an independent Timer ([deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog)) or a Handler-policy Flow timeout; a business cutoff or a confirmed permanent error is a normal decision in Execute.
 
-**Keep external calls out of Step methods and timeout handlers that hold a lock an RPC takes.** Decide and record under the lock, then make the external call in an unlocked Step. Starting or calling another Flow counts. Once the decision commits, the lock no longer prevents the call. Unless the affected RPCs can wait long enough for the lock, the business accepts a busy answer when they cannot, or no such RPC can be called then.
+**Keep external calls out of Step methods and timeout handlers that hold a lock an RPC takes.** Decide and record under the lock, then make the external call in an unlocked Step. Starting or calling another Flow counts. Once the decision commits, a stop cannot prevent the call by the lock alone. Unless the affected RPCs can wait long enough for the lock, the business accepts a busy answer when they cannot, or no such RPC can be called then.
 
-**Serialize concurrent read-modify-write RPCs on the same state.** By default a short RPC holds one lock across the read and write and returns the decision; a caller refused by the lock wait retries or answers busy. Unless callers can do neither, or the change cannot stay short: then each RPC publishes to a Channel that one Step applies, the Flow closes with ForceCompleteIfChannelsEmpty and a fallback to that Step, and callers handle refused publishes.
+**Serialize concurrent read-modify-write RPCs on the same state.** When callers change the same value, or values that share an invariant, from its current value, by default a short RPC holds one lock across the read and write and returns the decision; a caller refused by the lock wait retries or answers busy. Unless callers can do neither, or the change cannot stay short: then each RPC publishes to a Channel that one Step applies, the Flow closes with ForceCompleteIfChannelsEmpty and a fallback to that Step, and callers handle refused publishes.
 
-**A Flow that must end by a limit fixed at start gets a Flow timeout.** A Fail or Cancel Flow timeout closes the run without a Worker. Handler needs one, so use it only to record an outcome or clean up. Every starter sets it. Unless the limit can move or covers part of the Flow: then use a Timer, such as the [deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog), or [Decision with Deadline](references/core/patterns/control-structures.md#decision-with-deadline) when closing may wait for a Worker.
+**A Flow that must end by a limit fixed at start gets a Flow timeout.** A Fail or Cancel Flow timeout closes the run without a Worker. Handler needs one, so use it only to record an outcome or clean up. Every starter sets it. Unless the limit can move or covers part of the Flow: then use a Timer, such as the [deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog). Unless the business accepts that closing waits for a Worker: then a Timer can replace it, as in [Decision with Deadline](references/core/patterns/control-structures.md#decision-with-deadline).
 
 **Branches that need their own recovery are Steps or child Flows, not tasks inside one Execute.** When concurrent calls each need their own retries, give-up, failure route, cancellation, or committed result, run each as its own Step (GoToMany) or child Flow. Tasks, promises, or threads inside one Execute are one method: a retry or crash reruns all their calls.
 
 ## Patterns
+
+Patterns are suggestions; derive a variant from the same facts when the business differs.
 
 | Business need | Pattern | Shape |
 | --- | --- | --- |
@@ -265,7 +269,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 | Bursts of events per entity, handled in order | [Drain an external Channel](references/core/patterns/channels-and-updates.md#drain-an-external-channel) | One Flow ID per entity, Allow if no running; RPCs publish; close with ForceCompleteIfChannelsEmpty. |
 | A collection with no small bound | [Sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) | Append to the current chunk; read one page; delete old chunks. |
 | Keyed records with direct lookup, or a hot counter | [Hash-partitioned AttributeMap](references/core/patterns/flow-shapes-and-state.md#hash-partitioned-attributemap) | A stable key hash picks one of a fixed number of instances; lock and load only it. |
-| Wait for an external system to become ready | [Polling](references/core/patterns/polling-and-timers.md#polling) | WaitFor Timer loop with one provider call per Execute. |
+| Wait for an external system to become ready | [Polling](references/core/patterns/polling-and-timers.md#polling) | WaitFor Timer loop with one provider call per Execute, or one long-running Execute with heartbeats. |
 | Work at a deadline that spans retrying work | [Deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog) | The work is a Join branch; a join Step waits on its result or the deadline Timer. |
 | Recurring work, or reminders until opt-out | [Cron schedule](references/core/patterns/polling-and-timers.md#cron-schedule), [Reminder](references/core/patterns/polling-and-timers.md#reminder) | Timer loop; Reminder races the Timer with the opt-out Channel, then rearms. |
 | A failure a person must resolve | [Manual recovery](references/core/patterns/failure-handling.md#manual-recovery) | Failure route to a Step waiting on retry and skip Channels. |
@@ -303,7 +307,7 @@ Defaults a design may leave when the business differs.
 
 ## Stay at the application boundary
 
-- Inside a handler, change its own Flow through the handler Context, not the Client ([why](#commits-and-isolation)).
+- Inside a handler, usually change its own Flow through the handler Context ([what a Client call does](#commits-and-isolation)).
 - Read stored Attributes with the Client Attribute read, and use a read-only RPC when the read needs Flow code, pending messages, or a whole AttributeMap; wait for a state change with an Attribute-match wait.
 - Do not present Dex Server internals as application requirements unless the user develops or operates Dex.
 - Diagnose read-only. Do not stop, time travel, publish, invoke, delete, edit, or otherwise mutate a Flow unless the user authorizes it.
@@ -312,7 +316,8 @@ Defaults a design may leave when the business differs.
 
 1. Read the language entry file for the project: [Go](references/go/go.md), [Python](references/python/python.md), [Java](references/java/java.md), [TypeScript](references/typescript/typescript.md), or [Rust](references/rust/rust.md). Load only that language.
 2. When a Client call can fail, repeat, or return an unknown outcome, read [error handling](references/core/error-handling.md) and the language's error handling file.
-3. For other topics, open the core reference linked in [Mental model](#mental-model), or:
+3. For a write followed by a read or a completion check, read [read-after-write](references/core/client.md#read-after-write).
+4. For other topics, open the core reference linked in [Mental model](#mental-model), or:
 
 | Task | Core reference |
 | --- | --- |

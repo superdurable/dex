@@ -6,8 +6,8 @@ Use Execute for work and WaitFor for durable waiting.
 
 - WaitFor may make read-only, idempotent calls, such as reading a due date for a Timer.
 - When a WaitFor read can fail permanently, let Execute route on it: record the error in a [Step execution local value](#step-execution-local-values) and return a Wait that is ready immediately, such as Go's SkipWaitImmediately, or use the WaitFor failure policy that proceeds to Execute. Left to retry, a permanent error only delays the outcome.
-- To wait for an external system, use a [Polling](patterns/polling-and-timers.md#polling) shape, not a poll from WaitFor: a WaitFor Timer with one provider call per Execute and a GoTo to the same Step, or one long-running Execute that loops and heartbeats.
-- Start or change another Flow through the Client from Execute. To wait on a child Flow, return a SubFlow Condition.
+- To wait for an external system, usually use a [Polling](patterns/polling-and-timers.md#polling) shape, not a poll from WaitFor: a WaitFor Timer with one provider call per Execute and a GoTo to the same Step, or one long-running Execute that loops and heartbeats.
+- Starting or changing another Flow through the Client is an external call; usually make it from Execute. To wait on a child Flow, return a SubFlow Condition.
 
 ### Step execution local values
 
@@ -17,7 +17,7 @@ Use Execute for work and WaitFor for durable waiting.
 
 ## Split Steps by recovery boundary
 
-Give a provider action its own Step when its success needs its own checkpoint, retry and timeout policy, failure route, or audit boundary, such as an idempotent queue send that a later failure must not resend. Keep consecutive work that shares one recovery boundary in one Step.
+Usually give a provider action its own Step when its success needs its own checkpoint, retry and timeout policy, failure route, or audit boundary, such as an idempotent queue send that a later failure must not resend. Keep consecutive work that shares one recovery boundary in one Step.
 
 ## Waits and Conditions
 
@@ -116,8 +116,8 @@ Every retry reuses the first attempt's snapshot, selections included, and keeps 
 
 ### Retry and failure policy
 
-- When a provider confirms a permanent error, Execute routes to a failure-handling Step or returns ForceFail. An error an operator can fix while retries run, such as a missing credential scope, may stay in retry.
-- RetryAfter from a handler overrides the next retry delay after a failed attempt. For "not ready yet", use a GoTo loop: retries mix not-ready with real failures and spend the budget.
+- When a provider confirms a permanent error, Execute usually routes to a failure-handling Step or returns ForceFail. An error an operator can fix while retries run, such as a missing credential scope, may stay in retry.
+- RetryAfter from a handler overrides the next retry delay after a failed attempt. For "not ready yet", a GoTo loop usually fits better: retries mix not-ready with real failures and spend the budget.
 - While retries run, the Context exposes the latest attempt's failure. Failure policy decides only what happens after retries end.
 - Read [error-handling.md](error-handling.md#recovery-error-types) before branching on the recovery error.
 
@@ -144,7 +144,7 @@ The Step Context exposes, among others:
 
 ## Configure the method policy where defaults do not fit
 
-The defaults fit short, idempotent methods. Set StepOptions (durability, method and heartbeat timeouts, retry policy, loads, locks, failure route) only for a method that runs long or stays silent, holds a lock, makes a non-idempotent effect, needs a failure route, or loads AttributeMaps or pending messages. Exact option names and defaults are in the language's Developer reference.
+The defaults fit short, idempotent methods. Usually set StepOptions (durability, method and heartbeat timeouts, retry policy, loads, locks, failure route) only for a method that runs long or stays silent, holds a lock, makes a non-idempotent effect, needs a failure route, or loads AttributeMaps or pending messages. Exact option names and defaults are in the language's Developer reference.
 
 ## External effects
 

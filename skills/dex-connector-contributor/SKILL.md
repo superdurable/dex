@@ -38,14 +38,16 @@ In the checkout:
 1. Read its `AGENTS.md` and any host-native repository instructions
    completely, then the `docs/` files and module README they select.
 2. When the change touches Dex application semantics, read the
-   [Dex App Builder skill](../dex-app-builder/SKILL.md) and follow its
+   [Dex App Builder skill](../dex-app-builder/SKILL.md) completely and follow its
    SDK-only route: the Core and Go references, the Python or TypeScript
-   reference for a package in that language, and the read-after-write rules
-   for writes followed by reads.
+   reference for a package in that language, and the
+   [read-after-write](../dex-app-builder/references/core/client.md#read-after-write)
+   rules for writes followed by reads.
 3. The checkout's current rules, commands, examples, acceptance criteria,
    and pull-request template are the only connector-authoring authority,
    including the rule that Go is the required reference implementation and
-   Python and TypeScript packages replay its conformance scenarios.
+   optional Python and TypeScript packages, which may implement a subset,
+   replay its conformance scenarios.
 
 If the checkout or its instructions cannot be verified, stop before
 implementation and report the blocker.
