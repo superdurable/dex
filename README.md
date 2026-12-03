@@ -13,7 +13,7 @@
 
 **Dex** is a highly performant and efficient durable execution platform for building reliable [AI agents](https://docs.superdurable.io/agent-frameworks) and workflows. Write normal code as a Flow of Steps, and Dex keeps it running through crashes, deploys, and long waits: every finished Step is saved, so an agent or a workflow picks up exactly where it left off.
 
-Dex is created by [Quanzheng Long](https://superdurable.io/about/), core contributor to Uber Cadence (forked as Temporal), and the original creator of [iWF](https://github.com/indeedeng/iwf).
+Dex is forked from [iWF](https://github.com/indeedeng/iwf), by the core contributor to Temporal/Cadence/LangGraph ([Quanzheng Long](https://superdurable.io/about/)).
 
 ## Zero dependencies
 
