@@ -327,6 +327,21 @@
       "value_type": "string"
     },
     {
+      "name": "HasControllableTurn",
+      "kind": "attribute",
+      "value_type": "bool"
+    },
+    {
+      "name": "HasPendingInterrupt",
+      "kind": "attribute",
+      "value_type": "bool"
+    },
+    {
+      "name": "HasPendingQuestion",
+      "kind": "attribute",
+      "value_type": "bool"
+    },
+    {
       "name": "InterruptResolutions",
       "kind": "channel_map",
       "value_type": "AgentInterruptResolution"

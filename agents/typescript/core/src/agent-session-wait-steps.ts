@@ -20,6 +20,7 @@ import {
   type StepOptions,
 } from "@superdurable/dex";
 
+import { writePendingInterrupts } from "./agent-session-persistence.js";
 import { buildDurableWaitCompletedOutput, buildQuestionAnsweredOutput } from "./agent-built-in-tools.js";
 import { toolResultImages } from "./agent-media.js";
 import {
@@ -164,7 +165,7 @@ export class AwaitQuestionAnswerStep implements Step<string> {
     if (interrupt?.deadline == null || Date.parse(interrupt.deadline) > Date.now()) {
       return goToMany(questionAnswerMovement(persistence, toolCall));
     }
-    persistence.pendingInterrupts.set(
+    writePendingInterrupts(persistence, 
       context,
       pendingInterrupts.filter((pending) => pending.interruptId !== interruptId),
     );
@@ -224,7 +225,7 @@ export class AwaitQuestionAnswerStep implements Step<string> {
       choices: [...toolCall.inputChoices],
       allowsFreeText: toolCall.inputAllowsFreeText,
     };
-    transitions.persistence.pendingInterrupts.set(context, [...transitions.readPendingInterrupts(context), interrupt]);
+    writePendingInterrupts(transitions.persistence, context, [...transitions.readPendingInterrupts(context), interrupt]);
     transitions.writeEvents(context, toolCall.turnId, (events) => transitions.writeInterruptRaised(events, interrupt));
   }
 

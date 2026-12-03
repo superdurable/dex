@@ -134,6 +134,9 @@ from dex_agents.persistence import (
     DEFAULT_MESSAGE_WINDOW_SIZE,
     DEFAULT_RETAINED_MESSAGE_LIMIT,
     FRAMEWORK_RUN_STATE,
+    HAS_CONTROLLABLE_TURN,
+    HAS_PENDING_INTERRUPT,
+    HAS_PENDING_QUESTION,
     INTERRUPT_RESOLUTIONS,
     MESSAGE_ROLLOVER_MAX_BYTES_PER_COMMIT,
     MESSAGE_ROLLOVER_MAX_CHUNKS_PER_COMMIT,
@@ -846,6 +849,9 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             FRAMEWORK_RUN_STATE,
             AGENT_TOOL_CALLS,
             PENDING_INTERRUPTS,
+            HAS_PENDING_INTERRUPT,
+            HAS_PENDING_QUESTION,
+            HAS_CONTROLLABLE_TURN,
             AGENT_USAGE,
             QUEUED_USER_MESSAGES,
             INTERRUPT_RESOLUTIONS,
@@ -1353,7 +1359,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             if policy is None:
                 return RPCResult(False)
             APPROVAL_POLICY.set(context, policy)
-        PENDING_INTERRUPTS.set(
+        _set_pending_interrupts(
             context, [interrupt for interrupt in pending if interrupt is not resolved]
         )
         INTERRUPT_RESOLUTIONS.publish(
@@ -1458,7 +1464,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             return RPCResult(False)
         if not answered.allows_free_text and input.answer not in answered.choices:
             return RPCResult(False)
-        PENDING_INTERRUPTS.set(
+        _set_pending_interrupts(
             context, [interrupt for interrupt in pending if interrupt is not answered]
         )
         INTERRUPT_RESOLUTIONS.publish(
@@ -1590,7 +1596,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 origins=[] if executed_plan is None else [AgentMessageOrigin.PLAN_EXECUTION],
                 sender_names=[message.sender_name for message in messages],
             )
-            AGENT_STATE.set(
+            _set_agent_state(
                 context,
                 replace(
                     state,
@@ -1814,7 +1820,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             return None
         # RecordTurnFailure loads what ending a turn needs, which CompactContext does not.
         error = f"{MODEL_CALL_REFUSED_ERROR_PREFIX}: {decision.reason}"
-        AGENT_STATE.set(context, replace(state, last_turn_error=error))
+        _set_agent_state(context, replace(state, last_turn_error=error))
         return go_to(self._record_turn_failure, None)
 
     async def _run_model_step_under_retry_policy(
@@ -1844,7 +1850,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
 
     def _fail_turn_after_model_call(self, context: AsyncContext, error: str) -> StepDecision:
         # RecordTurnFailure reads the reason from the state, as for a refused model call.
-        AGENT_STATE.set(context, replace(_require_agent_state(context), last_turn_error=error))
+        _set_agent_state(context, replace(_require_agent_state(context), last_turn_error=error))
         return go_to(self._record_turn_failure, None)
 
     async def _report_model_usage(
@@ -1960,7 +1966,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         through_sequence: int,
     ) -> StepDecision:
         # CompactContext commits once, so this commit is where the status becomes visible.
-        AGENT_STATE.set(context, replace(state, status=AgentSessionStatus.COMPACTING_CONTEXT))
+        _set_agent_state(context, replace(state, status=AgentSessionStatus.COMPACTING_CONTEXT))
         index = AGENT_MESSAGE_INDEX.get(context)
         first_sequence = _model_input_first_sequence(index, previous_summary)
         options = replace(
@@ -2057,7 +2063,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             if retained_index != index:
                 AGENT_MESSAGE_INDEX.set(context, retained_index)
         _record_usage(context, events, result.usage)
-        AGENT_STATE.set(context, replace(state, status=AgentSessionStatus.RUNNING_MODEL))
+        _set_agent_state(context, replace(state, status=AgentSessionStatus.RUNNING_MODEL))
         events.write_event(
             AgentEventType.COMPACTION_FINISHED,
             {"generation": summary.generation, "through_sequence": through_sequence},
@@ -2085,7 +2091,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         if FRAMEWORK_RUN_STATE.get(context) is not None:
             FRAMEWORK_RUN_STATE.delete(context)
         _record_usage(context, events, outcome.usage)
-        AGENT_STATE.set(
+        _set_agent_state(
             context,
             replace(
                 state,
@@ -2128,7 +2134,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         )
         FRAMEWORK_RUN_STATE.set(context, outcome.framework_run_state)
         _record_usage(context, events, outcome.usage)
-        AGENT_STATE.set(context, replace(state, status=AgentSessionStatus.RUNNING_MODEL))
+        _set_agent_state(context, replace(state, status=AgentSessionStatus.RUNNING_MODEL))
         return self._go_to_message_step(context, self._run_model)
 
     def _start_tool_calls(
@@ -2241,9 +2247,9 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             movements.append(
                 self._start_deferred_tool_call(context, tool_call, interrupts, now, events)
             )
-        PENDING_INTERRUPTS.set(context, interrupts)
+        _set_pending_interrupts(context, interrupts)
         _record_usage(context, events, outcome.usage)
-        AGENT_STATE.set(context, replace(state, status=AgentSessionStatus.RUNNING_TOOLS))
+        _set_agent_state(context, replace(state, status=AgentSessionStatus.RUNNING_TOOLS))
         return go_to_many(
             *movements,
             StepMovement.of(self._resume_turn, len(outcome.tool_calls) - queued_count),
@@ -2333,8 +2339,8 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         movement = self._start_deferred_tool_call(
             context, started, interrupts, datetime.now(UTC), events
         )
-        PENDING_INTERRUPTS.set(context, interrupts)
-        AGENT_STATE.set(context, replace(state, status=AgentSessionStatus.RUNNING_TOOLS))
+        _set_pending_interrupts(context, interrupts)
+        _set_agent_state(context, replace(state, status=AgentSessionStatus.RUNNING_TOOLS))
         return go_to_many(movement, StepMovement.of(self._resume_turn, 1))
 
     def _enabled_built_in_tool(self, tool_name: str) -> BuiltInTool | None:
@@ -2618,7 +2624,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             choices=list(tool_call.input_choices),
             allows_free_text=tool_call.input_allows_free_text,
         )
-        PENDING_INTERRUPTS.set(context, [*_pending_interrupts(context), interrupt])
+        _set_pending_interrupts(context, [*_pending_interrupts(context), interrupt])
         _write_interrupt_raised(events, interrupt)
 
     def _resolve_question(
@@ -2997,7 +3003,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                     cancelled = replace(_cancelled_tool_call(tool_call, reason), write_queued=False)
                     _record_unscheduled_tool_call(context, cancelled, events)
             return self._go_to_message_step(context, self._apply_turn_control)
-        AGENT_STATE.set(context, replace(state, status=AgentSessionStatus.RUNNING_MODEL))
+        _set_agent_state(context, replace(state, status=AgentSessionStatus.RUNNING_MODEL))
         return self._go_to_message_step(context, self._run_model)
 
     def _wake_waiting_tool_calls(
@@ -3034,7 +3040,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 _write_interrupt_cancelled(events, interrupt_id, kind, reason)
                 _publish_tool_call_cancellation(context, tool_call.tool_call_id, reason)
         if cancelled_interrupt_ids:
-            PENDING_INTERRUPTS.set(
+            _set_pending_interrupts(
                 context,
                 [
                     interrupt
@@ -3099,7 +3105,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                 )
                 _record_final_tool_call(context, cancelled, events)
         if cancelled_interrupt_ids:
-            PENDING_INTERRUPTS.set(
+            _set_pending_interrupts(
                 context,
                 [
                     interrupt
@@ -3188,7 +3194,7 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             AGENT_TOOL_CALLS.delete(context, tool_call.tool_call_id)
         if FRAMEWORK_RUN_STATE.get(context) is not None:
             FRAMEWORK_RUN_STATE.delete(context)
-        AGENT_STATE.set(
+        _set_agent_state(
             context,
             replace(
                 state,
@@ -3233,9 +3239,9 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         if FRAMEWORK_RUN_STATE.get(context) is not None:
             FRAMEWORK_RUN_STATE.delete(context)
         if _pending_interrupts(context):
-            PENDING_INTERRUPTS.set(context, [])
+            _set_pending_interrupts(context, [])
         turn_count = state.turn_count + (0 if state.active_turn_id is None else 1)
-        AGENT_STATE.set(
+        _set_agent_state(
             context,
             replace(
                 state,
@@ -3278,8 +3284,8 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             AGENT_TOOL_CALLS.delete(context, tool_call.tool_call_id)
         if FRAMEWORK_RUN_STATE.get(context) is not None:
             FRAMEWORK_RUN_STATE.delete(context)
-        PENDING_INTERRUPTS.set(context, [])
-        AGENT_STATE.set(
+        _set_pending_interrupts(context, [])
+        _set_agent_state(
             context,
             replace(
                 state,
@@ -3501,7 +3507,7 @@ class StartAgentSession(Step[AgentSessionStartInput]):
                 return force_fail(f"{INVALID_START_SESSION_SETTINGS_REASON}: {error}")
             if input.session_settings:
                 SESSION_SETTINGS.set(context, input.session_settings)
-        AGENT_STATE.set(
+        _set_agent_state(
             context,
             AgentState(
                 status=AgentSessionStatus.WAITING_FOR_USER_MESSAGE,
@@ -3513,7 +3519,7 @@ class StartAgentSession(Step[AgentSessionStartInput]):
             APPROVAL_POLICY.set(context, initial_policy)
         self._session._record_session_activity(context, 0)
         AGENT_USAGE.set(context, AgentUsage())
-        PENDING_INTERRUPTS.set(context, [])
+        _set_pending_interrupts(context, [])
         if input.initial_message is None or not input.initial_message.strip():
             return go_to(self._session._await_user_message, None)
         return self._session._begin_turn(
@@ -4392,7 +4398,7 @@ def _with_record_loads(options: StepOptions, tool_call_id: str) -> StepOptions:
 
 
 def _remove_pending_interrupt(context: Context, interrupt_id: str) -> None:
-    PENDING_INTERRUPTS.set(
+    _set_pending_interrupts(
         context,
         [
             interrupt
@@ -4457,7 +4463,7 @@ def _append_messages(
     if sender_names and len(sender_names) != len(messages):
         raise ValueError("sender_names must be empty or have one value per message")
     if not messages and not starts_turn:
-        AGENT_STATE.set(context, state)
+        _set_agent_state(context, state)
         return state
     for message in messages:
         # A runner's images fail the Step here, before any message of the commit is written.
@@ -4497,7 +4503,7 @@ def _append_messages(
     if len(chunks) != len(index.chunks):
         index = replace(index, chunks=chunks)
     state = replace(state, next_message_sequence=sequence)
-    AGENT_STATE.set(context, state)
+    _set_agent_state(context, state)
     if starts_turn:
         TURN_REPLY_SEQUENCE.set(context, TurnReplySequence(turn_id=turn_id, sequence=sequence))
     index = _roll_over_message_window(context, index, sequence, storage)
@@ -4906,6 +4912,21 @@ def _require_active_turn_id(state: AgentState) -> str:
     if state.active_turn_id is None:
         raise RuntimeError("the agent session has no active turn")
     return state.active_turn_id
+
+
+def _set_agent_state(context: Context, state: AgentState) -> None:
+    AGENT_STATE.set(context, state)
+    HAS_CONTROLLABLE_TURN.set(
+        context, state.active_turn_id is not None and state.accepts_turn_control
+    )
+
+
+def _set_pending_interrupts(context: Context, interrupts: Sequence[AgentInterrupt]) -> None:
+    PENDING_INTERRUPTS.set(context, list(interrupts))
+    HAS_PENDING_INTERRUPT.set(context, bool(interrupts))
+    HAS_PENDING_QUESTION.set(
+        context, any(interrupt.kind is InterruptKind.QUESTION for interrupt in interrupts)
+    )
 
 
 def _pending_interrupts(context: Context) -> list[AgentInterrupt]:

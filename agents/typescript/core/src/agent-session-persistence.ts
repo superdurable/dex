@@ -13,9 +13,11 @@ import {
   ChannelMap,
   IndexType,
   Stream,
+  booleanCodec,
   int64Codec,
   stringCodec,
   type Codec,
+  type Context,
 } from "@superdurable/dex";
 
 import {
@@ -120,6 +122,31 @@ export interface AgentSessionPersistence {
   readonly agentToolCalls: AttributeMap<AgentToolCallRecord>;
   /** The `PendingInterrupts` Attribute: interrupts that `resolve_interrupt` still accepts. */
   readonly pendingInterrupts: Attribute<readonly AgentInterrupt[]>;
+  /**
+   * The `HasPendingInterrupt` Attribute: whether {@link pendingInterrupts} holds any interrupt, so
+   * `resolve_interrupt` can answer one. Every write of `PendingInterrupts` writes it in the same commit. The
+   * `resolve_interrupt` Action's condition reads it. Unset until the first such write by a 0.6.20 or later Worker.
+   * Payload encryption leaves it, like the other condition Attributes, in plaintext, so Dex Web can read it.
+   *
+   * @since 0.6.20
+   */
+  readonly hasPendingInterrupt: Attribute<boolean>;
+  /**
+   * The `HasPendingQuestion` Attribute: whether {@link pendingInterrupts} holds a `question` interrupt, so
+   * `answer_question` can answer it. Written with {@link hasPendingInterrupt}; the `answer_question` Action's
+   * condition reads it.
+   *
+   * @since 0.6.20
+   */
+  readonly hasPendingQuestion: Attribute<boolean>;
+  /**
+   * The `HasControllableTurn` Attribute: whether a turn runs that accepts `steer_user_message` and `cancel_turn`,
+   * that is, {@link AgentState.activeTurnId} is set and {@link AgentState.acceptsTurnControl} is true. Every write of
+   * `AgentState` writes it in the same commit. The `steer_user_message` and `cancel_turn` Actions' conditions read it.
+   *
+   * @since 0.6.20
+   */
+  readonly hasControllableTurn: Attribute<boolean>;
   /** The `AgentUsage` Attribute: cumulative usage of every turn. */
   readonly agentUsage: Attribute<AgentUsage>;
   /** The `QueuedUserMessages` Channel; `send_user_message` publishes and `AwaitUserMessage` consumes. */
@@ -247,6 +274,9 @@ export function createAgentSessionPersistence(
     frameworkRunState: new Attribute("FrameworkRunState", stringCodec),
     agentToolCalls: new AttributeMap("AgentToolCalls", agentToolCallCodec),
     pendingInterrupts: new Attribute("PendingInterrupts", agentInterruptListCodec),
+    hasPendingInterrupt: new Attribute("HasPendingInterrupt", booleanCodec).plaintext(),
+    hasPendingQuestion: new Attribute("HasPendingQuestion", booleanCodec).plaintext(),
+    hasControllableTurn: new Attribute("HasControllableTurn", booleanCodec).plaintext(),
     agentUsage: new Attribute("AgentUsage", agentUsageCodec),
     queuedUserMessages: new Channel("QueuedUserMessages", agentUserMessageCodec),
     interruptResolutions: new ChannelMap("InterruptResolutions", agentInterruptResolutionCodec),
@@ -280,6 +310,23 @@ export function createAgentSessionPersistence(
       indexKey: sessionSummaryIndexKeys.turnCount,
     }),
   };
+}
+
+/** Writes `PendingInterrupts` and, in the same commit, the Attributes the interrupt Actions' conditions read. */
+export function writePendingInterrupts(
+  persistence: AgentSessionPersistence,
+  context: Context,
+  interrupts: readonly AgentInterrupt[],
+): void {
+  persistence.pendingInterrupts.set(context, interrupts);
+  persistence.hasPendingInterrupt.set(context, interrupts.length > 0);
+  persistence.hasPendingQuestion.set(context, interrupts.some((interrupt) => interrupt.kind === "question"));
+}
+
+/** Writes `AgentState` and, in the same commit, the Attribute the turn control Actions' conditions read. */
+export function writeAgentState(persistence: AgentSessionPersistence, context: Context, state: AgentState): void {
+  persistence.agentState.set(context, state);
+  persistence.hasControllableTurn.set(context, state.activeTurnId !== null && state.acceptsTurnControl === true);
 }
 
 /**

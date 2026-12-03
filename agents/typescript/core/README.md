@@ -1631,6 +1631,8 @@ stopped turn notes, cuts outcomes the same way.
 | `FrameworkRunState` | Attribute | string; set only between a turn's model calls |
 | `AgentToolCalls` | AttributeMap, key = tool call ID | `AgentToolCallRecord`; only the active turn's records |
 | `PendingInterrupts` | Attribute | `AgentInterrupt[]` |
+| `HasPendingInterrupt`, `HasPendingQuestion` | Attribute | `boolean`, written with `PendingInterrupts` for the session Action conditions |
+| `HasControllableTurn` | Attribute | `boolean`, written with `AgentState` for the session Action conditions |
 | `AgentUsage` | Attribute | cumulative `AgentUsage` |
 | `QueuedUserMessages` | Channel | `AgentUserMessage` |
 | `InterruptResolutions` | ChannelMap, key = interrupt ID | `AgentInterruptResolution` |
