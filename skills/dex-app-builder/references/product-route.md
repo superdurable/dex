@@ -3,7 +3,9 @@
 ## Language
 
 An existing application keeps its language. Otherwise use the user's
-language, or TypeScript.
+language, or TypeScript. A Managed Dex App (Dex Cloud) is TypeScript, or Go
+when asked, and starts from its example repository; see
+[Managed Dex App](managed-dex-app.md).
 
 ## Topics
 
