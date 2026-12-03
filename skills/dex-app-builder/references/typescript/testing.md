@@ -99,20 +99,3 @@ test("greeting completes and rejects a duplicate Flow ID", async () => {
 - `worker.close()` drains, so it cannot simulate a crash. Run the Worker in a
   child process (`child_process.spawn`) and kill it with `SIGKILL`
   mid-handler.
-
-## Commands
-
-Point `DEX_FLOW_SERVICE_ADDRESS` at an isolated `dexcli dev` with its own
-ports and data directory.
-
-```bash
-cd examples/typescript
-npm run typecheck
-npm test
-npm run test:integ
-./run-integration-tests.sh
-```
-
-`npm run test:integ` needs a running Dex Server;
-`./run-integration-tests.sh` starts its own. Harness:
-[test/integ/environment.ts](https://github.com/superdurable/dex/blob/main/examples/typescript/test/integ/environment.ts).

@@ -145,11 +145,3 @@ fn await_order_status(&self, flow_id: &str, expected: &str) {
   Step started.
 - Fakes record every call and never deduplicate, so a test can count
   duplicate effects.
-
-## Running
-
-- Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
-  `cargo test`, then the ignored real-server tests.
-- Full suite:
-  [tests/dex_integration.rs](https://github.com/superdurable/dex/blob/main/examples/rust/tests/dex_integration.rs)
-  and [run-integration-tests.sh](https://github.com/superdurable/dex/blob/main/examples/rust/run-integration-tests.sh).

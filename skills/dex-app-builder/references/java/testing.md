@@ -115,13 +115,3 @@ private static void skipApprovalDeadline(String flowId) throws InterruptedExcept
     throw new AssertionError("Timer approval-deadline of " + flowId + " was never registered", lastFailure);
 }
 ```
-
-## Running
-
-- Start a local server with `dexcli dev`.
-- Point the tests at the server with an environment variable and run them
-  with the application's Gradle or Maven integration-test task.
-- Fail, do not skip, when the server is missing in CI; start it in the CI job.
-- The Dex repository's
-  [Java integration tests](https://github.com/superdurable/dex/tree/main/examples/java/src/test/java/io/superdurable/dex/integ)
-  show the shared-Worker extension.

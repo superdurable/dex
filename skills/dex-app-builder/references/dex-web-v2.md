@@ -92,5 +92,4 @@ A user-sourced string Action input may add `capture:qr-code`, the only
 capture value, to its `dex:input`. Dex Web adds a scanner next to the text
 input; manual entry, paste, and keyboard scanners keep working. Camera access
 needs HTTPS or localhost, and an embedding host must allow the camera in its
-Permissions Policy. Scanning grants no permission, satisfies no condition,
-validates no business value, and does not bypass the RPC.
+Permissions Policy.

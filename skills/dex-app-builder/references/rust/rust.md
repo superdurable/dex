@@ -232,7 +232,6 @@ lists for Rust; never invent Rust attributes or syntax for the others.
 
 - No Rust Connector SDK: do not invent a loader for Dex Web Connector
   configuration. See [../core/connector.md](../core/connector.md).
-- The SDK does not propagate application tracing spans.
 
 ## Rust gotchas
 

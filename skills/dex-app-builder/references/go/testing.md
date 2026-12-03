@@ -138,13 +138,3 @@ func TestOrderApprovalFailsWhenShippingFails(t *testing.T) {
   duplicate effects.
 - Prove a type rename by finishing, on the renamed code, a Flow run started
   on the old code.
-
-## Commands
-
-The runnable suite is [examples/go/integ](https://github.com/superdurable/dex/tree/main/examples/go/integ).
-
-```bash
-dexcli dev
-cd examples/go
-make e2eTests
-```
