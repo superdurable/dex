@@ -130,10 +130,20 @@ const localeCopies = {
 // SDK languages that get their own llms-full file. Python is the default llms-full.txt.
 const fullLanguages = ['go', 'java', 'typescript', 'rust'];
 // Published Markdown of moved pages. Static hosting cannot redirect a .md file, so each old file names its successor.
-// `to` receives the old .md file, and `languagesTo` receives each old .<language>.md file. Routes omit the locale.
+// `to` receives the old .md file, and `languagesTo` (default `to`) receives each old .<language>.md file. Routes
+// omit the locale and may end with a #fragment.
 export const movedMarkdownPages = [
   {from: '/intro/compared-to-durable-execution/', to: '/intro/compared-to-temporal/',
     languagesTo: '/intro/compared-to-temporal/programming-model/'},
+  {from: '/intro/what-is-dex/', to: '/concepts/'},
+  {from: '/intro/compared-to-database/', to: '/concepts/'},
+  {from: '/intro/compared-to-other-engines/', to: '/intro/compared-to-temporal/'},
+  {from: '/intro/add-to-existing-code/', to: '/components/application/#add-to-a-service'},
+  {from: '/concepts/primitives/', to: '/concepts/'},
+  {from: '/reference/running-dex-in-depth/', to: '/components/'},
+  {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
+  ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
+    'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
 ];
 // Must match the content types rendered by DexSkillHostTabs.tsx.
 const hostContainerTypes = new Set(['p', 'ol', 'ul', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -356,11 +366,13 @@ export async function exportMarkdown({allContent, siteDir, outDir, baseUrl, site
 async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir, baseUrl, siteUrl, locale, copy}) {
   const byRoute = new Map(exported.map(item => [routeKey(item.page.permalink), item]));
   const localeRoute = route => `${baseUrl}${route.replace(/^\//, '')}`;
-  for (const {from, to, languagesTo} of movedMarkdown) {
+  for (const {from, to, languagesTo = to} of movedMarkdown) {
     const oldPath = markdownPath(localeRoute(from), baseUrl);
     for (const language of [undefined, ...sdkOrder]) {
-      const target = byRoute.get(routeKey(localeRoute(language ? languagesTo : to)));
-      if (!target) throw new Error(`Moved Markdown ${from} names a missing page ${language ? languagesTo : to}`);
+      // A successor may name a section, such as /design-patterns/#parallel; the link keeps the fragment.
+      const [successorRoute, fragment] = (language ? languagesTo : to).split('#');
+      const target = byRoute.get(routeKey(localeRoute(successorRoute)));
+      if (!target) throw new Error(`Moved Markdown ${from} names a missing page ${successorRoute}`);
       // A successor without that language's file gets its default file, as language links elsewhere do.
       const languagePath = language && languageMarkdownPath(target.pathname, language);
       const targetPath = languagePath && writtenPaths.has(languagePath) ? languagePath : target.pathname;
@@ -369,7 +381,8 @@ async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir
       writtenPaths.add(path);
       const fields = {title: target.page.title, canonical_url: target.frontMatter.canonical_url, locale: target.frontMatter.locale};
       const yaml = Object.entries(fields).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');
-      const link = `[${escapeLabel(target.page.title)}](${new URL(targetPath, siteUrl).href})`;
+      const targetUrl = `${new URL(targetPath, siteUrl).href}${fragment ? `#${fragment}` : ''}`;
+      const link = `[${escapeLabel(target.page.title)}](${targetUrl})`;
       const sentenceEnd = locale === 'zh-Hans' ? '。' : '.';
       await writeOutput(outDir, baseUrl, path,
         `---\n${yaml}\n---\n\n# ${target.page.title}\n\n${copy.movedTo} ${link}${sentenceEnd}\n`);

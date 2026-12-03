@@ -37,11 +37,12 @@ const referenceComponentLabels: Record<string, string> = {
  * The section path of the page, such as "Go SDK reference › Primitives". The local search indexer reads the first
  * navbar__link--active element as a page's breadcrumb, so search results can tell same-titled pages apart.
  */
-function useSearchPath(title: string): string {
+function useSearchPath(permalink: string): string {
   const activePlugin = useActivePlugin();
   const breadcrumbs = useSidebarBreadcrumbs() ?? [];
   const pluginId = activePlugin?.pluginId ?? '';
-  const parts = breadcrumbs.map((item) => item.label).filter((label) => label !== title && label !== 'Overview');
+  // The page's own item, such as an Overview item, is the page itself and not part of its section path.
+  const parts = breadcrumbs.filter((item) => item.href !== permalink).map((item) => item.label);
   if (pluginId.startsWith('reference-')) {
     const component = pluginId.slice('reference-'.length);
     parts.unshift(referenceComponentLabels[component] ?? 'Developer Reference');
@@ -55,7 +56,7 @@ export default function DocItemContent({children}: Props): ReactNode {
   const hasContentTitle = typeof contentTitle !== 'undefined';
   const syntheticTitle = !frontMatter.hide_title && !hasContentTitle ? metadata.title : null;
   const section = useCurrentDocsSection();
-  const searchPath = useSearchPath(metadata.title);
+  const searchPath = useSearchPath(metadata.permalink);
   const {mainSidebar} = usePluginData('shared-docs-sidebar') as {mainSidebar: PropSidebar};
   const homePath = useBaseUrl('/');
   // The sidebar-less home page still needs the drawer's docs menu on phones.

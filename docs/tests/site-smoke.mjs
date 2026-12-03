@@ -61,9 +61,7 @@ const redirectRules = JSON.parse(await readFile(redirectsPath, 'utf8'));
 const expectedRedirects = new Map(
   redirectRules.map(({from, to}) => [
     routeWithTrailingSlash(from),
-    // A target may name a section, such as /design-patterns#parallel. Docusaurus keeps the hash and
-    // writes the path without its trailing slash.
-    new URL(new URL(to, siteOrigin).hash ? to : routeWithTrailingSlash(to), siteOrigin).href,
+    redirectTargetWithTrailingSlash(to),
   ]),
 );
 
@@ -226,22 +224,39 @@ assert.doesNotMatch(home, /href="\/get-started\/"/);
 assert.match(home, /href="\/quick-start\/"[^>]*>(?:(?!<\/a>)[\s\S])*Quick Start<\/a>/);
 // The aria-label is translated, so the sidebar is found by its menu class.
 const sidebarOf = (html) => html.match(/<nav aria-label="[^"]*" class="menu [^"]*"[\s\S]*?<\/nav>/)?.[0] ?? '';
-// The sidebar links of a page, in order, as [label, href].
-const sidebarLinks = (html) => [...sidebarOf(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)]
-  .map(([, attributes, body]) => [htmlText(body).trim(), attributeValue(`<a ${attributes}>`, 'href'), attributes]);
+// The sidebar's links and group header buttons of a page, in order, as [label, href, attributes].
+const sidebarLinks = (html) => [...sidebarOf(html).matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/g)]
+  .map(([, , attributes, body]) => [htmlText(body).trim(), attributeValue(`<a ${attributes}>`, 'href'), attributes]);
 const cronSidebar = sidebarOf(cron);
 assert.ok(cronSidebar, 'a docs page has a sidebar menu');
 assert.doesNotMatch(cronSidebar, /href="\/get-started\/"/);
-// A group header only expands and collapses: every main group header is a caret button, never a page link.
-const groupHeaders = [...cronSidebar.matchAll(/<a class="menu__link menu__link--sublist[^"]*"[^>]*>/g)].map(([tag]) => tag);
-assert.ok(groupHeaders.length >= 9, 'the sidebar must render its group headers');
-for (const tag of groupHeaders) {
-  assert.match(tag, /role="button"/, `a sidebar group header opens a page: ${tag}`);
-  assert.match(attributeValue(tag, 'class') ?? '', /menu__link--sublist-caret/, `a sidebar group header has a link: ${tag}`);
+// A group header only expands and collapses, even before hydration: it is a button with no href. Developer
+// Reference component entries are the exception; their headers open the component's reference index.
+const componentEntryLabels = new Set(['Server (server-zd)', 'CLI (dexcli)', 'Web (Dex Web)', 'Go SDK', 'Python SDK',
+  'Java SDK', 'TypeScript SDK', 'Rust SDK', 'Agents packages', 'Dex app']);
+for (const page of [cron, zhCron, quickStart, zhQuickStart]) {
+  const headers = sidebarLinks(page).filter(([, , attributes]) => /menu__link--sublist/.test(attributes));
+  const groupHeaders = headers.filter(([label]) => !componentEntryLabels.has(label));
+  assert.ok(groupHeaders.length >= 8, 'the sidebar must render its group headers');
+  for (const [label, href, attributes] of groupHeaders) {
+    assert.equal(href, undefined, `the sidebar group header ${label} navigates to ${href}`);
+    assert.match(attributes, /type="button"/, `the sidebar group header ${label} must be a button`);
+    assert.match(attributes, /menu__link--sublist-caret/, `the sidebar group header ${label} needs its caret`);
+  }
+}
+// An overview page's search path names its group, never its own Overview item.
+for (const [page, searchPath] of [['concepts', 'Build workflows'], ['zh-Hans/concepts', '构建工作流'],
+  ['design-patterns/durable-timer/cron', 'Design Patterns › Durable Timer'], ['zh-Hans/design-patterns/durable-timer/cron', '设计模式 › 持久化定时器']]) {
+  const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
+  const actual = html.match(/data-search-path="">([^<]*)</)?.[1];
+  assert.equal(actual && htmlText(actual), searchPath, `${page} has the search path ${actual}`);
 }
 // The page a group header used to open is the group's first item, labeled Overview.
 const groupFirstItems = [
   [cron, 'Design Patterns', ['Overview', '/design-patterns/']],
+  // Collapsed groups render no items, so the Evaluate Dex check reads a page inside that group.
+  [await readFile(join(root, 'intro', 'limits', 'index.html'), 'utf8'), 'Evaluate Dex', ['Overview', '/evaluate/']],
+  [await readFile(join(root, 'zh-Hans', 'intro', 'limits', 'index.html'), 'utf8'), '评估 Dex', ['概览', '/zh-Hans/evaluate/']],
   [quickStart, 'Start here', ['Overview', '/']],
   [zhQuickStart, '从这里开始', ['概览', '/zh-Hans/']],
 ];
@@ -257,26 +272,16 @@ assert.deepEqual(
   'Start here lists the home page, Install, the Quick Start, and Build with AI',
 );
 
-// The sidebar comes before the page content, so the first match of each label is its sidebar group.
-const sidebarGroupOrder = [
-  'Start here',
-  'Build workflows',
-  'Build AI Agents',
-  'Design Patterns',
-  'Examples',
-  'Production operations',
-  'Evaluate Dex',
-  'Developer Reference',
-  'Help',
-];
-let previousGroupPosition = -1;
-for (const label of sidebarGroupOrder) {
-  const position = cronSidebar.indexOf(`>${label}<`);
-  assert.ok(position > previousGroupPosition, `Sidebar group out of order or missing: ${label}`);
-  previousGroupPosition = position;
-}
+// The top-level sidebar items, in order, in both locales. Only level-1 entries count.
+const topLevelSidebarLabels = (html) => [...sidebarOf(html).matchAll(
+  /<li class="[^"]*theme-doc-sidebar-item-(?:category|link)-level-1[^"]*"[^>]*>(?:<div[^>]*>)?<(a|button)\b[^>]*>([\s\S]*?)<\/\1>/g,
+)].map(([, , body]) => htmlText(body).trim());
+assert.deepEqual(topLevelSidebarLabels(cron), ['Start here', 'Build workflows', 'Build AI Agents', 'Design Patterns',
+  'Examples', 'Production operations', 'Evaluate Dex', 'Developer Reference', 'Glossary']);
+assert.deepEqual(topLevelSidebarLabels(zhCron), ['从这里开始', '构建工作流', '构建 AI Agent', '设计模式', '示例', '生产运维',
+  '评估 Dex', '开发者参考', '术语表']);
 for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Examples', 'Intro and Quick Start', 'Durable Agents',
-  'Run Dex', 'Concepts', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth']) {
+  'Run Dex', 'Concepts', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth', 'Help']) {
   assert.ok(!cronSidebar.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
 
@@ -492,7 +497,7 @@ const retiredPages = {
   '/intro/what-is-dex/': '/concepts/',
   '/intro/compared-to-database/': '/concepts/',
   '/intro/compared-to-other-engines/': '/intro/compared-to-temporal/',
-  '/intro/add-to-existing-code/': '/quick-start/',
+  '/intro/add-to-existing-code/': '/components/application/#add-to-a-service',
   '/concepts/primitives/': '/concepts/',
   '/reference/running-dex-in-depth/': '/components/',
   '/reference/agents-in-depth/': '/agent-frameworks/',
@@ -501,7 +506,7 @@ const retiredPages = {
 };
 for (const [route, successor] of Object.entries(retiredPages)) {
   for (const locale of ['', '/zh-Hans']) {
-    assert.equal(expectedRedirects.get(`${locale}${route}`), new URL(`${locale}${successor}`, siteOrigin).href,
+    assert.equal(expectedRedirects.get(`${locale}${route}`), redirectTargetWithTrailingSlash(`${locale}${successor}`),
       `${locale}${route} must redirect to ${locale}${successor}`);
   }
 }
@@ -537,8 +542,8 @@ for (const filePath of htmlIndexFiles) {
   if (refreshTarget !== undefined) {
     const expectedTarget = expectedRedirects.get(route);
     assert.ok(expectedTarget, `${route} is an undeclared redirect`);
-    assert.equal(new URL(refreshTarget, siteOrigin).href, expectedTarget);
-    assert.equal(new URL(canonicalLinks[0], siteOrigin).href, expectedTarget);
+    assert.equal(redirectTargetWithTrailingSlash(refreshTarget), expectedTarget);
+    assert.equal(redirectTargetWithTrailingSlash(canonicalLinks[0]), expectedTarget);
     actualRedirects.set(route, expectedTarget);
     continue;
   }
@@ -791,6 +796,24 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     assert.equal(indexedMarkdown.has(`${siteOrigin}/${oldPath}`), false, `llms.txt must not list ${oldPath}`);
   }
 }
+// Published Markdown of each retired page names the same successor as its HTML redirect.
+for (const localeRoot of ['', 'zh-Hans/']) {
+  for (const [route, successor] of Object.entries(retiredPages)) {
+    const [successorRoute, fragment] = successor.split('#');
+    for (const language of [undefined, ...sdkOrder]) {
+      const suffix = language ? `.${language}.md` : '.md';
+      const oldPath = `${localeRoot}${route.slice(1, -1)}${suffix}`;
+      const text = await readFile(join(root, oldPath), 'utf8');
+      const link = text.match(/\]\((https:[^)]+)\)/)?.[1];
+      assert.ok(link, `${oldPath} must link its successor`);
+      const target = new URL(link);
+      assert.equal(target.hash, fragment ? `#${fragment}` : '', `${oldPath} must keep the successor's section`);
+      assert.ok(target.pathname.startsWith(`/${localeRoot}${successorRoute.replace(/^\/|\/$/g, '')}.`), `${oldPath} links ${link}, not ${successor}`);
+      assert.ok(outputFilePaths.has(target.pathname.slice(1)), `${oldPath} links missing ${link}`);
+      assert.equal(indexedMarkdown.has(`${siteOrigin}/${oldPath}`), false, `llms.txt must not list ${oldPath}`);
+    }
+  }
+}
 // Each section that moved off the old Dex vs. Temporal page lands on a page and anchor that exist.
 {
   const movedSource = await readFile(join(docsRoot, 'src/clientModules/movedSectionAnchors.ts'), 'utf8');
@@ -917,6 +940,12 @@ function routeFromIndexFile(filePath) {
 function routeWithTrailingSlash(pathname) {
   const route = new URL(pathname, siteOrigin).pathname.replace(/\/+$/, '');
   return route === '' ? '/' : `${route}/`;
+}
+
+// The absolute redirect target with the trailing-slash rule applied to its path only; search and hash stay.
+function redirectTargetWithTrailingSlash(target) {
+  const url = new URL(target, siteOrigin);
+  return new URL(`${routeWithTrailingSlash(url.pathname)}${url.search}${url.hash}`, siteOrigin).href;
 }
 
 function htmlTags(html, tagName) {

@@ -3477,11 +3477,11 @@
   },
   {
     "from": "/intro/port-your-process",
-    "to": "/quick-start"
+    "to": "/components/application#add-to-a-service"
   },
   {
     "from": "/zh-Hans/intro/port-your-process",
-    "to": "/zh-Hans/quick-start"
+    "to": "/zh-Hans/components/application#add-to-a-service"
   },
   {
     "from": "/agent-frameworks/in-your-app",
@@ -4229,11 +4229,11 @@
   },
   {
     "from": "/intro/add-to-existing-code",
-    "to": "/quick-start"
+    "to": "/components/application#add-to-a-service"
   },
   {
     "from": "/zh-Hans/intro/add-to-existing-code",
-    "to": "/zh-Hans/quick-start"
+    "to": "/zh-Hans/components/application#add-to-a-service"
   },
   {
     "from": "/concepts/primitives",

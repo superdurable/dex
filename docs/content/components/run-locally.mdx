@@ -13,11 +13,10 @@ description: "Install dexcli and run Dex Server and Dex Web on your machine with
 
 `dexcli` runs on macOS and Linux, on amd64 and arm64. Windows is not supported. The Linux archive may run under WSL 2; the docs do not cover it.
 
-With Homebrew, on macOS or Linux:
+With Homebrew, on macOS or Linux, follow [Install](/install#install-dexcli). To upgrade to the latest release later:
 
 ```bash
-brew install superdurable/tap/dexcli
-brew update && brew upgrade superdurable/tap/dexcli   # when you want the latest
+brew update && brew upgrade superdurable/tap/dexcli
 ```
 
 Without Homebrew, download the archive for your system from the [`dexcli` releases](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true). Each release has a **cli-v** tag and one archive per system, such as `dexcli_vVERSION_linux_amd64.tar.gz`. The archive holds `dexcli` and **dex-server-zd**. Keep both files in the same directory on your `PATH`:

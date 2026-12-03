@@ -9,7 +9,6 @@ import React, {
   type ComponentProps,
   type ReactNode,
   useEffect,
-  useMemo,
 } from 'react';
 import clsx from 'clsx';
 import {
@@ -18,13 +17,9 @@ import {
   useCollapsible,
 } from '@docusaurus/theme-common';
 import {isSamePath} from '@docusaurus/theme-common/internal';
-import {
-  findFirstSidebarItemLink,
-  isActiveSidebarItem,
-} from '@docusaurus/plugin-content-docs/client';
+import {isActiveSidebarItem} from '@docusaurus/plugin-content-docs/client';
 import Link from '@docusaurus/Link';
 import {translate} from '@docusaurus/Translate';
-import useIsBrowser from '@docusaurus/useIsBrowser';
 import DocSidebarItems from '@theme/DocSidebarItems';
 import type {Props} from '@theme/DocSidebarItem/Category';
 import {docsSectionIcons, isDocsSectionKey} from '@site/src/components/docsSections';
@@ -79,21 +74,6 @@ function CollapseButton({
   );
 }
 
-function useCategoryHrefWithSSRFallback(
-  item: Props['item'],
-): string | undefined {
-  const isBrowser = useIsBrowser();
-  return useMemo(() => {
-    if (item.href && !item.linkUnlisted) {
-      return item.href;
-    }
-    if (isBrowser || !item.collapsible) {
-      return undefined;
-    }
-    return findFirstSidebarItemLink(item);
-  }, [item, isBrowser]);
-}
-
 export default function DocSidebarItemCategory({
   item,
   onItemClick,
@@ -102,7 +82,7 @@ export default function DocSidebarItemCategory({
   ...props
 }: Props): ReactNode {
   const {items, label, collapsible, className, href} = item;
-  const hrefWithSSRFallback = useCategoryHrefWithSSRFallback(item);
+  const listedHref = href && !item.linkUnlisted ? href : undefined;
   const isActive = isActiveSidebarItem(item, activePath);
   const isCurrentPage = isSamePath(href, activePath);
   // Categories start collapsed; only the path to the current page opens.
@@ -136,38 +116,39 @@ export default function DocSidebarItemCategory({
         className={clsx('menu__list-item-collapsible', {
           'menu__list-item-collapsible--active': isCurrentPage,
         })}>
-        <Link
-          className={clsx('menu__link', {
-            'menu__link--sublist': collapsible,
-            'menu__link--sublist-caret': !href && collapsible,
-            'menu__link--active': isCurrentPage,
-          })}
-          onClick={
-            collapsible
-              ? (event) => {
-                  onItemClick?.(item);
-                  if (href) {
-                    if (isCurrentPage) {
-                      event.preventDefault();
-                      updateCollapsed();
-                    }
-                  } else {
-                    event.preventDefault();
-                    updateCollapsed();
-                  }
-                }
-              : () => {
-                  onItemClick?.(item);
-                }
-          }
-          aria-current={isCurrentPage ? 'page' : undefined}
-          role={collapsible && !href ? 'button' : undefined}
-          aria-expanded={collapsible && !href ? !collapsed : undefined}
-          href={collapsible ? hrefWithSSRFallback ?? '#' : hrefWithSSRFallback}
-          {...props}>
-          <SidebarSectionIcon section={item.customProps?.section} />
-          {label}
-        </Link>
+        {collapsible && !href ? (
+          // A group without its own page is a button, so it never navigates, even before hydration.
+          <button
+            type="button"
+            className="clean-btn menu__link menu__link--sublist menu__link--sublist-caret"
+            onClick={() => {
+              onItemClick?.(item);
+              updateCollapsed();
+            }}
+            aria-expanded={!collapsed}>
+            <SidebarSectionIcon section={item.customProps?.section} />
+            {label}
+          </button>
+        ) : (
+          <Link
+            className={clsx('menu__link', {
+              'menu__link--sublist': collapsible,
+              'menu__link--active': isCurrentPage,
+            })}
+            onClick={(event) => {
+              onItemClick?.(item);
+              if (collapsible && isCurrentPage) {
+                event.preventDefault();
+                updateCollapsed();
+              }
+            }}
+            aria-current={isCurrentPage ? 'page' : undefined}
+            href={listedHref}
+            {...props}>
+            <SidebarSectionIcon section={item.customProps?.section} />
+            {label}
+          </Link>
+        )}
         {href && collapsible && (
           <CollapseButton
             collapsed={collapsed}

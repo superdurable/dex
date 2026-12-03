@@ -151,8 +151,10 @@ can skip a Timer".
   In the main docs sidebar, a group header only expands and collapses; it has no
   link. A group's overview page is its first item, with `sidebar_label: Overview`
   (`概览` in Chinese), and keeps its own title and URL. No other item is
-  labelled Overview. Each Developer reference component entry is the one
-  exception: its header opens the component's reference index. Every page in
+  labelled Overview. A group without its own overview page, such as each
+  Design Patterns subgroup, starts with an ordinary page under its own label.
+  Each Developer reference component entry is the one exception to header
+  links: its header opens the component's reference index. Every page in
   the reading sequence (not a group overview, the home page, or the Glossary)
   ends with one section named Next (下一步), and following its first link gives
   a linear reading order. The home page links straight to the one page that

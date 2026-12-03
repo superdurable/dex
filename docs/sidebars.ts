@@ -258,12 +258,7 @@ const sidebars: SidebarsConfig = {
         },
       ],
     },
-    {
-      type: 'category',
-      label: 'Help',
-      customProps: {section: 'glossary'},
-      items: ['glossary'],
-    },
+    {type: 'doc', id: 'glossary', customProps: {section: 'glossary'}},
   ],
 };
 

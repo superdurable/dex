@@ -110,9 +110,5 @@
   "sidebar.docs.category.Dex skills": {
     "message": "Dex Skills 参考",
     "description": "The label for category Dex skills in sidebar docs"
-  },
-  "sidebar.docs.category.Help": {
-    "message": "帮助",
-    "description": "The label for category Help in sidebar docs"
   }
 }

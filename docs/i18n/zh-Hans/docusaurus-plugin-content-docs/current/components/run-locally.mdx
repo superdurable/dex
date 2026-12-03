@@ -15,11 +15,10 @@ description: "安装 dexcli，用 dexcli dev 在你的 macOS 或 Linux 机器上
 
 `dexcli` 支持 macOS 和 Linux，amd64 和 arm64 架构都可以。Windows 不受支持。Linux 归档包或许能在 WSL 2 下运行，文档不涉及这种用法。
 
-在 macOS 或 Linux 上用 Homebrew 安装：
+在 macOS 或 Linux 上用 Homebrew 安装，按[安装](/install#install-dexcli)操作。以后要升级到最新版本：
 
 ```bash
-brew install superdurable/tap/dexcli
-brew update && brew upgrade superdurable/tap/dexcli   # when you want the latest
+brew update && brew upgrade superdurable/tap/dexcli
 ```
 
 不用 Homebrew 时，从 [`dexcli` 发布版本](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true) 下载适合你系统的归档包。每个发布版本带有 **cli-v** 标签，每种系统一个归档包，例如 `dexcli_vVERSION_linux_amd64.tar.gz`。归档包里有 `dexcli` 和 **dex-server-zd**。把这两个文件放在 `PATH` 上的同一个目录里：

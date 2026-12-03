@@ -10,8 +10,8 @@
 // 1. Docs pages never link to a README in the repository. User-facing content lives in the docs;
 //    READMEs keep developer notes and link to the docs.
 // 2. In the main sidebar, a group header has no link; it only expands and collapses. A group's overview page is
-//    its first item, labeled Overview (概览 in Chinese) by its sidebar_label, and no other item carries that label.
-//    Every group starts with its overview, except the groups listed in groupsWithoutOverview.
+//    its first item, labeled Overview (概览 in Chinese), and no other item carries that label. groupOverviews names
+//    each group's overview, or none. Each page appears in the sidebar once.
 // 3. A page's closing list of links is one section named Next (下一步 in Chinese), and it comes last.
 // 4. The home page links straight to the page that does each job: no ordered reading lists.
 // 5. Every main sidebar group label has a Chinese translation.
@@ -144,57 +144,90 @@ function docFields(root, key) {
 }
 const docTitles = (root) => docFields(root, 'title');
 
-// Groups that have no overview page: their first item is an ordinary page.
-const groupsWithoutOverview = new Set([
-  'Help',
-  'Parallel Steps',
-  'SubFlows',
-  'Durable Timer',
-  'External Interaction',
-  'Responsive Update',
-  'Drain Channels',
-  'Data Storage',
-  'Failure Handling',
+// Each main sidebar group and the doc ID of its overview, which must be its first item. null marks a group
+// without an overview: its first item is an ordinary page under its own label. A new group must be listed here.
+const groupOverviews = new Map([
+  ['Start here', 'index'],
+  ['Build workflows', 'concepts/index'],
+  ['Build AI Agents', 'agent-frameworks'],
+  ['Design Patterns', 'design-patterns/index'],
+  ['Parallel Steps', null],
+  ['SubFlows', null],
+  ['Durable Timer', null],
+  ['External Interaction', null],
+  ['Responsive Update', null],
+  ['Drain Channels', null],
+  ['Data Storage', null],
+  ['Failure Handling', null],
+  ['Examples', 'use-cases/index'],
+  ['Production operations', 'components/index'],
+  ['Evaluate Dex', 'intro/evaluate'],
+  ['Dex vs. Temporal', 'intro/compared-to-temporal'],
+  ['Correctness and Expressiveness', 'correctness-and-expressiveness/index'],
+  ['Developer Reference', 'reference/index'],
+  ['Dex skills', 'reference/dex-skills'],
 ]);
 const chineseRoot = 'i18n/zh-Hans/docusaurus-plugin-content-docs/current';
-const overviewLabels = [
-  {root: 'content', label: 'Overview', where: 'content'},
-  {root: chineseRoot, label: '概览', where: chineseRoot},
-].map((entry) => ({...entry, labels: docFields(entry.root, 'sidebar_label')}));
+const chineseLabels = JSON.parse(readFileSync(join(docsRoot, `${chineseRoot}.json`), 'utf8'));
+// The label a reader sees for a sidebar item in each locale: the item's own label, then sidebar_label, then title.
+const locales = [
+  {
+    name: 'en', overview: 'Overview', sidebarLabels: docFields('content', 'sidebar_label'), titles: docTitles('content'),
+    itemLabel: (item) => item.label,
+  },
+  {
+    name: 'zh-Hans', overview: '概览', sidebarLabels: docFields(chineseRoot, 'sidebar_label'), titles: docTitles(chineseRoot),
+    itemLabel: (item, sidebarName) => item.label && (chineseLabels[`sidebar.${sidebarName}.${item.type}.${item.label}`]?.message ?? item.label),
+  },
+];
+function effectiveLabel(locale, item, sidebarName) {
+  const own = typeof item === 'object' ? locale.itemLabel(item, sidebarName) : undefined;
+  const id = docId(item);
+  return own ?? (id && (locale.sidebarLabels.get(id) ?? locale.titles.get(id)));
+}
 // Doc IDs that open a group as its Overview item. The Next and sidebar checks below use it.
 const overviewDocs = new Set();
+const sidebarDocPlaces = new Map();
 
-function checkCategories(items, trail) {
+function checkCategories(items, trail, sidebarName, expectedOverviewId) {
   items.forEach((item, index) => {
     const id = docId(item);
-    for (const {label, labels, where} of overviewLabels) {
-      const isOverviewLabel = (id && labels.get(id) === label) || (item && typeof item === 'object' && item.label === label);
-      if (isOverviewLabel && index !== 0) {
-        failures.push(`${where}: "${[...trail, id ?? item.label].join(' > ')}" is labeled ${label} but is not its group's first item. Only a group's overview is labeled ${label}.`);
+    const where = [...trail, id ?? item.label].join(' > ');
+    if (id) sidebarDocPlaces.set(id, [...(sidebarDocPlaces.get(id) ?? []), where]);
+    const isGroupOverview = index === 0 && expectedOverviewId && id === expectedOverviewId;
+    for (const locale of locales) {
+      const label = effectiveLabel(locale, item, sidebarName);
+      if (isGroupOverview && label !== locale.overview) {
+        failures.push(`${locale.name}: "${where}" opens its group, so its sidebar label must be "${locale.overview}" (now "${label}").`);
+      }
+      if (!isGroupOverview && label === locale.overview) {
+        failures.push(`${locale.name}: "${where}" is labeled ${locale.overview}, but only a group's overview page, as its first item, carries that label.`);
       }
     }
     if (typeof item !== 'object' || item.type !== 'category') return;
-    const where = [...trail, item.label].join(' > ');
     if (item.link) {
       failures.push(`sidebars.ts: "${where}" has a header link. Group headers only expand and collapse; make the overview page the group's first item.`);
     }
-    const firstId = docId(item.items?.[0]);
-    if (!groupsWithoutOverview.has(item.label)) {
-      for (const {root, label, labels} of overviewLabels) {
-        if (!firstId || labels.get(firstId) !== label) {
-          failures.push(`${root}: the "${where}" group must start with its overview page, labeled "sidebar_label: ${label}" (first item: ${firstId ?? 'none'}).`);
-        }
-      }
-      if (firstId) overviewDocs.add(firstId);
+    if (!groupOverviews.has(item.label)) {
+      failures.push(`docs-structure.mjs: the "${where}" group is not in groupOverviews. Add it with its overview doc ID, or null when it has none.`);
     }
-    checkCategories(item.items ?? [], [...trail, item.label]);
+    const overviewId = groupOverviews.get(item.label) ?? null;
+    if (overviewId) {
+      if (docId(item.items?.[0]) !== overviewId) {
+        failures.push(`sidebars.ts: the "${where}" group must start with its overview page ${overviewId}.`);
+      }
+      overviewDocs.add(overviewId);
+    }
+    checkCategories(item.items ?? [], [...trail, item.label], sidebarName, overviewId);
   });
 }
 
-for (const [name, items] of Object.entries(sidebars)) checkCategories(items, [name]);
+for (const [name, items] of Object.entries(sidebars)) checkCategories(items, [name], name, null);
+for (const [id, places] of sidebarDocPlaces) {
+  if (places.length > 1) failures.push(`sidebars.ts: ${id} appears ${places.length} times: ${places.join('; ')}. List each page once.`);
+}
 
 // In Chinese, every sidebar group label is translated (i18n/zh-Hans/.../current.json).
-const chineseLabels = JSON.parse(readFileSync(join(docsRoot, `${chineseRoot}.json`), 'utf8'));
 function checkChineseCategories(items, sidebarName) {
   for (const item of items) {
     if (typeof item !== 'object' || item.type !== 'category') continue;

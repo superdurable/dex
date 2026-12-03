@@ -32,8 +32,8 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
 
 - Page structure, voice, and the page rewrite steps follow the "Page structure
   and voice" section of `.cursor/rules/docs-writing.mdc`. The reasons are in
-  `docs/design/plan/docs-revisit.md`. The Components pages sit in the
-  sidebar's Production operations group.
+  `docs/design/plan/docs-revisit.md`. Production operations starts with the
+  Components overview.
 - Concept pages are the Concepts, Components, and Design pattern pages. Use
   short sentences there. Put one idea in each sentence.
 - Concept pages contain no version numbers and no compatibility notes for
@@ -87,8 +87,10 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
   docs sidebar, a group header only expands and collapses; it has no link.
   A group's overview page is its first item, with `sidebar_label: Overview`
   (`概览` in Chinese), and keeps its own title and URL. No other item is
-  labelled Overview. Each Developer reference component entry is the one
-  exception: its header opens the component's reference index. A group
+  labelled Overview. A group without its own overview page, such as each
+  Design Patterns subgroup, starts with an ordinary page under its own label.
+  Each Developer reference component entry is the one exception to header
+  links: its header opens the component's reference index. A group
   overview is a wayfinder: it links to
   child pages and sections and does not repeat their caveats, limits, API
   names, or term definitions; terms go in the Glossary. Headings are

@@ -519,7 +519,7 @@ Component expansion rules:
 - `DocsFlowDefinitionGraph` reads its imported JSON. It lists the start Step, each
   Step with its WaitFor conditions and its terminal decisions, and every edge.
   Decision conditions appear on the decision. It ends with the source example link.
-- The six diagram components require a `markdownDescription` at each use. Write
+- Diagram components listed in the exporter require a `markdownDescription` at each use. Write
   one to three plain sentences describing what the diagram draws, in both locales.
   The component also uses this description as its accessible image label.
 - `DexSkillHostTabs` and the exporter read

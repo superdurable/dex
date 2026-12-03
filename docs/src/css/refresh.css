@@ -65,6 +65,12 @@ html[data-theme='dark'] {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
+/* A group header without its own page renders as a button; it lines up like the link headers. */
+button.menu__link {
+  width: 100%;
+  text-align: left;
+}
+
 .theme-doc-sidebar-menu .menu__link:hover {
   background: var(--docs-tint);
   color: var(--docs-heading);

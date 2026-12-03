@@ -1,0 +1,461 @@
+{
+  "schemaVersion": "2.0",
+  "generatedAt": "2026-11-23T07:06:25Z",
+  "valid": true,
+  "source": {
+    "language": "python",
+    "path": "examples/python/dex_examples/products/order-processing/order_processing_flow.py"
+  },
+  "flow": {
+    "name": "OrderProcessingFlow",
+    "startStepId": "step:Charge",
+    "span": {
+      "startLine": 136,
+      "startColumn": 1,
+      "endLine": 156,
+      "endColumn": 52
+    }
+  },
+  "nodes": [
+    {
+      "id": "decision-dispatch:step:Ship",
+      "kind": "decision_dispatch",
+      "name": "Decision",
+      "parentId": "step:Ship",
+      "phase": "execute",
+      "span": {
+        "startLine": 105,
+        "startColumn": 5,
+        "endLine": 119,
+        "endColumn": 62
+      }
+    },
+    {
+      "id": "decision:rpc:approve:152:16",
+      "kind": "decision",
+      "name": "rpcResult",
+      "parentId": "rpc:approve",
+      "phase": "rpc",
+      "span": {
+        "startLine": 152,
+        "startColumn": 16,
+        "endLine": 152,
+        "endColumn": 31
+      },
+      "decision": {
+        "type": "rpcResult"
+      }
+    },
+    {
+      "id": "decision:rpc:describe:156:16",
+      "kind": "decision",
+      "name": "rpcResult",
+      "parentId": "rpc:describe",
+      "phase": "rpc",
+      "span": {
+        "startLine": 156,
+        "startColumn": 16,
+        "endLine": 156,
+        "endColumn": 52
+      },
+      "decision": {
+        "type": "rpcResult"
+      }
+    },
+    {
+      "id": "decision:step:Charge:74:16",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:Charge",
+      "phase": "execute",
+      "span": {
+        "startLine": 74,
+        "startColumn": 16,
+        "endLine": 74,
+        "endColumn": 34
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:Refund:133:16",
+      "kind": "decision",
+      "name": "gracefulComplete",
+      "parentId": "step:Refund",
+      "phase": "execute",
+      "span": {
+        "startLine": 133,
+        "startColumn": 16,
+        "endLine": 133,
+        "endColumn": 63
+      },
+      "decision": {
+        "type": "gracefulComplete"
+      }
+    },
+    {
+      "id": "decision:step:Ship:112:20",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:Ship",
+      "condition": "context.has_timer_fired()",
+      "phase": "execute",
+      "span": {
+        "startLine": 112,
+        "startColumn": 20,
+        "endLine": 112,
+        "endColumn": 38
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:Ship:119:16",
+      "kind": "decision",
+      "name": "gracefulComplete",
+      "parentId": "step:Ship",
+      "condition": "not (context.has_timer_fired())",
+      "phase": "execute",
+      "span": {
+        "startLine": 119,
+        "startColumn": 16,
+        "endLine": 119,
+        "endColumn": 62
+      },
+      "decision": {
+        "type": "gracefulComplete"
+      }
+    },
+    {
+      "id": "resource:attribute:order_status",
+      "kind": "attribute",
+      "name": "order-status",
+      "span": {
+        "startLine": 44,
+        "startColumn": 1,
+        "endLine": 48,
+        "endColumn": 2
+      },
+      "resource": {
+        "valueType": "str"
+      }
+    },
+    {
+      "id": "resource:channel:seller_ok",
+      "kind": "channel",
+      "name": "seller-ok",
+      "span": {
+        "startLine": 49,
+        "startColumn": 1,
+        "endLine": 49,
+        "endColumn": 43
+      },
+      "resource": {
+        "valueType": "str"
+      }
+    },
+    {
+      "id": "rpc:approve",
+      "kind": "rpc",
+      "name": "approve",
+      "span": {
+        "startLine": 150,
+        "startColumn": 5,
+        "endLine": 152,
+        "endColumn": 31
+      }
+    },
+    {
+      "id": "rpc:describe",
+      "kind": "rpc",
+      "name": "describe",
+      "span": {
+        "startLine": 155,
+        "startColumn": 5,
+        "endLine": 156,
+        "endColumn": 52
+      }
+    },
+    {
+      "id": "step:Charge",
+      "kind": "step",
+      "name": "Charge",
+      "phase": "execute",
+      "start": true,
+      "span": {
+        "startLine": 144,
+        "startColumn": 36,
+        "endLine": 144,
+        "endColumn": 47
+      },
+      "metadata": {
+        "explanation": "Charge the customer for the order."
+      }
+    },
+    {
+      "id": "step:Refund",
+      "kind": "step",
+      "name": "Refund",
+      "phase": "execute",
+      "span": {
+        "startLine": 144,
+        "startColumn": 72,
+        "endLine": 144,
+        "endColumn": 83
+      },
+      "metadata": {
+        "explanation": "Refund the order when shipping keeps failing."
+      }
+    },
+    {
+      "id": "step:Ship",
+      "kind": "step",
+      "name": "Ship",
+      "phase": "wait_for+execute",
+      "span": {
+        "startLine": 144,
+        "startColumn": 61,
+        "endLine": 144,
+        "endColumn": 70
+      },
+      "metadata": {
+        "explanation": "Wait for seller approval, remind after 24 hours, then ship the order."
+      }
+    },
+    {
+      "id": "wait:Ship:100:16:0",
+      "kind": "wait",
+      "name": "anyOf",
+      "parentId": "step:Ship",
+      "phase": "wait_for",
+      "span": {
+        "startLine": 100,
+        "startColumn": 16,
+        "endLine": 103,
+        "endColumn": 10
+      },
+      "wait": {
+        "type": "anyOf",
+        "conditions": [
+          {
+            "kind": "channel",
+            "label": "seller-ok.for 1",
+            "resourceId": "resource:channel:seller_ok",
+            "span": {
+              "startLine": 101,
+              "startColumn": 13,
+              "endLine": 101,
+              "endColumn": 32
+            }
+          },
+          {
+            "kind": "timer",
+            "label": "24 hours timer",
+            "expression": "timedelta(hours=24)",
+            "span": {
+              "startLine": 102,
+              "startColumn": 13,
+              "endLine": 102,
+              "endColumn": 51
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge:0001",
+      "kind": "transition",
+      "from": "decision:step:Charge:74:16",
+      "to": "step:Ship",
+      "label": "go_to",
+      "span": {
+        "startLine": 74,
+        "startColumn": 16,
+        "endLine": 74,
+        "endColumn": 34
+      }
+    },
+    {
+      "id": "edge:0002",
+      "kind": "transition",
+      "from": "decision:step:Ship:112:20",
+      "to": "step:Ship",
+      "label": "go_to",
+      "span": {
+        "startLine": 112,
+        "startColumn": 20,
+        "endLine": 112,
+        "endColumn": 38
+      }
+    },
+    {
+      "id": "edge:0003",
+      "kind": "resource_read",
+      "from": "resource:attribute:order_status",
+      "to": "rpc:describe",
+      "label": "get",
+      "span": {
+        "startLine": 156,
+        "startColumn": 26,
+        "endLine": 156,
+        "endColumn": 51
+      },
+      "metadata": {
+        "phase": "rpc"
+      }
+    },
+    {
+      "id": "edge:0004",
+      "kind": "wait_condition",
+      "from": "resource:channel:seller_ok",
+      "to": "wait:Ship:100:16:0",
+      "label": "seller-ok.for 1",
+      "span": {
+        "startLine": 101,
+        "startColumn": 13,
+        "endLine": 101,
+        "endColumn": 32
+      }
+    },
+    {
+      "id": "edge:0005",
+      "kind": "resource_publish",
+      "from": "rpc:approve",
+      "to": "resource:channel:seller_ok",
+      "label": "publish",
+      "span": {
+        "startLine": 151,
+        "startColumn": 9,
+        "endLine": 151,
+        "endColumn": 47
+      },
+      "metadata": {
+        "phase": "rpc"
+      }
+    },
+    {
+      "id": "edge:0006",
+      "kind": "resource_write",
+      "from": "step:Charge",
+      "to": "resource:attribute:order_status",
+      "label": "set",
+      "span": {
+        "startLine": 73,
+        "startColumn": 9,
+        "endLine": 73,
+        "endColumn": 45
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0007",
+      "kind": "resource_write",
+      "from": "step:Refund",
+      "to": "resource:attribute:order_status",
+      "label": "set",
+      "span": {
+        "startLine": 132,
+        "startColumn": 9,
+        "endLine": 132,
+        "endColumn": 46
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0008",
+      "kind": "resource_write",
+      "from": "step:Ship",
+      "to": "resource:attribute:order_status",
+      "label": "set",
+      "span": {
+        "startLine": 118,
+        "startColumn": 9,
+        "endLine": 118,
+        "endColumn": 45
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0009",
+      "kind": "failure_transition",
+      "from": "step:Ship",
+      "to": "step:Refund",
+      "label": "Execute failure",
+      "span": {
+        "startLine": 84,
+        "startColumn": 16,
+        "endLine": 97,
+        "endColumn": 10
+      },
+      "metadata": {
+        "skipWaitFor": true
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "start_input_unresolved",
+      "message": "Start Step Charge input cannot drive a form: type OrderRequest cannot be resolved in this file",
+      "span": {
+        "startLine": 66,
+        "startColumn": 48,
+        "endLine": 66,
+        "endColumn": 60
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "shipping",
+      "label": "Shipping",
+      "stepIds": [
+        "step:Ship"
+      ]
+    },
+    {
+      "id": "refund",
+      "label": "Refund",
+      "stepIds": [
+        "step:Refund"
+      ]
+    },
+    {
+      "id": "payment",
+      "label": "Payment",
+      "stepIds": [
+        "step:Charge"
+      ]
+    }
+  ],
+  "v2": {
+    "indexedAttributes": [
+      {
+        "attributeKey": "order-status",
+        "indexKey": "keyword1",
+        "indexType": "keyword",
+        "valueType": "string",
+        "description": "Current order status"
+      }
+    ],
+    "summary": {
+      "rpcName": "GetDexSummary",
+      "fields": []
+    },
+    "display": {
+      "rpcName": "GetDexDisplay",
+      "fields": []
+    },
+    "actions": []
+  }
+}
