@@ -16,6 +16,8 @@ The RPC only validates the message and publishes it to the Channel. It writes no
 
 `ProcessMessage` returns a `ForceCompleteIfChannelsEmpty` decision. Dex checks the Channel when it saves that decision and records the close decision in the same commit. If the Channel is empty, the Flow completes. Otherwise Dex takes the fallback movement back to `ProcessMessage` instead; see [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty).
 
+What the Step writes before it returns the decision commits even when Dex takes the fallback. Write a final status only once the close is certain, or reset it on the fallback path. When the close answers a request, such as an end command, pass that request to the fallback Step in its input or an Attribute, so the Flow still closes after the late messages are handled.
+
 A plain completion can leave accepted messages unprocessed. While publishers can still submit work, use the atomic close above. If you close admission first, close it under a lock that the publishing RPC also takes. Finish processing all accepted messages before completing.
 
 ## Step graph
