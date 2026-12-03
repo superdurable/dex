@@ -80,29 +80,6 @@ PENDING_INTERRUPTS: Attribute[list[AgentInterrupt]] = Attribute(
     "PendingInterrupts", list[AgentInterrupt]
 )
 
-#: Whether ``PendingInterrupts`` holds any interrupt, so ``resolve_interrupt`` can answer one.
-#: Payload encryption leaves the condition Attributes in plaintext, so Dex Web can read them.
-#: Every write of ``PendingInterrupts`` writes it in the same commit. The ``resolve_interrupt``
-#: Action's condition reads it. Unset until the first such write by a 0.6.20 or later Worker.
-#:
-#: .. versionadded:: 0.6.20
-HAS_PENDING_INTERRUPT: Attribute[bool] = Attribute("HasPendingInterrupt", bool, plaintext=True)
-
-#: Whether ``PendingInterrupts`` holds a ``QUESTION`` interrupt, so ``answer_question`` can
-#: answer it. Written with ``HAS_PENDING_INTERRUPT``; the ``answer_question`` Action's
-#: condition reads it.
-#:
-#: .. versionadded:: 0.6.20
-HAS_PENDING_QUESTION: Attribute[bool] = Attribute("HasPendingQuestion", bool, plaintext=True)
-
-#: Whether a turn runs that accepts ``steer_user_message`` and ``cancel_turn``: the
-#: ``AgentState`` has an ``active_turn_id`` and ``accepts_turn_control``. Every write of
-#: ``AgentState`` writes it in the same commit. The ``steer_user_message`` and ``cancel_turn``
-#: Actions' conditions read it.
-#:
-#: .. versionadded:: 0.6.20
-HAS_CONTROLLABLE_TURN: Attribute[bool] = Attribute("HasControllableTurn", bool, plaintext=True)
-
 #: Model usage of the whole session.
 AGENT_USAGE: Attribute[AgentUsage] = Attribute("AgentUsage", AgentUsage)
 

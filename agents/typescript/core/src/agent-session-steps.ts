@@ -100,7 +100,6 @@ import {
 import {
   messageSequenceKey,
   planExecutionKey,
-  writePendingInterrupts,
   type AgentSessionPersistence,
 } from "./agent-session-persistence.js";
 import { checkStoredSessionSettings } from "./agent-session-settings.js";
@@ -189,7 +188,7 @@ export class StartAgentSessionStep implements Step<AgentSessionStartInput> {
     }
     this.transitions.recordSessionActivity(context, 0);
     persistence.agentUsage.set(context, emptyAgentUsage());
-    writePendingInterrupts(persistence, context, []);
+    persistence.pendingInterrupts.set(context, []);
     const initialMessage = input.initialMessage;
     if (initialMessage === null || isBlankText(initialMessage)) {
       return this.transitions.goToAwaitUserMessage();
@@ -502,7 +501,7 @@ export class RunModelStep implements Step<void> {
         createdAt.toISOString(),
         interruptDeadline(transitions, createdAt),
       );
-      writePendingInterrupts(transitions.persistence, context, [...transitions.readPendingInterrupts(context), interrupt]);
+      transitions.persistence.pendingInterrupts.set(context, [...transitions.readPendingInterrupts(context), interrupt]);
       transitions.writeEvents(context, turnId, (events) => transitions.writeInterruptRaised(events, interrupt));
       movement = toolStepMovement(transitions.persistence, agentSessionStepTypes.awaitToolApproval, started.toolCallId);
     } else {
@@ -668,7 +667,7 @@ export class RunModelStep implements Step<void> {
         this.deferApplicationToolCall(batch, requestedToolCall, deferralOrder);
       }
     }
-    writePendingInterrupts(transitions.persistence, context, batch.interrupts);
+    transitions.persistence.pendingInterrupts.set(context, batch.interrupts);
     transitions.recordUsage(context, outcome.usage, events);
     transitions.writeAgentState(context, { ...stateWithMessages, status: "running_tools" });
     batch.movements.push(
@@ -1051,7 +1050,7 @@ export class AwaitToolApprovalStep implements Step<string> {
           toolStepMovement(persistence, agentSessionStepTypes.awaitToolApproval, toolCallId),
         );
       }
-      writePendingInterrupts(persistence, 
+      persistence.pendingInterrupts.set(
         context,
         pendingInterrupts.filter((interrupt) => interrupt.interruptId !== toolCallId),
       );
@@ -1522,7 +1521,7 @@ export class ResumeTurnStep implements Step<number> {
       }
     }
     if (cancelledInterruptIds.size > 0) {
-      writePendingInterrupts(persistence, 
+      persistence.pendingInterrupts.set(
         context,
         interrupts.filter((interrupt) => !cancelledInterruptIds.has(interrupt.interruptId)),
       );
@@ -1652,7 +1651,7 @@ function recordFailedSession(
   const state = transitions.readAgentState(context);
   persistence.frameworkRunState.delete(context);
   if (transitions.readPendingInterrupts(context).length > 0) {
-    writePendingInterrupts(persistence, context, []);
+    persistence.pendingInterrupts.set(context, []);
   }
   const turnCount = state.turnCount + (state.activeTurnId === null ? 0 : 1);
   transitions.writeAgentState(context, {
@@ -1699,7 +1698,7 @@ function recordFailedTurn(
     persistence.agentToolCalls.delete(context, toolCall.toolCallId);
   }
   persistence.frameworkRunState.delete(context);
-  writePendingInterrupts(persistence, context, []);
+  persistence.pendingInterrupts.set(context, []);
   transitions.writeAgentState(context, {
     ...state,
     status: "waiting_for_user_message",
@@ -2172,7 +2171,7 @@ export function cancelWaitingToolCall(
   if (interrupt !== null) {
     const pendingInterrupts = transitions.readPendingInterrupts(context);
     if (pendingInterrupts.some((pending) => pending.interruptId === interrupt.interruptId)) {
-      writePendingInterrupts(persistence, 
+      persistence.pendingInterrupts.set(
         context,
         pendingInterrupts.filter((pending) => pending.interruptId !== interrupt.interruptId),
       );

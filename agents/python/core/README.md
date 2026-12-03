@@ -1596,8 +1596,6 @@ Persistence, shared by every agent Flow type and exported from `dex_agents`:
 | `FrameworkRunState` | Attribute `FRAMEWORK_RUN_STATE` | string, set only while a turn waits for tool calls |
 | `AgentToolCalls` | AttributeMap `AGENT_TOOL_CALLS`, key = tool call ID | `AgentToolCall`, deleted when the turn ends |
 | `PendingInterrupts` | Attribute `PENDING_INTERRUPTS` | `list[AgentInterrupt]` |
-| `HasPendingInterrupt`, `HasPendingQuestion` | Attributes `HAS_PENDING_INTERRUPT`, `HAS_PENDING_QUESTION` | `bool`, written with `PendingInterrupts` for the session Action conditions |
-| `HasControllableTurn` | Attribute `HAS_CONTROLLABLE_TURN` | `bool`, written with `AgentState` for the session Action conditions |
 | `AgentUsage` | Attribute `AGENT_USAGE` | `AgentUsage` |
 | `QueuedUserMessages` | Channel `QUEUED_USER_MESSAGES` | `AgentUserMessage` |
 | `InterruptResolutions` | ChannelMap `INTERRUPT_RESOLUTIONS`, key = interrupt ID | `AgentInterruptResolution` |

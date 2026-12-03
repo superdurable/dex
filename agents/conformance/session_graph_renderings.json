@@ -4,15 +4,15 @@
     {
       "flow_type": "SupportAgent",
       "action_permission": "support-agent.operate",
-      "sha256": "c6ceccf5afa8e8bddb790c2c5d2d5d48d9de4cd02a1c1e26ae9ce59c0a6194b8"
+      "sha256": "2018fdc74668d4dcbd03875990a4d769a60eca84c8b923eeaff99f973c1e43cc"
     },
     {
       "flow_type": "Grüße \"quoted\" \\ back\nline\ttab ☕ 😀 </script> & <ok> \u0001",
       "action_permission": "a.b-c1",
-      "sha256": "915530e95287b247ffcb1ef3a3b66b520ef174ebffb3196b0137659d0b9340a9"
+      "sha256": "dc18df0e3eb811d884df0d746d1b7af5bf4ee6cbeaed0a1317f55e761300c4cd"
     }
   ],
-  "generated_at": "2026-12-03T12:00:00.000Z",
+  "generated_at": "2026-12-03T18:00:00.000Z",
   "generated_at_description": "The generated_at of every session Flow definition document a core returns. It changes to a later time whenever template_sha256 changes.",
-  "template_sha256": "1e7c97c65c2a47ebbeca30c0c6a49437de6e4de54d3690c189449ebd2a01ecc3"
+  "template_sha256": "f03d6e9c3497ad46c7d5ca353731b7703800a47a6e5fa25136343fd74fd90010"
 }

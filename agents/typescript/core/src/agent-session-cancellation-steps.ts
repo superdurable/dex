@@ -18,7 +18,6 @@ import {
   type StepOptions,
 } from "@superdurable/dex";
 
-import { writePendingInterrupts } from "./agent-session-persistence.js";
 import type { ToolTaskCancellation } from "./agent-framework-runner.js";
 import {
   noPendingToolQuestion,
@@ -132,7 +131,7 @@ export class FinishTurnCancellationStep implements Step<string> {
       }
     }
     if (cancelledInterruptIds.size > 0) {
-      writePendingInterrupts(persistence, 
+      persistence.pendingInterrupts.set(
         context,
         interrupts.filter((pending) => !cancelledInterruptIds.has(pending.interruptId)),
       );

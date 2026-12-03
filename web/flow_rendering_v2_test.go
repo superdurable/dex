@@ -464,27 +464,9 @@ func TestLoadFlowDefinitionsAcceptsTheAgentSessionGraph(t *testing.T) {
 	if !found || len(definition.Actions) != 5 {
 		t.Fatalf("v2 definitions = %+v", handler.V2Definitions())
 	}
-	conditionAttributes := map[string]string{
-		"resolve_interrupt":  "HasPendingInterrupt",
-		"answer_question":    "HasPendingQuestion",
-		"steer_user_message": "HasControllableTurn",
-		"cancel_turn":        "HasControllableTurn",
-	}
 	for _, action := range definition.Actions {
-		if action.RequiredPermission != "agent.operate" {
+		if action.Condition != nil || action.RequiredPermission != "agent.operate" {
 			t.Fatalf("Action = %+v", action)
-		}
-		attributeKey, isConditioned := conditionAttributes[action.RPCName]
-		if !isConditioned {
-			if action.Condition != nil {
-				t.Fatalf("Action %s has condition %+v", action.RPCName, *action.Condition)
-			}
-			continue
-		}
-		condition := action.Condition
-		if condition == nil || condition.AttributeKey != attributeKey || condition.Operator != "in" ||
-			len(condition.Values) != 1 || condition.Values[0] != true {
-			t.Fatalf("Action %s condition = %+v", action.RPCName, condition)
 		}
 	}
 }
