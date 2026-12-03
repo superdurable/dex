@@ -27,7 +27,7 @@ Worker settings are in each SDK's Workers reference: [Go](https://docs.superdura
 
 ## Diagnose with Dex Web
 
-- **Pending reason.** A pending WaitFor or Execute attempt shows why it waits: for locks, for a Worker, or for a Worker that supports this Step type. See [error-handling.md](error-handling.md#diagnosis).
+- **Pending reason.** A pending WaitFor or Execute attempt shows why it waits: for locks, for a Worker, or for a Worker that supports this Step type. See [diagnosis-and-recovery.md](diagnosis-and-recovery.md#diagnosis).
 - **Routing.** A Step shows which Worker served it.
 - **Run attempts.** Time travel keeps the run ID and creates a new run attempt. Dex Web shows and switches attempts.
 - **History window.** The run page loads the newest window of events and pages back for older ones. The canvas and overview read only the newest window, so their per-Step counts are lower bounds. Page back, or use `dexcli flow history`, before you conclude that an older Step never ran.

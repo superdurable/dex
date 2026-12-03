@@ -120,7 +120,7 @@ To apply new `WaitFor` code to Steps that already wait, an operator or deploy jo
 2. Find candidate runs, such as with the [`ActiveStepTypes` search field](https://docs.superdurable.io/reference/server/search#query-fields). It is only a candidate list: a Flow config can turn active-Step search off, a match does not say whether the Step waits or runs a method, and search can lag.
 3. Before each time travel, resolve the current Run ID and run attempt, and confirm from the open Step executions that the exact Step execution, such as `<StepType>-<n>`, still waits. Use the exact execution ID; a Step-type selector can choose an earlier execution.
 4. Skip a run whose progress after that Step execution was created goes beyond the approved scope.
-5. Time travel the run to that Step execution, before its `WaitFor`, then confirm the new Wait. See [error-handling.md](error-handling.md#operator-recovery).
+5. Time travel the run to that Step execution, before its `WaitFor`, then confirm the new Wait. See [diagnosis-and-recovery.md](diagnosis-and-recovery.md#operator-recovery).
 
 - The point is when that Step execution was created, so it must still be inside the run's history window.
 - Time travel restores the whole run. Work after the point can run again, including parallel Steps and their external calls, and changed code can change the later path and Step execution numbering. Use it only when repeating that work is safe.

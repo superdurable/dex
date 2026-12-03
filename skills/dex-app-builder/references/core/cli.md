@@ -59,4 +59,4 @@ dexcli flow search --query 'FlowType = "OrderFlow" AND ExecutionStatus = "Runnin
 ```
 
 - CLI success fields such as `updated` or `skipped` acknowledge acceptance only.
-- Mutating commands (stop, time travel, skip a Timer, invoke, publish) need user authorization. Follow [operator recovery](error-handling.md#operator-recovery).
+- Mutating commands (stop, time travel, skip a Timer, invoke, publish) need user authorization. Follow [operator recovery](diagnosis-and-recovery.md#operator-recovery).

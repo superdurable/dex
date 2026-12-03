@@ -314,3 +314,4 @@ Defaults a design may leave when the business differs.
 | --- | --- |
 | Large values, BlobCache, whether to add a database, sensitive data and payload encryption | [data-handling.md](references/core/data-handling.md) |
 | FDG annotations, Summary and Display, Start forms, Actions | [FDG authoring](references/fdg-authoring.md) |
+| Diagnose a stuck or failing Flow; time travel, clone fork | [diagnosis-and-recovery.md](references/core/diagnosis-and-recovery.md) |

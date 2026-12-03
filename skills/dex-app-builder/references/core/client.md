@@ -29,7 +29,7 @@ An event from a system the user chose a Connector for arrives through a Connecto
 | SearchFlows | Find Flows by query over indexed fields | Eventually consistent. |
 | StopFlow | Close a run: cancel (default), fail with a reason, terminate, force-complete, or request a graceful completion; the complete types take an output | See [Flow close](../../SKILL.md#flow-timeout-completion-and-cancellation). |
 | SkipTimer | Make a pending Timer fire | See [timer.md](timer.md#skip-a-timer). |
-| TimeTravel | Reset a run to a recorded point as a new run attempt | Operator recovery. See [error-handling.md](error-handling.md#operator-recovery). |
+| TimeTravel | Reset a run to a recorded point as a new run attempt | Operator recovery. See [diagnosis-and-recovery.md](diagnosis-and-recovery.md#operator-recovery). |
 | UpdateFlowConfig | Merge supplied Flow configuration fields | Accepted asynchronously. |
 | ReadStream, ListStreamMessages, WriteStream | Stream access | Best effort. See [stream.md](stream.md). |
 

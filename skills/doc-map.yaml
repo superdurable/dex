@@ -188,6 +188,7 @@ unmapped:
   # Entry points and skill-only guidance; dex-sdk is a transition stub.
   - skills/dex-sdk/SKILL.md
   - skills/dex-app-builder/references/core/error-handling.md
+  - skills/dex-app-builder/references/core/diagnosis-and-recovery.md
   - skills/dex-app-builder/references/core/plugin-version-check.md
   # Language idioms on top of the core rules.
   - skills/dex-app-builder/references/go/*.md
