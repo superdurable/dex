@@ -11,7 +11,8 @@ reference has every exact field, limit, and finding code.
 ## When to choose it
 
 Choose it when the user wants Dex Cloud to build and run the application
-and its Workers from GitHub. Implement the TypeScript shape with the
+and its Workers from GitHub. The Flow design rules of
+[SKILL.md](../SKILL.md#facts) still apply. Implement the TypeScript shape with the
 [TypeScript SDK references](typescript/typescript.md), and follow the
 example's `AGENTS.md` for the Flow shapes its check accepts. Connectors work
 on every profile; use the connector packages of the application's language.
