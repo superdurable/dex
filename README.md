@@ -11,7 +11,7 @@
   <a href="docs/legal/LICENSING.md"><img src="https://img.shields.io/badge/license-Sustainable%20Use%201.0-blue" alt="License: Sustainable Use License 1.0" /></a>
 </p>
 
-**Dex** is a highly performant and efficient durable execution platform for building reliable [AI agents](https://docs.superdurable.io/agent-frameworks) and workflows. Write normal code as a Flow of Steps and RPCs, and Dex keeps it running through crashes, deploys, and long waits.
+**Dex** is a lightweight durable execution platform for [AI agents](https://docs.superdurable.io/agent-frameworks) and workflows. Write normal code as a Flow of Steps and RPCs, and Dex keeps it running through crashes, deploys, and long waits.
 
 Dex is forked from [iWF](https://github.com/indeedeng/iwf), by the core contributor to Temporal/Cadence/LangGraph ([Quanzheng Long](https://superdurable.io/about/)).
 
@@ -68,30 +68,30 @@ See the [full comparison](https://docs.superdurable.io/intro/compared-to-tempora
 
 ```bash
 brew install superdurable/tap/dexcli   # macOS or Linux
-dexcli dev                             # starts a local Dex Server and Dex Web, its web UI
+dexcli dev                             # starts a local Dex Server and Dex Web
 ```
 
 Then follow the [Quick Start](https://docs.superdurable.io/quick-start), or let a coding agent build your first Flow with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill).
 
 ### Durable agents
 
-A common use of Dex is to make AI agents durable: model calls and tool calls are saved as Steps, and durable timers and retries carry a session through a killed instance or a service outage. Dex Web shows every Step's input and output, and time travel reruns a session from an earlier point.
+Dex makes AI agents durable: model calls and tool calls are saved as Steps, and durable timers and retries carry a session through crashes and outages. Dex Web shows every Step's input and output, and time travel reruns a session from an earlier point.
 
-Keep your agent framework (Claude Agent SDK, OpenAI Agents SDK, Pydantic AI, LangGraph, Vercel AI SDK, Mastra, and more) and start with the **[Agent Quick Start](https://docs.superdurable.io/agent-frameworks/quick-start)**.
+Keep your agent framework (Claude Agent SDK, OpenAI Agents SDK, LangGraph, and more) and start with the **[Agent Quick Start](https://docs.superdurable.io/agent-frameworks/quick-start)**.
 
 ### More of Dex
 
-- **[Data native](https://docs.superdurable.io/concepts/primitives/attribute)**: No real process runs without data, so Dex has explicit primitives for it: Attributes and Streams. An agent can keep its whole LLM context, or thousands of messages, in Attributes as a key-value store. And use streams to deliver live output for long running steps.
-- **[Connectors](https://github.com/superdurable/dex-connectors-library)**: Call products such as Stripe and Gmail through a growing library of more than 400 connectors, as ready-made Steps, Triggers, or agent tools.
-- **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: See any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill) as a graph: a JSON file describing it is uploaded to the server, and Dex Web draws it.
+- **[Data native](https://docs.superdurable.io/concepts/primitives/attribute)**: Attributes keep state, such as an agent's whole LLM context, in a key-value store. Streams deliver live output from long-running Steps.
+- **[Connectors](https://github.com/superdurable/dex-connectors-library)**: Call products such as Stripe and Gmail through 400+ connectors, as ready-made Steps, Triggers, or agent tools.
+- **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: Dex Web draws any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill) as a graph.
 
 ## Under the hood
 
-The [engine](https://docs.superdurable.io/components/server#how-it-works) is written in Rust for performance and keeps RocksDB as a local cache:
+The [engine](https://docs.superdurable.io/components/server#how-it-works) is written in Rust, with RocksDB as a local cache:
 
-- Every write goes to object storage first, in a **command log** batched to save PUT costs, and is then applied to RocksDB.
-- Snapshots are uploaded in the background. After a crash, a standby or a restarted node loads the latest one and re-applies the log. A standby [takes over](https://docs.superdurable.io/reference/server/high-availability#lease) within 11 seconds by default.
-- The SDKs cache large Attribute values on local disk to cut network transfer.
+- Every write goes to object storage first, as a batched **command log**, then to RocksDB.
+- Snapshots are uploaded in the background. After a crash, a node loads the latest snapshot and re-applies the log. A standby [takes over](https://docs.superdurable.io/reference/server/high-availability#lease) within 11 seconds.
+- The SDKs cache large Attribute values on local disk.
 
 ## SDKs
 
