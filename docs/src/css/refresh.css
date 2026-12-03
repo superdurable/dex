@@ -509,6 +509,15 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   border-color: var(--section-accent);
 }
 
+/* The home page has no sidebar or table of contents: a centered, wider column with three-up cards. */
+main:has(.docs-path-cards) > .container {
+  max-width: 1100px;
+}
+
+main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+}
+
 /* Home page install and quick start buttons. */
 .docs-home-actions p {
   display: flex;

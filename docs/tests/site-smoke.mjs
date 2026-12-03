@@ -191,9 +191,11 @@ assert.doesNotMatch(mobileMenu, /sd-locale/);
 const headerTabs = header.match(/<nav class="sd-tabs" aria-label="Docs sections">[\s\S]*?<\/details><\/div><\/nav>/)?.[0] ?? '';
 assert.deepEqual(
   [...headerTabs.matchAll(/<a class="sd-tab[^"]*"[^>]*? href="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)<\/a>/g)].map((match) => [match[2], match[1]]),
-  [['Docs', '/'], ['Quick Start', '/quick-start/'], ['AI Agents', '/agent-frameworks/'], ['Examples', '/use-cases/']],
+  [['Home', '/'], ['Quick Start', '/quick-start/'], ['AI Agents', '/agent-frameworks/'], ['Examples', '/use-cases/']],
 );
 assert.match(headerTabs, /<a class="sd-tab sd-tab--active" aria-current="page" href="\/">/);
+// A page that no tab covers marks no tab active.
+assert.doesNotMatch(cron.match(/<nav class="sd-tabs"[\s\S]*?<\/nav>/)?.[0] ?? 'missing', /sd-tab--active|<a class="sd-tab"[^>]*aria-current/);
 // The language switch sits at the end of the tab row and names the current language.
 assert.match(headerTabs, /<\/div><details class="sd-locale"><summary class="sd-locale-summary" aria-label="Language: English">[\s\S]*?<span>English<\/span>/);
 
@@ -218,7 +220,9 @@ assert.match(home, /简体中文/);
 // The first group is Quick Start; its header opens the Quick Start page.
 assert.doesNotMatch(home, /href="\/get-started\/"/);
 assert.match(home, /href="\/quick-start\/"[^>]*>(?:(?!<\/a>)[\s\S])*Quick Start<\/a>/);
-assert.match(home, /href="\/evaluate\/"[^>]*>(?:(?!<\/a>)[\s\S])*Evaluate Dex<\/a>/);
+// The home page is a splash page without a sidebar; a docs page shows the sidebar.
+assert.doesNotMatch(home, /theme-doc-sidebar-container/);
+assert.match(cron, /href="\/evaluate\/"[^>]*>(?:(?!<\/a>)[\s\S])*Evaluate Dex<\/a>/);
 
 // The sidebar comes before the page content, so the first match of each label is its sidebar group.
 const sidebarGroupOrder = [
@@ -233,7 +237,7 @@ const sidebarGroupOrder = [
   'Glossary',
 ];
 // The header's tab row repeats some labels, so the search starts after the header.
-const homeAfterHeader = home.slice(home.indexOf('</header>'));
+const homeAfterHeader = cron.slice(cron.indexOf('</header>'));
 let previousGroupPosition = -1;
 for (const label of sidebarGroupOrder) {
   const position = homeAfterHeader.indexOf(`>${label}<`);
@@ -241,7 +245,7 @@ for (const label of sidebarGroupOrder) {
   previousGroupPosition = position;
 }
 for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Examples', 'Intro and Quick Start']) {
-  assert.ok(!home.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
+  assert.ok(!cron.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
 
 const zhHome = await readFile(join(root, 'zh-Hans', 'index.html'), 'utf8');
