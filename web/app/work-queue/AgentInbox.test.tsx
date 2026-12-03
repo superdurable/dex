@@ -177,6 +177,8 @@ const failure = (grpcCode: number) => new Response(JSON.stringify({ error: 'reso
 
 afterEach(() => {
   cleanup();
+  // Working as is remembered in localStorage; each test starts at Anyone.
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 

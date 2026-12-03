@@ -166,6 +166,8 @@ const lastSearch = (searches: SearchBody[]) => searches[searches.length - 1];
 
 afterEach(() => {
   cleanup();
+  // Working as is remembered in localStorage; each test starts at Anyone.
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
