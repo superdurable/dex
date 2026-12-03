@@ -439,7 +439,7 @@ Changed in 1.45.5: the list opens with a filter bar. Its status chips are **Runn
 
 Changed in 1.41.0: this search is in **Work Queue**. Under **Advanced search**, tick more **Flow types** to search them in one query. The page's own Flow type stays ticked. **POST /api/v2/search** accepts **flowTypes** in place of **flowType**, and rejects a request that sends both. Every Flow type needs a valid definition.
 
-Each row then shows its Flow type and reads its indexed Attributes, Summary, and UI slots from that Flow type's definition. Opening a row moves the page to its Flow type and keeps the list. Choosing a Flow type from the picker returns to that one Flow type, and so does moving to a Flow type outside the selection, such as with Back. **Working as** resets when the Flow types searched no longer declare the chosen permission.
+Each row then shows its Flow type and reads its indexed Attributes, Summary, and UI slots from that Flow type's definition. Opening a row moves the page to its Flow type and keeps the list. Choosing a Flow type from the picker returns to that one Flow type, and so does moving to a Flow type outside the selection, such as with Back. **Working as** shows **Anyone** while the Flow types searched do not declare the chosen permission. Changed in 1.45.22: Dex Web remembers the **Working as** choice in the browser for each Dex Server base path, including **Anyone**. It applies again on the next page load, on the run page, Work Queue, and its agent mode, while the Flow types shown declare that permission. Before 1.45.22, each page load started at **Anyone**, and the choice reset when the Flow types searched no longer declared it.
 
 The list shows one page of up to 50 runs. When more runs match, it says so.
 
