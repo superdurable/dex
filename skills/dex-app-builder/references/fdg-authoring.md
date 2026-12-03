@@ -1,9 +1,7 @@
 # FDG 2.0 authoring
 
-Use this page for Summary, Display, Start input, Actions, Step groups, and
-analyzer diagnostics before you search the CLI source. The same definitions
-drive local `dexcli dev` and a deployed Dex Web; the application runs no Web
-server for them. The
+The same definitions drive local `dexcli dev` and a deployed Dex Web; the
+application runs no Web server for them. The
 [Flow source analyzer reference](https://docs.superdurable.io/reference/web/flow-visualization)
 has each language's source profile and directive placement, the JSON
 contract, and every diagnostic.
@@ -220,10 +218,9 @@ dexcli visualize path/to/flow-source --json --out DIRECTORY/<flow-name>
 ```
 
 Analysis neither deploys nor calls providers. In every language, require
-`valid: true` and fix every error diagnostic before handoff. With blocking
-diagnostics the command writes partial JSON and exits non-zero; read its
-diagnostics before you fetch unrelated source. Compile or type check first
-when a diagnostic reports syntax or type errors.
+`valid: true`. With blocking diagnostics the command writes partial JSON and
+exits non-zero. Compile or type check first when a diagnostic reports syntax
+or type errors.
 
 | Diagnostic | Correction |
 | --- | --- |
@@ -242,9 +239,6 @@ when a diagnostic reports syntax or type errors.
 | `step_progress_outside_step` | Write Stream output only in a Step. An RPC publishes a Channel message or returns next Steps to schedule that Step. |
 | `start_flow_input_type_mismatch` | Same fix as [Start input](#start-input). |
 | `v2_step_group_shape` | A warning only. Split the group so each is one run or one choice. |
-
-A valid FDG proves a definition, not a provider call. Keep source readiness
-separate from configured real business acceptance.
 
 ## Package Flow definitions
 

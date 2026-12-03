@@ -16,17 +16,6 @@ A Dex application has two Dex components: the **Worker**, which hosts the regist
 - The Worker registers indexed Attributes at start; a registration the Server rejects stops it from starting.
 - Give the Worker its Flows' Flow Definition Graphs; it publishes them at start for Dex Web ([web.md](web.md#flow-definition-graphs)).
 
-## First vertical slice
-
-Build the smallest end-to-end path first; usually add Attributes, Channels, RPCs, Streams, or Connectors after it runs.
-
-1. One typed start input and one start Step that returns a terminal decision with typed output.
-2. The Flow's Step list and persistence schema, registered in the registry.
-3. One Worker and one Client from the same registry and payload configuration, with the Server address. Start the Worker and wait for registration.
-4. The start identity, duplicate-start behavior, and typed error outcomes. See [error-handling.md](error-handling.md).
-5. Start the Flow from an HTTP handler, CLI command, or service method, with constructor-injected dependencies.
-6. When the project has tests or the user asks for them, a real-Server integration test that starts the Flow and waits for its result.
-
 ## Dispatch
 
 - Each Worker serves one task queue (the default one when it names none).
@@ -150,9 +139,6 @@ Upgrade the SDK and change the Flow model as separate decisions. Test one run st
 
 When a Step or RPC fails because the Worker API is unavailable:
 
-1. Record the Flow ID, Run ID, Flow type, Worker version, and Server address.
-2. Check Worker logs, then the network path: discovery, TLS, authentication, and load balancer.
-3. Confirm the deployed Worker registers the Flow, Step, and RPC names the open Flow uses.
-4. In Dex Web, the Step's attempt, Worker error, gRPC status, and stack trace separate an unavailable Worker from an application failure.
-5. Let an active retry continue if its budget is valid. Do not restart or time travel a Flow only to test connectivity.
-6. For a terminal Flow, verify the fix with a new run first; time travel from a safe Step boundary only if that is the intended recovery.
+- Confirm the deployed Worker registers the Flow, Step, and RPC names the open Flow uses.
+- In Dex Web, the Step's attempt, Worker error, gRPC status, and stack trace separate an unavailable Worker from an application failure.
+- Let an active retry continue if its budget is valid. Do not restart or time travel a Flow only to test connectivity.

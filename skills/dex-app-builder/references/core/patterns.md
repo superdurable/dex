@@ -2,9 +2,9 @@
 
 A pattern combines several [facts](../../SKILL.md#facts) for a common business shape, named in its `Derived from:` line. Patterns are suggestions: when the business differs, derive a variant from the same facts. The [Must rules](../../SKILL.md#must) hold in every variant.
 
-Choose the smallest Flow shape that meets the requirement, and prefer the nearest pattern to an ad hoc coordination loop. Before building a workaround, check whether a Dex primitive covers the need, such as canceling Steps, chunked or hash-partitioned AttributeMaps, Attribute locks, durable Timers, Channels with atomic complete-if-empty, or SubFlows. Keep its Flow shape, replace the domain and integrations, then read the selected language's pattern guidance and copy API usage from the runnable example.
+Before building a workaround, check whether a Dex primitive covers the need, such as canceling Steps, chunked or hash-partitioned AttributeMaps, Attribute locks, durable Timers, Channels with atomic complete-if-empty, or SubFlows.
 
-Skeletons in the pattern files are language-neutral pseudocode. `A.waitFor` and `A.execute` are the two methods of Step `A`. Open only the file of the pattern you need.
+Skeletons in the pattern files are language-neutral pseudocode. `A.waitFor` and `A.execute` are the two methods of Step `A`.
 
 ## Runnable examples
 
@@ -21,8 +21,6 @@ Most patterns have a runnable example in each SDK; a section says when its examp
 Each section names its Go folder. The other languages use the same folder name in their own style. A few patterns live under `primitives/` or `products/`; the section says so. In Rust, Decision with Deadline (Deferred choice), Critical section, and Cancel with child Flows live under [examples/rust/src/control_patterns](https://github.com/superdurable/dex/tree/main/examples/rust/src/control_patterns).
 
 ## Choose a pattern
-
-The [Patterns](../../SKILL.md#patterns) table in SKILL.md lists the most common patterns; they are not repeated here.
 
 | Requirement | Pattern |
 | --- | --- |

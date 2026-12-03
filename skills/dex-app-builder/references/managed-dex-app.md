@@ -6,15 +6,12 @@ and an optional Preview. Dex Cloud's **Runs** tab opens Dex Web on that
 deployment.
 
 The [Dex app manifest and repository layout](https://docs.superdurable.io/reference/dex-app/manifest)
-reference has every exact field, limit, and finding code. Read it for every
-exact value.
+reference has every exact field, limit, and finding code.
 
 ## When to choose it
 
 Choose it when the user wants Dex Cloud to build and run the application
-and its Workers from GitHub; otherwise use the normal local stages. Record
-the answer. A Managed Dex App keeps discovery, Flow design, and the product
-constraints. Implement the TypeScript shape with the
+and its Workers from GitHub. Implement the TypeScript shape with the
 [TypeScript SDK references](typescript/typescript.md), and follow the
 example's `AGENTS.md` for the Flow shapes its check accepts. Connectors work
 on every profile; use the connector packages of the application's language.
@@ -149,7 +146,7 @@ application:
 The [`application.requiredOneOf`](https://docs.superdurable.io/reference/dex-app/manifest#application-required-one-of)
 reference has the field rules and limits.
 
-## Check before handoff
+## Check the repository
 
 Use only the example repository's own `Makefile` targets. They need Node.js,
 Go, Python 3, `dexcli`, and `dex-server-zd`.
@@ -163,7 +160,7 @@ Go, Python 3, `dexcli`, and `dex-server-zd`.
    `DEX_SERVER_ZD_BINARY` to a `dex-server-zd` binary; the tests fail
    without it.
 
-Report each result separately. A passing `check-static` is source readiness,
+A passing `check-static` is source readiness,
 not a passing import or a running Live deployment.
 
 ## Import, Preview, and Live

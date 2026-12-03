@@ -1,8 +1,6 @@
 # Dex Web for operations and management
 
-Load this when the user wants Dex Web, the optional operator UI, to operate
-and manage the application, alone or next to their own UI. It holds the rules
-an application follows so Dex Web can manage it. The
+The
 [Dex Web reference](https://docs.superdurable.io/reference/web/dex-web) has
 the flags, defaults, image details, page behavior, release status, and `/api`
 contracts. [FDG authoring](fdg-authoring.md) has the directive syntax and the
@@ -18,7 +16,7 @@ language rule.
   directory, not application source.
 - Every setting is a flag or an environment variable; there is no YAML file.
 - With Server authentication on, Dex Web needs its own FlowService
-  credential. It does not authenticate Web users.
+  credential.
 - Dex Web neither authenticates users nor enforces authorization. Run it
   behind a trusted boundary that authenticates users, maps roles to
   permissions, and limits which permissions it sends. Never expose Dex Web or
@@ -88,13 +86,6 @@ a lowercase domain key such as `refund.manage`. See
   not with type-name overrides.
 - Connector Trigger applications still accept through the real Trigger.
 
-## Local Connector setup
-
-Dex Web configures Connector connections only in loopback `dexcli dev`, under
-**Connectors**. A deployed Dex Web has no Connector setup, OAuth, or
-credential storage. See [Connector
-architecture](connector-architecture.md#local-development-configuration).
-
 ## QR capture
 
 A user-sourced string Action input may add `capture:qr-code`, the only
@@ -103,23 +94,3 @@ input; manual entry, paste, and keyboard scanners keep working. Camera access
 needs HTTPS or localhost, and an embedding host must allow the camera in its
 Permissions Policy. Scanning grants no permission, satisfies no condition,
 validates no business value, and does not bypass the RPC.
-
-## Diagnose a Run in Dex Web
-
-- Read the Step's routing and pending reason before you change Worker
-  configuration.
-- A Step waiting for a Worker needs a Worker that registers that Step type. A
-  Step waiting for locks is blocked by another lock holder.
-- After an authorized time travel, the Run ID stays and a new run attempt
-  starts. Record both in evidence.
-- The [Dex Web debugging guide](https://docs.superdurable.io/reference/web/debugging)
-  has the read-only workflow and evidence commands.
-
-## Source layout and validation
-
-Keep each Flow's definitions, Action handlers, views, and directives in one
-source file, as [FDG authoring](fdg-authoring.md#file-and-registration-boundaries)
-says. Validate every Flow file with the
-[FDG check](fdg-authoring.md#focused-verification), keep local renderings in
-the stack's definition directory, and package them for a deployed Dex Web as
-[FDG authoring](fdg-authoring.md#package-flow-definitions) describes.

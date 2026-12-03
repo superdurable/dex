@@ -1,7 +1,5 @@
 # Flow
 
-A Flow is one durable run of a business process with a stable identity and lifecycle, such as an order, a transfer, or an approval. It owns its Step list, persistence schema, and RPC handlers.
-
 ## Identifiers
 
 | Identifier | Set by | Meaning | Rule |
@@ -156,7 +154,6 @@ Dex compares only the Request ID with the one that started the latest run, not t
 - The timeout policy applies only with a positive timeout: fail, cancel (no retry), or handler, which needs a timeout handler.
 - Without a Flow timeout, a Step that no Worker takes, or a SubFlow without its own timeout, waits forever.
 - The timeout is an internal Dex timer. It shows in active-Step diagnostics, and SkipTimer can fire it early.
-- Fix the cause before you recover a Flow that failed by timeout.
 
 ### Timeout handler
 

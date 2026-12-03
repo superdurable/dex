@@ -38,18 +38,11 @@ dexcli dev
 
 ### Run the application locally
 
-Run `dexcli visualize SOURCE` once the Flow shape is explicit. On the product route, as soon as the first graph renders, even with warnings:
-
-1. Render every Flow into one persistent directory (`--out DIRECTORY/<flow-name>`).
-2. Start one long-lived `dexcli dev` in the background, with stable ports, persistent state, `--flow-rendering-dir DIRECTORY`, and any local Connector override. Keep it running.
-3. Share the Dex Web URL before you continue, and again at handoff.
-4. Run the Worker against the printed addresses as soon as it compiles.
-5. Re-render after each Flow change and confirm Dex Web shows each graph. Restart only when Dex Web does not pick up the change.
-6. With released Connectors, configure each connection in Dex Web **Connectors** and start the application with the command Dex Web shows.
-7. Start Runs through the real entry point: the application API, a Connector Trigger, Dex Web **Start Flow**, or `dexcli flow start`. Exercise each operation, wait, Timer, retry, and outcome; with Dex Web, also **Working as**, each Action, and each editable field.
-8. Diagnose with Dex Web and read-only `dexcli flow` commands, and record the observed Flow IDs and Run IDs.
-
-Run automated tests on their own stacks, with free ports and temporary state. Before handoff, offer the [optional correctness checks](testing.md#optional-correctness-checks).
+- Render every Flow into one persistent directory with `dexcli visualize SOURCE --out DIRECTORY/<flow-name>`, and start one long-lived `dexcli dev` with stable ports, persistent state, `--flow-rendering-dir DIRECTORY`, and any local Connector override.
+- Re-render after each Flow change. Restart `dexcli dev` only when Dex Web does not pick up the change.
+- With released Connectors, configure each connection in Dex Web **Connectors** and start the application with the command Dex Web shows.
+- Start Runs through the real entry point: the application API, a Connector Trigger, Dex Web **Start Flow**, or `dexcli flow start`.
+- Run automated tests on their own stacks, with free ports and temporary state.
 
 Use only the directives and options that the [Flow visualization reference](https://docs.superdurable.io/reference/web/flow-visualization) lists for the installed CLI and the language. On the product route, or whenever Dex Web renders the Flow, each local Step carries one `dex:group` and one `dex:explanation` directive; a missing or malformed directive is a blocking analyzer error.
 

@@ -39,8 +39,7 @@ For every external integration:
 2. Match each requirement to an exact capability name and kind: Trigger,
    Query, Mutation, or UI unit. Require the application's language in the
    Connector's `languages` map and in the capability's own `languages` list.
-   Record each missing capability separately; one match does not imply the
-   rest.
+   One match does not imply the rest.
 3. Form the component tag `<directory>/<language>/<version>` from the
    entry's `directory`, the language key, and that language's version. Some
    older releases use `<directory>/<version>`. Verify that the tag exists.
@@ -54,15 +53,11 @@ For every external integration:
    the project name in `pyproject.toml`, or the name in `package.json`, not
    from the Connector ID. It must match the generated factory and the FDG
    identity.
-6. Record the catalog URL, Connector ID, exact capabilities, component tag,
-   immutable manifest URL, and the reuse or gap decision in the Connector
-   capability matrix.
 
 When the web view of the tag is unreachable, a local clone of the official
 repository may supply the files: confirm the tag with `git tag -l`, read each
 file with `git show "<tag>:<path>"`, never from the working tree or default
-branch, record that source, and re-verify against the published tag before
-handoff.
+branch.
 
 If the catalog, tag, or manifest cannot be verified, stop
 Connector-dependent implementation and report the blocker. Do not use the
@@ -93,7 +88,7 @@ webhook, or claim that a capability exists.
 
 - Wire the happy-path branches of each call. An unwired branch fails the Flow
   run when selected. Wire another branch only when a requirement names its
-  reaction, and record that choice.
+  reaction.
 - Use the factory's default retry policy and pass an explicit call identity.
   Override retries only with a stated reason, through the generated Step
   options override.
@@ -198,9 +193,7 @@ Connector only for a provider-native operation.
 ## Local development configuration
 
 Locally, the Dex Web that `dexcli dev` serves configures Connector
-connections under **Connectors**, only on loopback. This does not mean the
-user chose Dex Web, and a deployed Dex Web has no Connector setup, OAuth, or
-credential storage. The
+connections under **Connectors**, only on loopback. The
 [local Connector setup reference](https://docs.superdurable.io/reference/web/local-connector-setup)
 says which connections it can configure.
 
@@ -248,8 +241,7 @@ DEX_CONNECTOR_CONFIG_FILE="$HOME/.dex/connectors/connections.json" <your-app-com
 
 ## Deployed configuration and credential boundary
 
-Source-available Dex provides no deployed Connector configuration, OAuth, or
-credential store. A deployed application calls its Connector SDK's project
+A deployed application calls its Connector SDK's project
 configuration loader (in Go, `projectconfig.LoadFromEnvironment` in `main`)
 once at startup, before it constructs business clients, Workers, HTTP
 servers, or background tasks. An operator or hosting platform supplies the
@@ -326,25 +318,14 @@ While the contribution is in review:
 
 ## Internal connector library decision
 
-For every organization-controlled internal service the user chose a
-Connector for, ask the user:
-
-1. whether an internal Connector library already exists, and where;
-2. whether this application should reuse or contribute to it;
-3. when none exists, whether the organization wants to start one.
-
-Do not infer access to a private repository or create one without
-authorization. When an internal library exists, read its instructions,
-released modules, and compatibility policy before reuse. When the user
-starts one, agree on repository ownership and visibility, package
-namespaces, release and tag policy, catalog and discovery, maintainers, and
-CI, and build its Connectors like the official library: the same Connector
-SDK, `connector.yaml` code generation, operation-specific factories, Trigger
-targets, credential isolation, provider tests, examples, and module-level
-releases.
+For an organization-controlled internal service the user chose a Connector
+for, reuse the organization's internal Connector library when one exists.
+When the user starts one, build its Connectors like the official library:
+the same Connector SDK, `connector.yaml` code generation, operation-specific
+factories, Trigger targets, credential isolation, provider tests, examples,
+and module-level releases.
 
 If the user declines a reusable internal library, a generic HTTP Connector
 may integrate that internal service. Keep credentials in the Connector
 runtime, provider calls in a Connector Step's `Execute`, and the same
-idempotency, uncertainty, retry, and real-Dex test rules. Record the
-decision and its reuse limitation in the handoff.
+idempotency, uncertainty, retry, and real-Dex test rules.

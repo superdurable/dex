@@ -1,7 +1,5 @@
 # Client
 
-The Client is the application's boundary to Dex. It needs only the Server address and the same registry and payload configuration as the Workers ([application.md](application.md)).
-
 A handler usually reads and changes its own Flow through its Context, not the Client ([why](../../SKILL.md#commits-and-isolation)); a Client call from a handler also repeats when the method retries. A Step uses an injected Client to act on another Flow: start a top-level Flow, call its RPCs, stop it, or read its state and result, or stop a SubFlow by the ID its Context supplies.
 
 ## The Flow owns decisions and status

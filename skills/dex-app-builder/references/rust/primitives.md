@@ -1,7 +1,6 @@
 # Rust primitives
 
-Each Primitive's guarantees are in its core file, linked from
-[SKILL.md](../../SKILL.md#mental-model). `use` lines are omitted below.
+`use` lines are omitted below.
 
 ## Flow and Steps
 

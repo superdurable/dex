@@ -1,8 +1,5 @@
 # Testing TypeScript applications
 
-Read [core testing](../core/testing.md) first. This page gives the TypeScript
-harness.
-
 ## Harness
 
 ```typescript

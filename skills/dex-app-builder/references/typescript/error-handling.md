@@ -1,8 +1,6 @@
 # TypeScript error handling
 
-TypeScript errors, retries, and recovery. Read
-[core error handling](../core/error-handling.md) first. `Shipment`,
-`ShipmentFlow`, `ProviderRateLimitedError`, `sendInvoiceEmail`, and
+`Shipment`, `ShipmentFlow`, `ProviderRateLimitedError`, `sendInvoiceEmail`, and
 `invoiceEmailWasSent` below are application declarations.
 
 ## Matching errors

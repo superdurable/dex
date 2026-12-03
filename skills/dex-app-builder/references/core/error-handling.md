@@ -1,9 +1,5 @@
 # Error handling and recovery
 
-Read this before you write any Client boundary: a Flow start, an RPC, a wait, cleanup, admission, or an external Stream write. Design each failure outcome with the happy path, then read the language's error-handling file for the exact error types.
-
-A successful direct-state RPC write followed by a typed read-only RPC or a Client Attribute read needs no polling; see [client.md](client.md#read-after-write). A failed or ambiguous write still needs reconciliation.
-
 ## Classify at the decision boundary
 
 Branch on the SDK's typed Dex errors; usually use a named status or sub-status only when no more specific type exists. Each SDK has its own error model, so never copy a catch pattern between SDKs.
@@ -157,14 +153,7 @@ The recovery error reports the furthest progress across all attempts of the fail
 
 ## Diagnosis
 
-Capture the Flow ID, run ID, run attempt, Flow type, SDK version, Server address, Worker build, and the last user operation. Then:
-
-1. Check application and Worker logs for registration, handler, connection, codec, and blob errors.
-2. Inspect the Flow in Dex Web: active Steps, pending reasons, routing, and history. See [web.md](web.md).
-3. Use `dexcli flow summary`, `state`, `history`, or `inspect` for a bounded JSON view; add `--no-hydrate` when payloads are not needed or are sensitive.
-4. Compare the active Step, Conditions, Attributes, pending Channels, Timers, and recent events with the intended graph.
-5. When the cause is in Flow code, usually reproduce it with the smallest real-Server integration test.
-6. Fix code or configuration before you decide whether an open run needs recovery.
+Inspect the Flow in Dex Web ([web.md](web.md#diagnose-with-dex-web)): active Steps, pending reasons, routing, and history. Or use `dexcli flow summary`, `state`, `history`, or `inspect` for a bounded JSON view; add `--no-hydrate` when payloads are not needed or are sensitive.
 
 | Symptom | Check |
 | --- | --- |
@@ -183,12 +172,7 @@ Capture the Flow ID, run ID, run attempt, Flow type, SDK version, Server address
 
 ## Operator recovery
 
-During diagnosis, do not stop, time travel, clone fork, publish, invoke, edit, delete, or skip a Timer unless the user asks. Before each mutation the user asked for:
-
-- resolve the exact current run and run attempt;
-- explain the expected state change;
-- use an application RPC or one explicit dexcli operation, with its confirmation flag;
-- re-inspect the Flow afterward.
+Before a mutation the user asked for, resolve the exact current run and run attempt; use an application RPC or one explicit dexcli operation, with its confirmation flag.
 
 CLI success fields such as `updated` or `skipped` acknowledge acceptance only; see [client.md](client.md#read-after-write).
 
@@ -215,12 +199,5 @@ Clone fork:
 When Workers pick Flows by task queue, such as for an agent session, give the fork its own task queue, and fork an agent session with the agent session fork, not a raw clone fork.
 
 SubFlow reset policy: a restored or copied Step may wait on a SubFlow Condition, and the policy decides whether that wait attaches to the original child, restarts it, fails, or rejects the call. A restart repeats the child's start, so the child's external effects need idempotency keys. Pick the policy explicitly when the default does not fit; see [time travel](https://docs.superdurable.io/reference/server/runtime-client#sub-flows-across-a-time-travel) and [clone fork](https://docs.superdurable.io/reference/server/runtime-client#sub-flows-across-a-clone-fork). Clone fork details: [reference](https://docs.superdurable.io/reference/server/runtime-client#clone-fork).
-
-Validate a fix against the real failed history when safe:
-
-1. Deploy the Worker with the corrected code.
-2. Time travel the failed Flow to the last safe point before the failure.
-3. Let it replay and continue.
-4. Re-inspect the new run attempt and its durable state.
 
 Do not cross an external side effect unless it is idempotent, compensated, or explicitly safe to repeat. If no safe boundary exists, add an explicit recovery or compensation Step. Do not replace the business resource or Flow ID just to escape a failed history.

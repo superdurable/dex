@@ -4,8 +4,6 @@ Part of the [design patterns](../patterns.md).
 
 ## Control structures
 
-Each row maps a control structure of a process to its Dex recipe and the rules that make it correct; the facts are in [SKILL.md](../../../SKILL.md#facts).
-
 | Control structure | Dex recipe | Rules |
 | --- | --- | --- |
 | Sequence | Execute returns GoTo to the next Step | Each Step is one commit. Split Steps by recovery boundary, not by line of code. |

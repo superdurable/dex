@@ -11,7 +11,7 @@ Dex Web is the operator UI for Dex. It runs as its own process and uses the same
 | Flow canvas | The Flow's Flow Definition Graph. |
 | Start Flow | Start a Flow on your Workers. Dex Web does not check Worker registration first. |
 | Actions | Call RPCs on a selected run. |
-| Connectors | Configure official Connectors in local development only. See [connector.md](connector.md#local-connector-credentials). |
+| Connectors | Configure official Connectors in local development only. See [local development configuration](../connector-architecture.md#local-development-configuration). |
 
 ## Flow Definition Graphs
 
@@ -31,6 +31,7 @@ Worker settings are in each SDK's Workers reference: [Go](https://docs.superdura
 - **Routing.** A Step shows which Worker served it.
 - **Run attempts.** Time travel keeps the run ID and creates a new run attempt. Dex Web shows and switches attempts.
 - **History window.** The run page loads the newest window of events and pages back for older ones. The canvas and overview read only the newest window, so their per-Step counts are lower bounds. Page back, or use `dexcli flow history`, before you conclude that an older Step never ran.
+- The [Dex Web debugging guide](https://docs.superdurable.io/reference/web/debugging) has the read-only workflow and its commands.
 
 ## Run it
 

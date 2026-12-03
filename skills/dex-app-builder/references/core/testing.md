@@ -1,7 +1,6 @@
 # Testing durable behavior
 
-Write application tests when the user asks for them or the project already has tests. Test behavior that crosses a Worker, Client, persistence boundary, wait, Timer, RPC, Stream, or SubFlow against a real Dex Server; a handler-only unit test or a mock cannot prove durable coordination. Without the real Server and provider, record claims about Dex durability, retries, or provider behavior as unverified. Test the application's own behavior, not Dex and SDK behavior such as retries, heartbeat timeouts, Worker registration, credentials, and read-after-write. Read the selected language's testing file for its harness and commands.
-
+Test behavior that crosses a Worker, Client, persistence boundary, wait, Timer, RPC, Stream, or SubFlow against a real Dex Server; a handler-only unit test or a mock cannot prove durable coordination. Test the application's own behavior, not Dex and SDK behavior such as retries, heartbeat timeouts, Worker registration, credentials, and read-after-write.
 ## Dex facts for tests
 
 - Workers that register the same Flow type in one task queue share its tasks, so a test Worker and another Worker on the same Server and queue take each other's work.

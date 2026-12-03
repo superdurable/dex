@@ -1,7 +1,5 @@
 # Testing Go applications
 
-Read [core testing](../core/testing.md) first. This page gives the Go harness.
-
 ## Rules
 
 - Build the test Worker and Client with the application's own

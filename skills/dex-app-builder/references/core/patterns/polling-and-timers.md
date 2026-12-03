@@ -141,8 +141,6 @@ To page through results, keep paging inside the attempt and checkpoint the page 
 
 ## Durable timers
 
-A Timer is a durable Condition, not an in-process timer. A skipped Timer acts as if it fired.
-
 ### Cron schedule
 
 Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), the Must to [make each external effect safe to repeat](../../../SKILL.md#must).

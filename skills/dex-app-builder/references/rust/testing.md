@@ -1,8 +1,5 @@
 # Testing Rust Dex applications
 
-Read [../core/testing.md](../core/testing.md) first for what to test; this
-page gives the Rust harness.
-
 ## Harness
 
 The production Registry, a temporary `BlobCache`, a Worker on its own thread,

@@ -1,8 +1,5 @@
 # Go
 
-Read this page first for a Go Dex application. It gives the Go rules on top of
-the core references.
-
 | Task | Go page |
 | --- | --- |
 | Write Flows, Steps, state, RPCs, Streams, SubFlows, Client calls | [primitives](primitives.md) |

@@ -1,8 +1,5 @@
 # Go patterns
 
-Choose a pattern with [core patterns](../core/patterns.md) first. This page
-gives each pattern's runnable Go example and Go skeletons.
-
 | Pattern | Go example | Go notes |
 | --- | --- | --- |
 | Static parallel Steps | [parallel/static.go](https://github.com/superdurable/dex/blob/main/examples/go/patterns/parallel/static.go) | `dex.GoToMany(dex.MovementOf(a, x), dex.MovementOf(b, x))` |

@@ -8,10 +8,6 @@ description: Primary skill for all Dex work, except official connector-library w
 If a higher-level library, such as an agent package, lacks a capability,
 build it with the Dex SDK.
 
-This file states the Dex facts that change a design, the hard rules, and the
-patterns. Edge cases, most defaults, and exact APIs live in the references
-and the Developer reference.
-
 ## Session start and routing
 
 Once per session, run the [Dex Skills version check](references/core/plugin-version-check.md); it never blocks the task.
@@ -28,7 +24,6 @@ Pick the route first:
 - A request from the `dex-sdk` skill takes the SDK-only route; do not expand it into the product workflow.
 - An SDK-only task that grows into a new product or process moves to the product route.
 - A missing Connector capability goes to Connector Contributor; the application stays on this route.
-- Honor a skill the user invokes explicitly.
 - A missing sibling skill or an old `dex-developer` install: see [installation problems](references/core/plugin-version-check.md#installation-problems).
 
 ## Mental model
@@ -234,8 +229,6 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ### Default limits
 
-[Server configuration reference](https://docs.superdurable.io/reference/server/configuration#limits).
-
 | Limit | Default | When exceeded | Workarounds |
 | --- | --- | --- | --- |
 | Active state of one run | 64 MiB | Requests that grow it fail with RESOURCE_EXHAUSTED; deletes still run. | A [sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) with old chunks deleted, [back pressure](references/core/patterns/parallel.md#back-pressure), or an external store with references. |
@@ -306,7 +299,6 @@ Defaults a design may leave when the business differs.
 ## Find the right reference version
 
 - Find the installed SDK version as the language entry file says, and use that version of its Developer reference. For the Server, CLI, and Dex Web, read the reference of the deployed or installed version (`dexcli version`). Read docs pages through their **View as Markdown** link, in the application's language variant.
-- Keep an existing project's pinned versions unless the user asks for an upgrade.
 - Copy API shapes from the installed SDK's doc comments and the runnable [examples](https://github.com/superdurable/dex/tree/main/examples/), never from memory; examples track `main`, so check them against the installed SDK.
 - If you cannot verify an exact API for the installed version, stop at the version-independent Flow model and ask to inspect the installed package. Never invent a Dex API.
 - Verify any claim about what Dex can or cannot do against the installed SDK or the matching Developer reference. An unverified premise is a question for the user, not a constraint.
@@ -314,7 +306,6 @@ Defaults a design may leave when the business differs.
 ## Stay at the application boundary
 
 - Inside a handler, usually change its own Flow through the handler Context ([what a Client call does](#commits-and-isolation)).
-- Read stored Attributes with the Client Attribute read, and use a read-only RPC when the read needs Flow code, pending messages, or a whole AttributeMap; wait for a state change with an Attribute-match wait.
 - Do not present Dex Server internals as application requirements unless the user develops or operates Dex.
 - Diagnose read-only. Do not stop, time travel, publish, invoke, delete, edit, or otherwise mutate a Flow unless the user authorizes it.
 
@@ -329,7 +320,3 @@ Defaults a design may leave when the business differs.
 | --- | --- |
 | Large values, BlobCache, whether to add a database, sensitive data and payload encryption | [data-handling.md](references/core/data-handling.md) |
 | FDG annotations, Summary and Display, Start forms, Actions | [FDG authoring](references/fdg-authoring.md) |
-
-## Complete the vertical slice
-
-For a new Flow, register every Flow, Step, and persistence-schema definition, and wire the registry, Worker, and Client. When Dex Web renders the Flow, the graph reads from source: return analyzer-visible decisions from Execute, use targets the analyzer can resolve, compose Steps instead of subclassing them, and fix every `dexcli visualize` error diagnostic before handoff.

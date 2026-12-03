@@ -1,8 +1,5 @@
 # Go primitives
 
-Read the matching core file first. The running example, an order that waits
-for approval and then ships, is reused across the Go pages.
-
 ## Flow, Step, and decisions
 
 ```go

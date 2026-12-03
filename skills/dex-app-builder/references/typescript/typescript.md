@@ -1,8 +1,5 @@
 # TypeScript handbook
 
-Read this page first for TypeScript application work. It gives TypeScript
-rules only; concepts live in [core](../core/application.md).
-
 | Task | Page |
 | --- | --- |
 | Write Flows, Steps, state, RPCs, Streams, SubFlows, Client calls | [primitives](primitives.md) |

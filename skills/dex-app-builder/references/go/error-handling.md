@@ -1,8 +1,5 @@
 # Go error handling
 
-Read [core error handling](../core/error-handling.md) first. This page gives
-the Go error types and idioms.
-
 ## Error types
 
 | Layer | Where it comes from | What to do |

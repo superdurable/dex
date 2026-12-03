@@ -1,6 +1,5 @@
 # TypeScript primitives
 
-TypeScript shapes for each Primitive. Read the matching core file first.
 Every name comes from `@superdurable/dex` except `chargeCard`, an application
 function.
 

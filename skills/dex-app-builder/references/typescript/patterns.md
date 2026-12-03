@@ -1,7 +1,6 @@
 # TypeScript design patterns
 
-Pick a pattern in [core patterns](../core/patterns.md). This page maps each
-pattern to its TypeScript example under
+Examples are under
 [examples/typescript/src](https://github.com/superdurable/dex/tree/main/examples/typescript/src).
 `JobService`, `JobStatus`, and `JobState` are application types.
 

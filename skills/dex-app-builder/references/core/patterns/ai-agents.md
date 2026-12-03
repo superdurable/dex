@@ -84,7 +84,3 @@ rpc stopTurn(turn)                   // transactional, locks turnState
 - A durable wait tool moves to a Step whose WaitFor returns a Timer. Never keep a model call, coroutine, or Worker blocked for the delay.
 - To allow interruption, race the Timer against the steered Channel. If the message wins, persist an interrupted tool result, consume the message, and replan.
 - Expose one read-only snapshot RPC for the browser that loads the conversation map and both pending Channels and returns history, description, queued, and steered messages together; a Client Attribute read cannot return pending messages. Use DescribeFlow when the response needs execution status.
-
-### Verify
-
-Context rebuild after Worker replacement, compaction before deletion, approval after page reload, retry exhaustion, Stream loss, Timer firing, user interruption, a configuration change that waits for the next turn, and Stop during a model call, a Timer, a non-idempotent tool, and racing a model Step commit.
