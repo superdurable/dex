@@ -11,7 +11,7 @@ Dex is a lightweight Durable Execution platform for AI agents and workflows. A p
 Ask the person which description fits best, then follow that route in order. Read each page before you explain it.
 
 1. **Coming from Temporal.** They know durable execution.
-   1. https://docs.superdurable.io/intro/compared-to-temporal.md (start with its terms map)
+   1. https://docs.superdurable.io/intro/compared-to-temporal.md (start with its terms map, https://docs.superdurable.io/intro/compared-to-temporal.md#term-map)
    2. https://docs.superdurable.io/concepts.md
    3. https://docs.superdurable.io/quick-start.md
 2. **Building an agent.** They want sessions, tool calls, and approvals to survive crashes and deploys.

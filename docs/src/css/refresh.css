@@ -528,13 +528,17 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
 
 .markdown .docs-home-actions a:first-child {
   background: var(--sd-accent);
-  color: var(--docs-tint, #fff);
+  color: #fff;
 }
 
-/* Home page path cards: two in a row, each with a lead sentence and its links. */
+html[data-theme='dark'] .markdown .docs-home-actions a:first-child {
+  color: #04130c !important;
+}
+
+/* Home page path cards: three equal columns, fewer when narrow; each has a title, a lead, and stacked links. */
 .docs-path-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
   gap: 1rem;
   margin: 1rem 0 1.5rem;
 }
@@ -550,13 +554,24 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   margin: 0 0 0.75rem;
 }
 
-.docs-path-card p a {
-  margin-right: 1.25rem;
+.docs-path-card p:first-child {
+  font-size: 1.1rem;
 }
 
-.docs-path-card p:last-child,
-.docs-path-card pre:last-child {
+.docs-path-card p:has(> a) {
+  margin-bottom: 0.35rem;
+}
+
+.docs-path-card p:last-child {
   margin-bottom: 0;
+}
+
+/* The home page prompt wraps instead of scrolling; the copy button still copies one line. */
+.docs-agent-prompt pre,
+.docs-agent-prompt code,
+.docs-agent-prompt .token-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The home page's SDK shortcuts. */
