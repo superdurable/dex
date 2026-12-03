@@ -233,6 +233,38 @@ html :is(.xp, .v2-work-queue-case) .sc-action-card:not([data-state='ready']) {
   font-size: 12px;
 }
 
+/* Locked is not waiting on a person: Work as stays neutral, with a lock, no attention hue. */
+html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .agc-blocked {
+  color: var(--xp-ink-3);
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas {
+  background: var(--xp-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp-ink-3) 35%, transparent);
+  color: var(--xp-ink-2);
+  filter: none;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xp-ink-2) 60%, transparent);
+  color: var(--xp-ink);
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas > svg {
+  display: none;
+}
+
+html :is(.xp, .v2-work-queue-case) .sc-action-card[data-state='needs-permission'] .ses-workas::before {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  background: currentColor;
+  content: '';
+  /* lucide Lock */
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2' ry='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2' ry='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 html :is(.xp, .v2-work-queue-case) .sc-action-card label {
   display: grid;
   gap: 5px;
