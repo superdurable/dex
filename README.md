@@ -2,7 +2,7 @@
   <a href="https://docs.superdurable.io"><img src=".github/images/dex-readme-wordmark.svg" alt="Dex" width="150" /></a>
 </p>
 
-<h3 align="center">Durable Execution (D-Ex). No Replay, Zero Dependencies.</h3>
+<h3 align="center">Lightweight Durable Execution</h3>
 
 <p align="center">
   <a href="https://github.com/superdurable/dex/stargazers"><img src="https://img.shields.io/github/stars/superdurable/dex?style=flat&amp;label=%E2%98%85&amp;color=08C" alt="GitHub stars" /></a>
@@ -11,13 +11,55 @@
   <a href="docs/legal/LICENSING.md"><img src="https://img.shields.io/badge/license-Sustainable%20Use%201.0-blue" alt="License: Sustainable Use License 1.0" /></a>
 </p>
 
-**Dex** is a lightweight durable execution platform for AI agents and workflows. Write normal code as a Flow of Steps, and Dex keeps it running through crashes, deploys, and long waits: every finished Step is saved, so an agent or a workflow picks up exactly where it left off.
+**Dex** is a highly performant and efficient durable execution platform for building reliable [AI agents](https://docs.superdurable.io/agent-frameworks) and workflows. Write normal code as a Flow of Steps, and Dex keeps it running through crashes, deploys, and long waits: every finished Step is saved, so an agent or a workflow picks up exactly where it left off.
+
+Dex is created by [Quanzheng Long](https://superdurable.io/about/), core contributor to Uber Cadence (forked as Temporal), and the original creator of [iWF](https://github.com/indeedeng/iwf).
+
+## Zero dependencies
+
+<p align="center">
+  <a href="https://docs.superdurable.io/components/server"><img width="860" alt="Fast and efficient: on one 16-vCPU Dex Server, 67.3k read Actions per second and 10.1k Step Actions per second, with a p90 read latency of 1.0 ms at 35k per second. Easy to operate: a 22 MB binary that needs 12 MB of memory to start, and stores everything in your object storage bucket." src=".github/images/readme-zero-dependencies.png" /></a>
+</p>
+
+Dex runs on object storage alone: Amazon S3 or an S3-compatible service, Azure Blob Storage, Google Cloud Storage, or Aliyun OSS. There is no database, message queue, or coordination service to run: just one binary and one bucket, or neither on [Dex Cloud](https://docs.superdurable.io/components/dex-cloud). In our [benchmark](benchmark/), one 16-vCPU node peaked at about 8.4K SYNC Steps/s (the default, committed before the Flow moves on), 10.1K ASYNC Steps/s (committed just after), and 67K read RPCs/s.
+
+<p align="center">
+  <img width="860" alt="Simulation of the Dex architecture: Workers with their slots and disk caches, the active and standby Dex Server, Amazon S3, and runs that wait for a person." src=".github/images/readme-architecture.gif" />
+</p>
+
+### Dex vs Temporal
 
 <p align="center">
   <a href="https://youtube.com/shorts/b0IyH3H5DpE"><img width="560" alt="Video: why Dex is more lightweight than Temporal" src="https://img.youtube.com/vi/b0IyH3H5DpE/maxresdefault.jpg" /></a>
   <br />
-  Watch <a href="https://youtube.com/shorts/b0IyH3H5DpE">why Dex is more lightweight than Temporal</a> in two minutes. Full walkthrough: <a href="https://youtu.be/fzl88JWt734">Dex vs Temporal, Ep. 1</a>. Code: <a href="https://github.com/superdurable/dex-vs-temporal-demo">dex-vs-temporal-demo</a>.
+  Watch <a href="https://youtube.com/shorts/b0IyH3H5DpE">why Dex is more lightweight than Temporal</a>. Full walkthrough: <a href="https://youtu.be/fzl88JWt734">Dex vs Temporal, Ep. 1</a>. Code: <a href="https://github.com/superdurable/dex-vs-temporal-demo">dex-vs-temporal-demo</a>.
 </p>
+
+More short videos:
+
+- [Why Temporal Workers run out of memory](https://youtube.com/shorts/qjeMoeRau7M)
+- [How Dex Server works inside](https://youtube.com/shorts/xZtFv4mOS04)
+- [The same process in Temporal and Dex code](https://youtube.com/shorts/_5LuwZcJhhc)
+
+## No replay
+
+<p align="center">
+  <img width="860" alt="The same run on Temporal and on Dex. While the run sends its reply, you deploy new code that adds a step before the approval. Temporal replays the new code against the old history, hits a nondeterminism error, and the run is stuck until versioning is added. The Dex run continues from its current Step on the new code and completes, and new runs take the new step." src=".github/images/readme-no-replay.gif" />
+</p>
+
+Most durable execution engines recover a process by running your code again from the top, so your code must behave the same on every run. Dex saves each Step's result and continues from the next Step. Its structured model keeps the API small: fewer primitives, less code, and fewer bugs. Without [replay](https://docs.superdurable.io/intro/compared-to-temporal#the-main-difference-an-explicit-step-graph-not-replayed-code), Dex:
+
+- eliminates non-determinism errors completely: a Step can read the clock, use random values, and call any library.
+- supports long-running Flows without "continueAsNew". Dex can keep any history size and length as you want.
+- needs no "sticky cache" in worker memory, so there is no memory pressure to plan for in production.
+
+<p align="center">
+  <a href="https://docs.superdurable.io/intro/compared-to-temporal"><img width="860" alt="Dex compared with Temporal. Code: ordinary code with no restrictions, against deterministic code and version branches. Run state data: 64 MB in a built-in key-value store, against about 1 MB with history and payload size limits. Run history size: no limit, against 50K events or 50 MB, after which a run needs Continue-As-New." src=".github/images/readme-dex-vs-temporal-table.png" /></a>
+</p>
+
+See the [full comparison](https://docs.superdurable.io/intro/compared-to-temporal).
+
+## How to use
 
 <p align="center">
   <picture>
@@ -33,27 +75,17 @@ dexcli dev                             # starts a local Dex Server and Dex Web, 
 
 Then follow the [Quick Start](https://docs.superdurable.io/quick-start), or let a coding agent build your first Flow with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill).
 
-## Durable agents
+### Durable agents
 
 A common use of Dex is to make AI agents durable: model calls and tool calls are saved as Steps, and durable timers and retries carry a session through a killed instance or a service outage. Dex Web shows every Step's input and output, and time travel reruns a session from an earlier point.
 
-Keep your framework (Claude Agent SDK, OpenAI Agents SDK, and more) and start with the **[Agent Quick Start](https://docs.superdurable.io/agent-frameworks/quick-start)**.
+Keep your agent framework (Claude Agent SDK, OpenAI Agents SDK, Pydantic AI, LangGraph, Vercel AI SDK, Mastra, and more) and start with the **[Agent Quick Start](https://docs.superdurable.io/agent-frameworks/quick-start)**.
 
-## Why use Dex?
+### More of Dex
 
-Dex runs *any* long-running agent or workflow to completion:
-
-- **[No replay](https://docs.superdurable.io/intro/compared-to-temporal#the-main-difference-an-explicit-step-graph-not-replayed-code)**: Most durable execution engines recover a process by running your code again from the top, so your code must behave the same on every run. Dex saves each Step's result and continues from the next Step. Its structured model keeps the API small: fewer primitives, less code, and fewer bugs. Without replay, Dex:
-  - eliminates non-determinism errors completely: a Step can read the clock, use random values, and call any library
-  - supports long-running Flows without "continueAsNew". Dex can keep any history size and length as you want.
-  - needs no "sticky cache" in worker memory: No need to worry memory pressure in production. 
-- **[Zero dependencies](https://docs.superdurable.io/components/server)**: Dex runs on object storage alone: Amazon S3 or an S3-compatible service, Azure Blob Storage, Google Cloud Storage, or Aliyun OSS. There is no database, message queue, or coordination service to run: just one binary and one bucket, or neither on [Dex Cloud](https://docs.superdurable.io/components/dex-cloud).
-  - It is fast: in our [benchmark](benchmark/), one 16-vCPU node peaked at about 8.4K SYNC Steps/s (the default, committed before the Flow moves on), 10.1K ASYNC Steps/s (committed just after), and 67K read RPCs/s.
-- **[Data native](https://docs.superdurable.io/concepts/primitives/attribute)**: No real process runs without data, so Dex has explicit primitives for it: Attributes and Streams. An agent can keep its whole LLM context, or thousands of messages, in Attributes as a key-value store. And use streams to deliver live output for long running steps. 
+- **[Data native](https://docs.superdurable.io/concepts/primitives/attribute)**: No real process runs without data, so Dex has explicit primitives for it: Attributes and Streams. An agent can keep its whole LLM context, or thousands of messages, in Attributes as a key-value store. And use streams to deliver live output for long running steps.
 - **[Connectors](https://github.com/superdurable/dex-connectors-library)**: Call products such as Stripe and Gmail through a growing library of more than 400 connectors, as ready-made Steps, Triggers, or agent tools.
 - **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: See any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill) as a graph: a JSON file describing it is uploaded to the server, and Dex Web draws it.
-
-Dex is created by [Quanzheng Long](https://superdurable.io/about/), core contributor to Uber Cadence (forked as Temporal), and the original creator of [iWF](https://github.com/indeedeng/iwf).
 
 ## Under the hood
 
