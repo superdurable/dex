@@ -20,9 +20,3 @@ for the options the user chose:
 | Their own UI, which most products need | [UI workflow](ui-workflow.md) |
 | Dex Web for operations and management, alone or with their own UI | [Dex Web](dex-web-v2.md) |
 | A released Connector for an external system | [Connector architecture](connector-architecture.md) |
-
-Before the workspace setup, ask whether the application runs locally only or is
-imported into Dex Cloud as a Managed Dex App. A Managed Dex App starts from
-the example repository instead of the workspace bootstrap and hands off with its
-checks and import steps instead of `dexcli dev`. Import and publishing stay
-the user's steps.
