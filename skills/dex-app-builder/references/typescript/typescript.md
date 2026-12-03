@@ -20,7 +20,6 @@ API they do not contain.
 
 - Import everything from `@superdurable/dex`. The package is ESM only: use
   `"type": "module"` and `module`/`moduleResolution` `NodeNext`.
-- Keep Flow and Step classes apart from HTTP controller modules.
 - Construct every Flow instance once, in one registry module. Inject business
   services through Flow and Step constructors.
 - Create one `Registry`, one `BlobCache`, one `Worker`, and one `Client` per
@@ -39,7 +38,6 @@ Runnable layout: [examples/typescript](https://github.com/superdurable/dex/tree/
 ## Wiring skeleton
 
 `GreetingFlow` is any Flow class ([primitives](primitives.md#flow-and-step)).
-Take sizes and timeouts from the application's configuration.
 
 ```typescript
 import { Client, Registry, Worker, openBlobCache } from "@superdurable/dex";

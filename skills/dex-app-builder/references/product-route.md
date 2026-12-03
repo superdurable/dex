@@ -7,8 +7,8 @@ language, or TypeScript.
 
 ## Topics
 
-The UI and Connectors are optional; ask once about each. Never default to
-Dex Web alone. Load these only for the options the user chose:
+Never default to Dex Web alone. Load these only for the options the user
+chose:
 
 | The user wants | Reference |
 | --- | --- |

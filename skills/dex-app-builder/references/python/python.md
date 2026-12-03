@@ -213,4 +213,3 @@ decorators other than `dataclass` and `final`. See
   business time in a `wait_for` Timer.
 - Do not swallow `asyncio.CancelledError` or Dex exceptions to keep going.
 - Map instance names are non-empty and contain no `/`.
-- Do not use `del` to mark unused parameters.
