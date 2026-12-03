@@ -21,7 +21,7 @@ Dex is forked from [iWF](https://github.com/indeedeng/iwf), by the core contribu
   <a href="https://docs.superdurable.io/components/server"><img width="860" alt="Fast and efficient: on one 16-vCPU Dex Server, 67.3k read Actions per second and 10.1k Step Actions per second, with a p90 read latency of 1.0 ms at 35k per second. Easy to operate: a 22 MB binary that needs 12 MB of memory to start, and stores everything in your object storage bucket." src=".github/images/readme-zero-dependencies-cards.png" /></a>
 </p>
 
-Dex needs only object storage, such as S3. No database, message queue, or coordination service: just one binary and one bucket, or neither on [Dex Cloud](https://docs.superdurable.io/components/dex-cloud). See the [benchmark](benchmark/).
+Dex needs only object storage, such as S3. No database, message queue, or coordination service: just one binary and one bucket. See the [benchmark](benchmark/).
 
 <p align="center">
   <img width="860" alt="Simulation of the Dex architecture: Workers with their slots and disk caches, the active and standby Dex Server, Amazon S3, and runs that wait for a person." src=".github/images/readme-architecture.gif" />
