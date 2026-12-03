@@ -7,7 +7,7 @@ A Timer is a durable Server-side WaitFor Condition. It survives Worker and Serve
 | Need | Use |
 | --- | --- |
 | A durable delay, reminder, or business deadline | Timer Condition |
-| A deadline that races a user action | AnyOf(Timer, Channel) |
+| A deadline that races a user action | AnyOf(Timer, Channel) in one waiting Step, so Execute sees which fired; not a Timer-only Step that an RPC cancels |
 | A recurring schedule | The cron pattern: AnyOf(Timer, trigger Channel, skip Channel) in a loop |
 | A deadline for the whole Flow, fixed at start | The Flow timeout, unless closing may wait for a Worker ([Must](../../SKILL.md#must), [flow.md](flow.md#flow-timeout)) |
 | Waiting for an external system to become ready | A [Polling](patterns/polling-and-timers.md#polling) shape, which calls the provider in Execute |

@@ -11,6 +11,7 @@ Usually name an RPC with an action verb and its subject, such as `getQueuedMessa
 
 ## Commit boundary
 
+- Keep RPC handlers short and free of external calls; start a Step for external work.
 - An RPC result can return output, update or delete Attributes, publish, delete, or move pending messages, start new Steps, and cancel running Steps.
 - When the business ranks events against each other, each event's RPC validates, records its candidate, and answers "received"; an arbitration Step decides. Lock order is commit order, not business priority. See [Arbitrate by business priority](patterns/control-structures.md#arbitrate-by-business-priority).
 

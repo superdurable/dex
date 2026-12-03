@@ -94,12 +94,13 @@ Every retry reuses the first attempt's snapshot, selections included, and keeps 
 
 ### Time bounds
 
-| Bound | Meaning |
-| --- | --- |
-| Method timeout | The total time limit of one attempt, from hand-out. |
-| Heartbeat timeout | Ends an attempt earlier when it sends no heartbeat or Dex Stream write for that long. |
-| Retry total duration | The retry budget, from the first hand-out, checked after an attempt fails. |
-| Attempt deadline | The absolute end of the current attempt, supplied by the Server; the Go, Python, and TypeScript Contexts expose it; the Java and Rust Contexts do not. |
+| Bound | Default | Meaning |
+| --- | --- | --- |
+| Method timeout | 2 hours | The total time limit of one attempt, from hand-out. |
+| Heartbeat timeout | 1 minute | Ends an attempt earlier when it sends no heartbeat or Dex Stream write for that long. |
+| Retry total duration | 4 hours, unlimited attempts | The retry budget, from the first hand-out, checked only after an attempt fails; a running attempt is never stopped, so the last one can end about one method timeout past it, later when retries queue. |
+| Retry backoff | 1 second, doubling up to 100 seconds | The delay before the next attempt. |
+| Attempt deadline | | The absolute end of the current attempt, supplied by the Server; the Go, Python, and TypeScript Contexts expose it; the Java and Rust Contexts do not. |
 
 - To bound one long attempt, set the method timeout, not the retry total duration.
 - To bound a long wait, set the method timeout and the retry total duration to the same maximum, with a few attempts and backoff. A deadline for the whole Flow uses the Flow timeout. A deadline for one wait uses a durable Timer Condition.

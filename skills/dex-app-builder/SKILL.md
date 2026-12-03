@@ -221,7 +221,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - A Step that no Worker takes waits in the task queue without failing or using a retry, until the Flow closes or the Step is canceled.
 - The method and heartbeat timeouts start when the task is sent, not while waiting for locks or in the queue. An attempt with no heartbeat or Stream write within the heartbeat timeout (1 minute by default) times out, whatever its method timeout. A call silent for longer needs a higher heartbeat timeout or heartbeats from a background task.
 - A heartbeat can carry a checkpoint value. The next attempt gets the last stored one, which can be older than the last sent: resume state, not proof of an external effect.
-- By default a failing method retries with backoff for hours (retry total duration 4 hours; method timeout 2 hours per attempt). Dex checks the retry total duration only after an attempt fails and never stops a running attempt, so the last attempt can end about one method timeout past the budget, later when retries queue.
+- By default a failing method retries with backoff for up to 4 hours in total.
 - Under ASYNC durability a Server node crash can lose a method's result and rerun the method and the work started from it; SYNC, the default, stores the attempt start and the result first.
 - Registered Flow and Step objects are shared by concurrent invocations: keep per-invocation data in the Context and input, never in a mutable field.
 - A returned error is retried until the retry budget runs out, even a confirmed permanent one; no error type stops retrying. A result the Server rejects for a limit fails the attempt without retry.
