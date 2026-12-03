@@ -226,7 +226,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ### Default limits
 
-The Server rejects a request that would exceed a limit, except the request ID limit. Values are defaults; see the [Server configuration reference](https://docs.superdurable.io/reference/server/configuration#limits).
+[Server configuration reference](https://docs.superdurable.io/reference/server/configuration#limits).
 
 | Limit | Default | When exceeded | Workarounds |
 | --- | --- | --- | --- |
@@ -255,8 +255,6 @@ The Server rejects a request that would exceed a limit, except the request ID li
 **Branches that need their own recovery are Steps or child Flows, not tasks inside one Execute.** When concurrent calls each need their own retries, give-up, failure route, cancellation, or committed result, run each as its own Step (GoToMany) or child Flow. Tasks, promises, or threads inside one Execute are one method: a retry or crash reruns all their calls.
 
 ## Patterns
-
-When several Dex guarantees interact, start from the matching pattern below; each links its skeleton and runnable example.
 
 | Business need | Pattern |
 | --- | --- |
