@@ -124,7 +124,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Message counts do not identify senders: a repeat counts again. Distinct senders need their own Conditions or a record keyed by sender.
 - Execute reads which Condition fired from its Context. Check Channel results before the graceful completion result, which is set whenever a request exists.
 - A Step canceled before its Execute commits returns its consumed messages to the front of their Channel, so a message can be handled twice. When the Flow closes, active Steps' consumed messages are dropped, and pending messages stay unhandled in the closed run.
-- Several Steps can wait on one Channel: each message goes to one waiter, in the order their waits started (no broadcast), and an n-message wait can starve behind one-message waits. Tricky details: when Steps share a Channel or several Conditions can be ready together, read [channel.md](references/core/channel.md#wait-and-consume).
+- Several Steps can wait on one Channel: each message goes to one waiter, in the order their waits started (no broadcast), and an n-message wait can starve behind one-message waits. [Tricky details when Steps share a Channel or several Conditions can be ready together](references/core/channel.md#wait-and-consume).
 
 ### Timers
 
@@ -141,7 +141,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Handler runs the timeout handler with Execute semantics, once per run; Dex has no Flow-level retry or start delay. Other Steps keep running and can start successors until it commits a closing decision. Its GracefulComplete waits for them; its GoTo or DeadEnd leaves the Flow running with no timeout. The timeout handler receives no input; it reads keys from Attributes.
 - GracefulComplete ends the branch and requests completion, as a StopFlow request can; the Flow completes when no other Step is active, and a later DeadEnd does not withdraw it. It never checks Channels: pending messages stay unhandled in the closed run.
 - Dex never closes a Flow because no Step is active; it runs until a timeout, a stop, a failure, or a closing decision.
-- ForceComplete and ForceFail start closing and cancel active Steps when they commit. While a close finishes, the run reads RUNNING and some calls fail with FLOW_CLOSING. Tricky details: when RPCs can arrive during a close, read [Pending close](https://docs.superdurable.io/reference/server/runtime-client#pending-close).
+- ForceComplete and ForceFail start closing and cancel active Steps when they commit. While a close finishes, the run reads RUNNING and some calls fail with FLOW_CLOSING. [Tricky details when RPCs can arrive during a close](https://docs.superdurable.io/reference/server/runtime-client#pending-close).
 - ForceCompleteIfChannelsEmpty checks the named Channels atomically at commit, counting returned messages and messages consumed by an unfinished Execute. If all are empty, the Flow completes; otherwise it starts the fallback Steps.
 - A decision's writes commit even when it falls back: carry the closing intent into the fallback Steps, and write a final status only once the close is certain.
 - Once a close is decided, RPCs that admit work check it under the same lock and refuse; otherwise accepted messages are dropped at close.
@@ -153,7 +153,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Initial Attributes are written atomically with the Flow's creation; the first Step sees them.
 - The Flow ID is the business identity. StartFlow resolves concurrent starts of one Flow ID atomically; do not check before starting.
 - ID reuse policy, by the latest run's status: Disallow reuse (default) never starts again; Allow if previous failed starts after FAILED, CANCELED, or TERMINATED; Allow if no running starts after any closed run; Terminate if running also terminates a running run. A run that records a business failure and completes is COMPLETED.
-- A retried start is recognized only by the same Request ID (the SDK otherwise sends a random one) and only while its run is the latest; derive the Request ID from a stored operation ID or the complete logical request, and set ignore-already-started to get the existing Run ID back. Tricky details: when a start can repeat or a Flow ID is reused, read [start identity](references/core/error-handling.md#start-identity-and-duplicate-starts) and [ID reuse](references/core/flow.md#id-reuse-policy).
+- A retried start is recognized only by the same Request ID (the SDK otherwise sends a random one) and only while its run is the latest; derive the Request ID from a stored operation ID or the complete logical request, and set ignore-already-started to get the existing Run ID back. [Tricky details when a start can repeat](references/core/error-handling.md#start-identity-and-duplicate-starts) or [a Flow ID is reused](references/core/flow.md#id-reuse-policy).
 - Start deduplication, even under Disallow reuse, ends when the closed run is purged after retention; deduplication that must last longer lives in the application's own record or at the receiver.
 
 ### Runs, reads, and outputs
@@ -191,7 +191,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 ### SubFlows and child Flows
 
 - A SubFlow ID is derived from the parent Flow ID, the waiting Step execution ID, and the Condition index; the caller cannot choose it. A Step type that starts a SubFlow must not contain `-`. A parent retry never duplicates the child.
-- A later run of the same parent Flow ID derives the same SubFlow IDs and, under the default reuse policy, reuses the earlier running or completed children. Tricky details: when you use SubFlows, read [subflow.md](references/core/subflow.md#identity-and-reuse).
+- A later run of the same parent Flow ID derives the same SubFlow IDs and, under the default reuse policy, reuses the earlier running or completed children. [Tricky details when you use SubFlows](references/core/subflow.md#identity-and-reuse).
 - A child keeps running when its parent Step is canceled or its parent Flow closes; Dex does not stop it.
 - A child can close without running its reporting code (StopFlow, exhausted retries, or a Fail/Cancel timeout). A SubFlow's parent still receives the terminal status as the Condition's result; the parent of a top-level child must read it.
 
