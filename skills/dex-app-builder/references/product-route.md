@@ -12,12 +12,7 @@ missing business fact, access, a required approval, an open consequential
 decision, or an API you cannot verify in the installed package. Name what is
 missing and finish the rest.
 
-## The workflow
-
-The product route builds the backend: the Flows, their Dex state, the
-Workers, and the application API that the UI or callers use. Read only the
-sections the next decision needs. Record decisions in the application's own
-documentation and do not reread a reference once its facts are recorded.
+## Topics
 
 | Topic | Reference | Read when |
 | --- | --- | --- |
