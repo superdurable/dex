@@ -45,11 +45,11 @@ More short videos:
   <img width="860" alt="The same run on Temporal and on Dex. While the run sends its reply, you deploy new code that adds a step before the approval. Temporal replays the new code against the old history, hits a nondeterminism error, and the run is stuck until versioning is added. The Dex run continues from its current Step on the new code and completes, and new runs take the new step." src=".github/images/readme-no-replay.gif" />
 </p>
 
-Most durable execution engines recover a process by running your code again from the top, so your code must behave the same on every run. Dex saves each Step's result and continues from the next Step. Its structured model keeps the API small: fewer primitives, less code, and fewer bugs. Without [replay](https://docs.superdurable.io/intro/compared-to-temporal#the-main-difference-an-explicit-step-graph-not-replayed-code), Dex:
+Most durable execution engines recover by running your code again from the top, so the code must be deterministic. Dex saves each Step's result and continues from the next Step. Without [replay](https://docs.superdurable.io/intro/compared-to-temporal#the-main-difference-an-explicit-step-graph-not-replayed-code), Dex:
 
-- eliminates non-determinism errors completely: a Step can read the clock, use random values, and call any library.
-- supports long-running Flows without "continueAsNew". Dex can keep any history size and length as you want.
-- needs no "sticky cache" in worker memory, so there is no memory pressure to plan for in production.
+- has no non-determinism errors: a Step can read the clock, use random values, and call any library.
+- needs no "continueAsNew": a Flow can have any history size and length.
+- needs no "sticky cache" in Worker memory.
 
 <p align="center">
   <a href="https://docs.superdurable.io/intro/compared-to-temporal"><img width="860" alt="Dex compared with Temporal. Code: ordinary code with no restrictions, against deterministic code and version branches. Run state data: 64 MB in a built-in key-value store, against about 1 MB with history and payload size limits. Run history size: no limit, against 50K events or 50 MB, after which a run needs Continue-As-New." src=".github/images/readme-dex-vs-temporal-table.png" /></a>
