@@ -37,6 +37,14 @@ export const RUN_COPY = {
   confirmAction(label: string): string {
     return `${label}: run it now?`;
   },
+  /** Under a locked Action that one click can run: the permission the click works as. */
+  asPermission(permission: string): string {
+    return `as ${permission}`;
+  },
+  changeWorkingAs: 'change',
+  changeWorkingAsFor(label: string): string {
+    return `Change Working as for ${label}`;
+  },
   stepOnly: 'Step in this flow',
   noPurpose: 'This Flow does not say what this Step is for.',
   close: 'Close the run panel',

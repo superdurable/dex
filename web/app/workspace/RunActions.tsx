@@ -11,7 +11,7 @@ import { ChevronDown, CircleSlash, Lock } from 'lucide-react';
 import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
 import { v2ActionUserFields } from '../catalog/definitionContract';
 import { SESSION_COPY } from '../agents/copy';
-import { BlockedReason } from '../agents/WorkingAsChoice';
+import { BlockedReason, WorkingAsSelect, type WorkingAsChoice } from '../agents/WorkingAsChoice';
 import { RUN_COPY } from './runCopy';
 
 export interface ActionState {
@@ -34,6 +34,17 @@ export function actionState(
   return { kind: 'ready', note: `Available to ${action.requiredPermission}` };
 }
 
+/** One click's permission: set when only Working as locks the Action and exactly one offered permission runs it. */
+export function oneClickPermission(
+  action: FlowV2Action,
+  state: ActionState,
+  offered: readonly string[],
+): string {
+  if (state.kind !== 'needs-permission') return '';
+  const candidates = offered.filter((permission) => permission === action.requiredPermission);
+  return candidates.length === 1 ? candidates[0] : '';
+}
+
 /** Only one Action may be filled; a definition that marks several keeps the first. */
 export function primaryActionRPCName(actions: readonly FlowV2Action[]): string {
   return actions.find((action) => action.primary === true)?.rpcName ?? '';
@@ -46,27 +57,34 @@ interface BlockedGroup {
 }
 
 /** One row of Action buttons; at most one Action's form or confirm panel is open below it. */
-export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvoke }: {
+export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvoke, workingAs = null }: {
   actions: readonly FlowV2Action[];
   stateOf: (action: FlowV2Action) => ActionState;
+  /** The host's Working as; without one, a locked Action only says why. */
+  workingAs?: WorkingAsChoice | null;
   busyRPCName: string;
   /** The inputs of one Action's form; values live with the caller so they survive folding. */
   renderFields: (action: FlowV2Action) => ReactNode;
-  /** Resolves true when the Action ran. */
-  onInvoke: (action: FlowV2Action) => Promise<boolean>;
+  /** Resolves true when the Action ran; asPermission is the Working as just chosen by the click. */
+  onInvoke: (action: FlowV2Action, asPermission?: string) => Promise<boolean>;
 }) {
   const baseId = useId();
   const [openRPCName, setOpenRPCName] = useState('');
+  const [changingRPCName, setChangingRPCName] = useState('');
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   const panelRef = useRef<HTMLDivElement | null>(null);
   const primaryRPCName = primaryActionRPCName(actions);
 
-  const entries = actions.map((action, index) => ({
-    action,
-    index,
-    state: stateOf(action),
-    userFields: v2ActionUserFields(action),
-  }));
+  const entries = actions.map((action, index) => {
+    const state = stateOf(action);
+    return {
+      action,
+      index,
+      state,
+      asPermission: workingAs ? oneClickPermission(action, state, workingAs.options) : '',
+      userFields: v2ActionUserFields(action),
+    };
+  });
   const opened = entries.find((entry) => entry.action.rpcName === openRPCName && entry.state.kind === 'ready');
   const openedRPCName = opened?.action.rpcName ?? '';
 
@@ -84,7 +102,7 @@ export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvo
   const blockedGroups: BlockedGroup[] = [];
   const blockedGroupIdByNote = new Map<string, string>();
   for (const entry of entries) {
-    if (entry.state.kind === 'ready') continue;
+    if (entry.state.kind === 'ready' || entry.asPermission !== '') continue;
     let group = blockedGroups.find((candidate) => candidate.note === entry.state.note);
     if (!group) {
       group = { id: `${baseId}-why-${blockedGroups.length}`, note: entry.state.note, labels: [] };
@@ -111,29 +129,40 @@ export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvo
 
   const panelId = (index: number) => `${baseId}-panel-${index}`;
   const headingId = (index: number) => `${baseId}-heading-${index}`;
+  const asLineId = (index: number) => `${baseId}-as-${index}`;
 
   return (
     <div className="sc-action-area" onKeyDown={closeOnEscape}>
       <div className="sc-action-row">
-        {entries.map(({ action, index, state, userFields }) => {
+        {entries.map(({ action, index, state, asPermission, userFields }) => {
           const opensPanel = userFields.length > 0 || action.confirm === true;
           const isBusy = busyRPCName === action.rpcName;
           const isOpen = openedRPCName === action.rpcName;
-          const isReady = state.kind === 'ready';
+          const isOneClick = asPermission !== '';
+          const isReady = state.kind === 'ready' || isOneClick;
           const BlockedIcon = state.kind === 'needs-permission' ? Lock : CircleSlash;
-          return (
+          const button = (
             <button
               aria-controls={isReady && opensPanel && isOpen ? panelId(index) : undefined}
-              aria-describedby={isReady ? undefined : blockedGroupIdByNote.get(state.note)}
+              aria-describedby={isOneClick
+                ? asLineId(index)
+                : isReady ? undefined : blockedGroupIdByNote.get(state.note)}
               aria-disabled={isReady ? undefined : true}
               aria-expanded={isReady && opensPanel ? isOpen : undefined}
               className="sc-action-button"
               data-primary={action.rpcName === primaryRPCName ? 'true' : undefined}
-              data-state={state.kind}
+              data-state={isReady ? 'ready' : state.kind}
               disabled={isReady && !opensPanel && isBusy}
-              key={action.rpcName}
               onClick={() => {
                 if (!isReady) return;
+                if (isOneClick) {
+                  // Working as is a hint the click makes for the person; the server still decides.
+                  workingAs?.choose(asPermission);
+                  setChangingRPCName('');
+                  setOpenRPCName(opensPanel ? action.rpcName : '');
+                  if (!opensPanel) void onInvoke(action, asPermission);
+                  return;
+                }
                 if (opensPanel) {
                   setOpenRPCName(isOpen ? '' : action.rpcName);
                   return;
@@ -154,6 +183,30 @@ export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvo
                 <ChevronDown aria-hidden="true" className="sc-action-chevron" size={15} strokeWidth={2.2} />
               )}
             </button>
+          );
+          // One wrapper for every Action, so the button keeps its focus when the line goes.
+          return (
+            <span className="sc-action-slot" key={action.rpcName}>
+              {button}
+              {isOneClick && workingAs && <span className="sc-action-as" id={asLineId(index)}>
+                {changingRPCName === action.rpcName ? (
+                  <WorkingAsSelect choice={workingAs} onDone={() => setChangingRPCName('')} />
+                ) : (
+                  <>
+                    <span>{RUN_COPY.asPermission(asPermission)}</span>
+                    <span aria-hidden="true"> · </span>
+                    <button
+                      aria-label={RUN_COPY.changeWorkingAsFor(action.label)}
+                      className="sc-action-as-change"
+                      onClick={() => setChangingRPCName(action.rpcName)}
+                      type="button"
+                    >
+                      {RUN_COPY.changeWorkingAs}
+                    </button>
+                  </>
+                )}
+              </span>}
+            </span>
           );
         })}
       </div>

@@ -46,31 +46,38 @@ export function BlockedReason({ reason, label }: { reason: string; label?: strin
   );
 }
 
+/** The Working as picker that Change opens: Anyone or one permission; choosing or leaving it closes it. */
+export function WorkingAsSelect({ choice, onDone }: { choice: WorkingAsChoice; onDone: () => void }) {
+  const selectId = useId();
+  return (
+    <>
+      <label htmlFor={selectId}>{SESSION_COPY.workingAsLabel}</label>
+      <select
+        autoFocus
+        id={selectId}
+        value={choice.permission}
+        onBlur={onDone}
+        onChange={(event) => {
+          choice.choose(event.target.value);
+          onDone();
+        }}
+      >
+        <option value="">{SESSION_COPY.workingAsAnyone}</option>
+        {choice.options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </>
+  );
+}
+
 /** One muted line once Working as is set: whom the tab acts as, and Change for the other choices. */
 export function ActingAsLine() {
   const choice = useWorkingAsChoice();
   const [isChanging, setIsChanging] = useState(false);
-  const selectId = useId();
   if (!choice || choice.permission === '') return null;
   return (
     <p className="agc-note ses-acting-as">
       {isChanging ? (
-        <>
-          <label htmlFor={selectId}>{SESSION_COPY.workingAsLabel}</label>
-          <select
-            autoFocus
-            id={selectId}
-            value={choice.permission}
-            onBlur={() => setIsChanging(false)}
-            onChange={(event) => {
-              choice.choose(event.target.value);
-              setIsChanging(false);
-            }}
-          >
-            <option value="">{SESSION_COPY.workingAsAnyone}</option>
-            {choice.options.map((option) => <option key={option} value={option}>{option}</option>)}
-          </select>
-        </>
+        <WorkingAsSelect choice={choice} onDone={() => setIsChanging(false)} />
       ) : (
         <>
           <span>{SESSION_COPY.actingAs(choice.permission)}</span>

@@ -92,6 +92,11 @@ export function RunActionsTab({
         reloadKey={reloadKey}
         showHeading={false}
         workQueuePermissions={workingAs.workQueuePermissions}
+        workingAs={{
+          permission: workingAs.permission,
+          options: workingAs.permissionOptions,
+          choose: workingAs.setPermission,
+        }}
       />
     </section>
   );

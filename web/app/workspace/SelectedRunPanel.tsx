@@ -22,7 +22,7 @@ import { usePayloadCodec } from '../payloadCodecContext';
 import type { V2Display } from '@/lib/types';
 import { parseTypedValue, v2ActionUserFields, v2ActionUserInput, visibleV2Actions } from '../catalog/definitionContract';
 import { sessionActionsForGenericList } from '../agents/sessionSchema';
-import { ActingAsLine } from '../agents/WorkingAsChoice';
+import { ActingAsLine, useWorkingAsChoice, type WorkingAsChoice } from '../agents/WorkingAsChoice';
 import { WORK_QUEUE_COPY } from '../work-queue/copy';
 import { absorb, classifyReadFailure, nothingHeld, readFailureReason } from '../work-queue/liveness';
 import { RUN_COPY } from './runCopy';
@@ -52,6 +52,7 @@ export function SelectedRunPanel({
   onActed,
   onStranded,
   workQueuePermissions = [],
+  workingAs,
   isAgentSession = false,
 }: {
   flowType: string;
@@ -74,11 +75,14 @@ export function SelectedRunPanel({
   /** Reported up so the list can mark the row; a search cannot discover this. */
   onStranded?: (flowID: string) => void;
   workQueuePermissions?: readonly string[];
+  /** Working as, for a host that shows it outside a WorkingAsChoiceProvider. */
+  workingAs?: WorkingAsChoice;
   /** A Dex Agents session Flow, whose Session tab owns some of its Actions. */
   isAgentSession?: boolean;
 }) {
   const { revisionFor, definitionUpdateKey, handleDefinitionError } = useWebCatalog();
   const { codec } = usePayloadCodec();
+  const workingAsChoice = useWorkingAsChoice() ?? workingAs ?? null;
   const definitionRevision = revisionFor([flowType]);
   const [held, setHeld] = useState(() => nothingHeld<V2Display>());
   /** A write that failed is not a stale read, so it does not touch held. */
@@ -153,7 +157,7 @@ export function SelectedRunPanel({
     }
   }
 
-  async function invokeAction(action: FlowV2Action): Promise<boolean> {
+  async function invokeAction(action: FlowV2Action, asPermission = ''): Promise<boolean> {
     setBusyKey(action.rpcName);
     setActionError('');
     try {
@@ -166,7 +170,7 @@ export function SelectedRunPanel({
         },
         body: JSON.stringify({
           flowType, flowId, rpcName: action.rpcName,
-          workQueuePermissions,
+          workQueuePermissions: asPermission === '' ? workQueuePermissions : [asPermission],
           input, attributeSnapshot: result?.attributeSnapshot ?? {},
         }),
       });
@@ -300,6 +304,7 @@ export function SelectedRunPanel({
                 </label>
               ))}
               stateOf={(action) => actionState(action, eligible, workQueuePermissions, result.isActive)}
+              workingAs={workingAsChoice}
             />
           </section>
         );
