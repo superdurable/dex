@@ -1,6 +1,6 @@
 ---
 name: dex-app-builder
-description: Primary skill for all Dex work, including learning, setting up, designing, building, debugging, and operating Dex applications with the Dex SDK. Not for official connector-library work (use dex-connector-contributor).
+description: Primary skill for all Dex work, except official connector-library work (use dex-connector-contributor).
 ---
 
 # Dex App Builder
