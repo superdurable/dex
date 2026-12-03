@@ -151,6 +151,5 @@ The defaults fit short, idempotent methods. Usually set StepOptions (durability,
 
 ## External effects
 
-- For every external side effect, decide which failures are retryable, what happens after retry exhaustion, whether compensation is needed, and what deadline ends the business process.
 - Key each external effect as the [Must](../../SKILL.md#must) requires, adding an operation key when one method makes several effects. The Flow ID with the Step execution ID is stable across retries and overlapping attempts, and across time travel only for a Step type whose executions are always created in the same order.
 - After a possibly-run failure, reconcile at the target by that key before you repeat or report.

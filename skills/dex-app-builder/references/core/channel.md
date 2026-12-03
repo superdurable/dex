@@ -6,7 +6,6 @@ A ChannelMap partitions one message contract by a runtime key, such as an approv
 
 ## Publish
 
-- Give each Channel a clear producer.
 - From outside a Flow, publish only through a typed RPC. The Client has no direct publish.
 - Messages published before any Step waits stay pending until a later wait consumes them.
 

@@ -85,8 +85,7 @@ Treat these names as data: Flow types, Step types, RPC names, Attribute, Attribu
 - Add a new Step type and route only new runs to it; add optional Attributes, Channels, Streams, or RPCs.
 - Readers tolerate fields older runs omit and ignore unknown fields. Existing values keep their meaning.
 - For an incompatible payload or output, use a new Step type or RPC name.
-- Settle persisted layouts before the first release. Changing them later means reading both forms while old Flows or stored values exist. Usually define the partition count and chunk size as named constants commented as persisted layout.
-
+- Settle persisted layouts before the first release. Changing them later means reading both forms while old Flows or stored values exist.
 ### Keep old definitions until old Flows finish
 
 - Keep old Step and RPC handlers while open Flow runs can reach them, through retries and any approved time travel.

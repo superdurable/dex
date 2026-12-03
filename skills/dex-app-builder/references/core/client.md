@@ -88,7 +88,6 @@ A returned call, a completed future, or a nil error proves only one of three gua
 Attribute-match and Step-completion waits observe durable state. They are not an application timeout and not a final result.
 
 - **Request timeout** is the caller's budget for the whole SDK call, across transparent reattachments with the same Request ID. Zero waits until cancellation or a result. Expiry returns the SDK's typed request-timeout error; a later call waits again from current state.
-- At an HTTP boundary, bound every wait with a request timeout.
 - A wait's Request ID is optional; repeating a wait is safe.
 - The Server rejects waits beyond its per-Flow limit ([default limits](../../SKILL.md#default-limits)).
 - Attribute waits target the active run. If the Flow can close before the wait attaches, handle the error through authoritative state.

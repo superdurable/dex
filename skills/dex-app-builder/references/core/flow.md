@@ -23,9 +23,6 @@ A Flow definition declares the **Step list**, with one start Step whose input ty
 - One Step type can run many times, also in parallel, told apart by input; that fits the same work on different items. Prefer one Step type per kind of work, such as calls to different services.
 - Initial Attribute values passed at start must match an Attribute or AttributeMap in the schema.
 - A null Flow output stores no output. When "completed with null" must differ from "completed without output", return an explicit result object.
-- The Step graph shows every success, wait, retry exhaustion or business failure, cancellation, timeout, and terminal path. Compensation and operator recovery are explicit Steps.
-- Bound every loop and external wait, or give it an explicit stop path.
-- An operator can identify the current business state from Dex Web or dexcli.
 
 ## Find the Flow boundary
 

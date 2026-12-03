@@ -21,10 +21,7 @@ Pick the route first:
 | Implement, debug, test, or operate code that uses the Dex SDK | **SDK-only route**: skip product-route.md; keep the application's language and structure |
 | Add or change an official Connector, operation, Trigger, or UI unit | [Connector Contributor](../dex-connector-contributor/SKILL.md) |
 
-- A request from the `dex-sdk` skill takes the SDK-only route; do not expand it into the product workflow.
-- An SDK-only task that grows into a new product or process moves to the product route.
-- A missing Connector capability goes to Connector Contributor; the application stays on this route.
-- A missing sibling skill or an old `dex-developer` install: see [installation problems](references/core/plugin-version-check.md#installation-problems).
+- A request from the `dex-sdk` skill takes the SDK-only route.
 
 ## Mental model
 
@@ -301,12 +298,9 @@ Defaults a design may leave when the business differs.
 - Find the installed SDK version as the language entry file says, and use that version of its Developer reference. For the Server, CLI, and Dex Web, read the reference of the deployed or installed version (`dexcli version`). Read docs pages through their **View as Markdown** link, in the application's language variant.
 - Copy API shapes from the installed SDK's doc comments and the runnable [examples](https://github.com/superdurable/dex/tree/main/examples/), never from memory; examples track `main`, so check them against the installed SDK.
 - If you cannot verify an exact API for the installed version, stop at the version-independent Flow model and ask to inspect the installed package. Never invent a Dex API.
-- Verify any claim about what Dex can or cannot do against the installed SDK or the matching Developer reference. An unverified premise is a question for the user, not a constraint.
-
 ## Stay at the application boundary
 
 - Inside a handler, usually change its own Flow through the handler Context ([what a Client call does](#commits-and-isolation)).
-- Do not present Dex Server internals as application requirements unless the user develops or operates Dex.
 - Diagnose read-only. Do not stop, time travel, publish, invoke, delete, edit, or otherwise mutate a Flow unless the user authorizes it.
 
 ## Load references
