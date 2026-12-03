@@ -8,8 +8,6 @@ contract, and every diagnostic.
 
 ## Language rule
 
-These rules hold for every application language.
-
 - Use only the `dex:` directives and options that the analyzer reference
   lists for the application's language, and skip a capability it does not
   list.
@@ -217,8 +215,7 @@ command, not only the one you edited:
 dexcli visualize path/to/flow-source --json --out DIRECTORY/<flow-name>
 ```
 
-Analysis neither deploys nor calls providers. In every language, require
-`valid: true`. With blocking diagnostics the command writes partial JSON and
+In every language, require `valid: true`. With blocking diagnostics the command writes partial JSON and
 exits non-zero. Compile or type check first when a diagnostic reports syntax
 or type errors.
 
@@ -245,5 +242,4 @@ or type errors.
 Ship only the `valid: true` output of that command with the Worker build,
 never a partial graph. Regenerate it after every Flow change and `dexcli`
 upgrade. The Worker publishes it at startup, or a deployment script publishes
-it with `dexcli` ([web.md](core/web.md#flow-definition-graphs)). After
-deploying, confirm that Designs lists every Flow type with its graph.
+it with `dexcli` ([web.md](core/web.md#flow-definition-graphs)).

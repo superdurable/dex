@@ -31,10 +31,6 @@ Defaults, caps, and metric names are in the [Server Workers reference](https://d
 - When Steps hold slots for minutes, leave slots for RPCs, so they still run while Steps fill the Worker.
 - In containers and schedulers, set the slot count and the floor explicitly; the CPU count can show the whole host.
 - I/O-bound handlers (model calls, HTTP, databases) need many slots, within the downstream rate limits. CPU-bound Python sync handlers share a thread pool and need more processes.
-- Size slots for the expected load, not for the Server's cap.
-- Scale Workers on the oldest age of queued Steps. A rising age with low Server CPU means too few slots or Workers.
-- The Server is CPU-bound: move to a larger node when its CPU saturates; past one node, split clusters by Flow type or tenant.
-- Set load balancer and proxy idle timeouts above the Server's stream ping interval, with margin, and preserve bidirectional HTTP/2 streaming.
 
 ## Worker registration and readiness
 
@@ -86,6 +82,7 @@ Treat these names as data: Flow types, Step types, RPC names, Attribute, Attribu
 - Readers tolerate fields older runs omit and ignore unknown fields. Existing values keep their meaning.
 - For an incompatible payload or output, use a new Step type or RPC name.
 - Settle persisted layouts before the first release. Changing them later means reading both forms while old Flows or stored values exist.
+
 ### Keep old definitions until old Flows finish
 
 - Keep old Step and RPC handlers while open Flow runs can reach them, through retries and any approved time travel.
@@ -131,8 +128,6 @@ To apply new `WaitFor` code to Steps that already wait, an operator or deploy jo
 ### Incompatible changes
 
 Choose one explicit strategy: let old Flow runs finish on an old Worker pool, keep versioned handlers in one registry, migrate at a safe application boundary, or stop or recover selected executions with user authorization.
-
-Upgrade the SDK and change the Flow model as separate decisions. Test one run started before the deployment and one after.
 
 ## Worker API availability
 

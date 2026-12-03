@@ -4,16 +4,6 @@
 
 Usually start with Dex as the durable system of record for every fact the Flow model can own.
 
-| Data | Home |
-| --- | --- |
-| A cohesive process snapshot | typed Attributes |
-| Dynamically keyed or independently loaded records | AttributeMap with stable instances, bounded chunks, or fixed partitions |
-| Supported lookup paths | Indexed Attributes and Dex search |
-| Direct reads of stored values | Client Attribute read |
-| Application mutations, and reads that need Flow code | typed RPCs |
-| Queued intent | Channels |
-| Large values | the built-in blob path |
-
 - Data shared by several processes does not by itself need a database. Usually give shared facts one stable domain or entity Flow owner with typed operations, rather than turning a process Flow into a global database or copying one authoritative fact into several process Flows.
 - Do not add a database, cache, ORM, outbox, or shadow read model only because data must persist or may need more queries later. First try partitioning, chunking, exact loads, indexed Attributes, typed RPCs, and Attribute Store sync.
 - Add an external store when Dex's model does not fit the access pattern, such as complex or ad-hoc secondary indexes, full-text or vector search, sustained high-contention writes to one hot record that cannot accept Attribute-lock serialization, relational joins or transactions across independently owned records, or large analytical scans.
@@ -27,15 +17,8 @@ Dex stores a large Attribute value as a blob, and the SDK fetches it through a l
 
 - The BlobCache is disposable acceleration; correctness never depends on cached entries. Directory, sharing, sizing, and shutdown are in the language's Workers reference, such as [Go](https://docs.superdurable.io/reference/go/workers).
 - Never parse, construct, persist, or forward blob references. When a value crosses to another Flow through a start, SubFlow, or RPC, Dex copies or inlines it.
-- Do not build application-level blob references, download logic, deduplication, or cache eviction unless requirements exceed this path. For API or MCP agents that need no code sandbox, this path is usually enough.
+- Do not build application-level blob references, download logic, deduplication, or cache eviction unless requirements exceed this path.
 - The inline threshold and value size limits are Server settings ([Server configuration reference](https://docs.superdurable.io/reference/server/configuration#limits)).
-
-## Null values
-
-Null is an ordinary application value in inputs, Channel messages, and RPC values, except:
-
-- An Attribute write with null deletes the Attribute.
-- Flow completion with null output stores no output. Return an explicit result object when "completed with null" must differ from "completed without output".
 
 ## Sensitive data and payload encryption
 

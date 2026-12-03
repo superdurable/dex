@@ -102,8 +102,3 @@ Attribute Store sync is a Dex Server feature that projects selected Attribute wr
 - Change a projected value only through the Flow; the application may still purge rows by its own retention.
 
 Store types, row keys, column mapping, AttributeMap tables, schema changes, Flow close, the fencing table, and metrics: [Server Attribute Store reference](https://docs.superdurable.io/reference/server/attribute-store-sync). `dexcli dev` accepts an Attribute Store configuration file ([CLI reference](https://docs.superdurable.io/reference/cli/#start-locally)).
-
-## Reading and writing from outside a Flow
-
-- Write only through typed RPCs; an RPC may publish to a Channel. The Client has no direct Attribute write.
-- For reads, see [client.md](client.md#read-attributes-from-outside-a-flow).

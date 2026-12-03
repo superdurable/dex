@@ -44,8 +44,6 @@ dexcli dev
 - Start Runs through the real entry point: the application API, a Connector Trigger, Dex Web **Start Flow**, or `dexcli flow start`.
 - Run automated tests on their own stacks, with free ports and temporary state.
 
-Use only the directives and options that the [Flow visualization reference](https://docs.superdurable.io/reference/web/flow-visualization) lists for the installed CLI and the language. On the product route, or whenever Dex Web renders the Flow, each local Step carries one `dex:group` and one `dex:explanation` directive; a missing or malformed directive is a blocking analyzer error.
-
 ## Inspect a Flow
 
 Use bounded commands, and `--no-hydrate` to skip large or sensitive payloads:

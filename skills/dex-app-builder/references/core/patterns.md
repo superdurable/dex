@@ -1,6 +1,6 @@
 # Design patterns
 
-A pattern combines several [facts](../../SKILL.md#facts) for a common business shape, named in its `Derived from:` line. Patterns are suggestions: when the business differs, derive a variant from the same facts. The [Must rules](../../SKILL.md#must) hold in every variant.
+A pattern combines several [facts](../../SKILL.md#facts) for a common business shape, named in its `Derived from:` line.
 
 Before building a workaround, check whether a Dex primitive covers the need, such as canceling Steps, chunked or hash-partitioned AttributeMaps, Attribute locks, durable Timers, Channels with atomic complete-if-empty, or SubFlows.
 

@@ -55,4 +55,4 @@ rpc moveQueuedMessageToSteeredMessages(messageId)    // transactional, loads que
 - Attribute locking already makes an RPC transactional. A deletion without an Attribute lock must select the SDK's transactional RPC option explicitly.
 - Transactional validation protects an ID-only move from concurrent consumption, but does not isolate a decision based on the whole snapshot. For that, every cooperating Step and RPC uses one shared Attribute lock.
 - Without transactional execution, a missing deletion may be a no-op while the other effects commit. Reconcile from a fresh pending list.
-- Channel-message-not-found means the message is no longer pending: consumed, deleted, or moved by an earlier attempt of this call. Pass a stable RPC request ID so a retried move returns its recorded reply; otherwise reload the pending list before deciding, and in a UI let the user choose again.
+- Channel-message-not-found means the message is no longer pending: consumed, deleted, or moved by an earlier attempt of this call. Pass a stable RPC request ID so a retried move returns its recorded reply; otherwise reload the pending list before deciding.

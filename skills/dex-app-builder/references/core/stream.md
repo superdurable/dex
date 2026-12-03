@@ -10,7 +10,7 @@ A Stream carries best-effort, resumable live messages, such as progress or LLM t
 - Stream capacity is shared by all Flows with the same Flow type and Stream name, not per Flow ID.
 - When an operator disables the Stream Store, Client Stream calls fail with FAILED_PRECONDITION and Step writes are dropped.
 
-Consumers rebuild state from Attributes, a read-only RPC, or the Flow result after a loss, refresh, or reconnect. Stream data never records business completion.
+Consumers rebuild state from Attributes, a read-only RPC, or the Flow result after a loss, refresh, or reconnect.
 
 ## Write
 
@@ -26,7 +26,6 @@ When a Step calls a streaming LLM API, create one buffered text writer for the i
 
 - In most SDKs the code only calls write; the SDK flushes the tail. Python synchronous generator Steps must yield an explicit final flush.
 - An empty buffer does not heartbeat. Raise the heartbeat timeout for a provider that can stay silent.
-- Consider separate writers for provider reasoning summaries and visible assistant text, and a third Stream for structured tool and lifecycle events.
 
 ## Read
 
