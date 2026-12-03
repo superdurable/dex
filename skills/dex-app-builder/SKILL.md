@@ -258,8 +258,6 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ## Patterns
 
-Patterns are suggestions; derive a variant from the same facts when the business differs.
-
 | Business need | Pattern | Shape |
 | --- | --- | --- |
 | A decision with a deadline or escalation | [Decision with Deadline](references/core/patterns/control-structures.md#decision-with-deadline) | One Step: AnyOf decision Channels and a Timer; Execute routes on which fired. |
