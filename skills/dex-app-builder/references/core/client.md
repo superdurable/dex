@@ -15,6 +15,8 @@ A Client never writes Flow state directly; beyond that, prefer that the Flow own
 
 Map each operation of the application's API to a Flow start, a typed RPC, a query, or confirmed ingress. The contract never exposes Dex Steps, Channels, Attributes, connection credentials, or other execution internals.
 
+An event from a system the user chose a Connector for arrives through a Connector Trigger. For an event the application receives itself, verify the provider signature or an equivalent proof, deduplicate by the stable provider event ID, and correlate it to its Flow.
+
 ## Operations
 
 | Operation | Purpose | Notes |

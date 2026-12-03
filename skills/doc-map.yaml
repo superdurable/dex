@@ -180,20 +180,6 @@ mappings:
     docs:
       - docs/content/components/web.mdx
 
-  - skill: dex-app-builder/references/ui-workflow.md
-    docs:
-      - docs/content/components/web.mdx
-
-  - skill: dex-app-builder/references/verification-handoff.md
-    docs:
-      - docs/content/components/cli.mdx
-      - docs/content/components/web.mdx
-      - docs/content/components/server.mdx
-
-  - skill: dex-app-builder/references/workspace-bootstrap.md
-    docs:
-      - docs/content/components/application.mdx
-
   - skill: dex-app-builder/references/managed-dex-app.md
     docs:
       - docs/content/components/managed-dex-app.mdx
@@ -213,7 +199,6 @@ unmapped:
   # App Builder workflow.
   # A short onboarding route; it reuses the SKILL.md mental model and the CLI reference.
   - skills/dex-app-builder/references/getting-started.md
-  - skills/dex-app-builder/references/product-discovery.md
   # The product route's workflow stages and constraints, moved out of SKILL.md.
   - skills/dex-app-builder/references/product-route.md
   # Durable AI agents have no Design pattern page.

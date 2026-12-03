@@ -47,7 +47,9 @@ Details: [Server search reference](https://docs.superdurable.io/reference/server
 | Production | `dex-server-zd serve --config FILE` | binaries and a container image; a StatefulSet on Kubernetes |
 | One node on local disk | `dex-server-zd local` | embedded object store in its data directory, no standby |
 
-- Dex Web is a separate process. See [web.md](web.md).
+- Dex Web is a separate process. It does not authenticate users; put it behind a trusted boundary. See [web.md](web.md).
+- Before a Worker connects to a non-local Server, run `dexcli version check --server ADDRESS`. It fails when the SDK and Server protocols do not overlap.
+- For a Server upgrade, read the server-zd release notes and the [Server upgrade reference](https://docs.superdurable.io/reference/server/upgrades).
 - Public API authentication is off by default. When enabled, every Client, Worker, Web, and CLI call carries a bearer credential. See [application.md](application.md#credentials-and-transport).
 - The API is plaintext gRPC. Terminate TLS in front of it.
 

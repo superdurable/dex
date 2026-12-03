@@ -30,14 +30,26 @@ dexcli dev
 - Strict local durability flushes every write to disk and is slow on some hosts. A short-lived test server that needs no host-crash safety can select process-crash-safe durability. See the [CLI reference](https://docs.superdurable.io/reference/cli/#start-locally).
 - The Stream Store is enabled by default in `dexcli dev`.
 
-### Show the Flow while you build
+### Pair the SDK and the CLI
 
-Run `dexcli visualize SOURCE` once the Flow shape is explicit. On the product route, as soon as the first graph renders:
+- Add the Dex SDK at the exact newest stable release that pairs with `dexcli` and the target Server; the [Developer reference](https://docs.superdurable.io/reference/) has the compatibility matrix. Never put a branch, pseudo-version, commit, local path, `go.work`, or local `replace` in the production graph.
+- FDG rendering uses the `dexcli` on `PATH`, and must name Flow and Step types as the Worker's SDK does. Fix a mismatch by pairing the two, never with type-name overrides.
+- When upgrading the global CLI would break other projects, put a project-local `dexcli` first on `PATH`.
 
-1. Write it to a rendering directory.
-2. Start a long-lived `dexcli dev` for the user with that rendering directory.
-3. Share the Dex Web URL before you continue.
-4. Keep it running while you implement.
+### Run the application locally
+
+Run `dexcli visualize SOURCE` once the Flow shape is explicit. On the product route, as soon as the first graph renders, even with warnings:
+
+1. Render every Flow into one persistent directory (`--out DIRECTORY/<flow-name>`).
+2. Start one long-lived `dexcli dev` in the background, with stable ports, persistent state, `--flow-rendering-dir DIRECTORY`, and any local Connector override. Keep it running.
+3. Share the Dex Web URL before you continue, and again at handoff.
+4. Run the Worker against the printed addresses as soon as it compiles.
+5. Re-render after each Flow change and confirm Dex Web shows each graph. Restart only when Dex Web does not pick up the change.
+6. With released Connectors, configure each connection in Dex Web **Connectors** and start the application with the command Dex Web shows.
+7. Start Runs through the real entry point: the application API, a Connector Trigger, Dex Web **Start Flow**, or `dexcli flow start`. Exercise each operation, wait, Timer, retry, and outcome; with Dex Web, also **Working as**, each Action, and each editable field.
+8. Diagnose with Dex Web and read-only `dexcli flow` commands, and record the observed Flow IDs and Run IDs.
+
+Run automated tests on their own stacks, with free ports and temporary state. Before handoff, offer the [optional correctness checks](testing.md#optional-correctness-checks).
 
 Use only the directives and options that the [Flow visualization reference](https://docs.superdurable.io/reference/web/flow-visualization) lists for the installed CLI and the language. On the product route, or whenever Dex Web renders the Flow, each local Step carries one `dex:group` and one `dex:explanation` directive; a missing or malformed directive is a blocking analyzer error.
 

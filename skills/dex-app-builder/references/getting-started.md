@@ -39,7 +39,7 @@ it prints. Flags are in the
 Ask one question: start from an example, or describe their own process.
 
 - **An example.** Pick the language by
-  [workspace bootstrap](workspace-bootstrap.md#choose-the-language) and use its
+  [product route](product-route.md#language) and use its
   quick start:
   [Go](https://github.com/superdurable/dex/tree/main/examples/go/quick-start),
   [Python](https://github.com/superdurable/dex/tree/main/examples/python/quick-start),

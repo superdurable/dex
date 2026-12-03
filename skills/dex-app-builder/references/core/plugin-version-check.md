@@ -23,6 +23,8 @@ solely for this check.
 - If a standalone `dex-developer` install, the former name of this guidance,
   is present, tell the user to remove it, install the plugin, and start a new
   session. Do not delete it yourself.
+- Never assume a fixed skill filesystem path. Never add a skill submodule or
+  floating skill branch to the application repository.
 
 ## Skill fallback
 

@@ -52,6 +52,11 @@ a lowercase domain key such as `refund.manage`. See
 [FDG authoring](fdg-authoring.md#actions-and-input).
 
 - Each Action is a button and a typed form, shown while its condition holds.
+- Start with one `admin` role for trusted operators. Add a role only when a
+  separately authenticated group needs a different view or set of
+  operations, never one per actor, stage, Action, or permission. A requester
+  or external system is an actor, not a role.
+- Keep Action permissions granular even when `admin` holds them all.
 - After each committed write of an Action condition source, Dex adds newly
   matching permissions to the Run's permission history. It only grows:
   later state changes and removed or renamed permissions do not clear it.
@@ -117,5 +122,4 @@ source file, as [FDG authoring](fdg-authoring.md#file-and-registration-boundarie
 says. Validate every Flow file with the
 [FDG check](fdg-authoring.md#focused-verification), keep local renderings in
 the stack's definition directory, and package them for a deployed Dex Web as
-[verification and handoff](verification-handoff.md#package-flow-definitions)
-describes.
+[FDG authoring](fdg-authoring.md#package-flow-definitions) describes.

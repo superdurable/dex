@@ -4,8 +4,7 @@ A Connector integrates a Flow with an external provider through typed
 operations, Triggers, authorization, and optional configuration UI. Official
 Connectors are released separately from Dex, in the
 [Connector library](https://github.com/superdurable/dex-connectors-library).
-The rules here apply to the systems the user chose a released Connector for
-in [product discovery](product-discovery.md#connector-question).
+The rules here apply to the systems the user chose a released Connector for.
 
 Use the Connector packages that the catalog lists for the application's
 language, through that language's Dex SDK and Connector SDK; its SDK
@@ -308,8 +307,7 @@ For a public external product with a documented API or official SDK, a
 missing Connector, operation, Trigger, or UI unit is a Connector contribution and a
 production release blocker, never permission to call the provider directly.
 Explain the exact gap. The user may instead decline the Connector for that
-system, as in [product discovery](product-discovery.md#connector-question).
-Otherwise ask for authorization, then load
+system. Otherwise ask for authorization, then load
 [Connector Contributor](../../dex-connector-contributor/SKILL.md) completely;
 the Connector repository owns the rest of that work.
 

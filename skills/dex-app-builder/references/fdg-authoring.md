@@ -245,3 +245,11 @@ when a diagnostic reports syntax or type errors.
 
 A valid FDG proves a definition, not a provider call. Keep source readiness
 separate from configured real business acceptance.
+
+## Package Flow definitions
+
+Ship only the `valid: true` output of that command with the Worker build,
+never a partial graph. Regenerate it after every Flow change and `dexcli`
+upgrade. The Worker publishes it at startup, or a deployment script publishes
+it with `dexcli` ([web.md](core/web.md#flow-definition-graphs)). After
+deploying, confirm that Designs lists every Flow type with its graph.

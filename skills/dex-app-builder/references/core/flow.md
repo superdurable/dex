@@ -165,11 +165,6 @@ The timeout handler is the Flow's last chance to record a business outcome and c
 - When closing must start, or no new Step may start, once the timeout fires, use the fail or cancel policy instead. When late effects must be prevented or reconciled, name the receiver that rejects them or the owner that reconciles them after the close. The timeout can fire late, so a strict external cutoff is also enforced at admission or at the receiver.
 - When its retries are exhausted, it can route only to a registered no-input recovery Step, which reads the final failure from its Context. Without a route, the Flow fails.
 
-### Behaviors Dex does not offer
-
-- **No start delay.** To delay the first work, start at once and have the start Step wait on a Timer.
-- **No Flow-level retry.** Retries are per Step method. Model a whole-process retry as explicit Steps.
-
 ### Flow configuration
 
 - Flow configuration is persisted at start. Changing the application default affects new Flows only.
