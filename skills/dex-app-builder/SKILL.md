@@ -123,19 +123,19 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Message counts do not identify senders: a repeat counts again. Distinct senders need their own Conditions or a record keyed by sender.
 - Execute reads which Condition fired from its Context. Check Channel results before the graceful completion result, which is set whenever a request exists.
 - A Step canceled before its Execute commits returns its consumed messages to the front of their Channel, so a message can be handled twice. When the Flow closes, active Steps' consumed messages are dropped, and pending messages stay unhandled in the closed run.
-- Steps share a Channel only as interchangeable one-message consumers: each message goes to one waiter (no broadcast), and an n-message wait can starve behind one-message waits.
+- Steps that wait on one Channel at the same time share it only as interchangeable one-message consumers: each message goes to one waiter (no broadcast), and an n-message wait can starve behind one-message waits.
 
 ### Timers
 
 - A Timer waits a whole-second duration from the Server time of the WaitFor result that commits it. It is elapsed time, not a calendar: the application computes calendar dates, and a deadline business logic compares with the clock is stored in an Attribute.
-- A WaitFor that runs again starts a new Timer, so a hard-coded full duration restarts the clock. For a deadline measured from a business start, keep the deadline in Step input or an Attribute committed before the Step execution was created (start input reaches only the start Step), and wait max(0, ceil(deadline - now)). Do not use the Context's first-attempt time: time travel keeps it. Clock skew can move the wake-up either way.
+- A WaitFor that runs again starts a new Timer, so a hard-coded full duration restarts the clock. For a deadline measured from a business start, keep the deadline in Step input or an Attribute committed before the Step execution was created (start input reaches only the start Step), and wait max(0, ceil(deadline - now)). Do not measure this deadline from the Context's first-attempt time: time travel keeps it. Clock skew can move the wake-up either way.
 - A Timer never fires early unless SkipTimer skips it, but it can fire late, with no fixed bound, when the Server is busy or fails over.
 
 ### Flow timeout, completion, and cancellation
 
 - The Flow timeout and its policy are fixed at start. The timeout is a Timer, so it can fire late. Fail or Cancel (no retry) closes the run without a Worker: Dex stops scheduling Steps and runs no more application code, and external calls already under way are not stopped, so they are reconciled outside the Flow.
 - Handler runs the timeout handler with Execute semantics, once per run; Dex has no Flow-level retry or start delay. Other Steps keep running and can start successors until it commits a closing decision. Its GracefulComplete waits for them; its GoTo or DeadEnd leaves the Flow running with no timeout. The timeout handler receives no input; it reads keys from Attributes.
-- GracefulComplete, or a StopFlow request, ends the branch; the Flow completes when no other Step is active, and a later DeadEnd does not withdraw it. It never checks Channels: pending messages stay unhandled in the closed run.
+- GracefulComplete ends the branch and requests completion, as a StopFlow request can; the Flow completes when no other Step is active, and a later DeadEnd does not withdraw it. It never checks Channels: pending messages stay unhandled in the closed run.
 - Dex never closes a Flow because no Step is active; it runs until a timeout, a stop, a failure, or a closing decision.
 - ForceComplete and ForceFail start closing and cancel active Steps when they commit. While a close finishes, the run reads RUNNING and some calls fail with FLOW_CLOSING; see [Pending close](https://docs.superdurable.io/reference/server/runtime-client#pending-close).
 - ForceCompleteIfChannelsEmpty checks the named Channels atomically at commit, counting returned messages and messages consumed by an unfinished Execute. If all are empty, the Flow completes; otherwise it starts the fallback Steps.
