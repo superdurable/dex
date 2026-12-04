@@ -4,37 +4,33 @@ sidebar_label: 订单处理
 slug: /use-cases/order-processing
 ---
 
+import flowDefinition from '@site/src/data/flow-definitions/intro/order-processing.json';
+
 # 订单处理
 
-运行一个订单 Flow。你会启动 Dex，运行示例应用，通过 HTTP 下一个订单，批准发货，再在 Dex Web 里查看这次运行。
+向买家扣款，等卖家批准发货，然后发货。发货一直失败时，给买家退款。
 
-## 1. 启动 Dex
+**SDK：**Python · Go · TypeScript · Java · Rust
 
-按 [本地运行](/components/run-locally) 的说明，用 **dexcli dev** 启动本地 Dex，并保持运行。
+**展示：**[提醒](/design-patterns/durable-timer/reminder)、[Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)和[等待 Step 完成](/design-patterns/responsive-update/step-completion)。
 
-另开一个终端，下载示例代码。下面的命令都在它创建的 **dex** 目录里运行。
+<DocsFlowDefinitionGraph graph={flowDefinition} />
 
-```bash
-git clone https://github.com/superdurable/dex.git
-cd dex
-```
+## Flow 如何运行 {#how-the-flow-works}
 
+- **Charge** 向买家扣款，并把 **order-status** Attribute 设为 `charged`。
+- **Ship** 等待 **seller-ok** Channel 上的卖家批准，或一个 24 小时的 Timer。Timer 先触发时，Ship 发一封提醒，然后再等一轮。批准之后，它发货并以 `shipped` 完成 Flow。
+- **Refund** 在 Ship 的重试用完后运行。它给买家退款，并以 `refunded` 完成 Flow。
 
-## 2. Flow、Step 和 RPC {#2-flow-steps-and-rpcs}
+**approve** RPC 把批准消息发到 **seller-ok**。**describe** RPC 返回 **order-status**。
 
-<a id="2-flowstep-和-rpc"></a>
+## Flow 代码 {#the-flow}
 
-下面的代码就是这个 Flow，包括它的 Step、approve 和 describe 两个 RPC，以及它的 Attribute。
+每次外部调用都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID。被中断的 Step 会带着同一个键再次运行，所以支付和发货服务可以丢弃重复的调用。见 [幂等键](/concepts/step#idempotency-keys)。
 
-把 mock 的支付和发货 API 传给 Flow 的 constructor，这样从 Worker 注册 Flow 的那一刻起，每个 Step 都能用到它们。用 setter 或全局变量会留下一段 Step 在没有它们的情况下运行的窗口。见[把服务传给 Flow](/components/application#pass-services-to-the-flow)。
+每个 Step 重试 3 秒，让演示很快结束；代码注释建议生产环境用一小时。Ship 的失败路由转到 Refund，Refund 有自己的短重试。
 
-每个 Step 都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID。原因见 [幂等键](/concepts/step#idempotency-keys)。
-
-**order-status** Attribute 建了索引，所以可以按状态搜索 Flow。它的索引键 `keyword1` 指定一个搜索槽位。每个带索引的 Attribute 占用一个槽位，所以只有在给很多 Attribute 建索引时，槽位上限才有影响。槽位的说明见 [读取和搜索 Attribute](/concepts/primitives/attribute#read-and-search-attributes)。
-
-Ship 的选项在重试用完后把失败转到 Refund。这条路由里的第二个 `StepOptions` 作用于它转到的 Refund Step，这里是一个较短的重试。
-
-`dex:group` 和 `dex:explanation` 注释用来标注 Dex Web 和本文档所画 Flow 图里的每个 Step。它们不改变代码的行为。
+Flow 通过 constructor 拿到服务（[把服务传给 Flow](/components/application#pass-services-to-the-flow)）。**order-status** 建了索引，所以可以按状态搜索 Flow。`dex:group` 和 `dex:explanation` 注释标注上图中的各个 Step。
 
 <SdkTabs
   examples={{
@@ -826,157 +822,9 @@ static SELLER_OK: LazyLock<Channel<String>> = LazyLock::new(|| Channel::new("sel
 </SdkSnippet>
 </SdkTabs>
 
-## 3. Worker 和 Client
+## HTTP handler {#http-handlers}
 
-创建连接到 `dexcli`（**127.0.0.1:8801**）的 Registry、Worker 和 Client。用 mock API service 构造 Flow，再注册它。示例应用把所有示例 Flow 注册在同一个 Registry 里，所以下面的代码片段尽量只展示这条 Flow 相关的行。Python 示例应用运行在异步 Web 框架上，所以使用 `AsyncWorker` 和 `AsyncClient`。[快速开始](/quick-start) 用的是同步的 **Worker** 和 **Client**，两者的工作方式相同。
-
-Worker 主动连到 `dexcli` 接收任务，所以不需要开放入站端口。容量、就绪状态和生产环境配置见英文的 [Workers and the task queue](/reference/server/workers)。
-
-<SdkTabs
-  examples={{
-    python: 'examples/python/dex_examples/products/order-processing',
-    go: 'examples/go/products/order-processing',
-    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing',
-    typescript: 'examples/typescript/src/products/order-processing',
-    rust: 'examples/rust/src/products/order_processing',
-  }}>
-<SdkSnippet lang="python">
-
-```python
-        service = MyDependencyService()
-
-        self.order_processing = OrderProcessingFlow(service)
-```
-
-```python
-        self.registry = Registry(tuple(flows), allow_async_handlers=True)
-        config.blob_cache_dir.mkdir(parents=True, exist_ok=True)
-        self.blob_cache = open_blob_cache(
-            BlobCacheConfig(str(config.blob_cache_dir), 1 << 30)
-        )
-        self.worker = AsyncWorker(
-            self.registry,
-            self.blob_cache,
-            WorkerOptions(server_address=config.server_address),
-        )
-        self._client = AsyncClient(
-            self.registry,
-            self.blob_cache,
-            ClientOptions(server_address=config.server_address),
-        )
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="go">
-
-```go
-	var client *sdk.Client
-	flows := registry.New(service.NewMyService(), func() *sdk.Client { return client })
-	flowRegistry, err := sdk.NewRegistry(flows)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("register example flows: %w", err), cache.Close())
-	}
-	worker, err := sdk.NewWorker(flowRegistry, cache, sdk.WorkerOptions{
-		FlowServiceAddress: os.Getenv("DEX_FLOW_SERVICE_ADDRESS"),
-	})
-	if err != nil {
-		return nil, errors.Join(err, cache.Close())
-	}
-	client, err = sdk.NewClient(flowRegistry, cache, sdk.ClientOptions{
-		FlowServiceAddress: os.Getenv("DEX_FLOW_SERVICE_ADDRESS"),
-	})
-```
-
-```go
-	orderprocessing.RegisterRoutes(router, client, registry.OrderProcessing)
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="java">
-
-```java
-    @Bean(destroyMethod = "close")
-    public Worker worker(
-            final Registry registry,
-            final BlobCache blobCache,
-            @Value("${dex.server-address}") final String serverAddress) {
-        return new Worker(registry, blobCache, WorkerOptions.newBuilder()
-                .serverAddress(serverAddress)
-                .build());
-    }
-
-    @Bean(destroyMethod = "close")
-    public Client client(
-            final Registry registry,
-            final BlobCache blobCache,
-            @Value("${dex.server-address}") final String serverAddress) {
-        return new Client(registry, blobCache, new ClientOptions(serverAddress));
-    }
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="typescript">
-
-```typescript
-export const orderProcessingFlow = new OrderProcessingFlow(new MyDependencyService());
-```
-
-```typescript
-  const registry = createExampleRegistry();
-  const blobCache = openBlobCache({
-    directory: env.blobCacheDir,
-    maxBytes: 1 << 30,
-  });
-  const worker = await startExampleWorker(registry, blobCache, env.serverAddress);
-  const client = new Client(registry, blobCache, {
-    serverAddress: env.serverAddress,
-  });
-  setClient(client);
-```
-
-```typescript
-  app.use("/products/order-processing", createOrderProcessingRouter(client, orderProcessingFlow));
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="rust">
-
-```rust
-    let client = Arc::new(Client::try_new(
-        create_example_registry(Arc::clone(&polling_jobs))?,
-        Arc::clone(&cache),
-        ClientOptions::new().server_address(config.server_address.clone()),
-    )?);
-    let worker = Arc::new(Worker::try_new(
-        create_worker_registry(Arc::clone(&client), Arc::clone(&polling_jobs))?,
-        Arc::clone(&cache),
-        WorkerOptions::new().server_address(&config.server_address),
-    )?);
-    let running_worker = Arc::clone(&worker);
-    let worker_handle = thread::spawn(move || running_worker.start());
-    if let Err(error) = wait_for_pull_registration(&worker).await {
-        worker.stop();
-        if let Err(stop_error) = worker_handle.join().expect("worker thread panicked") {
-            eprintln!("pull Worker stopped with an error: {stop_error}");
-        }
-        return Err(error);
-    }
-
-    let router = build_router(client, polling_jobs);
-```
-
-</SdkSnippet>
-</SdkTabs>
-
-## 4. Controller
-
-HTTP controller 有三个 handler：
-
-- **start** 启动 Flow，再用 Client 的 **wait-for-Step-completion** API 等 Charge Step 完成。
-- **approve** 调用 **approve** RPC，由它把审批消息发到卖家 Channel。
-- **describe** 调用 **describe** RPC，由它读取 **order-status**。
-
-controller 从 constructor 或 factory 参数拿到 Client 和 Flow。
+示例应用在同一个进程里运行 Worker 和这些 handler。**start** 启动 Flow，用 Client 的 wait-for-Step-completion API 等 Charge 完成后才返回。**approve** 和 **describe** 调用同名的 RPC。
 
 <SdkTabs
   examples={{
@@ -1317,81 +1165,31 @@ async fn describe(
 </SdkSnippet>
 </SdkTabs>
 
-## 5. 运行
+## 运行示例 {#run-it}
 
-保持 **dexcli dev** 在跑。在第二个终端的 **dex** 目录里，安装并启动对应语言的示例应用：
-
-<SdkTabs>
-<SdkSnippet lang="python">
-
-```bash
-cd examples/python
-uv sync --locked
-uv run --frozen python main.py
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="go">
-
-```bash
-cd examples/go
-make bins
-./dex-samples
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="java">
-
-```bash
-cd examples/java
-./gradlew bootRun
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="typescript">
-
-```bash
-cd examples/typescript
-npm install
-npm start
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="rust">
-
-```bash
-cd examples/rust
-cargo run --locked
-```
-
-</SdkSnippet>
-</SdkTabs>
-
-示例应用在端口 **8080** 上运行一个 Worker 和一个 HTTP controller。
-
-在第三个终端里启动一笔订单，打开 Dex Web，再批准发货：
+按 [从 playground 运行示例](/install) 启动 Dex 和你所用语言的示例应用。然后下一个订单：
 
 ```bash
 curl -s 'http://127.0.0.1:8080/products/order-processing/start'
 ```
 
-从 JSON 里复制 `flowID`。打开 [http://127.0.0.1:8802](http://127.0.0.1:8802)，找到这条 Flow，打开详情。Ship Step 在等待。
+从响应里复制 `flowID`。在 Dex Web（[http://127.0.0.1:8802](http://127.0.0.1:8802)）里，这条 Flow 停在 Ship 等待。把 `FLOW_ID` 换成它，批准发货：
 
 ```bash
 curl -s "http://127.0.0.1:8080/products/order-processing/approve?flowId=FLOW_ID"
 ```
 
-把 `FLOW_ID` 换成刚才复制的 `flowID`。这条 Flow 会发货并完成。
+这条 Flow 会发货并完成。也可以在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 里选择 **Order processing**，做同样的调用。
 
-### 试试退款路径
+### 试试退款路径 {#try-the-refund-path}
 
-下一个发货总会失败的订单：
+下一个发货总会失败的订单，然后像上面一样批准它：
 
 ```bash
 curl -s 'http://127.0.0.1:8080/products/order-processing/start?testFailAtShipping=true'
 ```
 
-像上面一样批准它。Ship Step 失败后会重试 3 秒；示例把生产环境中一小时的重试窗口缩短了，让演示很快结束。之后 Flow 进入 Refund Step，给买家退款并完成 Flow。读取它的状态：
+Ship 一直失败，直到 3 秒的重试窗口结束，然后 Refund 运行。读取它的状态：
 
 ```bash
 curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID"
@@ -1399,16 +1197,16 @@ curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID
 
 状态是 **refunded**。在 Dex Web 的 **Events** 下，**Graph** 显示 Charge、Ship，然后是 Refund。
 
-## 6. Dex Web
+## 在 Dex Web 中查看运行 {#dex-web}
 
-批准订单后，在 Dex Web 中打开这次运行，选择 **Events**。选择 **Timeline**，按顺序查看扣款、批准和发货。选中一个事件后，可在时间线下方读取它的输入和输出。选择 **Graph**，查看各 Step 如何衔接。
+打开一次已批准的运行，选择 **Events**。**Timeline** 按顺序显示扣款、批准和发货；选中一个事件可以读取它的输入和输出。**Graph** 显示各 Step 如何衔接。
 
 [![Dex Web Timeline 展示订单从扣款、批准到发货的过程](/img/use-cases/order-processing-timeline.png)](/img/use-cases/order-processing-timeline.png)
 
 [![Dex Web Graph 展示订单从扣款、批准到发货的过程](/img/use-cases/order-processing-graph.png)](/img/use-cases/order-processing-graph.png)
 
-## 下一步
+## 下一步 {#next}
 
-- [概念](/concepts)：这个示例用到的 Flow、Step、Channel、Timer 等基本组成部分。
-- [你的应用](/components/application)：怎样在你自己的服务里加入 Worker 和 Client。
-- [产品示例](/use-cases)：更多完整示例，包括两个 AI Agent。
+- [概念](/concepts)：这个示例用到的 Flow、Step、Channel 和 Timer。
+- [你的应用](/components/application)：在你自己的服务里加入 Worker 和 Client。
+- [示例](/use-cases)：更多示例。
