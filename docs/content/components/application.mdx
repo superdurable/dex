@@ -252,7 +252,7 @@ polling loop.
 
 ### A minimal service {#minimal-service}
 
-Each [Quick Start](/quick-start) example also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge:
+Each [Quick Start](/quick-start) example also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge. For a repeated request, the start returns the existing run while Dex retains it; an external effect still needs its own idempotency key:
 
 <SdkTabs
   examples={{
@@ -360,7 +360,7 @@ Three start options make a retried request safe:
 - The **request ID**, **start-** plus the order ID, is the same on every retry.
 - The **already-started option** returns the existing run when the request ID matches. A different request ID for the same order still gets an already-started error, which the service answers with 409.
 
-So a repeated request starts no second Flow while the run exists ([How long these protections last](/components/your-database#how-long-protections-last)). [Start options and configuration](/concepts/flow#start-options) lists the options. [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) adds a write to your own table.
+So, under the default ID reuse policy, a repeated request starts no second Flow while Dex retains the latest run ([How long these protections last](/components/your-database#how-long-protections-last)). [Start options and configuration](/concepts/flow#start-options) lists the options. [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) adds a write to your own table.
 
 Start the service from your language's Quick Start folder, such as `examples/python/quick-start`. It listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
 
@@ -405,16 +405,17 @@ cargo run --locked --bin service
 Then send the same order twice:
 
 ```bash
-curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
-curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
+curl -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"orderId": "order-1"}'
+curl -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"orderId": "order-1"}'
 ```
 
 Both requests return the same Flow, so no second Flow runs Charge. A retry of
-Charge itself can still repeat its call, which its idempotency key covers.
+Charge itself can still repeat its call, which its idempotency key covers when
+the payment service honors that key.
 
 ## Send commands and read state through RPCs {#send-commands-through-rpcs}
 
-A handler that changes a Flow calls an RPC, such as **approve**: the RPC publishes to a Channel, and the waiting Step wakes. A handler that reads a Flow calls a read RPC, such as **describe**. An RPC runs on a Worker against the Flow's current state, the same state the Steps use.
+A handler that changes a Flow calls an RPC, such as **approve**: the RPC publishes to a Channel, and the waiting Step wakes. A handler that reads a Flow calls a read RPC, such as **describe**. An RPC runs on a Worker against the Flow's current state, the same state the Steps use. Pass the Client and the Flow definition to each HTTP handler through its constructor or factory.
 
 An RPC needs a running Worker ([RPC guarantees](/concepts/primitives/rpc#guarantees)). To store a message while no Worker runs, see [Send a command at most once](/concepts/client#inbound-commands). The [Order Processing](/use-cases/order-processing) example shows these patterns in full code.
 

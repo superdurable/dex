@@ -212,7 +212,7 @@ Flow 要调用的每个服务，比如支付 API，都通过 Flow 的构造函�
 
 ### 一个最小的服务 {#minimal-service}
 
-每个 [快速开始](/quick-start) 示例都还有一个服务。它处理 **POST /orders**，并在同一个进程里运行 Worker。它的 handler 启动订单的 Flow，然后等待 Charge 完成：
+每个 [快速开始](/quick-start) 示例都还有一个服务。它处理 **POST /orders**，并在同一个进程里运行 Worker。它的 handler 启动订单的 Flow，然后等待 Charge 完成。对于重复的请求，只要 Dex 还保留着已有的 run，启动就返回它；外部效果仍然需要自己的幂等键：
 
 <SdkTabs
   examples={{
@@ -320,7 +320,7 @@ pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> S
 - **request ID** 是 **start-** 加上订单 ID，每次重试都相同。
 - **already-started 选项**在 request ID 匹配时返回已有的 run。同一个订单如果用了不同的 request ID，仍然会收到 already-started 错误，服务用 409 回应。
 
-所以在 run 存在期间，重复的请求不会启动第二个 Flow（[这些保护持续多久](/components/your-database#how-long-protections-last)）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。[写入你的数据库](/components/your-database#write-your-row-and-start-the-flow) 在此基础上加入对你自己的表的写入。
+所以在默认的 ID 复用策略下，只要 Dex 还保留着最新的 run，重复的请求就不会启动第二个 Flow（[这些保护持续多久](/components/your-database#how-long-protections-last)）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。[写入你的数据库](/components/your-database#write-your-row-and-start-the-flow) 在此基础上加入对你自己的表的写入。
 
 在你所用语言的快速开始文件夹（例如 `examples/python/quick-start`）里启动服务。它监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
 
@@ -365,15 +365,15 @@ cargo run --locked --bin service
 然后把同一个订单发送两次：
 
 ```bash
-curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
-curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
+curl -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"orderId": "order-1"}'
+curl -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"orderId": "order-1"}'
 ```
 
-两次请求返回同一个 Flow，所以不会有第二个 Flow 运行 Charge。Charge 自己的重试仍可能重复它的调用，由它的幂等键处理。
+两次请求返回同一个 Flow，所以不会有第二个 Flow 运行 Charge。Charge 自己的重试仍可能重复它的调用，支付服务遵守这个幂等键时，由它处理。
 
 ## 通过 RPC 发命令、读状态 {#send-commands-through-rpcs}
 
-要改变 Flow 的 handler 调用一个 RPC，比如 **approve**：RPC 把消息发到 Channel，正在等待的 Step 就会醒来。要读取 Flow 的 handler 调用读 RPC，比如 **describe**。RPC 在 Worker 上基于 Flow 的当前状态运行，和 Step 用的是同一份状态。
+要改变 Flow 的 handler 调用一个 RPC，比如 **approve**：RPC 把消息发到 Channel，正在等待的 Step 就会醒来。要读取 Flow 的 handler 调用读 RPC，比如 **describe**。RPC 在 Worker 上基于 Flow 的当前状态运行，和 Step 用的是同一份状态。通过构造函数或工厂，把 Client 和 Flow 定义传给每个 HTTP handler。
 
 RPC 需要有正在运行的 Worker（[RPC 保证](/concepts/primitives/rpc#guarantees)）。要在没有 Worker 运行时保存一条消息，见[一个命令最多处理一次](/concepts/client#inbound-commands)。[订单处理](/use-cases/order-processing) 示例用完整代码展示了这些模式。
 
