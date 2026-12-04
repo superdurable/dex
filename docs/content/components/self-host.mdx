@@ -17,7 +17,7 @@ The [Sustainable Use License](/intro/limits#license) lets you run Dex for your o
 | --- | --- | --- |
 | Object storage: Amazon S3, Google Cloud Storage, Azure Blob Storage, Aliyun OSS, Tencent COS, or an S3-compatible store such as MinIO. See [Object storage](/reference/server/object-storage). | Yes, or db9 in its place | The record of every Flow |
 | A PostgreSQL or ParadeDB search backend | No | Large or frequent searches served from SQL. See [Search backends](/reference/server/search). |
-| A PostgreSQL Attribute Store | No | Copies of selected Attributes in your own tables. See [Dex and Your Database](/components/your-database). |
+| A PostgreSQL Attribute Store | No | Copies of selected Attributes in your own tables. See [Attribute Store sync](/reference/server/attribute-store-sync). |
 | A metrics listener | No | Prometheus metrics. See [Metrics](/reference/server/metrics). |
 
 In place of object storage, Dex Server can store its state in db9, a PostgreSQL-compatible database. Stock PostgreSQL is not supported. See [db9 provider](/reference/server/object-storage#db9).

@@ -445,9 +445,9 @@ Attribute Store sync 把选中的 Attribute 复制到你自己的 PostgreSQL 表
 3. 用 `syncToAttributeStore` 标记 Attribute 或 AttributeMap。
 4. 启动 Flow 时，在它的 `FlowConfig` 里列出 store 名称。
 
-Flow 仍是数据的权威来源。表里的一行保存最新值，不是历史记录，所以不要根据这张表做 Flow 决策。sync 的行为，包括被丢弃的写入和修复，见 [Dex 和你的数据库](/components/your-database)。
+Flow 仍是数据的权威来源。表里的一行保存最新值，不是历史记录，所以不要根据这张表做 Flow 决策。
 
-配置、表的要求、row key、AttributeMap 表、重试、指标和本地开发，见 [Attribute Store sync](/reference/server/attribute-store-sync) 参考页（英文）。完整示例见 [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) 模式。
+sync 的行为、配置、表的要求、row key、AttributeMap 表、重试、被丢弃的写入及其修复、指标和本地开发，见 [Attribute Store sync](/reference/server/attribute-store-sync) 参考页（英文）。完整示例见 [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) 模式。
 
 <a id="参考"></a>
 

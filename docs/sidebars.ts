@@ -44,7 +44,6 @@ const sidebars: SidebarsConfig = {
         'concepts/primitives/subflow',
         'concepts/client',
         'concepts/connector',
-        'components/your-database',
       ],
     },
     {
@@ -194,6 +193,7 @@ const sidebars: SidebarsConfig = {
         'concepts/change-flow-code',
         'components/run-locally',
         'components/application',
+        'components/your-database',
         'components/testing',
         'components/server',
         'components/cli',

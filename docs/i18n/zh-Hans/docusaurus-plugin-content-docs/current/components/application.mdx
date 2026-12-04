@@ -45,7 +45,7 @@ Worker 可以运行在两个地方：
 - **在你的服务进程里。** 和 HTTP server 一起启动，[订单处理](/use-cases/order-processing) 示例就是这样。一次部署既处理请求，也运行 Step。
 - **在单独的进程里。** 如果 Step 需要和 API 不同的扩容方式、资源或发布节奏，就单独部署。[快速开始](/quick-start) 的 Worker 就是这样运行的。
 
-无论哪种方式，Worker 只发起出站连接，所以不需要负载均衡器或入站端口。你的 handler 创建 Client 来启动 Flow、调用 RPC。[Dex 和你的数据库](/components/your-database) 说明 Step 怎样写入你服务已有的数据库。[测试你的 Flow](/components/testing) 介绍怎样用真实的 Dex Server 测试它们。
+无论哪种方式，Worker 只发起出站连接，所以不需要负载均衡器或入站端口。你的 handler 创建 Client 来启动 Flow、调用 RPC。[写入你的数据库](/components/your-database)说明 Step 怎样写入你服务已有的数据库。[测试你的 Flow](/components/testing) 介绍怎样用真实的 Dex Server 测试它们。
 
 ## 新建项目 {#start-a-new-project}
 

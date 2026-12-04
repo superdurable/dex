@@ -1,20 +1,16 @@
 ---
-title: Dex and Your Database
-sidebar_label: Dex and Your Database
+title: Write to Your Database
+sidebar_label: Write to Your Database
 slug: /components/your-database
-description: How a Step writes to the database your service already has, when to copy Flow data to PostgreSQL with Attribute Store sync instead, and how to repair a sync entry that Dex dropped.
+description: How a Step writes to the database your service already has so that a retry is safe, and how a handler writes its own row and starts a Flow for the same request.
 ---
 
-# Dex and Your Database
+# Write to Your Database
 
 Dex keeps the progress of each Flow. Your service usually keeps its own
 database too, such as an orders table that support tools and reports read.
-This page covers the two ways data moves between them:
-
-- **A Step writes to your database.** Your code makes the write, like any other
-  external call.
-- **Dex copies Attributes to your database.** Attribute Store sync writes
-  selected Attributes to PostgreSQL tables that you own.
+This page shows how a Step writes to that database, and how a handler writes
+its own row and starts a Flow, so that a retry or a crash leaves both correct.
 
 ## A Step writes to your database {#step-writes}
 
@@ -87,45 +83,28 @@ same request ID, Dex saves the RPC's changes at most once. See
 ## Dex copies Attributes to your database {#attribute-store-sync}
 
 [Attribute Store sync](/concepts/primitives/attribute#attribute-store-projection)
-copies selected Attributes to PostgreSQL tables that you own. Use it when other
-code needs Flow data as rows:
-
-- reports and dashboards that query with SQL;
-- support tools that list orders by status;
-- data that must stay after Dex deletes a closed Flow.
-
-The copy is one way and eventually consistent:
-
-- The Flow stays the source of truth. A row holds the latest values, not a
-  history.
-- A row usually appears within a second of the commit. A Step or RPC never
-  waits for it.
-- Make Flow decisions from the Flow's Attributes, read through an RPC or the Client, not from the table.
-
-### When Dex drops a sync entry {#dropped-entries}
-
-While PostgreSQL is unavailable, Flows keep running and Dex retries the
-writes. Writes can be dropped after the retry window, one hour by default; alert on
-`dexzd_attribute_sync_dropped_entries_total`.
-[Repair a dropped entry](/reference/server/attribute-store-sync#repair-dropped-entry)
-shows how to find and fix the affected rows.
+copies selected Attributes one way to PostgreSQL tables that you own, and the
+Flow stays the source of truth. Consider it when other code needs Flow data as
+rows: reports that query with SQL, support tools that list orders by status, or
+data that must stay after Dex deletes a closed Flow. The
+[Attribute Store sync](/reference/server/attribute-store-sync) reference covers
+how it behaves, how to configure it, and how to repair a dropped entry.
 
 ## The order example {#order-example}
 
 In the [Order Processing](/use-cases/order-processing) example, Dex owns the
 order process: the charge, the wait for approval, shipping, and the refund.
-Your service can still keep an orders table for its other readers.
+Your service can still keep its own tables for its other readers.
 
 | Data | Where it lives | How it gets there |
 | --- | --- | --- |
 | Which Step the order is in, its waits and retries | The Flow, in Dex | Dex records it |
-| **order-status**, for support tools | The Flow, plus an optional orders table | Attribute Store sync |
 | A ledger row for the charge | Your payments table | The Charge Step upserts it, keyed by the order ID |
 
-The support tool reads the orders table. The Flow decides from its own
-Attributes. The Charge Step's ledger write and its payment call both use the
-order ID as their key, so a rerun of Charge changes nothing.
+The Charge Step's ledger write and its payment call both use the order ID as
+their key, so a rerun of Charge changes nothing.
 
 ## Next
 
-[Production operations](/components): the components a Dex application runs on, and where to run Dex Server.
+- [Test Your Flows](/components/testing): test a Flow against a real Dex Server started with **dexcli dev**.
+- [Production operations](/components): the components a Dex application runs on, and where to run Dex Server.

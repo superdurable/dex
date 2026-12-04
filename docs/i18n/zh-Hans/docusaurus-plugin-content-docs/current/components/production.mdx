@@ -23,13 +23,13 @@ description: 在生产环境运行 Dex 的检查清单，从 server 拓扑和容
 | 载荷加密 | TLS 保护网络上传输的值。要让 server 和它的存储读不到你的值，在每个 Worker 和 Client 中开启载荷加密（payload encryption）。见[载荷加密](#payload-encryption)。 | [Payload encryption reference](/reference/server/payload-encryption)（英文）|
 | 拓扑 | 一个 active 节点服务整个集群。需要快速故障转移时，加一个 hot standby。 | [自托管 Dex](/components/self-host)，[Lease, hot standby, and step down](/reference/server/high-availability)（英文）|
 | 存储和备份 | 集群使用一个对象存储 bucket 和 prefix，保存 server 的全部状态。可以用 db9 代替它；普通 PostgreSQL 不受支持。bucket prefix 是唯一的数据来源：为它开启版本控制或复制，并演练一次恢复。 | [Object storage and backup](/reference/server/object-storage)（英文），[Backup and restore](/reference/server/object-storage#backup-and-restore)（英文）|
-| 保留期 | 已关闭的 run 和它的 Step 历史默认在 7 天后删除。删除的 run 会释放它的 Flow ID。把 `retention.closedFlowDuration` 设得足够覆盖最长的 Client 重试窗口，并把需要保留更久的数据复制到[你自己的数据库](/components/your-database)。每个 run 保留它启动时的值；新值只作用于重启之后启动的 run。 | [Retention 参考](/reference/server/configuration#retention)（英文）|
+| 保留期 | 已关闭的 run 和它的 Step 历史默认在 7 天后删除。删除的 run 会释放它的 Flow ID。把 `retention.closedFlowDuration` 设得足够覆盖最长的 Client 重试窗口，并把需要保留更久的数据复制到[你自己的数据库](/components/your-database#attribute-store-sync)。每个 run 保留它启动时的值；新值只作用于重启之后启动的 run。 | [Retention 参考](/reference/server/configuration#retention)（英文）|
 | 监控 | 在单独的监听端口上提供 metrics。节点停止服务和 lease 续约失败时告警。 | [Metrics and alerts](/reference/server/metrics)（英文）|
 | Worker | Worker 主动建立出站连接。设定它们的任务槽数量，部署时优雅地停止它们。 | [Workers and the task queue](/reference/server/workers)（英文）|
 | Step 重试 | Step 重试默认在 4 小时后停止，然后 Flow 失败。设置重试策略或失败路由。 | [StepOptions](/concepts/step#stepoptions) |
 | 升级 | 升级只向前滚动。先读每个版本的发布说明，有些升级需要停止所有进程。 | [Upgrades and compatibility](/reference/server/upgrades)（英文），[Agent release notes](/reference/agents/upgrades#release-notes)（英文）|
 | 代码变更 | 保留旧的 Step 类型和 RPC，直到使用它们的 Flow 关闭。 | [部署代码变更](/concepts/change-flow-code) |
-| 你的数据库 | Step 里的写入必须可以安全地重复。 | [Dex 和你的数据库](/components/your-database) |
+| 你的数据库 | Step 里的写入必须可以安全地重复。 | [写入你的数据库](/components/your-database) |
 | 搜索后端 | 内置搜索不需要数据库。大量搜索可以用 PostgreSQL 或 ParadeDB。 | [Search backends](/reference/server/search)（英文）|
 | Kubernetes | 把 server 作为 StatefulSet 运行，并配置优雅关闭。 | [Kubernetes deployment](/reference/server/kubernetes)（英文）|
 | 容量和成本 | 瓶颈是 CPU。从小规模开始，见 [容量规划](#sizing)。 | [性能](/intro/performance)，[超出一个节点](/intro/limits#grow-past-one-node) |

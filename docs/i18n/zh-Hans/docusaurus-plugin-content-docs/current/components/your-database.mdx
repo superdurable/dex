@@ -1,16 +1,13 @@
 ---
-title: Dex 和你的数据库
-sidebar_label: Dex 和你的数据库
+title: 写入你的数据库
+sidebar_label: 写入你的数据库
 slug: /components/your-database
-description: Step 怎样写入你的服务已有的数据库，什么时候改用 Attribute Store sync 把 Flow 数据复制到 PostgreSQL，以及怎样修复 Dex 丢弃的同步条目。
+description: Step 怎样写入你的服务已有的数据库，让重试是安全的；以及 handler 怎样为同一个请求写入自己的一行并启动 Flow。
 ---
 
-# Dex 和你的数据库
+# 写入你的数据库
 
-Dex 保存每个 Flow 的进度。你的服务通常也有自己的数据库，例如支持工具和报表要读的订单表。这一页介绍数据在两者之间流动的两种方式：
-
-- **Step 写入你的数据库。** 写入由你的代码完成，和其他外部调用一样。
-- **Dex 把 Attribute 复制到你的数据库。** Attribute Store sync 把选定的 Attribute 写入你自己的 PostgreSQL 表。
+Dex 保存每个 Flow 的进度。你的服务通常也有自己的数据库，例如支持工具和报表要读的订单表。这一页说明 Step 怎样写入这个数据库，以及 handler 怎样写入自己的一行并启动 Flow，让重试或崩溃之后两边都保持正确。
 
 ## Step 写入你的数据库 {#step-writes}
 
@@ -55,34 +52,20 @@ handler 经常为同一个请求写入自己的一行，并启动一个 Flow。�
 
 ## Dex 把 Attribute 复制到你的数据库 {#attribute-store-sync}
 
-[Attribute Store sync](/concepts/primitives/attribute#attribute-store-projection) 把选定的 Attribute 复制到你自己的 PostgreSQL 表。其他代码需要以行的形式读取 Flow 数据时使用它：
-
-- 用 SQL 查询的报表和仪表盘；
-- 按状态列出订单的支持工具；
-- Dex 删除已关闭的 Flow 之后仍需保留的数据。
-
-这份复制是单向的，并且是最终一致的：
-
-- Flow 仍然是数据的权威来源。一行保存的是最新的值，而不是历史。
-- 一行通常在提交后一秒内出现。Step 和 RPC 从不等待它。
-- 用 Flow 的 Attribute 做 Flow 的决定，通过 RPC 或 Client 读取，而不是读这张表。
-
-### Dex 丢弃同步条目时 {#dropped-entries}
-
-PostgreSQL 不可用期间，Flow 继续运行，Dex 会重试这些写入。超过重试窗口（默认一小时）后，写入可能被丢弃；请对 `dexzd_attribute_sync_dropped_entries_total` 设置告警。怎样找到并修复受影响的行，见 [Repair a dropped entry](/reference/server/attribute-store-sync#repair-dropped-entry)（英文）。
+[Attribute Store sync](/concepts/primitives/attribute#attribute-store-projection) 把选定的 Attribute 单向复制到你自己的 PostgreSQL 表，Flow 仍然是数据的权威来源。其他代码需要以行的形式读取 Flow 数据时，可以考虑它：用 SQL 查询的报表、按状态列出订单的支持工具，或者 Dex 删除已关闭的 Flow 之后仍需保留的数据。它的行为、配置方法以及怎样修复被丢弃的条目，见 [Attribute Store sync](/reference/server/attribute-store-sync) 参考页（英文）。
 
 ## 订单示例 {#order-example}
 
-在 [订单处理](/use-cases/order-processing) 示例中，Dex 负责订单流程：扣款、等待审批、发货和退款。你的服务仍然可以为其他读取方保留一张订单表。
+在 [订单处理](/use-cases/order-processing) 示例中，Dex 负责订单流程：扣款、等待审批、发货和退款。你的服务仍然可以为其他读取方保留自己的表。
 
 | 数据 | 存在哪里 | 怎么到那里 |
 | --- | --- | --- |
 | 订单处在哪个 Step，它的等待和重试 | Dex 中的 Flow | Dex 记录 |
-| **order-status**，供支持工具使用 | Flow，加上一张可选的订单表 | Attribute Store sync |
 | 这次扣款的一条账本记录 | 你的支付表 | Charge Step 按订单 ID upsert |
 
-支持工具读订单表。Flow 根据自己的 Attribute 做决定。Charge Step 的账本写入和支付调用都用订单 ID 作为键，所以 Charge 重新运行不会改变任何东西。
+Charge Step 的账本写入和支付调用都用订单 ID 作为键，所以 Charge 重新运行不会改变任何东西。
 
 ## 下一步 {#next}
 
-[生产运维](/components)：Dex 应用运行在哪些组件上，以及 Dex Server 运行在哪里。
+- [测试你的 Flow](/components/testing)：对着用 **dexcli dev** 启动的真实 Dex Server 测试 Flow。
+- [生产运维](/components)：Dex 应用运行在哪些组件上，以及 Dex Server 运行在哪里。

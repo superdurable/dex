@@ -68,6 +68,7 @@ Dex Server 可以运行在 Dex Cloud（由 Super Durable 运维），也可以�
 - [部署代码变更](/concepts/change-flow-code)：部署会给未结束的 Flow 带来什么变化，以及怎样在 Flow 还未结束时部署修改后的 Flow 代码。
 - [本地运行](/components/run-locally)：用或不用 Homebrew 安装 `dexcli`，启动 **dexcli dev**，解决端口或连接问题。
 - [你的应用](/components/application)：把 SDK 加入服务，启动 Worker，把服务传给 Flow，从 handler 启动 Flow。
+- [写入你的数据库](/components/your-database)：从 Step 写入，让重试是安全的；为同一个请求写入一行并启动 Flow。
 - [测试你的 Flow](/components/testing)：对着用 **dexcli dev** 启动的真实 Dex Server 测试 Flow。
 - [Dex Server](/components/server)：server 依赖什么，怎样保存 Flow，依赖故障时它会怎样。
 - [CLI（dexcli）](/components/cli)：每个 `dexcli` 命令的作用。

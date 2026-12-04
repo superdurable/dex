@@ -8,6 +8,15 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
+type MovedSection = {page: string; anchor?: string};
+
+type PageWithMovedSections = {
+  path: RegExp;
+  sections: Record<string, MovedSection>;
+  // Builds the destination path from the matched page path and the moved section.
+  destinationPath: (match: RegExpExecArray, moved: MovedSection) => string;
+};
+
 // Sections of the old Dex vs. Temporal page that moved to other pages. The page redirect keeps the hash,
 // so an old link such as /intro/compared-to-durable-execution/#run-the-server arrives here.
 const movedSections: Record<string, {page: string; anchor?: string}> = {
@@ -16,13 +25,32 @@ const movedSections: Record<string, {page: string; anchor?: string}> = {
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
 };
 
-const overviewPath = /^(.*\/intro\/)compared-to-temporal\/?$/;
+// Attribute Store sync details moved to the English-only server reference, so every locale goes there.
+const yourDatabaseMovedSections: Record<string, MovedSection> = {
+  'dropped-entries': {page: '/reference/server/attribute-store-sync/', anchor: 'repair-dropped-entry'},
+};
+
+const pagesWithMovedSections: PageWithMovedSections[] = [
+  {
+    path: /^(.*\/intro\/)compared-to-temporal\/?$/,
+    sections: movedSections,
+    destinationPath: (match, moved) => `${match[1]}${moved.page}/`,
+  },
+  {
+    path: /^(?:\/zh-Hans)?\/components\/your-database\/?$/,
+    sections: yourDatabaseMovedSections,
+    destinationPath: (_match, moved) => moved.page,
+  },
+];
 
 export function onRouteDidUpdate({location}: {location: {pathname: string; hash: string}}): void {
-  const match = overviewPath.exec(location.pathname);
   const id = decodeURIComponent(location.hash.slice(1));
-  const moved = match ? movedSections[id] : undefined;
-  // A section that still exists on this page keeps its own anchor.
-  if (!match || !moved || document.getElementById(id)) return;
-  window.location.replace(`${match[1]}${moved.page}/${moved.anchor ? `#${moved.anchor}` : ''}`);
+  for (const page of pagesWithMovedSections) {
+    const match = page.path.exec(location.pathname);
+    const moved = match ? page.sections[id] : undefined;
+    // A section that still exists on this page keeps its own anchor.
+    if (!match || !moved || document.getElementById(id)) continue;
+    window.location.replace(`${page.destinationPath(match, moved)}${moved.anchor ? `#${moved.anchor}` : ''}`);
+    return;
+  }
 }

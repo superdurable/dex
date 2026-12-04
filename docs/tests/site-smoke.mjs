@@ -826,7 +826,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
 // Each section that moved off the old Dex vs. Temporal page lands on a page and anchor that exist.
 {
   const movedSource = await readFile(join(docsRoot, 'src/clientModules/movedSectionAnchors.ts'), 'utf8');
-  const movedTargets = [...movedSource.matchAll(/'([\w-]+)':\s*\{\s*page: '([\w/-]+)'(?:,\s*anchor: '([\w-]+)')?,?\s*\}/g)];
+  const movedEntries = (block) => [...movedSource.split(`const ${block}`)[1].split('};')[0]
+    .matchAll(/'([\w-]+)':\s*\{\s*page: '([\w/-]+)'(?:,\s*anchor: '([\w-]+)')?,?\s*\}/g)];
+  const movedTargets = movedEntries('movedSections');
   assert.ok(movedTargets.length >= 3, 'movedSectionAnchors.ts must list the moved sections');
   for (const localeRoot of ['', 'zh-Hans/']) {
     const overview = await readFile(join(root, localeRoot, 'intro', 'compared-to-temporal', 'index.html'), 'utf8');
@@ -834,6 +836,17 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       assert.doesNotMatch(overview, new RegExp(`id="${oldId}"`), `${localeRoot}intro/compared-to-temporal keeps #${oldId}, so the move never runs`);
       const target = await readFile(join(root, localeRoot, 'intro', ...page.split('/'), 'index.html'), 'utf8');
       if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}intro/${page} must have #${anchor}`);
+    }
+  }
+  // Sync sections that left the database page land in the English-only server reference.
+  const databaseTargets = movedEntries('yourDatabaseMovedSections');
+  assert.ok(databaseTargets.length >= 1, 'movedSectionAnchors.ts must list the database page sections');
+  for (const localeRoot of ['', 'zh-Hans/']) {
+    const databasePage = await readFile(join(root, localeRoot, 'components', 'your-database', 'index.html'), 'utf8');
+    for (const [, oldId, page, anchor] of databaseTargets) {
+      assert.doesNotMatch(databasePage, new RegExp(`id="${oldId}"`), `${localeRoot}components/your-database keeps #${oldId}, so the move never runs`);
+      const target = await readFile(join(root, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
+      if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${page} must have #${anchor}`);
     }
   }
 }
