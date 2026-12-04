@@ -161,6 +161,8 @@ const groupOverviews = new Map([
   ['Data Storage', null],
   ['Failure Handling', null],
   ['Examples', 'use-cases/index'],
+  ['AI agents', null],
+  ['Workflows', null],
   ['Production operations', 'components/index'],
   ['Evaluate Dex', 'intro/evaluate'],
   ['Dex vs. Temporal', 'intro/compared-to-temporal'],

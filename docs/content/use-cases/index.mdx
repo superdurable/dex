@@ -12,11 +12,18 @@ Each example is a complete application built with Dex. A design pattern shows on
 
 ## Examples
 
+### AI agents {#ai-agents}
+
 | Example | What it does | Shows | SDKs |
 | --- | --- | --- | --- |
 | [Sign-up Review Agent](/use-cases/signup-review-agent) | Reviews each new sign-up with admins in Slack, applies their decision, and sends the welcome email after approval and a `send` reply | Agent sessions, Connectors as Tools, a Connector Trigger, a wait of days for a person, Time Travel | TypeScript, Go, own repository |
 | [Release Watch Agent](/use-cases/release-watch-agent) | Posts a digest of your dependencies' new releases to Slack on weekdays, and files GitHub issues for the releases your team chooses to track | Cron schedule, Decision with Deadline, agent sessions, a Connector Trigger, an outbox in an Attribute | TypeScript, own repository |
 | [Order Support Agent](/use-cases/order-support-agent) | Looks up and cancels orders, built once for each agent framework; every cancellation waits for approval | Tool calls, Approvals, Sessions, Connectors as Tools | Python, TypeScript, Go |
+
+### Workflows {#workflows}
+
+| Example | What it does | Shows | SDKs |
+| --- | --- | --- | --- |
 | [Order Processing](/use-cases/order-processing) | Charges a buyer, waits for the seller to approve the shipment, then ships, or refunds when shipping keeps failing | Reminder, Execute Failure Recovery, Wait for Step Completion | All five |
 | [Subscription and Billing Lifecycle](/use-cases/subscription) | Runs a subscription through its trial, billing periods, price changes, and cancellation | Recurring Timer loop, Static Parallel Steps | All five |
 | [User Onboarding Process](/use-cases/user-onboarding-process) | Verifies a new user's email, then waits for two setup tasks in order and sends reminders | Reminder | All five |
