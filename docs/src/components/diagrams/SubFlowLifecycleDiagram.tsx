@@ -87,23 +87,23 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
       parentRunning: 'Running',
       parentClosed: 'Closed',
     },
-    phase: {waitFor: 'WaitFor', execute: 'Execute', waitingAll: 'waiting · allOf', waitingAny: 'waiting · anyOf', done: 'done'},
-    scenario: {allOf: 'allOf: wait for all', anyOf: 'anyOf: wait for one'},
+    phase: {waitFor: 'WaitFor', execute: 'Execute', waitingAll: 'waiting · all', waitingAny: 'waiting · any', done: 'done'},
+    scenario: {allOf: 'Wait for all', anyOf: 'Wait for any'},
     captions: {
       allOf: [
-        'WaitFor of FanOut returns allOf(A, B). Dex starts both child Flows.',
+        'WaitFor of FanOut returns a wait for all of A and B. Dex accepts it and starts both children.',
         'Each child runs its own Steps and keeps its own history. FanOut waits.',
-        'Child A ends. Its result returns, and FanOut keeps waiting for B.',
-        'Child B ends. Execute of FanOut reads both results.',
+        'Child A completes. Its status and output return. FanOut keeps waiting for B.',
+        'Child B completes. Execute of FanOut reads both results.',
         'The parent Flow continues to Report.',
       ],
       anyOf: [
-        'WaitFor of FanOut returns anyOf(A, B). Dex starts both child Flows.',
+        'WaitFor of FanOut returns a wait for any of A and B. Dex accepts it and starts both children.',
         'Each child runs its own Steps and keeps its own history. FanOut waits.',
-        'Child A ends first. Execute of FanOut reads its result.',
+        'Child A completes first. Execute of FanOut reads its result.',
         'The parent Flow continues to Report. Child B keeps running.',
         'The parent Flow closes. Child B still runs.',
-        'Child B ends at its own Flow timeout, or when a Client stops it.',
+        'In this scenario, Child B later ends because of its own timeout or a Client stop.',
       ],
     },
   },
@@ -120,23 +120,23 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
       parentRunning: '运行中',
       parentClosed: '已关闭',
     },
-    phase: {waitFor: 'WaitFor', execute: 'Execute', waitingAll: '等待 · allOf', waitingAny: '等待 · anyOf', done: '完成'},
-    scenario: {allOf: 'allOf：等全部', anyOf: 'anyOf：等一个'},
+    phase: {waitFor: 'WaitFor', execute: 'Execute', waitingAll: '等待 · 全部', waitingAny: '等待 · 任一', done: '完成'},
+    scenario: {allOf: '等全部', anyOf: '等任一'},
     captions: {
       allOf: [
-        'FanOut 的 WaitFor 返回 allOf(A, B)。Dex 启动两个子 Flow。',
+        'FanOut 的 WaitFor 返回等 A 和 B 全部结束的 wait。Dex 接受它，启动两个子 Flow。',
         '每个子 Flow 运行自己的 Step，记录自己的历史。FanOut 在等待。',
-        '子 Flow A 结束，结果返回。FanOut 继续等 B。',
-        '子 Flow B 结束。FanOut 的 Execute 读取两个结果。',
+        '子 Flow A 完成，状态和输出返回。FanOut 继续等 B。',
+        '子 Flow B 完成。FanOut 的 Execute 读取两个结果。',
         '父 Flow 继续执行 Report。',
       ],
       anyOf: [
-        'FanOut 的 WaitFor 返回 anyOf(A, B)。Dex 启动两个子 Flow。',
+        'FanOut 的 WaitFor 返回等 A 或 B 任一结束的 wait。Dex 接受它，启动两个子 Flow。',
         '每个子 Flow 运行自己的 Step，记录自己的历史。FanOut 在等待。',
-        '子 Flow A 先结束。FanOut 的 Execute 读取它的结果。',
+        '子 Flow A 先完成。FanOut 的 Execute 读取它的结果。',
         '父 Flow 继续执行 Report。子 Flow B 继续运行。',
         '父 Flow 关闭。子 Flow B 仍在运行。',
-        '子 Flow B 到自己的 Flow timeout 时结束，或者被 Client 停止。',
+        '在这个场景里，子 Flow B 之后因自己的 timeout 或 Client 停止而结束。',
       ],
     },
   },
@@ -174,7 +174,7 @@ function ParentTile({stage, scenario, text}: {stage: Stage; scenario: ScenarioKe
                 isActive && !isWaiting && styles.stepActive,
                 isWaiting && styles.stepWaiting,
               )}>
-              <span className={styles.stepName}>{step}</span>
+              <span>{step}</span>
               {index === 1 ? <span className={styles.phase}>{phaseLabel}</span> : null}
             </li>
           );

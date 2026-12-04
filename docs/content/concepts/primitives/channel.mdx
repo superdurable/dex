@@ -12,7 +12,7 @@ A **Channel** is a durable first-in, first-out (FIFO) queue inside one Flow
 run. Steps and RPCs publish typed messages to it. A Step consumes messages
 by waiting on the Channel in `WaitFor`.
 
-<ChannelQueueDiagram markdownDescription="A Channel in one Flow run, in six stages. The Channel starts empty. An RPC called by a Client publishes message m1. A Step publishes m2; no Step waits, so both stay queued. A Step whose WaitFor waits for one message with ForOne becomes ready. It consumes m1, the oldest, and its Execute receives it. It waits again and consumes m2." />
+<ChannelQueueDiagram markdownDescription="A Channel in one Flow run, in six stages. The Channel starts empty. An RPC called by a Client publishes message m1. A Step publishes m2; no Step waits, so both stay queued. WorkStep returns a wait for one message. Dex satisfies the wait and consumes m1, the oldest, and Execute receives m1. The next WorkStep execution waits and consumes m2." />
 
 ## When to use a Channel
 
@@ -26,9 +26,11 @@ To wait for parallel branches to finish, use a **Join**; see
 
 ## Guarantees
 
-- Dex stores every message durably with the Flow.
+- Dex stores every message durably with the Flow run. A new run does not
+  inherit pending messages.
 - Messages stay in arrival order.
-- One wait consumes each message. Dex does not copy it to other waiting Steps.
+- One satisfied wait takes each pending message. Dex does not copy it to other
+  waiting Steps.
   Steps that each take any one message, such as a pool of workers, can share a
   Channel. For an event that every waiter must receive, use one ChannelMap key
   per waiter.
@@ -271,13 +273,14 @@ also registers the Channels and the RPC.
 
 ## Wait and consume {#wait-and-consume}
 
-A Channel condition in `WaitFor` waits until enough messages are queued. Dex
-then removes the selected messages in FIFO order and passes them to `Execute`
-as Channel results.
+A Channel condition in `WaitFor` can wait for a minimum number of messages. It
+can also take up to a limit without waiting for more. When the whole Wait is
+satisfied, Dex consumes the selected oldest messages before `Execute` runs.
+`Execute` reads them as Channel results.
 
-`ForOne` takes one message.
+The simplest condition takes one message.
 [Wait conditions](/reference/server/runtime-data#channel-conditions) lists the
-conditions that take several.
+conditions that take several or do not wait.
 
 ## Publish messages {#publish-messages}
 
@@ -289,7 +292,7 @@ Flow. The RPC needs a [connected Worker](/concepts/primitives/rpc#guarantees) of
 the Flow type.
 
 To store a message with no Worker online, or to drop a repeated command, see
-[Send a command at most once](/concepts/client#inbound-commands).
+[Deduplicate command effects](/concepts/client#inbound-commands).
 
 ## Manage pending messages {#manage-pending-messages}
 

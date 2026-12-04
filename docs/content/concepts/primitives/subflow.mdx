@@ -12,7 +12,7 @@ A **SubFlow** is a Flow run that a parent Flow starts from one of its
 Steps. The child is a normal Flow with its own Flow ID, Steps, Attributes, and
 Channels. The parent Step waits for it like any other condition in `WaitFor`.
 
-<SubFlowLifecycleDiagram markdownDescription="Two scenarios. In both, the WaitFor of Step FanOut in parent Flow batch42 starts two child Flows, A and B. Each child has its own Flow ID, such as SubFlow:batch42-FanOut-1-0, runs its own Steps, and keeps its own history, while FanOut waits. With allOf: child A ends, its result returns, and FanOut keeps waiting for B; child B ends and Execute of FanOut reads both results; the parent Flow continues to Report. With anyOf: child A ends first and Execute of FanOut reads its result; the parent Flow continues to Report while child B keeps running; the parent Flow closes and child B still runs; child B ends at its own Flow timeout, or when a Client stops it." />
+<SubFlowLifecycleDiagram markdownDescription="Two scenarios. In both, the WaitFor of Step FanOut in parent Flow batch42 returns a wait on two child Flows, A and B, and Dex accepts it and starts both. Each child has its own Flow ID, such as SubFlow:batch42-FanOut-1-0, runs its own Steps, and keeps its own history, while FanOut waits. Wait for all: child A completes, its status and output return, and FanOut keeps waiting for B; child B completes and Execute of FanOut reads both results; the parent Flow continues to Report. Wait for any: child A completes first and Execute of FanOut reads its result; the parent Flow continues to Report while child B keeps running; the parent Flow closes and child B still runs; in this scenario, child B later ends because of its own timeout or a Client stop." />
 
 ## When to use a SubFlow
 
@@ -33,16 +33,25 @@ limits, and back pressure.
 A child keeps running when its parent Step is canceled or its parent Flow
 closes. To end it, stop it through a Client or give it a Flow timeout.
 
-Dex derives each SubFlow ID from the parent Flow ID, the parent Step, and the
-condition. So a retried start finds the same child instead of starting a
-second one.
+Dex derives each SubFlow ID from the parent Flow ID, the Step execution ID, and
+the condition index. So a retried start finds the same child instead of
+starting a second one.
+
+The child's terminal status satisfies its SubFlow condition, whether the child
+completes, fails, is canceled, is terminated, or times out. The parent Step
+still follows the rules of its whole Wait.
 
 ## Start and wait for a SubFlow
 
 Register the child Flow on a Worker. Its start Step takes the input that the
-parent passes. `WaitFor` starts the child. `Execute` reads its result after
-the child ends. The example also gives the child a one-hour Flow timeout, so
-it ends even when no one stops it.
+parent passes. `WaitFor` declares the child. Dex starts or attaches to the
+child after it accepts the returned Wait. If Dex rejects that Wait, no child
+starts and the `WaitFor` attempt fails.
+
+`Execute` reads the child's status, and the outputs of a completed child. A
+child that ends another way has no output. This example assumes the child
+completes. Check the status before you decode an output. The example also
+gives the child a one-hour Flow timeout, so it ends even when no one stops it.
 
 <SdkTabs
 examples={{
@@ -207,8 +216,8 @@ impl Step for SubFlowParent {
 
 ## Wait for several SubFlows
 
-Use `allOf` to wait until every SubFlow ends. Use `anyOf` to continue when
-the first one ends. The others keep running. `Execute` can read their Flow IDs
+Wait for all of the SubFlows to continue when every one ends. Wait for any of
+them to continue when the first one ends. The others keep running. `Execute` can read their Flow IDs
 to stop them, or pass the IDs to another Step.
 
 <a id="subflowoptions-and-subflowreusepolicy"></a>

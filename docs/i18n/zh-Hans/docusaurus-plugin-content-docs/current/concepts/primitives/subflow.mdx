@@ -11,7 +11,7 @@ import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecy
 
 **SubFlow** 是父 Flow 从它的某个 Step 启动的 Flow run。子 Flow 是一个普通的 Flow，有自己的 Flow ID、Step、Attribute 和 Channel。父 Flow 的这个 Step 像等待 `WaitFor` 中的其他 condition 一样等待它。
 
-<SubFlowLifecycleDiagram markdownDescription="两个场景。两个场景里，父 Flow batch42 的 Step FanOut 的 WaitFor 都启动两个子 Flow：A 和 B。每个子 Flow 有自己的 Flow ID（比如 SubFlow:batch42-FanOut-1-0），运行自己的 Step，记录自己的历史，FanOut 在等待。用 allOf 时：子 Flow A 结束，结果返回，FanOut 继续等 B；子 Flow B 结束，FanOut 的 Execute 读取两个结果；父 Flow 继续执行 Report。用 anyOf 时：子 Flow A 先结束，FanOut 的 Execute 读取它的结果；父 Flow 继续执行 Report，子 Flow B 继续运行；父 Flow 关闭，子 Flow B 仍在运行；子 Flow B 到自己的 Flow timeout 时结束，或者被 Client 停止。" />
+<SubFlowLifecycleDiagram markdownDescription="两个场景。两个场景里，父 Flow batch42 的 Step FanOut 的 WaitFor 都返回一个等待两个子 Flow（A 和 B）的 wait，Dex 接受它并启动两个子 Flow。每个子 Flow 有自己的 Flow ID（比如 SubFlow:batch42-FanOut-1-0），运行自己的 Step，记录自己的历史，FanOut 在等待。等全部：子 Flow A 完成，状态和输出返回，FanOut 继续等 B；子 Flow B 完成，FanOut 的 Execute 读取两个结果；父 Flow 继续执行 Report。等任一：子 Flow A 先完成，FanOut 的 Execute 读取它的结果；父 Flow 继续执行 Report，子 Flow B 继续运行；父 Flow 关闭，子 Flow B 仍在运行；在这个场景里，子 Flow B 之后因自己的 timeout 或 Client 停止而结束。" />
 
 <a id="什么时候用-subflow"></a>
 
@@ -29,13 +29,17 @@ import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecy
 
 父 Step 被取消或父 Flow 关闭时，子 Flow 继续运行。要结束它，通过 Client 停止它，或者给它设置 Flow timeout。
 
-Dex 根据父 Flow ID、父 Step 和 condition 生成每个 SubFlow ID。所以重试启动会找到同一个子 Flow，而不是再启动一个。
+Dex 根据父 Flow ID、Step execution ID 和 condition 序号生成每个 SubFlow ID。所以重试启动会找到同一个子 Flow，而不是再启动一个。
+
+子 Flow 的终止状态满足它的 SubFlow condition，无论子 Flow 是完成、失败、被取消、被终止还是超时。父 Step 仍然按整个 Wait 的规则继续。
 
 <a id="启动并等待-subflow"></a>
 
 ## 启动并等待 SubFlow {#start-and-wait-for-a-subflow}
 
-把子 Flow 注册到 Worker 上。它的 start Step 接受父 Flow 传入的输入。`WaitFor` 启动子 Flow。子 Flow 结束后，`Execute` 读取它的结果。示例还给子 Flow 设置了一小时的 Flow timeout，所以没人停止它时它也会结束。
+把子 Flow 注册到 Worker 上。它的 start Step 接受父 Flow 传入的输入。`WaitFor` 声明子 Flow。Dex 接受返回的 Wait 之后，启动子 Flow 或挂接到已有的子 Flow。Dex 拒绝这个 Wait 时，不会启动子 Flow，这次 `WaitFor` 尝试失败。
+
+`Execute` 读取子 Flow 的状态，以及已完成子 Flow 的输出。以其他方式结束的子 Flow 没有输出。这个例子假设子 Flow 完成。解码输出之前先检查状态。示例还给子 Flow 设置了一小时的 Flow timeout，所以没人停止它时它也会结束。
 
 <SdkTabs
 examples={{
@@ -202,7 +206,7 @@ impl Step for SubFlowParent {
 
 ## 等待多个 SubFlow {#wait-for-several-subflows}
 
-用 `allOf` 等到所有 SubFlow 都结束。用 `anyOf` 在第一个结束时就继续。其余的继续运行。`Execute` 可以读取它们的 Flow ID 来停止它们，或者把 ID 传给另一个 Step。
+等全部 SubFlow，就在每一个都结束后继续。等任一 SubFlow，就在第一个结束时继续。其余的继续运行。`Execute` 可以读取它们的 Flow ID 来停止它们，或者把 ID 传给另一个 Step。
 
 <a id="subflowoptions-和-subflowreusepolicy"></a>
 <a id="subflowoptions-and-subflowreusepolicy"></a>

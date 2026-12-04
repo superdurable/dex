@@ -20,6 +20,10 @@ const STAGE_DURATIONS_MS = [1700, 1700, 1700, 1700, 1700, 1700, 1700];
 // Shown when motion is reduced: trimming, the kept token, and the resumed read are all visible.
 const STILL_STAGE = 4;
 const MESSAGE_VALUES = ['25%', '50%', '75%', '100%'];
+// Resume tokens are opaque; these values only look like tokens.
+const RESUME_TOKENS = ['8f3a…', 'c21e…', '4b7d…', 'e905…'];
+/** Trimming removes 25%, 50%, and 75%, so the resumed reader misses 75%. */
+const TRIMMED_COUNT = 3;
 
 type MessageState = 'absent' | 'stored' | 'trimmed';
 
@@ -50,10 +54,10 @@ const EN: Copy = {
     'Step writes 25%. Reader reads it.',
     'Step writes 50%. Reader keeps the token.',
     'Reader disconnects. Step keeps writing.',
-    'Stream full: oldest message trimmed.',
-    'Reader resumes from its token.',
-    'Step completes. Its result is saved.',
-    'Server restarts: messages lost, result kept.',
+    'Stream full: Dex trims the oldest messages.',
+    'Reader resumes at the next retained message and misses 75%.',
+    'Step completes the Flow. Dex saves the result.',
+    'Server restarts: messages lost, saved result kept.',
   ],
   stepRunning: 'Execute',
   stepDone: 'Completed',
@@ -80,10 +84,10 @@ const ZH: Copy = {
     'Step 写入 25%，Reader 读到。',
     'Step 写入 50%，Reader 留下 token。',
     'Reader 断开，Step 继续写。',
-    'Stream 满了，删除最旧的消息。',
-    'Reader 用 token 接着读。',
-    'Step 完成，结果已保存。',
-    'server 重启：消息丢失，结果仍在。',
+    'Stream 满了，Dex 删除最旧的几条消息。',
+    'Reader 从下一条保留的消息接着读，错过了 75%。',
+    'Step 完成 Flow，Dex 保存结果。',
+    'server 重启：消息丢失，已保存的结果仍在。',
   ],
   stepRunning: 'Execute',
   stepDone: '已完成',
@@ -114,7 +118,7 @@ const slotStateClass: Record<MessageState, string> = {
 function messageStates(stage: number): MessageState[] {
   if (stage === 6) return ['absent', 'absent', 'absent', 'absent'];
   return MESSAGE_VALUES.map((_, index) => {
-    if (index === 0 && stage >= 3) return 'trimmed';
+    if (index < TRIMMED_COUNT && stage >= 3) return 'trimmed';
     return index <= stage ? 'stored' : 'absent';
   });
 }
@@ -187,7 +191,7 @@ function ReaderTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
       <span className={styles.progress} aria-hidden="true">
         <span className={styles.progressFill} style={{width: `${progressPercent}%`}} />
       </span>
-      <Code icon={KeyRound}>{`token → ${MESSAGE_VALUES[readIndex]}`}</Code>
+      <Code icon={KeyRound}>{`token ${RESUME_TOKENS[readIndex]}`}</Code>
       <Detail>{detail}</Detail>
     </Tile>
   );

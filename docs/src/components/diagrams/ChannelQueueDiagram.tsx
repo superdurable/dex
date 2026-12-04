@@ -25,6 +25,7 @@ type Copy = {
   oldest: string;
   facts: string;
   noResult: string;
+  waitCondition: string;
   status: string[];
   stages: string[];
 };
@@ -38,14 +39,15 @@ const EN: Copy = {
   oldest: 'oldest',
   facts: 'durable · FIFO',
   noResult: 'no message yet',
-  status: ['not waiting', 'not waiting', 'not waiting', 'ready', 'took m1', 'took m2'],
+  waitCondition: 'WorkItems: one message',
+  status: ['not waiting', 'not waiting', 'not waiting', 'wait returned', 'took m1', 'took m2'],
   stages: [
     'The Channel is empty.',
     'An RPC publishes m1.',
     'A Step publishes m2. No Step waits, so both stay.',
-    'WorkStep waits. ForOne is ready.',
-    'WorkStep consumes m1, the oldest.',
-    'It waits again and consumes m2.',
+    'WorkStep returns a wait for one message.',
+    'Dex satisfies the wait and consumes m1. Execute receives m1.',
+    'The next WorkStep execution waits and consumes m2.',
   ],
 };
 
@@ -58,20 +60,21 @@ const ZH: Copy = {
   oldest: '最早',
   facts: '持久化 · FIFO',
   noResult: '还没有消息',
-  status: ['未等待', '未等待', '未等待', '已满足', '取走 m1', '取走 m2'],
+  waitCondition: 'WorkItems：一条消息',
+  status: ['未等待', '未等待', '未等待', '已返回 wait', '取走 m1', '取走 m2'],
   stages: [
     'Channel 为空。',
     'RPC 发布 m1。',
     'Step 发布 m2。没有 Step 在等待，两条都留下。',
-    'WorkStep 等待，ForOne 已满足。',
-    'WorkStep 消费最早的 m1。',
-    '它再次等待，消费 m2。',
+    'WorkStep 返回一个等待一条消息的 wait。',
+    'Dex 满足这个 wait，消费 m1。Execute 收到 m1。',
+    'WorkStep 的下一次 execution 等待并消费 m2。',
   ],
 };
 
 const STAGE_DURATIONS_MS = [1600, 1600, 1600, 1600, 1600, 1600];
-/** The stage drawn without motion: both messages queued and the waiting Step ready. */
-const STILL_STAGE = 3;
+/** The stage drawn without motion: m1 consumed into Execute, m2 still queued. */
+const STILL_STAGE = 4;
 
 type MessagePlace = 'unpublished' | 'queued' | 'consumed';
 type MessageState = {place: MessagePlace; position: number};
@@ -204,8 +207,8 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
             </span>
             <span className={styles.method}>
               <span className={styles.methodName}>WaitFor</span>
-              <Code tone={stage === 3 ? 'wait' : 'neutral'}>WorkItems.ForOne()</Code>
-              <span className={clsx(styles.status, stage >= 3 && styles.statusReady)}>{copy.status[stage]}</span>
+              <Code tone={stage === 3 ? 'wait' : 'neutral'}>{copy.waitCondition}</Code>
+              <span className={clsx(styles.status, stage >= 4 && styles.statusReady)}>{copy.status[stage]}</span>
             </span>
             <span className={styles.method}>
               <span className={styles.methodName}>Execute</span>

@@ -35,12 +35,12 @@ type Scenario = {
 const SCENARIOS: Record<ScenarioKey, Scenario> = {
   fires: {
     timerStart: 0.13,
-    timerEnd: 0.78,
-    deadline: 0.78,
-    workerStop: [0.3, 0.56],
+    timerEnd: 0.56,
+    deadline: 0.56,
+    workerStop: [0.3, 0.72],
     executeStart: 0.8,
     executeEnd: 0.98,
-    stageCursors: [0.06, 0.26, 0.43, 0.65, 0.78, 0.89],
+    stageCursors: [0.06, 0.22, 0.4, 0.6, 0.74, 0.89],
     stageDurationsMs: [1700, 1800, 2000, 1800, 1700, 2000],
   },
   skip: {
@@ -74,18 +74,18 @@ const EN: Copy = {
   scenarios: {fires: 'Timer fires', skip: 'Skip the Timer'},
   stages: {
     fires: [
-      'WaitFor returns a Timer.',
+      'WaitFor returns a wait on one Timer.',
       'Dex Server keeps the Timer.',
       'The Worker stops. The Timer keeps waiting.',
+      'At or after its deadline, the Timer becomes ready, even with no Worker.',
       'A Worker connects again.',
-      'The Timer fires at its time.',
-      'Execute runs.',
+      'The wait is satisfied, so the Worker runs Execute.',
     ],
     skip: [
-      'WaitFor returns a Timer.',
+      'WaitFor returns a wait on one Timer.',
       'Dex Server keeps the Timer.',
-      'A Client skips the Timer. It is ready now.',
-      'Execute runs before the original time.',
+      'A Client skips the Timer. Its condition is ready now.',
+      'The wait has only this Timer, so a Worker runs Execute early.',
     ],
   },
   running: 'running',
@@ -102,18 +102,18 @@ const ZH: Copy = {
   scenarios: {fires: '到点触发', skip: '跳过 Timer'},
   stages: {
     fires: [
-      'WaitFor 返回一个 Timer。',
+      'WaitFor 返回一个只等一个 Timer 的 wait。',
       'Dex Server 保存这个 Timer。',
       'Worker 停止，Timer 照常等待。',
+      '到达截止时间时或之后，Timer 就绪，即使没有 Worker。',
       'Worker 重新连上。',
-      'Timer 到点触发。',
-      'Execute 运行。',
+      'wait 已满足，Worker 运行 Execute。',
     ],
     skip: [
-      'WaitFor 返回一个 Timer。',
+      'WaitFor 返回一个只等一个 Timer 的 wait。',
       'Dex Server 保存这个 Timer。',
-      'Client 跳过 Timer，Timer 立即就绪。',
-      'Execute 在原定时间之前运行。',
+      'Client 跳过 Timer，它的 condition 立即就绪。',
+      'wait 只有这个 Timer，所以 Worker 提前运行 Execute。',
     ],
   },
   running: '运行中',
@@ -145,7 +145,7 @@ function Lane({label, isDex, children}: {label: string; isDex?: boolean; childre
 
 /**
  * A time axis with four lanes: the Step's code, the Timer that Dex Server keeps, the Worker, and a Client.
- * One scenario lets the Timer fire while the Worker restarts; the other skips the Timer.
+ * One scenario lets the Timer fire while the Worker is stopped; the other skips the Timer.
  * The still picture shows the whole timeline of the selected scenario.
  */
 export default function TimerWaitDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {

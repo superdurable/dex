@@ -11,7 +11,7 @@ import ChannelQueueDiagram from '@site/src/components/diagrams/ChannelQueueDiagr
 
 **Channel** 是单个 Flow run 内部一条持久化的 first-in, first-out (FIFO) 队列。Step 和 RPC 向它发布有类型的消息。Step 在 `WaitFor` 里等待这个 Channel，从而消费消息。
 
-<ChannelQueueDiagram markdownDescription="一个 Flow run 里的 Channel，分六步。Channel 起初为空。Client 调用的 RPC 发布消息 m1。一个 Step 发布 m2；没有 Step 等待，两条消息都留在队列里。一个在 WaitFor 里用 ForOne 等待一条消息的 Step 已满足。它消费最早的 m1，交给它的 Execute。它再次等待，消费 m2。" />
+<ChannelQueueDiagram markdownDescription="一个 Flow run 里的 Channel，分六步。Channel 起初为空。Client 调用的 RPC 发布消息 m1。一个 Step 发布 m2；没有 Step 等待，两条消息都留在队列里。WorkStep 返回一个等待一条消息的 wait。Dex 满足这个 wait，消费最早的 m1，Execute 收到 m1。WorkStep 的下一次 execution 等待并消费 m2。" />
 
 <a id="什么时候用-channel"></a>
 
@@ -25,9 +25,9 @@ Channel 适合 Step 要等待的事件，例如一次审批、用户回复或新
 
 ## 保证 {#guarantees}
 
-- Dex 把每条消息和 Flow 一起持久化存储。
+- Dex 把每条消息和 Flow run 一起持久化存储。新的 run 不继承待处理消息。
 - 消息保持到达顺序。
-- 每条消息由一个 wait 消费。Dex 不会把它复制给其他等待中的 Step。每次取任意一条消息的 Step，例如一组 worker，可以共享一个 Channel。每个等待者都必须收到的事件，给每个等待者一个 ChannelMap key。
+- 每条待处理消息由一个已满足的 wait 取走。Dex 不会把它复制给其他等待中的 Step。每次取任意一条消息的 Step，例如一组 worker，可以共享一个 Channel。每个等待者都必须收到的事件，给每个等待者一个 ChannelMap key。
 - 多个 Step 等待同一个 Channel 时，哪个 Step 收到消息见[等待者顺序](/reference/server/runtime-data#channel-waiter-order)（英文）。在同一个 Channel 上等待不同数量消息的 wait 可能让对方永远等不到。
 - 消息可以在 Step 开始等待之前到达。Dex 会保留它，直到之后的 wait 消费它。
 - 只有发布消息的 Step 方法或 RPC 成功时，Dex 才会发布这条消息。见 [Step 的保证](/concepts/step#guarantees)。
@@ -248,9 +248,9 @@ Timer 分支在读取 Channel 结果之前返回。审批胜出时，它的 wait
 
 ## 等待并消费 {#wait-and-consume}
 
-`WaitFor` 中的 Channel condition 会等到队列里有足够的消息。然后 Dex 按 FIFO 顺序移除选中的消息，作为 Channel results 传给 `Execute`。
+`WaitFor` 中的 Channel condition 可以等待最少数量的消息，也可以不再等待、最多取到上限。整个 Wait 满足时，Dex 在 `Execute` 运行之前消费选中的最早几条消息。`Execute` 把它们作为 Channel results 读取。
 
-`ForOne` 取一条消息。一次取多条消息的 condition 见 [Wait conditions](/reference/server/runtime-data#channel-conditions)（英文）。
+最简单的 condition 取一条消息。一次取多条消息或不等待的 condition 见 [Wait conditions](/reference/server/runtime-data#channel-conditions)（英文）。
 
 ## 发布消息 {#publish-messages}
 
@@ -258,7 +258,7 @@ Timer 分支在读取 Channel 结果之前返回。审批胜出时，它的 wait
 
 Worker 之外的代码，例如 web handler，通过调用 Flow 的 RPC 来发布。这样校验、授权和相关的状态变更都留在 Flow 内。RPC 需要这个 Flow type 的 [Worker 已连接](/concepts/primitives/rpc#guarantees)。
 
-要在 Worker 离线时存储消息，或者丢弃重复的命令，见[最多发送一次命令](/concepts/client#inbound-commands)。
+要在 Worker 离线时存储消息，或者丢弃重复的命令，见[对命令的效果去重](/concepts/client#inbound-commands)。
 
 ## 管理待处理消息 {#manage-pending-messages}
 
