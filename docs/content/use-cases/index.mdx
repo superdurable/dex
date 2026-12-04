@@ -8,80 +8,27 @@ slug: /use-cases
 
 # Examples
 
-Each example is a complete backend process built with Dex. A design pattern shows one technique. These examples combine several.
-
-After the [Quick Start](/quick-start), start with [Order Processing](/use-cases/order-processing). It grows the Quick Start Flow into a full order process. For agents, start with the [Order Support Agent](/use-cases/order-support-agent).
+Each example is a complete application built with Dex. A design pattern shows one technique; an example combines several. New to Dex? Start with [Order Processing](/use-cases/order-processing). For agents, start with the [Order Support Agent](/use-cases/order-support-agent).
 
 ## Examples
 
-Every example has code in all five SDKs unless its entry names the SDKs it covers.
+| Example | What it does | Shows | SDKs |
+| --- | --- | --- | --- |
+| [Sign-up Review Agent](/use-cases/signup-review-agent) | Reviews each sign-up with admins in Slack, then approves it and sends a welcome email | Agent session, Connector tools and Trigger, a wait for a person | TypeScript, own repository |
+| [Release Watch Agent](/use-cases/release-watch-agent) | Judges your dependencies' releases each weekday, posts a digest to Slack, and files tracked ones as GitHub issues | Scheduled Flow, two agents, an outbox | TypeScript, own repository |
+| [Order Support Agent](/use-cases/order-support-agent) | One order support agent with two tools, built in each agent framework | Tool approval, agent frameworks on Dex | Python, TypeScript, Go |
+| [Order Processing](/use-cases/order-processing) | Charges an order, waits for seller approval with a reminder, then ships or refunds | Flow, Worker, Client, and HTTP controller, step by step | All five |
+| [Subscription and Billing Lifecycle](/use-cases/subscription) | Runs a trial, then charges each billing period until the last period or a cancellation | Cron schedule, Static Parallel Steps | All five |
+| [User Onboarding Process](/use-cases/user-onboarding-process) | Verifies a new user's email, then waits for two setup tasks in order | Reminder, Decision with Deadline, Responsive Update | All five |
+| [Money Transfer](/use-cases/money-transfer) | Debits one account and credits another, and compensates when a step fails | Execute Failure Recovery | All five |
+| [Job Seeker Engagement](/use-cases/job-seeker-engagement) | Reminds a job seeker about an opportunity until they opt out, decline, or accept | Static Parallel Steps, Reminder, Decision with Deadline, Wait for Attribute Match | All five |
+| [Deal DSL](/use-cases/deal-dsl) | Runs any deal, described as data, in one interpreter Flow | Workflow DSL, Entity Flow with Attribute Sync | All five |
+| [Microservice Orchestration](/use-cases/microservice-orchestration) | Calls services concurrently, accepts a state update, and finishes on an event or a timeout | Static Parallel Steps, Responsive Update | All five |
+| [Job Posting](/use-cases/job-post) | Keeps a searchable job posting and delivers each update to two job boards in order | Entity Flow with Attribute Sync, Responsive Update | All five |
+| [Customer Refund](/use-cases/customer-refund) | Checks a refund request, waits for a manager on large amounts, and issues the refund | A wait for a person, Dex Web Actions | All five; Go adds deterministic and agentic review |
 
-- [Sign-up Review Agent](/use-cases/signup-review-agent) (TypeScript, in its own repository): reviews each sign-up with admins in Slack, then approves it and sends a welcome email
-- [Release Watch Agent](/use-cases/release-watch-agent) (TypeScript, in its own repository): judges the releases of your dependencies each weekday, posts a digest to Slack, and files the ones your team tracks as GitHub issues
-- [Order Support Agent](/use-cases/order-support-agent) (Python, TypeScript): the same order support agent in each agent framework
-- [Order Processing](/use-cases/order-processing): charge, seller approval with reminder, ship or refund
-- [Subscription and Billing Lifecycle](/use-cases/subscription): trial and billing timers
-- [User Onboarding Process](/use-cases/user-onboarding-process): email verification and two ordered setup tasks
-- [Money Transfer](/use-cases/money-transfer): saga debit/credit with compensation
-- [Job Seeker Engagement](/use-cases/job-seeker-engagement): reminders, opt-out, decline, and accept
-- [Deal DSL](/use-cases/deal-dsl): durable deal interpreter for any sellable item
-- [Microservice Orchestration](/use-cases/microservice-orchestration): concurrent APIs + channels/timers
-- [Job Posting](/use-cases/job-post): locked updates feeding independent FIFO job-board consumers
-- [Customer Refund](/use-cases/customer-refund): a short refund Flow with manager approval (Python, Go, TypeScript, Java, Rust), plus deterministic and agentic refund handling (Go)
-
-Build AI Agents has one more example: the [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) (Python, TypeScript), a general agent on the built-in agent loop, with approvals, questions, and MCP tools.
-
+"All five" means Python, Go, TypeScript, Java, and Rust. Build AI Agents has one more example: the [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) (Python, TypeScript), a general agent on the built-in agent loop.
 
 ## Run any example {#run-any-example}
 
-The runnable code is on GitHub under examples/go, examples/java, examples/python, examples/typescript, and examples/rust.
-Start **dexcli dev** as in the [Quick Start](/quick-start). Then, from the **dex** folder, start the samples app for your language:
-
-<SdkTabs>
-<SdkSnippet lang="python">
-
-```bash
-cd examples/python
-uv sync --locked
-uv run --frozen python main.py
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="go">
-
-```bash
-cd examples/go
-make bins
-./dex-samples
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="java">
-
-```bash
-cd examples/java
-./gradlew bootRun
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="typescript">
-
-```bash
-cd examples/typescript
-npm install
-npm start
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="rust">
-
-```bash
-cd examples/rust
-cargo run --locked
-```
-
-</SdkSnippet>
-</SdkTabs>
-
-The samples app serves each example under `/products/<name>/`. It runs a Worker and an HTTP controller on port **8080**.
-You can start most examples from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground). Deal DSL and the AI Agent have their own UIs and are not on the playground.
+[Run an example from the playground](/install) starts the examples of one language and the playground. The playground has every example above except Deal DSL and the three agents; their pages show how to run them.
