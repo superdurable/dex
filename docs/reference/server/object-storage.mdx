@@ -234,13 +234,11 @@ do not control access.
 The server stores each object in 256 KiB chunks and writes it in one
 transaction. The server relies on the database for durability and consistency.
 The database must commit transactions atomically and durably, support row
-locks, and read consistently. The database's transaction limits apply to a
-large object.
+locks, and provide strongly consistent reads, so a read replica does not
+qualify. The database's transaction limits apply to a large object.
 
 Stock PostgreSQL is not supported as a production store, although the
 db9 provider's tests also run against PostgreSQL 16.
-The database must give durable transactions, row locks, and strongly
-consistent reads, so a read replica does not qualify.
 
 Hard-delete Attribute values use the same provider, unless
 **objectStore.hardDeleteStore** selects another destination.
