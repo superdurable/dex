@@ -28,13 +28,30 @@ const movedSections = {
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
 };
 
-// The Install page dropped its SDK section; Application has the install commands.
-// Run Locally redirects here with its hash, so its testing sections continue to Application.
+// The Install page dropped its SDK section; Application links the install commands.
+// Run Locally redirects here with its hash, so its testing sections continue to the CLI reference.
 /** @type {Record<string, MovedSection>} */
 const installMovedSections = {
   'install-the-sdk': {page: '/concepts/application/', anchor: 'add-to-a-service'},
-  'run-a-server-for-tests': {page: '/concepts/application/', anchor: 'test-it'},
-  'reference': {page: '/concepts/application/', anchor: 'test-it'},
+  'run-a-server-for-tests': {page: '/reference/cli/', anchor: 'test-your-application'},
+  'reference': {page: '/reference/cli/', anchor: 'test-your-application'},
+};
+
+// Application became a short concept page; its setup and operations sections moved to their single homes.
+/** @type {Record<string, MovedSection>} */
+const applicationMovedSections = {
+  'start-a-new-project': {page: '/quick-start/'},
+  'api-only-process': {page: '/concepts/client/', anchor: 'start-from-an-api-service'},
+  'blob-cache': {page: '/reference/server/workers/', anchor: 'blob-cache'},
+  'pass-services-to-the-flow': {page: '/concepts/flow/', anchor: 'implement-a-flow'},
+  'start-a-flow-from-a-handler': {page: '/concepts/client/', anchor: 'start-from-an-api-service'},
+  'minimal-service': {page: '/concepts/client/', anchor: 'start-from-an-api-service'},
+  'send-commands-through-rpcs': {page: '/concepts/client/', anchor: 'when-to-use-a-client'},
+  'task-queues': {page: '/reference/server/workers/', anchor: 'named-task-queues'},
+  'capacity-and-shutdown': {page: '/reference/server/workers/', anchor: 'capacity-and-shutdown'},
+  '容量和关闭': {page: '/reference/server/workers/', anchor: 'capacity-and-shutdown'},
+  'run-in-containers': {page: '/reference/server/workers/', anchor: 'run-in-containers'},
+  'test-it': {page: '/reference/cli/', anchor: 'test-your-application'},
 };
 
 // The Quick Start dropped its stop-inside-a-Step exercise; Failover and Deploys owns that behavior.
@@ -138,6 +155,11 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/install\/?$/,
     sections: installMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/concepts\/application\/?$/,
+    sections: applicationMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
   {

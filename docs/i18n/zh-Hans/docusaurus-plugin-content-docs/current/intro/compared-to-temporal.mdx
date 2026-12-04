@@ -33,7 +33,7 @@ Dex 和 Temporal 都能让流程在崩溃、重启和长时间等待之后继续
 
 ## 架构 {#architecture}
 
-Temporal 的 Worker [在内存里缓存 Workflow 状态](https://docs.temporal.io/sticky-execution)。Dex 的 Worker 通过磁盘上的 [blob cache](/concepts/application#blob-cache) 读取大的值。
+Temporal 的 Worker [在内存里缓存 Workflow 状态](https://docs.temporal.io/sticky-execution)。Dex 的 Worker 通过磁盘上的 [blob cache](/reference/server/workers#blob-cache)（英文）读取大的值。
 
 <TemporalArchitectureDiagram markdownDescription="Temporal：你的 Worker 在内存里缓存 Workflow 状态，并连接 Temporal Service。Temporal Service 由 Frontend、History、Matching 和 Worker 四个服务组成，运行在数据库（Cassandra、MySQL 或 PostgreSQL）上。Dex：你的 Worker 在磁盘上保留 blob cache，并连接一个 Dex Server 二进制。Dex Server 把当前状态存在本地磁盘，并写入对象存储。" />
 

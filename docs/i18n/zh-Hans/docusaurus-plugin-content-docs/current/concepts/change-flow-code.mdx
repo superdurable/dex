@@ -68,7 +68,7 @@ dexcli flow search --all --query 'FlowType = "OldFlowType"'
    ~~~
 
 2. **确认新构建注册了这些 Flow 可能到达的每个 Step 类型和 RPC。** 如果所有 Worker 都没有，Step 会在队列中等待，RPC 会失败。
-3. **用旧构建启动的 Flow 测试新构建。** 用一个[为测试运行的 server](/concepts/application#test-it)。快速开始的重启测试是可以照搬的模板：
+3. **用旧构建启动的 Flow 测试新构建。** 用一个[为测试运行的 server](/reference/cli/#test-your-application)（英文）。快速开始的重启测试是可以照搬的模板：
    1. 用旧构建启动一个 Worker。启动 Flow，等每个 Flow 到达你关心的 Step：等前一个 Step 完成，或者查看这个 run。
    2. 优雅地停止这个 Worker。
    3. 用新构建对同一个 Dex Server 启动一个 Worker。用 `skip-timer` 跳过 Timer，发送 Flow 正在等待的消息，然后等每个 Flow 结束。
@@ -98,6 +98,6 @@ Time Travel 恢复的是整个 run，而不是一个 Step。那个点之后的�
 
 - [运维和排错](/components/operate-and-debug)：找到 Flow，修复停住或失败的 Flow，并用 Time Travel 恢复它。
 - [故障转移和部署](/concepts/failover-and-deploys)：部署和故障转移期间哪些会重新运行。
-- [为测试运行 server](/concepts/application#test-it)：用旧构建启动的 Flow 测试新构建。
+- [为测试运行 server](/reference/cli/#test-your-application)（英文）：用旧构建启动的 Flow 测试新构建。
 - server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）：各种点的类型，以及怎样[读取未结束的 Step execution](/reference/server/runtime-client#read-open-step-executions)（英文）。
 - [Step 的保证](/concepts/step#guarantees)

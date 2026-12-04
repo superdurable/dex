@@ -370,7 +370,6 @@
   "/primitives/components/application/": [
     "how-it-fits-with-the-other-components",
     "enable-pull-mode",
-    "capacity-and-shutdown",
     "operate-it-in-production",
     "versioning-flow-code",
     "lock-business-behavior-at-flow-start",
@@ -449,7 +448,6 @@
   "/zh-Hans/primitives/components/application/": [
     "与其他组件的关系",
     "enable-pull-mode",
-    "容量和关闭",
     "在生产环境中运维",
     "versioning-flow-code",
     "在-flow-启动时锁定业务行为",

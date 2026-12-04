@@ -151,7 +151,7 @@ export const movedMarkdownPages = [
   {from: '/agent-frameworks/approvals/', to: '/agent-frameworks/tool-calls/'},
   {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
   {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
-  {from: '/components/testing/', to: '/concepts/application/#test-it'},
+  {from: '/components/testing/', to: '/reference/cli/#test-your-application'},
   {from: '/components/run-locally/', to: '/install/'},
   {from: '/components/application/', to: '/concepts/application/'},
   {from: '/components/self-host/', to: '/components/dex-components/#self-host'},

@@ -33,7 +33,7 @@ A durable, typed variable on a Flow. You can index it for search.
 
 A PostgreSQL table set that you own, to which Dex Server copies selected Attributes. The copy is one-way, and the Flow stays the source of truth.
 
-#### [Blob cache](/concepts/application#blob-cache)
+#### [Blob cache](/reference/server/workers#blob-cache)
 
 A local, size-limited disk cache of large Dex values. Dex sends a large value as a reference, and the cache keeps the value so a Worker or Client does not download it again. Each Worker and Client process opens its own cache directory. Losing the cache loses no data.
 

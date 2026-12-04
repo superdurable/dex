@@ -33,7 +33,7 @@ Flow 上一个持久化、有类型的变量。可以为它建索引，用于搜
 
 一组由你自己管理的 PostgreSQL 表，Dex Server 会把选定的 Attribute 复制进去。复制是单向的，Flow 始终是数据的权威来源。
 
-#### [Blob cache](/concepts/application#blob-cache)（Blob 缓存） {#blob-cache}
+#### [Blob cache](/reference/server/workers#blob-cache)（Blob 缓存） {#blob-cache}
 
 本地磁盘上一个有容量上限的缓存，用来存放较大的 Dex 值。Dex 用引用来传递大值，缓存保留这些值，Worker 或 Client 就不用重复下载。每个 Worker 和 Client 进程各自打开一个缓存目录。缓存丢失也不会丢数据。
 

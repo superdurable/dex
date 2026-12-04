@@ -574,7 +574,7 @@ const retiredPages = {
   '/agent-frameworks/approvals/': '/agent-frameworks/tool-calls/',
   '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
   '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
-  '/components/testing/': '/concepts/application/#test-it',
+  '/components/testing/': '/reference/cli/#test-your-application',
   '/components/run-locally/': '/install/',
   '/components/application/': '/concepts/application/',
   '/components/self-host/': '/components/dex-components/#self-host',
@@ -1001,8 +1001,21 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/intro/compared-to-temporal${slash}`, '#run-the-server', `${locale}/intro/compared-to-temporal/operations/#run-the-server`],
         [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/concepts/application/#add-to-a-service`],
-        [`/install${slash}`, '#run-a-server-for-tests', `${locale}/concepts/application/#test-it`],
-        [`/install${slash}`, '#reference', `${locale}/concepts/application/#test-it`],
+        [`/install${slash}`, '#run-a-server-for-tests', `${locale}/reference/cli/#test-your-application`],
+        [`/install${slash}`, '#reference', `${locale}/reference/cli/#test-your-application`],
+        // Application kept its concept sections; its setup and operations sections moved to their single homes.
+        [`/concepts/application${slash}`, '#start-a-new-project', `${locale}/quick-start/`],
+        [`/concepts/application${slash}`, '#api-only-process', `${locale}/concepts/client/#start-from-an-api-service`],
+        [`/concepts/application${slash}`, '#blob-cache', `${locale}/reference/server/workers/#blob-cache`],
+        [`/concepts/application${slash}`, '#pass-services-to-the-flow', `${locale}/concepts/flow/#implement-a-flow`],
+        [`/concepts/application${slash}`, '#start-a-flow-from-a-handler', `${locale}/concepts/client/#start-from-an-api-service`],
+        [`/concepts/application${slash}`, '#minimal-service', `${locale}/concepts/client/#start-from-an-api-service`],
+        [`/concepts/application${slash}`, '#send-commands-through-rpcs', `${locale}/concepts/client/#when-to-use-a-client`],
+        [`/concepts/application${slash}`, '#task-queues', `${locale}/reference/server/workers/#named-task-queues`],
+        [`/concepts/application${slash}`, '#capacity-and-shutdown', `${locale}/reference/server/workers/#capacity-and-shutdown`],
+        [`/concepts/application${slash}`, '#%E5%AE%B9%E9%87%8F%E5%92%8C%E5%85%B3%E9%97%AD', `${locale}/reference/server/workers/#capacity-and-shutdown`],
+        [`/concepts/application${slash}`, '#run-in-containers', `${locale}/reference/server/workers/#run-in-containers`],
+        [`/concepts/application${slash}`, '#test-it', `${locale}/reference/cli/#test-your-application`],
         [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/failover-and-deploys/#a-worker-crashes-or-stops`],
         // The old Sessions page redirects here with its fragment; the English-only reference drops the locale.
         [`/agent-frameworks/how-it-works${slash}`, '#send-a-message-once', `${locale}/agent-frameworks/production/#send-a-message-once`],
@@ -1022,6 +1035,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         assert.equal(routeDestination(`${locale}/install${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
       }
       assert.equal(routeDestination(`${locale}/components/production${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
+      for (const hash of ['#registry', '#enable-pull-mode', '#add-to-a-service']) {
+        assert.equal(routeDestination(`${locale}/concepts/application${slash}`, hash), undefined, `Application keeps ${hash}`);
+      }
     }
   }
 }

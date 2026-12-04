@@ -924,7 +924,7 @@ func AskAgent(
 
 Web 应用把同样的部件分到各个路由中：
 
-1. Registry、Worker 和 Client，和上面的函数一样。Worker 主动向外连接 Dex，所以不需要开放端口。两者都使用 [blob cache](/concepts/application#blob-cache)，即存放较大值的本地缓存。
+1. Registry、Worker 和 Client，和上面的函数一样。Worker 主动向外连接 Dex，所以不需要开放端口。两者都使用 [blob cache](/reference/server/workers#blob-cache)（英文），即存放较大值的本地缓存。
 2. 一个启动 Session 的路由。Session ID 就是 Flow ID。
 3. 一个发送用户消息的路由，以及一个读取 Session 快照（其中包含 Agent 回复）或流式返回回复的路由，如 [下一节](#web-handler) 所示。
 4. 一个批准或拒绝等待中 Tool Call 的路由。参见 [在你的应用中审批](/agent-frameworks/tool-calls#approve-from-your-application)。

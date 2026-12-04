@@ -33,7 +33,7 @@ Measured numbers come from the [dex-vs-temporal-demo](https://github.com/superdu
 
 ## Architecture {#architecture}
 
-The Temporal Worker [caches Workflow state in memory](https://docs.temporal.io/sticky-execution). The Dex Worker reads large values through a [blob cache](/concepts/application#blob-cache) on disk.
+The Temporal Worker [caches Workflow state in memory](https://docs.temporal.io/sticky-execution). The Dex Worker reads large values through a [blob cache](/reference/server/workers#blob-cache) on disk.
 
 <TemporalArchitectureDiagram markdownDescription="Temporal: your Worker keeps an in-memory cache of Workflow state and talks to the Temporal Service, which runs Frontend, History, Matching, and Worker services on a database (Cassandra, MySQL, or PostgreSQL). Dex: your Worker keeps a blob cache on disk and talks to one Dex Server binary, which keeps current state in a local disk store and writes to object storage." />
 

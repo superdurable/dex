@@ -4285,11 +4285,11 @@
   },
   {
     "from": "/components/testing",
-    "to": "/concepts/application#test-it"
+    "to": "/reference/cli/#test-your-application"
   },
   {
     "from": "/zh-Hans/components/testing",
-    "to": "/zh-Hans/concepts/application#test-it"
+    "to": "/zh-Hans/reference/cli/#test-your-application"
   },
   {
     "from": "/components/self-host",
