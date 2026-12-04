@@ -29,9 +29,11 @@
   --docs-warn: #92400e;
   /* Current sidebar item text: 4.78:1 on its 14% accent background. */
   --docs-sidebar-current-text: #00754a;
-  --ifm-table-head-background: transparent;
+  --docs-table-line: var(--docs-hairline);
+  --docs-table-line-strong: color-mix(in srgb, var(--docs-heading) 18%, transparent);
+  --ifm-table-head-background: color-mix(in srgb, var(--sd-accent) 9%, var(--ifm-background-color));
   --ifm-table-stripe-background: transparent;
-  --ifm-table-border-color: transparent;
+  --ifm-table-border-color: var(--docs-table-line);
 }
 
 html[data-theme='dark'] {
@@ -43,7 +45,9 @@ html[data-theme='dark'] {
   --docs-code-bg: #141417;
   --docs-warn: #fbbf24;
   --docs-sidebar-current-text: #70eea9;
-
+  --docs-table-line: color-mix(in srgb, var(--docs-heading) 11%, transparent);
+  --docs-table-line-strong: color-mix(in srgb, var(--docs-heading) 24%, transparent);
+  --ifm-table-head-background: color-mix(in srgb, var(--sd-accent) 12%, var(--ifm-background-color));
 }
 
 
@@ -228,49 +232,69 @@ button.menu__link {
   background: var(--docs-hairline);
 }
 
-/* ---------- Tables: row rhythm instead of a grid ---------- */
+/* ---------- Tables: a rounded grid card with a tinted header ---------- */
 
 .theme-doc-markdown table {
   display: table;
   width: 100%;
-  border-collapse: collapse;
-  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--docs-table-line-strong);
+  border-radius: 8px;
   font-size: 0.925rem;
 }
 
-.theme-doc-markdown table thead tr {
-  border: 0;
-  background: transparent;
-}
-
-.theme-doc-markdown table tr {
-  border: 0;
-  border-bottom: 1px solid var(--docs-hairline);
-  background: transparent;
-}
-
+.theme-doc-markdown table tr,
 .theme-doc-markdown table tr:nth-child(2n) {
+  border: 0;
   background: transparent;
-}
-
-.theme-doc-markdown table tbody tr:hover {
-  background: var(--docs-tint);
 }
 
 .theme-doc-markdown table th,
 .theme-doc-markdown table td {
   border: 0;
-  padding: 0.7rem 0.9rem 0.7rem 0;
+  border-right: 1px solid var(--docs-table-line);
+  border-bottom: 1px solid var(--docs-table-line);
+  padding: 9px 14px;
   text-align: left;
   vertical-align: top;
 }
 
 .theme-doc-markdown table th {
-  background: transparent;
-  border-bottom: 1.5px solid color-mix(in srgb, var(--docs-heading) 18%, transparent);
-  color: var(--docs-subtle);
-  font-size: 0.82rem;
-  font-weight: 650;
+  background: var(--ifm-table-head-background);
+  border-bottom-color: var(--docs-table-line-strong);
+  color: var(--docs-text);
+  font-size: 0.845rem;
+  font-weight: 600;
+}
+
+.theme-doc-markdown table tr > :last-child {
+  border-right: 0;
+}
+
+.theme-doc-markdown table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* Separate borders do not clip cell backgrounds to the frame's radius, so the corner cells round too. */
+.theme-doc-markdown table thead tr:first-child > :first-child {
+  border-top-left-radius: 7px;
+}
+
+.theme-doc-markdown table thead tr:first-child > :last-child {
+  border-top-right-radius: 7px;
+}
+
+.theme-doc-markdown table tbody tr:last-child > :first-child {
+  border-bottom-left-radius: 7px;
+}
+
+.theme-doc-markdown table tbody tr:last-child > :last-child {
+  border-bottom-right-radius: 7px;
+}
+
+.theme-doc-markdown table :is(th, td)[style*='text-align:right'] {
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 720px) {
