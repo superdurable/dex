@@ -17,6 +17,8 @@
  * @property {Record<string, MovedSection>} sections
  * @property {(match: RegExpExecArray, moved: MovedSection) => string} destinationPath
  *   Builds the destination path from the matched page path and the moved section.
+ * @property {boolean} [forwardsKeptAnchors]
+ *   Forwards a moved section even though the page keeps a hidden anchor for it.
  */
 
 // Sections of the old Dex vs. Temporal page that moved to other pages. The page redirect keeps the hash,
@@ -137,10 +139,10 @@ const builtInAgentLoopMovedSections = {
 // The Agents CLI reference split into pages; these sections left its first page.
 /** @type {Record<string, MovedSection>} */
 const agentsCliMovedSections = {
-  'first-run': {page: '/reference/agents/cli-first-run/', anchor: 'first-run'},
+  'first-run': {page: '/reference/agents/cli-first-run/'},
   'dex-server': {page: '/reference/agents/cli-first-run/', anchor: 'dex-server'},
   'remote-server': {page: '/reference/agents/cli-first-run/', anchor: 'remote-server'},
-  'payload-encryption': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption'},
+  'payload-encryption': {page: '/reference/agents/cli-payload-encryption/'},
   'payload-key-file-care': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-key-file-care'},
   'payload-encryption-effects': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption-effects'},
   'payload-encryption-errors': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption-errors'},
@@ -290,6 +292,8 @@ const pagesWithMovedSections = [
     path: /^()\/reference\/agents\/cli\/?$/,
     sections: agentsCliMovedSections,
     destinationPath: agentPageDestinationPath,
+    // Released change logs still link these anchors, so the page keeps hidden copies.
+    forwardsKeptAnchors: true,
   },
   {
     path: /^()\/reference\/agents\/frameworks\/?$/,
@@ -367,7 +371,10 @@ export function movedSectionDestination(pathname, hash) {
  */
 export function onRouteDidUpdate({location}) {
   const destination = movedSectionDestination(location.pathname, location.hash);
+  if (!destination) return;
+  const forwardsKeptAnchors = pagesWithMovedSections.some(
+    (page) => page.forwardsKeptAnchors && page.path.test(location.pathname));
   // A section that still exists on this page keeps its own anchor.
-  if (!destination || document.getElementById(decodeURIComponent(location.hash.slice(1)))) return;
+  if (!forwardsKeptAnchors && document.getElementById(decodeURIComponent(location.hash.slice(1)))) return;
   window.location.replace(destination);
 }

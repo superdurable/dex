@@ -21,6 +21,7 @@ import FrameworkTabs, {FrameworkTab} from '@site/src/components/FrameworkTabs';
 import CrashTimeline from '@site/src/components/crashTimeline/CrashTimeline';
 import {ServerZdCompatibility, ServerZdCompatibilityMatrix} from '@site/src/components/ServerZdCompatibility';
 import YouTubeVideo from '@site/src/components/YouTubeVideo';
+import KeptSectionAnchors from '@site/src/components/KeptSectionAnchors';
 import DocsTableScroll from '@site/src/components/DocsTableScroll';
 import {
   ServerLatencyChart,
@@ -64,6 +65,7 @@ export default {
   ServerZdCompatibility,
   ServerZdCompatibilityMatrix,
   YouTubeVideo,
+  KeptSectionAnchors,
   ServerPerformanceHighlights,
   ServerPeakThroughputChart,
   ServerLatencyChart,

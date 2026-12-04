@@ -601,6 +601,7 @@ async function expandJsx(node, context) {
   if (name === 'ServerZdCompatibilityMatrix') return expandServerZdCompatibilityMatrix(context);
   if (name === 'ServerZdCompatibility') return expandServerZdCompatibility(node, context);
   if (name === 'YouTubeVideo') return expandYouTubeVideo(node, context);
+  if (name === 'KeptSectionAnchors') return expandKeptSectionAnchors(node, context);
   if (serverPerformanceFigures.has(name)) return expandServerPerformance(name, node, context);
   if (name === 'img') {
     const image = {type: 'image', ...imageProperties(node, context)};
@@ -647,6 +648,15 @@ async function expandServerZdCompatibility(node, context) {
   const table = serverCompatibilityTable(await readServerZdCompatibility(context), version ?? latest, context.locale);
   const summary = paragraph(table.summary);
   return table.header ? [summary, ...diagramTable({header: table.header, rows: table.rows}, undefined, context, node)] : [summary];
+}
+
+// Mirrors KeptSectionAnchors.tsx: one empty anchor per kept section ID.
+function expandKeptSectionAnchors(node, context) {
+  const ids = attribute(node, 'ids', context);
+  if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string' && /^[\w-]+$/.test(id))) {
+    fail(context, node, 'KeptSectionAnchors requires ids, a non-empty list of anchor IDs');
+  }
+  return [{type: 'paragraph', children: ids.map(anchor)}];
 }
 
 // Mirrors YouTubeVideo.tsx without the player: its text link to the video.

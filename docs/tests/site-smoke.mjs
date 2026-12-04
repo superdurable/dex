@@ -917,7 +917,10 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     const oldHtml = await readFile(join(root, ...oldPage.split('/'), 'index.html'), 'utf8');
     for (const [, oldId, page, anchor] of targets) {
-      assert.doesNotMatch(oldHtml, new RegExp(`id="${oldId}"`), `${oldPage} keeps #${oldId}, so the move never runs`);
+      // The CLI page keeps hidden copies for released change logs; its forward runs anyway.
+      if (block !== 'agentsCliMovedSections') {
+        assert.doesNotMatch(oldHtml, new RegExp(`id="${oldId}"`), `${oldPage} keeps #${oldId}, so the move never runs`);
+      }
       const target = await readFile(join(root, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
       if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${page} must have #${anchor}`);
     }
@@ -1022,6 +1025,8 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     }
     assert.equal(routeDestination(`/reference/agents/cli${slash}`, '#commands', ['commands']), undefined,
       'the CLI page keeps #commands');
+    assert.equal(routeDestination(`/reference/agents/cli${slash}`, '#images', ['images']), '/reference/agents/cli-tools/#images',
+      'a hidden copy of a moved CLI anchor still forwards');
   }
 }
 // A concept page's Go file links the Go reference, and the note about the Python reference stays in the Python file.
