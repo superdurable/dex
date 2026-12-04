@@ -18,7 +18,7 @@ description: 从下载的示例把你所用框架的 Agent 作为持久化 Dex S
 
 ## 1. 获取示例并运行 {#get-the-example}
 
-在一个终端中运行 `dexcli dev`（[安装 `dexcli`](/components/run-locally)）。在第二个终端中下载示例，并向 Agent 询问一个订单：
+在一个终端中运行 `dexcli dev`（[安装](/install)）。在第二个终端中下载示例，并向 Agent 询问一个订单。Python 需要 3.11 或更高版本以及 uv，TypeScript 需要 Node.js 22（22.19 或更高）或 24，Go 需要 1.26 或更高版本。每条命令都会打印 Session ID 和 Agent 的回复。
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -30,16 +30,14 @@ description: 从下载的示例把你所用框架的 Agent 作为持久化 Dex S
   }}>
 <SdkSnippet lang="python">
 
+先设置 `ANTHROPIC_API_KEY`：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start claude-agent-sdk "Look up order 1001"
 ```
-
-需要 Python 3.11 或更高版本以及 uv。它会调用 Claude，所以先设置 `ANTHROPIC_API_KEY`。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
@@ -49,16 +47,14 @@ Agent: <the model's reply about order 1001>
 </SdkSnippet>
 <SdkSnippet lang="typescript">
 
+先设置 `ANTHROPIC_API_KEY`：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- claude-agent-sdk "Look up order 1001"
 ```
-
-需要 Node.js 22.19 或更高版本。它会调用真实模型，所以先设置你的 provider key，例如 `ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
@@ -77,22 +73,20 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="go">
 
+它使用本地 demo 模型运行，不需要 API key：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/go/agent-harnesses
 cd agent-harnesses
 go run ./cmd/agent-quick-start eino "Look up order 1001"
 ```
 
-需要 Go 1.26 或更高版本。它使用本地 demo 模型运行，因此不需要 API key。要调用真实模型，把 `DEX_EINO_MODEL` 设为一个 OpenAI 模型名，例如 **gpt-5-mini**，并设置 `OPENAI_API_KEY`。
-
-它会打印 Session ID 和 Agent 的回复：
-
 ```console
 Session eino-quick-start-3dbd0c70
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
 
-使用 Go 1.27 时，第一行是 Eino 所用的 JSON 库 sonic 的提示，说它改用 `encoding/json`。可以忽略。
+使用 Go 1.27 时，第一行是 Eino 所用的 JSON 库 sonic 提示它改用 `encoding/json`，可以忽略。要调用真实模型，把 `DEX_EINO_MODEL` 设为一个 OpenAI 模型名，例如 **gpt-5-mini**，并设置 `OPENAI_API_KEY`。
 
 </SdkSnippet>
 </SdkTabs>
@@ -106,16 +100,14 @@ Agent: Local demo response: Order 1001: 2 notebooks, shipped.
   }}>
 <SdkSnippet lang="python">
 
+它使用本地 demo 模型运行，不需要 API key：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start google-adk "Look up order 1001"
 ```
-
-需要 Python 3.11 或更高版本以及 uv。它使用本地 demo 模型运行，因此不需要 API key。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session google-adk-quick-start-6dd3466c
@@ -124,7 +116,7 @@ Skipping missing token usage metadata for agent order_support and model mock/ord
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
 
-以 `Skipping` 开头的两行是 Google ADK 关于 demo 模型 token 计数的日志，可以忽略。
+以 `Skipping` 开头的行是 Google ADK 关于 demo 模型的日志，可以忽略。
 
 </SdkSnippet>
 </SdkTabs>
@@ -138,16 +130,14 @@ Agent: Local demo response: Order 1001: 2 notebooks, shipped.
   }}>
 <SdkSnippet lang="python">
 
+它使用本地 demo 模型运行，不需要 API key：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start langchain "Look up order 1001"
 ```
-
-需要 Python 3.11 或更高版本以及 uv。它使用本地 demo 模型运行，因此不需要 API key。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session langchain-quick-start-5fdf8e3b
@@ -166,16 +156,14 @@ Agent: Local demo response: Order 1001: 2 notebooks, shipped.
   }}>
 <SdkSnippet lang="typescript">
 
+先设置 `OPENAI_API_KEY`：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- mastra "Look up order 1001"
 ```
-
-需要 Node.js 22.19 或更高版本。它会调用真实模型，所以先设置你的 provider key，例如 `ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session mastra-quick-start-<8 hex digits>
@@ -195,6 +183,8 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="python">
 
+它使用本地 demo 模型运行，不需要 API key：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
@@ -202,20 +192,18 @@ uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start openai-agents "Look up order 1001"
 ```
 
-需要 Python 3.11 或更高版本以及 uv。它使用本地 demo 模型运行，因此不需要 API key。
-
-它会打印 Session ID 和 Agent 的回复：
-
 ```console
 Session openai-agents-quick-start-3980a512
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 OPENAI_API_KEY is not set, skipping trace export
 ```
 
-最后一行是 OpenAI Agents SDK 提示它只有在设置了 key 时才导出 trace，可以忽略。
+最后一行可以忽略：OpenAI Agents SDK 只有在设置了 key 时才导出 trace。
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
+
+先设置 `OPENAI_API_KEY`：
 
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
@@ -223,10 +211,6 @@ cd typescript
 npm install
 npm run agent-quick-start -- openai-agents "Look up order 1001"
 ```
-
-需要 Node.js 22.19 或更高版本。它会调用真实模型，所以先设置你的 provider key，例如 `ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session openai-agents-quick-start-<8 hex digits>
@@ -242,7 +226,7 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="python">
 
-如果想从单个文件开始，并且只使用已发布的 package，可以用单文件 starter：同一个 Agent，连同它的 Worker 和 Client 都在一个 Python 文件中。它会调用真实模型，所以要设置 `OPENAI_API_KEY`。在 `dexcli dev` 运行时执行：
+如果想从单个文件开始、只用已发布的 package，可以用单文件 starter [agent.py](https://github.com/superdurable/dex/blob/main/examples/python/agent-starter/agent.py)：同一个 Agent，连同它的 Worker 和 Client。它会调用真实模型，所以要设置 `OPENAI_API_KEY`：
 
 ```bash
 mkdir order-agent && cd order-agent
@@ -252,7 +236,7 @@ curl -fsSLO https://raw.githubusercontent.com/superdurable/dex/main/examples/pyt
 python agent.py "Cancel order 1002, it was a mistake"
 ```
 
-写操作运行前，程序会询问 **Approve cancel_order? [y/N]**。[agent.py](https://github.com/superdurable/dex/blob/main/examples/python/agent-starter/agent.py) 就是整个程序。
+写操作运行前，程序会询问 **Approve cancel_order? [y/N]**。
 
 </SdkSnippet>
 </SdkTabs>
@@ -266,16 +250,14 @@ python agent.py "Cancel order 1002, it was a mistake"
   }}>
 <SdkSnippet lang="typescript">
 
+先设置 `OPENAI_API_KEY`；或者把 `DEX_PI_MODEL` 设为另一个 pi-ai 模型，例如 **anthropic/claude-opus-5-5**，并设置它的 provider key：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- pi "Look up order 1001"
 ```
-
-需要 Node.js 22.19 或更高版本，因为 pi-ai 需要它。它会调用真实模型，所以先设置你的 provider key，例如 `OPENAI_API_KEY`。用 `DEX_PI_MODEL` 选择另一个 pi-ai 模型，例如 **anthropic/claude-opus-5-5**。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session pi-quick-start-<8 hex digits>
@@ -294,16 +276,14 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="python">
 
+它使用本地 demo 模型运行，不需要 API key：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start pydantic-ai "Look up order 1001"
 ```
-
-需要 Python 3.11 或更高版本以及 uv。它使用本地 demo 模型运行，因此不需要 API key。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session pydantic-ai-quick-start-9b54d0be
@@ -322,16 +302,14 @@ Agent: Local demo response: Order 1001: 2 notebooks, shipped.
   }}>
 <SdkSnippet lang="typescript">
 
+先设置 `OPENAI_API_KEY`：
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- vercel-ai "Look up order 1001"
 ```
-
-需要 Node.js 22.19 或更高版本。它会调用真实模型，所以先设置你的 provider key，例如 `ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`。
-
-它会打印 Session ID 和 Agent 的回复：
 
 ```console
 Session vercel-ai-quick-start-<8 hex digits>
@@ -344,7 +322,7 @@ Agent: <the model's reply about order 1001>
 </FrameworkTab>
 </FrameworkTabs>
 
-这个 Agent 是一个小型订单客服 Agent，有两个 tool。`look_up_order` 读取订单，因此 Dex 可以重试它。`cancel_order` 取消尚未发货的订单；它是写操作，所以最多运行一次，并且要等人批准后才运行。
+这个 Agent 有两个 tool。`look_up_order` 读取订单，因此 Dex 可以重试它。`cancel_order` 取消尚未发货的订单。它是写操作，所以要等人批准，并且最多运行一次，只有[一个例外](/agent-frameworks/tool-calls#tool-runs-twice)。
 
 ## 2. 批准一次写操作 {#approve-a-write}
 
@@ -354,26 +332,26 @@ Agent: <the model's reply about order 1001>
 cancel_order wants to run with {"order_id":"1002","reason":"requested by the customer"}. Approve? [y/N]
 ```
 
-Session 在 `AwaitToolApproval` 中等待。输入 **y**，Agent 就会取消订单并回复。[审批](/agent-frameworks/tool-calls#approvals) 介绍应用如何读取并答复正在等待的调用。在 Python 和 TypeScript 中，它还介绍人如何在 Dex Web 中批准这次调用。
+Session 在 `AwaitToolApproval` 中等待。输入 **y**，Agent 就会取消订单并回复。
 
 :::note 给 coding agent
-在命令后加上 `--approve`，代替输入 **y**。程序会批准每个正在等待的调用，并打印批准了什么。没有终端时，程序不会询问：它打印 `cancel_order` 正在等待审批，然后退出，效果和第 3 步中按 Ctrl+C 一样。随后用 `--session-id SESSION_ID --approve` 继续。
+在命令后加上 `--approve`，代替输入 **y**。程序会批准每个正在等待的调用，并打印批准了什么。没有终端时，程序打印 `cancel_order` 正在等待审批，然后退出，效果和第 3 步中按 Ctrl+C 一样。随后用 `--session-id SESSION_ID --approve` 继续。
 :::
 
 ## 3. 在 Agent 等待时停止程序 {#stop-the-worker}
 
-再次要求取消订单 1002；每次不带 `--session-id` 运行都会启动一个新 Session。程序请你批准时，按 Ctrl+C。程序、它的 Worker 和 Client 都会停止，而 Session 仍在 Dex 中等待。
+再次要求取消订单 1002，这会启动一个新 Session。在审批提示处按 Ctrl+C。程序和它的 Worker 停止，而 Session 仍在 Dex 中等待。
 
-在同一个文件夹中再次运行第 1 步的命令，用 `--session-id SESSION_ID` 替换消息。新的 Worker 启动，程序会询问同一个 `cancel_order` 调用。输入 **y**。订单只取消一次，重启之前的模型调用仍然是已完成状态。
+再次运行第 1 步的命令，用 `--session-id SESSION_ID` 替换消息。程序启动新的 Worker，并询问同一个 `cancel_order` 调用。输入 **y**。订单只取消一次，重启之前的模型调用仍是已完成状态。
 
 <CrashTimeline variant="agent" />
 
 ## 4. 在 tool 运行时停止 {#stop-while-a-tool-runs}
 
-这一步在 Tool Call 运行时停止程序。示例可以放慢每次 Tool Call，让你有时间停止它。
+示例可以放慢每次 Tool Call，让你有时间停止它。
 
 1. 在第 1 步的命令前加上 `DEX_ORDER_DESK_TOOL_DELAY_SECONDS=20`，询问订单 1001。
-2. 在 20 秒内像崩溃那样杀掉程序。崩溃相当于 kill 信号；Ctrl+C 会先让正在运行的调用完成。
+2. 在 20 秒内用 kill 信号杀掉程序，就像崩溃那样。Ctrl+C 会先让正在运行的调用完成。
 
 <SdkTabs
   examples={{
@@ -413,13 +391,13 @@ dexcli flow history --all SESSION_ID | jq '.events[]
   | .payload.context | {stepType, finalAttempt, failure: .lastFailureInfo.details.detail}'
 ```
 
-`CallTool` Step 的 `finalAttempt` 是 **2**。第一次尝试在 Worker 断开时失败；因为 `look_up_order` 是读操作，Dex 在新的 Worker 上再次运行了它。它之前的模型调用只运行了一次。使用 Claude Agent SDK 时，读取在 `RunModel` 里运行，所以没有 `CallTool` Step：最后一个 `RunModel` Step 的 `finalAttempt` 是 **2**，因为整个分段连同模型调用一起重新运行了。
+`CallTool` Step 的 `finalAttempt` 是 **2**。第一次尝试在 Worker 断开时失败，Dex 在新的 Worker 上再次运行了这个读操作。它之前的模型调用只运行了一次。使用 Claude Agent SDK 时，读取在 `RunModel` 里运行，所以最后一个 `RunModel` Step 的 `finalAttempt` 是 **2**：整个分段连同模型调用一起重新运行了。
 
-现在对写操作做同样的事：设置延迟后要求取消订单 1002，批准它，在 20 秒内杀掉程序，再带上 `--session-id` 运行。Dex 把 `cancel_order` 记录为 `outcome_unknown`，并且不会再运行第二次，因为它是非幂等写操作。Agent 会告诉用户结果未知，由你的应用在任何人重试之前先检查订单系统。[核对 outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) 介绍具体做法。
+现在对写操作做同样的事：设置延迟，要求取消订单 1002，批准它，在 20 秒内杀掉程序，再带上 `--session-id` 运行。Dex 把 `cancel_order` 记录为 `outcome_unknown`，不会再次运行这个非幂等写操作。Agent 会告诉用户结果未知，由你的应用在任何人重试之前先检查订单系统。[核对 outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) 介绍具体做法。
 
 ## 是什么让它变得持久 {#make-it-durable}
 
-这个示例先按框架本身的写法写好 Agent，再把它包装进 Dex Agent Session，并为每个 tool 指定策略。[你的代码有哪些变化](/agent-frameworks/add-to-your-agent#what-changes-in-your-code)给出了每个框架的两个版本。
+这个示例把你的框架构建的 Agent 包装进 Dex Agent Session，并为每个 tool 指定策略。[你的代码有哪些变化](/agent-frameworks/add-to-your-agent#what-changes-in-your-code)给出了每个框架的原始版本和持久化版本。
 
 <a id="use-it-in-your-own-agent"></a>
 <a id="complete-files"></a>
@@ -430,6 +408,6 @@ dexcli flow history --all SESSION_ID | jq '.events[]
 
 - [把 Dex 加入你的 Agent](/agent-frameworks/add-to-your-agent) 把这个 Agent 移到你自己的应用中，提供完整文件和一个 web app。
 - [持久化 Agent 如何工作](/agent-frameworks/how-it-works) 用你的框架术语解释哪些内容在重启后保留了下来。
-- [Tool Call 与审批](/agent-frameworks/tool-calls) 解释为什么 `cancel_order` 最多运行一次，以及写操作可能运行两次的那一种少见情况。
+- [Tool Call 与审批](/agent-frameworks/tool-calls) 解释 tool 策略、你的应用或 Dex Web 如何答复审批，以及写操作可能运行两次的那一种情况。
 - [内置 Agent Loop](/agent-frameworks/built-in-agent-loop) 不用框架构建 Agent。
 - [订单客服 Agent](/use-cases/order-support-agent) 是完整的示例，包含它的 HTTP route。
