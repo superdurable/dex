@@ -106,19 +106,12 @@ button.menu__link {
   color: var(--docs-heading);
 }
 
+/* Current page at any depth: section tint and edge mark. Placed after the hover rule so hover keeps it. */
 .theme-doc-sidebar-menu .menu__link[aria-current='page'] {
-  background: color-mix(in srgb, var(--section-accent) 8%, transparent);
-  box-shadow: none;
-  color: var(--section-accent);
-  font-weight: 650;
-}
-
-/* A group header whose overview page is open: the same highlight as a current page, plus an edge mark. */
-.theme-doc-sidebar-menu .menu__list-item-collapsible--active > .menu__link[aria-current='page'],
-.theme-doc-sidebar-menu > .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible--active > .menu__link[aria-current='page'] {
   background: color-mix(in srgb, var(--section-accent, var(--sd-accent)) 14%, transparent);
   box-shadow: inset 3px 0 0 var(--section-accent, var(--sd-accent));
   color: var(--section-accent, var(--sd-accent));
+  font-weight: 650;
 }
 
 .theme-doc-sidebar-menu .menu__caret::before,
