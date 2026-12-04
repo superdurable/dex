@@ -255,27 +255,21 @@ def arbitration_step_options(round_id: str) -> StepOptions:
     ).on_execute_failure_proceed_to(RecoverDecisionRound, round_step_options(round_id))
 
 
-def go_to_open_round(decision_round: DecisionRound) -> StepDecision:
-    """Moves to OpenDecisionRound with the round's locks."""
-    return go_to_many(
-        StepMovement.of(
-            OpenDecisionRound,
-            decision_round,
-            options=round_step_options(decision_round.round_id),
-        )
-    )
-
-
 # dex:group group-id:round group-label:"Round"
 # dex:explanation text:"Starts the claim review with its first decision round."
 class StartClaimReview(Step[ClaimReview]):
     def execute(self, context: Context, review: ClaimReview) -> StepDecision:
-        return go_to_open_round(
-            DecisionRound(
-                claim_id=review.claim_id,
-                round_number=1,
-                round_id=round_id_of(1),
-                fail_arbitration=review.fail_arbitration,
+        first_round = DecisionRound(
+            claim_id=review.claim_id,
+            round_number=1,
+            round_id=round_id_of(1),
+            fail_arbitration=review.fail_arbitration,
+        )
+        return go_to_many(
+            StepMovement.of(
+                OpenDecisionRound,
+                first_round,
+                options=round_step_options(first_round.round_id),
             )
         )
 
@@ -344,7 +338,7 @@ def decide_round(decision_round: DecisionRound, candidates: list[RoundCandidate]
     )
 
 
-# dex:group group-id:decide group-label:"Decide"
+# dex:group group-id:recover group-label:"Recover"
 # dex:explanation text:"After arbitration exhausts its retries, closes the round and records the failure for every candidate."
 class RecoverDecisionRound(Step[DecisionRound]):
     def execute(self, context: Context, decision_round: DecisionRound) -> StepDecision:
@@ -375,12 +369,16 @@ class AnswerRoundCandidates(Step[RoundOutcome]):
         if outcome.decision in (EVENT_WITHDRAWAL, EVENT_DENIAL):
             return go_to(CloseClaim, outcome)
         if outcome.decision == DECISION_DEADLINE and outcome.round_number < MAX_REVIEW_ROUNDS:
-            next_round = outcome.round_number + 1
-            return go_to_open_round(
-                DecisionRound(
-                    claim_id=outcome.claim_id,
-                    round_number=next_round,
-                    round_id=round_id_of(next_round),
+            next_round = DecisionRound(
+                claim_id=outcome.claim_id,
+                round_number=outcome.round_number + 1,
+                round_id=round_id_of(outcome.round_number + 1),
+            )
+            return go_to_many(
+                StepMovement.of(
+                    OpenDecisionRound,
+                    next_round,
+                    options=round_step_options(next_round.round_id),
                 )
             )
         return go_to(EscalateClaim, outcome)

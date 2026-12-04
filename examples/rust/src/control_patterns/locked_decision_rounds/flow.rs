@@ -314,16 +314,6 @@ fn arbitration_step_options(round_id: &str) -> StepOptions<DecisionRound> {
         .on_execute_failure_proceed_to(&HandOffFailedRound)
 }
 
-/// Moves to `OpenDecisionRound` with the round's locks.
-fn go_to_open_round(round: DecisionRound) -> StepDecision {
-    let options = round_step_options(&round.round_id);
-    StepDecision::go_to_many([StepMovement::to_with_options(
-        &OpenDecisionRound,
-        round,
-        options,
-    )])
-}
-
 impl Flow for ClaimDecisionFlow {
     type StartInput = ClaimReview;
 
@@ -365,12 +355,18 @@ impl Step for StartClaimReview {
     type Input = ClaimReview;
 
     fn execute(&self, _context: &mut Context, review: Self::Input) -> HandlerResult<StepDecision> {
-        Ok(go_to_open_round(DecisionRound {
+        let first_round = DecisionRound {
             claim_id: review.claim_id,
             round_number: 1,
             round_id: round_id_of(1),
             fail_arbitration: review.fail_arbitration,
-        }))
+        };
+        let options = round_step_options(&first_round.round_id);
+        Ok(StepDecision::go_to_many([StepMovement::to_with_options(
+            &OpenDecisionRound,
+            first_round,
+            options,
+        )]))
     }
 }
 
@@ -465,7 +461,7 @@ fn decide_round(round: &DecisionRound, candidates: Vec<RoundCandidate>) -> Round
     }
 }
 
-// dex:group group-id:decide group-label:"Decide"
+// dex:group group-id:recover group-label:"Recover"
 // dex:explanation text:"Hands a round whose arbitration failed to the recovery Step with the round's locks."
 #[derive(Default)]
 pub struct HandOffFailedRound;
@@ -483,7 +479,7 @@ impl Step for HandOffFailedRound {
     }
 }
 
-// dex:group group-id:decide group-label:"Decide"
+// dex:group group-id:recover group-label:"Recover"
 // dex:explanation text:"After arbitration exhausts its retries, closes the round and records the failure for every candidate."
 #[derive(Default)]
 pub struct RecoverDecisionRound;
@@ -530,13 +526,18 @@ impl Step for AnswerRoundCandidates {
             EVENT_APPROVAL => Ok(StepDecision::go_to(&PayClaim, outcome)),
             EVENT_WITHDRAWAL | EVENT_DENIAL => Ok(StepDecision::go_to(&CloseClaim, outcome)),
             DECISION_DEADLINE if outcome.round_number < MAX_REVIEW_ROUNDS => {
-                let next_round = outcome.round_number + 1;
-                Ok(go_to_open_round(DecisionRound {
+                let next_round = DecisionRound {
                     claim_id: outcome.claim_id,
-                    round_number: next_round,
-                    round_id: round_id_of(next_round),
+                    round_number: outcome.round_number + 1,
+                    round_id: round_id_of(outcome.round_number + 1),
                     fail_arbitration: false,
-                }))
+                };
+                let options = round_step_options(&next_round.round_id);
+                Ok(StepDecision::go_to_many([StepMovement::to_with_options(
+                    &OpenDecisionRound,
+                    next_round,
+                    options,
+                )]))
             }
             _ => Ok(StepDecision::go_to(&EscalateClaim, outcome)),
         }

@@ -179,7 +179,17 @@ func (flow *ClaimDecisionFlow) GetRPCs() []dex.RPCDef {
 		dex.DefineRPC(flow.SubmitClaimWithdrawal, nil),
 		dex.DefineRPC(flow.SubmitReviewerDecision, nil),
 		dex.DefineRPC(flow.GetCurrentRoundID, nil),
+		dex.DefineRPC(flow.GetDexSummary, nil),
+		dex.DefineRPC(flow.GetDexDisplay, nil),
 	}
+}
+
+func (*ClaimDecisionFlow) GetDexSummary(_ dex.Context, _ dex.None) (*dex.RPCResult[map[string]any], error) {
+	return &dex.RPCResult[map[string]any]{Output: map[string]any{}}, nil
+}
+
+func (*ClaimDecisionFlow) GetDexDisplay(_ dex.Context, _ dex.None) (*dex.RPCResult[map[string]any], error) {
+	return &dex.RPCResult[map[string]any]{Output: map[string]any{}}, nil
 }
 
 func (*ClaimDecisionFlow) GetPersistenceSchema() dex.PersistenceSchema {
@@ -217,6 +227,9 @@ func RoundInvokeOptions(roundID string) dex.RPCInvokeOptions {
 // SubmitClaimWithdrawal admits the claimant's withdrawal into the named round.
 // It returns SubmissionRoundClosed when that round is closed or unknown.
 // Call it with RoundInvokeOptions for the same round.
+//
+// dex:invocation-load attribute-map:roundWindows
+// dex:invocation-load attribute-map:roundCandidates
 func (*ClaimDecisionFlow) SubmitClaimWithdrawal(ctx dex.Context, withdrawal ClaimWithdrawal) (*dex.RPCResult[string], error) {
 	key := CandidateKey{RoundID: withdrawal.RoundID, EventType: EventWithdrawal, EventID: withdrawal.EventID}
 	return admitCandidate(ctx, key, withdrawalRank)
@@ -225,6 +238,9 @@ func (*ClaimDecisionFlow) SubmitClaimWithdrawal(ctx dex.Context, withdrawal Clai
 // SubmitReviewerDecision admits a reviewer's approval or denial into the named round.
 // It returns SubmissionRoundClosed when that round is closed or unknown.
 // Call it with RoundInvokeOptions for the same round.
+//
+// dex:invocation-load attribute-map:roundWindows
+// dex:invocation-load attribute-map:roundCandidates
 func (*ClaimDecisionFlow) SubmitReviewerDecision(ctx dex.Context, decision ReviewerDecision) (*dex.RPCResult[string], error) {
 	eventType := EventDenial
 	if decision.Approved {
@@ -327,11 +343,6 @@ func arbitrationStepOptions(roundID string) *dex.StepOptions {
 	return options
 }
 
-// goToOpenRound moves to OpenDecisionRound with the round's locks.
-func goToOpenRound(round DecisionRound) *dex.StepDecision {
-	return dex.GoTo(OpenDecisionRound{}, round, dex.WithStepOptions(roundStepOptions(round.RoundID)))
-}
-
 // dex:group group-id:round group-label:"Round"
 // dex:explanation text:"Starts the claim review with its first decision round."
 type StartClaimReview struct {
@@ -339,12 +350,13 @@ type StartClaimReview struct {
 }
 
 func (StartClaimReview) Execute(_ dex.Context, review ClaimReview) (*dex.StepDecision, error) {
-	return goToOpenRound(DecisionRound{
+	firstRound := DecisionRound{
 		ClaimID:         review.ClaimID,
 		RoundNumber:     1,
 		RoundID:         RoundID(1),
 		FailArbitration: review.FailArbitration,
-	}), nil
+	}
+	return dex.GoTo(OpenDecisionRound{}, firstRound, dex.WithStepOptions(roundStepOptions(firstRound.RoundID))), nil
 }
 
 // dex:group group-id:round group-label:"Round"
@@ -426,7 +438,7 @@ func decideRound(round DecisionRound, candidates []RoundCandidate) RoundOutcome 
 	return outcome
 }
 
-// dex:group group-id:decide group-label:"Decide"
+// dex:group group-id:recover group-label:"Recover"
 // dex:explanation text:"After arbitration exhausts its retries, closes the round and records the failure for every candidate."
 type RecoverDecisionRound struct {
 	dex.StepDefaultsNoWaitFor[DecisionRound]
@@ -475,7 +487,8 @@ func (AnswerRoundCandidates) Execute(_ dex.Context, outcome RoundOutcome) (*dex.
 	case DecisionDeadline:
 		if outcome.RoundNumber < MaxReviewRounds {
 			next := outcome.RoundNumber + 1
-			return goToOpenRound(DecisionRound{ClaimID: outcome.ClaimID, RoundNumber: next, RoundID: RoundID(next)}), nil
+			nextRound := DecisionRound{ClaimID: outcome.ClaimID, RoundNumber: next, RoundID: RoundID(next)}
+			return dex.GoTo(OpenDecisionRound{}, nextRound, dex.WithStepOptions(roundStepOptions(nextRound.RoundID))), nil
 		}
 	}
 	return dex.GoTo(EscalateClaim{}, outcome), nil

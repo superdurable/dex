@@ -246,11 +246,6 @@ function arbitrationStepOptions(roundId: string): StepOptions {
   };
 }
 
-/** Moves to OpenDecisionRound with the round's locks. */
-function goToOpenRound(round: DecisionRound): StepDecision {
-  return goToMany(StepMovement.of(OpenDecisionRound, round, roundStepOptions(round.roundId)));
-}
-
 // dex:group group-id:round group-label:"Round"
 // dex:explanation text:"Starts the claim review with its first decision round."
 export class StartClaimReview implements Step<ClaimReview> {
@@ -261,12 +256,15 @@ export class StartClaimReview implements Step<ClaimReview> {
   }
 
   public execute(_context: Context, review: ClaimReview): StepDecision {
-    return goToOpenRound({
+    const firstRound: DecisionRound = {
       claimId: review.claimId,
       roundNumber: 1,
       roundId: roundIdOf(1),
       failArbitration: review.failArbitration ?? false,
-    });
+    };
+    return goToMany(
+      StepMovement.of(OpenDecisionRound, firstRound, roundStepOptions(firstRound.roundId)),
+    );
   }
 }
 
@@ -341,7 +339,7 @@ function decideRound(round: DecisionRound, candidates: RoundCandidate[]): RoundO
   };
 }
 
-// dex:group group-id:decide group-label:"Decide"
+// dex:group group-id:recover group-label:"Recover"
 // dex:explanation text:"After arbitration exhausts its retries, closes the round and records the failure for every candidate."
 export class RecoverDecisionRound implements Step<DecisionRound> {
   public readonly inputCodec = decisionRoundCodec;
@@ -389,12 +387,14 @@ export class AnswerRoundCandidates implements Step<RoundOutcome> {
       return goTo(CloseClaim, outcome);
     }
     if (outcome.decision === DECISION_DEADLINE && outcome.roundNumber < MAX_REVIEW_ROUNDS) {
-      const nextRound = outcome.roundNumber + 1;
-      return goToOpenRound({
+      const nextRound: DecisionRound = {
         claimId: outcome.claimId,
-        roundNumber: nextRound,
-        roundId: roundIdOf(nextRound),
-      });
+        roundNumber: outcome.roundNumber + 1,
+        roundId: roundIdOf(outcome.roundNumber + 1),
+      };
+      return goToMany(
+        StepMovement.of(OpenDecisionRound, nextRound, roundStepOptions(nextRound.roundId)),
+      );
     }
     return goTo(EscalateClaim, outcome);
   }

@@ -281,12 +281,6 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
                 .build();
     }
 
-    /** Moves to OpenDecisionRound with the round's locks. */
-    private static StepDecision goToOpenRound(final DecisionRound round) {
-        return StepDecision.goToMany(StepMovement.of(
-                OpenDecisionRound.class, round, roundStepOptions(round.roundId()).build()));
-    }
-
     // dex:group group-id:round group-label:"Round"
     // dex:explanation text:"Starts the claim review with its first decision round."
     /** Starts the review with the first round. */
@@ -298,8 +292,12 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
 
         @Override
         public StepDecision execute(final Context context, final ClaimReview review) {
-            return goToOpenRound(new DecisionRound(
-                    review.claimId(), 1, roundIdOf(1), review.failArbitration()));
+            final DecisionRound firstRound = new DecisionRound(
+                    review.claimId(), 1, roundIdOf(1), review.failArbitration());
+            return StepDecision.goToMany(StepMovement.of(
+                    OpenDecisionRound.class,
+                    firstRound,
+                    roundStepOptions(firstRound.roundId()).build()));
         }
     }
 
@@ -376,7 +374,7 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
         return new RoundOutcome(round.claimId(), round.roundNumber(), winner.eventType(), answers);
     }
 
-    // dex:group group-id:decide group-label:"Decide"
+    // dex:group group-id:recover group-label:"Recover"
     // dex:explanation text:"After arbitration exhausts its retries, closes the round and records the failure for every candidate."
     /** Settles a round whose arbitration failed. */
     public static final class RecoverDecisionRound implements Step<DecisionRound> {
@@ -422,9 +420,15 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
                     return StepDecision.goTo(CloseClaim.class, outcome);
                 case DECISION_DEADLINE:
                     if (outcome.roundNumber() < MAX_REVIEW_ROUNDS) {
-                        final int nextRound = outcome.roundNumber() + 1;
-                        return goToOpenRound(new DecisionRound(
-                                outcome.claimId(), nextRound, roundIdOf(nextRound), false));
+                        final DecisionRound nextRound = new DecisionRound(
+                                outcome.claimId(),
+                                outcome.roundNumber() + 1,
+                                roundIdOf(outcome.roundNumber() + 1),
+                                false);
+                        return StepDecision.goToMany(StepMovement.of(
+                                OpenDecisionRound.class,
+                                nextRound,
+                                roundStepOptions(nextRound.roundId()).build()));
                     }
                     return StepDecision.goTo(EscalateClaim.class, outcome);
                 default:
