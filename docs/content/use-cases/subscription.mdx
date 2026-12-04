@@ -6,54 +6,42 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 
 # Subscription and Billing Lifecycle
 
-Run a subscription through its trial, recurring billing periods, price changes, and cancellation without losing its state while it waits.
+Run a subscription through its trial, billing periods, price changes, and cancellation. The Flow waits on durable Timers and Channels, so one subscription can run for months.
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
-**Shows:** [Cron schedule](/design-patterns/durable-timer/cron), [Static Parallel Steps](/design-patterns/parallel/static).
+**Shows:** [Recurring Timer loop](/concepts/primitives/timer), [Static Parallel Steps](/design-patterns/parallel/static).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
+The graph and this description cover the Python, Go, Java, and TypeScript examples. The [Rust example](#rust-example) differs.
+
 ## Product requirements
 
-The Flow starts with a customer and a subscription plan. The plan supplies a trial duration, billing-period duration, maximum number of billing periods, and current charge amount. It must:
+The plan sets the trial length, the billing-period length, the number of billing periods, and the charge amount. The subscription must:
 
-1. Store the customer and initialize the billing counter.
-2. Send a welcome email, then wait for the trial Timer to fire before billing begins.
-3. Wait for each billing-period Timer, charge the current period, and repeat until the configured number of periods is reached.
-4. Accept a charge-amount update while the trial or a billing Timer is still pending. Persist the new amount so the next charge uses it.
-5. Accept a cancellation at any time. Send the cancellation email and complete the whole Flow, including sibling Steps that are still waiting.
-6. End the subscription after its final billing period and notify the customer.
-7. Return the stored plan through a **Describe** RPC while the Flow is active.
-
-The Flow waits on Timers for the trial and each billing period. It waits on Channel messages for cancellations and charge updates. A wait can last days or months. A Worker restart does not restart the trial or lose an accepted message.
-
-Decide how your product handles these failures:
-
-- A provider can complete a charge or an email whose response is lost. A repeat must not charge or send twice.
-- A price update must contain exactly one amount. If the message is invalid, the update Step fails. It does not guess an amount.
-- A cancellation can arrive just as a billing Timer fires. Your payment provider and cancellation policy must handle that case, including any refund or entitlement decision.
-- After the Flow is canceled or completes, publishing a message cannot reopen it. The client should treat the subscription as ended and start a new one if needed.
+1. Send a welcome email and charge nothing until the trial ends.
+2. Charge once per billing period. After the last period, email the customer and end.
+3. Accept a new charge amount at any time. Charges that start after the Flow applies it use it.
+4. Accept a cancellation at any time. Email the customer and end the subscription.
+5. Return the plan through the `describe` RPC.
 
 ## Flow design
 
-**Initialize** starts three long-running branches:
+**Initialize** stores the customer and a billing-period counter in Attributes, then starts three branches. **Trial** sends the welcome email and waits for the trial Timer. **ChargeCurrentBill** then loops: its WaitFor counts the next period and waits for that period's Timer, and its Execute charges and moves back to **ChargeCurrentBill**. After the last period it emails the customer and force-completes the Flow. **Cancel** waits for a cancel message, emails the customer, and force-completes the Flow. **UpdateChargeAmount** applies one new amount at a time and moves back to itself.
 
-**Initialize** → **Trial** → `ChargeCurrentBill` ↻
+Two choices shape this design:
 
-**Initialize** → **Cancel**
+- Every branch reads the customer and plan from Attributes. The update RPC queues the new amount, and **UpdateChargeAmount** writes it. A billing Execute that starts after that Step commits reads it. A charge already running keeps the old amount, also on retry.
+- Force-completing the Flow also ends the waits of the other branches, so no branch has to stop the others.
 
-**Initialize** → `UpdateChargeAmount` ↻
+A cancellation can arrive while a charge is running. **Cancel** ends the Flow, but a charge already sent to the payment provider can still complete. Your refund and entitlement policy decides that case.
 
-**Trial** waits for the trial Timer, then moves to the billing loop. Each `ChargeCurrentBill` execution increments the billing-period Attribute and waits for the period's Timer. When the Timer fires, it charges the period. After the last period, it completes the whole Flow instead. **Cancel** and `UpdateChargeAmount` run alongside this path. Each waits for one Channel message at a time.
-
-The billing schedule is a Step that moves back to itself after each period. No process has to stay in memory between charges. The customer, plan, and billing counter live in Attributes, so every branch reads the current values instead of a copy in Worker memory. **Cancel** and the last `ChargeCurrentBill` force-complete the Flow, which also ends the waits in the other branches.
-
-Give each external call an [idempotency key](/concepts/step#idempotency-keys), so that a retried Step does not repeat its effect.
+A real payment call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none. A good key is the Flow ID with the billing-period number. WaitFor commits that number before Execute charges, so every retry of one charge sends the same key, and the provider can drop the repeat. The welcome, end, and cancellation emails need their own keys too, such as the Flow ID with the email's purpose.
 
 ## Core implementation
 
-Each tab shows the Flow from the runnable example. The linked example also has the request model, dependency service, HTTP controller, and an end-to-end test.
+Each tab shows the Flow class of the runnable example. The graph above comes from the Python Flow; Go, TypeScript, and Java have the same Steps.
 
 <SdkTabs
   examples={{
@@ -96,6 +84,7 @@ class SubscriptionFlow(Flow[Customer]):
         )
         self.initialize = Initialize(
             self.customer_details,
+            self.billing_period_number,
             self.trial,
             self.cancel,
             self.update_charge_amount_step,
@@ -138,8 +127,8 @@ func NewSubscriptionFlow(applicationService service.MyService) *SubscriptionFlow
 func (flow *SubscriptionFlow) GetSteps() []dex.StepDef {
 	return []dex.StepDef{
 		dex.DefineStartStep(initializeStep{}),
-		dex.DefineStep(trialStep{service: flow.service}),
-		dex.DefineStep(chargeCurrentBillStep{service: flow.service}),
+		dex.DefineStep(trial{service: flow.service}),
+		dex.DefineStep(chargeCurrentBill{service: flow.service}),
 		dex.DefineStep(cancelStep{service: flow.service}),
 		dex.DefineStep(updateChargeAmountStep{}),
 	}
@@ -179,6 +168,8 @@ func (*SubscriptionFlow) Describe(
 ```java
 @Component
 public class SubscriptionFlow implements Flow<Customer> {
+    private static final String SUBSCRIPTION_OVER_KEY = "subscription-over";
+
     public final Attribute<Integer> billingPeriodNumber =
             Attribute.define("billing-period-number", Integer.class);
     public final Attribute<Customer> customerDetails =
@@ -218,7 +209,6 @@ public class SubscriptionFlow implements Flow<Customer> {
     public RPCResult<Subscription> describe(final Context context) {
         return RPCResult.of(customerDetails.get(context).subscription);
     }
-}
 ```
 
 </SdkSnippet>
@@ -261,7 +251,6 @@ export class SubscriptionFlow implements Flow<Customer> {
   public describe(context: Context): RPCResult<Subscription> {
     return { output: this.customerDetails.get(context).subscription };
   }
-}
 ```
 
 </SdkSnippet>
@@ -316,11 +305,23 @@ impl Flow for SubscriptionFlow {
 </SdkSnippet>
 </SdkTabs>
 
-## Demo
+## Rust example {#rust-example}
 
-[Run any example](/use-cases#run-any-example) starts the samples app. In this Go run, the Flow stored the subscription and started **Trial**, **Cancel**, and `UpdateChargeAmount`. It applied a price update, then completed when the subscription was canceled. Completed nodes are finished Step executions. Waiting nodes show what each Step was still waiting for when the cancellation ended the Flow.
+The Rust example is smaller and calls no service. **Welcome** stores the subscription state and records a welcome event; there is no trial. It then starts two branches. **Billing** waits for a one-day Timer, then adds one to the count of charged periods. **Control** takes one message at a time from a command Channel that both the update and the cancel RPC publish to. It writes the new amount or the cancellation into the state, and a cancellation force-completes the Flow. After the last period, **Billing** requests a graceful completion, which waits for **Control** to end, so the run ends only with a cancellation. Both Steps read and write the whole state without a lock, so one can overwrite the other's change.
 
-In Dex Web, open **Events** and choose **Timeline** to find the price update and cancellation. Choose **Graph** to see which Steps completed and which were still waiting when the Flow ended.
+In the playground, **Start** creates a plan of three periods at 1000 cents. Call **Update charge amount**, then **Describe** with the returned Flow ID until it shows the new amount. **Describe** returns the amount, the charged-period count, and the cancel flag. **Cancel** ends the run.
+
+## Run it
+
+<a id="demo"></a>
+
+Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). Then open **Subscription** in the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground):
+
+1. **Start** returns the new Flow ID. It starts a 20-second trial and ten 10-second billing periods that charge 100 each.
+2. **Update charge amount** with that Flow ID queues the new amount. Call **Describe** until it shows the amount; charges that start after that use it.
+3. **Cancel** queues the cancellation, and the **Cancel** Step then ends the subscription.
+
+In Dex Web, open the run's **Events**. **Timeline** shows the price update and the cancellation. **Graph** shows which Steps completed and which were still waiting when the cancellation ended the Flow.
 
 [![Dex Web Timeline showing the subscription price update and cancellation](/img/use-cases/subscription-timeline.png)](/img/use-cases/subscription-timeline.png)
 

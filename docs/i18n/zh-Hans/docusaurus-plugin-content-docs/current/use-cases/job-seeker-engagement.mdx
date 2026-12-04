@@ -6,58 +6,55 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
 
 # 求职者沟通
 
-在求职者决定是否接受机会期间，让雇主、求职者和招聘系统保持同步。
+在求职者决定是否接受机会期间，让雇主和求职者保持同步。
 
-**展示：**[静态并行 Step](/design-patterns/parallel/static)、[提醒](/design-patterns/durable-timer/reminder)、[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)、[响应式更新](/design-patterns#responsive-update)、[等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)。
+**SDK：** Python · Go · TypeScript · Java · Rust
+
+**展示：**[静态并行 Step](/design-patterns/parallel/static)、[提醒](/design-patterns/durable-timer/reminder)、[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)、[等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 产品需求
+上图和下面的说明适用于 Python、Go、Java 和 TypeScript 示例。Rust 示例运行一个更短的 Flow，见 [Rust 示例](#rust-example)。
 
-流程接收雇主 ID、求职者 ID 和初始备注。它必须：
+## 产品需求 {#product-requirements}
 
-1. 保存双方信息，将状态设为 **Initiated**，记录更新时间并保留备注。
-2. 启动三个分支：监控整个流程的截止时间、管理提醒，以及通知外部招聘系统流程已经开始。
-3. 示例中只要状态仍为 **Initiated**，就每五秒发送一次提醒。生产环境应使用更长的间隔。
-4. 允许求职者退订提醒，但不结束决策流程。
-5. 状态为 **Initiated** 时允许求职者拒绝。拒绝后流程继续开放，之后仍可接受。
-6. 状态为 **Initiated** 或 **Declined** 时允许求职者接受。接受会结束整体等待、通知外部系统，并以 **done** 完成 Flow。
-7. 60 天内没有收到接受时，以 **timeout** 完成。
-8. 通过 RPC 暴露当前状态和备注，并通过带索引的 Attribute 支持按状态搜索。
+<a id="产品需求"></a>
 
-截止时间分支等待 60 天 Timer 或 `CompleteProcess` 上的消息，以先到者为准。提醒分支单独等待五秒 Timer 或 `OptOutReminder` 上的消息。
+流程接收雇主 ID、求职者 ID 和备注。它必须：
 
-需要处理的故障和其他结果：
+1. 状态为 **Initiated** 时，每五秒提醒一次求职者。生产环境使用更长的间隔。
+2. 允许求职者退订提醒。机会仍然开放。
+3. 状态为 **Initiated** 时允许求职者拒绝。拒绝后仍可接受。
+4. 状态为 **Initiated** 或 **Declined** 时允许求职者接受。接受后流程以 **done** 完成。
+5. 60 天内没有收到接受时，以 **timeout** 完成。
+6. 在流程开始、每次决定之后和流程结束时通知招聘系统。
+7. 显示当前状态和备注，并能按状态查找流程。
 
-- 截止时间到了，仍未收到接受。这是预期的 **timeout** 结果，不是基础设施故障。
-- 状态改变后请求拒绝，或流程完成后请求接受。RPC 会拒绝无效状态转换，并且不会调度通知 Step。
-- 邮件和招聘系统调用可能临时失败。适配器应返回错误，让 Dex 重试发起该调用的 Step。
-- 邮件或招聘系统的调用可能已完成，但响应丢失。重复的请求不能发送两次。
-- 退订只停止之后的提醒。当前状态和整体接受截止时间仍然有效。
+## Flow 设计 {#flow-design}
 
-## Flow 设计
+<a id="flow-设计"></a>
 
-**Initialize** 之后，Flow 分成三个并行分支：
+**Initialize** 保存双方信息、状态 **Initiated** 和备注，然后启动三个并行分支：
 
-**Initialize** → `ProcessTimeout` ∥ **Reminder** ∥ `NotifyExternalSystem`
+- `ProcessTimeout` 用 `AnyOf` 等待 60 天 Timer 或 `CompleteProcess` Channel 上的消息。**Accept** RPC 发布这条消息。随后 `ProcessTimeout` 以 **done** 或 **timeout** 完成 Flow。
+- **Reminder** 等待五秒 Timer 或 `OptOutReminder` 上的消息。状态不再是 **Initiated** 时，它结束。否则，收到退订时它移到 `RecordReminderOptOut`；Timer 触发时它发送一封邮件，再移回自身。
+- `NotifyExternalSystem` 报告流程开始。**Accept** 和 **Decline** 会带着新状态再次启动它。
 
-它组合了以下设计模式：
+两个等待使用不同的 Channel，所以退订不会接受、拒绝或结束这个机会。
 
-- [**静态并行 Step**](/design-patterns/parallel/static)把截止时间、提醒循环和外部通知分开。较慢的分支不会阻塞其他分支。
-- [**持久提醒**](/design-patterns/durable-timer/reminder)在每次 Timer 触发后把 **Reminder** 移回自身。
-- [**带截止时间的决定**](/design-patterns/external-interaction/decision-with-deadline)使用 `AnyOf`，让 Channel 消息可以在 Timer 之前唤醒 Step。
-- [**响应式更新**](/design-patterns#responsive-update)让 **Accept** 和 **Decline** RPC 在 Flow 等待时校验并更新持久状态。
-- [**Attribute 匹配**](/design-patterns/responsive-update/attribute-match)让调用方等待某个 Attribute 达到期望的值。
-- **由一个分支完成 Flow**：`ProcessTimeout` 以 **done** 或 **timeout** 完成 Flow。其他分支各自结束，或进入 dead end。
-- [**临界区**](/design-patterns/parallel/critical-section)：**Accept**、**Decline** 和 `RecordReminderOptOut` Step 注册同一个 `EngagementStatus` 锁。它们都会读取状态和备注再写回，这个锁让一次更新不会覆盖另一次更新。
+状态、备注和更新时间都是 Attribute。**Accept**、**Decline** 和 `RecordReminderOptOut` 共享 `EngagementStatus` 上的锁，所以每次状态判断和备注更新都能看到上一次的结果。退订不改变状态，只追加一条备注。RPC 发现当前状态不允许变更时会失败，也不会启动通知。**Reminder** 发送邮件时不持有锁。
 
-提醒分支和截止时间分支使用不同的 Channel，因此退订提醒不会接受、拒绝或结束这个机会。状态、备注和时间戳保存在 Attribute 中，所以每个分支和 RPC 读到的都是同一份值。**Reminder** 发送邮件时不持有这个锁。求职者退订后，它跳转到 `RecordReminderOptOut`，由这个 Step 在锁内追加备注。这个锁和 `RecordReminderOptOut` 适用于 Go、Python、Java 和 TypeScript 示例。Rust 示例不需要共享锁：它的 RPC 只发布决定，由之后的一个 Step 写入状态。
+`ProcessTimeout` 用 `GracefulComplete` 完成，它会等其他分支结束。接受之后，仍在运行的 **Reminder** 在下一次 Timer 触发时结束。
 
-给每个外部调用传入[幂等键](/concepts/step#idempotency-keys)，这样重试的 Step 不会重复产生效果。
+启动端点在 Attribute 匹配等待看到雇主 ID Attribute 之后才返回，所以启动后立刻读取就能看到保存的双方信息。
 
-## 核心实现
+真实的邮件或招聘系统调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传：它的示例服务只打印调用。
 
-每个标签页先声明 Flow 和它的 Step，再展示控制完成和提醒的等待。链接的示例还包含完整的 RPC handler、请求模型、controller 和集成测试。
+## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
+
+每个标签页声明 Flow 和它的 Step，再展示两个 `AnyOf` 等待。Python 标签页还展示提醒循环和加锁的退订 Step。
 
 <SdkTabs
   examples={{
@@ -69,10 +66,11 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
   }}>
 <SdkSnippet lang="python">
 
-```python
+```python fold="4"
 class EngagementFlow(Flow[EngagementInput]):
     employer_id = Attribute("EmployerId", str)
     job_seeker_id = Attribute("JobSeekerId", str)
+    # dex:indexed-attribute attribute-key:EngagementStatus index-key:keyword1 index-type:keyword value-type:string description:"Current engagement status"
     engagement_status = Attribute(
         "EngagementStatus",
         Status,
@@ -133,8 +131,9 @@ class ProcessTimeout(Step[None]):
             f"finished with status {description.current_status}"
         )
         return graceful_complete(result)
+```
 
-
+```python fold="25-26"
 class Reminder(Step[None]):
     def __init__(self, flow: "EngagementFlow") -> None:
         self.flow = flow
@@ -159,6 +158,8 @@ class Reminder(Step[None]):
         return go_to(Reminder, None)
 
 
+# dex:group group-id:reminders group-label:"Reminders"
+# dex:explanation text:"Record the reminder opt-out in the notes under the status lock."
 class RecordReminderOptOut(Step[None]):
     def __init__(self, flow: "EngagementFlow") -> None:
         self.flow = flow
@@ -177,7 +178,7 @@ class RecordReminderOptOut(Step[None]):
 </SdkSnippet>
 <SdkSnippet lang="go">
 
-```go
+```go fold="20-30"
 type EngagementFlow struct {
 	dex.FlowDefaults
 	service service.MyService
@@ -194,6 +195,18 @@ func (flow *EngagementFlow) GetSteps() []dex.StepDef {
 		dex.DefineStep(reminderStep{service: flow.service}),
 		dex.DefineStep(recordReminderOptOut{}),
 		dex.DefineStep(notifyExternalSystem{service: flow.service}),
+	}
+}
+
+func (flow *EngagementFlow) GetRPCs() []dex.RPCDef {
+	statusLock := &dex.RPCOptions{
+		LockAttributes: []dex.AttributeLock{dex.LockAttribute(EngagementStatus)},
+	}
+	return []dex.RPCDef{
+		dex.DefineRPC(flow.Describe, nil),
+		dex.DefineRPC(flow.OptOut, nil),
+		dex.DefineRPC(flow.Decline, statusLock),
+		dex.DefineRPC(flow.Accept, statusLock),
 	}
 }
 
@@ -221,7 +234,9 @@ func (processTimeout) WaitFor(
 		CompleteProcess.ForOne(),
 	), nil
 }
+```
 
+```go
 func (reminderStep) WaitFor(
 	dex.Context,
 	dex.None,
@@ -281,27 +296,36 @@ public class EngagementFlow implements Flow<EngagementInput> {
                 optOutReminder,
                 completeProcess);
     }
-}
 ```
 
-```java
+```java fold="2-6"
 final class ProcessTimeout implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         return Wait.anyOf(
                 Timer.byDuration(Duration.ofDays(60)),
                 completeProcess.forOne());
     }
-}
+```
 
+```java fold="2-6"
 final class Reminder implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         return Wait.anyOf(
                 Timer.byDuration(Duration.ofSeconds(5)),
                 optOutReminder.forOne());
     }
-}
 ```
 
 </SdkSnippet>
@@ -353,24 +377,35 @@ export class EngagementFlow implements Flow<EngagementInput> {
       channels: [optOutReminder, completeProcess],
     };
   }
-}
 ```
 
-```typescript
+```typescript fold="2-6"
 class ProcessTimeout implements Step<void> {
+  public constructor(private readonly flow: EngagementFlow) {}
+
+  public getStepType(): string {
+    return "ProcessTimeout";
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(
       Timer.byDuration(PROCESS_TIMEOUT_MS),
       completeProcess.forOne(),
     );
   }
-}
+```
 
+```typescript fold="2-6"
 class Reminder implements Step<void> {
+  public constructor(private readonly flow: EngagementFlow) {}
+
+  public getStepType(): string {
+    return "Reminder";
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(Timer.byDuration(REMINDER_MS), optOutReminder.forOne());
   }
-}
 ```
 
 </SdkSnippet>
@@ -383,7 +418,9 @@ pub struct EngagementFlow {
     wait_for_decision: WaitForDecision,
     notify_external_system: NotifyExternalSystem,
 }
+```
 
+```rust
 impl Flow for EngagementFlow {
     type StartInput = EngagementRequest;
 
@@ -439,23 +476,31 @@ impl Step for WaitForDecision {
 </SdkSnippet>
 </SdkTabs>
 
-## 演示
+## Rust 示例 {#rust-example}
 
-[运行任意示例](/use-cases#run-any-example)说明怎样启动 samples 应用。这次演示使用 Go 示例：它初始化雇主和求职者、退订提醒、记录一次拒绝，随后接受机会。接受消息唤醒 `ProcessTimeout` 后，Flow 以 **done** 完成。
+Rust 示例提供同样的六个 playground 调用，但运行一个更短的 Flow，以便集成测试更快结束。一个 Step 等待 24 小时 Timer 或决策 Channel 上的一条消息。**Accept**、**Decline** 和 **Opt out of reminder** 各自向这个 Channel 发布一条消息。第一条消息就做出决定：这个 Step 把它写为状态，`NotifyExternalSystem` 记录一个事件，然后 Flow 完成。如果 Timer 先触发，状态写为 `reminder-due`。只有这个 Step 写状态，所以不需要锁。Rust Flow 不发送提醒，也没有 **done** 或 **timeout** 结果。
 
-在 Dex Web 中打开 **Events**。选择 **Timeline**，找到接受机会的消息。选择 **Graph**，查看各个 Step 如何执行到 Flow 完成。
+运行时，调用 **Start**，再调用一次 **Accept**。**Accept** 只发布决定，所以请在 Dex Web 中等待运行关闭，或反复调用 **Describe**，直到它显示状态 `accepted`。之后不要再调用任何决定，因为 Flow 已经关闭。
+
+## 运行 {#run-it}
+
+<a id="demo"></a>
+<a id="演示"></a>
+
+按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。在[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中打开 **Job seeker engagement**。对于 Python、Go、Java 或 TypeScript，调用 **Start**，再用返回的 Flow ID 依次调用 **Opt out of reminder**、**Decline** 和 **Accept**。对于 Rust，按 [Rust 示例](#rust-example)操作。**Describe** 显示状态和备注。**List / search** 执行一个搜索查询：`keyword1 = 'Accepted'` 查找已接受的运行，默认的 `ExecutionStatus="Running"` 查找正在运行的运行。
+
+**Accept** 之后，这条消息唤醒 `ProcessTimeout`。**Reminder** 在下一次 Timer 触发时结束后，Flow 以 **done** 完成。在 Dex Web 中打开 **Events**。**Timeline** 显示接受消息，**Graph** 显示各个 Step 的执行。截图来自 Go 示例。
 
 [![Dex Web Timeline 展示从退订提醒到接受机会的求职者沟通运行](/img/use-cases/job-seeker-engagement-timeline.png)](/img/use-cases/job-seeker-engagement-timeline.png)
 
 [![Dex Web Graph 展示从退订提醒到接受机会的求职者沟通运行](/img/use-cases/job-seeker-engagement-graph.png)](/img/use-cases/job-seeker-engagement-graph.png)
 
-## Rust 示例 {#rust-example}
+## 下一步 {#next}
 
-Go、Java、Python 和 TypeScript 示例实现完整的 60 天流程。Rust 示例有相同的启动、查询、接受、拒绝、退订、通知和搜索端点。为了让集成测试更短，它改用一个决策 Channel 和一个 24 小时 Timer。
+<a id="下一步"></a>
 
-## 下一步
-
+- [Deal DSL](/use-cases/deal-dsl)
 - [提醒](/design-patterns/durable-timer/reminder)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)
-- [Responsive update](/design-patterns#responsive-update)
-- [Attribute match](/design-patterns/responsive-update/attribute-match)
+- [响应式更新](/design-patterns#responsive-update)
+- [等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)

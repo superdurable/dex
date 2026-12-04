@@ -8,76 +8,29 @@ slug: /use-cases
 
 # 示例
 
-每个例子都是用 Dex 构建的完整后端流程。一个设计模式只讲一种技巧，这些例子把几种技巧组合在一起。
+每个示例都是用 Dex 构建的完整应用。一个设计模式只讲一种技巧，一个示例把几种技巧组合起来。[快速开始](/quick-start)运行的是[客户退款](/use-cases/customer-refund)。接下来读[订单处理](/use-cases/order-processing)。做 Agent 的话，先看[订单客服 Agent](/use-cases/order-support-agent)。
 
-[快速开始](/quick-start)运行的是 [Customer Refund](/use-cases/customer-refund)。接下来读 [Order Processing](/use-cases/order-processing)，一个完整的订单流程。要构建 Agent，可以从 [Order Support Agent](/use-cases/order-support-agent) 开始。
+## 示例 {#examples}
 
-## 示例
+<a id="示例"></a>
 
-- [注册审核 Agent](/use-cases/signup-review-agent)（TypeScript，代码在独立仓库）：与 Slack 中的管理员一起审核每个注册，然后批准账号并发送欢迎邮件
-- [版本发布追踪 Agent](/use-cases/release-watch-agent)（TypeScript，代码在独立仓库）：每个工作日评估你的依赖库的新版本，把摘要发到 Slack，并把团队追踪的版本创建为 GitHub issue
-- [订单客服 Agent](/use-cases/order-support-agent)：同一个订单客服 Agent，每个 Agent 框架各一份
-- [订单处理](/use-cases/order-processing)：扣款、卖家审批带提醒、发货或退款
-- [订阅与计费生命周期](/use-cases/subscription)：试用与定期计费
-- [用户入驻流程](/use-cases/user-onboarding-process)：邮箱验证和两个按顺序完成的设置任务
-- [Money transfer](/use-cases/money-transfer)：saga 借记/贷记和补偿
-- [求职者沟通](/use-cases/job-seeker-engagement)：提醒、退订、拒绝和接受
-- [Deal DSL](/use-cases/deal-dsl)：适用于任意商品的持久化交易解释器
-- [Microservice orchestration](/use-cases/microservice-orchestration)：并发 API + Channel/Timer
-- [职位发布](/use-cases/job-post)：带 lock 的更新与两个独立 FIFO 招聘网站 consumer
-- [客户退款](/use-cases/customer-refund)：带经理审批的简短退款 Flow（Python、Go、TypeScript、Java、Rust），以及确定性与 agentic 退款流程（Go）
+| 示例 | 做什么 | 展示 | SDK |
+| --- | --- | --- | --- |
+| [注册审核 Agent](/use-cases/signup-review-agent) | 与 Slack 中的管理员一起审核每个新注册，执行他们的决定；批准且收到 `send` 回复后发送欢迎邮件 | Agent Session、把 Connector 用作 tool、Connector Trigger、等人几天的等待、Time Travel | TypeScript、Go，独立仓库 |
+| [版本发布追踪 Agent](/use-cases/release-watch-agent) | 每个工作日把依赖库新版本的摘要发到 Slack，并为团队选择追踪的版本创建 GitHub issue | Cron schedule、Decision with Deadline、Agent Session、Connector Trigger、保存在 Attribute 中的 outbox | TypeScript，独立仓库 |
+| [订单客服 Agent](/use-cases/order-support-agent) | 查询和取消订单，每个 Agent 框架各实现一次；每次取消都要等人批准 | Tool Call、审批、Session、把 Connector 用作 tool | Python、TypeScript、Go |
+| [订单处理](/use-cases/order-processing) | 向买家扣款，等卖家批准发货，然后发货；发货一直失败时退款 | 提醒、Execute 失败恢复、等待 Step 完成 | 全部五种 |
+| [订阅与计费生命周期](/use-cases/subscription) | 让订阅经历试用期、各个计费周期、价格调整和取消 | 循环 Timer、静态并行 Step | 全部五种 |
+| [用户入驻流程](/use-cases/user-onboarding-process) | 验证新用户的邮箱，再按顺序等待两个设置任务，并发送提醒 | 提醒 | 全部五种 |
+| [转账](/use-cases/money-transfer) | 在两个账户之间转账，某个操作重试用完仍失败时尝试补偿 | Execute 失败恢复 | 全部五种 |
+| [求职者沟通](/use-cases/job-seeker-engagement) | 在求职者决定是否接受机会期间，让雇主和求职者保持同步 | 静态并行 Step、提醒、带截止时间的决定、等待 Attribute 匹配 | 全部五种 |
+| [Deal DSL](/use-cases/deal-dsl) | 把每笔交易描述成数据，由同一个 Flow 运行任意交易 | 工作流 DSL | 全部五种 |
+| [微服务编排](/use-cases/microservice-orchestration) | 最多调用四个 API，两个并行，其中一个等待回调或 24 小时超时 | 静态并行 Step、带截止时间的决定 | 全部五种 |
+| [职位发布](/use-cases/job-post) | 保存一条可搜索的职位，并把每次更新按顺序发送到 LinkedIn 和 Indeed | 实体 Flow、等待 Attribute 匹配 | 全部五种 |
+| [客户退款](/use-cases/customer-refund) | 检查退款申请，金额较大时等待经理审批，然后退款并给客户发邮件 | 通过 Channel 和 RPC 完成经理审批、Dex Web Action、幂等 key、Time Travel | 全部五种；另有两个 Flow 仅 Go |
 
-构建 AI Agent 部分还有一个示例：[AI Agent](/agent-frameworks/built-in-agent-loop#the-example)，基于内置 Agent Loop 的通用 Agent，带审批、提问和 MCP 工具。
-
+“全部五种”指 Python、Go、TypeScript、Java 和 Rust。构建 AI Agent 部分还有一个示例：[AI Agent](/agent-frameworks/built-in-agent-loop#the-example)（Python、TypeScript），一个基于内置 Agent Loop 的通用 Agent。
 
 ## 运行任意示例 {#run-any-example}
 
-可运行代码在 GitHub 的 examples/go、examples/java、examples/python、examples/typescript 和 examples/rust 下。按[安装](/install#start-dex)启动 **dexcli dev**。然后在 **dex** 目录下，启动你所用语言的 samples 应用：
-
-<SdkTabs>
-<SdkSnippet lang="python">
-
-```bash
-cd examples/python
-uv sync --locked
-uv run --frozen python main.py
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="go">
-
-```bash
-cd examples/go
-make bins
-./dex-samples
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="java">
-
-```bash
-cd examples/java
-./gradlew bootRun
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="typescript">
-
-```bash
-cd examples/typescript
-npm install
-npm start
-```
-
-</SdkSnippet>
-  <SdkSnippet lang="rust">
-
-```bash
-cd examples/rust
-cargo run --locked
-```
-
-</SdkSnippet>
-</SdkTabs>
-
-samples 应用把每个示例放在 `/products/<name>/` 路径下。它在 **8080** 端口运行一个 Worker 和一个 HTTP controller。大多数示例可以从 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 启动。Deal DSL 和 AI Agent 有自己的 UI，不在 playground 上。
+[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)说明怎样启动一种语言的全部示例和 playground。除 Deal DSL 和三个 Agent 外，上面的每个示例都在 playground 上；这几个示例的页面说明怎样运行。
