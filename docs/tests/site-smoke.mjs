@@ -525,11 +525,11 @@ assert.match(zhDexConnectorContributor, /在 Connector 以确切版本\s*发布�
 assert.match(zhDexConnectorContributor, /必须有 Go 实现/);
 assert.match(zhDexConnectorContributor, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/blob\/main\/AGENTS\.md/);
 assert.match(connector, /ready-made Steps/);
-assert.match(connector, /Connectors support Go, Python, and TypeScript/);
+assert.match(connector, /the languages it supports: Go, Python, or TypeScript/);
 assert.match(connector, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/issues\/new/);
 assert.match(connector, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/concepts\/connector\/"/);
 assert.match(zhConnector, /现成 Step/);
-assert.match(zhConnector, /Connector 支持 Go、Python 和 TypeScript/);
+assert.match(zhConnector, /支持的语言：Go、Python 或 TypeScript/);
 assert.match(zhConnector, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/issues\/new/);
 assert.match(zhConnector, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/zh-Hans\/concepts\/connector\/"/);
 assert.match(zhSubflow, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/zh-Hans\/concepts\/primitives\/subflow\/"/);
