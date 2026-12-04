@@ -1,0 +1,25 @@
+---
+title: Sessions
+sidebar_label: Sessions
+description: Reference pages for running agent sessions in production, from approvals and crashes to limits, spend, Workers, and upgrades.
+---
+
+# Sessions
+
+These pages cover how an agent session behaves in production.
+
+- [Approvals](/reference/agents/approvals): how your application or Dex Web
+  answers an approval, approval deadlines, RPC locks, how to find sessions that
+  wait for a person, and how to list sessions with their titles.
+- [Crashes and tool call outcomes](/reference/agents/failures): what runs
+  again, each tool call outcome, how to reconcile `outcome_unknown`, what each
+  failure repeats, its tests, and how a tool Step's failure picks the call's
+  record.
+- [Limits for long sessions](/reference/agents/session-limits): the server
+  limits a session grows into, what happens at the limit, and compaction.
+- [Spend limits](/reference/agents/spend-limits): the **ModelSpendLimit**
+  interface and its limits.
+- [Workers and timeouts](/reference/agents/workers): Worker task slots, Step
+  timeouts, long model calls, separate Worker pools, and graceful stop.
+- [Upgrades](/reference/agents/upgrades): deploy agent code while sessions
+  wait, call session RPCs during a deploy, and roll out session settings.

@@ -910,6 +910,18 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       }
     }
   }
+  // The English-only agents reference forwards its moved sections within English.
+  for (const [block, oldPage] of [['agentsCliMovedSections', 'reference/agents/cli'],
+    ['frameworksMovedSections', 'reference/agents/frameworks']]) {
+    const targets = movedEntries(block);
+    assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
+    const oldHtml = await readFile(join(root, ...oldPage.split('/'), 'index.html'), 'utf8');
+    for (const [, oldId, page, anchor] of targets) {
+      assert.doesNotMatch(oldHtml, new RegExp(`id="${oldId}"`), `${oldPage} keeps #${oldId}, so the move never runs`);
+      const target = await readFile(join(root, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
+      if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${page} must have #${anchor}`);
+    }
+  }
 }
 // The route callback sends each published old fragment to its exact destination and leaves others alone.
 {
@@ -995,6 +1007,21 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         assert.equal(routeDestination(`${locale}/concepts/application${slash}`, hash), undefined, `Application keeps ${hash}`);
       }
     }
+  }
+  // The agents reference is English only: its split pages forward without a locale.
+  for (const slash of ['', '/']) {
+    for (const [path, hash, destination] of [
+      [`/reference/agents/cli${slash}`, '#images', '/reference/agents/cli-tools/#images'],
+      [`/reference/agents/cli${slash}`, '#remote-server', '/reference/agents/cli-first-run/#remote-server'],
+      [`/reference/agents/cli${slash}`, '#payload-key-file-care', '/reference/agents/cli-payload-encryption/#payload-key-file-care'],
+      [`/reference/agents/cli${slash}`, '#model-and-effort', '/reference/agents/cli-configuration/#model-and-effort'],
+      [`/reference/agents/cli${slash}`, '#one-terminal-per-session', '/reference/agents/cli-chat/#one-terminal-per-session'],
+      [`/reference/agents/frameworks${slash}`, '#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
+    ]) {
+      assert.equal(routeDestination(path, hash), destination, `${path}${hash}`);
+    }
+    assert.equal(routeDestination(`/reference/agents/cli${slash}`, '#commands', ['commands']), undefined,
+      'the CLI page keeps #commands');
   }
 }
 // A concept page's Go file links the Go reference, and the note about the Python reference stays in the Python file.

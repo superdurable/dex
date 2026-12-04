@@ -803,12 +803,12 @@ Since agents 0.6.19, the packages need the Dex SDK 1.45.17 or later: the
 TypeScript packages need `@superdurable/dex` 1.45.17, and the Go packages need
 `sdk-go` v1.45.17. See [Payload encryption in the packages](/reference/agents/install#payload-encryption).
 
-The [Agents CLI commands](/reference/agents/cli#payload-encryption) build the
+The [Agents CLI commands](/reference/agents/cli-payload-encryption) build the
 Worker and Client for you. Set a key file in `dex.payload_encryption.key_file`
 or `DEX_CODEC_KEY_FILE`, and the commands encrypt the eligible session
 payloads they write. The CLI page covers
-[`dexcli dev`](/reference/agents/cli#payload-encryption-effects), the terminal
-UI, [key file care](/reference/agents/cli#payload-key-file-care), existing
+[`dexcli dev`](/reference/agents/cli-payload-encryption#payload-encryption-effects), the terminal
+UI, [key file care](/reference/agents/cli-payload-encryption#payload-key-file-care), existing
 sessions, the session title, and forks.
 
 Changed in Dex Web 1.45.20: the agent session pages and the agent inbox decrypt

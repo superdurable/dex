@@ -134,6 +134,41 @@ const builtInAgentLoopMovedSections = {
   'configure-connector-connection': {page: '/reference/agents/connector-tools/', anchor: 'connector-tools-connection'},
 };
 
+// The Agents CLI reference split into pages; these sections left its first page.
+/** @type {Record<string, MovedSection>} */
+const agentsCliMovedSections = {
+  'first-run': {page: '/reference/agents/cli-first-run/', anchor: 'first-run'},
+  'dex-server': {page: '/reference/agents/cli-first-run/', anchor: 'dex-server'},
+  'remote-server': {page: '/reference/agents/cli-first-run/', anchor: 'remote-server'},
+  'payload-encryption': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption'},
+  'payload-key-file-care': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-key-file-care'},
+  'payload-encryption-effects': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption-effects'},
+  'payload-encryption-errors': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption-errors'},
+  'configuration': {page: '/reference/agents/cli-configuration/', anchor: 'configuration'},
+  'harness-options': {page: '/reference/agents/cli-configuration/', anchor: 'harness-options'},
+  'session-settings': {page: '/reference/agents/cli-configuration/', anchor: 'session-settings'},
+  'model-and-effort': {page: '/reference/agents/cli-configuration/', anchor: 'model-and-effort'},
+  'chat': {page: '/reference/agents/cli-chat/', anchor: 'chat'},
+  'terminal-ui': {page: '/reference/agents/cli-chat/', anchor: 'terminal-ui'},
+  'plain-chat': {page: '/reference/agents/cli-chat/', anchor: 'plain-chat'},
+  'resume': {page: '/reference/agents/cli-chat/', anchor: 'resume'},
+  'other-environments': {page: '/reference/agents/cli-chat/', anchor: 'other-environments'},
+  'one-terminal-per-session': {page: '/reference/agents/cli-chat/', anchor: 'one-terminal-per-session'},
+  'fork': {page: '/reference/agents/cli-chat/', anchor: 'fork'},
+  'local-tools': {page: '/reference/agents/cli-tools/', anchor: 'local-tools'},
+  'approval-modes': {page: '/reference/agents/cli-tools/', anchor: 'approval-modes'},
+  'harness-tools': {page: '/reference/agents/cli-tools/', anchor: 'harness-tools'},
+  'connectors': {page: '/reference/agents/cli-tools/', anchor: 'connectors'},
+  'mcp-servers': {page: '/reference/agents/cli-tools/', anchor: 'mcp-servers'},
+  'images': {page: '/reference/agents/cli-tools/', anchor: 'images'},
+};
+
+// The Framework adapters page's Dex Agent Framework section is its own reference page.
+/** @type {Record<string, MovedSection>} */
+const frameworksMovedSections = {
+  'built-in-agent-loop': {page: '/reference/agents/dex-agent-framework/'},
+};
+
 /**
  * Builds a moved section's path for an agent page, keeping the Chinese prefix except for the English-only reference.
  *
@@ -249,6 +284,16 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/agent-frameworks\/dex-agent-framework\/?$/,
     sections: builtInAgentLoopMovedSections,
+    destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^()\/reference\/agents\/cli\/?$/,
+    sections: agentsCliMovedSections,
+    destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^()\/reference\/agents\/frameworks\/?$/,
+    sections: frameworksMovedSections,
     destinationPath: agentPageDestinationPath,
   },
   {

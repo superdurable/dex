@@ -34,7 +34,7 @@ npm install -g @superdurable/dex-agents-openai-sdk-cli
 命令需要两样东西：
 
 - **模型 API key**，放在它的标准环境变量里，例如 `OPENAI_API_KEY`。命令从不保存或打印它。[Provider keys](/reference/agents/cli#provider-keys)（英文）列出每个命令用的变量。
-- **Dex Server。** 默认情况下，命令复用本机正在运行的 `dexcli dev`，或者自己启动一个。要用共享的 server 或 Dex Cloud，在配置文件里设置 `dex.server`；见 [Run against a remote Dex server](/reference/agents/cli#remote-server)（英文）。
+- **Dex Server。** 默认情况下，命令复用本机正在运行的 `dexcli dev`，或者自己启动一个。要用共享的 server 或 Dex Cloud，在配置文件里设置 `dex.server`；见 [Run against a remote Dex server](/reference/agents/cli-first-run#remote-server)（英文）。
 
 ## 运行一个 Session {#run-a-session}
 
@@ -64,4 +64,4 @@ dex-agents-openai-sdk --resume SESSION_ID
 
 - [在 Agent SDK 中使用 Dex](/agent-frameworks/agent-sdks)：让你自己的 Agent 变得持久。
 - [Dex Agent Framework](/agent-frameworks/dex-agent-framework)：不用其他 agent SDK，构建持久化的 Agent。
-- [CLI commands](/reference/agents/cli)（英文）：配置、本地工具、审批模式、Connector 和每个命令选项。
+- [Dex Agents CLI reference](/reference/agents/cli)（英文）：命令、配置、对话、工具、审批模式和载荷加密。

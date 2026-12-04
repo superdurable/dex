@@ -671,7 +671,7 @@ The dialog has two fields:
 **Fork** calls **POST /api/flows/clone-fork** with:
 
 - the point: **Event ID** set to the history event that ended the turn, or **Beginning**. A session fork never copies **Current state**;
-- **taskQueue** only when the source runs on its own session task queue: **s-** and the first 20 lowercase hex characters of the SHA-256 of the session ID in UTF-8, the rule in [Sessions in other environments](/reference/agents/cli#other-environments). An Agents CLI command starts its sessions that way. The fork then gets the same kind of task queue, derived from the new session ID. Any other source, such as a session on the default task queue or one that an application's Client started, sends no **taskQueue**, so the fork inherits the source's task queue and its Workers. The dialog shows the result under the ID;
+- **taskQueue** only when the source runs on its own session task queue: **s-** and the first 20 lowercase hex characters of the SHA-256 of the session ID in UTF-8, the rule in [Sessions in other environments](/reference/agents/cli-chat#other-environments). An Agents CLI command starts its sessions that way. The fork then gets the same kind of task queue, derived from the new session ID. Any other source, such as a session on the default task queue or one that an application's Client started, sends no **taskQueue**, so the fork inherits the source's task queue and its Workers. The dialog shows the result under the ID;
 - **deleteAttributeKeys** with **SessionTerminalLease** and **SessionLastTerminalEnvironment**, so no terminal has the new session open and it was never open anywhere, as for a new session;
 - **idReusePolicy** 3, so a session ID that already has a run is refused.
 

@@ -18,46 +18,63 @@ setup.
 
 - [Install the packages](/reference/agents/install): the Python, TypeScript,
   and Go packages, their runtimes, and how they are versioned.
-- [Framework adapters](/reference/agents/frameworks): the session features of
-  each agent SDK adapter, how it runs a turn as Steps, its limits, what a turn
-  costs, and the example files for a web app.
-- [Dex Agent Framework](/reference/agents/dex-agent-framework): the Step graph,
-  context, plans, MCP tools, session access, and limits of the Dex Agent
-  Framework.
-- [AgentEvents Stream](/reference/agents/event-stream): reading the live Stream in a UI, the Stream backend, and
-  how to size the live event Stream.
-- [Tracing](/reference/agents/tracing): OpenTelemetry GenAI spans for each
-  activation, model call, and tool call.
-- [Workers and timeouts](/reference/agents/workers): Worker task slots, Step
-  timeouts, long model calls, separate Worker pools, and graceful stop.
-- [Limits for long sessions](/reference/agents/session-limits): the server
-  limits a session grows into, what happens at the limit, and compaction.
-- [Approvals](/reference/agents/approvals): how your application or Dex Web
-  answers an approval, approval deadlines, RPC locks, how to find sessions that
-  wait for a person, and how to list sessions with their titles.
-- [Connector tools](/reference/agents/connector-tools): packages, tool names,
-  result size, and Connector connections.
-- [Connector Triggers](/reference/agents/connector-triggers): start a session
-  and send it user messages from Connector Trigger events, each event once while Dex Server keeps its request ID.
-- [Crashes and tool call outcomes](/reference/agents/failures): what runs
-  again, each tool call outcome, how to reconcile `outcome_unknown`, what each
-  failure repeats, its tests, and how a tool Step's failure picks the call's
-  record.
-- [Spend limits](/reference/agents/spend-limits): the **ModelSpendLimit**
-  interface and its limits.
-- [Upgrades](/reference/agents/upgrades): deploy agent code while sessions
-  wait, call session RPCs during a deploy, and roll out session settings.
-- [Agent design notes](/reference/agents/agent-design-notes): model, tool, and
-  UI guidance for an application that builds its own agent loop on the Dex SDK.
-- [Credentials](/reference/agents/credentials): where model keys and tool
-  credentials live.
-- [Dex Web](/reference/agents/dex-web): render the session graph and show
-  sessions in Dex Web.
-- [CLI commands](/reference/agents/cli): run an agent in your terminal with
-  one command per harness, its configuration file, local tools, Connectors,
-  and images.
 - [Change log](/reference/agents/changelog): user-visible changes in each
   release.
+- [Dex Agents CLI](/reference/agents/cli): run an agent in your terminal with
+  one command per harness.
+  - [First run](/reference/agents/cli-first-run): the first-run questions,
+    the local Dex server, and a remote Dex server.
+  - [Configuration](/reference/agents/cli-configuration): the configuration
+    file and session settings.
+  - [Chat and resume](/reference/agents/cli-chat): the terminal UI, the plain
+    chat, and resuming or forking a session.
+  - [Tools](/reference/agents/cli-tools): local tools, approval modes,
+    Connectors, remote MCP servers, and images.
+  - [Payload encryption](/reference/agents/cli-payload-encryption): encrypt
+    session values with a key file.
+- [Agent SDK adapters](/reference/agents/frameworks): the session features of
+  each agent SDK adapter, how it runs a turn as Steps, its limits, what a turn
+  costs, and the example files for a web app.
+  - [Dex Agent Framework](/reference/agents/dex-agent-framework): the Step
+    graph, context, plans, MCP tools, session access, and limits of the Dex
+    Agent Framework.
+  - [Agent design notes](/reference/agents/agent-design-notes): model, tool,
+    and UI guidance for an application that builds its own agent loop on the
+    Dex SDK.
+- [Sessions](/reference/agents/sessions): how sessions wait, fail, grow, spend,
+  run on Workers, and upgrade.
+  - [Approvals](/reference/agents/approvals): how your application or Dex Web
+    answers an approval, approval deadlines, RPC locks, how to find sessions
+    that wait for a person, and how to list sessions with their titles.
+  - [Crashes and tool call outcomes](/reference/agents/failures): what runs
+    again, each tool call outcome, how to reconcile `outcome_unknown`, what
+    each failure repeats, its tests, and how a tool Step's failure picks the
+    call's record.
+  - [Limits for long sessions](/reference/agents/session-limits): the server
+    limits a session grows into, what happens at the limit, and compaction.
+  - [Spend limits](/reference/agents/spend-limits): the **ModelSpendLimit**
+    interface and its limits.
+  - [Workers and timeouts](/reference/agents/workers): Worker task slots, Step
+    timeouts, long model calls, separate Worker pools, and graceful stop.
+  - [Upgrades](/reference/agents/upgrades): deploy agent code while sessions
+    wait, call session RPCs during a deploy, and roll out session settings.
+- [Connectors](/reference/agents/connectors): Connector tools, Connector
+  Triggers, and credentials.
+  - [Connector tools](/reference/agents/connector-tools): packages, tool
+    names, result size, and Connector connections.
+  - [Connector Triggers](/reference/agents/connector-triggers): start a
+    session and send it user messages from Connector Trigger events, each
+    event once while Dex Server keeps its request ID.
+  - [Credentials](/reference/agents/credentials): where model keys and tool
+    credentials live.
+- [Observability](/reference/agents/observability): live events, traces, and
+  sessions in Dex Web.
+  - [AgentEvents Stream](/reference/agents/event-stream): reading the live
+    Stream in a UI, the Stream backend, and how to size the live event Stream.
+  - [Tracing](/reference/agents/tracing): OpenTelemetry GenAI spans for each
+    activation, model call, and tool call.
+  - [Dex Web](/reference/agents/dex-web): render the session graph and show
+    sessions in Dex Web.
 
 ## Release notes
 

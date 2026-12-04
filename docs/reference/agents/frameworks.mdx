@@ -1,12 +1,12 @@
 ---
-title: Framework adapters
-sidebar_label: Framework adapters
+title: Agent SDK adapters
+sidebar_label: Agent SDK adapters
 description: "Which agent SDKs Dex supports, in which languages, which session features each adapter has, how each one runs a turn as Steps, its limits, what a turn costs, and the complete example files."
 ---
 
-# Framework adapters
+# Agent SDK adapters
 
-Dex runs agents built with nine agent SDKs, plus the Dex Agent Framework. Every one of them runs on the same session Flow through its own adapter. This page lists the session features of each adapter, how it runs a turn as Steps, its limits, and what a turn costs. [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks) explains the session Flow that they share.
+Dex runs agents built with nine agent SDKs, plus the Dex Agent Framework. Every one of them runs on the same session Flow through its own adapter. This page lists the session features of each adapter, how it runs a turn as Steps, its limits, and what a turn costs. [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks) explains the session Flow that they share. The rules for sessions on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework), such as plans, durable waits, and MCP servers, are in the [Dex Agent Framework reference](/reference/agents/dex-agent-framework).
 
 ## Features by harness {#features-by-harness}
 
@@ -49,7 +49,7 @@ for the [retention](/reference/server/configuration#retention) period.
 
 ## Steer and Stop {#steer-and-cancel-turn}
 
-These rules apply to every Python and TypeScript harness, including the built-in agent loop. The Go core has no **Steer** or `cancel_turn`.
+These rules apply to every Python and TypeScript harness, including the Dex Agent Framework. The Go core has no **Steer** or `cancel_turn`.
 
 - **Steer** (`steer_user_message`, `steerUserMessage` in TypeScript) applies a message at the turn's next safe Step boundary. It never interrupts a model call or a tool call that has started. Tool calls that have not started, and approvals, questions, and durable waits that are still waiting, record **REJECTED** with the cancellation reason **STEERED**. The turn then ends, and a new turn starts with every steered message, in order. Steer takes new text or the `message_id` of a queued message. While no turn runs, steered text queues like `send_user_message`, and a queued message stays queued. If another Step takes that queued message first, the RPC raises `ChannelMessageNotFoundError` and changes nothing; reload the snapshot. While a remote tool task runs, Steer waits for it.
 - **Stop** (`cancel_turn`, `cancelTurn` in TypeScript) ends the turn with no new turn. It cancels a running model call or compaction Step at once and drops its uncommitted answer. Whether the provider request itself stops depends on the provider client's cancellation support. It cancels the Steps that wait for an approval, an answer, a `durable_wait` Timer, or a remote task's next poll. A tool call Step that has started runs to the end, and the turn ends after it. Calls that have not started record **REJECTED** with the cancellation reason **TURN_CANCELLED**. A started remote task is abandoned, and its call records `outcome_unknown`; a runner that implements `ToolTaskCanceller` is asked to cancel the task. A model call that already saved its final answer completes the turn. `cancel_turn` takes an optional turn ID; pass the same one when you retry. A second call for the same turn changes nothing. While no turn is active, `cancel_turn` returns false and changes nothing.
@@ -560,7 +560,3 @@ func (routes *SessionRoutes) sendUserMessage(response http.ResponseWriter, reque
 
 </SdkSnippet>
 </SdkTabs>
-
-## Dex Agent Framework {#built-in-agent-loop}
-
-The rules for sessions on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework), such as plans, durable waits, and MCP servers, are in the [Dex Agent Framework reference](/reference/agents/dex-agent-framework).

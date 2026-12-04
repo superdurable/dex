@@ -34,7 +34,7 @@ npm install -g @superdurable/dex-agents-openai-sdk-cli
 The command needs two things:
 
 - **A model API key** in its standard environment variable, such as `OPENAI_API_KEY`. The command never stores or prints it. [Provider keys](/reference/agents/cli#provider-keys) names the variable for each command.
-- **A Dex Server.** By default the command reuses a running `dexcli dev` on this machine, or starts one. To use a shared server or Dex Cloud, set `dex.server` in the configuration file; see [Run against a remote Dex server](/reference/agents/cli#remote-server).
+- **A Dex Server.** By default the command reuses a running `dexcli dev` on this machine, or starts one. To use a shared server or Dex Cloud, set `dex.server` in the configuration file; see [Run against a remote Dex server](/reference/agents/cli-first-run#remote-server).
 
 ## Run a session {#run-a-session}
 
@@ -64,4 +64,4 @@ Open Dex Web at [http://127.0.0.1:8802](http://127.0.0.1:8802) for the local `de
 
 - [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks): make your own agent durable.
 - [Dex Agent Framework](/agent-frameworks/dex-agent-framework): build a durable agent without another agent SDK.
-- [CLI commands](/reference/agents/cli): configuration, local tools, approval modes, connectors, and every command option.
+- [Dex Agents CLI reference](/reference/agents/cli): commands, configuration, the chat, tools, approval modes, and payload encryption.
