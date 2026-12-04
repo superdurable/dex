@@ -9,52 +9,47 @@ import flowDefinition from '@site/src/data/flow-definitions/job-post.json';
 
 保存一条职位信息并支持搜索，同时把每个已接受的更新按顺序发送到 LinkedIn 和 Indeed。
 
+**SDK：** Python · Go · TypeScript · Java · Rust
+
 **展示：**[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)、[响应式更新](/design-patterns#responsive-update)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 产品需求
+## 产品需求 {#product-requirements}
 
 每个 Flow 在整个生命周期内代表一条职位信息。它必须：
 
-1. 使用职位名称、描述、最后更新时间和初始值为 0 的更新版本创建 Flow。名称保存在 `text1` 全文检索 Search Attribute 中。描述会保存，但不建索引。
-2. 只运行一次 Init Step，并行启动 `UpdateLinkedInPosting` 和 `UpdateIndeedPosting`。之后每个 Step 在自己的 Channel 上等待。
-3. 通过读取 RPC 返回当前名称、描述和备注。
-4. 通过更新 RPC 接收新的名称、描述和备注。RPC 声明对 `UpdatePostingLock` 的 lock。这个 Attribute 没有值，只用来加 lock。这样 Dex 一次只运行一个更新，同一时间只有一个更新能分配版本并发布消息。
-5. 递增 `UpdateVersion`，持久化当前职位信息，并把同一个不可变 `PostingUpdate` 发布到 `LinkedInPostingUpdates` 和 `IndeedPostingUpdates`。消息包含版本、稳定的幂等键和职位快照。
-6. 每个 consumer Step 每次从自己的 FIFO Channel 取一条消息。招聘网站调用成功后，Step 回到自身，等待下一条消息。
-7. 独立重试两个招聘网站的调用：首次间隔三秒，最大间隔 60 秒，最多 100 次，总时长不超过一小时。
-8. 删除职位时停止 Flow。搜索操作通过建立索引的 Attribute 查找活跃职位。
+1. 保存职位名称、描述和备注。搜索按名称查找职位；描述只保存。
+2. 一次接受一个替换后的职位信息，并给每个已接受的更新分配下一个版本号。
+3. 立即返回这个版本，不等招聘网站。
+4. 把每个已接受的更新按版本顺序发送到 LinkedIn 和 Indeed。每个招聘网站按自己的进度接收。
+5. 每次招聘网站调用最多重试一小时：首次间隔 3 秒，最大间隔 60 秒，最多 100 次。
+6. 删除职位时停止。
 
-更新 RPC 不等待 LinkedIn 或 Indeed。Dex 保存好职位信息和两条 Channel 消息后，RPC 立即返回新版本。
+## Flow 设计 {#flow-design}
 
-需要处理的故障：
+`InitStep` 只运行一次，为每个招聘网站启动一个 consumer Step。每个 consumer 在自己的 Channel 上等一条消息，发送这次更新，然后回到自身。
 
-- 如果缺少必需的初始 Attribute，或者值无法编码，创建 Flow 会失败。这时 Dex 不会创建 Flow，也不会留下只有部分状态的 Flow。
-- Flow ID 不存在、Flow 已停止、输入无法持久化，或者另一个 RPC 持有 `UpdatePostingLock` 时，更新 RPC 会失败。lock conflict 可以安全重试。
-- LinkedIn 或 Indeed 可能不可用、超时、限流或拒绝职位信息。一个 consumer 可以继续运行，而另一个仍在重试或最终失败。
-- 远端请求可能已经成功，但响应丢失。幂等键由版本生成，外部适配器可以据此丢弃重复的重试。
-- consumer 重试期间，发往该招聘网站的后续消息会一直等到它成功或用完重试。这样能保持 FIFO 顺序：较新的职位信息不会越过较旧的。
-- 删除请求到达时，已接受的更新可能还在排队或正在发送。按产品的删除规则，决定停止 Flow 时取消这些工作还是让它们完成。
+`update` RPC 声明对 `UpdatePostingLock` 的 lock。这个 Attribute 没有值。所以 Dex 一次只运行一个更新。每次更新递增 `UpdateVersion`，保存职位信息，并把同一个 `PostingUpdate` 发布到 `LinkedInPostingUpdates` 和 `IndeedPostingUpdates`。版本按 Dex 接受更新的先后排列，而不是按调用方发出请求的先后。
 
-lock 按 Dex 接受更新的先后排序，而不是按客户端发出请求的先后。两个调用方同时更新时，谁先拿到 lock 都有可能。返回的版本就是接受的顺序，每个招聘网站都按这个顺序收到更新。
+设计靠四个选择：
 
-## Flow 设计
+- [**带 Attribute 同步的实体 Flow**](/design-patterns/data-storage/entity-flow-attribute-sync)：Flow ID 就是这条职位，可检索的状态保存在 Attribute 中。`Title` 以 `text1` 建索引。
+- **状态和消息一起保存**：Dex 把职位信息和两条 Channel 消息作为同一个 RPC 结果保存。已接受的更新总会同时排进两个招聘网站的队列。
+- **消息自带快照**：每条消息都带着 RPC 当时看到的职位信息。consumer 从不读之后可能已改变的 Attribute。
+- **FIFO consumer 循环**：consumer 处理完一条消息再回到自身。它重试期间，该招聘网站的后续消息都在等待，所以 v2 永远排在 v1 之后。
 
-一个带 lock 的 RPC 产生更新，上图中的两个 consumer Step 各自按自己的进度投递。
+每个招聘网站只有一个 consumer，顺序由它的 Channel 保证。所以 consumer Step 不需要 lock。
 
-它用到以下模式：
+每条消息都带幂等键 `<Flow ID>:<version>`。招聘网站调用可能已经成功但响应丢失，重试会再发一次同一个更新。招聘网站，或者它前面的适配器，必须按这个键丢弃重复请求。
 
-- [**带 Attribute 同步的实体 Flow**](/design-patterns/data-storage/entity-flow-attribute-sync)为每条职位信息分配稳定的 Flow ID，并使用 Attribute 保存可检索的当前状态。
-- **状态和消息一起保存**：Dex 把职位信息和两条 Channel 消息作为同一个 RPC 结果保存。已接受的更新不会只发到一个招聘网站。
-- **消息自带快照**：每条消息都带着 RPC 当时看到的职位信息。consumer 不会事后再读可能已经改变的 Attribute。
-- **FIFO consumer 循环**：每个 consumer 处理一条消息后回到自身。即使更新连续快速到达，每个招聘网站也总是先收到 v1，再收到 v2。
+每个 consumer 独立重试，所以慢的招聘网站只拖慢自己的更新。某个招聘网站用完重试后，Flow 失败，因为 consumer 没有失败路由。
 
-consumer Step 不需要 Attribute lock。每个招聘网站同一时间只有一个 consumer 在运行，顺序由 Channel 保证。在这里加 lock 可以避免重叠，但单靠它既保不住快照，也保证不了 FIFO 顺序。
+删除会停止 Flow。仍在排队的更新不再发送，正在发送的那次仍可能完成。按产品的删除规则决定需要怎样处理。
 
-## 核心实现
+## 核心实现 {#core-implementation}
 
-每个标签页展示链接的可运行示例中的 Flow：Init Step、带 lock 并向两个 Channel 发布的更新 RPC、consumer 循环和重试策略。
+注意带 lock 的 `update` RPC 把同一个更新发布到两个 Channel，以及 consumer 循环。每个标签页都链接到对应的可运行示例。
 
 <SdkTabs
   examples={{
@@ -87,18 +82,6 @@ class JobPostingFlow(Flow[None]):
         return StepList.start_step(self.init).other_steps(
             self.update_linkedin_posting,
             self.update_indeed_posting,
-        )
-
-    def get_persistence_schema(self) -> PersistenceSchema:
-        return PersistenceSchema.of(
-            self.title,
-            self.job_description,
-            self.last_update_time_millis,
-            self.notes,
-            self.update_version,
-            self.update_posting_lock,
-            self.linkedin_posting_updates,
-            self.indeed_posting_updates,
         )
 
     @rpc(lock_attributes=(update_posting_lock.lock(),))
@@ -160,20 +143,6 @@ func (flow *JobPostingFlow) GetRPCs() []dex.RPCDef {
 		dex.DefineRPC(flow.Update, &dex.RPCOptions{
 			LockAttributes: []dex.AttributeLock{dex.LockAttribute(UpdatePostingLock)},
 		}),
-	}
-}
-
-func (*JobPostingFlow) GetPersistenceSchema() dex.PersistenceSchema {
-	return dex.PersistenceSchema{
-		Attributes: []dex.AttributeDef{
-			Title,
-			JobDescription,
-			LastUpdateTimeMillis,
-			Notes,
-			UpdateVersion,
-			UpdatePostingLock,
-		},
-		Channels: []dex.ChannelDef{LinkedInPostingUpdates, IndeedPostingUpdates},
 	}
 }
 
@@ -261,19 +230,6 @@ public class JobPostingFlow implements Flow<Void> {
                 .otherSteps(updateLinkedInPosting, updateIndeedPosting);
     }
 
-    @Override
-    public PersistenceSchema getPersistenceSchema() {
-        return PersistenceSchema.of(
-                title,
-                jobDescription,
-                lastUpdateTimeMillis,
-                notes,
-                updateVersion,
-                updatePostingLock,
-                linkedInPostingUpdates,
-                indeedPostingUpdates);
-    }
-
     @RPC(lockAttributes = {"UpdatePostingLock"})
     public RPCResult<Integer> update(final Context context, final JobInfo input) {
         final int version = updateVersion.get(context) + 1;
@@ -334,20 +290,6 @@ export class JobPostingFlow implements Flow {
       this.updateLinkedInPosting,
       this.updateIndeedPosting,
     );
-  }
-
-  public getPersistenceSchema(): PersistenceSchema {
-    return {
-      attributes: [
-        this.title,
-        this.jobDescription,
-        this.lastUpdateTimeMillis,
-        this.notes,
-        this.updateVersion,
-        this.updatePostingLock,
-      ],
-      channels: [this.linkedInPostingUpdates, this.indeedPostingUpdates],
-    };
   }
 
   @rpc({
@@ -443,17 +385,6 @@ impl Flow for JobPostingFlow {
             .and(&self.update_indeed_posting)
     }
 
-    fn persistence(&self) -> PersistenceSchema {
-        PersistenceSchema::new()
-            .attribute(&POST)
-            .attribute(&TITLE)
-            .attribute(&DESCRIPTION)
-            .attribute(&UPDATE_VERSION)
-            .attribute(&UPDATE_POSTING_LOCK)
-            .channel(&LINKEDIN_POSTING_UPDATES)
-            .channel(&INDEED_POSTING_UPDATES)
-    }
-
     fn rpcs(&self) -> RpcList<Self> {
         RpcList::new()
             .function(
@@ -503,17 +434,19 @@ impl Step for UpdateLinkedInPosting {
 </SdkSnippet>
 </SdkTabs>
 
-## 演示
+## 运行 {#run-it}
 
-[运行任意示例](/use-cases#run-any-example)说明怎样启动 samples 应用。这次运行接受了两次更新。执行图显示 Init Step、每个招聘网站的两个有序 execution，以及停止运行时仍在等待下一条 Channel 消息的 LinkedIn 和 Indeed consumer execution。
+<a id="demo"></a>
 
-在 Dex Web 中打开 **Events**。选择 **Timeline**，按顺序查看两次更新。选择 **Graph**，查看每个招聘网站的有序执行，以及停止运行时被取消的 consumer 执行。
+按[从 playground 运行示例](/install)启动你所用语言的 samples 应用。在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中选择 **Job posting**。**Create** 创建一条职位。运行两次 **Update**。**Read** 返回最新的职位信息，**Search** 按名称找到它。**Delete / stop** 停止 Flow。示例还提供 `/products/job-post/wait-for-update`，它会等到 `UpdateVersion` 超过给定的 `lastRevision`。
+
+在 Dex Web 中打开 **Events**。**Timeline** 按顺序显示两次更新。**Graph** 显示每个招聘网站的两次执行，以及运行停止时被取消的等待中的 consumer。
 
 [![Dex Web Timeline 展示两次职位发布更新](/img/use-cases/job-post-timeline.png)](/img/use-cases/job-post-timeline.png)
 
 [![Dex Web Graph 展示两次职位发布更新](/img/use-cases/job-post-graph.png)](/img/use-cases/job-post-graph.png)
 
-## 下一步
+## 下一步 {#next}
 
 - [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)
 - [静态并行 Step](/design-patterns/parallel/static)
