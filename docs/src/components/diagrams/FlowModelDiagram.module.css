@@ -50,6 +50,81 @@ div.layout .flow {
   font-weight: 600;
 }
 
+/* Parts outside the playing stage stay readable but recede. */
+.part,
+.next {
+  transition: opacity 0.35s ease;
+}
+
+.dim {
+  opacity: 0.4;
+}
+
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.parallel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+/* The stage number ties each part to its line in the list below. */
+.number {
+  display: inline-grid;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-right: 0.3rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem 0.9rem;
+  margin: 0.85rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  color: var(--cd-subtle);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  transition: color 0.35s ease;
+}
+
+.stage.stageActive {
+  color: var(--cd-accent);
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .part,
+  .next,
+  .stage {
+    transition: none;
+  }
+}
+
 @container (min-width: 34rem) {
   .layout {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 8.5rem) minmax(0, 1.2fr);
@@ -68,5 +143,9 @@ div.layout .flow {
 
   .layout .calls > .narrow {
     display: none;
+  }
+
+  .stages {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
