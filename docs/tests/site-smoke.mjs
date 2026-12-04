@@ -532,6 +532,17 @@ for (const [route, successor] of Object.entries(retiredPages)) {
       `${locale}${route} must redirect to ${locale}${successor}`);
   }
 }
+// The Install page keeps its renamed sections' old anchors and lazy-loads its three walkthrough GIFs.
+for (const locale of ['', 'zh-Hans']) {
+  const installPage = await readFile(join(root, locale, 'install', 'index.html'), 'utf8');
+  for (const id of ['start-dex', 'check-that-dex-starts', 'run-an-example-from-the-playground', 'run-all-the-examples']) {
+    assert.match(installPage, new RegExp(`id="${id}"`), `${locale}/install/ lacks #${id}`);
+  }
+  for (const gif of ['playground-customer-refund', 'dex-web-open-run-graph', 'dex-web-timeline-event']) {
+    assert.match(installPage, new RegExp(`<img[^>]*src="/img/install/${gif}\\.gif"[^>]*loading="lazy"|<img[^>]*loading="lazy"[^>]*src="/img/install/${gif}\\.gif"`),
+      `${locale}/install/ must lazy-load ${gif}.gif`);
+  }
+}
 // Installed skills and prompts name the old skills Markdown; each old file names its successor.
 for (const locale of ['', 'zh-Hans']) {
   for (const page of ['', '/dex-app-builder', '/dex-sdk', '/dex-connector-contributor']) {

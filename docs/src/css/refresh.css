@@ -280,6 +280,11 @@ button.menu__link {
   }
 }
 
+/* Width and height attributes reserve the box before load; the height follows the scaled width. */
+.theme-doc-markdown img[width][height] {
+  height: auto;
+}
+
 /* ---------- Code ---------- */
 
 .theme-doc-markdown pre code {
