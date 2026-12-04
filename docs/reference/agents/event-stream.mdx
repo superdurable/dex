@@ -59,6 +59,13 @@ The [Dex Agent Framework example](/agent-frameworks/dex-agent-framework#the-exam
 <SdkSnippet lang="python">
 
 ```python
+    @blueprint.get("/events")
+    async def stream_agent_events() -> Response:
+        session_id = authorize_session(required_query("session_id"))
+        try:
+            await sessions().get_agent_snapshot(session_id)
+        except FlowNotActiveOrNotFoundError as error:
+            raise NotFound("the AI Agent session is missing or no longer retained") from error
         resume_token = request.headers.get("Last-Event-ID") or request.args.get("resume_token", "")
         try:
             frames = await stream_agent_event_frames(
