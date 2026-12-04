@@ -32,6 +32,7 @@ import { OrderFulfillmentFlow } from "../../src/patterns/child-flows-business-id
 import { ShipmentFlow } from "../../src/patterns/child-flows-business-identity/shipment-flow.js";
 import { recordBackfillFlow } from "../../src/patterns/control-long-running-work/record-backfill-flow.js";
 import { contractEditFlow } from "../../src/patterns/critical-section/contract-edit-flow.js";
+import { claimDecisionFlow } from "../../src/patterns/locked-decision-rounds/claim-decision-flow.js";
 import { customerAccountFlow } from "../../src/patterns/entity-flow/customer-account-flow.js";
 import { offerResponseFlow } from "../../src/patterns/deferred-choice/offer-response-flow.js";
 import { ExpenseReimbursementFlow } from "../../src/patterns/fail-fast/expense-reimbursement-flow.js";
@@ -53,6 +54,7 @@ import { OrderProcessingFlow } from "../../src/products/order-processing/order-p
 import { MyDependencyService } from "../../src/shared/my-dependency-service.js";
 import { subscriptionFlow } from "../../src/products/subscription/subscription-flow.js";
 import { userOnboardingFlow } from "../../src/products/signup/user-signup-flow.js";
+import { claimDecisionProbeFlow } from "./claim-decision-probe-flow.js";
 import {
   cancelCaseOrderProbeFlow,
   deferredChoiceOrderProbeFlow,
@@ -137,6 +139,7 @@ async function startIntegEnvironment(): Promise<IntegEnvironment> {
     supportTicketFlow,
     recordBackfillFlow,
     contractEditFlow,
+    claimDecisionFlow,
     creditCheckFlow,
     loanApplicationFlow,
     expenseReimbursementFlow,
@@ -148,6 +151,7 @@ async function startIntegEnvironment(): Promise<IntegEnvironment> {
     cancelCaseOrderProbeFlow,
     offerResponseWindowProbeFlow,
     offerDecisionGateProbeFlow,
+    claimDecisionProbeFlow,
   ];
   const registry = new Registry(flows);
   const cacheDirectory = await mkdtemp(join(tmpdir(), "dex-typescript-examples-integ-"));
