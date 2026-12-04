@@ -40,6 +40,12 @@ const changeFlowCodeMovedSections: Record<string, MovedSection> = {
   'time-travel': {page: '/components/operate-and-debug/', anchor: 'time-travel'},
 };
 
+// Failover and Deploys turned two link-only sections into table rows that link to the owning pages.
+const failoverMovedSections: Record<string, MovedSection> = {
+  'you-change-waitfor-code': {page: '/concepts/change-flow-code/', anchor: 'apply-new-waitfor-code'},
+  'you-run-time-travel': {page: '/components/operate-and-debug/', anchor: 'time-travel'},
+};
+
 const pagesWithMovedSections: PageWithMovedSections[] = [
   {
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
@@ -59,6 +65,11 @@ const pagesWithMovedSections: PageWithMovedSections[] = [
   {
     path: /^(\/zh-Hans)?\/concepts\/change-flow-code\/?$/,
     sections: changeFlowCodeMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/concepts\/failover-and-deploys\/?$/,
+    sections: failoverMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];

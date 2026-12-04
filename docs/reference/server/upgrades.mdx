@@ -226,7 +226,28 @@ upgrade.
 
 Protocol compatibility covers only the API between Workers and the server. Open
 Flows still follow their own compatibility rules, including those for Flow type
-names, Step graphs, and persisted payloads.
+names, Step graphs, and persisted payloads. See
+[Versioning Flow code](/concepts/change-flow-code#versioning-flow-code).
+
+## Decoding errors after a deploy {#decoding-errors-after-a-deploy}
+
+If a newer Worker cannot decode a stored input or Attribute, the attempt fails
+with a decoding error, like any error a Step method raises. Each retry fails
+the same way. So the Step fails when its
+[retry total duration](/reference/python/step-options#defaults) ends, 4 hours
+by default, and its failure policy applies. By default the Flow then fails.
+Dex Web shows the error type and message on the attempt.
+
+To catch this before the retry budget ends, watch
+**dexzd_step_attempt_failures_total** with **failure_kind="worker_error"**
+after each deploy. A decoding error counts there like any Step error. The
+metric has no Step type label, so open the failing attempts in Dex Web to see
+which Step and which error. See [Metrics](/reference/server/metrics#catalog-flows).
+
+~~~text
+# Step attempts that fail in Worker code, such as decoding errors
+sum by (durability) (rate(dexzd_step_attempt_failures_total{failure_kind="worker_error"}[5m]))
+~~~
 
 ## Compatible client releases {#compatible-client-releases}
 
