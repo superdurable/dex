@@ -7,17 +7,21 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/drai
 
 # 排空内部 Channel
 
-一个分支发布到 Channel 的每条消息，都要由另一个分支处理完，Flow 才能结束。
-
-## 问题与做法
-
-当 Flow 的一个分支为另一个分支发布工作时，使用这个模式。在示例中，**Init** 并行启动 **Main** 和 **Side**。**Main** 把每条文档命令发布到 `SideStepData` Channel。**Side** 等待一条消息，写入它，然后继续等待。
-
-**Main** 发布完所有普通消息后，**Finalize** 向 `SideStepData` 发布最后一条命令，作为结束标记（sentinel）。Channel 按发布顺序投递消息，所以 **Side** 收完之前的所有消息后才会收到 sentinel。**Side** 只有收到 sentinel 才会完成，因此 Flow 不会在 **Side** 处理完所有文档之前结束。如果有多个生产者分支，让 **Finalize** 等它们全部完成后再发布 sentinel。
+一个分支发布到 Channel 的每条消息，都要由另一个分支处理完，Flow 才能结束。当 Flow 的一个分支为另一个分支发布工作时，使用这个模式。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 代码示例
+## 工作方式 {#how-it-works}
+
+<a id="problem-and-approach"></a>
+
+**Init** 并行启动 **Main** 和 **Side**。**Main** 把每条文档命令发布到 `SideStepData` Channel。**Side** 等待一条消息，写入它，然后继续等待。
+
+**Main** 发布完所有普通消息后，**Finalize** 发布最后一条命令，作为结束标记（sentinel）。Channel 按发布顺序投递消息，所以 **Side** 收完之前的所有消息后才会收到 sentinel。**Side** 只有收到 sentinel 才会完成，因此 Flow 不会在 **Side** 处理完所有文档之前结束。
+
+如果有多个生产者分支，让 **Finalize** 等它们全部完成后再发布 sentinel。
+
+## 代码示例 {#code-examples}
 
 <SdkTabs
   examples={{
@@ -294,7 +298,7 @@ impl Step for Finalize {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [Channel](/concepts/primitives/channel)
 - [排空 Channel](/design-patterns#drain-channels)
