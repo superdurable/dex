@@ -8,21 +8,21 @@ import agenticFlow from '@site/src/data/flow-definitions/customer-refund-agentic
 
 # 客户退款
 
-客户申请退款。Flow 检查订单和退款政策，金额较大时等待经理审批，然后退款并通知客户。本页包含这个流程的三个 Flow：一个适合先读的短 Flow，以及两个更大的 Go Flow。
+客户申请退款。Flow 检查订单和退款政策，金额较大时等待经理审批，然后退款并给客户发邮件。
 
-**SDK：** Python、Go、TypeScript、Java 和 Rust（经理审批的退款）。Go 还涵盖确定性策略和 agentic 审核。
+**SDK：** Python · Go · TypeScript · Java · Rust。Go 还有两个更大的退款 Flow：[确定性策略](#deterministic-policy)和 [agentic 审核](#agentic-review)。
 
-## 经理审批的退款 {#refund-with-manager-approval}
-
-Northstar Studio 在一次服务中断后，申请退还一笔 1,249.00 USD 的订阅续费。`CustomerRefundFlow` 运行八个 Step，分为 Intake、Evidence、Control、Resolution 和 Close 几组。
-
-Go 示例使用 `ManagerApprovalRefundFlow`，因为确定性策略的 Go 示例已经使用了 `CustomerRefundFlow`。
+**展示：** 通过 [Channel](/concepts/primitives/channel) 和 [RPC](/concepts/primitives/rpc) 完成经理审批、Dex Web [Action](/reference/web/dex-web#actions)、[幂等 key](/concepts/step#idempotency-keys)，以及用 [Time Travel](/components/operate-and-debug#time-travel) 恢复。
 
 <DocsFlowDefinitionGraph graph={readableFlow} />
 
-这张图来自 Python 示例。TypeScript 示例的 Step、分组、Attribute 和 Channel 都相同。它的 **Check policy** 只有一条拒绝分支，而不是两条，其余跳转相同。它的 RPC 名为 `approveRefund` 和 `rejectRefund`。
+要运行它，并在 Dex Web 或命令行中批准退款，请按 [Quick Start](/quick-start) 操作。
 
-**Check policy** 应用退款政策。超过 30 天的扣款，或没有记录到服务中断的扣款，会被拒绝。超过 1,000 USD 的金额进入 **Request manager approval**，1,000 USD 或以下的金额直接退款。**Request manager approval** 在一个 Channel 上等待一条消息，再按经理的决定退款或拒绝。
+## 经理审批的退款 {#refund-with-manager-approval}
+
+这张图由 Python 源码生成。在 TypeScript、Java 和 Rust 中，**Check policy** 只有一条拒绝分支，而不是两条。在 Go 中，Flow 类型是 `ManagerApprovalRefundFlow`，因为 `CustomerRefundFlow` 已是确定性策略的 Go Flow。
+
+**Check policy** 应用退款政策。超过 30 天的扣款，或没有记录到服务中断的扣款，会被拒绝。1,000 USD 或以下直接退款，更大的金额进入 **Request manager approval**。这个 Step 在一个 Channel 上等待一条消息，再按经理的决定退款或拒绝。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/products/customer_refund/refund_flow.py', go: 'examples/go/products/customer-refund/managerapproval/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/products/customerrefund/CustomerRefundFlow.java', typescript: 'examples/typescript/src/products/customer-refund/refund-flow.ts', rust: 'examples/rust/src/products/customer_refund/refund_flow.rs'}}>
 <SdkSnippet lang="python">
@@ -307,59 +307,36 @@ impl Step for RequestManagerApproval {
 </SdkSnippet>
 </SdkTabs>
 
-一个批准 RPC 和一个拒绝 RPC 把经理的决定发布到这个 Channel。每个 RPC 都要求填写原因，并在发布之前检查 `case-status` 是否为 `awaiting-manager`。在 Python、Go 和 TypeScript 示例中，每个 RPC 还声明了一个 Dex Web Action：**Approve refund** 或 **Reject refund**。运行等待经理审批时，把 **Working as** 切换到有退款权限的用户，Dex Web 就会显示这两个 Action。五个语言的示例都提供 `decide` 命令。
+一个批准 RPC 和一个拒绝 RPC 把经理的决定发布到这个 Channel。每个 RPC 都要求填写原因，并且只在 `case-status` 为 `awaiting-manager` 时发布。在 Python、Go 和 TypeScript 中，这两个 RPC 同时是 Dex Web 的 Action：**Approve refund** 和 **Reject refund**。Java 和 Rust 没有 Action，用示例的 `decide` 命令批准。
 
-这个示例还包含生产环境的退款需要的几项内容：
+这个示例还展示了生产环境的退款需要什么：
 
-- **Issue refund** 和 **Send message** 向 billing 和 email 传入幂等 key。Time Travel 点之后的 Step 会再次运行，这些 key 保证退款和邮件都只有一次。前提是所有 Worker 共用本地 fake 服务的同一份持久账本。
-- **Issue refund** 遇到支付超时，每 5 秒重试一次。一个运行可以先要求两次超时。这时 Dex Web 中最后一个 **Issue refund** 事件显示第 3 次尝试成功，并保留最近一次失败的详情。
-- 在 Python、Go 和 TypeScript 中，先用 `dexcli visualize` 生成设计。Worker 启动时上传它，运行在 Dex Web 中的 **Design** 视图就会显示这张图。
-- 在 Python、Go 和 TypeScript 中，提供 payload key 文件时，Worker 和 Client 会加密 payload。`case-status` 和 `customer-email` 保持可读。
+- **Issue refund** 和 **Send message** 向 billing 和 email 传入由 Flow ID 生成的幂等 key。被中断的 Step 可能再次运行，Time Travel 点之后的 Step 也会再次运行。fake 服务把每个 key 记在一份共用的账本里，遇到重复的 key 就跳过，所以每个 key 只有一次退款和一封邮件。各用一份账本的 Worker 会各退一次款。
+- **Issue refund** 遇到支付超时，每 5 秒重试一次。在 `fail-then-succeed` 场景中，Dex Web 里最后一个 **Issue refund** 事件显示第 3 次尝试成功，并保留最近一次失败的详情。
+- 在 Python、Go 和 TypeScript 中，提供 payload key 文件后，Worker 和 Client 会加密 payload。`case-status` 和 `customer-email` 保持明文，所以 Dex Web 能显示它们并判断 Action 是否可用。
 
-Java 和 Rust 示例通过 `decide` 命令批准或拒绝退款，并以未加密的形式存储 payload。它们的 Worker 没有提供设计，因此 **Design** 视图初始为空。`dexcli visualize` 支持这五种语言。要为自己的 Flow 生成设计，请参阅 [Flow 源码可视化](/reference/web/flow-visualization)。
+## 确定性策略 {#deterministic-policy}
 
-[Go](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/managerapproval)、[Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/products/customer_refund)、[TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/customer-refund)、[Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/products/customerrefund) 和 [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/products/customer_refund) 的示例文件夹列出了每个场景的命令：审批、先失败后成功的退款、用 Time Travel 修复缺失的 billing 调用。Go、Python 和 TypeScript 示例还展示了加密。
-
-在[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中选择 **Customer refund with manager approval**，即可用任一语言启动经理审批 Flow、提交决定或查看结果。
-
-## 确定性策略
-
-Go 中的 `CustomerRefundFlow` 运行七个 Step。它先确认订单存在，再应用 30 天规则。调用支付 provider 之前，它会先记录幂等 key。如果 provider 拒绝退款，或者结果未知，Flow 会把这个结果记为 case 状态。
+Go 中的 `CustomerRefundFlow` 先确认订单存在，再应用 30 天规则。调用支付 provider 之前，它会先记录幂等 key。如果 provider 拒绝退款，或者结果未知，Flow 会把这个结果记为 case 状态。
 
 <DocsFlowDefinitionGraph graph={deterministicFlow} />
 
-Summary 展示 charge reference、请求金额和 recommendation。Display 额外展示证据、计费结果和可编辑的 operator note。这个 Flow 有意不声明任何 Action，用来说明 Action 列表为空的 Flow 在 Dex Web 中同样有效。
+Summary 展示 charge reference、请求金额和 recommendation，Display 再加上证据、计费结果和可编辑的 operator note。它不声明任何 Action，用来说明没有 Action 的 Flow 在 Dex Web 中同样有效。源码：[`deterministic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/deterministic/workflow.go)。
 
-## Agentic 审核
+## Agentic 审核 {#agentic-review}
 
-`AgenticCustomerRefundFlow` 在一个由 Step 组成的循环里收集证据。随后由 guardrail 决定：要么自动执行决定，要么等待经理审批。每次等待经理审批都有自己的 gate key。Flow 会先记录要执行的操作，再执行 billing、subscription 和 customer-message 操作。这些操作都是幂等的。
+Go 中的 `AgenticCustomerRefundFlow` 在一个由 Step 组成的循环里收集证据。随后由 guardrail 自动执行决定，或等待经理审批。一个 OpenAI Connector Step 起草给客户的消息，由人确认或改写后再发送。Flow 先记录退款意图，并在调用 billing 之前保存 billing 的幂等 key。
 
 <DocsFlowDefinitionGraph graph={agenticFlow} />
 
-批准 Action 直接显示为按钮，不需要输入。拒绝 Action 要求填写原因。Dex Web 会自动填入一个隐藏的 gate key，取自详情页打开时读到的 Attribute 值。RPC 发布 verdict 之前，会把这个 key 与当前 gate 比较。如果 gate 已经变了，RPC 会返回错误，操作员需要刷新页面。
+Flow 每打开一道人工 gate，都会生成新的 gate key。`ApproveRefund` Action 直接显示为按钮，不需要输入。其他 Action 把 gate key 放在隐藏输入里，由 Dex Web 从页面打开时读到的 Attribute 值填入。RPC 发布之前会把它与当前 gate 比较；如果 gate 已经变了，RPC 返回错误，操作员刷新页面。每个 RPC 还会检查 case 状态，因为 Action 的可见性条件只决定按钮是否出现，不做任何授权。源码：[`agentic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/agentic/workflow.go)。
 
-两个 Action 也会读取当前 case status。Flow Definition Graph 2.0 中的可见性条件只控制按钮是否出现，不做权限控制。
+## 运行示例 {#run-the-examples}
 
-## 运行示例
+[Quick Start](/quick-start) 完整运行经理审批 Flow。[Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/products/customer_refund)、[Go](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund)、[TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/customer-refund)、[Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/products/customerrefund) 和 [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/products/customer_refund) 的示例文件夹列出了其他场景的命令：不需要经理的小额退款、拒绝、先失败后成功的退款，以及用 Time Travel 修复缺失的 billing 调用。Go 文件夹还能启动确定性和 agentic Flow。
 
-下面的标签页链接到可运行的 Go 代码。
+要通过 HTTP 用五种语言中的任一种启动退款，打开[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground)，选择 **Customer refund with manager approval**。
 
-<SdkTabs examples={{go: 'examples/go/products/customer-refund/deterministic/workflow.go'}}>
-<SdkSnippet lang="go">
-
-```go
-// dex:indexed-attribute attribute-key:case-status index-key:keyword2 index-type:keyword value-type:string description:"Current case status"
-var deterministicCaseStatus = dex.DefineAttribute[string](
-    "case-status",
-    dex.Indexed(dex.AttributeIndex{Type: dex.IndexKeyword, IndexKey: "keyword2"}),
-)
-```
-
-</SdkSnippet>
-</SdkTabs>
-
-协议与操作流程见 [Dex Web](/reference/web/dex-web)。
-
-## 下一步
+## 下一步 {#next}
 
 [生产运维](/components)：Dex 应用运行在四个组件上：你的应用、server、CLI 和 Web。
