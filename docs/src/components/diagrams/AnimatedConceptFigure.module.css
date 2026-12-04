@@ -16,11 +16,12 @@
   gap: 1.1rem;
 }
 
-/* Paused, still, and off-screen are one state: every animation in the picture holds its frame. */
-.figure.motionStopped *,
-.figure.motionStopped *::before,
-.figure.motionStopped *::after {
-  animation-play-state: paused !important;
+/* Paused, still, and off-screen are one state: the picture shows each stage's final style at once. */
+.figure.motionStopped .picture *,
+.figure.motionStopped .picture *::before,
+.figure.motionStopped .picture *::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 .controls {

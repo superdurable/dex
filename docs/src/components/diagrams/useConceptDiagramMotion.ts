@@ -23,7 +23,7 @@ export function usePrefersReducedMotion(): boolean {
   return isReduced;
 }
 
-/** True while at least a fifth of the element is in the viewport, so loops stop off-screen. */
+/** True while any part of the element is in the viewport, so loops stop off-screen. */
 export function useIsOnScreen(ref: RefObject<HTMLElement | null>): boolean {
   const [isOnScreen, setIsOnScreen] = useState(false);
   useEffect(() => {
@@ -32,8 +32,9 @@ export function useIsOnScreen(ref: RefObject<HTMLElement | null>): boolean {
       return undefined;
     }
     const observer = new IntersectionObserver(
-      (entries) => setIsOnScreen(entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.2)),
-      {threshold: 0.2},
+      // The last entry is the newest state; a tall figure in a short viewport never reaches a ratio threshold.
+      (entries) => setIsOnScreen(entries[entries.length - 1]?.isIntersecting ?? false),
+      {threshold: 0},
     );
     observer.observe(ref.current);
     return () => observer.disconnect();
