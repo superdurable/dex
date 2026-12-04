@@ -17,16 +17,17 @@ update Steps that already wait.
 ## What a deploy changes {#what-a-deploy-changes}
 
 - **A Step runs the code of the Worker that takes it.** Dex runs no earlier
-  Step again. A Flow that waits in a Step runs the new `Execute` when its
-  conditions are met.
-- **A rolling deploy routes each call to a Worker that has it.** A Worker that
-  lacks a Step type or RPC declines it, and Dex hands the call to another
-  Worker without using up the attempt. See
+  Step again. A Flow that waits in a Step runs the `Execute` of the Worker
+  that takes it when its conditions are met.
+- **During a rolling deploy, old and new Workers both take calls.** Dex routes
+  by Flow type, so an old Worker still runs every Step and RPC it registers,
+  with its old code. A Worker that lacks a Step type or RPC declines it, and
+  Dex hands the call to another Worker without using up the attempt. See
   [Routing and availability](/reference/server/workers#routing-and-availability).
 - **A Step that already waits keeps its old conditions.** New `WaitFor` code
-  applies to Step executions that start after the deploy. To change what an
-  old Step waits for, publish to its Channel, skip its Timer, or start a new
-  Flow. To run the new `WaitFor` on it,
+  applies to Step executions that start after the deploy. To satisfy an
+  existing condition, publish to its Channel or skip its Timer. To install new
+  conditions, start a new Flow or
   [time travel the run](#apply-new-waitfor-code) to that Step's `WaitFor`.
 
 ## Versioning Flow code {#versioning-flow-code}
@@ -60,8 +61,10 @@ price.
 3. **Add a Step type for a changed contract.** If the refund needs a new input
    field that old Flows never stored, add a Step type such as `RefundWithFee`
    and go to it only from version 2. Keep `Refund` for version 1.
-4. **Deploy both.** One Worker build holds `Charge` with the branch, `Refund`,
-   and `RefundWithFee`. During a rolling deploy, an older Worker hands
+4. **Deploy both, then start version 2.** One Worker build holds `Charge` with
+   the branch, `Refund`, and `RefundWithFee`. Wait until it replaces the old
+   build before the start handler writes version 2, because an old Worker
+   still runs its old `Charge`. During the rollout, an older Worker hands
    `RefundWithFee` calls to a newer one.
 5. **Retire the old path.** When no open Flow has version 1, remove the
    version 1 branch and `Refund`. Search for such Flows first. If
@@ -94,26 +97,27 @@ Flow type.
 
 Before you remove the old definition, confirm that no running, waiting,
 retrying, or recoverable terminal Flow needs it. Start with a search by Flow
-type:
+type. `--all` reads every page of results:
 
 ~~~bash
-dexcli flow search --query 'FlowType = "OldFlowType"'
+dexcli flow search --all --query 'FlowType = "OldFlowType"'
 ~~~
 
 Remove the old code only when the result is empty or every remaining Flow has
-an approved retirement plan.
+an approved retirement plan. Search results can lag, so keep the search and
+its result with your change record.
 
 ### Check before you deploy {#check-before-you-deploy}
 
 Test a new Worker build against open Flows:
 
 1. **List the open Flows of the type.** Search for running Flows and for the
-   Step types they wait in. `ActiveStepTypes` works when the Flow turns on
-   active-Step search.
+   Step types they wait in. Active-Step search is off by default, so
+   `ActiveStepTypes` finds only Flows that turn it on.
 
    ~~~bash
-   dexcli flow search --query 'FlowType = "OrderFlow" AND ExecutionStatus = "Running"'
-   dexcli flow search --query 'FlowType = "OrderFlow" AND ActiveStepTypes = "Ship"'
+   dexcli flow search --all --query 'FlowType = "OrderFlow" AND ExecutionStatus = "Running"'
+   dexcli flow search --all --query 'FlowType = "OrderFlow" AND ActiveStepTypes = "Ship"'
    ~~~
 
 2. **Confirm the new build registers every Step type and RPC those Flows can
@@ -122,7 +126,8 @@ Test a new Worker build against open Flows:
    [server for tests](/components/run-locally#run-a-server-for-tests). The
    Quick Start's restart test has the shape to copy:
    1. Start a Worker from the old build. Start Flows and wait until each
-      reaches the Step you care about.
+      reaches the Step you care about: wait for an earlier Step to complete,
+      or inspect the run.
    2. Stop that Worker gracefully.
    3. Start a Worker from the new build against the same Dex Server. Skip
       Timers with `skip-timer`, send the messages the Flows wait for, and wait
@@ -162,7 +167,8 @@ run's history window.
 Time Travel restores the whole run, not one Step. Work after the point can run
 again, including parallel Steps and their external calls. Changed code can also
 change the later path and the Step execution numbers. Earlier external effects
-remain. Use it only when repeating that work is safe.
+remain. Use it only when the rollback scope is approved and repeating that
+work is safe.
 
 Choose whether later input applies again. If it should, enable write reapply
 explicitly. Dex applies eligible input before `WaitFor` runs, so check that the

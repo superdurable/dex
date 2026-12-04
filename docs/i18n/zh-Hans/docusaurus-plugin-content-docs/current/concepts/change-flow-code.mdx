@@ -14,9 +14,9 @@ Flow 可能保持打开几天甚至几个月，所以新代码会遇到在旧代
 
 ## 部署会改变什么 {#what-a-deploy-changes}
 
-- **Step 运行接手它的那个 Worker 的代码。** Dex 不会再运行之前的 Step。已经在某个 Step 中等待的 Flow，条件满足时运行新的 `Execute`。
-- **滚动部署把每个调用交给具备它的 Worker。** 缺少某个 Step 类型或 RPC 的 Worker 会拒绝它，Dex 把调用交给另一个 Worker，这次尝试不会被用掉。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
-- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step execution。要改变旧 Step 等待的内容，向它的 Channel 发布消息、跳过它的 Timer，或者启动一个新的 Flow。要让它运行新的 `WaitFor`，把它的 [run time travel](#apply-new-waitfor-code) 到这个 Step 的 `WaitFor`。
+- **Step 运行接手它的那个 Worker 的代码。** Dex 不会再运行之前的 Step。已经在某个 Step 中等待的 Flow，条件满足时运行接手它的那个 Worker 的 `Execute`。
+- **滚动部署期间，旧 Worker 和新 Worker 都会接手调用。** Dex 按 Flow type 分发，所以旧 Worker 仍然用旧代码运行它注册的每个 Step 和 RPC。缺少某个 Step 类型或 RPC 的 Worker 会拒绝它，Dex 把调用交给另一个 Worker，这次尝试不会被用掉。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
+- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step execution。要满足现有的条件，向它的 Channel 发布消息或跳过它的 Timer。要换成新的条件，启动一个新的 Flow，或者[对这个 run 执行 Time Travel](#apply-new-waitfor-code)，回到这个 Step 的 `WaitFor`。
 
 ## Flow 代码的版本管理 {#versioning-flow-code}
 
@@ -33,7 +33,7 @@ Dex 根据保存的状态决定 Flow 的下一个 Step，不会再运行之前�
 1. **在启动时记录版本。** 新的启动 handler 把 Attribute `pricing-version` 设为 2。更早启动的 Flow 没有这个值，表示版本 1。
 2. **根据保存的值分支。** `Charge` 对版本 1 只扣订单金额，对版本 2 扣订单金额加手续费。已经在 `Ship` 中等待的 Flow 永远不会再运行 `Charge`。
 3. **为改变的契约添加 Step 类型。** 如果退款需要一个旧 Flow 从未保存过的新输入字段，就添加一个 Step 类型，例如 `RefundWithFee`，并且只从版本 2 转到它。为版本 1 保留 `Refund`。
-4. **两者一起部署。** 一个 Worker 构建同时包含带分支的 `Charge`、`Refund` 和 `RefundWithFee`。滚动部署期间，旧 Worker 把 `RefundWithFee` 的调用交给新 Worker。
+4. **两者一起部署，然后再启用版本 2。** 一个 Worker 构建同时包含带分支的 `Charge`、`Refund` 和 `RefundWithFee`。等它替换掉旧构建之后，启动 handler 才写入版本 2，因为旧 Worker 仍然运行旧的 `Charge`。滚动部署期间，旧 Worker 把 `RefundWithFee` 的调用交给新 Worker。
 5. **退役旧路径。** 当没有未结束的 Flow 处于版本 1 时，删除版本 1 的分支和 `Refund`。先搜索这样的 Flow。如果 `pricing-version` 是建了索引的 Attribute，搜索可以按它过滤。
 
 保存的 Attribute 选择路径，与哪个 Worker 构建处理这个 Flow 无关，所以 Step 代码不需要版本标记。
@@ -48,35 +48,35 @@ Dex 根据保存的状态决定 Flow 的下一个 Step，不会再运行之前�
 
 只要还有未结束的 Flow 可能调用某个 Flow type、Step 类型或 RPC，就保持它以原来的名字注册，包括重试和任何经过批准的 Time Travel 期间。把新定义和旧定义一起部署。新的 Flow 通过两种方式之一到达新定义：根据保存的版本分支的决定，或者启动新 Flow type 的新代码。
 
-删除旧定义之前，确认没有正在运行、等待、重试或可恢复的终止状态 Flow 还需要它。先按 Flow type 搜索：
+删除旧定义之前，确认没有正在运行、等待、重试或可恢复的终止状态 Flow 还需要它。先按 Flow type 搜索。`--all` 读取结果的每一页：
 
 ~~~bash
-dexcli flow search --query 'FlowType = "OldFlowType"'
+dexcli flow search --all --query 'FlowType = "OldFlowType"'
 ~~~
 
-只有在结果为空，或者剩下的每个 Flow 都有经过批准的退役计划时，才删除旧代码。
+只有在结果为空，或者剩下的每个 Flow 都有经过批准的退役计划时，才删除旧代码。搜索结果可能滞后，所以把这次搜索和它的结果保存在你的变更记录里。
 
 ### 部署前检查 {#check-before-you-deploy}
 
 用未结束的 Flow 测试新的 Worker 构建：
 
-1. **列出这个类型的未结束的 Flow。** 搜索正在运行的 Flow，以及它们正在等待的 Step 类型。Flow 打开 active-Step 搜索后，`ActiveStepTypes` 才有值。
+1. **列出这个类型的未结束的 Flow。** 搜索正在运行的 Flow，以及它们正在等待的 Step 类型。active-Step 搜索默认关闭，所以 `ActiveStepTypes` 只能找到打开了它的 Flow。
 
    ~~~bash
-   dexcli flow search --query 'FlowType = "OrderFlow" AND ExecutionStatus = "Running"'
-   dexcli flow search --query 'FlowType = "OrderFlow" AND ActiveStepTypes = "Ship"'
+   dexcli flow search --all --query 'FlowType = "OrderFlow" AND ExecutionStatus = "Running"'
+   dexcli flow search --all --query 'FlowType = "OrderFlow" AND ActiveStepTypes = "Ship"'
    ~~~
 
 2. **确认新构建注册了这些 Flow 可能到达的每个 Step 类型和 RPC。** 如果所有 Worker 都没有，Step 会在队列中等待，RPC 会失败。
 3. **用旧构建启动的 Flow 测试新构建。** 用一个[为测试运行的 server](/components/run-locally#run-a-server-for-tests)。快速开始的重启测试是可以照搬的模板：
-   1. 用旧构建启动一个 Worker。启动 Flow，等每个 Flow 到达你关心的 Step。
+   1. 用旧构建启动一个 Worker。启动 Flow，等每个 Flow 到达你关心的 Step：等前一个 Step 完成，或者查看这个 run。
    2. 优雅地停止这个 Worker。
    3. 用新构建对同一个 Dex Server 启动一个 Worker。用 `skip-timer` 跳过 Timer，发送 Flow 正在等待的消息，然后等每个 Flow 结束。
    4. 检查每个 Flow 的结果和 Attribute，并确认新构建没有产生解码错误。
 
 ## 用 Time Travel 更新正在等待的 Step {#apply-new-waitfor-code}
 
-要让已经在等待的 Step 使用新的 `WaitFor` 代码，把它的 run [time travel](/components/operate-and-debug#time-travel) 到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
+要让已经在等待的 Step 使用新的 `WaitFor` 代码，对它的 run 执行 [Time Travel](/components/operate-and-debug#time-travel)，回到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
 
 运维人员或部署任务对每个受影响的 run 这样做：
 
@@ -84,11 +84,11 @@ dexcli flow search --query 'FlowType = "OldFlowType"'
 2. 找出候选 run，例如用 [`ActiveStepTypes`](/reference/server/search#query-fields)（英文）搜索字段。匹配结果只是候选：只有 Flow 打开 active-Step 搜索时它才有值，它不说明 Step 是在等待还是在运行某个方法，而且搜索结果可能滞后。
 3. 每次 time travel 之前，确认 run 当前的 Run ID 和 run attempt。在它未结束的 Step execution 中确认那个确切的 Step execution（例如 `Review-2`）仍在等待。要用确切的 execution ID，因为按 Step 类型选点可能选到同一类型更早的 execution。
 4. 检查这个 run 在那个 Step execution 创建之后做了什么。跳过进展超出批准范围的 run。
-5. 把这个 run time travel 到那个 Step execution 的 `WaitFor`。然后确认这个 Step 在等待新的 Wait。
+5. 对这个 run 执行 Time Travel，回到那个 Step execution 的 `WaitFor`。然后确认这个 Step 在等待新的 Wait。
 
 和每次 Time Travel 一样，这是对 run 的特权修改，需要授权。这个点是那个 Step execution 被创建的时刻，所以它必须还在 run 的历史窗口内。
 
-Time Travel 恢复的是整个 run，而不是一个 Step。那个点之后的工作可能再次运行，包括并行的 Step 和它们的外部调用。改过的代码也可能改变之后的路径和 Step execution 编号。之前的外部效果仍然存在。只有当重复这些工作是安全的时候，才这样做。
+Time Travel 恢复的是整个 run，而不是一个 Step。那个点之后的工作可能再次运行，包括并行的 Step 和它们的外部调用。改过的代码也可能改变之后的路径和 Step execution 编号。之前的外部效果仍然存在。只有当回退范围已获批准、并且重复这些工作是安全的时候，才这样做。
 
 决定之后的输入是否再应用一次。如果应该，显式开启 write reapply。Dex 在 `WaitFor` 运行之前应用符合条件的输入，所以要确认新的 Wait 仍然监听每个消息必须算数的 Channel。Dex Web、CLI 和 Client 的默认值不同；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）和 [CLI 参考](/reference/cli#time-travel-and-clone-fork)（英文）。
 
