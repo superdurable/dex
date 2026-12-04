@@ -910,32 +910,40 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       }
     }
   }
-  // The English-only agents reference forwards its moved sections within English.
+  // The agents reference keeps each moved anchor on a fallback link, in HTML and Markdown, under both prefixes.
   for (const [block, oldPage] of [['agentsCliMovedSections', 'reference/agents/cli'],
     ['frameworksMovedSections', 'reference/agents/frameworks']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
-    const oldHtml = await readFile(join(root, ...oldPage.split('/'), 'index.html'), 'utf8');
-    for (const [, oldId, page, anchor] of targets) {
-      // The CLI page keeps hidden copies for released change logs; its forward runs anyway.
-      if (block !== 'agentsCliMovedSections') {
-        assert.doesNotMatch(oldHtml, new RegExp(`id="${oldId}"`), `${oldPage} keeps #${oldId}, so the move never runs`);
+    for (const localeRoot of ['', 'zh-Hans/']) {
+      const oldHtml = await readFile(join(root, localeRoot, ...oldPage.split('/'), 'index.html'), 'utf8');
+      for (const [, oldId, page, anchor] of targets) {
+        const fallback = `${localeRoot ? '/zh-Hans' : ''}${page}${anchor ? `#${anchor}` : ''}`;
+        assert.match(oldHtml, new RegExp(`<li id="${oldId}"><a href="${fallback}"`),
+          `${localeRoot}${oldPage} must keep #${oldId} on a link to ${fallback}`);
+        const target = await readFile(join(root, localeRoot, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
+        if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}${page} must have #${anchor}`);
       }
-      const target = await readFile(join(root, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
-      if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${page} must have #${anchor}`);
+    }
+    const oldMarkdown = await readFile(join(root, `${oldPage}.md`), 'utf8');
+    for (const [, oldId, page, anchor] of targets) {
+      const fallback = `https://docs.superdurable.io${page.replace(/\/$/, '')}.md${anchor ? `#${anchor}` : ''}`;
+      assert.ok(oldMarkdown.includes(`<a id="${oldId}"></a>[`) && oldMarkdown.includes(`](${fallback})`),
+        `${oldPage}.md must keep #${oldId} beside a link to ${fallback}`);
+      await access(join(root, `${page.replace(/\/$/, '')}.md`));
     }
   }
 }
 // The route callback sends each published old fragment to its exact destination and leaves others alone.
 {
   const {onRouteDidUpdate} = await import(new URL('../src/movedSectionAnchors.mjs', import.meta.url));
-  const routeDestination = (pathname, hash, existingIds = []) => {
+  const routeDestination = (pathname, hash, existingIds = [], search = '') => {
     let replacedWith;
     const saved = {document: globalThis.document, window: globalThis.window};
     globalThis.document = {getElementById: (id) => (existingIds.includes(id) ? {} : null)};
     globalThis.window = {location: {replace: (url) => { replacedWith = url; }}};
     try {
-      onRouteDidUpdate({location: {pathname, hash}});
+      onRouteDidUpdate({location: {pathname, hash, search}});
     } finally {
       Object.assign(globalThis, saved);
     }
@@ -1011,23 +1019,39 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       }
     }
   }
-  // The agents reference is English only: its split pages forward without a locale.
-  for (const slash of ['', '/']) {
-    for (const [path, hash, destination] of [
-      [`/reference/agents/cli${slash}`, '#images', '/reference/agents/cli-tools/#images'],
-      [`/reference/agents/cli${slash}`, '#remote-server', '/reference/agents/cli-first-run/#remote-server'],
-      [`/reference/agents/cli${slash}`, '#payload-key-file-care', '/reference/agents/cli-payload-encryption/#payload-key-file-care'],
-      [`/reference/agents/cli${slash}`, '#model-and-effort', '/reference/agents/cli-configuration/#model-and-effort'],
-      [`/reference/agents/cli${slash}`, '#one-terminal-per-session', '/reference/agents/cli-chat/#one-terminal-per-session'],
-      [`/reference/agents/frameworks${slash}`, '#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
-    ]) {
-      assert.equal(routeDestination(path, hash), destination, `${path}${hash}`);
+  // The agents reference is served under both prefixes; its split pages forward within the prefix of the old URL.
+  // An English URL with a Chinese language preference first gains /zh-Hans with its hash (docusaurus.config.ts).
+  for (const locale of ['', '/zh-Hans']) {
+    for (const slash of ['', '/']) {
+      for (const [path, hash, destination] of [
+        [`/reference/agents/cli${slash}`, '#images', '/reference/agents/cli-tools/#images'],
+        [`/reference/agents/cli${slash}`, '#resume', '/reference/agents/cli-chat/#resume'],
+        [`/reference/agents/cli${slash}`, '#remote-server', '/reference/agents/cli-first-run/#remote-server'],
+        [`/reference/agents/cli${slash}`, '#payload-key-file-care', '/reference/agents/cli-payload-encryption/#payload-key-file-care'],
+        [`/reference/agents/cli${slash}`, '#model-and-effort', '/reference/agents/cli-configuration/#model-and-effort'],
+        [`/reference/agents/cli${slash}`, '#one-terminal-per-session', '/reference/agents/cli-chat/#one-terminal-per-session'],
+        [`/reference/agents/frameworks${slash}`, '#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
+      ]) {
+        assert.equal(routeDestination(`${locale}${path}`, hash), `${locale}${destination}`, `${locale}${path}${hash}`);
+        assert.equal(routeDestination(`${locale}${path}`, hash, [hash.slice(1)]), `${locale}${destination}`,
+          `the kept copy of ${locale}${path}${hash} still forwards`);
+      }
+      assert.equal(routeDestination(`${locale}/reference/agents/cli${slash}`, '#commands', ['commands']), undefined,
+        'the CLI page keeps #commands');
     }
-    assert.equal(routeDestination(`/reference/agents/cli${slash}`, '#commands', ['commands']), undefined,
-      'the CLI page keeps #commands');
-    assert.equal(routeDestination(`/reference/agents/cli${slash}`, '#images', ['images']), '/reference/agents/cli-tools/#images',
-      'a hidden copy of a moved CLI anchor still forwards');
   }
+  const docusaurusConfig = await readFile(join(docsRoot, 'docusaurus.config.ts'), 'utf8');
+  assert.match(docusaurusConfig, /location\.replace\([^)]*location\.hash\)/,
+    'the language preference redirect must keep the hash, so the forward above runs on the /zh-Hans URL');
+  // A forward keeps the reader's SDK choice, and the agent SDK choice where the destination has FrameworkTabs.
+  assert.equal(routeDestination('/agent-frameworks/agent-sdks/', '#complete-files', [], '?framework=eino'),
+    '/reference/agents/frameworks/?framework=eino#complete-files');
+  assert.equal(routeDestination('/agent-frameworks/agent-sdks/', '#what-runs-again', [], '?framework=eino&sdk=go'),
+    '/reference/agents/failures/?sdk=go#what-runs-again');
+  assert.equal(routeDestination('/zh-Hans/reference/agents/approvals/', '#effect-classes', [], '?framework=mastra'),
+    '/zh-Hans/agent-frameworks/agent-sdks/?framework=mastra#give-each-tool-a-policy');
+  assert.equal(routeDestination('/reference/agents/approvals/', '#next'), '/agent-frameworks/agent-sdks/#next',
+    'the old Tool Calls page Next section lands on the guide Next section');
 }
 // A concept page's Go file links the Go reference, and the note about the Python reference stays in the Python file.
 {

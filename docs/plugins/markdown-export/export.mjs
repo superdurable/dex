@@ -17,6 +17,7 @@ import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
 import {toString as mdastToString} from 'mdast-util-to-string';
 import {markdownPath} from '../../src/markdownPath.mjs';
+import {keptSectionAnchors} from '../../src/movedSectionAnchors.mjs';
 import {compatibilityMatrixTable, serverCompatibilityTable} from '../../src/serverZdCompatibility.mjs';
 
 // Matches the tab order of SdkTabs.tsx.
@@ -650,13 +651,15 @@ async function expandServerZdCompatibility(node, context) {
   return table.header ? [summary, ...diagramTable({header: table.header, rows: table.rows}, undefined, context, node)] : [summary];
 }
 
-// Mirrors KeptSectionAnchors.tsx: one empty anchor per kept section ID.
+// Mirrors KeptSectionAnchors.tsx: each moved section's anchor on a link to its new home.
 function expandKeptSectionAnchors(node, context) {
-  const ids = attribute(node, 'ids', context);
-  if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string' && /^[\w-]+$/.test(id))) {
-    fail(context, node, 'KeptSectionAnchors requires ids, a non-empty list of anchor IDs');
-  }
-  return [{type: 'paragraph', children: ids.map(anchor)}];
+  const page = attribute(node, 'page', context);
+  const kept = typeof page === 'string' ? keptSectionAnchors[page] : undefined;
+  if (!kept) fail(context, node, `KeptSectionAnchors has unknown page ${JSON.stringify(page)}`);
+  const items = Object.entries(kept.sections).map(([id, moved]) => [anchor(id), {type: 'link',
+    url: rewriteLink(`${moved.page}${moved.anchor ? `#${moved.anchor}` : ''}`, context, node),
+    children: [text(kept.titles[id] ?? id)]}]);
+  return [paragraph('Sections that moved to other pages:'), list(items)];
 }
 
 // Mirrors YouTubeVideo.tsx without the player: its text link to the video.

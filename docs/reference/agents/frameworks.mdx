@@ -8,6 +8,8 @@ description: "Which agent SDKs Dex supports, in which languages, which session f
 
 Dex runs agents built with nine agent SDKs, plus the Dex Agent Framework. Every one of them runs on the same session Flow through its own adapter. This page lists the session features of each adapter, how it runs a turn as Steps, its limits, and what a turn costs. [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks) explains the session Flow that they share. The rules for sessions on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework), such as plans, durable waits, and MCP servers, are in the [Dex Agent Framework reference](/reference/agents/dex-agent-framework).
 
+<KeptSectionAnchors page="agents-frameworks" />
+
 ## Features by harness {#features-by-harness}
 
 Every harness gets a durable session, tool policies, approvals, Connectors as tools, queued messages, and live events on the AgentEvents Stream. Every one that runs in Python or TypeScript also gets **Steer**, `cancel_turn`, and `delete_queued_message`. Eino runs on the Go core, which has none of them.
