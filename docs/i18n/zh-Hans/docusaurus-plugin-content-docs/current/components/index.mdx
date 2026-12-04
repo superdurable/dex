@@ -25,18 +25,18 @@ import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 
 读完[快速开始](/quick-start)后，按顺序读这些页面：
 
-- [本地运行](/components/run-locally)：从发布归档包安装 `dexcli`，解决连接问题，或为测试启动 server。
-- [你的应用](/components/application)：把 Dex 加进你自己的服务时读。
+- [本地运行](/components/run-locally)：用 **dexcli dev** 在你的机器上运行 Dex Server 和 Dex Web，并为测试启动 server。
+- [你的应用](/components/application)：你部署的 Worker 和 Client，以及怎样把它们加进你的服务。
 - [写入你的数据库](/components/your-database)：Step 写你的数据库，或者一个请求既写入一行又启动 Flow 时读。
 
 ## 在生产环境运行 {#run-in-production}
 
 - [在 Dex Cloud 上运行](/components/dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
 - [Managed Dex App](/components/managed-dex-app)：让 Dex Cloud 从 GitHub 仓库构建并运行你的整个应用。
-- [生产环境检查清单](/components/production)：上线之前读。
-- [部署代码变更](/concepts/change-flow-code)：在 Flow 还未结束时部署修改后的 Flow 代码之前读。
-- [运维和排错](/components/operate-and-debug)：Flow 停住或失败，或者需要恢复一个 Flow 时读。
-- [故障转移和部署](/concepts/failover-and-deploys)：想知道崩溃、故障转移、部署或 Time Travel 之后哪些会重新运行时读。
+- [生产环境检查清单](/components/production)：上线之前要检查的各项，每项都链接到详情。
+- [部署代码变更](/concepts/change-flow-code)：在 Flow 还未结束时安全地修改 Flow 代码，并更新已经在等待的 Step。
+- [运维和排错](/components/operate-and-debug)：在 Dex Web 或用 `dexcli` 读取 Flow，修复停住或失败的 Flow，并恢复它。
+- [故障转移和部署](/concepts/failover-and-deploys)：崩溃、故障转移或部署之后哪些会再次运行，以及你要做什么。
 
 ### Dex Server 运行在哪里 {#where-to-run}
 
@@ -58,8 +58,8 @@ Dex Server 可以运行在 Dex Cloud，也可以运行在你自己的基础设�
 <a id="dexcli"></a>
 <a id="dex-web"></a>
 
-- [Dex Server](/components/server)：server 存什么、依赖什么，依赖失败时做什么，以及怎样自托管。
-- [CLI（dexcli）](/components/cli)：每个 `dexcli` 命令做什么。
-- [Web（Dex Web）](/components/web)：Dex Web 显示什么，以及怎样在生产环境运行它。
+- [Dex Server](/components/server)：保存每个 Flow 的状态，把 Step 和 RPC 交给 Worker；它依赖什么，以及怎样自托管。
+- [CLI（dexcli）](/components/cli)：Dex 的命令行工具，输出 JSON，供脚本和 agent 使用。
+- [Web（Dex Web）](/components/web)：运维界面，用来查找 Flow、跟踪一次 run 并对它操作。
 
 [开发者参考](/reference)有每个组件的配置、限制和版本细节。
