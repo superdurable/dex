@@ -67,6 +67,21 @@ pub(super) async fn read_newest_listed_version(
     logical_key: &str,
     extent: VersionReadExtent,
 ) -> ObjectStoreResult<Option<NewestVersion>> {
+    Ok(
+        read_newest_listed_version_object(inner, operation, logical_key, extent)
+            .await?
+            .map(|(_, newest)| newest),
+    )
+}
+
+/// Reads the newest version like [`read_newest_listed_version`], with the listed version object
+/// it was read from.
+pub(super) async fn read_newest_listed_version_object(
+    inner: &dyn ObjectStore,
+    operation: ObjectStoreOperation,
+    logical_key: &str,
+    extent: VersionReadExtent,
+) -> ObjectStoreResult<Option<(ObjectMetadata, NewestVersion)>> {
     let prefix = version_prefix(logical_key);
     for _ in 0..MAX_NEWEST_VERSION_LOOKUPS {
         let listing = inner
@@ -92,15 +107,19 @@ pub(super) async fn read_newest_listed_version(
         let header = decode_header(operation, logical_key, &newest.key, &content)?;
         let payload = (extent == VersionReadExtent::WholeBody)
             .then(|| content.bytes.slice(VERSION_HEADER_LENGTH..));
-        return Ok(Some(NewestVersion {
-            generation,
-            header,
-            payload,
-            payload_size: content
-                .object_size
-                .saturating_sub(VERSION_HEADER_LENGTH as u64),
-            last_modified_unix_micros: newest.last_modified_unix_micros,
-        }));
+        let last_modified_unix_micros = newest.last_modified_unix_micros;
+        return Ok(Some((
+            newest,
+            NewestVersion {
+                generation,
+                header,
+                payload,
+                payload_size: content
+                    .object_size
+                    .saturating_sub(VERSION_HEADER_LENGTH as u64),
+                last_modified_unix_micros,
+            },
+        )));
     }
     Err(ObjectStoreError::new(
         operation,
@@ -232,15 +251,24 @@ pub(super) async fn head_versioned(
     else {
         return Ok(None);
     };
+    Ok(visible_metadata(logical_key, &newest))
+}
+
+/// Returns the metadata of `logical_key` whose newest version is `newest`, or `None` when it is a
+/// tombstone.
+pub(super) fn visible_metadata(
+    logical_key: &str,
+    newest: &NewestVersion,
+) -> Option<ObjectMetadata> {
     if newest.header.is_tombstone {
-        return Ok(None);
+        return None;
     }
-    Ok(Some(ObjectMetadata {
+    Some(ObjectMetadata {
         key: logical_key.to_owned(),
         size: newest.payload_size,
         etag: newest.etag().to_string(),
         last_modified_unix_micros: newest.last_modified_unix_micros,
-    }))
+    })
 }
 
 /// Returns `error` from the inner store as an error of the logical key, keeping its kind.
@@ -280,6 +308,14 @@ pub(super) fn is_listed_object(listed: &ObjectMetadata, content: &ObjectContent)
     // ETags are opaque and compare byte for byte; only surrounding quotes may differ.
     listed.size == content.object_size
         && listed.etag.trim_matches('"') == content.etag.trim_matches('"')
+}
+
+/// Returns whether two listings show the same object at the same key, compared like
+/// [`is_listed_object`].
+pub(super) fn is_same_listed_object(listed: &ObjectMetadata, other: &ObjectMetadata) -> bool {
+    listed.key == other.key
+        && listed.size == other.size
+        && listed.etag.trim_matches('"') == other.etag.trim_matches('"')
 }
 
 pub(super) fn decode_header(

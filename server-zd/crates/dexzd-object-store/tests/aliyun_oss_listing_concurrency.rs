@@ -279,14 +279,23 @@ async fn assert_pages_match_sequential_listing(discovery: VersionDiscovery) {
         assert_eq!(head.etag, object.etag, "{}", object.key);
         assert_eq!(head.size, object.size, "{}", object.key);
     }
+    // The reader pages on versions it listed before, and a new reader pages on fresh reads.
+    assert_pages(&fixture.reader, &fixture.visible_keys).await;
+    let fresh_reader = versioned_store(
+        Arc::clone(&fixture.gauge) as Arc<dyn ObjectStore>,
+        discovery,
+    );
+    assert_pages(&fresh_reader, &fixture.visible_keys).await;
+}
 
+/// Pages through the listing 7 keys at a time and checks it against `visible_keys`.
+async fn assert_pages(reader: &AliyunOssObjectStore, visible_keys: &[String]) {
     // 35 visible keys fill 5 pages exactly, so the last full page has no next page.
     let mut paged_keys = Vec::new();
     let mut start_after = None;
     let mut pages = 0;
     loop {
-        let page = fixture
-            .reader
+        let page = reader
             .list(LISTED_PREFIX, start_after.as_deref(), 7)
             .await
             .expect("list a page");
@@ -303,7 +312,7 @@ async fn assert_pages_match_sequential_listing(discovery: VersionDiscovery) {
         }
     }
     assert_eq!(pages, 5);
-    assert_eq!(paged_keys, fixture.visible_keys);
+    assert_eq!(paged_keys, visible_keys);
 }
 
 async fn assert_full_page_stops_reading(discovery: VersionDiscovery) {

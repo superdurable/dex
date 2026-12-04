@@ -43,7 +43,7 @@ use version_discovery::NewestVersionLocator;
 pub use version_discovery::VersionDiscovery;
 pub use version_keys::VERSION_OBJECT_KEY_SUFFIX_BYTES;
 use version_keys::{LogicalKeyLayout, logical_key_layout};
-use version_listing::list_logical_keys;
+use version_listing::{ListedVersionCache, list_logical_keys};
 use version_reads::{get_versioned, get_versioned_range, head_versioned};
 pub use version_reclamation::MINIMUM_SUPERSEDED_AGE_BEFORE_RECLAMATION;
 use version_reclamation::VersionReclaimer;
@@ -140,6 +140,7 @@ pub struct AliyunOssObjectStore {
     version_ids: Box<dyn VersionIdSource>,
     reclaimer: VersionReclaimer,
     locator: NewestVersionLocator,
+    listed_versions: ListedVersionCache,
 }
 
 impl AliyunOssObjectStore {
@@ -288,6 +289,7 @@ impl AliyunOssObjectStore {
                 version_discovery,
                 listing_stale,
             ),
+            listed_versions: ListedVersionCache::new(),
             inner,
             version_ids,
         }
@@ -472,7 +474,14 @@ impl ObjectStore for AliyunOssObjectStore {
         start_after: Option<&str>,
         max_keys: u32,
     ) -> ObjectStoreResult<ObjectListing> {
-        list_logical_keys(&self.locator, prefix, start_after, max_keys).await
+        list_logical_keys(
+            &self.locator,
+            &self.listed_versions,
+            prefix,
+            start_after,
+            max_keys,
+        )
+        .await
     }
 
     fn supports_replace_if_etag_matches_on_every_key(&self) -> bool {
