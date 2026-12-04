@@ -118,9 +118,5 @@
   "sidebar.docs.link.Agents packages": {
     "message": "Agents 包",
     "description": "The label for link Agents packages in sidebar docs, linking to /reference/agents/"
-  },
-  "sidebar.docs.category.Dex skills": {
-    "message": "Dex Skills 参考",
-    "description": "The label for category Dex skills in sidebar docs"
   }
 }

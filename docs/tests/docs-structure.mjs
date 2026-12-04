@@ -168,7 +168,6 @@ const groupOverviews = new Map([
   ['Dex vs. Temporal', 'intro/compared-to-temporal'],
   ['Correctness and Expressiveness', 'correctness-and-expressiveness/index'],
   ['Developer Reference', 'reference/index'],
-  ['Dex skills', 'reference/dex-skills'],
 ]);
 const chineseRoot = 'i18n/zh-Hans/docusaurus-plugin-content-docs/current';
 const chineseLabels = JSON.parse(readFileSync(join(docsRoot, `${chineseRoot}.json`), 'utf8'));

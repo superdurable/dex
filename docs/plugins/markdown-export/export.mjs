@@ -159,7 +159,10 @@ export const movedMarkdownPages = [
     ({from: `/components/${page}`, to: '/components/'})),
   {from: '/components/your-database/', to: '/concepts/step/#idempotency-keys'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
+    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: '/build-with-ai/agent-skills/'})),
+  ...['dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
+    ({from: `/build-with-ai/agent-skills/${page}`, to: '/build-with-ai/agent-skills/'})),
+  {from: '/reference/dex-skills/', to: '/build-with-ai/agent-skills/'},
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
     'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
 ];

@@ -253,16 +253,6 @@ const sidebars: SidebarsConfig = {
           href: `/reference/${component}/`,
           customProps: {referenceComponent: component},
         })),
-        {
-          type: 'category',
-          label: 'Dex skills',
-          items: [
-            'reference/dex-skills',
-            'build-with-ai/agent-skills/dex-app-builder',
-            'build-with-ai/agent-skills/dex-sdk',
-            'build-with-ai/agent-skills/dex-connector-contributor',
-          ],
-        },
       ],
     },
     {type: 'doc', id: 'glossary', customProps: {section: 'glossary'}},

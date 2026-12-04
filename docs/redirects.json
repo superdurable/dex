@@ -9,27 +9,59 @@
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-app-builder",
-    "to": "/build-with-ai/agent-skills/dex-app-builder"
+    "to": "/build-with-ai/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-app-builder",
-    "to": "/zh-Hans/build-with-ai/agent-skills/dex-app-builder"
+    "to": "/zh-Hans/build-with-ai/agent-skills"
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-sdk",
-    "to": "/build-with-ai/agent-skills/dex-sdk"
+    "to": "/build-with-ai/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-sdk",
-    "to": "/zh-Hans/build-with-ai/agent-skills/dex-sdk"
+    "to": "/zh-Hans/build-with-ai/agent-skills"
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-connector-contributor",
-    "to": "/build-with-ai/agent-skills/dex-connector-contributor"
+    "to": "/build-with-ai/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-connector-contributor",
-    "to": "/zh-Hans/build-with-ai/agent-skills/dex-connector-contributor"
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/agent-skills/dex-app-builder",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/agent-skills/dex-app-builder",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/agent-skills/dex-sdk",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/agent-skills/dex-sdk",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/agent-skills/dex-connector-contributor",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/agent-skills/dex-connector-contributor",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/reference/dex-skills",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/reference/dex-skills",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
   },
   {
     "from": "/design-patterns/responsive-update/attribute-equal",

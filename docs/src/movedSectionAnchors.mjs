@@ -135,8 +135,45 @@ const failoverMovedSections = {
 const timerMovedSections = {
   'anchor-a-deadline-to-a-business-time': {page: '/reference/server/runtime-data/', anchor: 'timer-business-deadline'},
 };
+// The four skill pages merged into Agent skills; their redirects keep the hash and land here.
+/** @type {Record<string, MovedSection>} */
+const agentSkillsMovedSections = {
+  'install-and-use': {page: '/build-with-ai/agent-skills/', anchor: 'install-and-use-dex-skills'},
+  'keep-the-plugin-current': {page: '/build-with-ai/agent-skills/', anchor: 'install-and-use-dex-skills'},
+  'relationship-to-the-other-skills': {page: '/build-with-ai/agent-skills/', anchor: 'whats-included'},
+  'when-to-use-it': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'get-started-with-dex': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'workflow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '1-confirm-the-business-process': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '2-design-and-implement-the-backend': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '3-design-and-implement-the-flow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '3-verify-and-hand-off': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '4-verify-and-hand-off': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '2-choose-the-application-surface': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'ui-and-connectors-are-optional': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'sdk-work': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'version-and-source-authority': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'model-implement-and-verify': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'diagnostics-and-operations': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'expected-result': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'where-the-former-sections-moved': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'model-before-implementation': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'implementation-and-verification': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'how-connector-gaps-are-handled': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'scope-and-source-requirements': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'repository-and-fork-workflow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'contribution-workflow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'durability-and-security-boundaries': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'example-and-verification-gates': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'relationship-to-app-builder': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+};
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
+  {
+    path: /^(\/zh-Hans)?\/build-with-ai\/agent-skills\/?$/,
+    sections: agentSkillsMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
   {
     path: /^(\/zh-Hans)?\/agent-frameworks\/how-it-works\/?$/,
     sections: agentSessionsMovedSections,
