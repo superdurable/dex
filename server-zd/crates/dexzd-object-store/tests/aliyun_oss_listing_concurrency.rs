@@ -16,6 +16,7 @@
 mod create_only_store;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,13 +28,13 @@ use dexzd_metrics::NodeMetrics;
 use dexzd_object_store::{
     AliyunOssObjectStore, ByteRange, FaultAction, ObjectContent, ObjectListing, ObjectMetadata,
     ObjectStore, ObjectStoreErrorKind, ObjectStoreOperation, ObjectStoreResult, VersionDiscovery,
-    WriteCondition, WriteOutcome,
+    VersionedObjectStoreConfig, WriteCondition, WriteOutcome,
 };
 
 use create_only_store::{CreateOnlyStore, TEST_MINIMUM_SUPERSEDED_AGE};
 
 /// The listing's bound on newest-version reads in flight.
-const MAX_CONCURRENT_NEWEST_VERSION_READS: usize = 16;
+const DEFAULT_MAX_CONCURRENT_VERSION_READS: usize = 16;
 const FLOW_TYPES_PREFIX: &str = "registry/flow-definitions/tenant-a/types/";
 const LISTED_PREFIX: &str = "registry/";
 /// The delay of every per-key read, so concurrent reads overlap on the paused clock.
@@ -253,12 +254,12 @@ async fn create(store: &dyn ObjectStore, key: &str) {
 /// Writes 43 Flow definition keys, deletes 10 of them, and adds two plain keys around them.
 ///
 /// Physical version keys sort order-x before order; logical keys sort order first.
-async fn write_listing_fixture(discovery: VersionDiscovery) -> ListingFixture {
+async fn write_listing_fixture(config: VersionedObjectStoreConfig) -> ListingFixture {
     let flow_types = (0..40)
         .map(|index| (format!("flow-{index:02}"), index % 4 == 1))
         .chain(["order", "order-x", "order0"].map(|flow_type| (flow_type.to_owned(), false)));
     write_flow_types(
-        discovery,
+        config,
         &["registry/a-plain", "registry/z-plain"],
         flow_types,
     )
@@ -267,12 +268,12 @@ async fn write_listing_fixture(discovery: VersionDiscovery) -> ListingFixture {
 
 /// Writes `plain_keys` and one Flow definition key per Flow type, deleting the flagged ones.
 async fn write_flow_types(
-    discovery: VersionDiscovery,
+    config: VersionedObjectStoreConfig,
     plain_keys: &[&str],
     flow_types: impl IntoIterator<Item = (String, bool)>,
 ) -> ListingFixture {
     let physical = CreateOnlyStore::new();
-    let writer = versioned_store(physical.inner(), discovery);
+    let writer = versioned_store(physical.inner(), config.version_discovery);
     let mut visible_keys = BTreeSet::new();
     let mut versioned_keys = BTreeSet::new();
     for plain_key in plain_keys {
@@ -290,7 +291,12 @@ async fn write_flow_types(
         }
     }
     let gauge = ReadConcurrencyGauge::new(physical.inner());
-    let reader = versioned_store(Arc::clone(&gauge) as Arc<dyn ObjectStore>, discovery);
+    let reader = AliyunOssObjectStore::with_versioned_store_config(
+        Arc::clone(&gauge) as Arc<dyn ObjectStore>,
+        TEST_MINIMUM_SUPERSEDED_AGE,
+        NodeMetrics::unregistered(),
+        config,
+    );
     ListingFixture {
         physical,
         gauge,
@@ -300,8 +306,11 @@ async fn write_flow_types(
     }
 }
 
-async fn assert_pages_match_sequential_listing(discovery: VersionDiscovery) {
-    let fixture = write_listing_fixture(discovery).await;
+async fn assert_pages_match_sequential_listing(
+    config: VersionedObjectStoreConfig,
+    expected_max_in_flight: usize,
+) {
+    let fixture = write_listing_fixture(config).await;
     assert_eq!(fixture.visible_keys.len(), 35);
     let listing = fixture
         .reader
@@ -315,11 +324,7 @@ async fn assert_pages_match_sequential_listing(discovery: VersionDiscovery) {
         .collect();
     assert_eq!(listed_keys, fixture.visible_keys);
     assert_eq!(listing.next_start_after, None);
-    let max_in_flight = fixture.gauge.max_in_flight();
-    assert!(
-        (2..=MAX_CONCURRENT_NEWEST_VERSION_READS).contains(&max_in_flight),
-        "{max_in_flight} reads were in flight"
-    );
+    assert_eq!(fixture.gauge.max_in_flight(), expected_max_in_flight);
     for object in &listing.objects {
         let head = fixture
             .reader
@@ -358,7 +363,7 @@ async fn assert_pages_match_sequential_listing(discovery: VersionDiscovery) {
 }
 
 async fn assert_full_page_stops_reading(discovery: VersionDiscovery) {
-    let fixture = write_listing_fixture(discovery).await;
+    let fixture = write_listing_fixture(VersionedObjectStoreConfig::new(discovery)).await;
     fixture.gauge.reset();
     let page = fixture
         .reader
@@ -388,7 +393,7 @@ async fn assert_full_page_stops_reading(discovery: VersionDiscovery) {
 }
 
 async fn assert_error_ends_listing(discovery: VersionDiscovery) {
-    let fixture = write_listing_fixture(discovery).await;
+    let fixture = write_listing_fixture(VersionedObjectStoreConfig::new(discovery)).await;
     let failing_key = flow_type_key("flow-10");
     fixture.physical.faults.inject(
         ObjectStoreOperation::List,
@@ -414,7 +419,7 @@ async fn assert_error_ends_listing(discovery: VersionDiscovery) {
 }
 
 async fn assert_earliest_key_error_wins(discovery: VersionDiscovery) {
-    let fixture = write_listing_fixture(discovery).await;
+    let fixture = write_listing_fixture(VersionedObjectStoreConfig::new(discovery)).await;
     let earlier_key = flow_type_key("flow-02");
     let later_key = flow_type_key("flow-03");
     for failing_key in [&earlier_key, &later_key] {
@@ -458,7 +463,8 @@ async fn assert_single_visible_key_before_hidden_keys_has_no_next_page(
         ("gamma", true),
     ]
     .map(|(flow_type, is_deleted)| (flow_type.to_owned(), is_deleted));
-    let fixture = write_flow_types(discovery, &[], flow_types).await;
+    let fixture =
+        write_flow_types(VersionedObjectStoreConfig::new(discovery), &[], flow_types).await;
     let page = fixture
         .reader
         .list(FLOW_TYPES_PREFIX, None, 1)
@@ -477,12 +483,28 @@ async fn assert_single_visible_key_before_hidden_keys_has_no_next_page(
 
 #[tokio::test(start_paused = true)]
 async fn listing_discovery_pages_match_sequential_listing() {
-    assert_pages_match_sequential_listing(VersionDiscovery::Listing).await;
+    let config = VersionedObjectStoreConfig {
+        version_discovery: VersionDiscovery::Listing,
+        max_concurrent_version_reads: NonZeroU32::new(4).expect("positive limit"),
+    };
+    assert_pages_match_sequential_listing(config, 4).await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn head_probing_pages_match_sequential_listing() {
-    assert_pages_match_sequential_listing(VersionDiscovery::HeadProbing).await;
+    let config = VersionedObjectStoreConfig::new(VersionDiscovery::HeadProbing);
+    assert_pages_match_sequential_listing(config, DEFAULT_MAX_CONCURRENT_VERSION_READS).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_limit_one_lists_sequentially() {
+    for version_discovery in [VersionDiscovery::Listing, VersionDiscovery::HeadProbing] {
+        let config = VersionedObjectStoreConfig {
+            version_discovery,
+            max_concurrent_version_reads: NonZeroU32::MIN,
+        };
+        assert_pages_match_sequential_listing(config, 1).await;
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -9,10 +9,12 @@
 //! Finding the newest version of a mutable key: by listing, or by HEAD requests past a lower bound.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
 use dexzd_metrics::{VersionedListingStaleCounters, VersionedListingStaleSite};
 
+use crate::aliyun_oss::VersionedObjectStoreConfig;
 use crate::aliyun_oss::version_body::{VERSION_HEADER_LENGTH, VERSION_HEADER_RANGE, VersionHeader};
 use crate::aliyun_oss::version_keys::{
     malformed_version_key, version_anchor_key, version_generation, version_object_key,
@@ -79,6 +81,7 @@ pub enum VersionDiscovery {
 pub(super) struct NewestVersionLocator {
     pub(super) inner: Arc<dyn ObjectStore>,
     pub(super) discovery: VersionDiscovery,
+    max_concurrent_version_reads: NonZeroU32,
     hints: Mutex<GenerationHints>,
     listing_stale: VersionedListingStaleCounters,
 }
@@ -135,12 +138,13 @@ enum ProbedRead {
 impl NewestVersionLocator {
     pub(super) fn new(
         inner: Arc<dyn ObjectStore>,
-        discovery: VersionDiscovery,
+        config: VersionedObjectStoreConfig,
         listing_stale: VersionedListingStaleCounters,
     ) -> Self {
         Self {
             inner,
-            discovery,
+            discovery: config.version_discovery,
+            max_concurrent_version_reads: config.max_concurrent_version_reads,
             hints: Mutex::new(GenerationHints::default()),
             listing_stale,
         }
@@ -149,6 +153,10 @@ impl NewestVersionLocator {
     /// Returns the inner store.
     pub(super) fn inner(&self) -> &dyn ObjectStore {
         self.inner.as_ref()
+    }
+
+    pub(super) fn max_concurrent_version_reads(&self) -> usize {
+        self.max_concurrent_version_reads.get() as usize
     }
 
     /// Reads the newest version, or `None` when the key has none.
