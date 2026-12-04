@@ -144,7 +144,7 @@ const EN = buildCopy({
     'A message arrives. The Wait is ready.',
     'Execute attempt 1 charges with a key.',
     'The Worker stops before Dex saves the Execute result.',
-    'The retry policy starts attempt 2. The same key stops a second charge.',
+    'Retry policy starts attempt 2. Same key: no second charge.',
     'Execute moves to Ship. Dex saves the result and the move.',
     'Ship starts only after the save.',
   ],
