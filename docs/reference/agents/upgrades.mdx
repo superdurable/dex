@@ -54,7 +54,7 @@ Keep one write per business action with one of these:
   `SupportAgentV2`, and start new sessions on it. Keep registering the old
   Flow type, with its old prompt and tools, until none of its sessions are
   still running. See
-  [Lock business behavior at Flow start](/concepts/change-flow-code#lock-business-behavior-at-flow-start).
+  [Lock business behavior at Flow start](/production-operations/deploy-code-changes#lock-business-behavior-at-flow-start).
 
 ### What a stop does to in-flight calls {#in-flight-calls}
 
@@ -67,7 +67,7 @@ stops every server process, interrupts the calls that are running:
   records `outcome_unknown`. See [Graceful stop](/reference/agents/workers#graceful-stop).
 - A server stop fails every attempt that a Worker had received. A
   single-attempt tool among them records `outcome_unknown`. See
-  [Agent tools and server upgrades](/concepts/failover-and-deploys#agent-tools-and-server-upgrades).
+  [Agent tools and server upgrades](/production-operations/server-failover#agent-tools-and-server-upgrades).
 - While no Worker runs, session RPCs such as `send_user_message` fail; see
   [RPCs during a deploy](#rpcs-during-a-deploy).
 
@@ -76,7 +76,7 @@ with a drain timeout above your usual tool call time, and check the sessions
 that record `outcome_unknown` afterwards; see
 [Reconcile outcome_unknown](/reference/agents/failures#reconcile-outcome-unknown).
 
-See [Versioning Flow code](/concepts/change-flow-code#versioning-flow-code)
+See [Versioning Flow code](/production-operations/deploy-code-changes#versioning-flow-code)
 for the general rules.
 
 ## RPCs during a deploy {#rpcs-during-a-deploy}
@@ -100,7 +100,7 @@ connects. The session keeps everything it saved.
   without a request ID gets a new one, as each call of the Python
   `AgentSessionClient` does, so its retry can queue a second message.
 
-[Limits](/intro/limits#requests-that-can-repeat)
+[Limits](/evaluate-dex/limits#requests-that-can-repeat)
 lists the other requests that can repeat.
 
 ### Retry a message send {#send-a-message-once}
@@ -112,7 +112,7 @@ messages, and at the end it deletes an extra queued copy with
 after the helper reads the session, a copy can start a turn before the delete,
 and two sends of the same text at the same time look like copies of one
 message. Each tab shows the whole module. A Go session cannot delete the copy;
-see the Eino tab of [Agent SDK adapters: Limits](/reference/agents/frameworks#limits).
+see the Eino tab of [Agent SDK adapters: Limits](/reference/agents/agent-sdk-adapters#limits).
 
 <SdkTabs
   examples={{

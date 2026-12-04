@@ -1,12 +1,13 @@
 ---
 title: Agent SDK adapters
+slug: agent-sdk-adapters
 sidebar_label: Agent SDK adapters
 description: "Which agent SDKs Dex supports, in which languages, which session features each adapter has, how each one runs a turn as Steps, its limits, what a turn costs, and the complete example files."
 ---
 
 # Agent SDK adapters
 
-Dex runs agents built with nine agent SDKs, plus the Dex Agent Framework. Every one of them runs on the same session Flow through its own adapter. This page lists the session features of each adapter, how it runs a turn as Steps, its limits, and what a turn costs. [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks) explains the session Flow that they share. The rules for sessions on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework), such as plans, durable waits, and MCP servers, are in the [Dex Agent Framework reference](/reference/agents/dex-agent-framework).
+Dex runs agents built with nine agent SDKs, plus the Dex Agent Framework. Every one of them runs on the same session Flow through its own adapter. This page lists the session features of each adapter, how it runs a turn as Steps, its limits, and what a turn costs. [Use Dex with Agent SDKs](/build-ai-agents/use-dex-with-agent-sdks) explains the session Flow that they share. The rules for sessions on the [Dex Agent Framework](/build-ai-agents/dex-agent-framework), such as plans, durable waits, and MCP servers, are in the [Dex Agent Framework reference](/reference/agents/dex-agent-framework).
 
 <KeptSectionAnchors page="agents-frameworks" />
 
@@ -37,7 +38,7 @@ A tool call in its own Step runs again after a crash only by the rules of [What 
 | Run the agent | The `send_user_message` RPC from a Client (`sendUserMessage` in TypeScript) | Dex saves the message first. Messages sent during a turn queue. |
 | Turn | A **turn**: the Steps from one user message to the reply | In Python and TypeScript, [Steer and Stop](#steer-and-cancel-turn) end the active turn early. That section says what happens to running tools and remote tasks. |
 | LLM call | A `RunModel` Step, with one or more model calls | Dex saves the Step's result. |
-| Tool call, function call | By default, its own Step: `CallTool` for a read or an idempotent write, `CallSingleAttemptTool` for any other write | The [tool policy](/agent-frameworks/agent-sdks#give-each-tool-a-policy) picks the Step. [Features by harness](#features-by-harness) lists the tools an agent SDK runs inside `RunModel` or at the provider. |
+| Tool call, function call | By default, its own Step: `CallTool` for a read or an idempotent write, `CallSingleAttemptTool` for any other write | The [tool policy](/build-ai-agents/use-dex-with-agent-sdks#give-each-tool-a-policy) picks the Step. [Features by harness](#features-by-harness) lists the tools an agent SDK runs inside `RunModel` or at the provider. |
 | Parallel tool calls | Tool Steps that run in parallel, then a `ResumeTurn` Step. Connector writes of one response run in order. | `ResumeTurn` waits for every result and gives them to the model. |
 | Human in the loop, tool confirmation | An `AwaitToolApproval` Step, answered with the `resolve_interrupt` RPC (`resolveInterrupt` in TypeScript) or in Dex Web | The wait can last days and holds no Worker. |
 | Checkpointer, durable execution plugin | Saved Step results. The adapter keeps the agent SDK's own state between Steps. | The agent code needs no determinism rules. |
@@ -72,11 +73,11 @@ The Claude Agent SDK runs Claude Code as an agent. Its agent loop runs in the Cl
 
 Use it when you want the Claude Code agent loop, its context management, and its tools. Use it when your agent already uses the Claude Agent SDK.
 
-Use the [Dex Agent Framework](/agent-frameworks/dex-agent-framework) when you want one model call per Step, parallel tool Steps, or context compaction by Dex.
+Use the [Dex Agent Framework](/build-ai-agents/dex-agent-framework) when you want one model call per Step, parallel tool Steps, or context compaction by Dex.
 
 **How a session runs**
 
-Claude Code runs a whole turn, so the adapter splits a turn into segments. One `RunModel` Step runs the CLI for one segment. Model calls run inside the segment. So do read tools that need no approval: a deferred read would restart the CLI. A read that needs approval leaves the segment like a write. A Connector tool call is the exception: it always leaves the segment, even a read. See [Connect Connectors](/agent-frameworks/connectors-as-tools#connect-connectors).
+Claude Code runs a whole turn, so the adapter splits a turn into segments. One `RunModel` Step runs the CLI for one segment. Model calls run inside the segment. So do read tools that need no approval: a deferred read would restart the CLI. A read that needs approval leaves the segment like a write. A Connector tool call is the exception: it always leaves the segment, even a read. See [Connect Connectors](/build-ai-agents/connectors-as-tools#connect-connectors).
 
 A write tool call ends the segment. It waits in `AwaitToolApproval` when it needs approval. Then it runs in its own Step: `CallTool` for an idempotent write, `CallSingleAttemptTool` for any other write. `ResumeTurn` then returns to `RunModel`, which resumes the same Claude session. The CLI gets the recorded result and does not run that call again.
 
@@ -182,7 +183,7 @@ Use it also when you move an agent from **pi-durable**, a durable harness for Pi
 
 **How a session runs**
 
-Dex runs the agent loop, not Pi. The session Flow is the [Dex Agent Framework](/agent-frameworks/dex-agent-framework)'s: `createBuiltinAgentSessionFlow`, with a model client from `createPiAiModelClient` and tools from `piAgentFunctionTool`. Pi's `Agent` and `agentLoop` are not used.
+Dex runs the agent loop, not Pi. The session Flow is the [Dex Agent Framework](/build-ai-agents/dex-agent-framework)'s: `createBuiltinAgentSessionFlow`, with a model client from `createPiAiModelClient` and tools from `piAgentFunctionTool`. Pi's `Agent` and `agentLoop` are not used.
 
 Each `RunModel` Step makes one pi-ai request. pi-ai's own retries are off, so a retry is a new `RunModel` attempt. Bedrock is the exception; see [Limits](#limits).
 
@@ -279,7 +280,7 @@ Each tab lists the limits of one adapter that change how you write an agent, wit
 <FrameworkTab framework="mastra">
 
 - Tools Mastra runs itself, such as sub-agents, workflows, and Memory tools, cannot run in a Step. The adapter offers one only when `toolPolicies` names it as a read without approval. It then runs inside `RunModel` and repeats when that Step reruns.
-- The session stores every message and gives the agent the history, in place of Mastra Memory. Leave the Memory thread unset in the agent's defaults and scopes. For memory across sessions, give the agent a tool over a store you own, as [How it works](/agent-frameworks/agent-sdks#how-it-works) describes.
+- The session stores every message and gives the agent the history, in place of Mastra Memory. Leave the Memory thread unset in the agent's defaults and scopes. For memory across sessions, give the agent a tool over a store you own, as [How it works](/build-ai-agents/use-dex-with-agent-sdks#how-it-works) describes.
 - `beforeToolCall` and `afterToolCall` hooks run only for tools Mastra runs itself.
 - A tool result reaches the model as text. `toModelOutput` is not applied.
 - A tool that calls `suspend()` fails. Use the session's approval instead.
@@ -358,7 +359,7 @@ Each tab lists the limits of one adapter that change how you write an agent, wit
 
 ## Latency and cost {#latency-and-cost}
 
-Every session Step is SYNC: Dex saves its start before a Worker gets it, and its result before the session moves on. Take a turn whose model asks for three ordinary tools without approval, in one response, and then answers, with one model call in each `RunModel`. The turn runs two `RunModel` Steps, three tool Steps in parallel, and one `ResumeTurn`, so it waits on four Steps in a row. [Performance](/intro/performance#latency-below-the-peak) measured a p50 of about 105 ms for a SYNC Step on a 2-vCPU server at half of its peak load. At that p50, the four Steps add about 0.4 seconds to the turn, on top of the model and tool time.
+Every session Step is SYNC: Dex saves its start before a Worker gets it, and its result before the session moves on. Take a turn whose model asks for three ordinary tools without approval, in one response, and then answers, with one model call in each `RunModel`. The turn runs two `RunModel` Steps, three tool Steps in parallel, and one `ResumeTurn`, so it waits on four Steps in a row. [Performance](/evaluate-dex/performance#latency-below-the-peak) measured a p50 of about 105 ms for a SYNC Step on a 2-vCPU server at half of its peak load. At that p50, the four Steps add about 0.4 seconds to the turn, on top of the model and tool time.
 
 To retry an expensive model call fewer times, lower its attempts; [Step timeouts](/reference/agents/workers#timeouts) lists the option and the defaults.
 
@@ -398,7 +399,7 @@ The handler that sends a message queues it on the session and returns. It replac
 | Pydantic AI | `agent.run` |
 | Vercel AI SDK | `generateText` |
 
-The reply arrives on the session's [AgentEvents Stream](/reference/agents/event-stream#read-the-stream), which a chat UI reads as server-sent events. Polling the snapshot suits scripts and tests. The [Order Support Agent](/use-cases/order-support-agent) example has these routes over HTTP, for every agent SDK.
+The reply arrives on the session's [AgentEvents Stream](/reference/agents/event-stream#read-the-stream), which a chat UI reads as server-sent events. Polling the snapshot suits scripts and tests. The [Order Support Agent](/examples/order-support-agent) example has these routes over HTTP, for every agent SDK.
 
 <SdkTabs
   examples={{
@@ -498,7 +499,7 @@ def create_web_app(
 </SdkSnippet>
 <SdkSnippet lang="typescript">
 
-The [Dex Agent Framework](/agent-frameworks/dex-agent-framework#the-example) example's chat routes show the same pieces. `/api/chat` queues the message or the approval answers and streams the reply in the Vercel AI SDK UI message format. The second route resumes the stream after a reconnect. The helpers are in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/ai-agent/controller.ts).
+The [Dex Agent Framework](/build-ai-agents/dex-agent-framework#the-example) example's chat routes show the same pieces. `/api/chat` queues the message or the approval answers and streams the reply in the Vercel AI SDK UI message format. The second route resumes the stream after a reconnect. The helpers are in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/ai-agent/controller.ts).
 
 ```ts
   router.post("/api/chat", async (request, response) => {

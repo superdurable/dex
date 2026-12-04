@@ -33,7 +33,7 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 - **Client.wait_for_flow** accepts keyword-only **run_id**; a closed run returns its result at once. **AsyncClient** supports the same call.
 - **Client.stop_flow** accepts keyword-only **run_id**. It never stops a newer run and raises **FlowNotActiveOrNotFoundError** when the tracked run has closed. **AsyncClient** supports the same call.
 - **writes_require_lock** of **Attribute** and **AttributeMap** declares the lock every write must hold. **publishes_require_lock** of **Channel** and **ChannelMap** does the same for publishes.
-- A wait_for, execute, or RPC handler that writes or publishes without registering the required lock raises **MissingAttributeLockError**. Only **StepOptions** and **@rpc** locks count. [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
+- A wait_for, execute, or RPC handler that writes or publishes without registering the required lock raises **MissingAttributeLockError**. Only **StepOptions** and **@rpc** locks count. [Declared lock requirements](/reference/server/data-primitive-semantics#declared-lock-requirements).
 
 **Changed**
 
@@ -53,7 +53,7 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 
 **Added**
 
-- **RPCInvokeOptions.request_id** sets the request ID of one **invoke_rpc** call. Pass the same ID on every attempt, such as the ID of an event delivered at least once, and Dex Server applies the RPC's Flow changes at most once. [Reference](/reference/server/runtime-data#rpc-request-ids).
+- **RPCInvokeOptions.request_id** sets the request ID of one **invoke_rpc** call. Pass the same ID on every attempt, such as the ID of an event delivered at least once, and Dex Server applies the RPC's Flow changes at most once. [Reference](/reference/server/data-primitive-semantics#rpc-request-ids).
 - A repeat of a transactional or locking RPC returns the recorded reply without running its handler again. **None**, the default, keeps the generated request ID. Dex Server 0.1.36 and earlier reject a different request under one ID with **DexServiceError** INVALID_ARGUMENT.
 
 ### 1.45.16 (2026-11-20) {#v1-45-16}
@@ -104,7 +104,7 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 
 **Added**
 
-- **Client.clone_fork_flow** and **AsyncClient.clone_fork_flow** copy run state into a new Flow. **CloneForkFlowOptions** defaults to the current point and **CloneForkFlowResult** identifies it. Requires server-zd 0.1.33+. [Reference](/reference/server/runtime-client#clone-fork).
+- **Client.clone_fork_flow** and **AsyncClient.clone_fork_flow** copy run state into a new Flow. **CloneForkFlowOptions** defaults to the current point and **CloneForkFlowResult** identifies it. Requires server-zd 0.1.33+. [Reference](/reference/server/client-apis#clone-fork).
 - **TimeTravelType.EVENT_ID** with **TimeTravelOptions.event_id** time travels to the point right after one history event, and **TimeTravelOptions.sub_flow_reset_policy** takes a **SubFlowResetPolicy** that decides what happens to the SubFlow conditions of restored Steps.
 - The SDK supports Dex Server protocol version 6.
 - **FlowErrorType.SUB_FLOW_ABANDONED** marks a failed SubFlow result whose parent Flow stopped waiting for the child, because a Time Travel's SubFlow reset policy failed the restored SubFlow condition. **execute** reads it from **SubFlow.get_condition_results** like any other failed child.
@@ -165,8 +165,8 @@ This page lists user-visible changes to the Python SDK, newest first. Each secti
 
 - Removed **Client.trigger_continue_as_new**, **AsyncClient.trigger_continue_as_new**, **FlowStatus.CONTINUED_AS_NEW**, **FlowConfig.continue_as_new_threshold**, **FlowConfig.continue_as_new_page_size_bytes**, and **include_continued_as_new** from both clients' **search_flows** methods. [Reference](/reference/python/flow#flow-config).
 - **FlowConfig** is a dataclass, and the two removed fields were its second and third fields. Every later field moves two positions forward, so a positional **FlowConfig** call can set the wrong field. Construct **FlowConfig** with keyword arguments. [Reference](/reference/python/flow#flow-config).
-- Removed **WaitForStepCompletionOptions.internal_handler_timeout** and **WaitForAttributeOptions.internal_handler_timeout**. **request_id** remains accepted but the server does not read it for these waits. [Reference](/reference/server/runtime-client#wait-timeouts-and-limits).
-- Generated bindings rename **FlowExecutionID** to **FlowRunID** and **flow_execution_id** to **flow_run_id**. ProtoJSON uses **flowRunId**. [Reference](/reference/server/runtime-client#describe-a-flow).
+- Removed **WaitForStepCompletionOptions.internal_handler_timeout** and **WaitForAttributeOptions.internal_handler_timeout**. **request_id** remains accepted but the server does not read it for these waits. [Reference](/reference/server/client-apis#wait-timeouts-and-limits).
+- Generated bindings rename **FlowExecutionID** to **FlowRunID** and **flow_execution_id** to **flow_run_id**. ProtoJSON uses **flowRunId**. [Reference](/reference/server/client-apis#describe-a-flow).
 
 ## 1.40 {#v1-40}
 

@@ -1,5 +1,6 @@
 ---
 title: Data primitive semantics
+slug: data-primitive-semantics
 sidebar_label: Data primitives
 description: "Detailed rules for Attributes, RPCs, Channels, Streams, Timers, and SubFlows: parameters, defaults, limits, errors, and edge cases. The concept pages explain what each primitive is and when to use it: Attribute, RPC, Channel, Stream, Timer, and SubFlow."
 ---
@@ -40,7 +41,7 @@ After a Flow starts, applications write Attributes through Flow RPCs. A Client
 can also use **WaitForAttributeMatch** to wait until a singleton Attribute or
 one AttributeMap instance satisfies a scalar comparison. The call returns the
 matched current value. See
-[Wait for an Attribute match](/reference/server/runtime-client#wait-for-an-attribute-match).
+[Wait for an Attribute match](/reference/server/client-apis#wait-for-an-attribute-match).
 
 ### Read Attributes from outside a Flow {#read-attributes-from-outside-a-flow}
 
@@ -70,7 +71,7 @@ The read has these semantics:
 
 An RPC remains the right choice when the read needs Flow-side validation,
 authorization, a derived view, or Attribute locks. See
-[Client APIs: Read Attributes](/reference/server/runtime-client#read-attributes)
+[Client APIs: Read Attributes](/reference/server/client-apis#read-attributes)
 for the example, the unset value in each SDK, and the errors.
 
 ### Indexes {#attribute-indexes}
@@ -2126,7 +2127,7 @@ first-attempt time.
 
 A Timer's deadline is the time its **WaitFor** result is saved plus its
 duration. When **WaitFor** runs again, after a
-[Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) to it or in a
+[Time Travel](/production-operations/deploy-code-changes#apply-new-waitfor-code) to it or in a
 new Step execution after a deploy, it declares a new Timer, so a fixed
 duration starts over. So keep the business deadline where the rerun can read
 it: in the Step input, or in an Attribute committed by the time that Step

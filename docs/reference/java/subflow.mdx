@@ -15,13 +15,13 @@ them in the [Java SDK API reference](./index.mdx#api-reference).
 
 | Task | Java API | Dex behavior |
 | --- | --- | --- |
-| Start a child Flow and wait for it | **SubFlow.run** in **waitFor** | [SubFlows](/reference/server/runtime-data#subflows) |
-| Set the child timeout, Attributes, and configuration | **SubFlowOptions** | [SubFlowOptions](/reference/server/runtime-data#subflow-options) |
-| Choose what happens to an existing child | **reusePolicy** of **SubFlowOptions.Builder**, with **SubFlowReusePolicy** | [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy) |
+| Start a child Flow and wait for it | **SubFlow.run** in **waitFor** | [SubFlows](/reference/server/data-primitive-semantics#subflows) |
+| Set the child timeout, Attributes, and configuration | **SubFlowOptions** | [SubFlowOptions](/reference/server/data-primitive-semantics#subflow-options) |
+| Choose what happens to an existing child | **reusePolicy** of **SubFlowOptions.Builder**, with **SubFlowReusePolicy** | [SubFlowReusePolicy](/reference/server/data-primitive-semantics#subflow-reuse-policy) |
 | Run the child on another task queue | **taskQueue** of **SubFlowOptions.Builder**. Since 1.45.1. | [SubFlow task queue](#task-queue) |
 | Read the child result | **SubFlow.getConditionResults** in **execute**. It returns a **FlowResult**. | [SubFlow results](./waits.mdx#subflow-results) |
-| Read the generated child Flow ID | **SubFlow.getFlowId** | [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy) |
-| Stop a child that lost an **AnyOf** | **Client.stopFlow** with the child Flow ID | [Stop a Flow](/reference/server/runtime-client#stop-a-flow) |
+| Read the generated child Flow ID | **SubFlow.getFlowId** | [SubFlowReusePolicy](/reference/server/data-primitive-semantics#subflow-reuse-policy) |
+| Stop a child that lost an **AnyOf** | **Client.stopFlow** with the child Flow ID | [Stop a Flow](/reference/server/client-apis#stop-a-flow) |
 
 ## Step types that start SubFlows {#step-types-that-start-subflows}
 
