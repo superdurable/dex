@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Inbox, ListTree, PencilRuler, Plug, type LucideIcon } from 'lucide-react';
 import type { FlowDefinitionTypeList } from '@/lib/types';
 import { isWorkQueueApplicable } from '../../catalog/applicability';
@@ -57,9 +57,13 @@ export function hasLoadedFlowDefinitions(flowTypes: FlowDefinitionTypeList | nul
  */
 function useFlowDefinitionTypes(pathname: string): FlowDefinitionTypeList | null {
   const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
+  const lastReadPathname = useRef<string | null>(null);
   useEffect(() => {
+    // A navigation may follow an upload, so it never joins a read started before it.
+    const fresh = lastReadPathname.current !== null && lastReadPathname.current !== pathname;
+    lastReadPathname.current = pathname;
     const controller = new AbortController();
-    readFlowDefinitionTypes({ signal: controller.signal })
+    readFlowDefinitionTypes({ signal: controller.signal, fresh })
       .then(setFlowTypes)
       // A failed read keeps the last known answer; the next navigation retries.
       .catch(() => undefined);

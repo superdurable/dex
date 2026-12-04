@@ -13,7 +13,7 @@ import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../../providers';
 import { ThemeProvider } from '../../theme';
-import { WebCatalogProvider } from '../../catalog/WebCatalogProvider';
+import { useWebCatalog, WebCatalogProvider } from '../../catalog/WebCatalogProvider';
 import { HOST_NAVIGATION_META_NAME } from '@/lib/hostNavigation';
 import { AppFrame } from './AppBar';
 import { AppBarSlot, AppBarSlotsProvider } from './AppBarSlots';
@@ -57,6 +57,11 @@ function stubOperatorDexWeb({ flows, connectors }: { flows: number; connectors: 
     }
     return definitionsResponse(flows, true);
   }));
+}
+
+/** Shows the app root's Flow type list failure, so a test can wait for the shared read to settle. */
+function CatalogError() {
+  return <output aria-label="catalog error">{useWebCatalog().error}</output>;
 }
 
 function renderBar(path: string, page?: React.ReactNode) {
@@ -168,11 +173,14 @@ describe('Dex Web rail', () => {
   it('recovers after a failed read on the next navigation', async () => {
     // The app root and the rail share the first read, so the navigation makes the second.
     const dex = stubDexWeb(['fail', 2]);
-    renderBar('/v1/flows');
-    await waitFor(() => expect(dex.readCount()).toBeGreaterThanOrEqual(1));
+    renderBar('/v1/flows', <CatalogError />);
+    await waitFor(() => expect(screen.getByLabelText('catalog error').textContent).toBe('definitions unavailable'));
+    expect(dex.readCount()).toBe(1);
     expect(railSections()).toHaveLength(1);
     fireEvent.click(screen.getByText('Open run a'));
+    expect(dex.readCount()).toBe(2);
     await waitFor(() => expect(railSections()).toHaveLength(2));
+    expect(dex.readCount()).toBe(2);
   });
 
   it('asks for the Connector setup listing once per app load, not on every page', async () => {
@@ -181,10 +189,8 @@ describe('Dex Web rail', () => {
     await waitFor(() => expect(railSections()).toHaveLength(4));
     fireEvent.click(screen.getByText('Open run a'));
     fireEvent.click(screen.getByText('Open run b'));
-    // The two quick navigations share one in-flight read of the Flow type list.
-    await waitFor(() => expect(
-      vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length,
-    ).toBeGreaterThanOrEqual(2));
+    // The app root and the rail share the mount read; each navigation then reads the list anew.
+    expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types')).toHaveLength(3);
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/v2/connector-connections')).toHaveLength(1);
   });
 

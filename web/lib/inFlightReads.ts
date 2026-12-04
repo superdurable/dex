@@ -45,11 +45,21 @@ export function shareInFlightRead<T>(key: string, read: () => Promise<T>, option
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(abortReasonOf(signal));
     signal.addEventListener('abort', onAbort, { once: true });
+    // read() may have aborted the signal synchronously, before the listener existed.
+    if (signal.aborted) onAbort();
     sharedRead.then(
       (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
       (error: unknown) => { signal.removeEventListener('abort', onAbort); reject(error); },
     );
   });
+}
+
+/**
+ * Forgets the read in flight for one key, so the next caller starts a new read.
+ * Callers already waiting still get the forgotten read's answer.
+ */
+export function forgetInFlightRead(key: string) {
+  inFlightReads.delete(key);
 }
 
 /** Forgets every read in flight; tests call it so one test's held read cannot answer the next test. */

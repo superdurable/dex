@@ -22,6 +22,7 @@ export interface ServerReachabilityStatus {
 }
 
 const RECHECK_MILLISECONDS = 30_000;
+const PROBE_TIMEOUT_MILLISECONDS = 10_000;
 
 /** Reads the error message of a failed probe response, or its HTTP status. */
 async function probeErrorOf(response: Response): Promise<string> {
@@ -37,13 +38,31 @@ async function probeErrorOf(response: Response): Promise<string> {
 /** One readiness probe's answer; a failed probe carries its error instead of rejecting. */
 type ReadinessAnswer = { isReady: true } | { isReady: false; error: string };
 
-async function probeReadiness(): Promise<ReadinessAnswer> {
+async function probeReadinessOnce(signal: AbortSignal): Promise<ReadinessAnswer> {
   try {
-    const response = await fetch(webURL('/readyz'), { cache: 'no-store' });
+    const response = await fetch(webURL('/readyz'), { cache: 'no-store', signal });
     if (response.ok) return { isReady: true };
     return { isReady: false, error: await probeErrorOf(response) };
   } catch (probeError) {
     return { isReady: false, error: probeError instanceof Error ? probeError.message : 'The readiness probe failed' };
+  }
+}
+
+/** Probes readiness; a probe that hangs, in the request or its body, fails after PROBE_TIMEOUT_MILLISECONDS. */
+async function probeReadiness(): Promise<ReadinessAnswer> {
+  const controller = new AbortController();
+  let timer = 0;
+  // The race settles the shared probe even when a hung body ignores the abort.
+  const timedOut = new Promise<ReadinessAnswer>((resolve) => {
+    timer = window.setTimeout(() => {
+      resolve({ isReady: false, error: 'The readiness probe timed out' });
+      controller.abort();
+    }, PROBE_TIMEOUT_MILLISECONDS);
+  });
+  try {
+    return await Promise.race([probeReadinessOnce(controller.signal), timedOut]);
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

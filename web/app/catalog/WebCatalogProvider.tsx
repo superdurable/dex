@@ -20,7 +20,7 @@ import { DexAPIError, readResponseJSON } from '@/lib/http';
 import type { FlowDefinitionTypeList, FlowTypeDefinitions, V2Catalog } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
 import { fetchServerProtocolVersion } from '@/lib/serverInfo';
-import { readFlowDefinitionTypes, readV2Catalog } from './definitionListReads';
+import { forgetV2CatalogRead, readFlowDefinitionTypes, readV2Catalog } from './definitionListReads';
 import { fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
 
 /** One Flow type's definitions as a page reads them. */
@@ -216,6 +216,8 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     // A read that started before the change may answer with the old definition, so these never join one.
     void loadFlowTypes(undefined, true);
     if (isCatalogRequested.current) void loadCatalog(true);
+    // A read another page started, such as the search fields, must not answer this provider's first request.
+    else forgetV2CatalogRead();
     for (const flowType of requestedFlowTypes.current) void loadFlowTypeDefinitions(flowType);
     return true;
   }, [loadCatalog, loadFlowTypeDefinitions, loadFlowTypes]);

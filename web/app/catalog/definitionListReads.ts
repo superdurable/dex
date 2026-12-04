@@ -7,9 +7,11 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { readResponseJSON } from '@/lib/http';
-import { shareInFlightRead, type SharedReadOptions } from '@/lib/inFlightReads';
+import { forgetInFlightRead, shareInFlightRead, type SharedReadOptions } from '@/lib/inFlightReads';
 import type { FlowDefinitionTypeList, V2Catalog } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
+
+const V2_CATALOG_PATH = '/api/v2/catalog';
 
 async function readJSON<T>(path: string): Promise<T> {
   const response = await fetch(webURL(path), { cache: 'no-store' });
@@ -31,5 +33,10 @@ export function readFlowDefinitionTypes(options?: SharedReadOptions): Promise<Fl
  * @returns Every v2 contract, or a rejection when the read fails or the caller's signal aborts.
  */
 export function readV2Catalog(options?: SharedReadOptions): Promise<V2Catalog> {
-  return shareInFlightRead('/api/v2/catalog', () => readJSON<V2Catalog>('/api/v2/catalog'), options);
+  return shareInFlightRead(V2_CATALOG_PATH, () => readJSON<V2Catalog>(V2_CATALOG_PATH), options);
+}
+
+/** Makes the next v2 catalog read start anew instead of joining one that may hold an older definition. */
+export function forgetV2CatalogRead() {
+  forgetInFlightRead(V2_CATALOG_PATH);
 }
