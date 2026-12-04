@@ -21,7 +21,8 @@ on your Workers and saves each result.
 ## Step types and executions {#step-types-and-executions}
 
 A native struct or class implements the Step. Its type is the `StepType`.
-One Step type can run many times in a Flow, even in parallel. Each run is a
+Give each kind of work its own Step type, so the graph shows it and it gets its
+own options. One Step type can run many times in a Flow, even in parallel. Each run is a
 `StepExecution`, identified by a `StepExecutionID` such as **Charge-2**, the
 second run of **Charge** in the Flow.
 
@@ -216,7 +217,7 @@ can wait for four kinds of condition:
 
 - a [Timer](/concepts/primitives/timer) fires;
 - a message arrives on a [Channel](/concepts/primitives/channel);
-- a [SubFlow](/concepts/primitives/subflow) completes;
+- a [SubFlow](/concepts/primitives/subflow) ends;
 - the Flow has a
   [graceful completion request](/reference/server/step-and-flow-close#graceful-completion-condition).
 

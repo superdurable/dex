@@ -18,7 +18,7 @@ import StepDecisionMovementsDiagram from '@site/src/components/primitives/step/S
 
 ## Step 类型和 execution {#step-types-and-executions}
 
-Step 由一个原生 struct 或 class 实现，它的类型就是 `StepType`。同一个 Step 类型在一个 Flow 里可以运行多次，甚至并行运行。每次运行是一个 `StepExecution`，用 `StepExecutionID` 标识，比如 **Charge-2**，即这个 Flow 里 **Charge** 的第二次运行。
+Step 由一个原生 struct 或 class 实现，它的类型就是 `StepType`。每种工作用自己的 Step 类型，这样图上能看出它，它也有自己的选项。同一个 Step 类型在一个 Flow 里可以运行多次，甚至并行运行。每次运行是一个 `StepExecution`，用 `StepExecutionID` 标识，比如 **Charge-2**，即这个 Flow 里 **Charge** 的第二次运行。
 
 每次 Step execution 都有自己带类型的输入，Dex 把它和这次 execution 一起保存。起始 Step 的输入就是 Flow 的启动输入。
 
@@ -200,7 +200,7 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 - [Timer](/concepts/primitives/timer) 触发；
 - [Channel](/concepts/primitives/channel) 上有消息到达；
-- [SubFlow](/concepts/primitives/subflow) 完成；
+- [SubFlow](/concepts/primitives/subflow) 结束；
 - Flow 收到 [graceful completion 请求](/reference/server/step-and-flow-close#graceful-completion-condition)（英文）。
 
 用 `AnyOf` 或 `AllOf` 组合条件。之后 `Execute` 读取满足这个 Wait 的结果，比如它消费的 Channel 消息。见 [Waits](/reference/python/waits)（英文）。

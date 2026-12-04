@@ -118,7 +118,7 @@ Flow 自己写它的状态；Client 通过 RPC 修改它。流程的决定和状
 
 ## 和其他原语的关系 {#related-primitives}
 
-- [Flow](/concepts/flow)：`StartFlow` 用你选择的 **Flow ID** 创建 Flow run，例如订单号。之后的调用都用 Flow ID 指定 Flow。Dex 创建 Run ID。传入它可以[指定某一个 run](/reference/server/runtime-client#target-one-run)，例如被认领的子 Flow run。
+- [Flow](/concepts/flow)：`StartFlow` 用你选择的 **Flow ID** 创建 Flow run，例如订单号。之后的调用怎样定位 Flow 或某一个确切的 run，见[标识符](/concepts/flow#identifiers)。
 - [RPC](/concepts/primitives/rpc)：通过用 `InvokeRPC` 调用的 typed RPC 修改运行中的 Flow。这样 validation、authorization、lock 和 transaction 都留在 Flow 内。
 - [Attribute](/concepts/primitives/attribute)：`GetAttributes` 直接从 server 读取已存储的值，不需要 Worker。读取需要 Flow 逻辑时，例如 validation、派生视图或 lock，改用 RPC。
 - [Step](/concepts/step)：`WaitForStepCompletion` 和 `WaitForAttributeMatch` 让请求等 Flow 有了进展再响应。见 [响应式更新](/design-patterns#responsive-update)。Step 的 `Execute` 可以用 Client 操作另一个 Flow。它通过自己的 Context 修改自己的 Flow。

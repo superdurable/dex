@@ -25,8 +25,7 @@ one order. Put work that shares that identity and lifecycle into
 
 Start a separate Flow when the work has its own owner and lifecycle. Two Flows
 coordinate by calling each other's RPCs. Use a [SubFlow](/concepts/primitives/subflow)
-when a parent Step waits for a child Flow, for example to split complex logic
-into smaller Flows or to fan out work.
+when a parent Step starts a child Flow and waits for it.
 
 ### Child Flows with their own identity {#child-flows}
 
@@ -227,9 +226,8 @@ Calls address a Flow by its Flow ID. A Run ID narrows a call to one exact run,
 such as a claimed child run.
 
 Name each Flow type and Step type after its domain, such as `ApprovalFlow`.
-Give each kind of work its own Step type, so the graph shows it and it gets its
-own options. Keep these names stable while runs are open, because an open run
-finds its code by them.
+Keep these names stable while runs are open, because an open run finds its
+code by them.
 
 ## Start a Flow {#start-options}
 

@@ -19,7 +19,7 @@ import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecy
 
 共享同一个生命周期的工作，首选一个 Flow 内的并行 Step。一项工作需要自己的生命周期、历史或重试时，使用 SubFlow。一个 Flow run 的吞吐量有限。所以把很大的工作扇出到 SubFlow。要定义子 Flow 的输入、输出、取消和失败处理。
 
-有自己业务身份的子任务，比如人们按编号查找它，应该做成顶层 Flow。父 Flow 的 Step 通过 Client 启动它；见[有自己身份的子 Flow](/concepts/flow#child-flows)。
+有自己业务身份的子任务，比如人们按编号查找它，应该做成顶层 Flow；见[有自己身份的子 Flow](/concepts/flow#child-flows)。
 
 [SubFlow 设计模式](/design-patterns#subflows)介绍扇出、并发上限和背压。
 
@@ -222,4 +222,4 @@ impl Step for SubFlowParent {
 
 ## 下一步 {#next}
 
-[Client](/concepts/client)：你的应用在 Worker 之外通过 Client 与 Dex 交互。
+[Client](/concepts/client)：你的应用通过 Client 经由 Dex Server 访问它的 Flow。

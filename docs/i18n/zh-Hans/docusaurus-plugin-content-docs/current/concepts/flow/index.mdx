@@ -17,7 +17,7 @@ import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDia
 
 每个需要由 Dex 管理流程的业务身份，用一个 Flow，比如一个订单。共享这个身份和生命周期的工作，放进同一个 Flow 的 [Step](/concepts/step)。
 
-工作有自己的 owner 和生命周期时，启动另一个 Flow。两个 Flow 之间通过调用对方的 RPC 协作。父 Step 要等待子 Flow 时，用 [SubFlow](/concepts/primitives/subflow)，例如把复杂逻辑拆成更小的 Flow，或者 fan out 工作。
+工作有自己的 owner 和生命周期时，启动另一个 Flow。两个 Flow 之间通过调用对方的 RPC 协作。父 Step 启动子 Flow 并等待它时，用 [SubFlow](/concepts/primitives/subflow)。
 
 ### 有自己身份的子 Flow {#child-flows}
 
@@ -197,7 +197,7 @@ Flow 在以下情况下关闭：
 
 调用按 Flow ID 定位 Flow。Run ID 把调用限定到某一个确切的 run，比如被认领的子 Flow run。
 
-每个 Flow 类型和 Step 类型都按业务领域命名，比如 `ApprovalFlow`。每种工作用自己的 Step 类型，这样图上能看出它，它也有自己的选项。还有 run 在运行时，保持这些名称不变，因为运行中的 run 按这些名称找到自己的代码。
+每个 Flow 类型和 Step 类型都按业务领域命名，比如 `ApprovalFlow`。还有 run 在运行时，保持这些名称不变，因为运行中的 run 按这些名称找到自己的代码。
 
 ## 启动 Flow {#start-options}
 

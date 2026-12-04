@@ -22,8 +22,8 @@ or retries. One Flow run has limited throughput. So fan out very large work to
 SubFlows. Define the child's input, output, cancellation, and failure handling.
 
 A child job with its own business identity, such as a number people look it
-up by, is a top-level Flow instead. A parent Step starts it through a Client;
-see [Child Flows with their own identity](/concepts/flow#child-flows).
+up by, is a top-level Flow instead; see
+[Child Flows with their own identity](/concepts/flow#child-flows).
 
 [SubFlow patterns](/design-patterns#subflows) show fan-out, concurrency
 limits, and back pressure.
@@ -232,4 +232,4 @@ API names in that language.
 
 ## Next
 
-[Client](/concepts/client): A Client is how your application talks to Dex from outside a Worker.
+[Client](/concepts/client): A Client is how your application reaches its Flows through Dex Server.

@@ -159,10 +159,9 @@ the result must survive a failure or be readable while the Flow runs.
 ## How it relates to the other Primitives {#related-primitives}
 
 - [Flow](/concepts/flow): `StartFlow` creates a Flow run under a **Flow ID**
-  that you choose, such as an order number. Later calls address the Flow by its
-  Flow ID. Dex creates the Run ID. Pass it to
-  [target one run](/reference/server/runtime-client#target-one-run), such as a
-  claimed child run.
+  that you choose, such as an order number.
+  [Identifiers](/concepts/flow#identifiers) covers how later calls address the
+  Flow or one exact run.
 - [RPC](/concepts/primitives/rpc): change a running Flow through typed RPCs that
   you call with `InvokeRPC`. Validation, authorization, locks, and transactions
   then stay inside the Flow.
