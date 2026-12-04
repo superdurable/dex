@@ -221,6 +221,7 @@ final class IntegEnvironment implements AutoCloseable {
         flows.addAll(workflowPatternFlows.all());
         flows.addAll(ConditionOrderIntegTest.conditionOrderProbeFlows());
         flows.addAll(OfferResponseWindowIntegTest.offerResponseWindowProbeFlows());
+        flows.add(LockedDecisionRoundsIntegTest.claimDecisionProbeFlow());
 
         final Path cacheDirectory = Files.createTempDirectory("dex-java-examples-integ-");
         final Registry registry = new Registry(flows);
