@@ -241,6 +241,8 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 尝试编号、时间和随机值不要放进键里，它们每次重试都会变。一个键只对应一个逻辑效果，新 run 复用 Flow ID 时也一样。
 
+写入你自己数据库的 Step 遵循同样的规则。Dex 保存 Step 结果的提交和你的数据库的提交是分开的，所以被中断的 Step 可能再写一次。用 upsert，按每次尝试都相同的值（例如 Flow ID）作键，并写入最终值，而不是写入一个变化量。同一个 Flow 里会运行多次的 Step，在键里加上 `StepExecutionID`。
+
 [Time Travel](/components/operate-and-debug#time-travel) 从恢复点开始给新的 Step execution 重新编号。所以只有同一类型的 Step execution 总是按相同顺序启动时，才适合用 `StepExecutionID` 做键。否则用业务数据构造键，例如订单号加上记在 Attribute 里的迭代次数。
 
 ### 无键 API 调用 {#keyless-api-calls}

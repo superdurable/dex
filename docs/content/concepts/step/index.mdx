@@ -294,6 +294,12 @@ Leave out the attempt number, the time, and random values. They change on each
 retry. Use one key for one logical effect, also when a new run reuses the Flow
 ID.
 
+A Step that writes to your own database follows the same rule. Dex saves the Step's result in a commit separate from
+your database's, so an interrupted Step can write again. Use an upsert keyed by
+a value that is the same on every attempt, such as the Flow ID, and set the
+final value rather than apply a change. A Step that runs more than once in the
+Flow adds the `StepExecutionID` to the key.
+
 A [Time Travel](/components/operate-and-debug#time-travel) numbers new Step
 executions again from the restored point. So a `StepExecutionID` key fits
 only a Step type whose executions always start in the same order. Otherwise,
