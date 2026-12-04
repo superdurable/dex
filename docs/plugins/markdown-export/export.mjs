@@ -27,7 +27,7 @@ const diagrams = new Set(['DexSystemDiagram', 'StepWaitExecuteDiagram',
   'StepDecisionMovementsDiagram', 'RpcRequestDiagram', 'ChannelScopeDiagram',
   'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'SessionTurnDiagram', 'RecoveryModelDiagram', 'AgentTermMapDiagram',
   'FlowOwnershipDiagram', 'AttributeLifecycleDiagram', 'RpcCallDiagram', 'ChannelQueueDiagram',
-  'StreamFeedDiagram', 'TimerWaitDiagram', 'SubFlowLifecycleDiagram']);
+  'StreamFeedDiagram', 'TimerWaitDiagram', 'SubFlowLifecycleDiagram', 'ClientRequestsDiagram']);
 // The Dex vs. Temporal pages name each figure Temporal<Topic>Diagram or Temporal<Topic>Chart.
 const temporalComparisonFigure = /^Temporal[A-Z]\w*(?:Diagram|Chart)$/;
 // Docusaurus default admonition keywords.
