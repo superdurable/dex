@@ -35,13 +35,13 @@ Manifest 建议审批（**agent.approval: recommended**）的 Connector tool 会
 
 Operation 的分支决定 Tool Call 的记录：**succeeded**、**failed**，或者在写操作可能已经生效时记录为 `outcome_unknown`。[Outcomes](/reference/agents/connector-tools#outcomes)（英文）列出了每个分支。`outcome_unknown` 的核对方式 [与其他 tool 相同](/agent-frameworks/tool-calls#reconcile-outcome-unknown)。
 
-Worker 崩溃后，Connector 调用遵循[崩溃后什么会再运行](/agent-frameworks/how-it-works#what-runs-again)，[新的调用](/agent-frameworks/tool-calls#tool-runs-twice)可能重复它的效果。有限次重发的 Mutation 只在结果未知、受支持的 read-back 找不到这次写入、且发送次数和尝试次数都还允许时才再次发送；发送上限把第一次发送也计算在内。确定的失败从不重发。[Crashes](/reference/agents/connector-tools#crashes)（英文）逐一列出了每种情况。
+Worker 崩溃后，Connector 调用遵循[崩溃后什么会再运行](/agent-frameworks/how-it-works#what-runs-again)，[新的调用](/agent-frameworks/tool-calls#tool-runs-twice)可能重复它的效果。有限次重发的 Mutation 只在结果未知、且 read-back 无法确认时才再次发送，次数不超过一个计入每次发送的上限。[Crashes](/reference/agents/connector-tools#crashes)（英文）逐一列出了每种情况。
 
 ### 写操作顺序 {#connector-tools-write-order}
 
 同一个模型响应中的 Connector 写操作按模型给出的顺序逐个运行。读操作和其他 tool 的调用并行运行。需要审批的写操作要等轮到它时才请求审批。
 
-当一个写操作失败、以 `outcome_unknown` 结束或被拒绝时，同一响应中后面的 Connector 写操作都会被跳过。对把整批调用交给 Dex 的适配器，每个被跳过的写操作记录为 **failed** 并设置 **skipped**，错误信息以“the tool did not run, so it is safe to call again”开头，Dex Web 把它显示为已跳过。Claude Agent SDK 则在它的分段内直接拒绝后面的写操作；见 [Framework adapters](/reference/agents/connector-tools#framework-adapters)（英文）中它的标签页。
+当一个写操作失败、以 `outcome_unknown` 结束或被拒绝时，同一响应中后面的 Connector 写操作都会被跳过。每个被跳过的写操作记录为 **failed** 并设置 **skipped**，错误信息以“the tool did not run, so it is safe to call again”开头。Claude Agent SDK 则在它的分段内直接拒绝这样的写操作；见 [Framework adapters](/reference/agents/connector-tools#framework-adapters)（英文）。
 
 ## 连接 Connector {#connect-connectors}
 
