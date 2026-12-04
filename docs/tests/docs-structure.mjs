@@ -282,8 +282,10 @@ for (const name of readdirSync(join(docsRoot, 'reference/sidebars')).filter((fil
     // The component's index page stays first; the shared sidebar shows it as the component's Overview item and
     // turns each header link below into an Overview item too (site-smoke checks the rendered sidebar).
     const indexAt = items.findIndex((item) => docId(item) === 'index');
-    if (indexAt > 1 || (indexAt === 1 && !(items[0]?.type === 'link'))) {
-      failures.push(`${where}: index must be the first page, right after the back link, so the shared sidebar can hide it.`);
+    if (indexAt < 0) {
+      failures.push(`${where}: the component has no index page. List index first, right after the back link; the shared sidebar shows it as Overview.`);
+    } else if (indexAt > 1 || (indexAt === 1 && !(items[0]?.type === 'link'))) {
+      failures.push(`${where}: index must be the first page, right after the back link.`);
     }
     check(items, [component, sidebarName]);
   }
