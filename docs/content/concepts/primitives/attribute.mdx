@@ -477,7 +477,9 @@ and [locks over a whole AttributeMap](/reference/server/runtime-data#whole-map-c
 
 A **hard-delete Attribute** holds a short-lived secret, such as an API key that
 a Flow uses a few times and then discards. Deleting it erases the stored value
-for good. Neither Dex APIs nor Flow history can recover it. See
+for good. Neither Dex APIs nor Flow history can recover it. Like other
+writes, a hard-delete write takes effect only when Dex saves the handler's
+result. Each Flow run has its own values. See
 [Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes)
 for the requirements and their consequences.
 
