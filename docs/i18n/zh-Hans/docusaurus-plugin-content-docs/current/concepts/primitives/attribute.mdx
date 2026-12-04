@@ -437,7 +437,7 @@ StepOptions::new()
 <a id="交付与重试"></a>
 <a id="attribute-store-local-development"></a>
 
-## 在 Flow 之后保留数据 {#attribute-store-projection}
+## 把 Attribute 数据同步到外部存储 {#attribute-store-projection}
 
 **Attribute Store sync** 把选中的 Attribute 复制到你自己的 PostgreSQL 表，这些表称为 **Attribute Store**。Dex 删除 Flow 后，表里的数据仍然保留，你的应用用 SQL 查询它们。Flow 仍是权威来源，所以根据 Flow 做 Flow 决策，不根据这些表。
 
