@@ -48,13 +48,14 @@ tells you when a newer release exists; it installs nothing.
 <a id="what-app-builder-does"></a>
 <a id="before-implementation"></a>
 
-Use Dex App Builder to build a Dex application from its business process, or
-for SDK work on an existing one, such as debugging a Flow or adding a Step.
-It settles your process, roles, and permissions with you before it writes
-code. It ends with a backend tested against a real Dex Server, plus your own
-UI, Dex Web, or released Connectors when you choose them. It needs a writable
-repository, file editing, and command execution; without them, it can only
-design and plan. It changes a running Flow only when you ask. The former Dex
+Use Dex App Builder for any Dex application work. To build an application, it
+settles your process, roles, and permissions with you, then delivers a backend
+tested against a real Dex Server, with your own UI, Dex Web, or both, and
+released Connectors when you choose them. For SDK work, such as debugging a
+Flow or adding a Step, it keeps the application's language and structure,
+uses source that matches the installed SDK, and tests the change. It needs a
+writable repository, file editing, and command execution; without them, it
+can only design and plan. The former Dex
 SDK skill is now part of Dex App Builder, and invoking `dex-sdk` still loads
 it. Its full workflow is in
 [its source](https://github.com/superdurable/dex-skills/tree/main/dex-app-builder).
@@ -64,9 +65,9 @@ it. Its full workflow is in
 Use Dex Connector Contributor to add or fix one operation, Trigger, or
 configuration UI unit in the official
 [Dex Connectors Library](https://github.com/superdurable/dex-connectors-library).
-It produces one tested pull request from your GitHub fork, and it asks before
-it creates the fork, pushes, or opens the pull request. It builds on the
-provider's public API or official SDK. Every new official Connector needs a Go
+By default, it submits one tested pull request from your verified GitHub fork,
+and it asks before it creates a fork, changes remotes, pushes, or opens a pull
+request. It builds on the provider's public API or official SDK. Every new official Connector needs a Go
 implementation; Python and TypeScript packages are optional. Dex App Builder
 hands work to it when a Connector your application needs is missing or broken,
 and that application is not ready for production until the Connector is
@@ -85,7 +86,7 @@ hold its full rules.
 - `https://docs.superdurable.io/agent-guide.md` is the guide an agent reads to
   help you understand and set up Dex.
 
-## Next
+## Next {#next}
 
 - [Quick Start](/quick-start): run a Flow with your coding agent.
 - [Agent Quick Start](/agent-frameworks/quick-start): run a durable agent.

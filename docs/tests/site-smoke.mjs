@@ -414,7 +414,7 @@ assert.match(dexSkillsText, /\/superdurable-dex:dex-connector-contributor Add <X
 assert.doesNotMatch(dexSkillsText, /Add this Trigger to the official Slack Connector/);
 
 assert.ok(dexSkills.indexOf('dex-app-builder') < dexSkills.indexOf('dex-sdk'));
-assert.match(zhDexSkills, /<h1>Agent skills<\/h1>/);
+assert.match(zhDexSkills, /<h1>Agent 技能<\/h1>/);
 assert.match(zhDexSkills, /主 Skill/);
 assert.match(zhDexSkills, /agent-guide\.md/);
 assert.ok(zhDexSkills.indexOf('dex-app-builder') < zhDexSkills.indexOf('dex-sdk'));

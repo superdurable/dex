@@ -1,12 +1,12 @@
 ---
 id: agent-skills
-title: Agent skills
-sidebar_label: Agent skills
+title: Agent 技能
+sidebar_label: Agent 技能
 slug: /build-with-ai/agent-skills
 description: "安装 Dex Skills，教 Claude Code、Codex、Cursor 等 coding agent 设计、构建和测试 Dex 应用。了解每个 Skill 什么时候用、需要什么，并找到写给 coding agent 的文档。"
 ---
 
-# Agent skills
+# Agent 技能
 
 Dex Skills 教 Claude Code、Codex、Cursor 等 coding agent 设计、构建和测试 Dex 应用。每个 Agent 只需安装一次。
 
@@ -41,11 +41,11 @@ Dex Skills 的源码和发布版本在 [superdurable/dex-skills](https://github.
 <a id="what-app-builder-does"></a>
 <a id="before-implementation"></a>
 
-用 Dex App Builder 从业务流程开始构建一个 Dex 应用，或者在已有应用上做 SDK 工作，例如调试一个 Flow 或添加一个 Step。写代码之前，它先和你确定流程、角色和权限。最后交付一个在真实 Dex Server 上测试过的后端；你选了的话，还有你自己的 UI、Dex Web 或已发布的 Connector。它需要可写入的 repository、编辑文件和执行命令的能力；没有这些，它只能做设计和计划。只有你要求时，它才会改动运行中的 Flow。原来的 Dex SDK Skill 现在是 Dex App Builder 的一部分，调用 `dex-sdk` 仍会加载它。完整的工作流程见[它的源码](https://github.com/superdurable/dex-skills/tree/main/dex-app-builder)。
+所有 Dex 应用工作都用 Dex App Builder。构建应用时，它先和你确定流程、角色和权限，再交付一个在真实 Dex Server 上测试过的后端；你选了的话，还有你自己的 UI、Dex Web 或两者都有，以及已发布的 Connector。做 SDK 工作时，例如调试一个 Flow 或添加一个 Step，它保留应用的语言和结构，使用与已安装 SDK 匹配的源码，并测试这次改动。它需要可写入的 repository、编辑文件和执行命令的能力；没有这些，它只能做设计和计划。原来的 Dex SDK Skill 现在是 Dex App Builder 的一部分，调用 `dex-sdk` 仍会加载它。完整的工作流程见[它的源码](https://github.com/superdurable/dex-skills/tree/main/dex-app-builder)。
 
 ## Dex Connector Contributor {#dex-connector-contributor}
 
-用 Dex Connector Contributor 为官方 [Dex Connectors Library](https://github.com/superdurable/dex-connectors-library) 添加或修复一个 operation、Trigger 或配置界面单元。它从你的 GitHub fork 提交一个经过测试的 pull request；创建 fork、push 或打开 pull request 之前，它会先问你。它基于 provider 公开的 API 或官方 SDK。每个新的官方 Connector 都必须有 Go 实现；Python 和 TypeScript package 是可选的。应用需要的 Connector 缺失或有问题时，Dex App Builder 会把工作交给它；在这个 Connector 发布之前，应用不能进入生产。完整规则见该库的 [AGENTS.md](https://github.com/superdurable/dex-connectors-library/blob/main/AGENTS.md) 和[这个 Skill 的源码](https://github.com/superdurable/dex-skills/tree/main/dex-connector-contributor)。
+用 Dex Connector Contributor 为官方 [Dex Connectors Library](https://github.com/superdurable/dex-connectors-library) 添加或修复一个 operation、Trigger 或配置界面单元。默认情况下，它从你已验证的 GitHub fork 提交一个经过测试的 pull request；创建 fork、修改 remote、push 或打开 pull request 之前，它会先问你。它基于 provider 公开的 API 或官方 SDK。每个新的官方 Connector 都必须有 Go 实现；Python 和 TypeScript package 是可选的。应用需要的 Connector 缺失或有问题时，Dex App Builder 会把工作交给它；在这个 Connector 发布之前，应用不能进入生产。完整规则见该库的 [AGENTS.md](https://github.com/superdurable/dex-connectors-library/blob/main/AGENTS.md) 和[这个 Skill 的源码](https://github.com/superdurable/dex-skills/tree/main/dex-connector-contributor)。
 
 ## 给 coding agent 的文档 {#docs-for-coding-agents}
 
