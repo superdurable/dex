@@ -31,7 +31,7 @@ Both targets compute the session ID from the event: the team, the channel, and t
 
 <SdkTabs
   examples={{
-    typescript: 'examples/typescript/slack-thread-agent',
+    typescript: 'examples/typescript/slack-thread-agent/thread-session-triggers.ts',
   }}>
 <SdkSnippet lang="typescript">
 
@@ -159,7 +159,7 @@ survives a crash between the acknowledgement and the Dex commit.
 
 | Runner | Inbox | After a crash between acknowledgement and commit |
 | --- | --- | --- |
-| `newProjectMessageTriggerRunner` | Wraps each binding's target in `newDurableTriggerTarget` with the binding's project inbox. The runner records each event before it acknowledges it. | The next `run` replays the recorded events in order. A replayed event that already reached the session is answered from its request ID. |
+| `newProjectMessageTriggerRunner` | Wraps each binding's target in `newDurableTriggerTarget` with the binding's project inbox. The runner records each event before it acknowledges it. | The next `run` redelivers the recorded events in order. A redelivered event that already reached the session is answered from its request ID while Dex keeps that ID. |
 | `newMessageTriggerRunner` with the plain targets | None. | The event is lost. Slack does not send it again. |
 
 Use `newProjectMessageTriggerRunner`. Its project configuration must declare

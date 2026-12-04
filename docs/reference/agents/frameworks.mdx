@@ -14,7 +14,7 @@ Every harness gets a durable session, tool policies, approvals, Connectors as to
 
 | Framework | Languages | Each tool call in its own Step | Context compaction by Dex | Questions and plans |
 | --- | --- | --- | --- | --- |
-| Claude Agent SDK | Python, TypeScript | Writes and Connector calls. Reads run inside the model call's Step. | No. Claude Code compacts its own transcript. | No |
+| Claude Agent SDK | Python, TypeScript | Writes, reads that need approval, and Connector calls. Other reads run inside the model call's Step. | No. Claude Code compacts its own transcript. | No |
 | Eino | Go | Yes. The tools of an agent tool's sub-agent run inside that tool's Step. | No. The Go core has no compaction. | No |
 | Google ADK | Python | Yes | Yes | No |
 | LangChain and LangGraph | Python | Yes. Provider-run tools run at the provider. | Yes | No |
@@ -25,19 +25,19 @@ Every harness gets a durable session, tool policies, approvals, Connectors as to
 | Vercel AI SDK | TypeScript | Yes. Provider-executed tools run at the provider. | Yes | No |
 | Built-in agent loop | Python, TypeScript | Yes | Yes | Yes |
 
-A tool call in its own Step runs again after a crash only by the rules of [What runs again](/agent-frameworks/how-it-works#what-runs-again): Dex can retry a read or an idempotent write, and runs any other write at most once, with [one exception](/agent-frameworks/tool-calls#tool-runs-twice). A tool that runs inside the model call's Step, or at the provider, runs again when that Step retries.
+A tool call in its own Step runs again after a crash only by the rules of [What runs again](/agent-frameworks/how-it-works#what-runs-again): Dex can retry a read or an idempotent write with the same key, and gives any other write one attempt per call. A [new call](/agent-frameworks/tool-calls#tool-runs-twice) from the model can still repeat an effect. A tool that runs inside the model call's Step, or at the provider, runs again when that Step retries.
 
 ## Steer and Stop {#steer-and-cancel-turn}
 
 These rules apply to every Python and TypeScript harness, including the built-in agent loop. The Go core has no **Steer** or `cancel_turn`.
 
-- **Steer** (`steer_user_message`, `steerUserMessage` in TypeScript) applies a message at the turn's next safe Step boundary. It never interrupts a model call or a tool call that has started. Tool calls that have not started, and approvals, questions, and durable waits that are still waiting, record **REJECTED** with the cancellation reason **STEERED**. The turn then ends, and a new turn starts with every steered message, in order. While no turn runs, steered text queues like `send_user_message`.
-- **Stop** (`cancel_turn`, `cancelTurn` in TypeScript) ends the turn with no new turn. It stops a running model call or compaction at once and drops its answer. It cancels the Steps that wait for an approval, an answer, a `durable_wait` Timer, or a remote task's next poll. A tool call Step that has started runs to the end, and the turn ends after it. Calls that have not started record **REJECTED** with the cancellation reason **TURN_CANCELLED**. A started remote task is abandoned, and its call records `outcome_unknown`. A model call that already saved its final answer completes the turn. A second `cancel_turn` for the same turn changes nothing.
+- **Steer** (`steer_user_message`, `steerUserMessage` in TypeScript) applies a message at the turn's next safe Step boundary. It never interrupts a model call or a tool call that has started. Tool calls that have not started, and approvals, questions, and durable waits that are still waiting, record **REJECTED** with the cancellation reason **STEERED**. The turn then ends, and a new turn starts with every steered message, in order. Steer takes new text or the `message_id` of a queued message. While no turn runs, steered text queues like `send_user_message`, and a queued message stays queued. If another Step takes that queued message first, the RPC raises `ChannelMessageNotFoundError` and changes nothing; reload the snapshot. While a remote tool task runs, Steer waits for it.
+- **Stop** (`cancel_turn`, `cancelTurn` in TypeScript) ends the turn with no new turn. It cancels a running model call or compaction Step at once and drops its uncommitted answer. Whether the provider request itself stops depends on the provider client's cancellation support. It cancels the Steps that wait for an approval, an answer, a `durable_wait` Timer, or a remote task's next poll. A tool call Step that has started runs to the end, and the turn ends after it. Calls that have not started record **REJECTED** with the cancellation reason **TURN_CANCELLED**. A started remote task is abandoned, and its call records `outcome_unknown`; a runner that implements `ToolTaskCanceller` is asked to cancel the task. A model call that already saved its final answer completes the turn. `cancel_turn` takes an optional turn ID; pass the same one when you retry. A second call for the same turn changes nothing. While no turn is active, `cancel_turn` returns false and changes nothing.
 - A turn that a Worker without steering started or advanced cannot be steered or stopped.
 
 ## How your framework runs a turn {#how-each-framework-runs-a-turn}
 
-Most adapters stop the framework before a tool runs, so each tool call runs in its own Step, in parallel: `CallTool` for a read or an idempotent write, `CallSingleAttemptTool` for any other write. A call that needs approval waits in `AwaitToolApproval` first. The next `RunModel` gives the framework the recorded results, so no tool runs again. A turn that looks up an order runs `RunModel`, `CallTool`, `ResumeTurn`, and `RunModel`. The Claude Agent SDK is the exception: it runs reads inside `RunModel`. With Pi, Dex runs the loop itself, so every Pi tool call runs in its own Step.
+Most adapters stop the framework before a tool runs, so each tool call runs in its own Step, and most run in parallel (Connector writes of one response run in order): `CallTool` for a read or an idempotent write, `CallSingleAttemptTool` for any other write. A call that needs approval waits in `AwaitToolApproval` first. The next `RunModel` gives the framework the recorded results, so it does not run those calls again. A turn that looks up an order runs `RunModel`, `CallTool`, `ResumeTurn`, and `RunModel`. The Claude Agent SDK is the exception: it runs reads that need no approval inside `RunModel`. With Pi, Dex runs the loop itself, so every Pi tool call runs in its own Step.
 
 The tabs show how each framework is stopped and resumed, and where a framework differs.
 
@@ -54,11 +54,11 @@ Use the [built-in agent loop](/agent-frameworks/built-in-agent-loop) when you wa
 
 **How a session runs**
 
-Claude Code runs a whole turn, so the adapter splits a turn into segments. One `RunModel` Step runs the CLI for one segment. Model calls run inside the segment. So do read tools: a deferred read would restart the CLI. A Connector tool call is the exception: it always leaves the segment, even a read. See [Connect Connectors](/agent-frameworks/connectors-as-tools#connect-connectors).
+Claude Code runs a whole turn, so the adapter splits a turn into segments. One `RunModel` Step runs the CLI for one segment. Model calls run inside the segment. So do read tools that need no approval: a deferred read would restart the CLI. A read that needs approval leaves the segment like a write. A Connector tool call is the exception: it always leaves the segment, even a read. See [Connect Connectors](/agent-frameworks/connectors-as-tools#connect-connectors).
 
-A write tool call ends the segment. It waits in `AwaitToolApproval` when it needs approval. Then it runs in its own Step: `CallTool` for an idempotent write, `CallSingleAttemptTool` for any other write. `ResumeTurn` then returns to `RunModel`, which resumes the same Claude session. The CLI gets the recorded result and does not run the tool again.
+A write tool call ends the segment. It waits in `AwaitToolApproval` when it needs approval. Then it runs in its own Step: `CallTool` for an idempotent write, `CallSingleAttemptTool` for any other write. `ResumeTurn` then returns to `RunModel`, which resumes the same Claude session. The CLI gets the recorded result and does not run that call again.
 
-A failed segment retries, up to three attempts, and reruns whole. Model calls and reads inside it run again. A write that ran in its own Step does not run again when the segment retries.
+A failed segment retries within its attempts and reruns whole. Model calls and reads inside it run again. A write that ran in its own Step does not run again when the segment retries.
 
 A turn that looks up an order runs one `RunModel` Step. A turn that cancels an order runs `RunModel`, `AwaitToolApproval`, `CallSingleAttemptTool`, `ResumeTurn`, and `RunModel`.
 
@@ -94,9 +94,9 @@ Use it when your agent already uses Google ADK, including sequential, loop, and 
 
 **How a session runs**
 
-The adapter adds a plugin to the ADK App. For each tool call, the plugin asks ADK for a confirmation, so ADK pauses before the tool runs. Each `RunModel` Step makes one model call and stores the turn's ADK events.
+The adapter adds a plugin to the ADK App. For each tool call, the plugin asks ADK for a confirmation, so ADK pauses before the tool runs. Each `RunModel` Step advances the ADK run to its next tool calls or its final answer, usually with one model call, and stores the turn's ADK events.
 
-The tool Step runs the tool once. The next `RunModel` confirms the paused calls, and the plugin returns the recorded results instead of running the tools again.
+The tool Step runs the tool under its policy. The next `RunModel` confirms the paused calls, and the plugin returns the recorded results instead of running the tools again.
 
 </FrameworkTab>
 <FrameworkTab framework="langchain-langgraph">
@@ -111,7 +111,7 @@ Use it when your agent already uses LangChain `create_agent` or a LangGraph grap
 
 `DurableToolCallMiddleware` stops each tool call with a LangGraph interrupt, so no tool runs inside `RunModel`. The `RunModel` Step runs the graph to its next tool calls, usually with one model call, and stores the graph checkpoint.
 
-The tool Step validates the arguments and calls the tool once. The next `RunModel` restores the checkpoint and resumes the graph with the recorded results.
+The tool Step validates the arguments and calls the tool under its policy. The next `RunModel` restores the checkpoint and resumes the graph with the recorded results.
 
 A custom graph builds its tool node with `durable_tool_node` instead of `ToolNode`. Its state must hold the conversation as LangChain messages.
 
@@ -181,7 +181,7 @@ Use it when your agent already uses Pydantic AI. Keep the agent, its tools, and 
 
 Each `RunModel` Step runs the agent with a capability that marks every function tool as an external tool. Pydantic AI never runs an external tool, so the run ends right after the model asks for tools.
 
-The tool Step runs the tool once, through the agent, so the agent's tool hooks run there. The next `RunModel` resumes the run with the recorded results.
+The tool Step runs the tool under its policy, through the agent, so the agent's tool hooks run there. The next `RunModel` resumes the run with the recorded results.
 
 </FrameworkTab>
 <FrameworkTab framework="vercel-ai-sdk">
@@ -307,7 +307,7 @@ Each tab lists the limits of one adapter that change how you write an agent, wit
 - The model sees the text of a tool result. It sees the result's images only when the session Flow has a media store; otherwise each image becomes a text note. The result's **details** are not stored.
 - A pi-durable `defineTool` tool runs through `piDurableFunctionTool` only when it does not use **api** and returns no **control**. Rewrite such a tool as a Pi `AgentTool`.
 - Move the tools and prompt of a pi-durable Extension into the agent definition. Extensions and fork are not supported.
-- With Bedrock (`bedrock-converse-stream`), the AWS SDK retries inside one `RunModel` attempt, because pi-ai ignores its own retry setting there. One attempt may send up to 3 requests by default, and Dex's `RunModel` retries multiply them. Results stay correct, because a model call has no side effects. To keep one request per attempt, set `AWS_MAX_ATTEMPTS=1` or a profile's `max_attempts` in the Worker's AWS configuration.
+- With Bedrock (`bedrock-converse-stream`), the AWS SDK retries inside one `RunModel` attempt, because pi-ai ignores its own retry setting there. One attempt may send up to 3 requests by default, and Dex's `RunModel` retries multiply them. Each extra request can add model charges, and any work that the provider runs follows the provider's own rules. To keep one request per attempt, set `AWS_MAX_ATTEMPTS=1` or a profile's `max_attempts` in the Worker's AWS configuration.
 
 </FrameworkTab>
 <FrameworkTab framework="pydantic-ai">
