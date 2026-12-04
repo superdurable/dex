@@ -1679,6 +1679,18 @@ These rules also apply:
 
 ### Wait conditions {#channel-conditions}
 
+A Channel condition in **WaitFor** consumes the oldest pending messages, in FIFO
+order. Each SDK names these conditions in its own style; its Channel page lists
+the names.
+
+| Condition | When it proceeds | What it consumes |
+| --- | --- | --- |
+| **ForOne** | At least one message is pending. | Exactly one message. |
+| **ForN** | At least the requested number is pending. | Exactly that number of messages. |
+| **AtLeast** | At least the requested number is pending. | Every message currently pending. |
+| **AtMost** | Immediately, including when the queue is empty. | Up to the requested number of currently pending messages. |
+| **AtLeastAtMost** | At least the lower bound is pending. | From the lower bound up to the upper bound of currently pending messages. |
+
 **AtMost** does not wait for messages to arrive. When the surrounding Wait
 completes, it consumes up to the limit from the messages pending at that time. To wait for at least one message and consume up to a limit, use
 **AtLeastAtMost** with a lower bound of 1.
