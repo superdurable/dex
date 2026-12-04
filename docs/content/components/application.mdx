@@ -43,7 +43,7 @@ cargo add dex-sdk@=1.45.0                                # Rust
 For Java, add `io.superdurable:dex-sdk:1.45.0` from Maven Central to your Gradle or
 Maven build.
 
-These lines pin the version the Quick Start uses. Each Quick Start example shows the same pin in its build file:
+These lines pin the version the Quick Start example folders use. Each folder shows the same pin in its build file:
 [Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml),
 [Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod),
 [Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle),
@@ -68,7 +68,7 @@ write to the database your service already has. [Run a server for tests](/compon
 
 ## Start a new project {#start-a-new-project}
 
-The [Quick Start](/quick-start) folder of each language is a complete small
+The [Quick Start example folder](https://github.com/superdurable/dex/tree/main/examples/python/quick-start) of each language is a complete small
 project. Copy your language's folder, such as `examples/python/quick-start`, out of
 the repository to start your own. Each copy has the same parts:
 
@@ -112,8 +112,8 @@ Flow type and an input that the Flow can decode, as `dexcli flow start` does.
 ### An API-only process {#api-only-process}
 
 A process that only starts Flows builds the Flow with a stand-in service and
-registers it for its Client. The Quick Start's start program is one: its mock
-API is never called.
+registers it for its Client. The start program in each Quick Start example
+folder is one: its mock API is never called.
 
 <SdkTabs
   examples={{
@@ -259,7 +259,7 @@ A **start** handler starts the Flow. When the caller needs to know that the firs
 
 ### A minimal service {#minimal-service}
 
-Each [Quick Start](/quick-start) example also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge:
+Each Quick Start example folder, such as [`examples/python/quick-start`](https://github.com/superdurable/dex/tree/main/examples/python/quick-start), also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge:
 
 <SdkTabs
   examples={{
@@ -369,7 +369,7 @@ Three start options make a retried request safe:
 
 So when a client sends the request twice, the order is charged once. This holds only while the run exists; see [How long these protections last](/components/your-database#how-long-protections-last). [Start options and configuration](/concepts/flow#start-options) lists the options, and [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) shows the handler that also writes your own table. Run the service, then send an order.
 
-Start the service from your language's Quick Start folder, such as `examples/python/quick-start`. It runs the Worker in the same process and listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
+Start the service from your language's Quick Start example folder, such as `examples/python/quick-start`. It runs the Worker in the same process and listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
 
 <SdkTabs>
 <SdkSnippet lang="python">

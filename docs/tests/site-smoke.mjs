@@ -357,9 +357,32 @@ assert.match(cron, /CronScheduleFlow/);
 assert.match(zhCron, /docs-flow-canvas-placeholder/);
 assert.match(zhCron, /CronScheduleFlow/);
 assert.match(quickStart, /docs-flow-canvas-placeholder/);
-assert.match(quickStart, /OrderFlow/);
 assert.match(zhQuickStart, /docs-flow-canvas-placeholder/);
-assert.match(zhQuickStart, /OrderFlow/);
+// Only the refund graph's export names these Steps and its source file.
+for (const [markdownPath, graphHeading] of [['quick-start.md', 'Flow graph: CustomerRefundFlow'], ['zh-Hans/quick-start.md', 'Flow 图：CustomerRefundFlow']]) {
+  const quickStartMarkdown = await readFile(join(root, ...markdownPath.split('/')), 'utf8');
+  assert.ok(quickStartMarkdown.includes(`**${graphHeading}**`), `${markdownPath} must export the refund graph`);
+  assert.match(quickStartMarkdown, /^6\. `RequestManagerApproval`/m, `${markdownPath} must list RequestManagerApproval in the graph`);
+  assert.match(quickStartMarkdown, /`IssueRefund`/, `${markdownPath} must list IssueRefund in the graph`);
+  assert.match(quickStartMarkdown, /examples\/python\/dex_examples\/products\/customer_refund\/refund_flow\.py\)/);
+}
+// Each Quick Start GIF links to its full-size file and scales with the shared walkthrough image class.
+for (const page of [quickStart, zhQuickStart]) {
+  for (const gif of ['refund-waiting-for-manager', 'refund-approve-in-dex-web', 'refund-history-issue-refund']) {
+    const image = page.match(new RegExp(`<a href="/img/quick-start/${gif}\\.gif"><img\\b[^>]*>`))?.[0];
+    assert.ok(image, `Quick Start must link ${gif}.gif to its full-size file`);
+    for (const attribute of ['class="docs-walkthrough-image"', 'loading="lazy"', 'width="', 'height="', 'alt="']) {
+      assert.ok(image.includes(attribute), `Quick Start ${gif}.gif lacks ${attribute}`);
+    }
+  }
+}
+// Old Quick Start fragments that still have a home on the page stay reachable in both locales.
+for (const page of [quickStart, zhQuickStart]) {
+  for (const legacyId of ['1-install-dex-and-get-the-code', 'before-you-start', 'optional-build-it-with-a-coding-agent', 'what-you-will-build',
+    '2-read-the-flow', '3-add-a-worker-and-a-client', '4-start-a-flow', '5-stop-the-worker', '7-see-the-run-in-dex-web', 'if-nothing-happens', 'next']) {
+    assert.match(page, new RegExp(`id="${legacyId}"`), `Quick Start must keep #${legacyId}`);
+  }
+}
 assert.match(components, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/components\/"/);
 assert.match(referenceLanding, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/reference\/"/);
 assert.match(referenceLanding, /id="compatibility-matrix"/);
@@ -929,8 +952,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}intro/${page} must have #${anchor}`);
     }
   }
-  // Sections that left the database and Install pages land on a same-locale page and anchor that exist.
-  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install']]) {
+  // Moved sections land on an existing page and anchor in the same locale.
+  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install'],
+    ['quickStartMovedSections', 'quick-start']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -965,6 +989,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
         [`/components/your-database${slash}`, '#dropped-entries', `${locale}/reference/server/attribute-store-sync/#repair-dropped-entry`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/components/application/#add-to-a-service`],
+        [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/failover-and-deploys/#a-worker-crashes-or-stops`],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);
