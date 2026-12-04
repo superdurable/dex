@@ -30,16 +30,15 @@ limits, and back pressure.
 
 ## Guarantees
 
-A child keeps running when its parent Step is canceled or its parent Flow
-closes. To end it, stop it through a Client or give it a Flow timeout.
+- **A child keeps running when its parent stops.** This holds when the parent
+  Step is canceled or the parent Flow closes.
+- **A retried start finds the same child.** Dex derives the SubFlow ID from
+  the parent Flow ID, the Step execution ID, and the condition index.
+- **Any terminal child status satisfies its SubFlow condition.** This holds
+  whether the child completes, fails, is canceled, is terminated, or times out.
 
-Dex derives each SubFlow ID from the parent Flow ID, the Step execution ID, and
-the condition index. So a retried start finds the same child instead of
-starting a second one.
-
-The child's terminal status satisfies its SubFlow condition, whether the child
-completes, fails, is canceled, is terminated, or times out. The parent Step
-still follows the rules of its whole Wait.
+To end a child, stop it through a Client or give it a Flow timeout; see
+[Later parent runs and parent close](/reference/server/runtime-data#subflow-parent-lifecycle).
 
 ## How to use {#start-and-wait-for-a-subflow}
 

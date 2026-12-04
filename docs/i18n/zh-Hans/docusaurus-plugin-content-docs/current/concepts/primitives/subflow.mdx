@@ -27,11 +27,11 @@ import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecy
 
 ## 保证 {#guarantees}
 
-父 Step 被取消或父 Flow 关闭时，子 Flow 继续运行。要结束它，通过 Client 停止它，或者给它设置 Flow timeout。
+- **父方停止时，子 Flow 继续运行。** 父 Step 被取消或父 Flow 关闭时都是这样。
+- **重试启动会找到同一个子 Flow。** Dex 根据父 Flow ID、Step execution ID 和 condition 序号生成 SubFlow ID。
+- **子 Flow 的任何终止状态都满足它的 SubFlow condition。** 无论子 Flow 是完成、失败、被取消、被终止还是超时。
 
-Dex 根据父 Flow ID、Step execution ID 和 condition 序号生成每个 SubFlow ID。所以重试启动会找到同一个子 Flow，而不是再启动一个。
-
-子 Flow 的终止状态满足它的 SubFlow condition，无论子 Flow 是完成、失败、被取消、被终止还是超时。父 Step 仍然按整个 Wait 的规则继续。
+要结束子 Flow，通过 Client 停止它，或者给它设置 Flow timeout；见 [Later parent runs and parent close](/reference/server/runtime-data#subflow-parent-lifecycle)（英文）。
 
 <a id="启动并等待-subflow"></a>
 
