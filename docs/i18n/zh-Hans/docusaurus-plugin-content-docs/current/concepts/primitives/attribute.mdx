@@ -23,11 +23,7 @@ Attribute 适合存放 Flow 据以做决定的状态：订单状态、计数器�
 
 ## 如何使用 {#define-an-attribute}
 
-在 Flow 的 persistence schema 里声明每个 Attribute。schema 没有声明的 Attribute，Worker 会拒绝。把 Attribute 设为 null 会删除它。
-
-只有 Step 方法或 RPC 成功时，它的 Attribute 写入才会生效。见 [Step 的保证](/concepts/step#guarantees)。
-
-这个 Step 在 `WaitFor` 里设置带 index 的 status Attribute，在 `Execute` 里再设置一次：
+在 Flow 的 persistence schema 里声明每个 Attribute。这个 Step 在 `WaitFor` 里设置带 index 的 status Attribute，在 `Execute` 里再设置一次：
 
 <SdkTabs
   examples={{

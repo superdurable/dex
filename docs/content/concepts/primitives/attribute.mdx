@@ -29,14 +29,7 @@ lose.
 
 ## How to use {#define-an-attribute}
 
-Declare each Attribute in the Flow's persistence schema. The Worker rejects an
-Attribute that the schema does not declare. Setting an Attribute to null
-deletes it.
-
-Attribute writes take effect only when the Step method or RPC succeeds. See
-[Step guarantees](/concepts/step#guarantees).
-
-This Step sets the indexed status Attribute in `WaitFor` and again in
+Declare each Attribute in the Flow's persistence schema. This Step sets the indexed status Attribute in `WaitFor` and again in
 `Execute`:
 
 <SdkTabs

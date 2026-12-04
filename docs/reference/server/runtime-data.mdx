@@ -34,6 +34,8 @@ Initial values and Flow creation are one operation, so the first Step sees them
 immediately. See [Attributes](/reference/python/start-flow-options#attributes) in
 StartFlowOptions.
 
+Setting an Attribute to null deletes it.
+
 After a Flow starts, applications write Attributes through Flow RPCs. A Client
 can also use **WaitForAttributeMatch** to wait until a singleton Attribute or
 one AttributeMap instance satisfies a scalar comparison. The call returns the
