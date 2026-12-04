@@ -32,7 +32,7 @@ export function useIsOnScreen(ref: RefObject<HTMLElement | null>): boolean {
       return undefined;
     }
     const observer = new IntersectionObserver(
-      (entries) => setIsOnScreen(entries.some((entry) => entry.isIntersecting)),
+      (entries) => setIsOnScreen(entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.2)),
       {threshold: 0.2},
     );
     observer.observe(ref.current);

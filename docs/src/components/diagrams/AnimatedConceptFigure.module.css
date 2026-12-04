@@ -16,6 +16,13 @@
   gap: 1.1rem;
 }
 
+/* Paused, still, and off-screen are one state: every animation in the picture holds its frame. */
+.figure.motionStopped *,
+.figure.motionStopped *::before,
+.figure.motionStopped *::after {
+  animation-play-state: paused !important;
+}
+
 .controls {
   display: flex;
   flex-direction: column;
@@ -119,8 +126,13 @@
   cursor: pointer;
 }
 
+/* Later stages keep readable text; only the number badge fades. */
 .stage.later {
-  opacity: 0.45;
+  color: var(--cd-subtle);
+}
+
+.stage.later .number {
+  opacity: 0.55;
 }
 
 /* Colour only: a bolder current stage would rewrap and shift the layout. */

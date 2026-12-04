@@ -23,11 +23,16 @@ export type StagePlayerOptions = {
 
 export type StagePlayer = {
   /** Attach to the figure, so playback starts when it scrolls into view and stops off-screen. */
-  figureRef: RefObject<HTMLElement>;
+  figureRef: RefObject<HTMLElement | null>;
   stage: number;
   stageCount: number;
   /** True while the complete still picture shows: before playback starts, or under reduced motion. */
   isStill: boolean;
+  /**
+   * True only while stages advance: started, on screen, not paused, and motion allowed.
+   * When false, the figure also freezes every CSS animation inside the diagram.
+   */
+  isAnimating: boolean;
   isReduced: boolean;
   isPaused: boolean;
   togglePause: () => void;
@@ -62,15 +67,15 @@ export function useStagePlayer({stageDurationsMs, stillStage, restartKey}: Stage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restartKey]);
 
-  const isRunning = hasStarted && !isReduced && isOnScreen && !isPaused;
+  const isAnimating = hasStarted && !isReduced && isOnScreen && !isPaused;
   useEffect(() => {
-    if (!isRunning) return undefined;
+    if (!isAnimating) return undefined;
     const timer = window.setTimeout(
       () => setStage((current) => (current + 1) % stageCount),
       stageDurationsMs[stage] ?? stageDurationsMs[0],
     );
     return () => window.clearTimeout(timer);
-  }, [isRunning, stage, stageCount, stageDurationsMs]);
+  }, [isAnimating, stage, stageCount, stageDurationsMs]);
 
   const togglePause = useCallback(() => setIsPaused((paused) => !paused), []);
   const selectStage = useCallback((next: number) => {
@@ -84,6 +89,7 @@ export function useStagePlayer({stageDurationsMs, stillStage, restartKey}: Stage
     stage,
     stageCount,
     isStill: isReduced || !hasStarted,
+    isAnimating,
     isReduced,
     isPaused,
     togglePause,
