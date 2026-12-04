@@ -35,7 +35,7 @@ Manifest 建议审批（**agent.approval: recommended**）的 Connector tool 会
 
 Operation 的分支决定 Tool Call 的记录：**succeeded**、**failed**，或者在写操作可能已经生效时记录为 `outcome_unknown`。[Outcomes](/reference/agents/connector-tools#outcomes)（英文）列出了每个分支。`outcome_unknown` 的核对方式 [与其他 tool 相同](/agent-frameworks/tool-calls#reconcile-outcome-unknown)。
 
-Worker 崩溃后，Connector 调用按[崩溃后什么会再运行](/agent-frameworks/how-it-works#what-runs-again)的规则再运行，[被取消的尝试](/agent-frameworks/tool-calls#tool-runs-twice)这个例外同样适用。有限次重发的 Mutation 会在发送上限内再次发送。[Crashes](/reference/agents/connector-tools#crashes)（英文）逐一列出了每种情况。
+Worker 崩溃后，Connector 调用遵循[崩溃后什么会再运行](/agent-frameworks/how-it-works#what-runs-again)，包括[被取消的尝试](/agent-frameworks/tool-calls#tool-runs-twice)这个例外。有限次重发的 Mutation 会在发送上限内再次发送。[Crashes](/reference/agents/connector-tools#crashes)（英文）逐一列出了每种情况。
 
 ### 写操作顺序 {#connector-tools-write-order}
 
