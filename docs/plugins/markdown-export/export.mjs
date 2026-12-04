@@ -24,7 +24,8 @@ export const sdkOrder = ['python', 'go', 'java', 'typescript', 'rust'];
 const sdkLabels = {python: 'Python', go: 'Go', java: 'Java', typescript: 'TypeScript', rust: 'Rust'};
 const diagrams = new Set(['DexSystemDiagram', 'StepWaitExecuteDiagram',
   'StepDecisionMovementsDiagram', 'RpcRequestDiagram', 'ChannelScopeDiagram',
-  'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'SessionTurnDiagram', 'RecoveryModelDiagram', 'AgentTermMapDiagram']);
+  'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'RecoveryModelDiagram',
+  'AgentTurnRecoveryDiagram']);
 diagrams.add('FlowOwnershipDiagram');
 // The Dex vs. Temporal pages name each figure Temporal<Topic>Diagram or Temporal<Topic>Chart.
 const temporalComparisonFigure = /^Temporal[A-Z]\w*(?:Diagram|Chart)$/;
@@ -144,6 +145,10 @@ export const movedMarkdownPages = [
   {from: '/reference/running-dex-in-depth/', to: '/components/'},
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
   {from: '/components/testing/', to: '/components/run-locally/#run-a-server-for-tests'},
+  {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/how-it-works/'},
+  {from: '/agent-frameworks/approvals/', to: '/agent-frameworks/tool-calls/'},
+  {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
+  {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',

@@ -1415,8 +1415,8 @@ the same store.
   environment: **dex-agents[s3]** in Python, the **@aws-sdk/client-s3** package
   in TypeScript. Without it the command stops with exit code 2.
 
-Session settings cannot change the store. Keep every image for as long as its
-sessions may replay it: a missing image fails the turn.
+Session settings cannot change the store. Keep every image for as long as a later
+model call of its sessions may need it: a missing image fails the turn.
 
 Every command shows the images to its model. In **dex-agents-pi**, an image
 that **read** returns reaches the model too, after the result's text.

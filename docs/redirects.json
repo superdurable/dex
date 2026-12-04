@@ -4362,5 +4362,37 @@
   {
     "from": "/zh-Hans/design-patterns/failure-handling",
     "to": "/zh-Hans/design-patterns#failure-handling"
+  },
+  {
+    "from": "/agent-frameworks/sessions",
+    "to": "/agent-frameworks/how-it-works"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/sessions",
+    "to": "/zh-Hans/agent-frameworks/how-it-works"
+  },
+  {
+    "from": "/agent-frameworks/approvals",
+    "to": "/agent-frameworks/tool-calls"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/approvals",
+    "to": "/zh-Hans/agent-frameworks/tool-calls"
+  },
+  {
+    "from": "/agent-frameworks/framework-support",
+    "to": "/reference/agents/frameworks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/framework-support",
+    "to": "/zh-Hans/reference/agents/frameworks"
+  },
+  {
+    "from": "/agent-frameworks/framework-details",
+    "to": "/reference/agents/frameworks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/framework-details",
+    "to": "/zh-Hans/reference/agents/frameworks"
   }
 ]

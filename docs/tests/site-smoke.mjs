@@ -571,6 +571,10 @@ const retiredPages = {
   '/reference/running-dex-in-depth/': '/components/',
   '/reference/agents-in-depth/': '/agent-frameworks/',
   '/components/testing/': '/components/run-locally/#run-a-server-for-tests',
+  '/agent-frameworks/sessions/': '/agent-frameworks/how-it-works/',
+  '/agent-frameworks/approvals/': '/agent-frameworks/tool-calls/',
+  '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
+  '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
   ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     [`/build-with-ai/dex-developer-skill/${page}`, `/build-with-ai/agent-skills/${page}`])),
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
@@ -990,6 +994,11 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/components/your-database${slash}`, '#dropped-entries', `${locale}/reference/server/attribute-store-sync/#repair-dropped-entry`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/components/application/#add-to-a-service`],
         [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/failover-and-deploys/#a-worker-crashes-or-stops`],
+        // The old Sessions page redirects here with its fragment; the English-only reference drops the locale.
+        [`/agent-frameworks/how-it-works${slash}`, '#send-a-message-once', `${locale}/agent-frameworks/production/#send-a-message-once`],
+        [`/agent-frameworks/how-it-works${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
+        [`/agent-frameworks/quick-start${slash}`, '#web-handler', `${locale}/agent-frameworks/add-to-your-agent/#web-handler`],
+        [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);

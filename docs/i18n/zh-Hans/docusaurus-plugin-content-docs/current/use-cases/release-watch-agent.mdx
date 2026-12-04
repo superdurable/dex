@@ -10,7 +10,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 **SDK：** TypeScript，代码在独立仓库：[superdurable-apps/release-watch-example](https://github.com/superdurable-apps/release-watch-example)
 
-**展示：** [Cron schedule](/design-patterns/durable-timer/cron)、[Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)、[Agent Session](/agent-frameworks/sessions)、[Connector Trigger](/agent-frameworks/sessions#connector-triggers)，以及保存在 [Attribute](/concepts/primitives/attribute) 中的 outbox。
+**展示：** [Cron schedule](/design-patterns/durable-timer/cron)、[Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)、[Agent Session](/agent-frameworks/how-it-works#a-durable-agent-session)、[Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文），以及保存在 [Attribute](/concepts/primitives/attribute) 中的 outbox。
 
 ## 产品需求 {#product-requirements}
 
@@ -60,7 +60,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 ## 每个 issue 都由人决定 {#a-person-files-every-issue}
 
-每个 issue 都始于一个人的回复。Slack Connector 的 `threadReplyCreated` [Trigger](/agent-frameworks/sessions#connector-triggers) 把你选定的成员的每条回复投递给这个 thread 的分拣 Session。
+每个 issue 都始于一个人的回复。Slack Connector 的 `threadReplyCreated` [Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文） 把你选定的成员的每条回复投递给这个 thread 的分拣 Session。
 
 `track_releases` tool 只记录请求。它的 RPC 把版本标记为 `tracking`，并在摘要的 outbox 中加入一条记录；outbox 是保存在 Attribute 中的列表。然后 `ProcessOutbox` 一次处理一条：创建、关闭 issue，修改标签，添加评论，或在 thread 中发布备注。每次 GitHub 写操作都是一个独立的 Connector Step。C 等级的版本会被拒绝，直到这个人在之后的回复中确认。
 
@@ -78,4 +78,4 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 - [订单客服 Agent](/use-cases/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。
 - [构建 AI Agent](/agent-frameworks)：Dex 为 Agent 带来什么，以及如何构建一个 Agent。
-- [Tool Call](/agent-frameworks/tool-calls)：Dex 如何运行每次 tool call。
+- [Tool Call 与审批](/agent-frameworks/tool-calls)：Dex 如何运行每次 tool call。

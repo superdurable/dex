@@ -10,7 +10,7 @@ This agent reviews each new Dex Cloud sign-up with admins in Slack. It applies t
 
 **SDKs:** TypeScript and Go, in its own repository: [superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
 
-**Shows:** [agent sessions](/agent-frameworks/sessions), [Connectors as Tools](/agent-frameworks/connectors-as-tools), a [Connector Trigger](/agent-frameworks/sessions#connector-triggers), a wait of days for a person, and [Time Travel](/components/operate-and-debug#time-travel).
+**Shows:** [agent sessions](/agent-frameworks/how-it-works#a-durable-agent-session), [Connectors as Tools](/agent-frameworks/connectors-as-tools), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), a wait of days for a person, and [Time Travel](/components/operate-and-debug#time-travel).
 
 ## Product requirements
 
@@ -41,7 +41,7 @@ The application is the agent's prompt and nine tools. Each tool's [effect class]
 
 The Slack and Gmail tools come from the official Slack and Gmail Connectors, so the app has no Slack or Gmail client code. Each operation's manifest sets its effect class. The Slack and Gmail write operations used here allow at most three sends per call.
 
-The same prompt and tools run on three harnesses: Pi and the Claude Agent SDK in TypeScript, and Eino in Go. [Framework details](/agent-frameworks/framework-details) shows which Steps each one runs.
+The same prompt and tools run on three harnesses: Pi and the Claude Agent SDK in TypeScript, and Eino in Go. With the Claude Agent SDK, one `RunModel` Step runs a turn segment, with the model calls and the reads inside it. Each write runs in its own Step. [Framework adapters](/reference/agents/frameworks) shows which Steps each one runs.
 
 ## Wait for a reviewer {#wait-for-a-reviewer}
 
@@ -76,3 +76,5 @@ The repository lists every setting, the Slack app's scopes, and how to run the a
 - [Release Watch Agent](/use-cases/release-watch-agent): a scheduled digest that two agents judge and triage with your team.
 - [Order Support Agent](/use-cases/order-support-agent): one agent built in each agent framework.
 - [Build AI Agents](/agent-frameworks): what Dex adds to an agent, and how to build one.
+- [Connectors as Tools](/agent-frameworks/connectors-as-tools)
+- [Tool Calls and Approvals](/agent-frameworks/tool-calls)

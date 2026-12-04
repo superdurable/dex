@@ -63,9 +63,10 @@ The takeover tests use a hot standby and SIGKILL. A cold standby and a planned
 step down are covered at the server level: see the
 [failover tests][zd-failover] and the [drain tests][zd-drain].
 
-A single-attempt tool can still run twice in one narrow case: a cancelled
-attempt that keeps running. See
-[At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice). For
+One call of a single-attempt tool gets one attempt, but a new call from the
+model can repeat its effect, for example while a cancelled attempt keeps
+running. See
+[New calls can repeat an effect](/agent-frameworks/tool-calls#tool-runs-twice). For
 deploys and the drain timeout, see
 [Graceful stop](/reference/agents/workers#graceful-stop).
 

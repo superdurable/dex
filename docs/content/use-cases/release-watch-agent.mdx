@@ -10,7 +10,7 @@ Release Watch reads the new releases of the libraries your application depends o
 
 **SDKs:** TypeScript, in its own repository: [superdurable-apps/release-watch-example](https://github.com/superdurable-apps/release-watch-example)
 
-**Shows:** [Cron schedule](/design-patterns/durable-timer/cron), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [agent sessions](/agent-frameworks/sessions), a [Connector Trigger](/agent-frameworks/sessions#connector-triggers), and an outbox in an [Attribute](/concepts/primitives/attribute).
+**Shows:** [Cron schedule](/design-patterns/durable-timer/cron), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [agent sessions](/agent-frameworks/how-it-works#a-durable-agent-session), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), and an outbox in an [Attribute](/concepts/primitives/attribute).
 
 ## Product requirements
 
@@ -60,7 +60,7 @@ An accepted report is published to the `analyst-report-submitted` [Channel](/con
 
 ## A person files every issue {#a-person-files-every-issue}
 
-Every issue starts with a person's reply. The Slack Connector's `threadReplyCreated` [Trigger](/agent-frameworks/sessions#connector-triggers) delivers each reply from the members you chose to the thread's triage session.
+Every issue starts with a person's reply. The Slack Connector's `threadReplyCreated` [Trigger](/reference/agents/connector-triggers#start-and-feed-sessions) delivers each reply from the members you chose to the thread's triage session.
 
 The `track_releases` tool only records the request. Its RPC marks the release `tracking` and adds an entry to the digest's outbox, a list kept in an Attribute. `ProcessOutbox` then handles one entry at a time: it files, closes, relabels, or comments on an issue, or posts a note in the thread. Each GitHub write is its own Connector Step. A C-tier release is refused until the person confirms it in a later reply.
 
@@ -76,4 +76,4 @@ List the libraries you depend on in `src/watchlist.ts`, and a few facts about yo
 
 - [Order Support Agent](/use-cases/order-support-agent): one agent built in each agent framework.
 - [Build AI Agents](/agent-frameworks): what Dex adds to an agent, and how to build one.
-- [Tool Calls](/agent-frameworks/tool-calls): how Dex runs each tool call.
+- [Tool Calls and Approvals](/agent-frameworks/tool-calls): how Dex runs each tool call.

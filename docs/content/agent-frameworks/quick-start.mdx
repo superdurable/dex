@@ -18,7 +18,7 @@ Run your framework's agent as a durable Dex session, then stop it in the middle 
 
 ## 1. Get the example and run it {#get-the-example}
 
-In one terminal, run `dexcli dev` ([install `dexcli`](/components/run-locally)). In a second terminal, download the example and ask the agent about an order:
+In one terminal, run `dexcli dev` ([Install](/install)). In a second terminal, download the example and ask the agent about an order. Python needs 3.11 or later with uv, TypeScript needs Node.js 22 (22.19 or later) or 24, and Go needs 1.26 or later. Each command prints the session ID and the agent's reply.
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -30,16 +30,14 @@ In one terminal, run `dexcli dev` ([install `dexcli`](/components/run-locally)).
   }}>
 <SdkSnippet lang="python">
 
+Set `ANTHROPIC_API_KEY` first:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start claude-agent-sdk "Look up order 1001"
 ```
-
-You need Python 3.11 or later with uv. It calls Claude, so set `ANTHROPIC_API_KEY` first.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
@@ -49,16 +47,14 @@ Agent: <the model's reply about order 1001>
 </SdkSnippet>
 <SdkSnippet lang="typescript">
 
+Set `ANTHROPIC_API_KEY` first:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- claude-agent-sdk "Look up order 1001"
 ```
-
-You need Node.js 22.19 or later. It calls a real model, so set your provider key first, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session claude-agent-sdk-quick-start-<8 hex digits>
@@ -77,22 +73,20 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="go">
 
+It runs on a local demo model and needs no API key:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/go/agent-harnesses
 cd agent-harnesses
 go run ./cmd/agent-quick-start eino "Look up order 1001"
 ```
 
-You need Go 1.26 or later. It runs on a local demo model, so it needs no API key. To call a real model, set `DEX_EINO_MODEL` to an OpenAI model name, such as **gpt-5-mini**, and set `OPENAI_API_KEY`.
-
-It prints the session ID and the agent's reply:
-
 ```console
 Session eino-quick-start-3dbd0c70
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
 
-With Go 1.27, a first line from sonic, the JSON library that Eino uses, says that it falls back to `encoding/json`. It is harmless.
+With Go 1.27, a harmless first line says that sonic, Eino's JSON library, falls back to `encoding/json`. To call a real model, set `DEX_EINO_MODEL` to an OpenAI model name, such as **gpt-5-mini**, and set `OPENAI_API_KEY`.
 
 </SdkSnippet>
 </SdkTabs>
@@ -106,16 +100,14 @@ With Go 1.27, a first line from sonic, the JSON library that Eino uses, says tha
   }}>
 <SdkSnippet lang="python">
 
+It runs on a local demo model and needs no API key:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start google-adk "Look up order 1001"
 ```
-
-You need Python 3.11 or later with uv. It runs on a local demo model, so it needs no API key.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session google-adk-quick-start-6dd3466c
@@ -124,7 +116,7 @@ Skipping missing token usage metadata for agent order_support and model mock/ord
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 ```
 
-The two lines that start with `Skipping` are Google ADK log lines about the demo model's token counts. They are harmless.
+The `Skipping` lines are harmless Google ADK logs about the demo model.
 
 </SdkSnippet>
 </SdkTabs>
@@ -138,16 +130,14 @@ The two lines that start with `Skipping` are Google ADK log lines about the demo
   }}>
 <SdkSnippet lang="python">
 
+It runs on a local demo model and needs no API key:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start langchain "Look up order 1001"
 ```
-
-You need Python 3.11 or later with uv. It runs on a local demo model, so it needs no API key.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session langchain-quick-start-5fdf8e3b
@@ -166,16 +156,14 @@ Agent: Local demo response: Order 1001: 2 notebooks, shipped.
   }}>
 <SdkSnippet lang="typescript">
 
+Set `OPENAI_API_KEY` first:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- mastra "Look up order 1001"
 ```
-
-You need Node.js 22.19 or later. It calls a real model, so set your provider key first, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session mastra-quick-start-<8 hex digits>
@@ -195,6 +183,8 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="python">
 
+It runs on a local demo model and needs no API key:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
@@ -202,20 +192,18 @@ uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start openai-agents "Look up order 1001"
 ```
 
-You need Python 3.11 or later with uv. It runs on a local demo model, so it needs no API key.
-
-It prints the session ID and the agent's reply:
-
 ```console
 Session openai-agents-quick-start-3980a512
 Agent: Local demo response: Order 1001: 2 notebooks, shipped.
 OPENAI_API_KEY is not set, skipping trace export
 ```
 
-The last line is the OpenAI Agents SDK noting that it exports traces only with a key. It is harmless.
+The last line is harmless: the OpenAI Agents SDK exports traces only with a key.
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
+
+Set `OPENAI_API_KEY` first:
 
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
@@ -223,10 +211,6 @@ cd typescript
 npm install
 npm run agent-quick-start -- openai-agents "Look up order 1001"
 ```
-
-You need Node.js 22.19 or later. It calls a real model, so set your provider key first, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session openai-agents-quick-start-<8 hex digits>
@@ -242,7 +226,7 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="python">
 
-To start from one file instead, with published packages only, use the one-file starter: the same agent with its Worker and Client in one Python file. It calls a real model, so set `OPENAI_API_KEY`. With `dexcli dev` running:
+To start from one file with published packages only, use the one-file starter, [agent.py](https://github.com/superdurable/dex/blob/main/examples/python/agent-starter/agent.py): the same agent with its Worker and Client. It calls a real model, so set `OPENAI_API_KEY`:
 
 ```bash
 mkdir order-agent && cd order-agent
@@ -252,7 +236,7 @@ curl -fsSLO https://raw.githubusercontent.com/superdurable/dex/main/examples/pyt
 python agent.py "Cancel order 1002, it was a mistake"
 ```
 
-The program asks **Approve cancel_order? [y/N]** before the write runs. [agent.py](https://github.com/superdurable/dex/blob/main/examples/python/agent-starter/agent.py) is the whole program.
+The program asks **Approve cancel_order? [y/N]** before the write runs.
 
 </SdkSnippet>
 </SdkTabs>
@@ -266,16 +250,14 @@ The program asks **Approve cancel_order? [y/N]** before the write runs. [agent.p
   }}>
 <SdkSnippet lang="typescript">
 
+Set `OPENAI_API_KEY` first, or set `DEX_PI_MODEL` to another pi-ai model, such as **anthropic/claude-opus-5-5**, and its provider's key:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- pi "Look up order 1001"
 ```
-
-You need Node.js 22.19 or later, because pi-ai needs it. It calls a real model, so set your provider key first, such as `OPENAI_API_KEY`. `DEX_PI_MODEL` picks another pi-ai model, such as **anthropic/claude-opus-5-5**.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session pi-quick-start-<8 hex digits>
@@ -294,16 +276,14 @@ Agent: <the model's reply about order 1001>
   }}>
 <SdkSnippet lang="python">
 
+It runs on a local demo model and needs no API key:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
 cd agent-harnesses
 uv sync --locked
 uv run --frozen python -m agent_harness_examples.quick_start pydantic-ai "Look up order 1001"
 ```
-
-You need Python 3.11 or later with uv. It runs on a local demo model, so it needs no API key.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session pydantic-ai-quick-start-9b54d0be
@@ -322,16 +302,14 @@ Agent: Local demo response: Order 1001: 2 notebooks, shipped.
   }}>
 <SdkSnippet lang="typescript">
 
+Set `OPENAI_API_KEY` first:
+
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
 cd typescript
 npm install
 npm run agent-quick-start -- vercel-ai "Look up order 1001"
 ```
-
-You need Node.js 22.19 or later. It calls a real model, so set your provider key first, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
-
-It prints the session ID and the agent's reply:
 
 ```console
 Session vercel-ai-quick-start-<8 hex digits>
@@ -344,7 +322,7 @@ Agent: <the model's reply about order 1001>
 </FrameworkTab>
 </FrameworkTabs>
 
-The agent is a small order support agent with two tools. `look_up_order` reads an order, so Dex may retry it. `cancel_order` cancels an order that has not shipped; it is a write, so it runs at most once, and only after a person approves it.
+The agent has two tools. `look_up_order` reads an order, so Dex may retry it. `cancel_order` cancels an order that has not shipped. The example marks it a non-idempotent write, so each call waits for a person's approval and gets one attempt. A new call gets a new idempotency key; see [New calls can repeat an effect](/agent-frameworks/tool-calls#tool-runs-twice).
 
 ## 2. Approve a write {#approve-a-write}
 
@@ -354,26 +332,26 @@ Run the same command with the message **Cancel order 1002**. The program stops a
 cancel_order wants to run with {"order_id":"1002","reason":"requested by the customer"}. Approve? [y/N]
 ```
 
-The session waits in `AwaitToolApproval`. Type **y**, and the agent cancels the order and replies. [Approvals](/agent-frameworks/approvals) shows how your app reads and answers the waiting call. In Python and TypeScript, it also shows how a person approves the call in Dex Web.
+The session waits in `AwaitToolApproval`. Type **y**, and the agent cancels the order and replies.
 
-:::note For coding agents
-Add `--approve` to the command in place of typing **y**. The program then approves each waiting call and prints what it approved. Without a terminal, the program does not ask: it prints that `cancel_order` waits for approval and exits, which stops it as Ctrl+C does in step 3. Resume with `--session-id SESSION_ID --approve`.
+:::note Run without an interactive terminal
+Add `--approve` in place of typing **y**. The program then approves each waiting call and prints what it approved. Without a terminal and without `--approve`, the program prints that `cancel_order` waits for approval and exits, as Ctrl+C does in step 3. Resume with `--session-id SESSION_ID --approve`.
 :::
 
 ## 3. Stop the program while the agent waits {#stop-the-worker}
 
-Ask to cancel order 1002 again; each run without `--session-id` starts a new session. When the program asks you to approve, press Ctrl+C. The program, its Worker, and its Client stop, and the session keeps waiting in Dex.
+Ask to cancel order 1002 again, which starts a new session. At the approval prompt, press Ctrl+C. The program and its Worker stop, and the session keeps waiting in Dex.
 
-Run the step 1 command again from the same folder, with `--session-id SESSION_ID` in place of the message. A new Worker starts, and the program asks about the same `cancel_order` call. Type **y**. The order is cancelled once, and the model calls before the restart stay done.
+In the same example directory, run the final command of step 1 again with `--session-id SESSION_ID` in place of the message. The program starts a new Worker and asks about the same `cancel_order` call. Type **y**. The approved call runs, and the model calls from before the restart stay done.
 
 <CrashTimeline variant="agent" />
 
 ## 4. Stop it while a tool runs {#stop-while-a-tool-runs}
 
-This step stops the program while a tool call runs. The example can slow each tool call down, so you have time to stop it.
+The example can slow each tool call down, so you have time to stop it.
 
 1. Put `DEX_ORDER_DESK_TOOL_DELAY_SECONDS=20` in front of the step 1 command and ask about order 1001.
-2. Within 20 seconds, kill the program as a crash would. A crash is a kill signal; Ctrl+C lets a running call finish first.
+2. Give the model a few seconds to ask for the tool, then kill the program with a kill signal, as a crash would. The 20 seconds start when the tool starts, so a kill a few seconds in normally lands while the tool runs. Ctrl+C lets a running call finish first.
 
 <SdkTabs
   examples={{
@@ -413,23 +391,18 @@ dexcli flow history --all SESSION_ID | jq '.events[]
   | .payload.context | {stepType, finalAttempt, failure: .lastFailureInfo.details.detail}'
 ```
 
-The `CallTool` Step shows `finalAttempt` **2**. The first attempt failed when the Worker disconnected, and because `look_up_order` is a read, Dex ran it again on the new Worker. The model call before it ran once. With the Claude Agent SDK, reads run inside `RunModel`, so there is no `CallTool` Step: the last `RunModel` Step shows `finalAttempt` **2**, because the whole segment ran again, model call included.
+If the kill came while the tool ran, the `CallTool` Step normally shows `finalAttempt` **2**: the first attempt failed when the Worker disconnected, and Dex retried the same read on the new Worker. The model call before it kept its saved result. With the Claude Agent SDK, `look_up_order` is a read without approval, so it runs inside `RunModel`; look for the `RunModel` Step that ran it, which shows `finalAttempt` **2** because the whole segment ran again.
 
-Now do the same with a write: ask to cancel order 1002 with the delay set, approve it, kill the program within 20 seconds, and run it again with `--session-id`. Dex records `cancel_order` as `outcome_unknown` and runs it no second time, because it is a non-idempotent write. The agent tells the user that the outcome is unknown, and your application checks the order system before anyone tries again. [Reconcile outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) shows how.
+Now do the same with a write: set the delay, ask to cancel order 1002, approve it, and kill the program while `cancel_order` runs. Run it again with `--session-id`. When the attempt may have run and no result was saved, Dex records the call as `outcome_unknown` and does not retry it. If the kill came before the attempt started, the call records **failed** instead. The agent tells the user what happened, and your application checks the order system before anyone asks for the cancellation again. [Reconcile outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) shows how.
 
 ## What made it durable {#make-it-durable}
 
-The example writes the agent as your framework alone would, then wraps it in a Dex agent session and gives each tool a policy. [What changes in your code](/agent-frameworks/add-to-your-agent#what-changes-in-your-code) shows both versions for every framework.
-
-<a id="use-it-in-your-own-agent"></a>
-<a id="complete-files"></a>
-<a id="wire-it-into-your-app"></a>
-<a id="web-handler"></a>
+The example wraps your framework's agent in a Dex agent session and gives each tool a policy. [What changes in your code](/agent-frameworks/add-to-your-agent#what-changes-in-your-code) shows the plain and the durable version for every framework.
 
 ## Next
 
 - [Add Dex to Your Agent](/agent-frameworks/add-to-your-agent) moves this agent into your own app, with the complete files and a web app.
 - [How Durable Agents Work](/agent-frameworks/how-it-works) explains what survived the restart, in your framework's terms.
-- [Tool Calls](/agent-frameworks/tool-calls) explains why `cancel_order` runs at most once, and the one narrow case where a write can run twice.
+- [Tool Calls and Approvals](/agent-frameworks/tool-calls) explains the tool policies, how your app or Dex Web answers an approval, and how a new call can repeat an effect.
 - [Built-in Agent Loop](/agent-frameworks/built-in-agent-loop) builds an agent without a framework.
 - [Order Support Agent](/use-cases/order-support-agent) is the full example, with its HTTP routes.

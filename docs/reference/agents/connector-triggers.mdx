@@ -7,13 +7,86 @@ description: "Connector Triggers can start an agent session and send it user mes
 # Connector Triggers
 
 Connector Triggers can start an agent session and send it user messages.
-[Start and feed sessions from Connector Triggers](/agent-frameworks/sessions#connector-triggers)
-explains the pattern. This page covers the TypeScript packages, the request
+This page shows the pattern, then covers the TypeScript packages, the request
 IDs of both targets, their limits, durable delivery from Slack, session graph
 bindings, and tests without a provider. Since 0.6.7, the first release that accepts
 `@superdurable/connectors-sdk` 0.10. The
 [Slack thread agent example](https://github.com/superdurable/dex/tree/main/examples/typescript/slack-thread-agent)
 uses everything on this page.
+
+<a id="connector-triggers"></a>
+
+## Start and feed sessions {#start-and-feed-sessions}
+
+A [Connector Trigger](/concepts/connector) can drive a session. In the example, a new Slack thread starts a session. Each reply in that thread becomes the session's next user message. An event that the Trigger delivers again reaches the session once, while Dex Server still keeps the event's request ID for the session run. [Reply target](#reply-target) says how many request IDs a run keeps.
+
+The application wires one Trigger target for each kind of event:
+
+| Event | Target | Why a redelivery is safe |
+| --- | --- | --- |
+| A new thread | A Flow start target. It starts the session with the thread's first message. | The event ID is the start's request ID. A repeated start returns the session that already runs. |
+| A reply in the thread | An RPC target. It calls `send_user_message` on the thread's session. | Every delivery of one event sends the same request ID. `send_user_message` is a transactional RPC, so Dex answers a repeat from the recorded reply. The message is queued once while Dex keeps that request ID. |
+
+Both targets compute the session ID from the event: the team, the channel, and the timestamp of the thread's first message. A first message and its replies give the same ID, so each reply finds its thread's session.
+
+<SdkTabs
+  examples={{
+    typescript: 'examples/typescript/slack-thread-agent/thread-session-triggers.ts',
+  }}>
+<SdkSnippet lang="typescript">
+
+```ts
+// The wire name of the session's user-message RPC. It keys each reply's request ID.
+const sendUserMessageRPCName = "send_user_message";
+
+/** The session ID of a thread. A root message and its replies resolve to the same ID. */
+export function resolveThreadSessionId(event: TriggerEvent<MessageEvent>): string {
+  const { teamId, channelId, threadTimestamp } = event.payload;
+  return `slack-thread-${teamId}-${channelId}-${threadTimestamp}`;
+}
+
+/** A session refuses blank text, so the targets skip messages without any. */
+function hasText(event: TriggerEvent<MessageEvent>): boolean {
+  return event.payload.text.trim() !== "";
+}
+
+/** Starts one session per new thread. The event ID is the start's request ID. */
+export function newThreadSessionStartTarget(
+  client: Client,
+  flow: ThreadAgentFlow,
+  options?: TriggerOptions,
+): TriggerTarget<MessageEvent> {
+  return newDexFlowTriggerTarget(
+    client,
+    flow,
+    hasText,
+    resolveThreadSessionId,
+    (event): AgentSessionStartInput => ({ initialMessage: event.payload.text }),
+    options,
+  );
+}
+
+/** Sends each thread reply to the session once. Every redelivery keeps one request ID. */
+export function newThreadReplyTarget(
+  client: Client,
+  flow: ThreadAgentFlow,
+  options?: TriggerOptions,
+): TriggerTarget<MessageEvent> {
+  return newDexRPCTriggerTarget(
+    client,
+    flow.sendUserMessage,
+    hasText,
+    resolveThreadSessionId,
+    (event): AgentUserMessage => ({ text: event.payload.text }),
+    { ...options, rpcName: sendUserMessageRPCName },
+  );
+}
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+The sections below give each target's rules: name the RPC, deliver a thread's first message before its replies, record each event in a durable inbox before the provider is acknowledged, and keep the event-to-message mapping deterministic.
 
 ## Packages {#packages}
 
@@ -86,7 +159,7 @@ survives a crash between the acknowledgement and the Dex commit.
 
 | Runner | Inbox | After a crash between acknowledgement and commit |
 | --- | --- | --- |
-| `newProjectMessageTriggerRunner` | Wraps each binding's target in `newDurableTriggerTarget` with the binding's project inbox. The runner records each event before it acknowledges it. | The next `run` replays the recorded events in order. A replayed event that already reached the session is answered from its request ID. |
+| `newProjectMessageTriggerRunner` | Wraps each binding's target in `newDurableTriggerTarget` with the binding's project inbox. The runner records each event before it acknowledges it. | The next `run` redelivers the recorded events in order. A redelivered event that already reached the session is answered from its request ID while Dex keeps that ID. |
 | `newMessageTriggerRunner` with the plain targets | None. | The event is lost. Slack does not send it again. |
 
 Use `newProjectMessageTriggerRunner`. Its project configuration must declare

@@ -2,49 +2,65 @@
 title: 持久化 Agent 如何工作
 sidebar_label: 持久化 Agent 如何工作
 slug: /agent-frameworks/how-it-works
-description: 你在 Agent 框架里熟悉的术语，例如 thread、LLM 调用、tool call 和人工介入，对应到 Dex 的 Session Flow 和它的 Step。
+description: Dex 怎样把 Agent Session 作为 Flow 运行、保存什么、崩溃后什么可能再运行一次，以及你的框架术语怎样对应到 Session 的 Step。
 ---
 
-import AgentTermMapDiagram from '@site/src/components/diagrams/AgentTermMapDiagram';
+import AgentTurnRecoveryDiagram from '@site/src/components/diagrams/AgentTurnRecoveryDiagram';
 
 # 持久化 Agent 如何工作
 
-你在 Agent 框架中熟悉的每个术语，在 Dex 的 Session Flow 中都有对应。你的 prompt、tool 和模型选择保持不变。
+一个 Agent Session 就是一次 Flow run。它的模型调用和 tool call 在 Step 中运行，Step 完成时 Dex 保存它的结果。崩溃或部署之后，Session 从已保存的结果继续。
 
-<AgentTermMapDiagram markdownDescription="你的应用的 Client 把消息（send_user_message）发进 Session Flow，也就是对话的 thread。在 Session Flow 里，Agent Loop 作为 Dex 记录的 Step 运行：LLM 调用是 RunModel，tool call 在读取或幂等写入时是 CallTool，其他写入时是 CallSingleAttemptTool，人工介入是 AwaitToolApproval，ResumeTurn 把 tool 结果交还给模型。聊天记录保存在 Session 的 Attribute 中，实时输出写到 AgentEvents Stream。这些 Step 调用你的模型和 tool。" />
+<AgentTurnRecoveryDiagram markdownDescription="一个 Agent turn 由多个 Step 组成，示例中的支付服务会保存每笔退款的幂等键，遇到重复时返回已有结果。一条用户消息到达，Dex 保存它。Worker 运行 RunModel Step：模型请求一个退款 tool，Dex 保存这个结果。Worker 运行 CallTool Step，带幂等键 session-42/turn-3/call-7，支付服务执行退款。Dex 保存 tool 结果之前，Worker 停止。另一个 Worker 在同一个 CallTool Step 中用同一个 key 重试同一次调用，支付服务找到这个 key，不再执行新的退款；Dex 复用已保存的 RunModel 结果。Dex 保存 tool 结果。模型写出回复，Dex 保存它。图中省略了负责协调的 ResumeTurn Step。" />
+
+## 持久化 Agent Session {#a-durable-agent-session}
+
+Session Flow 由 Dex Agents 构建：Python 中是 **dex-agents** package，TypeScript 中是 `@superdurable/dex-agents`，Eino 用 Go core（[安装 package](/reference/agents/install)（英文））。框架适配器把你的 Agent 包装进去，它的 prompt、tool 和模型保持不变。
+
+Session ID 就是 Flow ID。Session 把对话保存在 Attribute 中。两个 turn 之间，它等待下一条用户消息，不占用 Worker 的 task slot。已停止的 Session 在[保留期](/reference/server/configuration#retention)（英文）内仍可读取。
 
 ## 你的框架术语在 Dex 中的对应 {#term-map}
 
 | 在你的框架中 | 在 Dex 中 | 对你的影响 |
 | --- | --- | --- |
-| Agent | 你的 Agent，由 Dex 适配器包装成一个 Session Flow | Prompt、tool 和模型选择保持不变。 |
-| Thread、对话、session | 一个 **Session**：一次 Flow run。Flow ID 就是 Session ID。 | Session 能经受崩溃和部署。停止后，在保留期内仍可读取。 |
-| 运行 Agent | 从 Client 调用 `send_user_message` RPC（TypeScript 中是 `sendUserMessage`） | Dex 在 turn 开始前记录这条消息。turn 进行中发送的消息会排队。 |
-| Turn | 一个 **turn**：从一条用户消息到回复的那些 Step | **Steer**（`steer_user_message`）在下一个安全的 Step 边界结束 turn。`cancel_turn` 还会停止正在运行的模型调用，丢弃它的回答。两者都不会停止已经开始的 tool call。 |
-| LLM 调用 | 一个 `RunModel` Step | Dex 记录响应。重试会再次调用模型。 |
-| Tool call、function call | 读取或幂等写入用 `CallTool` Step，其他写入用 `CallSingleAttemptTool` Step | 在自己 Step 中运行的写入最多运行一次。崩溃导致结果未知时，模型看到 `outcome_unknown`。 |
-| 并行 tool call | 并行运行的 tool Step，然后是一个 `ResumeTurn` Step | `ResumeTurn` 等到所有结果，再交给模型。 |
+| Thread、对话、session | 一个 **Session**：一次 Flow run | 它能经受崩溃和部署。 |
+| 运行 Agent | 从 Client 调用 `send_user_message` RPC（TypeScript 中是 `sendUserMessage`） | Dex 先保存这条消息。turn 进行中发送的消息会排队。 |
+| Turn | 一个 **turn**：从一条用户消息到回复的那些 Step | 在 Python 和 TypeScript 中，[Steer 和 Stop](/reference/agents/frameworks#steer-and-cancel-turn)（英文）会提前结束当前 turn。那一节说明正在运行的 tool 和远端 task 会怎样。 |
+| LLM 调用 | 一个 `RunModel` Step，包含一次或多次模型调用 | Dex 保存这个 Step 的结果。 |
+| Tool call、function call | 默认在自己的 Step 中：读取或幂等写入用 `CallTool`，其他写入用 `CallSingleAttemptTool` | [tool policy](/agent-frameworks/tool-calls#tool-policies-and-approvals) 决定用哪个 Step。[Framework adapters](/reference/agents/frameworks#features-by-harness)（英文）列出框架在 `RunModel` 内或在模型提供方运行的 tool。 |
+| 并行 tool call | 并行运行的 tool Step，然后是一个 `ResumeTurn` Step。同一个响应里的 Connector 写入按顺序运行。 | `ResumeTurn` 等待所有结果，再把它们交给模型。 |
 | 人工介入、tool 确认 | 一个 `AwaitToolApproval` Step，通过 `resolve_interrupt` RPC（TypeScript 中是 `resolveInterrupt`）或在 Dex Web 中回答 | 等待可以持续数天，不占用 Worker。 |
-| Checkpointer、持久化执行插件 | 记录下来的 Step 结果。适配器在 Step 之间保存框架自己的状态。 | 崩溃只会重复正在运行的那个 Step。Agent 代码不需要遵守确定性规则。 |
-| 聊天记录、短期记忆 | Session 的 Attribute | 跨 Session 的长期记忆放在你自己的存储里，通过 tool 访问。 |
-| 流式回调 | AgentEvents Stream | 它是尽力而为的。`get_agent_snapshot`（TypeScript 中是 `getAgentSnapshot`）读取记录下来的对话。 |
+| Checkpointer、持久化执行插件 | 已保存的 Step 结果。适配器在 Step 之间保存框架自己的状态。 | Agent 代码不需要遵守确定性规则。 |
+| 聊天记录、短期记忆 | Session 的 Attribute | 见 [Session 记住什么](#what-a-session-remembers)。 |
+| 流式回调 | AgentEvents Stream | 它是尽力而为的。`get_agent_snapshot`（TypeScript 中是 `getAgentSnapshot`）读取已保存的对话。 |
 | MCP server、tool 集成 | Tool source。官方 Connector 通过 `ConnectorToolSource` 接入。 | 每次 Connector 调用都带上它的凭据和一个幂等键。 |
 
-有些 tool 在 `RunModel` 里或在模型提供方运行，所以那个 Step 重试时它们会再运行一次。[框架支持](/agent-frameworks/framework-support#features-by-harness)按框架列出这些 tool。
+## 崩溃后什么会再运行 {#what-runs-again}
 
-## 深入了解 {#in-depth}
+已完成 Step 的保存结果不会再运行。在 Dex 保存结果之前被中断的 Step 按它的重试策略处理。请区分三件事：一次尝试、同一次调用的重试，以及模型新发起的调用。
 
-<a id="sessions"></a>
-<a id="tool-calls"></a>
-<a id="approvals"></a>
-<a id="connectors"></a>
+- **模型调用**（`RunModel`）可以重试，你要再付一次 token 费用。在 `RunModel` 内部运行的工作会随它重试，例如在模型提供方运行的 tool。每个框架有哪些这样的工作，见 [Framework adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn)（英文）。
+- **读取或幂等写入**（`CallTool`）可以作为同一次调用重试。这次调用的每次尝试都带同一个幂等键，所以保存这个 key 的服务可以丢弃重复。
+- **其他写入**（`CallSingleAttemptTool`）只有一次尝试。如果这次尝试可能已经运行而结果没有保存，调用记录 `outcome_unknown`，Session 不会重试它。带[有限次重发](/reference/agents/connector-tools#bounded-resends)（英文）的 Connector 写入在结果未知后可以再发送，次数不超过发送上限。
+- **等待**，无论是等审批还是等下一条消息，在等待期间不会再运行任何东西。等待结束后，如果推进 turn 的 handler 被中断，这个 handler 会再运行一次。审批或回答仍然保存着。
 
-- [Session](/agent-frameworks/sessions)：Session 保存什么，以及延迟、成本和记忆。
-- [Tool Call](/agent-frameworks/tool-calls)：tool policy、幂等键、每种结果，以及怎样核对未知结果。
-- [审批](/agent-frameworks/approvals)：哪些调用会等待审批，以及 RPC、Dex Web 和审批期限。
-- [Connector 作为 tool](/agent-frameworks/connectors-as-tools)：把 Connector 操作当作 tool，以及每个框架的接入方式。
+模型新发起的调用有自己的 tool call ID，所以幂等键也不同。它可能重复一个效果，例如在 `outcome_unknown` 之后、在出错之后，或者在被取消的尝试仍在运行时。所以服务还必须按业务 key（例如订单 ID）丢弃重复。在有人再次请求这个效果之前，你的应用要先核对 `outcome_unknown`。详情见[新的调用可能重复效果](/agent-frameworks/tool-calls#tool-runs-twice)。
+
+[Crash matrix](/reference/agents/failures#worker-failures)（英文）列出每个 Step 在每个中断时刻的行为。
+
+## 延迟与成本 {#latency-and-cost}
+
+每个 Session Step 都是 SYNC 的：Dex 在 Worker 拿到 Step 之前保存它的开始，在 Session 继续之前保存它的结果。以这样一个 turn 为例：模型在一个响应中请求三个无需审批的普通 tool，然后作答，每个 `RunModel` 只有一次模型调用。这个 turn 运行两个 `RunModel` Step、三个并行的 tool Step 和一个 `ResumeTurn`，所以依次等待四个 Step。[性能](/intro/performance#latency-below-the-peak)测得，在一台 2 vCPU 的 server 上、负载为峰值一半时，一个 SYNC Step 的 p50 约为 105 ms。按这个 p50 计算，这四个 Step 在模型和 tool 本身的时间之外，给这个 turn 增加约 0.4 秒。
+
+要让昂贵的模型调用少重试几次，就减少它的尝试次数；[Step timeouts](/reference/agents/workers#timeouts)（英文）列出这个选项和默认值。
+
+## Session 记住什么 {#what-a-session-remembers}
+
+一个 Session 保存一段对话：它的 message、Tool Call 以及 Tool Call 的结果。新的 Session 从空白开始，因为 Dex Agents 不在 Session 之间共享 memory。
+
+长期 memory，例如用户的偏好或过往订单，请保存在你自己掌控的存储中：你的数据库，或你为每个用户保留的一个 Flow。给 Agent 一个读取它的 tool，以及一个使用合适 [policy](/agent-frameworks/tool-calls#tool-policies-and-approvals) 写入它的 tool。
 
 ## 下一步 {#next}
 
+- [Tool Call 与审批](/agent-frameworks/tool-calls)：tool policy、每种调用结果，以及人怎样回答审批。
 - [在生产环境运行 Agent](/agent-frameworks/production)：为真实用户运行 Session 之前的检查清单。
-- [内置 Agent Loop](/agent-frameworks/built-in-agent-loop)：支持提问、计划和持久等待的 harness。

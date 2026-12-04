@@ -231,9 +231,9 @@
         {
           "actor": "second",
           "kind": "step",
-          "text": "cancel_order runs once. The model writes the reply.",
-          "title": "CallTool · Execute",
-          "status": "Ran once",
+          "text": "The approved cancel_order call gets its one attempt and cancels the order. The model writes the reply.",
+          "title": "CallSingleAttemptTool",
+          "status": "One attempt",
           "history": true
         },
         {
@@ -245,7 +245,7 @@
           "history": true
         }
       ],
-      "summary": "The model call before the stop stayed done, and cancel_order ran once.",
+      "summary": "The model call before the stop stayed done, and the approved cancel_order call ran in its one attempt.",
       "replay": "Replay",
       "run": "SESSION_ID",
       "running": "Running",
@@ -314,9 +314,9 @@
         {
           "actor": "second",
           "kind": "step",
-          "text": "cancel_order 只运行一次。模型写出回复。",
-          "title": "CallTool · Execute",
-          "status": "只运行一次",
+          "text": "已批准的 cancel_order 调用用它唯一的一次尝试取消订单。模型写出回复。",
+          "title": "CallSingleAttemptTool",
+          "status": "一次尝试",
           "history": true
         },
         {
@@ -328,7 +328,7 @@
           "history": true
         }
       ],
-      "summary": "停止前的模型调用保持已完成，cancel_order 只运行了一次。",
+      "summary": "停止前的模型调用保持已完成，已批准的 cancel_order 调用在它唯一的一次尝试中运行。",
       "replay": "重播",
       "run": "SESSION_ID",
       "running": "运行中",
