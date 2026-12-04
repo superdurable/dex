@@ -24,6 +24,7 @@ import io.superdurable.dex.patterns.childflowsbusinessidentity.OrderFulfillmentF
 import io.superdurable.dex.patterns.childflowsbusinessidentity.ShipmentFlow;
 import io.superdurable.dex.patterns.controllongrunningwork.RecordBackfillFlow;
 import io.superdurable.dex.patterns.criticalsection.ContractEditFlow;
+import io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow;
 import io.superdurable.dex.patterns.deferredchoice.OfferResponseFlow;
 import io.superdurable.dex.patterns.inboundeventloop.SupportTicketConversationFlow;
 import io.superdurable.dex.patterns.workflowpatterns.BackgroundCheckFlow;
@@ -119,6 +120,7 @@ final class WorkflowPatternFlows {
                 new SupportTicketConversationFlow(),
                 new RecordBackfillFlow(),
                 new ContractEditFlow(),
+                new ClaimDecisionFlow(),
                 new LoanApplicationFlow(clientProvider),
                 new CreditCheckFlow(),
                 new OrderFulfillmentFlow(clientProvider, shipmentFlow),

@@ -16,15 +16,21 @@
 //! and Idle Timer with Resolution control-structure pattern Flows, and Child
 //! Flows with Business Identity.
 
+mod claim_decision_probe;
 mod condition_order_probes;
 mod offer_response_window_probe;
 mod worker_harness;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use claim_decision_probe::{
+    ClaimDecisionProbeFlow, HELD_WITHDRAWAL_GATE, HeldWithdrawalReleaseGuard, ProbeClaimEvent,
+    SUBMIT_CLAIM_WITHDRAWAL_WHEN_RELEASED, SUBMIT_PROBE_CLAIM_EVENTS,
+    register_claim_decision_probe,
+};
 use condition_order_probes::{
     ACCEPT_PROBE_OFFER, CANCEL_PROBE_APPLICATION, CancelCaseOrderProbeFlow, ConditionOrderOutcome,
     DECIDE_PROBE_APPLICATION, DeferredChoiceOrderProbeFlow, OPEN_DECISION_PROBE_GATE,
@@ -53,6 +59,14 @@ use dex_examples_rust::control_patterns::fail_fast::{
 use dex_examples_rust::control_patterns::inbound_event_loop::{
     AwaitTicketMessage, CURRENT_TRANSCRIPT_CHUNK, MAX_REPLY_LENGTH, RESOLVE_TICKET,
     SEND_TICKET_REPLY, SupportTicketConversationFlow, TRANSCRIPT_CHUNKS,
+};
+use dex_examples_rust::control_patterns::locked_decision_rounds::{
+    ANSWER_CHOSEN, ANSWER_NOT_CHOSEN, ANSWER_ROUND_FAILED, ArbitrateDecisionRound, CandidateAnswer,
+    CandidateKey, ClaimDecisionFlow, ClaimReview, ClaimWithdrawal, DECISION_ARBITRATION_FAILED,
+    DECISION_DEADLINE, EVENT_APPROVAL, EVENT_DENIAL, EVENT_WITHDRAWAL, GET_CURRENT_ROUND_ID,
+    OpenDecisionRound, ROUND_OUTCOMES, ROUND_WINDOW_CLOSED, ROUND_WINDOWS, ReviewerDecision,
+    RoundOutcome, SUBMISSION_RECEIVED, SUBMISSION_ROUND_CLOSED, round_id_of, round_invoke_options,
+    submit_claim_withdrawal_with_round_locks, submit_reviewer_decision_with_round_locks,
 };
 use dex_examples_rust::data_storage::entity_flow::FakeAccountArchive;
 use dex_examples_rust::patterns::control_long_running_work::{
@@ -111,6 +125,7 @@ impl ControlPatternsEnvironment {
                 create_example_registry(Arc::clone(&polling_jobs), customer_refund_flow.clone())
                     .and_then(register_condition_order_probes)
                     .and_then(register_offer_response_window_probe)
+                    .and_then(register_claim_decision_probe)
                     .expect("register Rust examples"),
                 Arc::clone(&cache),
                 ClientOptions::new().server_address(server_address.clone()),
@@ -125,6 +140,7 @@ impl ControlPatternsEnvironment {
         )
         .and_then(register_condition_order_probes)
         .and_then(register_offer_response_window_probe)
+        .and_then(register_claim_decision_probe)
         .expect("register Rust example Worker");
         let worker_options = WorkerOptions::new()
             .server_address(&server_address)
@@ -495,6 +511,553 @@ fn deferred_choice_response_committed_after_the_timer_won_is_taken() {
         ["fulfilled offer-4"]
     );
     assert!(outputs_of::<String>(&result, "ExpireOffer").is_empty());
+}
+
+/// Starts a claim review and waits until its first round is open.
+fn start_claim_review<SomeFlow: Flow<StartInput = ClaimReview>>(
+    environment: &ControlPatternsEnvironment,
+    flow: &SomeFlow,
+    prefix: &str,
+    review: ClaimReview,
+) -> String {
+    let flow_id = environment.start_flow(flow, prefix, review);
+    wait_for_open_round(environment, &flow_id, 1);
+    flow_id
+}
+
+fn wait_for_open_round(environment: &ControlPatternsEnvironment, flow_id: &str, round_number: u32) {
+    environment
+        .client
+        .wait_for_step_completion(
+            flow_id,
+            StepExecutionId::of(&OpenDecisionRound).execution_number(round_number),
+            WaitForStepCompletionOptions::new().request_timeout(WAIT_TIMEOUT),
+        )
+        .unwrap_or_else(|error| panic!("wait for OpenDecisionRound-{round_number}: {error}"));
+}
+
+/// Runs `call` on its own thread and panics when it has no answer within `WAIT_TIMEOUT`.
+fn call_within_wait_timeout<T: Send + 'static>(
+    target: String,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (answer_sender, answer_receiver) = mpsc::channel();
+    // The receiver is gone only after the timeout panic below, so the send result is not joined.
+    thread::spawn(move || answer_sender.send(call()));
+    answer_receiver
+        .recv_timeout(WAIT_TIMEOUT)
+        .unwrap_or_else(|error| panic!("{target}: no answer within {WAIT_TIMEOUT:?}: {error}"))
+}
+
+/// Retries lock conflicts and panics on any other error; callers bound the total time.
+fn retry_lock_conflicts<T>(target: &str, submit: impl Fn() -> SdkResult<T>) -> T {
+    loop {
+        match submit() {
+            Ok(output) => return output,
+            Err(SdkError::RpcLockConflict { .. }) => thread::sleep(POLL_INTERVAL),
+            Err(error) => panic!("{target}: {error}"),
+        }
+    }
+}
+
+/// Calls a submission RPC with the round's locks and retries lock conflicts.
+fn submit_to_round<Input, Output>(
+    client: &Arc<Client>,
+    flow_id: &str,
+    rpc: Rpc<Input, Output>,
+    round_id: &str,
+    input: Input,
+) -> Output
+where
+    Input: Value + Clone + Send + 'static,
+    Output: Value + Send + 'static,
+{
+    let client = Arc::clone(client);
+    let target = format!("submit to {round_id} of {flow_id}");
+    let (flow_id, round_id) = (flow_id.to_string(), round_id.to_string());
+    call_within_wait_timeout(target.clone(), move || {
+        retry_lock_conflicts(&target, || {
+            client.invoke_rpc_with_options(
+                &flow_id,
+                rpc,
+                input.clone(),
+                round_invoke_options(&round_id),
+            )
+        })
+    })
+}
+
+fn submit_reviewer_decision(
+    client: &Arc<Client>,
+    flow_id: &str,
+    request_id: &str,
+    decision: ReviewerDecision,
+) -> String {
+    let client = Arc::clone(client);
+    let target = format!("submit to {} of {flow_id}", decision.round_id);
+    let (flow_id, request_id) = (flow_id.to_string(), request_id.to_string());
+    call_within_wait_timeout(target.clone(), move || {
+        retry_lock_conflicts(&target, || {
+            submit_reviewer_decision_with_round_locks(
+                &client,
+                &flow_id,
+                &request_id,
+                decision.clone(),
+            )
+        })
+    })
+}
+
+fn submit_claim_withdrawal(
+    client: &Arc<Client>,
+    flow_id: &str,
+    request_id: &str,
+    withdrawal: ClaimWithdrawal,
+) -> String {
+    let client = Arc::clone(client);
+    let target = format!("submit to {} of {flow_id}", withdrawal.round_id);
+    let (flow_id, request_id) = (flow_id.to_string(), request_id.to_string());
+    call_within_wait_timeout(target.clone(), move || {
+        retry_lock_conflicts(&target, || {
+            submit_claim_withdrawal_with_round_locks(
+                &client,
+                &flow_id,
+                &request_id,
+                withdrawal.clone(),
+            )
+        })
+    })
+}
+
+/// Reads one round's window and outcome directly from the Flow.
+fn read_round_record(
+    client: &Client,
+    flow_id: &str,
+    round_id: &str,
+) -> (Option<String>, Option<RoundOutcome>) {
+    client
+        .get_attributes(
+            flow_id,
+            (
+                &ROUND_WINDOWS.instance(round_id),
+                &ROUND_OUTCOMES.instance(round_id),
+            ),
+        )
+        .unwrap_or_else(|error| panic!("read {round_id} of {flow_id}: {error}"))
+}
+
+/// Retries until the deadline Timer of one `ArbitrateDecisionRound` execution is registered.
+fn skip_round_deadline(environment: &ControlPatternsEnvironment, flow_id: &str, round_number: u32) {
+    let deadline = Instant::now() + WAIT_TIMEOUT;
+    loop {
+        match environment.client.skip_timer(
+            flow_id,
+            StepExecutionId::of(&ArbitrateDecisionRound).execution_number(round_number),
+            TimerId::by_condition_index(0),
+        ) {
+            Ok(()) => return,
+            Err(error) => assert!(
+                Instant::now() < deadline,
+                "skip the round {round_number} deadline of {flow_id}: {error}"
+            ),
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
+/// Waits for the Flow and returns the outcome of its only completion Step.
+fn claim_outcome(
+    environment: &ControlPatternsEnvironment,
+    flow_id: &str,
+    step_type: &str,
+) -> RoundOutcome {
+    let result = environment.wait_for_completed_flow(flow_id);
+    let step_types = result
+        .completions()
+        .iter()
+        .map(|completion| completion.step_type.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(step_types, [step_type], "{flow_id}");
+    outputs_of::<RoundOutcome>(&result, step_type).remove(0)
+}
+
+fn first_round_answer(event_type: &str, event_id: &str, answer: &str) -> CandidateAnswer {
+    CandidateAnswer {
+        key: CandidateKey {
+            round_id: round_id_of(1),
+            event_type: event_type.to_string(),
+            event_id: event_id.to_string(),
+        },
+        answer: answer.to_string(),
+    }
+}
+
+fn claim_review(claim_id: &str, fail_arbitration: bool) -> ClaimReview {
+    ClaimReview {
+        claim_id: claim_id.to_string(),
+        fail_arbitration,
+    }
+}
+
+fn reviewer_decision(event_id: &str, approved: bool) -> ReviewerDecision {
+    ReviewerDecision {
+        round_id: round_id_of(1),
+        event_id: event_id.to_string(),
+        approved,
+    }
+}
+
+fn claim_withdrawal(round_id: &str, event_id: &str) -> ClaimWithdrawal {
+    ClaimWithdrawal {
+        round_id: round_id.to_string(),
+        event_id: event_id.to_string(),
+    }
+}
+
+fn probe_decision(event_id: &str, approved: bool) -> ProbeClaimEvent {
+    ProbeClaimEvent {
+        decision: Some(reviewer_decision(event_id, approved)),
+        ..ProbeClaimEvent::default()
+    }
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_approve_the_admitted_decision() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-approve",
+        claim_review("claim-1", false),
+    );
+    let round_id = environment
+        .client
+        .invoke_rpc_without_input(&flow_id, GET_CURRENT_ROUND_ID)
+        .unwrap_or_else(|error| panic!("read the current round of {flow_id}: {error}"));
+    assert_eq!(round_id, round_id_of(1));
+
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        reviewer_decision("review-1", true),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+
+    let claim = claim_outcome(&environment, &flow_id, "PayClaim");
+    assert_eq!(claim.decision, EVENT_APPROVAL);
+    assert_eq!(
+        claim.answers,
+        [first_round_answer(
+            EVENT_APPROVAL,
+            "review-1",
+            ANSWER_CHOSEN
+        )]
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_rank_a_withdrawal_over_decisions() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionProbeFlow::default(),
+        "locked-rounds-rank",
+        claim_review("claim-2", false),
+    );
+    let outcomes = submit_to_round(
+        &environment.client,
+        &flow_id,
+        SUBMIT_PROBE_CLAIM_EVENTS,
+        &round_id_of(1),
+        vec![
+            probe_decision("review-1", true),
+            probe_decision("review-1", true),
+            probe_decision("review-2", false),
+            ProbeClaimEvent {
+                withdrawal: Some(claim_withdrawal(&round_id_of(1), "withdraw-1")),
+                ..ProbeClaimEvent::default()
+            },
+        ],
+    );
+    assert_eq!(outcomes, [SUBMISSION_RECEIVED; 4]);
+
+    let claim = claim_outcome(&environment, &flow_id, "CloseClaim");
+    assert_eq!(claim.decision, EVENT_WITHDRAWAL);
+    // The retried approval added no second candidate.
+    assert_eq!(
+        claim.answers,
+        [
+            first_round_answer(EVENT_APPROVAL, "review-1", ANSWER_NOT_CHOSEN),
+            first_round_answer(EVENT_DENIAL, "review-2", ANSWER_NOT_CHOSEN),
+            first_round_answer(EVENT_WITHDRAWAL, "withdraw-1", ANSWER_CHOSEN),
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_break_a_tie_by_admission_order() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionProbeFlow::default(),
+        "locked-rounds-tie",
+        claim_review("claim-3", false),
+    );
+    let outcomes = submit_to_round(
+        &environment.client,
+        &flow_id,
+        SUBMIT_PROBE_CLAIM_EVENTS,
+        &round_id_of(1),
+        vec![
+            probe_decision("review-1", false),
+            probe_decision("review-2", true),
+        ],
+    );
+    assert_eq!(outcomes, [SUBMISSION_RECEIVED; 2]);
+
+    let claim = claim_outcome(&environment, &flow_id, "CloseClaim");
+    assert_eq!(claim.decision, EVENT_DENIAL);
+    assert_eq!(
+        claim.answers,
+        [
+            first_round_answer(EVENT_DENIAL, "review-1", ANSWER_CHOSEN),
+            first_round_answer(EVENT_APPROVAL, "review-2", ANSWER_NOT_CHOSEN),
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_reject_a_late_submission_for_a_closed_round() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-deadline",
+        claim_review("claim-4", false),
+    );
+    skip_round_deadline(&environment, &flow_id, 1);
+    wait_for_open_round(&environment, &flow_id, 2);
+    let current_round = environment
+        .client
+        .invoke_rpc_without_input(&flow_id, GET_CURRENT_ROUND_ID)
+        .unwrap_or_else(|error| panic!("read the current round of {flow_id}: {error}"));
+    assert_eq!(current_round, round_id_of(2));
+
+    // A late submission for the first round never reaches the second.
+    let late = submit_claim_withdrawal(
+        &environment.client,
+        &flow_id,
+        "withdraw-late-submit",
+        claim_withdrawal(&round_id_of(1), "withdraw-late"),
+    );
+    assert_eq!(late, SUBMISSION_ROUND_CLOSED);
+
+    skip_round_deadline(&environment, &flow_id, 2);
+    let claim = claim_outcome(&environment, &flow_id, "EscalateClaim");
+    assert_eq!(claim.decision, DECISION_DEADLINE);
+    assert_eq!(claim.round_number, 2);
+    assert!(claim.answers.is_empty());
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_keep_a_candidate_admitted_after_the_timer_fired_eligible() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionProbeFlow::default(),
+        "locked-rounds-late",
+        claim_review("claim-5", false),
+    );
+    let _release_on_failure = HeldWithdrawalReleaseGuard;
+    // The Worker runs on its own thread, so the held RPC does not block this test.
+    let held_withdrawal = {
+        let client = Arc::clone(&environment.client);
+        let flow_id = flow_id.clone();
+        thread::spawn(move || {
+            submit_to_round(
+                &client,
+                &flow_id,
+                SUBMIT_CLAIM_WITHDRAWAL_WHEN_RELEASED,
+                &round_id_of(1),
+                claim_withdrawal(&round_id_of(1), "withdraw-1"),
+            )
+        })
+    };
+    assert!(
+        HELD_WITHDRAWAL_GATE.wait_until_entered(WAIT_TIMEOUT),
+        "{flow_id}: the held withdrawal RPC never ran"
+    );
+    // The Timer wins while the RPC holds the round's locks, so Execute waits for the RPC.
+    skip_round_deadline(&environment, &flow_id, 1);
+    let run_id = environment
+        .client
+        .describe_flow(&flow_id)
+        .unwrap_or_else(|error| panic!("describe {flow_id}: {error}"))
+        .run_id;
+    assert!(
+        wait_until_execute_waits_for_locks(
+            &flow_id,
+            &run_id,
+            "ArbitrateDecisionRound",
+            WAIT_TIMEOUT
+        ),
+        "{flow_id}: ArbitrateDecisionRound Execute never waited for the round's locks"
+    );
+    HELD_WITHDRAWAL_GATE.release();
+    let outcome = held_withdrawal
+        .join()
+        .expect("join the held withdrawal RPC");
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+
+    let claim = claim_outcome(&environment, &flow_id, "CloseClaim");
+    assert_eq!(claim.decision, EVENT_WITHDRAWAL);
+    assert_eq!(claim.round_number, 1);
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_close_the_round_on_the_failure_route() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-failure",
+        claim_review("claim-6", true),
+    );
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        reviewer_decision("review-1", true),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+
+    let claim = claim_outcome(&environment, &flow_id, "EscalateClaim");
+    assert_eq!(claim.decision, DECISION_ARBITRATION_FAILED);
+    assert_eq!(
+        claim.answers,
+        [first_round_answer(
+            EVENT_APPROVAL,
+            "review-1",
+            ANSWER_ROUND_FAILED
+        )]
+    );
+    // The failed attempts staged a closed window and an approval; recovery found the window open.
+    let (window, recorded) = read_round_record(&environment.client, &flow_id, &round_id_of(1));
+    assert_eq!(window.as_deref(), Some(ROUND_WINDOW_CLOSED));
+    assert_eq!(recorded, Some(claim));
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_answer_closed_for_an_unknown_round() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-unknown",
+        claim_review("claim-7", false),
+    );
+    // A submission that names a round other than the open one is never received.
+    let wrong = submit_claim_withdrawal(
+        &environment.client,
+        &flow_id,
+        "withdraw-wrong-submit",
+        claim_withdrawal(&round_id_of(9), "withdraw-wrong"),
+    );
+    assert_eq!(wrong, SUBMISSION_ROUND_CLOSED);
+
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        reviewer_decision("review-1", true),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+    let claim = claim_outcome(&environment, &flow_id, "PayClaim");
+    assert_eq!(
+        claim.answers,
+        [first_round_answer(
+            EVENT_APPROVAL,
+            "review-1",
+            ANSWER_CHOSEN
+        )]
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_return_the_recorded_result_to_a_same_id_retry() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-retry",
+        claim_review("claim-8", false),
+    );
+    let approval = reviewer_decision("review-1", true);
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        approval.clone(),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+    let claim = claim_outcome(&environment, &flow_id, "PayClaim");
+
+    // The round is closed now, yet the retry returns the recorded result and adds nothing.
+    let retried =
+        submit_reviewer_decision(&environment.client, &flow_id, "review-1-submit", approval);
+    assert_eq!(retried, SUBMISSION_RECEIVED);
+    let (window, recorded) = read_round_record(&environment.client, &flow_id, &round_id_of(1));
+    assert_eq!(window.as_deref(), Some(ROUND_WINDOW_CLOSED));
+    assert_eq!(claim.answers.len(), 1);
+    assert_eq!(recorded, Some(claim));
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_reject_a_new_submission_after_the_flow_closed() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-closed-flow",
+        claim_review("claim-9", false),
+    );
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        reviewer_decision("review-1", true),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+    claim_outcome(&environment, &flow_id, "PayClaim");
+
+    // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
+    let client = Arc::clone(&environment.client);
+    let late_flow_id = flow_id.clone();
+    let late = call_within_wait_timeout(
+        format!("late withdrawal to {} of {flow_id}", round_id_of(1)),
+        move || {
+            submit_claim_withdrawal_with_round_locks(
+                &client,
+                &late_flow_id,
+                "withdraw-late-submit",
+                claim_withdrawal(&round_id_of(1), "withdraw-late"),
+            )
+        },
+    );
+    assert!(
+        matches!(late, Err(SdkError::FlowNotActiveOrNotFound { .. })),
+        "{flow_id}: {late:?}"
+    );
 }
 
 /// At the default batch size the backfill needs 100 seconds, longer than the wait timeout.

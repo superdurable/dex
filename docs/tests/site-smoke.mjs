@@ -893,6 +893,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     ['componentsMovedSections', 'components'],
     ['failoverMovedSections', 'concepts/failover-and-deploys'],
     ['timerMovedSections', 'concepts/primitives/timer'],
+    ['decisionWithDeadlineMovedSections', 'design-patterns/external-interaction/decision-with-deadline'],
     ['agentSkillsMovedSections', 'build-with-ai/agent-skills'],
     ['stepMovedSections', 'concepts/step'],
     ['agentSdksMovedSections', 'agent-frameworks/agent-sdks'],
@@ -995,6 +996,10 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/failover-and-deploys${slash}`, '#you-run-time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/primitives/timer${slash}`, '#anchor-a-deadline-to-a-business-time', `${locale}/reference/server/runtime-data/#timer-business-deadline`],
         [`/concepts/step${slash}`, '#keyless-api-calls', `${locale}/design-patterns/failure-handling/execute-failure-recovery/#keyless-api-calls`],
+        // Decision with Deadline moved its response window and locked rounds to their own pages.
+        [`/design-patterns/external-interaction/decision-with-deadline${slash}`, '#close-the-response-window', `${locale}/design-patterns/external-interaction/response-window/#how-it-works`],
+        [`/design-patterns/external-interaction/decision-with-deadline${slash}`, '#arbitrate-by-business-priority', `${locale}/design-patterns/external-interaction/locked-decision-rounds/#arbitrate-by-business-priority`],
+        [`/design-patterns/external-interaction/decision-with-deadline${slash}`, '#locked-round', `${locale}/design-patterns/external-interaction/locked-decision-rounds/#how-it-works`],
         // The four skill pages redirect to Agent skills with their fragments; each old section lands on its skill.
         [`/build-with-ai/agent-skills${slash}`, '#sdk-work', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],
         [`/build-with-ai/agent-skills${slash}`, '#where-the-former-sections-moved', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],

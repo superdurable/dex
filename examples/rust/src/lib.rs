@@ -72,9 +72,10 @@ pub const PATTERN_FLOW_TYPES: [&str; 24] = [
 ];
 
 /// Control-structure pattern Flows, one per Design pattern page.
-pub const CONTROL_PATTERN_FLOW_TYPES: [&str; 8] = [
+pub const CONTROL_PATTERN_FLOW_TYPES: [&str; 9] = [
     "OfferResponseFlow",
     "ContractEditFlow",
+    "ClaimDecisionFlow",
     "CreditCheckFlow",
     "LoanApplicationFlow",
     "OrderFulfillmentFlow",

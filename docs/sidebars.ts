@@ -112,6 +112,8 @@ const sidebars: SidebarsConfig = {
           label: 'External Interaction',
           items: [
             'design-patterns/external-interaction/decision-with-deadline',
+            'design-patterns/external-interaction/response-window',
+            'design-patterns/external-interaction/locked-decision-rounds',
             'design-patterns/external-interaction/idle-timer',
             'design-patterns/external-interaction/idle-timer-with-resolution',
             'design-patterns/external-interaction/control-long-running-work',

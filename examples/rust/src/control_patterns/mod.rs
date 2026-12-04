@@ -22,6 +22,7 @@ pub mod critical_section;
 pub mod deferred_choice;
 pub mod fail_fast;
 pub mod inbound_event_loop;
+pub mod locked_decision_rounds;
 
 use std::sync::Arc;
 
@@ -49,6 +50,7 @@ fn register_with_client(registry: Registry, client: Option<Arc<Client>>) -> SdkR
     registry
         .register(deferred_choice::OfferResponseFlow::default())?
         .register(critical_section::ContractEditFlow::default())?
+        .register(locked_decision_rounds::ClaimDecisionFlow::default())?
         .register(cancel_case::CreditCheckFlow::default())?
         .register(loan_application)?
         .register(order_fulfillment)?

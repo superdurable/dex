@@ -277,6 +277,13 @@ const stepMovedSections = {
   'keyless-api-calls': {page: '/design-patterns/failure-handling/execute-failure-recovery/', anchor: 'keyless-api-calls'},
 };
 
+// Decision with Deadline split its response window and locked rounds into their own pages.
+/** @type {Record<string, MovedSection>} */
+const decisionWithDeadlineMovedSections = {
+  'close-the-response-window': {page: '/design-patterns/external-interaction/response-window/', anchor: 'how-it-works'},
+  'arbitrate-by-business-priority': {page: '/design-patterns/external-interaction/locked-decision-rounds/', anchor: 'arbitrate-by-business-priority'},
+  'locked-round': {page: '/design-patterns/external-interaction/locked-decision-rounds/', anchor: 'how-it-works'},
+};
 // The four skill pages merged into Agent skills; their redirects keep the hash and land here.
 /** @type {Record<string, MovedSection>} */
 const agentSkillsMovedSections = {
@@ -396,6 +403,11 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/concepts\/primitives\/timer\/?$/,
     sections: timerMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/design-patterns\/external-interaction\/decision-with-deadline\/?$/,
+    sections: decisionWithDeadlineMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];

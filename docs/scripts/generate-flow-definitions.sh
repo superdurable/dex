@@ -68,6 +68,7 @@ generate_flow_definition examples/python/dex_examples/patterns/polling/polling_f
 generate_flow_definition examples/python/dex_examples/patterns/polling-with-timer/polling_with_timer_flow.py design-patterns/polling-with-wait-for-timer
 generate_flow_definition examples/python/dex_examples/patterns/deferred-choice/offer_response_flow.py design-patterns/deferred-choice
 generate_flow_definition examples/python/dex_examples/patterns/critical-section/contract_edit_flow.py design-patterns/critical-section
+generate_flow_definition examples/python/dex_examples/patterns/locked-decision-rounds/claim_decision_flow.py design-patterns/locked-decision-rounds
 generate_flow_definition examples/python/dex_examples/patterns/cancel-case/loan_application_flow.py design-patterns/cancel-case
 generate_flow_definition examples/python/dex_examples/patterns/child-flows-business-identity/order_fulfillment_flow.py design-patterns/child-flows-business-identity-order OrderFulfillmentFlow
 generate_flow_definition examples/python/dex_examples/patterns/child-flows-business-identity/order_fulfillment_flow.py design-patterns/child-flows-business-identity-shipment ShipmentFlow

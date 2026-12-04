@@ -756,6 +756,56 @@ priority over waiting Steps. A continuous queue of RPCs can therefore delay
 a Step indefinitely. A Step retry that already holds the lock can finish
 and release it. Keep locked RPCs short.
 
+#### Decision windows and rounds {#decision-windows-and-rounds}
+
+These details apply to the
+[Response Window](/design-patterns/external-interaction/response-window) and
+[Locked Decision Rounds](/design-patterns/external-interaction/locked-decision-rounds)
+patterns.
+
+- A response RPC can wait while the deciding **Execute** holds the window
+  lock. The Response Window example's HTTP route retries a lock conflict a few
+  times with a short backoff. If the retry observes a closed window or a
+  retained closed Flow, the route returns `409`. If the retries all conflict,
+  it returns the last error.
+- For a hard cutoff, a trusted application entry records the receive time
+  and reuses it on retries. Under the window lock, the response RPC rejects
+  a receive time at or past the stored deadline. A response that passes the
+  time check must still find the window open.
+- The wait for a lock before the first attempt does not count against the
+  retry budget of the locked **Execute**. The total retry duration starts
+  with the first dispatched attempt. Dex checks that duration and the maximum
+  attempt count when an attempt fails. The method timeout limits each
+  attempt.
+- A round's locks are chosen per call: the RPC invocation options and the
+  options of the Step movement. **WritesRequireLock** cannot enforce these
+  dynamically selected locks, so the
+  [declared lock requirement](#declared-lock-requirements) check ignores them.
+  A fixed coordination key is the alternative; see
+  [Coordinate writes across the whole AttributeMap](#whole-map-coordination).
+- A submission answers "closed" only while the Flow is active, for a closed
+  or unknown round. After the Flow closes, a new submission fails before the
+  handler runs. A retry with the same caller-chosen request ID returns the
+  recorded result when it reaches the same run and Dex still retains that
+  request. See [RPC request IDs](#rpc-request-ids). The Java example cannot
+  supply a caller-chosen request ID. Its SDK sends a fresh request ID on each
+  call.
+- The Python, Java, and TypeScript examples pass the run ID that the start
+  call returned, so a late submission never reaches a newer run with the same
+  Flow ID. The Go and Rust SDK releases the examples use cannot pin a run.
+  With them, do not reuse a Flow ID while a late request can still arrive, or
+  use a round key that is unique across runs.
+- Without an arbitration failure route, the Flow fails, and senders learn
+  the result from its final state.
+- A Timer win can leave a round's wake-up pending. A long-running Flow that
+  reclaims state deletes it with the round's other state.
+- The arbitration failure route needs the round's locks. Go, Python, Java,
+  and TypeScript pass Step options with the failure route. In Rust,
+  **on_execute_failure_proceed_to** takes no options, so the recovery Step
+  would run with its registered options. The Rust example routes the failure
+  to an unlocked `HandOffFailedRound` Step. That Step moves to
+  `RecoverDecisionRound` with the round's locks.
+
 #### Stop a decided action {#stop-a-decided-action}
 
 The [Attribute](/concepts/primitives/attribute#locking) page lists the two

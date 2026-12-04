@@ -150,6 +150,8 @@ mappings:
   - skill: dex-app-builder/references/core/patterns/control-structures.md
     docs:
       - docs/content/design-patterns/external-interaction/decision-with-deadline.mdx
+      - docs/content/design-patterns/external-interaction/response-window.mdx
+      - docs/content/design-patterns/external-interaction/locked-decision-rounds.mdx
       - docs/content/design-patterns/index.mdx
       - docs/content/design-patterns/parallel/critical-section.mdx
       - docs/content/design-patterns/subflows/cancel-case.mdx

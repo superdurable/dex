@@ -1,0 +1,890 @@
+{
+  "schemaVersion": "2.0",
+  "generatedAt": "2026-12-04T08:17:18Z",
+  "valid": true,
+  "source": {
+    "language": "python",
+    "path": "examples/python/dex_examples/patterns/locked-decision-rounds/claim_decision_flow.py"
+  },
+  "flow": {
+    "name": "ClaimDecisionFlow",
+    "startStepId": "step:StartClaimReview",
+    "span": {
+      "startLine": 425,
+      "startColumn": 1,
+      "endLine": 491,
+      "endColumn": 62
+    }
+  },
+  "nodes": [
+    {
+      "id": "decision-dispatch:step:AnswerRoundCandidates",
+      "kind": "decision_dispatch",
+      "name": "Decision",
+      "parentId": "step:AnswerRoundCandidates",
+      "phase": "execute",
+      "span": {
+        "startLine": 367,
+        "startColumn": 5,
+        "endLine": 387,
+        "endColumn": 45
+      }
+    },
+    {
+      "id": "decision-dispatch:step:ArbitrateDecisionRound",
+      "kind": "decision_dispatch",
+      "name": "Decision",
+      "parentId": "step:ArbitrateDecisionRound",
+      "phase": "execute",
+      "span": {
+        "startLine": 303,
+        "startColumn": 5,
+        "endLine": 315,
+        "endColumn": 53
+      }
+    },
+    {
+      "id": "decision-dispatch:step:RecoverDecisionRound",
+      "kind": "decision_dispatch",
+      "name": "Decision",
+      "parentId": "step:RecoverDecisionRound",
+      "phase": "execute",
+      "span": {
+        "startLine": 347,
+        "startColumn": 5,
+        "endLine": 361,
+        "endColumn": 53
+      }
+    },
+    {
+      "id": "decision:rpc:get_current_round_id:491:16",
+      "kind": "decision",
+      "name": "rpcResult",
+      "parentId": "rpc:get_current_round_id",
+      "phase": "rpc",
+      "span": {
+        "startLine": 491,
+        "startColumn": 16,
+        "endLine": 491,
+        "endColumn": 62
+      },
+      "decision": {
+        "type": "rpcResult"
+      }
+    },
+    {
+      "id": "decision:step:AnswerRoundCandidates:371:20",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:AnswerRoundCandidates",
+      "condition": "outcome.decision == EVENT_APPROVAL",
+      "phase": "execute",
+      "span": {
+        "startLine": 371,
+        "startColumn": 20,
+        "endLine": 371,
+        "endColumn": 44
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:AnswerRoundCandidates:373:20",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:AnswerRoundCandidates",
+      "condition": "not (outcome.decision == EVENT_APPROVAL) and outcome.decision in (EVENT_WITHDRAWAL, EVENT_DENIAL)",
+      "phase": "execute",
+      "span": {
+        "startLine": 373,
+        "startColumn": 20,
+        "endLine": 373,
+        "endColumn": 46
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:AnswerRoundCandidates:380:20",
+      "kind": "decision",
+      "name": "goToMany",
+      "parentId": "step:AnswerRoundCandidates",
+      "condition": "not (outcome.decision == EVENT_APPROVAL) and not (outcome.decision in (EVENT_WITHDRAWAL, EVENT_DENIAL)) and outcome.decision == DECISION_DEADLINE and outcome.round_number \u003c MAX_REVIEW_ROUNDS",
+      "phase": "execute",
+      "span": {
+        "startLine": 380,
+        "startColumn": 20,
+        "endLine": 386,
+        "endColumn": 14
+      },
+      "decision": {
+        "type": "goToMany"
+      }
+    },
+    {
+      "id": "decision:step:AnswerRoundCandidates:387:16",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:AnswerRoundCandidates",
+      "condition": "not (outcome.decision == EVENT_APPROVAL) and not (outcome.decision in (EVENT_WITHDRAWAL, EVENT_DENIAL)) and not (outcome.decision == DECISION_DEADLINE and outcome.round_number \u003c MAX_REVIEW_ROUNDS)",
+      "phase": "execute",
+      "span": {
+        "startLine": 387,
+        "startColumn": 16,
+        "endLine": 387,
+        "endColumn": 45
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:ArbitrateDecisionRound:305:20",
+      "kind": "decision",
+      "name": "deadEnd",
+      "parentId": "step:ArbitrateDecisionRound",
+      "condition": "read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN",
+      "phase": "execute",
+      "span": {
+        "startLine": 305,
+        "startColumn": 20,
+        "endLine": 305,
+        "endColumn": 30
+      },
+      "decision": {
+        "type": "deadEnd"
+      }
+    },
+    {
+      "id": "decision:step:ArbitrateDecisionRound:315:16",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:ArbitrateDecisionRound",
+      "condition": "not (read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN)",
+      "phase": "execute",
+      "span": {
+        "startLine": 315,
+        "startColumn": 16,
+        "endLine": 315,
+        "endColumn": 53
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:CloseClaim:415:16",
+      "kind": "decision",
+      "name": "gracefulComplete",
+      "parentId": "step:CloseClaim",
+      "phase": "execute",
+      "span": {
+        "startLine": 415,
+        "startColumn": 16,
+        "endLine": 415,
+        "endColumn": 42
+      },
+      "decision": {
+        "type": "gracefulComplete"
+      }
+    },
+    {
+      "id": "decision:step:EscalateClaim:422:16",
+      "kind": "decision",
+      "name": "gracefulComplete",
+      "parentId": "step:EscalateClaim",
+      "phase": "execute",
+      "span": {
+        "startLine": 422,
+        "startColumn": 16,
+        "endLine": 422,
+        "endColumn": 42
+      },
+      "decision": {
+        "type": "gracefulComplete"
+      }
+    },
+    {
+      "id": "decision:step:OpenDecisionRound:285:16",
+      "kind": "decision",
+      "name": "goToMany",
+      "parentId": "step:OpenDecisionRound",
+      "phase": "execute",
+      "span": {
+        "startLine": 285,
+        "startColumn": 16,
+        "endLine": 291,
+        "endColumn": 10
+      },
+      "decision": {
+        "type": "goToMany"
+      }
+    },
+    {
+      "id": "decision:step:PayClaim:408:16",
+      "kind": "decision",
+      "name": "gracefulComplete",
+      "parentId": "step:PayClaim",
+      "phase": "execute",
+      "span": {
+        "startLine": 408,
+        "startColumn": 16,
+        "endLine": 408,
+        "endColumn": 42
+      },
+      "decision": {
+        "type": "gracefulComplete"
+      }
+    },
+    {
+      "id": "decision:step:RecoverDecisionRound:349:20",
+      "kind": "decision",
+      "name": "deadEnd",
+      "parentId": "step:RecoverDecisionRound",
+      "condition": "read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN",
+      "phase": "execute",
+      "span": {
+        "startLine": 349,
+        "startColumn": 20,
+        "endLine": 349,
+        "endColumn": 30
+      },
+      "decision": {
+        "type": "deadEnd"
+      }
+    },
+    {
+      "id": "decision:step:RecoverDecisionRound:361:16",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:RecoverDecisionRound",
+      "condition": "not (read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN)",
+      "phase": "execute",
+      "span": {
+        "startLine": 361,
+        "startColumn": 16,
+        "endLine": 361,
+        "endColumn": 53
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:StartClaimReview:270:16",
+      "kind": "decision",
+      "name": "goToMany",
+      "parentId": "step:StartClaimReview",
+      "phase": "execute",
+      "span": {
+        "startLine": 270,
+        "startColumn": 16,
+        "endLine": 276,
+        "endColumn": 10
+      },
+      "decision": {
+        "type": "goToMany"
+      }
+    },
+    {
+      "id": "resource:attribute:CURRENT_ROUND_ID",
+      "kind": "attribute",
+      "name": "currentRoundId",
+      "span": {
+        "startLine": 176,
+        "startColumn": 1,
+        "endLine": 176,
+        "endColumn": 52
+      },
+      "resource": {
+        "valueType": "str"
+      }
+    },
+    {
+      "id": "resource:attribute:ROUND_CANDIDATES",
+      "kind": "attribute",
+      "name": "roundCandidates",
+      "span": {
+        "startLine": 173,
+        "startColumn": 1,
+        "endLine": 173,
+        "endColumn": 73
+      },
+      "resource": {
+        "valueType": "list[RoundCandidate]",
+        "map": true
+      }
+    },
+    {
+      "id": "resource:attribute:ROUND_OUTCOMES",
+      "kind": "attribute",
+      "name": "roundOutcomes",
+      "span": {
+        "startLine": 174,
+        "startColumn": 1,
+        "endLine": 174,
+        "endColumn": 61
+      },
+      "resource": {
+        "valueType": "RoundOutcome",
+        "map": true
+      }
+    },
+    {
+      "id": "resource:attribute:ROUND_WINDOWS",
+      "kind": "attribute",
+      "name": "roundWindows",
+      "span": {
+        "startLine": 172,
+        "startColumn": 1,
+        "endLine": 172,
+        "endColumn": 50
+      },
+      "resource": {
+        "valueType": "str",
+        "map": true
+      }
+    },
+    {
+      "id": "resource:channel:ROUND_WAKEUPS",
+      "kind": "channel",
+      "name": "roundWakeups",
+      "span": {
+        "startLine": 178,
+        "startColumn": 1,
+        "endLine": 178,
+        "endColumn": 55
+      },
+      "resource": {
+        "valueType": "None",
+        "map": true
+      }
+    },
+    {
+      "id": "rpc:get_current_round_id",
+      "kind": "rpc",
+      "name": "get_current_round_id",
+      "span": {
+        "startLine": 489,
+        "startColumn": 5,
+        "endLine": 491,
+        "endColumn": 62
+      }
+    },
+    {
+      "id": "rpc:submit_claim_withdrawal",
+      "kind": "rpc",
+      "name": "submit_claim_withdrawal",
+      "span": {
+        "startLine": 459,
+        "startColumn": 5,
+        "endLine": 470,
+        "endColumn": 62
+      }
+    },
+    {
+      "id": "rpc:submit_reviewer_decision",
+      "kind": "rpc",
+      "name": "submit_reviewer_decision",
+      "span": {
+        "startLine": 473,
+        "startColumn": 5,
+        "endLine": 486,
+        "endColumn": 69
+      }
+    },
+    {
+      "id": "step:AnswerRoundCandidates",
+      "kind": "step",
+      "name": "AnswerRoundCandidates",
+      "phase": "execute",
+      "span": {
+        "startLine": 447,
+        "startColumn": 13,
+        "endLine": 447,
+        "endColumn": 41
+      },
+      "metadata": {
+        "explanation": "Sends every candidate's answer without holding a lock, then routes on the round's decision."
+      }
+    },
+    {
+      "id": "step:ArbitrateDecisionRound",
+      "kind": "step",
+      "name": "ArbitrateDecisionRound",
+      "phase": "wait_for+execute",
+      "span": {
+        "startLine": 445,
+        "startColumn": 13,
+        "endLine": 445,
+        "endColumn": 42
+      },
+      "metadata": {
+        "explanation": "Waits for the round's wake-up or deadline, closes the round, and picks the highest-ranked candidate."
+      }
+    },
+    {
+      "id": "step:CloseClaim",
+      "kind": "step",
+      "name": "CloseClaim",
+      "phase": "execute",
+      "span": {
+        "startLine": 449,
+        "startColumn": 13,
+        "endLine": 449,
+        "endColumn": 29
+      },
+      "metadata": {
+        "explanation": "Completes the Flow with the withdrawn or denied claim."
+      }
+    },
+    {
+      "id": "step:EscalateClaim",
+      "kind": "step",
+      "name": "EscalateClaim",
+      "phase": "execute",
+      "span": {
+        "startLine": 450,
+        "startColumn": 13,
+        "endLine": 450,
+        "endColumn": 32
+      },
+      "metadata": {
+        "explanation": "Completes the Flow with a claim that no round decided."
+      }
+    },
+    {
+      "id": "step:OpenDecisionRound",
+      "kind": "step",
+      "name": "OpenDecisionRound",
+      "phase": "execute",
+      "span": {
+        "startLine": 444,
+        "startColumn": 13,
+        "endLine": 444,
+        "endColumn": 37
+      },
+      "metadata": {
+        "explanation": "Opens the round's window under the round's locks and starts its arbitration wait."
+      }
+    },
+    {
+      "id": "step:PayClaim",
+      "kind": "step",
+      "name": "PayClaim",
+      "phase": "execute",
+      "span": {
+        "startLine": 448,
+        "startColumn": 13,
+        "endLine": 448,
+        "endColumn": 27
+      },
+      "metadata": {
+        "explanation": "Completes the Flow with the approved claim."
+      }
+    },
+    {
+      "id": "step:RecoverDecisionRound",
+      "kind": "step",
+      "name": "RecoverDecisionRound",
+      "phase": "execute",
+      "span": {
+        "startLine": 446,
+        "startColumn": 13,
+        "endLine": 446,
+        "endColumn": 40
+      },
+      "metadata": {
+        "explanation": "After arbitration exhausts its retries, closes the round and records the failure for every candidate."
+      }
+    },
+    {
+      "id": "step:StartClaimReview",
+      "kind": "step",
+      "name": "StartClaimReview",
+      "phase": "execute",
+      "start": true,
+      "span": {
+        "startLine": 443,
+        "startColumn": 36,
+        "endLine": 443,
+        "endColumn": 59
+      },
+      "metadata": {
+        "explanation": "Starts the claim review with its first decision round."
+      }
+    },
+    {
+      "id": "wait:ArbitrateDecisionRound:298:16:0",
+      "kind": "wait",
+      "name": "anyOf",
+      "parentId": "step:ArbitrateDecisionRound",
+      "phase": "wait_for",
+      "span": {
+        "startLine": 298,
+        "startColumn": 16,
+        "endLine": 301,
+        "endColumn": 10
+      },
+      "wait": {
+        "type": "anyOf",
+        "conditions": [
+          {
+            "kind": "timer",
+            "label": "REVIEW_ROUND_DEADLINE timer",
+            "expression": "REVIEW_ROUND_DEADLINE",
+            "span": {
+              "startLine": 299,
+              "startColumn": 13,
+              "endLine": 299,
+              "endColumn": 53
+            }
+          },
+          {
+            "kind": "channel",
+            "label": "roundWakeups[decision_round.round_id].for 1",
+            "resourceId": "resource:channel:ROUND_WAKEUPS",
+            "expression": "decision_round.round_id",
+            "span": {
+              "startLine": 300,
+              "startColumn": 13,
+              "endLine": 300,
+              "endColumn": 59
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge:0001",
+      "kind": "transition",
+      "from": "decision:step:AnswerRoundCandidates:371:20",
+      "to": "step:PayClaim",
+      "label": "go_to",
+      "span": {
+        "startLine": 371,
+        "startColumn": 20,
+        "endLine": 371,
+        "endColumn": 44
+      }
+    },
+    {
+      "id": "edge:0002",
+      "kind": "transition",
+      "from": "decision:step:AnswerRoundCandidates:373:20",
+      "to": "step:CloseClaim",
+      "label": "go_to",
+      "span": {
+        "startLine": 373,
+        "startColumn": 20,
+        "endLine": 373,
+        "endColumn": 46
+      }
+    },
+    {
+      "id": "edge:0003",
+      "kind": "transition",
+      "from": "decision:step:AnswerRoundCandidates:380:20",
+      "to": "step:OpenDecisionRound",
+      "label": "fan-out",
+      "span": {
+        "startLine": 381,
+        "startColumn": 17,
+        "endLine": 385,
+        "endColumn": 18
+      }
+    },
+    {
+      "id": "edge:0004",
+      "kind": "transition",
+      "from": "decision:step:AnswerRoundCandidates:387:16",
+      "to": "step:EscalateClaim",
+      "label": "go_to",
+      "span": {
+        "startLine": 387,
+        "startColumn": 16,
+        "endLine": 387,
+        "endColumn": 45
+      }
+    },
+    {
+      "id": "edge:0005",
+      "kind": "transition",
+      "from": "decision:step:ArbitrateDecisionRound:315:16",
+      "to": "step:AnswerRoundCandidates",
+      "label": "go_to",
+      "span": {
+        "startLine": 315,
+        "startColumn": 16,
+        "endLine": 315,
+        "endColumn": 53
+      }
+    },
+    {
+      "id": "edge:0006",
+      "kind": "transition",
+      "from": "decision:step:OpenDecisionRound:285:16",
+      "to": "step:ArbitrateDecisionRound",
+      "label": "fan-out",
+      "span": {
+        "startLine": 286,
+        "startColumn": 13,
+        "endLine": 290,
+        "endColumn": 14
+      }
+    },
+    {
+      "id": "edge:0007",
+      "kind": "transition",
+      "from": "decision:step:RecoverDecisionRound:361:16",
+      "to": "step:AnswerRoundCandidates",
+      "label": "go_to",
+      "span": {
+        "startLine": 361,
+        "startColumn": 16,
+        "endLine": 361,
+        "endColumn": 53
+      }
+    },
+    {
+      "id": "edge:0008",
+      "kind": "transition",
+      "from": "decision:step:StartClaimReview:270:16",
+      "to": "step:OpenDecisionRound",
+      "label": "fan-out",
+      "span": {
+        "startLine": 271,
+        "startColumn": 13,
+        "endLine": 275,
+        "endColumn": 14
+      }
+    },
+    {
+      "id": "edge:0009",
+      "kind": "resource_read",
+      "from": "resource:attribute:CURRENT_ROUND_ID",
+      "to": "rpc:get_current_round_id",
+      "label": "get",
+      "span": {
+        "startLine": 491,
+        "startColumn": 26,
+        "endLine": 491,
+        "endColumn": 55
+      },
+      "metadata": {
+        "phase": "rpc"
+      }
+    },
+    {
+      "id": "edge:0010",
+      "kind": "wait_condition",
+      "from": "resource:channel:ROUND_WAKEUPS",
+      "to": "wait:ArbitrateDecisionRound:298:16:0",
+      "label": "roundWakeups[decision_round.round_id].for 1",
+      "span": {
+        "startLine": 300,
+        "startColumn": 13,
+        "endLine": 300,
+        "endColumn": 59
+      }
+    },
+    {
+      "id": "edge:0011",
+      "kind": "resource_write",
+      "from": "step:ArbitrateDecisionRound",
+      "to": "resource:attribute:ROUND_OUTCOMES",
+      "label": "set",
+      "span": {
+        "startLine": 311,
+        "startColumn": 9,
+        "endLine": 311,
+        "endColumn": 70
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0012",
+      "kind": "resource_write",
+      "from": "step:ArbitrateDecisionRound",
+      "to": "resource:attribute:ROUND_WINDOWS",
+      "label": "set",
+      "span": {
+        "startLine": 307,
+        "startColumn": 9,
+        "endLine": 307,
+        "endColumn": 81
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0013",
+      "kind": "resource_write",
+      "from": "step:OpenDecisionRound",
+      "to": "resource:attribute:CURRENT_ROUND_ID",
+      "label": "set",
+      "span": {
+        "startLine": 284,
+        "startColumn": 9,
+        "endLine": 284,
+        "endColumn": 63
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0014",
+      "kind": "resource_write",
+      "from": "step:OpenDecisionRound",
+      "to": "resource:attribute:ROUND_WINDOWS",
+      "label": "set",
+      "span": {
+        "startLine": 283,
+        "startColumn": 9,
+        "endLine": 283,
+        "endColumn": 79
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0015",
+      "kind": "resource_write",
+      "from": "step:RecoverDecisionRound",
+      "to": "resource:attribute:ROUND_OUTCOMES",
+      "label": "set",
+      "span": {
+        "startLine": 360,
+        "startColumn": 9,
+        "endLine": 360,
+        "endColumn": 70
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    },
+    {
+      "id": "edge:0016",
+      "kind": "resource_write",
+      "from": "step:RecoverDecisionRound",
+      "to": "resource:attribute:ROUND_WINDOWS",
+      "label": "set",
+      "span": {
+        "startLine": 350,
+        "startColumn": 9,
+        "endLine": 350,
+        "endColumn": 81
+      },
+      "metadata": {
+        "phase": "execute"
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "unreachable_step",
+      "message": "Step RecoverDecisionRound is not reachable from the start Step or an RPC",
+      "span": {
+        "startLine": 446,
+        "startColumn": 13,
+        "endLine": 446,
+        "endColumn": 40
+      }
+    },
+    {
+      "severity": "warning",
+      "code": "unused_resource",
+      "message": "attribute roundCandidates has no direct access in the source file",
+      "span": {
+        "startLine": 173,
+        "startColumn": 1,
+        "endLine": 173,
+        "endColumn": 73
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "round",
+      "label": "Round",
+      "stepIds": [
+        "step:OpenDecisionRound",
+        "step:StartClaimReview"
+      ]
+    },
+    {
+      "id": "decide",
+      "label": "Decide",
+      "stepIds": [
+        "step:ArbitrateDecisionRound"
+      ]
+    },
+    {
+      "id": "recover",
+      "label": "Recover",
+      "stepIds": [
+        "step:RecoverDecisionRound"
+      ]
+    },
+    {
+      "id": "answer",
+      "label": "Answer",
+      "stepIds": [
+        "step:AnswerRoundCandidates"
+      ]
+    },
+    {
+      "id": "outcome",
+      "label": "Outcome",
+      "stepIds": [
+        "step:PayClaim",
+        "step:CloseClaim",
+        "step:EscalateClaim"
+      ]
+    }
+  ],
+  "v2": {
+    "indexedAttributes": [],
+    "summary": {
+      "rpcName": "GetDexSummary",
+      "fields": []
+    },
+    "display": {
+      "rpcName": "GetDexDisplay",
+      "fields": []
+    },
+    "actions": [],
+    "start": {
+      "stepType": "StartClaimReview",
+      "input": {
+        "kind": "object",
+        "fields": [
+          {
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "kind": "string"
+            }
+          },
+          {
+            "name": "fail_arbitration",
+            "required": false,
+            "schema": {
+              "kind": "boolean"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -210,7 +210,7 @@ impl Step for Manual {
 
 ## 只允许一个决定生效时 {#when-only-one-decision-may-count}
 
-Client 可以直接向这两个 Channel 发布消息；Go 示例还提供只发布消息的 **Retry** 和 **Skip** RPC。落败的那条消息可能在下一次恢复等待开始时仍在排队。当重试和跳过不能同时生效时，决定 RPC 在同一次提交里检查这项工作正在等待决定，并认领它。它在这项工作记录的锁下完成这一步，做法与[回应窗口](/design-patterns/external-interaction/decision-with-deadline#close-the-response-window)相同。
+Client 可以直接向这两个 Channel 发布消息；Go 示例还提供只发布消息的 **Retry** 和 **Skip** RPC。落败的那条消息可能在下一次恢复等待开始时仍在排队。当重试和跳过不能同时生效时，决定 RPC 在同一次提交里检查这项工作正在等待决定，并认领它。它在这项工作记录的锁下完成这一步，做法与[回应窗口](/design-patterns/external-interaction/response-window)相同。
 
 ## 下一步 {#next}
 

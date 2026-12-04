@@ -514,7 +514,7 @@ impl Step for AwaitUnderwriterDecision {
 ## Late and competing cancels
 
 - A pending cancel wins over a normal completion in every wait. Declare the cancel Channel before the decision Channel, because among ready Channels the first declared one wins. A ready Channel already wins over a ready SubFlow; see the AnyOf order in [Condition results](/reference/python/waits#condition-results).
-- A fallback or deadline Timer can win, and a cancel can still commit after it, before the Timer branch runs. Make the Timer branch handle a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step. Or close a reply window with an Attribute lock, as in [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline#close-the-response-window).
+- A fallback or deadline Timer can win, and a cancel can still commit after it, before the Timer branch runs. Make the Timer branch handle a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step. Or close a reply window with an Attribute lock, as in [Response Window](/design-patterns/external-interaction/response-window).
 - Once the decision is final, close the Flow without consuming the cancel Channel. A cancel that arrives after the last Step consumed its decision message, or after the Flow closed, cannot change the outcome. A close that drains the cancel Channel and falls back to a cancel path would let a late cancel override the decision.
 
 ## Stopping the child

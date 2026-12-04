@@ -22,6 +22,7 @@ use dex_examples_rust::control_patterns::{
     deferred_choice::OfferResponseFlow,
     fail_fast::ExpenseReimbursementFlow,
     inbound_event_loop::SupportTicketConversationFlow,
+    locked_decision_rounds::ClaimDecisionFlow,
 };
 use dex_examples_rust::data_storage::entity_flow::CustomerAccountFlow;
 use dex_examples_rust::patterns::{
@@ -219,6 +220,7 @@ fn control_pattern_catalog_matches_every_flow() {
     let control_pattern_flows = [
         OfferResponseFlow::default().flow_type(),
         ContractEditFlow::default().flow_type(),
+        ClaimDecisionFlow::default().flow_type(),
         CreditCheckFlow::default().flow_type(),
         LoanApplicationFlow::default().flow_type(),
         OrderFulfillmentFlow::default().flow_type(),

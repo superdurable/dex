@@ -31,6 +31,7 @@ import { userProfileFlow } from "./patterns/entity-store/user-profile-flow.js";
 import { customerDirectoryFlow } from "./patterns/hash-partitioned-attribute-map/customer-directory-flow.js";
 import { recordBackfillFlow } from "./patterns/control-long-running-work/record-backfill-flow.js";
 import { manualRecoveryFlow } from "./patterns/intervention/manual-recovery-flow.js";
+import { claimDecisionFlow } from "./patterns/locked-decision-rounds/claim-decision-flow.js";
 import {
   awaitParallelStepsFlow,
   dynamicParallelStepsFlow,
@@ -184,6 +185,7 @@ export const allExampleFlows: readonly Flow<any>[] = [
   waitForStepCompletionFlow,
   offerResponseFlow,
   contractEditFlow,
+  claimDecisionFlow,
   creditCheckFlow,
   loanApplicationFlow,
   shipmentFlow,
@@ -262,6 +264,7 @@ export {
   waitForStepCompletionFlow,
   offerResponseFlow,
   contractEditFlow,
+  claimDecisionFlow,
   creditCheckFlow,
   loanApplicationFlow,
   shipmentFlow,
