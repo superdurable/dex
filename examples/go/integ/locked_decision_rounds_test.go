@@ -261,7 +261,8 @@ func TestLockedDecisionRoundsNewSubmissionAfterTheFlowClosedFails(t *testing.T) 
 	// Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
 	outcome, err := lockeddecisionrounds.SubmitClaimWithdrawalWithRoundLocks(integrationContext(t), integClient, flowID,
 		"withdraw-late-submit", lockeddecisionrounds.ClaimWithdrawal{RoundID: roundID, EventID: "withdraw-late"})
-	require.Error(t, err)
+	var notActive *dex.FlowNotActiveOrNotFoundError
+	require.ErrorAs(t, err, &notActive)
 	require.Empty(t, outcome)
 }
 

@@ -17,8 +17,8 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -30,6 +30,7 @@ from dex import (
     BlobCacheConfig,
     ClientOptions,
     DexServiceError,
+    FlowNotActiveOrNotFoundError,
     FlowResult,
     Registry,
     RpcLockConflictError,
@@ -121,16 +122,26 @@ async def probe(
         cache.close()
 
 
-async def retry_lock_conflicts(flow_id: str, call: Callable[[], Awaitable[T]]) -> T:
-    """Retries lock conflicts until WAIT_TIMEOUT, then raises the last conflict."""
-    deadline = time.monotonic() + WAIT_TIMEOUT.total_seconds()
-    while True:
-        try:
-            return await call()
-        except RpcLockConflictError as error:
-            if time.monotonic() >= deadline:
-                raise AssertionError(f"Flow {flow_id}: lock conflict did not clear") from error
-            await asyncio.sleep(0.05)
+@asynccontextmanager
+async def within_wait_timeout(flow_id: str, round_id: str) -> AsyncIterator[None]:
+    """Fails when the calls inside take longer than WAIT_TIMEOUT."""
+    try:
+        async with asyncio.timeout(WAIT_TIMEOUT.total_seconds()):
+            yield
+    except TimeoutError as error:
+        raise AssertionError(f"Flow {flow_id} {round_id}: no answer within {WAIT_TIMEOUT}") from error
+
+
+async def retry_lock_conflicts(
+    flow_id: str, round_id: str, call: Callable[[], Awaitable[T]]
+) -> T:
+    """Retries lock conflicts, and fails when the calls take longer than WAIT_TIMEOUT."""
+    async with within_wait_timeout(flow_id, round_id):
+        while True:
+            try:
+                return await call()
+            except RpcLockConflictError:
+                await asyncio.sleep(0.05)
 
 
 async def submit_to_round(
@@ -139,6 +150,7 @@ async def submit_to_round(
     """Calls a probe submission RPC with the round's locks and retries lock conflicts."""
     return await retry_lock_conflicts(
         flow_id,
+        round_id,
         lambda: client.invoke_rpc(
             rpc_method, flow_id, submission, options=round_invoke_options(round_id)
         ),
@@ -149,13 +161,15 @@ async def submit_reviewer_decision(
     client: AsyncClient,
     flow: ClaimDecisionFlow,
     flow_id: str,
+    run_id: str,
     request_id: str,
     decision: ReviewerDecision,
 ) -> str:
     return await retry_lock_conflicts(
         flow_id,
+        decision.round_id,
         lambda: submit_reviewer_decision_with_round_locks(
-            client, flow, flow_id, request_id, decision
+            client, flow, flow_id, run_id, request_id, decision
         ),
     )
 
@@ -164,15 +178,26 @@ async def submit_claim_withdrawal(
     client: AsyncClient,
     flow: ClaimDecisionFlow,
     flow_id: str,
+    run_id: str,
     request_id: str,
     withdrawal: ClaimWithdrawal,
 ) -> str:
     return await retry_lock_conflicts(
         flow_id,
+        withdrawal.round_id,
         lambda: submit_claim_withdrawal_with_round_locks(
-            client, flow, flow_id, request_id, withdrawal
+            client, flow, flow_id, run_id, request_id, withdrawal
         ),
     )
+
+
+async def start_claim_review(
+    client: AsyncClient, flow: ClaimDecisionFlow, flow_id: str, review: ClaimReview
+) -> str:
+    """Starts a claim review, waits for its first round, and returns the run ID."""
+    run_id = await client.start_flow(flow, flow_id, review, StartFlowOptions())
+    await wait_for_open_round(client, flow_id, 1)
+    return run_id
 
 
 async def read_round_record(
@@ -235,8 +260,7 @@ async def test_locked_decision_rounds_approves_the_admitted_decision(
 ) -> None:
     flow = app.claim_decision
     flow_id = new_flow_id("pattern-locked-rounds-approve")
-    await client.start_flow(flow, flow_id, ClaimReview(claim_id="claim-1"), StartFlowOptions())
-    await wait_for_open_round(client, flow_id, 1)
+    run_id = await start_claim_review(client, flow, flow_id, ClaimReview(claim_id="claim-1"))
     round_id = await client.invoke_rpc(flow.get_current_round_id, flow_id)
     assert round_id == FIRST_ROUND
 
@@ -244,6 +268,7 @@ async def test_locked_decision_rounds_approves_the_admitted_decision(
         client,
         flow,
         flow_id,
+        run_id,
         "review-1-submit",
         ReviewerDecision(round_id=round_id, event_id="review-1", approved=True),
     )
@@ -259,14 +284,14 @@ async def test_locked_decision_rounds_unknown_round_submission_is_closed(
 ) -> None:
     flow = app.claim_decision
     flow_id = new_flow_id("pattern-locked-rounds-unknown")
-    await client.start_flow(flow, flow_id, ClaimReview(claim_id="claim-7"), StartFlowOptions())
-    await wait_for_open_round(client, flow_id, 1)
+    run_id = await start_claim_review(client, flow, flow_id, ClaimReview(claim_id="claim-7"))
 
     # A submission that names a round other than the open one is never received.
     wrong = await submit_claim_withdrawal(
         client,
         flow,
         flow_id,
+        run_id,
         "withdraw-wrong-submit",
         ClaimWithdrawal(round_id=round_id_of(9), event_id="withdraw-wrong"),
     )
@@ -274,7 +299,7 @@ async def test_locked_decision_rounds_unknown_round_submission_is_closed(
 
     approval = ReviewerDecision(round_id=FIRST_ROUND, event_id="review-1", approved=True)
     assert (
-        await submit_reviewer_decision(client, flow, flow_id, "review-1-submit", approval)
+        await submit_reviewer_decision(client, flow, flow_id, run_id, "review-1-submit", approval)
         == SUBMISSION_RECEIVED
     )
     claim = await claim_outcome(client, flow_id, "PayClaim")
@@ -286,18 +311,17 @@ async def test_locked_decision_rounds_same_request_id_retry_returns_the_recorded
 ) -> None:
     flow = app.claim_decision
     flow_id = new_flow_id("pattern-locked-rounds-retry")
-    await client.start_flow(flow, flow_id, ClaimReview(claim_id="claim-8"), StartFlowOptions())
-    await wait_for_open_round(client, flow_id, 1)
+    run_id = await start_claim_review(client, flow, flow_id, ClaimReview(claim_id="claim-8"))
     approval = ReviewerDecision(round_id=FIRST_ROUND, event_id="review-1", approved=True)
     assert (
-        await submit_reviewer_decision(client, flow, flow_id, "review-1-submit", approval)
+        await submit_reviewer_decision(client, flow, flow_id, run_id, "review-1-submit", approval)
         == SUBMISSION_RECEIVED
     )
     claim = await claim_outcome(client, flow_id, "PayClaim")
 
-    # The round is closed now, yet the retry returns the recorded result and adds nothing.
+    # The round is closed now, yet the same-run retry returns the recorded result and adds nothing.
     assert (
-        await submit_reviewer_decision(client, flow, flow_id, "review-1-submit", approval)
+        await submit_reviewer_decision(client, flow, flow_id, run_id, "review-1-submit", approval)
         == SUBMISSION_RECEIVED
     )
     window, recorded = await read_round_record(client, flow_id, FIRST_ROUND)
@@ -311,24 +335,25 @@ async def test_locked_decision_rounds_new_submission_after_the_flow_closed_fails
 ) -> None:
     flow = app.claim_decision
     flow_id = new_flow_id("pattern-locked-rounds-closed-flow")
-    await client.start_flow(flow, flow_id, ClaimReview(claim_id="claim-9"), StartFlowOptions())
-    await wait_for_open_round(client, flow_id, 1)
+    run_id = await start_claim_review(client, flow, flow_id, ClaimReview(claim_id="claim-9"))
     approval = ReviewerDecision(round_id=FIRST_ROUND, event_id="review-1", approved=True)
     assert (
-        await submit_reviewer_decision(client, flow, flow_id, "review-1-submit", approval)
+        await submit_reviewer_decision(client, flow, flow_id, run_id, "review-1-submit", approval)
         == SUBMISSION_RECEIVED
     )
     await claim_outcome(client, flow_id, "PayClaim")
 
     # Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
-    with pytest.raises(DexServiceError):
-        await submit_claim_withdrawal_with_round_locks(
-            client,
-            flow,
-            flow_id,
-            "withdraw-late-submit",
-            ClaimWithdrawal(round_id=FIRST_ROUND, event_id="withdraw-late"),
-        )
+    async with within_wait_timeout(flow_id, FIRST_ROUND):
+        with pytest.raises(FlowNotActiveOrNotFoundError):
+            await submit_claim_withdrawal_with_round_locks(
+                client,
+                flow,
+                flow_id,
+                run_id,
+                "withdraw-late-submit",
+                ClaimWithdrawal(round_id=FIRST_ROUND, event_id="withdraw-late"),
+            )
 
 
 async def test_locked_decision_rounds_withdrawal_outranks_decisions(
@@ -393,8 +418,7 @@ async def test_locked_decision_rounds_closed_round_rejects_late_submissions(
 ) -> None:
     flow = app.claim_decision
     flow_id = new_flow_id("pattern-locked-rounds-deadline")
-    await client.start_flow(flow, flow_id, ClaimReview(claim_id="claim-4"), StartFlowOptions())
-    await wait_for_open_round(client, flow_id, 1)
+    run_id = await start_claim_review(client, flow, flow_id, ClaimReview(claim_id="claim-4"))
     await skip_round_deadline(client, flow_id, 1)
     await wait_for_open_round(client, flow_id, 2)
     assert await client.invoke_rpc(flow.get_current_round_id, flow_id) == round_id_of(2)
@@ -404,6 +428,7 @@ async def test_locked_decision_rounds_closed_round_rejects_late_submissions(
         client,
         flow,
         flow_id,
+        run_id,
         "withdraw-late-submit",
         ClaimWithdrawal(round_id=FIRST_ROUND, event_id="withdraw-late"),
     )
@@ -449,14 +474,14 @@ async def test_locked_decision_rounds_failure_route_closes_the_round(
 ) -> None:
     flow = app.claim_decision
     flow_id = new_flow_id("pattern-locked-rounds-failure")
-    await client.start_flow(
-        flow, flow_id, ClaimReview(claim_id="claim-6", fail_arbitration=True), StartFlowOptions()
+    run_id = await start_claim_review(
+        client, flow, flow_id, ClaimReview(claim_id="claim-6", fail_arbitration=True)
     )
-    await wait_for_open_round(client, flow_id, 1)
     outcome = await submit_reviewer_decision(
         client,
         flow,
         flow_id,
+        run_id,
         "review-1-submit",
         ReviewerDecision(round_id=FIRST_ROUND, event_id="review-1", approved=True),
     )

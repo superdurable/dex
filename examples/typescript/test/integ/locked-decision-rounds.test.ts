@@ -19,6 +19,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
+  FlowNotActiveOrNotFoundError,
   RpcLockConflictError,
   StepExecutionId,
   TimerId,
@@ -79,11 +80,11 @@ async function startClaimReview(
   flow: typeof claimDecisionFlow | typeof claimDecisionProbeFlow,
   prefix: string,
   review: ClaimReview,
-): Promise<string> {
+): Promise<{ flowId: string; runId: string }> {
   const flowId = environment.newFlowId(prefix);
-  await environment.client.startFlow(flow, flowId, review, environment.startOptions());
+  const runId = await environment.client.startFlow(flow, flowId, review, environment.startOptions());
   await waitForOpenRound(flowId, 1);
-  return flowId;
+  return { flowId, runId };
 }
 
 async function waitForOpenRound(flowId: string, roundNumber: number): Promise<void> {
@@ -94,19 +95,44 @@ async function waitForOpenRound(flowId: string, roundNumber: number): Promise<vo
   );
 }
 
-/** Retries lock conflicts until WAIT_TIMEOUT_MS, then rethrows the last conflict. */
-async function retryLockConflicts<Output>(flowId: string, call: () => Promise<Output>): Promise<Output> {
-  const deadline = Date.now() + WAIT_TIMEOUT_MS;
-  for (;;) {
-    try {
-      return await call();
-    } catch (error) {
-      if (!(error instanceof RpcLockConflictError) || Date.now() >= deadline) {
-        throw error;
-      }
-      await delay(50);
-    }
+/** Rejects when the call takes longer than WAIT_TIMEOUT_MS, naming the Flow and round. */
+async function withinWaitTimeout<Output>(
+  flowId: string,
+  roundId: string,
+  call: Promise<Output>,
+): Promise<Output> {
+  const timeout = new AbortController();
+  try {
+    return await Promise.race([
+      call,
+      delay(WAIT_TIMEOUT_MS, undefined, { signal: timeout.signal }).then(() => {
+        throw new Error(`Flow ${flowId} ${roundId}: no answer within ${WAIT_TIMEOUT_MS} ms`);
+      }),
+    ]);
+  } finally {
+    timeout.abort();
   }
+}
+
+/** Retries lock conflicts, and fails when the calls take longer than WAIT_TIMEOUT_MS. */
+function retryLockConflicts<Output>(
+  flowId: string,
+  roundId: string,
+  call: () => Promise<Output>,
+): Promise<Output> {
+  const retryUntilAnswered = async (): Promise<Output> => {
+    for (;;) {
+      try {
+        return await call();
+      } catch (error) {
+        if (!(error instanceof RpcLockConflictError)) {
+          throw error;
+        }
+        await delay(50);
+      }
+    }
+  };
+  return withinWaitTimeout(flowId, roundId, retryUntilAnswered());
 }
 
 /** Calls a probe submission RPC with the round's locks and retries lock conflicts. */
@@ -116,28 +142,30 @@ async function submitToRound<Input, Output>(
   roundId: string,
   input: Input,
 ): Promise<Output> {
-  return retryLockConflicts(flowId, () =>
+  return retryLockConflicts(flowId, roundId, () =>
     environment.client.invokeRPCWithOptions(rpcMethod, flowId, input, roundInvokeOptions(roundId)),
   );
 }
 
 function submitReviewerDecision(
   flowId: string,
+  runId: string,
   requestId: string,
   decision: ReviewerDecision,
 ): Promise<string> {
-  return retryLockConflicts(flowId, () =>
-    submitReviewerDecisionWithRoundLocks(environment.client, flowId, requestId, decision),
+  return retryLockConflicts(flowId, decision.roundId, () =>
+    submitReviewerDecisionWithRoundLocks(environment.client, flowId, runId, requestId, decision),
   );
 }
 
 function submitClaimWithdrawal(
   flowId: string,
+  runId: string,
   requestId: string,
   withdrawal: ClaimWithdrawal,
 ): Promise<string> {
-  return retryLockConflicts(flowId, () =>
-    submitClaimWithdrawalWithRoundLocks(environment.client, flowId, requestId, withdrawal),
+  return retryLockConflicts(flowId, withdrawal.roundId, () =>
+    submitClaimWithdrawalWithRoundLocks(environment.client, flowId, runId, requestId, withdrawal),
   );
 }
 
@@ -192,11 +220,13 @@ function answer(eventType: string, eventId: string, text: string): CandidateAnsw
 
 test("locked decision rounds approve the admitted decision", async () => {
   const flow = claimDecisionFlow;
-  const flowId = await startClaimReview(flow, "pattern-locked-rounds-approve", { claimId: "claim-1" });
+  const { flowId, runId } = await startClaimReview(flow, "pattern-locked-rounds-approve", {
+    claimId: "claim-1",
+  });
   const roundId = await environment.client.invokeRPC(flow.getCurrentRoundId, flowId);
   assert.equal(roundId, FIRST_ROUND);
 
-  const outcome = await submitReviewerDecision(flowId, "review-1-submit", {
+  const outcome = await submitReviewerDecision(flowId, runId, "review-1-submit", {
     roundId,
     eventId: "review-1",
     approved: true,
@@ -209,32 +239,41 @@ test("locked decision rounds approve the admitted decision", async () => {
 });
 
 test("locked decision rounds answer closed for an unknown round", async () => {
-  const flowId = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-unknown", {
+  const { flowId, runId } = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-unknown", {
     claimId: "claim-7",
   });
   // A submission that names a round other than the open one is never received.
-  const wrong = await submitClaimWithdrawal(flowId, "withdraw-wrong-submit", {
+  const wrong = await submitClaimWithdrawal(flowId, runId, "withdraw-wrong-submit", {
     roundId: roundIdOf(9),
     eventId: "withdraw-wrong",
   });
   assert.equal(wrong, SUBMISSION_ROUND_CLOSED);
 
   const approval = { roundId: FIRST_ROUND, eventId: "review-1", approved: true };
-  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  assert.equal(
+    await submitReviewerDecision(flowId, runId, "review-1-submit", approval),
+    SUBMISSION_RECEIVED,
+  );
   const claim = await claimOutcome(flowId, "PayClaim");
   assert.deepEqual(claim.answers, [answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)]);
 });
 
 test("locked decision rounds return the recorded result to a same-ID retry", async () => {
-  const flowId = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-retry", {
+  const { flowId, runId } = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-retry", {
     claimId: "claim-8",
   });
   const approval = { roundId: FIRST_ROUND, eventId: "review-1", approved: true };
-  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  assert.equal(
+    await submitReviewerDecision(flowId, runId, "review-1-submit", approval),
+    SUBMISSION_RECEIVED,
+  );
   const claim = await claimOutcome(flowId, "PayClaim");
 
-  // The round is closed now, yet the retry returns the recorded result and adds nothing.
-  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  // The round is closed now, yet the same-run retry returns the recorded result and adds nothing.
+  assert.equal(
+    await submitReviewerDecision(flowId, runId, "review-1-submit", approval),
+    SUBMISSION_RECEIVED,
+  );
   const [window, recorded] = await readRoundRecord(flowId, FIRST_ROUND);
   assert.equal(window, ROUND_WINDOW_CLOSED);
   assert.deepEqual(recorded, claim);
@@ -242,25 +281,27 @@ test("locked decision rounds return the recorded result to a same-ID retry", asy
 });
 
 test("locked decision rounds reject a new submission after the Flow closed", async () => {
-  const flowId = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-closed-flow", {
+  const { flowId, runId } = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-closed-flow", {
     claimId: "claim-9",
   });
   const approval = { roundId: FIRST_ROUND, eventId: "review-1", approved: true };
-  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  assert.equal(
+    await submitReviewerDecision(flowId, runId, "review-1-submit", approval),
+    SUBMISSION_RECEIVED,
+  );
   await claimOutcome(flowId, "PayClaim");
 
   // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
-  await assert.rejects(
-    submitClaimWithdrawalWithRoundLocks(environment.client, flowId, "withdraw-late-submit", {
-      roundId: FIRST_ROUND,
-      eventId: "withdraw-late",
-    }),
-  );
+  const late = submitClaimWithdrawalWithRoundLocks(environment.client, flowId, runId, "withdraw-late-submit", {
+    roundId: FIRST_ROUND,
+    eventId: "withdraw-late",
+  });
+  await assert.rejects(withinWaitTimeout(flowId, FIRST_ROUND, late), FlowNotActiveOrNotFoundError);
 });
 
 test("locked decision rounds rank a withdrawal over decisions", async () => {
   const flow = claimDecisionProbeFlow;
-  const flowId = await startClaimReview(flow, "pattern-locked-rounds-rank", { claimId: "claim-2" });
+  const { flowId } = await startClaimReview(flow, "pattern-locked-rounds-rank", { claimId: "claim-2" });
   const approval = { roundId: FIRST_ROUND, eventId: "review-1", approved: true };
   const outcomes = await submitToRound(flow.submitProbeClaimEvents, flowId, FIRST_ROUND, [
     { decision: approval },
@@ -282,7 +323,7 @@ test("locked decision rounds rank a withdrawal over decisions", async () => {
 
 test("locked decision rounds break a tie by admission order", async () => {
   const flow = claimDecisionProbeFlow;
-  const flowId = await startClaimReview(flow, "pattern-locked-rounds-tie", { claimId: "claim-3" });
+  const { flowId } = await startClaimReview(flow, "pattern-locked-rounds-tie", { claimId: "claim-3" });
   const outcomes = await submitToRound(flow.submitProbeClaimEvents, flowId, FIRST_ROUND, [
     { decision: { roundId: FIRST_ROUND, eventId: "review-1" } },
     { decision: { roundId: FIRST_ROUND, eventId: "review-2", approved: true } },
@@ -299,13 +340,15 @@ test("locked decision rounds break a tie by admission order", async () => {
 
 test("locked decision rounds reject a late submission for a closed round", async () => {
   const flow = claimDecisionFlow;
-  const flowId = await startClaimReview(flow, "pattern-locked-rounds-deadline", { claimId: "claim-4" });
+  const { flowId, runId } = await startClaimReview(flow, "pattern-locked-rounds-deadline", {
+    claimId: "claim-4",
+  });
   await skipRoundDeadline(flowId, 1);
   await waitForOpenRound(flowId, 2);
   assert.equal(await environment.client.invokeRPC(flow.getCurrentRoundId, flowId), roundIdOf(2));
 
   // A late submission for the first round never reaches the second.
-  const late = await submitClaimWithdrawal(flowId, "withdraw-late-submit", {
+  const late = await submitClaimWithdrawal(flowId, runId, "withdraw-late-submit", {
     roundId: FIRST_ROUND,
     eventId: "withdraw-late",
   });
@@ -321,7 +364,7 @@ test("locked decision rounds reject a late submission for a closed round", async
 test("locked decision rounds keep a candidate admitted after the Timer fired eligible", async () => {
   const held = holdNextClaimWithdrawal();
   const flow = claimDecisionProbeFlow;
-  const flowId = await startClaimReview(flow, "pattern-locked-rounds-late", { claimId: "claim-5" });
+  const { flowId } = await startClaimReview(flow, "pattern-locked-rounds-late", { claimId: "claim-5" });
   const heldWithdrawal = submitToRound(flow.submitClaimWithdrawalWhenReleased, flowId, FIRST_ROUND, {
     roundId: FIRST_ROUND,
     eventId: "withdraw-1",
@@ -364,11 +407,11 @@ test("locked decision rounds keep a candidate admitted after the Timer fired eli
 
 test("locked decision rounds close the round on the failure route", async () => {
   const flow = claimDecisionFlow;
-  const flowId = await startClaimReview(flow, "pattern-locked-rounds-failure", {
+  const { flowId, runId } = await startClaimReview(flow, "pattern-locked-rounds-failure", {
     claimId: "claim-6",
     failArbitration: true,
   });
-  const outcome = await submitReviewerDecision(flowId, "review-1-submit", {
+  const outcome = await submitReviewerDecision(flowId, runId, "review-1-submit", {
     roundId: FIRST_ROUND,
     eventId: "review-1",
     approved: true,

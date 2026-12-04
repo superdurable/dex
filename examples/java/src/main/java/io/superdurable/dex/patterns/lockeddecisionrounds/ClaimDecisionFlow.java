@@ -212,29 +212,37 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
     }
 
     /**
-     * Submits a withdrawal under the locks and loads of the round it names.
+     * Submits a withdrawal to one run under the locks and loads of the round it names.
      *
-     * <p>A new request to a closed Flow, and an exhausted lock wait, throw the client exception.
-     * This Java SDK release cannot pass a request ID, so each call is a new request.
+     * <p>Pass the run ID that startFlow returned, so a late call never reaches a newer run. A new
+     * request to a closed Flow, and an exhausted lock wait, throw the client exception. This Java
+     * SDK release cannot supply a caller-chosen request ID. It sends a fresh request ID on each
+     * call, so a retry is a new request.
      *
      * @return {@link #SUBMISSION_RECEIVED}, or {@link #SUBMISSION_ROUND_CLOSED} for a closed or
      *     unknown round of an active Flow
      */
     public static String submitClaimWithdrawalWithRoundLocks(
-            final Client client, final String flowId, final ClaimWithdrawal withdrawal) {
-        final ClaimDecisionFlow stub = client.newRpcStub(ClaimDecisionFlow.class, flowId);
+            final Client client,
+            final String flowId,
+            final String runId,
+            final ClaimWithdrawal withdrawal) {
+        final ClaimDecisionFlow stub = client.newRpcStub(ClaimDecisionFlow.class, flowId, runId);
         return client.invokeRPC(
                 stub::submitClaimWithdrawal, withdrawal, roundInvokeOptions(withdrawal.roundId()));
     }
 
     /**
-     * Submits a reviewer decision under the locks and loads of the round it names.
+     * Submits a reviewer decision to one run under the locks and loads of the round it names.
      *
      * @return the outcomes of {@link #submitClaimWithdrawalWithRoundLocks}
      */
     public static String submitReviewerDecisionWithRoundLocks(
-            final Client client, final String flowId, final ReviewerDecision decision) {
-        final ClaimDecisionFlow stub = client.newRpcStub(ClaimDecisionFlow.class, flowId);
+            final Client client,
+            final String flowId,
+            final String runId,
+            final ReviewerDecision decision) {
+        final ClaimDecisionFlow stub = client.newRpcStub(ClaimDecisionFlow.class, flowId, runId);
         return client.invokeRPC(
                 stub::submitReviewerDecision, decision, roundInvokeOptions(decision.roundId()));
     }
@@ -369,7 +377,7 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
             if (!ROUND_WINDOW_OPEN.equals(readRoundWindow(context, round.roundId()))) {
                 return StepDecision.deadEnd();
             }
-            // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+            // While the Flow is active, a later submission for this round gets SUBMISSION_ROUND_CLOSED.
             roundWindows.set(context, round.roundId(), ROUND_WINDOW_CLOSED);
             final RoundOutcome outcome =
                     decideRound(round, readRoundCandidates(context, round.roundId()));

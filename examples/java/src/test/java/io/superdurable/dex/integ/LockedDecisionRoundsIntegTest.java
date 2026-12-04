@@ -33,6 +33,7 @@ import io.superdurable.dex.StepList;
 import io.superdurable.dex.TimerId;
 import io.superdurable.dex.WaitForStepCompletionOptions;
 import io.superdurable.dex.exceptions.DexServiceException;
+import io.superdurable.dex.exceptions.FlowNotActiveOrNotFoundException;
 import io.superdurable.dex.exceptions.RpcLockConflictException;
 import io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow;
 import io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow.CandidateAnswer;
@@ -57,7 +58,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 import static io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow.ANSWER_CHOSEN;
@@ -93,51 +96,55 @@ public class LockedDecisionRoundsIntegTest {
 
     @Test
     void approvesTheAdmittedDecision() {
-        final String flowId = startClaimReview(
+        final ClaimReviewRun run = startClaimReview(
                 environment().workflowPatternFlow(ClaimDecisionFlow.class),
                 "approve",
                 new ClaimReview("claim-1", false));
-        final ClaimDecisionFlow stub = client().newRpcStub(ClaimDecisionFlow.class, flowId);
+        final ClaimDecisionFlow stub = client().newRpcStub(ClaimDecisionFlow.class, run.flowId());
         final String roundId = client().invokeRPC(stub::getCurrentRoundId);
         assertEquals(FIRST_ROUND, roundId);
 
         assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
-                flowId, new ReviewerDecision(roundId, "review-1", true)));
+                run, new ReviewerDecision(roundId, "review-1", true)));
 
-        final RoundOutcome claim = claimOutcome(flowId, "PayClaim");
+        final RoundOutcome claim = claimOutcome(run.flowId(), "PayClaim");
         assertEquals(EVENT_APPROVAL, claim.decision());
         assertEquals(List.of(answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)), claim.answers());
     }
 
     @Test
     void unknownRoundSubmissionIsClosed() {
-        final String flowId = startClaimReview(
+        final ClaimReviewRun run = startClaimReview(
                 environment().workflowPatternFlow(ClaimDecisionFlow.class),
                 "unknown",
                 new ClaimReview("claim-7", false));
         // A submission that names a round other than the open one is never received.
         assertEquals(SUBMISSION_ROUND_CLOSED, submitClaimWithdrawal(
-                flowId, new ClaimWithdrawal(ClaimDecisionFlow.roundIdOf(9), "withdraw-wrong")));
+                run, new ClaimWithdrawal(ClaimDecisionFlow.roundIdOf(9), "withdraw-wrong")));
 
         assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
-                flowId, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
-        final RoundOutcome claim = claimOutcome(flowId, "PayClaim");
+                run, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
+        final RoundOutcome claim = claimOutcome(run.flowId(), "PayClaim");
         assertEquals(List.of(answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)), claim.answers());
     }
 
     @Test
     void newSubmissionAfterTheFlowClosedFails() {
-        final String flowId = startClaimReview(
+        final ClaimReviewRun run = startClaimReview(
                 environment().workflowPatternFlow(ClaimDecisionFlow.class),
                 "closed-flow",
                 new ClaimReview("claim-9", false));
         assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
-                flowId, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
-        claimOutcome(flowId, "PayClaim");
+                run, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
+        claimOutcome(run.flowId(), "PayClaim");
 
         // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
-        assertThrows(DexServiceException.class, () -> ClaimDecisionFlow.submitClaimWithdrawalWithRoundLocks(
-                client(), flowId, new ClaimWithdrawal(FIRST_ROUND, "withdraw-late")));
+        final long deadline = System.nanoTime() + WAIT_TIMEOUT.toNanos();
+        assertThrows(FlowNotActiveOrNotFoundException.class, () -> callBeforeDeadline(
+                run.flowId() + " " + FIRST_ROUND,
+                deadline,
+                () -> ClaimDecisionFlow.submitClaimWithdrawalWithRoundLocks(
+                        client(), run.flowId(), run.runId(), new ClaimWithdrawal(FIRST_ROUND, "withdraw-late"))));
     }
 
     @Test
@@ -182,10 +189,11 @@ public class LockedDecisionRoundsIntegTest {
 
     @Test
     void closedRoundRejectsLateSubmissions() throws InterruptedException {
-        final String flowId = startClaimReview(
+        final ClaimReviewRun run = startClaimReview(
                 environment().workflowPatternFlow(ClaimDecisionFlow.class),
                 "deadline",
                 new ClaimReview("claim-4", false));
+        final String flowId = run.flowId();
         final ClaimDecisionFlow stub = client().newRpcStub(ClaimDecisionFlow.class, flowId);
         skipRoundDeadline(flowId, 1);
         waitForOpenRound(flowId, 2);
@@ -193,7 +201,7 @@ public class LockedDecisionRoundsIntegTest {
 
         // A late submission for the first round never reaches the second.
         assertEquals(SUBMISSION_ROUND_CLOSED, submitClaimWithdrawal(
-                flowId, new ClaimWithdrawal(FIRST_ROUND, "withdraw-late")));
+                run, new ClaimWithdrawal(FIRST_ROUND, "withdraw-late")));
 
         skipRoundDeadline(flowId, 2);
         final RoundOutcome claim = claimOutcome(flowId, "EscalateClaim");
@@ -232,12 +240,13 @@ public class LockedDecisionRoundsIntegTest {
 
     @Test
     void failureRouteClosesTheRound() {
-        final String flowId = startClaimReview(
+        final ClaimReviewRun run = startClaimReview(
                 environment().workflowPatternFlow(ClaimDecisionFlow.class),
                 "failure",
                 new ClaimReview("claim-6", true));
+        final String flowId = run.flowId();
         assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
-                flowId, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
+                run, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
 
         final RoundOutcome claim = claimOutcome(flowId, "EscalateClaim");
         assertEquals(ClaimDecisionFlow.DECISION_ARBITRATION_FAILED, claim.decision());
@@ -266,15 +275,19 @@ public class LockedDecisionRoundsIntegTest {
     private static String startProbe(
             final String prefix, final String claimId, final boolean failArbitration) {
         return startClaimReview(
-                claimDecisionProbeFlow, prefix, new ClaimReview(claimId, failArbitration));
+                claimDecisionProbeFlow, prefix, new ClaimReview(claimId, failArbitration)).flowId();
     }
 
-    private static String startClaimReview(
+    /** Identifies the run a claim review test submits to. */
+    private record ClaimReviewRun(String flowId, String runId) {
+    }
+
+    private static ClaimReviewRun startClaimReview(
             final Flow<ClaimReview> flow, final String prefix, final ClaimReview review) {
         final String flowId = environment().newFlowId("pattern-locked-rounds-" + prefix);
-        client().startFlow(flow, flowId, review, environment().startOptions());
+        final String runId = client().startFlow(flow, flowId, review, environment().startOptions());
         waitForOpenRound(flowId, 1);
-        return flowId;
+        return new ClaimReviewRun(flowId, runId);
     }
 
     private static void waitForOpenRound(final String flowId, final int roundNumber) {
@@ -291,22 +304,44 @@ public class LockedDecisionRoundsIntegTest {
                 roundId, () -> client().invokeRPC(rpc, input, ClaimDecisionFlow.roundInvokeOptions(roundId)));
     }
 
-    private static String submitReviewerDecision(final String flowId, final ReviewerDecision decision) {
-        return retryLockConflicts(flowId + " " + decision.roundId(),
-                () -> ClaimDecisionFlow.submitReviewerDecisionWithRoundLocks(client(), flowId, decision));
+    private static String submitReviewerDecision(final ClaimReviewRun run, final ReviewerDecision decision) {
+        return retryLockConflicts(run.flowId() + " " + decision.roundId(),
+                () -> ClaimDecisionFlow.submitReviewerDecisionWithRoundLocks(
+                        client(), run.flowId(), run.runId(), decision));
     }
 
-    private static String submitClaimWithdrawal(final String flowId, final ClaimWithdrawal withdrawal) {
-        return retryLockConflicts(flowId + " " + withdrawal.roundId(),
-                () -> ClaimDecisionFlow.submitClaimWithdrawalWithRoundLocks(client(), flowId, withdrawal));
+    private static String submitClaimWithdrawal(final ClaimReviewRun run, final ClaimWithdrawal withdrawal) {
+        return retryLockConflicts(run.flowId() + " " + withdrawal.roundId(),
+                () -> ClaimDecisionFlow.submitClaimWithdrawalWithRoundLocks(
+                        client(), run.flowId(), run.runId(), withdrawal));
     }
 
-    /** Retries lock conflicts until WAIT_TIMEOUT, then fails with the last conflict. */
+    /** Runs one call on another thread and fails when it has no answer by the deadline. */
+    private static <O> O callBeforeDeadline(
+            final String target, final long deadlineNanos, final Supplier<O> call) {
+        final CompletableFuture<O> answer = CompletableFuture.supplyAsync(call);
+        try {
+            return answer.get(Math.max(0, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (final TimeoutException timeout) {
+            answer.cancel(true);
+            throw new AssertionError(target + ": no answer within " + WAIT_TIMEOUT, timeout);
+        } catch (final ExecutionException failed) {
+            if (failed.getCause() instanceof RuntimeException callError) {
+                throw callError;
+            }
+            throw new IllegalStateException(failed.getCause());
+        } catch (final InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
+    /** Retries lock conflicts, and fails when the calls take longer than WAIT_TIMEOUT. */
     private static <O> O retryLockConflicts(final String target, final Supplier<O> call) {
         final long deadline = System.nanoTime() + WAIT_TIMEOUT.toNanos();
         while (true) {
             try {
-                return call.get();
+                return callBeforeDeadline(target, deadline, call);
             } catch (final RpcLockConflictException busy) {
                 if (System.nanoTime() >= deadline) {
                     throw new AssertionError(target + ": lock conflict did not clear", busy);

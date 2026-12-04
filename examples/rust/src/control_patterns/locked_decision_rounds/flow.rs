@@ -174,8 +174,10 @@ pub fn round_invoke_options(round_id: &str) -> RpcInvokeOptions {
 ///
 /// Returns `SUBMISSION_RECEIVED`, or `SUBMISSION_ROUND_CLOSED` for a closed or
 /// unknown round of an active Flow. A retry with the same `request_id` returns
-/// the recorded result while Dex retains the run. A new request to a closed
-/// Flow, and an exhausted lock wait, return the client error.
+/// the recorded result while the Flow ID names the same run and Dex retains
+/// that request. This SDK cannot pin the run, so do not reuse the Flow ID
+/// while a late retry can arrive. A new request to a closed Flow, and an
+/// exhausted lock wait, return the client error.
 pub fn submit_claim_withdrawal_with_round_locks(
     client: &Client,
     flow_id: &str,
@@ -438,7 +440,7 @@ impl Step for ArbitrateDecisionRound {
         if !is_round_open(context, &round.round_id)? {
             return Ok(StepDecision::dead_end());
         }
-        // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+        // While the Flow is active, a later submission for this round gets SUBMISSION_ROUND_CLOSED.
         ROUND_WINDOWS.set(context, &round.round_id, ROUND_WINDOW_CLOSED.to_string())?;
         let candidates = read_round_candidates(context, &round.round_id)?;
         let outcome = decide_round(&round, candidates);

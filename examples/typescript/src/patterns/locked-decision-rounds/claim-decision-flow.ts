@@ -308,7 +308,7 @@ export class ArbitrateDecisionRound implements Step<DecisionRound> {
     if (readRoundWindow(context, round.roundId) !== ROUND_WINDOW_OPEN) {
       return deadEnd();
     }
-    // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+    // While the Flow is active, a later submission for this round gets SUBMISSION_ROUND_CLOSED.
     roundWindows.set(context, round.roundId, ROUND_WINDOW_CLOSED);
     const outcome = decideRound(round, readRoundCandidates(context, round.roundId));
     roundOutcomes.set(context, round.roundId, outcome);
@@ -528,14 +528,16 @@ export class ClaimDecisionFlow implements Flow<ClaimReview> {
 export const claimDecisionFlow = new ClaimDecisionFlow();
 
 /**
- * Submits a withdrawal under the locks and loads of the round it names.
+ * Submits a withdrawal to one run under the locks and loads of the round it names.
+ * Pass the run ID that startFlow returned, so a late call never reaches a newer run.
  * Resolves to SUBMISSION_RECEIVED, or SUBMISSION_ROUND_CLOSED for a closed or unknown round of an active Flow.
- * A retry with the same request ID resolves to the recorded result while Dex retains the run.
+ * A retry with the same request ID resolves to the recorded result while Dex retains that request.
  * A new request to a closed Flow, and an exhausted lock wait, reject with the client error.
  */
 export function submitClaimWithdrawalWithRoundLocks(
   client: Client,
   flowId: string,
+  runId: string,
   requestId: string,
   withdrawal: ClaimWithdrawal,
 ): Promise<string> {
@@ -544,16 +546,18 @@ export function submitClaimWithdrawalWithRoundLocks(
     flowId,
     withdrawal,
     roundInvokeOptions(withdrawal.roundId, requestId),
+    runId,
   );
 }
 
 /**
- * Submits a reviewer decision under the locks and loads of the round it names.
+ * Submits a reviewer decision to one run under the locks and loads of the round it names.
  * Resolves and rejects as submitClaimWithdrawalWithRoundLocks does.
  */
 export function submitReviewerDecisionWithRoundLocks(
   client: Client,
   flowId: string,
+  runId: string,
   requestId: string,
   decision: ReviewerDecision,
 ): Promise<string> {
@@ -562,5 +566,6 @@ export function submitReviewerDecisionWithRoundLocks(
     flowId,
     decision,
     roundInvokeOptions(decision.roundId, requestId),
+    runId,
   );
 }

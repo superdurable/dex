@@ -303,7 +303,7 @@ class ArbitrateDecisionRound(Step[DecisionRound]):
     def execute(self, context: Context, decision_round: DecisionRound) -> StepDecision:
         if read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN:
             return dead_end()
-        # Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+        # While the Flow is active, a later submission for this round gets SUBMISSION_ROUND_CLOSED.
         ROUND_WINDOWS.set(context, decision_round.round_id, ROUND_WINDOW_CLOSED)
         outcome = decide_round(
             decision_round, read_round_candidates(context, decision_round.round_id)
@@ -495,19 +495,23 @@ async def submit_claim_withdrawal_with_round_locks(
     client: AsyncClient,
     flow: ClaimDecisionFlow,
     flow_id: str,
+    run_id: str,
     request_id: str,
     withdrawal: ClaimWithdrawal,
 ) -> str:
-    """Submits a withdrawal under the locks and loads of the round it names.
+    """Submits a withdrawal to one run under the locks and loads of the round it names.
 
+    Pass the run ID that start_flow returned, so a late call never reaches a newer run.
     Returns SUBMISSION_RECEIVED, or SUBMISSION_ROUND_CLOSED for a closed or unknown round of an
     active Flow. A retry with the same request ID returns the recorded result while Dex retains
-    the run. A new request to a closed Flow, and an exhausted lock wait, raise the client error.
+    that request. A new request to a closed Flow, and an exhausted lock wait, raise the client
+    error.
     """
     return await client.invoke_rpc(
         flow.submit_claim_withdrawal,
         flow_id,
         withdrawal,
+        run_id=run_id,
         options=round_invoke_options(withdrawal.round_id, request_id),
     )
 
@@ -516,10 +520,11 @@ async def submit_reviewer_decision_with_round_locks(
     client: AsyncClient,
     flow: ClaimDecisionFlow,
     flow_id: str,
+    run_id: str,
     request_id: str,
     decision: ReviewerDecision,
 ) -> str:
-    """Submits a reviewer decision under the locks and loads of the round it names.
+    """Submits a reviewer decision to one run under the locks and loads of the round it names.
 
     Returns and raises as submit_claim_withdrawal_with_round_locks does.
     """
@@ -527,5 +532,6 @@ async def submit_reviewer_decision_with_round_locks(
         flow.submit_reviewer_decision,
         flow_id,
         decision,
+        run_id=run_id,
         options=round_invoke_options(decision.round_id, request_id),
     )

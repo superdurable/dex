@@ -22,7 +22,7 @@ mod offer_response_window_probe;
 mod worker_harness;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -536,64 +536,96 @@ fn wait_for_open_round(environment: &ControlPatternsEnvironment, flow_id: &str, 
         .unwrap_or_else(|error| panic!("wait for OpenDecisionRound-{round_number}: {error}"));
 }
 
+/// Runs `call` on its own thread and panics when it has no answer within `WAIT_TIMEOUT`.
+fn call_within_wait_timeout<T: Send + 'static>(
+    target: String,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (answer_sender, answer_receiver) = mpsc::channel();
+    // The receiver is gone only after the timeout panic below, so the send result is not joined.
+    thread::spawn(move || answer_sender.send(call()));
+    answer_receiver
+        .recv_timeout(WAIT_TIMEOUT)
+        .unwrap_or_else(|error| panic!("{target}: no answer within {WAIT_TIMEOUT:?}: {error}"))
+}
+
+/// Retries lock conflicts and panics on any other error; callers bound the total time.
+fn retry_lock_conflicts<T>(target: &str, submit: impl Fn() -> SdkResult<T>) -> T {
+    loop {
+        match submit() {
+            Ok(output) => return output,
+            Err(SdkError::RpcLockConflict { .. }) => thread::sleep(POLL_INTERVAL),
+            Err(error) => panic!("{target}: {error}"),
+        }
+    }
+}
+
 /// Calls a submission RPC with the round's locks and retries lock conflicts.
-fn submit_to_round<Input: Value + Clone, Output: Value>(
-    client: &Client,
+fn submit_to_round<Input, Output>(
+    client: &Arc<Client>,
     flow_id: &str,
     rpc: Rpc<Input, Output>,
     round_id: &str,
     input: Input,
-) -> Output {
-    let deadline = Instant::now() + WAIT_TIMEOUT;
-    loop {
-        match client.invoke_rpc_with_options(
-            flow_id,
-            rpc,
-            input.clone(),
-            round_invoke_options(round_id),
-        ) {
-            Ok(output) => return output,
-            Err(SdkError::RpcLockConflict { .. }) if Instant::now() < deadline => {
-                thread::sleep(POLL_INTERVAL);
-            }
-            Err(error) => panic!("submit to {round_id} of {flow_id}: {error}"),
-        }
-    }
-}
-
-/// Calls a round-lock submit entry and retries lock conflicts until `WAIT_TIMEOUT`.
-fn submit_through_round_entry(flow_id: &str, submit: impl Fn() -> SdkResult<String>) -> String {
-    let deadline = Instant::now() + WAIT_TIMEOUT;
-    loop {
-        match submit() {
-            Ok(outcome) => return outcome,
-            Err(SdkError::RpcLockConflict { .. }) if Instant::now() < deadline => {
-                thread::sleep(POLL_INTERVAL);
-            }
-            Err(error) => panic!("submit to {flow_id}: {error}"),
-        }
-    }
+) -> Output
+where
+    Input: Value + Clone + Send + 'static,
+    Output: Value + Send + 'static,
+{
+    let client = Arc::clone(client);
+    let target = format!("submit to {round_id} of {flow_id}");
+    let (flow_id, round_id) = (flow_id.to_string(), round_id.to_string());
+    call_within_wait_timeout(target.clone(), move || {
+        retry_lock_conflicts(&target, || {
+            client.invoke_rpc_with_options(
+                &flow_id,
+                rpc,
+                input.clone(),
+                round_invoke_options(&round_id),
+            )
+        })
+    })
 }
 
 fn submit_reviewer_decision(
-    client: &Client,
+    client: &Arc<Client>,
     flow_id: &str,
     request_id: &str,
     decision: ReviewerDecision,
 ) -> String {
-    submit_through_round_entry(flow_id, || {
-        submit_reviewer_decision_with_round_locks(client, flow_id, request_id, decision.clone())
+    let client = Arc::clone(client);
+    let target = format!("submit to {} of {flow_id}", decision.round_id);
+    let (flow_id, request_id) = (flow_id.to_string(), request_id.to_string());
+    call_within_wait_timeout(target.clone(), move || {
+        retry_lock_conflicts(&target, || {
+            submit_reviewer_decision_with_round_locks(
+                &client,
+                &flow_id,
+                &request_id,
+                decision.clone(),
+            )
+        })
     })
 }
 
 fn submit_claim_withdrawal(
-    client: &Client,
+    client: &Arc<Client>,
     flow_id: &str,
     request_id: &str,
     withdrawal: ClaimWithdrawal,
 ) -> String {
-    submit_through_round_entry(flow_id, || {
-        submit_claim_withdrawal_with_round_locks(client, flow_id, request_id, withdrawal.clone())
+    let client = Arc::clone(client);
+    let target = format!("submit to {} of {flow_id}", withdrawal.round_id);
+    let (flow_id, request_id) = (flow_id.to_string(), request_id.to_string());
+    call_within_wait_timeout(target.clone(), move || {
+        retry_lock_conflicts(&target, || {
+            submit_claim_withdrawal_with_round_locks(
+                &client,
+                &flow_id,
+                &request_id,
+                withdrawal.clone(),
+            )
+        })
     })
 }
 
@@ -1009,13 +1041,20 @@ fn locked_decision_rounds_reject_a_new_submission_after_the_flow_closed() {
     claim_outcome(&environment, &flow_id, "PayClaim");
 
     // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
-    let late = submit_claim_withdrawal_with_round_locks(
-        &environment.client,
-        &flow_id,
-        "withdraw-late-submit",
-        claim_withdrawal(&round_id_of(1), "withdraw-late"),
+    let client = Arc::clone(&environment.client);
+    let late_flow_id = flow_id.clone();
+    let late = call_within_wait_timeout(format!("late withdrawal to {flow_id}"), move || {
+        submit_claim_withdrawal_with_round_locks(
+            &client,
+            &late_flow_id,
+            "withdraw-late-submit",
+            claim_withdrawal(&round_id_of(1), "withdraw-late"),
+        )
+    });
+    assert!(
+        matches!(late, Err(SdkError::FlowNotActiveOrNotFound { .. })),
+        "{flow_id}: {late:?}"
     );
-    assert!(late.is_err(), "{flow_id}: {late:?}");
 }
 
 /// At the default batch size the backfill needs 100 seconds, longer than the wait timeout.

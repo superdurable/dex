@@ -227,8 +227,9 @@ func RoundInvokeOptions(roundID string) dex.RPCInvokeOptions {
 
 // SubmitClaimWithdrawalWithRoundLocks submits a withdrawal under the locks and loads of the round it names.
 // It returns SubmissionReceived, or SubmissionRoundClosed for a closed or unknown round of an active Flow.
-// A retry with the same requestID returns the recorded result while Dex retains the run.
-// A new request to a closed Flow, and an exhausted lock wait, return the client error.
+// A retry with the same requestID returns the recorded result while the Flow ID names the same run
+// and Dex retains that request. This SDK cannot pin the run, so do not reuse the Flow ID while a late
+// retry can arrive. A new request to a closed Flow, and an exhausted lock wait, return the client error.
 func SubmitClaimWithdrawalWithRoundLocks(
 	ctx context.Context, client *dex.Client, flowID string, requestID string, withdrawal ClaimWithdrawal,
 ) (string, error) {
@@ -423,7 +424,7 @@ func (ArbitrateDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*de
 	if window != RoundWindowOpen {
 		return dex.DeadEnd(), nil
 	}
-	// Every later submission for this round now gets SubmissionRoundClosed.
+	// While the Flow is active, a later submission for this round gets SubmissionRoundClosed.
 	if err := RoundWindows.Set(ctx, round.RoundID, RoundWindowClosed); err != nil {
 		return nil, err
 	}
