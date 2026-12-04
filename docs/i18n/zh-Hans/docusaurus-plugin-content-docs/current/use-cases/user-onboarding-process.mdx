@@ -59,10 +59,16 @@ class UserOnboardingFlow(Flow[SignupForm]):
         self.service = service
         self.verify_step = VerifyEmail(service, self.form, self.verify_email, self.status)
         self.task_1_step = AccomplishTask1(
-            service, self.form, self.status, self.task_1_completed
+            service,
+            self.form,
+            self.status,
+            self.task_1_completed,
         )
         self.task_2_step = AccomplishTask2(
-            service, self.form, self.status, self.task_2_completed
+            service,
+            self.form,
+            self.status,
+            self.task_2_completed,
         )
         self.submit = Submit(service, self.form, self.status, self.verify_step)
 
@@ -133,7 +139,7 @@ func NewUserOnboardingFlow(applicationService service.MyService) *UserOnboarding
 func (flow *UserOnboardingFlow) GetSteps() []dex.StepDef {
 	return []dex.StepDef{
 		dex.DefineStartStep(submitStep{service: flow.service}),
-		dex.DefineStep(verifyEmailStep{service: flow.service}),
+		dex.DefineStep(verifyEmail{service: flow.service}),
 		dex.DefineStep(accomplishTask1Step{service: flow.service}),
 		dex.DefineStep(accomplishTask2Step{service: flow.service}),
 	}
@@ -227,16 +233,10 @@ final class AccomplishTask1 implements Step<Void> {
     public StepDecision execute(final Context context, final Void input) {
         final SignupForm signupForm = form.get(context);
         if (!task1Completed.getConditionResults(context).isEmpty()) {
-            service.sendEmail(
-                    signupForm.email,
-                    "complete onboarding task 2",
-                    "task 2 is ready");
+            service.sendEmail(signupForm.email, "complete onboarding task 2", "task 2 is ready");
             return StepDecision.goTo(AccomplishTask2.class, null);
         }
-        service.sendEmail(
-                signupForm.email,
-                "task 1 reminder",
-                "please complete onboarding task 1");
+        service.sendEmail(signupForm.email, "task 1 reminder", "please complete onboarding task 1");
         return StepDecision.goTo(AccomplishTask1.class, null);
     }
 }
