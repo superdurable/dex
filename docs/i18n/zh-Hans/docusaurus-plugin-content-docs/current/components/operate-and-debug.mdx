@@ -50,7 +50,7 @@ Time Travel 把 run 的状态恢复成那个点时的样子：Attribute、Channe
 
 部署之后，Time Travel 到正在等待的 Step 的 `WaitFor`，会让这个 Step 使用新的 `WaitFor` 代码。见[用 Time Travel 更新正在等待的 Step](/concepts/change-flow-code#apply-new-waitfor-code)。
 
-可以从 Dex Web、Client 或 `dexcli flow time-travel` 启动 Time Travel。server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）介绍请求、历史窗口、write reapply 的内存预算和其他限制。
+可以从 Dex Web、Client 或 `dexcli flow time-travel`（[CLI flags](/reference/cli#time-travel-and-clone-fork)，英文）启动 Time Travel。server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）介绍请求、历史窗口、write reapply 的内存预算和其他限制。
 
 ## 用 Clone Fork 分出新的 Flow {#clone-fork}
 
@@ -67,7 +67,7 @@ Clone Fork 从另一个 run 在某个点的状态创建一个新的 Flow，它�
 
 那个点上正在运行的 Step 会在新 Flow 里重新运行，包括它们的外部调用，所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。当 Worker 按 task queue 选择 Flow 时，比如 agent session，给新 Flow 单独的 task queue。否则源的 Worker 也会运行新 Flow。
 
-可以从 Dex Web、Client 或 `dexcli flow clone-fork` 启动 Clone Fork。server 参考中的 [Clone fork](/reference/server/runtime-client#clone-fork)（英文）介绍请求、各种点类型、新 run 复制什么、SubFlow 和限制。
+可以从 Dex Web、Client 或 `dexcli flow clone-fork`（[CLI flags](/reference/cli#time-travel-and-clone-fork)，英文）启动 Clone Fork。server 参考中的 [Clone fork](/reference/server/runtime-client#clone-fork)（英文）介绍请求、各种点类型、新 run 复制什么、SubFlow 和限制。
 
 <a id="what-runs-again"></a>
 

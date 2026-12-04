@@ -50,7 +50,7 @@ The point must be inside the run's recent history window. The beginning of the r
 
 After a deploy, Time Travel to a waiting Step's `WaitFor` applies the new `WaitFor` code to that Step. See [Update waiting Steps with Time Travel](/concepts/change-flow-code#apply-new-waitfor-code).
 
-Start Time Travel from Dex Web, a Client, or `dexcli flow time-travel`. [Time travel](/reference/server/runtime-client#time-travel) in the server reference covers the request, the history window, the memory budget of write reapply, and the other limits.
+Start Time Travel from Dex Web, a Client, or `dexcli flow time-travel` ([CLI flags](/reference/cli#time-travel-and-clone-fork)). [Time travel](/reference/server/runtime-client#time-travel) in the server reference covers the request, the history window, the memory budget of write reapply, and the other limits.
 
 ## Branch a Flow with Clone Fork {#clone-fork}
 
@@ -67,7 +67,7 @@ Use Clone Fork to branch an agent session while the original continues, or to tr
 
 Steps that were running at the point run again in the new Flow, with their external calls, so each call needs an [idempotency key](/concepts/step#idempotency-keys). Give the new Flow its own task queue when Workers pick Flows by task queue, as they do for an agent session. Otherwise the source's Workers also run the new Flow.
 
-Start Clone Fork from Dex Web, a Client, or `dexcli flow clone-fork`. [Clone fork](/reference/server/runtime-client#clone-fork) in the server reference covers the request, the point types, what the new run copies, SubFlows, and the limits.
+Start Clone Fork from Dex Web, a Client, or `dexcli flow clone-fork` ([CLI flags](/reference/cli#time-travel-and-clone-fork)). [Clone fork](/reference/server/runtime-client#clone-fork) in the server reference covers the request, the point types, what the new run copies, SubFlows, and the limits.
 
 <a id="what-runs-again"></a>
 
