@@ -21,30 +21,30 @@ dexcli flow inspect FLOW_ID --run-id RUN_ID
 dexcli flow history FLOW_ID --run-id RUN_ID --all
 ```
 
-**dexcli flow inspect** prints the summary and current state. **dexcli flow history** prints the run's events.
+**dexcli flow inspect** prints the summary, a page of history, and, for a running run, the current state. **dexcli flow history** prints the run's events.
 
 ## Fix a stuck or failed Flow {#flow-does-not-advance}
 
 <a id="flow-failed"></a>
 
-A Flow advances only when a Worker takes its next Step, so check the Worker first.
+A ready Step needs a compatible Worker to run its method. A waiting Step needs its conditions, which **State** shows. Dex Server resolves waits, Timers, stops, and timeouts itself.
 
 | Symptom | Where to look | Action |
 | --- | --- | --- |
-| A Step stays active, or its retry count grows. | Worker logs, its server connection, and the Flow, Step, and RPC names it registers. | Fix the Worker. The active retry continues on its own. |
-| The Flow failed: a Step ran out of retries, or the Flow timeout failed it. | The failed event's **Failure** panel in Dex Web. | Deploy a fix, verify it with a new run, then [Time Travel](#time-travel). |
+| A Step stays active, or its retry count grows. | Worker logs, its server connection, and the Flow, Step, and RPC names it registers. | Fix the Worker. While the Step can still retry, a connected compatible Worker takes it. |
+| The Flow failed: a Step ran out of retries, or the Flow timeout fired, under the configured failure policy. | The failed event's **Failure** panel in Dex Web. | Deploy a fix, verify it with a new run, then [Time Travel](#time-travel). |
 | The Flow must not continue. | The run page in Dex Web. | [Stop it](/reference/server/runtime-client#stop-a-flow) from Dex Web, a Client, or `dexcli flow stop`. |
-| A Timer should fire now, as in a test. | The waiting Step under **State**. | [Skip the Timer](/reference/server/runtime-client#skip-a-timer) from a Client or `dexcli flow skip-timer`. |
+| A Timer should fire now, as in a test. | The waiting Step under **State**. | [Skip the Timer](/reference/server/runtime-client#skip-a-timer) from a Client or `dexcli flow skip-timer`. `Execute` starts once the rest of the Wait is met. |
 
-A fixed Worker picks up the active retry, so do not restart or time travel a Flow only to test connectivity. [Troubleshoot a Flow run](/reference/web/debugging) has the full checklist and the read-only workflow.
+A fixed Worker picks up an active retry that still has budget, so do not restart or time travel a Flow only to test connectivity. [Troubleshoot a Flow run](/reference/web/debugging) has the full checklist and the read-only workflow.
 
 ## Recover a Flow with Time Travel {#time-travel}
 
 Time Travel moves a run back to an earlier point in its history and runs it again from there. Use it after you deploy a fix for a failed Step and a new run proves the fix. The run keeps its Run ID and starts a new attempt.
 
-Every Step after that point runs again, with its external calls, so each call needs an [idempotency key](/concepts/step#idempotency-keys).
+Work after that point can run again, with its external calls, and can take another path under new code or new input. So each call needs an [idempotency key](/concepts/step#idempotency-keys).
 
-Time Travel restores the run's state at that point: Attributes, Channel messages, and the Steps that were waiting or ready. **Write reapply** then applies again the outside input that reached the run after the point: RPC calls, Channel publications, and Attribute writes. You choose it for each time travel. Without it, a Step that waits for outside input, such as a human approval, waits for new input. Dex Web, the [CLI](/reference/cli#time-travel-and-clone-fork), and a Client each have their own default; see [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog).
+Time Travel restores the run's state at that point: Attributes, Channel messages, and the Steps that were waiting or ready. **Write reapply** then applies again the recorded writes that reached the run from outside after the point: the writes of RPC calls, Channel publications, and Client Attribute writes. It runs no RPC handler again. You choose it for each time travel. Without it, a Step that waits for outside input, such as a human approval, waits for new input. Dex Web, the [CLI](/reference/cli#time-travel-and-clone-fork), and a Client each have their own default; see [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog).
 
 The point must be inside the run's recent history window. The beginning of the run is always available.
 
@@ -63,7 +63,7 @@ Use Clone Fork to branch an agent session while the original continues, or to tr
 | Flow identity | The same Flow ID and Run ID. | A new Flow ID. |
 | Source run | It goes back to the point. | It is only read. A running source keeps running. |
 | History | Its history, with a new attempt. | A new history of its own. |
-| Outside input after the point | Applied again with write reapply. | Left out. |
+| Outside input after the point | Applied again with write reapply. | Left out, except current hard-delete Attribute values. |
 
 Steps that were running at the point run again in the new Flow, with their external calls, so each call needs an [idempotency key](/concepts/step#idempotency-keys). Give the new Flow its own task queue when Workers pick Flows by task queue, as they do for an agent session. Otherwise the source's Workers also run the new Flow.
 

@@ -21,30 +21,30 @@ dexcli flow inspect FLOW_ID --run-id RUN_ID
 dexcli flow history FLOW_ID --run-id RUN_ID --all
 ```
 
-**dexcli flow inspect** 输出摘要和当前状态。**dexcli flow history** 输出这次 run 的事件。
+**dexcli flow inspect** 输出摘要、一页历史，以及正在运行的 run 的当前状态。**dexcli flow history** 输出这次 run 的事件。
 
 ## 修复停住或失败的 Flow {#flow-does-not-advance}
 
 <a id="flow-failed"></a>
 
-只有 Worker 接手下一个 Step，Flow 才会推进，所以先检查 Worker。
+已就绪的 Step 需要一个兼容的 Worker 来运行它的方法。正在等待的 Step 需要它的条件满足，**State** 显示这些条件。等待、Timer、停止和超时由 Dex Server 自己处理。
 
 | 现象 | 看哪里 | 处理 |
 | --- | --- | --- |
-| 某个 Step 一直处于活动状态，或它的重试次数不断增加。 | Worker 日志、它到 server 的连接，以及它注册的 Flow、Step 和 RPC 名称。 | 修复 Worker。进行中的重试会自己继续。 |
-| Flow 失败了：某个 Step 用完了重试，或 Flow 超时让它失败。 | Dex Web 中失败事件的 **Failure** 面板。 | 部署修复，用一个新的 run 验证，然后用 [Time Travel](#time-travel) 恢复。 |
+| 某个 Step 一直处于活动状态，或它的重试次数不断增加。 | Worker 日志、它到 server 的连接，以及它注册的 Flow、Step 和 RPC 名称。 | 修复 Worker。只要这个 Step 还能重试，已连接的兼容 Worker 就会接手它。 |
+| Flow 失败了：某个 Step 用完了重试，或 Flow 超时触发，并按配置的失败策略处理。 | Dex Web 中失败事件的 **Failure** 面板。 | 部署修复，用一个新的 run 验证，然后用 [Time Travel](#time-travel) 恢复。 |
 | Flow 不能再继续。 | Dex Web 中的 run 页面。 | 从 Dex Web、Client 或 `dexcli flow stop` [停止它](/reference/server/runtime-client#stop-a-flow)（英文）。 |
-| 某个 Timer 应该现在触发，例如在测试中。 | **State** 下正在等待的 Step。 | 从 Client 或 `dexcli flow skip-timer` [跳过这个 Timer](/reference/server/runtime-client#skip-a-timer)（英文）。 |
+| 某个 Timer 应该现在触发，例如在测试中。 | **State** 下正在等待的 Step。 | 从 Client 或 `dexcli flow skip-timer` [跳过这个 Timer](/reference/server/runtime-client#skip-a-timer)（英文）。Wait 的其余条件满足后，`Execute` 才开始。 |
 
-修复后的 Worker 会接上进行中的重试，所以不要只为了测试连通性而重启 Flow 或对它运行 Time Travel。英文的 [Troubleshoot a Flow run](/reference/web/debugging) 有完整的检查清单和只读排查流程。
+修复后的 Worker 会接上还有重试预算的进行中重试，所以不要只为了测试连通性而重启 Flow 或对它运行 Time Travel。英文的 [Troubleshoot a Flow run](/reference/web/debugging) 有完整的检查清单和只读排查流程。
 
 ## 用 Time Travel 恢复 Flow {#time-travel}
 
 Time Travel 把一次 run 退回到它历史中较早的一个点，并从那里重新运行。在为失败的 Step 部署修复、并用一个新的 run 证明修复有效之后使用它。这次 run 保留原来的 Run ID，并开始一次新的尝试。
 
-那个点之后的每个 Step 都会重新运行，包括它的外部调用，所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。
+那个点之后的工作可能重新运行，包括它的外部调用；在新代码或新输入下，它还可能走另一条路径。所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。
 
-Time Travel 把 run 的状态恢复成那个点时的样子：Attribute、Channel 消息，以及当时正在等待或已就绪的 Step。**write reapply** 再把那个点之后从外部进入 run 的输入应用一次：RPC 调用、Channel 发布和 Attribute 写入。每次 time travel 都可以选择是否这样做。不做时，等待外部输入的 Step（例如人工审批）会重新等待新的输入。Dex Web、[CLI](/reference/cli#time-travel-and-clone-fork)（英文）和 Client 各有自己的默认值；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）。
+Time Travel 把 run 的状态恢复成那个点时的样子：Attribute、Channel 消息，以及当时正在等待或已就绪的 Step。**write reapply** 再把那个点之后从外部进入 run 的已记录写入应用一次：RPC 调用的写入、Channel 发布和 Client 的 Attribute 写入。它不会再次运行 RPC handler。每次 time travel 都可以选择是否这样做。不做时，等待外部输入的 Step（例如人工审批）会重新等待新的输入。Dex Web、[CLI](/reference/cli#time-travel-and-clone-fork)（英文）和 Client 各有自己的默认值；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）。
 
 目标点必须在 run 最近的历史窗口内。run 的开头始终可用。
 
@@ -63,7 +63,7 @@ Clone Fork 从另一个 run 在某个点的状态创建一个新的 Flow，它�
 | Flow 身份 | Flow ID 和 Run ID 不变。 | 新的 Flow ID。 |
 | 源 run | 退回到那个点。 | 只被读取；仍在运行的源 run 继续运行。 |
 | 历史 | 它的历史，并开始一次新的尝试。 | 新 run 自己的历史。 |
-| 那个点之后的外部输入 | 用 write reapply 再应用一次。 | 不带过去。 |
+| 那个点之后的外部输入 | 用 write reapply 再应用一次。 | 不带过去，但当前的 hard-delete Attribute 值除外。 |
 
 那个点上正在运行的 Step 会在新 Flow 里重新运行，包括它们的外部调用，所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。当 Worker 按 task queue 选择 Flow 时，比如 agent session，给新 Flow 单独的 task queue。否则源的 Worker 也会运行新 Flow。
 
