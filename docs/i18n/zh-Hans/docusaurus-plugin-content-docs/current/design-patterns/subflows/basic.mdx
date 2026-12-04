@@ -6,11 +6,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 基础父 Flow
 
-为每个输入启动一个 SubFlow，并等待所有 SubFlow 完成。
+为每个输入启动一个 SubFlow，并等待所有 SubFlow 完成。每个子 Flow 都必须完成父 Flow 才能继续，而且不需要部分完成或取消时，使用这种形状。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-SubFlows Step 的 WaitFor 为每个请求创建一个 SubFlow 条件，并用 `allOf` 组合。只有所有子 Flow 都结束后，父 Flow 才会继续。不需要部分完成或取消时，使用这种形状。
+## 工作原理 {#how-it-works}
+
+SubFlows Step 的 WaitFor 为每个请求创建一个 SubFlow 条件，并用 `allOf` 组合。只有所有子 Flow 都结束后，父 Flow 才会继续。
 
 ## 核心实现
 
@@ -213,3 +215,4 @@ impl Step for SubFlowsStep {
 
 - [等待一半完成](/design-patterns/subflows/wait-for-half)
 - [SubFlow](/design-patterns#subflows)
+- [SubFlow 概念](/concepts/primitives/subflow)

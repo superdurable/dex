@@ -7,13 +7,15 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 高级：长生命周期父 Flow
 
-保持一组固定数量的 worker Step 持续运行，同时让 Flow 继续接收新请求。
+保持一组固定数量的 worker Step 持续运行，同时让 Flow 继续接收新请求。一个父 Flow 要持续接收请求、同时最多运行 N 个子 Flow 时，使用这种形状。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-Init Step 将初始请求发布到 `RequestChannel`，并启动 N 个 HandleRequest Step。每个 worker 取出最早的一条消息，然后跳转到 HandleSubFlow Step。这个 Step 启动并等待 `ExampleSubFlow`。子 Flow 完成后，它回到 HandleRequest Step；如果 **Stop** RPC 已把 **Stopped** 设为 true，它就 graceful complete。**Stopped** 在 **Stop** RPC 设置之前没有值，而且只有这个 RPC 会写它。因此，在 Init 完成之前到达的 Stop 也不会丢失。
+## 工作原理 {#how-it-works}
 
-`SendRequest` 在发布前检查 Channel size。Channel 达到 buffer threshold 时，它返回 false。调用方可以稍后重试，父 Flow 也不会过载。
+Init Step 将初始请求发布到 `RequestChannel`，并启动 N 个 HandleRequest Step。每个 worker 取出最早的一条消息，跳转到 HandleSubFlow Step，由它启动并等待 `ExampleSubFlow`。子 Flow 完成后，worker 回到 HandleRequest；如果 **Stop** RPC 已把 **Stopped** 设为 true，它就 graceful complete。只有 **Stop** RPC 会写 **Stopped**，所以在 Init 完成之前到达的 Stop 也不会丢失。
+
+Channel 达到 buffer 上限时，`SendRequest` 返回 false。调用方可以稍后重试，父 Flow 也不会过载。
 
 ## 核心实现
 
@@ -590,23 +592,20 @@ impl Step for LongLiveHandleSubFlow {
 
 ## 关闭接收 {#close-the-intake}
 
-上面的可运行示例演示基础变体：由后续的 Step 启动每个子 Flow，**Stop** RPC 在子 Flow 结束后结束 worker。它们没有可关闭的接收、共享的准入 lock 或交还请求的回复。如果父 Flow 要永久关闭接收，还要结束空闲的 worker，并交还排队中的请求：
+可运行示例演示基础变体。它们没有可关闭的接收、共享的准入 lock 或交还请求的回复。如果父 Flow 要永久关闭接收，还要结束空闲的 worker，并交还排队中的请求。这个变体额外的 Step（例如 `CloseIntake`）不在上面的图中。
 
-- 关闭 RPC 把接收标记为已关闭，并发布一条关闭消息。此后接收 RPC 拒绝新请求，调用方可以把请求重新提交给新的父 Flow run。
-- 两个 RPC 和 `HandleRequest` 中 worker 的 `Execute` 声明同一个 `intakeClosed` lock。
-- 每个 worker 负责自己消费的请求。在这个 lock 下，它只提交下一步：进入不持有 lock 的 `HandleChild` 启动子 Flow；或者在关闭后进入不持有 lock 的 `ReturnRequest`，通过以请求为键的幂等路径交还请求（比如回复提交方），再领取下一个请求。RPC 也拿这个 lock，所以 worker 持有它时不调用其他系统或 Flow。排队的请求不会被丢掉，也不会被交还两次。
-- 一个关闭 Step 等待关闭消息，然后 graceful complete。
-- Channel condition 仍然优先于 graceful completion condition，所以关闭后 worker 继续领取并交还排队的请求。队列清空后，空闲的 worker 通过 graceful completion condition 被唤醒并结束自己的分支。有运行中子 Flow 的 worker 先等它结束。
-- 接收 RPC 用 Channel 大小检查上限。每个 RPC 都能拿到 Channel 大小，所以父 Flow 不需要另外的等待计数器。放在一个 Channel 里的等待列表必须在 server 的[每个 Channel 消息上限](/reference/server/configuration#limits)（英文）之内。等待列表可能更长时，把它拆到多个 Channel。这样不依赖 server 配置。
-- graceful completion condition 需要 SDK 和 server 支持；见 [Graceful completion requests](/reference/go/waits#graceful-completion-requests)（英文）。没有它时，关闭 Step 给每个 worker 发布一条唤醒消息，每个 worker 同时等待这个唤醒 Channel，它声明在请求 Channel 之后。
+1. `sendRequest` 持有 `intakeClosed` lock。接收开放且队列低于上限时，它把请求排进 `Requests` Channel。关闭之后它拒绝新请求，调用方可以把请求重新提交给新的父 Flow run。
+2. `HandleRequest` 中的每个 worker 等待一个排队的请求，或者 graceful completion 请求。
+3. 领到请求的 worker 负责这个请求。它的 `Execute` 持有 `intakeClosed` lock，只提交下一步：进入 `HandleChild`，由它在不持有 lock 时启动子 Flow；或者在关闭后进入 `ReturnRequest`。`ReturnRequest` 不持有 lock。它通过以请求为键的幂等路径交还请求（比如回复提交方），再领取下一个请求。
+4. 被 graceful completion 请求唤醒、且没有消费请求的 worker 结束自己的分支。
+5. `closeIntake` 持有 `intakeClosed` lock，把接收标记为已关闭，并发布一条关闭消息。`CloseIntake` Step 等到这条消息后 graceful complete 这个 Flow。
 
-以下步骤描述可关闭接收的变体。它额外的 Step（例如 `CloseIntake`）不在上面的图中。
+这个变体的规则：
 
-1. `sendRequest` 持有 `intakeClosed` lock。接收开放且当前队列长度低于上限时，它接受请求，把它排进 `Requests` Channel。
-2. `HandleRequest` 中的每个 worker 等待一个排队的请求，或者等待 graceful completion 请求。
-3. 领到请求的 worker 持有 `intakeClosed` lock，提交进入 `HandleChild` 的一步，由它在不持有 lock 时启动子 Flow。关闭之后，它改为进入 `ReturnRequest`，由它在不持有 lock 时交还请求，然后等待下一个请求。
-4. 本次等待经 graceful completion 请求唤醒、且没有消费请求的 worker 结束自己的分支。
-5. `closeIntake` 持有 `intakeClosed` lock，把接收标记为已关闭，并发布一条关闭消息。`CloseIntake` 收到它后 graceful complete 这个 Flow。
+- 两个 RPC 和 worker 的 `Execute` 拿同一个 lock，所以 worker 持有它时不调用其他系统或 Flow。排队的请求不会被丢掉，也不会被交还两次。
+- Channel condition 仍然优先于 graceful completion condition。关闭后 worker 继续领取并交还排队的请求。队列清空后，空闲的 worker 结束自己的分支。有运行中子 Flow 的 worker 先等它结束。
+- 接收 RPC 用 Channel 大小检查上限。每个 RPC 都能拿到 Channel 大小，所以父 Flow 不需要另外的等待计数器。放在一个 Channel 里的等待列表必须在 server 的[每个 Channel 消息上限](/reference/server/configuration#limits)（英文）之内；更长的列表拆到多个 Channel。这样不依赖 server 配置。
+- graceful completion condition 不可用时（见 [Graceful completion requests](/reference/go/waits#graceful-completion-requests)，英文），关闭 Step 给每个 worker 发布一条唤醒消息。每个 worker 同时等待这个唤醒 Channel，它声明在请求 Channel 之后。
 
 ## 下一步
 

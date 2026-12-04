@@ -6,11 +6,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # Basic Parent Flow
 
-Start one SubFlow for each input and wait for every SubFlow to complete.
+Start one SubFlow for each input and wait for every SubFlow to complete. Use it when every child must finish before the parent goes on, and you need neither partial completion nor cancellation.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-The SubFlows Step's WaitFor builds one SubFlow condition per request and combines them with `allOf`. The parent resumes only after all children finish. Use this shape when you need neither partial completion nor cancellation.
+## How it works
+
+The SubFlows Step's WaitFor builds one SubFlow condition per request and combines them with `allOf`. The parent resumes only after all children finish.
 
 ## Core implementation
 
@@ -213,3 +215,4 @@ impl Step for SubFlowsStep {
 
 - [Wait for half](/design-patterns/subflows/wait-for-half)
 - [SubFlows](/design-patterns#subflows)
+- [SubFlow](/concepts/primitives/subflow)
