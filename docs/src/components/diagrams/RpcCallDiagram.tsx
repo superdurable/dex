@@ -54,12 +54,12 @@ const EN: Copy = {
   providerNote: 'called by a Step',
   arrows: ['call', 'write', 'publish', 'reply', 'receive', 'call'],
   stages: [
-    <>Client calls <code>approveOrder</code></>,
-    <>RPC writes <code>status</code></>,
-    <>RPC publishes to <code>approvals</code></>,
-    <>Dex saves; the caller gets the reply</>,
-    <>The waiting Step receives and runs</>,
-    <>The Step calls the provider</>,
+    <>The Client calls <code>approveOrder</code>.</>,
+    <>The RPC writes <code>status</code>.</>,
+    <>The RPC publishes to <code>approvals</code>.</>,
+    <>Dex saves. The caller gets the reply.</>,
+    <>The waiting Step receives the message and runs.</>,
+    <>The Step calls the provider.</>,
   ],
 };
 
@@ -81,12 +81,12 @@ const ZH: Copy = {
   providerNote: '由 Step 调用',
   arrows: ['调用', '写入', '发布', '回复', '接收', '调用'],
   stages: [
-    <>Client 调用 <code>approveOrder</code></>,
-    <>RPC 写入 <code>status</code></>,
-    <>RPC 发布到 <code>approvals</code></>,
-    <>Dex 保存，调用方拿到回复</>,
-    <>等待中的 Step 收到消息并运行</>,
-    <>Step 调用外部服务</>,
+    <>Client 调用 <code>approveOrder</code>。</>,
+    <>RPC 写入 <code>status</code>。</>,
+    <>RPC 发布到 <code>approvals</code>。</>,
+    <>Dex 保存，调用方拿到回复。</>,
+    <>等待中的 Step 收到消息并运行。</>,
+    <>Step 调用外部服务。</>,
   ],
 };
 

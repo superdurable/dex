@@ -44,11 +44,11 @@ const copy = {
     noRuns: 'no match',
     found: 'finds this Flow',
     stages: [
-      'Step sets status to paid',
-      'Step succeeds, Dex saves it',
-      'Client reads paid, wait returns',
-      'Search finds the Flow',
-      'Next Step reads paid',
+      'A Step sets status to paid.',
+      'The Step succeeds. Dex saves the write.',
+      'The Client reads paid. The wait returns.',
+      'A search finds the Flow.',
+      'The next Step reads paid.',
     ],
   },
   'zh-Hans': {
@@ -73,11 +73,11 @@ const copy = {
     noRuns: '没有匹配',
     found: '找到这个 Flow',
     stages: [
-      'Step 把 status 设为 paid',
-      'Step 成功，Dex 保存',
-      'Client 读到 paid，等待返回',
-      '搜索找到这个 Flow',
-      '下一个 Step 读到 paid',
+      'Step 把 status 设为 paid。',
+      'Step 成功，Dex 保存这次写入。',
+      'Client 读到 paid，等待返回。',
+      '搜索找到这个 Flow。',
+      '下一个 Step 读到 paid。',
     ],
   },
 };

@@ -151,7 +151,7 @@ const EN = buildCopy({
 const ZH = buildCopy({
   lanes: {dex: 'Dex', worker: 'Worker · 你的 Step', service: '支付服务'},
   waitSaved: 'Wait 已保存',
-  waitDetail: 'Channel、Timer 等条件',
+  waitDetail: 'Channel、Timer 等',
   ready: '消息到达',
   readyDetail: '就绪，运行 Execute',
   attempt: (n) => `Charge-2 · 第 ${n} 次`,

@@ -40,12 +40,12 @@ const EN: Copy = {
   noResult: 'no message yet',
   status: ['not waiting', 'not waiting', 'not waiting', 'ready', 'took m1', 'took m2'],
   stages: [
-    'Empty Channel',
-    'RPC publishes m1',
-    'Step publishes m2 · no waiter, both stay',
-    'WorkStep waits · ForOne is ready',
-    'Consumes m1, the oldest',
-    'Waits again · consumes m2',
+    'The Channel is empty.',
+    'An RPC publishes m1.',
+    'A Step publishes m2. No Step waits, so both stay.',
+    'WorkStep waits. ForOne is ready.',
+    'WorkStep consumes m1, the oldest.',
+    'It waits again and consumes m2.',
   ],
 };
 
@@ -60,12 +60,12 @@ const ZH: Copy = {
   noResult: '还没有消息',
   status: ['未等待', '未等待', '未等待', '已满足', '取走 m1', '取走 m2'],
   stages: [
-    'Channel 为空',
-    'RPC 发布 m1',
-    'Step 发布 m2 · 无人等待，两条都留下',
-    'WorkStep 等待 · ForOne 已满足',
-    '消费最早的 m1',
-    '再次等待 · 消费 m2',
+    'Channel 为空。',
+    'RPC 发布 m1。',
+    'Step 发布 m2。没有 Step 在等待，两条都留下。',
+    'WorkStep 等待，ForOne 已满足。',
+    'WorkStep 消费最早的 m1。',
+    '它再次等待，消费 m2。',
   ],
 };
 

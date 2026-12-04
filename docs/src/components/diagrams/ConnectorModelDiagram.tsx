@@ -41,11 +41,11 @@ const copy = {
     event: 'reply received',
     deliver: 'start Flow / RPC',
     phases: {
-      step: 'A Step runs',
-      call: 'The Connector Step calls the provider',
-      result: 'The result picks the next Step',
-      event: 'A provider event reaches the Trigger',
-      deliver: 'The Trigger starts a Flow or calls its RPC',
+      step: 'A Step runs.',
+      call: 'The Connector Step calls the provider.',
+      result: 'The result picks the next Step.',
+      event: 'A provider event reaches the Trigger.',
+      deliver: 'The Trigger starts a Flow or calls its RPC.',
     },
   },
   'zh-Hans': {
@@ -66,11 +66,11 @@ const copy = {
     event: '收到回复',
     deliver: '启动 Flow / RPC',
     phases: {
-      step: '一个 Step 运行',
-      call: 'Connector Step 调用服务商',
-      result: '结果选出下一个 Step',
-      event: '服务商事件到达 Trigger',
-      deliver: 'Trigger 启动 Flow 或调用它的 RPC',
+      step: '一个 Step 运行。',
+      call: 'Connector Step 调用服务商。',
+      result: '结果选出下一个 Step。',
+      event: '服务商事件到达 Trigger。',
+      deliver: 'Trigger 启动 Flow 或调用它的 RPC。',
     },
   },
 };

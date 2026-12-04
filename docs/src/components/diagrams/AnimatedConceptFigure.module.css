@@ -123,9 +123,9 @@
   opacity: 0.45;
 }
 
+/* Colour only: a bolder current stage would rewrap and shift the layout. */
 .stage.current {
   color: var(--cd-ink);
-  font-weight: 650;
 }
 
 .number {
