@@ -27,9 +27,9 @@ code-change, and database items still apply.
 | Retention | Keep closed runs longer than your longest client retry; copy data you need longer to your own database. | [Retention](/reference/server/configuration#retention), [Attribute Store sync](/components/your-database#attribute-store-sync) |
 | Monitoring | Serve metrics; alert on a node that is not serving and on failed lease renewals. | [Metrics and alerts](/reference/server/metrics#alerts) |
 | Workers | Size task slots, and stop Workers gracefully in a deploy. | [Size Worker slots](#worker-slots) |
-| Step retries | Step retries end after a time limit, and then the Flow fails: set a retry policy or a failure route. | [Limits](/intro/limits) |
+| Step retries | Step retries end after a time limit, and then the Step's failure policy applies; by default the Flow fails. Set a retry policy or a failure route. | [Limits](/intro/limits) |
 | Upgrades | Read each release's notes before you upgrade. | [Upgrades](/reference/server/upgrades), [Agent release notes](/reference/agents/upgrades#release-notes) |
-| Code changes | Keep old Step types and RPCs until their Flows close. | [Deploy Code Changes](/concepts/change-flow-code) |
+| Code changes | Keep old Step types and RPCs while active runs or approved Time Travel can reach them. | [Deploy Code Changes](/concepts/change-flow-code) |
 | Your database | Make writes from Steps safe to repeat. | [Write to Your Database](/components/your-database) |
 | Search backend | Use PostgreSQL or ParadeDB for heavy search. | [Search backends](/reference/server/search) |
 | Kubernetes | Run the server as a StatefulSet with graceful shutdown. | [Kubernetes deployment](/reference/server/kubernetes) |
@@ -84,8 +84,8 @@ file credential rereads its file, so a rotated token needs no restart. See
 
 TLS and payload encryption protect different things.
 
-- **TLS** protects values on the network. The server decrypts them on arrival
-  and stores them as plaintext.
+- **TLS** protects values on the network up to the TLS endpoint in front of
+  the server. Dex Server receives plaintext gRPC from that endpoint.
 - **Payload encryption** encrypts values in your Workers and Clients, with your
   codec and keys, before they are sent. The server and its storage hold them as
   ciphertext and never hold the keys.
