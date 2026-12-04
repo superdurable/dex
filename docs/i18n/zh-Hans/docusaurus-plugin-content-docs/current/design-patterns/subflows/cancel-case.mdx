@@ -513,7 +513,7 @@ impl Step for AwaitUnderwriterDecision {
 
 ## 晚到和竞争的取消 {#late-and-competing-cancels}
 
-- 在每个等待中，已经到达的取消都优先于正常完成。把取消 Channel 声明在决定 Channel 之前，因为多个 Channel 同时就绪时，先声明的胜出。已就绪的 Channel 本来就优先于已就绪的 SubFlow，见 [AnyOf 选择顺序](/reference/python/waits#anyof-selection-order)。
+- 在每个等待中，已经到达的取消都优先于正常完成。把取消 Channel 声明在决定 Channel 之前，因为多个 Channel 同时就绪时，先声明的胜出。已就绪的 Channel 本来就优先于已就绪的 SubFlow，见 [Condition results](/reference/python/waits#condition-results) 中的 AnyOf 顺序。
 - 兜底或截止 Timer 可能胜出，而取消仍可能在它之后、Timer 分支运行之前提交。Timer 分支要处理可能仍在排队的取消，例如在下一个 Step 里继续等待取消 Channel。也可以用 Attribute 锁关闭回复窗口，见[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline#close-the-response-window)。
 - 决定最终确定后，关闭 Flow 时不消费取消 Channel。如果最后一个 Step 已经消费了它的决定消息，或者 Flow 已经关闭，之后到达的取消不能再改变结果。如果关闭时排空取消 Channel 并回退到取消路径，晚到的取消就会推翻决定。
 
