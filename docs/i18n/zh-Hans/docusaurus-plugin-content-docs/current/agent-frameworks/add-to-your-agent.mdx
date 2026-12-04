@@ -82,6 +82,8 @@ pip install dex-agents-google-adk
 </FrameworkTab>
 <FrameworkTab framework="langchain-langgraph">
 
+适用于用 LangChain `create_agent` 构建的 agent，以及自定义的 LangGraph graph。
+
 <SdkTabs
   examples={{
     python: 'agents/python/langgraph',
@@ -940,7 +942,7 @@ Handler 把消息排入 Session 的队列，然后返回。它代替了原来等
 | Claude Agent SDK | `query` |
 | Eino | `Runner.Query` |
 | Google ADK | `Runner.run_async` |
-| LangChain and LangGraph | `agent.invoke` |
+| LangGraph | `agent.invoke` |
 | Mastra | `agent.generate` |
 | OpenAI Agents SDK | `Runner.run` |
 | Pi | `agent.prompt` |

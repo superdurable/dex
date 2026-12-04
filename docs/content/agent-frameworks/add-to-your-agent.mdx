@@ -82,6 +82,8 @@ pip install dex-agents-google-adk
 </FrameworkTab>
 <FrameworkTab framework="langchain-langgraph">
 
+Covers an agent built with LangChain `create_agent` and a custom LangGraph graph.
+
 <SdkTabs
   examples={{
     python: 'agents/python/langgraph',
@@ -940,7 +942,7 @@ The handler queues the message on the session and returns. It replaces the frame
 | Claude Agent SDK | `query` |
 | Eino | `Runner.Query` |
 | Google ADK | `Runner.run_async` |
-| LangChain and LangGraph | `agent.invoke` |
+| LangGraph | `agent.invoke` |
 | Mastra | `agent.generate` |
 | OpenAI Agents SDK | `Runner.run` |
 | Pi | `agent.prompt` |

@@ -128,7 +128,7 @@ Compaction keeps the model input under the context window. To turn it on, set
 **compaction** in **AgentSessionOptions**, or in the agent definition of an
 agent on the built-in agent loop, with the model's context window in tokens. The runner must
 support compaction. The built-in agent loop does, and so do the adapters for the OpenAI Agents
-SDK, Pydantic AI, LangChain and LangGraph, Google ADK, the Vercel AI SDK, and
+SDK, Pydantic AI, LangGraph, Google ADK, the Vercel AI SDK, and
 Mastra. The Go core has no compaction, so a session on the Go built-in loop or
 the Eino adapter sends every stored message to the model. Its turns fail once
 the conversation outgrows the model's context window, well before the default

@@ -717,7 +717,7 @@ async function expandCrashTimeline(node, context) {
 const frameworkLabels = {
   'claude-agent-sdk': 'Claude Agent SDK', eino: 'Eino',
   'openai-agents-sdk': 'OpenAI Agents SDK', pi: 'Pi', 'pydantic-ai': 'Pydantic AI',
-  'langchain-langgraph': 'LangChain and LangGraph', 'google-adk': 'Google ADK',
+  'langchain-langgraph': 'LangGraph', 'google-adk': 'Google ADK',
   'vercel-ai-sdk': 'Vercel AI SDK', mastra: 'Mastra', 'built-in-agent-loop': 'Built-in agent loop',
 };
 // Tab order, as in src/components/agentFrameworks.ts.

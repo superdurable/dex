@@ -13,7 +13,7 @@ export const agentFrameworks = [
   {id: 'claude-agent-sdk', label: 'Claude Agent SDK'},
   {id: 'eino', label: 'Eino'},
   {id: 'google-adk', label: 'Google ADK'},
-  {id: 'langchain-langgraph', label: 'LangChain and LangGraph'},
+  {id: 'langchain-langgraph', label: 'LangGraph'},
   {id: 'mastra', label: 'Mastra'},
   {id: 'openai-agents-sdk', label: 'OpenAI Agents SDK'},
   {id: 'pi', label: 'Pi'},
