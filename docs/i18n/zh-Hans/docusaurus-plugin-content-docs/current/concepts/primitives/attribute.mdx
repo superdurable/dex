@@ -13,7 +13,7 @@ import AttributeLifecycleDiagram from '@site/src/components/diagrams/AttributeLi
 
 <AttributeLifecycleDiagram markdownDescription="一个 Flow run 和它已建 index 的 status Attribute，分四步。Step 把 status 设为 paid。Step 成功，Dex 保存这次写入。之后 Client 和下一个 Step 各自读到 paid，Client 的等待匹配返回，两者互不等待。搜索 index 跟上之后，按 status 搜索能找到这个 Flow。" />
 
-Attribute 的生命周期和它的 Flow 相同。过了[保留期](/components/production#before-you-launch)，Dex 删除 Flow 时一并删除它。要更长时间保留数据，[把它同步到你自己的表](#attribute-store-projection)。
+Attribute 的生命周期和它的 Flow 相同。过了[保留期](/production-operations/production-checklist#before-you-launch)，Dex 删除 Flow 时一并删除它。要更长时间保留数据，[把它同步到你自己的表](#attribute-store-projection)。
 
 <a id="什么时候用-attribute"></a>
 
@@ -321,9 +321,9 @@ self.progress
 持续增长的集合，拆到多个有大小上限的 AttributeMap instance 里。[数据存储](/design-patterns#data-storage)对比了两种做法：只追加、有顺序的数据用顺序 chunk，按稳定 key 查找用 hash 分区。
 
 - [Attribute API](/reference/python/attribute)（英文）：AttributeMap 的 API 名字，见 Python 参考以及 Go、Java、TypeScript、Rust 参考里的同名页面。
-- [Indexed AttributeMap](/reference/server/runtime-data#indexed-attributemap)（英文）：带索引的 map 为什么需要显式的 index key，以及索引覆盖什么。
-- [AttributeMap partitioning examples](/reference/server/runtime-data#attributemap-partitioning-examples)（英文）：分区示例在每个 SDK 里固定下来的存储布局规则。
-- [Coordinate writes across the whole AttributeMap](/reference/server/runtime-data#whole-map-coordination)（英文）：跨多个 instance 的不变量用的锁 key。
+- [Indexed AttributeMap](/reference/server/data-primitive-semantics#indexed-attributemap)（英文）：带索引的 map 为什么需要显式的 index key，以及索引覆盖什么。
+- [AttributeMap partitioning examples](/reference/server/data-primitive-semantics#attributemap-partitioning-examples)（英文）：分区示例在每个 SDK 里固定下来的存储布局规则。
+- [Coordinate writes across the whole AttributeMap](/reference/server/data-primitive-semantics#whole-map-coordination)（英文）：跨多个 instance 的不变量用的锁 key。
 - [顺序分块 AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map)：把有顺序的数据拆成有大小上限的 chunk 的可运行模式。
 
 <a id="initial-attribute-values"></a>
@@ -338,22 +338,22 @@ self.progress
 
 给 Attribute 建 index，就能用 `SearchFlows` 按它的值查找 Flow run。搜索结果可能比保存晚一些。上面的例子把 status 放在共享槽位 `keyword1` 里。
 
-细节见 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)、[初始值](/reference/server/runtime-data#initial-attribute-values)和 [Indexes](/reference/server/runtime-data#attribute-indexes)（均为英文）。读取需要 Flow 内的检查或 lock 时，改用 [RPC](/concepts/primitives/rpc)。
+细节见 [Read Attributes from outside a Flow](/reference/server/data-primitive-semantics#read-attributes-from-outside-a-flow)、[初始值](/reference/server/data-primitive-semantics#initial-attribute-values)和 [Indexes](/reference/server/data-primitive-semantics#attribute-indexes)（均为英文）。读取需要 Flow 内的检查或 lock 时，改用 [RPC](/concepts/primitives/rpc)。
 
 ## Lock {#locking}
 
 两个 Step 或 RPC 可能同时写同一个 Attribute。如果两者都先读后写，一方可能覆盖另一方的更新。**Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前拿到 lock。Step 会等待它的 lock。RPC 只等有限的时间；等待超时或这把 lock 的队列已满时，RPC 在 handler 运行之前返回 lock conflict。
 
-两个并行 Step，或者一个 Step 和一个 RPC，如果都会先读后写同一个 Attribute，就给它加 lock。lock 只约束声明了它的 method。要让漏加 lock 变成错误，在 Attribute 上声明每次写入都必须持有这个 lock。之后不持有它就写入的 method 会被 Worker 判为失败。见 [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)（英文）。
+两个并行 Step，或者一个 Step 和一个 RPC，如果都会先读后写同一个 Attribute，就给它加 lock。lock 只约束声明了它的 method。要让漏加 lock 变成错误，在 Attribute 上声明每次写入都必须持有这个 lock。之后不持有它就写入的 method 会被 Worker 判为失败。见 [Declared lock requirements](/reference/server/data-primitive-semantics#declared-lock-requirements)（英文）。
 
-加锁的 RPC 要短，因为空闲的 lock 先给等待中的 RPC，再给等待中的 Step（[Lock order](/reference/server/runtime-data#lock-order)）。Step 和某个 RPC 共用一把 lock 时，Step 在 lock 下只做决定并保存结果，由下一个不持有 lock 的 Step 调用外部系统。否则外部调用可能比 RPC 等这把锁的时限更长。加锁的 Step 在每次重试期间都持有 lock，直到 method 成功或重试策略结束（[Lock holding](/reference/server/runtime-data#lock-holding)）。
+加锁的 RPC 要短，因为空闲的 lock 先给等待中的 RPC，再给等待中的 Step（[Lock order](/reference/server/data-primitive-semantics#lock-order)）。Step 和某个 RPC 共用一把 lock 时，Step 在 lock 下只做决定并保存结果，由下一个不持有 lock 的 Step 调用外部系统。否则外部调用可能比 RPC 等这把锁的时限更长。加锁的 Step 在每次重试期间都持有 lock，直到 method 成功或重试策略结束（[Lock holding](/reference/server/data-primitive-semantics#lock-holding)）。
 
 RPC 要停止一个由 Step 决定的动作时，按业务的承诺选择：
 
 - 如果停止之后这个动作还可以发生一次，就不加 lock。RPC 发布停止请求并回答“已收到”。做决定的 Step 检查停止请求，动作带着稳定的 occurrence ID，由接收方去重。
 - 如果停止 RPC 返回之后不允许再决定任何动作，停止 RPC 和做决定的 Step 共享一把 lock。决定保存之后，由不持有 lock 的 Step 执行动作。
 
-[提醒](/design-patterns/durable-timer/reminder#rules)模式展示了第一种设计。并行分支的情况见 [Stop a decided action](/reference/server/runtime-data#stop-a-decided-action)（英文）。
+[提醒](/design-patterns/durable-timer/reminder#rules)模式展示了第一种设计。并行分支的情况见 [Stop a decided action](/reference/server/data-primitive-semantics#stop-a-decided-action)（英文）。
 
 这个 Step 在 `Execute` 运行期间锁住一个 singleton Attribute 和一个 AttributeMap instance：
 
@@ -428,11 +428,11 @@ StepOptions::new()
 <a id="lock-an-rpc"></a>
 <a id="rpc-lock-conflicts"></a>
 
-`WaitFor` 和 RPC 的 lock 见 [Locks](/reference/server/runtime-data#attribute-locks)，lock conflict 见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)，锁住整张 AttributeMap 见 [whole-map coordination](/reference/server/runtime-data#whole-map-coordination)（均为英文）。
+`WaitFor` 和 RPC 的 lock 见 [Locks](/reference/server/data-primitive-semantics#attribute-locks)，lock conflict 见 [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts)，锁住整张 AttributeMap 见 [whole-map coordination](/reference/server/data-primitive-semantics#whole-map-coordination)（均为英文）。
 
 ## 存储凭据 {#hard-delete-attributes}
 
-凭据（例如 API key 或 access token）必须能被彻底删除，Flow 的 history 里不能留下副本。默认的 Attribute 做不到：Flow history 会保留它以前的值，直到 run 的 history 窗口越过这些值，或者 Dex 删除这个 run。所以把这个 Attribute 声明为 **hard-delete**。删除一旦提交，Dex 就不再提供这个值，Dex API 和 Flow history 也都无法恢复它。Dex 之外的备份可能还留有副本。要求和后果见 [Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes)（英文）。
+凭据（例如 API key 或 access token）必须能被彻底删除，Flow 的 history 里不能留下副本。默认的 Attribute 做不到：Flow history 会保留它以前的值，直到 run 的 history 窗口越过这些值，或者 Dex 删除这个 run。所以把这个 Attribute 声明为 **hard-delete**。删除一旦提交，Dex 就不再提供这个值，Dex API 和 Flow history 也都无法恢复它。Dex 之外的备份可能还留有副本。要求和后果见 [Hard-delete Attributes](/reference/server/data-primitive-semantics#hard-delete-attributes)（英文）。
 
 <a id="与其他组件的关系"></a>
 <a id="配置"></a>
@@ -443,13 +443,13 @@ StepOptions::new()
 
 **Attribute Store sync** 把选中的 Attribute 复制到你自己的 PostgreSQL 表，这些表称为 **Attribute Store**。Dex 删除 Flow 后，表里的数据仍然保留，你的应用用 SQL 查询它们。Flow 仍是权威来源，所以根据 Flow 做 Flow 决策，不根据这些表。
 
-配置和行为见 [Attribute Store sync](/reference/server/attribute-store-sync) 参考页（英文）。完整示例见[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) 模式。
+配置和行为见 [Attribute Store sync](/reference/server/attribute-store-sync) 参考页（英文）。完整示例见[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-with-attribute-sync) 模式。
 
 <a id="参考"></a>
 
 ## 参考 {#reference}
 
-每个 SDK 参考都有一个 Attribute 页，列出该语言的 API 名称：[Python](/reference/python/attribute)、[Go](/reference/go/attribute)、[Java](/reference/java/attribute)、[TypeScript](/reference/typescript/attribute) 和 [Rust](/reference/rust/attribute)。详细规则见 [Data primitive semantics](/reference/server/runtime-data#attributes)（均为英文）。
+每个 SDK 参考都有一个 Attribute 页，列出该语言的 API 名称：[Python](/reference/python/attribute)、[Go](/reference/go/attribute)、[Java](/reference/java/attribute)、[TypeScript](/reference/typescript/attribute) 和 [Rust](/reference/rust/attribute)。详细规则见 [Data primitive semantics](/reference/server/data-primitive-semantics#attributes)（均为英文）。
 
 ## 下一步 {#next}
 

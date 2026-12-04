@@ -205,7 +205,7 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 用 `AnyOf` 或 `AllOf` 组合条件。之后 `Execute` 读取满足这个 Wait 的结果，比如它消费的 Channel 消息。见 [Waits](/reference/python/waits)（英文）。
 
-要等待并行分支，用 [Join](/design-patterns/parallel/await)。它等待的是各分支上报结果的 [ChannelMap](/concepts/primitives/channel#channelmap)。
+要等待并行分支，用 [Join](/design-patterns/parallel/await-parallel-steps)。它等待的是各分支上报结果的 [ChannelMap](/concepts/primitives/channel#channelmap)。
 
 ## StepDecision {#stepdecision-movements}
 
@@ -220,7 +220,7 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 - `ForceFail` 取消 active Step，并让 Flow 失败。
 - `DeadEnd` 结束这个分支。如果有待处理的 graceful completion 请求，没有 active Step 后 Flow 就完成。
 
-正在运行的代码如果忽略取消信号，可以继续运行；见英文的 [Pending close](/reference/server/runtime-client#pending-close)。
+正在运行的代码如果忽略取消信号，可以继续运行；见英文的 [Pending close](/reference/server/client-apis#pending-close)。
 
 完成类的决定可以带上 [Flow output](/reference/server/step-and-flow-close#flow-outputs)（英文）。决定还可以取消其他 active Step；见[并行 Step](/design-patterns#parallel) 和 [SubFlow](/design-patterns#subflows) 模式。
 
@@ -228,8 +228,8 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 完成的工作会被保存，没完成的工作可能重复。写第一个 Flow 时，第一条规则和[幂等键](#idempotency-keys)就够了。
 
-- **在 SYNC durability 下，完成的 Step 不会再运行。** [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) 是默认值，Dex 把 Step 的结果和转到下一个 Step 的移动一起保存。
-- **重试沿用第一次 dispatch 时的普通状态。** Dex 在每次尝试时都重新读取 hard-delete Attribute；见[状态快照](/correctness-and-expressiveness/step-guarantees#state-snapshot)。
+- **在 SYNC durability 下，完成的 Step 不会再运行。** [SYNC](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async) 是默认值，Dex 把 Step 的结果和转到下一个 Step 的移动一起保存。
+- **重试沿用第一次 dispatch 时的普通状态。** Dex 在每次尝试时都重新读取 hard-delete Attribute；见[状态快照](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#state-snapshot)。
 - **方法的写入和结果一起保存。** Dex 只在方法成功时保存它的普通 Attribute 写入和 Channel 消息。
 
 ### 幂等键 {#idempotency-keys}
@@ -245,7 +245,7 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 写入你自己数据库的 Step 遵循同样的规则。只有在每次尝试都用相同的键写入相同的固定值时，upsert 才能安全重复；其他情况见[安全地重复数据库写入](/design-patterns/failure-handling/execute-failure-recovery#repeat-a-database-write)。
 
-[Time Travel](/components/operate-and-debug#time-travel) 从恢复点开始给新的 Step execution 重新编号。所以只有同一类型的 Step execution 总是按相同顺序启动时，才适合用 `StepExecutionID` 做键。否则用业务数据构造键，例如订单号加上记在 Attribute 里的迭代次数。
+[Time Travel](/production-operations/operate-and-debug#time-travel) 从恢复点开始给新的 Step execution 重新编号。所以只有同一类型的 Step execution 总是按相同顺序启动时，才适合用 `StepExecutionID` 做键。否则用业务数据构造键，例如订单号加上记在 Attribute 里的迭代次数。
 
 <a id="waitfor-failure-policy"></a>
 <a id="execute-failure-policy"></a>
@@ -290,4 +290,4 @@ Step 返回 `StepOptions`，控制它的每个方法如何运行：
 ## 下一步 {#next}
 
 - [Attribute](/concepts/primitives/attribute)，第一个原语：Step 读写的持久状态。
-- [Step 的进阶保证](/correctness-and-expressiveness/step-guarantees)：这些保证背后的具体规则。
+- [Step 的进阶保证](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees)：这些保证背后的具体规则。

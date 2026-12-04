@@ -345,7 +345,7 @@ fn require_open_account(context: &Context) -> HandlerResult<()> {
 
 ### 用 Client 读取状态 {#read-state-with-the-client}
 
-Client 的 Attribute read 返回已提交的值，不运行 Worker。如果读取需要 Flow 代码，例如权限校验或派生视图，改用[只读 RPC](/reference/server/runtime-data#read-only-rpcs-and-terminal-flows)。
+Client 的 Attribute read 返回已提交的值，不运行 Worker。如果读取需要 Flow 代码，例如权限校验或派生视图，改用[只读 RPC](/reference/server/data-primitive-semantics#read-only-rpcs-and-terminal-flows)。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-flow/controller.py', go: 'examples/go/patterns/entity-flow/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entityflow/EntityFlowController.java', typescript: 'examples/typescript/src/patterns/entity-flow/controller.ts', rust: 'examples/rust/src/data_storage/entity_flow/controller.rs'}}>
 <SdkSnippet lang="python">
@@ -550,8 +550,8 @@ fn execute(&self, context: &mut Context, _input: ()) -> HandlerResult<StepDecisi
 
 ## 规则和陷阱 {#rules-and-pitfalls}
 
-- **只重试锁冲突。** 调用等锁的时间是有限的。等锁超时，或者排队的调用太多时，调用返回锁冲突。对这个错误退避重试，或者答复“请稍后再试”。其他错误都交给调用方。参见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)。
-- **用 Channel 接收无法重试的请求。** 如果调用方既不能重试、也不能接受拒绝，或者修改没法在短时间内完成，就把请求发布到 Channel，由一个 Step 处理。调用方处理被拒绝的发布。发布成功只表示请求已被接受，需要结果的调用方再读取或等待。只在 Channel 为空时关闭 Flow，做法见[排空外部 Channel](/design-patterns/draining-channel-for-external-publishing)。
+- **只重试锁冲突。** 调用等锁的时间是有限的。等锁超时，或者排队的调用太多时，调用返回锁冲突。对这个错误退避重试，或者答复“请稍后再试”。其他错误都交给调用方。参见 [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts)。
+- **用 Channel 接收无法重试的请求。** 如果调用方既不能重试、也不能接受拒绝，或者修改没法在短时间内完成，就把请求发布到 Channel，由一个 Step 处理。调用方处理被拒绝的发布。发布成功只表示请求已被接受，需要结果的调用方再读取或等待。只在 Channel 为空时关闭 Flow，做法见[排空外部 Channel](/design-patterns/drain-external-channels)。
 - **让归档可以安全重复。** 被中断的 Step 可能再次运行，例如它已经归档了账户，但 Dex 还没保存它的结果。示例的归档以 Flow ID 作为唯一键，所以重复的尝试会找到已有记录。真实的归档服务用唯一插入或幂等 upsert 做到同样的效果。
 - **从 Attribute 读取已关闭的账户。** Dex 会拒绝发给正在关闭或已关闭的 Flow 的带锁 RPC。重复请求的调用方要处理这个错误，并在 Dex 清除这个 Flow 之前用 Client 读取保留的 Attribute。
 - **唤醒长时间的等待以便关闭。** 如果实体 Flow 有一个长时间等待的 Step，例如等待命令 Channel，就把 graceful completion 条件加进这个等待。不支持时，让停用 RPC 向这个 Channel 发布一条关闭消息，Step 读到它后结束。支持情况见 [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition) 和所用 SDK 的 Waits 参考：[Python](/reference/python/waits#graceful-completion-requests)、[Go](/reference/go/waits#graceful-completion-requests)、[Java](/reference/java/waits#graceful-completion-requests)、[TypeScript](/reference/typescript/waits#graceful-completion-requests) 或 [Rust](/reference/rust/waits#graceful-completion-requests)。
@@ -569,7 +569,7 @@ fn execute(&self, context: &mut Context, _input: ()) -> HandlerResult<StepDecisi
 
 ## 下一步 {#next}
 
-- [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)：还要用 SQL 查询大量实体的最新状态时使用。
+- [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-with-attribute-sync)：还要用 SQL 查询大量实体的最新状态时使用。
 - [顺序分块 AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map)
 - [Attribute](/concepts/primitives/attribute)
 - [RPC](/concepts/primitives/rpc)

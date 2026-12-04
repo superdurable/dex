@@ -1,7 +1,7 @@
 ---
 title: 订单客服 Agent
 sidebar_label: 订单客服 Agent
-slug: /use-cases/order-support-agent
+slug: /examples/order-support-agent
 ---
 
 # 订单客服 Agent
@@ -10,7 +10,7 @@ slug: /use-cases/order-support-agent
 
 **SDK：** Python · TypeScript · Go
 
-**展示：**[Tool Call](/agent-frameworks/agent-sdks#give-each-tool-a-policy)、[审批](/reference/agents/approvals)、[Session](/agent-frameworks/agent-sdks#how-it-works) 和[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)。
+**展示：**[Tool Call](/build-ai-agents/use-dex-with-agent-sdks#give-each-tool-a-policy)、[审批](/reference/agents/approvals)、[Session](/build-ai-agents/use-dex-with-agent-sdks#how-it-works) 和[把 Connector 用作 tool](/build-ai-agents/connectors-as-tools)。
 
 ## 产品需求 {#product-requirements}
 
@@ -426,7 +426,7 @@ export function createOpenAIAgentsOrderSupportFlow(
 </FrameworkTab>
 <FrameworkTab framework="pi">
 
-Pi 运行在[Dex Agent Framework](/agent-frameworks/dex-agent-framework) 上。`cancel_order` 配置为非幂等写。
+Pi 运行在[Dex Agent Framework](/build-ai-agents/dex-agent-framework) 上。`cancel_order` 配置为非幂等写。
 
 <SdkTabs
   examples={{
@@ -712,7 +712,7 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 </SdkSnippet>
 </SdkTabs>
 
-[在你的应用中提供服务](/agent-frameworks/agent-sdks#serve-it-from-your-app)列出了这些路由背后的 Registry、Worker 和 Client。
+[在你的应用中提供服务](/build-ai-agents/use-dex-with-agent-sdks#serve-it-from-your-app)列出了这些路由背后的 Registry、Worker 和 Client。
 
 ## 运行 {#run-it}
 
@@ -1383,7 +1383,7 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 
 ## 下一步 {#next}
 
-- [订单处理](/use-cases/order-processing)
-- [在 Agent SDK 中使用 Dex](/agent-frameworks/agent-sdks)
+- [订单处理](/examples/order-processing)
+- [在 Agent SDK 中使用 Dex](/build-ai-agents/use-dex-with-agent-sdks)
 - [审批](/reference/agents/approvals)
-- [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)
+- [把 Connector 用作 tool](/build-ai-agents/connectors-as-tools)

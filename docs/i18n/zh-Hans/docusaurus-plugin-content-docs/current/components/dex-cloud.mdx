@@ -1,7 +1,7 @@
 ---
 title: 使用 Dex Cloud
 sidebar_label: 使用 Dex Cloud
-slug: /components/dex-cloud
+slug: /production-operations/use-dex-cloud
 description: Dex Cloud 为你运行 Dex Server，包括它的存储、升级、容量和监控。你的 Worker 在任何地方运行你的代码，通过 TLS、使用 API key 连接到 server 的 endpoint。
 ---
 
@@ -13,7 +13,7 @@ Dex Cloud 为你运行 Dex Server，包括它的存储、升级、容量和监�
 
 [注册 Dex Cloud](https://dex.superdurable.io/register)，然后创建一个 server。价格、区域和 SLA，请[联系 Super Durable](https://superdurable.io/about/#contact)。
 
-Dex Cloud 也能运行整个应用。[Managed Dex App](/components/managed-dex-app) 从你的 GitHub 仓库构建，并且连你的 Worker 一起运行。
+Dex Cloud 也能运行整个应用。[Managed Dex App](/production-operations/managed-dex-app) 从你的 GitHub 仓库构建，并且连你的 Worker 一起运行。
 
 ## 连接 Worker 和 Client {#connect}
 
@@ -51,10 +51,10 @@ dex-agents-claude-sdk
 | 你的 Worker 和 Flow 代码 | 你自己，部署在你选择的地方 |
 | 你的代码调用你自己的 API 时使用的凭证 | 你自己。它们留在你的 Worker 里。 |
 
-[Dex Server 运行在哪里](/components#where-to-run)对比了 Dex Cloud 和自托管 server。
+[Dex Server 运行在哪里](/production-operations#where-to-run)对比了 Dex Cloud 和自托管 server。
 
 ## 下一步 {#next}
 
-- [Managed Dex App](/components/managed-dex-app)：让 Dex Cloud 从 GitHub 仓库构建并运行你的整个应用。
-- [生产环境检查清单](/components/production)：关于 Worker、代码变更和数据库的检查项在 Dex Cloud 中同样适用。
-- [运维和排错](/components/operate-and-debug)：找到 Flow，修复停住或失败的 Flow。
+- [Managed Dex App](/production-operations/managed-dex-app)：让 Dex Cloud 从 GitHub 仓库构建并运行你的整个应用。
+- [生产环境检查清单](/production-operations/production-checklist)：关于 Worker、代码变更和数据库的检查项在 Dex Cloud 中同样适用。
+- [运维和排错](/production-operations/operate-and-debug)：找到 Flow，修复停住或失败的 Flow。

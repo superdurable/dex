@@ -37,7 +37,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cont
 
 要从 Channel 接收命令，循环用 `AnyOf` 同时等待 Timer 和这个 Channel。`AnyOf` 只为胜出的 Channel 分支消费消息。`Execute` 先判断哪个分支胜出：Channel 胜出时处理消费到的命令，Timer 胜出时处理下一批数据。之后到达的命令留在队列里，由后面的某一轮处理。
 
-如果循环停止前必须处理完每一条已接受的命令，就在 Flow 关闭前排空这个 Channel。外部调用方可能同时发布时，用原子的 complete-if-empty 决策关闭 Flow，做法见 [排空外部 Channel](/design-patterns/draining-channel-for-external-publishing)。
+如果循环停止前必须处理完每一条已接受的命令，就在 Flow 关闭前排空这个 Channel。外部调用方可能同时发布时，用原子的 complete-if-empty 决策关闭 Flow，做法见 [排空外部 Channel](/design-patterns/drain-external-channels)。
 
 ## 选择停止方式 {#choose-how-to-stop}
 
@@ -55,7 +55,7 @@ Dex 内置三种停止工作的方式。按哪些工作必须停、哪些工作�
 
 ### 用 StopFlow 停止整个运行 {#stopflow}
 
-客户端调用 `StopFlow` 来取消（cancel）、失败（fail）或终止（terminate）这个运行。之后的 Step 决定、失败路由和清理都不会运行。正在运行、但忽略取消信号的 handler 会继续运行，它对外部系统的调用仍然生效。各种 stop 类型见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)（英文）。
+客户端调用 `StopFlow` 来取消（cancel）、失败（fail）或终止（terminate）这个运行。之后的 Step 决定、失败路由和清理都不会运行。正在运行、但忽略取消信号的 handler 会继续运行，它对外部系统的调用仍然生效。各种 stop 类型见 [Stop a Flow](/reference/server/client-apis#stop-a-flow)（英文）。
 
 ### 请求 Flow graceful completion {#graceful-completion}
 

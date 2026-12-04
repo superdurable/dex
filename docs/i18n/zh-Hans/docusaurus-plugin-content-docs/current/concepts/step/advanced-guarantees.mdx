@@ -1,7 +1,7 @@
 ---
 title: Step 的进阶保证
 sidebar_label: Step 的进阶保证
-slug: /correctness-and-expressiveness/step-guarantees
+slug: /evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees
 description: Dex 为每个 Step 方法保存什么，方法什么时候会重新运行或结果未知，SYNC 和 ASYNC 的区别，以及取消、完成和 Step 顺序。
 ---
 
@@ -49,11 +49,11 @@ Step 的 **durability** 决定 Dex 什么时候保存它的进度。
 - **SYNC** 是默认值。Dex 在 Worker 收到任务之前保存每次尝试的开始，在 Flow 继续之前保存结果。每一次都要等待写入对象存储。
 - **ASYNC** 允许 Worker 在 Dex 保存尝试的开始之前收到任务，也允许 Flow 在 Dex 保存结果之前继续执行。如果 Dex Server 节点在保存尝试的开始之前失败，Dex 可能会在新的状态快照上再次运行同一个尝试编号，因此它可能读到不同的 Attribute 值。如果开始已经保存、结果丢失，被中断的尝试可能消耗一次重试，方法重试沿用普通的快照。从丢失的结果开始的后续工作也会再运行。ASYNC 方法必须保持幂等。默认批处理窗口见 [`commit.batchWindow`](/reference/server/configuration#performance-tuning)。
 
-需要最严格保证的效果选 **SYNC**。延迟重要、偶尔重新运行可以接受的短 Step 选 **ASYNC**。适合 ASYNC 的有：快速读取、内部记账，以及已经有幂等键保证可以安全重复的调用。付款、发邮件，或者任何在更新的快照上重新运行可能发出不同参数的调用，都保持 **SYNC**。`StepOptions` 设置单个 Step 的 durability，`FlowConfig` 设置整个 Flow 的。[性能](/intro/performance) 给出两者的实测延迟。
+需要最严格保证的效果选 **SYNC**。延迟重要、偶尔重新运行可以接受的短 Step 选 **ASYNC**。适合 ASYNC 的有：快速读取、内部记账，以及已经有幂等键保证可以安全重复的调用。付款、发邮件，或者任何在更新的快照上重新运行可能发出不同参数的调用，都保持 **SYNC**。`StepOptions` 设置单个 Step 的 durability，`FlowConfig` 设置整个 Flow 的。[性能](/evaluate-dex/performance) 给出两者的实测延迟。
 
 ## 取消、完成和顺序 {#cancellation-completion-order}
 
-取消一个 Step，会丢弃它当前方法还没有保存的一切：Attribute 写入、Channel 发布和它的决定。它的 `WaitFor` 已经保存的内容保留。一个决定或 RPC 永远不会取消它自己启动的 Step。被取消的 Step 已经消费的消息会怎样，见 [Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages)（英文）。
+取消一个 Step，会丢弃它当前方法还没有保存的一切：Attribute 写入、Channel 发布和它的决定。它的 `WaitFor` 已经保存的内容保留。一个决定或 RPC 永远不会取消它自己启动的 Step。被取消的 Step 已经消费的消息会怎样，见 [Canceled Steps return consumed messages](/reference/server/data-primitive-semantics#canceled-step-messages)（英文）。
 
 被取消方法的代码会一直运行到方法返回，它的外部调用仍然会生效。方法应检查取消状态并返回。见 [Step 取消](/reference/server/step-and-flow-close#step-cancellation)。
 
@@ -67,7 +67,7 @@ Dex 大致按 Step 就绪的顺序启动它们，但不严格保证。不要依�
 
 ## 下一步
 
-- [故障透明性证明](/correctness-and-expressiveness/failure-transparency-proof) 证明故障只会让外部效果重复。
+- [故障透明性证明](/evaluate-dex/correctness-and-expressiveness/failure-transparency-proof) 证明故障只会让外部效果重复。
 - [Attribute lock](/concepts/primitives/attribute#locking) 防止并行写入互相覆盖。
 - [失败处理](/design-patterns#failure-handling) 把失败的 Step 交给 recovery Step。
-- [性能](/intro/performance)给出 SYNC 和 ASYNC Step 的实测延迟。
+- [性能](/evaluate-dex/performance)给出 SYNC 和 ASYNC Step 的实测延迟。

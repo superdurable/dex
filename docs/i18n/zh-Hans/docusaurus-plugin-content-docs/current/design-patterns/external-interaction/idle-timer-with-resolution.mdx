@@ -36,16 +36,16 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 ## 关闭时到达的消息 {#messages-at-the-close}
 
-每个结束 Step 都在回复 Channel 上用 `ForceCompleteIfChannelsEmpty` 结束 Flow，做法见 [排空外部 Channel](/design-patterns/draining-channel-for-external-publishing)。它的 fallback 回到等待中的 Step。
+每个结束 Step 都在回复 Channel 上用 `ForceCompleteIfChannelsEmpty` 结束 Flow，做法见 [排空外部 Channel](/design-patterns/drain-external-channels)。它的 fallback 回到等待中的 Step。
 
 - 只有原子检查时回复 Channel 为空，结论才会关闭 Flow。否则 fallback 带着结论回到等待中的 Step。这个 Step 只等待回复，把它们写入 transcript，然后再次进入结论关闭。见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。
 - 因不活跃而关闭时，还要检查结论 Channel，因为回复或结论可能在 Timer 胜出之后提交。这时 fallback 重新开始等待。回复写入 transcript，结论进入结论关闭。
 - 回复 Channel 只能由等待中的 Step 消费。
 - 结论 RPC 拒绝空的原因，因为空的待定结论表示“没有结论”。
 
-关闭仍在进行时发布消息的 RPC 会因 `FLOW_CLOSING` 失败；见 [Pending close](/reference/server/runtime-client#pending-close)（英文）和 [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close)（英文）。
+关闭仍在进行时发布消息的 RPC 会因 `FLOW_CLOSING` 失败；见 [Pending close](/reference/server/client-apis#pending-close)（英文）和 [Requests during Flow close](/reference/server/client-apis#requests-during-flow-close)（英文）。
 
-RPC 成功只确认消息已经发布。调用方必须确认每条回复都已处理时，等待中的 Step 在同一次提交里记录回复的业务 ID，调用方读取这份记录。复用 RPC request ID 只覆盖同一次请求的重试；确认处理靠业务 ID。重试和重新投递的做法见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
+RPC 成功只确认消息已经发布。调用方必须确认每条回复都已处理时，等待中的 Step 在同一次提交里记录回复的业务 ID，调用方读取这份记录。复用 RPC request ID 只覆盖同一次请求的重试；确认处理靠业务 ID。重试和重新投递的做法见 [确认消息已处理](/reference/server/client-apis#confirm-message-handled)（英文）。
 
 ## 核心实现 {#example}
 

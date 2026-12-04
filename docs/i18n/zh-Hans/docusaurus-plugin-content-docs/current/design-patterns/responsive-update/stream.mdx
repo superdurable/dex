@@ -1,5 +1,6 @@
 ---
 title: 等待并流式接收更新
+slug: /design-patterns/responsive-update/wait-and-stream
 ---
 
 # 等待并流式接收更新
@@ -137,7 +138,7 @@ async fn read(
 
 ## 规则和陷阱 {#rules-and-pitfalls}
 
-- **用别的方式等待持久化条件。** Stream 消息是 best-effort 的，也不是 Flow 的结果。当调用方必须在继续前等待一个特定的持久化条件时，使用[等待 Step 完成](/design-patterns/responsive-update/step-completion)或[等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)。
+- **用别的方式等待持久化条件。** Stream 消息是 best-effort 的，也不是 Flow 的结果。当调用方必须在继续前等待一个特定的持久化条件时，使用[等待 Step 完成](/design-patterns/responsive-update/wait-for-step-completion)或[等待 Attribute 匹配](/design-patterns/responsive-update/wait-for-attribute-match)。
 
 [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)模式把 job 进度写入一个 Stream，客户端用同样的方式读取。
 

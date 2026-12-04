@@ -1,7 +1,7 @@
 ---
 title: 故障透明性证明
 sidebar_label: 故障透明性证明
-slug: /correctness-and-expressiveness/failure-transparency-proof
+slug: /evaluate-dex/correctness-and-expressiveness/failure-transparency-proof
 ---
 
 # 故障透明性证明
@@ -30,7 +30,7 @@ Dex 有一个经计算机检查的证明：故障唯一能带来的可观察变�
 
 每个重复的副作用，都是同一个 Step 方法先前某个副作用的精确副本。
 
-这个证明和[表达能力证明](/correctness-and-expressiveness/expressiveness-proof)合起来说明了什么，见[正确性与表达能力](/correctness-and-expressiveness)。
+这个证明和[表达能力证明](/evaluate-dex/correctness-and-expressiveness/expressiveness-proof)合起来说明了什么，见[正确性与表达能力](/evaluate-dex/correctness-and-expressiveness)。
 
 ## 这对你的代码意味着什么 {#what-it-means-for-you}
 
@@ -88,7 +88,7 @@ Dex 有一个经计算机检查的证明：故障唯一能带来的可观察变�
 - **经计算机检查的证明。** 证明用 Lean 证明助手写成，它检查每一步。
 - **先测试，再证明。** 一个 fuzzer 遍历了带有崩溃、重试和迟到尝试的随机运行，并在每一步检查论证是否成立。
 - **示例和反例。** 证明助手检查了带有崩溃、重试和迟到的重复副作用的示例运行，并把证明应用到这些运行上。它还检查了违反某条假设的运行，例如读取尝试编号的代码，并表明这时结论不成立。
-- **对 server 代码的故障测试。** 在证明之外，一个[确定性模拟](https://github.com/superdurable/dex/tree/main/server-zd/crates/dexzd-simulation)让真实的 server 引擎面对模拟的对象存储、时钟、Worker 和客户端运行。它注入缓慢和丢失的存储响应、5xx 错误、写入仍在进行时的崩溃、旧进程仍在写入时新进程的接管，以及卡住、失败或断开连接的 Worker。然后它检查每次已确认的写入都保留下来，并且没有任何读取看到未提交或过期的状态。它还覆盖了故障证明没有包含的大部分内容：RPC（包括[事务性 RPC](/reference/server/runtime-data#transactional-reads-and-writes)）、Attribute lock、作为 SubFlow 启动的子 Flow、StopFlow，以及硬删除的 Attribute。Failure policy 和 recovery Step 在它的 apply-level 阶段运行，这个阶段测试应用每条命令的状态机，不带外围的引擎。ASYNC 持久性不在它的工作负载里。CI 每晚运行它。
+- **对 server 代码的故障测试。** 在证明之外，一个[确定性模拟](https://github.com/superdurable/dex/tree/main/server-zd/crates/dexzd-simulation)让真实的 server 引擎面对模拟的对象存储、时钟、Worker 和客户端运行。它注入缓慢和丢失的存储响应、5xx 错误、写入仍在进行时的崩溃、旧进程仍在写入时新进程的接管，以及卡住、失败或断开连接的 Worker。然后它检查每次已确认的写入都保留下来，并且没有任何读取看到未提交或过期的状态。它还覆盖了故障证明没有包含的大部分内容：RPC（包括[事务性 RPC](/reference/server/data-primitive-semantics#transactional-reads-and-writes)）、Attribute lock、作为 SubFlow 启动的子 Flow、StopFlow，以及硬删除的 Attribute。Failure policy 和 recovery Step 在它的 apply-level 阶段运行，这个阶段测试应用每条命令的状态机，不带外围的引擎。ASYNC 持久性不在它的工作负载里。CI 每晚运行它。
 - **集成测试。** [server 集成测试](https://github.com/superdurable/dex/tree/main/server-zd/integ)让真实的 Worker 对着真实的 server 运行。这些测试覆盖证明之外的功能：
 
 | 功能 | 集成测试 |
@@ -104,6 +104,6 @@ Dex 有一个经计算机检查的证明：故障唯一能带来的可观察变�
 
 ## 下一步
 
-- [Correctness and expressiveness](/correctness-and-expressiveness)
-- [表达能力证明](/correctness-and-expressiveness/expressiveness-proof)
+- [Correctness and expressiveness](/evaluate-dex/correctness-and-expressiveness)
+- [表达能力证明](/evaluate-dex/correctness-and-expressiveness/expressiveness-proof)
 - [Step 的保证](/concepts/step#guarantees)

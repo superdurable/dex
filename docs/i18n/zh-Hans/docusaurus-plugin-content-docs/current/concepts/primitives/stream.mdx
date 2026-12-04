@@ -38,7 +38,7 @@ Stream 适合能改善用户体验、但不属于关键业务的数据：
 - **Step 的写入立即发出。** 之后 Step 失败也不会撤回它。
 - **读取方按 Dex 保存的顺序看到消息。**
 
-Stream 是 best effort 的：消息可能丢失；见 [Best-effort storage](/reference/server/runtime-data#stream-storage)（英文）。
+Stream 是 best effort 的：消息可能丢失；见 [Best-effort storage](/reference/server/data-primitive-semantics#stream-storage)（英文）。
 
 <a id="定义并注册-stream"></a>
 <a id="define-and-register-a-stream"></a>
@@ -249,7 +249,7 @@ impl Step for RenderPreview {
 </SdkSnippet>
 </SdkTabs>
 
-[Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) 说明 writer 什么时候发送。
+[Buffer text chunks](/reference/server/data-primitive-semantics#stream-buffered-text) 说明 writer 什么时候发送。
 
 <a id="读取-stream"></a>
 
@@ -266,7 +266,7 @@ Client 有两种方式读取 Stream：
 
 每个 SDK 参考都有一个 Stream 页，列出该语言的 API 名称：[Python](/reference/python/stream)、[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust)。
 
-[Data primitive semantics](/reference/server/runtime-data#streams) 说明写入语义、buffered text、读取、列表、容量和存储。server 配置见 [Streams](/reference/server/configuration#streams)。
+[Data primitive semantics](/reference/server/data-primitive-semantics#streams) 说明写入语义、buffered text、读取、列表、容量和存储。server 配置见 [Streams](/reference/server/configuration#streams)。
 
 ## 下一步 {#next}
 

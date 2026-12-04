@@ -45,7 +45,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 截止时间短于 Flow，并且必须在轮询循环或它的重试仍在进行时触发，使用截止时间 watchdog。轮询间隔的 Timer 在 `Execute` 开始前已经触发，所以无论是它，还是由存下的截止时间算出的下一轮 Timer，都不能在 `Execute` 重试期间起作用。
 
-1. 启动作业的 Step fork 出一个 [Join](/design-patterns/parallel/await#how-the-join-works) 轮次：第一个轮询 Step 作为唯一分支，以及一个 join Step。
+1. 启动作业的 Step fork 出一个 [Join](/design-patterns/parallel/await-parallel-steps#how-the-join-works) 轮次：第一个轮询 Step 作为唯一分支，以及一个 join Step。
 2. 每个轮询 Step 把轮次令牌传给下一轮。它看到作业完成时，用 `EndBranch` 报告结果。它的失败路由转到一个 Step，由它用同样的方式报告失败结果。
 3. join Step 用 `AnyOf` 同时等待 `ForFirstBranch` 和截止时间的 Timer。它是唯一的决定者，不需要锁。
 4. 如果 Timer 触发，join Step 把作业记录为超时并完成，并在同一个决定里用 `CancelSteps` 取消轮询 Step 类型和失败 Step 类型。否则它用 `BranchResults` 读出结果，记录它，然后完成。
@@ -363,7 +363,7 @@ impl Step for CheckJobStatus {
 | Dex Server failover | Timer 等待继续，不消耗重试；Worker 已收到的 `WaitFor` 或 `Execute` 尝试遵循 [lease 规则](/reference/server/high-availability#lease)（英文） | 正在运行的尝试遵循 [lease 规则](/reference/server/high-availability#lease)（英文） |
 | 间隔 | 整秒 | 任意间隔 |
 
-间隔长、要看到每一轮、或者要用 Time Travel 回到某一轮时，选这个模式。[Time Travel](/components/operate-and-debug#time-travel) 只能回到运行近期历史窗口内的轮次。间隔短、或者要最轻量的循环时，选 heartbeat 模式。准确的 failover 规则见 [Lease](/reference/server/high-availability#lease)（英文）。
+间隔长、要看到每一轮、或者要用 Time Travel 回到某一轮时，选这个模式。[Time Travel](/production-operations/operate-and-debug#time-travel) 只能回到运行近期历史窗口内的轮次。间隔短、或者要最轻量的循环时，选 heartbeat 模式。准确的 failover 规则见 [Lease](/reference/server/high-availability#lease)（英文）。
 
 ## 下一步 {#next}
 

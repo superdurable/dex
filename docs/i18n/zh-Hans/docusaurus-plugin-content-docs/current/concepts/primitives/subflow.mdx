@@ -31,7 +31,7 @@ import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecy
 - **重试启动会找到同一个子 Flow。** Dex 根据父 Flow ID、Step execution ID 和 condition 序号生成 SubFlow ID。
 - **子 Flow 的任何终止状态都满足它的 SubFlow condition。** 无论子 Flow 是完成、失败、被取消、被终止还是超时。
 
-要结束子 Flow，通过 Client 停止它，或者给它设置 Flow timeout；见 [Later parent runs and parent close](/reference/server/runtime-data#subflow-parent-lifecycle)（英文）。
+要结束子 Flow，通过 Client 停止它，或者给它设置 Flow timeout；见 [Later parent runs and parent close](/reference/server/data-primitive-semantics#subflow-parent-lifecycle)（英文）。
 
 <a id="启动并等待-subflow"></a>
 
@@ -216,9 +216,9 @@ impl Step for SubFlowParent {
 
 每个 SDK 参考的 [SubFlow](/reference/python/subflow) 页列出该语言的 API 名称。
 
-- [SubFlows](/reference/server/runtime-data#subflows) 介绍无效的 Wait，以及子 Flow 什么时候有输出。
-- [SubFlowOptions](/reference/server/runtime-data#subflow-options) 和 [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy) 介绍启动选项，以及重复启动时如何处理已有的子 Flow。
-- [启动 SubFlow 的 Step 类型](/reference/server/runtime-data#subflow-step-types)和[之后的父 run](/reference/server/runtime-data#subflow-parent-lifecycle) 介绍 Step 类型的命名，以及之后的父 run 如何复用子 Flow。
+- [SubFlows](/reference/server/data-primitive-semantics#subflows) 介绍无效的 Wait，以及子 Flow 什么时候有输出。
+- [SubFlowOptions](/reference/server/data-primitive-semantics#subflow-options) 和 [SubFlowReusePolicy](/reference/server/data-primitive-semantics#subflow-reuse-policy) 介绍启动选项，以及重复启动时如何处理已有的子 Flow。
+- [启动 SubFlow 的 Step 类型](/reference/server/data-primitive-semantics#subflow-step-types)和[之后的父 run](/reference/server/data-primitive-semantics#subflow-parent-lifecycle) 介绍 Step 类型的命名，以及之后的父 run 如何复用子 Flow。
 - [Waits](/reference/python/waits) 介绍 SubFlow 如何与 Timer 和 Channel 组合。
 
 <a id="下一步"></a>

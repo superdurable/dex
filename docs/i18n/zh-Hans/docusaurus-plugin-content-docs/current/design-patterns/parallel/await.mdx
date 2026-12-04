@@ -1,5 +1,6 @@
 ---
 title: 等待并行 Step
+slug: /design-patterns/parallel/await-parallel-steps
 sidebar_label: 等待并行 Step
 ---
 
@@ -331,25 +332,25 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 
 ## 规则和陷阱 {#rules}
 
-- 汇合 Step 要和各分支在同一次 fork 中启动。使用隐式 round key 时，一个 Step 方法里同一个 Join 最多 fork 一次。显式 round key 和 RPC fork 见 [Join 参考](/reference/server/runtime-data#join)。
+- 汇合 Step 要和各分支在同一次 fork 中启动。使用隐式 round key 时，一个 Step 方法里同一个 Join 最多 fork 一次。显式 round key 和 RPC fork 见 [Join 参考](/reference/server/data-primitive-semantics#join)。
 - 每个分支每轮恰好上报一个结果，Flow 仍然打开时的所有退出路径都要上报，包括失败路由去往的 Step。从不上报的分支会让汇合一直等下去。上报两次的分支会被计两次。
 - 由多个 Step 组成的分支，要把 round token 一直传到最后一个 Step，并且只由这个 Step 上报。
 - 分支自己不等待汇合。只有汇合 Step 等待它这一轮。
 - 被取消的分支不再上报，所以要么把汇合和它等待的分支一起取消，要么用 `AnyOf` 同时等待汇合和一个 Timer。
 - 通过 Join 的 ChannelMap 读取一轮中待处理的结果，例如在 RPC 中读取。不要直接向它发布消息。
-- 汇合 Step 的等待已经消费了结果之后被取消时，这些结果按[被取消的 Step 的规则](/reference/server/runtime-data#canceled-step-messages)处理。
+- 汇合 Step 的等待已经消费了结果之后被取消时，这些结果按[被取消的 Step 的规则](/reference/server/data-primitive-semantics#canceled-step-messages)处理。
 
 ## 只等待部分分支 {#wait-for-some-branches}
 
 汇合 Step 也可以只等待第一个分支，或者等待 n 个分支。然后它要么取消其余分支，要么让它们继续运行。
 
-要取消，汇合 Step 返回一个取消 sibling Step 的 decision。fork 把分支和汇合一起启动，所以这些 sibling 是那次 fork 启动的 Step。它们不包括多 Step 分支里后面的 Step；RPC fork 的分支要按 Step 类型取消，见 [Join 参考](/reference/server/runtime-data#join)（英文）。每个分支处理它所在 Step 的取消信号，做法同[首个获胜的并行 Step](/design-patterns/parallel/first-win)。带取消的汇合，它的那一轮永远不复位，因为被取消的分支不会上报。在循环中，下一轮直接 fork 新的一轮。
+要取消，汇合 Step 返回一个取消 sibling Step 的 decision。fork 把分支和汇合一起启动，所以这些 sibling 是那次 fork 启动的 Step。它们不包括多 Step 分支里后面的 Step；RPC fork 的分支要按 Step 类型取消，见 [Join 参考](/reference/server/data-primitive-semantics#join)（英文）。每个分支处理它所在 Step 的取消信号，做法同[首个获胜的并行 Step](/design-patterns/parallel/first-win-parallel-steps)。带取消的汇合，它的那一轮永远不复位，因为被取消的分支不会上报。在循环中，下一轮直接 fork 新的一轮。
 
 如果其余分支继续运行，它们的结果会晚到。在循环中，下一轮的拆分 Step 先复位上一轮：它的 `WaitFor` 等待剩下的结果，它的 `Execute` 可以读取这些结果。然后它 fork 下一轮。如果不复位，晚到的结果会一直待处理，直到 Flow 关闭。
 
-边界情况见 [Join 参考](/reference/server/runtime-data#join)。[Workflow Patterns 评估](/correctness-and-expressiveness/workflow-patterns#wcp-30)链接了这两种写法的可运行示例。
+边界情况见 [Join 参考](/reference/server/data-primitive-semantics#join)。[Workflow Patterns 评估](/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation#wcp-30)链接了这两种写法的可运行示例。
 
 ## 下一步 {#next}
 
-- [首个获胜的并行 Step](/design-patterns/parallel/first-win)
+- [首个获胜的并行 Step](/design-patterns/parallel/first-win-parallel-steps)
 - [并行 Step](/design-patterns#parallel)

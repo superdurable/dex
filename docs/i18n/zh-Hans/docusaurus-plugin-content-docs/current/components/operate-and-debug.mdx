@@ -1,7 +1,7 @@
 ---
 title: 运维和排错
 sidebar_label: 运维和排错
-slug: /components/operate-and-debug
+slug: /production-operations/operate-and-debug
 description: 在 Dex Web 中或用 dexcli 找到并查看 Flow，修复停住或失败的 Flow，停止它或跳过 Timer，用 Time Travel 恢复它，用 Clone Fork 分出新的 Flow。
 ---
 
@@ -9,7 +9,7 @@ description: 在 Dex Web 中或用 dexcli 找到并查看 Flow，修复停住或
 
 Dex Web 用应用的语言展示一次 Flow run。`dexcli` 把同样的数据输出为 JSON，供脚本和事故记录使用。
 
-<CodingAgentBox prompt="按照 https://docs.superdurable.io/zh-Hans/components/operate-and-debug.md 用 dexcli 查出我的 Dex Flow 为什么停住或失败。只读：不要停止、跳过、Time Travel、重新运行或修改任何东西；告诉我你发现了什么，以及你会运行什么命令来修复。" />
+<CodingAgentBox prompt="按照 https://docs.superdurable.io/zh-Hans/production-operations/operate-and-debug.md 用 dexcli 查出我的 Dex Flow 为什么停住或失败。只读：不要停止、跳过、Time Travel、重新运行或修改任何东西；告诉我你发现了什么，以及你会运行什么命令来修复。" />
 
 ## 找到并查看 Flow {#find-a-flow}
 
@@ -39,8 +39,8 @@ Dex Web 用应用的语言展示一次 Flow run。`dexcli` 把同样的数据输
 | --- | --- | --- |
 | 某个 Step 一直处于活动状态，或它的重试次数不断增加。 | Worker 日志、它到 server 的连接，以及它注册的 Flow、Step 和 RPC 名称。 | 修复 Worker。只要这个 Step 还能重试，已连接的兼容 Worker 就会接手它。 |
 | Flow 失败了：某个 Step 用完了重试，或 Flow 超时触发，并按配置的失败策略处理。 | Dex Web 中失败事件的 **Failure** 面板。 | 部署修复，用一个新的 run 验证，然后用 [Time Travel](#time-travel) 恢复。 |
-| Flow 不能再继续。 | Dex Web 中的 run 页面。 | 从 Dex Web、Client 或 `dexcli flow stop` [停止它](/reference/server/runtime-client#stop-a-flow)（英文）。 |
-| 某个 Timer 应该现在触发，例如在测试中。 | **State** 下正在等待的 Step。 | 从 Client 或 `dexcli flow skip-timer` [跳过这个 Timer](/reference/server/runtime-client#skip-a-timer)（英文）。Wait 的其余条件满足后，`Execute` 才开始。 |
+| Flow 不能再继续。 | Dex Web 中的 run 页面。 | 从 Dex Web、Client 或 `dexcli flow stop` [停止它](/reference/server/client-apis#stop-a-flow)（英文）。 |
+| 某个 Timer 应该现在触发，例如在测试中。 | **State** 下正在等待的 Step。 | 从 Client 或 `dexcli flow skip-timer` [跳过这个 Timer](/reference/server/client-apis#skip-a-timer)（英文）。Wait 的其余条件满足后，`Execute` 才开始。 |
 
 就绪的重试在仍然符合条件时，可以交给任一可用的兼容 Worker，所以不要只为了测试连通性而重启 Flow 或对它运行 Time Travel。英文的 [Troubleshoot a Flow run](/reference/web/debugging) 有完整的检查清单和只读排查流程。
 
@@ -54,9 +54,9 @@ Time Travel 把 run 的状态恢复成那个点时的样子：Attribute、Channe
 
 目标点必须在 run 最近的历史窗口内。run 的开头始终可用。
 
-部署之后，Time Travel 到正在等待的 Step 的 `WaitFor`，会让这个 Step 使用新的 `WaitFor` 代码。见[用 Time Travel 更新正在等待的 Step](/concepts/change-flow-code#apply-new-waitfor-code)。
+部署之后，Time Travel 到正在等待的 Step 的 `WaitFor`，会让这个 Step 使用新的 `WaitFor` 代码。见[用 Time Travel 更新正在等待的 Step](/production-operations/deploy-code-changes#apply-new-waitfor-code)。
 
-可以从 Dex Web、Client 或 `dexcli flow time-travel`（[CLI flags](/reference/cli#time-travel-and-clone-fork)，英文）启动 Time Travel。server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）介绍请求、历史窗口、write reapply 的内存预算和其他限制。
+可以从 Dex Web、Client 或 `dexcli flow time-travel`（[CLI flags](/reference/cli#time-travel-and-clone-fork)，英文）启动 Time Travel。server 参考中的 [Time travel](/reference/server/client-apis#time-travel)（英文）介绍请求、历史窗口、write reapply 的内存预算和其他限制。
 
 ## 用 Clone Fork 分出新的 Flow {#clone-fork}
 
@@ -73,12 +73,12 @@ Clone Fork 从另一个 run 在某个点的状态创建一个新的 Flow，它�
 
 那个点上正在运行的 Step 会在新 Flow 里重新运行，包括它们的外部调用，所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。当 Worker 按 task queue 选择 Flow 时，比如 agent session，给新 Flow 单独的 task queue。否则源的 Worker 也会运行新 Flow。
 
-可以从 Dex Web、Client 或 `dexcli flow clone-fork`（[CLI flags](/reference/cli#time-travel-and-clone-fork)，英文）启动 Clone Fork。server 参考中的 [Clone fork](/reference/server/runtime-client#clone-fork)（英文）介绍请求、各种点类型、新 run 复制什么、SubFlow 和限制。
+可以从 Dex Web、Client 或 `dexcli flow clone-fork`（[CLI flags](/reference/cli#time-travel-and-clone-fork)，英文）启动 Clone Fork。server 参考中的 [Clone fork](/reference/server/client-apis#clone-fork)（英文）介绍请求、各种点类型、新 run 复制什么、SubFlow 和限制。
 
 <a id="what-runs-again"></a>
 
 ## 下一步 {#next}
 
-- [Server 故障转移](/concepts/failover-and-deploys)：Dex Server 节点故障转移时哪些会重新运行。
-- [部署代码变更](/concepts/change-flow-code)：在 run 还未结束时修改 Flow 代码。
+- [Server 故障转移](/production-operations/server-failover)：Dex Server 节点故障转移时哪些会重新运行。
+- [部署代码变更](/production-operations/deploy-code-changes)：在 run 还未结束时修改 Flow 代码。
 - [Troubleshoot a Flow run](/reference/web/debugging)（英文）：完整的排查流程。

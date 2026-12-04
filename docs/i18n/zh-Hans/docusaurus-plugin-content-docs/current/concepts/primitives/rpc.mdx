@@ -23,7 +23,7 @@ RPC handler 可以读写 [Attribute](/concepts/primitives/attribute)、向 [Chan
 
 <a id="read-only-rpcs-and-terminal-flows"></a>
 
-Client 直接读取已保存的 Attribute，不需要 RPC。见英文的 [Read Attributes](/reference/server/runtime-client#read-attributes)。
+Client 直接读取已保存的 Attribute，不需要 RPC。见英文的 [Read Attributes](/reference/server/client-apis#read-attributes)。
 
 ## 保证 {#guarantees}
 
@@ -34,7 +34,7 @@ Client 直接读取已保存的 Attribute，不需要 RPC。见英文的 [Read A
 
 - **Dex 把 RPC 的修改和结果一起提交。** 只在 RPC 成功时提交。
 - **修改一提交，等待它的 Step 就能运行。** 不必等调用方拿到回复。
-- **同一个 request ID 最多提交一次 RPC 的修改。** 前提是 run 还保留这个 request ID，而且 handler 本身仍可能再运行；见 [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)（英文）。
+- **同一个 request ID 最多提交一次 RPC 的修改。** 前提是 run 还保留这个 request ID，而且 handler 本身仍可能再运行；见 [RPC request IDs](/reference/server/data-primitive-semantics#rpc-request-ids)（英文）。
 
 RPC 需要这个 Flow type 有一个已连接的 Worker；见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
 
@@ -190,9 +190,9 @@ let result = client.invoke_rpc(&workflow_id, TRIGGER_RPC, message)?;
 
 ## 常见任务 {#more-rpc-capabilities}
 
-- <a id="cancel-running-steps"></a><a id="cancel-race"></a><a id="cancel-honour"></a>**取消正在运行的 Step。** RPC 的结果可以按 Step 类型取消所在 Flow 中的活跃 Step，例如用户按下 Stop 时。Step 代码必须检查取消并停下。见 [Cancel running Steps](/reference/server/runtime-data#cancel-running-steps)（英文）。
-- <a id="transactional-reads-and-writes"></a><a id="attribute-locks"></a>**Transactional RPC。** 如果 **transactional** RPC 删除的 Channel 消息已经不在队列中，RPC 失败，Dex 不保存它的任何修改。持有 lock 的 RPC 总是 transactional。见 [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes)（英文）。
-- <a id="load-collection-state"></a><a id="load-collections"></a><a id="加载集合"></a><a id="runtime-selected-map-instances"></a><a id="运行时选择-map-instance"></a>**加载集合。** RPC 会收到普通 Attribute 和 Channel 大小。只有声明之后，它才加载 AttributeMap 条目和待处理的 Channel 消息。见 [Selective state loading](/reference/server/runtime-data#load-collection-state)（英文）。
+- <a id="cancel-running-steps"></a><a id="cancel-race"></a><a id="cancel-honour"></a>**取消正在运行的 Step。** RPC 的结果可以按 Step 类型取消所在 Flow 中的活跃 Step，例如用户按下 Stop 时。Step 代码必须检查取消并停下。见 [Cancel running Steps](/reference/server/data-primitive-semantics#cancel-running-steps)（英文）。
+- <a id="transactional-reads-and-writes"></a><a id="attribute-locks"></a>**Transactional RPC。** 如果 **transactional** RPC 删除的 Channel 消息已经不在队列中，RPC 失败，Dex 不保存它的任何修改。持有 lock 的 RPC 总是 transactional。见 [Transactional RPCs](/reference/server/data-primitive-semantics#transactional-reads-and-writes)（英文）。
+- <a id="load-collection-state"></a><a id="load-collections"></a><a id="加载集合"></a><a id="runtime-selected-map-instances"></a><a id="运行时选择-map-instance"></a>**加载集合。** RPC 会收到普通 Attribute 和 Channel 大小。只有声明之后，它才加载 AttributeMap 条目和待处理的 Channel 消息。见 [Selective state loading](/reference/server/data-primitive-semantics#load-collection-state)（英文）。
 
 ## 参考 {#reference}
 
@@ -201,7 +201,7 @@ let result = client.invoke_rpc(&workflow_id, TRIGGER_RPC, message)?;
 下面的链接打开 Python 参考。[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust) 参考里有同名页面。
 
 - [RPC](/reference/python/rpc)：RPC 的 API。
-- [Data primitive semantics](/reference/server/runtime-data#rpcs)：取消、已关闭 Flow 上的只读 RPC、lock、状态加载、transactional RPC、timeout 和 request ID。
+- [Data primitive semantics](/reference/server/data-primitive-semantics#rpcs)：取消、已关闭 Flow 上的只读 RPC、lock、状态加载、transactional RPC、timeout 和 request ID。
 - [RPC stubs and Kotlin](/reference/java/rpc#rpc-stubs-and-kotlin) 和 [RPC codecs](/reference/typescript/rpc#rpc-codecs)：Java、Kotlin 和 TypeScript 的额外规则。
 
 ## 下一步 {#next}

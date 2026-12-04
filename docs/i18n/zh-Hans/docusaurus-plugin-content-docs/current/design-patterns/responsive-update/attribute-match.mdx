@@ -1,5 +1,6 @@
 ---
 title: 等待 Attribute 匹配
+slug: /design-patterns/responsive-update/wait-for-attribute-match
 ---
 
 # 等待 Attribute 匹配
@@ -12,7 +13,7 @@ title: 等待 Attribute 匹配
 
 1. **保留一个 revision。** 常见做法是定义一个初始值为 0 的整数 revision Attribute。
 2. **每次修改都推进它。** 所有修改业务状态的 Step 和 RPC 都声明同一把 lock。持有 lock 时，它读取 revision、加一、写入业务状态，再写入新的 revision。
-3. **等待，然后刷新。** 调用方等到 revision 大于自己上次看到的值。等待返回当前的 revision。随后，调用方通过 read RPC 读取新状态，或者用 [GetAttributes](/reference/server/runtime-client#read-attributes) 读取 Attribute。
+3. **等待，然后刷新。** 调用方等到 revision 大于自己上次看到的值。等待返回当前的 revision。随后，调用方通过 read RPC 读取新状态，或者用 [GetAttributes](/reference/server/client-apis#read-attributes) 读取 Attribute。
 
 ## 在锁内推进 revision {#advance-revision-under-a-lock}
 
@@ -267,9 +268,9 @@ let job_info: JobPost = client.invoke_rpc_without_input(&flow_id, GET_JOB_POST)?
 ## 规则和陷阱 {#rules-and-pitfalls}
 
 - **把 revision 当作 watermark。** 等待返回当前值，可能跳过中间的值。如果状态快速地从 0 变成 1、2、3，一次等待大于 0 的调用可能直接返回 3。
-- **有截止时间的入口要设请求超时。** 如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，设置 `RequestTimeout`。见[等待超时与上限](/reference/server/runtime-client#wait-timeouts-and-limits)。
+- **有截止时间的入口要设请求超时。** 如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，设置 `RequestTimeout`。见[等待超时与上限](/reference/server/client-apis#wait-timeouts-and-limits)。
 
-支持的 operator、被拒绝的比较类型和 active Flow 规则见[等待 Attribute 匹配](/reference/server/runtime-client#wait-for-an-attribute-match)。完整示例是 [职位发布](/use-cases/job-post) 用例。
+支持的 operator、被拒绝的比较类型和 active Flow 规则见[等待 Attribute 匹配](/reference/server/client-apis#wait-for-an-attribute-match)。完整示例是 [职位发布](/examples/job-posting) 用例。
 
 ## 下一步 {#next}
 
