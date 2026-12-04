@@ -416,8 +416,8 @@ export enum ErrorSubStatus {
   /**
    * ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE - The Flow definitions that GetFlowDefinitions requested would not fit in
    * one response message. Since server-zd 0.1.39, ListFlowDefinitions also
-   * returns it when the first Flow type of a page plus 1,369 bytes kept for
-   * the page token exceeds the server's gRPC message limit.
+   * returns it when the first encoded list entry of a page plus 1,369 bytes
+   * kept for the page token exceeds the server's gRPC message limit.
    */
   ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE = 12,
   UNRECOGNIZED = -1,
@@ -18500,6 +18500,8 @@ export const FlowServiceService = {
    * with 1,369 bytes kept for the page token of any key Dex writes. The page
    * token always resumes after the last returned Flow type, so a page that has
    * a next page holds at least one Flow type; the last page can be empty.
+   * Objects whose keys do not match the Flow definition storage key format or
+   * exceed its key length limit are skipped.
    * A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
@@ -18507,8 +18509,9 @@ export const FlowServiceService = {
    * current version of each Flow type that the listing finds. Fails with
    * InvalidArgument for a negative page_size or an invalid page token, with
    * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
-   * Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
-   * message limit, and with Unavailable when object storage fails.
+   * encoded list entry of a page plus those 1,369 bytes exceeds the server's
+   * gRPC message limit, and with Unavailable when object storage fails or its
+   * listing does not advance.
    */
   listFlowDefinitions: {
     path: "/dex.FlowService/ListFlowDefinitions" as const,
@@ -18613,6 +18616,8 @@ export interface FlowServiceServer extends UntypedServiceImplementation {
    * with 1,369 bytes kept for the page token of any key Dex writes. The page
    * token always resumes after the last returned Flow type, so a page that has
    * a next page holds at least one Flow type; the last page can be empty.
+   * Objects whose keys do not match the Flow definition storage key format or
+   * exceed its key length limit are skipped.
    * A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
@@ -18620,8 +18625,9 @@ export interface FlowServiceServer extends UntypedServiceImplementation {
    * current version of each Flow type that the listing finds. Fails with
    * InvalidArgument for a negative page_size or an invalid page token, with
    * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
-   * Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
-   * message limit, and with Unavailable when object storage fails.
+   * encoded list entry of a page plus those 1,369 bytes exceeds the server's
+   * gRPC message limit, and with Unavailable when object storage fails or its
+   * listing does not advance.
    */
   listFlowDefinitions: handleUnaryCall<ListFlowDefinitionsRequest, ListFlowDefinitionsResponse>;
   /**
@@ -19089,6 +19095,8 @@ export interface FlowServiceClient extends Client {
    * with 1,369 bytes kept for the page token of any key Dex writes. The page
    * token always resumes after the last returned Flow type, so a page that has
    * a next page holds at least one Flow type; the last page can be empty.
+   * Objects whose keys do not match the Flow definition storage key format or
+   * exceed its key length limit are skipped.
    * A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
@@ -19096,8 +19104,9 @@ export interface FlowServiceClient extends Client {
    * current version of each Flow type that the listing finds. Fails with
    * InvalidArgument for a negative page_size or an invalid page token, with
    * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
-   * Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
-   * message limit, and with Unavailable when object storage fails.
+   * encoded list entry of a page plus those 1,369 bytes exceeds the server's
+   * gRPC message limit, and with Unavailable when object storage fails or its
+   * listing does not advance.
    */
   listFlowDefinitions(
     request: ListFlowDefinitionsRequest,

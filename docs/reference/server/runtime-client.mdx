@@ -713,13 +713,17 @@ kept for the page token. That room holds the token of any object key the
 server writes. Pass the returned page token to read the next page; an empty
 token means the last page. Tokens are opaque. Pages follow the order of the
 stored object keys, which is stable but not exactly the order of Flow types.
-Objects under the prefix that the server did not write are skipped, so a page
-can hold fewer Flow types than **page_size** and still have a next page. Since
-0.1.39, the page token always resumes after the last returned Flow type: a page
-with a next page holds at least one Flow type, and only the last page can be
-empty. When the first Flow type of a page plus the 1,369 bytes exceeds
-**api.grpcMaxMessageBytes**, the call fails with **RESOURCE_EXHAUSTED** and
-the **FLOW_DEFINITION_RESPONSE_TOO_LARGE** sub-status; raise the limit.
+Objects under the prefix are skipped when their keys do not match the Flow
+definition storage key format or exceed its 1024-byte key length limit, so a
+page can hold fewer Flow types than **page_size** and still have a next page.
+Since 0.1.39, the page token always resumes after the last returned Flow type:
+a page with a next page holds at least one Flow type, and only the last page
+can be empty. When the first encoded list entry of a page, its Flow type and
+revision, plus the 1,369 bytes exceeds **api.grpcMaxMessageBytes**, the call
+fails with **RESOURCE_EXHAUSTED** and the
+**FLOW_DEFINITION_RESPONSE_TOO_LARGE** sub-status; raise the limit. A listing
+whose object store does not advance its continuation fails with
+**UNAVAILABLE**.
 Changed in 0.1.39: an object stored at exactly
 the prefix, such as a folder marker, is skipped like the other objects the
 server did not write; before, it could end the listing early.

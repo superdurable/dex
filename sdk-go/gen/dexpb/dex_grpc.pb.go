@@ -132,6 +132,8 @@ type FlowServiceClient interface {
 	// with 1,369 bytes kept for the page token of any key Dex writes. The page
 	// token always resumes after the last returned Flow type, so a page that has
 	// a next page holds at least one Flow type; the last page can be empty.
+	// Objects whose keys do not match the Flow definition storage key format or
+	// exceed its key length limit are skipped.
 	// A Flow type first stored during a listing may or may not appear. On
 	// object stores whose listings are eventually consistent, such as Tencent
 	// COS, a listing can also miss Flow types that are stored, so one listing
@@ -139,8 +141,9 @@ type FlowServiceClient interface {
 	// current version of each Flow type that the listing finds. Fails with
 	// InvalidArgument for a negative page_size or an invalid page token, with
 	// ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
-	// Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
-	// message limit, and with Unavailable when object storage fails.
+	// encoded list entry of a page plus those 1,369 bytes exceeds the server's
+	// gRPC message limit, and with Unavailable when object storage fails or its
+	// listing does not advance.
 	ListFlowDefinitions(ctx context.Context, in *ListFlowDefinitionsRequest, opts ...grpc.CallOption) (*ListFlowDefinitionsResponse, error)
 	// Returns the stored Flow definitions of the requested Flow types, with content.
 	//
@@ -532,6 +535,8 @@ type FlowServiceServer interface {
 	// with 1,369 bytes kept for the page token of any key Dex writes. The page
 	// token always resumes after the last returned Flow type, so a page that has
 	// a next page holds at least one Flow type; the last page can be empty.
+	// Objects whose keys do not match the Flow definition storage key format or
+	// exceed its key length limit are skipped.
 	// A Flow type first stored during a listing may or may not appear. On
 	// object stores whose listings are eventually consistent, such as Tencent
 	// COS, a listing can also miss Flow types that are stored, so one listing
@@ -539,8 +544,9 @@ type FlowServiceServer interface {
 	// current version of each Flow type that the listing finds. Fails with
 	// InvalidArgument for a negative page_size or an invalid page token, with
 	// ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
-	// Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
-	// message limit, and with Unavailable when object storage fails.
+	// encoded list entry of a page plus those 1,369 bytes exceeds the server's
+	// gRPC message limit, and with Unavailable when object storage fails or its
+	// listing does not advance.
 	ListFlowDefinitions(context.Context, *ListFlowDefinitionsRequest) (*ListFlowDefinitionsResponse, error)
 	// Returns the stored Flow definitions of the requested Flow types, with content.
 	//

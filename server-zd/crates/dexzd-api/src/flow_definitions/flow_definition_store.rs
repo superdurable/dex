@@ -66,8 +66,15 @@ pub(super) fn object_key_exceeds_limit(
     tenant_id: TenantId,
     flow_type: &str,
 ) -> bool {
-    object_key_prefix_bytes.saturating_add(flow_definition_key(tenant_id, flow_type).len())
-        > MAX_OBJECT_KEY_BYTES
+    stored_key_exceeds_limit(
+        object_key_prefix_bytes,
+        &flow_definition_key(tenant_id, flow_type),
+    )
+}
+
+/// Reports whether `key` with the store prefix is longer than any key this server writes.
+pub(super) fn stored_key_exceeds_limit(object_key_prefix_bytes: usize, key: &str) -> bool {
+    object_key_prefix_bytes.saturating_add(key.len()) > MAX_OBJECT_KEY_BYTES
 }
 
 /// Decodes a key segment that this server wrote; `None` for a foreign or non-canonical segment.

@@ -35,7 +35,7 @@ use self::flow_definition_store::{
     FlowDefinitionRead, MAX_PAGE_TOKEN_SEGMENT_BYTES, StoredFlowDefinition,
     decode_canonical_key_segment, decode_page_token, encode_page_token, flow_definition_key,
     flow_definition_revision_from_etag, flow_definition_types_prefix, object_store_unavailable,
-    read_flow_definition, reserved_page_token_encoded_len,
+    read_flow_definition, reserved_page_token_encoded_len, stored_key_exceeds_limit,
 };
 use self::upload_validation::{
     ValidatedUpload, unix_micros_timestamp, validate_requested_flow_types, validate_upload_request,
@@ -109,12 +109,12 @@ impl FlowDefinitions {
     /// server writes would exceed `max_response_bytes`. The page token always names the last
     /// returned Flow type.
     ///
-    /// Skips keys under the prefix that this server did not write; a page with no Flow type yet
-    /// keeps reading listing pages until it gets one or the listing ends. Returns
-    /// `InvalidArgument` for a negative page size or a malformed page token, `ResourceExhausted`
-    /// with `FLOW_DEFINITION_RESPONSE_TOO_LARGE` when the first Flow type of the page plus that
-    /// room exceeds `max_response_bytes`, and `Unavailable` when object storage fails or its
-    /// listing does not advance.
+    /// Skips keys under the prefix that do not match the Flow definition key format or exceed the
+    /// key length limit of writes; a page with no Flow type yet keeps reading listing pages until
+    /// it gets one or the listing ends. Returns `InvalidArgument` for a negative page size or a
+    /// malformed page token, `ResourceExhausted` with `FLOW_DEFINITION_RESPONSE_TOO_LARGE` when
+    /// the first encoded list entry of the page plus that room exceeds `max_response_bytes`, and
+    /// `Unavailable` when object storage fails or its listing does not advance.
     pub async fn list_flow_definitions(
         &self,
         tenant_id: TenantId,
@@ -153,10 +153,26 @@ impl FlowDefinitions {
                 .list(&prefix, Some(&scan_after), page_size)
                 .await
                 .map_err(|error| object_store_unavailable("list", &prefix, &error))?;
+            // A continuation that does not advance would rescan or repeat the same keys.
+            if let Some(next_start_after) = &listing.next_start_after
+                && *next_start_after <= scan_after
+            {
+                return Err(FlowOperationError::Unavailable {
+                    detail: format!(
+                        "listing Flow definitions under {prefix} did not advance past {scan_after}"
+                    ),
+                });
+            }
             let mut is_page_full = false;
             for object in listing.objects {
                 let segment = stored_key_segment(&prefix, &object.key)?;
-                let Some(flow_type) = decode_canonical_key_segment(segment) else {
+                let decoded_flow_type =
+                    if stored_key_exceeds_limit(self.config.object_key_prefix_bytes, &object.key) {
+                        None
+                    } else {
+                        decode_canonical_key_segment(segment)
+                    };
+                let Some(flow_type) = decoded_flow_type else {
                     tracing::debug!(
                         key = %object.key,
                         "skipping an object key that is not a Flow definition record"
@@ -190,20 +206,12 @@ impl FlowDefinitions {
             if last_returned_key.is_some() {
                 break last_returned_key;
             }
-            // A continuation that does not advance would rescan the same keys forever.
-            if next_start_after <= scan_after {
-                return Err(FlowOperationError::Unavailable {
-                    detail: format!(
-                        "listing Flow definitions under {prefix} did not advance past {scan_after}"
-                    ),
-                });
-            }
             scan_after = next_start_after;
         };
         if let Some(key) = resume_after_key {
             response.next_page_token = next_page_token(&prefix, &key)?;
         }
-        // Only a non-Dex key that still decodes as a Flow type can outgrow the reserved room.
+        // Returned keys fit the reserved room, so this only guards the size invariant.
         if response.encoded_len() > self.config.max_response_bytes {
             return Err(self.list_page_too_large());
         }

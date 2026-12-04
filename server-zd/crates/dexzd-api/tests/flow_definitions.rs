@@ -11,6 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use dexzd_api::{FlowDefinitions, FlowDefinitionsConfig, FlowOperationError};
 use dexzd_clock::WallClock;
@@ -639,32 +641,81 @@ async fn a_last_page_of_only_foreign_keys_is_empty_without_a_token() {
     );
     let first_page = list_page(&bounded, 1, String::new()).await.unwrap();
     assert_eq!(first_page.flow_types, ["Alpha"]);
-    assert!(!first_page.next_page_token.is_empty());
-    let last_page = list_page(&bounded, 1, first_page.next_page_token)
+    assert_eq!(page_token_flow_type(&first_page.next_page_token), "Alpha");
+    let last_page = list_page(&bounded, 1, first_page.next_page_token.clone())
         .await
         .unwrap();
     assert_eq!(last_page, ListFlowDefinitionsResponse::default());
 
-    // A limit below the token room still lists a prefix that holds no Flow definition.
-    let foreign_only = Arc::new(InMemoryObjectStore::new());
-    foreign_only
+    // A limit below the token room still reads the tail after Alpha, which holds no Flow type.
+    let tiny = flow_definitions_with_config(
+        store,
+        &config_with(|config| config.max_response_bytes = 800),
+    );
+    for page_size in [0, 1] {
+        assert_eq!(
+            list_page(&tiny, page_size, first_page.next_page_token.clone())
+                .await
+                .unwrap(),
+            ListFlowDefinitionsResponse::default()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_foreign_key_longer_than_any_written_key_is_skipped() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let uploader = flow_definitions(store.clone());
+    uploader
+        .upload_flow_definitions(
+            TenantId::DEFAULT,
+            request(vec![upload("Alpha", 1, 1), upload("Zulu", 1, 1)]),
+        )
+        .await
+        .unwrap();
+    // A canonical-looking key that no upload could write; it ends the first storage page.
+    store
         .put(
-            &format!("{TYPES_PREFIX}Z/foreign"),
+            &format!("{TYPES_PREFIX}{}", "B".repeat(1_025)),
             Bytes::from_static(b"foreign"),
             WriteCondition::Unconditional,
         )
         .await
         .unwrap();
-    let tiny = flow_definitions_with_config(
-        foreign_only,
-        &config_with(|config| config.max_response_bytes = 800),
+    let unbounded = listed_revisions(&uploader).await;
+    assert_eq!(
+        unbounded.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["Alpha", "Zulu"]
     );
-    for page_size in [0, 1] {
-        assert_eq!(
-            list_page(&tiny, page_size, String::new()).await.unwrap(),
-            ListFlowDefinitionsResponse::default()
-        );
-    }
+    let max_response_bytes = 3_480;
+    let bounded = flow_definitions_with_config(
+        store,
+        &config_with(|config| config.max_response_bytes = max_response_bytes),
+    );
+    let (paged, pages) = listed_revisions_within(&bounded, 2, max_response_bytes).await;
+    assert_eq!(paged, unbounded);
+    assert_eq!(pages, 2);
+}
+
+#[tokio::test]
+async fn a_replayed_listing_page_fails_as_unavailable_instead_of_repeating_flow_types() {
+    let store = Arc::new(InMemoryObjectStore::with_stale_listings());
+    let definitions = flow_definitions(store);
+    definitions
+        .upload_flow_definitions(
+            TenantId::DEFAULT,
+            request(vec![upload("Alpha", 1, 1), upload("Zulu", 1, 1)]),
+        )
+        .await
+        .unwrap();
+    let first_page = list_page(&definitions, 1, String::new()).await.unwrap();
+    assert_eq!(first_page.flow_types, ["Alpha"]);
+    // The stale listing returns the first page again, whose continuation is Alpha itself.
+    let status = list_page(&definitions, 1, first_page.next_page_token)
+        .await
+        .unwrap_err()
+        .into_status();
+    assert_eq!(status.code(), Code::Unavailable);
 }
 
 #[tokio::test]
@@ -704,6 +755,15 @@ async fn list_page(
         .await
 }
 
+/// Returns the key segment a page token resumes after; listing tests use Flow types that need no
+/// percent-encoding, so it equals the Flow type.
+fn page_token_flow_type(next_page_token: &str) -> String {
+    let segment = URL_SAFE_NO_PAD
+        .decode(next_page_token)
+        .expect("page tokens are Base64");
+    String::from_utf8(segment).expect("page tokens hold UTF-8 keys")
+}
+
 /// Returns the bytes that the listed Flow types and their revisions add to one page.
 fn listed_entry_bytes(revisions: &BTreeMap<String, String>) -> usize {
     revisions
@@ -730,8 +790,8 @@ async fn listed_revisions(definitions: &FlowDefinitions) -> BTreeMap<String, Str
 
 /// Lists every Flow type and returns the revisions and the page count.
 ///
-/// Checks that each page fits `max_response_bytes`, that `revisions` follows `flow_types`, and
-/// that no Flow type is listed twice.
+/// Checks that each page fits `max_response_bytes`, that `revisions` follows `flow_types`, that
+/// each page token resumes after the page's last Flow type, and that no Flow type is listed twice.
 async fn listed_revisions_within(
     definitions: &FlowDefinitions,
     page_size: i32,
@@ -767,6 +827,11 @@ async fn listed_revisions_within(
         if page.next_page_token.is_empty() {
             return (revisions, pages);
         }
+        assert_eq!(
+            Some(page_token_flow_type(&page.next_page_token).as_str()),
+            page.flow_types.last().map(String::as_str),
+            "page {pages} resumes after its last Flow type"
+        );
         next_page_token = page.next_page_token;
     }
 }
