@@ -324,6 +324,17 @@ Steps that each take any one message, such as a pool of workers, can share one
 Channel. For an event that every waiter must receive, use one ChannelMap key
 per waiter.
 
+- [Channel API](/reference/python/channel): the ChannelMap API names, in the
+  Python reference and its Go, Java, TypeScript, and Rust counterparts.
+- [ChannelMap semantics](/reference/server/runtime-data#channelmap): reading
+  keys and sizes, loading a whole map or exact instances, and the key rules.
+- [Deal DSL](/use-cases/deal-dsl#flow-design): a runnable Flow with one
+  ChannelMap keyed by condition name.
+- [Join](/design-patterns/parallel/await#how-the-join-works): parallel
+  branches report their results to a ChannelMap.
+- [Several children](/design-patterns/subflows/cancel-case#several-children):
+  one ChannelMap key per waiting Step, so each Step receives the cancel.
+
 ## Reference
 
 The links below open the Python reference. Each page has the same name in the [Go](/reference/go), [Java](/reference/java), [TypeScript](/reference/typescript), and [Rust](/reference/rust) references.
