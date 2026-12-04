@@ -11,6 +11,7 @@
 /* A three-lane sequence: Dex, the Worker running your Step, and a third-party service. */
 
 .figure {
+  position: relative;
   margin: 0;
 }
 
@@ -71,11 +72,12 @@
   opacity: 0.38;
 }
 
+/* Negative margins cover the row padding, so each lifeline runs unbroken. */
 .lifeline {
+  align-self: stretch;
   justify-self: center;
   width: 2px;
-  height: 100%;
-  min-height: 3.1rem;
+  margin: -0.22rem 0;
   background: var(--cd-line);
   opacity: 0.55;
 }
@@ -246,11 +248,12 @@
 
 /* ---------- Control ---------- */
 
+/* The control sits in the frame's bottom padding, below the last moment. */
 .controls {
-  display: flex;
-  min-height: 2rem;
-  padding-top: 0.4rem;
-  justify-content: flex-end;
+  position: absolute;
+  z-index: 2;
+  right: 0.75rem;
+  bottom: 2.2rem;
 }
 
 .control {

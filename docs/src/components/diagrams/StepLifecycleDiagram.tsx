@@ -67,6 +67,7 @@ function buildCopy(text: {
   next: string;
   nextDetail: string;
   call: string;
+  decision: string;
   pause: string;
   play: string;
 }): Copy {
@@ -107,7 +108,7 @@ function buildCopy(text: {
           worker: {icon: CircleCheck, title: text.returns, detail: 'GoTo(Ship)', tone: 'neutral'},
           dex: {icon: Save, title: text.saves, detail: text.savesDetail, tone: 'accent'},
         },
-        arrow: {from: 'worker', to: 'dex', label: 'StepDecision'},
+        arrow: {from: 'worker', to: 'dex', label: text.decision},
       },
       {
         cells: {dex: {icon: ArrowRight, title: text.next, detail: text.nextDetail, tone: 'accent'}},
@@ -135,6 +136,7 @@ const EN = buildCopy({
   next: 'Ship starts',
   nextDetail: 'only after the save',
   call: 'charge',
+  decision: 'decision',
   pause: 'Pause',
   play: 'Play',
 });
@@ -145,7 +147,7 @@ const ZH = buildCopy({
   waitDetail: 'Channel、Timer 或其他条件',
   ready: '消息到达',
   readyDetail: 'Wait 就绪 · 运行 Execute',
-  attempt: (n) => `Charge-2 · 第 ${n} 次 attempt`,
+  attempt: (n) => `Charge-2 · 第 ${n} 次尝试`,
   charged: '已扣款',
   keyDetail: 'key order-1042/Charge-2',
   stops: 'Worker 停止',
@@ -158,6 +160,7 @@ const ZH = buildCopy({
   next: 'Ship 开始',
   nextDetail: '保存之后才开始',
   call: '扣款',
+  decision: '决定',
   pause: '暂停',
   play: '播放',
 });
