@@ -67,7 +67,7 @@ Worker 可以运行在你的服务进程里；Step 需要和 API 不同的扩容
 
 ## Blob cache {#blob-cache}
 
-Dex 把大的值（例如很大的 Attribute）作为引用发送。每个进程把下载过的这些值存在本地的 **blob cache** 里。同一个进程的 Client 和 Worker 可以共用一个 blob cache，就像它们共用 Registry 一样。这样一方已有的值，另一方不用再下载。[Blob cache](/reference/server/workers#blob-cache)（英文）给出相关设置。
+Dex 把大的值（例如很大的 Attribute）作为引用发送。每个进程把下载过的这些值存在本地的 **blob cache** 里。同一个进程的 Client 和 Worker 可以共用一个 blob cache，就像它们共用 Registry 一样。值还在缓存里时，共用的缓存可以复用它。[Blob cache](/reference/server/workers#blob-cache)（英文）说明怎样打开它。
 
 <a id="operate-it-in-production"></a>
 <a id="在生产环境中运维"></a>

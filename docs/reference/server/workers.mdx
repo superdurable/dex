@@ -566,8 +566,17 @@ Workers and Clients have separate credential options. See the
 
 Dex sends a large value, such as a big Attribute, as a reference. The blob
 cache is a local, size-limited directory of those values, so a process does
-not download them again. Give each Worker and Client process its own
-directory. The cache holds only copies; deleting it loses no data.
+not download them again. The Client and the Workers of one process can share
+one open cache instance. Each open instance needs its own directory, so give
+each process its own. The cache holds only copies; deleting it loses no data.
+
+Open a cache with the constructor of your SDK:
+[open_blob_cache](pathname:///api/python/latest/dex.html#open_blob_cache)
+in Python, **blobcache.New** in Go,
+[BlobCache.open](pathname:///api/java/latest/io/superdurable/dex/BlobCache.html)
+in Java,
+[openBlobCache](pathname:///api/typescript/latest/functions/openBlobCache.html)
+in TypeScript, and **BlobCache::open** in Rust.
 
 ## Run in containers {#run-in-containers}
 

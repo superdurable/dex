@@ -84,8 +84,8 @@ runnable example.
 Dex sends a large value, such as a big Attribute, as a reference. Each process
 keeps the values it downloads in a local **blob cache**. The Client and the
 Worker of one process can share one blob cache, as they share the Registry.
-Then neither downloads a value that the other already has.
-[Blob cache](/reference/server/workers#blob-cache) has its settings.
+A shared cache can reuse a value while it is cached.
+[Blob cache](/reference/server/workers#blob-cache) says how to open one.
 
 <a id="operate-it-in-production"></a>
 <a id="versioning-flow-code"></a>
