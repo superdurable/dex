@@ -6,52 +6,49 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 # Idle Timer with Resolution
 
-Record every incoming message, and end when someone resolves the conversation or when no message arrives for a while (formerly Inbound Event Loop).
-
-Use this pattern when a Flow takes inbound messages until a resolution arrives or the conversation goes quiet. Examples are replies in a support ticket, messages in a chat session, or answers in a review thread. It extends the [Idle Timer](/design-patterns/external-interaction/idle-timer): each message restarts the inactivity Timer, and a separate resolution message ends the loop.
+Idle Timer with Resolution records every inbound message until someone resolves the conversation or no message arrives for a while. Use it for replies in a support ticket, messages in a chat session, or answers in a review thread.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## How it works
 
+It extends the [Idle Timer](/design-patterns/external-interaction/idle-timer): each message restarts the inactivity Timer, and a separate resolution message ends the loop.
+
 1. An RPC validates each reply and publishes it to a reply Channel. Another RPC validates the resolution and publishes it to a resolution Channel.
 2. One waiting Step returns `AnyOf` over the reply Channel, the resolution Channel, and the inactivity Timer.
 3. When replies win, its `Execute` appends them to the transcript and moves back to the same Step. The new execution registers a new wait, so the inactivity Timer restarts.
 4. When the resolution wins, `Execute` moves to the Step that closes the resolved ticket. When the Timer wins, it moves to the Step that closes the quiet ticket.
-5. Each closing Step completes the Flow with `ForceCompleteIfChannelsEmpty`. The close decision checks the Channels the Step names and accepts the close in one atomic commit. When a message committed before that check is still in a checked Channel, Dex moves back to the waiting Step instead of closing.
+5. Each closing Step completes the Flow with `ForceCompleteIfChannelsEmpty`. If a message is still queued in a checked Channel, Dex moves back to the waiting Step instead of closing.
+
+This pattern was formerly called Inbound Event Loop.
 
 ## Rules
 
-- The RPC only validates its input and publishes it to a Channel. It writes no Attribute that the waiting Step reads or locks.
-- One waiting Step waits on `AnyOf` over the reply Channel, the resolution Channel, and the inactivity Timer.
+<a id="why-the-rpc-does-not-write-the-transcript"></a>
+
+- The RPC only validates its input and publishes it to a Channel. It writes no Attribute that the waiting Step reads or locks. Publishing needs no lock, so concurrent replies never conflict. An RPC that appended to the transcript would share a lock with the waiting Step, and a burst of replies or a long-running Step would make callers retry lock conflicts.
 - Declare the reply Channel before the resolution Channel. When several Channel Conditions are ready at once, the first one declared wins, and only the winner's messages are consumed. Replies accepted before the resolution are therefore recorded first.
 - A Channel Condition consumes messages only when it wins. A reply that arrives while `Execute` runs stays queued for the next execution, so no reply is lost.
-- `Execute` appends the consumed messages to an Attribute, such as a transcript. The waiting Step is the only writer of that Attribute.
-- `Execute` then moves back to the same Step. The new execution registers a new wait, so the inactivity Timer restarts after each message.
+- The waiting Step is the only writer of the transcript Attribute.
 - To take every queued reply at once, use an at-least-one Channel Condition. You can also take one reply per execution.
 - Keep the transcript bounded. A long conversation stores its messages in a [sequentially chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map). The example's waiting Step loads only the current chunk.
-
-## Why the Step owns the transcript {#why-the-rpc-does-not-write-the-transcript}
-
-If the RPC appended to the transcript, the waiting Step would have to lock the transcript, and the RPC would have to lock it too for its read-modify-write. A burst of replies could fill the lock queue, and a long-running Step could outlast an RPC's lock wait. In either case the client would have to retry. Publishing to a Channel needs no lock, so concurrent replies never conflict.
 
 ## Messages at the close
 
 Every closing Step completes with `ForceCompleteIfChannelsEmpty` on the reply Channel, as in [Drain External Channels](/design-patterns/draining-channel-for-external-publishing). Its fallback moves back to the waiting Step.
 
-- The resolution closes only when the reply Channel is empty at the atomic check. A non-empty reply Channel at that check triggers the fallback; see [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty). The fallback carries the resolution back to the waiting Step. That Step waits only for replies, writes them to the transcript, and moves to the resolution close again.
-- The inactivity close also checks the resolution Channel. A reply or a resolution can commit after the Timer won, before the inactivity close runs. Its check finds the message, and the fallback reopens the wait. A reply is then written to the transcript, and a resolution moves to the resolution close.
+- The resolution closes only when the reply Channel is empty at the atomic check. Otherwise the fallback carries the resolution back to the waiting Step. That Step waits only for replies, writes them to the transcript, and moves to the resolution close again. See [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty).
+- The inactivity close also checks the resolution Channel, because a reply or a resolution can commit after the Timer won. The fallback then reopens the wait. A reply goes to the transcript, and a resolution moves to the resolution close.
 - Keep the waiting Step the only consumer of the reply Channel.
+- The resolution RPC rejects an empty reason, because an empty pending resolution means "none".
 
-The resolution RPC rejects an empty reason, because an empty pending resolution means "none".
+An RPC that publishes while the close is pending fails with `FLOW_CLOSING`; see [Pending close](/reference/server/runtime-client#pending-close) and [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close).
 
-An RPC that publishes after the check, while the close is pending, fails with `FLOW_CLOSING` and commits nothing; see [Pending close](/reference/server/runtime-client#pending-close). A request that arrives while the Flow closes follows [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close).
-
-A successful RPC confirms that the message was published. Confirming that it was handled is a separate step. When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit, and the caller reads that record. To retry the same delivery, reuse its RPC request ID. Before a new delivery of a reply, check that record for its business ID. See [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled).
+A successful RPC confirms only that the message was published. When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit, and the caller reads that record. See [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled) for retries and new deliveries.
 
 ## Example
 
-`SupportTicketConversationFlow` takes replies to a support ticket. `sendTicketReply` rejects empty and overlong replies. `resolveTicket` rejects an empty reason. `AwaitTicketMessage` records replies, or moves to `CloseResolvedTicket` or `CloseInactiveTicket`. Its input is the pending resolution, which is empty until a resolution close falls back. The inactivity Timer is 24 hours. The tests skip it with the Client `SkipTimer` instead of shortening it.
+`SupportTicketConversationFlow` takes replies to a support ticket. `sendTicketReply` rejects empty and overlong replies, and `resolveTicket` rejects an empty reason. `AwaitTicketMessage` records replies, or moves to `CloseResolvedTicket` or `CloseInactiveTicket`. Its input is the pending resolution, which is empty until a resolution close falls back. The inactivity Timer is 24 hours. The tests skip it with the Client `SkipTimer` instead of shortening it.
 
 <SdkTabs
   examples={{
