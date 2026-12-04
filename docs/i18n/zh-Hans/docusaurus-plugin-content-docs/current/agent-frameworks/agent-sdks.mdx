@@ -2,14 +2,14 @@
 title: 在 Agent SDK 中使用 Dex
 sidebar_label: 在 Agent SDK 中使用 Dex
 slug: /agent-frameworks/agent-sdks
-description: Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent Session，每次模型调用和每次 Tool Call 都是一个 Step。
+description: Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent Session，它把每个 turn 作为 Step 运行，并保留每个已提交的 Step 结果。
 ---
 
 import AgentTurnRecoveryDiagram from '@site/src/components/diagrams/AgentTurnRecoveryDiagram';
 
 # 在 Agent SDK 中使用 Dex
 
-Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent Session，每次模型调用和每次 Tool Call 都是一个 Step。如果你的 Agent 已经在用某个 agent SDK，并且必须经受崩溃、部署和要等好几天的审批，就用它。你的 prompt、tool 和模型都不用改。
+Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent Session。Session 把每个 turn 作为 Step 运行：模型调用在 `RunModel` Step 中运行，默认情况下每个 Tool Call 在自己的 Step 中运行。如果你的 Agent 已经在用某个 agent SDK，并且必须经受崩溃、部署和要等好几天的审批，就用它。你的 prompt、tool 和模型都不用改。
 
 <AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps, with a payment service that stores each refund's idempotency key and returns the existing result on a repeat. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker retries the same call in the same CallTool Step with the same key, and the payment service finds the key and applies nothing new; Dex reuses the saved RunModel result. Dex saves the tool result. The model writes the reply, and Dex saves it. The coordinating ResumeTurn Step is left out." />
 
@@ -20,11 +20,11 @@ Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent 
 <a id="a-durable-agent-session"></a>
 <a id="what-a-session-remembers"></a>
 
-一个 Session 是一个 Flow run，Session ID 就是 Flow ID。Step 结束时，Dex 保存它的结果。崩溃或部署之后，Session 从已保存的结果继续，所以已完成的模型调用或 Tool Call 不会再运行。在 Dex 保存结果之前被打断的 Step 可能再运行：模型调用、读操作或幂等写操作会重试，其他写操作只有一次尝试。等待审批或下一条 message 时不占用 Worker，也不会再运行任何东西。
+一个 Session 是一个 Flow run，Session ID 就是 Flow ID。Step 结束时，Dex 保存它的结果。崩溃或部署之后，Session 从已保存的结果继续，所以 Dex 已保存结果的 Step 不会再运行。在 Dex 保存结果之前被打断的 Step 可能再运行。重试的 `RunModel` Step 会再次运行其中的模型调用，以及在它内部或在模型 provider 运行的 tool，例如 Claude Agent SDK 的读操作和 CLI tool。在自己 Step 中运行的 tool，读操作和幂等写操作会重试，其他写操作只有一次尝试。等待审批或下一条 message 时不占用 Worker，也不会再运行任何东西。
 
 一个 Session 记住一段对话：它的 message、Tool Call 和结果。新的 Session 从空白开始，所以长期记忆要放在你自己的存储里，并给 Agent 读写它的 tool。
 
-[你的 agent SDK 的术语在 Dex 中的对应](/reference/agents/frameworks#term-map)把 thread、turn 和 checkpointer 对应到 Dex。[什么会再运行](/reference/agents/failures#what-runs-again)和[延迟与成本](/reference/agents/frameworks#latency-and-cost)给出细节。
+[你的 agent SDK 的术语在 Dex 中的对应](/reference/agents/frameworks#term-map)把 thread、turn 和 checkpointer 对应到 Dex，[各 harness 的功能](/reference/agents/frameworks#features-by-harness)（英文）列出每个 agent SDK 在 `RunModel` 内部运行的 tool。[什么会再运行](/reference/agents/failures#what-runs-again)和[延迟与成本](/reference/agents/frameworks#latency-and-cost)给出细节。
 
 ## 安装 adapter {#install-the-adapter}
 
@@ -718,14 +718,16 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 
 <a id="tool-policy"></a>
 
-按重复执行外部效果会造成什么，给每个 tool 分类。Policy 决定失败后 Dex 能否再运行这次调用，以及这次调用是否要等人批准：
+按重复执行外部效果会造成什么，给每个 tool 分类。对 Dex 在自己 Step 中运行的普通 tool，Policy 决定失败后 Dex 能否再运行这次调用，以及这次调用是否要等人批准：
 
-| 效果类别 | tool 做什么 | 尝试次数 | 等待审批 |
+| 效果类别 | tool 做什么 | 尝试次数 | 默认是否等待审批 |
 | --- | --- | --- | --- |
-| **read** | 只读。 | 重试 | 否 |
-| `idempotent_write` | 写入，用同一个幂等键重复执行没有额外效果。 | 重试 | 否 |
-| `non_idempotent_write` | 写入，重复执行可能重复这个效果。 | 一次 | 是 |
-| **unclassified** | 什么都不知道。Dex 把它当作非幂等写操作。 | 一次 | 是 |
+| **read** | 只读。 | 可重试 | 否 |
+| `idempotent_write` | 写入，用同一个幂等键重复执行没有额外效果。 | 可重试 | 否 |
+| `non_idempotent_write` | 写入，重复执行可能重复这个效果。 | 一次尝试 | 是 |
+| **unclassified** | 什么都不知道。Dex 把它当作非幂等写操作。 | 一次尝试 | 是 |
+
+带[有界重发](/reference/agents/connector-tools#bounded-resends)（英文）的 Connector 写操作，在结果未知后可以在发送上限内再次发送。
 
 同一次调用的每次尝试带同一个幂等键。模型发出的新 Tool Call 得到新的幂等键，所以它可能重复外部效果，例如在结果未知之后。让服务也按业务键（例如订单 ID）丢弃重复请求。
 

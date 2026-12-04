@@ -2,14 +2,14 @@
 title: Use Dex with Agent SDKs
 sidebar_label: Use Dex with Agent SDKs
 slug: /agent-frameworks/agent-sdks
-description: The Dex adapter wraps the agent you built with your agent SDK in a durable Dex agent session, where each model call and each tool call is a Step.
+description: The Dex adapter wraps the agent you built with your agent SDK in a durable Dex agent session, which runs each turn as Steps and keeps each committed Step result.
 ---
 
 import AgentTurnRecoveryDiagram from '@site/src/components/diagrams/AgentTurnRecoveryDiagram';
 
 # Use Dex with Agent SDKs
 
-The Dex adapter wraps the agent you built with your agent SDK in a durable Dex agent session, where each model call and each tool call is a Step. Use it when your agent already uses an agent SDK and must survive crashes, deploys, and approvals that wait for days. Your prompts, tools, and model stay the same.
+The Dex adapter wraps the agent you built with your agent SDK in a durable Dex agent session. The session runs each turn as Steps: model calls run in a `RunModel` Step, and by default each tool call runs in its own Step. Use it when your agent already uses an agent SDK and must survive crashes, deploys, and approvals that wait for days. Your prompts, tools, and model stay the same.
 
 <AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps, with a payment service that stores each refund's idempotency key and returns the existing result on a repeat. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker retries the same call in the same CallTool Step with the same key, and the payment service finds the key and applies nothing new; Dex reuses the saved RunModel result. Dex saves the tool result. The model writes the reply, and Dex saves it. The coordinating ResumeTurn Step is left out." />
 
@@ -20,11 +20,11 @@ The Dex adapter wraps the agent you built with your agent SDK in a durable Dex a
 <a id="a-durable-agent-session"></a>
 <a id="what-a-session-remembers"></a>
 
-A session is one Flow run, and the session ID is the Flow ID. Dex saves each Step's result when the Step finishes. After a crash or a deploy, the session continues from the saved results, so a finished model call or tool call does not run again. A Step that was cut off before Dex saved its result can run again: a model call, a read, or an idempotent write retries, and any other write gets one attempt. A wait for an approval or the next message holds no Worker and runs nothing again.
+A session is one Flow run, and the session ID is the Flow ID. Dex saves each Step's result when the Step finishes. After a crash or a deploy, the session continues from the saved results, so a Step whose result Dex saved does not run again. A Step that was cut off before Dex saved its result can run again. A retried `RunModel` Step runs its model calls again, and also the tools that run inside it or at the model provider, such as the Claude Agent SDK's reads and CLI tools. A tool in its own Step retries if it is a read or an idempotent write; any other write gets one attempt. A wait for an approval or the next message holds no Worker and runs nothing again.
 
 A session remembers one conversation: its messages, tool calls, and results. A new session starts empty, so keep long-term memory in a store you own and give the agent tools that read and write it.
 
-[Your agent SDK's terms in Dex](/reference/agents/frameworks#term-map) maps threads, turns, and checkpointers to Dex. [What runs again](/reference/agents/failures#what-runs-again) and [Latency and cost](/reference/agents/frameworks#latency-and-cost) give the details.
+[Your agent SDK's terms in Dex](/reference/agents/frameworks#term-map) maps threads, turns, and checkpointers to Dex, and [Features by harness](/reference/agents/frameworks#features-by-harness) lists the tools each agent SDK runs inside `RunModel`. [What runs again](/reference/agents/failures#what-runs-again) and [Latency and cost](/reference/agents/frameworks#latency-and-cost) give the details.
 
 ## Install the adapter {#install-the-adapter}
 
@@ -718,14 +718,16 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 
 <a id="tool-policy"></a>
 
-Classify each tool by what a repeat of its external effect would do. The policy decides whether Dex may run a call again after a failure, and whether the call waits for a person:
+Classify each tool by what a repeat of its external effect would do. For an ordinary tool that Dex runs in its own Step, the policy decides whether Dex may run a call again after a failure, and whether the call waits for a person:
 
-| Effect class | What the tool does | Attempts | Waits for approval |
+| Effect class | What the tool does | Attempts | Waits for approval by default |
 | --- | --- | --- | --- |
-| **read** | Only reads. | Retried | No |
-| `idempotent_write` | Writes, and a repeat with the same idempotency key has no further effect. | Retried | No |
-| `non_idempotent_write` | Writes, and a repeat can repeat the effect. | One | Yes |
-| **unclassified** | Nothing is known about it. Dex treats it as a non-idempotent write. | One | Yes |
+| **read** | Only reads. | Can retry | No |
+| `idempotent_write` | Writes, and a repeat with the same idempotency key has no further effect. | Can retry | No |
+| `non_idempotent_write` | Writes, and a repeat can repeat the effect. | One attempt | Yes |
+| **unclassified** | Nothing is known about it. Dex treats it as a non-idempotent write. | One attempt | Yes |
+
+A Connector write with [bounded resends](/reference/agents/connector-tools#bounded-resends) can send again after an unknown outcome, within its send cap.
 
 Every attempt of one call carries the same idempotency key. A new tool call from the model gets a new key, so it can repeat an external effect, for example after an unknown outcome. Have the service also drop a repeat by a business key, such as the order ID.
 
