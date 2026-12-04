@@ -8,96 +8,90 @@ slug: /design-patterns
 
 # 设计模式
 
-每个模式用一种可复用的 Flow 结构解决一类常见问题。每页都链接到各 SDK 语言的可运行代码。
+每个模式用一种可复用的 Flow 结构解决一类常见问题，并提供各 SDK 语言的可运行代码。先在下面的分组里找到你的问题，再打开对应的模式。
 
-这些模式先讲如何把工作流定义为数据和如何组织 Flow 内部的结构，再讲外部交互、数据和失败处理。
-
-- [工作流 DSL](/design-patterns/workflow-dsl)：在运行时把工作流定义为数据，并用同一个解释器 Flow 运行这些工作流。
-- <a id="flow-控制"></a><a id="flow-control"></a>[并行 Step](#parallel)：并发运行 Step：数量固定或动态，等全部完成或只等第一个。让并行分支轮流执行一段跨多个 Step 的流程。
-- [子 Flow](#subflows)：把工作分给多个 SubFlow，限制一个父 Flow 同时运行的数量，分散到多个父 Flow，加上持久化背压，并在取消时停止子 Flow。
-- [持久化定时器](#durable-timer)：按计划运行工作、发送提醒，或在一个长时间运行的 Step 中等待外部系统。
-- [外部交互](#external-interaction)：带截止时间地等待一个决定，在一段时间没有活动后执行动作，持续接收外部消息，或按请求控制长时间运行的工作。
-- <a id="消息"></a><a id="messaging"></a>[响应式更新](#responsive-update)：让调用方等待某个 Step、某个 Attribute 值或一串更新，而不是等整个 Flow 结束。
+- [工作流 DSL](#workflow-dsl)：运行用户以数据形式定义的工作流。
+- <a id="flow-控制"></a><a id="flow-control"></a>[并行 Step](#parallel)：同时运行多个 Step。
+- [子 Flow](#subflows)：给每一份工作一个自己的子 Flow。
+- [持久化定时器](#durable-timer)：按计划运行工作，或等待外部系统。
+- [外部交互](#external-interaction)：等待 Flow 之外的人和系统。
+- <a id="消息"></a><a id="messaging"></a>[响应式更新](#responsive-update)：在 Flow 结束之前就答复调用方。
 - [排空 Channel](#drain-channels)：Channel 消息都处理完之后才结束 Flow。
-- <a id="数据"></a><a id="data"></a>[数据存储](#data-storage)：每个实体一个 Flow，把它的 Attribute 投影到 SQL，或把不断增长的集合拆到有上限的 AttributeMap instance 中。
-- <a id="可靠性"></a><a id="reliability"></a>[失败处理](#failure-handling)：从 `Execute` 或 `WaitFor` 失败中恢复、交给操作人员处理，或强制执行业务截止时间。
+- <a id="数据"></a><a id="data"></a>[数据存储](#data-storage)：把业务数据保存在 Flow 中。
+- <a id="可靠性"></a><a id="reliability"></a>[失败处理](#failure-handling)：只靠重试不够时恢复。
 
 完整示例位于 `examples/` 下。可在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中试用 HTTP 示例。
 
+## 工作流 DSL {#workflow-dsl}
+
+当操作人员、客户或其他系统以数据（例如 JSON）定义工作流时，用一个解释器 Flow 运行所有工作流：[工作流 DSL](/design-patterns/workflow-dsl)。新增工作流不需要发布代码。
+
 ## 并行 Step {#parallel}
 
-选择 Flow 如何同时运行多个 Step，以及何时继续。
-
-- [静态并行 Step](/design-patterns/parallel/static)：启动固定的一组不同 Step 类型。
-- [动态并行 Step](/design-patterns/parallel/dynamic)：按运行时数量启动同一 Step 类型的 execution。
-- [等待并行 Step](/design-patterns/parallel/await)：等待所有动态 execution 上报结果。
-- [首个获胜的并行 Step](/design-patterns/parallel/first-win)：用第一个完成的 execution 取消其 sibling。
-- [临界区](/design-patterns/parallel/critical-section)：让并行分支轮流执行一段跨多个 Step 的流程。
+| 需要做的事 | 使用 |
+|---|---|
+| 同时运行固定的一组不同 Step | [静态并行 Step](/design-patterns/parallel/static) |
+| 为运行时才确定数量的列表中的每一项运行同一种 Step | [动态并行 Step](/design-patterns/parallel/dynamic) |
+| 等每个并行 execution 都上报结果后再继续 | [等待并行 Step](/design-patterns/parallel/await) |
+| 用第一个结果继续，并取消其余的 | [首个获胜的并行 Step](/design-patterns/parallel/first-win) |
+| 让并行分支轮流执行一段跨多个 Step 的流程 | [临界区](/design-patterns/parallel/critical-section) |
 
 ## 子 Flow {#subflows}
 
-在以下场景中使用 SubFlow：
+当每一份工作都需要自己的执行历史、重试和生命周期，或需要的并发量超过单个 Flow 的上限时，使用 SubFlow。
 
-1. 每一份工作都需要自己的执行历史、重试和生命周期。
-2. 需要的并发量超过单个 Flow 的并发限制。
+| 需要做的事 | 使用 |
+|---|---|
+| 启动运行时数量的一组 SubFlow，并等待全部完成 | [基础父 Flow](/design-patterns/subflows/basic) |
+| 一半完成后继续，并停止其余的 | [等待一半完成](/design-patterns/subflows/wait-for-half) |
+| 保持一个固定的 worker pool，在运行期间接收请求 | [高级：长生命周期父 Flow](/design-patterns/subflows/long-lived-parent) |
+| 处理完排队的请求后完成，不丢掉最后时刻到达的请求 | [高级：短生命周期父 Flow](/design-patterns/subflows/short-lived-parent) |
+| 同时运行的 SubFlow 超过一个父 Flow 的上限 | [高级：多父 Flow 分区](/design-patterns/subflows/partitioning) |
+| 父 Flow 过载时仍能接收请求 | [高级：高可用背压](/design-patterns/subflows/back-pressure) |
+| 案件取消时停止它的子 Flow | [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case) |
+| 用子任务自己的业务编号命名它，并记录每个子任务的结果 | [有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity) |
 
-模式如下：
-
-- [基础父 Flow](/design-patterns/subflows/basic)：启动运行时数量的 SubFlow，并等待它们全部完成。
-- [等待一半完成](/design-patterns/subflows/wait-for-half)：等待一半 SubFlow，然后由每个未完成的 Step 停止自己的子 Flow。
-- [高级：长生命周期父 Flow](/design-patterns/subflows/long-lived-parent)：保持固定 worker pool，并通过向 Channel 发布消息的 RPC 接收请求。
-- [高级：短生命周期父 Flow](/design-patterns/subflows/short-lived-parent)：处理完排队的请求，在没有 SubFlow 运行且 Channel 为空时完成，不会丢掉最后时刻到达的请求。
-- [高级：多父 Flow 分区](/design-patterns/subflows/partitioning)：把请求分散到多个父 Flow，SubFlow 总并发量随父 Flow 数量增长。
-- [高级：高可用背压](/design-patterns/subflows/back-pressure)：父 Flow 过载并拒绝请求时，通过一个会重试的 Flow 提交请求，直到父 Flow 接受。
-- [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case)：Flow 被取消时，停止它启动的子 Flow。
-- [有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity)：把子任务作为以自己业务编号命名的顶层 Flow 启动，并记录每个子任务的结果。
-
-前四页是父 Flow 的几种形状。分区和背压建立在它们之上。[SubFlow](/concepts/primitives/subflow) 概念页讲解这个原语本身。
+分区和背压建立在几种父 Flow 形状之上。[SubFlow](/concepts/primitives/subflow) 页讲解这个原语。
 
 ## 持久化定时器 {#durable-timer}
 
-Worker 重启后，Timer 仍按原计划触发。这些模式适合定期执行的工作、提醒，或等待外部系统。
-
-- [Cron 定时调度](/design-patterns/durable-timer/cron)：在一个 Flow 中按固定间隔执行工作。
-- [提醒](/design-patterns/durable-timer/reminder)：定期发送提醒，直到接收者退订。
-- [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer)：每一轮用一次 Step execution 等待外部系统。
-- [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)：在一个长时间运行的 Step 中等待外部系统。
-
-活动停止一段时间后才执行的动作，请参见[空闲定时器](/design-patterns/external-interaction/idle-timer)。
+| 需要做的事 | 使用 |
+|---|---|
+| 按固定间隔执行工作 | [Cron 定时调度](/design-patterns/durable-timer/cron) |
+| 定期发送提醒，直到接收者退订 | [提醒](/design-patterns/durable-timer/reminder) |
+| 每轮检查一次外部系统 | [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) |
+| 在一个长时间运行的 Step 中检查外部系统 | [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) |
+| 一段时间没有活动后执行动作 | [空闲定时器](/design-patterns/external-interaction/idle-timer) |
 
 ## 外部交互 {#external-interaction}
 
-这些模式讲 Flow 如何与外部的人或系统交互：等待一个决定、发现长时间没有活动、持续接收消息，或按请求调整和停止工作。各页按从简单到复杂的顺序排列。
-
-- [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)：等待几个外部决定之一或一个截止时间，由最先发生的那个决定下一步。
-- [空闲定时器](/design-patterns/external-interaction/idle-timer)：每次有新活动时，重新开始计算不活跃时长。
-- [带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution)：记录每一条到达的消息，直到有人给出结论或对话长时间没有动静。
-- [控制长时间运行的工作](/design-patterns/external-interaction/control-long-running-work)：调整正在运行的循环，例如批量大小，并选择如何停止它：停止整个运行、graceful completion，或取消选定的 Step。
+| 需要做的事 | 使用 |
+|---|---|
+| 等待几个外部决定之一，或一个截止时间 | [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline) |
+| 一段时间没有新活动时执行动作 | [空闲定时器](/design-patterns/external-interaction/idle-timer) |
+| 记录到达的消息，直到有人给出结论或对话长时间没有动静 | [带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution) |
+| 在长时间运行的循环运行期间调整或停止它 | [控制长时间运行的工作](/design-patterns/external-interaction/control-long-running-work) |
 
 如果是调用方等待 Flow，请参见[响应式更新](#responsive-update)。
 
 ## 响应式更新 {#responsive-update}
 
-交互式调用方不应只能等整个 Flow 结束，或者轮询它的状态。使用响应式更新，调用方只等到自己需要的那个点。其余工作由 Flow 继续完成。如果是 Flow 自己在等待外部系统，请使用 [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 或 [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)。
+调用方只等到自己需要的那个点，其余工作由 Flow 继续完成。
 
-选择要等待的点：
-
-- [等待 Step 完成](/design-patterns/responsive-update/step-completion) 会在一个指定 Step 完成后返回。当这个 Step 完成后，客户端就能安全地读取或使用结果时，选择它。
-- [等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match) 返回当前命中的 Attribute 值。当调用方需要在业务状态变化后刷新时，使用 revision watermark。
-- [等待并流式接收更新](/design-patterns/responsive-update/stream) 会长轮询下一条增量更新，并从 token 继续读取。它适用于进度或持续变化的 feed。
-
-前两种等待读取持久化状态，不能代替应用超时，也不能代替最终的 Flow 结果。超时与上限见[等待超时与上限](/reference/server/runtime-client#wait-timeouts-and-limits)。[Client](/concepts/client)、[Attribute](/concepts/primitives/attribute) 和 [Stream](/concepts/primitives/stream) 页面讲解这些模式用到的调用。
+| 需要做的事 | 使用 |
+|---|---|
+| 一个指定 Step 完成后答复 | [等待 Step 完成](/design-patterns/responsive-update/step-completion) |
+| Attribute 达到匹配的值时答复 | [等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match) |
+| 随时发送进度或持续变化的 feed | [等待并流式接收更新](/design-patterns/responsive-update/stream) |
 
 ## 排空 Channel {#drain-channels}
 
-只在所有 Channel 消息都处理完之后才结束 Flow。按消息由谁发布来选择。
-
-- [排空内部 Channel](/design-patterns/drain-internal-channels)：消息来自同一个 Flow 的另一个分支，用一条 sentinel 消息标记结束。
-- [排空外部 Channel](/design-patterns/draining-channel-for-external-publishing)：消息来自 Worker 之外，Channel 为空时 Flow 结束。
+| 需要做的事 | 使用 |
+|---|---|
+| 一个分支处理完同一 Flow 另一个分支发布的每条消息后才结束 | [排空内部 Channel](/design-patterns/drain-internal-channels) |
+| 处理客户端通过 RPC 发布的消息，没有剩余消息时完成 | [排空外部 Channel](/design-patterns/draining-channel-for-external-publishing) |
 
 ## 数据存储 {#data-storage}
-
-这些模式把业务数据保存在 Flow 中。按数据的读取方式和增长方式选择。
 
 | 需要做的事 | 使用 |
 |---|---|
@@ -108,14 +102,12 @@ Worker 重启后，Timer 仍按原计划触发。这些模式适合定期执行�
 
 ## 失败处理 {#failure-handling}
 
-Dex 会对失败的 Step 方法执行指数退避重试。
+Dex 会重试失败的 Step。只靠重试不够时：
 
-当只靠重试无法满足需求时，选择以下恢复模式之一。
-
-- [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)：重试失败的工作，耗尽后转到恢复 Step。
-- [永久错误立即失败](/design-patterns/failure-handling/fail-fast-on-permanent-errors)：服务商确认的永久错误立即转走，只重试暂时错误。
-- [人工恢复](/design-patterns/failure-handling/manual-recovery)：重试用完后，等操作人员解决问题并决定下一步。
-- [优雅超时](/design-patterns/failure-handling/graceful-timeout)：整个 Flow 超时时，运行你自己的处理函数。
-- [WaitFor 失败恢复](/design-patterns/failure-handling/wait-for-failure-recovery)：`WaitFor` 重试用完后仍然失败时，在 Step 代码中处理这个失败。
-
-如果要等待外部系统，请改用 [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 或 [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)。[Retry and failure policies](/reference/python/failure-and-retries#retry-and-failure-policies) 和 [Timer](/concepts/primitives/timer) 讲解这些模式设置的选项。
+| 需要做的事 | 使用 |
+|---|---|
+| 重试用完后转到恢复 Step | [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery) |
+| 服务商确认是永久错误时不再重试 | [永久错误立即失败](/design-patterns/failure-handling/fail-fast-on-permanent-errors) |
+| 让操作人员解决问题并决定下一步 | [人工恢复](/design-patterns/failure-handling/manual-recovery) |
+| 整个 Flow 超时时运行你自己的处理函数 | [优雅超时](/design-patterns/failure-handling/graceful-timeout) |
+| `WaitFor` 重试用完后仍然失败时处理它 | [WaitFor 失败恢复](/design-patterns/failure-handling/wait-for-failure-recovery) |
