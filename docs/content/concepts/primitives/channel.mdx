@@ -48,10 +48,11 @@ In this example, the start Step waits for one message on the
 `ApprovalMessages` Channel, or for a Timer. The
 `publishApprovalMessage` RPC publishes the approval.
 
-The Step also reads a second Channel, `QueuedMessages`, without waiting on
-it. Its `StepOptions` load that Channel's pending messages for `Execute`.
-`Execute` deletes the message it uses by ID, so it is not read again. For a
-plain wait, you need only the first Channel and the RPC.
+A Step can also read a Channel without waiting on it: its `StepOptions` load
+the Channel's pending messages for `Execute`. In this example the Step reads
+`QueuedMessages` that way, and `Execute` deletes the message it uses by ID, so
+it is not read again. For a plain wait, you need only the first Channel and the
+RPC.
 
 <SdkTabs
 examples={{

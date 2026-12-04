@@ -38,7 +38,7 @@ Channel 适合 Step 要等待的事件，例如一次审批、用户回复或新
 
 在这个例子里，start Step 等待 `ApprovalMessages` Channel 上的一条消息，或者一个 Timer。`publishApprovalMessage` RPC 发布审批消息。
 
-这个 Step 还会读取第二个 Channel `QueuedMessages`，但不等待它。它的 `StepOptions` 为 `Execute` 加载这个 Channel 的待处理消息。`Execute` 按 ID 删除它用掉的那条，这样它不会被再次读到。只做普通等待时，你只需要第一个 Channel 和这个 RPC。
+Step 也可以读取一个 Channel 而不等待它：它的 `StepOptions` 为 `Execute` 加载这个 Channel 的待处理消息。这个例子里的 Step 就这样读取 `QueuedMessages`，`Execute` 按 ID 删除它用掉的那条，这样它不会被再次读到。只做普通等待时，你只需要第一个 Channel 和这个 RPC。
 
 <SdkTabs
 examples={{
