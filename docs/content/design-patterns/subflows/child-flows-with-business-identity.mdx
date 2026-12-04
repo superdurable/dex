@@ -1627,7 +1627,7 @@ The cost is more code: the parent starts the child, claims its run, receives its
 
 ## Stop and reconcile the claimed run {#stop-and-reconcile}
 
-The example order never stops its shipments. A parent that stops children, such as the rest after a quorum, follows these rules.
+A parent that stops children, such as the rest after a quorum, follows these rules. The example order only reads its shipments and stops none.
 
 When the parent does not need to know how a stopped child ended, it stops the child by the claimed run ID and moves on. A stop that cancels, fails, or terminates the child starts no new handlers in it, so the child may never report. A running handler can ignore cancellation, and a report it already sent can still arrive.
 

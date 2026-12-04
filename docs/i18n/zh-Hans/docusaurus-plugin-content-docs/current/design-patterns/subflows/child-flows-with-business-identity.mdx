@@ -1627,9 +1627,9 @@ fn rpcs(&self) -> RpcList<Self> {
 
 ## 停止并对账被认领的 run {#stop-and-reconcile}
 
-示例中的订单从不停止发货单。会停止子 Flow 的父 Flow（例如达到所需数量后停止其余子 Flow）按以下规则处理。
+会停止子 Flow 的父 Flow（例如达到所需数量后停止其余子 Flow）按以下规则处理。示例中的订单只读取发货单，从不停止它们。
 
-父 Flow 不需要知道被停止的子 Flow 怎样结束时，按被认领的 run ID 停止它，然后继续。以 cancel、fail 或 terminate 停止子 Flow 时，子 Flow 里不会再启动新的 handler，所以它可能永远不会报告。正在运行的 handler 可以忽略取消，它已经发出的报告仍可能到达。
+如果父 Flow 只关心停止本身、不关心被停止的子 Flow 怎样结束，就按被认领的 run ID 停止它，然后继续。以 cancel、fail 或 terminate 停止子 Flow 时，子 Flow 里不会再启动新的 handler，所以它可能永远不会报告。正在运行的 handler 可以忽略取消，它已经发出的报告仍可能到达。
 
 父 Flow 需要知道被停止的子 Flow 怎样结束时（例如要计入它的结果或撤销它的效果），按 run ID 对账被认领的 run。每次拿到停止结果之后，以及还有字段未确定时的每个间隔，都做一次：
 
