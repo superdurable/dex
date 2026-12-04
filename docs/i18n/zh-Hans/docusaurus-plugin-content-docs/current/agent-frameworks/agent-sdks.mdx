@@ -740,7 +740,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 
 你的请求处理函数把用户的 message 发给 Session 后就返回。回复会出现在 Session 的 event stream 或它的 snapshot 中。你的应用还要运行 Worker 和 Dex Server：Worker 运行 Session 的 Step，Dex Server 存储它们，可以在 Dex Cloud 或你自己的基础设施上（[在哪里运行 Dex Server](/components#where-to-run)）。
 
-下面是最小 host 的片段：启动一个 Session，发送一条 message，并读取 snapshot 直到这个 turn 结束：
+最小 host 注册你的持久化包装返回的 Session Flow，在同一个进程中启动一个 Worker 和一个 Client，并等到 Worker 注册完成。下面是它之后的片段：启动一个 Session，发送一条 message，并读取 snapshot 直到这个 turn 结束：
 
 <SdkTabs
   examples={{
@@ -819,7 +819,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 </SdkSnippet>
 </SdkTabs>
 
-轮询适合脚本和测试。聊天 UI 改为读取 [AgentEvents Stream](/reference/agents/event-stream#read-the-stream)。[Serve sessions from a web app](/reference/agents/frameworks#web-handler) 给出一个完整的 web app，每一步都有对应的 route；[订单客服 Agent](/use-cases/order-support-agent)示例为每个 agent SDK 提供这些 route。
+等待审批的 turn 要等你的应用用 `resolve_interrupt` 答复后才会结束（[Approve from your application](/reference/agents/approvals#approve-from-your-application)）。完整的 host 文件见 [The complete files](/reference/agents/frameworks#complete-files)。轮询适合脚本和测试。聊天 UI 改为读取 [AgentEvents Stream](/reference/agents/event-stream#read-the-stream)。[Serve sessions from a web app](/reference/agents/frameworks#web-handler) 给出一个完整的 web app，每一步都有对应的 route；[订单客服 Agent](/use-cases/order-support-agent)示例为每个 agent SDK 提供这些 route。
 
 ## 运行示例 {#run-the-example}
 

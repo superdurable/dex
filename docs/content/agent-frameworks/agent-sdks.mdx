@@ -740,7 +740,7 @@ Every attempt of one call carries the same idempotency key. A new tool call from
 
 Your request handler sends the user's message to the session and returns. The reply arrives on the session's event stream or in its snapshot. Your app also runs a Worker, which runs the session's Steps, and Dex Server, which stores them, in Dex Cloud or on your own infrastructure ([Where to run Dex Server](/components#where-to-run)).
 
-This excerpt of the smallest host starts a session, sends one message, and reads the snapshot until the turn ends:
+The smallest host registers the session Flow that your durable wrap returns, starts a Worker and a Client in one process, and waits until the Worker is registered. This excerpt of it then starts a session, sends one message, and reads the snapshot until the turn ends:
 
 <SdkTabs
   examples={{
@@ -819,7 +819,7 @@ This excerpt of the smallest host starts a session, sends one message, and reads
 </SdkSnippet>
 </SdkTabs>
 
-Polling suits scripts and tests. A chat UI reads the [AgentEvents Stream](/reference/agents/event-stream#read-the-stream) instead. [Serve sessions from a web app](/reference/agents/frameworks#web-handler) has a complete web app with a route for each step, and the [Order Support Agent](/use-cases/order-support-agent) example serves those routes for every agent SDK.
+A turn that waits for an approval ends only after your app answers it with `resolve_interrupt` ([Approve from your application](/reference/agents/approvals#approve-from-your-application)). The full host files are under [The complete files](/reference/agents/frameworks#complete-files). Polling suits scripts and tests. A chat UI reads the [AgentEvents Stream](/reference/agents/event-stream#read-the-stream) instead. [Serve sessions from a web app](/reference/agents/frameworks#web-handler) has a complete web app with a route for each step, and the [Order Support Agent](/use-cases/order-support-agent) example serves those routes for every agent SDK.
 
 ## Run the example {#run-the-example}
 
