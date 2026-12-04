@@ -149,6 +149,7 @@ const docTitles = (root) => docFields(root, 'title');
 const groupOverviews = new Map([
   ['Start here', 'index'],
   ['Concepts', 'concepts/index'],
+  ['Primitives', null],
   ['Build AI Agents', 'agent-frameworks'],
   ['Design Patterns', 'design-patterns/index'],
   ['Parallel Steps', null],

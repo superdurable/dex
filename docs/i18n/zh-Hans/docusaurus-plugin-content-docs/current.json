@@ -7,6 +7,10 @@
     "message": "概念",
     "description": "The label for category Concepts in sidebar docs"
   },
+  "sidebar.docs.category.Primitives": {
+    "message": "原语",
+    "description": "The label for category Primitives in sidebar docs"
+  },
   "sidebar.docs.category.Build AI Agents": {
     "message": "构建 AI Agent",
     "description": "The label for category Build AI Agents in sidebar docs"
