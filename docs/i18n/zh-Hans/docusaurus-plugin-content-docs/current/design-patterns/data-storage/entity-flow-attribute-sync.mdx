@@ -5,27 +5,23 @@ sidebar_label: 带 Attribute 同步的实体 Flow
 
 # 带 Attribute 同步的实体 Flow
 
-每个实体对应一个 Flow，由 Attribute Store 同步把选定的 Attribute 复制到一张可以查询的 SQL 表中（以前叫作带 SQL 投影的实体 Flow）。
+每个实体对应一个 Flow，由 Attribute Store 同步把选定的 Attribute 复制到一张归你所有的 SQL 表中。当实体（例如一个用户）通过 RPC 修改，而你的应用还要用 SQL 查询大量实体的最新状态时，使用这个模式。
 
-实体是一个业务对象，例如一个用户。SQL 表归你的应用所有。权威状态保存在 Flow 里，所有写入都经过 Flow。Dex 异步更新 SQL 表，表中只保存最新的值，用于读取和查询。
+<a id="when-to-use-this-pattern"></a>
 
-可运行示例为每个用户保留一个 `UserProfileFlow`。它的 Flow ID 就是 `public.user_profiles` 表的 `user_id` 主键。Server 配置把目标 Attribute Store 命名为 `entityStore`。
+## 工作方式 {#how-it-works}
 
-## 适用场景
+用实体 ID 作为 Flow ID。它会成为表的主键。示例为每个用户保留一个 `UserProfileFlow`，在 `public.user_profiles` 中以 `user_id` 为键。Server 配置把 Attribute Store 命名为 `entityStore`。
 
-当一个实体需要持久化状态或通过 RPC 更新，而你的应用还要在数据库中查询它的最新状态时，使用这个模式。不要根据 SQL 表做 Flow 决策，应读取 Flow 状态。
+1. **标记要同步的 Attribute。** 每个要复制的 Attribute 带上同步标记。
+2. **启动时选择存储。** 启动请求在 `FlowConfig` 中指定这个存储。
+3. **通过 Flow 修改状态。** RPC 更新或删除 Attribute。随后 Dex 在后台把最新的值写入表中。
 
-## 工作方式
+## 核心实现 {#core-implementation}
 
-用实体 ID 作为 Flow ID。标记每个要投影的 Attribute，并在启动 Flow 时选择 Attribute Store。通过 Flow 更新或删除 Attribute，Dex 会把结果值投影到 SQL。配置见[在 Flow 之后保留数据](/concepts/primitives/attribute#attribute-store-projection)。
+### 定义同步的 Attribute {#define-synced-attributes}
 
-示例投影 text、boolean、integer、double、datetime 和 JSON 值。删除 Attribute 时，SQL 行会保留，对应列投影为 `NULL`。列类型、同步时延和重试见 [Attribute Store sync reference](/reference/server/attribute-store-sync)。
-
-## 核心实现
-
-### 定义同步的 Attribute
-
-每种 SDK 都把同一组 profile 字段标记为需要投影。Flow 的 persistence schema 包含这些 Attribute，所以 Dex 先把每个值持久保存，再把它同步到 SQL。
+把每个要同步的 Attribute 加入 persistence schema。Dex 先把每个值保存在 Flow 里，再同步它。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-store/user_profile_flow.py', go: 'examples/go/patterns/entity-store/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entitystore/UserProfileFlow.java', typescript: 'examples/typescript/src/patterns/entity-store/user-profile-flow.ts', rust: 'examples/rust/src/patterns/entity_store/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -174,9 +170,9 @@ static METADATA: LazyLock<Attribute<UserProfileMetadata>> = LazyLock::new(|| {
 </SdkSnippet>
 </SdkTabs>
 
-### 通过 Flow RPC 更新
+### 通过 Flow RPC 更新 {#update-through-a-flow-rpc}
 
-客户端调用这个 RPC 更新 profile。RPC 先校验 profile，再更新每个要投影的 Attribute。
+更新 RPC 先校验 profile，再写入每个要同步的 Attribute。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-store/user_profile_flow.py', go: 'examples/go/patterns/entity-store/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entitystore/UserProfileFlow.java', typescript: 'examples/typescript/src/patterns/entity-store/user-profile-flow.ts', rust: 'examples/rust/src/patterns/entity_store/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -290,9 +286,9 @@ fn update(&self, context: &mut Context, replacement: UserProfile) -> HandlerResu
 </SdkSnippet>
 </SdkTabs>
 
-### 启动 Flow 时选择存储目标
+### 启动 Flow 时选择存储目标 {#select-the-storage-target-at-flow-start}
 
-Attribute Store 在 Server 上配置。启动 Flow 时，在 `FlowConfig` 中选择它。同一个启动请求中的初始 Attribute 值也会投影到 SQL。
+启动 Flow 时，在 `FlowConfig` 中选择 Server 上配置的 Attribute Store。这个启动请求中的初始 Attribute 值也会同步。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-store/controller.py', go: 'examples/go/patterns/entity-store/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entitystore/EntityStoreController.java', typescript: 'examples/typescript/src/patterns/entity-store/controller.ts', rust: 'examples/rust/src/patterns/entity_store/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -336,19 +332,27 @@ FlowConfig::new().attribute_store_names(vec![STORE_NAME.to_owned()])
 </SdkSnippet>
 </SdkTabs>
 
-## API endpoints
+## 规则和陷阱 {#rules-and-pitfalls}
+
+- **根据 Flow 做决策。** 权威状态保存在 Flow 里，所有写入都经过 Flow。Flow 决策读取它的 Attribute，而不是这张表。
+- **把表当作最新状态的副本。** Dex 异步写入这张表，一行只保存最新的值。用它做读取和查询。
+- **删除后列为 NULL。** 删除 Attribute 时行会保留，对应列写为 `NULL`。
+
+列类型、同步时延和重试见 [Attribute Store sync reference](/reference/server/attribute-store-sync)。
+
+## API endpoints {#api-endpoints}
 
 - **POST /patterns/entity-store/profile**：创建 profile Flow
 - **POST /patterns/entity-store/profile/update**：更新同步的字段
 - **GET /patterns/entity-store/profile?userId=...**：从 Flow 读取 profile
 - **POST /patterns/entity-store/profile/clear?userId=...**：删除同步的值
 
-## 使用 PostgreSQL 运行
+## 使用 PostgreSQL 运行 {#run-with-postgresql}
 
-[共享示例配置](https://github.com/superdurable/dex/tree/main/examples/entity-store) 会创建 `public.user_profiles`，并用 `entityStore` 配置启动 **dexcli dev**。其中还包含每种语言示例的 curl 命令。
+[共享示例配置](https://github.com/superdurable/dex/tree/main/examples/entity-store) 会创建 `public.user_profiles`，并用 `entityStore` 配置启动 **dexcli dev**。其中有每种语言的 curl 命令。
 
-## 下一步
+## 下一步 {#next}
 
 - [顺序分块 AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map)
 - [Attribute](/concepts/primitives/attribute)
-- [在 Flow 之后保留数据](/concepts/primitives/attribute#attribute-store-projection)
+- [在 Flow 之后保留数据](/concepts/primitives/attribute#attribute-store-projection)：Attribute Store 同步的配置步骤。
