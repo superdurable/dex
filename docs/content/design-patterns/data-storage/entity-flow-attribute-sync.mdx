@@ -31,9 +31,7 @@ Add each synced Attribute to the persistence schema. Dex saves each value in the
 class UserProfileFlow(Flow[None]):
     display_name = Attribute("display_name", str, sync_to_attribute_store=True)
     email = Attribute("email", str, sync_to_attribute_store=True)
-    marketing_opt_in = Attribute(
-        "marketing_opt_in", bool, sync_to_attribute_store=True
-    )
+    marketing_opt_in = Attribute("marketing_opt_in", bool, sync_to_attribute_store=True)
     credits = Attribute("credits", int, sync_to_attribute_store=True)
     weight = Attribute("weight", float, sync_to_attribute_store=True)
     last_logged_in_time = Attribute(
@@ -60,31 +58,21 @@ class UserProfileFlow(Flow[None]):
 
 ```go
 var (
-	DisplayName = dex.DefineAttribute[string](
-		"display_name",
-		dex.SyncToAttributeStore(),
-	)
-	Email = dex.DefineAttribute[string]("email", dex.SyncToAttributeStore())
-	MarketingOptIn = dex.DefineAttribute[bool](
-		"marketing_opt_in",
-		dex.SyncToAttributeStore(),
-	)
-	Credits = dex.DefineAttribute[int64]("credits", dex.SyncToAttributeStore())
-	Weight = dex.DefineAttribute[float64]("weight", dex.SyncToAttributeStore())
-	LastLoggedIn = dex.DefineAttribute[time.Time](
-		"last_logged_in_time",
-		dex.SyncToAttributeStore(),
-	)
-	Metadata = dex.DefineAttribute[UserProfileMetadata](
-		"metadata",
-		dex.SyncToAttributeStore(),
-	)
+	DisplayName    = dex.DefineAttribute[string]("display_name", dex.SyncToAttributeStore())
+	Email          = dex.DefineAttribute[string]("email", dex.SyncToAttributeStore())
+	MarketingOptIn = dex.DefineAttribute[bool]("marketing_opt_in", dex.SyncToAttributeStore())
+	Credits        = dex.DefineAttribute[int64]("credits", dex.SyncToAttributeStore())
+	Weight         = dex.DefineAttribute[float64]("weight", dex.SyncToAttributeStore())
+	LastLoggedIn   = dex.DefineAttribute[time.Time]("last_logged_in_time", dex.SyncToAttributeStore())
+	Metadata       = dex.DefineAttribute[UserProfileMetadata]("metadata", dex.SyncToAttributeStore())
 )
 
 func (*UserProfileFlow) GetPersistenceSchema() dex.PersistenceSchema {
-	return dex.PersistenceSchema{Attributes: []dex.AttributeDef{
-		DisplayName, Email, MarketingOptIn, Credits, Weight, LastLoggedIn, Metadata,
-	}}
+	return dex.PersistenceSchema{
+		Attributes: []dex.AttributeDef{
+			DisplayName, Email, MarketingOptIn, Credits, Weight, LastLoggedIn, Metadata,
+		},
+	}
 }
 ```
 
@@ -129,19 +117,25 @@ public readonly displayName = new Attribute("display_name", stringCodec)
 public readonly email = new Attribute("email", stringCodec).syncToAttributeStore();
 public readonly marketingOptIn = new Attribute("marketing_opt_in", booleanCodec)
   .syncToAttributeStore();
-public readonly credits = new Attribute("credits", int64Codec)
-  .syncToAttributeStore();
-public readonly weight = new Attribute("weight", doubleCodec)
-  .syncToAttributeStore();
+public readonly credits = new Attribute("credits", int64Codec).syncToAttributeStore();
+public readonly weight = new Attribute("weight", doubleCodec).syncToAttributeStore();
 public readonly lastLoggedInTime = new Attribute("last_logged_in_time", dateCodec)
   .syncToAttributeStore();
-public readonly metadata = new Attribute("metadata", metadataCodec).syncToAttributeStore();
+public readonly metadata = new Attribute("metadata", metadataCodec)
+  .syncToAttributeStore();
 
 public getPersistenceSchema(): PersistenceSchema {
-  return { attributes: [
-    this.displayName, this.email, this.marketingOptIn, this.credits,
-    this.weight, this.lastLoggedInTime, this.metadata,
-  ] };
+  return {
+    attributes: [
+      this.displayName,
+      this.email,
+      this.marketingOptIn,
+      this.credits,
+      this.weight,
+      this.lastLoggedInTime,
+      this.metadata,
+    ],
+  };
 }
 ```
 
@@ -160,12 +154,11 @@ fn persistence(&self) -> PersistenceSchema {
         .attribute(&METADATA)
 }
 
-static DISPLAY_NAME: LazyLock<Attribute<String>> = LazyLock::new(|| {
-    Attribute::new("display_name").sync_to_attribute_store()
-});
-static METADATA: LazyLock<Attribute<UserProfileMetadata>> = LazyLock::new(|| {
-    Attribute::new("metadata").sync_to_attribute_store()
-});
+static DISPLAY_NAME: LazyLock<Attribute<String>> =
+    LazyLock::new(|| Attribute::new("display_name").sync_to_attribute_store());
+
+static METADATA: LazyLock<Attribute<UserProfileMetadata>> =
+    LazyLock::new(|| Attribute::new("metadata").sync_to_attribute_store());
 ```
 
 </SdkSnippet>

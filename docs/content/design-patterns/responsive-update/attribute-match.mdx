@@ -155,10 +155,12 @@ public update(context: Context, input: JobInfo): RPCResult<number> {
 <SdkSnippet lang="rust">
 
 ```rust
-RpcList::new().function(
-    UPDATE_JOB_POST.lock(UPDATE_POSTING_LOCK.lock()),
-    Self::update,
-)
+RpcList::new()
+    .function_without_input(GET_JOB_POST, Self::get_job_post)
+    .function(
+        UPDATE_JOB_POST.lock(UPDATE_POSTING_LOCK.lock()),
+        Self::update_job_post,
+    )
 
 let version = UPDATE_VERSION.get_required(context)? + 1;
 POST.set(context, replacement.clone())?;

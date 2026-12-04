@@ -56,11 +56,20 @@ type reminderStep struct {
 	service patternsservice.ServiceDependency
 }
 
-func (reminderStep) WaitFor(ctx dex.Context, _ dex.None) (*dex.Wait, error) {
-	return dex.AnyOf(dex.Timer(5*time.Second), OptOut.ForOne()), nil
+func (reminderStep) WaitFor(
+	ctx dex.Context,
+	_ dex.None,
+) (*dex.Wait, error) {
+	return dex.AnyOf(
+		dex.Timer(5*time.Second),
+		OptOut.ForOne(),
+	), nil
 }
 
-func (step reminderStep) Execute(ctx dex.Context, _ dex.None) (*dex.StepDecision, error) {
+func (step reminderStep) Execute(
+	ctx dex.Context,
+	_ dex.None,
+) (*dex.StepDecision, error) {
 	if !ctx.HasTimerFired() {
 		return dex.GracefulComplete(nil), nil
 	}
@@ -82,7 +91,9 @@ final class ReminderStep implements Step<Void> {
 
     @Override
     public Wait waitFor(final Context context, final Void input) {
-        return Wait.anyOf(Timer.byDuration(Duration.ofSeconds(5)), optOut.forOne());
+        return Wait.anyOf(
+                Timer.byDuration(Duration.ofSeconds(5)),
+                optOut.forOne());
     }
 
     @Override
@@ -109,7 +120,10 @@ class ReminderStep implements Step<void> {
   }
 
   public waitFor(_context: Context, _input: void): Wait {
-    return Wait.anyOf(Timer.byDuration(REMINDER_WAIT_MS), optOut.forOne());
+    return Wait.anyOf(
+      Timer.byDuration(REMINDER_WAIT_MS),
+      optOut.forOne(),
+    );
   }
 
   public execute(context: Context, _input: void): StepDecision {

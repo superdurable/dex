@@ -202,13 +202,13 @@ impl Step for WaitForSchedule {
     fn wait_for(&self, _context: &mut Context, state: Self::Input) -> HandlerResult<Wait> {
         Ok(Wait::any_of([
             Timer::by_duration(state.interval.duration()),
-            trigger().for_one(),
-            skip().for_one(),
+            TRIGGER.for_one(),
+            SKIP.for_one(),
         ]))
     }
 
     fn execute(&self, context: &mut Context, state: Self::Input) -> HandlerResult<StepDecision> {
-        if !skip().condition_results(context)?.is_empty() {
+        if !SKIP.condition_results(context)?.is_empty() {
             return Ok(next_schedule(state));
         }
         let run_input = RunInput {

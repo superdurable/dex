@@ -27,7 +27,11 @@ func (controller *controller) start(request *gin.Context) {
 	}
 	input := JobSeekerData{ID: 1}
 	_, err := controller.client.StartFlow(
-		request.Request.Context(), controller.flow, flowID, input, patternStartOptions(),
+		request.Request.Context(),
+		controller.flow,
+		flowID,
+		input,
+		patternStartOptions(),
 	)
 	if err != nil {
 		httputil.RespondString(request, "", err)
@@ -36,7 +40,10 @@ func (controller *controller) start(request *gin.Context) {
 	waitContext, cancelWait := context.WithTimeout(request.Request.Context(), 5*time.Minute)
 	defer cancelWait()
 	err = controller.client.WaitForStepCompletion(
-		waitContext, flowID, sdk.StepExecutionID{StepType: "PersistData"}, sdk.WaitForStepCompletionOptions{},
+		waitContext,
+		flowID,
+		sdk.StepExecutionID{StepType: "PersistData"},
+		sdk.WaitForStepCompletionOptions{},
 	)
 	if err != nil {
 		httputil.RespondString(request, "", err)
@@ -44,8 +51,11 @@ func (controller *controller) start(request *gin.Context) {
 	}
 	var persistedData JobSeekerData
 	err = controller.client.InvokeRPC(
-		request.Request.Context(), flowID, controller.flow.GetJobSeekerData,
-		nil, &persistedData,
+		request.Request.Context(),
+		flowID,
+		controller.flow.GetJobSeekerData,
+		nil,
+		&persistedData,
 	)
 	if err != nil {
 		httputil.RespondString(request, "", err)
@@ -57,7 +67,9 @@ func (controller *controller) start(request *gin.Context) {
 		return
 	}
 	httputil.RespondString(
-		request, fmt.Sprintf("success for workflow %s with data %s", flowID, serialized), nil,
+		request,
+		fmt.Sprintf("success for workflow %s with data %s", flowID, serialized),
+		nil,
 	)
 }
 ```

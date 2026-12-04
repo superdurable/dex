@@ -88,7 +88,7 @@ await client.invokeRPCWithOptions(
       chunkedSubscriberFlow.subscriberChunks.load(pageToken),
     ],
   },
-)
+),
 ```
 
 </SdkSnippet>
@@ -101,8 +101,7 @@ client.invoke_rpc_with_options(
     GetSubscriberPageInput {
         page_token: page_token.clone(),
     },
-    RpcInvokeOptions::new()
-        .load_attribute_map_instance(SUBSCRIBER_CHUNKS.load(page_token)),
+    RpcInvokeOptions::new().load_attribute_map_instance(SUBSCRIBER_CHUNKS.load(page_token)),
 )
 ```
 
