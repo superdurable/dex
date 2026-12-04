@@ -31,6 +31,7 @@ Use a Client where your application meets its Flows:
   enough.
 - **Wait** for a Flow to finish, a Step to complete, or an Attribute to reach a
   value.
+- **Follow** a Stream to show live progress, such as in a UI.
 - **Search** for Flows by Flow type, status, or indexed Attributes.
 - <a id="stop-a-flow"></a>**Operate** a Flow: describe or stop it, skip a
   Timer, update its configuration, or time travel it.
@@ -47,7 +48,7 @@ Use a Client where your application meets its Flows:
 - **A cancel, fail, or terminate stop closes the run.** Once the stop commits,
   Dex starts no new Steps or cleanup for that run.
 
-## Example {#example}
+## How to use {#example}
 
 This handler starts a Flow. The query string supplies the Flow ID and the start
 input.
@@ -112,82 +113,15 @@ client
 Run it from the
 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 
-## Start Flows from an API service {#start-from-an-api-service}
+## The Flow owns its state {#flow-owns-decisions}
 
-The Client encodes the start input and RPC arguments with the Flow's registered
-definition. So a service that only starts Flows still builds and registers the
-Flow objects. The Client never runs a Step, so the Flow's services can be
-stand-ins, as in the
-[Quick Start example folder](https://github.com/superdurable/dex/tree/main/examples/python/quick-start).
-Pass the Client and the Flow definition to each HTTP handler through its
-constructor or factory.
-
-The handler only starts the Flow or calls its RPC; a Step writes your
-database row. A handler that writes a row and then starts a Flow does two
-things that are not atomic.
-[Idempotency keys](/concepts/step#idempotency-keys) shows how the Step's write
-stays safe to repeat. To return the row in the response,
-[wait for that Step](/design-patterns/responsive-update/step-completion).
-
-## Deduplicate command effects {#inbound-commands}
-
-<a id="deliver-without-a-worker"></a>
-
-Send a command as an RPC when the caller needs its result. An RPC needs a
-connected Worker; see [Routing and availability](/reference/server/workers#routing-and-availability). To
-store a command while no Worker runs, publish it to a Channel with the
-[`PublishToChannel`](/reference/server/runtime-client#publish-to-a-channel)
-request. A waiting Step handles it when a Worker runs again.
-
-A new request ID allows the handler to run and commit its changes again. A
-repeated `PublishToChannel` stores the message again. So give each command an
-ID from your caller, and send it with the RPC arguments or the Channel message.
-The RPC or Step that handles a command skips an ID it already handled. Have
-each handler check and update the same receipt, such as an AttributeMap entry,
-under the same [lock](/concepts/primitives/attribute#locking). The receipt and
-the command's Flow changes commit together. If repeats can arrive in a later
-run or after receipt expiry, keep a receipt where the handler and caller can
-still check it; see
-[Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled).
-Give each external effect its own stable key, such as the command ID plus the
-operation name when that operation runs once per command.
-
-## The Flow owns decisions {#flow-owns-decisions}
-
-The Flow writes its own state; a Client changes it through RPCs. The low-level
-FlowService `SetAttributes` request is a separate API; normal application
-writes use RPCs. Let the Flow
-own its decisions and status too. Pass business facts as start input or
-initial Attributes. The
-Flow's Steps and RPC handlers apply the business rules and write the resulting
-state. If an initial status depends on those rules, compute it in the first
-Step. Then the rules live in one place, and each status change commits with the
-Flow's progress.
-
-Give every result a user must see a durable read path: a result Attribute that
-a Client reads, or the Flow's output from `WaitForFlow`. Use an Attribute when
-the result must survive a failure or be readable while the Flow runs.
-
-## How it relates to the other Primitives {#related-primitives}
-
-- [Flow](/concepts/flow): `StartFlow` creates a Flow run under a **Flow ID**
-  that you choose, such as an order number.
-  [Identifiers](/concepts/flow#identifiers) covers how later calls address the
-  Flow or one exact run.
-- [RPC](/concepts/primitives/rpc): change a running Flow through typed RPCs that
-  you call with `InvokeRPC`. Validation, authorization, locks, and transactions
-  then stay inside the Flow.
-- [Attribute](/concepts/primitives/attribute): `GetAttributes` reads stored
-  values straight from the server, with no Worker. Use an RPC when the read
-  needs Flow logic, such as validation, a derived view, or a lock.
-- [Step](/concepts/step): `WaitForStepCompletion` and `WaitForAttributeMatch`
-  let a request answer only after the Flow has made progress. See
-  [Responsive Update](/design-patterns#responsive-update). A Step's `Execute`
-  can use a Client to act on another Flow. It changes its own Flow through its
-  Context.
-- [Stream](/concepts/primitives/stream): a Stream carries live updates, such as
-  progress, to a UI. It is best effort, so read durable state again when it
-  matters.
+The Flow writes its own state, and a Client changes it through RPCs. A handler
+only starts the Flow or calls an RPC, and a Step writes your database row,
+because writing a row and then starting a Flow is not atomic. A service that
+only starts Flows still registers them; see
+[Application](/concepts/application#client). A repeated request can apply a
+command again, so give each command an ID from the caller; see
+[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands).
 
 ## Reference {#reference}
 

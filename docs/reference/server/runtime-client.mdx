@@ -21,6 +21,23 @@ Run ID. See [StartFlowOptions](/reference/python/start-flow-options) for the tim
 request idempotency, ID reuse, retry, initial Attributes, and configuration
 overrides.
 
+The Client encodes the start input and RPC arguments with the Flow's
+registered definition. So a service that only starts Flows still builds and
+registers the Flow objects. The Client never runs a Step, so the Flow's
+services can be stand-ins, as in the
+[Quick Start example folder](https://github.com/superdurable/dex/tree/main/examples/python/quick-start).
+Pass the Client and the Flow definition to each HTTP handler through its
+constructor or factory.
+
+Pass business facts as start input or initial Attributes. The Flow's Steps and
+RPC handlers apply the business rules and write the resulting state. If an
+initial status depends on those rules, compute it in the first Step. Then the
+rules live in one place, and each status change commits with the Flow's
+progress.
+
+A Step's **Execute** can use a Client to act on another Flow. It changes its
+own Flow through its Context.
+
 ## Stop a Flow {#stop-a-flow}
 
 **StopFlow** closes an active Flow. By default, it cancels the Flow. You can
@@ -63,6 +80,9 @@ server still retains. An RPC that commits effects needs an active Flow run.
 To retry an RPC without applying it twice, reuse its request ID, as described
 in [RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
 
+Application writes to Flow state go through RPCs. The low-level FlowService
+**SetAttributes** request is a separate API.
+
 ## Publish to a Channel {#publish-to-a-channel}
 
 **PublishToChannel** is a FlowService request that stores Channel messages for
@@ -76,6 +96,30 @@ closing Flow rejects it, as
 A repeated **PublishToChannel** request stores its messages again. Put a
 business ID in each message, so the consuming Step can skip one it already
 handled.
+
+## Deduplicate commands {#deduplicate-commands}
+
+Send a command as an RPC when the caller needs its result. An RPC needs a
+connected Worker; see
+[Routing and availability](/reference/server/workers#routing-and-availability).
+To store a command while no Worker runs, publish it with
+[PublishToChannel](#publish-to-a-channel). A waiting Step handles it when a
+Worker runs again.
+
+A new RPC request ID lets the handler run and commit its changes again, and a
+repeated **PublishToChannel** stores the message again. So give each command
+an ID from your caller, and send it with the RPC arguments or the Channel
+message:
+
+- The RPC or Step that handles a command skips an ID it already handled.
+- Each handler checks and updates the same receipt, such as an AttributeMap
+  entry, under the same [lock](/reference/server/runtime-data#attribute-locks).
+  The receipt and the command's Flow changes commit together.
+- When repeats can arrive in a later run or after the receipt expires, keep
+  the receipt where the handler and the caller can still check it; see
+  [Confirm that a message was handled](#confirm-message-handled).
+- Give each external effect its own stable key, such as the command ID plus
+  the operation name when that operation runs once per command.
 
 ## Requests during Flow close {#requests-during-flow-close}
 
@@ -372,10 +416,16 @@ another Step or a client closed the Flow. **GetFlowState** and the result that a
 a child Flow follow the same rule. Changed in 0.1.26: before, such a Flow kept
 the outputs collected before it closed.
 
+Give every result a user must see a durable read path: a result Attribute that
+a Client reads, or the Flow's output from **WaitForFlow**. Use an Attribute
+when the result must survive a failure or be readable while the Flow runs.
+
 ## Wait for a Step {#wait-for-a-step}
 
 **WaitForStepCompletion** waits for one **StepExecutionID** to complete while
 the Flow continues. It confirms completion but does not return the Step output.
+To return a row that a Step writes in an API response, wait for that Step; see
+[Step completion](/design-patterns/responsive-update/step-completion).
 
 ## Wait for an Attribute match {#wait-for-an-attribute-match}
 

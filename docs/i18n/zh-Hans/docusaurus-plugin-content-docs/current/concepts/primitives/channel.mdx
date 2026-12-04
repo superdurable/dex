@@ -277,7 +277,7 @@ fn publish_approval_message(&self, context: &mut Context) -> HandlerResult<()> {
 
 Worker 之外的代码，例如 web handler，通过调用 Flow 的 RPC 来发布。这样校验、授权和相关的状态变更都留在 Flow 内。RPC 需要这个 Flow type 的 [Worker 已连接](/reference/server/workers#routing-and-availability)（英文）。
 
-要在 Worker 离线时存储消息，或者丢弃重复的命令，见[对命令的效果去重](/concepts/client#inbound-commands)。
+要在 Worker 离线时存储消息，或者丢弃重复的命令，见[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands)（英文）。
 
 ## 管理待处理消息 {#manage-pending-messages}
 

@@ -80,7 +80,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
   request sent again after a lost response stores the message a second time.
 - **A retried StopFlow without a run ID can stop a newer run.** Pass the run ID.
 
-[Deduplicate command effects](/concepts/client#inbound-commands) gives the pattern that drops a repeated command.
+[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands) gives the pattern that drops a repeated command.
 
 ## Workers and code
 

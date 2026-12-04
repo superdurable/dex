@@ -65,7 +65,7 @@ The two engines continue a run in different ways after a Worker stops.
 | Activity | The `Execute` method of a [Step](/concepts/step) | One retry unit. Give each durable call its own Step. |
 | Local Activity | Closest: an ASYNC Step | Both trade some durability for latency. See [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async). |
 | Timer, `sleep` | [Timer](/concepts/primitives/timer) in a Step's `WaitFor` | Both durable. |
-| Signal | [Channel](/concepts/primitives/channel) message | Temporal accepts a Signal with no Worker online. In Dex, the FlowService request `PublishToChannel` stores a Channel message with no Worker online. See [Deduplicate command effects](/concepts/client#inbound-commands). |
+| Signal | [Channel](/concepts/primitives/channel) message | Temporal accepts a Signal with no Worker online. In Dex, the FlowService request `PublishToChannel` stores a Channel message with no Worker online. See [Deduplicate commands](/reference/server/runtime-client#deduplicate-commands). |
 | Query | `GetAttributes`, or a read-only [RPC](/concepts/primitives/rpc) | Dex Server answers `GetAttributes` itself, with no Worker online. A Query and a read-only RPC run a handler on a Worker. See [Server-side Attribute reads](/intro/compared-to-temporal/features#read-without-worker). |
 | Update | [RPC](/concepts/primitives/rpc) that writes Attributes or publishes to a Channel | Both need a Worker. |
 | Workflow variables | [Attributes](/concepts/primitives/attribute) | Dex saves them. Temporal rebuilds them by replay. |

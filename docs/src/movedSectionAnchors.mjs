@@ -41,11 +41,11 @@ const installMovedSections = {
 /** @type {Record<string, MovedSection>} */
 const applicationMovedSections = {
   'start-a-new-project': {page: '/quick-start/'},
-  'api-only-process': {page: '/concepts/client/', anchor: 'start-from-an-api-service'},
+  'api-only-process': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
   'blob-cache': {page: '/reference/server/workers/', anchor: 'blob-cache'},
   'pass-services-to-the-flow': {page: '/concepts/flow/', anchor: 'implement-a-flow'},
-  'start-a-flow-from-a-handler': {page: '/concepts/client/', anchor: 'start-from-an-api-service'},
-  'minimal-service': {page: '/concepts/client/', anchor: 'start-from-an-api-service'},
+  'start-a-flow-from-a-handler': {page: '/concepts/client/', anchor: 'flow-owns-decisions'},
+  'minimal-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
   'send-commands-through-rpcs': {page: '/concepts/client/', anchor: 'when-to-use-a-client'},
   'task-queues': {page: '/reference/server/workers/', anchor: 'named-task-queues'},
   'capacity-and-shutdown': {page: '/reference/server/workers/', anchor: 'capacity-and-shutdown'},
@@ -131,6 +131,15 @@ const timerMovedSections = {
   'anchor-a-deadline-to-a-business-time': {page: '/reference/server/runtime-data/', anchor: 'timer-business-deadline'},
 };
 
+// The Client page kept its concept sections; command deduplication and API detail moved to Client APIs.
+/** @type {Record<string, MovedSection>} */
+const clientMovedSections = {
+  'start-from-an-api-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  'inbound-commands': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
+  'deliver-without-a-worker': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
+  'related-primitives': {page: '/concepts/client/', anchor: 'when-to-use-a-client'},
+};
+
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
   {
@@ -186,6 +195,11 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/concepts\/primitives\/timer\/?$/,
     sections: timerMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/concepts\/client\/?$/,
+    sections: clientMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];
