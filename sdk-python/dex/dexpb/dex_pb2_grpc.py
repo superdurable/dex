@@ -489,7 +489,9 @@ class FlowServiceServicer:
     def ListFlowDefinitions(self, request, context):
         """Lists the Flow types that have a stored definition, one page at a time.
 
-        It returns names only; call GetFlowDefinitions for content and metadata.
+        It returns each Flow type with the revision of its stored definition, without
+        content; call GetFlowDefinitions for content and metadata. A client that
+        caches definitions reads again only the Flow types whose revision changed.
         Pages follow the order of the stored object keys, which is stable but is
         not exactly the order of Flow types. A Flow type first stored during a
         listing may or may not appear. Fails with InvalidArgument for a negative

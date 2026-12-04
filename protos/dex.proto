@@ -130,7 +130,9 @@ service FlowService {
 
   // Lists the Flow types that have a stored definition, one page at a time.
   //
-  // It returns names only; call GetFlowDefinitions for content and metadata.
+  // It returns each Flow type with the revision of its stored definition, without
+  // content; call GetFlowDefinitions for content and metadata. A client that
+  // caches definitions reads again only the Flow types whose revision changed.
   // Pages follow the order of the stored object keys, which is stable but is
   // not exactly the order of Flow types. A Flow type first stored during a
   // listing may or may not appear. Fails with InvalidArgument for a negative
@@ -2381,6 +2383,11 @@ message FlowDefinitionInfo {
   google.protobuf.Timestamp uploaded_at = 4;
   // uploader of the request that stored this document.
   string uploader = 5;
+  // Opaque revision of the stored document that this response returned. See
+  // FlowDefinitionRevision.revision for its rules. Store the content under this
+  // revision, not under one from ListFlowDefinitions, because a listing can lag
+  // behind a replacement. Empty from servers older than server-zd 0.1.39.
+  string revision = 6;
 }
 
 // Requests one page of the Flow types that have a stored definition.
@@ -2391,13 +2398,32 @@ message ListFlowDefinitionsRequest {
   string next_page_token = 2;
 }
 
+// One listed Flow type and the revision of its stored definition.
+message FlowDefinitionRevision {
+  // Flow type that has a stored definition.
+  string flow_type = 1;
+  // Opaque revision of the stored definition of flow_type. Compare revisions
+  // of one Flow type only for equality; they have no order. The revision
+  // changes whenever the stored definition is replaced. Equal revisions mean
+  // the same stored document. A revision can also change while the content
+  // stays equal, such as after a rollback to earlier content. It is not derived
+  // from FlowDefinitionInfo.digest. On object stores whose listings are
+  // eventually consistent, a listed revision can be older than the stored one
+  // for a few seconds.
+  string revision = 2;
+}
+
 // One page of the Flow types that have a stored definition.
 message ListFlowDefinitionsResponse {
-  // Flow types in object key order.
+  // Flow types in object key order. Kept for older clients; it always matches
+  // revisions in length and order.
   repeated string flow_types = 1;
   // Pass as ListFlowDefinitionsRequest.next_page_token to read the next page.
   // Empty when this is the last page.
   string next_page_token = 2;
+  // The Flow types of flow_types, in the same order, each with the revision of
+  // its stored definition. Empty from servers older than server-zd 0.1.39.
+  repeated FlowDefinitionRevision revisions = 3;
 }
 
 // Requests the stored Flow definitions of some Flow types.

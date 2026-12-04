@@ -8,6 +8,7 @@
 
 //! Flow definition uploads, reads, and listings over `AliyunOssObjectStore`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -183,6 +184,109 @@ async fn uploads_replace_definitions_whose_flow_types_contain_dots() {
     let mut listed = listed_flow_types(&definitions, 3).await;
     listed.sort();
     assert_eq!(listed, ["Order_Flow-v1.2", "a/b", "ends.v", "v"]);
+}
+
+#[tokio::test]
+async fn listed_and_read_revisions_name_the_newest_version() {
+    let physical = physical_store(None);
+    let definitions = flow_definitions(&physical);
+    for flow_type in ["Alpha", "Beta.v"] {
+        assert_eq!(
+            upload_outcome(&definitions, upload(flow_type, 1, 100), false).await,
+            FlowDefinitionUploadOutcome::Created
+        );
+    }
+    let first = listed_revisions(&definitions, 1).await;
+    assert_eq!(
+        first.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["Alpha", "Beta.v"]
+    );
+    assert_eq!(read_revision(&definitions, "Alpha").await, first["Alpha"]);
+    assert_eq!(listed_revisions(&definitions, 1000).await, first);
+
+    for (unwritten, force, outcome) in [
+        (
+            upload("Alpha", 1, 200),
+            true,
+            FlowDefinitionUploadOutcome::Unchanged,
+        ),
+        (
+            upload("Alpha", 2, 50),
+            false,
+            FlowDefinitionUploadOutcome::KeptExisting,
+        ),
+    ] {
+        assert_eq!(
+            upload_outcome(&definitions, unwritten, force).await,
+            outcome
+        );
+    }
+    assert_eq!(listed_revisions(&definitions, 1).await, first);
+
+    let mut previous = first;
+    for (replacement, force) in [
+        (upload("Alpha", 2, 101), false),
+        (upload("Alpha", 1, 10), true),
+    ] {
+        assert_eq!(
+            upload_outcome(&definitions, replacement, force).await,
+            FlowDefinitionUploadOutcome::Replaced
+        );
+        let current = listed_revisions(&definitions, 1).await;
+        assert_ne!(current["Alpha"], previous["Alpha"]);
+        assert_eq!(current["Beta.v"], previous["Beta.v"]);
+        assert_eq!(read_revision(&definitions, "Alpha").await, current["Alpha"]);
+        previous = current;
+    }
+}
+
+/// Lists every Flow type and checks that `revisions` follows `flow_types` on each page.
+async fn listed_revisions(
+    definitions: &FlowDefinitions,
+    page_size: i32,
+) -> BTreeMap<String, String> {
+    let mut revisions = BTreeMap::new();
+    let mut next_page_token = String::new();
+    loop {
+        let page = definitions
+            .list_flow_definitions(
+                TenantId::DEFAULT,
+                ListFlowDefinitionsRequest {
+                    page_size,
+                    next_page_token,
+                },
+            )
+            .await
+            .expect("the listing succeeds");
+        assert_eq!(page.revisions.len(), page.flow_types.len());
+        for (flow_type, listed) in page.flow_types.iter().zip(page.revisions) {
+            assert_eq!(&listed.flow_type, flow_type);
+            assert!(!listed.revision.is_empty(), "{flow_type} has a revision");
+            revisions.insert(listed.flow_type, listed.revision);
+        }
+        if page.next_page_token.is_empty() {
+            return revisions;
+        }
+        next_page_token = page.next_page_token;
+    }
+}
+
+async fn read_revision(definitions: &FlowDefinitions, flow_type: &str) -> String {
+    definitions
+        .get_flow_definitions(
+            TenantId::DEFAULT,
+            GetFlowDefinitionsRequest {
+                flow_types: vec![flow_type.to_owned()],
+            },
+        )
+        .await
+        .expect("the Get succeeds")
+        .definitions[0]
+        .info
+        .as_ref()
+        .expect("a stored definition has info")
+        .revision
+        .clone()
 }
 
 #[tokio::test]

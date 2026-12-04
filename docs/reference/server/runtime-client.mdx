@@ -714,8 +714,23 @@ Flow types. Objects under the prefix that the server did not write are skipped,
 so a page can hold fewer names than **page_size**, even none, and still have a
 next page.
 
+Since 0.1.39, each page also has **revisions**: every listed Flow type with the
+**revision** of its stored document, in the order of **flow_types**. The server
+takes it from the listing, so it reads no document. A revision is opaque;
+compare two only for equality. It changes whenever the stored document is
+replaced, and equal revisions mean the same stored document. A replacement
+with content equal to an earlier document can get a new revision. An upload
+that ends **UNCHANGED** or **KEPT_EXISTING** keeps the revision. A client that
+caches documents lists, keeps the cached ones whose revision is unchanged, and
+reads only the others with **GetFlowDefinitions**. On an object store whose
+listings are eventually consistent, such as Tencent COS, a listed revision can
+lag a replacement for a few seconds.
+
 **GetFlowDefinitions** returns the stored documents of up to 256 Flow types,
-with the digest, **generated_at**, upload time, and uploader of each. The
+with the digest, **generated_at**, upload time, and uploader of each. Since
+0.1.39, it also returns the **revision** of the document it read. Store a
+cached document under that revision, not under the listed one, which can be
+older. The
 content is byte for byte what was uploaded. A Flow type without a stored
 document is left out. The server reads the documents one at a time and never
 reads more than fits in one **api.grpcMaxMessageBytes** response. When they

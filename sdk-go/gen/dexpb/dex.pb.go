@@ -13793,7 +13793,12 @@ type FlowDefinitionInfo struct {
 	// When the server stored this document.
 	UploadedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=uploaded_at,json=uploadedAt,proto3" json:"uploaded_at,omitempty"`
 	// uploader of the request that stored this document.
-	Uploader      string `protobuf:"bytes,5,opt,name=uploader,proto3" json:"uploader,omitempty"`
+	Uploader string `protobuf:"bytes,5,opt,name=uploader,proto3" json:"uploader,omitempty"`
+	// Opaque revision of the stored document that this response returned. See
+	// FlowDefinitionRevision.revision for its rules. Store the content under this
+	// revision, not under one from ListFlowDefinitions, because a listing can lag
+	// behind a replacement. Empty from servers older than server-zd 0.1.39.
+	Revision      string `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13863,6 +13868,13 @@ func (x *FlowDefinitionInfo) GetUploader() string {
 	return ""
 }
 
+func (x *FlowDefinitionInfo) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
 // Requests one page of the Flow types that have a stored definition.
 type ListFlowDefinitionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -13918,21 +13930,87 @@ func (x *ListFlowDefinitionsRequest) GetNextPageToken() string {
 	return ""
 }
 
+// One listed Flow type and the revision of its stored definition.
+type FlowDefinitionRevision struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Flow type that has a stored definition.
+	FlowType string `protobuf:"bytes,1,opt,name=flow_type,json=flowType,proto3" json:"flow_type,omitempty"`
+	// Opaque revision of the stored definition of flow_type. Compare revisions
+	// of one Flow type only for equality; they have no order. The revision
+	// changes whenever the stored definition is replaced. Equal revisions mean
+	// the same stored document. A revision can also change while the content
+	// stays equal, such as after a rollback to earlier content. It is not derived
+	// from FlowDefinitionInfo.digest. On object stores whose listings are
+	// eventually consistent, a listed revision can be older than the stored one
+	// for a few seconds.
+	Revision      string `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FlowDefinitionRevision) Reset() {
+	*x = FlowDefinitionRevision{}
+	mi := &file_dex_proto_msgTypes[154]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FlowDefinitionRevision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FlowDefinitionRevision) ProtoMessage() {}
+
+func (x *FlowDefinitionRevision) ProtoReflect() protoreflect.Message {
+	mi := &file_dex_proto_msgTypes[154]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FlowDefinitionRevision.ProtoReflect.Descriptor instead.
+func (*FlowDefinitionRevision) Descriptor() ([]byte, []int) {
+	return file_dex_proto_rawDescGZIP(), []int{154}
+}
+
+func (x *FlowDefinitionRevision) GetFlowType() string {
+	if x != nil {
+		return x.FlowType
+	}
+	return ""
+}
+
+func (x *FlowDefinitionRevision) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
 // One page of the Flow types that have a stored definition.
 type ListFlowDefinitionsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Flow types in object key order.
+	// Flow types in object key order. Kept for older clients; it always matches
+	// revisions in length and order.
 	FlowTypes []string `protobuf:"bytes,1,rep,name=flow_types,json=flowTypes,proto3" json:"flow_types,omitempty"`
 	// Pass as ListFlowDefinitionsRequest.next_page_token to read the next page.
 	// Empty when this is the last page.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	// The Flow types of flow_types, in the same order, each with the revision of
+	// its stored definition. Empty from servers older than server-zd 0.1.39.
+	Revisions     []*FlowDefinitionRevision `protobuf:"bytes,3,rep,name=revisions,proto3" json:"revisions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListFlowDefinitionsResponse) Reset() {
 	*x = ListFlowDefinitionsResponse{}
-	mi := &file_dex_proto_msgTypes[154]
+	mi := &file_dex_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13944,7 +14022,7 @@ func (x *ListFlowDefinitionsResponse) String() string {
 func (*ListFlowDefinitionsResponse) ProtoMessage() {}
 
 func (x *ListFlowDefinitionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dex_proto_msgTypes[154]
+	mi := &file_dex_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13957,7 +14035,7 @@ func (x *ListFlowDefinitionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFlowDefinitionsResponse.ProtoReflect.Descriptor instead.
 func (*ListFlowDefinitionsResponse) Descriptor() ([]byte, []int) {
-	return file_dex_proto_rawDescGZIP(), []int{154}
+	return file_dex_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *ListFlowDefinitionsResponse) GetFlowTypes() []string {
@@ -13974,6 +14052,13 @@ func (x *ListFlowDefinitionsResponse) GetNextPageToken() string {
 	return ""
 }
 
+func (x *ListFlowDefinitionsResponse) GetRevisions() []*FlowDefinitionRevision {
+	if x != nil {
+		return x.Revisions
+	}
+	return nil
+}
+
 // Requests the stored Flow definitions of some Flow types.
 type GetFlowDefinitionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -13985,7 +14070,7 @@ type GetFlowDefinitionsRequest struct {
 
 func (x *GetFlowDefinitionsRequest) Reset() {
 	*x = GetFlowDefinitionsRequest{}
-	mi := &file_dex_proto_msgTypes[155]
+	mi := &file_dex_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13997,7 +14082,7 @@ func (x *GetFlowDefinitionsRequest) String() string {
 func (*GetFlowDefinitionsRequest) ProtoMessage() {}
 
 func (x *GetFlowDefinitionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dex_proto_msgTypes[155]
+	mi := &file_dex_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14010,7 +14095,7 @@ func (x *GetFlowDefinitionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFlowDefinitionsRequest.ProtoReflect.Descriptor instead.
 func (*GetFlowDefinitionsRequest) Descriptor() ([]byte, []int) {
-	return file_dex_proto_rawDescGZIP(), []int{155}
+	return file_dex_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *GetFlowDefinitionsRequest) GetFlowTypes() []string {
@@ -14033,7 +14118,7 @@ type FlowDefinition struct {
 
 func (x *FlowDefinition) Reset() {
 	*x = FlowDefinition{}
-	mi := &file_dex_proto_msgTypes[156]
+	mi := &file_dex_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14045,7 +14130,7 @@ func (x *FlowDefinition) String() string {
 func (*FlowDefinition) ProtoMessage() {}
 
 func (x *FlowDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_dex_proto_msgTypes[156]
+	mi := &file_dex_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14058,7 +14143,7 @@ func (x *FlowDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlowDefinition.ProtoReflect.Descriptor instead.
 func (*FlowDefinition) Descriptor() ([]byte, []int) {
-	return file_dex_proto_rawDescGZIP(), []int{156}
+	return file_dex_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *FlowDefinition) GetInfo() *FlowDefinitionInfo {
@@ -14087,7 +14172,7 @@ type GetFlowDefinitionsResponse struct {
 
 func (x *GetFlowDefinitionsResponse) Reset() {
 	*x = GetFlowDefinitionsResponse{}
-	mi := &file_dex_proto_msgTypes[157]
+	mi := &file_dex_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14099,7 +14184,7 @@ func (x *GetFlowDefinitionsResponse) String() string {
 func (*GetFlowDefinitionsResponse) ProtoMessage() {}
 
 func (x *GetFlowDefinitionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dex_proto_msgTypes[157]
+	mi := &file_dex_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14112,7 +14197,7 @@ func (x *GetFlowDefinitionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFlowDefinitionsResponse.ProtoReflect.Descriptor instead.
 func (*GetFlowDefinitionsResponse) Descriptor() ([]byte, []int) {
-	return file_dex_proto_rawDescGZIP(), []int{157}
+	return file_dex_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *GetFlowDefinitionsResponse) GetDefinitions() []*FlowDefinition {
@@ -14142,7 +14227,7 @@ type PayloadEnvelope struct {
 
 func (x *PayloadEnvelope) Reset() {
 	*x = PayloadEnvelope{}
-	mi := &file_dex_proto_msgTypes[158]
+	mi := &file_dex_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14154,7 +14239,7 @@ func (x *PayloadEnvelope) String() string {
 func (*PayloadEnvelope) ProtoMessage() {}
 
 func (x *PayloadEnvelope) ProtoReflect() protoreflect.Message {
-	mi := &file_dex_proto_msgTypes[158]
+	mi := &file_dex_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14167,7 +14252,7 @@ func (x *PayloadEnvelope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PayloadEnvelope.ProtoReflect.Descriptor instead.
 func (*PayloadEnvelope) Descriptor() ([]byte, []int) {
-	return file_dex_proto_rawDescGZIP(), []int{158}
+	return file_dex_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *PayloadEnvelope) GetCipher() PayloadCipher {
@@ -15218,21 +15303,26 @@ const file_dex_proto_rawDesc = "" +
 	"\rstored_digest\x18\x03 \x01(\tR\fstoredDigest\x12J\n" +
 	"\x13stored_generated_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x11storedGeneratedAt\"Z\n" +
 	"\x1dUploadFlowDefinitionsResponse\x129\n" +
-	"\aresults\x18\x01 \x03(\v2\x1f.dex.FlowDefinitionUploadResultR\aresults\"\xe1\x01\n" +
+	"\aresults\x18\x01 \x03(\v2\x1f.dex.FlowDefinitionUploadResultR\aresults\"\xfd\x01\n" +
 	"\x12FlowDefinitionInfo\x12\x1b\n" +
 	"\tflow_type\x18\x01 \x01(\tR\bflowType\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12=\n" +
 	"\fgenerated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\vgeneratedAt\x12;\n" +
 	"\vuploaded_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"uploadedAt\x12\x1a\n" +
-	"\buploader\x18\x05 \x01(\tR\buploader\"a\n" +
+	"\buploader\x18\x05 \x01(\tR\buploader\x12\x1a\n" +
+	"\brevision\x18\x06 \x01(\tR\brevision\"a\n" +
 	"\x1aListFlowDefinitionsRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"d\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"Q\n" +
+	"\x16FlowDefinitionRevision\x12\x1b\n" +
+	"\tflow_type\x18\x01 \x01(\tR\bflowType\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\"\x9f\x01\n" +
 	"\x1bListFlowDefinitionsResponse\x12\x1d\n" +
 	"\n" +
 	"flow_types\x18\x01 \x03(\tR\tflowTypes\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\":\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x129\n" +
+	"\trevisions\x18\x03 \x03(\v2\x1b.dex.FlowDefinitionRevisionR\trevisions\":\n" +
 	"\x19GetFlowDefinitionsRequest\x12\x1d\n" +
 	"\n" +
 	"flow_types\x18\x01 \x03(\tR\tflowTypes\"W\n" +
@@ -15502,7 +15592,7 @@ func file_dex_proto_rawDescGZIP() []byte {
 }
 
 var file_dex_proto_enumTypes = make([]protoimpl.EnumInfo, 34)
-var file_dex_proto_msgTypes = make([]protoimpl.MessageInfo, 171)
+var file_dex_proto_msgTypes = make([]protoimpl.MessageInfo, 172)
 var file_dex_proto_goTypes = []any{
 	(ServerEngine)(0),                          // 0: dex.ServerEngine
 	(PollWorkerSlotKind)(0),                    // 1: dex.PollWorkerSlotKind
@@ -15692,27 +15782,28 @@ var file_dex_proto_goTypes = []any{
 	(*UploadFlowDefinitionsResponse)(nil),      // 185: dex.UploadFlowDefinitionsResponse
 	(*FlowDefinitionInfo)(nil),                 // 186: dex.FlowDefinitionInfo
 	(*ListFlowDefinitionsRequest)(nil),         // 187: dex.ListFlowDefinitionsRequest
-	(*ListFlowDefinitionsResponse)(nil),        // 188: dex.ListFlowDefinitionsResponse
-	(*GetFlowDefinitionsRequest)(nil),          // 189: dex.GetFlowDefinitionsRequest
-	(*FlowDefinition)(nil),                     // 190: dex.FlowDefinition
-	(*GetFlowDefinitionsResponse)(nil),         // 191: dex.GetFlowDefinitionsResponse
-	(*PayloadEnvelope)(nil),                    // 192: dex.PayloadEnvelope
-	nil,                                        // 193: dex.LoadBlobsResponse.ValuesEntry
-	nil,                                        // 194: dex.SyncAttributeIndexRequest.AttributeIndexesEntry
-	nil,                                        // 195: dex.GetFlowStateResponse.PendingChannelMessagesEntry
-	nil,                                        // 196: dex.InvokeWaitForMethodRequest.ChannelInfosEntry
-	nil,                                        // 197: dex.InvokeWaitForMethodRequest.LoadedChannelMessagesEntry
-	nil,                                        // 198: dex.InvokeExecuteMethodRequest.ChannelInfosEntry
-	nil,                                        // 199: dex.InvokeExecuteMethodRequest.LoadedChannelMessagesEntry
-	nil,                                        // 200: dex.InvokeWorkerRPCRequest.ChannelInfosEntry
-	nil,                                        // 201: dex.InvokeWorkerRPCRequest.LoadedChannelMessagesEntry
-	nil,                                        // 202: dex.StepExecutionCompletedConditions.CompletedTimerConditionsEntry
-	nil,                                        // 203: dex.StepExecutionCompletedConditions.CompletedSubFlowResultsEntry
-	nil,                                        // 204: dex.PayloadEnvelope.MetadataEntry
-	(*timestamppb.Timestamp)(nil),              // 205: google.protobuf.Timestamp
-	(structpb.NullValue)(0),                    // 206: google.protobuf.NullValue
-	(*durationpb.Duration)(nil),                // 207: google.protobuf.Duration
-	(*emptypb.Empty)(nil),                      // 208: google.protobuf.Empty
+	(*FlowDefinitionRevision)(nil),             // 188: dex.FlowDefinitionRevision
+	(*ListFlowDefinitionsResponse)(nil),        // 189: dex.ListFlowDefinitionsResponse
+	(*GetFlowDefinitionsRequest)(nil),          // 190: dex.GetFlowDefinitionsRequest
+	(*FlowDefinition)(nil),                     // 191: dex.FlowDefinition
+	(*GetFlowDefinitionsResponse)(nil),         // 192: dex.GetFlowDefinitionsResponse
+	(*PayloadEnvelope)(nil),                    // 193: dex.PayloadEnvelope
+	nil,                                        // 194: dex.LoadBlobsResponse.ValuesEntry
+	nil,                                        // 195: dex.SyncAttributeIndexRequest.AttributeIndexesEntry
+	nil,                                        // 196: dex.GetFlowStateResponse.PendingChannelMessagesEntry
+	nil,                                        // 197: dex.InvokeWaitForMethodRequest.ChannelInfosEntry
+	nil,                                        // 198: dex.InvokeWaitForMethodRequest.LoadedChannelMessagesEntry
+	nil,                                        // 199: dex.InvokeExecuteMethodRequest.ChannelInfosEntry
+	nil,                                        // 200: dex.InvokeExecuteMethodRequest.LoadedChannelMessagesEntry
+	nil,                                        // 201: dex.InvokeWorkerRPCRequest.ChannelInfosEntry
+	nil,                                        // 202: dex.InvokeWorkerRPCRequest.LoadedChannelMessagesEntry
+	nil,                                        // 203: dex.StepExecutionCompletedConditions.CompletedTimerConditionsEntry
+	nil,                                        // 204: dex.StepExecutionCompletedConditions.CompletedSubFlowResultsEntry
+	nil,                                        // 205: dex.PayloadEnvelope.MetadataEntry
+	(*timestamppb.Timestamp)(nil),              // 206: google.protobuf.Timestamp
+	(structpb.NullValue)(0),                    // 207: google.protobuf.NullValue
+	(*durationpb.Duration)(nil),                // 208: google.protobuf.Duration
+	(*emptypb.Empty)(nil),                      // 209: google.protobuf.Empty
 }
 var file_dex_proto_depIdxs = []int32{
 	0,   // 0: dex.ServerInfo.server_engine:type_name -> dex.ServerEngine
@@ -15731,12 +15822,12 @@ var file_dex_proto_depIdxs = []int32{
 	43,  // 13: dex.PollWorkerTaskResponse.cancel_task:type_name -> dex.PollWorkerTaskCancelTask
 	44,  // 14: dex.PollWorkerTaskResponse.reconnect:type_name -> dex.PollWorkerTaskReconnect
 	45,  // 15: dex.PollWorkerTaskResponse.ping:type_name -> dex.PollWorkerTaskPing
-	205, // 16: dex.PollWorkerTask.deadline:type_name -> google.protobuf.Timestamp
+	206, // 16: dex.PollWorkerTask.deadline:type_name -> google.protobuf.Timestamp
 	144, // 17: dex.PollWorkerTask.wait_for:type_name -> dex.InvokeWaitForMethodRequest
 	149, // 18: dex.PollWorkerTask.execute:type_name -> dex.InvokeExecuteMethodRequest
 	152, // 19: dex.PollWorkerTask.rpc:type_name -> dex.InvokeWorkerRPCRequest
 	47,  // 20: dex.Value.obj_value:type_name -> dex.EncodedObject
-	206, // 21: dex.Value.null_value:type_name -> google.protobuf.NullValue
+	207, // 21: dex.Value.null_value:type_name -> google.protobuf.NullValue
 	46,  // 22: dex.AttributeWrite.value:type_name -> dex.Value
 	53,  // 23: dex.AttributeWrite.index_config:type_name -> dex.IndexConfig
 	51,  // 24: dex.AttributeWrite.sync_config:type_name -> dex.AttributeSyncConfig
@@ -15778,7 +15869,7 @@ var file_dex_proto_depIdxs = []int32{
 	77,  // 60: dex.ReadStreamResponse.message:type_name -> dex.StreamMessage
 	77,  // 61: dex.ListStreamMessagesResponse.messages:type_name -> dex.StreamMessage
 	46,  // 62: dex.StreamMessage.value:type_name -> dex.Value
-	205, // 63: dex.StreamMessage.created_time:type_name -> google.protobuf.Timestamp
+	206, // 63: dex.StreamMessage.created_time:type_name -> google.protobuf.Timestamp
 	11,  // 64: dex.StopFlowRequest.stop_type:type_name -> dex.StopType
 	46,  // 65: dex.StopFlowRequest.output:type_name -> dex.Value
 	52,  // 66: dex.GetAttributesResponse.attributes:type_name -> dex.KV
@@ -15786,7 +15877,7 @@ var file_dex_proto_depIdxs = []int32{
 	50,  // 68: dex.SetAttributesRequest.action_permission_mappings:type_name -> dex.ActionPermissionMappings
 	46,  // 69: dex.LoadBlobRequestEntry.blob_value:type_name -> dex.Value
 	82,  // 70: dex.LoadBlobsRequest.entries:type_name -> dex.LoadBlobRequestEntry
-	193, // 71: dex.LoadBlobsResponse.values:type_name -> dex.LoadBlobsResponse.ValuesEntry
+	194, // 71: dex.LoadBlobsResponse.values:type_name -> dex.LoadBlobsResponse.ValuesEntry
 	46,  // 72: dex.StepCompletionOutput.completed_step_output:type_name -> dex.Value
 	12,  // 73: dex.FlowResult.flow_status:type_name -> dex.FlowStatus
 	86,  // 74: dex.FlowResult.results:type_name -> dex.StepCompletionOutput
@@ -15794,16 +15885,16 @@ var file_dex_proto_depIdxs = []int32{
 	90,  // 76: dex.SearchFlowsResponse.flow_runs:type_name -> dex.SearchFlowsResponseEntry
 	52,  // 77: dex.SearchFlowsResponseEntry.indexed_attributes:type_name -> dex.KV
 	12,  // 78: dex.SearchFlowsResponseEntry.flow_status:type_name -> dex.FlowStatus
-	205, // 79: dex.SearchFlowsResponseEntry.start_time:type_name -> google.protobuf.Timestamp
-	205, // 80: dex.SearchFlowsResponseEntry.close_time:type_name -> google.protobuf.Timestamp
-	194, // 81: dex.SyncAttributeIndexRequest.attribute_indexes:type_name -> dex.SyncAttributeIndexRequest.AttributeIndexesEntry
+	206, // 79: dex.SearchFlowsResponseEntry.start_time:type_name -> google.protobuf.Timestamp
+	206, // 80: dex.SearchFlowsResponseEntry.close_time:type_name -> google.protobuf.Timestamp
+	195, // 81: dex.SyncAttributeIndexRequest.attribute_indexes:type_name -> dex.SyncAttributeIndexRequest.AttributeIndexesEntry
 	93,  // 82: dex.GetFlowSummaryResponse.flow_run_id:type_name -> dex.FlowRunID
 	12,  // 83: dex.GetFlowSummaryResponse.flow_status:type_name -> dex.FlowStatus
-	205, // 84: dex.GetFlowSummaryResponse.start_time:type_name -> google.protobuf.Timestamp
-	205, // 85: dex.GetFlowSummaryResponse.close_time:type_name -> google.protobuf.Timestamp
+	206, // 84: dex.GetFlowSummaryResponse.start_time:type_name -> google.protobuf.Timestamp
+	206, // 85: dex.GetFlowSummaryResponse.close_time:type_name -> google.protobuf.Timestamp
 	99,  // 86: dex.GetHistoryEventsResponse.events:type_name -> dex.FlowHistoryEvent
 	98,  // 87: dex.GetHistoryEventsResponse.pruned_event_id_range:type_name -> dex.HistoryEventIDRange
-	205, // 88: dex.FlowHistoryEvent.event_time:type_name -> google.protobuf.Timestamp
+	206, // 88: dex.FlowHistoryEvent.event_time:type_name -> google.protobuf.Timestamp
 	101, // 89: dex.FlowHistoryEvent.flow_started_or_continued:type_name -> dex.FlowStartedOrContinuedHistoryEvent
 	103, // 90: dex.FlowHistoryEvent.flow_closed:type_name -> dex.FlowClosedHistoryEvent
 	113, // 91: dex.FlowHistoryEvent.step_wait_for_completed:type_name -> dex.StepWaitForCompletedEvent
@@ -15818,7 +15909,7 @@ var file_dex_proto_depIdxs = []int32{
 	119, // 100: dex.FlowHistoryEvent.channel_external_delete:type_name -> dex.ChannelExternalDeleteEvent
 	93,  // 101: dex.FlowStartedOrContinuedHistoryEvent.flow_run_id:type_name -> dex.FlowRunID
 	61,  // 102: dex.FlowStartedOrContinuedHistoryEvent.flow_config:type_name -> dex.FlowConfig
-	207, // 103: dex.FlowStartedOrContinuedHistoryEvent.flow_timeout:type_name -> google.protobuf.Duration
+	208, // 103: dex.FlowStartedOrContinuedHistoryEvent.flow_timeout:type_name -> google.protobuf.Duration
 	10,  // 104: dex.FlowStartedOrContinuedHistoryEvent.flow_timeout_policy:type_name -> dex.FlowTimeoutPolicy
 	58,  // 105: dex.FlowStartedOrContinuedHistoryEvent.timeout_handler_options:type_name -> dex.FlowTimeoutHandlerOptions
 	102, // 106: dex.FlowStartedOrContinuedHistoryEvent.initial_start:type_name -> dex.FlowInitialStart
@@ -15841,13 +15932,13 @@ var file_dex_proto_depIdxs = []int32{
 	52,  // 123: dex.StepMethodEventInput.step_execution_locals:type_name -> dex.KV
 	15,  // 124: dex.PullRouting.source:type_name -> dex.PullRoutingSource
 	9,   // 125: dex.StepMethodEventContext.durability:type_name -> dex.StepDurability
-	205, // 126: dex.StepMethodEventContext.started_time:type_name -> google.protobuf.Timestamp
-	207, // 127: dex.StepMethodEventContext.duration:type_name -> google.protobuf.Duration
+	206, // 126: dex.StepMethodEventContext.started_time:type_name -> google.protobuf.Timestamp
+	208, // 127: dex.StepMethodEventContext.duration:type_name -> google.protobuf.Duration
 	106, // 128: dex.StepMethodEventContext.method_options:type_name -> dex.StepMethodOptions
 	105, // 129: dex.StepMethodEventContext.last_failure_info:type_name -> dex.StepMethodFailure
 	108, // 130: dex.StepMethodEventContext.pull_routing:type_name -> dex.PullRouting
-	205, // 131: dex.StepMethodEventContext.wait_for_completed_time:type_name -> google.protobuf.Timestamp
-	205, // 132: dex.StepMethodEventContext.scheduled_time:type_name -> google.protobuf.Timestamp
+	206, // 131: dex.StepMethodEventContext.wait_for_completed_time:type_name -> google.protobuf.Timestamp
+	206, // 132: dex.StepMethodEventContext.scheduled_time:type_name -> google.protobuf.Timestamp
 	158, // 133: dex.StepWaitForCompletedOutput.wait_for_condition:type_name -> dex.WaitingCondition
 	48,  // 134: dex.StepWaitForCompletedOutput.upsert_attributes:type_name -> dex.AttributeWrite
 	67,  // 135: dex.StepWaitForCompletedOutput.publish_to_channel:type_name -> dex.ChannelMessage
@@ -15896,14 +15987,14 @@ var file_dex_proto_depIdxs = []int32{
 	123, // 178: dex.ActiveStepExecutionState.execute_invocation:type_name -> dex.StepMethodInvocationState
 	17,  // 179: dex.StepMethodInvocationState.phase:type_name -> dex.StepMethodInvocationPhase
 	18,  // 180: dex.StepMethodInvocationState.pending_reason:type_name -> dex.StepMethodPendingReason
-	205, // 181: dex.StepMethodInvocationState.pending_since_time:type_name -> google.protobuf.Timestamp
-	205, // 182: dex.StepMethodInvocationState.attempt_started_time:type_name -> google.protobuf.Timestamp
-	205, // 183: dex.StepMethodInvocationState.backoff_fires_at_time:type_name -> google.protobuf.Timestamp
+	206, // 181: dex.StepMethodInvocationState.pending_since_time:type_name -> google.protobuf.Timestamp
+	206, // 182: dex.StepMethodInvocationState.attempt_started_time:type_name -> google.protobuf.Timestamp
+	206, // 183: dex.StepMethodInvocationState.backoff_fires_at_time:type_name -> google.protobuf.Timestamp
 	61,  // 184: dex.GetFlowStateResponse.flow_config:type_name -> dex.FlowConfig
 	52,  // 185: dex.GetFlowStateResponse.attributes:type_name -> dex.KV
 	122, // 186: dex.GetFlowStateResponse.active_step_executions:type_name -> dex.ActiveStepExecutionState
 	156, // 187: dex.GetFlowStateResponse.queued_steps:type_name -> dex.StepMovement
-	195, // 188: dex.GetFlowStateResponse.pending_channel_messages:type_name -> dex.GetFlowStateResponse.PendingChannelMessagesEntry
+	196, // 188: dex.GetFlowStateResponse.pending_channel_messages:type_name -> dex.GetFlowStateResponse.PendingChannelMessagesEntry
 	86,  // 189: dex.GetFlowStateResponse.completed_steps:type_name -> dex.StepCompletionOutput
 	19,  // 190: dex.ResetFlowRequest.reset_type:type_name -> dex.FlowResetType
 	20,  // 191: dex.ResetFlowRequest.step_method:type_name -> dex.FlowResetStepMethod
@@ -15927,8 +16018,8 @@ var file_dex_proto_depIdxs = []int32{
 	54,  // 209: dex.InvokeWaitForMethodRequest.context:type_name -> dex.Context
 	46,  // 210: dex.InvokeWaitForMethodRequest.step_input:type_name -> dex.Value
 	52,  // 211: dex.InvokeWaitForMethodRequest.attributes:type_name -> dex.KV
-	196, // 212: dex.InvokeWaitForMethodRequest.channel_infos:type_name -> dex.InvokeWaitForMethodRequest.ChannelInfosEntry
-	197, // 213: dex.InvokeWaitForMethodRequest.loaded_channel_messages:type_name -> dex.InvokeWaitForMethodRequest.LoadedChannelMessagesEntry
+	197, // 212: dex.InvokeWaitForMethodRequest.channel_infos:type_name -> dex.InvokeWaitForMethodRequest.ChannelInfosEntry
+	198, // 213: dex.InvokeWaitForMethodRequest.loaded_channel_messages:type_name -> dex.InvokeWaitForMethodRequest.LoadedChannelMessagesEntry
 	48,  // 214: dex.InvokeWaitForMethodResponse.upsert_attributes:type_name -> dex.AttributeWrite
 	158, // 215: dex.InvokeWaitForMethodResponse.waiting_condition:type_name -> dex.WaitingCondition
 	52,  // 216: dex.InvokeWaitForMethodResponse.upsert_step_exe_locals:type_name -> dex.KV
@@ -15946,8 +16037,8 @@ var file_dex_proto_depIdxs = []int32{
 	52,  // 228: dex.InvokeExecuteMethodRequest.attributes:type_name -> dex.KV
 	52,  // 229: dex.InvokeExecuteMethodRequest.step_exe_locals:type_name -> dex.KV
 	166, // 230: dex.InvokeExecuteMethodRequest.condition_results:type_name -> dex.ConditionResults
-	198, // 231: dex.InvokeExecuteMethodRequest.channel_infos:type_name -> dex.InvokeExecuteMethodRequest.ChannelInfosEntry
-	199, // 232: dex.InvokeExecuteMethodRequest.loaded_channel_messages:type_name -> dex.InvokeExecuteMethodRequest.LoadedChannelMessagesEntry
+	199, // 231: dex.InvokeExecuteMethodRequest.channel_infos:type_name -> dex.InvokeExecuteMethodRequest.ChannelInfosEntry
+	200, // 232: dex.InvokeExecuteMethodRequest.loaded_channel_messages:type_name -> dex.InvokeExecuteMethodRequest.LoadedChannelMessagesEntry
 	154, // 233: dex.InvokeExecuteMethodResponse.step_decision:type_name -> dex.StepDecision
 	48,  // 234: dex.InvokeExecuteMethodResponse.upsert_attributes:type_name -> dex.AttributeWrite
 	52,  // 235: dex.InvokeExecuteMethodResponse.record_events:type_name -> dex.KV
@@ -15961,8 +16052,8 @@ var file_dex_proto_depIdxs = []int32{
 	54,  // 243: dex.InvokeWorkerRPCRequest.context:type_name -> dex.Context
 	46,  // 244: dex.InvokeWorkerRPCRequest.input:type_name -> dex.Value
 	52,  // 245: dex.InvokeWorkerRPCRequest.attributes:type_name -> dex.KV
-	200, // 246: dex.InvokeWorkerRPCRequest.channel_infos:type_name -> dex.InvokeWorkerRPCRequest.ChannelInfosEntry
-	201, // 247: dex.InvokeWorkerRPCRequest.loaded_channel_messages:type_name -> dex.InvokeWorkerRPCRequest.LoadedChannelMessagesEntry
+	201, // 246: dex.InvokeWorkerRPCRequest.channel_infos:type_name -> dex.InvokeWorkerRPCRequest.ChannelInfosEntry
+	202, // 247: dex.InvokeWorkerRPCRequest.loaded_channel_messages:type_name -> dex.InvokeWorkerRPCRequest.LoadedChannelMessagesEntry
 	46,  // 248: dex.InvokeWorkerRPCResponse.output:type_name -> dex.Value
 	154, // 249: dex.InvokeWorkerRPCResponse.step_decision:type_name -> dex.StepDecision
 	48,  // 250: dex.InvokeWorkerRPCResponse.upsert_attributes:type_name -> dex.AttributeWrite
@@ -16007,8 +16098,8 @@ var file_dex_proto_depIdxs = []int32{
 	28,  // 289: dex.ChannelResult.condition_status:type_name -> dex.ConditionStatus
 	46,  // 290: dex.ChannelResult.values:type_name -> dex.Value
 	67,  // 291: dex.ChannelValues.messages:type_name -> dex.ChannelMessage
-	202, // 292: dex.StepExecutionCompletedConditions.completed_timer_conditions:type_name -> dex.StepExecutionCompletedConditions.CompletedTimerConditionsEntry
-	203, // 293: dex.StepExecutionCompletedConditions.completed_sub_flow_results:type_name -> dex.StepExecutionCompletedConditions.CompletedSubFlowResultsEntry
+	203, // 292: dex.StepExecutionCompletedConditions.completed_timer_conditions:type_name -> dex.StepExecutionCompletedConditions.CompletedTimerConditionsEntry
+	204, // 293: dex.StepExecutionCompletedConditions.completed_sub_flow_results:type_name -> dex.StepExecutionCompletedConditions.CompletedSubFlowResultsEntry
 	156, // 294: dex.StepExecutionResumeInfo.step:type_name -> dex.StepMovement
 	171, // 295: dex.StepExecutionResumeInfo.completed_conditions:type_name -> dex.StepExecutionCompletedConditions
 	159, // 296: dex.StepExecutionResumeInfo.waiting_condition:type_name -> dex.WaitingConditionState
@@ -16017,110 +16108,111 @@ var file_dex_proto_depIdxs = []int32{
 	30,  // 299: dex.RecoveryErrorInfo.attempt_progress:type_name -> dex.StepAttemptProgress
 	46,  // 300: dex.AttributeSyncItem.value:type_name -> dex.Value
 	29,  // 301: dex.TimerInfo.status:type_name -> dex.InternalTimerStatus
-	207, // 302: dex.StepDownActiveNodeResponse.lease_reacquisition_hold_off:type_name -> google.protobuf.Duration
+	208, // 302: dex.StepDownActiveNodeResponse.lease_reacquisition_hold_off:type_name -> google.protobuf.Duration
 	180, // 303: dex.StepDownActiveNodeResponse.taken_over_by_another_process:type_name -> dex.NodeLeaseHolder
 	180, // 304: dex.StepDownActiveNodeResponse.taken_back_by_this_process:type_name -> dex.NodeLeaseHolder
 	181, // 305: dex.StepDownActiveNodeResponse.lease_holder_unknown:type_name -> dex.NodeLeaseHolderUnknown
-	205, // 306: dex.FlowDefinitionUpload.generated_at:type_name -> google.protobuf.Timestamp
+	206, // 306: dex.FlowDefinitionUpload.generated_at:type_name -> google.protobuf.Timestamp
 	182, // 307: dex.UploadFlowDefinitionsRequest.definitions:type_name -> dex.FlowDefinitionUpload
 	31,  // 308: dex.FlowDefinitionUploadResult.outcome:type_name -> dex.FlowDefinitionUploadOutcome
-	205, // 309: dex.FlowDefinitionUploadResult.stored_generated_at:type_name -> google.protobuf.Timestamp
+	206, // 309: dex.FlowDefinitionUploadResult.stored_generated_at:type_name -> google.protobuf.Timestamp
 	184, // 310: dex.UploadFlowDefinitionsResponse.results:type_name -> dex.FlowDefinitionUploadResult
-	205, // 311: dex.FlowDefinitionInfo.generated_at:type_name -> google.protobuf.Timestamp
-	205, // 312: dex.FlowDefinitionInfo.uploaded_at:type_name -> google.protobuf.Timestamp
-	186, // 313: dex.FlowDefinition.info:type_name -> dex.FlowDefinitionInfo
-	190, // 314: dex.GetFlowDefinitionsResponse.definitions:type_name -> dex.FlowDefinition
-	32,  // 315: dex.PayloadEnvelope.cipher:type_name -> dex.PayloadCipher
-	33,  // 316: dex.PayloadEnvelope.compression:type_name -> dex.PayloadCompression
-	204, // 317: dex.PayloadEnvelope.metadata:type_name -> dex.PayloadEnvelope.MetadataEntry
-	46,  // 318: dex.LoadBlobsResponse.ValuesEntry.value:type_name -> dex.Value
-	4,   // 319: dex.SyncAttributeIndexRequest.AttributeIndexesEntry.value:type_name -> dex.IndexType
-	170, // 320: dex.GetFlowStateResponse.PendingChannelMessagesEntry.value:type_name -> dex.ChannelValues
-	143, // 321: dex.InvokeWaitForMethodRequest.ChannelInfosEntry.value:type_name -> dex.ChannelInfo
-	170, // 322: dex.InvokeWaitForMethodRequest.LoadedChannelMessagesEntry.value:type_name -> dex.ChannelValues
-	143, // 323: dex.InvokeExecuteMethodRequest.ChannelInfosEntry.value:type_name -> dex.ChannelInfo
-	170, // 324: dex.InvokeExecuteMethodRequest.LoadedChannelMessagesEntry.value:type_name -> dex.ChannelValues
-	143, // 325: dex.InvokeWorkerRPCRequest.ChannelInfosEntry.value:type_name -> dex.ChannelInfo
-	170, // 326: dex.InvokeWorkerRPCRequest.LoadedChannelMessagesEntry.value:type_name -> dex.ChannelValues
-	29,  // 327: dex.StepExecutionCompletedConditions.CompletedTimerConditionsEntry.value:type_name -> dex.InternalTimerStatus
-	87,  // 328: dex.StepExecutionCompletedConditions.CompletedSubFlowResultsEntry.value:type_name -> dex.FlowResult
-	208, // 329: dex.FlowService.GetServerInfo:input_type -> google.protobuf.Empty
-	64,  // 330: dex.FlowService.StartFlow:input_type -> dex.StartFlowRequest
-	66,  // 331: dex.FlowService.PublishToChannel:input_type -> dex.PublishToChannelRequest
-	68,  // 332: dex.FlowService.GetChannelMessages:input_type -> dex.GetChannelMessagesRequest
-	70,  // 333: dex.FlowService.DeleteChannelMessage:input_type -> dex.DeleteChannelMessageRequest
-	72,  // 334: dex.FlowService.WriteStream:input_type -> dex.WriteStreamRequest
-	73,  // 335: dex.FlowService.ReadStream:input_type -> dex.ReadStreamRequest
-	75,  // 336: dex.FlowService.ListStreamMessages:input_type -> dex.ListStreamMessagesRequest
-	78,  // 337: dex.FlowService.StopFlow:input_type -> dex.StopFlowRequest
-	79,  // 338: dex.FlowService.GetAttributes:input_type -> dex.GetAttributesRequest
-	81,  // 339: dex.FlowService.SetAttributes:input_type -> dex.SetAttributesRequest
-	83,  // 340: dex.FlowService.LoadBlobs:input_type -> dex.LoadBlobsRequest
-	85,  // 341: dex.FlowService.WaitForFlow:input_type -> dex.WaitForFlowRequest
-	88,  // 342: dex.FlowService.SearchFlows:input_type -> dex.SearchFlowsRequest
-	91,  // 343: dex.FlowService.SyncAttributeIndexes:input_type -> dex.SyncAttributeIndexRequest
-	94,  // 344: dex.FlowService.GetFlowSummary:input_type -> dex.GetFlowSummaryRequest
-	96,  // 345: dex.FlowService.GetHistoryEvents:input_type -> dex.GetHistoryEventsRequest
-	120, // 346: dex.FlowService.WaitForHistoryEvent:input_type -> dex.WaitForHistoryEventRequest
-	124, // 347: dex.FlowService.GetFlowState:input_type -> dex.GetFlowStateRequest
-	126, // 348: dex.FlowService.ResetFlow:input_type -> dex.ResetFlowRequest
-	128, // 349: dex.FlowService.CloneForkFlow:input_type -> dex.CloneForkFlowRequest
-	131, // 350: dex.FlowService.InvokeRPC:input_type -> dex.InvokeRPCRequest
-	133, // 351: dex.FlowService.SkipTimer:input_type -> dex.SkipTimerRequest
-	134, // 352: dex.FlowService.UpdateFlowConfig:input_type -> dex.UpdateFlowConfigRequest
-	135, // 353: dex.FlowService.WaitForStepCompletion:input_type -> dex.WaitForStepCompletionRequest
-	137, // 354: dex.FlowService.WaitForAttribute:input_type -> dex.WaitForAttributeRequest
-	208, // 355: dex.FlowService.HealthCheck:input_type -> google.protobuf.Empty
-	183, // 356: dex.FlowService.UploadFlowDefinitions:input_type -> dex.UploadFlowDefinitionsRequest
-	187, // 357: dex.FlowService.ListFlowDefinitions:input_type -> dex.ListFlowDefinitionsRequest
-	189, // 358: dex.FlowService.GetFlowDefinitions:input_type -> dex.GetFlowDefinitionsRequest
-	144, // 359: dex.WorkerService.InvokeWaitForMethod:input_type -> dex.InvokeWaitForMethodRequest
-	149, // 360: dex.WorkerService.InvokeExecuteMethod:input_type -> dex.InvokeExecuteMethodRequest
-	152, // 361: dex.WorkerService.InvokeWorkerRPC:input_type -> dex.InvokeWorkerRPCRequest
-	35,  // 362: dex.WorkerTaskService.PollWorkerTask:input_type -> dex.PollWorkerTaskRequest
-	176, // 363: dex.AdminService.DescribeActiveNode:input_type -> dex.DescribeActiveNodeRequest
-	178, // 364: dex.AdminService.StepDownActiveNode:input_type -> dex.StepDownActiveNodeRequest
-	34,  // 365: dex.FlowService.GetServerInfo:output_type -> dex.ServerInfo
-	65,  // 366: dex.FlowService.StartFlow:output_type -> dex.StartFlowResponse
-	208, // 367: dex.FlowService.PublishToChannel:output_type -> google.protobuf.Empty
-	69,  // 368: dex.FlowService.GetChannelMessages:output_type -> dex.GetChannelMessagesResponse
-	208, // 369: dex.FlowService.DeleteChannelMessage:output_type -> google.protobuf.Empty
-	208, // 370: dex.FlowService.WriteStream:output_type -> google.protobuf.Empty
-	74,  // 371: dex.FlowService.ReadStream:output_type -> dex.ReadStreamResponse
-	76,  // 372: dex.FlowService.ListStreamMessages:output_type -> dex.ListStreamMessagesResponse
-	208, // 373: dex.FlowService.StopFlow:output_type -> google.protobuf.Empty
-	80,  // 374: dex.FlowService.GetAttributes:output_type -> dex.GetAttributesResponse
-	208, // 375: dex.FlowService.SetAttributes:output_type -> google.protobuf.Empty
-	84,  // 376: dex.FlowService.LoadBlobs:output_type -> dex.LoadBlobsResponse
-	87,  // 377: dex.FlowService.WaitForFlow:output_type -> dex.FlowResult
-	89,  // 378: dex.FlowService.SearchFlows:output_type -> dex.SearchFlowsResponse
-	92,  // 379: dex.FlowService.SyncAttributeIndexes:output_type -> dex.SyncAttributeIndexResponse
-	95,  // 380: dex.FlowService.GetFlowSummary:output_type -> dex.GetFlowSummaryResponse
-	97,  // 381: dex.FlowService.GetHistoryEvents:output_type -> dex.GetHistoryEventsResponse
-	121, // 382: dex.FlowService.WaitForHistoryEvent:output_type -> dex.WaitForHistoryEventResponse
-	125, // 383: dex.FlowService.GetFlowState:output_type -> dex.GetFlowStateResponse
-	127, // 384: dex.FlowService.ResetFlow:output_type -> dex.ResetFlowResponse
-	129, // 385: dex.FlowService.CloneForkFlow:output_type -> dex.CloneForkFlowResponse
-	132, // 386: dex.FlowService.InvokeRPC:output_type -> dex.InvokeRPCResponse
-	208, // 387: dex.FlowService.SkipTimer:output_type -> google.protobuf.Empty
-	208, // 388: dex.FlowService.UpdateFlowConfig:output_type -> google.protobuf.Empty
-	136, // 389: dex.FlowService.WaitForStepCompletion:output_type -> dex.WaitForStepCompletionResponse
-	138, // 390: dex.FlowService.WaitForAttribute:output_type -> dex.WaitForAttributeResponse
-	140, // 391: dex.FlowService.HealthCheck:output_type -> dex.HealthInfo
-	185, // 392: dex.FlowService.UploadFlowDefinitions:output_type -> dex.UploadFlowDefinitionsResponse
-	188, // 393: dex.FlowService.ListFlowDefinitions:output_type -> dex.ListFlowDefinitionsResponse
-	191, // 394: dex.FlowService.GetFlowDefinitions:output_type -> dex.GetFlowDefinitionsResponse
-	148, // 395: dex.WorkerService.InvokeWaitForMethod:output_type -> dex.InvokeWaitForMethodOutput
-	151, // 396: dex.WorkerService.InvokeExecuteMethod:output_type -> dex.InvokeExecuteMethodOutput
-	153, // 397: dex.WorkerService.InvokeWorkerRPC:output_type -> dex.InvokeWorkerRPCResponse
-	40,  // 398: dex.WorkerTaskService.PollWorkerTask:output_type -> dex.PollWorkerTaskResponse
-	177, // 399: dex.AdminService.DescribeActiveNode:output_type -> dex.DescribeActiveNodeResponse
-	179, // 400: dex.AdminService.StepDownActiveNode:output_type -> dex.StepDownActiveNodeResponse
-	365, // [365:401] is the sub-list for method output_type
-	329, // [329:365] is the sub-list for method input_type
-	329, // [329:329] is the sub-list for extension type_name
-	329, // [329:329] is the sub-list for extension extendee
-	0,   // [0:329] is the sub-list for field type_name
+	206, // 311: dex.FlowDefinitionInfo.generated_at:type_name -> google.protobuf.Timestamp
+	206, // 312: dex.FlowDefinitionInfo.uploaded_at:type_name -> google.protobuf.Timestamp
+	188, // 313: dex.ListFlowDefinitionsResponse.revisions:type_name -> dex.FlowDefinitionRevision
+	186, // 314: dex.FlowDefinition.info:type_name -> dex.FlowDefinitionInfo
+	191, // 315: dex.GetFlowDefinitionsResponse.definitions:type_name -> dex.FlowDefinition
+	32,  // 316: dex.PayloadEnvelope.cipher:type_name -> dex.PayloadCipher
+	33,  // 317: dex.PayloadEnvelope.compression:type_name -> dex.PayloadCompression
+	205, // 318: dex.PayloadEnvelope.metadata:type_name -> dex.PayloadEnvelope.MetadataEntry
+	46,  // 319: dex.LoadBlobsResponse.ValuesEntry.value:type_name -> dex.Value
+	4,   // 320: dex.SyncAttributeIndexRequest.AttributeIndexesEntry.value:type_name -> dex.IndexType
+	170, // 321: dex.GetFlowStateResponse.PendingChannelMessagesEntry.value:type_name -> dex.ChannelValues
+	143, // 322: dex.InvokeWaitForMethodRequest.ChannelInfosEntry.value:type_name -> dex.ChannelInfo
+	170, // 323: dex.InvokeWaitForMethodRequest.LoadedChannelMessagesEntry.value:type_name -> dex.ChannelValues
+	143, // 324: dex.InvokeExecuteMethodRequest.ChannelInfosEntry.value:type_name -> dex.ChannelInfo
+	170, // 325: dex.InvokeExecuteMethodRequest.LoadedChannelMessagesEntry.value:type_name -> dex.ChannelValues
+	143, // 326: dex.InvokeWorkerRPCRequest.ChannelInfosEntry.value:type_name -> dex.ChannelInfo
+	170, // 327: dex.InvokeWorkerRPCRequest.LoadedChannelMessagesEntry.value:type_name -> dex.ChannelValues
+	29,  // 328: dex.StepExecutionCompletedConditions.CompletedTimerConditionsEntry.value:type_name -> dex.InternalTimerStatus
+	87,  // 329: dex.StepExecutionCompletedConditions.CompletedSubFlowResultsEntry.value:type_name -> dex.FlowResult
+	209, // 330: dex.FlowService.GetServerInfo:input_type -> google.protobuf.Empty
+	64,  // 331: dex.FlowService.StartFlow:input_type -> dex.StartFlowRequest
+	66,  // 332: dex.FlowService.PublishToChannel:input_type -> dex.PublishToChannelRequest
+	68,  // 333: dex.FlowService.GetChannelMessages:input_type -> dex.GetChannelMessagesRequest
+	70,  // 334: dex.FlowService.DeleteChannelMessage:input_type -> dex.DeleteChannelMessageRequest
+	72,  // 335: dex.FlowService.WriteStream:input_type -> dex.WriteStreamRequest
+	73,  // 336: dex.FlowService.ReadStream:input_type -> dex.ReadStreamRequest
+	75,  // 337: dex.FlowService.ListStreamMessages:input_type -> dex.ListStreamMessagesRequest
+	78,  // 338: dex.FlowService.StopFlow:input_type -> dex.StopFlowRequest
+	79,  // 339: dex.FlowService.GetAttributes:input_type -> dex.GetAttributesRequest
+	81,  // 340: dex.FlowService.SetAttributes:input_type -> dex.SetAttributesRequest
+	83,  // 341: dex.FlowService.LoadBlobs:input_type -> dex.LoadBlobsRequest
+	85,  // 342: dex.FlowService.WaitForFlow:input_type -> dex.WaitForFlowRequest
+	88,  // 343: dex.FlowService.SearchFlows:input_type -> dex.SearchFlowsRequest
+	91,  // 344: dex.FlowService.SyncAttributeIndexes:input_type -> dex.SyncAttributeIndexRequest
+	94,  // 345: dex.FlowService.GetFlowSummary:input_type -> dex.GetFlowSummaryRequest
+	96,  // 346: dex.FlowService.GetHistoryEvents:input_type -> dex.GetHistoryEventsRequest
+	120, // 347: dex.FlowService.WaitForHistoryEvent:input_type -> dex.WaitForHistoryEventRequest
+	124, // 348: dex.FlowService.GetFlowState:input_type -> dex.GetFlowStateRequest
+	126, // 349: dex.FlowService.ResetFlow:input_type -> dex.ResetFlowRequest
+	128, // 350: dex.FlowService.CloneForkFlow:input_type -> dex.CloneForkFlowRequest
+	131, // 351: dex.FlowService.InvokeRPC:input_type -> dex.InvokeRPCRequest
+	133, // 352: dex.FlowService.SkipTimer:input_type -> dex.SkipTimerRequest
+	134, // 353: dex.FlowService.UpdateFlowConfig:input_type -> dex.UpdateFlowConfigRequest
+	135, // 354: dex.FlowService.WaitForStepCompletion:input_type -> dex.WaitForStepCompletionRequest
+	137, // 355: dex.FlowService.WaitForAttribute:input_type -> dex.WaitForAttributeRequest
+	209, // 356: dex.FlowService.HealthCheck:input_type -> google.protobuf.Empty
+	183, // 357: dex.FlowService.UploadFlowDefinitions:input_type -> dex.UploadFlowDefinitionsRequest
+	187, // 358: dex.FlowService.ListFlowDefinitions:input_type -> dex.ListFlowDefinitionsRequest
+	190, // 359: dex.FlowService.GetFlowDefinitions:input_type -> dex.GetFlowDefinitionsRequest
+	144, // 360: dex.WorkerService.InvokeWaitForMethod:input_type -> dex.InvokeWaitForMethodRequest
+	149, // 361: dex.WorkerService.InvokeExecuteMethod:input_type -> dex.InvokeExecuteMethodRequest
+	152, // 362: dex.WorkerService.InvokeWorkerRPC:input_type -> dex.InvokeWorkerRPCRequest
+	35,  // 363: dex.WorkerTaskService.PollWorkerTask:input_type -> dex.PollWorkerTaskRequest
+	176, // 364: dex.AdminService.DescribeActiveNode:input_type -> dex.DescribeActiveNodeRequest
+	178, // 365: dex.AdminService.StepDownActiveNode:input_type -> dex.StepDownActiveNodeRequest
+	34,  // 366: dex.FlowService.GetServerInfo:output_type -> dex.ServerInfo
+	65,  // 367: dex.FlowService.StartFlow:output_type -> dex.StartFlowResponse
+	209, // 368: dex.FlowService.PublishToChannel:output_type -> google.protobuf.Empty
+	69,  // 369: dex.FlowService.GetChannelMessages:output_type -> dex.GetChannelMessagesResponse
+	209, // 370: dex.FlowService.DeleteChannelMessage:output_type -> google.protobuf.Empty
+	209, // 371: dex.FlowService.WriteStream:output_type -> google.protobuf.Empty
+	74,  // 372: dex.FlowService.ReadStream:output_type -> dex.ReadStreamResponse
+	76,  // 373: dex.FlowService.ListStreamMessages:output_type -> dex.ListStreamMessagesResponse
+	209, // 374: dex.FlowService.StopFlow:output_type -> google.protobuf.Empty
+	80,  // 375: dex.FlowService.GetAttributes:output_type -> dex.GetAttributesResponse
+	209, // 376: dex.FlowService.SetAttributes:output_type -> google.protobuf.Empty
+	84,  // 377: dex.FlowService.LoadBlobs:output_type -> dex.LoadBlobsResponse
+	87,  // 378: dex.FlowService.WaitForFlow:output_type -> dex.FlowResult
+	89,  // 379: dex.FlowService.SearchFlows:output_type -> dex.SearchFlowsResponse
+	92,  // 380: dex.FlowService.SyncAttributeIndexes:output_type -> dex.SyncAttributeIndexResponse
+	95,  // 381: dex.FlowService.GetFlowSummary:output_type -> dex.GetFlowSummaryResponse
+	97,  // 382: dex.FlowService.GetHistoryEvents:output_type -> dex.GetHistoryEventsResponse
+	121, // 383: dex.FlowService.WaitForHistoryEvent:output_type -> dex.WaitForHistoryEventResponse
+	125, // 384: dex.FlowService.GetFlowState:output_type -> dex.GetFlowStateResponse
+	127, // 385: dex.FlowService.ResetFlow:output_type -> dex.ResetFlowResponse
+	129, // 386: dex.FlowService.CloneForkFlow:output_type -> dex.CloneForkFlowResponse
+	132, // 387: dex.FlowService.InvokeRPC:output_type -> dex.InvokeRPCResponse
+	209, // 388: dex.FlowService.SkipTimer:output_type -> google.protobuf.Empty
+	209, // 389: dex.FlowService.UpdateFlowConfig:output_type -> google.protobuf.Empty
+	136, // 390: dex.FlowService.WaitForStepCompletion:output_type -> dex.WaitForStepCompletionResponse
+	138, // 391: dex.FlowService.WaitForAttribute:output_type -> dex.WaitForAttributeResponse
+	140, // 392: dex.FlowService.HealthCheck:output_type -> dex.HealthInfo
+	185, // 393: dex.FlowService.UploadFlowDefinitions:output_type -> dex.UploadFlowDefinitionsResponse
+	189, // 394: dex.FlowService.ListFlowDefinitions:output_type -> dex.ListFlowDefinitionsResponse
+	192, // 395: dex.FlowService.GetFlowDefinitions:output_type -> dex.GetFlowDefinitionsResponse
+	148, // 396: dex.WorkerService.InvokeWaitForMethod:output_type -> dex.InvokeWaitForMethodOutput
+	151, // 397: dex.WorkerService.InvokeExecuteMethod:output_type -> dex.InvokeExecuteMethodOutput
+	153, // 398: dex.WorkerService.InvokeWorkerRPC:output_type -> dex.InvokeWorkerRPCResponse
+	40,  // 399: dex.WorkerTaskService.PollWorkerTask:output_type -> dex.PollWorkerTaskResponse
+	177, // 400: dex.AdminService.DescribeActiveNode:output_type -> dex.DescribeActiveNodeResponse
+	179, // 401: dex.AdminService.StepDownActiveNode:output_type -> dex.StepDownActiveNodeResponse
+	366, // [366:402] is the sub-list for method output_type
+	330, // [330:366] is the sub-list for method input_type
+	330, // [330:330] is the sub-list for extension type_name
+	330, // [330:330] is the sub-list for extension extendee
+	0,   // [0:330] is the sub-list for field type_name
 }
 
 func init() { file_dex_proto_init() }
@@ -16206,7 +16298,7 @@ func file_dex_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dex_proto_rawDesc), len(file_dex_proto_rawDesc)),
 			NumEnums:      34,
-			NumMessages:   171,
+			NumMessages:   172,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

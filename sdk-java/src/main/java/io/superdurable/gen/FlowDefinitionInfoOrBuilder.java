@@ -125,4 +125,30 @@ public interface FlowDefinitionInfoOrBuilder extends
    */
   com.google.protobuf.ByteString
       getUploaderBytes();
+
+  /**
+   * <pre>
+   * Opaque revision of the stored document that this response returned. See
+   * FlowDefinitionRevision.revision for its rules. Store the content under this
+   * revision, not under one from ListFlowDefinitions, because a listing can lag
+   * behind a replacement. Empty from servers older than server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>string revision = 6;</code>
+   * @return The revision.
+   */
+  java.lang.String getRevision();
+  /**
+   * <pre>
+   * Opaque revision of the stored document that this response returned. See
+   * FlowDefinitionRevision.revision for its rules. Store the content under this
+   * revision, not under one from ListFlowDefinitions, because a listing can lag
+   * behind a replacement. Empty from servers older than server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>string revision = 6;</code>
+   * @return The bytes for revision.
+   */
+  com.google.protobuf.ByteString
+      getRevisionBytes();
 }

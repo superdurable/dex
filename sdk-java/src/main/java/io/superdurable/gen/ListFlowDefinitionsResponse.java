@@ -35,6 +35,7 @@ private static final long serialVersionUID = 0L;
     flowTypes_ =
         com.google.protobuf.LazyStringArrayList.emptyList();
     nextPageToken_ = "";
+    revisions_ = java.util.Collections.emptyList();
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -61,7 +62,8 @@ private static final long serialVersionUID = 0L;
       com.google.protobuf.LazyStringArrayList.emptyList();
   /**
    * <pre>
-   * Flow types in object key order.
+   * Flow types in object key order. Kept for older clients; it always matches
+   * revisions in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -73,7 +75,8 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * Flow types in object key order.
+   * Flow types in object key order. Kept for older clients; it always matches
+   * revisions in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -84,7 +87,8 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * Flow types in object key order.
+   * Flow types in object key order. Kept for older clients; it always matches
+   * revisions in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -96,7 +100,8 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * Flow types in object key order.
+   * Flow types in object key order. Kept for older clients; it always matches
+   * revisions in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -157,6 +162,72 @@ private static final long serialVersionUID = 0L;
     }
   }
 
+  public static final int REVISIONS_FIELD_NUMBER = 3;
+  @SuppressWarnings("serial")
+  private java.util.List<io.superdurable.gen.FlowDefinitionRevision> revisions_;
+  /**
+   * <pre>
+   * The Flow types of flow_types, in the same order, each with the revision of
+   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.superdurable.gen.FlowDefinitionRevision> getRevisionsList() {
+    return revisions_;
+  }
+  /**
+   * <pre>
+   * The Flow types of flow_types, in the same order, each with the revision of
+   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+   */
+  @java.lang.Override
+  public java.util.List<? extends io.superdurable.gen.FlowDefinitionRevisionOrBuilder> 
+      getRevisionsOrBuilderList() {
+    return revisions_;
+  }
+  /**
+   * <pre>
+   * The Flow types of flow_types, in the same order, each with the revision of
+   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+   */
+  @java.lang.Override
+  public int getRevisionsCount() {
+    return revisions_.size();
+  }
+  /**
+   * <pre>
+   * The Flow types of flow_types, in the same order, each with the revision of
+   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+   */
+  @java.lang.Override
+  public io.superdurable.gen.FlowDefinitionRevision getRevisions(int index) {
+    return revisions_.get(index);
+  }
+  /**
+   * <pre>
+   * The Flow types of flow_types, in the same order, each with the revision of
+   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * </pre>
+   *
+   * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+   */
+  @java.lang.Override
+  public io.superdurable.gen.FlowDefinitionRevisionOrBuilder getRevisionsOrBuilder(
+      int index) {
+    return revisions_.get(index);
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -177,6 +248,9 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(nextPageToken_)) {
       com.google.protobuf.GeneratedMessage.writeString(output, 2, nextPageToken_);
     }
+    for (int i = 0; i < revisions_.size(); i++) {
+      output.writeMessage(3, revisions_.get(i));
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -192,6 +266,15 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(nextPageToken_)) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(2, nextPageToken_);
     }
+
+        {
+          final int count = revisions_.size();
+          for (int i = 0; i < count; i++) {
+            size += com.google.protobuf.CodedOutputStream
+              .computeMessageSizeNoTag(revisions_.get(i));
+          }
+          size += 1 * count;
+        }
     return size;
   }
   @java.lang.Override
@@ -220,6 +303,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getFlowTypesList())) return false;
     if (!getNextPageToken()
         .equals(other.getNextPageToken())) return false;
+    if (!getRevisionsList()
+        .equals(other.getRevisionsList())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -237,6 +322,10 @@ private static final long serialVersionUID = 0L;
     }
     hash = (37 * hash) + NEXT_PAGE_TOKEN_FIELD_NUMBER;
     hash = (53 * hash) + getNextPageToken().hashCode();
+    if (getRevisionsCount() > 0) {
+      hash = (37 * hash) + REVISIONS_FIELD_NUMBER;
+      hash = (53 * hash) + getRevisionsList().hashCode();
+    }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -375,6 +464,13 @@ private static final long serialVersionUID = 0L;
       flowTypes_ =
           com.google.protobuf.LazyStringArrayList.emptyList();
       nextPageToken_ = "";
+      if (revisionsBuilder_ == null) {
+        revisions_ = java.util.Collections.emptyList();
+      } else {
+        revisions_ = null;
+        revisionsBuilder_.clear();
+      }
+      bitField0_ = (bitField0_ & ~0x00000004);
       return this;
     }
 
@@ -401,9 +497,22 @@ private static final long serialVersionUID = 0L;
     @java.lang.Override
     public io.superdurable.gen.ListFlowDefinitionsResponse buildPartial() {
       io.superdurable.gen.ListFlowDefinitionsResponse result = new io.superdurable.gen.ListFlowDefinitionsResponse(this);
+      buildPartialRepeatedFields(result);
       if (bitField0_ != 0) { buildPartial0(result); }
       onBuilt();
       return result;
+    }
+
+    private void buildPartialRepeatedFields(io.superdurable.gen.ListFlowDefinitionsResponse result) {
+      if (revisionsBuilder_ == null) {
+        if (((bitField0_ & 0x00000004) != 0)) {
+          revisions_ = java.util.Collections.unmodifiableList(revisions_);
+          bitField0_ = (bitField0_ & ~0x00000004);
+        }
+        result.revisions_ = revisions_;
+      } else {
+        result.revisions_ = revisionsBuilder_.build();
+      }
     }
 
     private void buildPartial0(io.superdurable.gen.ListFlowDefinitionsResponse result) {
@@ -444,6 +553,32 @@ private static final long serialVersionUID = 0L;
         bitField0_ |= 0x00000002;
         onChanged();
       }
+      if (revisionsBuilder_ == null) {
+        if (!other.revisions_.isEmpty()) {
+          if (revisions_.isEmpty()) {
+            revisions_ = other.revisions_;
+            bitField0_ = (bitField0_ & ~0x00000004);
+          } else {
+            ensureRevisionsIsMutable();
+            revisions_.addAll(other.revisions_);
+          }
+          onChanged();
+        }
+      } else {
+        if (!other.revisions_.isEmpty()) {
+          if (revisionsBuilder_.isEmpty()) {
+            revisionsBuilder_.dispose();
+            revisionsBuilder_ = null;
+            revisions_ = other.revisions_;
+            bitField0_ = (bitField0_ & ~0x00000004);
+            revisionsBuilder_ = 
+              com.google.protobuf.GeneratedMessage.alwaysUseFieldBuilders ?
+                 internalGetRevisionsFieldBuilder() : null;
+          } else {
+            revisionsBuilder_.addAllMessages(other.revisions_);
+          }
+        }
+      }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
       return this;
@@ -480,6 +615,19 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000002;
               break;
             } // case 18
+            case 26: {
+              io.superdurable.gen.FlowDefinitionRevision m =
+                  input.readMessage(
+                      io.superdurable.gen.FlowDefinitionRevision.parser(),
+                      extensionRegistry);
+              if (revisionsBuilder_ == null) {
+                ensureRevisionsIsMutable();
+                revisions_.add(m);
+              } else {
+                revisionsBuilder_.addMessage(m);
+              }
+              break;
+            } // case 26
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -507,7 +655,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -520,7 +669,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -531,7 +681,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -543,7 +694,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -556,7 +708,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -575,7 +728,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -593,7 +747,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -611,7 +766,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -626,7 +782,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order.
+     * Flow types in object key order. Kept for older clients; it always matches
+     * revisions in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -739,6 +896,336 @@ private static final long serialVersionUID = 0L;
       bitField0_ |= 0x00000002;
       onChanged();
       return this;
+    }
+
+    private java.util.List<io.superdurable.gen.FlowDefinitionRevision> revisions_ =
+      java.util.Collections.emptyList();
+    private void ensureRevisionsIsMutable() {
+      if (!((bitField0_ & 0x00000004) != 0)) {
+        revisions_ = new java.util.ArrayList<io.superdurable.gen.FlowDefinitionRevision>(revisions_);
+        bitField0_ |= 0x00000004;
+       }
+    }
+
+    private com.google.protobuf.RepeatedFieldBuilder<
+        io.superdurable.gen.FlowDefinitionRevision, io.superdurable.gen.FlowDefinitionRevision.Builder, io.superdurable.gen.FlowDefinitionRevisionOrBuilder> revisionsBuilder_;
+
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public java.util.List<io.superdurable.gen.FlowDefinitionRevision> getRevisionsList() {
+      if (revisionsBuilder_ == null) {
+        return java.util.Collections.unmodifiableList(revisions_);
+      } else {
+        return revisionsBuilder_.getMessageList();
+      }
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public int getRevisionsCount() {
+      if (revisionsBuilder_ == null) {
+        return revisions_.size();
+      } else {
+        return revisionsBuilder_.getCount();
+      }
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public io.superdurable.gen.FlowDefinitionRevision getRevisions(int index) {
+      if (revisionsBuilder_ == null) {
+        return revisions_.get(index);
+      } else {
+        return revisionsBuilder_.getMessage(index);
+      }
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder setRevisions(
+        int index, io.superdurable.gen.FlowDefinitionRevision value) {
+      if (revisionsBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureRevisionsIsMutable();
+        revisions_.set(index, value);
+        onChanged();
+      } else {
+        revisionsBuilder_.setMessage(index, value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder setRevisions(
+        int index, io.superdurable.gen.FlowDefinitionRevision.Builder builderForValue) {
+      if (revisionsBuilder_ == null) {
+        ensureRevisionsIsMutable();
+        revisions_.set(index, builderForValue.build());
+        onChanged();
+      } else {
+        revisionsBuilder_.setMessage(index, builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder addRevisions(io.superdurable.gen.FlowDefinitionRevision value) {
+      if (revisionsBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureRevisionsIsMutable();
+        revisions_.add(value);
+        onChanged();
+      } else {
+        revisionsBuilder_.addMessage(value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder addRevisions(
+        int index, io.superdurable.gen.FlowDefinitionRevision value) {
+      if (revisionsBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureRevisionsIsMutable();
+        revisions_.add(index, value);
+        onChanged();
+      } else {
+        revisionsBuilder_.addMessage(index, value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder addRevisions(
+        io.superdurable.gen.FlowDefinitionRevision.Builder builderForValue) {
+      if (revisionsBuilder_ == null) {
+        ensureRevisionsIsMutable();
+        revisions_.add(builderForValue.build());
+        onChanged();
+      } else {
+        revisionsBuilder_.addMessage(builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder addRevisions(
+        int index, io.superdurable.gen.FlowDefinitionRevision.Builder builderForValue) {
+      if (revisionsBuilder_ == null) {
+        ensureRevisionsIsMutable();
+        revisions_.add(index, builderForValue.build());
+        onChanged();
+      } else {
+        revisionsBuilder_.addMessage(index, builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder addAllRevisions(
+        java.lang.Iterable<? extends io.superdurable.gen.FlowDefinitionRevision> values) {
+      if (revisionsBuilder_ == null) {
+        ensureRevisionsIsMutable();
+        com.google.protobuf.AbstractMessageLite.Builder.addAll(
+            values, revisions_);
+        onChanged();
+      } else {
+        revisionsBuilder_.addAllMessages(values);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder clearRevisions() {
+      if (revisionsBuilder_ == null) {
+        revisions_ = java.util.Collections.emptyList();
+        bitField0_ = (bitField0_ & ~0x00000004);
+        onChanged();
+      } else {
+        revisionsBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public Builder removeRevisions(int index) {
+      if (revisionsBuilder_ == null) {
+        ensureRevisionsIsMutable();
+        revisions_.remove(index);
+        onChanged();
+      } else {
+        revisionsBuilder_.remove(index);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public io.superdurable.gen.FlowDefinitionRevision.Builder getRevisionsBuilder(
+        int index) {
+      return internalGetRevisionsFieldBuilder().getBuilder(index);
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public io.superdurable.gen.FlowDefinitionRevisionOrBuilder getRevisionsOrBuilder(
+        int index) {
+      if (revisionsBuilder_ == null) {
+        return revisions_.get(index);  } else {
+        return revisionsBuilder_.getMessageOrBuilder(index);
+      }
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public java.util.List<? extends io.superdurable.gen.FlowDefinitionRevisionOrBuilder> 
+         getRevisionsOrBuilderList() {
+      if (revisionsBuilder_ != null) {
+        return revisionsBuilder_.getMessageOrBuilderList();
+      } else {
+        return java.util.Collections.unmodifiableList(revisions_);
+      }
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public io.superdurable.gen.FlowDefinitionRevision.Builder addRevisionsBuilder() {
+      return internalGetRevisionsFieldBuilder().addBuilder(
+          io.superdurable.gen.FlowDefinitionRevision.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public io.superdurable.gen.FlowDefinitionRevision.Builder addRevisionsBuilder(
+        int index) {
+      return internalGetRevisionsFieldBuilder().addBuilder(
+          index, io.superdurable.gen.FlowDefinitionRevision.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * The Flow types of flow_types, in the same order, each with the revision of
+     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * </pre>
+     *
+     * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
+     */
+    public java.util.List<io.superdurable.gen.FlowDefinitionRevision.Builder> 
+         getRevisionsBuilderList() {
+      return internalGetRevisionsFieldBuilder().getBuilderList();
+    }
+    private com.google.protobuf.RepeatedFieldBuilder<
+        io.superdurable.gen.FlowDefinitionRevision, io.superdurable.gen.FlowDefinitionRevision.Builder, io.superdurable.gen.FlowDefinitionRevisionOrBuilder> 
+        internalGetRevisionsFieldBuilder() {
+      if (revisionsBuilder_ == null) {
+        revisionsBuilder_ = new com.google.protobuf.RepeatedFieldBuilder<
+            io.superdurable.gen.FlowDefinitionRevision, io.superdurable.gen.FlowDefinitionRevision.Builder, io.superdurable.gen.FlowDefinitionRevisionOrBuilder>(
+                revisions_,
+                ((bitField0_ & 0x00000004) != 0),
+                getParentForChildren(),
+                isClean());
+        revisions_ = null;
+      }
+      return revisionsBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:dex.ListFlowDefinitionsResponse)

@@ -2529,6 +2529,13 @@ export interface FlowDefinitionInfo {
     | undefined;
   /** uploader of the request that stored this document. */
   uploader: string;
+  /**
+   * Opaque revision of the stored document that this response returned. See
+   * FlowDefinitionRevision.revision for its rules. Store the content under this
+   * revision, not under one from ListFlowDefinitions, because a listing can lag
+   * behind a replacement. Empty from servers older than server-zd 0.1.39.
+   */
+  revision: string;
 }
 
 /** Requests one page of the Flow types that have a stored definition. */
@@ -2539,15 +2546,40 @@ export interface ListFlowDefinitionsRequest {
   nextPageToken: string;
 }
 
+/** One listed Flow type and the revision of its stored definition. */
+export interface FlowDefinitionRevision {
+  /** Flow type that has a stored definition. */
+  flowType: string;
+  /**
+   * Opaque revision of the stored definition of flow_type. Compare revisions
+   * of one Flow type only for equality; they have no order. The revision
+   * changes whenever the stored definition is replaced. Equal revisions mean
+   * the same stored document. A revision can also change while the content
+   * stays equal, such as after a rollback to earlier content. It is not derived
+   * from FlowDefinitionInfo.digest. On object stores whose listings are
+   * eventually consistent, a listed revision can be older than the stored one
+   * for a few seconds.
+   */
+  revision: string;
+}
+
 /** One page of the Flow types that have a stored definition. */
 export interface ListFlowDefinitionsResponse {
-  /** Flow types in object key order. */
+  /**
+   * Flow types in object key order. Kept for older clients; it always matches
+   * revisions in length and order.
+   */
   flowTypes: string[];
   /**
    * Pass as ListFlowDefinitionsRequest.next_page_token to read the next page.
    * Empty when this is the last page.
    */
   nextPageToken: string;
+  /**
+   * The Flow types of flow_types, in the same order, each with the revision of
+   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   */
+  revisions: FlowDefinitionRevision[];
 }
 
 /** Requests the stored Flow definitions of some Flow types. */
@@ -17527,7 +17559,7 @@ export const UploadFlowDefinitionsResponse: MessageFns<UploadFlowDefinitionsResp
 };
 
 function createBaseFlowDefinitionInfo(): FlowDefinitionInfo {
-  return { flowType: "", digest: "", generatedAt: undefined, uploadedAt: undefined, uploader: "" };
+  return { flowType: "", digest: "", generatedAt: undefined, uploadedAt: undefined, uploader: "", revision: "" };
 }
 
 export const FlowDefinitionInfo: MessageFns<FlowDefinitionInfo> = {
@@ -17546,6 +17578,9 @@ export const FlowDefinitionInfo: MessageFns<FlowDefinitionInfo> = {
     }
     if (message.uploader !== "") {
       writer.uint32(42).string(message.uploader);
+    }
+    if (message.revision !== "") {
+      writer.uint32(50).string(message.revision);
     }
     return writer;
   },
@@ -17597,6 +17632,14 @@ export const FlowDefinitionInfo: MessageFns<FlowDefinitionInfo> = {
           message.uploader = reader.string();
           continue;
         }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.revision = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -17616,6 +17659,7 @@ export const FlowDefinitionInfo: MessageFns<FlowDefinitionInfo> = {
     message.generatedAt = object.generatedAt ?? undefined;
     message.uploadedAt = object.uploadedAt ?? undefined;
     message.uploader = object.uploader ?? "";
+    message.revision = object.revision ?? "";
     return message;
   },
 };
@@ -17678,8 +17722,66 @@ export const ListFlowDefinitionsRequest: MessageFns<ListFlowDefinitionsRequest> 
   },
 };
 
+function createBaseFlowDefinitionRevision(): FlowDefinitionRevision {
+  return { flowType: "", revision: "" };
+}
+
+export const FlowDefinitionRevision: MessageFns<FlowDefinitionRevision> = {
+  encode(message: FlowDefinitionRevision, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.flowType !== "") {
+      writer.uint32(10).string(message.flowType);
+    }
+    if (message.revision !== "") {
+      writer.uint32(18).string(message.revision);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): FlowDefinitionRevision {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseFlowDefinitionRevision();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.flowType = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.revision = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  create<I extends Exact<DeepPartial<FlowDefinitionRevision>, I>>(base?: I): FlowDefinitionRevision {
+    return FlowDefinitionRevision.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<FlowDefinitionRevision>, I>>(object: I): FlowDefinitionRevision {
+    const message = createBaseFlowDefinitionRevision();
+    message.flowType = object.flowType ?? "";
+    message.revision = object.revision ?? "";
+    return message;
+  },
+};
+
 function createBaseListFlowDefinitionsResponse(): ListFlowDefinitionsResponse {
-  return { flowTypes: [], nextPageToken: "" };
+  return { flowTypes: [], nextPageToken: "", revisions: [] };
 }
 
 export const ListFlowDefinitionsResponse: MessageFns<ListFlowDefinitionsResponse> = {
@@ -17689,6 +17791,9 @@ export const ListFlowDefinitionsResponse: MessageFns<ListFlowDefinitionsResponse
     }
     if (message.nextPageToken !== "") {
       writer.uint32(18).string(message.nextPageToken);
+    }
+    for (const v of message.revisions) {
+      FlowDefinitionRevision.encode(v!, writer.uint32(26).fork()).join();
     }
     return writer;
   },
@@ -17716,6 +17821,14 @@ export const ListFlowDefinitionsResponse: MessageFns<ListFlowDefinitionsResponse
           message.nextPageToken = reader.string();
           continue;
         }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.revisions.push(FlowDefinitionRevision.decode(reader, reader.uint32()));
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -17732,6 +17845,7 @@ export const ListFlowDefinitionsResponse: MessageFns<ListFlowDefinitionsResponse
     const message = createBaseListFlowDefinitionsResponse();
     message.flowTypes = object.flowTypes?.map((e) => e) || [];
     message.nextPageToken = object.nextPageToken ?? "";
+    message.revisions = object.revisions?.map((e) => FlowDefinitionRevision.fromPartial(e)) || [];
     return message;
   },
 };
@@ -18365,7 +18479,9 @@ export const FlowServiceService = {
   /**
    * Lists the Flow types that have a stored definition, one page at a time.
    *
-   * It returns names only; call GetFlowDefinitions for content and metadata.
+   * It returns each Flow type with the revision of its stored definition, without
+   * content; call GetFlowDefinitions for content and metadata. A client that
+   * caches definitions reads again only the Flow types whose revision changed.
    * Pages follow the order of the stored object keys, which is stable but is
    * not exactly the order of Flow types. A Flow type first stored during a
    * listing may or may not appear. Fails with InvalidArgument for a negative
@@ -18467,7 +18583,9 @@ export interface FlowServiceServer extends UntypedServiceImplementation {
   /**
    * Lists the Flow types that have a stored definition, one page at a time.
    *
-   * It returns names only; call GetFlowDefinitions for content and metadata.
+   * It returns each Flow type with the revision of its stored definition, without
+   * content; call GetFlowDefinitions for content and metadata. A client that
+   * caches definitions reads again only the Flow types whose revision changed.
    * Pages follow the order of the stored object keys, which is stable but is
    * not exactly the order of Flow types. A Flow type first stored during a
    * listing may or may not appear. Fails with InvalidArgument for a negative
@@ -18932,7 +19050,9 @@ export interface FlowServiceClient extends Client {
   /**
    * Lists the Flow types that have a stored definition, one page at a time.
    *
-   * It returns names only; call GetFlowDefinitions for content and metadata.
+   * It returns each Flow type with the revision of its stored definition, without
+   * content; call GetFlowDefinitions for content and metadata. A client that
+   * caches definitions reads again only the Flow types whose revision changed.
    * Pages follow the order of the stored object keys, which is stable but is
    * not exactly the order of Flow types. A Flow type first stored during a
    * listing may or may not appear. Fails with InvalidArgument for a negative

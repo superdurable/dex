@@ -99,6 +99,36 @@ func listAllFlowDefinitionTypes(
 	}
 }
 
+// listAllFlowDefinitionRevisions returns each listed Flow type's revision and checks every page's revisions
+// against its flow_types.
+func listAllFlowDefinitionRevisions(
+	t *testing.T,
+	ctx context.Context,
+	client dexpb.FlowServiceClient,
+	pageSize int32,
+) map[string]string {
+	t.Helper()
+	revisions := map[string]string{}
+	pageToken := ""
+	for {
+		response, err := client.ListFlowDefinitions(ctx, &dexpb.ListFlowDefinitionsRequest{
+			PageSize:      pageSize,
+			NextPageToken: pageToken,
+		})
+		require.NoError(t, err)
+		require.Len(t, response.GetRevisions(), len(response.GetFlowTypes()))
+		for index, listed := range response.GetRevisions() {
+			require.Equal(t, response.GetFlowTypes()[index], listed.GetFlowType())
+			require.NotEmpty(t, listed.GetRevision(), "Flow type %q has a revision", listed.GetFlowType())
+			revisions[listed.GetFlowType()] = listed.GetRevision()
+		}
+		if response.GetNextPageToken() == "" {
+			return revisions
+		}
+		pageToken = response.GetNextPageToken()
+	}
+}
+
 func sha256Hex(content []byte) string {
 	digest := sha256.Sum256(content)
 	return hex.EncodeToString(digest[:])
@@ -129,6 +159,9 @@ func TestFlowDefinitionRoundTripAndReplaceRule(t *testing.T) {
 	require.True(t, stored.GetInfo().GetGeneratedAt().AsTime().Equal(baseTime))
 	firstUploadedAt := stored.GetInfo().GetUploadedAt().AsTime()
 	require.WithinDuration(t, time.Now(), firstUploadedAt, time.Minute)
+	firstRevision := stored.GetInfo().GetRevision()
+	require.NotEmpty(t, firstRevision)
+	require.Equal(t, map[string]string{"OrderFlow": firstRevision}, listAllFlowDefinitionRevisions(t, ctx, client, 10))
 
 	// The same digest is UNCHANGED and writes nothing, so uploaded_at stays.
 	results = uploadFlowDefinitions(t, ctx, client, false, &dexpb.FlowDefinitionUpload{
@@ -147,20 +180,30 @@ func TestFlowDefinitionRoundTripAndReplaceRule(t *testing.T) {
 		require.True(t, results[0].GetStoredGeneratedAt().AsTime().Equal(baseTime))
 	}
 	require.Equal(t, content, getFlowDefinition(t, ctx, client, "OrderFlow").GetContent())
+	require.Equal(t, firstRevision, listAllFlowDefinitionRevisions(t, ctx, client, 10)["OrderFlow"],
+		"UNCHANGED and KEPT_EXISTING keep the revision")
 
 	// A strictly newer generation time replaces it.
 	newer := flowDefinitionUpload("OrderFlow", 3, baseTime.Add(time.Second))
 	results = uploadFlowDefinitions(t, ctx, client, false, newer)
 	require.Equal(t, dexpb.FlowDefinitionUploadOutcome_FLOW_DEFINITION_UPLOAD_OUTCOME_REPLACED, results[0].GetOutcome())
-	require.Equal(t, newer.GetContent(), getFlowDefinition(t, ctx, client, "OrderFlow").GetContent())
+	stored = getFlowDefinition(t, ctx, client, "OrderFlow")
+	require.Equal(t, newer.GetContent(), stored.GetContent())
+	newerRevision := stored.GetInfo().GetRevision()
+	require.NotEqual(t, firstRevision, newerRevision)
+	require.Equal(t, newerRevision, listAllFlowDefinitionRevisions(t, ctx, client, 10)["OrderFlow"])
 
 	// force rolls back to an older document; an identical forced upload is still UNCHANGED.
 	rollback := flowDefinitionUpload("OrderFlow", 1, baseTime.Add(-time.Hour))
 	results = uploadFlowDefinitions(t, ctx, client, true, rollback)
 	require.Equal(t, dexpb.FlowDefinitionUploadOutcome_FLOW_DEFINITION_UPLOAD_OUTCOME_REPLACED, results[0].GetOutcome())
-	require.Equal(t, rollback.GetContent(), getFlowDefinition(t, ctx, client, "OrderFlow").GetContent())
+	stored = getFlowDefinition(t, ctx, client, "OrderFlow")
+	require.Equal(t, rollback.GetContent(), stored.GetContent())
+	rollbackRevision := stored.GetInfo().GetRevision()
+	require.NotEqual(t, newerRevision, rollbackRevision)
 	results = uploadFlowDefinitions(t, ctx, client, true, rollback)
 	require.Equal(t, dexpb.FlowDefinitionUploadOutcome_FLOW_DEFINITION_UPLOAD_OUTCOME_UNCHANGED, results[0].GetOutcome())
+	require.Equal(t, rollbackRevision, listAllFlowDefinitionRevisions(t, ctx, client, 10)["OrderFlow"])
 
 	// Get leaves out Flow types without a stored definition.
 	response, err := client.GetFlowDefinitions(ctx, &dexpb.GetFlowDefinitionsRequest{FlowTypes: []string{"MissingFlow"}})
@@ -325,8 +368,13 @@ func TestFlowDefinitionListPagination(t *testing.T) {
 	for _, pageSize := range []int32{1, 2, 3, 1000} {
 		require.Equal(t, expected, listAllFlowDefinitionTypes(t, ctx, client, pageSize), "page size %d", pageSize)
 	}
+	revisions := listAllFlowDefinitionRevisions(t, ctx, client, 1000)
+	require.Len(t, revisions, len(flowTypes))
+	require.Equal(t, revisions, listAllFlowDefinitionRevisions(t, ctx, client, 3))
 	for _, flowType := range flowTypes {
-		require.Equal(t, flowType, getFlowDefinition(t, ctx, client, flowType).GetInfo().GetFlowType())
+		info := getFlowDefinition(t, ctx, client, flowType).GetInfo()
+		require.Equal(t, flowType, info.GetFlowType())
+		require.Equal(t, revisions[flowType], info.GetRevision(), "List and Get agree for %q", flowType)
 	}
 	response, err := client.ListFlowDefinitions(ctx, &dexpb.ListFlowDefinitionsRequest{})
 	require.NoError(t, err)

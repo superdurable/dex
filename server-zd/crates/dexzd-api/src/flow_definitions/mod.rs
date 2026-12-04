@@ -19,10 +19,10 @@ use dexzd_clock::WallClock;
 use dexzd_keyspace::TenantId;
 use dexzd_object_store::{ObjectStore, ObjectStoreErrorKind, WriteCondition, WriteOutcome};
 use dexzd_protocol::dex::{
-    ErrorSubStatus, FlowDefinition, FlowDefinitionInfo, FlowDefinitionUploadOutcome,
-    FlowDefinitionUploadResult, GetFlowDefinitionsRequest, GetFlowDefinitionsResponse,
-    ListFlowDefinitionsRequest, ListFlowDefinitionsResponse, UploadFlowDefinitionsRequest,
-    UploadFlowDefinitionsResponse,
+    ErrorSubStatus, FlowDefinition, FlowDefinitionInfo, FlowDefinitionRevision,
+    FlowDefinitionUploadOutcome, FlowDefinitionUploadResult, GetFlowDefinitionsRequest,
+    GetFlowDefinitionsResponse, ListFlowDefinitionsRequest, ListFlowDefinitionsResponse,
+    UploadFlowDefinitionsRequest, UploadFlowDefinitionsResponse,
 };
 use dexzd_protocol::dexzd::v1::FlowDefinitionRecord;
 use prost::Message;
@@ -34,7 +34,8 @@ use self::flow_definition_digest::FlowDefinitionDigest;
 use self::flow_definition_store::{
     FlowDefinitionRead, MAX_PAGE_TOKEN_SEGMENT_BYTES, StoredFlowDefinition,
     decode_canonical_key_segment, decode_page_token, encode_page_token, flow_definition_key,
-    flow_definition_types_prefix, object_store_unavailable, read_flow_definition,
+    flow_definition_revision_from_etag, flow_definition_types_prefix, object_store_unavailable,
+    read_flow_definition,
 };
 use self::upload_validation::{
     ValidatedUpload, unix_micros_timestamp, validate_requested_flow_types, validate_upload_request,
@@ -103,6 +104,8 @@ impl FlowDefinitions {
 
     /// Returns one page of the Flow types that have a stored definition, from a key listing.
     ///
+    /// Each Flow type comes with the revision of its listed ETag, so no object is read.
+    ///
     /// Skips keys under the prefix that this server did not write. Returns `InvalidArgument` for
     /// a negative page size or a malformed page token, and `Unavailable` when object storage fails.
     pub async fn list_flow_definitions(
@@ -136,9 +139,16 @@ impl FlowDefinitions {
             .await
             .map_err(|error| object_store_unavailable("list", &prefix, &error))?;
         let mut flow_types = Vec::with_capacity(listing.objects.len());
+        let mut revisions = Vec::with_capacity(listing.objects.len());
         for object in &listing.objects {
             match decode_canonical_key_segment(stored_key_segment(&prefix, &object.key)?) {
-                Some(flow_type) => flow_types.push(flow_type),
+                Some(flow_type) => {
+                    revisions.push(FlowDefinitionRevision {
+                        flow_type: flow_type.clone(),
+                        revision: flow_definition_revision_from_etag(&object.etag),
+                    });
+                    flow_types.push(flow_type);
+                }
                 None => tracing::debug!(
                     key = %object.key,
                     "skipping an object key that is not a Flow definition record"
@@ -163,6 +173,7 @@ impl FlowDefinitions {
         Ok(ListFlowDefinitionsResponse {
             flow_types,
             next_page_token,
+            revisions,
         })
     }
 
@@ -370,6 +381,7 @@ fn stored_flow_definition(stored: StoredFlowDefinition) -> FlowDefinition {
             generated_at: Some(unix_micros_timestamp(record.generated_at_unix_micros)),
             uploaded_at: Some(unix_micros_timestamp(record.uploaded_at_unix_micros)),
             uploader: record.uploader,
+            revision: flow_definition_revision_from_etag(&stored.etag),
         }),
         content: record.content,
     }

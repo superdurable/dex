@@ -184,6 +184,16 @@ pub(super) async fn read_flow_definition(
     }))
 }
 
+/// Returns the opaque Flow definition revision of a stored object from its ETag.
+///
+/// A listing and a read may quote the same ETag differently, so both lose their quotes.
+pub(super) fn flow_definition_revision_from_etag(etag: &str) -> String {
+    etag.strip_prefix("W/")
+        .unwrap_or(etag)
+        .trim_matches('"')
+        .to_owned()
+}
+
 /// Maps an object storage failure on `key` to `Unavailable`.
 pub(super) fn object_store_unavailable(
     operation: &str,
@@ -226,6 +236,17 @@ mod tests {
         for segment in ["", "%", "%2", "%FF", "foo/bar", "%41", "%2f", "a b"] {
             assert_eq!(decode_canonical_key_segment(segment), None, "{segment}");
         }
+    }
+
+    #[test]
+    fn revisions_drop_the_etag_quotes_that_listings_and_reads_may_differ_in() {
+        assert_eq!(flow_definition_revision_from_etag("\"abc-2\""), "abc-2");
+        assert_eq!(flow_definition_revision_from_etag("abc-2"), "abc-2");
+        assert_eq!(flow_definition_revision_from_etag("W/\"abc\""), "abc");
+        assert_eq!(
+            flow_definition_revision_from_etag("\"g3-0000000000000000000000000000000a\""),
+            "g3-0000000000000000000000000000000a"
+        );
     }
 
     #[test]

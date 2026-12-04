@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
@@ -326,6 +327,132 @@ async fn list_pages_through_decoded_flow_types() {
 }
 
 #[tokio::test]
+async fn revisions_change_only_when_a_definition_is_replaced() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let definitions = flow_definitions(store.clone());
+    definitions
+        .upload_flow_definitions(
+            TenantId::DEFAULT,
+            request(vec![upload("Alpha", 1, 100), upload("Beta", 1, 100)]),
+        )
+        .await
+        .unwrap();
+    let first = listed_revisions(&definitions).await;
+    assert_eq!(
+        first.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["Alpha", "Beta"]
+    );
+    assert_ne!(first["Alpha"], first["Beta"]);
+    assert_eq!(read_revision(&definitions, "Alpha").await, first["Alpha"]);
+    assert_eq!(read_revision(&definitions, "Beta").await, first["Beta"]);
+    let object_reads = || {
+        store.call_count(ObjectStoreOperation::Get, TYPES_PREFIX)
+            + store.call_count(ObjectStoreOperation::Head, TYPES_PREFIX)
+    };
+    let lists_before = store.call_count(ObjectStoreOperation::List, TYPES_PREFIX);
+    let reads_before = object_reads();
+    assert_eq!(listed_revisions(&definitions).await, first);
+    assert_eq!(
+        store.call_count(ObjectStoreOperation::List, TYPES_PREFIX),
+        lists_before + 1
+    );
+    assert_eq!(object_reads(), reads_before, "a listing reads no object");
+
+    let mut forced_identical = request(vec![upload("Alpha", 1, 10)]);
+    forced_identical.force = true;
+    for unchanged in [request(vec![upload("Alpha", 1, 200)]), forced_identical] {
+        let response = definitions
+            .upload_flow_definitions(TenantId::DEFAULT, unchanged)
+            .await
+            .unwrap();
+        assert_eq!(
+            response.results[0].outcome(),
+            FlowDefinitionUploadOutcome::Unchanged
+        );
+    }
+    assert_eq!(
+        upload_outcome(&definitions, upload("Alpha", 2, 50)).await,
+        FlowDefinitionUploadOutcome::KeptExisting
+    );
+    assert_eq!(listed_revisions(&definitions).await, first);
+
+    assert_eq!(
+        upload_outcome(&definitions, upload("Alpha", 2, 101)).await,
+        FlowDefinitionUploadOutcome::Replaced
+    );
+    let replaced = listed_revisions(&definitions).await;
+    assert_ne!(replaced["Alpha"], first["Alpha"]);
+    assert_eq!(replaced["Beta"], first["Beta"]);
+    assert_eq!(
+        read_revision(&definitions, "Alpha").await,
+        replaced["Alpha"]
+    );
+
+    let mut rollback = request(vec![upload("Alpha", 1, 10)]);
+    rollback.force = true;
+    let response = definitions
+        .upload_flow_definitions(TenantId::DEFAULT, rollback)
+        .await
+        .unwrap();
+    assert_eq!(
+        response.results[0].outcome(),
+        FlowDefinitionUploadOutcome::Replaced
+    );
+    let rolled_back = listed_revisions(&definitions).await;
+    assert_ne!(rolled_back["Alpha"], replaced["Alpha"]);
+    assert_eq!(
+        read_revision(&definitions, "Alpha").await,
+        rolled_back["Alpha"]
+    );
+}
+
+/// Lists every Flow type and checks that `revisions` follows `flow_types` on each page.
+async fn listed_revisions(definitions: &FlowDefinitions) -> BTreeMap<String, String> {
+    let mut revisions = BTreeMap::new();
+    let mut next_page_token = String::new();
+    loop {
+        let page = definitions
+            .list_flow_definitions(
+                TenantId::DEFAULT,
+                ListFlowDefinitionsRequest {
+                    page_size: 0,
+                    next_page_token,
+                },
+            )
+            .await
+            .expect("the listing succeeds");
+        assert_eq!(page.revisions.len(), page.flow_types.len());
+        for (flow_type, listed) in page.flow_types.iter().zip(page.revisions) {
+            assert_eq!(&listed.flow_type, flow_type);
+            assert!(!listed.revision.is_empty(), "{flow_type} has a revision");
+            revisions.insert(listed.flow_type, listed.revision);
+        }
+        if page.next_page_token.is_empty() {
+            return revisions;
+        }
+        next_page_token = page.next_page_token;
+    }
+}
+
+async fn read_revision(definitions: &FlowDefinitions, flow_type: &str) -> String {
+    let response = definitions
+        .get_flow_definitions(
+            TenantId::DEFAULT,
+            GetFlowDefinitionsRequest {
+                flow_types: vec![flow_type.to_owned()],
+            },
+        )
+        .await
+        .expect("the Get succeeds");
+    response.definitions[0]
+        .info
+        .as_ref()
+        .expect("a stored definition has info")
+        .revision
+        .clone()
+}
+
+#[tokio::test]
 async fn get_omits_missing_types_and_rejects_oversized_responses() {
     let store = Arc::new(InMemoryObjectStore::new());
     let config = FlowDefinitionsConfig {
@@ -588,6 +715,15 @@ async fn list_skips_foreign_and_non_canonical_keys_on_every_page() {
                 )
                 .await
                 .unwrap();
+            let revision_flow_types: Vec<&str> = page
+                .revisions
+                .iter()
+                .map(|revision| revision.flow_type.as_str())
+                .collect();
+            assert_eq!(
+                revision_flow_types, page.flow_types,
+                "skipped keys get no revision"
+            );
             listed.extend(page.flow_types);
             if page.next_page_token.is_empty() {
                 break;
