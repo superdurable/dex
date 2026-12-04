@@ -234,8 +234,6 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 ### 幂等键 {#idempotency-keys}
 
-<a id="keyless-api-calls"></a>
-
 崩溃、超时或重试之后，Step 的方法可能运行不止一次。所以每个外部效果都要做成幂等的。
 
 重复会造成损害的外部调用（例如付款或订单邮件）都要带上幂等键。无害的重复（例如提醒）可以不带键。执行这个效果的服务用这个键丢弃重复请求。用每次尝试都不变的值来构造键：
@@ -245,7 +243,7 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 尝试编号、时间和随机值不要放进键里，它们每次重试都会变。一个键只对应一个逻辑效果，新 run 复用 Flow ID 时也一样。
 
-写入你自己数据库的 Step 遵循同样的规则。用 upsert，并且用每次尝试都相同的键，这样重复的写入只是再设置一次同一行。
+写入你自己数据库的 Step 遵循同样的规则。只有在每次尝试都用相同的键写入相同的固定值时，upsert 才能安全重复；其他情况见[安全地重复数据库写入](/design-patterns/failure-handling/execute-failure-recovery#repeat-a-database-write)。
 
 [Time Travel](/components/operate-and-debug#time-travel) 从恢复点开始给新的 Step execution 重新编号。所以只有同一类型的 Step execution 总是按相同顺序启动时，才适合用 `StepExecutionID` 做键。否则用业务数据构造键，例如订单号加上记在 Attribute 里的迭代次数。
 

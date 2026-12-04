@@ -872,7 +872,8 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
     ['failoverMovedSections', 'concepts/failover-and-deploys'],
     ['timerMovedSections', 'concepts/primitives/timer'],
-    ['agentSkillsMovedSections', 'build-with-ai/agent-skills']]) {
+    ['agentSkillsMovedSections', 'build-with-ai/agent-skills'],
+    ['stepMovedSections', 'concepts/step']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -932,6 +933,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/failover-and-deploys${slash}`, '#you-change-waitfor-code', `${locale}/concepts/change-flow-code/#apply-new-waitfor-code`],
         [`/concepts/failover-and-deploys${slash}`, '#you-run-time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/primitives/timer${slash}`, '#anchor-a-deadline-to-a-business-time', `${locale}/reference/server/runtime-data/#timer-business-deadline`],
+        [`/concepts/step${slash}`, '#keyless-api-calls', `${locale}/design-patterns/failure-handling/execute-failure-recovery/#keyless-api-calls`],
         // The four skill pages redirect to Agent skills with their fragments; each old section lands on its skill.
         [`/build-with-ai/agent-skills${slash}`, '#sdk-work', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],
         [`/build-with-ai/agent-skills${slash}`, '#where-the-former-sections-moved', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],

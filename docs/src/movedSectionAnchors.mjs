@@ -135,6 +135,12 @@ const failoverMovedSections = {
 const timerMovedSections = {
   'anchor-a-deadline-to-a-business-time': {page: '/reference/server/runtime-data/', anchor: 'timer-business-deadline'},
 };
+// The Step page's keyless API rules moved to the Execute failure recovery pattern.
+/** @type {Record<string, MovedSection>} */
+const stepMovedSections = {
+  'keyless-api-calls': {page: '/design-patterns/failure-handling/execute-failure-recovery/', anchor: 'keyless-api-calls'},
+};
+
 // The four skill pages merged into Agent skills; their redirects keep the hash and land here.
 /** @type {Record<string, MovedSection>} */
 const agentSkillsMovedSections = {
@@ -169,6 +175,11 @@ const agentSkillsMovedSections = {
 };
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
+  {
+    path: /^(\/zh-Hans)?\/concepts\/step\/?$/,
+    sections: stepMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
   {
     path: /^(\/zh-Hans)?\/build-with-ai\/agent-skills\/?$/,
     sections: agentSkillsMovedSections,

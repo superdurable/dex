@@ -188,7 +188,9 @@ message:
   the receipt where the handler and the caller can still check it; see
   [Confirm that a message was handled](#confirm-message-handled).
 - Give each external effect its own stable key, such as the command ID plus
-  the operation name when that operation runs once per command.
+  the operation name when that operation runs once per command. For an API
+  without idempotency keys, see
+  [Keyless API calls](/design-patterns/failure-handling/execute-failure-recovery#keyless-api-calls).
 
 ## Requests during Flow close {#requests-during-flow-close}
 

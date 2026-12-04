@@ -273,8 +273,6 @@ Finished work is saved. Unfinished work can repeat. The first rule and
 
 ### Idempotency keys {#idempotency-keys}
 
-<a id="keyless-api-calls"></a>
-
 A Step method can run more than once, after a crash, a timeout, or a retry.
 So make each external effect idempotent.
 
@@ -292,9 +290,11 @@ Leave out the attempt number, the time, and random values. They change on each
 retry. Use one key for one logical effect, also when a new run reuses the Flow
 ID.
 
-A Step that writes to your own database follows the same rule. Use an upsert
-with a key that is the same on every attempt, so a repeated write sets the
-same row again.
+A Step that writes to your own database follows the same rule. An upsert is
+safe to repeat only when it sets the same fixed values under a key that is the
+same on every attempt;
+[Repeat a database write safely](/design-patterns/failure-handling/execute-failure-recovery#repeat-a-database-write)
+covers the other cases.
 
 A [Time Travel](/components/operate-and-debug#time-travel) numbers new Step
 executions again from the restored point. So a `StepExecutionID` key fits
