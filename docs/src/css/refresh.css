@@ -525,8 +525,25 @@ main:has(.docs-path-cards) > .container {
   padding-top: 2.5rem;
 }
 
+/* Eight Core guides cards: two full rows of four on a laptop, two columns on a tablet. */
 main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 640px) {
+  main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1000px) {
+  main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  main:has(.docs-path-cards) .docs-home-cards .docs-section-entry {
+    padding: 1.1rem 1rem 1.2rem;
+  }
 }
 
 /* Home page install and quick start buttons. */
