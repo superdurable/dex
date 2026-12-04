@@ -360,7 +360,9 @@ Three start options make a retried request safe:
 - The **request ID**, **start-** plus the order ID, is the same on every retry.
 - The **already-started option** returns the existing run when the request ID matches. A different request ID for the same order still gets an already-started error, which the service answers with 409.
 
-So, under the default ID reuse policy, a repeated request starts no second Flow while Dex retains the latest run ([How long these protections last](/components/your-database#how-long-protections-last)). [Start options and configuration](/concepts/flow#start-options) lists the options. [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) adds a write to your own table.
+So, under the default ID reuse policy, a repeated request starts no second Flow while Dex retains the latest run ([Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication)). [Start options and configuration](/concepts/flow#start-options) lists the options.
+
+Let the Flow write your tables. The handler only starts the Flow or calls its RPC, and a Step upserts the row keyed by the Flow ID, so a retry sets the same row again. A handler that writes a row and starts a Flow does two things that are not atomic, so leave the write to the Step. When the caller must see the row before the response, [wait for that Step](/design-patterns/responsive-update/step-completion). To keep a queryable SQL copy of Flow state without writing it yourself, see [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
 
 Start the service from your language's Quick Start folder, such as `examples/python/quick-start`. It listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
 
@@ -474,7 +476,7 @@ A Worker and a Client fit a stateless container:
 
 ## Next {#next}
 
-- [Write to Your Database](/components/your-database): write your own rows from a Step or a handler so that a retry is safe.
+- [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
 - [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a Flow against a real Dex Server.
 - [Production checklist](/components/production): what to set up before launch.
 - [Deploy Code Changes](/concepts/change-flow-code): keep open Flows working while you deploy new code.

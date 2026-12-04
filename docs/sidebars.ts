@@ -187,7 +187,7 @@ const sidebars: SidebarsConfig = {
         {
           type: 'category',
           label: 'Build your service',
-          items: ['components/run-locally', 'components/application', 'components/your-database'],
+          items: ['components/run-locally', 'components/application'],
         },
         {
           type: 'category',

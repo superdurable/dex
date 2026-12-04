@@ -320,7 +320,9 @@ pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> S
 - **request ID** 是 **start-** 加上订单 ID，每次重试都相同。
 - **already-started 选项**在 request ID 匹配时返回已有的 run。同一个订单如果用了不同的 request ID，仍然会收到 already-started 错误，服务用 409 回应。
 
-所以在默认的 ID 复用策略下，只要 Dex 还保留着最新的 run，重复的请求就不会启动第二个 Flow（[这些保护持续多久](/components/your-database#how-long-protections-last)）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。[写入你的数据库](/components/your-database#write-your-row-and-start-the-flow) 在此基础上加入对你自己的表的写入。
+所以在默认的 ID 复用策略下，只要 Dex 还保留着最新的 run，重复的请求就不会启动第二个 Flow（[Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication)，英文）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。
+
+让 Flow 来写你的表。handler 只启动 Flow 或调用它的 RPC，由一个 Step 按 Flow ID 作键 upsert 这一行，所以重试会再次设置同一行。在一个 handler 里写入一行又启动 Flow，这两件事不是原子的，所以把写入交给 Step。调用方必须在响应之前看到这一行时，[等待那个 Step 完成](/design-patterns/responsive-update/step-completion)。要在 SQL 里保留一份可查询的 Flow 状态副本、又不用自己写入，见[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
 
 在你所用语言的快速开始文件夹（例如 `examples/python/quick-start`）里启动服务。它监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
 
@@ -414,7 +416,7 @@ Worker 和 Client 适合运行在无状态容器中：
 
 ## 下一步 {#next}
 
-- [写入你的数据库](/components/your-database)：从 Step 或 handler 写入你自己的行，让重试是安全的。
+- [在 Dex Cloud 上运行](/components/dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
 - [为测试运行一个 server](/components/run-locally#run-a-server-for-tests)：对着真实的 Dex Server 测试 Flow。
 - [生产环境检查清单](/components/production)：上线前要准备的事项。
 - [部署代码变更](/concepts/change-flow-code)：部署新代码时让未结束的 Flow 继续正常工作。

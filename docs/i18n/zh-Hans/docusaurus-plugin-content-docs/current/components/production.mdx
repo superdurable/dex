@@ -22,13 +22,13 @@ description: 在生产环境运行 Dex 的检查清单，从 server 拓扑和容
 | 载荷加密 | server 和它的存储不能读到你的值时，开启载荷加密。 | [载荷加密](#payload-encryption) |
 | 拓扑 | 运行一个 active 节点；需要快速故障转移时，加一个 hot standby。 | [自托管 Dex Server](/components/server#self-host)，[Lease, hot standby, and step down](/reference/server/high-availability)（英文）|
 | 存储和备份 | 为 bucket prefix 开启版本控制或复制，并演练一次恢复。 | [Backup and restore](/reference/server/object-storage#backup-and-restore)（英文）|
-| 保留期 | 已关闭 run 的保留时间要长于 Client 最长的重试时间；需要保留更久的数据复制到你自己的数据库。 | [Retention](/reference/server/configuration#retention)（英文），[Attribute Store 同步](/components/your-database#attribute-store-sync) |
+| 保留期 | 已关闭 run 的保留时间要长于 Client 最长的重试时间；需要保留更久的数据复制到你自己的数据库。 | [Retention](/reference/server/configuration#retention)（英文），[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) |
 | 监控 | 提供 metrics；节点停止服务和 lease 续约失败时告警。 | [Metrics and alerts](/reference/server/metrics#alerts)（英文）|
 | Worker | 设定任务槽数量，部署时优雅地停止 Worker。 | [设定 Worker 槽数](#worker-slots) |
 | Step 重试 | Step 重试在一段时间后结束，然后执行 Step 的失败策略；默认情况下 Flow 失败。设置重试策略或失败路由。 | [限制](/intro/limits) |
 | 升级 | 升级之前先读每个版本的发布说明。 | [Upgrades](/reference/server/upgrades)（英文），[Agent release notes](/reference/agents/upgrades#release-notes)（英文）|
 | 代码变更 | 只要活动的 run 或经过批准的 Time Travel 还可能用到旧的 Step 类型和 RPC，就保留它们。 | [部署代码变更](/concepts/change-flow-code) |
-| 你的数据库 | 让 Step 里的写入可以安全地重复。 | [写入你的数据库](/components/your-database) |
+| 你的数据库 | 让 Step 里的写入可以安全地重复：按 Flow ID upsert。 | [幂等键](/concepts/step#idempotency-keys) |
 | 搜索后端 | 大量搜索用 PostgreSQL 或 ParadeDB。 | [Search backends](/reference/server/search)（英文）|
 | Kubernetes | 把 server 作为 StatefulSet 运行，并配置优雅关闭。 | [Kubernetes deployment](/reference/server/kubernetes)（英文）|
 | 容量 | 从小规模开始，观察 server 的 CPU。 | [Size a server node](/reference/server/configuration#size-a-server-node)（英文），[Find the bottleneck](/reference/server/workers#find-bottleneck)（英文）|

@@ -4300,6 +4300,14 @@
     "to": "/zh-Hans/components/server#self-host"
   },
   {
+    "from": "/components/your-database",
+    "to": "/concepts/step#idempotency-keys"
+  },
+  {
+    "from": "/zh-Hans/components/your-database",
+    "to": "/zh-Hans/concepts/step#idempotency-keys"
+  },
+  {
     "from": "/reference/agents-in-depth",
     "to": "/agent-frameworks"
   },

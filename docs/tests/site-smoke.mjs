@@ -549,6 +549,7 @@ const retiredPages = {
   '/reference/agents-in-depth/': '/agent-frameworks/',
   '/components/testing/': '/components/run-locally/#run-a-server-for-tests',
   '/components/self-host/': '/components/server/#self-host',
+  '/components/your-database/': '/concepts/step/#idempotency-keys',
   ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     [`/build-with-ai/dex-developer-skill/${page}`, `/build-with-ai/agent-skills/${page}`])),
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
@@ -930,8 +931,8 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}intro/${page} must have #${anchor}`);
     }
   }
-  // Sections that left the database and Install pages land on a same-locale page and anchor that exist.
-  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install'],
+  // Sections that left the Install, Deploy Code Changes, and Failover pages land on a same-locale page and anchor that exist.
+  for (const [block, oldPage] of [['installMovedSections', 'install'],
     ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
     ['failoverMovedSections', 'concepts/failover-and-deploys']]) {
     const targets = movedEntries(block);
@@ -966,7 +967,6 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       const expected = [
         [`/intro/compared-to-temporal${slash}`, '#run-the-server', `${locale}/intro/compared-to-temporal/operations/#run-the-server`],
         [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
-        [`/components/your-database${slash}`, '#dropped-entries', `${locale}/reference/server/attribute-store-sync/#repair-dropped-entry`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/components/application/#add-to-a-service`],
         [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/failover-and-deploys${slash}`, '#you-change-waitfor-code', `${locale}/concepts/change-flow-code/#apply-new-waitfor-code`],
@@ -975,12 +975,12 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);
       }
-      assert.equal(routeDestination(`${locale}/components/your-database${slash}`, '#dropped-entries', ['dropped-entries']), undefined,
+      assert.equal(routeDestination(`${locale}/install${slash}`, '#install-the-sdk', ['install-the-sdk']), undefined,
         'a fragment that still exists on the page stays');
-      for (const hash of ['#step-writes', '#constructor', '#__proto__', '#%', '']) {
-        assert.equal(routeDestination(`${locale}/components/your-database${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
+      for (const hash of ['#not-a-section', '#constructor', '#__proto__', '#%', '']) {
+        assert.equal(routeDestination(`${locale}/install${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
       }
-      assert.equal(routeDestination(`${locale}/components/server${slash}`, '#dropped-entries'), undefined, 'other pages stay');
+      assert.equal(routeDestination(`${locale}/components/server${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
     }
   }
 }

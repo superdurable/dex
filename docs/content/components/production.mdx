@@ -24,13 +24,13 @@ code-change, and database items still apply.
 | Payload encryption | Turn it on when the server and its storage must not read your values. | [Payload encryption](#payload-encryption) |
 | Topology | Run one active node; add a hot standby for fast failover. | [Self-host Dex Server](/components/server#self-host), [Lease, hot standby, and step down](/reference/server/high-availability) |
 | Storage and backup | Version or replicate the bucket prefix, and practice a restore. | [Backup and restore](/reference/server/object-storage#backup-and-restore) |
-| Retention | Keep closed runs longer than your longest client retry; copy data you need longer to your own database. | [Retention](/reference/server/configuration#retention), [Attribute Store sync](/components/your-database#attribute-store-sync) |
+| Retention | Keep closed runs longer than your longest client retry; copy data you need longer to your own database. | [Retention](/reference/server/configuration#retention), [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) |
 | Monitoring | Serve metrics; alert on a node that is not serving and on failed lease renewals. | [Metrics and alerts](/reference/server/metrics#alerts) |
 | Workers | Size task slots, and stop Workers gracefully in a deploy. | [Size Worker slots](#worker-slots) |
 | Step retries | Step retries end after a time limit, and then the Step's failure policy applies; by default the Flow fails. Set a retry policy or a failure route. | [Limits](/intro/limits) |
 | Upgrades | Read each release's notes before you upgrade. | [Upgrades](/reference/server/upgrades), [Agent release notes](/reference/agents/upgrades#release-notes) |
 | Code changes | Keep old Step types and RPCs while active runs or approved Time Travel can reach them. | [Deploy Code Changes](/concepts/change-flow-code) |
-| Your database | Make writes from Steps safe to repeat. | [Write to Your Database](/components/your-database) |
+| Your database | Make writes from Steps safe to repeat: upsert by Flow ID. | [Idempotency keys](/concepts/step#idempotency-keys) |
 | Search backend | Use PostgreSQL or ParadeDB for heavy search. | [Search backends](/reference/server/search) |
 | Kubernetes | Run the server as a StatefulSet with graceful shutdown. | [Kubernetes deployment](/reference/server/kubernetes) |
 | Capacity | Start small and watch the server's CPU. | [Size a server node](/reference/server/configuration#size-a-server-node), [Find the bottleneck](/reference/server/workers#find-bottleneck) |

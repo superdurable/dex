@@ -28,12 +28,6 @@ const movedSections = {
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
 };
 
-// Attribute Store sync details moved from the database page to the server reference.
-/** @type {Record<string, MovedSection>} */
-const yourDatabaseMovedSections = {
-  'dropped-entries': {page: '/reference/server/attribute-store-sync/', anchor: 'repair-dropped-entry'},
-};
-
 // The Install page dropped its SDK section; Your Application has the install commands.
 /** @type {Record<string, MovedSection>} */
 const installMovedSections = {
@@ -59,11 +53,6 @@ const pagesWithMovedSections = [
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
     sections: movedSections,
     destinationPath: (match, moved) => `${match[1]}${moved.page}/`,
-  },
-  {
-    path: /^(\/zh-Hans)?\/components\/your-database\/?$/,
-    sections: yourDatabaseMovedSections,
-    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
   {
     path: /^(\/zh-Hans)?\/install\/?$/,
