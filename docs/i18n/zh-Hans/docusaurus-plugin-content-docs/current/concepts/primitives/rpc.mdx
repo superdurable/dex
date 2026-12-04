@@ -2,16 +2,16 @@
 title: RPC
 sidebar_label: RPC
 slug: /concepts/primitives/rpc
-description: "RPC（Remote Procedure Call）是从你的应用对正在运行的 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 Client 调用它，并立刻拿到回复。"
+description: "RPC（Remote Procedure Call）是从你的应用对正在运行的 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 Client 调用它，并等待回复。"
 ---
 
 import RpcCallDiagram from '@site/src/components/diagrams/RpcCallDiagram';
 
 # RPC
 
-**RPC**（Remote Procedure Call）是从你的应用对正在运行的 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 [Client](/concepts/client) 调用它，并立刻拿到回复。
+**RPC**（Remote Procedure Call）是从你的应用对正在运行的 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 [Client](/concepts/client) 调用它，并等待回复。handler 由 Worker 运行。
 
-<RpcCallDiagram markdownDescription="一次 RPC 调用，分六步。你的应用通过 Client 调用 RPC approveOrder。这个 RPC 写入 Attribute status。它向 Channel approvals 发布一条消息。Dex 保存，调用方立刻拿到回复。一直在等 approvals 的 Step FulfillOrder 收到消息并运行。这个 Step 调用外部服务。" />
+<RpcCallDiagram markdownDescription="一次 RPC 调用，分六步。你的应用通过 Client 调用 RPC approveOrder，Worker 运行 handler。handler 设置 Attribute status。它向 Channel approvals 发布一条消息。Dex 在一次提交中保存这两项修改。之后调用方拿到回复，一直在等 approvals 的 Step FulfillOrder 收到消息并可以运行，两者互不等待。这个 Step 调用外部服务。" />
 
 ## 什么时候用 RPC {#when-to-use-an-rpc}
 
@@ -29,13 +29,13 @@ Client 直接读取已保存的 Attribute，不需要 RPC。见[什么时候读�
 
 <a id="保证"></a>
 
-Dex 把 RPC 的修改和它的结果一起保存，而且只在 RPC 成功时保存。
+Dex 把 RPC 的修改和它的结果一起提交，而且只在 RPC 成功时提交。等待这些修改的 Step 在提交后就可以运行，不管调用方是否已经拿到回复。
 
 RPC handler 读取的是 Flow 的一个快照。Dex 保存 RPC 的修改之前，Step 和其他 RPC 可能已经修改了 Flow。RPC 的修改依赖它读到的内容时，使用 [Attribute lock](/concepts/primitives/attribute#locking)。
 
-如果 handler 运行期间 Flow 关闭了，Dex 会拒绝这个 RPC 的修改。但 handler 对外部系统的调用已经发生了。所以外部服务要从 Step 调用，不要从 RPC handler 调用。
+只读的 RPC 也能读取 Dex 仍保留的已关闭 Flow run。修改 Flow 的 RPC 需要活跃的 run。run 在提交前关闭时，Dex 会拒绝这些修改，但 handler 对外部系统的调用已经发生了。所以外部服务要从 Step 调用，不要从 RPC handler 调用。关闭中的 Flow 仍接受哪些请求，见 [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close)（英文）。
 
-<a id="request-ids"></a>每次 RPC 调用都带有一个 request ID。默认情况下，SDK 为每次调用生成新的 request ID。所以再次调用 RPC（例如响应丢失之后）时，handler 会再运行一次，并再次保存它的修改。RPC handler 要能安全地重复执行；[最多发送一次命令](/concepts/client#inbound-commands)给出了做法。在 SDK 支持的情况下，调用方也可以在每次尝试时传入同一个 request ID。这样 Dex 最多保存一次这个 RPC 的修改。哪些重复调用仍会运行 handler、Dex 保留 request ID 多久，见 [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)（英文）。
+<a id="request-ids"></a>每次 RPC 调用都带有一个 request ID。默认情况下，SDK 为每次调用生成新的 request ID。所以再次调用 RPC（例如响应丢失之后）时，handler 会再运行一次，并再次保存它的修改。RPC handler 要能安全地重复执行；[对命令的效果去重](/concepts/client#inbound-commands)给出了做法。在 SDK 支持的情况下，调用方也可以在每次尝试时传入同一个 request ID。只要 run 还保留这个 request ID，Dex 最多提交一次这个 RPC 的修改。handler 本身仍可能再次运行。哪些重复调用仍会运行 handler、Dex 保留 request ID 多久，见 [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)（英文）。
 
 <a id="rpc-timeout"></a>
 
@@ -207,6 +207,6 @@ let result = client.invoke_rpc(&workflow_id, TRIGGER_RPC, message)?;
 - [Data primitive semantics](/reference/server/runtime-data#rpcs)：取消、已关闭 Flow 上的只读 RPC、lock、状态加载、transactional RPC、timeout 和 request ID。
 - [RPC stubs and Kotlin](/reference/java/rpc#rpc-stubs-and-kotlin) 和 [RPC codecs](/reference/typescript/rpc#rpc-codecs)：Java、Kotlin 和 TypeScript 的额外规则。
 
-## 下一步
+## 下一步 {#next}
 
 [Channel](/concepts/primitives/channel)：Channel 是一个 Flow run 内的持久化先进先出（FIFO）队列。

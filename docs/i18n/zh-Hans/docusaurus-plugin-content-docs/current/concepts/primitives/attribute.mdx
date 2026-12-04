@@ -11,7 +11,7 @@ import AttributeLifecycleDiagram from '@site/src/components/diagrams/AttributeLi
 
 **Attribute** 是属于一个 Flow run 的持久化数据。Step 和 RPC 读写它。Dex 把它和 Flow 存在一起，所以中间状态不需要另外的数据库。
 
-<AttributeLifecycleDiagram markdownDescription="一个 Flow run 和它的 status Attribute，分五步。Step 把 status 设为 paid。Step 成功，Dex 保存这次写入。Client 读到 paid，它的等待匹配返回。按 status 搜索找到这个 Flow。下一个 Step 读到 paid。" />
+<AttributeLifecycleDiagram markdownDescription="一个 Flow run 和它已建 index 的 status Attribute，分四步。Step 把 status 设为 paid。Step 成功，Dex 保存这次写入。之后 Client 和下一个 Step 各自读到 paid，Client 的等待匹配返回，两者互不等待。搜索 index 跟上之后，按 status 搜索能找到这个 Flow。" />
 
 Attribute 的生命周期和它的 Flow 相同。过了[保留期](/components/production#before-you-launch)，Dex 删除 Flow 时一并删除它。要更长时间保留数据，[把它同步到你自己的表](#attribute-store-projection)。
 
@@ -334,17 +334,17 @@ self.progress
 
 你的应用通过 [Client](/concepts/client) 读取 Attribute。读到的只有已保存的值。Client 还可以等待某个 Attribute 匹配一个值。
 
-给 Attribute 建 index，就能用 `SearchFlows` 按它的值查找 Flow run。上面的例子把 status 放在共享槽位 `keyword1` 里。
+给 Attribute 建 index，就能用 `SearchFlows` 按它的值查找 Flow run。搜索结果可能比保存晚一些。上面的例子把 status 放在共享槽位 `keyword1` 里。
 
 细节见 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)、[初始值](/reference/server/runtime-data#initial-attribute-values)和 [Indexes](/reference/server/runtime-data#attribute-indexes)（均为英文）。读取需要 Flow 内的检查或 lock 时，改用 RPC，见[什么时候读取需要 RPC](/concepts/client#related-primitives)。
 
 ## Lock {#locking}
 
-两个 Step 或 RPC 可能同时写同一个 Attribute。如果两者都先读后写，一方可能覆盖另一方的更新。**Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前拿到 lock，method 结束后释放。Step 会等待它的 lock。RPC 会等一小段时间；lock 一直被占用时，RPC 返回 lock conflict。
+两个 Step 或 RPC 可能同时写同一个 Attribute。如果两者都先读后写，一方可能覆盖另一方的更新。**Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前拿到 lock。Step 会等待它的 lock。RPC 只等有限的时间；等待超时或这把 lock 的队列已满时，RPC 在 handler 运行之前返回 lock conflict。
 
 两个并行 Step，或者一个 Step 和一个 RPC，如果都会先读后写同一个 Attribute，就给它加 lock。lock 只约束声明了它的 method。要让漏加 lock 变成错误，在 Attribute 上声明每次写入都必须持有这个 lock。之后不持有它就写入的 method 会被 Worker 判为失败。见 [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)（英文）。
 
-加锁的 RPC 要短，因为空闲的 lock 先给等待中的 RPC，再给等待中的 Step（[Lock order](/reference/server/runtime-data#lock-order)）。Step 和某个 RPC 共用一把 lock 时，Step 在 lock 下只做决定并保存结果，由下一个不持有 lock 的 Step 调用外部系统。否则外部调用可能比 RPC 等这把锁的时限更长。加锁的 Step 在每次重试期间也持有 lock（[Lock holding](/reference/server/runtime-data#lock-holding)）。
+加锁的 RPC 要短，因为空闲的 lock 先给等待中的 RPC，再给等待中的 Step（[Lock order](/reference/server/runtime-data#lock-order)）。Step 和某个 RPC 共用一把 lock 时，Step 在 lock 下只做决定并保存结果，由下一个不持有 lock 的 Step 调用外部系统。否则外部调用可能比 RPC 等这把锁的时限更长。加锁的 Step 在每次重试期间都持有 lock，直到 method 成功或重试策略结束（[Lock holding](/reference/server/runtime-data#lock-holding)）。
 
 RPC 要停止一个由 Step 决定的动作时，按业务的承诺选择：
 

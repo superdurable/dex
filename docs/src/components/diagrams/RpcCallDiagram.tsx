@@ -25,6 +25,7 @@ type Copy = {
   clientReplied: string;
   rpcRunning: string;
   rpcDone: string;
+  staged: string;
   channelMessage: string;
   channelEmpty: string;
   stepWaiting: string;
@@ -43,8 +44,9 @@ const EN: Copy = {
   external: 'External',
   clientWaiting: 'waits for reply',
   clientReplied: 'got the reply',
-  rpcRunning: 'running',
-  rpcDone: 'saved',
+  rpcRunning: 'runs on a Worker',
+  rpcDone: 'committed',
+  staged: 'unsaved',
   channelMessage: '1 message',
   channelEmpty: 'empty',
   stepWaiting: 'waiting',
@@ -54,11 +56,11 @@ const EN: Copy = {
   providerNote: 'called by a Step',
   arrows: ['call', 'write', 'publish', 'reply', 'receive', 'call'],
   stages: [
-    <>The Client calls <code>approveOrder</code>.</>,
-    <>The RPC writes <code>status</code>.</>,
-    <>The RPC publishes to <code>approvals</code>.</>,
-    <>Dex saves. The caller gets the reply.</>,
-    <>The waiting Step receives the message and runs.</>,
+    <>The Client calls <code>approveOrder</code>. A Worker runs the handler.</>,
+    <>The handler sets <code>status</code>. Nothing is saved yet.</>,
+    <>The handler publishes to <code>approvals</code>. Nothing is saved yet.</>,
+    <>Dex commits both changes together.</>,
+    <>The caller gets the reply, and the waiting Step can run. Neither waits for the other.</>,
     <>The Step calls the provider.</>,
   ],
 };
@@ -70,8 +72,9 @@ const ZH: Copy = {
   external: '外部',
   clientWaiting: '等待回复',
   clientReplied: '已收到回复',
-  rpcRunning: '运行中',
-  rpcDone: '已保存',
+  rpcRunning: '在 Worker 上运行',
+  rpcDone: '已提交',
+  staged: '未保存',
   channelMessage: '1 条消息',
   channelEmpty: '空',
   stepWaiting: '等待中',
@@ -81,16 +84,17 @@ const ZH: Copy = {
   providerNote: '由 Step 调用',
   arrows: ['调用', '写入', '发布', '回复', '接收', '调用'],
   stages: [
-    <>Client 调用 <code>approveOrder</code>。</>,
-    <>RPC 写入 <code>status</code>。</>,
-    <>RPC 发布到 <code>approvals</code>。</>,
-    <>Dex 保存，调用方拿到回复。</>,
-    <>等待中的 Step 收到消息并运行。</>,
+    <>Client 调用 <code>approveOrder</code>，Worker 运行 handler。</>,
+    <>handler 设置 <code>status</code>，此时尚未保存。</>,
+    <>handler 发布到 <code>approvals</code>，此时尚未保存。</>,
+    <>Dex 在一次提交中保存这两项修改。</>,
+    <>调用方拿到回复，等待中的 Step 可以运行，两者互不等待。</>,
     <>Step 调用外部服务。</>,
   ],
 };
 
-/** Player stage n draws arrow n + 1; ALL_DONE is the complete still picture after the last arrow. */
+/** Arrow numbers are diagram stages: stage 4 commits without an arrow; the two stage-5 arrows are independent. */
+const COMMIT_STAGE = 4;
 const ALL_DONE = 7;
 const STAGE_DURATIONS_MS = [1500, 1500, 1500, 1800, 1800, 1800];
 
@@ -198,15 +202,22 @@ function Tile({
 }
 
 /**
- * One RPC call over time: the Client calls, the RPC writes an Attribute and publishes to a Channel,
- * the caller gets the reply, and a Step that waits on the Channel runs and calls the provider.
+ * One RPC call over time: a Worker runs the handler, which stages an Attribute write and a Channel publish;
+ * Dex commits both, then the reply and the waiting Step proceed independently, and the Step calls the provider.
  */
 export default function RpcCallDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
   const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: STAGE_DURATIONS_MS.length - 1});
   const stage = player.isStill ? ALL_DONE : player.stage + 1;
-  const hasMessage = stage >= 3 && stage < 5;
+  const isCommitted = stage >= COMMIT_STAGE;
+  const hasMessage = stage === COMMIT_STAGE;
+  const attributeNote = isCommitted ? '= approved' : stage >= 2 ? `approved · ${copy.staged}` : '= pending';
+  const channelNote = hasMessage
+    ? copy.channelMessage
+    : stage === 3
+      ? `${copy.channelMessage} · ${copy.staged}`
+      : copy.channelEmpty;
   return (
     <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages}>
       <svg className={styles.canvas} viewBox="0 0 720 290" aria-hidden="true" focusable="false">
@@ -230,9 +241,9 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
           kind={copy.yourCode}
           name="Client"
           isCodeName={false}
-          note={stage >= 4 ? copy.clientReplied : copy.clientWaiting}
-          noteTone={stage >= 4 ? 'strong' : 'wait'}
-          isFocused={stage === 1 || stage === 4}
+          note={stage >= 5 ? copy.clientReplied : copy.clientWaiting}
+          noteTone={stage >= 5 ? 'strong' : 'wait'}
+          isFocused={stage === 1 || stage === 5}
         />
         <Tile
           x={184}
@@ -240,9 +251,9 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
           width={140}
           kind="RPC"
           name="approveOrder"
-          note={stage >= 4 ? copy.rpcDone : copy.rpcRunning}
-          noteTone={stage >= 4 ? 'accent' : 'strong'}
-          isFocused={stage >= 1 && stage <= 3}
+          note={isCommitted ? copy.rpcDone : copy.rpcRunning}
+          noteTone={isCommitted ? 'accent' : 'strong'}
+          isFocused={stage >= 1 && stage <= COMMIT_STAGE}
         />
         <Tile
           x={392}
@@ -250,9 +261,9 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
           width={140}
           kind="Attribute"
           name="status"
-          note={stage >= 2 ? '= approved' : '= pending'}
-          noteTone={stage >= 2 ? 'accent' : undefined}
-          isFocused={stage === 2}
+          note={attributeNote}
+          noteTone={isCommitted ? 'accent' : undefined}
+          isFocused={stage === 2 || stage === COMMIT_STAGE}
         />
         <Tile
           x={184}
@@ -260,9 +271,9 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
           width={140}
           kind="Channel"
           name="approvals"
-          note={hasMessage ? copy.channelMessage : copy.channelEmpty}
+          note={channelNote}
           noteTone={hasMessage ? 'accent' : undefined}
-          isFocused={stage === 3}>
+          isFocused={stage === 3 || stage === COMMIT_STAGE}>
           <rect className={clsx(styles.message, hasMessage && styles.messageShown)} x={298} y={212} width={16} height={12} rx={3} />
         </Tile>
         <Tile
@@ -289,7 +300,7 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
         <CallArrow number={1} stage={stage} from={{x: 132, y: 84}} to={{x: 184, y: 84}} label={copy.arrows[0]} labelAt={{x: 144, y: 70}} />
         <CallArrow number={2} stage={stage} from={{x: 324, y: 98}} to={{x: 392, y: 98}} label={copy.arrows[1]} labelAt={{x: 336, y: 84}} />
         <CallArrow number={3} stage={stage} from={{x: 254, y: 136}} to={{x: 254, y: 196}} label={copy.arrows[2]} labelAt={{x: 270, y: 166}} />
-        <CallArrow number={4} stage={stage} from={{x: 184, y: 116}} to={{x: 132, y: 116}} label={copy.arrows[3]} labelAt={{x: 144, y: 132}} />
+        <CallArrow number={5} stage={stage} from={{x: 184, y: 116}} to={{x: 132, y: 116}} label={copy.arrows[3]} labelAt={{x: 144, y: 132}} />
         <CallArrow number={5} stage={stage} from={{x: 324, y: 234}} to={{x: 392, y: 234}} label={copy.arrows[4]} labelAt={{x: 336, y: 220}} />
         <CallArrow
           number={6}

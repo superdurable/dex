@@ -66,8 +66,9 @@ in [RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
 ## Publish to a Channel {#publish-to-a-channel}
 
 **PublishToChannel** is a FlowService request that stores Channel messages for
-a Flow on the server. It needs no connected Worker. A Step that waits on the
-Channel wakes when a Worker runs again. The SDK Clients do not expose this
+a Flow on the server. It needs no connected Worker. The publication can satisfy
+a matching wait in the same commit. A Worker runs the resulting **Execute**
+when one is available. The SDK Clients do not expose this
 request. Call it through gRPC, or with `dexcli api call PublishToChannel`. A
 closing Flow rejects it, as
 [Requests during Flow close](#requests-during-flow-close) describes.

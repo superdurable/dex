@@ -13,7 +13,7 @@ An **Attribute** is durable data that belongs to one Flow run. Steps and
 RPCs read and write it. Dex stores it with the Flow, so intermediate state
 needs no database of its own.
 
-<AttributeLifecycleDiagram markdownDescription="One Flow run and its status Attribute, in five stages. A Step sets status to paid. The Step succeeds, and Dex saves the write. The Client reads paid, and its wait for a match returns. A search by status finds the Flow. The next Step reads paid." />
+<AttributeLifecycleDiagram markdownDescription="One Flow run and its indexed status Attribute, in four stages. A Step sets status to paid. The Step succeeds, and Dex saves the write. The Client and the next Step then each read paid, and the Client's wait for a match returns. Neither waits for the other. Once the search index catches up, a search by status finds the Flow." />
 
 An Attribute lives as long as its Flow. Dex deletes it with the Flow after the
 [retention period](/components/production#before-you-launch). To keep data
@@ -348,8 +348,9 @@ Your application reads Attributes through the [Client](/concepts/client). A
 read returns saved values only. The Client can also wait until an Attribute
 matches a value.
 
-Index an Attribute to find Flow runs by its value with `SearchFlows`. The
-example indexes status under the shared slot `keyword1`.
+Index an Attribute to find Flow runs by its value with `SearchFlows`. Search
+results can lag a save. The example indexes status under the shared slot
+`keyword1`.
 
 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow),
 [initial values](/reference/server/runtime-data#initial-attribute-values), and
@@ -362,9 +363,9 @@ Use an RPC when a read needs Flow-side checks or locks; see
 Two Steps or RPCs can write the same Attribute at the same time. If both read
 and then write it, one can overwrite the other's update. An **Attribute lock**
 runs them one at a time. Dex takes the lock before the Step method or RPC
-starts and releases it when the method finishes. A Step waits for its lock. An
-RPC waits a short time for its lock. If the lock stays busy, the RPC returns a
-lock conflict.
+starts. A Step waits for its lock. An RPC waits a limited time for its lock.
+When that wait expires or the lock's queue is full, the RPC returns a lock
+conflict before its handler runs.
 
 Lock any Attribute that two parallel Steps, or a Step and an RPC, read and then
 write. A lock binds only the methods that declare it. To make a missing lock an
@@ -376,8 +377,9 @@ Keep locked RPCs short, because a free lock goes to a waiting RPC before
 waiting Steps ([Lock order](/reference/server/runtime-data#lock-order)). When a
 Step shares a lock with an RPC, the Step decides and saves its result under the
 lock. The next Step, which holds no lock, makes the external call. Otherwise
-the call can outlast the RPC's lock wait. A locked Step also holds its lock
-through every retry ([Lock holding](/reference/server/runtime-data#lock-holding)).
+the call can outlast the RPC's lock wait. A locked Step keeps its lock through
+every retry, until the method succeeds or its retry policy ends
+([Lock holding](/reference/server/runtime-data#lock-holding)).
 
 When an RPC stops an action that a Step decides, choose by what the business
 promises:

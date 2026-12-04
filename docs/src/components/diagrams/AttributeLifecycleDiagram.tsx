@@ -18,7 +18,7 @@ import AnimatedConceptFigure from './AnimatedConceptFigure';
 import {useStagePlayer} from './useStagePlayer';
 import styles from './AttributeLifecycleDiagram.module.css';
 
-const STAGE_DURATIONS_MS = [2000, 2000, 2000, 2000, 2000];
+const STAGE_DURATIONS_MS = [2500, 2500, 2500, 2500];
 const FINAL_STAGE = STAGE_DURATIONS_MS.length - 1;
 
 const copy = {
@@ -38,17 +38,16 @@ const copy = {
     saved: 'saved',
     read: 'Read Attributes',
     wait: 'Wait for a match',
-    search: 'Search Flows by status',
+    search: 'Search by indexed status',
     waiting: 'waiting',
     returned: 'returns paid',
-    noRuns: 'no match',
+    noRuns: 'no match yet',
     found: 'finds this Flow',
     stages: [
       'A Step sets status to paid.',
       'The Step succeeds. Dex saves the write.',
-      'The Client reads paid. The wait returns.',
-      'A search finds the Flow.',
-      'The next Step reads paid.',
+      'The Client and the next Step each read paid. Neither waits for the other.',
+      'Once the index catches up, a search by status finds the Flow.',
     ],
   },
   'zh-Hans': {
@@ -67,24 +66,23 @@ const copy = {
     saved: '已保存',
     read: '读取 Attribute',
     wait: '等待匹配',
-    search: '按 status 搜索 Flow',
+    search: '按已索引的 status 搜索',
     waiting: '等待中',
     returned: '返回 paid',
-    noRuns: '没有匹配',
+    noRuns: '还没有匹配',
     found: '找到这个 Flow',
     stages: [
       'Step 把 status 设为 paid。',
       'Step 成功，Dex 保存这次写入。',
-      'Client 读到 paid，等待返回。',
-      '搜索找到这个 Flow。',
-      '下一个 Step 读到 paid。',
+      'Client 和下一个 Step 各自读到 paid，互不等待。',
+      'index 跟上之后，按 status 搜索能找到这个 Flow。',
     ],
   },
 };
 
 /**
  * One Flow run's status Attribute over time: a Step writes it, Dex saves it when the Step succeeds,
- * then the Client reads and waits on it, search finds the Flow, and the next Step reads it.
+ * then the Client and the next Step read it independently, and search finds the Flow once indexed.
  */
 export default function AttributeLifecycleDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
@@ -93,8 +91,8 @@ export default function AttributeLifecycleDiagram({markdownDescription}: {markdo
   const stage = player.isStill ? FINAL_STAGE : player.stage;
   const isSaved = stage >= 1;
   const isRead = stage >= 2;
+  const isNextStep = stage >= 2;
   const isFound = stage >= 3;
-  const isNextStep = stage >= 4;
   const isActive = (...activeStages: number[]): boolean => !player.isStill && activeStages.includes(stage);
 
   return (
@@ -121,7 +119,7 @@ export default function AttributeLifecycleDiagram({markdownDescription}: {markdo
               </span>
             </div>
             <span className={clsx(styles.next, isNextStep && styles.nextActive)}>→</span>
-            <div className={clsx(styles.card, isActive(4) && styles.active)}>
+            <div className={clsx(styles.card, isActive(2) && styles.active)}>
               <TileTitle>{text.nextStep}</TileTitle>
               <Detail>{text.reads}</Detail>
               <span className={styles.slot}>

@@ -422,7 +422,7 @@ Both requests return the same Flow, and the Worker prints **Charged** once.
 
 A handler that changes a Flow calls an RPC, such as **approve**. The RPC publishes the message to a Channel, and the waiting Step wakes. A handler that reads a Flow calls a read RPC, such as **describe**. An RPC runs against the Flow's current state on a Worker, so the handler reads and writes the same state that the Steps use. The handlers get the Client and the Flow from their constructor or factory arguments.
 
-An RPC needs a running Worker ([RPC guarantees](/concepts/primitives/rpc#guarantees)). To store a message while no Worker runs, see [Send a command at most once](/concepts/client#inbound-commands).
+An RPC needs a running Worker ([RPC guarantees](/concepts/primitives/rpc#guarantees)). To store a message while no Worker runs, see [Deduplicate command effects](/concepts/client#inbound-commands).
 
 The [Order Processing](/use-cases/order-processing) example shows these three patterns in full code.
 

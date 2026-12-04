@@ -47,7 +47,7 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 - **重复的 Channel 发布会投递两次。** 响应丢失后再次发送的 `PublishToChannel` 请求，会把这条消息再存一次。
 - **重试 StopFlow 时要传入 run ID。** 不带 run ID 的重试可能停掉一个更新的 run。
 
-[命令最多发送一次](/concepts/client#inbound-commands)给出丢弃重复命令的模式。
+[对命令的效果去重](/concepts/client#inbound-commands)给出丢弃重复命令的模式。
 
 ## Worker 和代码 {#workers-and-code}
 
