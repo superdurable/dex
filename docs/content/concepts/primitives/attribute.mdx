@@ -2,18 +2,22 @@
 title: Attribute
 sidebar_label: Attribute
 slug: /concepts/primitives/attribute
-description: "An Attribute is durable data that belongs to one Flow run. Steps and RPCs read and write it. Dex stores it with the Flow, so you do not need a database for intermediate state."
+description: "An Attribute is durable data that belongs to one Flow run. Steps and RPCs read and write it. Dex stores it with the Flow, so intermediate state needs no database of its own."
 ---
+
+import AttributeLifecycleDiagram from '@site/src/components/diagrams/AttributeLifecycleDiagram';
 
 # Attribute
 
 An **Attribute** is durable data that belongs to one Flow run. Steps and
-RPCs read and write it. Dex stores it with the Flow, so you do not need a
-database for intermediate state.
+RPCs read and write it. Dex stores it with the Flow, so intermediate state
+needs no database of its own.
 
-An Attribute lives as long as its Flow. Dex deletes it when it deletes the Flow,
-after the [retention period](/components/production#before-you-launch) that follows Flow closure.
-To keep the data longer, see [Keep data after the Flow](#attribute-store-projection).
+<AttributeLifecycleDiagram markdownDescription="One Flow run and its status Attribute, in five stages. A Step sets status to paid, and the write takes effect only when that Step succeeds and Dex saves it. Then the Client's GetAttributes call reads paid, its WaitForAttributeMatch call returns, SearchFlows finds the Flow by the indexed value, and the next Step reads paid." />
+
+An Attribute lives as long as its Flow. Dex deletes it with the Flow after the
+[retention period](/components/production#before-you-launch). To keep data
+longer, [sync it to your own tables](#attribute-store-projection).
 
 ## When to use an Attribute
 
@@ -25,12 +29,15 @@ lose.
 
 ## Use an Attribute {#define-an-attribute}
 
-Declare each Attribute in the Flow's persistence schema. A Step or RPC can then
-read or write it. The Worker rejects an Attribute that the schema does not
-declare. Setting an Attribute to null deletes it.
+Declare each Attribute in the Flow's persistence schema. The Worker rejects an
+Attribute that the schema does not declare. Setting an Attribute to null
+deletes it.
 
 Attribute writes take effect only when the Step method or RPC succeeds. See
 [Step guarantees](/concepts/step#guarantees).
+
+This Step sets the indexed status Attribute in `WaitFor` and again in
+`Execute`:
 
 <SdkTabs
   examples={{
@@ -258,15 +265,15 @@ impl Step for AttributeStep {
 </SdkSnippet>
 </SdkTabs>
 
-The full example also declares the AttributeMap and other Attributes used
-below.
+The full example also declares the Attributes used below.
 
 ## AttributeMap {#attributemap}
 
 An **AttributeMap** is a set of Attributes with keys chosen at run time. Use it
 for values that grow with your data, such as the status of each payment in an
-order. Dex stores each key separately, so a write does not rewrite the whole
-collection.
+order. Dex stores each key separately, so a write changes only its own key.
+
+Each write names its key:
 
 <SdkTabs examples={{ python: 'examples/python/dex_examples/primitives/attribute/attribute_flow.py', go: 'examples/go/primitives/attribute/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/attribute/AttributeFlow.java', typescript: 'examples/typescript/src/primitives/attribute/attribute-flow.ts', rust: 'examples/rust/src/primitives/attribute/flow.rs' }}>
 <SdkSnippet lang="python">
@@ -325,12 +332,11 @@ self.progress
 </SdkSnippet>
 </SdkTabs>
 
-### Partition a growing collection {#attributemap-partitioning}
+<a id="attributemap-partitioning"></a>
 
-A collection that keeps growing should be split across bounded AttributeMap
-instances. [Data Storage](/design-patterns#data-storage)
-compares the two patterns: sequential chunks for append-only, ordered data, and
-hash partitions for lookup by a stable key.
+Split a collection that keeps growing across bounded AttributeMap instances.
+[Data Storage](/design-patterns#data-storage) compares sequential chunks for
+ordered, append-only data with hash partitions for lookup by a stable key.
 
 <a id="initial-attribute-values"></a>
 <a id="read-from-outside-a-flow"></a>
@@ -338,80 +344,55 @@ hash partitions for lookup by a stable key.
 
 ## Read and search Attributes
 
-Code outside the Flow reads Attributes through the [Client](/concepts/client).
-See [when a read needs an RPC](/concepts/client#related-primitives) and
-[Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow).
-To set values when the Flow starts, see [Initial values](/reference/server/runtime-data#initial-attribute-values).
+Your application reads Attributes through the [Client](/concepts/client). A
+read returns saved values only. The Client can also wait until an Attribute
+matches a value.
 
-An indexed Attribute can be used in `SearchFlows` queries to find Flow
-runs; the example above indexes the status Attribute under the shared search
-slot `keyword1`. See [Indexes](/reference/server/runtime-data#attribute-indexes)
-for how slots are shared across Flow types, and
-[PostgreSQL search](/reference/server/search#postgresql-search) for the slot
-limits.
+Index an Attribute to find Flow runs by its value with `SearchFlows`. The
+example indexes status under the shared slot `keyword1`.
+
+[Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow),
+[initial values](/reference/server/runtime-data#initial-attribute-values), and
+[indexes](/reference/server/runtime-data#attribute-indexes) have the details.
+Use an RPC when a read needs Flow-side checks or locks; see
+[when a read needs an RPC](/concepts/client#related-primitives).
 
 ## Locks {#locking}
 
-Two Steps or RPCs can write the same Attribute at the same time. Without a
-lock, two that read and then write it can overwrite each other's update. See
-[Step guarantees](/concepts/step#guarantees). Use an
-**Attribute lock** to run them one after the other. Dex acquires the lock before
-the Step method or RPC starts and releases it when it finishes. A Step waits for its lock. A locking RPC can wait for a short holder. An expired wait or a full queue returns a lock conflict before the handler runs.
+Two Steps or RPCs can write the same Attribute at the same time. If both read
+and then write it, one can overwrite the other's update. An **Attribute lock**
+runs them one at a time. Dex takes the lock before the Step method or RPC
+starts and releases it when the method finishes. A Step waits for its lock. An
+RPC waits a short time, then returns a lock conflict.
 
-Lock any Attribute that two parallel Steps, or a Step and an RPC, read and
-then write. Dex does not guess which lock a Step or RPC is missing from what it
-reads and writes. Instead, with the Go, Python, Java, Rust, and TypeScript SDKs, declare the rule on the
-Attribute: every write must hold a lock. The lock is the Attribute's own lock or the lock of a shared
-coordination Attribute. A Worker then fails any Step method or RPC that writes
-the Attribute without registering that lock, and Dex discards the method's
-changes. Only locks registered with the Step or RPC count. A Channel can declare
-the same rule for publishes. See
-[Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)
-for the exact rules.
-Test the lock by running both writers concurrently and checking the final value.
+Lock any Attribute that two parallel Steps, or a Step and an RPC, read and then
+write. A lock binds only the methods that declare it. To make a missing lock an
+error, declare on the Attribute that every write requires the lock. The Worker
+then fails a method that writes without it. See
+[Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
 
-A lock affects only the Steps and RPCs that declare it. A Step or RPC that does
-not declare it can still write the Attribute, unless the Attribute declares
-that its writes require the lock.
+Keep locked RPCs short, because a free lock goes to a waiting RPC before
+waiting Steps ([Lock order](/reference/server/runtime-data#lock-order)). When a
+Step shares a lock with an RPC, the Step decides and saves its result under the
+lock. The next Step, which holds no lock, makes the external call. Otherwise
+the call can outlast the RPC's lock wait. A locked Step also holds its lock
+through every retry ([Lock holding](/reference/server/runtime-data#lock-holding)).
 
-Keep locked RPCs short; an RPC can take a free lock ahead of waiting Steps
-(see [Lock order](/reference/server/runtime-data#lock-order)).
+When an RPC stops an action that a Step decides, choose by what the business
+promises:
 
-When a Step declares a lock that an RPC also takes, the Step makes no
-external call while it holds the lock. It decides and commits under the lock.
-The next Step, which holds no lock, makes the call. An external call can outlast the lock wait of an RPC that needs the same key. The same holds for a
-`WaitFor` or a Flow timeout handler that declares such a lock. Starting or
-calling another Flow is an external call too.
+- If the action may still happen once after the stop, use no lock. The RPC
+  publishes the stop and answers "received". The deciding Step checks for the
+  stop, and the action carries a stable occurrence ID that the receiver
+  deduplicates.
+- If no action may be decided after the stop returns, the stop RPC and the
+  deciding Step share a lock. An unlocked Step acts after the decision is
+  saved.
 
-A short external call under the lock can fit when RPCs can wait through its full hold time. A longer hold can fit when no RPC needs the lock then or callers can accept a busy answer. That includes time a retry spends waiting for a Worker.
-
-A lock that only Steps share may cover an external call. Those Steps wait for
-the lock and run one at a time. A failing locked Step holds its lock through every retry, so set a short
-total duration, such as a few minutes, in its `StepOptions` retry policy; see
-[Lock holding](/reference/server/runtime-data#lock-holding).
-
-When an RPC stops an action that a Step decides, choose the design by what
-the business promises. Some processes accept that an already decided action
-may still happen once, such as a reminder that is about to be sent when a
-stop request arrives. Such a process needs no lock. The RPC publishes the
-request and answers "received". The deciding `Execute` checks the stop, also
-in the branch where a Timer was selected first. A stop that arrives while the
-decided action runs may not stop it. Every later interruptible wait still
-includes the stop Condition.
-
-One message reaches one consumer, so parallel consumers each get their own
-stop message, such as one per branch on each branch's Channel. That message
-wakes a waiting branch. A durable stop Attribute can record the stop as a
-fact, but it wakes no waiting branch, because `WaitFor` has no Attribute
-Condition. A branch may read that Attribute when another event resumes it,
-when the business accepts that its wait is not interrupted at once. The grace
-then applies per decided action or branch. When the business allows only one such action overall, decide the
-actions one at a time. The decided action carries a stable occurrence ID that
-the receiver recognizes and deduplicates.
-
-When the business deadline is the decision commit itself, the stop RPC and the
-deciding Step share a lock. An unlocked Step then makes the call after the
-commit.
+The [Reminder](/design-patterns/durable-timer/reminder#production-notes)
+pattern shows the first design.
+[Stop a decided action](/reference/server/runtime-data#stop-a-decided-action)
+covers parallel branches.
 
 This Step locks a singleton Attribute and one AttributeMap instance while
 `Execute` runs:
@@ -487,18 +468,15 @@ StepOptions::new()
 <a id="lock-an-rpc"></a>
 <a id="rpc-lock-conflicts"></a>
 
-See [Locks](/reference/server/runtime-data#attribute-locks) for lock timing and `WaitFor`,
-`Execute`, and RPC locks. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)
-and [whole-map coordination](/reference/server/runtime-data#whole-map-coordination) for the rest.
+[Locks](/reference/server/runtime-data#attribute-locks) covers `WaitFor` and
+RPC locks, [lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts),
+and [locks over a whole AttributeMap](/reference/server/runtime-data#whole-map-coordination).
 
 ## Short-lived secrets {#hard-delete-attributes}
 
 A **hard-delete Attribute** holds a short-lived secret, such as an API key that
 a Flow uses a few times and then discards. Deleting it erases the stored value
-permanently. Neither Dex APIs nor Flow history can recover it. Like other
-writes, a hard-delete write takes effect only when Dex saves the handler's
-result. Each Flow run has its own values.
-See
+for good. Neither Dex APIs nor Flow history can recover it. See
 [Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes)
 for the requirements and their consequences.
 
@@ -509,38 +487,24 @@ for the requirements and their consequences.
 
 ## Keep data after the Flow {#attribute-store-projection}
 
-Attribute Store sync copies selected Attributes to PostgreSQL tables that you
-own. Each destination is called an **Attribute Store**. The tables keep the data
-after Dex deletes the Flow. Your application and your reports query them with
-SQL, and you can index them for your own queries.
-
-To sync an Attribute:
-
-1. Create the table before the server starts. Dex never creates, migrates, or
-   backfills a table.
-2. Configure the store in the server configuration.
-3. Mark the Attribute or AttributeMap with `syncToAttributeStore`.
-4. List the store name in the Flow's `FlowConfig` when you start the Flow.
-
-The Flow stays the source of truth. A table row holds the latest values, not a
-history, so do not make Flow decisions from the table.
+**Attribute Store sync** copies selected Attributes to PostgreSQL tables that
+you own, called **Attribute Stores**. The tables keep the data after Dex
+deletes the Flow, and your application queries them with SQL. The Flow stays
+the source of truth, so make Flow decisions from the Flow, not the table.
 
 The [Attribute Store sync](/reference/server/attribute-store-sync) reference
-covers how sync behaves, configuration, table requirements, row keys,
-AttributeMap tables, retries, dropped writes and their repair, metrics, and
-local development. The
-[Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) pattern shows a complete example.
+covers setup and behavior.
+[Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync)
+shows a complete example.
 
 ## Reference
 
-The links below open the Python reference. Each page has the same name in the [Go](/reference/go), [Java](/reference/java), [TypeScript](/reference/typescript), and [Rust](/reference/rust) references.
-
-The [Attribute](/reference/python/attribute) page of each SDK reference lists the
-API names in that language.
-
-[Data primitive semantics](/reference/server/runtime-data#attributes) covers
-initial values, Client reads, indexes, hard-delete Attributes, and locks in
-detail.
+Each SDK reference has an Attribute page with the API names in that language:
+[Python](/reference/python/attribute), [Go](/reference/go/attribute),
+[Java](/reference/java/attribute), [TypeScript](/reference/typescript/attribute),
+and [Rust](/reference/rust/attribute).
+[Data primitive semantics](/reference/server/runtime-data#attributes) has the
+detailed rules.
 
 ## Next
 

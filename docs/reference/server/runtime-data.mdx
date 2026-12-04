@@ -483,6 +483,7 @@ Dex Server lets only one Step execution or RPC invocation hold an Attribute lock
 at a time. A Step declares locks separately for **WaitFor** and **Execute** in
 its Step options. An RPC declares its locks when it is registered. The
 [Attribute](/concepts/primitives/attribute#locking) page shows an **Execute** lock.
+To test a lock, run both writers concurrently and check the final value.
 
 A Step attempt takes its locks when Dex hands it to a Worker. A first attempt
 that no Worker has taken yet holds no locks, but later Steps that need the same
@@ -695,6 +696,17 @@ short total duration, such as a few minutes, in the locked method's
 [StepOptions defaults](/reference/python/step-options#defaults) list the retry
 window.
 
+When a Step declares a lock that an RPC also takes, an external call made under
+the lock can outlast the RPC's lock wait. The same holds for a **WaitFor** or a
+Flow timeout handler that declares such a lock. Starting or calling another
+Flow is an external call too. A short external call under the lock can fit when
+RPCs can wait through its full hold time. A longer hold can fit when no RPC
+needs the lock then, or callers can accept a busy answer. The hold time
+includes time a retry spends waiting for a Worker.
+
+A lock that only Steps share may cover an external call. Those Steps wait for
+the lock and run one at a time.
+
 #### RPC lock conflicts {#rpc-lock-conflicts}
 
 **Changed in server-zd 0.1.38.** A locked RPC waits up to half its handler
@@ -747,6 +759,27 @@ take the lock in arrival order. When a key becomes free, waiting RPCs have
 priority over waiting Steps. A continuous queue of RPCs can therefore delay
 a Step indefinitely. A Step retry that already holds the lock can finish
 and release it. Keep locked RPCs short.
+
+#### Stop a decided action {#stop-a-decided-action}
+
+The [Attribute](/concepts/primitives/attribute#locking) page lists the two
+designs for an RPC that stops an action a Step decides. These rules apply to
+the design without a lock:
+
+- The deciding **Execute** checks the stop, also in the branch where a Timer
+  was selected first.
+- A stop that arrives while the decided action runs may not stop it.
+- Every later interruptible wait still includes the stop Condition.
+- One message reaches one consumer, so parallel consumers each get their own
+  stop message, such as one per branch on each branch's Channel. That message
+  wakes a waiting branch.
+- A durable stop Attribute can record the stop as a fact. It wakes no waiting
+  branch, because **WaitFor** has no Attribute Condition. A branch may read
+  that Attribute when another event resumes it, when the business accepts that
+  its wait is not interrupted at once. The grace then applies per decided
+  action or branch.
+- When the business allows only one such action overall, decide the actions
+  one at a time.
 
 #### Declared lock requirements {#declared-lock-requirements}
 
