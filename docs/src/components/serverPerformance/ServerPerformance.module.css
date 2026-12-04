@@ -33,6 +33,12 @@
   margin: 1.5rem 0 2rem;
 }
 
+/* Above the frame's grid overlay, as in ConceptDiagramFrame. */
+.figure > * {
+  position: relative;
+  z-index: 1;
+}
+
 .title {
   color: var(--perf-ink);
   font-size: 1rem;
@@ -284,6 +290,7 @@
 
 .details {
   margin-top: 0.6rem;
+  overflow-x: auto;
   font-size: 0.8rem;
 }
 
