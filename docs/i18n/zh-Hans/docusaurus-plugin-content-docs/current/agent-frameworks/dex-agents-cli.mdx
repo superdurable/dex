@@ -1,0 +1,67 @@
+---
+title: Dex Agents CLI
+sidebar_label: Dex Agents CLI
+slug: /agent-frameworks/dex-agents-cli
+description: Dex Agents CLI 在终端里把 Agent 作为持久化的 Dex Session 运行：不写代码就能对话、审批 tool call、停止，之后再继续。
+---
+
+# Dex Agents CLI
+
+Dex Agents CLI 在终端里把 Agent 作为持久化的 Dex Session 运行。你和 Agent 对话，审批它的 tool call，停止命令之后还能继续同一个 Session。你不用写应用代码。
+
+<a href="/img/agent-frameworks/dex-agents-cli.gif"><img src="/img/agent-frameworks/dex-agents-cli.gif" alt="终端：dex-agents-openai-sdk 回答订单 1001 的问题，请求批准写入 notes.md，按 Ctrl-C 退出，再用 --resume 继续同一个 Session" width="1800" height="1080" loading="lazy" className="docs-walkthrough-image" /></a>
+
+录屏里先问一个订单，批准写入 `notes.md`，退出，再恢复 Session。恢复之后，Agent 仍然知道它写过什么。
+
+## 安装 {#install}
+
+每个命令运行一个 agent SDK 或 Dex Agent Framework，例如 `dex-agents-openai-sdk` 运行 OpenAI Agents SDK，`dex-agents-builtin` 运行 Dex Agent Framework。[CLI commands](/reference/agents/cli#commands)（英文）列出全部命令。Python 命令需要 Python 3.11 或更高版本；TypeScript 命令需要 Node.js 22 或 24。
+
+直接运行命令，无需安装：
+
+```bash
+uvx --from dex-agents-openai-sdk-cli dex-agents-openai-sdk
+npx -p @superdurable/dex-agents-openai-sdk-cli dex-agents-openai-sdk
+```
+
+或者安装它，让它留在 PATH 上：
+
+```bash
+pip install dex-agents-openai-sdk-cli
+npm install -g @superdurable/dex-agents-openai-sdk-cli
+```
+
+命令需要两样东西：
+
+- **模型 API key**，放在它的标准环境变量里，例如 `OPENAI_API_KEY`。命令从不保存或打印它。[Provider keys](/reference/agents/cli#provider-keys)（英文）列出每个命令用的变量。
+- **Dex Server。** 默认情况下，命令复用本机正在运行的 `dexcli dev`，或者自己启动一个。要用共享的 server 或 Dex Cloud，在配置文件里设置 `dex.server`；见 [Run against a remote Dex server](/reference/agents/cli#remote-server)（英文）。
+
+## 运行一个 Session {#run-a-session}
+
+启动命令：
+
+```bash
+dex-agents-openai-sdk
+```
+
+第一次运行时，它会问几个问题，例如模型和 workspace 文件夹，然后写入 `~/.dex/agents/openai-sdk.yaml`。之后它打开对话，并显示 Session ID。
+
+输入一条消息，按 Enter。每个 tool call 显示为一行。需要审批的调用（例如写文件）会打开一个面板，显示它的参数：按 `y` 批准，按 `n` 拒绝，按 `r` 带理由拒绝。你回答之前，Session 在 Dex 里等待。
+
+按两次 Ctrl-C 退出。Session 留在 Dex 里，命令打印继续它的那一行：
+
+```bash
+dex-agents-openai-sdk --resume SESSION_ID
+```
+
+恢复后的 Session 保留它的消息和 tool 结果。`dex-agents-openai-sdk sessions` 列出你的 Session。
+
+## 在 Dex Web 中查看 {#see-it-in-dex-web}
+
+对本地的 `dexcli dev`，在 [http://127.0.0.1:8802](http://127.0.0.1:8802) 打开 Dex Web，或者用命令打印的 **Dex Web** 链接。Session 的 **Conversation** 标签页显示每条消息、tool call 和审批。要在那里发送消息和回答审批，在 **Working as** 里选择权限 `dex-agents-cli.operate`。这些操作只在有命令打开这个 Session 时有效。详情见 [Sessions in Dex Web](/reference/agents/cli#dex-web)（英文）。
+
+## 下一步 {#next}
+
+- [在 Agent SDK 中使用 Dex](/agent-frameworks/agent-sdks)：让你自己的 Agent 变得持久。
+- [Dex Agent Framework](/agent-frameworks/dex-agent-framework)：不用其他 agent SDK，构建持久化的 Agent。
+- [CLI commands](/reference/agents/cli)（英文）：配置、本地工具、审批模式、Connector 和每个命令选项。
