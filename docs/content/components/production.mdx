@@ -7,7 +7,9 @@ description: A checklist for running Dex in production, with a link to the page 
 
 # Production checklist
 
-Check each item before launch. In Dex Cloud, Super Durable runs the server; the Worker, Step retry, code-change, and database items still apply. Each item links to the page with the details.
+Check each item before launch. Each item links to the page with the details.
+In Dex Cloud, Super Durable runs the server; the Worker, Step retry,
+code-change, and database items still apply.
 
 <a id="smallest-deployment"></a>
 <a id="defaults-to-change-before-production"></a>
@@ -16,24 +18,31 @@ Check each item before launch. In Dex Cloud, Super Durable runs the server; the 
 
 ## Before you launch {#before-you-launch}
 
-The [minimal configuration](#minimal-configuration) below covers authentication, one node, its bucket, retention, and metrics.
-
 | Item | What to do | Details |
 | --- | --- | --- |
-| Authentication and TLS | Public API authentication is off by default, so any client that reaches the server can call it. Configure an authenticator before you expose the port. The API port serves plaintext gRPC: put TLS in front of it, or keep it on a private network. | [Authentication](/reference/server/authentication), [TLS](/reference/server/authentication#tls) |
-| Payload encryption | TLS protects values on the network. To keep the server and its storage from reading your values, turn on payload encryption in every Worker and Client. See [Payload encryption](#payload-encryption). | [Payload encryption reference](/reference/server/payload-encryption) |
-| Topology | One active node serves the cluster. Add a hot standby if you need fast failover. | [Self-host Dex Server](/components/server#self-host), [Lease, hot standby, and step down](/reference/server/high-availability) |
-| Storage and backup | One object storage bucket and prefix holds all server state for the cluster. db9 can replace it; stock PostgreSQL is not supported. The bucket prefix is the only source of truth: version or replicate it, and practice a restore. | [Object storage and backup](/reference/server/object-storage), [Backup and restore](/reference/server/object-storage#backup-and-restore) |
-| Retention | Closed runs, with their Step history, are deleted after 7 days by default. A deleted run frees its Flow ID. Set `retention.closedFlowDuration` to cover your longest client retry window, and copy data you must keep longer to [your own database](/components/your-database#attribute-store-sync). Each run keeps the value it started with; a new value applies to runs started after the restart. | [Retention reference](/reference/server/configuration#retention) |
-| Monitoring | Serve metrics on their own listener. Alert on a node that is not serving and on failed lease renewals. | [Metrics and alerts](/reference/server/metrics) |
-| Workers | Workers connect out. Size their task slots, and stop them gracefully in a deploy. I/O-bound handlers need many slots; CPU-bound handlers need about one slot per allocated CPU. In containers, set the slot count and the floor explicitly, because the CPU count can show the whole host. | [Workers and the task queue](/reference/server/workers), [Choose the slot count](/reference/server/workers#choose-slot-count) |
-| Step retries | Step retries stop after 4 hours by default, and then the Flow fails. Set a retry policy or a failure route. | [StepOptions](/concepts/step#stepoptions) |
-| Upgrades | Upgrades roll forward. Read each release's notes first; some need every process stopped. | [Upgrades and compatibility](/reference/server/upgrades), [Agent release notes](/reference/agents/upgrades#release-notes) |
+| Authentication and TLS | Authentication is off by default and the API is plaintext gRPC: configure an authenticator, and put TLS in front or keep the port private. | [Authentication](/reference/server/authentication), [TLS](/reference/server/authentication#tls) |
+| Payload encryption | Turn it on when the server and its storage must not read your values. | [Payload encryption](#payload-encryption) |
+| Topology | Run one active node; add a hot standby for fast failover. | [Self-host Dex Server](/components/server#self-host), [Lease, hot standby, and step down](/reference/server/high-availability) |
+| Storage and backup | Version or replicate the bucket prefix, and practice a restore. | [Backup and restore](/reference/server/object-storage#backup-and-restore) |
+| Retention | Keep closed runs longer than your longest client retry; copy data you need longer to your own database. | [Retention](/reference/server/configuration#retention), [Attribute Store sync](/components/your-database#attribute-store-sync) |
+| Monitoring | Serve metrics; alert on a node that is not serving and on failed lease renewals. | [Metrics and alerts](/reference/server/metrics#alerts) |
+| Workers | Size task slots, and stop Workers gracefully in a deploy. | [Size Worker slots](#worker-slots) |
+| Step retries | Step retries end after a time limit, and then the Flow fails: set a retry policy or a failure route. | [Limits](/intro/limits) |
+| Upgrades | Read each release's notes before you upgrade. | [Upgrades](/reference/server/upgrades), [Agent release notes](/reference/agents/upgrades#release-notes) |
 | Code changes | Keep old Step types and RPCs until their Flows close. | [Deploy Code Changes](/concepts/change-flow-code) |
-| Your database | Writes from Steps must be safe to repeat. | [Write to Your Database](/components/your-database) |
-| Search backend | Built-in search needs no database. Heavy search can use PostgreSQL or ParadeDB. | [Search backends](/reference/server/search) |
+| Your database | Make writes from Steps safe to repeat. | [Write to Your Database](/components/your-database) |
+| Search backend | Use PostgreSQL or ParadeDB for heavy search. | [Search backends](/reference/server/search) |
 | Kubernetes | Run the server as a StatefulSet with graceful shutdown. | [Kubernetes deployment](/reference/server/kubernetes) |
-| Capacity and cost | The task slots of your Workers bound how many Steps run at once. The CPU of the server node bounds how fast the cluster commits work. Start small and watch CPU. | [Size a server node](/reference/server/configuration#size-a-server-node), [Find the bottleneck](/reference/server/workers#find-bottleneck), [Grow past one node](/intro/limits#grow-past-one-node) |
+| Capacity | Start small and watch the server's CPU. | [Size a server node](/reference/server/configuration#size-a-server-node), [Find the bottleneck](/reference/server/workers#find-bottleneck) |
+
+### Size Worker slots {#worker-slots}
+
+A Worker's task slots cap how many Steps and RPCs it runs at once. I/O-bound
+handlers, such as model calls, HTTP, and database queries, need many slots.
+CPU-bound handlers need about one slot per allocated CPU. In containers, set
+the slot count and the floor explicitly, because the CPU count can show the
+whole host. [Choose the slot count](/reference/server/workers#choose-slot-count)
+gives the defaults.
 
 ## Minimal configuration {#minimal-configuration}
 
@@ -60,66 +69,52 @@ auth:
       file: /etc/dex-server-zd/tokens.yaml
 ~~~
 
-Replace `BUCKET` and `PREFIX` with your bucket and key prefix. The token file lists SHA-256 hashes of the bearer tokens that Workers and Clients send; [Authentication](/reference/server/authentication) shows its format and the JWT option. `cluster.nodeId`, `objectStore.bucket`, and `localStorage.directory` are required, and the node ID and partition count cannot change after the first start. The 60-second lease suits a single node; with hot standbys, keep the 10-second default. [Install and configure server-zd](/reference/server/configuration#minimal-production-configuration) explains every key.
+Replace `BUCKET` and `PREFIX` with your bucket and key prefix. The token file
+lists SHA-256 hashes of the bearer tokens; [Authentication](/reference/server/authentication)
+shows its format and the JWT option. The 60-second lease suits one node; with
+hot standbys, keep the default.
+[Install and configure server-zd](/reference/server/configuration#minimal-production-configuration)
+explains every key.
 
-Give each Worker and Client its token through the SDK's `credential` option;
-a file credential rereads the token file, so you can rotate tokens without a
-restart. [Send credentials from Workers and Clients](/reference/server/authentication#sdk-credentials)
-lists the option in each SDK, and [TLS](/reference/server/authentication#tls)
-lists the SDK option for a TLS connection.
+Give each Worker and Client its token through the SDK's `credential` option. A
+file credential rereads its file, so a rotated token needs no restart. See
+[Send credentials from Workers and Clients](/reference/server/authentication#sdk-credentials).
 
 ## Payload encryption {#payload-encryption}
 
 TLS and payload encryption protect different things.
 
-- **TLS** protects values on the network between your processes and the
-  server. The server decrypts them on arrival. It then stores and reads them
-  as plaintext.
-- **Payload encryption** encrypts values in your Workers and Clients before
-  they are sent. With a codec, the SDK encrypts eligible application
-  payloads when it writes them, such as Step, Channel, Stream, and RPC
-  values. Dex Server and its storage receive those values as ciphertext and
-  never hold the keys. They stay ciphertext in Flow history, in object
-  storage, in the blob store, and in Attribute Store tables. Some values stay
-  plaintext; see the list below. Values stored before you enabled the codec
-  stay plaintext too. You keep the keys.
+- **TLS** protects values on the network. The server decrypts them on arrival
+  and stores them as plaintext.
+- **Payload encryption** encrypts values in your Workers and Clients, with your
+  codec and keys, before they are sent. The server and its storage hold them as
+  ciphertext and never hold the keys.
 
-Use both in production when the server, its storage, or its operators must
-not see your data. Payload encryption does not replace TLS. Names, IDs, and
-Flow structure still travel in each request.
+Use both when the server, its storage, or its operators must not read your
+data. These rules apply:
 
-Some data stays plaintext even with payload encryption, because the server
-needs it:
+- With a codec, the SDK encrypts eligible values, such as Step, Channel,
+  Stream, and RPC values. Indexed and plaintext Attributes stay plaintext, and
+  so do values stored before you enabled the codec.
+- Names and IDs stay plaintext: Flow types and IDs, Step types, RPC names,
+  Attribute and index keys, Channel and Stream names, request IDs, and task
+  queues. Keep sensitive data out of them.
+- Keep an Attribute plaintext when Dex must compare, index, or project its
+  decoded value: Attribute-match waits, Action conditions, search, and typed
+  Attribute Store columns. Indexed writes are plaintext automatically; declare
+  every other such Attribute plaintext. Store sensitive values in other
+  Attributes, which stay encrypted.
+- With a codec, the Client rejects an Attribute-match wait on an Attribute
+  that it would encrypt, before it sends the wait. Always declare the
+  Attributes that Action conditions use plaintext.
+- Every Worker and Client of the application uses an SDK with payload
+  encryption, the same codec and keys, and the same plaintext declarations.
+- Make every reader able to decrypt before any writer writes ciphertext. A
+  Worker that cannot decrypt a Step value fails that attempt.
 
-- Names and IDs. Examples are Flow types, Step types, RPC names, Flow IDs,
-  Attribute keys, AttributeMap keys and instances, index keys, Channel and
-  Stream names, Stream sources, request IDs, task queues, and the key ID of
-  each encrypted value. Keep sensitive data out of them.
-- Attributes that you index or declare plaintext, so search, Attribute-match
-  waits, and Action conditions keep working.
-- Configuration, Step and Flow states, times, and error types.
-
-Keep Attributes plaintext when Dex must compare or index their values, or
-project them into Attribute Store columns that require the decoded value.
-Attribute-match waits, Action conditions, and search compare values.
-Indexed writes are plaintext automatically. Declare every other such
-Attribute plaintext. With a codec, the Client rejects an Attribute-match wait
-on an Attribute that it would encrypt. It rejects the wait before it sends
-the wait request. Always declare the Attributes that Action conditions use
-plaintext. Store sensitive values in other Attributes, which stay encrypted.
-An encrypted Attribute can still sync to a binary Attribute Store column; see
-[Values that stay plaintext](/reference/server/payload-encryption#plaintext-values).
-
-Every Worker and Client of the application uses an SDK that supports payload
-encryption. They all need the same codec and the same keys, and they register
-the same plaintext declarations. Make every reader able to decrypt before any
-writer starts writing ciphertext. A Worker that cannot decrypt a Step value
-fails that attempt. Dex
-Web shows encrypted values through a codec server that you run. dexcli uses
-either the key file or a codec server. The
-[Payload encryption reference](/reference/server/payload-encryption) lists
-everything the server can see, the setup for each SDK, rollout and key
-rotation steps, and the limits.
+The [Payload encryption reference](/reference/server/payload-encryption) lists
+what the server can see, the setup for each SDK, codec servers for Dex Web and
+dexcli, rollout and key rotation, and the limits.
 
 ## Next
 
