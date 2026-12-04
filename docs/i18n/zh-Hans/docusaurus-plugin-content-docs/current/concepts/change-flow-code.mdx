@@ -20,7 +20,7 @@ Flow 可能保持打开几天甚至几个月，所以新代码会遇到在旧代
 
 ## Flow 代码的版本管理 {#versioning-flow-code}
 
-Dex 根据保存的状态决定 Flow 的下一个 Step，不会再运行之前的 Step 代码。所以修改后的代码永远不会和 Flow 已经做过的事冲突。但未结束的 Flow 仍然会遇到新代码：改变了的业务规则、缺失的 Step 实现、改名的 RPC，或者不兼容的数据。
+Dex 根据保存的状态决定 Flow 的下一个 Step，不会再运行之前的 Step 代码。所以 Dex 不会因为之前的 Step 在不同的代码下运行过而让 Flow 失败。但未结束的 Flow 仍然会遇到新代码：改变了的业务规则、缺失的 Step 实现、改名的 RPC，或者不兼容的数据。
 
 ### 在 Flow 启动时锁定业务行为 {#lock-business-behavior-at-flow-start}
 

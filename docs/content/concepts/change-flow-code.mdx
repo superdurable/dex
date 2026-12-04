@@ -32,7 +32,8 @@ update Steps that already wait.
 ## Versioning Flow code {#versioning-flow-code}
 
 Dex decides a Flow's next Step from its saved state, without running earlier
-Step code again. So changed code never conflicts with what a Flow already did.
+Step code again. So Dex never fails a Flow because its earlier Steps ran under
+different code.
 Open Flows still meet the new code: changed business rules, missing Step
 implementations, renamed RPCs, or incompatible data.
 
