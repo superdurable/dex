@@ -153,7 +153,7 @@ The other harnesses still register without their keys; only their model calls fa
 
 ## Quick start
 
-[Use Dex with Agent SDKs](https://docs.superdurable.io/agent-frameworks/agent-sdks#run-the-example)
+[Use Dex with Agent SDKs](https://docs.superdurable.io/build-ai-agents/use-dex-with-agent-sdks#run-the-example)
 runs the quick start program in [`quick-start/`](./quick-start). It needs Node.js 22 (22.19 or
 later) or 24 and the harness's provider key. Start `dexcli dev`, then, from `examples/typescript`:
 

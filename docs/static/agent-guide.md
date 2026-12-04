@@ -11,12 +11,12 @@ Dex is a lightweight Durable Execution platform for AI agents and workflows. A p
 Ask the person which description fits best, then follow that route in order. Read each page before you explain it.
 
 1. **Coming from Temporal.** They know durable execution.
-   1. https://docs.superdurable.io/intro/compared-to-temporal.md (start with its terms map, https://docs.superdurable.io/intro/compared-to-temporal.md#term-map)
+   1. https://docs.superdurable.io/evaluate-dex/dex-vs-temporal.md (start with its terms map, https://docs.superdurable.io/evaluate-dex/dex-vs-temporal.md#term-map)
    2. https://docs.superdurable.io/concepts.md
    3. https://docs.superdurable.io/quick-start.md
 2. **Building an agent.** They want sessions, tool calls, and approvals to survive crashes and deploys.
-   1. https://docs.superdurable.io/agent-frameworks.md
-   2. https://docs.superdurable.io/agent-frameworks/agent-sdks.md
+   1. https://docs.superdurable.io/build-ai-agents.md
+   2. https://docs.superdurable.io/build-ai-agents/use-dex-with-agent-sdks.md
 3. **Building a workflow.** They want ordinary code that Dex keeps running.
    1. https://docs.superdurable.io/quick-start.md
    2. https://docs.superdurable.io/concepts.md
@@ -56,7 +56,7 @@ The Quick Start then runs the Customer Refund example: a refund Flow waits for a
 
 ## 4. Write code
 
-When the person wants to write Dex code, install the `dex-app-builder` skill first and use it for the work. Agent skills gives installation instructions for supported coding agents. https://docs.superdurable.io/build-with-ai/agent-skills.md
+When the person wants to write Dex code, install the `dex-app-builder` skill first and use it for the work. Agent skills gives installation instructions for supported coding agents. https://docs.superdurable.io/agent-skills.md
 
 ## Rules for you
 

@@ -92,7 +92,7 @@ hold both, so these examples have their own `pyproject.toml` and `uv.lock`.
 
 ## Quick start
 
-[Use Dex with Agent SDKs](https://docs.superdurable.io/agent-frameworks/agent-sdks#run-the-example)
+[Use Dex with Agent SDKs](https://docs.superdurable.io/build-ai-agents/use-dex-with-agent-sdks#run-the-example)
 runs the quick start program in
 [`quick_start/`](agent_harness_examples/quick_start/). Start `dexcli dev`,
 then, from this folder:

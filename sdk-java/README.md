@@ -895,7 +895,7 @@ writes and publishes with the locks the handler registered in `StepOptions` or
 added for one call do not count, and Flow timeout handlers are not checked.
 `Registry` rejects a lock Attribute that is not a singleton Attribute of the
 same schema. See
-[Declared lock requirements](https://docs.superdurable.io/reference/server/runtime-data#declared-lock-requirements).
+[Declared lock requirements](https://docs.superdurable.io/reference/server/data-primitive-semantics#declared-lock-requirements).
 
 The IWF integration inventory is implemented as real Dex E2E tests under
 [`src/test/java/io/superdurable/dex/integ`](src/test/java/io/superdurable/dex/integ/README.md).

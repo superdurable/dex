@@ -81,7 +81,7 @@ export default function CodingAgentBox({prompt, withInstall = false}: {prompt: s
             </button>
           ))}
         </span>
-        <Link className="coding-agent-box__link" to="/build-with-ai/agent-skills#install-and-use-dex-skills">
+        <Link className="coding-agent-box__link" to="/agent-skills#install-and-use-dex-skills">
           {withInstall ? text.other : text.install}
         </Link>
       </div>

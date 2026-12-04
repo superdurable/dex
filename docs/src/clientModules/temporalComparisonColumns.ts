@@ -9,7 +9,7 @@
  */
 
 // On the Dex vs. Temporal pages, a table column whose header names Temporal or Dex gets that engine's color.
-const comparisonPath = /\/intro\/compared-to-temporal(\/|$)/;
+const comparisonPath = /\/evaluate-dex\/dex-vs-temporal(\/|$)/;
 
 function engineOfHeader(text: string): 'temporal' | 'dex' | undefined {
   if (text.includes('Temporal')) return 'temporal';
