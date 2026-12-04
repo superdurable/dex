@@ -124,6 +124,9 @@
   font-size: 0.76rem;
   font-weight: 700;
   line-height: 1.3;
+  /* Chinese titles wrap at their spaces, not inside a word such as 已保存. */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .cellText .cellDetail {
