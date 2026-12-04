@@ -58,13 +58,9 @@ const sidebars: SidebarsConfig = {
       customProps: {section: 'agent-frameworks'},
       items: [
         'agent-frameworks',
-        'agent-frameworks/quick-start',
-        'agent-frameworks/add-to-your-agent',
-        'agent-frameworks/how-it-works',
-        'agent-frameworks/tool-calls',
+        'agent-frameworks/agent-sdks',
         'agent-frameworks/connectors-as-tools',
-        'agent-frameworks/built-in-agent-loop',
-        'agent-frameworks/production',
+        'agent-frameworks/dex-agent-framework',
       ],
     },
     {

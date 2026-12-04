@@ -7,59 +7,48 @@ pagination_label: 构建 AI Agent
 
 # 构建 AI Agent
 
-Dex 把 AI Agent 作为持久化的 Session 运行。你的 Agent 保留它的框架、prompt 和 tool，也可以改用 Dex Agents 的内置 Agent Loop。Dex 保存每个已完成的 Step，所以崩溃或部署之后 Session 从这些结果继续；什么可能再运行，见[持久化 Agent 如何工作](/agent-frameworks/how-it-works)。
+Dex 把 AI Agent 作为持久化的 Session 运行。你的 Agent 保留它的 agent SDK、prompt 和 tool，也可以改用 Dex Agent Framework。Dex 保存每个已完成的 Step，所以崩溃或部署之后 Session 从这些结果继续；什么可能再运行，见[工作方式](/agent-frameworks/agent-sdks#how-it-works)。
 
 <a id="what-dex-adds"></a>
 
-## 选择 Harness {#choose-a-harness}
+## 选择 agent SDK {#choose-a-harness}
 
 <a id="coming-from-a-framework"></a>
+<a id="pages"></a>
 
-Harness（运行框架）负责运行 Agent Loop：内置 Agent Loop 或某个框架。选择你的框架，打开它的 Agent 快速开始。[Framework adapters](/reference/agents/frameworks)（英文）列出每个框架的功能和限制。
+选择你的 agent SDK，看 Dex 如何包装它；或者选择 Dex Agent Framework，不用 agent SDK 直接开始。[Framework adapters](/reference/agents/frameworks)（英文）列出每个 agent SDK 的功能和限制。
 
 <div className="docs-home-sections docs-harness-cards">
-  <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/agent-frameworks/quick-start/?framework=claude-agent-sdk" title="Claude Agent SDK">
+  <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/agent-frameworks/agent-sdks/?framework=claude-agent-sdk" title="Claude Agent SDK">
     Python、TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/quick-start/?framework=eino" title="Eino">
+  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/agent-sdks/?framework=eino" title="Eino">
     Go
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="google-adk" to="/agent-frameworks/quick-start/?framework=google-adk" title="Google ADK">
+  <DocsSection section="agent-frameworks" logo="google-adk" to="/agent-frameworks/agent-sdks/?framework=google-adk" title="Google ADK">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="langchain-langgraph" to="/agent-frameworks/quick-start/?framework=langchain-langgraph" title="LangGraph">
+  <DocsSection section="agent-frameworks" logo="langchain-langgraph" to="/agent-frameworks/agent-sdks/?framework=langchain-langgraph" title="LangGraph">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="mastra" to="/agent-frameworks/quick-start/?framework=mastra" title="Mastra">
+  <DocsSection section="agent-frameworks" logo="mastra" to="/agent-frameworks/agent-sdks/?framework=mastra" title="Mastra">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="openai-agents-sdk" to="/agent-frameworks/quick-start/?framework=openai-agents-sdk" title="OpenAI Agents SDK">
+  <DocsSection section="agent-frameworks" logo="openai-agents-sdk" to="/agent-frameworks/agent-sdks/?framework=openai-agents-sdk" title="OpenAI Agents SDK">
     Python、TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/quick-start/?framework=pi" title="Pi">
+  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/agent-sdks/?framework=pi" title="Pi">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="pydantic-ai" to="/agent-frameworks/quick-start/?framework=pydantic-ai" title="Pydantic AI">
+  <DocsSection section="agent-frameworks" logo="pydantic-ai" to="/agent-frameworks/agent-sdks/?framework=pydantic-ai" title="Pydantic AI">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="vercel-ai-sdk" to="/agent-frameworks/quick-start/?framework=vercel-ai-sdk" title="Vercel AI SDK">
+  <DocsSection section="agent-frameworks" logo="vercel-ai-sdk" to="/agent-frameworks/agent-sdks/?framework=vercel-ai-sdk" title="Vercel AI SDK">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="bot" to="/agent-frameworks/built-in-agent-loop" title="内置 Agent Loop">
-    Python、TypeScript，不用框架
+  <DocsSection section="agent-frameworks" icon="bot" to="/agent-frameworks/dex-agent-framework" title="Dex Agent Framework">
+    Python、TypeScript，不用 agent SDK
   </DocsSection>
 </div>
 
-## 本节页面 {#pages}
-
-| 页面 | 什么时候读 |
-| --- | --- |
-| [Agent 快速开始](/agent-frameworks/quick-start) | 你想看到 Worker 停止后 Session 继续运行。 |
-| [把 Dex 加入你的 Agent](/agent-frameworks/add-to-your-agent) | 你要把自己的 Agent 搬到 Dex 上，并接入你的应用。 |
-| [持久化 Agent 如何工作](/agent-frameworks/how-it-works) | 你需要知道 Dex 保存什么、什么会再运行一次、一个 turn 的开销。 |
-| [Tool Call 与审批](/agent-frameworks/tool-calls) | 你要给每个 tool 设置 policy，或回答一个审批。 |
-| [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools) | 你的 Agent 要调用官方 Connector 操作。 |
-| [内置 Agent Loop](/agent-frameworks/built-in-agent-loop) | 你不用框架，从头开始。 |
-| [在生产环境运行 Agent](/agent-frameworks/production) | 你要为真实用户部署 Session。 |
-
-两个示例可以完整运行：基于内置 Agent Loop 的 [AI Agent](/agent-frameworks/built-in-agent-loop#the-example)，以及在每个框架上实现的[订单客服 Agent](/use-cases/order-support-agent)。[Agents 参考](/reference/agents/)（英文）列出选项和限制，[术语表](/glossary)解释术语。
+两个示例可以完整运行：基于 Dex Agent Framework 的 [AI Agent](/agent-frameworks/dex-agent-framework#the-example)，以及在每个 agent SDK 上实现的[订单客服 Agent](/use-cases/order-support-agent)。[Agents 参考](/reference/agents/)（英文）列出选项和限制，[术语表](/glossary)解释术语。

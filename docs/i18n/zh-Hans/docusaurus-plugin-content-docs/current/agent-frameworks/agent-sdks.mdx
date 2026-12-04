@@ -1,26 +1,36 @@
 ---
-title: Add Dex to Your Agent
-sidebar_label: Add Dex to Your Agent
-slug: /agent-frameworks/add-to-your-agent
-description: Install the adapter for your framework, wrap your agent in a durable Dex agent session, and wire the session into a web app that streams replies.
+title: 在 Agent SDK 中使用 Dex
+sidebar_label: 在 Agent SDK 中使用 Dex
+slug: /agent-frameworks/agent-sdks
+description: Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent Session，每次模型调用和每次 Tool Call 都是一个 Step。
 ---
 
-# Add Dex to Your Agent
+import AgentTurnRecoveryDiagram from '@site/src/components/diagrams/AgentTurnRecoveryDiagram';
 
-Move the example agent of the [Agent Quick Start](/agent-frameworks/quick-start) into your own code: install your framework's adapter, wrap the agent, and serve the session from a web app.
+# 在 Agent SDK 中使用 Dex
 
-<CodingAgentBox prompt="Follow https://docs.superdurable.io/agent-frameworks/add-to-your-agent.md to make the agent in this repository durable with Dex. Ask me about any tool you cannot classify." />
+Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent Session，每次模型调用和每次 Tool Call 都是一个 Step。如果你的 Agent 已经在用某个 agent SDK，并且必须经受崩溃、部署和要等好几天的审批，就用它。你的 prompt、tool 和模型都不用改。
 
-## What changes in your app {#what-changes-in-your-app}
+<AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps, with a payment service that stores each refund's idempotency key and returns the existing result on a repeat. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker retries the same call in the same CallTool Step with the same key, and the payment service finds the key and applies nothing new; Dex reuses the saved RunModel result. Dex saves the tool result. The model writes the reply, and Dex saves it. The coordinating ResumeTurn Step is left out." />
 
-- **Your agent definition stays.** You wrap it and give each tool a policy.
-- **Your request handler changes shape.** It sends the user's message to the session and returns. The reply arrives on the session's event stream or in its snapshot.
-- **You run two more things.** A Worker runs the session's Steps, and Dex Server stores them, in Dex Cloud or on your own infrastructure ([Where to run Dex Server](/components#where-to-run)).
-- **Each turn waits on Dex.** Dex saves each Step before the session moves on; [Latency and cost](/agent-frameworks/how-it-works#latency-and-cost) gives the numbers.
+<CodingAgentBox prompt="Follow https://docs.superdurable.io/agent-frameworks/agent-sdks.md to make the agent in this repository durable with Dex. Ask me which agent SDK it uses if you cannot tell, and ask me about any tool you cannot classify." />
 
-## Install the adapter {#use-it-in-your-own-agent}
+## 工作方式 {#how-it-works}
 
-Install your framework's adapter. In Python and Go it brings in the Dex Agents core. In TypeScript the core and the Dex SDK are peer packages, so the command lists them.
+<a id="a-durable-agent-session"></a>
+<a id="what-a-session-remembers"></a>
+
+一个 Session 是一个 Flow run，Session ID 就是 Flow ID。Step 结束时，Dex 保存它的结果。崩溃或部署之后，Session 从已保存的结果继续，所以已完成的模型调用或 Tool Call 不会再运行。在 Dex 保存结果之前被打断的 Step 可能再运行：模型调用、读操作或幂等写操作会重试，其他写操作只有一次尝试。等待审批或下一条 message 时不占用 Worker，也不会再运行任何东西。
+
+一个 Session 记住一段对话：它的 message、Tool Call 和结果。新的 Session 从空白开始，所以长期记忆要放在你自己的存储里，并给 Agent 读写它的 tool。
+
+[你的 agent SDK 的术语在 Dex 中的对应](/reference/agents/frameworks#term-map)把 thread、turn 和 checkpointer 对应到 Dex。[什么会再运行](/reference/agents/failures#what-runs-again)和[延迟与成本](/reference/agents/frameworks#latency-and-cost)给出细节。
+
+## 安装 adapter {#install-the-adapter}
+
+<a id="use-it-in-your-own-agent"></a>
+
+安装你的 agent SDK 对应的 adapter。在 Python 和 Go 中，它会带上 Dex Agents，也就是构建 Session Flow 的包。在 TypeScript 中，core 和 Dex SDK 是 peer package，所以命令里把它们列出来。
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -82,7 +92,7 @@ pip install dex-agents-google-adk
 </FrameworkTab>
 <FrameworkTab framework="langchain-langgraph">
 
-Covers an agent built with LangChain `create_agent` and a custom LangGraph graph.
+适用于用 LangChain `create_agent` 构建的 Agent，以及自定义的 LangGraph graph。
 
 <SdkTabs
   examples={{
@@ -189,11 +199,14 @@ npm i @superdurable/dex-agents-vercel-ai @superdurable/dex-agents @superdurable/
 </FrameworkTab>
 </FrameworkTabs>
 
-The other packages are your framework and the packages the example uses, such as its model client; install the ones your agent uses. [Install the packages](/reference/agents/install) lists the versions each adapter needs. Set the model provider's key, such as `ANTHROPIC_API_KEY` for the Claude Agent SDK, in the Worker's environment, never in session input ([Credentials](/reference/agents/credentials)). The Order Support host registers the Claude agent only when that key is set, and serves the other harnesses without it.
+把模型 provider 的 key（例如 Claude Agent SDK 用的 `ANTHROPIC_API_KEY`）设在 Worker 的环境中，不要放进 Session input（[Credentials](/reference/agents/credentials)）。[安装 package](/reference/agents/install)列出每个 adapter 需要的版本。
 
-## What changes in your code {#what-changes-in-your-code}
+## 包装你的 Agent {#wrap-your-agent}
 
-The example builds the agent as your framework alone would, keeping the model and prompt, then passes the framework configuration and a policy for each tool to a Dex agent session. The Claude Agent SDK example also configures the CLI and its tool list:
+<a id="what-changes-in-your-code"></a>
+<a id="make-it-durable"></a>
+
+像只用 agent SDK 那样构建 Agent，模型和 prompt 都不变。然后把它连同每个 tool 的 policy 传给 adapter 的 Session Flow。每个标签页都给出原始的 Agent 和持久化的 Agent；Claude Agent SDK 的示例还配置了 CLI 和它的 tool 列表。
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -699,25 +712,33 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 </FrameworkTab>
 </FrameworkTabs>
 
-Tools the framework runs itself, such as MCP servers and hosted tools, need the changes in your framework's [Limits](/reference/agents/frameworks#limits).
+[完整文件](/reference/agents/frameworks#complete-files)列出每个文件和它的所有 import。你的 agent SDK 自己运行的 tool（例如 MCP server 和 hosted tool）需要的改动，见它的 [Limits](/reference/agents/frameworks#limits) 标签页。
 
-### Give each tool a policy {#tool-policy}
+## 给每个 tool 指定 policy {#give-each-tool-a-policy}
 
-Classify each tool by what a repeat of its external effect would do; [Tool policies](/agent-frameworks/tool-calls#tool-policies-and-approvals) has the rules.
+<a id="tool-policy"></a>
 
-## The complete files {#complete-files}
+按重复执行外部效果会造成什么，给每个 tool 分类。Policy 决定失败后 Dex 能否再运行这次调用，以及这次调用是否要等人批准：
 
-The quick start program is three files per language. Apart from the example's order desk and settings, they use only Dex, Dex Agents, and your framework:
-
-| File | Python | TypeScript | Go |
+| 效果类别 | tool 做什么 | 尝试次数 | 等待审批 |
 | --- | --- | --- | --- |
-| Your agent module, plain and durable, with every import | [claude_agent_sdk](https://github.com/superdurable/dex/blob/main/examples/python/agent-harnesses/agent_harness_examples/quick_start/claude_agent_sdk_quick_start.py) · [google_adk](https://github.com/superdurable/dex/blob/main/examples/python/agent-harnesses/agent_harness_examples/quick_start/google_adk_quick_start.py) · [langchain](https://github.com/superdurable/dex/blob/main/examples/python/agent-harnesses/agent_harness_examples/quick_start/langchain_quick_start.py) · [openai_agents](https://github.com/superdurable/dex/blob/main/examples/python/agent-harnesses/agent_harness_examples/quick_start/openai_agents_quick_start.py) · [pydantic_ai](https://github.com/superdurable/dex/blob/main/examples/python/agent-harnesses/agent_harness_examples/quick_start/pydantic_ai_quick_start.py) | [claude-agent-sdk](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/agent-harnesses/quick-start/claude-agent-sdk-quick-start.ts) · [mastra](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/agent-harnesses/quick-start/mastra-quick-start.ts) · [openai-agents](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/agent-harnesses/quick-start/openai-agents-quick-start.ts) · [pi](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/agent-harnesses/quick-start/pi-quick-start.ts) · [vercel-ai](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/agent-harnesses/quick-start/vercel-ai-quick-start.ts) | [eino](https://github.com/superdurable/dex/blob/main/examples/go/agent-harnesses/quickstart/eino_quick_start.go) |
-| The runner: Registry, Worker, Client, and one turn with approvals | [session.py](https://github.com/superdurable/dex/blob/main/examples/python/agent-harnesses/agent_harness_examples/quick_start/session.py) | [quick-start-session.ts](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/agent-harnesses/quick-start/quick-start-session.ts) | [session.go](https://github.com/superdurable/dex/blob/main/examples/go/agent-harnesses/quickstart/session.go) |
-| The entry point that asks for approval at the prompt | [\_\_main\_\_.py](https://github.com/superdurable/dex/blob/main/examples/python/agent-harnesses/agent_harness_examples/quick_start/__main__.py) | [quick-start-main.ts](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/agent-harnesses/quick-start/quick-start-main.ts) | [main.go](https://github.com/superdurable/dex/blob/main/examples/go/agent-harnesses/cmd/agent-quick-start/main.go) |
+| **read** | 只读。 | 重试 | 否 |
+| `idempotent_write` | 写入，用同一个幂等键重复执行没有额外效果。 | 重试 | 否 |
+| `non_idempotent_write` | 写入，重复执行可能重复这个效果。 | 一次 | 是 |
+| **unclassified** | 什么都不知道。Dex 把它当作非幂等写操作。 | 一次 | 是 |
 
-## Wire the session into your app {#wire-it-into-your-app}
+同一次调用的每次尝试带同一个幂等键。模型发出的新 Tool Call 得到新的幂等键，所以它可能重复外部效果，例如在结果未知之后。让服务也按业务键（例如订单 ID）丢弃重复请求。
 
-The rest is hosting code that every Dex app has: a Worker that runs Steps and a Client that calls them. The smallest host runs both in your process, starts a session, sends one message, and returns the session after the turn:
+[Require approval](/reference/agents/approvals#require-approval) 修改审批的默认值。[Tool call outcomes](/reference/agents/failures#tool-call-outcomes) 列出每次调用怎样结束，以及怎样核对结果未知的调用。
+
+## 从你的应用提供服务 {#serve-it-from-your-app}
+
+<a id="wire-it-into-your-app"></a>
+<a id="what-changes-in-your-app"></a>
+
+你的请求处理函数把用户的 message 发给 Session 后就返回。回复会出现在 Session 的 event stream 或它的 snapshot 中。你的应用还要运行 Worker 和 Dex Server：Worker 运行 Session 的 Step，Dex Server 存储它们，可以在 Dex Cloud 或你自己的基础设施上（[在哪里运行 Dex Server](/components#where-to-run)）。
+
+下面是最小 host 的片段：启动一个 Session，发送一条 message，并读取 snapshot 直到这个 turn 结束：
 
 <SdkTabs
   examples={{
@@ -728,38 +749,6 @@ The rest is hosting code that every Dex app has: a Worker that runs Steps and a 
 <SdkSnippet lang="python">
 
 ```python
-"""The smallest host for a durable agent: one Worker, one Client, one turn."""
-
-from __future__ import annotations
-
-import asyncio
-
-from dex import (
-    AsyncClient,
-    AsyncWorker,
-    BlobCacheConfig,
-    ClientOptions,
-    Registry,
-    WorkerOptions,
-    open_blob_cache,
-)
-from dex_agents import AgentSessionClient, AgentSessionFlow, AgentSessionStatus, AgentSnapshot
-
-async def ask_agent(
-    session_flow: AgentSessionFlow,
-    session_id: str,
-    message: str,
-    server_address: str = "127.0.0.1:8801",
-    blob_cache_dir: str = ".dex-blob-cache",
-) -> AgentSnapshot:
-    """Starts a session, sends one message, and returns the session after the turn."""
-    registry = Registry((session_flow,), allow_async_handlers=True)
-    cache = open_blob_cache(BlobCacheConfig(blob_cache_dir, 1 << 30))
-    worker = AsyncWorker(registry, cache, WorkerOptions(server_address=server_address))
-    client = AsyncClient(registry, cache, ClientOptions(server_address=server_address))
-    worker_task = asyncio.create_task(worker.start())
-    try:
-        await worker.wait_pull_registered(timeout=30)
         sessions = AgentSessionClient(client, session_flow)
         await sessions.start_session(session_id)
         await sessions.send_user_message(session_id, message)
@@ -772,45 +761,12 @@ async def ask_agent(
             if state and state.status == AgentSessionStatus.FAILED:
                 raise RuntimeError(f"the session failed: {state.last_turn_error}")
             await asyncio.sleep(0.5)
-    finally:
-        await client.close()
-        await worker.close()
-        await worker_task
-        cache.close()
 ```
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
 
 ```ts
-// The smallest host for a durable agent: one Worker, one Client, one turn.
-
-import { Client, Registry, Worker, openBlobCache } from "@superdurable/dex";
-import {
-  readAgentSnapshot,
-  sendAgentUserMessage,
-  startAgentSession,
-  type AgentFrameworkRunner,
-  type AgentSessionFlow,
-  type AgentSnapshot,
-  type DeferredToolOutcome,
-} from "@superdurable/dex-agents";
-
-/** Starts a session, sends one message, and returns the session after the turn. */
-export async function askAgent(
-  flow: AgentSessionFlow<AgentFrameworkRunner<DeferredToolOutcome>>,
-  sessionId: string,
-  message: string,
-  serverAddress = "127.0.0.1:8801",
-  blobCacheDir = ".dex-blob-cache",
-): Promise<AgentSnapshot> {
-  const registry = new Registry([flow]);
-  const blobCache = openBlobCache({ directory: blobCacheDir, maxBytes: 1 << 30 });
-  const worker = new Worker(registry, blobCache, { serverAddress });
-  const client = new Client(registry, blobCache, { serverAddress });
-  try {
-    await worker.start();
-    await worker.waitPullRegistered({ timeoutMs: 30_000 });
     await startAgentSession(client, flow, sessionId, {});
     await sendAgentUserMessage(client, flow, sessionId, { text: message });
     for (;;) {
@@ -824,72 +780,12 @@ export async function askAgent(
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-  } finally {
-    await client.close();
-    await worker.close();
-    blobCache.close();
-  }
-}
 ```
 
 </SdkSnippet>
 <SdkSnippet lang="go">
 
 ```go
-package quickstart
-
-import (
-	"context"
-	"errors"
-	"fmt"
-	"time"
-
-	dexagents "github.com/superdurable/dex/agents/go/core"
-	"github.com/superdurable/dex/blob-cache-go/blobcache"
-	"github.com/superdurable/dex/sdk-go/dex"
-)
-
-// AskAgent is the smallest host for a durable agent: one Worker, one Client, one turn.
-//
-// It starts a session, sends one message, and returns the session after the turn.
-func AskAgent(
-	ctx context.Context,
-	sessionFlow *dexagents.AgentSessionFlow,
-	sessionID string,
-	message string,
-	flowServiceAddress string,
-	blobCacheDir string,
-) (dexagents.AgentSnapshot, error) {
-	registry, err := dex.NewRegistry([]dex.Flow{sessionFlow})
-	if err != nil {
-		return dexagents.AgentSnapshot{}, err
-	}
-	cache, err := blobcache.New(&blobcache.Config{Dir: blobCacheDir, MaxBytes: 1 << 30})
-	if err != nil {
-		return dexagents.AgentSnapshot{}, err
-	}
-	defer cache.Close()
-	client, err := dex.NewClient(registry, cache, dex.ClientOptions{FlowServiceAddress: flowServiceAddress})
-	if err != nil {
-		return dexagents.AgentSnapshot{}, err
-	}
-	defer client.Close()
-	worker, err := dex.NewWorker(registry, cache, dex.WorkerOptions{FlowServiceAddress: flowServiceAddress})
-	if err != nil {
-		return dexagents.AgentSnapshot{}, err
-	}
-	workerResult := make(chan error, 1)
-	go func() { workerResult <- worker.Start() }()
-	defer func() {
-		_ = worker.Stop(context.Background())
-		<-workerResult
-	}()
-	registrationContext, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if err := worker.WaitPullRegistered(registrationContext); err != nil {
-		return dexagents.AgentSnapshot{}, err
-	}
-
 	sessions := dexagents.NewAgentSessionClient(client, sessionFlow)
 	if _, err := sessions.StartSession(ctx, sessionID, &message, dex.StartFlowOptions{}); err != nil {
 		return dexagents.AgentSnapshot{}, err
@@ -916,206 +812,85 @@ func AskAgent(
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-}
 ```
 
 </SdkSnippet>
 </SdkTabs>
 
-Pass it the session Flow that `build_durable_agent`, `buildDurableAgent`, or `NewDurableEinoAgent` returns. A turn that needs approval waits until your app answers it.
+轮询适合脚本和测试。聊天 UI 改为读取 [AgentEvents Stream](/reference/agents/event-stream#read-the-stream)。[Serve sessions from a web app](/reference/agents/frameworks#web-handler) 给出一个完整的 web app，每一步都有对应的 route；[订单客服 Agent](/use-cases/order-support-agent)示例为每个 agent SDK 提供这些 route。
 
-A web app splits the same pieces across routes:
+## 运行示例 {#run-the-example}
 
-1. The Registry, Worker, and Client, as in the function above. The Worker connects out to Dex, so it needs no open port. Both use a [blob cache](/reference/server/workers#blob-cache), a local cache for large values.
-2. A route that starts a session. The session ID is the Flow ID.
-3. A route that sends a user message, and one that reads the session snapshot with the agent's reply or streams it, as [the next section](#web-handler) shows.
-4. A route that approves or rejects a waiting tool call. [Approve from your application](/agent-frameworks/tool-calls#approve-from-your-application) covers it.
+<a id="get-the-example"></a>
+<a id="before-you-start"></a>
+<a id="what-you-will-build"></a>
+<a id="run-it"></a>
+<a id="start-in-an-empty-folder"></a>
 
-The [Order Support Agent](/use-cases/order-support-agent) example has these routes over HTTP, for every framework.
-
-### What replaces the framework call in a web handler {#web-handler}
-
-The handler queues the message on the session and returns. It replaces the framework call that waited for the reply:
-
-| Framework | Call it replaces |
-| --- | --- |
-| Claude Agent SDK | `query` |
-| Eino | `Runner.Query` |
-| Google ADK | `Runner.run_async` |
-| LangGraph | `agent.invoke` |
-| Mastra | `agent.generate` |
-| OpenAI Agents SDK | `Runner.run` |
-| Pi | `agent.prompt` |
-| Pydantic AI | `agent.run` |
-| Vercel AI SDK | `generateText` |
-
-The reply arrives on the session's [AgentEvents Stream](/reference/agents/event-stream#read-the-stream), which a chat UI reads as server-sent events. Polling the snapshot, as the function above does, suits scripts and tests.
+在一个终端中运行 `dexcli dev`（[安装](/install)）。在第二个终端中下载你所用语言的示例，并向 Agent 询问一个订单。Python 需要 3.11 或更高版本以及 uv，TypeScript 需要 Node.js 22（22.19 或更高）或 24，Go 需要 1.26 或更高版本。
 
 <SdkTabs
   examples={{
-    python: 'examples/python/agent-harnesses/agent_harness_examples/quick_start/web.py',
-    typescript: 'examples/typescript/src/products/ai-agent/controller.ts',
-    go: 'examples/go/agent-harnesses/ordersupport/http_routes.go',
+    python: 'examples/python/agent-harnesses/agent_harness_examples/quick_start/__main__.py',
+    typescript: 'examples/typescript/src/products/agent-harnesses/quick-start/quick-start-main.ts',
+    go: 'examples/go/agent-harnesses/cmd/agent-quick-start/main.go',
   }}>
 <SdkSnippet lang="python">
 
-The whole module, `quick_start/web.py`, is a complete app: it hosts the Worker and the Client and serves every route a chat UI needs.
-
-```python
-"""A complete web app for a durable agent: start, message, read, stream, approve.
-
-It hosts the Worker and the Client in the web process. Add your own
-authentication before you expose these routes: anyone who knows a session ID
-can read and change that session here.
-"""
-
-from __future__ import annotations
-
-import uuid
-from pathlib import Path
-from typing import Any
-
-from dex_agents import AgentSessionFlow
-from dex_agents.ui_stream import (
-    AGENT_EVENT_STREAM_HEADERS,
-    agent_snapshot_to_json,
-    stream_agent_event_frames,
-)
-from quart import Quart, Response, jsonify, make_response, request
-
-from agent_harness_examples.quick_start.safe_send import send_user_message_once
-from agent_harness_examples.quick_start.session import QuickStartApp
-
-def create_web_app(
-    session_flow: AgentSessionFlow, server_address: str, blob_cache_dir: Path
-) -> Quart:
-    """Returns a Quart app whose routes run one durable agent's sessions."""
-    web = Quart(__name__)
-    apps: list[QuickStartApp] = []
-
-    def dex() -> QuickStartApp:
-        return apps[0]
-
-    # The Worker and the Client bind to the event loop that serves the app.
-    @web.before_serving
-    async def start_worker() -> None:
-        apps.append(QuickStartApp(session_flow, server_address, blob_cache_dir))
-        await dex().start_worker()
-
-    @web.after_serving
-    async def stop_worker() -> None:
-        await apps.pop().close()
-
-    @web.post("/sessions")
-    async def start_session() -> Response:
-        session_id = f"web-{uuid.uuid4().hex}"
-        await dex().sessions.start_session(session_id)
-        return jsonify(session_id=session_id)
-
-    @web.post("/sessions/<session_id>/messages")
-    async def send_message(session_id: str) -> Response:
-        body: dict[str, Any] = await request.get_json()
-        await send_user_message_once(dex().sessions, session_id, str(body["text"]))
-        return jsonify(accepted=True)
-
-    @web.get("/sessions/<session_id>")
-    async def read_session(session_id: str) -> Response:
-        return jsonify(agent_snapshot_to_json(await dex().sessions.get_agent_snapshot(session_id)))
-
-    @web.get("/sessions/<session_id>/events")
-    async def stream_events(session_id: str) -> Response:
-        resume_token = request.headers.get("Last-Event-ID", "")
-        frames = await stream_agent_event_frames(
-            dex().client, session_flow, session_id, resume_token=resume_token
-        )
-        response = await make_response(frames, dict(AGENT_EVENT_STREAM_HEADERS))
-        assert isinstance(response, Response)
-        response.timeout = None
-        return response
-
-    @web.post("/sessions/<session_id>/interrupts/<interrupt_id>")
-    async def resolve(session_id: str, interrupt_id: str) -> Response:
-        body: dict[str, Any] = await request.get_json()
-        accepted = await dex().sessions.resolve_interrupt(
-            session_id, interrupt_id, approved=body.get("approved") is True
-        )
-        return jsonify(accepted=accepted)
-
-    return web
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/python/agent-harnesses
+cd agent-harnesses
+uv sync --locked
+uv run --frozen python -m agent_harness_examples.quick_start openai-agents "Look up order 1001"
 ```
-
-`send_user_message_once` retries a send with best-effort duplicate detection; [Retry a message send](/agent-frameworks/production#send-a-message-once) has the module and its limits.
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
 
-The [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) example's chat routes show the same pieces. `/api/chat` queues the message or the approval answers and streams the reply in the Vercel AI SDK UI message format. The second route resumes the stream after a reconnect. The helpers are in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/ai-agent/controller.ts).
-
-```ts
-  router.post("/api/chat", async (request, response) => {
-    const body = requireBody(request);
-    const flowId = authorizeSession(request, requireString(body, "id"));
-    const lastMessage = Array.isArray(body.messages) ? (body.messages.at(-1) as JsonBody | undefined) : undefined;
-    const signal = abortSignalOf(response);
-    if (lastMessage?.role === "assistant") {
-      const approvals = readAgentToolApprovalResponses(lastMessage);
-      await sendFetchResponse(response, resolveAgentToolApprovalsWithUIMessageStream({ ...session, flowId, approvals, signal }));
-      return;
-    }
-    const parts = (Array.isArray(lastMessage?.parts) ? lastMessage.parts : []) as JsonBody[];
-    const text = parts.map((part) => (part.type === "text" ? String(part.text) : "")).join("");
-    await sendFetchResponse(response, sendAgentUserMessageWithUIMessageStream({ ...session, flowId, text, signal }));
-  });
-  router.get("/api/chat/:id/stream", async (request, response) => {
-    const resumeToken = request.header(agentResumeTokenHeaderName);
-    const options = { ...session, flowId: sessionIdOf(request), resumeToken, signal: abortSignalOf(response) };
-    await sendFetchResponse(response, createAgentUIMessageStreamResponse(options));
-  });
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
+cd typescript
+npm install
+npm run agent-quick-start -- openai-agents "Look up order 1001"
 ```
 
 </SdkSnippet>
 <SdkSnippet lang="go">
 
-The Go example serves the session routes with `net/http`. A Go app reads the session snapshot, or the AgentEvents Stream with `AgentSessionClient.ReadAgentEvent`; the Go core has no UI stream helpers. The other routes and helpers are in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/go/agent-harnesses/ordersupport/http_routes.go).
-
-```go
-// Register adds the routes to mux.
-func (routes *SessionRoutes) Register(mux *http.ServeMux) {
-	prefix := "/products/agent-harnesses/" + routes.harnessName
-	mux.HandleFunc("POST "+prefix+"/sessions", routes.startSession)
-	mux.HandleFunc("POST "+prefix+"/messages", routes.sendUserMessage)
-	mux.HandleFunc("POST "+prefix+"/interrupts/resolve", routes.resolveInterrupt)
-	mux.HandleFunc("GET "+prefix+"/snapshot", routes.getAgentSnapshot)
-}
-
-// ...
-
-func (routes *SessionRoutes) sendUserMessage(response http.ResponseWriter, request *http.Request) {
-	var body struct {
-		SessionID string `json:"session_id"`
-		Text      string `json:"text"`
-	}
-	if !routes.readSessionRequest(response, request, &body, &body.SessionID) {
-		return
-	}
-	if strings.TrimSpace(body.Text) == "" {
-		http.Error(response, "text must be a non-empty string", http.StatusBadRequest)
-		return
-	}
-	isAccepted, err := routes.sessions.SendUserMessage(request.Context(), body.SessionID, body.Text)
-	if err != nil {
-		writeDexError(response, err)
-		return
-	}
-	writeJSON(response, map[string]bool{"accepted": isAccepted})
-}
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=3 dex-main/examples/go/agent-harnesses
+cd agent-harnesses
+go run ./cmd/agent-quick-start eino "Look up order 1001"
 ```
 
 </SdkSnippet>
 </SdkTabs>
 
-## Next
+程序会打印 Session ID 和 Agent 的回复。把 `openai-agents` 换成你的 agent SDK 的运行参数：
 
-- [How Durable Agents Work](/agent-frameworks/how-it-works): your framework's terms mapped to Dex.
-- [Framework adapters](/reference/agents/frameworks): what your framework supports, and its limits.
-- [Run Agents in Production](/agent-frameworks/production): what to set up before launch.
+| Agent SDK | 语言 | 运行参数 | API key |
+| --- | --- | --- | --- |
+| Claude Agent SDK | Python、TypeScript | `claude-agent-sdk` | `ANTHROPIC_API_KEY` |
+| Eino | Go | `eino` | 不需要；用本地 demo 模型 |
+| Google ADK | Python | `google-adk` | 不需要；用本地 demo 模型 |
+| LangGraph | Python | `langchain` | 不需要；用本地 demo 模型 |
+| Mastra | TypeScript | `mastra` | `OPENAI_API_KEY` |
+| OpenAI Agents SDK | Python | `openai-agents` | 不需要；用本地 demo 模型 |
+| OpenAI Agents SDK | TypeScript | `openai-agents` | `OPENAI_API_KEY` |
+| Pi | TypeScript | `pi` | `OPENAI_API_KEY`，或者用 `DEX_PI_MODEL` 选择其他 provider 的 key |
+| Pydantic AI | Python | `pydantic-ai` | 不需要；用本地 demo 模型 |
+| Vercel AI SDK | TypeScript | `vercel-ai` | `OPENAI_API_KEY` |
+
+<a id="approve-a-write"></a>
+<a id="stop-the-worker"></a>
+<a id="stop-while-a-tool-runs"></a>
+
+让它取消订单 1002，它会在提示处等待你的批准。程序等待时停止它，然后用 `--session-id SESSION_ID` 代替 message，再运行同一条命令。Session 从停下的地方继续，重启之前的模型调用仍是已完成状态。
+
+每个示例文件夹（[Python](https://github.com/superdurable/dex/tree/main/examples/python/agent-harnesses)、[TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/agent-harnesses)、[Go](https://github.com/superdurable/dex/tree/main/examples/go/agent-harnesses)）都演示了批准一次写操作、在 Agent 等待时停止程序，以及在 tool 运行时杀掉程序。[单文件 starter](https://github.com/superdurable/dex/tree/main/examples/python/agent-starter) 把同一个 Agent 连同它的 Worker 和 Client 放在一个 Python 文件里。
+
+## 下一步 {#next}
+
+- [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)：把官方 Connector 操作作为 tool 提供给你的 Agent。
+- [Framework adapters](/reference/agents/frameworks)：你的 agent SDK 支持什么，以及它的限制。
+- [生产环境检查清单](/components/production#agents)：上线之前要准备什么。
