@@ -36,9 +36,7 @@ the RPC succeeds.
 
 An RPC handler reads a snapshot of the Flow. Steps and other RPCs can change
 the Flow before Dex saves the RPC's changes. When the RPC's change depends on
-what it read, declare a [lock](/concepts/primitives/attribute#locking) on that
-Attribute in this RPC and in every Step and RPC that writes it. Dex then runs
-them one at a time.
+what it read, use an [Attribute lock](/concepts/primitives/attribute#locking).
 
 If the Flow closes while the handler runs, Dex rejects the RPC's changes. The
 handler's calls to external systems have still happened. So call external

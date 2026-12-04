@@ -31,7 +31,7 @@ Client 直接读取已保存的 Attribute，不需要 RPC。见[什么时候读�
 
 Dex 把 RPC 的修改和它的结果一起保存，而且只在 RPC 成功时保存。
 
-RPC handler 读取的是 Flow 的一个快照。Dex 保存 RPC 的修改之前，Step 和其他 RPC 可能已经修改了 Flow。RPC 的修改依赖它读到的内容时，在这个 RPC 以及所有写这个 Attribute 的 Step 和 RPC 上，都声明这个 Attribute 的 [lock](/concepts/primitives/attribute#locking)。Dex 会让它们依次执行。
+RPC handler 读取的是 Flow 的一个快照。Dex 保存 RPC 的修改之前，Step 和其他 RPC 可能已经修改了 Flow。RPC 的修改依赖它读到的内容时，使用 [Attribute lock](/concepts/primitives/attribute#locking)。
 
 如果 handler 运行期间 Flow 关闭了，Dex 会拒绝这个 RPC 的修改。但 handler 对外部系统的调用已经发生了。所以外部服务要从 Step 调用，不要从 RPC handler 调用。
 
