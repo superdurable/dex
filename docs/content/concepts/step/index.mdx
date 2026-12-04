@@ -258,19 +258,13 @@ can also cancel other active Steps; see the
 
 ## Guarantees {#guarantees}
 
-Finished work is saved. Unfinished work can repeat. The first two rules are
-enough for a first Flow.
+Finished work is saved. Unfinished work can repeat. The first rule and
+[Idempotency keys](#idempotency-keys) are enough for a first Flow.
 
 - **A finished Step stays finished.** With SYNC durability, the default, Dex
   saves the Step's result together with the move to the next Step. A lost
   ASYNC result runs again; see
   [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
-- **A Step that was cut off can run again.** A crash, a timeout, or a retry
-  can repeat a method after it called an external system. For an effect that
-  must happen once, use a receiver-side idempotent operation, or verify the
-  outcome of an earlier attempt before deciding whether to retry; see
-  [Idempotency keys](#idempotency-keys) and
-  [Keyless API calls](#keyless-api-calls).
 - **A method retry reuses the state of its first dispatch.** It misses ordinary
   Attribute writes made since. Dex rereads hard-delete Attributes on each
   attempt. An ASYNC attempt whose start was not saved can run again on a new
