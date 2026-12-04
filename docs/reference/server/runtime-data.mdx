@@ -1671,6 +1671,17 @@ These rules also apply:
   limit. Each kept request ID counts toward the run's Flow state budget, so
   keep request IDs short.
 
+#### Connector Trigger events {#trigger-event-request-ids}
+
+A Connector Trigger can deliver one provider event more than once. It keeps
+the provider event ID and time; your application supplies the final filter
+and resolves the Flow ID. For a start target, map each event to a stable Flow
+ID, use the event ID as the request ID, and disallow Flow ID reuse. A repeat
+then starts no other run while Dex retains that Flow ID. For an RPC target
+that receives a stable request ID, a transactional RPC applies each event's
+Flow changes at most once while Dex Server keeps that request ID. Otherwise
+the RPC handles duplicates in its own bounded state.
+
 ## Channels {#channels}
 
 ### Wait conditions {#channel-conditions}
