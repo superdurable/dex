@@ -43,7 +43,7 @@ Dex Server 可以运行在 Dex Cloud，也可以运行在你自己的基础设�
 | | Dex Cloud | 自托管 |
 | --- | --- | --- |
 | 谁运维 Dex Server | Super Durable：存储、升级、容量和监控 | 你自己 |
-| Flow 状态存在哪里 | 存在 Dex Server 的存储中，由 Super Durable 运维 | 存在[你配置的存储](/components/server#dependencies)中 |
+| Flow 状态存在哪里 | 存在 Dex Server 的存储中，由 Super Durable 运维 | 存在[你配置的存储](/reference/server/object-storage)（英文）中 |
 | Worker 怎样连接 | 通过 TLS，使用这个 server 的 API key | 使用你配置的认证和 TLS |
 
 ## 组件 {#components}
@@ -53,8 +53,6 @@ Dex Server 可以运行在 Dex Cloud，也可以运行在你自己的基础设�
 <a id="dexcli"></a>
 <a id="dex-web"></a>
 
-- [Dex Server](/components/server)：保存每个 Flow 的状态，把 Step 和 RPC 交给 Worker；它依赖什么，以及怎样自托管。
-- [CLI（dexcli）](/components/cli)：Dex 的命令行工具，输出 JSON，供脚本和 agent 使用。
-- [Web（Dex Web）](/components/web)：运维界面，用来查找 Flow、跟踪一次 run 并对它操作。
+- [组件](/components/dex-components)：你的应用、Dex Server、Dex CLI 和 Dex Web 各自做什么，以及怎样自己运行 Dex Server。
 
 [开发者参考](/reference)有每个组件的配置、限制和版本细节。

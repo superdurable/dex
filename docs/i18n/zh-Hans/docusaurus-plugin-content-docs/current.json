@@ -55,14 +55,6 @@
     "message": "生产运维",
     "description": "The label for category Production operations in sidebar docs"
   },
-  "sidebar.docs.category.Run in production": {
-    "message": "在生产环境运行",
-    "description": "The label for category Run in production in sidebar docs"
-  },
-  "sidebar.docs.category.Components": {
-    "message": "组件",
-    "description": "The label for category Components in sidebar docs"
-  },
   "sidebar.docs.category.Evaluate Dex": {
     "message": "评估 Dex",
     "description": "The label for category Evaluate Dex in sidebar docs"

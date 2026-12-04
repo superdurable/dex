@@ -80,7 +80,7 @@ Worker 停止之后，两个引擎用不同的方式继续一次运行。
 | Patching、Worker Versioning | 不需要 | 见[改代码](/intro/compared-to-temporal/programming-model#change-code)。 |
 | Schedule | 在 Timer 上循环的 Flow | 见 [Cron 定时](/design-patterns/durable-timer/cron)。 |
 | Nexus | 没有直接对应 | 其他团队的服务通过 FlowService API 启动 Flow 或调用 RPC。 |
-| Temporal Web UI | [Dex Web](/components/web) | |
+| Temporal Web UI | [Dex Web](/components/dex-components#dex-web) | |
 
 Dex 由 iWF 演进而来。iWF 的 State 对应 Dex 的 Step，`WaitUntil` 对应 `WaitFor`。
 

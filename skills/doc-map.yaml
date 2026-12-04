@@ -81,12 +81,12 @@ mappings:
 
   - skill: dex-app-builder/references/core/server.md
     docs:
-      - docs/content/components/server.mdx
+      - docs/content/components/dex-components.mdx
       - docs/content/components/production.mdx
 
   - skill: dex-app-builder/references/core/cli.md
     docs:
-      - docs/content/components/cli.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/core/testing.md
     docs:
@@ -98,7 +98,7 @@ mappings:
 
   - skill: dex-app-builder/references/core/web.md
     docs:
-      - docs/content/components/web.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/core/patterns.md
     docs:
@@ -170,11 +170,11 @@ mappings:
 
   - skill: dex-app-builder/references/dex-web-v2.md
     docs:
-      - docs/content/components/web.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/fdg-authoring.md
     docs:
-      - docs/content/components/web.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/managed-dex-app.md
     docs:

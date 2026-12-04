@@ -65,7 +65,7 @@ Step 要等待的东西，由 `WaitFor` 返回：一个 Timer、一条 Channel �
 
 一个独立的数据库产品，使用 PostgreSQL 线协议。Dex Server 可以把数据存在 db9 里，代替对象存储。不支持把原生 PostgreSQL 用作生产存储。
 
-#### [Dex Server](/components/server)
+#### [Dex Server](/components/dex-components#dex-server)
 
 保存每条 Flow 的状态、把工作分发给 Worker 的服务器。它的二进制文件是 **dex-server-zd**，参考文档里称它为 **server-zd**。
 
@@ -89,7 +89,7 @@ Step 的一个方法。WaitFor 的条件满足后运行；Step 没有 WaitFor �
 
 最外层的持久化程序，包含 Step、Attribute、Channel 和 RPC。
 
-#### [Flow Definition Graph](/components/server)
+#### [Flow Definition Graph](/components/dex-components#dex-web)
 
 某个 Flow type 的 Step 以及其代码可能做出的每一种转移构成的图。**dexcli visualize** 直接从源代码生成它，无需运行代码。Worker 或 dexcli 发布这张图，Dex Web 根据它绘制 Flow。
 
@@ -153,7 +153,7 @@ Worker 上的 handler，供外部读写一条正在运行的 Flow。
 
 引擎为同一个 Flow ID 的每次 run 分配的 ID。
 
-#### [server-zd](/components/server)
+#### [server-zd](/components/dex-components#dex-server)
 
 [Dex Server](#dex-server) 的实现名称，发布说明和参考页面使用这个名字。
 

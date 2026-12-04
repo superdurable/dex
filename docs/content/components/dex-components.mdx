@@ -1,0 +1,105 @@
+---
+title: Components
+sidebar_label: Components
+slug: /components/dex-components
+description: "A Dex application runs on four components: your Application, and Dex Server, the Dex CLI, and Dex Web, which Dex provides."
+---
+
+import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
+
+# Components
+
+A Dex application runs on four components: your Application, and Dex Server,
+the Dex CLI, and Dex Web, which Dex provides. All three connect to Dex Server.
+
+<a id="how-they-fit-together"></a>
+<a id="how-it-fits-with-the-other-components"></a>
+<a id="reference"></a>
+
+<DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; the Worker connects to Dex Server and takes Steps and RPCs over that connection, and Dex Server persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
+
+## Application {#application}
+
+The Application is your own service. Its processes register Flows in a
+Registry, run Workers, and use a Client, and they connect to Dex Server.
+Workers open outbound connections and take Steps and RPCs over them, so they
+need no inbound port. [Application](/concepts/application) shows how to build
+and test it.
+
+## Dex Server {#dex-server}
+
+<a id="how-it-works"></a>
+<a id="dependencies"></a>
+<a id="dependency-failures"></a>
+
+Dex Server stores every Flow's state and hands Steps and RPCs to Workers. It
+ships as one binary, **dex-server-zd**; its releases and reference call it
+**server-zd**. It makes each change durable in the configured authoritative
+store: external object storage or db9 with **serve**, and an embedded object
+store with **local**. One active process serves a cluster, and optional
+standbys take over when it stops.
+
+When Dex reports that something happened, such as a started Flow or a SYNC
+Step result, the change is already durable. An ASYNC Step is the exception:
+Dex moves the Flow on before it stores the Step's start and result, so after a
+crash the attempt or later work can run again. Keep ASYNC methods idempotent;
+[Failover and Deploys](/concepts/failover-and-deploys) has the details.
+
+<a id="self-host"></a>
+<a id="run-it"></a>
+<a id="failover"></a>
+
+| Mode | Command | Use |
+| --- | --- | --- |
+| Local development | `dexcli dev` | Embedded object storage, plus Dex Web |
+| Production | `dex-server-zd serve --config FILE` | One YAML file; binaries, a container image, or a StatefulSet on Kubernetes |
+| One node on local disk | `dex-server-zd local --data-dir DIR` | An embedded object store in its data directory; no standby |
+
+The API is plaintext gRPC, and authentication is off by default. Configure an
+authenticator, and terminate TLS in front of the server.
+
+Reference: [install and configure](/reference/server/configuration),
+[high availability](/reference/server/high-availability),
+[authentication](/reference/server/authentication),
+[object storage](/reference/server/object-storage), and
+[upgrades](/reference/server/upgrades).
+
+## Dex CLI {#dex-cli}
+
+<a id="what-it-does"></a>
+
+`dexcli` is the Dex command-line tool, with JSON output for scripts and
+agents. **dexcli dev** runs Dex Server and Dex Web on your machine. Other
+commands inspect and operate Flows, call any public API method, upload Flow
+Definition Graphs, check protocol compatibility with a server, and describe or
+step down the active server process. By default `dexcli` connects to
+**127.0.0.1:8801**, where **dexcli dev** listens.
+
+See [Install](/install) and the [CLI reference](/reference/cli/).
+
+## Dex Web {#dex-web}
+
+<a id="what-it-shows"></a>
+
+Dex Web is the operator UI. It finds Flows, shows a run's events, Attributes,
+and failures, and draws a Flow's Steps from its Flow Definition Graph.
+**Start Flow** starts a Flow, and **Actions** call RPCs on a run. It runs as
+its own process on the same server API. **dexcli dev** starts it locally, and
+**dex-web** or **dexcli web** runs it against an existing server.
+
+- Workers or `dexcli` publish one Flow Definition Graph per Flow type to the
+  server. An optional directory of graphs wins for the same Flow type. Dex Web
+  validates each graph on its own, and a graph never changes how Flows run.
+- `dexcli visualize` builds the graph by static analysis. Each `Execute`
+  returns its decision, and each successful `WaitFor` return resolves to a
+  Wait factory the analyzer can read.
+- Dex Web leaves end-user authentication to you. Place it behind TLS and an
+  authenticating reverse proxy, and never expose it to the public Internet.
+
+See the [Web reference](/reference/web/) and
+[Operate and Debug](/components/operate-and-debug).
+
+## Next
+
+- [Developer reference](/reference): the configuration, limits, and version details of each component.
+- [Production checklist](/components/production): what to set up before launch.

@@ -25,7 +25,7 @@ outbound task streams to the server and never listens for calls. So a Worker
 needs no inbound port or load balancer and can run behind NAT or a firewall.
 
 Dex sends every Flow, SubFlow, Step, and RPC call to your Workers, including
-Flows that [Dex Web](/components/web) or `dexcli` starts. There is no Worker
+Flows that [Dex Web](/components/dex-components#dex-web) or `dexcli` starts. There is no Worker
 address to configure.
 
 A Worker can publish the Flow Definition Graphs of its Flows when it starts.

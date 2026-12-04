@@ -1,0 +1,77 @@
+---
+title: 组件
+sidebar_label: 组件
+slug: /components/dex-components
+description: "一个 Dex 应用运行在四个组件上：你的应用，以及 Dex 提供的 Dex Server、Dex CLI 和 Dex Web。"
+---
+
+import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
+
+# 组件
+
+一个 Dex 应用运行在四个组件上：你的应用，以及 Dex 提供的 Dex Server、Dex CLI 和 Dex Web。其他三个组件都连接 Dex Server。
+
+<a id="how-they-fit-together"></a>
+<a id="how-it-fits-with-the-other-components"></a>
+<a id="与其他组件的关系"></a>
+<a id="reference"></a>
+<a id="参考"></a>
+
+<DexSystemDiagram withOperatorTools markdownDescription="你的应用包含 Client 和 Worker，两者都用 Dex SDK 构建。Client 通过 startFlow 和 invokeRPC 调用 Dex Server；Worker 连接 Dex Server，并通过这个连接领取 Step 和 RPC；Dex Server 持久化每个 Flow。dexcli 和 Dex Web 也连接 Dex Server，用来在本机运行 Dex，以及查看和操作 Flow。" />
+
+## 应用 {#application}
+
+应用就是你自己的服务。它的进程在 Registry 里注册 Flow，运行 Worker，使用 Client，并连接 Dex Server。Worker 主动建立出站连接，并通过它领取 Step 和 RPC，所以不需要开放入站端口。[应用](/concepts/application)介绍怎样构建和测试它。
+
+## Dex Server {#dex-server}
+
+<a id="how-it-works"></a>
+<a id="工作方式"></a>
+<a id="dependencies"></a>
+<a id="dependency-failures"></a>
+
+Dex Server 保存每个 Flow 的状态，并把 Step 和 RPC 交给 Worker。它以一个二进制文件 **dex-server-zd** 发布；它的发布版本和参考称它为 **server-zd**。它把每个变更持久保存在配置的权威存储里：**serve** 用外部对象存储或 db9，**local** 用嵌入式对象存储。一个集群由一个 active 进程服务，可选的 standby 进程在它停止时接管。
+
+Dex 报告某件事已经发生时，例如 Flow 已启动或 SYNC Step 有了结果，这个变更已经持久保存。ASYNC Step 是例外：Dex 先让 Flow 继续往下走，再保存这个 Step 的开始和结果，所以崩溃之后，这次 attempt 或之后的工作可能再运行一次。ASYNC 方法要保持幂等；详情见[故障转移和部署](/concepts/failover-and-deploys)。
+
+<a id="self-host"></a>
+<a id="run-it"></a>
+<a id="运行"></a>
+<a id="failover"></a>
+
+| 方式 | 命令 | 用途 |
+| --- | --- | --- |
+| 本地开发 | `dexcli dev` | 内嵌对象存储，加上 Dex Web |
+| 生产环境 | `dex-server-zd serve --config FILE` | 一个 YAML 文件；二进制文件、容器镜像，或 Kubernetes 上的 StatefulSet |
+| 本地磁盘上的单节点 | `dex-server-zd local --data-dir DIR` | 数据目录中的内嵌对象存储；没有 standby |
+
+API 是明文 gRPC，身份验证默认关闭。请配置身份验证，并在 server 前面终止 TLS。
+
+英文参考：[安装和配置](/reference/server/configuration)、[高可用](/reference/server/high-availability)、[身份验证](/reference/server/authentication)、[对象存储](/reference/server/object-storage)和[升级](/reference/server/upgrades)。
+
+## Dex CLI {#dex-cli}
+
+<a id="what-it-does"></a>
+<a id="功能"></a>
+
+`dexcli` 是 Dex 的命令行工具，输出 JSON，供脚本和 agent 使用。**dexcli dev** 在你的机器上运行 Dex Server 和 Dex Web。其他命令用来查看和操作 Flow、调用任意公开 API 方法、上传 Flow Definition Graph、检查与 server 的协议兼容性，以及查看或让 active server 进程让位。`dexcli` 默认连接 **127.0.0.1:8801**，也就是 **dexcli dev** 监听的地址。
+
+见[安装](/install)和英文的 [CLI 参考](/reference/cli/)。
+
+## Dex Web {#dex-web}
+
+<a id="what-it-shows"></a>
+<a id="显示的内容"></a>
+
+Dex Web 是运维界面。它查找 Flow，显示一次运行的事件、Attribute 和失败信息，并根据 Flow Definition Graph 画出 Flow 的 Step。**Start Flow** 启动 Flow，**Actions** 在一次运行上调用 RPC。它作为单独的进程运行，使用同一个 server API。**dexcli dev** 在本地启动它，**dex-web** 或 **dexcli web** 让它连接一个已有的 server。
+
+- Worker 或 `dexcli` 为每个 Flow 类型向 server 发布一份 Flow Definition Graph。可选的 graph 目录对同一个 Flow 类型优先。Dex Web 单独校验每份 graph，graph 从不改变 Flow 的运行方式。
+- `dexcli visualize` 通过静态分析生成这份图。每个 `Execute` 返回它的 decision，`WaitFor` 每次成功返回的 Wait 都要能被分析器解析到一个 Wait factory。
+- Dex Web 把最终用户的身份验证留给你。把它放在 TLS 和做身份验证的反向代理后面，绝不要暴露到公网。
+
+见英文的 [Web 参考](/reference/web/)和[运维和排错](/components/operate-and-debug)。
+
+## 下一步 {#next}
+
+- [开发者参考](/reference)：每个组件的配置、限制和版本细节。
+- [生产环境检查清单](/components/production)：上线前要准备的事项。

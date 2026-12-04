@@ -35,7 +35,7 @@ The [production checklist](/components/production#before-you-launch) says how to
 - **A stalled object store stops the node.** A log write that object storage
   does not accept within its deadline stops the active node, and a standby
   takes over after the lease ends. The deadline is 10 seconds by default. See
-  [When its own dependencies fail](/components/server#dependency-failures).
+  [Lease](/reference/server/high-availability#lease).
 - **Failover reruns in-flight Steps.** Recovery fails every attempt that a
   Worker had received, and each one consumes a retry. See
   [Failover and Deploys](/concepts/failover-and-deploys).

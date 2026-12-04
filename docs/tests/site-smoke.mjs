@@ -550,7 +550,10 @@ const retiredPages = {
   '/components/testing/': '/concepts/application/#test-it',
   '/components/run-locally/': '/install/',
   '/components/application/': '/concepts/application/',
-  '/components/self-host/': '/components/server/#self-host',
+  '/components/self-host/': '/components/dex-components/#self-host',
+  '/components/server/': '/components/dex-components/',
+  '/components/cli/': '/components/dex-components/',
+  '/components/web/': '/components/dex-components/',
   '/components/your-database/': '/concepts/step/#idempotency-keys',
   ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     [`/build-with-ai/dex-developer-skill/${page}`, `/build-with-ai/agent-skills/${page}`])),
@@ -984,7 +987,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       for (const hash of ['#not-a-section', '#constructor', '#__proto__', '#%', '']) {
         assert.equal(routeDestination(`${locale}/install${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
       }
-      assert.equal(routeDestination(`${locale}/components/server${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
+      assert.equal(routeDestination(`${locale}/components/production${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
     }
   }
 }

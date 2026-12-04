@@ -65,7 +65,7 @@ A package that connects a Flow to an external provider. It gives the Flow ready-
 
 A separate database product that speaks the PostgreSQL wire protocol. Dex Server can keep its data there instead of in object storage. Stock PostgreSQL is not supported as a production store.
 
-#### [Dex Server](/components/server)
+#### [Dex Server](/components/dex-components#dex-server)
 
 The server that stores every Flow's state and hands work to Workers. Its binary is **dex-server-zd**, and its reference calls it **server-zd**.
 
@@ -89,7 +89,7 @@ A standby Dex Server process taking over after the active one stops. Every attem
 
 The top-level durable program. It contains Steps, Attributes, Channels, and RPCs.
 
-#### [Flow Definition Graph](/components/server)
+#### [Flow Definition Graph](/components/dex-components#dex-web)
 
 A map of a Flow type's Steps and every move their code can make. **dexcli visualize** builds it from your source code without running it. Workers or dexcli publish it, and Dex Web draws the Flow from it.
 
@@ -153,7 +153,7 @@ A Worker handler that reads or writes a running Flow from outside.
 
 The ID that the engine assigns to each run of a Flow ID.
 
-#### [server-zd](/components/server)
+#### [server-zd](/components/dex-components#dex-server)
 
 The implementation name of [Dex Server](#dex-server), used by releases and reference pages.
 

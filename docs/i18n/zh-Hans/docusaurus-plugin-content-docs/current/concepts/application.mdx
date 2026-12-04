@@ -20,7 +20,7 @@ description: "应用就是你的服务：它的进程在 Registry 里注册 Flow
 
 Worker 和 Client 连接 Dex Server。每个 Worker 都主动拉取：它向 server 建立出站任务流，从不监听调用。因此 Worker 不需要入站端口或负载均衡器，可以运行在 NAT 或防火墙后面。
 
-Dex 把所有 Flow、SubFlow、Step 和 RPC 调用都发给你的 Worker，包括 [Dex Web](/components/web) 或 `dexcli` 启动的 Flow。不需要配置 Worker 地址。
+Dex 把所有 Flow、SubFlow、Step 和 RPC 调用都发给你的 Worker，包括 [Dex Web](/components/dex-components#dex-web) 或 `dexcli` 启动的 Flow。不需要配置 Worker 地址。
 
 Worker 启动时可以发布它的 Flow 的 Flow Definition Graph。Dex Web 用它们画出每个 Flow。
 

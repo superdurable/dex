@@ -146,7 +146,9 @@ export const movedMarkdownPages = [
   {from: '/components/testing/', to: '/concepts/application/#test-it'},
   {from: '/components/run-locally/', to: '/install/'},
   {from: '/components/application/', to: '/concepts/application/'},
-  {from: '/components/self-host/', to: '/components/server/#self-host'},
+  {from: '/components/self-host/', to: '/components/dex-components/#self-host'},
+  ...['server/', 'cli/', 'web/'].map((page) =>
+    ({from: `/components/${page}`, to: '/components/dex-components/'})),
   {from: '/components/your-database/', to: '/concepts/step/#idempotency-keys'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
