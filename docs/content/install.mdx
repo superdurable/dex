@@ -30,7 +30,7 @@ Start Dex Server and Dex Web:
 dexcli dev
 ```
 
-Wait for `Dex development environment is ready`. Dex Web then opens in your browser. [Run Locally](/components/run-locally#start-dex) explains the addresses it prints.
+Wait for `Dex development environment is ready`. Dex Web then opens in your browser. If the browser stays closed, open the Dex Web address it prints. [Run Locally](/components/run-locally#start-dex) explains the addresses it prints.
 
 To keep the browser closed, add [`--open=false`](/reference/cli/#start-locally):
 
@@ -44,7 +44,7 @@ Keep it running for the steps below. Ctrl+C stops it.
 
 <a id="run-all-the-examples"></a>
 
-In a second terminal, start the examples of one language. The first command downloads only that language's folder:
+In a second terminal, start the examples of one language. The first command extracts only that language's examples folder from the repository archive:
 
 <SdkTabs
   examples={{
@@ -114,9 +114,9 @@ You need Rust 1.97 or later.
 </SdkSnippet>
 </SdkTabs>
 
-It starts a Worker and an HTTP server on port 8080. If **dexcli dev** printed another Dex Server address, set `DEX_FLOW_SERVICE_ADDRESS` to it (`DEX_SERVER_ADDRESS` for Rust). [Examples](/use-cases) describes each example.
+The example starts a Worker and an HTTP server on port 8080 by default. If **dexcli dev** prints a Dex Server address other than `127.0.0.1:8801`, set `DEX_FLOW_SERVICE_ADDRESS` to that address (`DEX_SERVER_ADDRESS` for Rust). [Examples](/use-cases) describes each example.
 
-In a third terminal, download and start the examples playground. It needs Python 3. If **dexcli dev** printed another Dex Web address, pass it to `--dex-web`:
+In a third terminal, download and start the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground). It needs Python 3. If **dexcli dev** printed another Dex Web address, pass it to `--dex-web`:
 
 ```bash
 curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/playground
@@ -124,35 +124,38 @@ cd playground
 ./start.sh --port 3333 --example-server http://127.0.0.1:8080 --dex-web http://127.0.0.1:8802
 ```
 
-The playground opens at `http://127.0.0.1:3333`. Pick an example and call its APIs in order. Here Customer refund with manager approval starts a refund, approves it, and reads the result:
+The playground opens at `http://127.0.0.1:3333`. Pick an example and call its APIs in order. Here Customer refund with manager approval calls **Start** to start a refund, **Approve or reject** to approve it, and **Describe** to read the result:
 
-<img
+<a href="/img/install/playground-customer-refund.gif"><img
+  className="docs-walkthrough-image"
   src="/img/install/playground-customer-refund.gif"
   alt="The examples playground: selecting Customer refund with manager approval, then calling Start, Approve or reject, and Describe, which returns a completed refund"
   width="1400"
   height="1247"
   loading="lazy"
-/>
+/></a>
 
 In Dex Web, select the run on **Flows**. **Graph** shows the Steps it ran:
 
-<img
+<a href="/img/install/dex-web-open-run-graph.gif"><img
+  className="docs-walkthrough-image"
   src="/img/install/dex-web-open-run-graph.gif"
   alt="Dex Web: selecting the refund run on Flows, then switching from Timeline to Graph"
   width="1400"
   height="809"
   loading="lazy"
-/>
+/></a>
 
 On **Timeline**, select an event to see its input and output in the selected event panel. [Dex Web](/reference/web/dex-web) describes every view.
 
-<img
+<a href="/img/install/dex-web-timeline-event.gif"><img
+  className="docs-walkthrough-image"
   src="/img/install/dex-web-timeline-event.gif"
   alt="Dex Web Timeline: selecting the Issue Refund event shows its Step input, Step decision, and the Attributes it wrote"
   width="1400"
   height="820"
   loading="lazy"
-/>
+/></a>
 
 ## Next
 
