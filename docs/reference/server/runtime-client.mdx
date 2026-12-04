@@ -73,6 +73,10 @@ request. Call it through gRPC, or with `dexcli api call PublishToChannel`. A
 closing Flow rejects it, as
 [Requests during Flow close](#requests-during-flow-close) describes.
 
+A repeated **PublishToChannel** request stores its messages again. Put a
+business ID in each message, so the consuming Step can skip one it already
+handled.
+
 ## Requests during Flow close {#requests-during-flow-close}
 
 While a Flow closes, the server rejects these new requests with gRPC

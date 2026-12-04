@@ -25,14 +25,12 @@ Channel 适合 Step 要等待的事件，例如一次审批、用户回复或新
 
 ## 保证 {#guarantees}
 
-- Dex 把每条消息和 Flow run 一起持久化存储。新的 run 不继承待处理消息。
-- 消息保持到达顺序。
-- 每条待处理消息由一个已满足的 wait 取走。Dex 不会把它复制给其他等待中的 Step。每次取任意一条消息的 Step，例如一组 worker，可以共享一个 Channel。每个等待者都必须收到的事件，给每个等待者一个 ChannelMap key。
-- 多个 Step 等待同一个 Channel 时，哪个 Step 收到消息见[等待者顺序](/reference/server/runtime-data#channel-waiter-order)（英文）。在同一个 Channel 上等待不同数量消息的 wait 可能让对方永远等不到。
-- 消息可以在 Step 开始等待之前到达。Dex 会保留它，直到之后的 wait 消费它。
-- 只有发布消息的 Step 方法或 RPC 成功时，Dex 才会发布这条消息。见 [Step 的保证](/concepts/step#guarantees)。
-- 一条消息可能两次到达 `Execute`。重复的发布请求会把它存储两次，[被取消的 Step](/reference/server/runtime-data#canceled-step-messages)（英文）也可能放回它已消费的消息。在消息里放一个业务 key，已经处理过的 key 就跳过。
-- 晚到的消息仍然必须处理时，在 Flow 关闭前排空这个 Channel，例如用 [`ForceCompleteIfChannelsEmpty`](/reference/python/step-decisions#forcecompleteifchannelsempty)（英文）。
+- **持久。** Dex 把每条消息和 Flow run 一起存储。新的 run 不继承待处理消息。
+- **有序。** 消息保持到达顺序。在任何 Step 等待之前发布的消息会一直保留，直到某个 wait 消费它。
+- **只有一个消费者。** 每条消息只交给一个已满足的 wait。Dex 不会把它复制给其他等待中的 Step。
+- **和结果一起发布。** 只有发布消息的 Step 方法或 RPC 成功时，这条消息才会发布。
+
+一条消息可能被投递不止一次；见 [Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages) 和 [Publish to a Channel](/reference/server/runtime-client#publish-to-a-channel)（英文）。
 
 ## 定义、发布和等待 {#persistence-schema}
 
@@ -267,6 +265,8 @@ Dex 接受每条消息时会给它一个 ID。Step 或 RPC 可以加载待处理
 ## ChannelMap {#channelmap}
 
 一个 Flow 需要很多独立队列时，例如每个订单、客户或任务一条，用 **ChannelMap**。ChannelMap 有一个名字和一种消息类型。每个 instance key 有自己的 FIFO 队列。
+
+每次取任意一条消息的 Step，例如一组 worker，可以共享一个 Channel。每个等待者都必须收到的事件，给每个等待者一个 ChannelMap key。
 
 <a id="参考"></a>
 

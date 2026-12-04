@@ -26,30 +26,18 @@ To wait for parallel branches to finish, use a **Join**; see
 
 ## Guarantees
 
-- Dex stores every message durably with the Flow run. A new run does not
+- **Durable.** Dex stores every message with the Flow run. A new run does not
   inherit pending messages.
-- Messages stay in arrival order.
-- One satisfied wait takes each pending message. Dex does not copy it to other
-  waiting Steps.
-  Steps that each take any one message, such as a pool of workers, can share a
-  Channel. For an event that every waiter must receive, use one ChannelMap key
-  per waiter.
-- When several Steps wait on one Channel,
-  [Waiter order](/reference/server/runtime-data#channel-waiter-order) says which
-  one receives a message. Waits for different counts on one Channel can starve
-  each other.
-- A message can arrive before a Step starts waiting. Dex keeps it until a later
-  wait consumes it.
-- Dex publishes a message only when the Step method or RPC that published it
-  succeeds. See [Step guarantees](/concepts/step#guarantees).
-- A message can reach `Execute` twice. A repeated publish request stores it
-  twice, and a
-  [canceled Step](/reference/server/runtime-data#canceled-step-messages) can
-  return the messages it consumed. Put a business key in the message and skip
-  keys already handled.
-- Drain a Channel before the Flow closes when its late messages must still be
-  handled, for example with
-  [`ForceCompleteIfChannelsEmpty`](/reference/python/step-decisions#forcecompleteifchannelsempty).
+- **Ordered.** Messages stay in arrival order. A message published before any
+  Step waits is kept until a wait consumes it.
+- **One consumer.** Each message goes to one satisfied wait. Dex does not copy
+  it to other waiting Steps.
+- **Published with the result.** A message is published only when the Step
+  method or RPC that published it succeeds.
+
+A message can be delivered more than once; see
+[Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages)
+and [Publish to a Channel](/reference/server/runtime-client#publish-to-a-channel).
 
 ## Define, publish, and wait {#persistence-schema}
 
@@ -307,6 +295,10 @@ covers stale lists and deleting a message that is gone.
 Use a **ChannelMap** when one Flow needs many independent queues, such as one
 per order, customer, or job. A ChannelMap has one name and one message type.
 Each instance key has its own FIFO queue.
+
+Steps that each take any one message, such as a pool of workers, can share one
+Channel. For an event that every waiter must receive, use one ChannelMap key
+per waiter.
 
 ## Reference
 
