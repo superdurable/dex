@@ -18,8 +18,8 @@ Dex 保存每个已完成的 Step，所以崩溃或部署只会重复正在进�
 | --- | --- | --- |
 | [Worker 崩溃或停止](#a-worker-crashes-or-stops) | 它没有完成的 Step 尝试 | 给外部调用加[幂等键](/concepts/step#idempotency-keys)。 |
 | [Dex Server 节点故障转移](#a-dex-server-node-fails-over) | Worker 已经收到的每次尝试；每次都消耗一次重试 | 同上。 |
-| [ASYNC Step 的开始记录丢失](#an-async-steps-start-or-result-is-lost) | 这次尝试，在新的快照上运行 | Step 必须看到同一个快照时，用 SYNC。 |
-| [ASYNC Step 的结果丢失](#an-async-steps-start-or-result-is-lost) | 这个 Step，以及直到第一个 SYNC Step 的后续工作 | 让这些工作可以安全地重复。 |
+| [ASYNC Step 的开始记录丢失](#an-async-steps-start-or-result-is-lost) | 这次尝试，在新的快照上运行 | ASYNC 方法要保持幂等；Step 必须看到同一个快照时，用 SYNC。 |
+| [ASYNC Step 的结果丢失](#an-async-steps-start-or-result-is-lost) | 这个 Step，以及直到第一个 SYNC Step 的后续工作 | ASYNC 方法要保持幂等。 |
 | [你部署新代码](#you-deploy-new-code) | 已经完成的都不会 | 让未结束的 Flow 继续正常工作：[Flow 代码的版本管理](/concepts/change-flow-code#versioning-flow-code)。 |
 | 你修改 `WaitFor` 代码 | 都不会；正在等待的 Step 保留旧的条件 | 要应用新代码，把[每个 Step time travel](/concepts/change-flow-code#apply-new-waitfor-code) 到它的 `WaitFor`。 |
 | 你运行 Time Travel | 所选点之后的每个 Step | 给外部调用加键。见 [Time Travel](/components/operate-and-debug#time-travel)。 |
@@ -46,7 +46,7 @@ active 节点崩溃后，standby 在 lease 到期后接管。接着，恢复过�
 
 ## ASYNC Step 的开始记录或结果丢失 {#an-async-steps-start-or-result-is-lost}
 
-如果节点在保存 ASYNC Step 的开始记录或结果之前失败，这个 Step 会在新的状态快照上再运行一次。直到第一个 SYNC Step 为止的后续工作也会再运行。[SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async) 解释了重复为什么停在那里。
+Dex 先让 Flow 继续往下走，再保存 ASYNC Step 的开始和结果。如果节点在保存之前出故障，这次尝试会在新的状态快照上再运行一次，直到第一个 SYNC Step 为止的后续工作也会再运行。ASYNC 方法要保持幂等。[SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async) 解释了重复为什么停在那里。
 
 ## 你部署新代码 {#you-deploy-new-code}
 

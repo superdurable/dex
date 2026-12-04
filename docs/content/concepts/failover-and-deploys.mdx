@@ -20,8 +20,8 @@ about it.
 | --- | --- | --- |
 | [A Worker crashes or stops](#a-worker-crashes-or-stops) | The Step attempts it did not finish | Give external calls an [idempotency key](/concepts/step#idempotency-keys). |
 | [A Dex Server node fails over](#a-dex-server-node-fails-over) | Every attempt a Worker had received; each uses a retry | The same. |
-| [An ASYNC Step's start is lost](#an-async-steps-start-or-result-is-lost) | That attempt, on a new snapshot | Use SYNC when the Step must see one snapshot. |
-| [An ASYNC Step's result is lost](#an-async-steps-start-or-result-is-lost) | That Step and later work up to the first SYNC Step | Make that work safe to repeat. |
+| [An ASYNC Step's start is lost](#an-async-steps-start-or-result-is-lost) | That attempt, on a new snapshot | Keep ASYNC methods idempotent; use SYNC when the Step must see one snapshot. |
+| [An ASYNC Step's result is lost](#an-async-steps-start-or-result-is-lost) | That Step and later work up to the first SYNC Step | Keep ASYNC methods idempotent. |
 | [You deploy new code](#you-deploy-new-code) | Nothing that already finished | Keep open Flows working: [Versioning Flow code](/concepts/change-flow-code#versioning-flow-code). |
 | You change `WaitFor` code | Nothing; waiting Steps keep their old conditions | To apply it, [time travel each Step](/concepts/change-flow-code#apply-new-waitfor-code) to its `WaitFor`. |
 | You run Time Travel | Every Step after the chosen point | Key external calls. See [Time Travel](/components/operate-and-debug#time-travel). |
@@ -72,8 +72,9 @@ Steps wait in the queue and RPCs fail. See
 
 ## An ASYNC Step's start or result is lost {#an-async-steps-start-or-result-is-lost}
 
-If a node fails before it saves an ASYNC Step's start or result, that Step runs
-again on a new state snapshot. So does later work up to the first SYNC Step.
+Dex moves a Flow on before it saves an ASYNC Step's start and result. If the
+node fails first, the attempt runs again on a new state snapshot, and so does
+later work up to the first SYNC Step. Keep ASYNC methods idempotent.
 [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async)
 explains why the repeat stops there.
 
