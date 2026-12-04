@@ -42,7 +42,7 @@ Status, notes, and the update time are Attributes. **Accept**, **Decline**, and 
 
 The start endpoint returns after an Attribute-match wait sees `EmployerId`, so a read right after the start finds the stored participants.
 
-The sample service only logs its calls. A real email or recruiting-system call needs an [idempotency key](/concepts/step#idempotency-keys) that the receiver deduplicates, because a Step that was cut off runs again.
+A real email or recruiting-system call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none: its sample service only logs its calls.
 
 ## Core implementation
 

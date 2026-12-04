@@ -34,7 +34,7 @@ The Flow is a small interpreter. The definition picks the business path, and the
 - **Keyed Channel**: each condition name is a key of one `ChannelMap`, so a definition adds conditions without code changes.
 - **Shared state map**: condition messages and action results merge key-value updates into one `DealStateData` Attribute, which transitions read.
 
-A Step that was cut off can run again, so each action passes an [idempotency key](/concepts/step#idempotency-keys) for the provider to deduplicate. The key is the Flow ID plus the `StepExecutionID`. It stays the same across retries of one action and changes when a loop runs the same action again.
+A Step that was cut off can run again, so each action gets an [idempotency key](/concepts/step#idempotency-keys) for the provider to deduplicate. The key is the Flow ID plus the `StepExecutionID`. It stays the same across retries of one action and changes when a loop runs the same action again. The example's actions are local functions that only log the key; a real provider call passes it.
 
 The Go example adds pre-actions and post-actions per state, a PostgreSQL catalog of editable definitions, and a browser UI. Its condition RPC rejects a condition name the definition does not define. It indexes each deal's process, item, buyer, current state, and pending condition, so search finds deals by them.
 

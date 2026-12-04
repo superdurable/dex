@@ -42,7 +42,7 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
 
 启动端点在 Attribute 匹配等待看到 `EmployerId` 之后才返回，所以启动后立刻读取就能看到保存的双方信息。
 
-示例服务只打印调用。真实的邮件或招聘系统调用需要一个由接收方去重的[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 会再次运行。
+真实的邮件或招聘系统调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传：它的示例服务只打印调用。
 
 ## 核心实现 {#core-implementation}
 

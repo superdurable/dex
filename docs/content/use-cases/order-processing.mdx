@@ -31,7 +31,7 @@ The **approve** RPC publishes the approval to **seller-ok**. The **describe** RP
 <a id="the-flow"></a>
 <a id="2-flow-steps-and-rpcs"></a>
 
-Every external call carries an idempotency key built from the order ID, which is also the Flow ID. A Step that is cut off runs again with the same key, so the payment and shipping services can drop the repeat. See [Idempotency keys](/concepts/step#idempotency-keys).
+The charge, shipment, and refund calls carry an idempotency key built from the order ID, which is also the Flow ID. A Step that is cut off runs again with the same key, so the payment and shipping services can drop the repeat. See [Idempotency keys](/concepts/step#idempotency-keys). A real reminder email needs a key too, because a Step that was cut off can run again. The example passes none.
 
 Each Step retries for 3 seconds to keep the demo short; the code comments suggest one hour in production. Ship's failure route moves to Refund, which has its own short retry.
 

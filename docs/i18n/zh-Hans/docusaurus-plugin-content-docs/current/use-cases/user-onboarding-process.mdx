@@ -31,7 +31,7 @@ import flowDefinition from '@site/src/data/flow-definitions/user-onboarding-proc
 - **每个阶段一个 Channel。** `VerifyEmail`、`Task1Completed` 和 `Task2Completed` 互相独立，所以一次用户操作只唤醒等待它的那个 Step。
 - **阶段记录在 `Status` Attribute 里。** 每个 `WaitFor` 设置它，这个值随 `WaitFor` 的结果一起保存。RPC 读取它，拒绝在错误阶段到达的操作。
 
-示例里的邮件发送只打印日志，不接收任何键。真实的邮件调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 会再次运行。
+真实的邮件调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传：它的邮件发送只打印日志。
 
 ## 核心实现 {#core-implementation}
 

@@ -41,7 +41,7 @@ import flowDefinition from '@site/src/data/flow-definitions/job-post.json';
 
 每个招聘网站只有一个 consumer，顺序由它的 Channel 保证。所以 consumer Step 不需要 lock。
 
-每条消息都带幂等键 `<Flow ID>:<version>`。招聘网站调用可能已经成功但响应丢失，重试会再发一次同一个更新。招聘网站，或者它前面的适配器，必须按这个键丢弃重复请求。
+每条消息都带幂等键 `<Flow ID>:<version>`。招聘网站调用可能已经成功但响应丢失，重试会再发一次同一个更新。招聘网站，或者它前面的适配器，必须按这个键丢弃重复请求。示例只把这个键写进发给桩服务的文本里。
 
 每个 consumer 独立重试，所以慢的招聘网站只拖慢自己的更新。某个招聘网站用完重试后，Flow 失败，因为 consumer 没有失败路由。
 

@@ -36,7 +36,7 @@ API 2, API 3, and API 4 use the value that is current when they run.
 
 The **Swap** RPC locks **Data**, writes the new value, and returns the old one. Each branch reads **Data** when it runs. So a swap between the two reads gives `CallAPI2` and `CallAPI3` different values.
 
-The example calls local stubs. A real API call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off runs again.
+A real API call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none: it calls local stubs.
 
 ## Core implementation
 

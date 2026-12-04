@@ -31,7 +31,7 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 <a id="the-flow"></a>
 <a id="2-flow-steps-and-rpcs"></a>
 
-每次外部调用都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID。被中断的 Step 会带着同一个键再次运行，所以支付和发货服务可以丢弃重复的调用。见 [幂等键](/concepts/step#idempotency-keys)。
+扣款、发货和退款调用都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID。被中断的 Step 会带着同一个键再次运行，所以支付和发货服务可以丢弃重复的调用。见 [幂等键](/concepts/step#idempotency-keys)。真实的提醒邮件也需要幂等键，因为被中断的 Step 可能再次运行。示例没有传。
 
 每个 Step 重试 3 秒，让演示很快结束；代码注释建议生产环境用一小时。Ship 的失败路由转到 Refund，Refund 有自己的短重试。
 

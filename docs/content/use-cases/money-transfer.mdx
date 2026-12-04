@@ -31,7 +31,7 @@ An insufficient balance force-fails the Flow in **CheckBalance**. Nothing needs 
 
 Each operation Step retries for up to one hour. Its `ExecuteFailure` policy then moves the Flow to **Compensate**, which retries for up to 24 hours. **Compensate** calls all four undo operations, then force-fails the Flow, so a caller never takes a reversed transfer for a success. It also undoes operations that never ran. Each undo must therefore do nothing when there is nothing to undo; see [Execute Failure Recovery](/design-patterns/failure-handling/execute-failure-recovery).
 
-A Step that was cut off runs again, so the bank can receive a debit or credit twice, for example when it applied the debit but the response was lost. Only the bank can drop the repeat. Send an [idempotency key](/concepts/step#idempotency-keys) with every memo, debit, credit, and undo call. The example's service calls carry no key; a real bank client needs one.
+A real bank call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none. Without a key, the bank can receive a debit twice, for example when it applied the debit but the response was lost. Only the bank can drop the repeat, so send a key with every memo, debit, credit, and undo call.
 
 ## Core implementation
 

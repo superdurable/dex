@@ -31,7 +31,7 @@ Two choices shape the Flow:
 - **One Channel per stage.** `VerifyEmail`, `Task1Completed`, and `Task2Completed` are separate, so a user action wakes only the Step that waits for it.
 - **The stage lives in the `Status` Attribute.** Each `WaitFor` sets it, and the value is saved with the `WaitFor` result. The RPCs read it to reject an action that arrives at the wrong stage.
 
-The example's email sender only prints and takes no key. A real email call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off runs again.
+A real email call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none: its email sender only prints.
 
 ## Core implementation
 

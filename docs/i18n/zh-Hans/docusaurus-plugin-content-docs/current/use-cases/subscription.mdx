@@ -35,7 +35,7 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 
 取消可能在一次扣费进行中到达。**Cancel** 会结束 Flow，但已经发给支付提供方的扣费仍可能完成。这种情况由你的退款和权益策略决定。
 
-示例向一个桩服务扣费，没有传[幂等键](/concepts/step#idempotency-keys)。真实的支付调用需要一个，例如 Flow ID 加计费周期数。WaitFor 在 Execute 扣费之前提交这个周期数，所以同一次扣费的每次重试都发送相同的键，提供方可以丢弃重复的请求。
+真实的支付调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。合适的键是 Flow ID 加计费周期数。WaitFor 在 Execute 扣费之前提交这个周期数，所以同一次扣费的每次重试都发送相同的键，提供方可以丢弃重复的请求。
 
 ## 核心实现 {#core-implementation}
 

@@ -40,7 +40,7 @@ Four choices carry the design:
 
 Each job board has one consumer, and its Channel keeps the order. So the consumer Steps need no lock.
 
-Each message carries the idempotency key `<Flow ID>:<version>`. A job-board call can succeed while its response is lost, and the retry sends the same update again. The job board, or your adapter in front of it, must drop the repeat by that key.
+Each message carries the idempotency key `<Flow ID>:<version>`. A job-board call can succeed while its response is lost, and the retry sends the same update again. The job board, or your adapter in front of it, must drop the repeat by that key. The example only writes the key into the text it sends to its stub service.
 
 Each consumer retries on its own, so a slow job board delays only its own updates. If one board's retries run out, the Flow fails, because the consumers have no failure route.
 

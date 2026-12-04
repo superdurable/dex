@@ -35,7 +35,7 @@ Two choices shape this design:
 
 A cancellation can arrive while a charge is running. **Cancel** ends the Flow, but a charge already sent to the payment provider can still complete. Your refund and entitlement policy decides that case.
 
-The example charges a stub service without an [idempotency key](/concepts/step#idempotency-keys). A real payment call needs one, such as the Flow ID with the billing-period number. WaitFor commits that number before Execute charges, so every retry of one charge sends the same key, and the provider can drop the repeat.
+A real payment call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none. A good key is the Flow ID with the billing-period number. WaitFor commits that number before Execute charges, so every retry of one charge sends the same key, and the provider can drop the repeat.
 
 ## Core implementation
 
