@@ -2,57 +2,61 @@
 title: How Durable Agents Work
 sidebar_label: How Durable Agents Work
 slug: /agent-frameworks/how-it-works
-description: The terms you know from agent frameworks, such as thread, LLM call, tool call, and human in the loop, mapped to the Dex session Flow and its Steps.
+description: How Dex runs an agent session as a Flow, what it saves, what can run again after a crash, and how your framework's terms map to the session's Steps.
 ---
 
-import AgentTermMapDiagram from '@site/src/components/diagrams/AgentTermMapDiagram';
+import AgentTurnRecoveryDiagram from '@site/src/components/diagrams/AgentTurnRecoveryDiagram';
 
 # How Durable Agents Work
 
-Each term you know from your agent framework has a counterpart in the Dex session Flow. Your prompts, tools, and model choice stay the same.
+An agent session is one Flow run. Each model call and each tool call in it runs as a Step, and Dex saves the Step's result when it finishes. After a crash or a deploy, the session continues from the saved results.
 
-<AgentTermMapDiagram markdownDescription="Your app's Client sends a message (send_user_message) into the session Flow, which is the conversation thread. Inside it, the agent loop runs as Steps that Dex records: an LLM call is RunModel, a tool call is CallTool for a read or an idempotent write and CallSingleAttemptTool for any other write, human in the loop is AwaitToolApproval, and ResumeTurn returns the tool results to the model. The chat history lives in the session's Attributes, and live output goes to the AgentEvents Stream. The Steps call your models and tools." />
+<AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker runs the same CallTool Step again with the same key, and the service drops the duplicate; the saved RunModel result is not run again. Dex saves the tool result. The model writes the reply, and Dex saves it." />
+
+## A durable agent session {#a-durable-agent-session}
+
+Dex Agents builds the session Flow: the **dex-agents** package in Python and `@superdurable/dex-agents` in TypeScript. A framework adapter wraps your agent into it, and its prompts, tools, and model stay the same.
+
+The session ID is the Flow ID. The session keeps its conversation in Attributes. Between turns it waits for the next user message and holds no Worker task slot. A stopped session stays readable for the [retention](/reference/server/configuration#retention) period.
 
 ## Your framework's terms in Dex {#term-map}
 
 | In your framework | In Dex | What changes for you |
 | --- | --- | --- |
-| Agent | Your agent, wrapped by a Dex adapter into a session Flow | Prompts, tools, and model choice stay as they are. |
-| Thread, conversation, session | A **session**: one Flow run. The Flow ID is the session ID. | The session survives crashes and deploys. After it stops, it stays readable for the retention period. |
-| Run the agent | The `send_user_message` RPC from a Client (`sendUserMessage` in TypeScript) | Dex records the message before the turn starts. A message sent during a turn waits in a queue. |
-| Turn | A **turn**: the Steps from one user message to the reply | **Steer** (`steer_user_message`) ends a turn at the next safe Step boundary. `cancel_turn` also stops a running model call and drops its answer. Neither stops a tool call that has started. |
-| LLM call | A `RunModel` Step | Dex records the response. A retry calls the model again. |
-| Tool call, function call | A `CallTool` Step for a read or an idempotent write, a `CallSingleAttemptTool` Step for any other write | A write in its own Step runs at most once. When a crash leaves its result unknown, the model sees `outcome_unknown`. |
-| Parallel tool calls | Tool Steps that run in parallel, then a `ResumeTurn` Step | `ResumeTurn` waits for every result and gives them to the model. |
+| Thread, conversation, session | A **session**: one Flow run | It survives crashes and deploys. |
+| Run the agent | The `send_user_message` RPC from a Client (`sendUserMessage` in TypeScript) | Dex saves the message first. Messages sent during a turn queue. |
+| Turn | A **turn**: the Steps from one user message to the reply | [Steer](/agent-frameworks/built-in-agent-loop#queued-messages-and-steer) and `cancel_turn` end a turn early. |
+| LLM call | A `RunModel` Step | Dex saves the response. |
+| Tool call, function call | A `CallTool` Step for a read or an idempotent write, a `CallSingleAttemptTool` Step for any other write | The [tool policy](/agent-frameworks/tool-calls#tool-policies-and-approvals) picks the Step. |
+| Parallel tool calls | Tool Steps that run in parallel, then a `ResumeTurn` Step | `ResumeTurn` gives every result to the model. |
 | Human in the loop, tool confirmation | An `AwaitToolApproval` Step, answered with the `resolve_interrupt` RPC (`resolveInterrupt` in TypeScript) or in Dex Web | The wait can last days and holds no Worker. |
-| Checkpointer, durable execution plugin | Recorded Step results. The adapter keeps the framework's own state between Steps. | A crash repeats only the Step that was running. The agent code needs no determinism rules. |
-| Chat history, short-term memory | The session's Attributes | Long-term memory across sessions stays in a store you own, behind a tool. |
-| Streaming callbacks | The AgentEvents Stream | It is best effort. `get_agent_snapshot` (`getAgentSnapshot` in TypeScript) reads the recorded conversation. |
+| Checkpointer, durable execution plugin | Saved Step results. The adapter keeps the framework's own state between Steps. | The agent code needs no determinism rules. |
+| Chat history, short-term memory | The session's Attributes | See [What a session remembers](#what-a-session-remembers). |
+| Streaming callbacks | The AgentEvents Stream | It is best effort. `get_agent_snapshot` (`getAgentSnapshot` in TypeScript) reads the saved conversation. |
 | MCP servers, tool integrations | Tool sources. Official Connectors come in through `ConnectorToolSource`. | Each Connector call gets its credentials and an idempotency key. |
 
-Some tools run inside `RunModel` or at the model provider, so they run again when that Step retries. [Framework adapters](/reference/agents/frameworks#features-by-harness) lists them for each framework.
+## What runs again after a crash {#what-runs-again}
 
-## A durable agent session {#a-durable-agent-session}
+A finished Step's saved result is not run again. A Step that was cut off before Dex saved its result can run again:
 
-One Flow run is one agent session. The Flow ID is the session ID. Dex Agents builds the session Flow: the **dex-agents** package in Python and `@superdurable/dex-agents` in TypeScript. A framework adapter adds one agent framework to it.
+- **A model call** (`RunModel`) runs again, and you pay for its tokens again. Work that runs inside `RunModel` runs again with it, such as tools at the model provider. [Framework adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn) shows that work for each framework.
+- **A read or an idempotent write** (`CallTool`) runs again. Every attempt of a write gets the same idempotency key. Pass that key to the service the tool writes to, so the service drops the duplicate.
+- **Any other write** (`CallSingleAttemptTool`) runs at most once. When a crash leaves its result unknown, it records `outcome_unknown`, and the model sees that. A cancelled attempt that keeps running is the one exception: see [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice).
+- **A wait**, for an approval or for the next message, runs nothing again.
 
-The session stores the conversation in Attributes. A session waits for the next user message without using a Worker task slot.
+[Crash matrix](/reference/agents/failures#worker-failures) lists each Step and each moment of interruption.
 
 ## Latency and cost {#latency-and-cost}
 
-Every session Step is SYNC: Dex commits the Step's start before the Worker gets it, and its result before the session moves on, each to object storage. A turn in which the model asks for three tools and then answers takes six Steps: two `RunModel`, three tool Steps, and one `ResumeTurn`. [Performance](/intro/performance#latency-below-the-peak) measured a p50 of about 105 ms for a SYNC Step on a 2-vCPU server at half of its peak load. The three tool Steps run in parallel, so the turn waits on four Steps in a row. At that p50, they add about 0.4 seconds to the turn, on top of the model and tool time.
+Every session Step is SYNC: Dex saves its start before a Worker gets it, and its result before the session moves on. When the model asks for three tools and then answers, the turn runs two `RunModel` Steps, three tool Steps in parallel, and one `ResumeTurn`, so it waits on four Steps in a row. [Performance](/intro/performance#latency-below-the-peak) measured a p50 of about 105 ms for a SYNC Step on a 2-vCPU server at half of its peak load. At that p50, the four Steps add about 0.4 seconds to the turn, on top of the model and tool time.
 
-A `RunModel` Step retries up to three attempts within 30 minutes. A retry sends the model call to the provider again, so you pay for its tokens again. `run_model_limit` in Python, or `runModelLimit` in TypeScript, lowers the attempts for an expensive call. [Step timeouts](/reference/agents/workers#timeouts) lists the defaults.
-
-Some harnesses group more work into one `RunModel` Step, such as a Claude Agent SDK turn segment, and a retry repeats all of it. [Framework adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn) shows how each framework runs a turn.
+To retry an expensive model call fewer times, lower its attempts with `run_model_limit` in Python or `runModelLimit` in TypeScript. [Step timeouts](/reference/agents/workers#timeouts) lists the defaults.
 
 ## What a session remembers {#what-a-session-remembers}
 
-A session keeps one conversation: its messages, its tool calls, and their results. A new session starts empty. Dex Agents has no memory that one session shares with the next.
+A session keeps one conversation: its messages, its tool calls, and their results. A new session starts empty, because Dex Agents shares no memory between sessions.
 
-Keep long-term memory, such as a user's preferences or past orders, in a store that you own. That store can be your database or a Flow that you keep for each user. Give the agent a tool that reads it, and a tool that writes it with the right [policy](/agent-frameworks/tool-calls#tool-policies-and-approvals).
-
-A stopped session stays readable for 7 days by default; then the server may delete it. [Retention](/reference/server/configuration#retention) shows how to change it.
+Keep long-term memory, such as a user's preferences or past orders, in a store that you own: your database, or a Flow that you keep for each user. Give the agent a tool that reads it, and a tool that writes it with the right [policy](/agent-frameworks/tool-calls#tool-policies-and-approvals).
 
 <a id="in-depth"></a>
 <a id="sessions"></a>
