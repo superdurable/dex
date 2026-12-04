@@ -57,6 +57,16 @@ Most durable execution engines recover by running your code again from the top, 
 
 See the [full comparison](https://docs.superdurable.io/intro/compared-to-temporal).
 
+## Under the hood
+
+The [engine](https://docs.superdurable.io/components/server#how-it-works) is written in Rust, with RocksDB as a local cache:
+
+- Every write goes to object storage first, as a batched **command log**, then to RocksDB.
+- Snapshots are uploaded in the background. After a crash, a node loads the latest snapshot and re-applies the log. A standby [takes over](https://docs.superdurable.io/reference/server/high-availability#lease) within 11 seconds.
+- Run history is offloaded to object storage, so it takes no local disk space and can grow without limit.
+- Workers poll tasks from their task queue. If no Worker polls, tasks stay persisted until a Worker does.
+- The SDKs cache large Attribute values on local disk.
+
 ## How to use
 
 <p align="center">
@@ -84,16 +94,6 @@ Keep your agent framework (Claude Agent SDK, OpenAI Agents SDK, LangGraph, and m
 - **[Data native](https://docs.superdurable.io/concepts/primitives/attribute)**: Attributes keep state, such as an agent's whole LLM context, in a key-value store. Streams deliver live output from long-running Steps.
 - **[Connectors](https://github.com/superdurable/dex-connectors-library)**: Call products such as Stripe and Gmail through 400+ connectors, as ready-made Steps, Triggers, or agent tools.
 - **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: Dex Web draws any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill) as a graph.
-
-## Under the hood
-
-The [engine](https://docs.superdurable.io/components/server#how-it-works) is written in Rust, with RocksDB as a local cache:
-
-- Every write goes to object storage first, as a batched **command log**, then to RocksDB.
-- Snapshots are uploaded in the background. After a crash, a node loads the latest snapshot and re-applies the log. A standby [takes over](https://docs.superdurable.io/reference/server/high-availability#lease) within 11 seconds.
-- Run history is offloaded to object storage, so it takes no local disk space and can grow without limit.
-- Workers poll tasks from their task queue. If no Worker polls, tasks stay persisted until a Worker does.
-- The SDKs cache large Attribute values on local disk.
 
 ## SDKs
 
