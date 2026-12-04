@@ -146,11 +146,11 @@ const EN = buildCopy({
   refundApplied: 'Refund applied',
   stops: 'Worker stops',
   toolNotSaved: 'tool result not saved',
-  notRunAgain: 'RunModel not run again',
+  notRunAgain: 'Saved RunModel result reused',
   resultKept: 'its result is saved',
   sameKey: 'same key',
   dropped: 'Repeat dropped',
-  byService: 'same call, by the service',
+  byService: 'Payment service deduplicates this key',
   writesReply: 'writes the reply',
   replySaved: 'Reply saved',
   turnEnds: 'turn ends',
@@ -172,11 +172,11 @@ const ZH = buildCopy({
   refundApplied: '已退款',
   stops: 'Worker 停止',
   toolNotSaved: 'tool 结果没有保存',
-  notRunAgain: 'RunModel 不再运行',
+  notRunAgain: '复用已保存的 RunModel 结果',
   resultKept: '它的结果已保存',
   sameKey: '同一个 key',
   dropped: '重复请求被丢弃',
-  byService: '同一次调用，由服务丢弃',
+  byService: '支付服务按同一幂等键去重',
   writesReply: '写出回复',
   replySaved: '回复已保存',
   turnEnds: 'turn 结束',
@@ -201,10 +201,10 @@ function usePrefersReducedMotion(): boolean {
 
 /**
  * Returns the index of the active moment, or the moment count when the whole picture shows,
- * and the ref to attach to the figure. The index advances only while the figure is on screen,
- * playing, and motion is allowed.
+ * the ref to attach to the figure, and whether the figure is on screen. The index advances
+ * only while the figure is on screen, playing, and motion is allowed.
  */
-function useActiveMoment(total: number, isRunning: boolean): [number, React.RefObject<HTMLElement>] {
+function useActiveMoment(total: number, isRunning: boolean): [number, React.RefObject<HTMLElement | null>, boolean] {
   const ref = useRef<HTMLElement>(null);
   const [active, setActive] = useState(total);
   const [isVisible, setIsVisible] = useState(false);
@@ -227,7 +227,7 @@ function useActiveMoment(total: number, isRunning: boolean): [number, React.RefO
     }, STEP_MS);
     return () => window.clearInterval(timer);
   }, [isRunning, isVisible, total]);
-  return [Math.min(active, total), ref];
+  return [Math.min(active, total), ref, isVisible];
 }
 
 function LaneCell({cell, isActive}: {cell?: Cell; isActive: boolean}): ReactNode {
@@ -272,8 +272,10 @@ export default function AgentTurnRecoveryDiagram({markdownDescription}: {markdow
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
-  const isRunning = isMounted && isPlaying && !isReduced;
-  const [active, ref] = useActiveMoment(copy.moments.length, isRunning);
+  // Without IntersectionObserver the diagram never advances, so it stays static with no control.
+  const canAnimate = isMounted && !isReduced && typeof IntersectionObserver !== 'undefined';
+  const isRunning = canAnimate && isPlaying;
+  const [active, ref, isVisible] = useActiveMoment(copy.moments.length, isRunning);
   return (
     <figure ref={ref} className={styles.figure}>
       <ConceptDiagramFrame label={markdownDescription}>
@@ -291,13 +293,14 @@ export default function AgentTurnRecoveryDiagram({markdownDescription}: {markdow
           </div>
           {copy.moments.map((moment, momentIndex) => {
             const isActive = momentIndex === active;
-            const state = momentIndex < active ? styles.past : isActive ? styles.current : styles.upcoming;
             return (
-              <div key={momentIndex} className={clsx(styles.row, styles.moment, state)}>
+              <div key={momentIndex} className={clsx(styles.row, styles.moment, momentIndex > active && styles.upcoming)}>
                 {laneOrder.map((lane, laneIndex) => (
                   <React.Fragment key={lane}>
                     <LaneCell cell={moment.cells[lane]} isActive={isActive} />
-                    {laneIndex < laneOrder.length - 1 ? <Gutter moment={moment} left={lane} isActive={isActive} /> : null}
+                    {laneIndex < laneOrder.length - 1 ? (
+                      <Gutter moment={moment} left={lane} isActive={isActive && isVisible} />
+                    ) : null}
                   </React.Fragment>
                 ))}
               </div>
@@ -306,11 +309,10 @@ export default function AgentTurnRecoveryDiagram({markdownDescription}: {markdow
         </div>
       </ConceptDiagramFrame>
       <div className={styles.controls}>
-        {isMounted && !isReduced ? (
+        {canAnimate ? (
           <button
             type="button"
             className={styles.control}
-            aria-pressed={!isPlaying}
             onClick={() => setIsPlaying((playing) => !playing)}>
             <DiagramIcon icon={isPlaying ? Pause : Play} size={13} />
             {isPlaying ? copy.pause : copy.play}
