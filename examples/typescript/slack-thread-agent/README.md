@@ -4,7 +4,7 @@ An agent session that Slack Connector Triggers drive: one session per thread.
 A new thread in a channel starts a session with the thread's first message. Each
 reply in the thread becomes the session's next user message. The docs explain
 the pattern in
-[Start and feed sessions from Connector Triggers](https://docs.superdurable.io/agent-frameworks/sessions#connector-triggers).
+[Start and feed sessions from Connector Triggers](https://docs.superdurable.io/reference/agents/connector-triggers/#start-and-feed-sessions).
 
 | File | What it holds |
 | --- | --- |

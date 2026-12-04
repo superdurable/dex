@@ -1,7 +1,7 @@
 ---
 title: Workflow Patterns evaluation
 sidebar_label: Workflow Patterns evaluation
-slug: /correctness-and-expressiveness/workflow-patterns
+slug: /evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation
 description: "The Workflow Patterns are a catalog of recurring behaviors in business processes. The Workflow Patterns Initiative defined them, led by Wil van der Aalst and Arthur ter Hofstede. Researchers use them to compare workflow languages and engines, such as BPMN, BPEL, and YAWL."
 ---
 
@@ -44,7 +44,7 @@ the standard way to do the job. The **Join** is such an API.
 
 Ten patterns are **+/-**. WCP-15, WCP-33, WCP-36, and WCP-38 need a join that a per-round count cannot express: instances added while others run, a trigger queue per branch, or a reachability check.
 WCP-17 and WCP-40 rest on an Attribute lock, which covers one `Execute` only.
-WCP-18, WCP-20, WCP-23, and WCP-39 are not joins; their rows give the reasons. [How the Join works](/design-patterns/parallel/await#how-the-join-works) describes the Join and its limits.
+WCP-18, WCP-20, WCP-23, and WCP-39 are not joins; their rows give the reasons. [How the Join works](/design-patterns/parallel/await-parallel-steps#how-the-join-works) describes the Join and its limits.
 
 Canceling a branch from outside leaves its join waiting. This does not lower a rating: in Petri nets and YAWL, canceling a task inside a synchronized region also deadlocks the AND-join unless the cancel region includes the join.
 
@@ -346,7 +346,7 @@ See [Step](/concepts/step), [Channel](/concepts/primitives/channel), and
 
 **Rating:** **+/-**. Client `StopFlow` alone leaves a running SubFlow alive, so the example composes a cancel Channel, an explicit stop, and `ForceFail`.
 
-**Design pattern:** [Cancel with Child Flows](/design-patterns/subflows/cancel-case).
+**Design pattern:** [Cancel with Child Flows](/design-patterns/subflows/cancel-case-with-its-child-flows).
 
 **Examples:** [TS](https://github.com/superdurable/dex/blob/main/examples/typescript/src/patterns/workflow-patterns/cancellation.ts) · [Python](https://github.com/superdurable/dex/blob/main/examples/python/dex_examples/patterns/workflow_patterns/cancellation.py) · [Go](https://github.com/superdurable/dex/blob/main/examples/go/patterns/workflow-patterns/cancellation.go) · [Java](https://github.com/superdurable/dex/blob/main/examples/java/src/main/java/io/superdurable/dex/patterns/workflowpatterns/CancelCaseFlow.java) · [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/src/workflow_patterns/cancellation.rs)
 
@@ -584,5 +584,5 @@ See [Step](/concepts/step), [Channel](/concepts/primitives/channel), and
 
 ## Next
 
-- [Correctness and Expressiveness](/correctness-and-expressiveness)
+- [Correctness and Expressiveness](/evaluate-dex/correctness-and-expressiveness)
 - [Developer Reference](/reference)

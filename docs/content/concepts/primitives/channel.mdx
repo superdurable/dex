@@ -22,7 +22,7 @@ that you overwrite and read many times. Use a [Stream](/concepts/primitives/stre
 live progress that a user can afford to lose.
 
 To wait for parallel branches to finish, use a **Join**; see
-[Await Parallel Steps](/design-patterns/parallel/await).
+[Await Parallel Steps](/design-patterns/parallel/await-parallel-steps).
 
 ## Guarantees
 
@@ -36,8 +36,8 @@ To wait for parallel branches to finish, use a **Join**; see
   client's direct `PublishToChannel` needs no Step or RPC.
 
 A message can be delivered more than once; see
-[Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages)
-and [Publish to a Channel](/reference/server/runtime-client#publish-to-a-channel).
+[Canceled Steps return consumed messages](/reference/server/data-primitive-semantics#canceled-step-messages)
+and [Publish to a Channel](/reference/server/client-apis#publish-to-a-channel).
 
 ## How to use {#persistence-schema}
 
@@ -289,7 +289,7 @@ satisfied, Dex consumes the selected oldest messages before `Execute` runs.
 `Execute` reads them as Channel results.
 
 The simplest condition takes one message.
-[Wait conditions](/reference/server/runtime-data#channel-conditions) lists the
+[Wait conditions](/reference/server/data-primitive-semantics#channel-conditions) lists the
 conditions that take several or do not wait.
 
 ## Publish messages {#publish-messages}
@@ -302,14 +302,14 @@ Flow. The RPC needs a [connected Worker](/reference/server/workers#routing-and-a
 the Flow type.
 
 To store a message with no Worker online, or to drop a repeated command, see
-[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands).
+[Deduplicate commands](/reference/server/client-apis#deduplicate-commands).
 
 ## Manage pending messages {#manage-pending-messages}
 
 Each message gets an ID when Dex accepts it. A Step or RPC can load the pending
 messages, read them in FIFO order, and delete one by ID. Reading does not
 consume a message.
-[Pending messages](/reference/server/runtime-data#manage-pending-messages)
+[Pending messages](/reference/server/data-primitive-semantics#manage-pending-messages)
 covers stale lists and deleting a message that is gone.
 
 ## ChannelMap {#channelmap}
@@ -324,13 +324,13 @@ per waiter.
 
 - [Channel API](/reference/python/channel): the ChannelMap API names, in the
   Python reference and its Go, Java, TypeScript, and Rust counterparts.
-- [ChannelMap semantics](/reference/server/runtime-data#channelmap): reading
+- [ChannelMap semantics](/reference/server/data-primitive-semantics#channelmap): reading
   keys and sizes, loading a whole map or exact instances, and the key rules.
-- [Deal DSL](/use-cases/deal-dsl#flow-design): a runnable Flow with one
+- [Deal DSL](/examples/deal-dsl#flow-design): a runnable Flow with one
   ChannelMap keyed by condition name.
-- [Join](/design-patterns/parallel/await#how-the-join-works): parallel
+- [Join](/design-patterns/parallel/await-parallel-steps#how-the-join-works): parallel
   branches report their results to a ChannelMap.
-- [Several children](/design-patterns/subflows/cancel-case#several-children):
+- [Several children](/design-patterns/subflows/cancel-case-with-its-child-flows#several-children):
   one ChannelMap key per waiting Step, so each Step receives the cancel.
 
 ## Reference
@@ -340,7 +340,7 @@ The links below open the Python reference. Each page has the same name in the [G
 The [Channel](/reference/python/channel) page of each SDK reference lists the
 API names in that language.
 
-[Data primitive semantics](/reference/server/runtime-data#channels) covers wait
+[Data primitive semantics](/reference/server/data-primitive-semantics#channels) covers wait
 conditions, waiter order, canceled Steps, pending messages, and ChannelMap keys.
 
 ## Next

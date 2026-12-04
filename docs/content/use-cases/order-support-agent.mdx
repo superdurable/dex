@@ -1,7 +1,7 @@
 ---
 title: Order Support Agent
 sidebar_label: Order Support Agent
-slug: /use-cases/order-support-agent
+slug: /examples/order-support-agent
 ---
 
 # Order Support Agent
@@ -10,7 +10,7 @@ An order support agent that looks up orders and cancels them, built once for eac
 
 **SDKs:** Python · TypeScript · Go
 
-**Shows:** [Tool calls](/agent-frameworks/agent-sdks#give-each-tool-a-policy), [Approvals](/reference/agents/approvals), [Sessions](/agent-frameworks/agent-sdks#how-it-works), and [Connectors as Tools](/agent-frameworks/connectors-as-tools).
+**Shows:** [Tool calls](/build-ai-agents/use-dex-with-agent-sdks#give-each-tool-a-policy), [Approvals](/reference/agents/approvals), [Sessions](/build-ai-agents/use-dex-with-agent-sdks#how-it-works), and [Connectors as Tools](/build-ai-agents/connectors-as-tools).
 
 ## Product requirements
 
@@ -426,7 +426,7 @@ export function createOpenAIAgentsOrderSupportFlow(
 </FrameworkTab>
 <FrameworkTab framework="pi">
 
-Pi runs on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework). `cancel_order` is configured as a non-idempotent write.
+Pi runs on the [Dex Agent Framework](/build-ai-agents/dex-agent-framework). `cancel_order` is configured as a non-idempotent write.
 
 <SdkTabs
   examples={{
@@ -712,7 +712,7 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 </SdkSnippet>
 </SdkTabs>
 
-[Serve it from your app](/agent-frameworks/agent-sdks#serve-it-from-your-app) lists the Registry, Worker, and Client pieces behind these routes.
+[Serve it from your app](/build-ai-agents/use-dex-with-agent-sdks#serve-it-from-your-app) lists the Registry, Worker, and Client pieces behind these routes.
 
 ## Run it
 
@@ -1383,7 +1383,7 @@ The source is in [examples/python/agent-harnesses](https://github.com/superdurab
 
 ## Next
 
-- [Order Processing](/use-cases/order-processing)
-- [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks)
+- [Order Processing](/examples/order-processing)
+- [Use Dex with Agent SDKs](/build-ai-agents/use-dex-with-agent-sdks)
 - [Approvals](/reference/agents/approvals)
-- [Connectors as Tools](/agent-frameworks/connectors-as-tools)
+- [Connectors as Tools](/build-ai-agents/connectors-as-tools)

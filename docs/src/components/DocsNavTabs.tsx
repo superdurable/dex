@@ -29,8 +29,8 @@ type DocsNavTab = {key: DocsNavTabKey; to: string; icon: LucideIcon; label: stri
 // The docs path prefix that selects each tab.
 const tabPrefixes: [DocsNavTabKey, string][] = [
   ['quick-start', 'quick-start'],
-  ['agents', 'agent-frameworks'],
-  ['examples', 'use-cases'],
+  ['agents', 'build-ai-agents'],
+  ['examples', 'examples'],
 ];
 
 /** Picks the active tab from a docs path, with or without a locale prefix. */
@@ -77,13 +77,13 @@ export default function DocsNavTabs(): ReactNode {
     },
     {
       key: 'agents',
-      to: '/agent-frameworks',
+      to: '/build-ai-agents',
       icon: Bot,
       label: translate({id: 'shell.tabs.agents', message: 'AI Agents', description: 'The header tab for Build AI Agents'}),
     },
     {
       key: 'examples',
-      to: '/use-cases',
+      to: '/examples',
       icon: LayoutGrid,
       label: translate({id: 'shell.tabs.examples', message: 'Examples', description: 'The header tab for the product examples'}),
     },

@@ -26,7 +26,7 @@ Timer 适合延迟、提醒或截止时间。要实现超时，就同时等待�
 ## 保证 {#guarantees}
 
 - **已提交的 Timer 在 Worker 重启和 failover 后仍在。** server 把它和 Flow 一起保存。
-- **Timer 在截止时间或更晚触发。** 只有 Client 跳过它时才会更早就绪；会晚多少，见 [Firing time](/reference/server/runtime-data#timer-firing-time)（英文）。
+- **Timer 在截止时间或更晚触发。** 只有 Client 跳过它时才会更早就绪；会晚多少，见 [Firing time](/reference/server/data-primitive-semantics#timer-firing-time)（英文）。
 
 <a id="等待-timer"></a>
 
@@ -222,7 +222,7 @@ match environment.client.skip_timer(
 </SdkSnippet>
 </SdkTabs>
 
-[Skip a Timer](/reference/server/runtime-client#skip-a-timer) 说明这个调用，包括怎样提前触发 Flow timeout。
+[Skip a Timer](/reference/server/client-apis#skip-a-timer) 说明这个调用，包括怎样提前触发 Flow timeout。
 
 <a id="参考"></a>
 
@@ -232,8 +232,8 @@ match environment.client.skip_timer(
 
 - [Timer](/reference/python/timer)：API 名称。
 - [Waits](/reference/python/waits) 和 [Condition results](/reference/python/waits#condition-results)：Timer 如何与其他 condition 组合，以及如何读取哪个 condition 已经触发。
-- [Firing time](/reference/server/runtime-data#timer-firing-time)：Timer 什么时候触发。
-- [Skip a Timer](/reference/server/runtime-client#skip-a-timer)：这个 Client 调用。
+- [Firing time](/reference/server/data-primitive-semantics#timer-firing-time)：Timer 什么时候触发。
+- [Skip a Timer](/reference/server/client-apis#skip-a-timer)：这个 Client 调用。
 
 ## 下一步 {#next}
 

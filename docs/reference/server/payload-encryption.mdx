@@ -17,7 +17,7 @@ plaintext on purpose, such as indexed and plaintext Attributes; see
 [Values that stay plaintext](#plaintext-values) and
 [Fields that are not values](#fields-not-values). TLS protects values only on the network; payload
 encryption also protects them at rest and from anyone with access to the
-server. See the [production checklist](/components/production#payload-encryption)
+server. See the [production checklist](/production-operations/production-checklist#payload-encryption)
 for how the two compare.
 
 Support by component:
@@ -505,7 +505,7 @@ Encryption makes each value larger, and the server counts the encrypted size.
   once encrypted, so more short values become blob references.
 - **Stream limits.** Stream message limits and Stream capacity count the
   encrypted size. See
-  [Stream capacity and trimming](/reference/server/runtime-data#stream-capacity)
+  [Stream capacity and trimming](/reference/server/data-primitive-semantics#stream-capacity)
   and [Streams configuration](/reference/server/configuration#streams).
 - **Value size limit.** The server's maximum value size counts the encrypted
   size. See [Limits](/reference/server/configuration#limits).
@@ -834,7 +834,7 @@ encrypted again, and the new ciphertext differs from the first. Since server-zd
 0.1.37, `SetAttributes`, `DeleteChannelMessage`, and `InvokeRPC` compare only
 the request ID, so the server deduplicates such a repeat instead of rejecting
 it. Older servers reject it with INVALID_ARGUMENT "request ID ... was already
-used for a different request". [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)
+used for a different request". [RPC request IDs](/reference/server/data-primitive-semantics#rpc-request-ids)
 describes how the server answers a repeat.
 
 ## Known limitations {#limitations}

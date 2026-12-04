@@ -1,7 +1,7 @@
 ---
 title: Expressiveness proof
 sidebar_label: Expressiveness proof
-slug: /correctness-and-expressiveness/expressiveness-proof
+slug: /evaluate-dex/correctness-and-expressiveness/expressiveness-proof
 ---
 
 # Expressiveness proof
@@ -55,7 +55,7 @@ an application. Model your own Flow with the
 | --- | --- | --- |
 | Thread | A chain of Steps, usually one for each statement. **wait** takes three Steps, and **sleep** and timed **select** add an entry Step. The thread's position and local state travel in the Step input. A running thread is one active Step execution at a time. | |
 | **fork** | `GoToMany` to the parent's next Step and the child's first Step. | |
-| **join** | The ending thread publishes one message to its join Channel, then returns `DeadEnd`. The joining Step waits with `AnyOf` on that Channel and on its own cancel Channel. | [Await Parallel Steps](/design-patterns/parallel/await) |
+| **join** | The ending thread publishes one message to its join Channel, then returns `DeadEnd`. The joining Step waits with `AnyOf` on that Channel and on its own cancel Channel. | [Await Parallel Steps](/design-patterns/parallel/await-parallel-steps) |
 | Mutex | A Channel that holds one token while the mutex is free. **lock** waits for the token with `ForOne`. Waiters are served in the order they started waiting. **unlock** publishes the token back. | [Critical Section](/design-patterns/parallel/critical-section) |
 | Condition variable | An Attribute holds the list of waiting threads. Each waiter has its own Channel. **wait** adds the thread to the list, releases the mutex, waits on its Channel, then takes the mutex again. **signal** removes the first waiter and publishes to its Channel. **broadcast** does this for every waiter. | |
 | **sleep** | One timed Step. Its `WaitFor` returns `AnyOf` with a Timer and the thread's cancel Channel. | |
@@ -76,13 +76,13 @@ The proof is written in the Lean proof assistant, which checks every step.
 ## Failures {#what-it-does-not-cover}
 
 This proof covers runs without failures. The
-[Failure transparency proof](/correctness-and-expressiveness/failure-transparency-proof)
-extends it to crashes, recovery, retries, and redelivery. [Correctness and Expressiveness](/correctness-and-expressiveness)
+[Failure transparency proof](/evaluate-dex/correctness-and-expressiveness/failure-transparency-proof)
+extends it to crashes, recovery, retries, and redelivery. [Correctness and Expressiveness](/evaluate-dex/correctness-and-expressiveness)
 states what the two proofs show together.
 
 ## Next
 
-The [Workflow Patterns evaluation](/correctness-and-expressiveness/workflow-patterns)
+The [Workflow Patterns evaluation](/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation)
 rates Dex against 43 workflow patterns, each with a runnable example and a
 test against a real server. The patterns test the real server on common
 cases. The proof covers every program of the language.

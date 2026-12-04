@@ -2,7 +2,7 @@
 id: change-flow-code
 title: 部署代码变更
 sidebar_label: 部署代码变更
-slug: /concepts/change-flow-code
+slug: /production-operations/deploy-code-changes
 description: 部署对未关闭的 Flow 有什么影响，在 Flow 仍未关闭时怎样部署修改后的 Flow 代码，附一个完整示例，以及怎样用 Time Travel 更新已经在等待的 Step。
 ---
 
@@ -12,7 +12,7 @@ import FailoverTimelineDiagram from '@site/src/components/diagrams/FailoverTimel
 
 Flow 可能保持打开几天甚至几个月，所以新代码会遇到在旧代码下启动的 Flow。这一页介绍怎样安全地修改 Flow 代码，Worker 停止时哪些会重新运行，以及怎样更新已经在等待的 Step。
 
-<CodingAgentBox prompt="按照 https://docs.superdurable.io/zh-Hans/concepts/change-flow-code.md 检查我对 Dex Flow 的修改对还没结束的 run 是否安全。只读：不要部署、停止或重新运行任何东西。" />
+<CodingAgentBox prompt="按照 https://docs.superdurable.io/zh-Hans/production-operations/deploy-code-changes.md 检查我对 Dex Flow 的修改对还没结束的 run 是否安全。只读：不要部署、停止或重新运行任何东西。" />
 
 ## 部署会改变什么 {#what-a-deploy-changes}
 
@@ -38,7 +38,7 @@ Dex 根据保存的状态决定 Flow 的下一个 Step，不会再运行之前�
 
 ### 示例：给 Charge 加一笔费用 {#versioning-example}
 
-[订单处理](/use-cases/order-processing) 中的订单 Flow 按订单金额扣款。一条新规则增加了一笔手续费，已经打开的订单保持旧的价格。
+[订单处理](/examples/order-processing) 中的订单 Flow 按订单金额扣款。一条新规则增加了一笔手续费，已经打开的订单保持旧的价格。
 
 1. **在启动时记录版本。** 新的启动 handler 把 Attribute `pricing-version` 设为 2。更早启动的 Flow 没有这个值，表示版本 1。
 2. **根据保存的值分支。** `Charge` 对版本 1 只扣订单金额，对版本 2 扣订单金额加手续费。已经在 `Ship` 中等待的 Flow 永远不会再运行 `Charge`。
@@ -52,7 +52,7 @@ Dex 根据保存的状态决定 Flow 的下一个 Step，不会再运行之前�
 
 添加可选字段。读取 payload 的代码为旧 run 没有设置的字段提供安全的默认值，并忽略未知字段。已有字段值保持原来的含义。对于不兼容的 payload 或输出，添加新的 Step 类型或 RPC 名称，而不是修改旧的。
 
-如果较新的 Worker 无法解码保存的输入或 Attribute，这次尝试会像任何 Step 错误一样失败，每次重试也会同样失败。每次部署后观察 Step 失败，做法见 [Upgrades and compatibility](/reference/server/upgrades#decoding-errors-after-a-deploy)（英文）。修复代码，然后用 [Time Travel](/components/operate-and-debug#time-travel) 重新运行这个 Step。
+如果较新的 Worker 无法解码保存的输入或 Attribute，这次尝试会像任何 Step 错误一样失败，每次重试也会同样失败。每次部署后观察 Step 失败，做法见 [Upgrades and compatibility](/reference/server/upgrades#decoding-errors-after-a-deploy)（英文）。修复代码，然后用 [Time Travel](/production-operations/operate-and-debug#time-travel) 重新运行这个 Step。
 
 ### 保留旧定义，直到旧 Flow 结束 {#keep-old-definitions-until-old-flows-finish}
 
@@ -86,7 +86,7 @@ dexcli flow search --all --query 'FlowType = "OldFlowType"'
 
 ## 用 Time Travel 更新正在等待的 Step {#apply-new-waitfor-code}
 
-要让已经在等待的 Step 使用新的 `WaitFor` 代码，对它的 run 执行 [Time Travel](/components/operate-and-debug#time-travel)，回到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
+要让已经在等待的 Step 使用新的 `WaitFor` 代码，对它的 run 执行 [Time Travel](/production-operations/operate-and-debug#time-travel)，回到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
 
 运维人员或部署任务对每个受影响的 run 这样做：
 
@@ -102,12 +102,12 @@ Time Travel 恢复的是整个 run，而不是一个 Step。那个点之后的�
 
 决定之后的输入是否再应用一次。如果应该，显式开启 write reapply。Dex 在 `WaitFor` 运行之前应用符合条件的输入，所以要确认新的 Wait 仍然监听每个消息必须算数的 Channel。Dex Web、CLI 和 Client 的默认值不同；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）和 [CLI 参考](/reference/cli#time-travel-and-clone-fork)（英文）。
 
-新的 `WaitFor` 会重新声明它的 Timer。所以从业务时间算起的截止时间必须来自保存的值，见 [Business deadlines](/reference/server/runtime-data#timer-business-deadline)（英文）。在那个点仍未触发的 Flow timeout 会以完整的时长重新开始。
+新的 `WaitFor` 会重新声明它的 Timer。所以从业务时间算起的截止时间必须来自保存的值，见 [Business deadlines](/reference/server/data-primitive-semantics#timer-business-deadline)（英文）。在那个点仍未触发的 Flow timeout 会以完整的时长重新开始。
 
 ## 下一步 {#next}
 
-- [运维和排错](/components/operate-and-debug)：找到 Flow，修复停住或失败的 Flow，并用 Time Travel 恢复它。
-- [Server 故障转移](/concepts/failover-and-deploys)：Dex Server 节点故障转移时哪些会重新运行。
+- [运维和排错](/production-operations/operate-and-debug)：找到 Flow，修复停住或失败的 Flow，并用 Time Travel 恢复它。
+- [Server 故障转移](/production-operations/server-failover)：Dex Server 节点故障转移时哪些会重新运行。
 - [为测试运行 server](/reference/cli/#test-your-application)（英文）：用旧构建启动的 Flow 测试新构建。
-- server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）：各种点的类型，以及怎样[读取未结束的 Step execution](/reference/server/runtime-client#read-open-step-executions)（英文）。
+- server 参考中的 [Time travel](/reference/server/client-apis#time-travel)（英文）：各种点的类型，以及怎样[读取未结束的 Step execution](/reference/server/client-apis#read-open-step-executions)（英文）。
 - [Step 的保证](/concepts/step#guarantees)

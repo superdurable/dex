@@ -15,24 +15,24 @@ them in the [TypeScript SDK API reference](./index.mdx#api-reference).
 
 | Task | TypeScript API | Dex behavior |
 | --- | --- | --- |
-| Create a Client | **Client**, with **ClientOptions** | [Client APIs](/reference/server/runtime-client) |
-| Start a Flow | **startFlow**, with **StartFlowOptions** | [Start a Flow](/reference/server/runtime-client#start-a-flow) |
-| Invoke an RPC | **invokeRPC**, or **invokeRPCWithOptions** with **RPCInvokeOptions** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
-| Read Attributes | **getAttributes** | [Read Attributes](/reference/server/runtime-client#read-attributes) |
-| Wait for a Flow to close | **waitForFlow** | [Wait for a Flow](/reference/server/runtime-client#wait-for-a-flow) |
-| Wait for a Step execution to complete | **waitForStepCompletion**, with **WaitForStepCompletionOptions** | [Wait for a Step](/reference/server/runtime-client#wait-for-a-step) |
-| Wait until an Attribute matches | **waitForAttributeMatch**, with **WaitForAttributeOptions** | [Wait for an Attribute match](/reference/server/runtime-client#wait-for-an-attribute-match) |
-| Describe a Flow | **describeFlow** | [Describe a Flow](/reference/server/runtime-client#describe-a-flow) |
-| Read open Step executions and the task queue | **getFlowState**, returning **FlowState**. Since 1.45.1. **FlowState.taskQueue** names the Flow's task queue, empty for the default task queue. Since 1.45.3 | [Read open Step executions](/reference/server/runtime-client#read-open-step-executions) |
-| Target one run of a Flow ID | The **runId** argument of **describeFlow** and **waitForFlow**, **getFlowRunAttributes**, and **StopFlowOptions.runId**. Since 1.45.17. **invokeRPC** already takes **runId** | [Target one run](/reference/server/runtime-client#target-one-run) |
-| Search Flows | **searchFlows** | [Search Flows](/reference/server/runtime-client#search-flows) |
-| Stop a Flow | **stopFlow**, with **StopFlowOptions** | [Stop a Flow](/reference/server/runtime-client#stop-a-flow) |
-| Skip a Timer | **skipTimer** | [Skip a Timer](/reference/server/runtime-client#skip-a-timer) |
+| Create a Client | **Client**, with **ClientOptions** | [Client APIs](/reference/server/client-apis) |
+| Start a Flow | **startFlow**, with **StartFlowOptions** | [Start a Flow](/reference/server/client-apis#start-a-flow) |
+| Invoke an RPC | **invokeRPC**, or **invokeRPCWithOptions** with **RPCInvokeOptions** | [Invoke an RPC](/reference/server/client-apis#invoke-an-rpc) |
+| Read Attributes | **getAttributes** | [Read Attributes](/reference/server/client-apis#read-attributes) |
+| Wait for a Flow to close | **waitForFlow** | [Wait for a Flow](/reference/server/client-apis#wait-for-a-flow) |
+| Wait for a Step execution to complete | **waitForStepCompletion**, with **WaitForStepCompletionOptions** | [Wait for a Step](/reference/server/client-apis#wait-for-a-step) |
+| Wait until an Attribute matches | **waitForAttributeMatch**, with **WaitForAttributeOptions** | [Wait for an Attribute match](/reference/server/client-apis#wait-for-an-attribute-match) |
+| Describe a Flow | **describeFlow** | [Describe a Flow](/reference/server/client-apis#describe-a-flow) |
+| Read open Step executions and the task queue | **getFlowState**, returning **FlowState**. Since 1.45.1. **FlowState.taskQueue** names the Flow's task queue, empty for the default task queue. Since 1.45.3 | [Read open Step executions](/reference/server/client-apis#read-open-step-executions) |
+| Target one run of a Flow ID | The **runId** argument of **describeFlow** and **waitForFlow**, **getFlowRunAttributes**, and **StopFlowOptions.runId**. Since 1.45.17. **invokeRPC** already takes **runId** | [Target one run](/reference/server/client-apis#target-one-run) |
+| Search Flows | **searchFlows** | [Search Flows](/reference/server/client-apis#search-flows) |
+| Stop a Flow | **stopFlow**, with **StopFlowOptions** | [Stop a Flow](/reference/server/client-apis#stop-a-flow) |
+| Skip a Timer | **skipTimer** | [Skip a Timer](/reference/server/client-apis#skip-a-timer) |
 | Update FlowConfig | **updateFlowConfig** | [Update FlowConfig](./flow.mdx#update-flow-config-with-a-client) |
 | Write and read a Stream | **writeStream**, **readStream**, and **listStreamMessages** | [Stream](./stream.mdx) |
-| Time travel a Flow | **timeTravel**, with **TimeTravelOptions** | [Time travel](/reference/server/runtime-client#time-travel) |
+| Time travel a Flow | **timeTravel**, with **TimeTravelOptions** | [Time travel](/reference/server/client-apis#time-travel) |
 | Upload Flow definitions | **uploadFlowDefinitions**, with **FlowDefinitionDocument**. Since 1.45.0 | [Flow definitions](./workers.mdx#flow-definitions) |
-| Handle a failed request | **DexServiceError**, with **ErrorSubStatus** | [Client APIs](/reference/server/runtime-client) |
+| Handle a failed request | **DexServiceError**, with **ErrorSubStatus** | [Client APIs](/reference/server/client-apis) |
 
 Every **Client** request method is asynchronous and returns a Promise. Call
 **close** when the application shuts down.

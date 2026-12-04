@@ -29,7 +29,7 @@ fired.
 - **A committed Timer survives Worker restarts and failover.** The server
   stores it with the Flow.
 - **A Timer fires at its deadline or later.** Only a Client that skips it makes
-  it ready sooner; [Firing time](/reference/server/runtime-data#timer-firing-time)
+  it ready sooner; [Firing time](/reference/server/data-primitive-semantics#timer-firing-time)
   covers how late it can be.
 
 ## How to use {#wait-for-a-timer}
@@ -226,7 +226,7 @@ match environment.client.skip_timer(
 </SdkSnippet>
 </SdkTabs>
 
-[Skip a Timer](/reference/server/runtime-client#skip-a-timer) covers the call,
+[Skip a Timer](/reference/server/client-apis#skip-a-timer) covers the call,
 including how to fire the Flow timeout early.
 
 ## Reference
@@ -237,9 +237,9 @@ The links below open the Python reference. Each page has the same name in the [G
 - [Waits](/reference/python/waits) and
   [Condition results](/reference/python/waits#condition-results): combining a
   Timer with other conditions, and reading which one fired.
-- [Firing time](/reference/server/runtime-data#timer-firing-time): when a
+- [Firing time](/reference/server/data-primitive-semantics#timer-firing-time): when a
   Timer fires.
-- [Skip a Timer](/reference/server/runtime-client#skip-a-timer): the Client
+- [Skip a Timer](/reference/server/client-apis#skip-a-timer): the Client
   call.
 
 ## Next

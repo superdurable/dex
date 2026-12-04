@@ -17,17 +17,17 @@ them in the [Java SDK API reference](./index.mdx#api-reference).
 | --- | --- | --- |
 | Define an RPC handler | **@RPC** on a Flow method | [Flow definition](./flow.mdx#flow-definition) |
 | Set the durable RPC name | **name** of **@RPC**. It defaults to the method name. | [Flow definition](./flow.mdx#flow-definition) |
-| Set the RPC timeout | **timeoutSeconds** of **@RPC** | [RPC timeout](/reference/server/runtime-data#rpc-timeout) |
-| Bound the wait for Attribute locks | `@RPC.lockWaitMillis`. Since 1.45.3. | [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) |
-| Lock Attributes for the whole call | **lockAttributes** and **lockAttributeMaps** of **@RPC**, with **@RPCAttributeMapLock** | [Locks](/reference/server/runtime-data#attribute-locks) |
-| Request transactional reads and writes without locks | **isTransactional** of **@RPC** | [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes) |
-| Load AttributeMap values and Channel messages | **loadAttributeMaps**, **loadAttributeMapInstances**, **loadChannels**, **loadChannelMaps**, and **loadChannelMapInstances** of **@RPC** | [Selective state loading](/reference/server/runtime-data#load-collection-state) |
-| Return the output and start next Steps | **RPCResult.of** | [RPCs](/reference/server/runtime-data#rpcs) |
-| Cancel running Steps | **RPCResult.withCancelingSteps** | [Cancel running Steps](/reference/server/runtime-data#cancel-running-steps) |
+| Set the RPC timeout | **timeoutSeconds** of **@RPC** | [RPC timeout](/reference/server/data-primitive-semantics#rpc-timeout) |
+| Bound the wait for Attribute locks | `@RPC.lockWaitMillis`. Since 1.45.3. | [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts) |
+| Lock Attributes for the whole call | **lockAttributes** and **lockAttributeMaps** of **@RPC**, with **@RPCAttributeMapLock** | [Locks](/reference/server/data-primitive-semantics#attribute-locks) |
+| Request transactional reads and writes without locks | **isTransactional** of **@RPC** | [Transactional RPCs](/reference/server/data-primitive-semantics#transactional-reads-and-writes) |
+| Load AttributeMap values and Channel messages | **loadAttributeMaps**, **loadAttributeMapInstances**, **loadChannels**, **loadChannelMaps**, and **loadChannelMapInstances** of **@RPC** | [Selective state loading](/reference/server/data-primitive-semantics#load-collection-state) |
+| Return the output and start next Steps | **RPCResult.of** | [RPCs](/reference/server/data-primitive-semantics#rpcs) |
+| Cancel running Steps | **RPCResult.withCancelingSteps** | [Cancel running Steps](/reference/server/data-primitive-semantics#cancel-running-steps) |
 | Let a person invoke the RPC from Dex Web | Not available in the Java SDK. | [Actions](/reference/web/dex-web#actions) |
-| Invoke the RPC from a Client | **Client.invokeRPC**, on a stub from **Client.newRpcStub** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
-| Make a retried call idempotent with a stable request ID | **RPCInvokeOptions.Builder.requestId**, with **Client.invokeRPC**. Since 1.45.7. | [RPC request IDs](/reference/server/runtime-data#rpc-request-ids) |
-| Lock or load map instances chosen at call time | **RPCInvokeOptions** | [Runtime-selected map instances](/reference/server/runtime-data#runtime-selected-map-instances) |
+| Invoke the RPC from a Client | **Client.invokeRPC**, on a stub from **Client.newRpcStub** | [Invoke an RPC](/reference/server/client-apis#invoke-an-rpc) |
+| Make a retried call idempotent with a stable request ID | **RPCInvokeOptions.Builder.requestId**, with **Client.invokeRPC**. Since 1.45.7. | [RPC request IDs](/reference/server/data-primitive-semantics#rpc-request-ids) |
+| Lock or load map instances chosen at call time | **RPCInvokeOptions** | [Runtime-selected map instances](/reference/server/data-primitive-semantics#runtime-selected-map-instances) |
 
 An RPC method takes a **Context**, optionally followed by one input. It returns
 **void** or an **RPCResult**. The lock and load elements of **@RPC** take

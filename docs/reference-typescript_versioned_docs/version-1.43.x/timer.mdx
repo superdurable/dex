@@ -14,11 +14,11 @@ them in the [TypeScript SDK API reference](./index.mdx#api-reference).
 
 | Task | TypeScript API | Dex behavior |
 | --- | --- | --- |
-| Wait for a duration | **Timer.byDuration** in **waitFor** | [Firing time](/reference/server/runtime-data#timer-firing-time) |
+| Wait for a duration | **Timer.byDuration** in **waitFor** | [Firing time](/reference/server/data-primitive-semantics#timer-firing-time) |
 | Give the Timer a stable ID | **conditionId** of **Timer.byDuration** | [AnyCombinationOf](./waits.mdx#anycombinationof) |
 | Combine a Timer with other conditions | **Wait.anyOf**, **Wait.allOf**, and **Wait.anyCombinationOf** | [Waits](./waits.mdx) |
 | Check whether a Timer fired | **Context.hasTimerFired** in **execute** | [Condition results](./waits.mdx#condition-results) |
-| Make a waiting Timer ready now | **Client.skipTimer**, with **StepExecutionId** and **TimerId** | [Skip a Timer](/reference/server/runtime-client#skip-a-timer) |
+| Make a waiting Timer ready now | **Client.skipTimer**, with **StepExecutionId** and **TimerId** | [Skip a Timer](/reference/server/client-apis#skip-a-timer) |
 
 ## Example {#example}
 

@@ -1,7 +1,7 @@
 ---
 title: 编程模型
 sidebar_label: 编程模型
-slug: /intro/compared-to-temporal/programming-model
+slug: /evaluate-dex/dex-vs-temporal/programming-model
 description: Temporal 和 Dex 的代码对比。同样的流程，两边的代码行数差不多；改代码时只有 Temporal 需要版本控制代码；一个空闲计时器的例子说明 Temporal Workflow 里哪些语句会变成 command。每个数字都由公开的脚本实测得出。
 ---
 
@@ -314,7 +314,7 @@ impl Step for Tracker {
 - 在第 2 版上开始的会话从 `AnalyzeSentimentStep` 开始。
 - 部署之前开始的等待保留它的 Timer。在一个同时缩短了空闲时长的变体里，旧的 60 秒 Timer 在第 60.1 秒触发。下一次等待用新的 10 秒。
 
-[部署代码变更](/concepts/change-flow-code)说明一次部署对未结束的 Flow 会改变什么，以及怎样让它们继续正常运行。
+[部署代码变更](/production-operations/deploy-code-changes)说明一次部署对未结束的 Flow 会改变什么，以及怎样让它们继续正常运行。
 
 ## 完整代码 {#complete-code}
 
@@ -347,7 +347,7 @@ impl Step for Tracker {
 | 带审批的回复，第 1 版和第 2 版 | `agent-reply/temporal/run.sh`、`upgrade.sh`、`upgrade-in-send.sh`、`query-completed.sh` | `agent-reply/dex/run.sh`、`upgrade.sh`、`upgrade-in-send.sh`、`read-completed.sh` |
 | 空闲计时器 | `scripts/temporal/t1-naive-timer.sh` | `scripts/dex/d1-timer.sh` |
 | 改代码 | `scripts/temporal/t2-change-code.sh`、`scripts/temporal/t2-patch-fix.sh` | `scripts/dex/d2-change-code.sh`、`scripts/dex/d2-idle-window-variation.sh` |
-| [history 上限](/intro/compared-to-temporal/operations#history-limit) | `scripts/temporal/t5-flood.sh`、`scripts/temporal/t6-continue-as-new.sh` | `scripts/dex/d5-flood-fair.sh` |
+| [history 上限](/evaluate-dex/dex-vs-temporal/operations#history-limit) | `scripts/temporal/t5-flood.sh`、`scripts/temporal/t6-continue-as-new.sh` | `scripts/dex/d5-flood-fair.sh` |
 | External Storage | `EXTERNAL_STORAGE=1 scripts/temporal/t6-continue-as-new.sh` | |
 | 每次 activity 带上会话内容，聊天记录预算 | `scripts/temporal/t8-context-in-activity.sh` | `scripts/dex/d7-transcript-budget.sh` |
 | Flow design | | `scripts/dex/d-design.sh` |
@@ -360,5 +360,5 @@ impl Step for Tracker {
 
 ## 下一步 {#next}
 
-- [Dex 与 Temporal 对比](/intro/compared-to-temporal)：对比总表和术语对照。
-- [部署代码变更](/concepts/change-flow-code)：未结束的 Flow 怎样遇到新代码。
+- [Dex 与 Temporal 对比](/evaluate-dex/dex-vs-temporal)：对比总表和术语对照。
+- [部署代码变更](/production-operations/deploy-code-changes)：未结束的 Flow 怎样遇到新代码。

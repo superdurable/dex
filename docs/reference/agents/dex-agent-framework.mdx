@@ -7,10 +7,10 @@ description: "How a Dex Agent Framework session runs as Steps, and the rules for
 # Dex Agent Framework {#dex-agent-framework}
 
 These rules apply to sessions on the
-[Dex Agent Framework](/agent-frameworks/dex-agent-framework), the agent loop of
+[Dex Agent Framework](/build-ai-agents/dex-agent-framework), the agent loop of
 the Dex Agents packages. Rules that every harness shares, such as
-[Steer and Stop](/reference/agents/frameworks#steer-and-cancel-turn), are on
-[Agent SDK adapters](/reference/agents/frameworks).
+[Steer and Stop](/reference/agents/agent-sdk-adapters#steer-and-cancel-turn), are on
+[Agent SDK adapters](/reference/agents/agent-sdk-adapters).
 
 ## Step graph {#step-graph}
 
@@ -31,7 +31,7 @@ a wait in a turn -> steer or cancel_turn -> ApplyTurnControl
 ApplyTurnControl -> RunModel with the steered messages, else AwaitUserMessage
 ```
 
-The view is simplified. [Your agent SDK's terms in Dex](/reference/agents/frameworks#term-map)
+The view is simplified. [Your agent SDK's terms in Dex](/reference/agents/agent-sdk-adapters#term-map)
 explains each Step. [Crashes and tool call outcomes](/reference/agents/failures)
 and [Workers and timeouts](/reference/agents/workers) give their retries,
 timeouts, and failure routes.
@@ -56,7 +56,7 @@ A message sent during a turn waits in the durable `QueuedUserMessages` queue.
 The example page shows **Steer** and **Delete** for it. **Steer** ends the turn
 at its next safe Step boundary and starts a new one with the message. **Stop**
 (`cancel_turn`) ends the turn with no new one. Neither stops a tool call that
-has started; [Steer and Stop](/reference/agents/frameworks#steer-and-cancel-turn)
+has started; [Steer and Stop](/reference/agents/agent-sdk-adapters#steer-and-cancel-turn)
 gives the full rules.
 
 ## Questions and durable waits {#questions-and-durable-waits}
@@ -118,7 +118,7 @@ example serves it as Server-Sent Events. The TypeScript example serves it as an
 AI SDK UI message stream for `useChat`. The page reads the conversation from
 the session snapshot and the live text from the Stream.
 [Read the stream](/reference/agents/event-stream#read-the-stream) shows both
-routes, and [Serve sessions from a web app](/reference/agents/frameworks#web-handler)
+routes, and [Serve sessions from a web app](/reference/agents/agent-sdk-adapters#web-handler)
 shows the TypeScript chat route.
 
 ## Session access {#session-access}
@@ -235,7 +235,7 @@ with the Flow type **AIAgentSession** and the permission `ai-agent.operate`.
 ## Limits {#limits}
 
 - Each model call and each tool call adds a Step round trip; see
-  [Latency and cost](/reference/agents/frameworks#latency-and-cost).
+  [Latency and cost](/reference/agents/agent-sdk-adapters#latency-and-cost).
 - A session grows toward the server limits in
   [Limits for long sessions](/reference/agents/session-limits).
 - A new call can repeat a single-attempt tool's effect; see

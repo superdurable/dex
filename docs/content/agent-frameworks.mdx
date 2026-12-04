@@ -1,13 +1,14 @@
 ---
 id: agent-frameworks
 title: Build AI Agents
+slug: /build-ai-agents
 sidebar_label: Overview
 pagination_label: Build AI Agents
 ---
 
 # Build AI Agents
 
-Dex runs an AI agent as a durable session. Your agent keeps its agent SDK, prompts, and tools, or uses the Dex Agent Framework. Dex saves each completed Step, so after a crash or a deploy the session continues from those results; [How it works](/agent-frameworks/agent-sdks#how-it-works) says what can run again.
+Dex runs an AI agent as a durable session. Your agent keeps its agent SDK, prompts, and tools, or uses the Dex Agent Framework. Dex saves each completed Step, so after a crash or a deploy the session continues from those results; [How it works](/build-ai-agents/use-dex-with-agent-sdks#how-it-works) says what can run again.
 
 <a id="what-dex-adds"></a>
 
@@ -16,41 +17,41 @@ Dex runs an AI agent as a durable session. Your agent keeps its agent SDK, promp
 <a id="coming-from-a-framework"></a>
 <a id="pages"></a>
 
-Pick your agent SDK to see how Dex wraps it, or pick the Dex Agent Framework to start without one. [Agent SDK adapters](/reference/agents/frameworks) lists each agent SDK's features and limits.
+Pick your agent SDK to see how Dex wraps it, or pick the Dex Agent Framework to start without one. [Agent SDK adapters](/reference/agents/agent-sdk-adapters) lists each agent SDK's features and limits.
 
 <div className="docs-home-sections docs-harness-cards">
-  <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/agent-frameworks/agent-sdks/?framework=claude-agent-sdk" title="Claude Agent SDK">
+  <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=claude-agent-sdk" title="Claude Agent SDK">
     Python, TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/agent-sdks/?framework=eino" title="Eino">
+  <DocsSection section="agent-frameworks" icon="code" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=eino" title="Eino">
     Go
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="google-adk" to="/agent-frameworks/agent-sdks/?framework=google-adk" title="Google ADK">
+  <DocsSection section="agent-frameworks" logo="google-adk" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=google-adk" title="Google ADK">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="langchain-langgraph" to="/agent-frameworks/agent-sdks/?framework=langchain-langgraph" title="LangGraph">
+  <DocsSection section="agent-frameworks" logo="langchain-langgraph" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=langchain-langgraph" title="LangGraph">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="mastra" to="/agent-frameworks/agent-sdks/?framework=mastra" title="Mastra">
+  <DocsSection section="agent-frameworks" logo="mastra" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=mastra" title="Mastra">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="openai-agents-sdk" to="/agent-frameworks/agent-sdks/?framework=openai-agents-sdk" title="OpenAI Agents SDK">
+  <DocsSection section="agent-frameworks" logo="openai-agents-sdk" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=openai-agents-sdk" title="OpenAI Agents SDK">
     Python, TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/agent-sdks/?framework=pi" title="Pi">
+  <DocsSection section="agent-frameworks" icon="code" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=pi" title="Pi">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="pydantic-ai" to="/agent-frameworks/agent-sdks/?framework=pydantic-ai" title="Pydantic AI">
+  <DocsSection section="agent-frameworks" logo="pydantic-ai" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=pydantic-ai" title="Pydantic AI">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="vercel-ai-sdk" to="/agent-frameworks/agent-sdks/?framework=vercel-ai-sdk" title="Vercel AI SDK">
+  <DocsSection section="agent-frameworks" logo="vercel-ai-sdk" to="/build-ai-agents/use-dex-with-agent-sdks/?framework=vercel-ai-sdk" title="Vercel AI SDK">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="bot" to="/agent-frameworks/dex-agent-framework" title="Dex Agent Framework">
+  <DocsSection section="agent-frameworks" icon="bot" to="/build-ai-agents/dex-agent-framework" title="Dex Agent Framework">
     Python, TypeScript, no agent SDK
   </DocsSection>
 </div>
 
-To try a durable agent before you write code, chat with one in your terminal through the [Dex Agents CLI](/agent-frameworks/dex-agents-cli).
+To try a durable agent before you write code, chat with one in your terminal through the [Dex Agents CLI](/build-ai-agents/dex-agents-cli).
 
-Two examples run end to end: [AI Agent](/agent-frameworks/dex-agent-framework#the-example) on the Dex Agent Framework, and [Order Support Agent](/use-cases/order-support-agent) on each agent SDK. The [Agents reference](/reference/agents/) holds the options and limits, and the [Glossary](/glossary) defines the terms.
+Two examples run end to end: [AI Agent](/build-ai-agents/dex-agent-framework#the-example) on the Dex Agent Framework, and [Order Support Agent](/examples/order-support-agent) on each agent SDK. The [Agents reference](/reference/agents/) holds the options and limits, and the [Glossary](/glossary) defines the terms.

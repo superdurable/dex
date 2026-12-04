@@ -1,5 +1,6 @@
 ---
 title: Job Seeker Engagement
+slug: /examples/job-seeker-engagement
 ---
 
 import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagement.json';
@@ -10,7 +11,7 @@ Keep an employer and a job seeker aligned while the job seeker decides whether t
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
-**Shows:** [Static Parallel Steps](/design-patterns/parallel/static), [Reminder](/design-patterns/durable-timer/reminder), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match).
+**Shows:** [Static Parallel Steps](/design-patterns/parallel/static-parallel-steps), [Reminder](/design-patterns/durable-timer/reminder), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [Wait for Attribute Match](/design-patterns/responsive-update/wait-for-attribute-match).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -490,8 +491,8 @@ After **Accept**, the message wakes `ProcessTimeout`. The Flow completes with **
 
 ## Next
 
-- [Deal DSL](/use-cases/deal-dsl)
+- [Deal DSL](/examples/deal-dsl)
 - [Reminder](/design-patterns/durable-timer/reminder)
 - [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)
 - [Responsive update](/design-patterns#responsive-update)
-- [Attribute match](/design-patterns/responsive-update/attribute-match)
+- [Attribute match](/design-patterns/responsive-update/wait-for-attribute-match)

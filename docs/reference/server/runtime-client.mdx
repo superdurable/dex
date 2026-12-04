@@ -1,5 +1,6 @@
 ---
 title: Client APIs
+slug: client-apis
 sidebar_label: Client APIs
 description: "How Dex Server handles each Client call. The Application page explains the Client concept and its guarantees."
 ---
@@ -149,7 +150,7 @@ reject the complete stop types as **INVALID_ARGUMENT**.
 returns its result. A query-only RPC can also read a closed Flow run that the
 server still retains. An RPC that commits effects needs an active Flow run.
 To retry an RPC without applying it twice, reuse its request ID, as described
-in [RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
+in [RPC request IDs](/reference/server/data-primitive-semantics#rpc-request-ids).
 
 Application writes to Flow state go through RPCs. The low-level FlowService
 **SetAttributes** request is a separate API.
@@ -184,7 +185,7 @@ message:
 
 - The RPC or Step that handles a command skips an ID it already handled.
 - Each handler checks and updates the same receipt, such as an AttributeMap
-  entry, under the same [lock](/reference/server/runtime-data#attribute-locks).
+  entry, under the same [lock](/reference/server/data-primitive-semantics#attribute-locks).
   The receipt and the command's Flow changes commit together.
 - When repeats can arrive in a later run or after the receipt expires, keep
   the receipt where the handler and the caller can still check it; see
@@ -244,7 +245,7 @@ So a lock on an RPC changes whether it is admitted during the close. It gives
 no guarantee that a Step consumes what the RPC published. The final terminal
 commit rejects new effects. A retry to the same run that reuses a request ID
 the run still retains can return the earlier result; see
-[RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
+[RPC request IDs](/reference/server/data-primitive-semantics#rpc-request-ids).
 
 ### Confirm that a message was handled {#confirm-message-handled}
 
@@ -279,7 +280,7 @@ a singleton Attribute, or one AttributeMap instance. To read one value, pass one
 read.
 
 See
-[Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)
+[Read Attributes from outside a Flow](/reference/server/data-primitive-semantics#read-attributes-from-outside-a-flow)
 for the read semantics: one commit, the current or latest Flow run, no Worker,
 committed state only, no locks, and large and hard-delete values.
 
@@ -498,7 +499,7 @@ when the result must survive a failure or be readable while the Flow runs.
 **WaitForStepCompletion** waits for one **StepExecutionID** to complete while
 the Flow continues. It confirms completion but does not return the Step output.
 To return a row that a Step writes in an API response, wait for that Step; see
-[Step completion](/design-patterns/responsive-update/step-completion).
+[Step completion](/design-patterns/responsive-update/wait-for-step-completion).
 
 ## Wait for an Attribute match {#wait-for-an-attribute-match}
 
@@ -516,7 +517,7 @@ active Flow run. For an AttributeMap, also supply the instance.
 
 Treat a revision Attribute as a watermark: when it changes quickly, the wait
 may return only the latest of several changes. See
-[Wait for Attribute Match](/design-patterns/responsive-update/attribute-match)
+[Wait for Attribute Match](/design-patterns/responsive-update/wait-for-attribute-match)
 for the complete revision pattern and its code.
 
 ## Wait timeouts and limits {#wait-timeouts-and-limits}

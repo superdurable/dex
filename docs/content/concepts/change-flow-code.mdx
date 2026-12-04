@@ -2,7 +2,7 @@
 id: change-flow-code
 title: Deploy Code Changes
 sidebar_label: Deploy Code Changes
-slug: /concepts/change-flow-code
+slug: /production-operations/deploy-code-changes
 description: What a deploy changes for open Flows, how to deploy changed Flow code while Flows are still open, with a worked example, and how to update Steps that already wait with Time Travel.
 ---
 
@@ -14,7 +14,7 @@ Flows can stay open for days or months, so new code meets Flows that started
 under old code. This page shows how to change Flow code safely, what runs
 again when a Worker stops, and how to update Steps that already wait.
 
-<CodingAgentBox prompt="Follow https://docs.superdurable.io/concepts/change-flow-code.md to check whether my change to a Dex Flow is safe for its open runs. Read only: do not deploy, stop, or rerun anything." />
+<CodingAgentBox prompt="Follow https://docs.superdurable.io/production-operations/deploy-code-changes.md to check whether my change to a Dex Flow is safe for its open runs. Read only: do not deploy, stop, or rerun anything." />
 
 ## What a deploy changes {#what-a-deploy-changes}
 
@@ -65,7 +65,7 @@ price, retry policy, deadline, or other customer-visible meaning.
 
 ### Example: add a fee to Charge {#versioning-example}
 
-The order Flow from [Order Processing](/use-cases/order-processing) charges the
+The order Flow from [Order Processing](/examples/order-processing) charges the
 order amount. A new rule adds a handling fee, and open orders keep the old
 price.
 
@@ -102,7 +102,7 @@ attempt like any Step error, and every retry fails the same way. Watch Step
 failures after each deploy, as
 [Upgrades and compatibility](/reference/server/upgrades#decoding-errors-after-a-deploy)
 shows. Fix the code, then rerun the Step with
-[Time Travel](/components/operate-and-debug#time-travel).
+[Time Travel](/production-operations/operate-and-debug#time-travel).
 
 ### Keep old definitions until old Flows finish {#keep-old-definitions-until-old-flows-finish}
 
@@ -156,7 +156,7 @@ Test a new Worker build against open Flows:
 ## Update waiting Steps with Time Travel {#apply-new-waitfor-code}
 
 To make a Step that already waits use new `WaitFor` code,
-[time travel](/components/operate-and-debug#time-travel) its run to that Step
+[time travel](/production-operations/operate-and-debug#time-travel) its run to that Step
 execution, before its `WaitFor`. The Worker that takes it runs the new
 `WaitFor`, which returns the new Wait. The Flow ID and Run ID stay the same.
 
@@ -197,14 +197,14 @@ differs between Dex Web, the CLI, and a Client; see
 
 The new `WaitFor` declares its Timers again. So a deadline measured from a
 business time must come from a stored value, as
-[Business deadlines](/reference/server/runtime-data#timer-business-deadline)
+[Business deadlines](/reference/server/data-primitive-semantics#timer-business-deadline)
 shows. A Flow timeout that was still pending at the point restarts with its
 full duration.
 
 ## Next
 
-- [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it with Time Travel.
-- [Server Failover](/concepts/failover-and-deploys): what runs again when a Dex Server node fails over.
+- [Operate and Debug](/production-operations/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it with Time Travel.
+- [Server Failover](/production-operations/server-failover): what runs again when a Dex Server node fails over.
 - [Run a server for tests](/reference/cli/#test-your-application): test a new build against Flows started by the old one.
-- [Time travel](/reference/server/runtime-client#time-travel) in the server reference: the point types and how to [read open Step executions](/reference/server/runtime-client#read-open-step-executions).
+- [Time travel](/reference/server/client-apis#time-travel) in the server reference: the point types and how to [read open Step executions](/reference/server/client-apis#read-open-step-executions).
 - [Step guarantees](/concepts/step#guarantees)

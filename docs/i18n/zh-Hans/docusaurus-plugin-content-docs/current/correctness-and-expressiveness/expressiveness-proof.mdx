@@ -1,7 +1,7 @@
 ---
 title: 表达能力证明
 sidebar_label: 表达能力证明
-slug: /correctness-and-expressiveness/expressiveness-proof
+slug: /evaluate-dex/correctness-and-expressiveness/expressiveness-proof
 ---
 
 # 表达能力证明
@@ -45,7 +45,7 @@ Flow 避免了会阻塞的线程和跨等待持有的锁，所以有些并发逻
 | --- | --- | --- |
 | 线程 | 一串 Step，通常每条语句一个。**wait** 用三个 Step，**sleep** 和带超时的 **select** 会多一个入口 Step。线程的位置和局部状态放在 Step 输入中传递。任一时刻，一个运行中的线程就是一个活跃的 Step 执行。 | |
 | **fork** | `GoToMany` 到父线程的下一个 Step 和子线程的第一个 Step。 | |
-| **join** | 结束的线程向自己的 join Channel 发布一条消息，然后返回 `DeadEnd`。执行 join 的 Step 用 `AnyOf` 等待这个 Channel 和自己的取消 Channel。 | [等待并行 Step](/design-patterns/parallel/await) |
+| **join** | 结束的线程向自己的 join Channel 发布一条消息，然后返回 `DeadEnd`。执行 join 的 Step 用 `AnyOf` 等待这个 Channel 和自己的取消 Channel。 | [等待并行 Step](/design-patterns/parallel/await-parallel-steps) |
 | 互斥锁 | 一个 Channel，在互斥锁空闲时持有一个 token。**lock** 用 `ForOne` 等待这个 token，等待者按开始等待的顺序获得服务。**unlock** 把 token 发布回去。 | [临界区](/design-patterns/parallel/critical-section) |
 | 条件变量 | 一个 Attribute 保存等待线程的列表，每个等待者有自己的 Channel。**wait** 把线程加入列表，释放互斥锁，等待自己的 Channel，然后重新获取互斥锁。**signal** 移除第一个等待者，并向它的 Channel 发布消息。**broadcast** 对每个等待者都这样做。 | |
 | **sleep** | 一个定时 Step。它的 `WaitFor` 返回 `AnyOf`，包含一个 Timer 和线程的取消 Channel。 | |
@@ -63,8 +63,8 @@ Flow 避免了会阻塞的线程和跨等待持有的锁，所以有些并发逻
 
 ## 故障 {#what-it-does-not-cover}
 
-这个证明覆盖无故障的运行。[故障透明性证明](/correctness-and-expressiveness/failure-transparency-proof)把它扩展到崩溃、恢复、重试和消息重投。两个证明合起来说明了什么，见[正确性与表达能力](/correctness-and-expressiveness)。
+这个证明覆盖无故障的运行。[故障透明性证明](/evaluate-dex/correctness-and-expressiveness/failure-transparency-proof)把它扩展到崩溃、恢复、重试和消息重投。两个证明合起来说明了什么，见[正确性与表达能力](/evaluate-dex/correctness-and-expressiveness)。
 
 ## 下一步
 
-[Workflow Patterns 评估](/correctness-and-expressiveness/workflow-patterns)按 43 个 workflow 模式为 Dex 评级，每个评级都配有可运行的示例和针对真实 server 的测试。这些模式在真实 server 上测试常见情形；证明则覆盖这门语言的每个程序。
+[Workflow Patterns 评估](/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation)按 43 个 workflow 模式为 Dex 评级，每个评级都配有可运行的示例和针对真实 server 的测试。这些模式在真实 server 上测试常见情形；证明则覆盖这门语言的每个程序。

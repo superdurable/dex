@@ -16,7 +16,7 @@ DIR** runs one production node on local disk; see
 [Single node on local disk](#single-node-local) and
 [Compared with dev and serve](#single-node-local-commands). On Kubernetes, run
 it as a StatefulSet; see [Kubernetes](/reference/server/kubernetes). The
-[production checklist](/components/production#minimal-configuration) has a
+[production checklist](/production-operations/production-checklist#minimal-configuration) has a
 minimal configuration with authentication on.
 
 Each **server-zd/vX.Y.Z** GitHub Release publishes **dex-server-zd** archives
@@ -604,7 +604,7 @@ window start, so it slows down as the window grows. Use it for Flow runs whose
 whole history you need, not for Flow runs that record events without end.
 
 History reads, such as **dexcli flow history --all**, return only the retained
-events. [Time travel](/reference/server/runtime-client#time-travel) can target only
+events. [Time travel](/reference/server/client-apis#time-travel) can target only
 a point inside the window. Time travel to the beginning is always available.
 
 Each history page also reports the range of event IDs that the window removed.
@@ -937,7 +937,7 @@ retry with an older request ID runs as a new request. By default, SDKs send a
 new request ID on each call and reuse one only when they resend a request that
 never ran, such as after an authentication refresh. Calling an RPC again from
 your code therefore runs it again, unless your code passes the same request ID
-on each call. [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)
+on each call. [RPC request IDs](/reference/server/data-primitive-semantics#rpc-request-ids)
 describes which repeats run the handler again and which RPCs keep no request ID.
 
 | Key | Default | Meaning |
@@ -1065,7 +1065,7 @@ must be positive) is the largest Flow Definition Graph document that
 **UploadFlowDefinitions** stores. A larger document fails with
 **INVALID_ARGUMENT**. One upload request must also fit in
 **api.grpcMaxMessageBytes**. See
-[Flow definitions](/reference/server/runtime-client#flow-definitions).
+[Flow definitions](/reference/server/client-apis#flow-definitions).
 
 ~~~yaml
 flowDefinitions:
@@ -1141,9 +1141,9 @@ startup.
 CPU limits one node. Pick the node size from the throughput you need, then check
 its memory against the components below. One active node is the capacity of a
 cluster; past it, see
-[Grow past one node](/intro/limits#grow-past-one-node).
+[Grow past one node](/evaluate-dex/limits#grow-past-one-node).
 
-The [benchmark](/intro/performance) used Step handlers that do almost no work.
+The [benchmark](/evaluate-dex/performance) used Step handlers that do almost no work.
 Real applications usually reach the Worker limits first; see
 [Choose the slot count](/reference/server/workers#choose-slot-count).
 

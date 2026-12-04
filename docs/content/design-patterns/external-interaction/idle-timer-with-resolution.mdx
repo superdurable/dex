@@ -35,16 +35,16 @@ This pattern was formerly called Inbound Event Loop.
 
 ## Messages at the close
 
-Every closing Step completes with `ForceCompleteIfChannelsEmpty` on the reply Channel, as in [Drain External Channels](/design-patterns/draining-channel-for-external-publishing). Its fallback moves back to the waiting Step.
+Every closing Step completes with `ForceCompleteIfChannelsEmpty` on the reply Channel, as in [Drain External Channels](/design-patterns/drain-external-channels). Its fallback moves back to the waiting Step.
 
 - The resolution closes only when the reply Channel is empty at the atomic check. Otherwise the fallback carries the resolution back to the waiting Step. That Step waits only for replies, writes them to the transcript, and moves to the resolution close again. See [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty).
 - The inactivity close also checks the resolution Channel, because a reply or a resolution can commit after the Timer won. The fallback then reopens the wait. A reply goes to the transcript, and a resolution moves to the resolution close.
 - Keep the waiting Step the only consumer of the reply Channel.
 - The resolution RPC rejects an empty reason, because an empty pending resolution means "none".
 
-An RPC that publishes while the close is pending fails with `FLOW_CLOSING`; see [Pending close](/reference/server/runtime-client#pending-close) and [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close).
+An RPC that publishes while the close is pending fails with `FLOW_CLOSING`; see [Pending close](/reference/server/client-apis#pending-close) and [Requests during Flow close](/reference/server/client-apis#requests-during-flow-close).
 
-A successful RPC confirms only that the message was published. When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit, and the caller reads that record. Reusing the RPC request ID covers only retries of the same request; the business ID confirms handling. See [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled) for retries and new deliveries.
+A successful RPC confirms only that the message was published. When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit, and the caller reads that record. Reusing the RPC request ID covers only retries of the same request; the business ID confirms handling. See [Confirm that a message was handled](/reference/server/client-apis#confirm-message-handled) for retries and new deliveries.
 
 ## Core implementation {#example}
 

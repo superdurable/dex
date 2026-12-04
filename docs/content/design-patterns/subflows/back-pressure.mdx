@@ -1,5 +1,6 @@
 ---
 title: "Advanced: Back Pressure for High Availability"
+slug: /design-patterns/subflows/back-pressure-for-high-availability
 ---
 
 import flowDefinition from '@site/src/data/flow-definitions/design-patterns/parallel-subflows-submit-request.json';
@@ -12,7 +13,7 @@ When a parent may reject requests because it is overloaded, submit each request 
 
 ## How it works
 
-The client starts `SubmitRequestFlow` instead of retrying an RPC in memory. `SubmitStep` picks a parent for the request and calls its `SendRequest` RPC. It completes only after the parent accepts the request. `SendRequest` returns false when the parent's request buffer is full. Then the Step fails, and the Step retry policy tries again after a backoff. Each retry sends a new RPC request ID, the SDK default, so the parent decides admission again. A lost response can then admit the same request twice, so have the parent deduplicate accepted requests by a stable business request ID; the example parent does not. The same retry handles a race to start the parent; see [Multiple parents with partitioning](/design-patterns/subflows/partitioning). Dex keeps retrying even if the submitting process or the Worker restarts.
+The client starts `SubmitRequestFlow` instead of retrying an RPC in memory. `SubmitStep` picks a parent for the request and calls its `SendRequest` RPC. It completes only after the parent accepts the request. `SendRequest` returns false when the parent's request buffer is full. Then the Step fails, and the Step retry policy tries again after a backoff. Each retry sends a new RPC request ID, the SDK default, so the parent decides admission again. A lost response can then admit the same request twice, so have the parent deduplicate accepted requests by a stable business request ID; the example parent does not. The same retry handles a race to start the parent; see [Multiple parents with partitioning](/design-patterns/subflows/multiple-parents-with-partitioning). Dex keeps retrying even if the submitting process or the Worker restarts.
 
 Parent Flows stay bounded because they reject requests they cannot take. Each submission retries on its own until a parent accepts it or the Step retry policy runs out. Then the submit Flow fails. The retry limits are in [StepOptions defaults](/reference/python/step-options#defaults).
 
@@ -379,6 +380,6 @@ fn enqueue_request(client: &Client, parent_id: &str, request: String) -> Handler
 
 ## Next
 
-- [Cancel a Case with Its Child Flows](/design-patterns/subflows/cancel-case)
-- [Multiple parents with partitioning](/design-patterns/subflows/partitioning)
+- [Cancel a Case with Its Child Flows](/design-patterns/subflows/cancel-case-with-its-child-flows)
+- [Multiple parents with partitioning](/design-patterns/subflows/multiple-parents-with-partitioning)
 - [Failure Handling](/design-patterns#failure-handling)

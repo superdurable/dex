@@ -230,8 +230,8 @@ not undo the start, and it does not prove that the database write failed.
 Report the result as pending or unknown, as your API contract defines, and
 retry with the same Flow ID, RequestID, and options.
 
-See [Wait for a Step](/reference/server/runtime-client#wait-for-a-step) and
-[Wait for an Attribute match](/reference/server/runtime-client#wait-for-an-attribute-match)
+See [Wait for a Step](/reference/server/client-apis#wait-for-a-step) and
+[Wait for an Attribute match](/reference/server/client-apis#wait-for-an-attribute-match)
 for these waits. An Attribute wait works only on an active run. If the Flow
 closes before the wait starts, handle the error the wait returns: check the
 business record, or use a read that supports closed Flows. An Attribute wait

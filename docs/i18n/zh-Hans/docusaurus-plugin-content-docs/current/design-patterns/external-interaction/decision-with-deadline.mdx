@@ -44,7 +44,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 ## 相关形状 {#related-shapes}
 
 - [提醒](/design-patterns/durable-timer/reminder)、[空闲定时器](/design-patterns/external-interaction/idle-timer) 和 [带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution) 也等待 Timer 和 Channel 的 `AnyOf`。它们会回到同一个 Step 循环。这个模式只决定一次，然后继续往下走。
-- [首个获胜的并行 Step](/design-patterns/parallel/first-win) 让 Flow 自己启动的工作互相竞争。这个模式让外部事件互相竞争。
+- [首个获胜的并行 Step](/design-patterns/parallel/first-win-parallel-steps) 让 Flow 自己启动的工作互相竞争。这个模式让外部事件互相竞争。
 
 ## 核心实现 {#example}
 
@@ -709,4 +709,4 @@ impl Step for RouteResponseBeforeExpiry {
 - [Timer](/concepts/primitives/timer)
 - [Channel](/concepts/primitives/channel)
 - [持久化定时器](/design-patterns#durable-timer)
-- [Workflow Patterns 评估：WCP-16 Deferred Choice](/correctness-and-expressiveness/workflow-patterns#wcp-16)
+- [Workflow Patterns 评估：WCP-16 Deferred Choice](/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation#wcp-16)

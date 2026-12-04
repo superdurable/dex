@@ -645,7 +645,7 @@ const cartEvents = new Channel("cart-events", stringCodec)
 
 Only locks in `StepOptions` and `RPCOptions` count; locks chosen for one call
 do not. See
-[Declared lock requirements](https://docs.superdurable.io/reference/server/runtime-data#declared-lock-requirements).
+[Declared lock requirements](https://docs.superdurable.io/reference/server/data-primitive-semantics#declared-lock-requirements).
 
 ### Waiting and map inspection
 

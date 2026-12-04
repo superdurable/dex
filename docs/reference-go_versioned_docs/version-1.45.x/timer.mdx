@@ -15,11 +15,11 @@ them in the [Go SDK API reference](./index.mdx#api-reference).
 
 | Task | Go API | Dex behavior |
 | --- | --- | --- |
-| Wait for a duration | **Timer** in **WaitFor** | [Firing time](/reference/server/runtime-data#timer-firing-time) |
+| Wait for a duration | **Timer** in **WaitFor** | [Firing time](/reference/server/data-primitive-semantics#timer-firing-time) |
 | Give the Timer a stable ID | **WithConditionID**, passed to **Timer** | [AnyCombinationOf](./waits.mdx#anycombinationof) |
 | Combine a Timer with other conditions | **AnyOf**, **AllOf**, and **AnyComboOf** with **Combo** | [Waits](./waits.mdx) |
 | Check whether a Timer fired | **Context.HasTimerFired** and **Context.HasTimerFiredByIndex** in **Execute** | [Condition results](./waits.mdx#condition-results) |
-| Make a waiting Timer ready now | **Client.SkipTimer**, with **StepExecutionID** and **TimerID** | [Skip a Timer](/reference/server/runtime-client#skip-a-timer) |
+| Make a waiting Timer ready now | **Client.SkipTimer**, with **StepExecutionID** and **TimerID** | [Skip a Timer](/reference/server/client-apis#skip-a-timer) |
 
 ## Example {#example}
 

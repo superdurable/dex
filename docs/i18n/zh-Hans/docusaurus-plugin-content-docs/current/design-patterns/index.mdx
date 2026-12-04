@@ -30,10 +30,10 @@ slug: /design-patterns
 
 | 需要做的事 | 使用 |
 |---|---|
-| 同时运行固定的一组不同 Step 类型 | [静态并行 Step](/design-patterns/parallel/static) |
-| 数量运行时才确定时，为每一项运行一次同一种 Step | [动态并行 Step](/design-patterns/parallel/dynamic) |
-| 等每个并行分支都结束后再继续 | [等待并行 Step](/design-patterns/parallel/await) |
-| 保留第一个结果，并取消其余的 | [首个获胜的并行 Step](/design-patterns/parallel/first-win) |
+| 同时运行固定的一组不同 Step 类型 | [静态并行 Step](/design-patterns/parallel/static-parallel-steps) |
+| 数量运行时才确定时，为每一项运行一次同一种 Step | [动态并行 Step](/design-patterns/parallel/dynamic-parallel-steps) |
+| 等每个并行分支都结束后再继续 | [等待并行 Step](/design-patterns/parallel/await-parallel-steps) |
+| 保留第一个结果，并取消其余的 | [首个获胜的并行 Step](/design-patterns/parallel/first-win-parallel-steps) |
 | 让并行分支轮流执行一段跨多个 Step 的流程 | [临界区](/design-patterns/parallel/critical-section) |
 
 ## 子 Flow {#subflows}
@@ -42,13 +42,13 @@ slug: /design-patterns
 
 | 需要做的事 | 使用 |
 |---|---|
-| 为每个输入启动一个 SubFlow，并等待全部完成 | [基础父 Flow](/design-patterns/subflows/basic) |
+| 为每个输入启动一个 SubFlow，并等待全部完成 | [基础父 Flow](/design-patterns/subflows/basic-parent-flow) |
 | 一半子 Flow 完成后继续，并停止其余的 | [等待一半完成](/design-patterns/subflows/wait-for-half) |
 | 父 Flow 接收新请求的同时，最多运行 N 个子 Flow | [高级：长生命周期父 Flow](/design-patterns/subflows/long-lived-parent) |
 | 处理完排队的请求后完成，不丢掉最后时刻到达的请求 | [高级：短生命周期父 Flow](/design-patterns/subflows/short-lived-parent) |
-| 同时运行的 SubFlow 超过一个父 Flow 的上限 | [高级：多父 Flow 分区](/design-patterns/subflows/partitioning) |
-| 向过载时可能拒绝请求的父 Flow 提交请求 | [高级：高可用背压](/design-patterns/subflows/back-pressure) |
-| 父 Flow 被取消时停止它的子 Flow | [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case) |
+| 同时运行的 SubFlow 超过一个父 Flow 的上限 | [高级：多父 Flow 分区](/design-patterns/subflows/multiple-parents-with-partitioning) |
+| 向过载时可能拒绝请求的父 Flow 提交请求 | [高级：高可用背压](/design-patterns/subflows/back-pressure-for-high-availability) |
+| 父 Flow 被取消时停止它的子 Flow | [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case-with-its-child-flows) |
 | 给每个子任务自己的业务编号，并得知每个子任务怎样结束 | [有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity) |
 
 分区和背压建立在几种父 Flow 形状之上。[SubFlow](/concepts/primitives/subflow) 页讲解这个原语。
@@ -57,7 +57,7 @@ slug: /design-patterns
 
 | 需要做的事 | 使用 |
 |---|---|
-| 按固定间隔、固定次数执行同一项工作 | [Cron 定时调度](/design-patterns/durable-timer/cron) |
+| 按固定间隔、固定次数执行同一项工作 | [Cron 定时调度](/design-patterns/durable-timer/cron-schedule) |
 | 每隔一个间隔发送消息，直到接收者退订 | [提醒](/design-patterns/durable-timer/reminder) |
 | 等待外部系统，每次检查是一个 Step execution | [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) |
 | 在一个 Step execution 内等待外部系统 | [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) |
@@ -81,23 +81,23 @@ slug: /design-patterns
 
 | 需要做的事 | 使用 |
 |---|---|
-| 运行中 Flow 的某一次 Step execution 完成后答复 | [等待 Step 完成](/design-patterns/responsive-update/step-completion) |
-| Attribute 满足比较条件（例如更新的 revision）后刷新 | [等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match) |
-| 展示一系列更新（例如进度），并从最后读到的一条继续 | [等待并流式接收更新](/design-patterns/responsive-update/stream) |
+| 运行中 Flow 的某一次 Step execution 完成后答复 | [等待 Step 完成](/design-patterns/responsive-update/wait-for-step-completion) |
+| Attribute 满足比较条件（例如更新的 revision）后刷新 | [等待 Attribute 匹配](/design-patterns/responsive-update/wait-for-attribute-match) |
+| 展示一系列更新（例如进度），并从最后读到的一条继续 | [等待并流式接收更新](/design-patterns/responsive-update/wait-and-stream) |
 
 ## 排空 Channel {#drain-channels}
 
 | 需要做的事 | 使用 |
 |---|---|
 | 一个分支处理完同一 Flow 另一个分支发布的每条消息后才结束 | [排空内部 Channel](/design-patterns/drain-internal-channels) |
-| 处理客户端发布的消息，Channel 一空就完成 | [排空外部 Channel](/design-patterns/draining-channel-for-external-publishing) |
+| 处理客户端发布的消息，Channel 一空就完成 | [排空外部 Channel](/design-patterns/drain-external-channels) |
 
 ## 数据存储 {#data-storage}
 
 | 需要做的事 | 使用 |
 |---|---|
 | 每个业务实体（例如一个客户账户）一个长期运行的 Flow，多个调用方修改它的状态 | [实体 Flow](/design-patterns/data-storage/entity-flow) |
-| 用 SQL 查询许多实体（例如用户或订单）的最新状态 | [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) |
+| 用 SQL 查询许多实体（例如用户或订单）的最新状态 | [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-with-attribute-sync) |
 | 把保持顺序的只追加数据拆成有上限的分块 | [顺序分块 AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map) |
 | 按 key 的哈希把记录分散到固定数量的 map instance | [Hash 分区 AttributeMap](/design-patterns/data-storage/hash-partitioned-attribute-map) |
 

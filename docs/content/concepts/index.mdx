@@ -22,7 +22,7 @@ Client.
 ## What Dex guarantees {#guarantees}
 
 With the default
-[SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async)
+[SYNC](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async)
 durability, Dex saves each Step's result together with the move to the next
 Step, so a finished Step does not run again. A Step that was cut off can run
 again. So make each external effect idempotent, such as with an
@@ -72,9 +72,9 @@ The [Application](/concepts/application) is your service: it registers Flows, ru
   Primitives build on them.
 - [Design patterns](/design-patterns) show how to combine these concepts for
   common problems.
-- <a id="change-flow-code"></a>[Deploy Code Changes](/concepts/change-flow-code):
+- <a id="change-flow-code"></a>[Deploy Code Changes](/production-operations/deploy-code-changes):
   how open Flows keep working after a deploy.
-- <a id="components"></a>[Production operations](/components): the processes
+- <a id="components"></a>[Production operations](/production-operations): the processes
   that run this model.
 - [Test your application](/reference/cli/#test-your-application): test Flows against a real Dex
   Server.

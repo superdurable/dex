@@ -1,5 +1,6 @@
 ---
 title: 客户退款
+slug: /examples/customer-refund
 ---
 
 import readableFlow from '@site/src/data/flow-definitions/customer-refund-python.json';
@@ -12,7 +13,7 @@ Flow 根据订单和退款政策检查客户的退款申请，金额较大时等
 
 **SDK：** Python · Go · TypeScript · Java · Rust
 
-**展示：** 通过 [Channel](/concepts/primitives/channel) 和 [RPC](/concepts/primitives/rpc) 完成经理审批、Dex Web [Action](/reference/web/dex-web#actions)、[幂等 key](/concepts/step#idempotency-keys)，以及 [Time Travel](/components/operate-and-debug#time-travel)。
+**展示：** 通过 [Channel](/concepts/primitives/channel) 和 [RPC](/concepts/primitives/rpc) 完成经理审批、Dex Web [Action](/reference/web/dex-web#actions)、[幂等 key](/concepts/step#idempotency-keys)，以及 [Time Travel](/production-operations/operate-and-debug#time-travel)。
 
 <DocsFlowDefinitionGraph graph={readableFlow} />
 
@@ -346,4 +347,4 @@ Flow 每打开一道人工 gate，都会生成新的 gate key。`ApproveRefund` 
 
 <a id="下一步"></a>
 
-[生产运维](/components)：Dex 应用运行在四个组件上：你的应用、server、CLI 和 Web。
+[生产运维](/production-operations)：Dex 应用运行在四个组件上：你的应用、server、CLI 和 Web。

@@ -23,7 +23,7 @@ import shipmentFlowDefinition from '@site/src/data/flow-definitions/design-patte
 5. `ReportShipmentOutcome` 带着自己的 run ID 调用订单的报告 RPC。它把结果填进该发货单的记录。
 6. `AwaitShipment` 每隔一段时间读取一次发货单，并检查被认领的 run 仍是它最新的 run。这个 run 关闭或消失后，它就停止等待。然后 `RecordShipmentEnd` 记录终止状态；如果报告还没有填入结果，也记录读到的结果。
 
-报告 RPC 和写这些记录的 Step 共用一把锁。Step 在重试和退避期间一直持有锁，所以调用 Client 的 `StartShipment` 和 `AwaitShipment` 不拿锁。它们各自把结果交给一个只写记录的短小加锁 Step。报告遇到锁冲突时，由发货单重试；见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)（英文）。
+报告 RPC 和写这些记录的 Step 共用一把锁。Step 在重试和退避期间一直持有锁，所以调用 Client 的 `StartShipment` 和 `AwaitShipment` 不拿锁。它们各自把结果交给一个只写记录的短小加锁 Step。报告遇到锁冲突时，由发货单重试；见 [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts)（英文）。
 
 报告只是一条快路径。自己失败或超时的发货单不会报告，因为它的报告 Step 不会运行；第 6 步的定时读取会记录它。想更早报告，就把最终失败转到一个恢复 Step，或把超时交给 timeout handler，由它们报告。要让失败路由在发货单的 Flow timeout 之前运行，Step 的重试总时长要短于这个 Step 开始时剩余的时间，并给最后一次尝试、排队和恢复 Step 留出余量；见 [Timeouts and total duration](/reference/python/step-options#timeouts-and-total-duration)（英文）。
 
@@ -1639,12 +1639,12 @@ fn rpcs(&self) -> RpcList<Self> {
 4. 已关闭的 run：记录它的终态，再按被认领的 run ID 读取它的结果。
 5. 其他错误直接返回，让 Step 重试。
 
-停止之后或达到所需数量之后才到达的报告，填进同一条记录。阈值之后的成功是否计入，由应用决定。见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)、[Describe a Flow](/reference/server/runtime-client#describe-a-flow) 和 [Target one run](/reference/server/runtime-client#target-one-run)（英文）。
+停止之后或达到所需数量之后才到达的报告，填进同一条记录。阈值之后的成功是否计入，由应用决定。见 [Stop a Flow](/reference/server/client-apis#stop-a-flow)、[Describe a Flow](/reference/server/client-apis#describe-a-flow) 和 [Target one run](/reference/server/client-apis#target-one-run)（英文）。
 
 ## 规则和陷阱 {#production-checklist}
 
 - **认领子 run。** 订单等待期间业务可能重开发货单号，而不同的 run 不能混用时，就认领。订单跟踪期间一个单号只有一个 run 时，Flow ID 就够了。
-- **读被认领的 run，而不是最新的 run。** 示例的 `reconcileShipment` 按发货单号读取，看到的是最新的 run。所以它读完结果后再描述一次发货单，另一个 run 取代了被认领的 run 时，丢弃这个结果。按被认领的 run ID 读取（[Target one run](/reference/server/runtime-client#target-one-run)，英文）就不需要第二次读取。其他读取错误让 `AwaitShipment` 失败，Dex 会重试它；重试期间不持有锁，所以报告仍能到达。
+- **读被认领的 run，而不是最新的 run。** 示例的 `reconcileShipment` 按发货单号读取，看到的是最新的 run。所以它读完结果后再描述一次发货单，另一个 run 取代了被认领的 run 时，丢弃这个结果。按被认领的 run ID 读取（[Target one run](/reference/server/client-apis#target-one-run)，英文）就不需要第二次读取。其他读取错误让 `AwaitShipment` 失败，Dex 会重试它；重试期间不持有锁，所以报告仍能到达。
 - **按策略记录丢失的 run。** 还不知道终态时，如果第一次 describe 找不到发货单，或者找到的是另一个 run，订单记录 `unavailable`。读到终态之后，它保留这个终态和已接受的报告。结果读取返回 not found，或第二次 describe 不再找到被认领的 run 时，它只丢弃这次读到的结果。`unavailable` 是业务策略。
 - **只跟踪这个订单启动的 run。** 一个发货单号只属于一个订单。另一个请求已经用过这个单号时，启动会返回带类型的 already-started 错误。订单把它记录为 `rejected`（一个独立的状态），并忽略发给它的报告。订单从不等待、计数或停止这个发货单，因为那个 run 属于另一个请求。
 - **或者认领业务身份匹配的 run。** 父 Flow 也可以不记录 `rejected`，而是读取已经占用这个单号的 run，只有它保存的业务身份与请求匹配时才认领它。不匹配时，那个 run 不是这个父 Flow 的子 Flow。父 Flow 怎样记录这次拒绝，以及是继续处理其余子 Flow，还是停掉它们并失败，由业务决定。只有当业务身份到子 Flow ID 的映射保证只有同一逻辑请求的重发会再次启动子 Flow 时，才可以跳过这次身份核验。有人按子 Flow 自己的编号重试或启动它时，这个保证就不成立。
@@ -1656,6 +1656,6 @@ fn rpcs(&self) -> RpcList<Self> {
 ## 下一步 {#next}
 
 - [持久化定时器](/design-patterns#durable-timer)
-- [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case)
+- [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case-with-its-child-flows)
 - [等待一半完成](/design-patterns/subflows/wait-for-half)
 - [有自己身份的子 Flow](/concepts/flow#child-flows)

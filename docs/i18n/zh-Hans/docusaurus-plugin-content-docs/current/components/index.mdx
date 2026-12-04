@@ -1,6 +1,7 @@
 ---
 id: index
 title: 生产运维
+slug: /production-operations
 sidebar_label: 概览
 pagination_label: 生产运维
 description: 一个 Dex 应用运行在四个组件上：你的应用、Dex Server、Dex CLI 和 Dex Web。用这些页面部署和运维它。
@@ -55,11 +56,11 @@ Dex Server 可以运行在 Dex Cloud，也可以运行在你自己的基础设�
 
 读完[应用](/concepts/application)之后，按顺序读这些页面：
 
-- [使用 Dex Cloud](/components/dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
-- [Managed Dex App](/components/managed-dex-app)：让 Dex Cloud 从 GitHub 仓库构建并运行你的整个应用。
-- [生产环境检查清单](/components/production)：上线之前要检查的各项，每项都链接到详情。
-- [部署代码变更](/concepts/change-flow-code)：在 Flow 还未结束时安全地修改 Flow 代码，了解 Worker 停止或重启时哪些会重新运行，并更新已经在等待的 Step。
-- [运维和排错](/components/operate-and-debug)：在 Dex Web 或用 `dexcli` 读取 Flow，修复停住或失败的 Flow，并恢复它。
-- [Server 故障转移](/concepts/failover-and-deploys)：Dex Server 节点故障转移时哪些会再次运行，以及你要做什么。
+- [使用 Dex Cloud](/production-operations/use-dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
+- [Managed Dex App](/production-operations/managed-dex-app)：让 Dex Cloud 从 GitHub 仓库构建并运行你的整个应用。
+- [生产环境检查清单](/production-operations/production-checklist)：上线之前要检查的各项，每项都链接到详情。
+- [部署代码变更](/production-operations/deploy-code-changes)：在 Flow 还未结束时安全地修改 Flow 代码，了解 Worker 停止或重启时哪些会重新运行，并更新已经在等待的 Step。
+- [运维和排错](/production-operations/operate-and-debug)：在 Dex Web 或用 `dexcli` 读取 Flow，修复停住或失败的 Flow，并恢复它。
+- [Server 故障转移](/production-operations/server-failover)：Dex Server 节点故障转移时哪些会再次运行，以及你要做什么。
 
 [开发者参考](/reference)有每个组件的配置、限制和版本细节。

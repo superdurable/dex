@@ -574,9 +574,9 @@ impl Step for ShortLiveHandleSubFlow {
 
 - 修改子 Flow 计数的 Step 锁住准入 Attribute。
 - 缓冲上限是软上限。并发的 RPC 可能读到同一个大小，而且 Channel 大小只计算排队中的请求，不包括已经领取的工作。需要硬上限时，用原子的准入，比如加锁的预留。在启动 Flow 的地方用上限检查启动批次。
-- 调用方必须确认每个请求都已处理时，消费的 Step 在同一次提交里记录请求的业务 ID，调用方读取这份记录；见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
+- 调用方必须确认每个请求都已处理时，消费的 Step 在同一次提交里记录请求的业务 ID，调用方读取这份记录；见 [确认消息已处理](/reference/server/client-apis#confirm-message-handled)（英文）。
 
 ## 下一步 {#next}
 
-- [多父 Flow 分区](/design-patterns/subflows/partitioning)
+- [多父 Flow 分区](/design-patterns/subflows/multiple-parents-with-partitioning)
 - [Step decision](/reference/python/step-decisions#forcecompleteifchannelsempty)

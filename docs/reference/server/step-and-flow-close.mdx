@@ -9,7 +9,7 @@ description: "Detailed rules for completion requests, Flow outputs, and Step can
 Detailed rules for completion requests, Flow outputs, and Step cancellation. The
 concept pages explain the model: [Flow](/concepts/flow) and
 [Step](/concepts/step). For the messages a canceled Step consumed, see
-[Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages).
+[Canceled Steps return consumed messages](/reference/server/data-primitive-semantics#canceled-step-messages).
 
 ## Completion requests {#completion-requests}
 
@@ -23,7 +23,7 @@ starts no new Step. A naturally closing Flow stays **RUNNING** until its pending
 writes finish or are discarded, until transactional or locking RPCs admitted
 earlier finish, and until Dex records the close. **WaitForFlow** keeps waiting
 meanwhile. See
-[Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close).
+[Requests during Flow close](/reference/server/client-apis#requests-during-flow-close).
 
 Without a pending **GracefulComplete**, a Flow with no active Step keeps
 running. An RPC can still start new Steps in it. Dex never closes a Flow because
@@ -34,7 +34,7 @@ completing decision.
 
 Since 0.1.34. A Step's `WaitFor` can include a graceful completion condition.
 It completes once the Flow has a graceful completion request: a
-`GracefulComplete` decision, or a [`StopFlow`](/reference/server/runtime-client#stop-a-flow)
+`GracefulComplete` decision, or a [`StopFlow`](/reference/server/client-apis#stop-a-flow)
 call with graceful complete. Use it for a Step that would otherwise wait
 indefinitely, such as one that waits for the next user message. That Step
 handles a consumed message first. Otherwise it returns `DeadEnd` when the
@@ -84,4 +84,4 @@ take effect, even after the Flow has closed.
 
 A Step that a decision or an RPC cancels never takes the Channel messages
 published in that same commit. See
-[Pending messages](/reference/server/runtime-data#manage-pending-messages).
+[Pending messages](/reference/server/data-primitive-semantics#manage-pending-messages).

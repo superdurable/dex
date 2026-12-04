@@ -13,7 +13,7 @@ title: Hash 分区 AttributeMap
 
 示例按 email 地址保存客户 profile。`CustomerDirectoryFlow` 是只处理 RPC 的 Flow，只启动一次，不设置 Flow timeout。它的 `CustomerProfilesByEmailPartition` 这个 AttributeMap 最多有 1,000 个 instance，每个 instance 在第一次写入时才出现。每个 instance 保存一个从 canonical email 到 profile 的 dictionary。
 
-每种 SDK 都先规范化 email，再用 32-bit FNV-1a 计算 hash，并取 **hash modulo 1000** 作为 partition（[具体步骤](/reference/server/runtime-data#hash-partition-algorithm)，英文）。Hash 冲突只会让多个 email 落进同一个 partition。Dictionary 仍然用完整的 canonical email 区分每条记录。
+每种 SDK 都先规范化 email，再用 32-bit FNV-1a 计算 hash，并取 **hash modulo 1000** 作为 partition（[具体步骤](/reference/server/data-primitive-semantics#hash-partition-algorithm)，英文）。Hash 冲突只会让多个 email 落进同一个 partition。Dictionary 仍然用完整的 canonical email 区分每条记录。
 
 Controller 计算 partition，然后调用 `UpsertCustomerProfile`。这次调用要求 Dex 只加载这一个 partition instance 并给它加锁。Handler 再次计算 partition，在 dictionary 中更新一条 profile，再写回。同一 partition 的写入逐个执行。不同 partition 的写入并发执行。
 
@@ -127,7 +127,7 @@ client.invoke_rpc_with_options(
 ## 规则和陷阱 {#rules-and-pitfalls}
 
 - **每次写入都加锁。** 每个写入方都给它要写的 partition instance 加锁。锁只能挡住同样加锁的写入方，所以跳过锁的写入方可能覆盖它们的修改。
-- **遇到锁冲突就重试。** 同一 partition 的并发写入可能返回锁冲突。upsert 是幂等的，所以重试它。见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)。涉及整张 map 的规则，用[整张 map 的协调锁](/reference/server/runtime-data#whole-map-coordination)。
+- **遇到锁冲突就重试。** 同一 partition 的并发写入可能返回锁冲突。upsert 是幂等的，所以重试它。见 [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts)。涉及整张 map 的规则，用[整张 map 的协调锁](/reference/server/data-primitive-semantics#whole-map-coordination)。
 - **固定 partition 数量。** Partition 数量和 hash 算法是存储布局的一部分。修改它们会移动大多数 key，因此需要完整 rehash 或新的 Flow 版本。把数量定义成一个有名字的常量，并用注释写明这一点。
 - **其他访问方式自己设计。** 示例只覆盖 upsert 和精确查找。删除、列出整个目录、按其他字段搜索和调整 partition 数量，都需要单独设计。
 
@@ -142,4 +142,4 @@ GET  /patterns/hash-partitioned-attribute-map/customer-profile?emailAddress=alic
 ## 下一步 {#next}
 
 - [失败处理](/design-patterns#failure-handling)
-- [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)：为每个实体（例如一个用户）保留一个 Flow。
+- [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-with-attribute-sync)：为每个实体（例如一个用户）保留一个 Flow。

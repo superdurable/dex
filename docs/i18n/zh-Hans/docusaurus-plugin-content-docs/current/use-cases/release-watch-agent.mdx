@@ -1,7 +1,7 @@
 ---
 title: 版本发布追踪 Agent
 sidebar_label: 版本发布追踪 Agent
-slug: /use-cases/release-watch-agent
+slug: /examples/release-watch-agent
 ---
 
 # 版本发布追踪 Agent
@@ -10,7 +10,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 **SDK：** TypeScript，代码在独立仓库：[superdurable-apps/release-watch-example](https://github.com/superdurable-apps/release-watch-example)
 
-**展示：** [Cron schedule](/design-patterns/durable-timer/cron)、[Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)、[Agent Session](/agent-frameworks/agent-sdks#how-it-works)、[Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文），以及保存在 [Attribute](/concepts/primitives/attribute) 中的 outbox。
+**展示：** [Cron schedule](/design-patterns/durable-timer/cron-schedule)、[Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)、[Agent Session](/build-ai-agents/use-dex-with-agent-sdks#how-it-works)、[Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文），以及保存在 [Attribute](/concepts/primitives/attribute) 中的 outbox。
 
 ## 产品需求 {#product-requirements}
 
@@ -44,7 +44,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 | `ReleaseAnalystAgentFlow` | `<digestId>-analyst` | 分析 Agent。提交一份报告。 |
 | `ReleaseTriageAgentFlow` | `release-triage-<channel>-<thread>` | 分拣 Agent。每个摘要 thread 一个 Session。 |
 
-两个 Agent 都运行在[Dex Agent Framework](/agent-frameworks/dex-agent-framework) 上。
+两个 Agent 都运行在[Dex Agent Framework](/build-ai-agents/dex-agent-framework) 上。
 
 摘要在每个 [Connector](/concepts/connector) Step 中读取一个来源。失败的来源进入 `RecordSourceFailure`，它把这次失败列进摘要。然后摘要读取下一个来源。
 
@@ -68,7 +68,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 ## 运行 {#run-it}
 
-这个 Agent 从自己的仓库运行，不使用[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)一节启动的 playground。你需要 Node.js 22.19 或更新版本、`dexcli`、一个开启 Socket Mode 的 Slack app，以及一个兼容 OpenAI 的模型或 Anthropic 模型。[仓库](https://github.com/superdurable-apps/release-watch-example)给出了五个 connection、所有设置，以及在本地或 [Dex Cloud](/components/dex-cloud) 上运行这个应用的步骤。
+这个 Agent 从自己的仓库运行，不使用[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)一节启动的 playground。你需要 Node.js 22.19 或更新版本、`dexcli`、一个开启 Socket Mode 的 Slack app，以及一个兼容 OpenAI 的模型或 Anthropic 模型。[仓库](https://github.com/superdurable-apps/release-watch-example)给出了五个 connection、所有设置，以及在本地或 [Dex Cloud](/production-operations/use-dex-cloud) 上运行这个应用的步骤。
 
 在 `src/watchlist.ts` 中列出你依赖的库，在 `src/team-profile.ts` 中写几条关于你的应用的事实。然后用 `POST /api/digests` 启动一份摘要，在它的 Slack thread 中回复，并在 Dex Web 中查看 `release-digest-<date>-run-1`。
 
@@ -76,6 +76,6 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 <a id="下一步"></a>
 
-- [订单客服 Agent](/use-cases/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。
-- [构建 AI Agent](/agent-frameworks)：Dex 为 Agent 带来什么，以及如何构建一个 Agent。
-- [为每个 tool 设定策略](/agent-frameworks/agent-sdks#give-each-tool-a-policy)：Dex 如何运行每次 tool call。
+- [订单客服 Agent](/examples/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。
+- [构建 AI Agent](/build-ai-agents)：Dex 为 Agent 带来什么，以及如何构建一个 Agent。
+- [为每个 tool 设定策略](/build-ai-agents/use-dex-with-agent-sdks#give-each-tool-a-policy)：Dex 如何运行每次 tool call。

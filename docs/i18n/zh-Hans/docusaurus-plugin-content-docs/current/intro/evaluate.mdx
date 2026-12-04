@@ -3,7 +3,7 @@ id: evaluate
 title: 评估 Dex
 sidebar_label: 概览
 pagination_label: 评估 Dex
-slug: /evaluate
+slug: /evaluate-dex
 description: 判断 Dex 是否适合你的系统时要读的页面，每页回答什么问题，以及阅读顺序。
 ---
 
@@ -11,11 +11,11 @@ description: 判断 Dex 是否适合你的系统时要读的页面，每页回�
 
 这些页面帮你判断 Dex 是否适合你的系统。可以按顺序读，也可以直接看你关心的问题。
 
-- Step 写入你已有的数据库，稳定的操作 ID 让它的重试是安全的（[安全地重复数据库写入](/design-patterns/failure-handling/execute-failure-recovery#repeat-a-database-write)）。Attribute Store 同步可以替你在 SQL 里保留一份 Flow 状态的副本（[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)）。
-- [Dex 与 Temporal 对比](/intro/compared-to-temporal) 从 Worker 内存和 CPU、server 吞吐量、运维、功能和代码几个方面比较两个引擎，附实测数字。它下面的页面分别讲[性能](/intro/compared-to-temporal/performance)、[运维](/intro/compared-to-temporal/operations)、[Dex 独有的功能](/intro/compared-to-temporal/features)、[两边都有的功能](/intro/compared-to-temporal/shared-features)和[编程模型](/intro/compared-to-temporal/programming-model)。
-- [性能](/intro/performance) 给出单节点加 S3 的实测吞吐和延迟、运行成本，以及如何复现结果。
-- [限制](/intro/limits) 列出团队在生产中可能遇到的意外、发布状态和许可证。
-- [示例](/use-cases) 是完整的流程，例如订单、计费和转账，每个 SDK 都有代码。
-- [Server 故障转移](/concepts/failover-and-deploys) 说明 Dex Server 节点故障转移时会发生什么。[部署代码变更](/concepts/change-flow-code) 说明 Worker 停止时会发生什么，以及在 Flow 未结束时怎样部署新代码。
-- [正确性与表达能力](/correctness-and-expressiveness) 给出经计算机检查的证明：崩溃能改变什么、不能改变什么，以及 Dex 能表达什么。
-- [Workflow Patterns 评估](/correctness-and-expressiveness/workflow-patterns) 按研究者用来比较 workflow 引擎的 43 个 control-flow 模式为 Dex 评级。
+- Step 写入你已有的数据库，稳定的操作 ID 让它的重试是安全的（[安全地重复数据库写入](/design-patterns/failure-handling/execute-failure-recovery#repeat-a-database-write)）。Attribute Store 同步可以替你在 SQL 里保留一份 Flow 状态的副本（[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-with-attribute-sync)）。
+- [Dex 与 Temporal 对比](/evaluate-dex/dex-vs-temporal) 从 Worker 内存和 CPU、server 吞吐量、运维、功能和代码几个方面比较两个引擎，附实测数字。它下面的页面分别讲[性能](/evaluate-dex/dex-vs-temporal/performance)、[运维](/evaluate-dex/dex-vs-temporal/operations)、[Dex 独有的功能](/evaluate-dex/dex-vs-temporal/features-only-in-dex)、[两边都有的功能](/evaluate-dex/dex-vs-temporal/features-both-have)和[编程模型](/evaluate-dex/dex-vs-temporal/programming-model)。
+- [性能](/evaluate-dex/performance) 给出单节点加 S3 的实测吞吐和延迟、运行成本，以及如何复现结果。
+- [限制](/evaluate-dex/limits) 列出团队在生产中可能遇到的意外、发布状态和许可证。
+- [示例](/examples) 是完整的流程，例如订单、计费和转账，每个 SDK 都有代码。
+- [Server 故障转移](/production-operations/server-failover) 说明 Dex Server 节点故障转移时会发生什么。[部署代码变更](/production-operations/deploy-code-changes) 说明 Worker 停止时会发生什么，以及在 Flow 未结束时怎样部署新代码。
+- [正确性与表达能力](/evaluate-dex/correctness-and-expressiveness) 给出经计算机检查的证明：崩溃能改变什么、不能改变什么，以及 Dex 能表达什么。
+- [Workflow Patterns 评估](/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation) 按研究者用来比较 workflow 引擎的 43 个 control-flow 模式为 Dex 评级。

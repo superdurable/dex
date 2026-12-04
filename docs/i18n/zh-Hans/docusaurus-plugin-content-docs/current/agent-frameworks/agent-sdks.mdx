@@ -1,7 +1,7 @@
 ---
 title: 在 Agent SDK 中使用 Dex
 sidebar_label: 在 Agent SDK 中使用 Dex
-slug: /agent-frameworks/agent-sdks
+slug: /build-ai-agents/use-dex-with-agent-sdks
 description: Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent Session，它把每个 turn 作为 Step 运行，并保留每个已提交的 Step 结果。
 ---
 
@@ -13,7 +13,7 @@ Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent 
 
 <AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps, with a payment service that stores each refund's idempotency key and returns the existing result on a repeat. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker retries the same call in the same CallTool Step with the same key, and the payment service finds the key and applies nothing new; Dex reuses the saved RunModel result. Dex saves the tool result. The model writes the reply, and Dex saves it. The coordinating ResumeTurn Step is left out." />
 
-<CodingAgentBox prompt="Follow https://docs.superdurable.io/agent-frameworks/agent-sdks.md to make the agent in this repository durable with Dex. Ask me which agent SDK it uses if you cannot tell, and ask me about any tool you cannot classify." />
+<CodingAgentBox prompt="Follow https://docs.superdurable.io/build-ai-agents/use-dex-with-agent-sdks.md to make the agent in this repository durable with Dex. Ask me which agent SDK it uses if you cannot tell, and ask me about any tool you cannot classify." />
 
 这段录屏用 OpenAI Agents SDK 运行[示例](#run-the-example)，在 `cancel_order` 等待审批时停下程序，再重新启动。
 
@@ -28,7 +28,7 @@ Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent 
 
 一个 Session 记住一段对话：它的 message、Tool Call 和结果。新的 Session 从空白开始，所以长期记忆要放在你自己的存储里，并给 Agent 读写它的 tool。
 
-[你的 agent SDK 的术语在 Dex 中的对应](/reference/agents/frameworks#term-map)把 thread、turn 和 checkpointer 对应到 Dex，[各 harness 的功能](/reference/agents/frameworks#features-by-harness)（英文）列出每个 agent SDK 在 `RunModel` 内部运行的 tool。[什么会再运行](/reference/agents/failures#what-runs-again)和[延迟与成本](/reference/agents/frameworks#latency-and-cost)给出细节。
+[你的 agent SDK 的术语在 Dex 中的对应](/reference/agents/agent-sdk-adapters#term-map)把 thread、turn 和 checkpointer 对应到 Dex，[各 harness 的功能](/reference/agents/agent-sdk-adapters#features-by-harness)（英文）列出每个 agent SDK 在 `RunModel` 内部运行的 tool。[什么会再运行](/reference/agents/failures#what-runs-again)和[延迟与成本](/reference/agents/agent-sdk-adapters#latency-and-cost)给出细节。
 
 ## 安装 adapter {#install-the-adapter}
 
@@ -716,7 +716,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 </FrameworkTab>
 </FrameworkTabs>
 
-[完整文件](/reference/agents/frameworks#complete-files)列出每个文件和它的所有 import。你的 agent SDK 自己运行的 tool（例如 MCP server 和 hosted tool）需要的改动，见它的 [Limits](/reference/agents/frameworks#limits) 标签页。
+[完整文件](/reference/agents/agent-sdk-adapters#complete-files)列出每个文件和它的所有 import。你的 agent SDK 自己运行的 tool（例如 MCP server 和 hosted tool）需要的改动，见它的 [Limits](/reference/agents/agent-sdk-adapters#limits) 标签页。
 
 ## 给每个 tool 指定 policy {#give-each-tool-a-policy}
 
@@ -742,7 +742,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 <a id="wire-it-into-your-app"></a>
 <a id="what-changes-in-your-app"></a>
 
-你的请求处理函数把用户的 message 发给 Session 后就返回。回复会出现在 Session 的 event stream 或它的 snapshot 中。你的应用还要运行 Worker 和 Dex Server：Worker 运行 Session 的 Step，Dex Server 存储它们，可以在 Dex Cloud 或你自己的基础设施上（[在哪里运行 Dex Server](/components#where-to-run)）。
+你的请求处理函数把用户的 message 发给 Session 后就返回。回复会出现在 Session 的 event stream 或它的 snapshot 中。你的应用还要运行 Worker 和 Dex Server：Worker 运行 Session 的 Step，Dex Server 存储它们，可以在 Dex Cloud 或你自己的基础设施上（[在哪里运行 Dex Server](/production-operations#where-to-run)）。
 
 最小 host 注册你的持久化包装返回的 Session Flow，在同一个进程中启动一个 Worker 和一个 Client，并等到 Worker 注册完成。下面是它之后的片段：启动一个 Session，发送一条 message，并读取 snapshot 直到这个 turn 结束：
 
@@ -823,7 +823,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 </SdkSnippet>
 </SdkTabs>
 
-等待审批的 turn 要等你的应用用 `resolve_interrupt` 答复后才会结束（[Approve from your application](/reference/agents/approvals#approve-from-your-application)）。完整的 host 文件见 [The complete files](/reference/agents/frameworks#complete-files)。轮询适合脚本和测试。聊天 UI 改为读取 [AgentEvents Stream](/reference/agents/event-stream#read-the-stream)。[Serve sessions from a web app](/reference/agents/frameworks#web-handler) 给出一个完整的 web app，每一步都有对应的 route；[订单客服 Agent](/use-cases/order-support-agent)示例为每个 agent SDK 提供这些 route。
+等待审批的 turn 要等你的应用用 `resolve_interrupt` 答复后才会结束（[Approve from your application](/reference/agents/approvals#approve-from-your-application)）。完整的 host 文件见 [The complete files](/reference/agents/agent-sdk-adapters#complete-files)。轮询适合脚本和测试。聊天 UI 改为读取 [AgentEvents Stream](/reference/agents/event-stream#read-the-stream)。[Serve sessions from a web app](/reference/agents/agent-sdk-adapters#web-handler) 给出一个完整的 web app，每一步都有对应的 route；[订单客服 Agent](/examples/order-support-agent)示例为每个 agent SDK 提供这些 route。
 
 ## 运行示例 {#run-the-example}
 
@@ -916,7 +916,7 @@ python agent.py "Cancel order 1002, it was a mistake"
 
 ## 下一步 {#next}
 
-- [Dex Agents CLI](/agent-frameworks/dex-agents-cli)：在终端里和持久化的 Agent 对话，不用写代码。
-- [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)：把官方 Connector 操作作为 tool 提供给你的 Agent。
-- [Agent SDK adapters](/reference/agents/frameworks)：你的 agent SDK 支持什么，以及它的限制。
-- [生产环境检查清单](/components/production#agents)：上线之前要准备什么。
+- [Dex Agents CLI](/build-ai-agents/dex-agents-cli)：在终端里和持久化的 Agent 对话，不用写代码。
+- [把 Connector 用作 tool](/build-ai-agents/connectors-as-tools)：把官方 Connector 操作作为 tool 提供给你的 Agent。
+- [Agent SDK adapters](/reference/agents/agent-sdk-adapters)：你的 agent SDK 支持什么，以及它的限制。
+- [生产环境检查清单](/production-operations/production-checklist#agents)：上线之前要准备什么。

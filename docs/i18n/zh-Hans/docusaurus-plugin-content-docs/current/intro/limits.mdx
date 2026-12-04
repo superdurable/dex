@@ -2,7 +2,7 @@
 id: limits
 title: 限制
 sidebar_label: 限制
-slug: /intro/limits
+slug: /evaluate-dex/limits
 description: 在生产环境运行 Dex 的团队可能遇到的意外情况、Dex 的发布状态和许可证，每一项都链接到详细说明它的页面。
 ---
 
@@ -18,14 +18,14 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 - **公共 API 认证默认关闭。** 在你配置 authenticator 之前，任何能连到 server 的 client 都可以调用它。
 - **Step 重试在 4 小时后停止。** 之后 Flow 失败，除非这个 Step 有自己的重试策略或失败路由。
 
-[生产环境检查清单](/components/production#before-you-launch)说明了每一项怎么改。
+[生产环境检查清单](/production-operations/production-checklist#before-you-launch)说明了每一项怎么改。
 
 ## 容量和可用性 {#capacity-and-availability}
 
-- **一个集群的上限是一个 active 节点。** Dex 把一个集群的 Flow 和任务队列分成多个分区，每个分区是这部分状态里固定的一片。一个节点拥有全部分区。所以更大的负载需要更大的节点，或者单独的集群。见[超出一个节点的容量](#grow-past-one-node)和[性能](/intro/performance)。
+- **一个集群的上限是一个 active 节点。** Dex 把一个集群的 Flow 和任务队列分成多个分区，每个分区是这部分状态里固定的一片。一个节点拥有全部分区。所以更大的负载需要更大的节点，或者单独的集群。见[超出一个节点的容量](#grow-past-one-node)和[性能](/evaluate-dex/performance)。
 - **故障转移最多需要 lease 时长加 1 秒。** lease 默认是 10 秒。单副本部署应该用 60 秒，所以崩溃后最多要等大约一分钟。正常关闭会立即交接。见 [Lease](/reference/server/high-availability#lease)（英文）。
 - **对象存储卡住会让节点停止。** 如果一次日志写入在期限内没有被对象存储接受，active 节点会停止；如果配置了 standby 并且它能访问存储，lease 到期后由它接管。这个期限默认是 10 秒。见英文的 [Lease](/reference/server/high-availability#lease)。
-- **故障转移会让进行中的尝试失败。** 已持久开始、仍在进行的尝试会失败，并计入它的重试策略。策略允许时会再运行一次尝试。开始记录丢失的 ASYNC 尝试会用同一个尝试编号再次分发，不消耗重试。见[Server 故障转移](/concepts/failover-and-deploys)。
+- **故障转移会让进行中的尝试失败。** 已持久开始、仍在进行的尝试会失败，并计入它的重试策略。策略允许时会再运行一次尝试。开始记录丢失的 ASYNC 尝试会用同一个尝试编号再次分发，不消耗重试。见[Server 故障转移](/production-operations/server-failover)。
 - **分区数在第一次启动时固定。** 见 [Partition count](/reference/server/configuration#single-node-partition-count)（英文）。
 - **有些升级需要停止集群。** 有些 server 版本要求在新版本启动前，停止所有 server 进程，包括 standby。升级只能向前。升级页面列出了每个这样的版本，所以升级前先读它。见 [Upgrades and compatibility](/reference/server/upgrades)（英文）。
 
@@ -33,7 +33,7 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 
 一个集群只有一个 active 节点，所以它的容量就是一个节点的容量。有两种做法：
 
-- **用更大的节点。** 在 benchmark 中，16 vCPU 节点的吞吐是 2 vCPU 节点的好几倍。见[性能](/intro/performance)。
+- **用更大的节点。** 在 benchmark 中，16 vCPU 节点的吞吐是 2 vCPU 节点的好几倍。见[性能](/evaluate-dex/performance)。
 - **运行多个独立的集群。** 每个集群使用自己的对象存储前缀，因为一个前缀只存放一个集群。按 Flow type，或者按租户这样的业务 key，把 Flow 分到不同集群。让每个服务的 Client 和 Worker 指向拥有它的 Flow 的那个集群。
 
 每个集群保存自己的 Flow，一个 Flow 一直留在启动它的集群里。SubFlow 在父 Flow 所在的集群启动，RPC 和 Channel 消息只能到达 Client 所连集群中的 Flow。见 [Install and configure server-zd](/reference/server/configuration)（英文）。
@@ -42,17 +42,17 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 
 和任何持久化执行引擎一样，被中断的 Step 会再次运行；见[幂等键](/concepts/step#idempotency-keys)。下面这些请求也可能重复：
 
-- **ASYNC Step 可能基于新的快照重新运行。** 如果 server 节点在保存 ASYNC Step 的开始之前出故障，这次尝试会再运行一次，读到的 Attribute 值可能不同。见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)。
+- **ASYNC Step 可能基于新的快照重新运行。** 如果 server 节点在保存 ASYNC Step 的开始之前出故障，这次尝试会再运行一次，读到的 Attribute 值可能不同。见 [SYNC 和 ASYNC Step](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async)。
 - **再次调用 RPC 会再次运行它。** 默认情况下，每次 SDK 调用都会发送新的 request ID。调用方在每次尝试时传入同一个 request ID，这个 RPC 的修改就最多保存一次；见 [RPC 保证](/concepts/primitives/rpc#guarantees)。
 - **重复的 Channel 发布会投递两次。** 响应丢失后再次发送的 `PublishToChannel` 请求，会把这条消息再存一次。
 - **重试 StopFlow 时要传入 run ID。** 不带 run ID 的重试可能停掉一个更新的 run。
 
-[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands)（英文）给出丢弃重复命令的模式。
+[Deduplicate commands](/reference/server/client-apis#deduplicate-commands)（英文）给出丢弃重复命令的模式。
 
 ## Worker 和代码 {#workers-and-code}
 
 - **RPC 需要在 10 秒内有 Worker 接手。** 这段时间内没有 Worker 接手时，调用方会收到 **Unavailable** 错误。Step 则在持久化队列里等待。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
-- **被取消的方法会继续运行。** Dex 不会中止代码。方法应该检查取消状态并返回。见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)（英文）。
+- **被取消的方法会继续运行。** Dex 不会中止代码。方法应该检查取消状态并返回。见 [Stop a Flow](/reference/server/client-apis#stop-a-flow)（英文）。
 - **并行写入方会互相覆盖，除非加锁。** 见[锁](/concepts/primitives/attribute#locking)。
 - **索引槽位有限。** 使用 PostgreSQL 搜索后端时，每个租户有 10 个 Keyword 槽位，其他每种索引类型各 3 个，由所有 Flow type 共用。已登记的索引槽位不能删除。见 [PostgreSQL search](/reference/server/search#postgresql-search)（英文）。
 - **默认情况下，一个 Flow run 最多有 1,000 个活跃的 Step，每个 Channel 最多有 1,000 条待处理消息。** 超出任一上限的 Step 决定、RPC 或发布都会失败。更大的工作量请分散到多个子 Flow。见 [Step and Channel message limits](/reference/server/configuration#step-and-channel-limits)（英文）。
@@ -64,7 +64,7 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 | Dex | Beta。已发布的 API、配置、wire format 和存储的数据保持兼容。不对旧版本承诺支持期限。 |
 | Dex Server（server-zd） | 版本 0.1.x。升级只能向前，有些升级需要停止集群。 |
 | SDK | 版本 1.x，支持 Go、Python、Java、TypeScript 和 Rust。 |
-| Dex Cloud | 由 Super Durable 替你运行 Dex Server。[使用 Dex Cloud](/components/dex-cloud)说明它运维哪些部分，以及哪些由你运行。 |
+| Dex Cloud | 由 Super Durable 替你运行 Dex Server。[使用 Dex Cloud](/production-operations/use-dex-cloud)说明它运维哪些部分，以及哪些由你运行。 |
 | 兼容性 | 由协议范围决定，而不是版本号。Worker 或 Client 的范围与 server 的有重叠时，它们就能一起工作。 |
 
 [Upgrades and compatibility](/reference/server/upgrades)（英文）给出协议范围。
@@ -87,7 +87,7 @@ Dex Skills 使用 MIT License。文档和示例保留各自的许可证，更早
 
 ## 下一步 {#next}
 
-- [正确性与表达能力](/correctness-and-expressiveness)：用经计算机检查的证明说明崩溃能改变什么。
-- [性能](/intro/performance)
-- [生产环境检查清单](/components/production)
-- [Server 故障转移](/concepts/failover-and-deploys)
+- [正确性与表达能力](/evaluate-dex/correctness-and-expressiveness)：用经计算机检查的证明说明崩溃能改变什么。
+- [性能](/evaluate-dex/performance)
+- [生产环境检查清单](/production-operations/production-checklist)
+- [Server 故障转移](/production-operations/server-failover)

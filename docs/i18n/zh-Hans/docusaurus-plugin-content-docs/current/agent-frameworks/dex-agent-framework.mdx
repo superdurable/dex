@@ -1,13 +1,13 @@
 ---
 title: Dex Agent Framework
 sidebar_label: Dex Agent Framework
-slug: /agent-frameworks/dex-agent-framework
+slug: /build-ai-agents/dex-agent-framework
 description: Dex Agent Framework 不需要其他 agent SDK 就能运行持久化的 Agent，每个 Session 都有提问、持久化 wait、plan、steering、compaction 和 MCP tool。
 ---
 
 # Dex Agent Framework
 
-Dex Agent Framework 不需要其他 agent SDK 就能运行持久化的 Agent。新的 Agent 用它：每个 Session 都有提问、持久化 wait、plan、steering、compaction 和 MCP tool。如果你的 Agent 已经在用某个 agent SDK，见[在 Agent SDK 中使用 Dex](/agent-frameworks/agent-sdks)。
+Dex Agent Framework 不需要其他 agent SDK 就能运行持久化的 Agent。新的 Agent 用它：每个 Session 都有提问、持久化 wait、plan、steering、compaction 和 MCP tool。如果你的 Agent 已经在用某个 agent SDK，见[在 Agent SDK 中使用 Dex](/build-ai-agents/use-dex-with-agent-sdks)。
 
 <a id="when-to-use-it"></a>
 
@@ -170,7 +170,7 @@ const aiAgentFlow = createAiAgentFlow(aiAgentConfig, slack);
 - **提问与持久化 wait。** `ask_user` tool 等待用户的答案，`durable_wait` 等待一个 Timer，等待期间都不占用 Worker（[Questions and durable waits](/reference/agents/dex-agent-framework#questions-and-durable-waits)）。
 - **持久化 plan。** **Plan mode** 把计划起草在 `AgentPlan` Attribute 中，用户用 **Execute plan** 执行它（[Plans](/reference/agents/dex-agent-framework#durable-plans)）。
 - **MCP tool 与审批。** Worker 配置中受信任的 MCP server 提供 tool，每次调用在自己的 Step 中按 tool policy 运行（[MCP tools and approvals](/reference/agents/dex-agent-framework#mcp-tools-and-approvals)）。
-- **Connector tool。** 官方 Connector 操作可以作为 tool，和任何 agent SDK 一样（[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools?framework=built-in-agent-loop#connect-connectors)）。
+- **Connector tool。** 官方 Connector 操作可以作为 tool，和任何 agent SDK 一样（[把 Connector 用作 tool](/build-ai-agents/connectors-as-tools?framework=built-in-agent-loop#connect-connectors)）。
 - **实时事件。** 文本、reasoning summary、tool activity、审批和 plan 更新出现在 Session 的 `AgentEvents` Stream 上（[Read the stream](/reference/agents/event-stream#read-the-stream)）。
 
 ## 在本地运行 {#run-the-example}
@@ -212,6 +212,6 @@ npm start
 
 ## 下一步 {#next}
 
-- [生产环境检查清单](/components/production#agents)：为真实用户运行 Session 之前要准备什么。
+- [生产环境检查清单](/production-operations/production-checklist#agents)：为真实用户运行 Session 之前要准备什么。
 - [Dex Agent Framework 参考](/reference/agents/dex-agent-framework)：Step graph、Session 规则和限制。
 - [Agents 参考](/reference/agents/)

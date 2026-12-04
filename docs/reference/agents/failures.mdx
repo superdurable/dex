@@ -18,7 +18,7 @@ an attempt, a retry of the same call, and a new call that the model asks for.
 
 - **A model call** (`RunModel`) can retry, and you pay for its tokens again.
   Work inside `RunModel` retries with it, such as tools at the model provider.
-  [Agent SDK adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn)
+  [Agent SDK adapters](/reference/agents/agent-sdk-adapters#how-each-framework-runs-a-turn)
   shows that work for each agent SDK.
 - **A read or an idempotent write** (`CallTool`) can retry as the same call.
   Every attempt of that call carries the same idempotency key, so a service

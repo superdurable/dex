@@ -1,7 +1,7 @@
 ---
 title: Dex 独有的功能
 sidebar_label: Dex 独有的功能
-slug: /intro/compared-to-temporal/features
+slug: /evaluate-dex/dex-vs-temporal/features-only-in-dex
 description: 十个 Dex 功能，以及每个功能在 Temporal 里的替代做法。Dex 从源码画出 Flow design，据此生成 Dex Web 表单，用 Clone fork 分出新的运行，提供 Connector，并由 server 直接回答 Attribute 读取。
 ---
 
@@ -54,7 +54,7 @@ Clone fork 给新 Flow 一个自己的 Flow ID，并复制 Attribute、待处理
   width="440"
 />
 
-见[用 Clone Fork 分出新的 Flow](/components/operate-and-debug#clone-fork)。
+见[用 Clone Fork 分出新的 Flow](/production-operations/operate-and-debug#clone-fork)。
 
 ## Connector {#connectors}
 
@@ -77,19 +77,19 @@ Connector 为 Flow 提供调用外部服务商的 Step，以及把服务商事�
 
 `WaitForStepCompletion` 在 Flow 的某个 Step execution 完成时返回。调用方拿到结果之后，后面的 Step 继续运行。典型的调用方启动一个 Flow，等待保存记录的那个 Step，然后回复它的 HTTP 请求。Python 和 Rust 里叫 `wait_for_step_completion`，Java 和 TypeScript 里叫 `waitForStepCompletion`。
 
-见[等待 Step 完成](/design-patterns/responsive-update/step-completion)。
+见[等待 Step 完成](/design-patterns/responsive-update/wait-for-step-completion)。
 
 ## 等待 Attribute 匹配 {#wait-for-attribute}
 
 `WaitForAttributeMatch` 在 Attribute 满足类型化比较时返回，并返回匹配到的值。常见做法是用一个 revision Attribute，每次状态变化都把它加一。调用方等到 revision 大于它上次看到的值，再读取新状态。
 
-见[等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)。
+见[等待 Attribute 匹配](/design-patterns/responsive-update/wait-for-attribute-match)。
 
 ## 由 server 读取 Attribute {#read-without-worker}
 
 `GetAttributes` 在一次请求里读取任意组合的 Attribute 和 AttributeMap 实例。所有值都来自同一个已提交的状态。这次读取不向 Worker 派发任何任务，也不占用 Worker 的容量。
 
-见 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)（英文）。
+见 [Read Attributes from outside a Flow](/reference/server/data-primitive-semantics#read-attributes-from-outside-a-flow)（英文）。
 
 ## Attribute Store 同步 {#attribute-store-sync}
 
@@ -101,9 +101,9 @@ Flow 把一个 Attribute 标记为同步，并在 FlowConfig 里写上一个已�
 
 Dex 把 hard-delete Attribute 的每个值只存在对象存储里，Flow 历史只保存一个引用。删除这个 Attribute，或把它设为 null，会永久删除存储的值。之后 Dex API 和 Flow 历史都无法恢复它。API key 这类值适合用它。
 
-见 [Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes)（英文）。
+见 [Hard-delete Attributes](/reference/server/data-primitive-semantics#hard-delete-attributes)（英文）。
 
 ## 下一步 {#next}
 
-- [两边都有的功能](/intro/compared-to-temporal/shared-features)：Time Travel 与 Reset、SubFlow 与 Child Workflow、RPC、Channel 和 Stream。
-- [Dex 与 Temporal 对比](/intro/compared-to-temporal)：总览和术语对照。
+- [两边都有的功能](/evaluate-dex/dex-vs-temporal/features-both-have)：Time Travel 与 Reset、SubFlow 与 Child Workflow、RPC、Channel 和 Stream。
+- [Dex 与 Temporal 对比](/evaluate-dex/dex-vs-temporal)：总览和术语对照。

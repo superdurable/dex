@@ -75,7 +75,7 @@ A **StepDecision** can cancel other active Steps.
   parent Step execution.
 
 An RPC can also cancel Steps by type. See
-[Cancel running Steps](/reference/server/runtime-data#cancel-running-steps). For how a
+[Cancel running Steps](/reference/server/data-primitive-semantics#cancel-running-steps). For how a
 running attempt observes cancellation, see [Cancellation](./step-options.mdx#cancellation).
 
 ```python
@@ -96,7 +96,7 @@ finishes processing **Execute**. If every named Channel is empty, it completes
 the Flow. Otherwise, it goes to other Steps.
 
 Use it to drain Channels and complete the Flow, so the Flow can stay short. See
-[Drain External Channel](/design-patterns/draining-channel-for-external-publishing)
+[Drain External Channel](/design-patterns/drain-external-channels)
 for the full example.
 
 ```python

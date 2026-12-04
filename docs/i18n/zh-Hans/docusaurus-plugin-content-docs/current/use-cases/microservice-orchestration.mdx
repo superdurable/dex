@@ -1,5 +1,6 @@
 ---
 title: 微服务编排
+slug: /examples/microservice-orchestration
 ---
 
 import flowDefinition from '@site/src/data/flow-definitions/microservice-orchestration.json';
@@ -10,7 +11,7 @@ import flowDefinition from '@site/src/data/flow-definitions/microservice-orchest
 
 **SDK：** Python · Go · TypeScript · Java · Rust
 
-**展示：**[静态并行 Step](/design-patterns/parallel/static) 和[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)。
+**展示：**[静态并行 Step](/design-patterns/parallel/static-parallel-steps) 和[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -519,8 +520,8 @@ Rust 示例用另一套名称运行同一个 Flow。它的 Attribute 是 `orches
 
 <a id="下一步"></a>
 
-- [职位发布](/use-cases/job-post)
-- [静态并行 Step](/design-patterns/parallel/static)
+- [职位发布](/examples/job-posting)
+- [静态并行 Step](/design-patterns/parallel/static-parallel-steps)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)
 - [Channel](/concepts/primitives/channel)
 - [Timer](/concepts/primitives/timer)

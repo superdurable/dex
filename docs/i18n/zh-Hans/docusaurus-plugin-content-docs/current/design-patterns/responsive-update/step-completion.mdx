@@ -1,5 +1,6 @@
 ---
 title: 等待 Step 完成
+slug: /design-patterns/responsive-update/wait-for-step-completion
 ---
 
 # 等待 Step 完成
@@ -195,7 +196,7 @@ async fn start(
 
 - **等待已保存状态的 Step。** 选一个在保存好响应所需的状态之后才完成的 Step。
 - **另外读取结果。** 等待只确认完成，不返回 Step 的输出。通过 RPC 或 Client 的 Attribute read 读取状态。
-- **有截止时间的入口要设请求超时。** 如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，设置 `RequestTimeout`。可运行的 controller 没有设置它；Go controller 用五分钟的 context 限制这次调用。见[等待超时与上限](/reference/server/runtime-client#wait-timeouts-and-limits)。
+- **有截止时间的入口要设请求超时。** 如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，设置 `RequestTimeout`。可运行的 controller 没有设置它；Go controller 用五分钟的 context 限制这次调用。见[等待超时与上限](/reference/server/client-apis#wait-timeouts-and-limits)。
 
 ## 下一步 {#next}
 

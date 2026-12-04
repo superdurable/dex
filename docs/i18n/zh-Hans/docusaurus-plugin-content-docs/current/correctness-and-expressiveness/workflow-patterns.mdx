@@ -4,7 +4,7 @@ positive_first_allow:
   - "- 表示不支持"
 title: Workflow Patterns 评估
 sidebar_label: Workflow Patterns 评估
-slug: /correctness-and-expressiveness/workflow-patterns
+slug: /evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation
 ---
 
 # Workflow Patterns 评估
@@ -32,7 +32,7 @@ Dex 构件是编程模型的一部分：原语、Step decision、等待条件，
 
 有 10 个模式是 **+/-**。WCP-15、WCP-33、WCP-36 和 WCP-38 需要的汇合无法用按轮计数表达：在其他实例运行时添加实例、按分支排队的触发，或者可达性判断。
 WCP-17 和 WCP-40 依赖 Attribute lock，而锁只覆盖一个 `Execute`。
-WCP-18、WCP-20、WCP-23 和 WCP-39 不是汇合，评级原因见各自的那一行。[Join 的工作方式](/design-patterns/parallel/await#how-the-join-works)介绍 Join 及其限制。
+WCP-18、WCP-20、WCP-23 和 WCP-39 不是汇合，评级原因见各自的那一行。[Join 的工作方式](/design-patterns/parallel/await-parallel-steps#how-the-join-works)介绍 Join 及其限制。
 
 从外部取消一个分支会让它的 join 一直等待。这不会降低评级：在 Petri net 和 YAWL 中，取消同步区域内的任务同样会让 AND-join 死锁，除非取消区域包含这个 join。
 
@@ -316,7 +316,7 @@ WCP-18、WCP-20、WCP-23 和 WCP-39 不是汇合，评级原因见各自的那�
 
 **评级**：**+/-**。只用 Client `StopFlow` 会让正在运行的 SubFlow 继续运行，所以示例组合了取消 Channel、显式停止和 `ForceFail`。
 
-**设计模式**：[连同子 Flow 一起取消](/design-patterns/subflows/cancel-case)。
+**设计模式**：[连同子 Flow 一起取消](/design-patterns/subflows/cancel-case-with-its-child-flows)。
 
 **示例**：[TS](https://github.com/superdurable/dex/blob/main/examples/typescript/src/patterns/workflow-patterns/cancellation.ts) · [Python](https://github.com/superdurable/dex/blob/main/examples/python/dex_examples/patterns/workflow_patterns/cancellation.py) · [Go](https://github.com/superdurable/dex/blob/main/examples/go/patterns/workflow-patterns/cancellation.go) · [Java](https://github.com/superdurable/dex/blob/main/examples/java/src/main/java/io/superdurable/dex/patterns/workflowpatterns/CancelCaseFlow.java) · [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/src/workflow_patterns/cancellation.rs)
 
@@ -554,5 +554,5 @@ WCP-18、WCP-20、WCP-23 和 WCP-39 不是汇合，评级原因见各自的那�
 
 ## 下一步
 
-- [正确性与表达能力](/correctness-and-expressiveness)
+- [正确性与表达能力](/evaluate-dex/correctness-and-expressiveness)
 - [开发者参考](/reference)

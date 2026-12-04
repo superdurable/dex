@@ -38,7 +38,7 @@ limits, and back pressure.
   whether the child completes, fails, is canceled, is terminated, or times out.
 
 To end a child, stop it through a Client or give it a Flow timeout; see
-[Later parent runs and parent close](/reference/server/runtime-data#subflow-parent-lifecycle).
+[Later parent runs and parent close](/reference/server/data-primitive-semantics#subflow-parent-lifecycle).
 
 ## How to use {#start-and-wait-for-a-subflow}
 
@@ -222,14 +222,14 @@ The links below open the Python reference. Each page has the same name in the [G
 The [SubFlow](/reference/python/subflow) page of each SDK reference lists the
 API names in that language.
 
-- [SubFlows](/reference/server/runtime-data#subflows) covers an invalid Wait
+- [SubFlows](/reference/server/data-primitive-semantics#subflows) covers an invalid Wait
   and when a child has outputs.
-- [SubFlowOptions](/reference/server/runtime-data#subflow-options) and
-  [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy)
+- [SubFlowOptions](/reference/server/data-primitive-semantics#subflow-options) and
+  [SubFlowReusePolicy](/reference/server/data-primitive-semantics#subflow-reuse-policy)
   cover the start options and what a repeated start does with an existing
   child.
-- [Step types that start SubFlows](/reference/server/runtime-data#subflow-step-types)
-  and [Later parent runs](/reference/server/runtime-data#subflow-parent-lifecycle)
+- [Step types that start SubFlows](/reference/server/data-primitive-semantics#subflow-step-types)
+  and [Later parent runs](/reference/server/data-primitive-semantics#subflow-parent-lifecycle)
   cover Step type names and how a later parent run reuses its children.
 - [Waits](/reference/python/waits) covers how SubFlows combine with Timers and
   Channels.

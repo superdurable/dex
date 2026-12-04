@@ -2,7 +2,7 @@
 id: performance
 title: 性能
 sidebar_label: 性能
-slug: /intro/performance
+slug: /evaluate-dex/performance
 description: 单个 Dex Server 节点在 AWS 上使用 S3 时的实测吞吐和延迟，SYNC 和 ASYNC Step 各自的开销，运行成本，以及如何复现结果。
 ---
 
@@ -23,11 +23,11 @@ description: 单个 Dex Server 节点在 AWS 上使用 S3 时的实测吞吐和�
 - **SYNC Step 要等 S3。** 一个 SYNC Step 要等两次日志提交：它的尝试开始和它的结果。每次提交是一次 S3 PUT，一次提交可以携带许多 Flow 的命令。在 SYNC 峰值的各次运行中，一次提交平均耗时 42 到 98 毫秒。有负载时，SYNC Step 还要等它所在的批次，所以它需要很多并发 Flow 才能达到峰值吞吐。
 - **一个 Flow 会多出多少时间。** 在 c7gd.large 的半峰值负载下（96 个并发 client），一个 SYNC Step 的 p50 是 105 毫秒。所以在这个负载下，依次运行五个 SYNC Step 大约要半秒，再加上你自己代码的时间。Agent Session 用 SYNC Step 处理模型调用和 Tool Call，所以一轮对话里的每次调用都要等它的 Step 提交。
 - **低负载时。** benchmark 没有在低负载下测量 SYNC Step。轻负载下的 SYNC Step 仍然要等两次提交，即开始和结果，所以一个等待 `Charge` 的 handler 会先后经历大约两次对象存储写入，再加上你自己代码的时间。这些写入在 SYNC 峰值的各次运行中平均 42 到 98 毫秒；低负载时，预计为你所用对象存储的单次写入延迟。这是估算，不是测量结果。
-- **ASYNC Step 立即继续。** Flow 在提交之前就继续往下走，所以在半峰值测试点，一个 Step 的 p50 是 1.3 到 1.6 毫秒。[SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async) 解释其中的取舍。
+- **ASYNC Step 立即继续。** Flow 在提交之前就继续往下走，所以在半峰值测试点，一个 Step 的 p50 是 1.3 到 1.6 毫秒。[SYNC 和 ASYNC Step](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async) 解释其中的取舍。
 - **S3 请求数跟随批次，而不是 Step。** Dex Server 把写入合并成日志批次。在写日志的峰值和半峰值测试点的每一次运行中，一个繁忙节点每秒发出约 15 到 112 次日志 PUT，两种节点大小都是如此。只读的测试点只发出空闲节点的 lease 续约。[运行成本](#what-it-costs-to-run)给出它们的费用。
 - **峰值下的 CPU。** 在每次峰值运行中，2 vCPU 节点平均用了 92% 到 99% 的 CPU。16 vCPU 节点在大多数峰值运行中用了 66% 到 88%；在 S3 提交平均耗时 98 毫秒的那一次 SYNC 运行中用了 60%。16 vCPU 节点读取大 Attribute 时传输约 14.8 Gbps，接近它 15 Gbps 的网络带宽。
 - **读取需要的只有 Dex Server。** RPC 在 Worker 上运行。直接读取 Attribute 只访问 Dex Server，不需要 Worker。
-- **一个节点的峰值就是一个集群的峰值。** 一个集群由一个 active 节点服务。[限制](/intro/limits#capacity-and-availability)介绍这个容量、故障转移和升级。
+- **一个节点的峰值就是一个集群的峰值。** 一个集群由一个 active 节点服务。[限制](/evaluate-dex/limits#capacity-and-availability)介绍这个容量、故障转移和升级。
 
 ## 峰值以下的延迟 {#latency-below-the-peak}
 
@@ -55,7 +55,7 @@ Dex Server 需要一台实例、一台可选的 standby 实例，以及对象存
 
 - 实例：active 节点，如果运行 standby 再加上它，按云服务商的每小时价格计算；
 - PUT：上面的估算，或者节点一直繁忙时表中对应的行；
-- 存储的字节数：保留期内留存的 run，按云服务商的价格计算。benchmark 没有测量每个 Flow 存储的字节数。已关闭的 run 在[保留期](/components/production#before-you-launch)之后被删除，所以存储量取决于这段时间内的 run 数。
+- 存储的字节数：保留期内留存的 run，按云服务商的价格计算。benchmark 没有测量每个 Flow 存储的字节数。已关闭的 run 在[保留期](/production-operations/production-checklist#before-you-launch)之后被删除，所以存储量取决于这段时间内的 run 数。
 
 ## benchmark 怎样运行 {#how-the-benchmark-ran}
 
@@ -104,4 +104,4 @@ benchmark/aws/teardown.sh
 
 ## 下一步 {#next}
 
-- [限制](/intro/limits)：容量、可能重复的请求、发布状态和许可证。
+- [限制](/evaluate-dex/limits)：容量、可能重复的请求、发布状态和许可证。

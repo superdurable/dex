@@ -115,11 +115,11 @@ client.invoke_rpc_with_options(
 - **限制总量。** 不按 chunk 数量或时间设上限，存储就会一直增长。单个值和单个 Flow 都有[大小上限](/reference/server/configuration#limits)。在一次提交中归档已满的 chunk、按 key 删除超出上限的 chunk，并记录最早保留的 token。业务必须保留旧记录时，删除前先把这些 chunk 复制到 Flow 之外。
 - **处理最早的一页。** 读到最早保留的 chunk 时，不再返回更旧一页的 token。请求已清理的 token 时，返回页不存在。
 - **把 archive chunk 当作固定不变。** 只要该 chunk 仍被保留，同一页再读一次（例如重试时）得到的记录就相同。如果需要更新旧记录，换用其他模式或增加独立索引。
-- **遇到锁冲突就重试。** 并发 append 都会争用 **current**，可能返回锁冲突。重试那次调用。见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)；涉及整张 map 的规则，见[整张 map 的协调锁](/reference/server/runtime-data#whole-map-coordination)。
+- **遇到锁冲突就重试。** 并发 append 都会争用 **current**，可能返回锁冲突。重试那次调用。见 [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts)；涉及整张 map 的规则，见[整张 map 的协调锁](/reference/server/data-primitive-semantics#whole-map-coordination)。
 - **频繁的 append 走 Channel。** 冲突频繁时，让 RPC 把每条记录发布到 Channel，由一个负责写入的 Step 消费并 append，做法见[带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution)。
 - **处理 chunk size 的变化。** Chunk size 是存储布局的一部分。新版本可以为之后的 archive 使用新的 size。这时它的 page token 逻辑必须能读取两种布局。
 
-页 token 是 **current**，或者某个 archive chunk 的 20 位名称。校验规则见 [Chunk page tokens](/reference/server/runtime-data#chunk-page-tokens)（英文）。
+页 token 是 **current**，或者某个 archive chunk 的 20 位名称。校验规则见 [Chunk page tokens](/reference/server/data-primitive-semantics#chunk-page-tokens)（英文）。
 
 ## HTTP 接口 {#http-api}
 

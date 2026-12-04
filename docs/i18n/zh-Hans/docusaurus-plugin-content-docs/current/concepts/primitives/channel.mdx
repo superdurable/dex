@@ -19,7 +19,7 @@ import ChannelQueueDiagram from '@site/src/components/diagrams/ChannelQueueDiagr
 
 Channel 适合 Step 要等待的事件，例如一次审批、用户回复或新的工作项。会被覆盖、多次读取的状态，用 [Attribute](/concepts/primitives/attribute)。可以丢失的实时进度，用 [Stream](/concepts/primitives/stream)。
 
-要等待并行分支完成，用 **Join**；见[等待并行 Step](/design-patterns/parallel/await)。
+要等待并行分支完成，用 **Join**；见[等待并行 Step](/design-patterns/parallel/await-parallel-steps)。
 
 <a id="保证"></a>
 
@@ -30,7 +30,7 @@ Channel 适合 Step 要等待的事件，例如一次审批、用户回复或新
 - **每条消息只交给一个已满足的 wait。** Dex 不会把它复制给其他等待中的 Step。
 - **Step 和 RPC 的发布随成功的结果一起提交。** 客户端直接调用 `PublishToChannel` 不需要 Step 或 RPC。
 
-一条消息可能被投递不止一次；见 [Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages) 和 [Publish to a Channel](/reference/server/runtime-client#publish-to-a-channel)（英文）。
+一条消息可能被投递不止一次；见 [Canceled Steps return consumed messages](/reference/server/data-primitive-semantics#canceled-step-messages) 和 [Publish to a Channel](/reference/server/client-apis#publish-to-a-channel)（英文）。
 
 ## 如何使用 {#persistence-schema}
 
@@ -269,7 +269,7 @@ fn publish_approval_message(&self, context: &mut Context) -> HandlerResult<()> {
 
 `WaitFor` 中的 Channel condition 可以等待最少数量的消息，也可以不再等待、最多取到上限。整个 Wait 满足时，Dex 在 `Execute` 运行之前消费选中的最早几条消息。`Execute` 把它们作为 Channel results 读取。
 
-最简单的 condition 取一条消息。一次取多条消息或不等待的 condition 见 [Wait conditions](/reference/server/runtime-data#channel-conditions)（英文）。
+最简单的 condition 取一条消息。一次取多条消息或不等待的 condition 见 [Wait conditions](/reference/server/data-primitive-semantics#channel-conditions)（英文）。
 
 ## 发布消息 {#publish-messages}
 
@@ -277,11 +277,11 @@ fn publish_approval_message(&self, context: &mut Context) -> HandlerResult<()> {
 
 Worker 之外的代码，例如 web handler，通过调用 Flow 的 RPC 来发布。这样校验、授权和相关的状态变更都留在 Flow 内。RPC 需要这个 Flow type 的 [Worker 已连接](/reference/server/workers#routing-and-availability)（英文）。
 
-要在 Worker 离线时存储消息，或者丢弃重复的命令，见[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands)（英文）。
+要在 Worker 离线时存储消息，或者丢弃重复的命令，见[Deduplicate commands](/reference/server/client-apis#deduplicate-commands)（英文）。
 
 ## 管理待处理消息 {#manage-pending-messages}
 
-Dex 接受每条消息时会给它一个 ID。Step 或 RPC 可以加载待处理消息，按 FIFO 顺序读取，并按 ID 删除其中一条。读取不会消费消息。[Pending messages](/reference/server/runtime-data#manage-pending-messages)（英文）说明过时的列表，以及删除一条已经不在的消息时会怎样。
+Dex 接受每条消息时会给它一个 ID。Step 或 RPC 可以加载待处理消息，按 FIFO 顺序读取，并按 ID 删除其中一条。读取不会消费消息。[Pending messages](/reference/server/data-primitive-semantics#manage-pending-messages)（英文）说明过时的列表，以及删除一条已经不在的消息时会怎样。
 
 ## ChannelMap {#channelmap}
 
@@ -290,10 +290,10 @@ Dex 接受每条消息时会给它一个 ID。Step 或 RPC 可以加载待处理
 每次取任意一条消息的 Step，例如一组 worker，可以共享一个 Channel。每个等待者都必须收到的事件，给每个等待者一个 ChannelMap key。
 
 - [Channel API](/reference/python/channel)（英文）：ChannelMap 的 API 名字，见 Python 参考以及 Go、Java、TypeScript、Rust 参考里的同名页面。
-- [ChannelMap 语义](/reference/server/runtime-data#channelmap)（英文）：读取 key 和数量，加载整个 map 或指定 instance，以及 key 的规则。
-- [Deal DSL](/use-cases/deal-dsl#flow-design)：一个可运行的 Flow，用一个按条件名做 key 的 ChannelMap。
-- [Join](/design-patterns/parallel/await#how-the-join-works)：并行分支把结果上报到一个 ChannelMap。
-- [多个子 Flow](/design-patterns/subflows/cancel-case#several-children)：每个等待的 Step 一个 ChannelMap key，这样每个 Step 都能收到取消消息。
+- [ChannelMap 语义](/reference/server/data-primitive-semantics#channelmap)（英文）：读取 key 和数量，加载整个 map 或指定 instance，以及 key 的规则。
+- [Deal DSL](/examples/deal-dsl#flow-design)：一个可运行的 Flow，用一个按条件名做 key 的 ChannelMap。
+- [Join](/design-patterns/parallel/await-parallel-steps#how-the-join-works)：并行分支把结果上报到一个 ChannelMap。
+- [多个子 Flow](/design-patterns/subflows/cancel-case-with-its-child-flows#several-children)：每个等待的 Step 一个 ChannelMap key，这样每个 Step 都能收到取消消息。
 
 <a id="参考"></a>
 
@@ -303,7 +303,7 @@ Dex 接受每条消息时会给它一个 ID。Step 或 RPC 可以加载待处理
 
 每个 SDK 参考的 [Channel](/reference/python/channel) 页列出该语言的 API 名称。
 
-[Data primitive semantics](/reference/server/runtime-data#channels)（英文）说明 wait condition、等待者顺序、被取消的 Step、待处理消息和 ChannelMap key。
+[Data primitive semantics](/reference/server/data-primitive-semantics#channels)（英文）说明 wait condition、等待者顺序、被取消的 Step、待处理消息和 ChannelMap key。
 
 ## 下一步 {#next}
 

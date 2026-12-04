@@ -154,7 +154,7 @@ method deadline fails the attempt. A retry gets the first attempt's ordinary
 state snapshot; Dex reads hard-delete Attributes again on every attempt. One
 exception: when a Dex Server node fails before it saves an ASYNC attempt's
 start, Dex can dispatch the same attempt number again on a new snapshot; see
-[SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
+[SYNC and ASYNC Steps](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async).
 A Worker crash does not repeat a Step whose result Dex already
 committed, and a waiting Step holds no Worker, so a crash during a wait
 repeats nothing.
@@ -517,7 +517,7 @@ Workers. A busy server CPU points at the server.
 | A Worker stream is rejected with **RESOURCE_EXHAUSTED** | Stream registration error | Check **matching.maxStreams** and the streams each Worker uses. |
 
 Past the capacity of one node, split Flows between clusters. See
-[Grow past one node](/intro/limits#grow-past-one-node). The oldest age is
+[Grow past one node](/evaluate-dex/limits#grow-past-one-node). The oldest age is
 exported at **basic**. The schedule-to-start histogram needs **advanced**.
 
 ## Scale to zero
@@ -597,7 +597,7 @@ A Worker and a Client fit a stateless container:
   that registers the same Flows, so the Client encodes inputs the way the
   Worker decodes them. During a rolling deployment, an older Worker that lacks
   a Step type hands that call to a newer one
-  ([What a deploy changes](/concepts/change-flow-code#what-a-deploy-changes)).
+  ([What a deploy changes](/production-operations/deploy-code-changes#what-a-deploy-changes)).
 - **Graceful stop.** Give the process time to finish running tasks after the
   stop signal, before the container is killed.
 

@@ -373,7 +373,7 @@ on the current run by default. Pass **--run-id** to act on an exact run, so an
 agent that looked up an older run cannot change a newer one.
 
 **flow stop** calls
-[**StopFlow**](/reference/server/runtime-client#stop-a-flow). **--type** is
+[**StopFlow**](/reference/server/client-apis#stop-a-flow). **--type** is
 **cancel** (the default), **terminate**, **fail**, **graceful-complete**, or
 **force-complete**. **terminate** and **fail** use **--reason**. The two
 complete types close the Flow as completed. **--result** adds one Flow result
@@ -391,11 +391,11 @@ server-zd 0.1.34 or later.
 ### Time travel and clone fork {#time-travel-and-clone-fork}
 
 **flow time-travel** returns a Flow run to a point in its history. It calls
-[**ResetFlow**](/reference/server/runtime-client#time-travel) and prints the
+[**ResetFlow**](/reference/server/client-apis#time-travel) and prints the
 **runId** and the new **runAttempt**.
 
 **flow clone-fork** creates a new Flow from a point of another Flow run. It
-calls [**CloneForkFlow**](/reference/server/runtime-client#clone-fork). The
+calls [**CloneForkFlow**](/reference/server/client-apis#clone-fork). The
 source run never changes. Since 1.47.8.
 
 **flow clone-fork**, **--type event-id**, and **--sub-flow-reset-policy** need
@@ -423,7 +423,7 @@ Flags of both commands:
 | Flag | Meaning |
 | --- | --- |
 | **--run-attempt** | **0**, the current attempt; the run attempt whose history holds the point. **clone-fork** accepts it only for a type other than **current**. Since 1.47.8. |
-| **--sub-flow-reset-policy** | Empty, which means **attach-else-restart**. Decides what happens to a SubFlow wait that a restored or copied Step holds: **attach-else-restart**, **attach-else-fail**, **attach-else-reject**, **always-restart**, **always-fail**, or **always-reject**. See [SubFlows across a time travel](/reference/server/runtime-client#sub-flows-across-a-time-travel). Since 1.47.8. |
+| **--sub-flow-reset-policy** | Empty, which means **attach-else-restart**. Decides what happens to a SubFlow wait that a restored or copied Step holds: **attach-else-restart**, **attach-else-fail**, **attach-else-reject**, **always-restart**, **always-fail**, or **always-reject**. See [SubFlows across a time travel](/reference/server/client-apis#sub-flows-across-a-time-travel). Since 1.47.8. |
 | **--reason** | Empty; free text recorded with the operation. |
 | **--yes** | Required; confirms the operation. |
 

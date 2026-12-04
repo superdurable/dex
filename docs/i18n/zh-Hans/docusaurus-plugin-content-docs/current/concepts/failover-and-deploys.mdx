@@ -2,7 +2,7 @@
 id: failover-and-deploys
 title: Server 故障转移
 sidebar_label: Server 故障转移
-slug: /concepts/failover-and-deploys
+slug: /production-operations/server-failover
 description: Dex Server 节点故障转移，或者丢失 ASYNC Step 的开始记录或结果时，哪些会重新运行，以及你需要怎么做。
 ---
 
@@ -30,10 +30,10 @@ active 节点崩溃后，如果配置了 standby 并且它能访问存储，它�
 
 ## ASYNC Step 的开始记录或结果丢失 {#an-async-steps-start-or-result-is-lost}
 
-Dex 先让 Flow 继续往下走，再保存 ASYNC Step 的开始和结果。如果节点在保存开始记录之前崩溃，同一个尝试编号会再运行一次，不消耗重试，而且可能读到不同的状态快照。如果在保存结果之前崩溃，直到下一个 SYNC Step 为止的后续工作也可能再运行。ASYNC 方法要保持幂等。[SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async) 解释了重复为什么停在那里。
+Dex 先让 Flow 继续往下走，再保存 ASYNC Step 的开始和结果。如果节点在保存开始记录之前崩溃，同一个尝试编号会再运行一次，不消耗重试，而且可能读到不同的状态快照。如果在保存结果之前崩溃，直到下一个 SYNC Step 为止的后续工作也可能再运行。ASYNC 方法要保持幂等。[SYNC 和 ASYNC Step](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async) 解释了重复为什么停在那里。
 
 ## 下一步 {#next}
 
-- [部署代码变更](/concepts/change-flow-code)：部署会改变什么，以及 Worker 停止时哪些会重新运行。
+- [部署代码变更](/production-operations/deploy-code-changes)：部署会改变什么，以及 Worker 停止时哪些会重新运行。
 - [Step 的保证](/concepts/step#guarantees)
-- [限制](/intro/limits)
+- [限制](/evaluate-dex/limits)

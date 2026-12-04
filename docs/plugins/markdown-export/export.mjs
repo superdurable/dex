@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
 
-import {existsSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {dirname, join, relative, resolve} from 'node:path';
 import {unified} from 'unified';
@@ -80,7 +80,7 @@ const localeCopies = {
     missingFrameworkPage: 'default page',
     frameworkIs: label => `This file shows the ${label} version. Other frameworks: `,
     frameworkFiles: 'By framework: ',
-    frameworkNote: 'Agent pages with framework tabs have one Markdown file per framework, such as agent-sdks.mastra.md, and per framework and language, such as agent-sdks.openai-agents-sdk.typescript.md.',
+    frameworkNote: 'Agent pages with framework tabs have one Markdown file per framework, such as use-dex-with-agent-sdks.mastra.md, and per framework and language, such as use-dex-with-agent-sdks.openai-agents-sdk.typescript.md.',
     otherPages: 'Other pages',
     admonitions: {note: 'Note', tip: 'Tip', info: 'Info', warning: 'Warning', danger: 'Danger', caution: 'Caution',
       important: 'Important', secondary: 'Secondary', success: 'Success'},
@@ -127,7 +127,7 @@ const localeCopies = {
     missingFrameworkPage: '默认页面',
     frameworkIs: label => `本文件为 ${label} 版本。其他框架：`,
     frameworkFiles: '按框架：',
-    frameworkNote: '带框架标签页的 Agent 页面按框架各有一个 Markdown 文件，例如 agent-sdks.mastra.md；也按框架和语言各有一个，例如 agent-sdks.openai-agents-sdk.typescript.md。',
+    frameworkNote: '带框架标签页的 Agent 页面按框架各有一个 Markdown 文件，例如 use-dex-with-agent-sdks.mastra.md；也按框架和语言各有一个，例如 use-dex-with-agent-sdks.openai-agents-sdk.typescript.md。',
     otherPages: '其他页面',
     admonitions: {note: '备注', tip: '提示', info: '信息', warning: '注意', danger: '危险', caution: '警告',
       important: '重要', secondary: '补充', success: '成功'},
@@ -144,41 +144,47 @@ const agentGuideFrameworkFiles = {
 // `to` receives the old .md file, and `languagesTo` (default `to`) receives each old .<language>.md file. Routes
 // omit the locale and may end with a #fragment. `frameworks` lists the old page's framework files and their
 // languages; each gets a notice that links the successor's file for the same framework and language.
+// `languages` (default every SDK) lists the old .<language>.md files.
+// Pages whose URL changed to match their sidebar group and title; tests/site-smoke.mjs reads the same file.
+const renamedPages = JSON.parse(readFileSync(new URL('../../renamed-pages.json', import.meta.url), 'utf8'));
 export const movedMarkdownPages = [
-  {from: '/intro/compared-to-durable-execution/', to: '/intro/compared-to-temporal/',
-    languagesTo: '/intro/compared-to-temporal/programming-model/'},
+  {from: '/intro/compared-to-durable-execution/', to: '/evaluate-dex/dex-vs-temporal/',
+    languagesTo: '/evaluate-dex/dex-vs-temporal/programming-model/'},
   {from: '/intro/what-is-dex/', to: '/concepts/'},
   {from: '/intro/compared-to-database/', to: '/concepts/'},
-  {from: '/intro/compared-to-other-engines/', to: '/intro/compared-to-temporal/'},
+  {from: '/intro/compared-to-other-engines/', to: '/evaluate-dex/dex-vs-temporal/'},
   {from: '/intro/add-to-existing-code/', to: '/concepts/application/#add-to-a-service'},
   {from: '/concepts/primitives/', to: '/concepts/'},
   {from: '/concepts/client/', to: '/concepts/application/#client'},
-  {from: '/reference/running-dex-in-depth/', to: '/components/'},
-  {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
-  {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/agent-sdks/'},
+  {from: '/reference/running-dex-in-depth/', to: '/production-operations/'},
+  {from: '/reference/agents-in-depth/', to: '/build-ai-agents/'},
+  {from: '/agent-frameworks/sessions/', to: '/build-ai-agents/use-dex-with-agent-sdks/'},
   {from: '/agent-frameworks/approvals/', to: '/reference/agents/approvals/'},
-  ...['quick-start/', 'add-to-your-agent/'].map((page) =>
-    ({from: `/agent-frameworks/${page}`, to: '/agent-frameworks/agent-sdks/', frameworks: agentGuideFrameworkFiles})),
-  {from: '/agent-frameworks/how-it-works/', to: '/agent-frameworks/agent-sdks/'},
+  ...['quick-start/', 'add-to-your-agent/'].map((page) => ({from: `/agent-frameworks/${page}`,
+    to: '/build-ai-agents/use-dex-with-agent-sdks/', frameworks: agentGuideFrameworkFiles})),
+  {from: '/agent-frameworks/how-it-works/', to: '/build-ai-agents/use-dex-with-agent-sdks/'},
   {from: '/agent-frameworks/tool-calls/', to: '/reference/agents/approvals/'},
-  {from: '/agent-frameworks/built-in-agent-loop/', to: '/agent-frameworks/dex-agent-framework/'},
-  {from: '/agent-frameworks/production/', to: '/components/production/'},
-  {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
-  {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
+  {from: '/agent-frameworks/built-in-agent-loop/', to: '/build-ai-agents/dex-agent-framework/'},
+  {from: '/agent-frameworks/production/', to: '/production-operations/production-checklist/'},
+  {from: '/agent-frameworks/framework-support/', to: '/reference/agents/agent-sdk-adapters/'},
+  {from: '/agent-frameworks/framework-details/', to: '/reference/agents/agent-sdk-adapters/'},
   {from: '/components/testing/', to: '/reference/cli/#test-your-application'},
   {from: '/components/run-locally/', to: '/install/'},
   {from: '/components/application/', to: '/concepts/application/'},
-  {from: '/components/self-host/', to: '/components/#self-host'},
+  {from: '/components/self-host/', to: '/production-operations/#self-host'},
   ...['server/', 'cli/', 'web/', 'dex-components/'].map((page) =>
-    ({from: `/components/${page}`, to: '/components/'})),
+    ({from: `/components/${page}`, to: '/production-operations/'})),
   {from: '/components/your-database/', to: '/concepts/step/#idempotency-keys'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: '/build-with-ai/agent-skills/'})),
+    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: '/agent-skills/'})),
   ...['dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    ({from: `/build-with-ai/agent-skills/${page}`, to: '/build-with-ai/agent-skills/'})),
-  {from: '/reference/dex-skills/', to: '/build-with-ai/agent-skills/'},
+    ({from: `/build-with-ai/agent-skills/${page}`, to: '/agent-skills/'})),
+  {from: '/reference/dex-skills/', to: '/agent-skills/'},
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
     'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
+  // A renamed page lists the language and framework files it published; a page without tabs published none.
+  ...renamedPages.map(({from, to, languages = [], frameworks = {}}) =>
+    ({from: `${from}/`, to: `${to}/`, languages, frameworks})),
 ];
 // Must match the content types rendered by DexSkillHostTabs.tsx.
 const hostContainerTypes = new Set(['p', 'ol', 'ul', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -401,9 +407,9 @@ export async function exportMarkdown({allContent, siteDir, outDir, baseUrl, site
 async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir, baseUrl, siteUrl, locale, copy}) {
   const byRoute = new Map(exported.map(item => [routeKey(item.page.permalink), item]));
   const localeRoute = route => `${baseUrl}${route.replace(/^\//, '')}`;
-  for (const {from, to, languagesTo = to, frameworks = {}} of movedMarkdown) {
+  for (const {from, to, languagesTo = to, languages = sdkOrder, frameworks = {}} of movedMarkdown) {
     const oldPath = markdownPath(localeRoute(from), baseUrl);
-    const variants = [...[undefined, ...sdkOrder].map(language => ({language})),
+    const variants = [...[undefined, ...languages].map(language => ({language})),
       ...Object.entries(frameworks).flatMap(([framework, languages]) =>
         [undefined, ...languages].map(language => ({framework, language})))];
     for (const {framework, language} of variants) {

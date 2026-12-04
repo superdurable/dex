@@ -9,7 +9,7 @@ sidebar_label: Approvals
 A tool call that needs approval waits in its own `AwaitToolApproval` Step until
 someone answers, for minutes or for days. The wait holds no Worker slot and
 survives Worker restarts and deploys. The model sees a rejection and can react
-to it. [Give each tool a policy](/agent-frameworks/agent-sdks#give-each-tool-a-policy)
+to it. [Give each tool a policy](/build-ai-agents/use-dex-with-agent-sdks#give-each-tool-a-policy)
 says which calls wait. This page covers how to answer them, and the options
 and limits.
 
@@ -102,7 +102,7 @@ what the upload needs.
 1. Open the session's run. Its Flow ID is the session ID.
 2. Select the **Conversation** tab.
 3. Set **Working as** to `agent-quick-start.operate`, the permission in the
-   graph. For the [Dex Agent Framework](/agent-frameworks/dex-agent-framework)
+   graph. For the [Dex Agent Framework](/build-ai-agents/dex-agent-framework)
    example, use the Flow type **AIAgentSession** and the permission
    `ai-agent.operate`.
 4. Select **Approve** or **Reject** on the `cancel_order` card. Dex Web calls

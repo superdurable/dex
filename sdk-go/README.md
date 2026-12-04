@@ -712,7 +712,7 @@ var cartEvents = dex.DefineChannelWithOptions[string]("cart-events", dex.Publish
 
 Only locks in `StepOptions` and `RPCOptions` count; locks chosen for one call
 do not. See
-[Declared lock requirements](https://docs.superdurable.io/reference/server/runtime-data#declared-lock-requirements).
+[Declared lock requirements](https://docs.superdurable.io/reference/server/data-primitive-semantics#declared-lock-requirements).
 
 ## Attribute Store synchronization
 

@@ -60,10 +60,10 @@ Worker 可以运行在你的服务进程里；Step 需要和 API 不同的扩容
 
 - **成功的启动只在 Dex 保存它之后才返回。** 即使你的进程退出，run 也会继续。
 - **读取 Attribute 返回同一时刻已保存的值。**
-- **等待读取的是 Flow 已保存的状态。** 它也可能在条件满足之前结束；见 [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits)（英文）。
+- **等待读取的是 Flow 已保存的状态。** 它也可能在条件满足之前结束；见 [Wait timeouts and limits](/reference/server/client-apis#wait-timeouts-and-limits)（英文）。
 - **取消、失败或终止类的停止会关闭 run。** 停止一提交，Dex 就不再为这个 run 启动新的 Step 或清理工作。
 
-[Client APIs](/reference/server/runtime-client)（英文）说明每个调用，并给出可运行的示例。
+[Client APIs](/reference/server/client-apis)（英文）说明每个调用，并给出可运行的示例。
 
 ## Blob cache {#blob-cache}
 

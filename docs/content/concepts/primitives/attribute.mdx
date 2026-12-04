@@ -16,7 +16,7 @@ needs no database of its own.
 <AttributeLifecycleDiagram markdownDescription="One Flow run and its indexed status Attribute, in four stages. A Step sets status to paid. The Step succeeds, and Dex saves the write. The Client and the next Step then each read paid, and the Client's wait for a match returns. Neither waits for the other. Once the search index catches up, a search by status finds the Flow." />
 
 An Attribute lives as long as its Flow. Dex deletes it with the Flow after the
-[retention period](/components/production#before-you-launch). To keep data
+[retention period](/production-operations/production-checklist#before-you-launch). To keep data
 longer, [sync it to your own tables](#attribute-store-projection).
 
 ## When to use an Attribute
@@ -333,11 +333,11 @@ ordered, append-only data with hash partitions for lookup by a stable key.
 
 - [Attribute API](/reference/python/attribute): the AttributeMap API names, in
   the Python reference and its Go, Java, TypeScript, and Rust counterparts.
-- [Indexed AttributeMap](/reference/server/runtime-data#indexed-attributemap):
+- [Indexed AttributeMap](/reference/server/data-primitive-semantics#indexed-attributemap):
   why an indexed map needs an explicit index key, and what the index covers.
-- [AttributeMap partitioning examples](/reference/server/runtime-data#attributemap-partitioning-examples):
+- [AttributeMap partitioning examples](/reference/server/data-primitive-semantics#attributemap-partitioning-examples):
   the stored layout rules the partitioning examples fix in every SDK.
-- [Coordinate writes across the whole AttributeMap](/reference/server/runtime-data#whole-map-coordination):
+- [Coordinate writes across the whole AttributeMap](/reference/server/data-primitive-semantics#whole-map-coordination):
   a lock key for an invariant that spans several instances.
 - [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map):
   a runnable pattern that splits ordered data into bounded chunks.
@@ -356,9 +356,9 @@ Index an Attribute to find Flow runs by its value with `SearchFlows`. Search
 results can lag a save. The example indexes status under the shared slot
 `keyword1`.
 
-[Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow),
-[initial values](/reference/server/runtime-data#initial-attribute-values), and
-[indexes](/reference/server/runtime-data#attribute-indexes) have the details.
+[Read Attributes from outside a Flow](/reference/server/data-primitive-semantics#read-attributes-from-outside-a-flow),
+[initial values](/reference/server/data-primitive-semantics#initial-attribute-values), and
+[indexes](/reference/server/data-primitive-semantics#attribute-indexes) have the details.
 Use an [RPC](/concepts/primitives/rpc) when a read needs Flow-side checks or
 locks.
 
@@ -375,15 +375,15 @@ Lock any Attribute that two parallel Steps, or a Step and an RPC, read and then
 write. A lock binds only the methods that declare it. To make a missing lock an
 error, declare on the Attribute that every write requires the lock. The Worker
 then fails a method that writes without it. See
-[Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
+[Declared lock requirements](/reference/server/data-primitive-semantics#declared-lock-requirements).
 
 Keep locked RPCs short, because a free lock goes to a waiting RPC before
-waiting Steps ([Lock order](/reference/server/runtime-data#lock-order)). When a
+waiting Steps ([Lock order](/reference/server/data-primitive-semantics#lock-order)). When a
 Step shares a lock with an RPC, the Step decides and saves its result under the
 lock. The next Step, which holds no lock, makes the external call. Otherwise
 the call can outlast the RPC's lock wait. A locked Step keeps its lock through
 every retry, until the method succeeds or its retry policy ends
-([Lock holding](/reference/server/runtime-data#lock-holding)).
+([Lock holding](/reference/server/data-primitive-semantics#lock-holding)).
 
 When an RPC stops an action that a Step decides, choose by what the business
 promises:
@@ -398,7 +398,7 @@ promises:
 
 The [Reminder](/design-patterns/durable-timer/reminder#rules)
 pattern shows the first design.
-[Stop a decided action](/reference/server/runtime-data#stop-a-decided-action)
+[Stop a decided action](/reference/server/data-primitive-semantics#stop-a-decided-action)
 covers parallel branches.
 
 This Step locks a singleton Attribute and one AttributeMap instance while
@@ -475,9 +475,9 @@ StepOptions::new()
 <a id="lock-an-rpc"></a>
 <a id="rpc-lock-conflicts"></a>
 
-[Locks](/reference/server/runtime-data#attribute-locks) covers `WaitFor` and
-RPC locks, [lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts),
-and [locks over a whole AttributeMap](/reference/server/runtime-data#whole-map-coordination).
+[Locks](/reference/server/data-primitive-semantics#attribute-locks) covers `WaitFor` and
+RPC locks, [lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts),
+and [locks over a whole AttributeMap](/reference/server/data-primitive-semantics#whole-map-coordination).
 
 ## Storing credentials {#hard-delete-attributes}
 
@@ -488,7 +488,7 @@ passes them or Dex deletes the run. Declare the Attribute as **hard-delete**
 instead. Once its deletion commits, Dex no longer exposes the value, and
 neither Dex APIs nor Flow history can recover it. Backups outside Dex may keep
 a copy. See
-[Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes)
+[Hard-delete Attributes](/reference/server/data-primitive-semantics#hard-delete-attributes)
 for the requirements and their consequences.
 
 <a id="how-it-fits-with-the-other-components"></a>
@@ -505,7 +505,7 @@ the source of truth, so make Flow decisions from the Flow, not the table.
 
 The [Attribute Store sync](/reference/server/attribute-store-sync) reference
 covers setup and behavior.
-[Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync)
+[Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-with-attribute-sync)
 shows a complete example.
 
 ## Reference
@@ -514,7 +514,7 @@ Each SDK reference has an Attribute page with the API names in that language:
 [Python](/reference/python/attribute), [Go](/reference/go/attribute),
 [Java](/reference/java/attribute), [TypeScript](/reference/typescript/attribute),
 and [Rust](/reference/rust/attribute).
-[Data primitive semantics](/reference/server/runtime-data#attributes) has the
+[Data primitive semantics](/reference/server/data-primitive-semantics#attributes) has the
 detailed rules.
 
 ## Next

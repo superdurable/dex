@@ -50,7 +50,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/lock
 - 从这一轮的 Attribute 读取候选和结果，永远不要从唤醒消息读取。Timer 胜出时，可能留下一条等待中的唤醒消息。
 - 每一轮只启动一个仲裁等待。
 
-[Developer reference](/reference/server/runtime-data#decision-windows-and-rounds)（英文）说明锁冲突、request ID 的保留、唤醒消息的清理和 Rust 的失败路由。
+[Developer reference](/reference/server/data-primitive-semantics#decision-windows-and-rounds)（英文）说明锁冲突、request ID 的保留、唤醒消息的清理和 Rust 的失败路由。
 
 ## 测试 {#test}
 
@@ -742,5 +742,5 @@ impl Step for ArbitrateDecisionRound {
 - [空闲定时器](/design-patterns/external-interaction/idle-timer)
 - [回应窗口](/design-patterns/external-interaction/response-window)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)
-- [执行时选择映射实例](/reference/server/runtime-data#runtime-selected-map-instances)（英文）
+- [执行时选择映射实例](/reference/server/data-primitive-semantics#runtime-selected-map-instances)（英文）
 - [Attribute](/concepts/primitives/attribute)

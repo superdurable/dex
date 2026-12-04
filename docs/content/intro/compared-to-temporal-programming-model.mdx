@@ -1,7 +1,7 @@
 ---
 title: Programming Model
 sidebar_label: Programming Model
-slug: /intro/compared-to-temporal/programming-model
+slug: /evaluate-dex/dex-vs-temporal/programming-model
 description: How Temporal and Dex code compare. The same processes take about the same number of lines, a code change needs versioning code only on Temporal, and an idle timer shows which statements a Temporal Workflow turns into commands, with every number measured by a public script.
 ---
 
@@ -314,7 +314,7 @@ Queries to conversation A fail too. A conversation started on version 2 works. T
 - A conversation started on version 2 begins at `AnalyzeSentimentStep`.
 - A wait that started before the deploy keeps its Timer. In a variation that also shortens the idle window, the old 60-second Timer fired at 60.1 seconds. The next wait used the new 10-second window.
 
-[Deploy Code Changes](/concepts/change-flow-code) covers what a deploy changes for open Flows and how to keep them working.
+[Deploy Code Changes](/production-operations/deploy-code-changes) covers what a deploy changes for open Flows and how to keep them working.
 
 ## The complete code {#complete-code}
 
@@ -347,7 +347,7 @@ Every script except `d-design.sh` stops what it started. `d-design.sh` keeps Dex
 | Reply with approval, version 1 and 2 | `agent-reply/temporal/run.sh`, `upgrade.sh`, `upgrade-in-send.sh`, `query-completed.sh` | `agent-reply/dex/run.sh`, `upgrade.sh`, `upgrade-in-send.sh`, `read-completed.sh` |
 | The idle timer | `scripts/temporal/t1-naive-timer.sh` | `scripts/dex/d1-timer.sh` |
 | Changing the code | `scripts/temporal/t2-change-code.sh`, `scripts/temporal/t2-patch-fix.sh` | `scripts/dex/d2-change-code.sh`, `scripts/dex/d2-idle-window-variation.sh` |
-| [The history limit](/intro/compared-to-temporal/operations#history-limit) | `scripts/temporal/t5-flood.sh`, `scripts/temporal/t6-continue-as-new.sh` | `scripts/dex/d5-flood-fair.sh` |
+| [The history limit](/evaluate-dex/dex-vs-temporal/operations#history-limit) | `scripts/temporal/t5-flood.sh`, `scripts/temporal/t6-continue-as-new.sh` | `scripts/dex/d5-flood-fair.sh` |
 | External Storage | `EXTERNAL_STORAGE=1 scripts/temporal/t6-continue-as-new.sh` | |
 | Context in each activity, transcript budget | `scripts/temporal/t8-context-in-activity.sh` | `scripts/dex/d7-transcript-budget.sh` |
 | The Flow design | | `scripts/dex/d-design.sh` |
@@ -360,5 +360,5 @@ The full episode walks through this page's support conversation: the idle timer,
 
 ## Next
 
-- [Dex vs. Temporal](/intro/compared-to-temporal): the summary table and the terms map.
-- [Deploy Code Changes](/concepts/change-flow-code): how open Flows meet new code.
+- [Dex vs. Temporal](/evaluate-dex/dex-vs-temporal): the summary table and the terms map.
+- [Deploy Code Changes](/production-operations/deploy-code-changes): how open Flows meet new code.

@@ -13,11 +13,11 @@ Short definitions of Dex terms. Dex evolved from iWF, which called a Flow a Work
 
 The burst of agent session Steps between two durable waits. It starts when the session takes a user message or an approval answer, and ends when the session waits again. Tracing emits one trace per activation.
 
-#### [Agent session](/agent-frameworks/agent-sdks#how-it-works)
+#### [Agent session](/build-ai-agents/use-dex-with-agent-sdks#how-it-works)
 
 One conversation with a durable agent. It is one Flow run, and the session ID is its Flow ID. It keeps the conversation and tool calls in Attributes.
 
-#### [Agent Step names](/reference/agents/frameworks#term-map)
+#### [Agent Step names](/reference/agents/agent-sdk-adapters#term-map)
 
 The Steps of a durable agent session, such as `RunModel`, `CallTool`, `AwaitToolApproval`, and `ResumeTurn`. Sessions explains each one.
 
@@ -49,7 +49,7 @@ A family of Channels under one name, with one FIFO queue per instance key, such 
 
 The part of your application that talks to Dex from outside a Worker. It starts Flows, calls RPCs, reads Attributes, and waits for Steps. It does not run Flow code.
 
-#### [Clone Fork](/components/operate-and-debug#clone-fork)
+#### [Clone Fork](/production-operations/operate-and-debug#clone-fork)
 
 Creating a new Flow from another Flow run's state at a point. The new Flow has its own history. The source run is only read; a running source keeps running.
 
@@ -65,7 +65,7 @@ A package that connects a Flow to an external provider. It gives the Flow ready-
 
 A separate database product that speaks the PostgreSQL wire protocol. Dex Server can keep its data there instead of in object storage. Stock PostgreSQL is not supported as a production store.
 
-#### [Dex Server](/components#components)
+#### [Dex Server](/production-operations#components)
 
 The server that stores every Flow's state and hands work to Workers. Its binary is **dex-server-zd**, and its reference calls it **server-zd**.
 
@@ -81,7 +81,7 @@ Running a process so that it survives crashes, restarts, and long waits. The eng
 
 The Step method that runs after the WaitFor condition is met, or right away when the Step has no WaitFor.
 
-#### [Failover](/concepts/failover-and-deploys)
+#### [Failover](/production-operations/server-failover)
 
 A standby Dex Server process taking over after the active one stops. Every attempt that a Worker had received runs again.
 
@@ -97,7 +97,7 @@ A map of a Flow type's Steps and every move their code can make. **dexcli visual
 
 The ID that your application assigns to a Flow run.
 
-#### [GetAttributes](/reference/server/runtime-client#read-attributes)
+#### [GetAttributes](/reference/server/client-apis#read-attributes)
 
 A Client API that reads committed Attribute values from outside a Flow. It does not need a Worker.
 
@@ -105,7 +105,7 @@ A Client API that reads committed Attribute values from outside a Flow. It does 
 
 An Attribute for a credential. Deleting it erases the stored value permanently. Dex reads it again on every attempt instead of from the attempt's snapshot.
 
-#### [Harness](/agent-frameworks#choose-a-harness)
+#### [Harness](/build-ai-agents#choose-a-harness)
 
 The code that runs an agent loop on Dex: the Dex Agent Framework, or an adapter for an agent framework.
 
@@ -125,7 +125,7 @@ A point where an agent turn waits for a person. An approval is an interrupt: the
 
 A Client API that calls a Flow's RPC handler on the Worker.
 
-#### [Join](/design-patterns/parallel/await)
+#### [Join](/design-patterns/parallel/await-parallel-steps)
 
 A helper that waits for parallel branches. Each branch reports to a [ChannelMap](/concepts/primitives/channel#channelmap), and the waiting Step waits on that ChannelMap until every branch, or the number it needs, has reported.
 
@@ -157,7 +157,7 @@ The ID that the engine assigns to each run of a Flow ID.
 
 The implementation name of [Dex Server](#dex-server), used by releases and reference pages.
 
-#### [State snapshot](/correctness-and-expressiveness/step-guarantees#state-snapshot)
+#### [State snapshot](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#state-snapshot)
 
 The Flow state that one Step method attempt reads: the Attributes as they were when Dex handed the attempt to a Worker. A retry of `Execute` reuses the first attempt's snapshot. Hard-delete Attributes are the exception; Dex reads them again on every attempt.
 
@@ -165,11 +165,11 @@ The Flow state that one Step method attempt reads: the Attributes as they were w
 
 The unit of durable control flow. It has an optional WaitFor and an Execute.
 
-#### [Step durability](/correctness-and-expressiveness/step-guarantees#sync-and-async)
+#### [Step durability](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async)
 
 When Dex stores a Step's progress. **SYNC**, the default, stores each attempt start and result before the Flow moves on. **ASYNC** moves on first, so a server failure can run the attempt again.
 
-#### [Step execution](/reference/server/runtime-client#wait-for-a-step)
+#### [Step execution](/reference/server/client-apis#wait-for-a-step)
 
 One run of a Step type, identified by `step_type` and a number.
 
@@ -189,7 +189,7 @@ A best-effort, ordered feed of messages from a Flow to a reader, such as live pr
 
 A Flow run that a parent Flow starts from one of its Steps. The parent can wait for it like any other Condition.
 
-#### [Time Travel](/components/operate-and-debug#time-travel)
+#### [Time Travel](/production-operations/operate-and-debug#time-travel)
 
 Running a Flow run again from an earlier point in its history, usually after a fix. The run keeps its Run ID. Its state goes back to that point, Steps after it run again with their external calls, and outside input after it is applied again unless you skip write reapply. The FlowService call is `ResetFlow`.
 
@@ -197,15 +197,15 @@ Running a Flow run again from an earlier point in its history, usually after a f
 
 A durable sleep condition. When it fires, the waiting Step resumes.
 
-#### [Transactional RPC](/reference/server/runtime-data#transactional-reads-and-writes)
+#### [Transactional RPC](/reference/server/data-primitive-semantics#transactional-reads-and-writes)
 
 An RPC whose changes Dex saves only if every Channel message it deletes is still pending. An RPC that holds a lock is always transactional.
 
-#### [Turn segment](/reference/agents/frameworks#how-each-framework-runs-a-turn)
+#### [Turn segment](/reference/agents/agent-sdk-adapters#how-each-framework-runs-a-turn)
 
 In the Claude Agent SDK harness, the part of a turn that one CLI run handles, in one `RunModel` Step. A write tool call ends a segment.
 
-#### [Versioning](/concepts/change-flow-code#versioning-flow-code)
+#### [Versioning](/production-operations/deploy-code-changes#versioning-flow-code)
 
 Changing Flow code while Flows are still open. Dex does not replay code, so a deploy causes no replay error. Keep old Step types and RPCs until the Flows that use them finish.
 
