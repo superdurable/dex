@@ -25,7 +25,9 @@ import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDia
 
 ## 保证 {#guarantees}
 
-一个 Flow ID 同一时间最多只有一个 active run。每个 Step 保存什么、什么时候可能再运行，见 [Step 的保证](/concepts/step#guarantees)。
+- **一个 Flow ID 最多只有一个 active run。** 同一个 Flow ID 的新 run 要等之前的 run 关闭后才会启动。
+
+每个 Step 保存什么、什么时候可能再运行，见 [Step 的保证](/concepts/step#guarantees)。
 
 ## Flow 包含什么 {#implement-a-flow}
 

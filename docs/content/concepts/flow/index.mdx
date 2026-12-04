@@ -41,8 +41,11 @@ has the rules, including how to reconcile a stopped child, and runnable code.
 
 ## Guarantees {#guarantees}
 
-A Flow ID has at most one active run at a time. What each Step saves, and when
-it can run again, is covered in [Step guarantees](/concepts/step#guarantees).
+- **A Flow ID has at most one active run.** A new run of the same Flow ID
+  starts only after the earlier run closes.
+
+What each Step saves, and when it can run again, is covered in
+[Step guarantees](/concepts/step#guarantees).
 
 ## What a Flow contains {#implement-a-flow}
 
