@@ -71,7 +71,7 @@ Connector 为 Flow 提供调用外部服务商的 Step，以及把服务商事�
 
 `SkipTimer` 用 Flow ID、Step execution，以及 Timer 的 condition ID 或序号选中一个 Timer。等待的 Step 会像 Timer 已经触发一样继续。可以在测试里用它，也可以在生产环境里用它让等待中的 Step 提前运行。Go、Python、Java、TypeScript 和 Rust 的 Client 都有这个调用，`dexcli flow skip-timer` 也可以。
 
-见[跳过 Timer](/concepts/primitives/timer#跳过-timer)。
+见[跳过 Timer](/concepts/primitives/timer#skip-a-timer)。
 
 ## 等待 Step {#wait-for-step}
 
