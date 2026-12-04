@@ -198,17 +198,14 @@ chat or compacting its context does not repeat it.
 The Plugin hook reads the installed `VERSION` and requests only public release
 metadata from GitHub. It does not read or upload the prompt, repository files,
 credentials, or project content. It only suggests an upgrade; it never changes
-or upgrades the Plugin automatically. Standalone Skills use the same
-best-effort version comparison from their packaged reference, but they have no
-Plugin lifecycle hook and are never updated automatically by Dex.
+or upgrades the Plugin automatically. Standalone Skills have no Plugin lifecycle hook, run no
+version check, and are never updated automatically by Dex.
 
-Codex has no automatic check; the loaded Dex skill runs the fallback check,
-and Codex installs Plugin updates from the marketplace. Claude Code and
+Codex has no version check; it installs Plugin updates from the marketplace. Claude Code and
 Cursor use their own plugin hooks; disable the hook in the client's hook
 settings, or disable the plugin, to turn it off. If hooks are disabled, untrusted, blocked by enterprise policy,
-missing a Node runtime, or unsupported in the current cloud environment, the
-loaded Dex skill falls back to one best-effort release check. All hook and
-fallback failures are silent and never block the requested work.
+missing a Node runtime, or unsupported in the current cloud environment, no
+check runs. Hook failures are silent and never block the requested work.
 
 ### Codex desktop app
 

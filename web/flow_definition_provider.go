@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -50,6 +51,8 @@ type flowDefinitionLookup interface {
 	loadFlowTypes(ctx context.Context, flowTypes []string) (*FlowDefinitionSnapshot, error)
 	// listFlowTypes names every Flow type that has a definition without reading uploaded content.
 	listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error)
+	// catalogSource names the configured definition sources that readiness reports.
+	catalogSource() string
 }
 
 // FlowDefinitionSnapshot is the validated catalog used throughout one HTTP request.
@@ -74,8 +77,6 @@ type flowDefinitionTypeList struct {
 	OperatorAPI  bool                     `json:"operatorAPI"`
 	FlowTypes    []flowDefinitionTypeName `json:"flowTypes"`
 	SourceErrors []string                 `json:"sourceErrors,omitempty"`
-	// source is the catalog source name that readiness reports.
-	source string
 }
 
 type flowDefinitionTypeName struct {
@@ -217,7 +218,7 @@ func (s flowDefinitionSources) listFlowTypes(ctx context.Context) (*flowDefiniti
 		return nil, err
 	}
 	list := &flowDefinitionTypeList{
-		Configured: s.isConfigured(), OperatorAPI: s.server != nil, FlowTypes: []flowDefinitionTypeName{}, source: s.catalogSource(),
+		Configured: s.isConfigured(), OperatorAPI: s.server != nil, FlowTypes: []flowDefinitionTypeName{},
 	}
 	seen := make(map[string]bool)
 	for _, definition := range local {
@@ -284,6 +285,19 @@ func (s flowDefinitionSources) catalogSource() string {
 		return "server"
 	default:
 		return "local"
+	}
+}
+
+func warnUnavailableFlowRenderingDirectory(directory string) {
+	if directory == "" {
+		return
+	}
+	info, err := os.Stat(directory)
+	switch {
+	case err != nil:
+		slog.Warn("Dex Web Flow rendering directory is unavailable", "directory", directory, "error", err)
+	case !info.IsDir():
+		slog.Warn("Dex Web Flow rendering path is not a directory", "directory", directory)
 	}
 }
 

@@ -19,6 +19,13 @@ Inspect the Flow in Dex Web ([web.md](web.md#diagnose-with-dex-web)): active Ste
 | Lost progress in a UI | The UI treated a best-effort Stream as durable state. |
 | Stale queue mutation | Reload pending messages. A consumed message ID cannot be reused. |
 
+## Time travel
+
+- Time travel restarts a run from an earlier point under the same Run ID. Steps after the point run again, with their external calls; RPC handlers never run again. External effects and child Flows are not undone. A closed run can reopen, so a terminal status is not final.
+- Time travel restores Attributes except hard-delete ones, which keep their current value or absence.
+- Choose write reapply, which applies later input again, explicitly; its default differs between Dex Web, dexcli, and the Client. See [application.md](application.md#steps-that-already-wait).
+- An effect that must repeat after time travel needs an application-owned discriminator in its key.
+
 ## Operator recovery
 
 Before a mutation the user asked for, resolve the exact current run and run attempt; use an application RPC or one explicit dexcli operation, with its confirmation flag.
@@ -28,7 +35,7 @@ CLI success fields such as `updated` or `skipped` acknowledge acceptance only; s
 Time travel (reset):
 
 - Use it after a code fix, when replaying from a safe Step boundary will not duplicate an unprotected side effect.
-- Keep the original Flow ID and operation identity, and reconcile provider objects and accepted writes first; IDs created after the point can change ([IDs across repeats](../../SKILL.md#ids-across-repeats)).
+- Keep the original Flow ID and operation identity, and reconcile provider objects and accepted writes first; IDs created after the point can change ([IDs across repeats](step.md#ids-across-repeats)).
 - It cannot add a missing method boundary or rewrite the original start options. Decide whether replaying later writes is safe before you skip them.
 - Available points and what it restores: [time travel reference](https://docs.superdurable.io/reference/server/runtime-client#time-travel).
 

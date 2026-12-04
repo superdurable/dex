@@ -42,29 +42,13 @@ func (c readinessFlowServiceClient) SearchFlows(
 	return &dexpb.SearchFlowsResponse{}, c.err
 }
 
-type failingFlowDefinitionProvider struct{}
-
-func (failingFlowDefinitionProvider) Load(context.Context) (*FlowDefinitionSnapshot, error) {
-	return nil, invalidDefinitionSource(context.Canceled)
-}
-
-func (failingFlowDefinitionProvider) loadFlowTypes(context.Context, []string) (*FlowDefinitionSnapshot, error) {
-	return nil, invalidDefinitionSource(context.Canceled)
-}
-
-func (failingFlowDefinitionProvider) listFlowTypes(context.Context) (*flowDefinitionTypeList, error) {
-	return nil, invalidDefinitionSource(context.Canceled)
-}
-
-func TestReadinessReportsDefinitionSnapshot(t *testing.T) {
-	list, err := flowDefinitionSources{}.listFlowTypes(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestReadinessReportsLocalSource(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	response := httptest.NewRecorder()
-	readinessHandler(readinessFlowServiceClient{}, flowDefinitionSources{})(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), list.revision()) {
+	readinessHandler(readinessFlowServiceClient{}, "local")(response, request)
+	if response.Code != http.StatusOK ||
+		strings.TrimSpace(response.Body.String()) != `{"definitionCount":0,"definitionRevision":"","source":"local","status":"ready"}` ||
+		len(response.Header().Values("ETag")) != 0 {
 		t.Fatalf("readiness response = %d %q", response.Code, response.Body.String())
 	}
 }
@@ -82,21 +66,12 @@ func TestFlowDefinitionResponseReportsRevisionETag(t *testing.T) {
 	}
 }
 
-func TestReadinessFailsForInvalidDefinitionSource(t *testing.T) {
-	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
-	response := httptest.NewRecorder()
-	readinessHandler(readinessFlowServiceClient{}, failingFlowDefinitionProvider{})(response, request)
-	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), flowDefinitionSourceInvalid) {
-		t.Fatalf("readiness response = %d %q", response.Code, response.Body.String())
-	}
-}
-
 func TestReadinessFailsForUnavailableFlowService(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	response := httptest.NewRecorder()
 	readinessHandler(
 		readinessFlowServiceClient{err: context.DeadlineExceeded},
-		flowDefinitionSources{},
+		"local",
 	)(response, request)
 	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "FLOW_SERVICE_UNAVAILABLE") {
 		t.Fatalf("readiness response = %d %q", response.Code, response.Body.String())

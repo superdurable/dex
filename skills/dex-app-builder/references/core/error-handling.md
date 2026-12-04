@@ -24,7 +24,7 @@ Branch on the SDK's typed Dex errors; usually use a named status or sub-status o
 Capacity and rate limits fail with RESOURCE_EXHAUSTED, not INTERNAL, keeping the message and any retry-delay hint.
 
 - Use the SDK's named status and details. Do not parse text.
-- It is not always retryable. When it reports load, retry with backoff inside the caller's deadline, honoring a retry hint, unless SDK-managed retries already ran or used up the deadline. A Flow over its active-state budget, or a value over the size limit, fails again until it shrinks; see [default limits](../../SKILL.md#default-limits). A failed mutation's outcome can still be uncertain: reconcile through its stable identity before you repeat an effect.
+- It is not always retryable. When it reports load, retry with backoff inside the caller's deadline, honoring a retry hint, unless SDK-managed retries already ran or used up the deadline. A Flow over its active-state budget, or a value over the size limit, fails again until it shrinks; see [default limits](flow.md#default-limits). A failed mutation's outcome can still be uncertain: reconcile through its stable identity before you repeat an effect.
 - A pull Worker stream rejected with RESOURCE_EXHAUSTED is a registration problem; see [application.md](application.md#worker-registration-and-readiness).
 
 ### Indexed search limits
@@ -86,7 +86,7 @@ For an operation that needs an active target, a not-active error proves only tha
 | Terminal result and output | WaitForFlow |
 | Find Flow IDs | SearchFlows |
 
-Which RPC kinds need an active Flow: [RPCs](../../SKILL.md#rpcs) and [rpc.md](rpc.md#execution-modes).
+Which RPC kinds need an active Flow: [RPCs](rpc.md#rpcs) and [rpc.md](rpc.md#execution-modes).
 
 ### Terminal read RPC rule
 
@@ -113,7 +113,7 @@ This applies only at a confirmed query-only boundary. Mutating, transactional, a
 
 After an ambiguous provider or Client mutation, reconcile authoritative state before you repeat an effect whose replay is not known to be safe. A StartFlow retry replays as in [start identity](#start-identity-and-duplicate-starts). Bound retries and keep repeated mutations idempotent.
 
-An RPC retry is a new request, and can run the handler again, unless every attempt passes the same caller request ID where the SDK accepts one; see [RPCs](../../SKILL.md#rpcs) and [RPC request IDs](https://docs.superdurable.io/reference/server/runtime-data#rpc-request-ids). Make RPC handlers safe to repeat, or reconcile with a typed read before you retry a write.
+An RPC retry is a new request, and can run the handler again, unless every attempt passes the same caller request ID where the SDK accepts one; see [RPCs](rpc.md#rpcs) and [RPC request IDs](https://docs.superdurable.io/reference/server/runtime-data#rpc-request-ids). Make RPC handlers safe to repeat, or reconcile with a typed read before you retry a write.
 
 ## Best-effort output
 

@@ -24,13 +24,23 @@ An event from a system the user chose a Connector for arrives through a Connecto
 | WaitForFlow | Wait for terminal status and output | Can return a long-poll timeout while still open; call again. |
 | DescribeFlow | Current or latest run status, type, start time | Does not wait. With a run ID, describes that run. |
 | SearchFlows | Find Flows by query over indexed fields | Eventually consistent. |
-| StopFlow | Close a run: cancel (default), fail with a reason, terminate, force-complete, or request a graceful completion; the complete types take an output | See [Flow close](../../SKILL.md#flow-timeout-completion-and-cancellation). |
+| StopFlow | Close a run: cancel (default), fail with a reason, terminate, force-complete, or request a graceful completion; the complete types take an output | See [Flow close](flow.md#flow-timeout-completion-and-cancellation). |
 | SkipTimer | Make a pending Timer fire | See [timer.md](timer.md#skip-a-timer). |
 | TimeTravel | Reset a run to a recorded point as a new run attempt | Operator recovery. See [diagnosis-and-recovery.md](diagnosis-and-recovery.md#operator-recovery). |
 | UpdateFlowConfig | Merge supplied Flow configuration fields | Accepted asynchronously. |
 | ReadStream, ListStreamMessages, WriteStream | Stream access | Best effort. See [stream.md](stream.md). |
 
 The Client has no direct Attribute write, Channel publish, or pending-message method. Write through typed RPCs. Handle the typed errors in [error-handling.md](error-handling.md#error-families-an-application-handles).
+
+## Runs, reads, and outputs
+
+- A new run under a reused Flow ID inherits nothing from earlier runs: no Attributes, Channel messages, or request IDs, only its start input and initial Attributes.
+- History never fails a run; a long-lived run needs no restart to shed history. History is pruned to a window; a record the business must keep lives in Attributes or outside Dex.
+- For a stable time, use the Context's Flow start time or, in a Step method, its call's first-attempt time; an RPC has none, so its admission time is the handler's clock reading or a time the caller supplies. A clock reading changes on every retry.
+- A Client Attribute read is answered by the Server without a Worker. One read of several keys sees one committed state. It cannot enumerate a map or read Channels; use a read-only RPC for those. With a Run ID, Client reads, DescribeFlow, and StopFlow target only that run, never a newer one.
+- A read started after a successful write sees that write, or a later one, in the same run. It does not see the Steps the write triggers or Attribute Store projections.
+- Only a COMPLETED Flow has outputs; a failed, canceled, terminated, or Fail/Cancel-timed-out Flow has none, even after an earlier GracefulComplete output.
+- Step outputs live only in history; a result a user must see needs a read path: a result Attribute, a read-only RPC, or the completion output.
 
 ## Read Attributes from outside a Flow
 
@@ -85,7 +95,7 @@ Attribute-match and Step-completion waits observe durable state. They are not an
 
 - **Request timeout** is the caller's budget for the whole SDK call, across transparent reattachments with the same Request ID. Zero waits until cancellation or a result. Expiry returns the SDK's typed request-timeout error; a later call waits again from current state.
 - A wait's Request ID is optional; repeating a wait is safe.
-- The Server rejects waits beyond its per-Flow limit ([default limits](../../SKILL.md#default-limits)).
+- The Server rejects waits beyond its per-Flow limit ([default limits](flow.md#default-limits)).
 - Attribute waits target the active run. If the Flow can close before the wait attaches, handle the error through authoritative state.
 
 Attribute match:

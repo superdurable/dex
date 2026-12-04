@@ -587,9 +587,8 @@ connectors source, so every write waits for approval.
 ## The Dex server and dexcli
 
 `dex.server: auto` reuses a `dexcli dev` with Dex Web on port 8802 and Dex on
-8801 only when `/readyz` answers with Dex Web's readiness JSON, checked by
-value (`status` is `ready`, a non-empty `source`, a non-negative
-`definitionCount`, and an entity tag equal to `definitionRevision`), and the
+8801 only when `/readyz` answers with Dex Web's readiness JSON (`status` is
+`"ready"` and `source` is a non-empty string) and the
 Dex FlowService answers on the Dex port; otherwise the command stops and
 names the port. This check also runs for a server that a command started.
 These are protocol checks, not authentication: a local process of another

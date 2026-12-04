@@ -15,7 +15,7 @@ Part of the [design patterns](../patterns.md).
 | First external event wins | One Step waits AnyOf over one Channel per event and a Timer for the deadline | Execute checks which Condition fired and moves to one branch. See [Decision with Deadline](#decision-with-deadline); when a caller must learn whether its reply was accepted before the deadline, [close the reply window](#close-a-reply-window-with-an-attribute-lock). |
 | Mutual exclusion inside one Execute | An Execute lock on a shared Attribute | A lock covers one method call, not a wait or the next Step. |
 | Critical section across Steps | A Channel that holds one token message | A handoff Step takes the token; every exit that leaves the Flow running returns it. See [Critical section](#critical-section). |
-| Cancel one task | An RPC result or a decision cancels Steps by Step type and starts the replacement Step | The canceled Step may already have committed; see [cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation) and [RPCs](../../../SKILL.md#rpcs). |
+| Cancel one task | An RPC result or a decision cancels Steps by Step type and starts the replacement Step | The canceled Step may already have committed; see [cancellation](../flow.md#flow-timeout-completion-and-cancellation) and [RPCs](../rpc.md#rpcs). |
 | Cancel the case and its child Flows | The Step that starts the SubFlow waits AnyOf(cancel Channel, SubFlow) and, on cancel, stops the child with Client StopFlow before ForceFail | See [Cancel with child Flows](#cancel-with-child-flows). |
 | Loop | Execute returns GoTo to the same or an earlier Step with the next input | Bound the loop unless it runs until stopped. Keep accumulated results in Attributes, not a growing Step input. Space iterations with a Timer in WaitFor, not a sleep in Execute (except the heartbeat [Polling](polling-and-timers.md#polling) shape). |
 | Repeat on a schedule | A scheduler Step waits for a Timer to the next occurrence, then GoToMany starts the run Step and the next scheduler wait together | See [Cron schedule](polling-and-timers.md#cron-schedule). |
@@ -23,7 +23,7 @@ Part of the [design patterns](../patterns.md).
 
 ### Decision with Deadline
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Commits](../../../SKILL.md#commits-and-isolation), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), [RPCs](../../../SKILL.md#rpcs).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Timers](../timer.md#timers), [Commits](../../../SKILL.md#commits-and-isolation), [Locks](../attribute.md#repeated-execution-snapshots-and-locks), [RPCs](../rpc.md#rpcs).
 
 Wait for several events and route on whichever happens first, such as accept, reject, or expiry of an offer. Go folder: `deferred-choice`.
 
@@ -56,7 +56,7 @@ RouteResponseBeforeExpiry.waitFor -> AnyOf(OfferAccepted.ForOne(), OfferRejected
 
 ### Close a reply window with an Attribute lock
 
-Derived from: [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), [RPCs](../../../SKILL.md#rpcs), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers).
+Derived from: [Locks](../attribute.md#repeated-execution-snapshots-and-locks), [RPCs](../rpc.md#rpcs), [Conditions](../channel.md#conditions-and-channel-messages), [Timers](../timer.md#timers).
 
 Use this when a caller must never be told a reply was accepted when the Flow ignored it. When the business accepts that a reply just after the deadline is ignored, skip the window; the reply RPC only publishes and takes no lock. Two races need the window:
 
@@ -98,7 +98,7 @@ Rules:
 - Every RPC that writes the reply Channel declares the same lock. Locks are cooperative; an RPC without it bypasses the window. Prefer one entry RPC per reply Channel.
 - Lock only Execute, not WaitFor.
 - Reply RPCs have a bounded wait for this lock, and a Step holds it through retry backoff, so the locked Execute makes no external call: it sets the window, checks the winner and the size, and routes. Put side effects, such as escalation notices or provider calls, in the next Step.
-- Usually give the locked Execute an explicit short retry budget, a maximum attempt count, and a per-attempt timeout; the default retry budget is long ([Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds)).
+- Usually give the locked Execute an explicit short retry budget, a maximum attempt count, and a per-attempt timeout; the default retry budget is long ([Workers and time bounds](../step.md#workers-attempts-and-time-bounds)).
 - Callers retry a lock conflict with bounded backoff. Keep the reply idempotent, for example with a business reply ID.
 - After the Flow closes, a reply RPC fails before its handler runs. A caller that must answer "window closed" then reads the retained Flow to tell a closed Flow from one that never existed.
 - The reply RPC may also record the admitted reply as the outcome in the same locked commit. Execute still checks which Condition fired; it never infers the Timer from an open window or an unset outcome.
@@ -108,7 +108,7 @@ Rules:
 
 ### Arbitrate by business priority
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Commits](../../../SKILL.md#commits-and-isolation).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Locks](../attribute.md#repeated-execution-snapshots-and-locks), [Commits](../../../SKILL.md#commits-and-isolation).
 
 Use this when the business ranks events against each other, such as a withdrawal over a decision, or "a confirmation wins over a decline that arrives at the same moment". Keep the priority rule; never drop it as unenforceable. State in the design which definition of "the same moment" the code uses:
 
@@ -118,7 +118,7 @@ Use this when the business ranks events against each other, such as a withdrawal
 | Rank competing Channels ready in the same check | Declare the Channels in rank order and use the messages the winning Condition consumed. This never ranks a Channel against a Timer ([AnyOf order](../step.md#waits-and-conditions)). |
 | Rank every event admitted before the decision closes | A locked round, below. |
 
-**Locked round.** Keep each round's window and candidates in AttributeMaps keyed by a round ID that is never reused. Keep the arbitration Step and its recovery Step SYNC, even when the Flow defaults to ASYNC, so the decision and one answer per candidate are stored before an unlocked Step sends the answers ([SYNC and ASYNC](../../../SKILL.md#workers-attempts-and-time-bounds)).
+**Locked round.** Keep each round's window and candidates in AttributeMaps keyed by a round ID that is never reused. Keep the arbitration Step and its recovery Step SYNC, even when the Flow defaults to ASYNC, so the decision and one answer per candidate are stored before an unlocked Step sends the answers ([SYNC and ASYNC](../step.md#workers-attempts-and-time-bounds)).
 
 This shape has no runnable example. Never present an RPC that decides by lock order as business priority: lock order is commit order.
 
@@ -168,7 +168,7 @@ AnswerSenders.execute({outcome, answers})      // no lock and no round read: the
 
 ### Critical section
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [Commits](../../../SKILL.md#commits-and-isolation).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation), [Commits](../../../SKILL.md#commits-and-isolation).
 
 Let parallel branches of one Flow take turns on a sequence of Steps, such as several reviewers editing one contract. Go folder: `critical-section`.
 
@@ -203,7 +203,7 @@ Join.waitFor(count) -> Until(Done.ForN(count))
 
 ### Cancel with child Flows
 
-Derived from: [SubFlows and child Flows](../../../SKILL.md#subflows-and-child-flows), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [Timers](../../../SKILL.md#timers).
+Derived from: [SubFlows and child Flows](../subflow.md#subflows-and-child-flows), [Conditions](../channel.md#conditions-and-channel-messages), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation), [Timers](../timer.md#timers).
 
 Stop the child Flows a Flow started when the Flow is canceled, such as a credit check started by a loan application. Go folder: `cancel-case`.
 
@@ -222,7 +222,7 @@ AwaitUnderwriterDecision.waitFor -> AnyOf(ApplicationCanceled.ForOne(), Underwri
 AwaitUnderwriterDecision.execute -> if canceled: forceFail(...); else gracefulComplete(decision)
 ```
 
-- The recipe works only on the cancel-Channel path: a Client StopFlow on the parent, the parent's Flow timeout, or a ForceFail or ForceComplete from another Step closes the parent and [leaves the children running](../../../SKILL.md#subflows-and-child-flows). Clients cancel a case through the cancel RPC, not StopFlow.
+- The recipe works only on the cancel-Channel path: a Client StopFlow on the parent, the parent's Flow timeout, or a ForceFail or ForceComplete from another Step closes the parent and [leaves the children running](../subflow.md#subflows-and-child-flows). Clients cancel a case through the cancel RPC, not StopFlow.
 - Give a child its own Flow timeout when it has a wait that may never resolve and nothing else will stop it. A child meant to outlive the parent gets an explicit stop path instead. A limit that can move after the child starts needs a Timer, such as the [deadline watchdog](polling-and-timers.md#deadline-watchdog).
 - Every later Step that waits before the decision is final also waits on the cancel Channel, so a cancel after the child finished still closes the case.
 - Declare the cancel Channel before every other Channel in each wait, so a queued cancel wins over another ready Channel. Across kinds the order is fixed: the cancel Channel wins over a SubFlow, and a ready Timer wins over the cancel ([AnyOf order](../step.md#waits-and-conditions)). A cancel can also commit after a Timer won, so the Timer branch handles a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step, or closes the window as in [Close a reply window with an Attribute lock](#close-a-reply-window-with-an-attribute-lock).

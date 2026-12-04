@@ -1,5 +1,28 @@
 # RPC
 
+## RPCs
+
+- Neither Dex nor the SDK Client retries an RPC. The SDK sends a new request ID per call unless the caller sets one. With the same request ID, Dex applies its Flow changes at most once (tables below). **Durable effects**: writes, publications, message deletes or moves, Step starts or cancels, or recorded events.
+
+| RPC kind | Behavior |
+| --- | --- |
+| Read-only | Changes nothing; also succeeds on a retained closed run, so success does not prove the Flow is running. |
+| Locking, transactional, or with durable effects | Needs an active run. On a closed run, a transactional or locking RPC fails before its handler runs; any other fails at commit, after its handler ran. |
+
+- An RPC has no WaitFor and never waits for a Condition.
+- Dex compares only the request ID, not the RPC name or input, so give each logical operation its own ID.
+
+| RPC with an already recorded request ID | Behavior |
+| --- | --- |
+| Transactional or locking | Returns the recorded reply without running the handler; concurrent duplicates share one execution. |
+| Other, with durable effects | Runs the handler again, repeating its external calls, but returns the recorded reply and applies no second effects. |
+| Other, without durable effects | Runs the handler again and returns its new output; nothing is recorded. |
+
+- A caller timeout or cancellation, or UNAVAILABLE after the commit budget of a transactional or locking RPC, leaves the outcome unknown: the RPC may still commit.
+- An RPC fails with UNAVAILABLE when no Worker takes it in time; a Step waits for a Worker instead.
+- An RPC can cancel Steps by Step type across the Flow. Dex picks them at commit, so a selected Step may already have committed; decide on the outcome in a later Step that reads committed state. It also cancels matching Steps of unrelated work in the same Flow, unless only one such Step is active at a time or each unit of work has its own Flow.
+- A successful RPC that publishes confirms only that the message is stored, not that a Step has handled it.
+
 ## When to use an RPC
 
 | Need | Use |
@@ -55,13 +78,13 @@ An RPC result can cancel active Steps by Step type across the whole Flow. It has
 - Dex commits Attribute writes and publications, then applies cancellation, then queues the RPC's next Steps. The RPC's own next Steps are never canceled.
 - The cancel set is chosen at commit time, so a new Step of a selected type that started after the handler's snapshot is canceled too. Dex does not reject the RPC when a selected Step already finished.
 - Attribute locks do not close this race. They serialize only with methods that declare the same lock.
-- During a [pending close](../../SKILL.md#flow-timeout-completion-and-cancellation), an RPC that commits still writes its Attributes and returns success, but the Steps it starts or cancels are ignored.
+- During a [pending close](flow.md#flow-timeout-completion-and-cancellation), an RPC that commits still writes its Attributes and returns success, but the Steps it starts or cancels are ignored.
 
 For a full stop-and-resolve example, see [Durable AI agents](patterns/ai-agents.md#stop-a-turn-with-canceling-steps).
 
 ## Retries and request identity
 
-- Base rules: [RPCs](../../SKILL.md#rpcs) and [RPC request IDs](https://docs.superdurable.io/reference/server/runtime-data#rpc-request-ids). A transactional or locking RPC replays its recorded reply for a repeated request ID, including a refusal such as `false`, and even after the run closes while it is retained. A business retry after a refusal, such as offering again later, is a new logical call with a new request ID.
+- Base rules: [RPCs](#rpcs) and [RPC request IDs](https://docs.superdurable.io/reference/server/runtime-data#rpc-request-ids). A transactional or locking RPC replays its recorded reply for a repeated request ID, including a refusal such as `false`, and even after the run closes while it is retained. A business retry after a refusal, such as offering again later, is a new logical call with a new request ID.
 - Make handlers safe to repeat, or reconcile with a typed read before you retry a write.
 - A failed handler that committed nothing records nothing, so a retry runs it again.
 - An RPC name that no connected Worker registers fails with FAILED_PRECONDITION naming the RPC.

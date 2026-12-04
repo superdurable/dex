@@ -9,11 +9,19 @@
 package web_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
+	dexweb "github.com/superdurable/dex/web"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -49,6 +57,99 @@ func (s *readinessFlowService) HealthCheck(context.Context, *emptypb.Empty) (*de
 		return nil, s.healthCheckErr
 	}
 	return &dexpb.HealthInfo{Condition: "OK"}, nil
+}
+
+type readinessFlowServiceWithBrokenDefinitions struct {
+	readinessFlowService
+	listCalls atomic.Int32
+	getCalls  atomic.Int32
+}
+
+func (s *readinessFlowServiceWithBrokenDefinitions) ListFlowDefinitions(
+	context.Context,
+	*dexpb.ListFlowDefinitionsRequest,
+) (*dexpb.ListFlowDefinitionsResponse, error) {
+	s.listCalls.Add(1)
+	return nil, status.Error(codes.Unavailable, "cannot list uploaded definitions")
+}
+
+func (s *readinessFlowServiceWithBrokenDefinitions) GetFlowDefinitions(
+	context.Context,
+	*dexpb.GetFlowDefinitionsRequest,
+) (*dexpb.GetFlowDefinitionsResponse, error) {
+	s.getCalls.Add(1)
+	return nil, status.Error(codes.Unavailable, "cannot read uploaded definitions")
+}
+
+func TestWebServerReadinessSkipsFlowDefinitions(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		warning string
+	}{
+		{name: "missing directory", warning: "Dex Web Flow rendering directory is unavailable"},
+		{name: "file instead of directory", warning: "Dex Web Flow rendering path is not a directory"},
+		{name: "unreadable directory"},
+		{name: "invalid JSON"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			directory := t.TempDir()
+			switch testCase.name {
+			case "missing directory":
+				directory = filepath.Join(directory, "missing")
+			case "file instead of directory":
+				directory = filepath.Join(directory, "file")
+				if err := os.WriteFile(directory, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "unreadable directory":
+				if err := os.Chmod(directory, 0o100); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.Chmod(directory, 0o700); err != nil {
+						t.Error(err)
+					}
+				})
+			case "invalid JSON":
+				if err := os.WriteFile(filepath.Join(directory, "broken.json"), []byte(`{`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var diagnosticLog bytes.Buffer
+			previousLogger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&diagnosticLog, nil)))
+			t.Cleanup(func() { slog.SetDefault(previousLogger) })
+			service := &readinessFlowServiceWithBrokenDefinitions{}
+			harness := newHarnessWithConfig(t, service, &dexweb.Config{FlowRenderingDirectory: directory})
+			if testCase.warning != "" && strings.Count(diagnosticLog.String(), testCase.warning) != 1 {
+				t.Fatalf("startup log = %q, want one %q warning", diagnosticLog.String(), testCase.warning)
+			}
+			for range 2 {
+				response := get(t, harness.http.URL+"/readyz")
+				body := readBody(t, response)
+				if err := response.Body.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if response.StatusCode != http.StatusOK || len(response.Header.Values("ETag")) != 0 {
+					t.Fatalf("readiness response = %d %v %q", response.StatusCode, response.Header, body)
+				}
+				var payload map[string]any
+				if err := json.Unmarshal([]byte(body), &payload); err != nil {
+					t.Fatal(err)
+				}
+				if len(payload) != 4 || payload["status"] != "ready" || payload["source"] != "local+server" ||
+					payload["definitionRevision"] != "" || payload["definitionCount"] != float64(0) {
+					t.Fatalf("readiness payload = %v", payload)
+				}
+			}
+			if testCase.warning != "" && strings.Count(diagnosticLog.String(), testCase.warning) != 1 {
+				t.Fatalf("readiness repeated startup warning: %q", diagnosticLog.String())
+			}
+			if listCalls, getCalls := service.listCalls.Load(), service.getCalls.Load(); listCalls != 0 || getCalls != 0 {
+				t.Fatalf("readiness made %d ListFlowDefinitions and %d GetFlowDefinitions calls", listCalls, getCalls)
+			}
+		})
+	}
 }
 
 func TestWebServerReadinessChecksTheServerEngineBackend(t *testing.T) {
@@ -97,6 +198,11 @@ func TestWebServerReadinessChecksTheServerEngineBackend(t *testing.T) {
 			defer response.Body.Close()
 			if response.StatusCode != testCase.wantStatus {
 				t.Fatalf("readiness status = %d, want %d body=%q", response.StatusCode, testCase.wantStatus, readBody(t, response))
+			}
+			if testCase.wantStatus == http.StatusServiceUnavailable {
+				if body := readBody(t, response); !strings.Contains(body, `"code":"FLOW_SERVICE_UNAVAILABLE"`) {
+					t.Fatalf("readiness body = %q", body)
+				}
 			}
 		})
 	}

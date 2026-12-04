@@ -121,6 +121,25 @@ ChildJobFlow:
   - Errors: [Stop a Flow](https://docs.superdurable.io/reference/server/runtime-client#stop-a-flow), [Describe a Flow](https://docs.superdurable.io/reference/server/runtime-client#describe-a-flow), [Target one run](https://docs.superdurable.io/reference/server/runtime-client#target-one-run).
 - When a stopped child must still send its own report, give it a stop RPC that ends it through its own Steps instead of StopFlow.
 
+## Flow timeout, completion, and cancellation
+
+- Dex never closes a Flow because no Step is active; it runs until a timeout, a stop, a failure, or a closing decision.
+- A Flow timeout of 0 means none; a positive one defaults to Fail, or to Handler when the Flow has a timeout handler.
+- The Flow timeout and its policy are fixed at start. The timeout is a Timer, so it can fire late. Fail or Cancel (no retry) closes the run without a Worker: Dex stops scheduling Steps and runs no more application code, and external calls already under way are not stopped, so they are reconciled outside the Flow.
+- Handler runs the timeout handler with Execute semantics, once per run. Other Steps keep running and can start successors until it commits a closing decision. Its GracefulComplete waits for them; its GoTo or DeadEnd leaves the Flow running with no timeout. The timeout handler receives no input; it reads keys from Attributes.
+- GracefulComplete ends the branch and requests completion, as a StopFlow request can; the Flow completes when no other Step is active, and a later DeadEnd does not withdraw it. It never checks Channels: pending messages stay unhandled in the closed run.
+- ForceComplete and ForceFail start closing and cancel active Steps when they commit. While a close finishes, the run reads RUNNING and some calls fail with FLOW_CLOSING. [Tricky details when RPCs can arrive during a close]](https://docs.superdurable.io/reference/server/runtime-client#pending-close).
+- Cancellation is cooperative: a handler that ignores the signal keeps running, and its external calls happen. Dex discards a canceled Step's later result, retries, and failure route. A decision or RPC never cancels the Step it starts.
+- StopFlow cancel, fail, or terminate closes the run at commit and runs no more application code: no decision, failure route, or cleanup. StopFlow can instead request graceful completion or force-complete with an output.
+
+## Starting a Flow and ID reuse
+
+- Initial Attributes are written atomically with the Flow's creation; the first Step sees them.
+- The Flow ID is the business identity. StartFlow resolves concurrent starts of one Flow ID atomically; do not check before starting.
+- ID reuse policy, by the latest run's status: Disallow reuse (default) never starts again; Allow if previous failed starts after FAILED, CANCELED, or TERMINATED; Allow if no running starts after any closed run; Terminate if running also terminates a running run. A run that records a business failure and completes is COMPLETED.
+- A retried start is recognized only by the same Request ID (the SDK otherwise sends a random one) and only while its run is the latest; derive the Request ID from a stored operation ID or the complete logical request, and set ignore-already-started to get the existing Run ID back. [Tricky details when a start can repeat](error-handling.md#start-identity-and-duplicate-starts) or [a Flow ID is reused](#id-reuse-policy).
+- Start deduplication, even under Disallow reuse, ends when the closed run is purged after retention; deduplication that must last longer lives in the application's own record or at the receiver.
+
 ## Flow options
 
 Start options are immutable after the start. Flow configuration can change while the Flow runs.
@@ -166,3 +185,15 @@ The timeout handler has Execute semantics:
 - A method's durability is fixed when the method call becomes pending; a changed default affects later calls only.
 - Attribute Store sync requires the Flow to name its stores at start. See [attribute.md](attribute.md#attribute-store-sync).
 - Indexing active Step types for search is an explicit opt-in.
+
+## Default limits
+
+| Limit | Default | When exceeded | Workarounds |
+| --- | --- | --- | --- |
+| Active state of one run | 64 MiB | Requests that grow it fail with RESOURCE_EXHAUSTED; deletes still run. | A [sequentially chunked AttributeMap](patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) with old chunks deleted, [back pressure](patterns/parallel.md#back-pressure), or an external store with references. |
+| One value, such as an Attribute value or a Channel message | 16 MiB | INVALID_ARGUMENT, on every retry too. | Chunk it, or store it externally with a reference. |
+| Pending messages in one Channel | 1000 | The whole publication fails. | Split the list across Channels. |
+| Active Step executions in one run, waiting ones included | 1000 | The start, RPC, or Step completion fails. | Batch, or fan out to SubFlows or top-level Flows, each level within these limits. |
+| Request IDs kept per run, all RPC names together | 1000 | Never rejects: an older ID runs as a new request. | Reject a late repeat by a business key in state. |
+| Concurrent Client waits on one Flow ID | 1000; 100,000 per Server node | RESOURCE_EXHAUSTED. | One reader waits and shares the result. |
+| Results a child Flow hands to its parent | 16 MiB total | The child's completing attempt fails without retry. | Return a small reference. |
