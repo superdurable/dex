@@ -8,13 +8,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/grac
 
 Set a Flow timeout at each start when the whole Flow has a fixed deadline. Choose the fail or cancel policy when closing must begin even if no Worker is available. Choose a timeout handler when the application must record an outcome or clean up and can wait for a Worker to do it.
 
-`FlowGracefulTimeout` starts `LongWait`. When the Flow deadline expires, Dex runs `handleTimeout`. The handler works like an `Execute` method.
-
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## Core implementation
+## How it works
 
-The Flow registers `LongWait` and the timeout handler. Start the Flow with a positive timeout. The example sets the timeout policy to `HANDLER` explicitly. `HANDLER` is also the default when the Flow defines a timeout handler. `FlowTimeoutHandlerOptions` gives the handler its own attempt timeout and retry policy.
+`FlowGracefulTimeout` starts `LongWait`, which waits on a 65-second Timer unless its input says the task already succeeded. The Flow starts with a one-minute timeout. If the deadline passes first, Dex runs `handleTimeout`, which fails the Flow with a reason.
+
+The timeout handler works like an `Execute` method. If it succeeds, Dex applies its staged writes, best-effort Channel deletions, Channel publications, and decision. If it still fails after its retries, Dex fails the Flow.
+
+## Code
+
+The Flow registers `LongWait` and the timeout handler. Start the Flow with a positive timeout. The example sets the timeout policy to `HANDLER` explicitly. `FlowTimeoutHandlerOptions` gives the handler its own attempt timeout and retry policy.
 
 <SdkTabs examples={{
   python: 'examples/python/dex_examples/patterns/timeout/flow_graceful_timeout.py',
@@ -81,21 +85,28 @@ type longWait struct {
 	dex.StepDefaults
 }
 
-func (longWait) WaitFor(_ dex.Context, successful bool) (*dex.Wait, error) {
-	if successful {
+func (longWait) WaitFor(
+	_ dex.Context,
+	workflowSuccessful bool,
+) (*dex.Wait, error) {
+	if workflowSuccessful {
 		return dex.SkipWaitImmediately(), nil
 	}
 	return dex.Until(dex.Timer(65 * time.Second)), nil
 }
 
-func (longWait) Execute(_ dex.Context, _ bool) (*dex.StepDecision, error) {
+func (longWait) Execute(
+	_ dex.Context,
+	_ bool,
+) (*dex.StepDecision, error) {
 	return dex.ForceComplete("Workflow completed successfully"), nil
 }
 
-func (*FlowGracefulTimeout) HandleTimeout(_ dex.Context) (*dex.StepDecision, error) {
+func (*FlowGracefulTimeout) HandleTimeout(
+	_ dex.Context,
+) (*dex.StepDecision, error) {
 	return dex.ForceFail("Workflow did not finish the task in time"), nil
 }
-
 ```
 
 ```go
@@ -118,12 +129,12 @@ func patternStartOptions() sdk.StartFlowOptions {
 <SdkSnippet lang="java">
 
 ```java
-final class FlowGracefulTimeout implements Flow<Boolean> {
-    private final LongWait longWait = new LongWait();
+public class FlowGracefulTimeout implements Flow<Boolean> {
+    private final LongWait longWaitStep = new LongWait();
 
     @Override
     public StepList<Boolean> getSteps() {
-        return StepList.startStep(longWait);
+        return StepList.startStep(longWaitStep);
     }
 
     final class LongWait implements Step<Boolean> {
@@ -133,14 +144,15 @@ final class FlowGracefulTimeout implements Flow<Boolean> {
         }
 
         @Override
-        public Wait waitFor(final Context context, final Boolean successful) {
-            return Boolean.TRUE.equals(successful)
-                    ? Wait.skipImmediately()
-                    : Wait.until(Timer.byDuration(Duration.ofSeconds(65)));
+        public Wait waitFor(final Context context, final Boolean workflowSuccessful) {
+            if (workflowSuccessful) {
+                return Wait.skipImmediately();
+            }
+            return Wait.until(Timer.byDuration(Duration.ofSeconds(65)));
         }
 
         @Override
-        public StepDecision execute(final Context context, final Boolean successful) {
+        public StepDecision execute(final Context context, final Boolean workflowSuccessful) {
             return StepDecision.forceComplete("Workflow completed successfully");
         }
     }
@@ -174,27 +186,27 @@ client.startFlow(
 class LongWait implements Step<boolean> {
   public readonly inputCodec = booleanCodec;
 
-  public waitFor(_context: Context, successful: boolean): Wait {
-    if (successful) {
+  public waitFor(_context: Context, workflowSuccessful: boolean): Wait {
+    if (workflowSuccessful) {
       return Wait.skipImmediately();
     }
     return Wait.until(Timer.byDuration(65_000));
   }
 
-  public execute(_context: Context, _successful: boolean): StepDecision {
+  public execute(_context: Context, _workflowSuccessful: boolean): StepDecision {
     return forceComplete("Workflow completed successfully");
   }
 }
 
-class FlowGracefulTimeout implements Flow<boolean> {
-  private readonly longWait = new LongWait();
+export class FlowGracefulTimeout implements Flow<boolean> {
+  private readonly longWaitStep = new LongWait();
 
   public getFlowType(): string {
     return "FlowGracefulTimeout";
   }
 
   public getSteps() {
-    return StepList.startStep(this.longWait);
+    return StepList.startStep(this.longWaitStep);
   }
 
   public handleTimeout(_context: Context): StepDecision {
@@ -204,14 +216,20 @@ class FlowGracefulTimeout implements Flow<boolean> {
 ```
 
 ```typescript
-await client.startFlow(flowGracefulTimeout, workflowId, successful, {
-  timeoutMs: 60_000,
-  timeoutPolicy: FlowTimeoutPolicy.HANDLER,
-  timeoutHandlerOptions: {
-    methodTimeoutMs: 30_000,
-    retry: { maximumAttempts: 3 },
+await client.startFlow(
+  flowGracefulTimeout,
+  workflowId,
+  successfulWorkflow,
+  {
+    ...startOptions(),
+    timeoutMs: 60_000,
+    timeoutPolicy: FlowTimeoutPolicy.HANDLER,
+    timeoutHandlerOptions: {
+      methodTimeoutMs: 30_000,
+      retry: { maximumAttempts: 3 },
+    },
   },
-});
+);
 ```
 
 </SdkSnippet>
@@ -240,7 +258,9 @@ impl Step for LongWait {
 
     fn wait_for(&self, _context: &mut Context, successful: bool) -> HandlerResult<Wait> {
         let duration = if successful { 1 } else { 65 };
-        Ok(Wait::until(Timer::by_duration(Duration::from_secs(duration))))
+        Ok(Wait::until(Timer::by_duration(Duration::from_secs(
+            duration,
+        ))))
     }
 
     fn execute(&self, _context: &mut Context, _successful: bool) -> HandlerResult<StepDecision> {
@@ -263,25 +283,31 @@ impl FlowGracefulTimeout {
 
 ```rust
 let timeout_handler_options = flow.timeout_handler_options();
-client.start_flow_with_options(
-    &flow,
-    &flow_id,
-    successful,
-    StartFlowOptions::new()
-        .timeout(Duration::from_secs(60))
-        .timeout_policy(FlowTimeoutPolicy::Handler)
-        .timeout_handler_options(timeout_handler_options),
-)?;
+client
+    .start_flow_with_options(
+        &flow,
+        &flow_id,
+        input,
+        StartFlowOptions::new()
+            .timeout(Duration::from_secs(60))
+            .timeout_policy(FlowTimeoutPolicy::Handler)
+            .timeout_handler_options(timeout_handler_options),
+    )
 ```
 
 </SdkSnippet>
 </SdkTabs>
 
-If the timeout handler succeeds, Dex applies its staged writes, best-effort Channel deletions, Channel publications, and decision. If the handler still fails after its retries, Dex fails the Flow.
+## Rules and pitfalls
 
-Active Steps keep running until the handler commits, including Steps that wait on a Channel or a Timer. When the handler commits a force-complete or force-fail decision, Dex starts closing the Flow and cancels those Steps, so they need no deadline check of their own. A graceful completion, or a move to a Step that completes gracefully, waits until every other active Step ends. To start closing the Flow when the timeout fires, use the fail or cancel timeout policy. That policy stops scheduling new Steps once Dex processes the timeout. Use the handler when the work needs a graceful withdrawal by its stable reference. Other Steps keep running and can start successors while the handler runs; a short retry budget limits only the handler's own retries. The timeout can fire late, and the close cancels running handlers cooperatively, so a strict external cutoff also needs a deadline check at the receiver.
+- Active Steps keep running until the handler commits, including Steps that wait on a Channel or a Timer. Until then, they can also start successors.
+- When the handler commits a force-complete or force-fail decision, Dex starts closing the Flow and cancels those Steps. So they need no deadline check of their own.
+- A graceful completion, or a move to a Step that completes gracefully, waits until every other active Step ends.
+- To start closing the Flow when the timeout fires, use the fail or cancel timeout policy. That policy stops scheduling new Steps once Dex processes the timeout. A short handler retry budget does not do this; it limits only the handler's own retries.
+- Use the handler when the work needs a graceful withdrawal by its stable reference.
+- The timeout can fire late, and the close cancels running handlers cooperatively. So a strict external cutoff also needs a deadline check at the receiver.
 
 ## Next
 
-- [Failure Handling](/design-patterns#failure-handling)
+- [WaitFor Failure Recovery](/design-patterns/failure-handling/wait-for-failure-recovery): handle a `WaitFor` that still fails after its retries.
 - [Flow options](/reference/python/start-flow-options#timeout-and-timeout-policy)

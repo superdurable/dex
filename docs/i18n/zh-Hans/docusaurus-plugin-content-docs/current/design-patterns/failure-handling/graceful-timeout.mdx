@@ -8,13 +8,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/grac
 
 如果整个 Flow 在启动时就有固定的截止时间，每个启动入口都要设置 Flow 超时。即使没有可用的 Worker 也必须开始关闭时，选择失败或取消策略。如果应用需要记录结果或清理资源，而且可以等到 Worker 可用，再选择超时处理器。
 
-`FlowGracefulTimeout` 启动 `LongWait`。Flow 截止时间到达后，Dex 运行 `handleTimeout`。这个 handler 的用法和 `Execute` 方法一样。
-
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 核心实现
+## 工作方式 {#how-it-works}
 
-Flow 注册 `LongWait` 和 timeout handler。启动 Flow 时设置一个正的 timeout。示例显式把 timeout policy 设为 `HANDLER`。Flow 定义了 timeout handler 时，`HANDLER` 也是默认值。`FlowTimeoutHandlerOptions` 为 handler 单独设置尝试超时和重试策略。
+`FlowGracefulTimeout` 启动 `LongWait`。除非输入表明任务已经成功，`LongWait` 会等待一个 65 秒的 Timer。Flow 启动时带一分钟的 timeout。如果截止时间先到，Dex 运行 `handleTimeout`，它带着原因让 Flow 失败。
+
+timeout handler 的用法和 `Execute` 方法一样。它成功时，Dex 应用它暂存的写入、best-effort 的 Channel 删除、Channel 发布和 decision。如果它重试用完后仍然失败，Dex 会让 Flow 失败。
+
+## 代码 {#code}
+
+Flow 注册 `LongWait` 和 timeout handler。启动 Flow 时设置一个正的 timeout。示例显式把 timeout policy 设为 `HANDLER`。`FlowTimeoutHandlerOptions` 为 handler 单独设置尝试超时和重试策略。
 
 <SdkTabs examples={{
   python: 'examples/python/dex_examples/patterns/timeout/flow_graceful_timeout.py',
@@ -81,21 +85,28 @@ type longWait struct {
 	dex.StepDefaults
 }
 
-func (longWait) WaitFor(_ dex.Context, successful bool) (*dex.Wait, error) {
-	if successful {
+func (longWait) WaitFor(
+	_ dex.Context,
+	workflowSuccessful bool,
+) (*dex.Wait, error) {
+	if workflowSuccessful {
 		return dex.SkipWaitImmediately(), nil
 	}
 	return dex.Until(dex.Timer(65 * time.Second)), nil
 }
 
-func (longWait) Execute(_ dex.Context, _ bool) (*dex.StepDecision, error) {
+func (longWait) Execute(
+	_ dex.Context,
+	_ bool,
+) (*dex.StepDecision, error) {
 	return dex.ForceComplete("Workflow completed successfully"), nil
 }
 
-func (*FlowGracefulTimeout) HandleTimeout(_ dex.Context) (*dex.StepDecision, error) {
+func (*FlowGracefulTimeout) HandleTimeout(
+	_ dex.Context,
+) (*dex.StepDecision, error) {
 	return dex.ForceFail("Workflow did not finish the task in time"), nil
 }
-
 ```
 
 ```go
@@ -118,12 +129,12 @@ func patternStartOptions() sdk.StartFlowOptions {
 <SdkSnippet lang="java">
 
 ```java
-final class FlowGracefulTimeout implements Flow<Boolean> {
-    private final LongWait longWait = new LongWait();
+public class FlowGracefulTimeout implements Flow<Boolean> {
+    private final LongWait longWaitStep = new LongWait();
 
     @Override
     public StepList<Boolean> getSteps() {
-        return StepList.startStep(longWait);
+        return StepList.startStep(longWaitStep);
     }
 
     final class LongWait implements Step<Boolean> {
@@ -133,14 +144,15 @@ final class FlowGracefulTimeout implements Flow<Boolean> {
         }
 
         @Override
-        public Wait waitFor(final Context context, final Boolean successful) {
-            return Boolean.TRUE.equals(successful)
-                    ? Wait.skipImmediately()
-                    : Wait.until(Timer.byDuration(Duration.ofSeconds(65)));
+        public Wait waitFor(final Context context, final Boolean workflowSuccessful) {
+            if (workflowSuccessful) {
+                return Wait.skipImmediately();
+            }
+            return Wait.until(Timer.byDuration(Duration.ofSeconds(65)));
         }
 
         @Override
-        public StepDecision execute(final Context context, final Boolean successful) {
+        public StepDecision execute(final Context context, final Boolean workflowSuccessful) {
             return StepDecision.forceComplete("Workflow completed successfully");
         }
     }
@@ -174,27 +186,27 @@ client.startFlow(
 class LongWait implements Step<boolean> {
   public readonly inputCodec = booleanCodec;
 
-  public waitFor(_context: Context, successful: boolean): Wait {
-    if (successful) {
+  public waitFor(_context: Context, workflowSuccessful: boolean): Wait {
+    if (workflowSuccessful) {
       return Wait.skipImmediately();
     }
     return Wait.until(Timer.byDuration(65_000));
   }
 
-  public execute(_context: Context, _successful: boolean): StepDecision {
+  public execute(_context: Context, _workflowSuccessful: boolean): StepDecision {
     return forceComplete("Workflow completed successfully");
   }
 }
 
-class FlowGracefulTimeout implements Flow<boolean> {
-  private readonly longWait = new LongWait();
+export class FlowGracefulTimeout implements Flow<boolean> {
+  private readonly longWaitStep = new LongWait();
 
   public getFlowType(): string {
     return "FlowGracefulTimeout";
   }
 
   public getSteps() {
-    return StepList.startStep(this.longWait);
+    return StepList.startStep(this.longWaitStep);
   }
 
   public handleTimeout(_context: Context): StepDecision {
@@ -204,14 +216,20 @@ class FlowGracefulTimeout implements Flow<boolean> {
 ```
 
 ```typescript
-await client.startFlow(flowGracefulTimeout, workflowId, successful, {
-  timeoutMs: 60_000,
-  timeoutPolicy: FlowTimeoutPolicy.HANDLER,
-  timeoutHandlerOptions: {
-    methodTimeoutMs: 30_000,
-    retry: { maximumAttempts: 3 },
+await client.startFlow(
+  flowGracefulTimeout,
+  workflowId,
+  successfulWorkflow,
+  {
+    ...startOptions(),
+    timeoutMs: 60_000,
+    timeoutPolicy: FlowTimeoutPolicy.HANDLER,
+    timeoutHandlerOptions: {
+      methodTimeoutMs: 30_000,
+      retry: { maximumAttempts: 3 },
+    },
   },
-});
+);
 ```
 
 </SdkSnippet>
@@ -240,7 +258,9 @@ impl Step for LongWait {
 
     fn wait_for(&self, _context: &mut Context, successful: bool) -> HandlerResult<Wait> {
         let duration = if successful { 1 } else { 65 };
-        Ok(Wait::until(Timer::by_duration(Duration::from_secs(duration))))
+        Ok(Wait::until(Timer::by_duration(Duration::from_secs(
+            duration,
+        ))))
     }
 
     fn execute(&self, _context: &mut Context, _successful: bool) -> HandlerResult<StepDecision> {
@@ -263,25 +283,31 @@ impl FlowGracefulTimeout {
 
 ```rust
 let timeout_handler_options = flow.timeout_handler_options();
-client.start_flow_with_options(
-    &flow,
-    &flow_id,
-    successful,
-    StartFlowOptions::new()
-        .timeout(Duration::from_secs(60))
-        .timeout_policy(FlowTimeoutPolicy::Handler)
-        .timeout_handler_options(timeout_handler_options),
-)?;
+client
+    .start_flow_with_options(
+        &flow,
+        &flow_id,
+        input,
+        StartFlowOptions::new()
+            .timeout(Duration::from_secs(60))
+            .timeout_policy(FlowTimeoutPolicy::Handler)
+            .timeout_handler_options(timeout_handler_options),
+    )
 ```
 
 </SdkSnippet>
 </SdkTabs>
 
-Timeout handler 成功时，Dex 应用它暂存的写入、best-effort 的 Channel 删除、Channel 发布和 decision。如果 handler 重试用完后仍然失败，Dex 会让 Flow 失败。
+## 规则和陷阱 {#rules-and-pitfalls}
 
-handler 提交之前，活跃的 Step 继续运行，包括正在等待 Channel 或 Timer 的 Step。handler 提交 force-complete 或 force-fail 决策时，Dex 开始关闭 Flow 并取消这些 Step，所以它们不需要自己检查截止时间。graceful completion，或转到一个以 graceful completion 结束的 Step，要等其他所有活跃的 Step 结束。要在 timeout 触发时就开始关闭 Flow，使用 fail 或 cancel timeout policy。Dex 处理 timeout 后，这种 policy 就不再调度新的 Step。工作需要按稳定的 reference 平稳撤回时，用 handler。handler 运行期间，其他 Step 继续运行，也可以启动后继 Step；较短的重试预算只限制 handler 自己的重试。timeout 可能晚触发，关闭时对正在运行的 handler 的取消也是协作式的，所以严格的外部截止还需要接收方检查截止时间。
+- handler 提交之前，活跃的 Step 继续运行，包括正在等待 Channel 或 Timer 的 Step。在此之前，它们还可以启动后继 Step。
+- handler 提交 force-complete 或 force-fail 决策时，Dex 开始关闭 Flow 并取消这些 Step。所以它们不需要自己检查截止时间。
+- graceful completion，或转到一个以 graceful completion 结束的 Step，要等其他所有活跃的 Step 结束。
+- 要在 timeout 触发时就开始关闭 Flow，使用 fail 或 cancel timeout policy。Dex 处理 timeout 后，这种 policy 就不再调度新的 Step。较短的 handler 重试预算做不到这一点，它只限制 handler 自己的重试。
+- 工作需要按稳定的 reference 平稳撤回时，用 handler。
+- timeout 可能晚触发，关闭时对正在运行的 handler 的取消也是协作式的。所以严格的外部截止还需要接收方检查截止时间。
 
-## 下一步
+## 下一步 {#next}
 
-- [失败处理](/design-patterns#failure-handling)
+- [WaitFor 失败恢复](/design-patterns/failure-handling/wait-for-failure-recovery)：处理重试后仍然失败的 `WaitFor`。
 - [Flow options](/reference/python/start-flow-options#timeout-and-timeout-policy)
