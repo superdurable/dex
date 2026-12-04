@@ -139,12 +139,3 @@ func v2DefinitionSnapshot(snapshot *FlowDefinitionSnapshot) api.V2DefinitionSnap
 		FlowTypeRevisions: snapshot.flowTypeRevisions,
 	}
 }
-
-// revision changes whenever a Flow type is added, removed, or moves between sources.
-func (list *flowDefinitionTypeList) revision() string {
-	parts := make([]string, 0, 2*len(list.FlowTypes))
-	for _, name := range list.FlowTypes {
-		parts = append(parts, name.Source, name.FlowType)
-	}
-	return framedDigest(parts)
-}

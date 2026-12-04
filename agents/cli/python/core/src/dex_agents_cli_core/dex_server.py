@@ -463,13 +463,8 @@ def _is_dex_web_readiness(body: object) -> bool:
     """Report whether a /readyz body is Dex Web's readiness JSON, by its values' types."""
     if not isinstance(body, dict) or body.get("status") != "ready":
         return False
-    count = body.get("definitionCount")
-    return (
-        isinstance(body.get("definitionRevision"), str)
-        and isinstance(body.get("source"), str)
-        and isinstance(count, int)
-        and not isinstance(count, bool)
-    )
+    source = body.get("source")
+    return isinstance(source, str) and source != ""
 
 
 @dataclass(frozen=True)

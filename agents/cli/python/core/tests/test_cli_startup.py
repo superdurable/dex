@@ -490,15 +490,18 @@ async def test_auto_reuse_tolerates_a_recorded_connectors_url_that_is_not_a_url(
 
 
 @pytest.mark.parametrize(
-    "readiness",
+    ("readiness", "is_ready"),
     [
-        b'{"status": "ready"}',
-        b'{"status": "ready", "definitionRevision": 1, "source": "x", "definitionCount": "2"}',
+        (b'{"status": "ready", "source": "server"}', True),
+        (b'{"status": "starting", "source": "server"}', False),
+        (b'{"status": "ready"}', False),
+        (b'{"status": "ready", "source": 1}', False),
+        (b'{"status": "ready", "source": ""}', False),
     ],
-    ids=["missing-fields", "wrong-types"],
+    ids=["minimal", "wrong-status", "missing-source", "non-string-source", "empty-source"],
 )
-async def test_a_service_that_only_looks_ready_is_not_taken_for_dexcli_dev(
-    tmp_path: Path, readiness: bytes
+async def test_auto_reuse_checks_dex_web_readiness(
+    cli_home: CliHome, readiness: bytes, is_ready: bool
 ) -> None:
     class LooksReady(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -514,20 +517,21 @@ async def test_a_service_that_only_looks_ready_is_not_taken_for_dexcli_dev(
 
     impostor = ThreadingHTTPServer(("127.0.0.1", 0), LooksReady)
     threading.Thread(target=impostor.serve_forever, daemon=True).start()
-    (dex_port,) = find_free_ports(1)
-    home = CliHome(
-        tmp_path / "home", dex_port, impostor.server_address[1], tmp_path / "opened-urls.txt"
-    )
-    home.home.mkdir()
-    home.write_config(config_yaml({"connectors": {"enabled": []}}))
+    cli_home.web_port = impostor.server_address[1]
+    cli_home.write_config(config_yaml({"connectors": {"enabled": []}}))
     try:
-        completed = await asyncio.to_thread(home.run, stdin="hello\n")
+        completed = await asyncio.to_thread(cli_home.run, stdin="hello\n")
     finally:
         impostor.shutdown()
-        home.close()
-    assert completed.returncode == 1
-    assert "answers, but it is not a dexcli dev" in completed.stderr
-    assert "echo: hello" not in completed.stdout
+        impostor.server_close()
+    if is_ready:
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        assert f"Using the running dexcli dev at {cli_home.address}" in completed.stdout
+        assert "echo: hello" in completed.stdout
+    else:
+        assert completed.returncode == 1
+        assert "answers, but it is not a dexcli dev" in completed.stderr
+        assert "echo: hello" not in completed.stdout
 
 
 class _FakeRpcError(Exception):
