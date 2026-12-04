@@ -44,17 +44,11 @@ ASYNC 方法要能安全地重复运行；见 [Failure and redelivery](/referenc
 
 ## 你部署新代码 {#you-deploy-new-code}
 
-每次 Step 尝试运行的是领取它的 Worker 上的代码；Dex 不会 [replay](/concepts/change-flow-code#versioning-flow-code) 之前的 Step。已经在某个 Step 中等待的 Flow，在条件满足时会运行新的 `Execute`。
-
-在滚动部署期间，缺少某个 Step 类型或 RPC 的 Worker 会拒绝它。Dex 把调用交给另一个 Worker，Step 尝试不会被消耗。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
-
-保留 Step 类型或 RPC，直到没有未结束的 Flow 会调用它。保存的版本 Attribute 决定 Flow 走哪条路径。见 [Flow 代码的版本管理](/concepts/change-flow-code#versioning-flow-code)。
+每次 Step 尝试运行的是领取它的 Worker 上的代码，所以部署之后，已经完成的工作都不会再运行。滚动部署会把每个调用交给有它的 Worker。[部署会改变什么](/concepts/change-flow-code#what-a-deploy-changes)解释这两点。
 
 ## 你修改 WaitFor 代码 {#you-change-waitfor-code}
 
-`WaitFor` 返回一个 Wait，Dex 会保存它。已经在等待的 Step 保留它的 `WaitFor` 当时返回的条件。新的 `WaitFor` 代码作用于部署之后开始的 Step execution。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer，或者启动一个新的 Flow。
-
-要显式更新等待，见[用 Time Travel 更新正在等待的 Step](/concepts/change-flow-code#apply-new-waitfor-code)。
+已经在等待的 Step 保留它的 `WaitFor` 当时返回的条件。新的 `WaitFor` 代码作用于部署之后开始的 Step execution。见[部署会改变什么](/concepts/change-flow-code#what-a-deploy-changes)。
 
 ## ASYNC Step 的开始记录或结果丢失 {#an-async-steps-start-or-result-is-lost}
 
@@ -62,11 +56,11 @@ ASYNC 方法要能安全地重复运行；见 [Failure and redelivery](/referenc
 
 ## 你运行 Time Travel {#you-run-time-travel}
 
-Time Travel 把一个 Flow run 移回更早的某个点，从那里重新运行。那个点之后的每个 Step 都会再运行，连同它的外部调用。见 [用 Time Travel 恢复 Flow](/components/operate-and-debug#time-travel)。
+选定的点之后的每个 Step 都会再运行，连同它的外部调用。见 [用 Time Travel 恢复 Flow](/components/operate-and-debug#time-travel)。
 
 ## 下一步 {#next}
 
-- [部署代码变更](/concepts/change-flow-code)：在 run 还未结束时修改 Flow 代码。
+- [Dex Server](/components/server)：server 依赖什么，怎样保存 Flow，以及怎样自托管。
 - [Step 的保证](/concepts/step#guarantees)
 - [限制](/intro/limits)
-- [生产环境检查清单](/components/production)
+- [部署代码变更](/concepts/change-flow-code)：在 run 还未结束时修改 Flow 代码。

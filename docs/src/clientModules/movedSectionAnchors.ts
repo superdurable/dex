@@ -35,6 +35,11 @@ const installMovedSections: Record<string, MovedSection> = {
   'install-the-sdk': {page: '/components/application/', anchor: 'add-to-a-service'},
 };
 
+// Deploy Code Changes dropped its Time Travel introduction; Operate and Debug has it.
+const changeFlowCodeMovedSections: Record<string, MovedSection> = {
+  'time-travel': {page: '/components/operate-and-debug/', anchor: 'time-travel'},
+};
+
 const pagesWithMovedSections: PageWithMovedSections[] = [
   {
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
@@ -49,6 +54,11 @@ const pagesWithMovedSections: PageWithMovedSections[] = [
   {
     path: /^(\/zh-Hans)?\/install\/?$/,
     sections: installMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/concepts\/change-flow-code\/?$/,
+    sections: changeFlowCodeMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];

@@ -3,12 +3,12 @@ id: change-flow-code
 title: 部署代码变更
 sidebar_label: 部署代码变更
 slug: /concepts/change-flow-code
-description: 部署对未关闭的 Flow 有什么影响，在 Flow 仍未关闭时怎样部署修改后的 Flow 代码，附一个完整示例，以及修复之后怎样用 Time Travel 恢复 Flow。
+description: 部署对未关闭的 Flow 有什么影响，在 Flow 仍未关闭时怎样部署修改后的 Flow 代码，附一个完整示例，以及怎样用 Time Travel 更新已经在等待的 Step。
 ---
 
 # 部署代码变更
 
-Flow 可能保持打开几天甚至几个月，所以新代码经常会遇到在旧代码下启动的 Flow。这一页介绍怎样安全地修改代码，以及修复之后怎样重新运行 Flow。
+Flow 可能保持打开几天甚至几个月，所以新代码经常会遇到在旧代码下启动的 Flow。这一页介绍怎样安全地修改代码，以及怎样更新已经在等待的 Step。
 
 <CodingAgentBox prompt="按照 https://docs.superdurable.io/zh-Hans/concepts/change-flow-code.md 检查我对 Dex Flow 的修改对还没结束的 run 是否安全。只读：不要部署、停止或重新运行任何东西。" />
 
@@ -16,7 +16,7 @@ Flow 可能保持打开几天甚至几个月，所以新代码经常会遇到在
 
 - **Step 运行接手它的那个 Worker 的代码。** Dex 不会重放之前的 Step。已经在某个 Step 中等待的 Flow，条件满足时运行新的 `Execute`。
 - **滚动部署把每个调用交给具备它的 Worker。** 缺少某个 Step 类型或 RPC 的 Worker 会拒绝它，Dex 把调用交给另一个 Worker，这次 Step 尝试不会被用掉。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
-- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step 执行。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer。要让旧 Step 运行新的 `WaitFor`，把它的 run time travel 到这个 Step 的 `WaitFor`。见[用 Time Travel 更新正在等待的 Step](#apply-new-waitfor-code)。
+- **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step 执行。要改变旧 Step 等待的内容，向它的 Channel 发布消息，或者跳过它的 Timer，或者启动一个新的 Flow。要让旧 Step 运行新的 `WaitFor`，把它的 run time travel 到这个 Step 的 `WaitFor`。见[用 Time Travel 更新正在等待的 Step](#apply-new-waitfor-code)。
 
 [故障转移和部署](/concepts/failover-and-deploys)列出部署和故障转移期间哪些会重新运行。
 
@@ -46,7 +46,7 @@ Dex 根据记录下来的状态决定 Flow 下一步做什么，而不会重新�
 
 添加可选字段。读取 payload 的代码必须能处理旧 run 没有设置的字段，并忽略更新的组件发送的未知字段。为缺失的字段提供安全的默认值，并保持已有字段值原来的含义。对于不兼容的 payload 或输出契约，引入新的 Step 类型或 RPC 名称，而不是悄悄修改旧的。
 
-如果较新的 Worker 无法解码保存的输入或 Attribute，这次尝试会因解码错误失败，和 Step 方法抛出的任何错误一样。每次重试都会以同样的方式失败，所以重试窗口结束时（默认 4 小时）Step 失败，并应用它的失败策略。默认情况下，Flow 随后失败。Dex Web 在尝试上显示错误类型和信息。修复代码，然后用 [Time Travel](#time-travel) 重新运行这个 Step。
+如果较新的 Worker 无法解码保存的输入或 Attribute，这次尝试会因解码错误失败，和 Step 方法抛出的任何错误一样。每次重试都会以同样的方式失败，所以重试窗口结束时（默认 4 小时）Step 失败，并应用它的失败策略。默认情况下，Flow 随后失败。Dex Web 在尝试上显示错误类型和信息。修复代码，然后用 [Time Travel](/components/operate-and-debug#time-travel) 重新运行这个 Step。
 
 要在重试窗口结束前发现这种情况，每次部署后观察 Dex Server 的 `dexzd_step_attempt_failures_total` 指标，过滤 `failure_kind="worker_error"`。解码错误和其他 Step 错误一样计入这里。这个指标没有 Step 类型标签，所以要在 Dex Web 中打开失败的尝试，查看是哪个 Step、哪个错误。见 [Metrics](/reference/server/metrics)（英文）。
 
@@ -80,17 +80,9 @@ dexcli flow search --query 'FlowType = "OldFlowType"'
    3. 用新构建对同一个 Dex Server 启动一个 Worker。用 `skip-timer` 跳过 Timer，发送 Flow 正在等待的消息，然后等每个 Flow 结束。
    4. 检查每个 Flow 的结果和 Attribute，并确认新构建没有产生解码错误。
 
-## 用 Time Travel 恢复 Flow {#time-travel}
+## 用 Time Travel 更新正在等待的 Step {#apply-new-waitfor-code}
 
-Time Travel 把一个 Flow run 移回它历史中更早的某个点，从那里重新运行。在你为失败的 Step 部署修复之后使用它。这次 run 保留原来的 Run ID，并开始一次新的尝试。
-
-那个点之后的 Step 会再运行，它们的外部调用也会再执行。每个外部调用都需要一个[幂等键](/concepts/step#idempotency-keys)，这样重复调用才不会产生效果。
-
-Time Travel 把 run 的状态恢复成那个点时的样子，并且可以再应用一次那个点之后进入 run 的输入。[用 Time Travel 恢复 Flow](/components/operate-and-debug#time-travel)介绍怎样运行它以及它的选项。
-
-### 用 Time Travel 更新正在等待的 Step {#apply-new-waitfor-code}
-
-Time Travel 也能让已经在等待的 Step 使用新的 `WaitFor` 代码。把 run time travel 到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
+[Time Travel](/components/operate-and-debug#time-travel) 把一个 Flow run 移回更早的某个点，从那里重新运行。它也能让已经在等待的 Step 使用新的 `WaitFor` 代码。把 run time travel 到这个 Step execution 的 `WaitFor` 之前。接手它的 Worker 运行新的 `WaitFor`，返回新的 Wait。Flow ID 和 Run ID 保持不变。
 
 运维人员或部署任务对每个受影响的 run 这样做：
 
@@ -112,7 +104,7 @@ server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)�
 
 ## 下一步 {#next}
 
-- [本地运行](/components/run-locally)：启动 **dexcli dev**，解决端口或连接问题，并为测试运行 server。
-- [概念](/concepts)：Flow、Step 和它们使用的原语。
+- [运维和排错](/components/operate-and-debug)：找到 Flow，修复停住或失败的 Flow，并用 Time Travel 恢复它。
 - [故障转移和部署](/concepts/failover-and-deploys)：部署期间哪些会重新运行。
+- [为测试运行 server](/components/run-locally#run-a-server-for-tests)：用旧构建启动的 Flow 测试新构建。
 - [Step 的保证](/concepts/step#guarantees)

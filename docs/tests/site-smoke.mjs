@@ -874,7 +874,8 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     }
   }
   // Sections that left the database and Install pages land on a same-locale page and anchor that exist.
-  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install']]) {
+  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install'],
+    ['changeFlowCodeMovedSections', 'concepts/change-flow-code']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.ts must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -909,6 +910,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
         [`/components/your-database${slash}`, '#dropped-entries', `${locale}/reference/server/attribute-store-sync/#repair-dropped-entry`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/components/application/#add-to-a-service`],
+        [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);

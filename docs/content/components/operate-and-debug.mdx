@@ -25,19 +25,13 @@ dexcli flow history FLOW_ID --run-id RUN_ID --all
 
 ## A Flow is stuck {#flow-does-not-advance}
 
-A Flow advances only when a Worker takes its next Step. When a Step stays active or its retry count grows, check the Worker first:
-
-1. Collect the Flow ID, Run ID, Flow type, Worker version, and Dex Server address.
-2. Read the Worker logs for handler exceptions, registration failures, and startup configuration.
-3. Check that the Worker's outbound streams to Dex Server are connected, with the right address, TLS, and credentials.
-4. Check that the deployed Worker registers the Flow, Step, and RPC names that the open Flow uses.
-5. Open the Step in Dex Web. Its attempt, Worker error, gRPC status, and stack trace tell an unavailable Worker from an application failure.
+A Flow advances only when a Worker takes its next Step. When a Step stays active or its retry count grows, check the Worker first: its logs, its connection to Dex Server, and the Flow, Step, and RPC names it registers. [Worker API availability](/reference/web/debugging#worker-api-availability) has the checklist.
 
 After you fix the Worker, an active retry continues on its own. Do not restart or time travel a Flow only to test connectivity.
 
 ## A Flow failed {#flow-failed}
 
-A Flow fails when a Step handler fails and its retries run out, or when its Flow timeout is set to fail it. By default, Step retries stop after 4 hours. In Dex Web, open **Events**, choose **Timeline**, and select the failed event. Its **Failure** panel shows the attempt, the error, and the gRPC status. Expand **Stack trace** before you hand the failure to the team that owns the code.
+A Flow fails when a Step handler fails and its retries run out, or when its Flow timeout is set to fail it. By default, Step retries stop after 4 hours. In Dex Web, the failed event's **Failure** panel shows the attempt, the error, the gRPC status, and the stack trace.
 
 [Troubleshoot a Flow run](/reference/web/debugging) has the full read-only workflow with screenshots.
 
@@ -69,28 +63,13 @@ Use Clone Fork to branch an agent session while the original session continues. 
 | Source run | It goes back to the point. | It is only read. If it is running, it keeps running. |
 | History | Its history, with a new attempt. | Nothing of the source's history. The new run starts a history of its own. |
 
-Clone Fork copies the point's state. The new run gets its Attributes other than hard-delete Attributes, pending Channel messages, Steps, and waits. Hard-delete Attributes take their current values. It starts a new history, so it does not copy the source's history, its Stream messages, or its parent. Input that reached the source after the point is not applied.
+Clone Fork copies the point's state: Attributes, pending Channel messages, Steps, and waits. Input that reached the source after the point is not applied. [What the new run copies](/reference/server/runtime-client#clone-fork-copies) lists the exceptions, and [SubFlows across a clone fork](/reference/server/runtime-client#sub-flows-across-a-clone-fork) says what happens to children.
 
 Steps that were running at the point run again in the new Flow, with their external calls, so each call needs an [idempotency key](/concepts/step#idempotency-keys). Give the new Flow its own task queue when Workers pick Flows by task queue, as they do for an agent session. Otherwise the source's Workers also run the new Flow.
 
-ID reuse and retries follow the new Flow ID's policy. See [Clone fork](/reference/server/runtime-client#clone-fork-id-reuse).
-
-A copied Step can wait on a SubFlow. For Clone Fork, a completed child can attach. A running child cannot attach; by default, Dex starts a new child for the fork. Time Travel follows its own SubFlow rules. See [SubFlows across a clone fork](/reference/server/runtime-client#sub-flows-across-a-clone-fork) and [SubFlows across a time travel](/reference/server/runtime-client#sub-flows-across-a-time-travel). The source's children never change.
-
 Start Clone Fork from Dex Web, a Client, or `dexcli flow clone-fork`; the [CLI reference](/reference/cli) lists its flags. [Clone fork](/reference/server/runtime-client#clone-fork) in the server reference covers the request, the point types, the SubFlow policies, and the limits.
 
-## What runs again after a crash {#what-runs-again}
-
-Dex saves each finished Step, so a crash repeats only the work that was in progress.
-
-| Event | What runs again |
-| --- | --- |
-| A Worker crashes or stops | The Step attempts it was running |
-| A Dex Server node fails over | Every attempt that a Worker had received |
-| You deploy new Step code | Nothing that already finished |
-| You run Time Travel | Every Step after the chosen point |
-
-[Failover and Deploys](/concepts/failover-and-deploys) covers each event, including ASYNC Steps.
+<a id="what-runs-again"></a>
 
 ## Next
 

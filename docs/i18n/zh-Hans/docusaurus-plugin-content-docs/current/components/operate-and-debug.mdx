@@ -25,19 +25,13 @@ dexcli flow history FLOW_ID --run-id RUN_ID --all
 
 ## Flow 停住了 {#flow-does-not-advance}
 
-只有 Worker 接手下一个 Step，Flow 才会推进。某个 Step 一直处于活动状态，或者它的重试次数不断增加时，先检查 Worker：
-
-1. 收集 Flow ID、Run ID、Flow 类型、Worker 版本和 Dex Server 地址。
-2. 查看 Worker 日志中的 handler 异常、注册失败和启动配置。
-3. 检查 Worker 到 Dex Server 的出站连接是否已经建立，地址、TLS 和凭证是否正确。
-4. 检查已部署的 Worker 是否注册了这个未结束的 Flow 用到的 Flow、Step 和 RPC 名称。
-5. 在 Dex Web 中打开这个 Step。它的尝试次数、Worker 错误、gRPC 状态和调用栈能区分 Worker 不可用和应用失败。
+只有 Worker 接手下一个 Step，Flow 才会推进。某个 Step 一直处于活动状态，或者它的重试次数不断增加时，先检查 Worker：它的日志、它到 Dex Server 的连接，以及它注册的 Flow、Step 和 RPC 名称。英文的 [Worker API availability](/reference/web/debugging#worker-api-availability) 有完整的检查清单。
 
 修复 Worker 之后，进行中的重试会自己继续。不要只为了测试连通性而重启 Flow 或对它运行 Time Travel。
 
 ## Flow 失败了 {#flow-failed}
 
-Step handler 失败且重试用完，或者 Flow 的超时被设置为让它失败，Flow 就会失败。默认情况下，Step 的重试在 4 小时后停止。在 Dex Web 中，打开 **Events**，选择 **Timeline**，再选中失败的事件。它的 **Failure** 面板显示尝试次数、错误和 gRPC 状态。把失败交给负责这段代码的团队之前，先展开 **Stack trace**。
+Step handler 失败且重试用完，或者 Flow 的超时被设置为让它失败，Flow 就会失败。默认情况下，Step 的重试在 4 小时后停止。在 Dex Web 中，失败事件的 **Failure** 面板显示尝试次数、错误、gRPC 状态和调用栈。
 
 [Troubleshoot a Flow run](/reference/web/debugging)（英文）有完整的只读排查流程和截图。
 
@@ -69,28 +63,13 @@ Clone Fork 从另一个 run 在某个点的状态创建一个新的 Flow。这�
 | 源 run | 退回到那个点。 | 只被读取；如果仍在运行，就会继续运行。 |
 | 历史 | 它的历史，并开始一次新的尝试。 | 不带源 run 的历史，新 run 开始自己的历史。 |
 
-Clone Fork 复制该点的状态。新 run 得到该点的 Attribute（hard-delete Attribute 除外）、待处理的 Channel 消息、Step 和等待。hard-delete Attribute 取源 run 的当前值。它开始新的历史，所以不复制源的历史、Stream 消息和父 Flow。那个点之后进入源 run 的输入不会被应用。
+Clone Fork 复制该点的状态：Attribute、待处理的 Channel 消息、Step 和等待。那个点之后进入源 run 的输入不会被应用。英文的 [What the new run copies](/reference/server/runtime-client#clone-fork-copies) 列出例外，[SubFlows across a clone fork](/reference/server/runtime-client#sub-flows-across-a-clone-fork) 说明子 Flow 会怎样。
 
 那个点上正在运行的 Step 会在新 Flow 里重新运行，包括它们的外部调用，所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。当 Worker 按 task queue 选择 Flow 时，比如 agent session，给新 Flow 单独的 task queue。否则源的 Worker 也会运行新 Flow。
 
-新 Flow ID 的复用和重试遵循相应策略。详见 [Clone fork](/reference/server/runtime-client#clone-fork-id-reuse)（英文）。
-
-被复制的 Step 可能在等待 SubFlow。对于 Clone Fork，已结束的子 Flow 可以附着。仍在运行的源子 Flow 不能附着；默认情况下，Dex 会为新 Flow 启动一个新的子 Flow。Time Travel 的 SubFlow 等待遵循自己的规则。详见 [Clone Fork 中的 SubFlow](/reference/server/runtime-client#sub-flows-across-a-clone-fork) 和 [Time Travel 中的 SubFlow](/reference/server/runtime-client#sub-flows-across-a-time-travel)（英文）。源的子 Flow 不会改变。
-
 可以从 Dex Web、Client 或 `dexcli flow clone-fork` 启动 Clone Fork；[CLI 参考](/reference/cli)（英文）列出它的参数。server 参考中的 [Clone fork](/reference/server/runtime-client#clone-fork)（英文）介绍请求、各种点类型、SubFlow 策略和限制。
 
-## 崩溃之后哪些会重新运行 {#what-runs-again}
-
-Dex 保存每个完成的 Step，所以崩溃只会重复正在进行的工作。
-
-| 事件 | 哪些会重新运行 |
-| --- | --- |
-| Worker 崩溃或停止 | 它正在运行的 Step 尝试 |
-| Dex Server 节点故障转移 | Worker 已经收到的每个尝试 |
-| 你部署新的 Step 代码 | 已经完成的都不会 |
-| 你运行 Time Travel | 选定的点之后的每个 Step |
-
-[故障转移和部署](/concepts/failover-and-deploys)逐一介绍每种事件，包括 ASYNC Step。
+<a id="what-runs-again"></a>
 
 ## 下一步 {#next}
 

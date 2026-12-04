@@ -3,14 +3,14 @@ id: change-flow-code
 title: Deploy Code Changes
 sidebar_label: Deploy Code Changes
 slug: /concepts/change-flow-code
-description: What a deploy changes for open Flows, how to deploy changed Flow code while Flows are still open, with a worked example, and how to recover a Flow with Time Travel after a fix.
+description: What a deploy changes for open Flows, how to deploy changed Flow code while Flows are still open, with a worked example, and how to update Steps that already wait with Time Travel.
 ---
 
 # Deploy Code Changes
 
 Flows can stay open for days or months, so new code often meets Flows that
 started under old code. This page shows how to change code safely and how to
-rerun a Flow after a fix.
+update Steps that already wait.
 
 <CodingAgentBox prompt="Follow https://docs.superdurable.io/concepts/change-flow-code.md to check whether my change to a Dex Flow is safe for its open runs. Read only: do not deploy, stop, or rerun anything." />
 
@@ -25,7 +25,8 @@ rerun a Flow after a fix.
   [Routing and availability](/reference/server/workers#routing-and-availability).
 - **A Step that already waits keeps its old conditions.** New `WaitFor` code
   applies to Step executions that start after the deploy. To change what an old
-  Step waits for, publish to its Channel or skip its Timer. To run the new
+  Step waits for, publish to its Channel or skip its Timer, or start a new
+  Flow. To run the new
   `WaitFor` on an old Step, time travel its run to that Step's `WaitFor`. See
   [Update waiting Steps with Time Travel](#apply-new-waitfor-code).
 
@@ -89,7 +90,7 @@ with a decoding error, like any error a Step method raises. Each retry fails the
 same way, so the Step fails when its retry window ends (4 hours by default),
 and its failure policy applies. By default the Flow then fails. Dex Web shows
 the error type and message on the attempt. Fix the code, then rerun the Step
-with [Time Travel](#time-travel).
+with [Time Travel](/components/operate-and-debug#time-travel).
 
 To catch this before the retry window ends, watch Dex Server's
 `dexzd_step_attempt_failures_total` metric with `failure_kind="worker_error"`
@@ -146,20 +147,11 @@ To test a new Worker build against open Flows, run these checks:
    4. Check each Flow's result and Attributes, and that the new build raised no
       decoding error.
 
-## Recover a Flow with Time Travel {#time-travel}
+## Update waiting Steps with Time Travel {#apply-new-waitfor-code}
 
-Time Travel moves a Flow run back to an earlier point in its history and runs
-it again from there. Use it after you deploy a fix for a Step that failed. The
-run keeps its Run ID and starts a new attempt.
-
-Steps after that point run again. So do their external calls. Each external call needs an
-[idempotency key](/concepts/step#idempotency-keys) so a repeat has no effect.
-
-Time Travel restores the run's state at that point and can apply again the input that reached the run after it. [Recover a Flow with Time Travel](/components/operate-and-debug#time-travel) shows how to run it and its options.
-
-### Update waiting Steps with Time Travel {#apply-new-waitfor-code}
-
-Time Travel also lets a Step that already waits use new `WaitFor` code. Time
+[Time Travel](/components/operate-and-debug#time-travel) moves a Flow run back
+to an earlier point and runs it again from there. It also lets a Step that
+already waits use new `WaitFor` code. Time
 travel the run to that Step execution, before its `WaitFor`. The Worker that
 takes it runs the new `WaitFor`, which returns the new Wait. The Flow ID and
 Run ID stay the same.
@@ -211,7 +203,7 @@ shows how to read a Step execution's state.
 
 ## Next
 
-- [Run Locally](/components/run-locally): start **dexcli dev**, fix a port or connection problem, and run a server for tests.
-- [Concepts](/concepts): Flows, Steps, and the primitives they use.
+- [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it with Time Travel.
 - [Failover and Deploys](/concepts/failover-and-deploys): what runs again during a deploy.
+- [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a new build against Flows started by the old one.
 - [Step guarantees](/concepts/step#guarantees)
