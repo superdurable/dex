@@ -10,7 +10,7 @@ slug: /use-cases/order-support-agent
 
 **SDK：** Python · TypeScript · Go
 
-**展示：**[Tool Call](/agent-frameworks/tool-calls)、[审批](/agent-frameworks/approvals)、[Session](/agent-frameworks/sessions)和[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)。
+**展示：**[Tool Call](/agent-frameworks/tool-calls)、[审批](/agent-frameworks/approvals)、[Session](/agent-frameworks/sessions) 和[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)。
 
 ## 产品需求 {#product-requirements}
 
@@ -718,7 +718,7 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 
 <a id="run-it-locally"></a>
 
-每个标签页都在仓库的 clone 中运行 Agent，不在[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动的 playground 里。每个标签页有三步。先带着 Session 图启动 Dex，这样 Dex Web 能显示 Session 和它的审批控件。再在第二个终端里启动示例。最后启动一个 Session，让 Agent 取消订单 1002，然后批准这次调用。这些命令要用到 `jq`。
+每个标签页都在仓库的 clone 中运行 Agent，不使用[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)一节启动的 playground。每个标签页有三步。先带着 Session 图启动 Dex，这样 Dex Web 能显示 Session 和它的审批控件。再在第二个终端里启动示例。最后启动一个 Session，让 Agent 取消订单 1002，然后批准这次调用。这些命令要用到 `jq`。
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">

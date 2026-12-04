@@ -1182,7 +1182,7 @@ async fn describe(
 <a id="1-启动-dex"></a>
 <a id="5-运行"></a>
 
-按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后下一个订单：
+按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后创建一个订单：
 
 ```bash
 curl -s 'http://127.0.0.1:8080/products/order-processing/start'
@@ -1200,7 +1200,7 @@ curl -s "http://127.0.0.1:8080/products/order-processing/approve?flowId=FLOW_ID"
 
 <a id="试试退款路径"></a>
 
-下一个发货总会失败的订单：
+创建一个发货总会失败的订单：
 
 ```bash
 curl -s 'http://127.0.0.1:8080/products/order-processing/start?testFailAtShipping=true'
