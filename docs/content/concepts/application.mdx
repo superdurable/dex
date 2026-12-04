@@ -27,19 +27,19 @@ them to encode start input and RPC arguments and to decode results.
 ## Worker {#enable-pull-mode}
 
 A **Worker** runs the Steps and RPC handlers of the Flows in its Registry. It
-connects out to Dex Server and pulls its work. So it needs no inbound port,
-and there is no Worker address to configure.
+connects out to Dex Server and pulls its work. So it needs no inbound port or
+Worker address.
 
 <WorkerTasksDiagram markdownDescription="A Worker gets its work over task streams that it opens to Dex Server, in six stages. Two idle streams wait for a task. Dex Server sends a Step down one of them, and the Worker runs it. When a task takes the last idle stream, the Worker opens more streams, up to its concurrent task limit, here four. With every stream busy, a new Step waits in the Step task queue in Dex. A Step finishes, its result returns on the same stream, and that stream is idle again. The waiting Step then goes to that stream." />
 
-Each open stream runs one task at a time, up to the Worker's concurrent task
-limit. [Workers and the task queue](/reference/server/workers#capacity-and-shutdown)
+Each stream runs one task at a time.
+[Workers and the task queue](/reference/server/workers#capacity-and-shutdown)
 has the settings.
 
-Each Worker serves one task queue. Any Worker of a Flow's task queue can run
-its next Step. So keep state that a later Step needs in Dex, not in Worker
-memory. Dex Server stores the state of every Flow, so a Worker process can
-restart or be replaced and the Flow continues on another Worker.
+Each Worker serves one task queue, and any Worker of that queue can run a
+Flow's next Step. Dex Server stores the state of every Flow, so a Worker
+process can restart or be replaced and the Flow continues on another Worker.
+Keep state that a later Step needs in Dex, not in Worker memory.
 
 <a id="dex-server"></a>
 <a id="add-to-a-service"></a>
@@ -83,18 +83,15 @@ row, because writing a row and then starting a Flow is not atomic.
   Dex starts no new Steps or cleanup for that run.
 
 [Client APIs](/reference/server/runtime-client) describes each call, with a
-runnable example. The Client page of each SDK reference lists its names:
-[Go](/reference/go/client), [Python](/reference/python/client),
-[Java](/reference/java/client), [TypeScript](/reference/typescript/client),
-and [Rust](/reference/rust/client).
+runnable example.
 
 ## Blob cache {#blob-cache}
 
 Dex sends a large value, such as a big Attribute, as a reference. Each process
-keeps a local **blob cache** of the values it downloads. The Client and the
+keeps the values it downloads in a local **blob cache**. The Client and the
 Worker of one process can share one blob cache, as they share the Registry.
-Then a value that one of them downloaded is not downloaded again by the other.
-[Blob cache](/reference/server/workers#blob-cache) has its size and settings.
+Then neither downloads a value that the other already has.
+[Blob cache](/reference/server/workers#blob-cache) has its settings.
 
 <a id="operate-it-in-production"></a>
 <a id="versioning-flow-code"></a>
@@ -106,7 +103,7 @@ Then a value that one of them downloaded is not downloaded again by the other.
 
 ## Next {#next}
 
-- [Connector](/concepts/connector): a packaged integration with an external provider, such as an email or payment service.
+- [Connector](/concepts/connector): a packaged integration with an external service, such as email or payments.
 - [Flow](/concepts/flow): what a Flow definition contains and how a run starts.
 - Start a Worker: the Workers reference of [Go](/reference/go/workers), [Python](/reference/python/workers), [Java](/reference/java/workers), [TypeScript](/reference/typescript/workers), or [Rust](/reference/rust/workers).
 - [Install](/install): set up `dexcli` and a local Dex. Each SDK reference has its install command: [Go](/reference/go/#install), [Python](/reference/python/#install), [Java](/reference/java/#install), [TypeScript](/reference/typescript/#install), and [Rust](/reference/rust/#install).

@@ -26,13 +26,13 @@ import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram
 
 ## Worker {#enable-pull-mode}
 
-**Worker** 运行它的 Registry 里那些 Flow 的 Step 和 RPC handler。它主动向外连接 Dex Server，领取自己的工作。所以它不需要入站端口，也不需要配置 Worker 地址。
+**Worker** 运行它的 Registry 里那些 Flow 的 Step 和 RPC handler。它主动向外连接 Dex Server，领取自己的工作。所以它不需要入站端口或 Worker 地址。
 
 <WorkerTasksDiagram markdownDescription="Worker 通过它向 Dex Server 打开的 task stream 获取工作，分六个阶段。两条空闲 stream 等待任务。Dex Server 把一个 Step 发到其中一条，Worker 运行它。一个任务占用最后一条空闲 stream 时，Worker 打开更多 stream，直到它的并发任务上限，这里是四条。所有 stream 都忙时，新的 Step 在 Dex 的 Step task queue 里等待。一个 Step 完成，结果从同一条 stream 返回，这条 stream 重新空闲。等待的 Step 随后交给这条 stream。" />
 
-每条打开的 stream 一次运行一个任务，总数不超过 Worker 的并发任务上限。[Workers and the task queue](/reference/server/workers#capacity-and-shutdown)（英文）给出相关设置。
+每条 stream 一次运行一个任务。[Workers and the task queue](/reference/server/workers#capacity-and-shutdown)（英文）给出相关设置。
 
-每个 Worker 服务一个 task queue。Flow 所在 task queue 上的任何一个 Worker 都可能运行它的下一个 Step。所以后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。Dex Server 保存每个 Flow 的状态，所以 Worker 进程可以重启或被替换，Flow 会在另一个 Worker 上继续。
+每个 Worker 服务一个 task queue，这个 queue 上的任何一个 Worker 都可能运行 Flow 的下一个 Step。Dex Server 保存每个 Flow 的状态，所以 Worker 进程可以重启或被替换，Flow 会在另一个 Worker 上继续。后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。
 
 <a id="dex-server"></a>
 <a id="add-to-a-service"></a>
@@ -74,11 +74,11 @@ Worker 可以运行在你的服务进程里；Step 需要和 API 不同的扩容
 - **等待读取的是 Flow 已保存的状态。** 条件满足、Flow 关闭或请求超时到期时，它就返回。
 - **取消、失败或终止类的停止会关闭 run。** 停止一提交，Dex 就不再为这个 run 启动新的 Step 或清理工作。
 
-[Client APIs](/reference/server/runtime-client)（英文）说明每个调用，并给出可运行的示例。各 SDK 参考的 Client 页列出该语言的名称（英文）：[Go](/reference/go/client)、[Python](/reference/python/client)、[Java](/reference/java/client)、[TypeScript](/reference/typescript/client) 和 [Rust](/reference/rust/client)。
+[Client APIs](/reference/server/runtime-client)（英文）说明每个调用，并给出可运行的示例。
 
 ## Blob cache {#blob-cache}
 
-Dex 把大的值（例如很大的 Attribute）作为引用发送。每个进程把下载过的这些值存在本地的 **blob cache** 里。同一个进程的 Client 和 Worker 可以共用一个 blob cache，就像它们共用 Registry 一样。这样其中一个下载过的值，另一个不用再下载。[Blob cache](/reference/server/workers#blob-cache)（英文）给出大小和设置。
+Dex 把大的值（例如很大的 Attribute）作为引用发送。每个进程把下载过的这些值存在本地的 **blob cache** 里。同一个进程的 Client 和 Worker 可以共用一个 blob cache，就像它们共用 Registry 一样。这样一方已有的值，另一方不用再下载。[Blob cache](/reference/server/workers#blob-cache)（英文）给出相关设置。
 
 <a id="operate-it-in-production"></a>
 <a id="在生产环境中运维"></a>
@@ -94,7 +94,7 @@ Dex 把大的值（例如很大的 Attribute）作为引用发送。每个进程
 
 ## 下一步 {#next}
 
-- [Connector](/concepts/connector)：与外部服务商的打包集成，例如邮件或支付服务。
+- [Connector](/concepts/connector)：与外部服务的打包集成，例如邮件或支付。
 - [Flow](/concepts/flow)：Flow 定义包含什么，一个 run 怎样启动。
 - 启动 Worker：各 SDK 的 Workers 参考（英文）：[Go](/reference/go/workers)、[Python](/reference/python/workers)、[Java](/reference/java/workers)、[TypeScript](/reference/typescript/workers) 或 [Rust](/reference/rust/workers)。
 - [安装](/install)：装好 `dexcli` 并启动本地 Dex。各 SDK 参考（英文）有安装命令：[Go](/reference/go/#install)、[Python](/reference/python/#install)、[Java](/reference/java/#install)、[TypeScript](/reference/typescript/#install) 和 [Rust](/reference/rust/#install)。
