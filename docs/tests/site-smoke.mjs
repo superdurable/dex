@@ -64,6 +64,12 @@ const expectedRedirects = new Map(
     redirectTargetWithTrailingSlash(to),
   ]),
 );
+// Each normalized source appears once, and no target path is itself a source.
+assert.equal(expectedRedirects.size, redirectRules.length, 'redirect sources must be unique');
+for (const [from, to] of expectedRedirects) {
+  const targetRoute = routeWithTrailingSlash(new URL(to).pathname);
+  assert.equal(expectedRedirects.has(targetRoute), false, `${from} redirects to the redirect source ${targetRoute}`);
+}
 
 const home = await readFile(join(root, 'index.html'), 'utf8');
 const cloud = await readFile(join(root, 'cloud', 'index.html'), 'utf8');
@@ -980,19 +986,21 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/application${slash}`, '#run-in-containers', `${locale}/reference/server/workers/#run-in-containers`],
         [`/concepts/application${slash}`, '#test-it', `${locale}/reference/cli/#test-your-application`],
         [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/production-operations/deploy-code-changes/#a-worker-crashes-or-stops`],
-        // Old agent guide pages redirect here with their fragments; the English-only reference drops the locale.
-        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#send-a-message-once', '/reference/agents/upgrades/#send-a-message-once'],
-        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
-        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#web-handler', '/reference/agents/agent-sdk-adapters/#web-handler'],
-        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#what-runs-again', '/reference/agents/failures/#what-runs-again'],
+        // Old agent guide pages redirect here with their fragments; the reference is served under both prefixes.
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#send-a-message-once', `${locale}/reference/agents/upgrades/#send-a-message-once`],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#connector-triggers',
+          `${locale}/reference/agents/connector-triggers/#start-and-feed-sessions`],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#web-handler', `${locale}/reference/agents/agent-sdk-adapters/#web-handler`],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#what-runs-again', `${locale}/reference/agents/failures/#what-runs-again`],
         [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#tool-calls',
           `${locale}/build-ai-agents/use-dex-with-agent-sdks/#give-each-tool-a-policy`],
         [`/reference/agents/approvals${slash}`, '#effect-classes', `${locale}/build-ai-agents/use-dex-with-agent-sdks/#give-each-tool-a-policy`],
-        [`/reference/agents/approvals${slash}`, '#reconcile-outcome-unknown', '/reference/agents/failures/#reconcile-outcome-unknown'],
-        [`/build-ai-agents/dex-agent-framework${slash}`, '#session-access', '/reference/agents/dex-agent-framework/#session-access'],
-        [`/build-ai-agents/dex-agent-framework${slash}`, '#approve-in-dex-web', '/reference/agents/approvals/#approve-in-dex-web'],
-        [`/production-operations/production-checklist${slash}`, '#rpcs-during-a-deploy', '/reference/agents/upgrades/#rpcs-during-a-deploy'],
-        [`/build-ai-agents/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
+        [`/reference/agents/approvals${slash}`, '#reconcile-outcome-unknown', `${locale}/reference/agents/failures/#reconcile-outcome-unknown`],
+        [`/build-ai-agents/dex-agent-framework${slash}`, '#session-access', `${locale}/reference/agents/dex-agent-framework/#session-access`],
+        [`/build-ai-agents/dex-agent-framework${slash}`, '#approve-in-dex-web', `${locale}/reference/agents/approvals/#approve-in-dex-web`],
+        [`/production-operations/production-checklist${slash}`, '#rpcs-during-a-deploy',
+          `${locale}/reference/agents/upgrades/#rpcs-during-a-deploy`],
+        [`/build-ai-agents/connectors-as-tools${slash}`, '#connector-tools-crashes', `${locale}/reference/agents/connector-tools/#crashes`],
         [`/production-operations/deploy-code-changes${slash}`, '#time-travel', `${locale}/production-operations/operate-and-debug/#time-travel`],
         [`/production-operations/server-failover${slash}`, '#a-worker-crashes-or-stops',
           `${locale}/production-operations/deploy-code-changes/#a-worker-crashes-or-stops`],
@@ -1089,8 +1097,8 @@ for (const [localeRoot, prefix] of [['', ''], ['zh-Hans/', '/zh-Hans']]) {
 // and in the sitemap, the old one is not, and its old Markdown file names the new Markdown file.
 {
   const renamedPages = JSON.parse(await readFile(join(docsRoot, 'renamed-pages.json'), 'utf8'));
-  assert.ok(renamedPages.length >= 50, 'renamed-pages.json lists the renamed pages');
-  for (const {from, to} of renamedPages) {
+  assert.equal(renamedPages.length, 57, 'renamed-pages.json lists every renamed page');
+  for (const {from, to, languages = [], frameworks = {}} of renamedPages) {
     for (const locale of ['', '/zh-Hans']) {
       const oldRoute = routeWithTrailingSlash(`${locale}${from}`);
       const newRoute = routeWithTrailingSlash(`${locale}${to}`);
@@ -1101,6 +1109,16 @@ for (const [localeRoot, prefix] of [['', ''], ['zh-Hans/', '/zh-Hans']]) {
       assert.equal(sitemapUrls.includes(new URL(oldRoute, siteOrigin).href), false, `${oldRoute} must leave the sitemap`);
       const oldMarkdown = await readFile(join(root, `${oldRoute.slice(1, -1)}.md`), 'utf8');
       assert.ok(oldMarkdown.includes(`](${siteOrigin}${newRoute.slice(0, -1)}.md)`), `${oldRoute.slice(0, -1)}.md must name ${newRoute.slice(0, -1)}.md`);
+      // Notices cover exactly the language and framework files the old page published.
+      const oldFile = oldRoute.slice(1, -1);
+      const oldName = oldFile.split('/').at(-1);
+      const expectedFiles = [oldName, ...languages.map(language => `${oldName}.${language}`),
+        ...Object.entries(frameworks).flatMap(([framework, frameworkLanguages]) =>
+          [framework, ...frameworkLanguages.map(language => `${framework}.${language}`)].map(variant => `${oldName}.${variant}`))]
+        .map(name => `${name}.md`);
+      const writtenFiles = (await readdir(join(root, oldFile, '..')))
+        .filter(name => name.startsWith(`${oldName}.`) && name.endsWith('.md'));
+      assert.deepEqual(writtenFiles.sort(), expectedFiles.sort(), `${oldFile} Markdown notices`);
     }
   }
   // Old fragment links still land on their section: the redirect keeps the hash, then the section forward runs.
@@ -1112,9 +1130,14 @@ for (const [localeRoot, prefix] of [['', ''], ['zh-Hans/', '/zh-Hans']]) {
     ['/intro/compared-to-temporal/#run-the-server', '/evaluate-dex/dex-vs-temporal/operations/#run-the-server'],
     ['/reference/agents/frameworks/#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
     ['/build-with-ai/agent-skills/#install-and-use', '/agent-skills/#install-and-use-dex-skills'],
+    // A Chinese reader stays under /zh-Hans on the reference, from the old and the new guide URL.
+    ['/zh-Hans/agent-frameworks/agent-sdks/#web-handler', '/zh-Hans/reference/agents/agent-sdk-adapters/#web-handler'],
+    ['/zh-Hans/build-ai-agents/use-dex-with-agent-sdks/#connector-triggers',
+      '/zh-Hans/reference/agents/connector-triggers/#start-and-feed-sessions'],
   ]) {
     const {pathname, hash} = new URL(oldUrl, siteOrigin);
-    const landing = new URL(expectedRedirects.get(routeWithTrailingSlash(pathname))).pathname;
+    const redirect = expectedRedirects.get(routeWithTrailingSlash(pathname));
+    const landing = redirect ? new URL(redirect).pathname : pathname;
     assert.equal(forwardOldFragment(landing, hash), finalUrl, `${oldUrl} must end at ${finalUrl}`);
     const [finalPath, finalId] = finalUrl.split('#');
     const finalHtml = await readFile(join(root, ...finalPath.split('/').filter(Boolean), 'index.html'), 'utf8');

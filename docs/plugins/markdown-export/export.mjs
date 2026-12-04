@@ -80,7 +80,7 @@ const localeCopies = {
     missingFrameworkPage: 'default page',
     frameworkIs: label => `This file shows the ${label} version. Other frameworks: `,
     frameworkFiles: 'By framework: ',
-    frameworkNote: 'Agent pages with framework tabs have one Markdown file per framework, such as agent-sdks.mastra.md, and per framework and language, such as agent-sdks.openai-agents-sdk.typescript.md.',
+    frameworkNote: 'Agent pages with framework tabs have one Markdown file per framework, such as use-dex-with-agent-sdks.mastra.md, and per framework and language, such as use-dex-with-agent-sdks.openai-agents-sdk.typescript.md.',
     otherPages: 'Other pages',
     admonitions: {note: 'Note', tip: 'Tip', info: 'Info', warning: 'Warning', danger: 'Danger', caution: 'Caution',
       important: 'Important', secondary: 'Secondary', success: 'Success'},
@@ -127,7 +127,7 @@ const localeCopies = {
     missingFrameworkPage: '默认页面',
     frameworkIs: label => `本文件为 ${label} 版本。其他框架：`,
     frameworkFiles: '按框架：',
-    frameworkNote: '带框架标签页的 Agent 页面按框架各有一个 Markdown 文件，例如 agent-sdks.mastra.md；也按框架和语言各有一个，例如 agent-sdks.openai-agents-sdk.typescript.md。',
+    frameworkNote: '带框架标签页的 Agent 页面按框架各有一个 Markdown 文件，例如 use-dex-with-agent-sdks.mastra.md；也按框架和语言各有一个，例如 use-dex-with-agent-sdks.openai-agents-sdk.typescript.md。',
     otherPages: '其他页面',
     admonitions: {note: '备注', tip: '提示', info: '信息', warning: '注意', danger: '危险', caution: '警告',
       important: '重要', secondary: '补充', success: '成功'},
@@ -144,7 +144,7 @@ const agentGuideFrameworkFiles = {
 // `to` receives the old .md file, and `languagesTo` (default `to`) receives each old .<language>.md file. Routes
 // omit the locale and may end with a #fragment. `frameworks` lists the old page's framework files and their
 // languages; each gets a notice that links the successor's file for the same framework and language.
-// `frameworks: 'successor'` takes that list from the successor's own files.
+// `languages` (default every SDK) lists the old .<language>.md files.
 // Pages whose URL changed to match their sidebar group and title; tests/site-smoke.mjs reads the same file.
 const renamedPages = JSON.parse(readFileSync(new URL('../../renamed-pages.json', import.meta.url), 'utf8'));
 export const movedMarkdownPages = [
@@ -182,8 +182,9 @@ export const movedMarkdownPages = [
   {from: '/reference/dex-skills/', to: '/agent-skills/'},
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
     'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
-  // A renamed page published the same framework files as its successor, so each gets a notice too.
-  ...renamedPages.map(({from, to}) => ({from: `${from}/`, to: `${to}/`, frameworks: 'successor'})),
+  // A renamed page lists the language and framework files it published; a page without tabs published none.
+  ...renamedPages.map(({from, to, languages = [], frameworks = {}}) =>
+    ({from: `${from}/`, to: `${to}/`, languages, frameworks})),
 ];
 // Must match the content types rendered by DexSkillHostTabs.tsx.
 const hostContainerTypes = new Set(['p', 'ol', 'ul', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -406,11 +407,9 @@ export async function exportMarkdown({allContent, siteDir, outDir, baseUrl, site
 async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir, baseUrl, siteUrl, locale, copy}) {
   const byRoute = new Map(exported.map(item => [routeKey(item.page.permalink), item]));
   const localeRoute = route => `${baseUrl}${route.replace(/^\//, '')}`;
-  for (const {from, to, languagesTo = to, frameworks: declaredFrameworks = {}} of movedMarkdown) {
+  for (const {from, to, languagesTo = to, languages = sdkOrder, frameworks = {}} of movedMarkdown) {
     const oldPath = markdownPath(localeRoute(from), baseUrl);
-    const frameworks = declaredFrameworks === 'successor'
-      ? successorFrameworkFiles(byRoute.get(routeKey(localeRoute(to.split('#')[0]))), writtenPaths) : declaredFrameworks;
-    const variants = [...[undefined, ...sdkOrder].map(language => ({language})),
+    const variants = [...[undefined, ...languages].map(language => ({language})),
       ...Object.entries(frameworks).flatMap(([framework, languages]) =>
         [undefined, ...languages].map(language => ({framework, language})))];
     for (const {framework, language} of variants) {
@@ -436,17 +435,6 @@ async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir
         `---\n${yaml}\n---\n\n# ${target.page.title}\n\n${copy.movedTo} ${link}${sentenceEnd}\n`);
     }
   }
-}
-
-/**
- * Lists the framework files a page published, by framework, with the languages each framework has its own file for.
- *
- * @returns {Record<string, string[]>} Each framework's languages; empty when the page has no framework tabs or is missing.
- */
-function successorFrameworkFiles(target, writtenPaths) {
-  if (!target) return {};
-  return Object.fromEntries(target.frameworks.map(framework => [framework,
-    sdkOrder.filter(language => writtenPaths.has(frameworkMarkdownPath(target.pathname, framework, language)))]));
 }
 
 function llmsSections(versions, copy, movedPages = new Set()) {

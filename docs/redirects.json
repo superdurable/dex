@@ -205,11 +205,11 @@
   },
   {
     "from": "/design-patterns/cancel-case",
-    "to": "/design-patterns/subflows/cancel-case-with-child-flows"
+    "to": "/design-patterns/subflows/cancel-case-with-its-child-flows"
   },
   {
     "from": "/zh-Hans/design-patterns/cancel-case",
-    "to": "/zh-Hans/design-patterns/subflows/cancel-case-with-child-flows"
+    "to": "/zh-Hans/design-patterns/subflows/cancel-case-with-its-child-flows"
   },
   {
     "from": "/design-patterns/deferred-choice",
@@ -4653,11 +4653,11 @@
   },
   {
     "from": "/design-patterns/subflows/cancel-case",
-    "to": "/design-patterns/subflows/cancel-case-with-child-flows"
+    "to": "/design-patterns/subflows/cancel-case-with-its-child-flows"
   },
   {
     "from": "/zh-Hans/design-patterns/subflows/cancel-case",
-    "to": "/zh-Hans/design-patterns/subflows/cancel-case-with-child-flows"
+    "to": "/zh-Hans/design-patterns/subflows/cancel-case-with-its-child-flows"
   },
   {
     "from": "/design-patterns/durable-timer/cron",

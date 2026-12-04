@@ -233,17 +233,6 @@ function samePrefixDestinationPath(match, moved) {
   return `${match[1] ?? ''}${moved.page}`;
 }
 
-/**
- * Builds a moved section's path for an agent page, keeping the Chinese prefix except for the English-only reference.
- *
- * @param {RegExpExecArray} match
- * @param {MovedSection} moved
- * @returns {string} The destination path without its fragment.
- */
-function agentPageDestinationPath(match, moved) {
-  return `${moved.page.startsWith('/reference/') ? '' : match[1] ?? ''}${moved.page}`;
-}
-
 // Deploy Code Changes dropped its Time Travel introduction; Operate and Debug has it.
 /** @type {Record<string, MovedSection>} */
 const changeFlowCodeMovedSections = {
@@ -335,27 +324,27 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/build-ai-agents\/use-dex-with-agent-sdks\/?$/,
     sections: agentSdksMovedSections,
-    destinationPath: agentPageDestinationPath,
+    destinationPath: samePrefixDestinationPath,
   },
   {
     path: /^(\/zh-Hans)?\/reference\/agents\/approvals\/?$/,
     sections: toolCallsMovedSections,
-    destinationPath: agentPageDestinationPath,
+    destinationPath: samePrefixDestinationPath,
   },
   {
     path: /^(\/zh-Hans)?\/production-operations\/production-checklist\/?$/,
     sections: agentProductionMovedSections,
-    destinationPath: agentPageDestinationPath,
+    destinationPath: samePrefixDestinationPath,
   },
   {
     path: /^(\/zh-Hans)?\/build-ai-agents\/connectors-as-tools\/?$/,
     sections: connectorToolsMovedSections,
-    destinationPath: agentPageDestinationPath,
+    destinationPath: samePrefixDestinationPath,
   },
   {
     path: /^(\/zh-Hans)?\/build-ai-agents\/dex-agent-framework\/?$/,
     sections: builtInAgentLoopMovedSections,
-    destinationPath: agentPageDestinationPath,
+    destinationPath: samePrefixDestinationPath,
   },
   {
     path: /^(\/zh-Hans)?\/reference\/agents\/cli\/?$/,

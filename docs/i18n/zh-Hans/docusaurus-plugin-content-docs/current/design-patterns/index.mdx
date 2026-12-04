@@ -48,7 +48,7 @@ slug: /design-patterns
 | 处理完排队的请求后完成，不丢掉最后时刻到达的请求 | [高级：短生命周期父 Flow](/design-patterns/subflows/short-lived-parent) |
 | 同时运行的 SubFlow 超过一个父 Flow 的上限 | [高级：多父 Flow 分区](/design-patterns/subflows/multiple-parents-with-partitioning) |
 | 向过载时可能拒绝请求的父 Flow 提交请求 | [高级：高可用背压](/design-patterns/subflows/back-pressure-for-high-availability) |
-| 父 Flow 被取消时停止它的子 Flow | [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case-with-child-flows) |
+| 父 Flow 被取消时停止它的子 Flow | [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case-with-its-child-flows) |
 | 给每个子任务自己的业务编号，并得知每个子任务怎样结束 | [有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity) |
 
 分区和背压建立在几种父 Flow 形状之上。[SubFlow](/concepts/primitives/subflow) 页讲解这个原语。

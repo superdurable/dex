@@ -293,7 +293,7 @@ Dex 接受每条消息时会给它一个 ID。Step 或 RPC 可以加载待处理
 - [ChannelMap 语义](/reference/server/data-primitive-semantics#channelmap)（英文）：读取 key 和数量，加载整个 map 或指定 instance，以及 key 的规则。
 - [Deal DSL](/examples/deal-dsl#flow-design)：一个可运行的 Flow，用一个按条件名做 key 的 ChannelMap。
 - [Join](/design-patterns/parallel/await-parallel-steps#how-the-join-works)：并行分支把结果上报到一个 ChannelMap。
-- [多个子 Flow](/design-patterns/subflows/cancel-case-with-child-flows#several-children)：每个等待的 Step 一个 ChannelMap key，这样每个 Step 都能收到取消消息。
+- [多个子 Flow](/design-patterns/subflows/cancel-case-with-its-child-flows#several-children)：每个等待的 Step 一个 ChannelMap key，这样每个 Step 都能收到取消消息。
 
 <a id="参考"></a>
 
