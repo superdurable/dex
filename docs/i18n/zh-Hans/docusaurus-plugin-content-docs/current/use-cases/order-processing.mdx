@@ -10,7 +10,7 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 
 向买家扣款，等卖家批准发货，然后发货。发货一直失败时，给买家退款。
 
-**SDK：**Python · Go · TypeScript · Java · Rust
+**SDK：** Python · Go · TypeScript · Java · Rust
 
 **展示：**[提醒](/design-patterns/durable-timer/reminder)、[Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)和[等待 Step 完成](/design-patterns/responsive-update/step-completion)。
 
@@ -20,7 +20,7 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 
 - **Charge** 向买家扣款，并把 **order-status** Attribute 设为 `charged`。
 - **Ship** 等待 **seller-ok** Channel 上的卖家批准，或一个 24 小时的 Timer。Timer 先触发时，Ship 发一封提醒，然后再等一轮。批准之后，它发货并以 `shipped` 完成 Flow。
-- **Refund** 在 Ship 的重试用完后运行。它给买家退款，并以 `refunded` 完成 Flow。
+- **Refund** 在 Ship 的重试用完后运行。它给买家退款，并以 `refunded` 完成 Flow。图中 Ship 上的失败标记代表这条路由。
 
 **approve** RPC 把批准消息发到 **seller-ok**。**describe** RPC 返回 **order-status**。
 

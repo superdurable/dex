@@ -20,7 +20,7 @@ Charge a buyer, wait for the seller to approve the shipment, then ship. If shipp
 
 - **Charge** charges the buyer and sets the **order-status** Attribute to `charged`.
 - **Ship** waits for the seller's approval on the **seller-ok** Channel or for a 24-hour Timer. When the Timer fires first, Ship sends a reminder and waits again. After approval, it ships the item and completes the Flow with `shipped`.
-- **Refund** runs when Ship's retries run out. It refunds the buyer and completes the Flow with `refunded`.
+- **Refund** runs when Ship's retries run out. It refunds the buyer and completes the Flow with `refunded`. In the graph, the failure mark on Ship stands for this route.
 
 The **approve** RPC publishes the approval to **seller-ok**. The **describe** RPC returns **order-status**.
 
