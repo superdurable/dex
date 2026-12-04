@@ -6,13 +6,15 @@ import flowDefinition from '@site/src/data/flow-definitions/microservice-orchest
 
 # Microservice Orchestration
 
-One Flow calls up to four APIs. Two calls run in parallel, and one of them waits for a callback or a 24-hour timeout.
+One Flow calls up to four APIs. API 2 and API 3 run in parallel. The branch for API 3 waits for a callback or a 24-hour timeout before it makes its call.
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
 **Shows:** [Static Parallel Steps](/design-patterns/parallel/static) and [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
+
+The graph and the names in this description come from the Python example. The Rust example uses other names; see [Rust example](#rust-example).
 
 ## Product requirements
 
@@ -28,13 +30,13 @@ API 2, API 3, and API 4 use the value that is current when they run.
 
 ## Flow design
 
-`CallAPI1` stores the value in the **Data** Attribute and starts `CallAPI2` and `CallAPI3` as parallel Steps. Each API call is its own Step. So a retry of API 3 does not repeat API 1 or API 2.
+`CallAPI1` stores the value in the `data` Attribute and starts `CallAPI2` and `CallAPI3` as parallel Steps. Each API call is its own Step. So a retry of API 3 does not repeat API 1 or API 2.
 
 `CallAPI2` returns `DeadEnd`, which ends its branch. The other branch completes the Flow.
 
-`CallAPI3` waits with `AnyOf` for one **Ready** Channel message or a 24-hour Timer. Its Execute calls API 3, then checks whether the Timer fired. If it did, the Flow goes on to `CallAPI4`.
+`CallAPI3` waits with `AnyOf` for one `Ready` Channel message or a 24-hour Timer. Its Execute calls API 3, then checks whether the Timer fired. If it did, the Flow goes on to `CallAPI4`.
 
-The **Swap** RPC locks **Data**, writes the new value, and returns the old one. Each branch reads **Data** when it runs. So a swap between the two reads gives `CallAPI2` and `CallAPI3` different values.
+The **Swap** RPC locks `data`, writes the new value, and returns the old one. Each branch reads `data` when it runs. So a swap between the two reads gives `CallAPI2` and `CallAPI3` different values.
 
 A real API call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none: it calls local stubs.
 
@@ -84,8 +86,20 @@ class OrchestrationFlow(Flow[str]):
         return RPCResult(old_data)
 ```
 
-```python
+```python fold="2-13"
 class CallAPI1(Step[str]):
+    def __init__(
+        self,
+        service: MyDependencyService,
+        data: Attribute[str],
+        call_api2: CallAPI2,
+        call_api3: CallAPI3,
+    ) -> None:
+        self.service = service
+        self.data = data
+        self.call_api2 = call_api2
+        self.call_api3 = call_api3
+
     def execute(self, context: Context, input: str) -> StepDecision:
         self.service.call_api1(input)
         self.data.set(context, input)
@@ -93,8 +107,22 @@ class CallAPI1(Step[str]):
             StepMovement.of(CallAPI2, None),
             StepMovement.of(CallAPI3, None),
         )
+```
 
+```python fold="2-13"
 class CallAPI3(Step[None]):
+    def __init__(
+        self,
+        service: MyDependencyService,
+        data: Attribute[str],
+        ready: Channel[None],
+        call_api4: CallAPI4,
+    ) -> None:
+        self.service = service
+        self.data = data
+        self.ready = ready
+        self.call_api4 = call_api4
+
     def wait_for(self, context: Context, input: None) -> Wait:
         return Wait.any_of(
             Timer.by_duration(timedelta(hours=24)),
@@ -177,7 +205,9 @@ func (step callAPI1) Execute(
 		dex.MovementOf(callAPI3{}, nil),
 	), nil
 }
+```
 
+```go
 func (callAPI3) WaitFor(
 	dex.Context,
 	dex.None,
@@ -243,11 +273,15 @@ public class OrchestrationFlow implements Flow<String> {
         data.set(context, newData);
         return RPCResult.of(oldData);
     }
-}
 ```
 
-```java
+```java fold="2-6"
 final class CallAPI1 implements Step<String> {
+    @Override
+    public Class<String> getInputType() {
+        return String.class;
+    }
+
     @Override
     public StepDecision execute(final Context context, final String input) {
         service.callAPI1(input);
@@ -257,8 +291,15 @@ final class CallAPI1 implements Step<String> {
                 StepMovement.of(CallAPI3.class, null));
     }
 }
+```
 
+```java fold="2-6"
 final class CallAPI3 implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         return Wait.anyOf(Timer.byDuration(Duration.ofHours(24)), ready.forOne());
@@ -321,11 +362,18 @@ export class OrchestrationFlow implements Flow<string> {
     this.data.set(context, newData);
     return { output: oldData };
   }
-}
 ```
 
-```typescript
+```typescript fold="2-9"
 class CallAPI1 implements Step<string> {
+  public readonly inputCodec = stringCodec;
+
+  public constructor(private readonly flow: OrchestrationFlow) {}
+
+  public getStepType(): string {
+    return "CallAPI1";
+  }
+
   public execute(context: Context, input: string): StepDecision {
     this.flow.service.callAPI1(input);
     this.flow.data.set(context, input);
@@ -335,8 +383,16 @@ class CallAPI1 implements Step<string> {
     );
   }
 }
+```
 
+```typescript fold="2-7"
 class CallAPI3 implements Step<void> {
+  public constructor(private readonly flow: OrchestrationFlow) {}
+
+  public getStepType(): string {
+    return "CallAPI3";
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(Timer.byDuration(DAY_MS), ready.forOne());
   }
@@ -369,7 +425,9 @@ pub struct OrchestrationFlow {
     call_api_three: CallApiThree,
     call_api_four: CallApiFour,
 }
+```
 
+```rust
 impl Flow for OrchestrationFlow {
     type StartInput = String;
 
@@ -405,7 +463,9 @@ impl Step for CallApiOne {
         ]))
     }
 }
+```
 
+```rust
 impl Step for CallApiThree {
     type Input = ();
 
@@ -430,13 +490,17 @@ impl Step for CallApiThree {
 </SdkSnippet>
 </SdkTabs>
 
+## Rust example {#rust-example}
+
+The Rust example runs the same Flow under other names. Its Attribute is `orchestration-data`, its Channel is `orchestration-ready`, and its Steps are `CallApiOne` to `CallApiFour`. Each Step records an event in place of an API call. The calls in [Run it](#run-it) work the same way.
+
 ## Run it
 
 <a id="demo"></a>
 
-Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Microservices**. Call **Start**, then **Swap data (RPC)**, then **Signal ready**.
+Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Microservices**. Call **Start**, then **Swap data (RPC)**, then **Signal ready**, all with the same Flow ID. **Swap** fails until `CallAPI1` has stored the value; call it again.
 
-The screenshots below come from one such run. It started with `initial-data`, and **Swap** replaced it with `updated-data`. **Ready** arrived before the Timer fired, so `CallAPI4` did not run.
+The screenshots below come from a run with its own values. It started with `initial-data`, and **Swap** replaced it with `updated-data`. The playground starts with `test initial data` and swaps in the value of its **data** field. **Ready** arrived before the Timer fired, so `CallAPI4` did not run.
 
 In Dex Web, open **Events**. **Timeline** shows the **Swap** RPC and the **Ready** message. **Graph** shows which Steps ran.
 
@@ -446,6 +510,7 @@ In Dex Web, open **Events**. **Timeline** shows the **Swap** RPC and the **Ready
 
 ## Next
 
+- [Job Posting](/use-cases/job-post)
 - [Static Parallel Steps](/design-patterns/parallel/static)
 - [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)
 - [Channels](/concepts/primitives/channel)
