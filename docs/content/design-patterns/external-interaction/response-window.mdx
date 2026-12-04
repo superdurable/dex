@@ -31,7 +31,7 @@ This is a soft cutoff. The deadline is the moment the locked `Execute` takes the
 
 ### Hard cutoff {#hard-cutoff}
 
-For a hard business cutoff, store the deadline in the Flow before the wait starts. Under the window lock, the response RPC answers "window closed" when the [trusted receive time](/reference/server/runtime-data#decision-windows-and-rounds) is at or past it. If the Timer wins, the size check still picks up the single response already admitted to the Channel.
+For a hard business cutoff, store the deadline in the Flow before the wait starts. Under the window lock, the response RPC answers "window closed" when the [trusted receive time](/reference/server/data-primitive-semantics#decision-windows-and-rounds) is at or past it. If the Timer wins, the size check still picks up the single response already admitted to the Channel.
 
 ## Rules {#rules}
 
@@ -39,8 +39,8 @@ For a hard business cutoff, store the deadline in the Flow before the wait start
 - Every RPC that can decide checks and closes the same window.
 - Lock `Execute` only. `WaitFor` stays unlocked.
 - The locked `Execute` sets the window, checks the winner and the size, and routes. External calls go in the next Step, because the response RPCs wait for this lock.
-- Give the locked `Execute` a short retry budget. A failing `Execute` keeps the lock through its retries, so waiting responses can reach their lock wait limit. See [Lock holding](/reference/server/runtime-data#lock-holding).
-- Callers retry a lock conflict with a bounded backoff, and get an error when it runs out. Make each response idempotent, such as with a business reply ID. See [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds).
+- Give the locked `Execute` a short retry budget. A failing `Execute` keeps the lock through its retries, so waiting responses can reach their lock wait limit. See [Lock holding](/reference/server/data-primitive-semantics#lock-holding).
+- Callers retry a lock conflict with a bounded backoff, and get an error when it runs out. Make each response idempotent, such as with a business reply ID. See [Decision windows and rounds](/reference/server/data-primitive-semantics#decision-windows-and-rounds).
 - The response RPC may also record the admitted response as the outcome under the lock. `Execute` still checks which Condition fired, and learns about the Timer only from the Timer result.
 - A business result comes only from a call whose handler returned. After the Flow closes, Dex rejects the RPC before its handler runs. The example's HTTP route maps a retained closed Flow to `409` and a Flow not found to `404`.
 - To wait again, reopen the window under the same lock, in the `Execute` that starts the next wait.
@@ -436,4 +436,4 @@ impl Step for AwaitOfferResponse {
 
 - [Locked Decision Rounds](/design-patterns/external-interaction/locked-decision-rounds)
 - [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)
-- [Attribute locks](/reference/server/runtime-data#attribute-locks)
+- [Attribute locks](/reference/server/data-primitive-semantics#attribute-locks)

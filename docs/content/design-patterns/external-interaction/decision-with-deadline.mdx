@@ -44,7 +44,7 @@ Two patterns build on this decision:
 ## Related shapes
 
 - [Reminder](/design-patterns/durable-timer/reminder), [Idle Timer](/design-patterns/external-interaction/idle-timer), and [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution) also wait on `AnyOf` of a Timer and a Channel. They loop back to the same Step. This pattern decides once and moves on.
-- [First-Win Parallel Steps](/design-patterns/parallel/first-win) races work that the Flow started itself. This pattern races events from outside.
+- [First-Win Parallel Steps](/design-patterns/parallel/first-win-parallel-steps) races work that the Flow started itself. This pattern races events from outside.
 
 ## Core implementation {#example}
 
@@ -709,4 +709,4 @@ impl Step for RouteResponseBeforeExpiry {
 - [Timer](/concepts/primitives/timer)
 - [Channel](/concepts/primitives/channel)
 - [Durable Timer](/design-patterns#durable-timer)
-- [Workflow Patterns evaluation: WCP-16 Deferred Choice](/correctness-and-expressiveness/workflow-patterns#wcp-16)
+- [Workflow Patterns evaluation: WCP-16 Deferred Choice](/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation#wcp-16)

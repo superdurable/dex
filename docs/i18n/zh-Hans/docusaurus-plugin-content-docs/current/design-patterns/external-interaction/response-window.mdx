@@ -31,7 +31,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 ### 严格截止 {#hard-cutoff}
 
-如果业务要求严格截止，就在等待开始之前把截止时间保存在 Flow 中。在窗口锁下，当[可信的收件时间](/reference/server/runtime-data#decision-windows-and-rounds)（英文）达到或超过截止时间时，回应 RPC 返回“窗口已关闭”。如果 Timer 胜出，Channel 大小检查仍会取走已经接纳到 Channel 里的那一个回应。
+如果业务要求严格截止，就在等待开始之前把截止时间保存在 Flow 中。在窗口锁下，当[可信的收件时间](/reference/server/data-primitive-semantics#decision-windows-and-rounds)（英文）达到或超过截止时间时，回应 RPC 返回“窗口已关闭”。如果 Timer 胜出，Channel 大小检查仍会取走已经接纳到 Channel 里的那一个回应。
 
 ## 规则 {#rules}
 
@@ -39,8 +39,8 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 - 每个能做出决定的 RPC 都检查并关闭同一个窗口。
 - 只锁 `Execute`。`WaitFor` 不加锁。
 - 加锁的 `Execute` 设置窗口、检查胜出者和 Channel 大小，然后路由。外部调用放到下一个 Step，因为回应 RPC 在等这把锁。
-- 给加锁的 `Execute` 设一个短的重试预算。失败的 `Execute` 在重试期间一直持有锁，等待中的回应可能因此达到等锁上限。参见 [Lock holding](/reference/server/runtime-data#lock-holding)（英文）。
-- 调用方遇到锁冲突时，用有上限的退避重试，重试用完时得到错误。让每个回应都是幂等的，例如使用业务回应 ID。参见 [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds)（英文）。
+- 给加锁的 `Execute` 设一个短的重试预算。失败的 `Execute` 在重试期间一直持有锁，等待中的回应可能因此达到等锁上限。参见 [Lock holding](/reference/server/data-primitive-semantics#lock-holding)（英文）。
+- 调用方遇到锁冲突时，用有上限的退避重试，重试用完时得到错误。让每个回应都是幂等的，例如使用业务回应 ID。参见 [Decision windows and rounds](/reference/server/data-primitive-semantics#decision-windows-and-rounds)（英文）。
 - 回应 RPC 也可以在锁下把被接纳的回应记录为结果。`Execute` 仍然检查是哪个 Condition 触发了，并且只从 Timer 结果得知 Timer 是否触发。
 - 只有 handler 正常返回的调用才得到业务结果。Flow 关闭后，Dex 在 handler 运行之前就拒绝这个 RPC。示例的 HTTP 路由把仍在保留期内的已关闭 Flow 映射为 `409`，把找不到的 Flow 映射为 `404`。
 - 要再次等待时，在开始下一轮等待的 `Execute` 里，在同一把锁下重新打开窗口。
@@ -436,4 +436,4 @@ impl Step for AwaitOfferResponse {
 
 - [加锁决定轮次](/design-patterns/external-interaction/locked-decision-rounds)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)
-- [Attribute locks](/reference/server/runtime-data#attribute-locks)（英文）
+- [Attribute locks](/reference/server/data-primitive-semantics#attribute-locks)（英文）

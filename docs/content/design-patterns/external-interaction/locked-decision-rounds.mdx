@@ -50,7 +50,7 @@ The closed window fixes the candidates, and later events change nothing. Do not 
 - Read the candidates and the outcome from the round's Attributes, never from the wake-up. A Timer win can leave the wake-up pending.
 - Start one arbitration wait per round.
 
-The [Developer reference](/reference/server/runtime-data#decision-windows-and-rounds) covers lock conflicts, request ID retention, wake-up cleanup, and the Rust failure route.
+The [Developer reference](/reference/server/data-primitive-semantics#decision-windows-and-rounds) covers lock conflicts, request ID retention, wake-up cleanup, and the Rust failure route.
 
 ## Test it {#test}
 
@@ -742,5 +742,5 @@ impl Step for ArbitrateDecisionRound {
 - [Idle Timer](/design-patterns/external-interaction/idle-timer)
 - [Response Window](/design-patterns/external-interaction/response-window)
 - [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)
-- [Select map instances at execution time](/reference/server/runtime-data#runtime-selected-map-instances)
+- [Select map instances at execution time](/reference/server/data-primitive-semantics#runtime-selected-map-instances)
 - [Attribute](/concepts/primitives/attribute)
