@@ -50,6 +50,57 @@ div.layout .flow {
   font-weight: 600;
 }
 
+/* Parts outside the playing stage stay readable but recede. */
+.part,
+.next {
+  transition: opacity 0.35s ease;
+}
+
+.part.dim,
+.next.dim {
+  opacity: 0.4;
+}
+
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.parallel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+/* The stage number ties each part to its line in the stage list. */
+.number {
+  display: inline-grid;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-right: 0.3rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .part,
+  .next {
+    transition: none;
+  }
+}
+
 @container (min-width: 34rem) {
   .layout {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 8.5rem) minmax(0, 1.2fr);

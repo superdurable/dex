@@ -6,8 +6,8 @@ sidebar_label: Upgrades
 
 # Upgrade agent code while sessions wait {#upgrades}
 
-A waiting session runs the code of the Worker that takes its next Step. Nothing
-replays the agent loop, so a deploy takes effect at the next model call or tool
+A waiting session runs the code of the Worker that takes its next Step. The
+session continues from its last saved Step, so a deploy takes effect at the next model call or tool
 call, even in the middle of a turn. During a rolling deploy, two Steps of one
 session can run on different versions.
 

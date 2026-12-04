@@ -6,48 +6,44 @@ import flowDefinition from '@site/src/data/flow-definitions/money-transfer.json'
 
 # 转账
 
-在两个账户之间转移资金，并确保下游操作失败时不会留下不完整的借记或贷记。
+在两个账户之间转账。某个操作重试用完仍失败时，Flow 调用各撤销操作并以失败结束。
+
+**SDK：** Python · Go · TypeScript · Java · Rust
 
 **展示：**[Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 产品需求
+图和下面的说明对应 Python、Go、Java 和 TypeScript 示例。[Rust 示例](#rust-example)有所不同。
+
+## 产品需求 {#product-requirements}
+
+<a id="产品需求"></a>
 
 转账请求包含源账户、目标账户、金额和备注。流程必须：
 
-1. 检查源账户余额是否足够。余额不足时，在产生任何副作用之前拒绝 Flow。
+1. 源账户余额不足时，在产生任何副作用之前拒绝转账。
 2. 按顺序创建借记 memo、借记源账户、创建贷记 memo、贷记目标账户。
-3. 只有在目标账户贷记成功后才完成。
-4. 当带副作用的 Step 在重试耗尽后仍然失败时，对转账进行补偿。
+3. 贷记完成后才算完成。
+4. 某个操作重试用完仍失败时，调用每个撤销操作并以失败结束。
 
-这个 Flow 只在重试之间等待，从不等待审批、Channel 消息或 RPC。Go、Java、Python 和 TypeScript 示例会对每个带副作用的 Step 重试最多一小时，并对补偿重试最多 24 小时。
-故障分为三类：
+## Flow 设计 {#flow-design}
 
-- 余额不足属于业务拒绝。因为资金尚未移动，Flow 会立即失败。
-- memo、借记和贷记调用可能发生瞬时故障。Dex 会按退避策略重试，Flow 停留在同一个 Step。
-- 操作在用完所有重试后仍可能失败。这时 Flow 进入补偿，撤销这次转账，并以失败结束。Dex 也会重试补偿，因为补偿没做完同样是故障。
+<a id="flow-设计"></a>
 
-银行可能已完成一次备忘、扣款或入账，但响应丢失。重复的请求不能让资金移动两次。
+每个操作是单独的 Step，所以 Dex Web 能分别显示每个操作的重试。重试 **Credit** 不会再次运行 **Debit**，因为 **Debit** 已经完成。
 
-## Flow 设计
+余额不足时，**CheckBalance** 强制让 Flow 失败。资金还没有移动，所以不需要撤销。
 
-这个 Flow 是一个依次运行各 Step 的 saga：
+四个有副作用的 Step 各自最多重试一小时。之后它的 `ExecuteFailure` 策略让 Flow 转到 **Compensate**，**Compensate** 最多重试 24 小时。**Compensate** 调用全部四个撤销操作，然后强制让 Flow 失败，这样调用方不会把失败的转账当成成功。如果 **Compensate** 的重试也用完，Flow 以失败结束，部分效果可能仍然留着。**Compensate** 也会调用从未运行的操作的撤销，所以每个撤销操作在无事可撤时必须什么都不做；见 [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
 
-`CheckBalance` → `CreateDebitMemo` → **Debit** → `CreateCreditMemo` → **Credit**
+真实的银行调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。没有键时，银行可能收到两次借记，例如银行已经扣款，但响应丢失了。每个 memo、借记、贷记和撤销调用都要带上稳定的键。银行，或者核对服务商实际结果的适配器，必须用它丢弃重复调用。
 
-它用到以下设计模式：
+## 核心实现 {#core-implementation}
 
-- [**Execute Failure Recovery**](/design-patterns/failure-handling/execute-failure-recovery) 在带副作用的 Step 用完重试后转到 **Compensate**。
-- **Saga 补偿**：**Compensate** 撤销已完成的操作，然后强制让 Flow 失败。这样调用方不会把已撤销的转账误当成成功。
+<a id="核心实现"></a>
 
-每个副作用都有自己的 Step。你可以看到每个操作的重试状态和历史。重试 **Credit** 也不会再次执行 **Debit**。
-
-给每个外部调用传入[幂等键](/concepts/step#idempotency-keys)，这样重试的 Step 不会重复产生效果。
-
-## 核心实现
-
-每个标签页展示可运行示例中的 Flow，包括重试策略和补偿路径。链接的示例还包含请求模型、依赖服务、HTTP controller 和集成测试。
+下面的代码设置各操作 Step 的重试和失败路由，并展示 **Compensate**。
 
 <SdkTabs
   examples={{
@@ -69,8 +65,9 @@ def compensated_step_options(
         Compensate,
         StepOptions(execute_retry=COMPENSATE_RETRY),
     )
+```
 
-
+```python
 class MoneyTransferFlow(Flow[TransferRequest]):
     def __init__(self, service: MyDependencyService) -> None:
         self.service = service
@@ -149,18 +146,6 @@ func (flow *MoneyTransferFlow) GetSteps() []dex.StepDef {
 func (*MoneyTransferFlow) GetPersistenceSchema() dex.PersistenceSchema {
 	return dex.PersistenceSchema{}
 }
-
-func compensatedStepOptions(totalDuration time.Duration) *dex.StepOptions {
-	return &dex.StepOptions{
-		ExecuteRetry: &dex.RetryPolicy{TotalDuration: totalDuration},
-		ExecuteFailure: dex.ProceedToOnExecuteFailure(
-			compensate{},
-			&dex.StepOptions{
-				ExecuteRetry: &dex.RetryPolicy{TotalDuration: 24 * time.Hour},
-			},
-		),
-	}
-}
 ```
 
 ```go
@@ -196,6 +181,18 @@ func (step compensate) Execute(
 		request.ToAccount,
 		request.Amount,
 	)), nil
+}
+
+func compensatedStepOptions(totalDuration time.Duration) *dex.StepOptions {
+	return &dex.StepOptions{
+		ExecuteRetry: &dex.RetryPolicy{TotalDuration: totalDuration},
+		ExecuteFailure: dex.ProceedToOnExecuteFailure(
+			compensate{},
+			&dex.StepOptions{
+				ExecuteRetry: &dex.RetryPolicy{TotalDuration: 24 * time.Hour},
+			},
+		),
+	}
 }
 ```
 
@@ -240,7 +237,6 @@ public class MoneyTransferFlow implements Flow<TransferRequest> {
                                 .build())
                 .build();
     }
-}
 ```
 
 ```java
@@ -314,7 +310,6 @@ export class MoneyTransferFlow implements Flow<TransferRequest> {
       }),
     };
   }
-}
 ```
 
 ```typescript
@@ -367,12 +362,6 @@ impl Flow for MoneyTransferFlow {
             .and(&self.compensate)
     }
 }
-
-fn compensated_step_options() -> StepOptions<TransferRequest> {
-    StepOptions::new()
-        .execute_retry(transfer_retry())
-        .on_execute_failure_proceed_to(&Compensate)
-}
 ```
 
 ```rust
@@ -394,6 +383,12 @@ impl Step for Compensate {
     }
 }
 
+fn compensated_step_options() -> StepOptions<TransferRequest> {
+    StepOptions::new()
+        .execute_retry(transfer_retry())
+        .on_execute_failure_proceed_to(&Compensate)
+}
+
 fn transfer_retry() -> RetryPolicy {
     RetryPolicy::new()
         .initial_interval(Duration::from_secs(1))
@@ -404,24 +399,34 @@ fn transfer_retry() -> RetryPolicy {
 </SdkSnippet>
 </SdkTabs>
 
-## 演示
+## Rust 示例 {#rust-example}
 
-[运行任意示例](/use-cases#run-any-example)说明怎样启动 samples 应用。这次运行成功转账了 42 个单位。Flow 先从 **checking-account** 扣除 42，再向 **savings-account** 增加 42，并按顺序完成余额检查、创建借记 memo、借记、创建贷记 memo 和贷记五个操作。
+Rust 示例的 Step 相同，但它们记录事件，不调用服务。**CheckBalance** 只在金额不是正数时让 Flow 失败。四个有副作用的 Step 和 **Compensate** 各自最多尝试三次，让集成测试很快结束。**Compensate** 失败三次后，Flow 以失败结束。它的启动接口只读取 `workflowId`，忽略业务参数。每次运行都从 `a` 向 `b` 转 1000 cents，备注为 `notes`。
 
-在 Dex Web 中打开 **Events**。选择 **Timeline**，查看每个操作的输入和输出。选择 **Graph**，按顺序查看五个 Step。
+## 运行 {#run-it}
+
+<a id="demo"></a>
+<a id="演示"></a>
+
+按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 里发起转账，或者调用：
+
+```text
+http://localhost:8080/products/money-transfer/start?fromAccount=test1&toAccount=test2&amount=100&notes=hello
+```
+
+共享的依赖服务是桩实现：余额检查总是通过，每个调用都成功。想看重试和补偿，就让其中一个方法返回错误。
+
+这次运行从 **checking-account** 向 **savings-account** 转了 42 个单位。在 Dex Web 中，**Events** → **Timeline** 显示每个操作的输入和输出，**Graph** 按顺序显示五个 Step。
 
 [![Dex Web Timeline 展示完成转账的五项操作](/img/use-cases/money-transfer-timeline.png)](/img/use-cases/money-transfer-timeline.png)
 
 [![Dex Web Graph 展示完成转账的五项操作](/img/use-cases/money-transfer-graph.png)](/img/use-cases/money-transfer-graph.png)
 
-## Rust 示例 {#rust-example}
+## 下一步 {#next}
 
-Rust 示例每个 Step 只尝试三次，而不是重试一小时，让集成测试能很快结束。
+<a id="下一步"></a>
 
-Rust 示例简化了余额检查：金额为正数即通过。它把账务变动记录为事件。其他语言的示例会调用带有明确余额检查和撤销方法的内存依赖服务。
-
-## 下一步
-
+- [求职者沟通](/use-cases/job-seeker-engagement)
 - [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)
-- [失败处理](/design-patterns/failure-handling)
+- [失败处理](/design-patterns#failure-handling)
 - [Step options](/reference/python/step-options)

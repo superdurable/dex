@@ -6,56 +6,43 @@ import flowDefinition from '@site/src/data/flow-definitions/microservice-orchest
 
 # Microservice Orchestration
 
-Coordinate concurrent service calls, accept an in-flight state update, and finish through an external event or a timeout fallback.
+One Flow calls up to four APIs. API 2 and API 3 run in parallel. The branch for API 3 waits for a callback or a 24-hour timeout before it makes its call.
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
-**Shows:** [Static Parallel Steps](/design-patterns/parallel/static), [Responsive Update](/design-patterns/responsive-update).
+**Shows:** [Static Parallel Steps](/design-patterns/parallel/static) and [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
+The graph and the names in this description come from the Python example. The Rust example uses other names; see [Rust example](#rust-example).
+
 ## Product requirements
 
-The process starts with a data value and must:
+The process starts with a data value. It must:
 
-1. Call API 1, then persist the input in the **Data** Attribute.
-2. Start `CallAPI2` and `CallAPI3` concurrently.
-3. Let `CallAPI2` read the current data, call API 2, and end its branch.
-4. Keep `CallAPI3` waiting for either one **Ready** Channel message or a 24-hour durable Timer.
-5. Allow a caller to invoke the **Swap** RPC while the Flow is running. The RPC replaces the value and returns the previous one as a single operation.
-6. After a **Ready** message, call API 3 with the latest data and complete the Flow.
-7. If the Timer wins, call API 3, continue to `CallAPI4`, call API 4 with the latest data, and then complete.
+1. Call API 1 and store the value.
+2. Then call API 2 and API 3 in parallel.
+3. Before API 3, wait until another service reports that it is ready, for at most 24 hours.
+4. If 24 hours pass first, call API 4 after API 3.
+5. While the process runs, let a caller swap the value: store a new one and get the previous one back, in one operation.
 
-Another service normally sends **Ready** when its asynchronous work is done.
-
-Failures to handle:
-
-- A downstream API can be unavailable, time out, or reject its input. The Step must return that error, so that its retry and failure policy can handle it.
-- An API can complete a call whose response is lost. A repeat must not apply the change twice.
-- A **Swap** RPC or **Ready** publish can target an unknown or completed Flow and return a client error. Callers should keep the Flow ID and handle that error.
-- The Timer can fire before **Ready** arrives. This is an expected outcome, and the Flow continues through `CallAPI4`.
-- If **Swap** runs between the reads of `CallAPI2` and `CallAPI3`, the two Steps see different values. The branches do not share a snapshot. Each reads the value that is current when it runs.
+API 2, API 3, and API 4 use the value that is current when they run.
 
 ## Flow design
 
-The Flow splits once and can finish in two ways, as the graph above shows.
+`CallAPI1` stores the value in the `data` Attribute and starts `CallAPI2` and `CallAPI3` as parallel Steps. Each API call is its own Step. So a retry of API 3 does not repeat API 1 or API 2.
 
-It combines these design patterns:
+`CallAPI2` returns `DeadEnd`, which ends its branch. The other branch completes the Flow.
 
-- [**Static parallel Steps**](/design-patterns/parallel/static) run the two service calls as separate Steps, so each one retries on its own.
-- **Event or timeout**: `CallAPI3` uses `Wait.anyOf` on a Channel and a Timer. The Channel carries the normal callback. The Timer limits how long the Flow waits.
-- **Shared state in an Attribute**: both branches read the **Data** Attribute when they run. They use the latest value instead of a copy passed along from an earlier Step.
-- **Branch end**: `CallAPI2` returns `DeadEnd` to end its branch. The waiting branch completes the Flow.
+`CallAPI3` waits with `AnyOf` for one `Ready` Channel message or a 24-hour Timer. Its Execute calls API 3, then checks whether the Timer fired. If it did, the Flow goes on to `CallAPI4`.
 
-Each downstream API has its own Step. A retry of API 3 therefore does not repeat API 1 or API 2, and the Step execution graph shows exactly which call is waiting, retrying, or complete.
+The **Swap** RPC locks `data`, writes the new value, and returns the old one. Each branch reads `data` when it runs. So a swap between the two reads gives `CallAPI2` and `CallAPI3` different values.
 
-Give each external call an [idempotency key](/concepts/step#idempotency-keys), so that a retried Step does not repeat its effect.
-
-The examples call local stubs. In production, also give each API call a timeout and a retry or recovery policy that fits that API.
+A real API call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none: it calls local stubs.
 
 ## Core implementation
 
-Each tab shows the Flow from the runnable example, including the **Swap** RPC, the parallel Steps, and the Channel-or-Timer wait. The linked example also has the dependency stub, HTTP controller, and an end-to-end integration test.
+Each tab shows the Flow with the **Swap** RPC, then `CallAPI1` and `CallAPI3`.
 
 <SdkTabs
   examples={{
@@ -99,8 +86,20 @@ class OrchestrationFlow(Flow[str]):
         return RPCResult(old_data)
 ```
 
-```python
+```python fold="2-13"
 class CallAPI1(Step[str]):
+    def __init__(
+        self,
+        service: MyDependencyService,
+        data: Attribute[str],
+        call_api2: CallAPI2,
+        call_api3: CallAPI3,
+    ) -> None:
+        self.service = service
+        self.data = data
+        self.call_api2 = call_api2
+        self.call_api3 = call_api3
+
     def execute(self, context: Context, input: str) -> StepDecision:
         self.service.call_api1(input)
         self.data.set(context, input)
@@ -108,8 +107,22 @@ class CallAPI1(Step[str]):
             StepMovement.of(CallAPI2, None),
             StepMovement.of(CallAPI3, None),
         )
+```
 
+```python fold="2-13"
 class CallAPI3(Step[None]):
+    def __init__(
+        self,
+        service: MyDependencyService,
+        data: Attribute[str],
+        ready: Channel[None],
+        call_api4: CallAPI4,
+    ) -> None:
+        self.service = service
+        self.data = data
+        self.ready = ready
+        self.call_api4 = call_api4
+
     def wait_for(self, context: Context, input: None) -> Wait:
         return Wait.any_of(
             Timer.by_duration(timedelta(hours=24)),
@@ -192,7 +205,9 @@ func (step callAPI1) Execute(
 		dex.MovementOf(callAPI3{}, nil),
 	), nil
 }
+```
 
+```go
 func (callAPI3) WaitFor(
 	dex.Context,
 	dex.None,
@@ -258,11 +273,15 @@ public class OrchestrationFlow implements Flow<String> {
         data.set(context, newData);
         return RPCResult.of(oldData);
     }
-}
 ```
 
-```java
+```java fold="2-6"
 final class CallAPI1 implements Step<String> {
+    @Override
+    public Class<String> getInputType() {
+        return String.class;
+    }
+
     @Override
     public StepDecision execute(final Context context, final String input) {
         service.callAPI1(input);
@@ -272,8 +291,15 @@ final class CallAPI1 implements Step<String> {
                 StepMovement.of(CallAPI3.class, null));
     }
 }
+```
 
+```java fold="2-6"
 final class CallAPI3 implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         return Wait.anyOf(Timer.byDuration(Duration.ofHours(24)), ready.forOne());
@@ -336,11 +362,18 @@ export class OrchestrationFlow implements Flow<string> {
     this.data.set(context, newData);
     return { output: oldData };
   }
-}
 ```
 
-```typescript
+```typescript fold="2-9"
 class CallAPI1 implements Step<string> {
+  public readonly inputCodec = stringCodec;
+
+  public constructor(private readonly flow: OrchestrationFlow) {}
+
+  public getStepType(): string {
+    return "CallAPI1";
+  }
+
   public execute(context: Context, input: string): StepDecision {
     this.flow.service.callAPI1(input);
     this.flow.data.set(context, input);
@@ -350,8 +383,16 @@ class CallAPI1 implements Step<string> {
     );
   }
 }
+```
 
+```typescript fold="2-7"
 class CallAPI3 implements Step<void> {
+  public constructor(private readonly flow: OrchestrationFlow) {}
+
+  public getStepType(): string {
+    return "CallAPI3";
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(Timer.byDuration(DAY_MS), ready.forOne());
   }
@@ -384,7 +425,9 @@ pub struct OrchestrationFlow {
     call_api_three: CallApiThree,
     call_api_four: CallApiFour,
 }
+```
 
+```rust
 impl Flow for OrchestrationFlow {
     type StartInput = String;
 
@@ -420,7 +463,9 @@ impl Step for CallApiOne {
         ]))
     }
 }
+```
 
+```rust
 impl Step for CallApiThree {
     type Input = ();
 
@@ -445,11 +490,19 @@ impl Step for CallApiThree {
 </SdkSnippet>
 </SdkTabs>
 
-## Demo
+## Rust example {#rust-example}
 
-[Run any example](/use-cases#run-any-example) starts the samples app. In this run, the Flow started with `initial-data`, the **Swap** RPC replaced it with `updated-data`, and a **Ready** message released the wait. `CallAPI1`, `CallAPI2`, and `CallAPI3` completed; `CallAPI4` did not run, because **Ready** arrived before the 24-hour Timer fired.
+The Rust example runs the same Flow under other names. Its Attribute is `orchestration-data`, its Channel is `orchestration-ready`, and its Steps are `CallApiOne` to `CallApiFour`. Each Step records an event in place of an API call. The calls in [Run it](#run-it) work the same way.
 
-In Dex Web, open **Events** and choose **Timeline** to find the **Swap** RPC and the **Ready** message. Choose **Graph** to see which API call Steps ran.
+## Run it
+
+<a id="demo"></a>
+
+Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Microservices**. Call **Start**, then **Swap data (RPC)**, then **Signal ready**, all with the same Flow ID. **Swap** fails until `CallAPI1` has stored the value; call it again.
+
+The screenshots below come from a run with its own values. It started with `initial-data`, and **Swap** replaced it with `updated-data`. The playground starts with `test initial data` and swaps in the value of its **data** field. **Ready** arrived before the Timer fired, so `CallAPI4` did not run.
+
+In Dex Web, open **Events**. **Timeline** shows the **Swap** RPC and the **Ready** message. **Graph** shows which Steps ran.
 
 [![Dex Web Timeline showing the Swap and Signal Ready calls in the orchestration run](/img/use-cases/microservice-orchestration-timeline.png)](/img/use-cases/microservice-orchestration-timeline.png)
 
@@ -457,7 +510,9 @@ In Dex Web, open **Events** and choose **Timeline** to find the **Swap** RPC and
 
 ## Next
 
+- [Job Posting](/use-cases/job-post)
 - [Static Parallel Steps](/design-patterns/parallel/static)
+- [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)
 - [Channels](/concepts/primitives/channel)
 - [Timers](/concepts/primitives/timer)
 - [RPCs](/concepts/primitives/rpc)

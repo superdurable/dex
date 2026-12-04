@@ -29,7 +29,7 @@ mappings:
       - docs/content/concepts/primitives/timer.mdx
       - docs/content/concepts/primitives/subflow.mdx
       - docs/content/concepts/client.mdx
-      - docs/content/components/application.mdx
+      - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/flow.md
     docs:
@@ -75,32 +75,30 @@ mappings:
   - skill: dex-app-builder/references/core/application.md
     docs:
       - docs/content/components/index.mdx
-      - docs/content/components/application.mdx
+      - docs/content/concepts/application.mdx
       - docs/content/components/production.mdx
       - docs/content/concepts/change-flow-code.mdx
 
   - skill: dex-app-builder/references/core/server.md
     docs:
-      - docs/content/components/server.mdx
+      - docs/content/components/dex-components.mdx
       - docs/content/components/production.mdx
 
   - skill: dex-app-builder/references/core/cli.md
     docs:
-      - docs/content/components/cli.mdx
-      - docs/content/components/run-locally.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/core/testing.md
     docs:
-      - docs/content/components/testing.mdx
+      - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/data-handling.md
     docs:
-      - docs/content/components/your-database.mdx
       - docs/content/components/production.mdx
 
   - skill: dex-app-builder/references/core/web.md
     docs:
-      - docs/content/components/web.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/core/patterns.md
     docs:
@@ -108,12 +106,11 @@ mappings:
 
   - skill: dex-app-builder/references/core/patterns/parallel.md
     docs:
-      - docs/content/design-patterns/parallel.mdx
+      - docs/content/design-patterns/index.mdx
       - docs/content/design-patterns/parallel/await.mdx
       - docs/content/design-patterns/parallel/dynamic.mdx
       - docs/content/design-patterns/parallel/first-win.mdx
       - docs/content/design-patterns/parallel/static.mdx
-      - docs/content/design-patterns/subflows.mdx
       - docs/content/design-patterns/subflows/back-pressure.mdx
       - docs/content/design-patterns/subflows/basic.mdx
       - docs/content/design-patterns/subflows/child-flows-with-business-identity.mdx
@@ -125,7 +122,7 @@ mappings:
   - skill: dex-app-builder/references/core/patterns/polling-and-timers.md
     docs:
       - docs/content/design-patterns/durable-timer/cron.mdx
-      - docs/content/design-patterns/durable-timer/index.mdx
+      - docs/content/design-patterns/index.mdx
       - docs/content/design-patterns/durable-timer/polling-with-long-running-step-heartbeat.mdx
       - docs/content/design-patterns/durable-timer/polling-with-wait-for-timer.mdx
       - docs/content/design-patterns/durable-timer/reminder.mdx
@@ -134,7 +131,7 @@ mappings:
 
   - skill: dex-app-builder/references/core/patterns/failure-handling.md
     docs:
-      - docs/content/design-patterns/failure-handling.mdx
+      - docs/content/design-patterns/index.mdx
       - docs/content/design-patterns/failure-handling/execute-failure-recovery.mdx
       - docs/content/design-patterns/failure-handling/fail-fast-on-permanent-errors.mdx
       - docs/content/design-patterns/failure-handling/graceful-timeout.mdx
@@ -143,26 +140,25 @@ mappings:
 
   - skill: dex-app-builder/references/core/patterns/channels-and-updates.md
     docs:
-      - docs/content/design-patterns/drain-channels.mdx
       - docs/content/design-patterns/drain-internal-channels.mdx
+      - docs/content/design-patterns/index.mdx
       - docs/content/design-patterns/draining-channel-for-external-publishing.mdx
       - docs/content/design-patterns/external-interaction/control-long-running-work.mdx
-      - docs/content/design-patterns/responsive-update.mdx
       - docs/content/design-patterns/responsive-update/attribute-match.mdx
       - docs/content/design-patterns/responsive-update/step-completion.mdx
       - docs/content/design-patterns/responsive-update/stream.mdx
 
   - skill: dex-app-builder/references/core/patterns/control-structures.md
     docs:
-      - docs/content/design-patterns/external-interaction.mdx
       - docs/content/design-patterns/external-interaction/decision-with-deadline.mdx
+      - docs/content/design-patterns/index.mdx
       - docs/content/design-patterns/parallel/critical-section.mdx
       - docs/content/design-patterns/subflows/cancel-case.mdx
 
   - skill: dex-app-builder/references/core/patterns/flow-shapes-and-state.md
     docs:
-      - docs/content/design-patterns/data-storage.mdx
       - docs/content/design-patterns/data-storage/entity-flow-attribute-sync.mdx
+      - docs/content/design-patterns/index.mdx
       - docs/content/design-patterns/data-storage/entity-flow.mdx
       - docs/content/design-patterns/data-storage/hash-partitioned-attribute-map.mdx
       - docs/content/design-patterns/data-storage/sequentially-chunked-attribute-map.mdx
@@ -174,11 +170,11 @@ mappings:
 
   - skill: dex-app-builder/references/dex-web-v2.md
     docs:
-      - docs/content/components/web.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/fdg-authoring.md
     docs:
-      - docs/content/components/web.mdx
+      - docs/content/components/dex-components.mdx
 
   - skill: dex-app-builder/references/managed-dex-app.md
     docs:
@@ -206,10 +202,7 @@ unmapped:
   - skills/dex-connector-contributor/SKILL.md
   # The Concepts overview; dex-app-builder/SKILL.md holds the agent mental model.
   - docs/content/concepts/index.mdx
-  # The Primitives overview lists the six primitives; each has its own mapping.
-  - docs/content/concepts/primitives/index.mdx
   # Operations guides for people running Dex; the Skills cover code, not hosting choices or deploy runbooks.
   - docs/content/components/dex-cloud.mdx
-  - docs/content/components/self-host.mdx
   - docs/content/components/operate-and-debug.mdx
   - docs/content/concepts/failover-and-deploys.mdx

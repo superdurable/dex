@@ -1,54 +1,58 @@
 ---
 title: SubFlow
 slug: /concepts/primitives/subflow
-description: "A SubFlow is a Flow run that a parent Flow starts from one of its Steps. The child is a normal Flow with its own Steps, Attributes, and Channels. The parent waits for it like any other condition in WaitFor."
+description: "A SubFlow is a Flow run that a parent Flow starts from one of its Steps. The child is a normal Flow with its own Flow ID, Steps, Attributes, and Channels. The parent Step waits for it like any other condition in WaitFor."
 ---
+
+import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecycleDiagram';
 
 # SubFlow
 
 A **SubFlow** is a Flow run that a parent Flow starts from one of its
-Steps. The child is a normal Flow with its own Steps, Attributes, and Channels.
-The parent waits for it like any other condition in `WaitFor`.
+Steps. The child is a normal Flow with its own Flow ID, Steps, Attributes, and
+Channels. The parent Step waits for it like any other condition in `WaitFor`.
+
+<SubFlowLifecycleDiagram markdownDescription="Two scenarios. In both, the WaitFor of Step FanOut in parent Flow batch42 returns a wait on two child Flows, A and B, and Dex accepts it and starts both. Each child has its own Flow ID, such as SubFlow:batch42-FanOut-1-0, runs its own Steps, and keeps its own history, while FanOut waits. Wait for all: child A completes, its status and output return, and FanOut keeps waiting for B; child B completes and Execute of FanOut reads both results; the parent Flow continues to Report. Wait for any: child A completes first and Execute of FanOut reads its result; the parent Flow continues to Report while child B keeps running; the parent Flow closes and child B still runs; in this scenario, child B later ends because of its own timeout or a Client stop." />
 
 ## When to use a SubFlow
 
-SubFlow has two main uses:
-
-1. Move complicated logic into a smaller Flow. This makes business logic easier
-   to maintain.
-2. Fan out work. One Flow run has limited throughput. Fan work out to
-   SubFlows to run it in parallel.
-
 Parallel Steps inside one Flow are the first choice for work that shares one
-lifecycle. Use a SubFlow when the child needs its own lifecycle, history, or
-retries, or when one fan-out is very large. Define the child's input, output,
-cancellation, and failure handling.
+lifecycle. Use a SubFlow when a piece of work needs its own lifecycle, history,
+or retries. One Flow run has limited throughput. So fan out very large work to
+SubFlows. Define the child's input, output, cancellation, and failure handling.
+
+A child job with its own business identity, such as a number people look it
+up by, is a top-level Flow instead; see
+[Child Flows with their own identity](/concepts/flow#child-flows).
+
+[SubFlow patterns](/design-patterns#subflows) show fan-out, concurrency
+limits, and back pressure.
 
 ## Guarantees
 
-A child keeps running when its parent Flow closes. Stop it yourself, or set a
-Flow timeout on the child so it ends on its own.
+A child keeps running when its parent Step is canceled or its parent Flow
+closes. To end it, stop it through a Client or give it a Flow timeout.
 
-Dex Server computes the SubFlow ID from the parent Flow ID, the Step execution,
-and the condition index. So a retried or repeated start finds the same child
-instead of starting a second one. By default, the parent keeps waiting
-for a running child, uses the result of a completed child, and restarts a child
-that ended abnormally.
+Dex derives each SubFlow ID from the parent Flow ID, the Step execution ID, and
+the condition index. So a retried start finds the same child instead of
+starting a second one.
 
-A child job that needs its own business identity, such as a number people
-look it up or stop it by, is a top-level Flow that a parent Step starts
-through a Client. See [Child Flows with their own identity](/concepts/flow#child-flows).
-
-A Step type that starts SubFlows must not contain a dash, and a later run of
-the same parent Flow ID can reuse the earlier run's children; see
-[Step types that start SubFlows](/reference/server/runtime-data#subflow-step-types)
-and [Later parent runs](/reference/server/runtime-data#subflow-parent-lifecycle).
+The child's terminal status satisfies its SubFlow condition, whether the child
+completes, fails, is canceled, is terminated, or times out. The parent Step
+still follows the rules of its whole Wait.
 
 ## Start and wait for a SubFlow
 
-The target Flow must be registered on the Worker. Its start Step must accept the
-input passed to **SubFlow**. `WaitFor` starts the child. `Execute` reads its
-result after the child completes.
+Register the child Flow on a Worker. Its start Step takes the input that the
+parent passes. `WaitFor` declares the child. Dex starts or attaches to the
+child after it accepts the returned Wait. If Dex rejects the Wait as
+invalid, it starts none of the children in that Wait and treats the `WaitFor`
+result as failed.
+
+`Execute` reads the child's status, and the outputs of a completed child. A
+child that ends another way has no output. This example assumes the child
+completes. Check the status before you decode an output. The example also
+gives the child a one-hour Flow timeout, so it ends even when no one stops it.
 
 <SdkTabs
 examples={{
@@ -213,13 +217,9 @@ impl Step for SubFlowParent {
 
 ## Wait for several SubFlows
 
-Use `allOf` to make the parent wait for all SubFlows to complete.
-
-Use `anyOf` when the parent does not need to wait for all of them. A SubFlow
-keeps running after `WaitFor` stops waiting. `Execute` can still get the
-SubFlow ID to stop it, or pass the ID to another Step to decide how to handle
-it. See [SubFlow results](/reference/python/waits#subflow-results) for combining SubFlows with
-other conditions.
+Wait for all of the SubFlows to continue when every one ends. Wait for any of
+them to continue when the first one ends. The others keep running. `Execute` can read their Flow IDs
+to stop them, or pass the IDs to another Step.
 
 <a id="subflowoptions-and-subflowreusepolicy"></a>
 
@@ -230,12 +230,16 @@ The links below open the Python reference. Each page has the same name in the [G
 The [SubFlow](/reference/python/subflow) page of each SDK reference lists the
 API names in that language.
 
-`SubFlowOptions` accept the same options as starting a Flow from a Client,
-plus a reuse policy. See
-[SubFlowOptions](/reference/server/runtime-data#subflow-options) and
-[SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy) for the options and the
-reuse policy for each state of an existing child.
+- [SubFlowOptions](/reference/server/runtime-data#subflow-options) and
+  [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy)
+  cover the start options and what a repeated start does with an existing
+  child.
+- [Step types that start SubFlows](/reference/server/runtime-data#subflow-step-types)
+  and [Later parent runs](/reference/server/runtime-data#subflow-parent-lifecycle)
+  cover Step type names and how a later parent run reuses its children.
+- [Waits](/reference/python/waits) covers how SubFlows combine with Timers and
+  Channels.
 
 ## Next
 
-[Client](/concepts/client): A Client is how your application talks to Dex from outside a Worker.
+[Client](/concepts/client): A Client is how your application reaches its Flows through Dex Server.

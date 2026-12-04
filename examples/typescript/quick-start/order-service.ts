@@ -22,7 +22,7 @@ import { FlowAlreadyStartedError, StepExecutionId, type Client } from "@superdur
 
 import type { OrderFlow } from "./order-flow.ts";
 
-/** Starts the order's Flow once, however often the request is retried. Returns after Charge. */
+/** Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge. */
 export async function startOrder(client: Client, orderFlow: OrderFlow, orderId: string): Promise<void> {
   await client.startFlow(orderFlow, orderId, orderId, {
     requestId: `start-${orderId}`,

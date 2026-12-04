@@ -27,6 +27,8 @@
   --section-icon-fg: color-mix(in srgb, var(--sd-accent) 70%, var(--docs-subtle));
   /* Semantic, not a section colour: waits and warnings in diagrams. */
   --docs-warn: #92400e;
+  /* Current sidebar item text: 4.78:1 on its 14% accent background. */
+  --docs-sidebar-current-text: #00754a;
   --ifm-table-head-background: transparent;
   --ifm-table-stripe-background: transparent;
   --ifm-table-border-color: transparent;
@@ -40,6 +42,7 @@ html[data-theme='dark'] {
   --docs-tint: #16161a;
   --docs-code-bg: #141417;
   --docs-warn: #fbbf24;
+  --docs-sidebar-current-text: #70eea9;
 
 }
 
@@ -63,6 +66,12 @@ html[data-theme='dark'] {
   font-size: 0.875rem;
   line-height: 1.35;
   transition: background-color 120ms ease, color 120ms ease;
+}
+
+/* A group header without its own page renders as a button; it lines up like the link headers. */
+button.menu__link {
+  width: 100%;
+  text-align: left;
 }
 
 .theme-doc-sidebar-menu .menu__link:hover {
@@ -100,19 +109,12 @@ html[data-theme='dark'] {
   color: var(--docs-heading);
 }
 
+/* Current page at any depth: section tint and edge mark. Placed after the hover rule so hover keeps it. */
 .theme-doc-sidebar-menu .menu__link[aria-current='page'] {
-  background: color-mix(in srgb, var(--section-accent) 8%, transparent);
-  box-shadow: none;
-  color: var(--section-accent);
-  font-weight: 650;
-}
-
-/* A group header whose overview page is open: the same highlight as a current page, plus an edge mark. */
-.theme-doc-sidebar-menu .menu__list-item-collapsible--active > .menu__link[aria-current='page'],
-.theme-doc-sidebar-menu > .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible--active > .menu__link[aria-current='page'] {
   background: color-mix(in srgb, var(--section-accent, var(--sd-accent)) 14%, transparent);
   box-shadow: inset 3px 0 0 var(--section-accent, var(--sd-accent));
-  color: var(--section-accent, var(--sd-accent));
+  color: var(--docs-sidebar-current-text);
+  font-weight: 650;
 }
 
 .theme-doc-sidebar-menu .menu__caret::before,
@@ -278,14 +280,70 @@ html[data-theme='dark'] {
   }
 }
 
+/* Walkthrough GIFs and screenshots: width and height reserve the box before load; the height follows the scaled width. */
+.theme-doc-markdown img.docs-walkthrough-image {
+  height: auto;
+}
+
 /* ---------- Code ---------- */
 
-.theme-doc-markdown code {
+.theme-doc-markdown pre code {
   border: 0;
   border-radius: 6px;
   background: var(--docs-code-bg);
   color: var(--docs-heading);
   padding: 0.12em 0.38em;
+}
+
+/* Inline code: sized so Geist Mono's x-height matches the body text. Tune here only. */
+:root {
+  --docs-inline-code-size: 0.86em;
+  --docs-inline-code-tracking: -0.01em;
+  --docs-inline-code-padding: 0.1em 0.3em;
+  --docs-inline-code-radius: 5px;
+  --docs-inline-code-bg: rgba(9, 9, 11, 0.05);
+}
+
+html[data-theme='dark'] {
+  --docs-inline-code-bg: rgba(250, 250, 250, 0.08);
+}
+
+.theme-doc-markdown code:not(pre code),
+.table-of-contents code,
+.theme-doc-sidebar-menu code {
+  border: 0;
+  border-radius: var(--docs-inline-code-radius);
+  background: var(--docs-inline-code-bg);
+  color: inherit;
+  font-size: var(--docs-inline-code-size);
+  font-weight: normal;
+  letter-spacing: var(--docs-inline-code-tracking);
+  padding: var(--docs-inline-code-padding);
+  vertical-align: baseline;
+}
+
+/* In narrow table columns, a long identifier breaks only when it cannot fit on its own line. */
+.theme-doc-markdown td code:not(pre code) {
+  overflow-wrap: break-word;
+}
+
+/* Light theme: small inline code in muted or accent states keeps 4.5:1 on the code background (5.74 and 7.28;
+   6.05 on the current sidebar item). Dark-theme states already pass. */
+html[data-theme='light'] .table-of-contents__link code,
+html[data-theme='light'] .theme-doc-sidebar-menu .menu__link code,
+html[data-theme='light'] .theme-doc-markdown table th code:not(pre code) {
+  color: #5f5f5f;
+}
+
+html[data-theme='light'] .table-of-contents__link:hover code,
+html[data-theme='light'] .theme-doc-sidebar-menu .menu__link:hover code {
+  color: inherit;
+}
+
+html[data-theme='light'] .theme-doc-markdown a:hover code:not(pre code),
+html[data-theme='light'] .table-of-contents__link--active code,
+html[data-theme='light'] .theme-doc-sidebar-menu .menu__link[aria-current='page'] code {
+  color: #005c3a;
 }
 
 .theme-code-block {
@@ -489,7 +547,7 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   border: 1px solid var(--docs-hairline);
 }
 
-/* Home page entry cards: three in a row on a laptop, icon above a title and a few words. */
+/* Home page entry cards: icon above a title and a few words. */
 .docs-home-sections.docs-home-cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: 1rem;
@@ -509,7 +567,7 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   border-color: var(--section-accent);
 }
 
-/* The home page has no sidebar or table of contents: a centered, wider column with three-up cards. */
+/* The home page has no sidebar or table of contents: a centered, wider column. */
 main:has(.docs-path-cards) > .container {
   max-width: 1100px;
 }
@@ -519,8 +577,25 @@ main:has(.docs-path-cards) > .container {
   padding-top: 2.5rem;
 }
 
+/* Eight Core guides cards: two full rows of four on a laptop, two columns on a tablet. */
 main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 640px) {
+  main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1000px) {
+  main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  main:has(.docs-path-cards) .docs-home-cards .docs-section-entry {
+    padding: 1.1rem 1rem 1.2rem;
+  }
 }
 
 /* Home page install and quick start buttons. */

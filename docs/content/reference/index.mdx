@@ -1,17 +1,18 @@
 ---
 id: index
 title: Developer Reference
-sidebar_label: Developer Reference
+sidebar_label: Overview
+pagination_label: Developer Reference
 slug: /reference
-description: "The Developer Reference holds the details that change from release to release: configuration keys, flags, defaults, limits, metrics, edge cases, and version differences. For the concepts, see Concepts and Run Dex."
+description: "The Developer Reference holds the details that change from release to release: configuration keys, flags, defaults, limits, metrics, edge cases, and version differences. See Concepts for the workflow model and Production operations for deployment and operations."
 ---
 
 # Developer Reference
 
 The Developer Reference holds the details that change from release to release:
 configuration keys, flags, defaults, limits, metrics, edge cases, and version
-differences. For the concepts, see [Concepts](/concepts) and
-[Run Dex](/components).
+differences. See [Concepts](/concepts) for the workflow model and
+[Production operations](/components) for deployment and operations.
 
 ## Check your version first
 
@@ -37,10 +38,10 @@ retries, and Workers. Each page uses the names and code of its language:
 
 ## Guides in depth {#guides-in-depth}
 
-Three groups hold the full guide pages behind the shorter sections:
+These pages list the full guide pages behind the shorter sections:
 
-- [Running Dex in Depth](/reference/running-dex-in-depth): run locally, your application, Dex Server, CLI, Web, and failover.
-- [Agents in Depth](/reference/agents-in-depth): sessions, tool calls, approvals, Connectors as tools, the built-in agent loop, and each framework on Dex.
+- [Production operations](/components): run locally, your application, Dex Server, CLI, Web, and failover.
+- [Build AI Agents](/agent-frameworks#pages): sessions, tool calls, approvals, Connectors as tools, the built-in agent loop, and each framework on Dex.
 - [Dex Skills in Depth](/reference/dex-skills): each Dex Skill in full.
 
 ## Component references
@@ -56,7 +57,7 @@ Three groups hold the full guide pages behind the shorter sections:
 | TypeScript SDK | [TypeScript reference](/reference/typescript/) | `sdk-typescript/vX.Y.Z` |
 | Rust SDK | [Rust reference](/reference/rust/) | `sdk-rust/vX.Y.Z` |
 | Agents packages | [Agents reference](/reference/agents/) | `agents/vX.Y.Z` |
-| Dex app (Managed Dex App manifest) | [Dex app reference](/reference/dex-app/) | None. One version per manifest schema, such as v1. |
+| Managed Dex App (manifest and repository format) | [Managed Dex App reference](/reference/dex-app/) | None. One version per manifest schema, such as v1. |
 
 ## Compatibility matrix
 

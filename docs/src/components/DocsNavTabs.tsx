@@ -79,7 +79,7 @@ export default function DocsNavTabs(): ReactNode {
       key: 'agents',
       to: '/agent-frameworks',
       icon: Bot,
-      label: translate({id: 'shell.tabs.agents', message: 'AI Agents', description: 'The header tab for Durable Agents'}),
+      label: translate({id: 'shell.tabs.agents', message: 'AI Agents', description: 'The header tab for Build AI Agents'}),
     },
     {
       key: 'examples',

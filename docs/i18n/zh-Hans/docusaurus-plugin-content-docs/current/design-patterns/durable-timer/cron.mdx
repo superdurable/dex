@@ -7,23 +7,23 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cron
 
 # Cron 定时调度
 
-在一个持久化 Flow 里按固定间隔执行工作。
-
-## Flow definition
+Cron 定时调度在一个持久化 Flow 里按固定间隔、固定次数执行同一项工作。适合还需要手动"立即运行"或"跳过一次"的周期性工作。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-这个 Flow 有三种 Step：
+## 工作方式 {#how-it-works}
 
-1. **Init** 检查间隔和运行次数都是正数，然后转到 `WaitForSchedule`。
-2. `WaitForSchedule` 等待间隔 Timer、**Trigger** 消息或 **Skip** 消息。**Skip** 算作一次运行，但不执行工作，然后开始下一个间隔。Timer 或 **Trigger** 会启动 **Run**。如果这不是最后一次，还会同时启动下一次 `WaitForSchedule`。
-3. **Run** 执行计划中的工作。最后一次运行时，它完成 Flow；其他时候，它所在的分支以 dead end 结束。
+调度按固定间隔计时，不按日历时间。
 
-要提前运行或跳过一次，用 Client 向 **Trigger** 或 **Skip** Channel 发布消息。
+1. **Validation** 检查间隔和运行次数都是正数。
+2. **Schedule** 等待间隔 Timer、trigger 消息或 skip 消息。一次 skip 用掉一个调度周期，但不执行工作。它启动下一个间隔；如果跳过的是最后一次，就优雅完成 Flow。Timer 或 trigger 会启动 **Run**；如果这不是最后一次，同一个 decision 还会启动下一次 **Schedule**。
+3. **Run** 执行计划中的工作。最后一次运行完成 Flow；其他每次运行以 dead end 结束自己的分支。
 
-## 核心实现
+要立即运行，用 Client 向 trigger Channel 发布消息。Go、Python 和 TypeScript 示例还把这一步包装成 `TriggerNow` RPC。要跳过下一次，向 skip Channel 发布消息。
 
-代码片段展示 `WaitForSchedule` Step 和它的调度 decision。可运行示例还包括 input 类型、Flow 注册和具体工作。
+## 核心实现 {#code}
+
+注意 `AnyOf` 等待，以及同时启动本次运行和下一次等待的 `GoToMany`。
 
 <SdkTabs
   examples={{
@@ -202,13 +202,13 @@ impl Step for WaitForSchedule {
     fn wait_for(&self, _context: &mut Context, state: Self::Input) -> HandlerResult<Wait> {
         Ok(Wait::any_of([
             Timer::by_duration(state.interval.duration()),
-            trigger().for_one(),
-            skip().for_one(),
+            TRIGGER.for_one(),
+            SKIP.for_one(),
         ]))
     }
 
     fn execute(&self, context: &mut Context, state: Self::Input) -> HandlerResult<StepDecision> {
-        if !skip().condition_results(context)?.is_empty() {
+        if !SKIP.condition_results(context)?.is_empty() {
             return Ok(next_schedule(state));
         }
         let run_input = RunInput {
@@ -235,7 +235,12 @@ impl Step for WaitForSchedule {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 规则和陷阱 {#rules}
+
+- 在启动本次运行的同一个 decision 里启动下一次等待。这样运行慢了也不会推迟调度。
+- 每次运行的外部副作用用它的 occurrence 作为键，例如 Flow ID 加运行序号。被中断的运行可能再执行一次，接收方用这个键丢弃重复。
+
+## 下一步 {#next}
 
 - [提醒](/design-patterns/durable-timer/reminder)
 - [Channel](/concepts/primitives/channel)

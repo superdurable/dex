@@ -2,28 +2,42 @@
 title: Flow
 sidebar_label: Flow
 slug: /concepts/flow
-description: "A Flow is the top-level unit of work in Dex. A Flow type describes one kind of business process, such as an order, a subscription, or an approval. A Flow run is one instance of it, such as order 42."
+description: "A Flow is one durable business process in Dex, such as an order, a subscription, or an approval. A Flow type describes one kind of process, and a Flow run is one instance of it, such as order 42."
 ---
+
+import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDiagram';
 
 # Flow
 
-A **Flow** is the top-level unit of work in Dex. A Flow type describes one kind
-of business process, such as an order, a subscription, or an approval. A Flow
-run is one instance of it, such as order 42.
+A **Flow** is one durable business process in Dex, such as an order, a
+subscription, or an approval. A Flow type describes one kind of process, and a
+Flow run is one instance of it, such as order 42. Dex keeps each run's state
+and moves it forward across crashes and restarts, without a database or job
+queue of your own.
 
-Dex owns the Flow's lifecycle and state. Your code does not need a database
-or a job queue to keep the process going across crashes and restarts.
+<FlowOwnershipDiagram markdownDescription="One Flow, identified by its Flow ID, owns its Steps and their transitions, its Attributes, Channels, Streams, and Timers, and its RPC handlers. One run goes like this. Your application's Client starts the Flow by its Flow ID, and the start Step runs. Steps run in sequence and in parallel. A Step writes an Attribute. A Step waits on a Channel message or a Timer. The Client calls an RPC, which publishes a message. A Step starts a SubFlow as a child Flow. A Connector Step calls an external provider. The Client reads Attributes and follows a Stream. The Flow completes and returns its output." />
 
 ## When to use a Flow {#when-to-use}
 
-Use one Flow for each business identity whose process Dex should own. Put work
-that shares that identity and lifecycle into [Steps](/concepts/step) of the
-same Flow. Steps can run in parallel inside one Flow.
+Use one Flow for each business identity whose process Dex should own, such as
+one order. Put work that shares that identity and lifecycle into
+[Steps](/concepts/step) of the same Flow.
 
 Start a separate Flow when the work has its own owner and lifecycle. Two Flows
 coordinate by calling each other's RPCs. Use a [SubFlow](/concepts/primitives/subflow)
-when a parent Step waits for a child Flow, for example to split complex logic
-into smaller Flows or to fan out work.
+when a parent Step starts a child Flow and waits for it.
+
+### Child Flows with their own identity {#child-flows}
+
+A child job with its own business number becomes its own top-level Flow.
+People or other systems look it up, retry it, stop it, or start it by that
+number. A SubFlow does not fit, because Dex derives a SubFlow's ID from its
+parent. A parent Step starts the child through a Client, with the number as its Flow ID
+and a stable request ID. Closing the parent does not close a top-level child.
+The parent learns how the child ended from the child
+run's status, because a stopped child may never report.
+[Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity)
+has the rules, including how to reconcile a stopped child, and runnable code.
 
 ## Guarantees {#guarantees}
 
@@ -32,19 +46,17 @@ it can run again, is covered in [Step guarantees](/concepts/step#guarantees).
 
 ## What a Flow contains {#implement-a-flow}
 
-You define a Flow by implementing the **Flow** interface in your language. It
-declares three things:
+A Flow implements the `Flow` interface of your SDK. It declares:
 
-- <a id="steps"></a>**Steps**: the start Step and every other Step the Flow can reach.
-  [Steps](/concepts/step) run the background work.
-- <a id="persistence-schema"></a>**Persistence schema**: the [Attributes](/concepts/primitives/attribute) and
-  [Channels](/concepts/primitives/channel) that hold the Flow's durable state. Dex
-  rejects reads and writes to names that are not declared.
-- <a id="rpc-handlers"></a>**RPC handlers**: methods that a client calls on a running Flow. See
+- <a id="steps"></a>**Steps**: every Step the Flow can reach, usually with a
+  start Step. A Flow without a start Step lets its RPCs start its Steps.
+- <a id="persistence-schema"></a>**Persistence schema**: the [Attributes](/concepts/primitives/attribute),
+  [Channels](/concepts/primitives/channel), and [Streams](/concepts/primitives/stream)
+  the Flow uses, including AttributeMaps and ChannelMaps.
+- <a id="rpc-handlers"></a>**RPC handlers**: methods that a Client calls on the Flow. See
   [RPC](/concepts/primitives/rpc).
 
-The start Step's input type is also the Flow's start input type. This Flow has
-two Steps, one Attribute, one Channel, and one RPC.
+This Flow declares two Steps, one Attribute, one Channel, and one RPC.
 
 <SdkTabs
 examples={{
@@ -87,7 +99,7 @@ type ExampleFlow struct {
 
 func (*ExampleFlow) GetSteps() []dex.StepDef {
 	return []dex.StepDef{
-		dex.DefineStartStep(Example{}),
+		dex.DefineStartStep(ExampleStep{}),
 		dex.DefineStep(Finish{}),
 	}
 }
@@ -142,8 +154,8 @@ public class ExampleFlow implements Flow<Integer> {
 
 ```typescript
 export class ExampleFlow implements Flow<number> {
-  public getSteps() {
-    return StepList.startStep(this.example).otherSteps(this.finish);
+  public getSteps(): StepList<number> {
+    return StepList.startStep<number>(this.example).otherSteps(this.finish);
   }
 
   public getPersistenceSchema(): PersistenceSchema {
@@ -169,9 +181,7 @@ impl Flow for ExampleFlow {
     }
 
     fn persistence(&self) -> PersistenceSchema {
-        PersistenceSchema::new()
-            .attribute(&status())
-            .channel(&notify())
+        PersistenceSchema::new().attribute(&STATUS).channel(&NOTIFY)
     }
 
     fn rpcs(&self) -> RpcList<Self> {
@@ -185,153 +195,62 @@ impl Flow for ExampleFlow {
 
 ## Lifecycle {#lifecycle}
 
-A [Client](/concepts/client) starts a Flow with a Flow ID and the start
-input. Dex then runs the start Step on a Worker. Each Step returns a decision
+A [Client](/concepts/client) starts a Flow with a Flow ID. If the Flow has a
+start Step, Dex runs it on a Worker with the start input. Each Step returns a
+decision
 that moves to the next Steps or closes the Flow. Several Steps can be active
-at the same time.
+at the same time. While the Flow runs, Clients read its Attributes and call its
+RPCs.
 
-A Flow closes in one of these ways:
+A Flow closes when:
 
 - a Step completes or fails it;
-- its timeout fails or cancels it;
-- a client stops it;
-- a new start with the same Flow ID terminates it; see
-  [Flow close by a new start](/reference/server/runtime-data#flow-close-by-new-start).
+- its Flow timeout fails or cancels it, or runs a timeout handler that decides
+  the outcome;
+- a Client stops it;
+- a new start with the same Flow ID and the terminate-if-running ID reuse
+  policy replaces it.
 
-Instead of failing or canceling the Flow, a timeout can run a handler that
-decides the outcome. Active Steps keep running until the handler commits.
-When the handler commits a force-complete or force-fail decision, Dex starts
-closing the Flow and cancels those Steps, so they need no deadline check of
-their own. While the Flow runs, clients read and change it through
-its RPCs.
-
-## Child Flows with their own identity {#child-flows}
-
-Some child jobs need their own business identity. People look them up,
-retry them, or stop them by their own number, or other systems start them.
-Model such a job as its own top-level Flow. A Step of the parent starts it
-through a Client, with a stable Flow ID and request ID. A SubFlow does not
-fit here, because Dex derives a SubFlow's ID from its parent.
-
-The parent receives each child's result durably:
-
-- The child commits its outcome to an Attribute in one Step. A next Step
-  reports to the parent through an RPC that publishes to a Channel. The
-  report Step must not run before the outcome commits, so both Steps keep
-  the default SYNC durability; see
-  [Durability](/reference/python/step-options#durability). The report carries
-  a stable request ID. Or a polling Step of the parent waits for the child's
-  terminal state.
-- The parent keeps one record per child, keyed by its Flow ID, with the
-  outcome and the terminal status as separate fields. A report or a read
-  fills in what is missing, and a repeat changes nothing.
-- The business number is the child Flow ID. A resend of the same start
-  request keeps its request ID. A deliberate reopen is a new start request
-  with a new request ID. It uses an ID reuse policy that allows the needed
-  earlier closed state and rejects an active run; see
-  [ID reuse policies](/reference/go/start-flow-options#flow-id-request-id-and-already-started).
-  A policy decides only by how the latest run closed, not by what it saved.
-  A child that records a business failure and then completes is closed as
-  completed. To reopen it after that failure, close it with a force-fail
-  decision or allow a completed run.
-  Whether the parent ties reads, reports, and stops to the run ID it claimed
-  is a business decision. It ties them when the business can reopen a child
-  under the same number while the parent still waits, and the parent must
-  not mix runs. When a child number has only one run, the Flow ID is enough.
-  A parent that ties them accepts only reports that carry the claimed run ID.
-  It reads, waits for, and stops the claimed run by its run ID. Client calls
-  with a run ID address that run even when a newer run exists, and a closed
-  run keeps its final status and Attribute values. A newer run is another attempt, which the parent handles by business
-  policy.
-- Every start of the same logical request derives the same Flow ID and
-  request ID. Another logical request can still start a run with the same
-  Flow ID, even from the same entry point or parent run. Then the start
-  reports that the Flow already started. Handle that result: read that run
-  and track it only when its stored business identity matches. When it does
-  not match, the run is not this parent's child, so the parent never waits
-  for, counts, or stops it. How the parent records that rejection, and
-  whether it goes on with the other children or stops them and fails, is a
-  business decision. The identity check can be skipped
-  only when the mapping from business identity to child Flow ID guarantees
-  that only a replay of the same logical request starts it again. People who
-  retry or start the child by its own number break that guarantee.
-- When a child must end by a limit known at start, each starter sets its
-  Flow timeout, because it is a start option and cannot change later. A
-  limit that can move needs a Timer. A child that must report its timeout
-  uses a timeout handler that reports. A child keeps running when its parent
-  closes.
-- A client stop that cancels, fails, or terminates the child starts no new
-  handlers in it, so the child may never report. A client stop with the
-  claimed run ID stops only that run and never a newer run. When the claimed
-  run has already closed, the stop reports that the Flow was not found, which
-  means it already stopped. A stop without a run ID targets the active run of
-  the Flow ID. A running handler can ignore cancellation, so a report already sent
-  can still arrive.
-- When the parent does not need to know how a stopped child ended, it stops
-  the child and moves on. A parent that needs only a quorum stops the
-  remaining children this way.
-- When the parent's result or a follow-up action depends on how a stopped
-  child ended, such as counting its result, undoing its side effects, or
-  showing its outcome, the parent reconciles it from the child's stored state.
-  For a parent that tracks the claimed run, reconcile as follows. A parent
-  that follows the Flow ID reconciles its latest run instead.
-  After a stop, a refused stop, or a timer for unreported children, the
-  parent describes the claimed run by its run ID first. A claimed run that
-  is not found, for example because its data was deleted after retention, is
-  recorded by business policy, such as "unavailable". The parent reads a
-  running claimed run again later. For a closed claimed run, it records the
-  terminal status and the outcome stored in that run.
-  It returns any other error, so the Step retries. A report that still
-  arrives after the stop fills the same record. Children that finish after a
-  quorum, or while the parent stops the rest, count in the parent's result as
-  the business rule states.
-
-The [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity) pattern shows a variant of these rules in runnable code. Its report RPC writes the parent's record directly under a lock instead of publishing to a Channel. A start that finds the number already started is recorded as `rejected` instead of read and matched.
+[Timeout and TimeoutPolicy](/reference/python/start-flow-options#timeout-and-timeout-policy)
+and [Flow close by a new start](/reference/server/runtime-data#flow-close-by-new-start)
+have the details.
 
 ## Identifiers {#identifiers}
 
-The word Flow can mean a Flow definition or a Flow run. These
-identifiers keep them apart.
-
-| Identifier | Who sets it | Meaning |
+| Identifier | Set by | Meaning |
 |----------|-------------|---------|
-| `FlowType` | Application (via Flow implementation) | Stable type name Dex uses to route Worker calls and search results. |
-| **Flow ID** | Application client on start | Business identity for one Flow run. The ID reuse policy controls whether another run may start with the same Flow ID. |
-| **Run ID** | Dex Server | Identity of one run of the Flow ID. Time travel keeps it and creates a new run attempt. Address a Flow by its Flow ID. Add the Run ID only to address one exact run, such as a claimed child run. |
-| `StepType` | Application (via Step implementation) | Stable name for a Step definition inside the Flow. |
-| `StepExecutionID` | Dex Server | One execution of a Step type, formatted as **StepType-Number**. |
+| `FlowType` | Your Flow implementation | Stable name of the Flow definition. Dex routes Worker calls and search results by it. |
+| **Flow ID** | Your Client, at start | Business identity of a run, such as an order number. |
+| **Run ID** | Dex Server | One run of that Flow ID. |
 
-Most SDKs use the language's type name as the `FlowType` unless you
-override it. Do not change these names while runs are open.
+Calls address a Flow by its Flow ID. A Run ID narrows a call to one exact run,
+such as a claimed child run.
 
-Name every Flow and Step type after its domain. One `StepType` runs the same
-work on many inputs. Different kinds of work, such as calls to different
-services, get their own Step types, so the graph shows them and each has its
-own options.
+Name each Flow type and Step type after its domain, such as `ApprovalFlow`.
+Keep these names stable while runs are open, because an open run finds its
+code by them.
 
-## Start options and configuration {#start-options}
+## Start a Flow {#start-options}
 
-Start with a stable business Flow ID; to make retries safe, set a request ID
-and the already-started option.
+Start each Flow with a stable business Flow ID. To retry a start safely, send
+the same Flow ID, request ID, input, and start options on every retry,
+disallow ID reuse, and set the
+ignore-already-started option.
 [StartFlow best practices](/reference/python/start-flow-options#start-flow-best-practices)
-shows the safe-retry recipe, and [StartFlowOptions](/reference/python/start-flow-options)
-lists every start option (Python reference; each SDK reference has the same
-page). `FlowConfig` holds runtime settings that you can
-update while the Flow runs.
+has the recipe. The ID reuse policy decides whether a new run may start under a
+Flow ID that already has a run. Start options cannot change after the start. `FlowConfig`
+holds the settings you can update while the Flow runs.
 
 ## Reference
 
-The links below open the Python reference. Each page has the same name in the [Go](/reference/go), [Java](/reference/java), [TypeScript](/reference/typescript), and [Rust](/reference/rust) references.
+These links open the Python reference. The [Go](/reference/go), [Java](/reference/java), [TypeScript](/reference/typescript), and [Rust](/reference/rust) references have the same pages.
 
-The SDK reference covers:
-
-- the [Flow](/reference/python/flow) definition;
-- [StartFlowOptions](/reference/python/start-flow-options) and
-  the [Flow timeout and timeout handler](/reference/python/start-flow-options#timeout-and-timeout-policy);
-- [Flow ID, RequestID, and already-started handling](/reference/python/start-flow-options#flow-id-request-id-and-already-started);
-- [StartFlow best practices](/reference/python/start-flow-options#start-flow-best-practices);
-- [FlowConfig](/reference/python/flow#flow-config) and how to update
-  it.
+- [Flow](/reference/python/flow): the Flow definition and `FlowConfig`.
+- [StartFlowOptions](/reference/python/start-flow-options): the Flow timeout,
+  timeout handler, ID reuse policy, and request ID.
+- [StartFlow best practices](/reference/python/start-flow-options#start-flow-best-practices).
+- [Client requests](/reference/server/runtime-client): stop a Flow, or
+  [target one run](/reference/server/runtime-client#target-one-run).
 
 ## Next
 

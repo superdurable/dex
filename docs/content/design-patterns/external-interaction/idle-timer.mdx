@@ -6,35 +6,48 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inac
 
 # Idle Timer
 
-This pattern was formerly called Inactiveness Tracker Timer.
-
-Use this pattern when an action should happen only after a period without activity. `InactivenessTrackerFlow` starts with `TrackerStep`. It waits for either the Timer or the **Active** Channel. If activity arrives first, `TrackerStep` moves to itself, which starts a new Timer. If the Timer fires first, the Flow moves to `ProcessInactiveness`.
-
-After each activity is handled, the next `WaitFor` starts a full window. A fresh Timer is less code, and tests can skip it. Computing the rest of the window from a stored timestamp also works.
+An Idle Timer acts only after a period without activity. Use it for work such as closing an idle session or nudging a user who went quiet.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## Core Step
+## How it works
+
+`Tracker` waits for either the Timer or the **Active** Channel. If activity arrives first, `Tracker` moves to itself, which starts a new Timer. If the Timer fires first, the Flow moves to `ProcessInactiveness`.
+
+So after `Tracker` handles an activity, its next wait starts a full window. A fresh Timer is less code, and tests can skip it. Computing the rest of the window from a stored timestamp also works.
+
+This pattern was formerly called Inactiveness Tracker Timer.
+
+## Core implementation {#code}
+
+<a id="core-step"></a>
+
+`Tracker` races the Timer against the Channel, then checks which one won:
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/inactiveness-tracker-timer/inactiveness_tracker_flow.py', go: 'examples/go/patterns/inactiveness-tracker-timer/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/inactivenesstracker/InactivenessTrackerFlow.java', typescript: 'examples/typescript/src/patterns/inactiveness-tracker-timer/inactiveness-tracker-flow.ts', rust: 'examples/rust/src/patterns/inactiveness_tracker/flow.rs'}}>
 
 <SdkSnippet lang="python">
 
 ```python
-class TrackerStep(Step[None]):
-    def __init__(self, process_inactiveness: ProcessInactiveness, active_channel: Channel[None]) -> None:
+class Tracker(Step[None]):
+    def __init__(
+        self,
+        process_inactiveness: ProcessInactiveness,
+        active_channel: Channel[None],
+    ) -> None:
         self.process_inactiveness = process_inactiveness
         self.active_channel = active_channel
 
     def wait_for(self, context: Context, input: None) -> Wait:
-        del context, input
-        return Wait.any_of(Timer.by_duration(TRACKER_DURATION), self.active_channel.for_one())
+        return Wait.any_of(
+            Timer.by_duration(TRACKER_DURATION),
+            self.active_channel.for_one(),
+        )
 
     def execute(self, context: Context, input: None) -> StepDecision:
-        del input
         if context.has_timer_fired():
             return go_to(ProcessInactiveness, None)
-        return go_to(TrackerStep, None)
+        return go_to(Tracker, None)
 ```
 
 </SdkSnippet>
@@ -46,11 +59,20 @@ type trackerStep struct {
 	dex.StepDefaults
 }
 
-func (trackerStep) WaitFor(ctx dex.Context, _ dex.None) (*dex.Wait, error) {
-	return dex.AnyOf(dex.Timer(TrackerDuration), ActiveChannel.ForOne()), nil
+func (trackerStep) WaitFor(
+	ctx dex.Context,
+	_ dex.None,
+) (*dex.Wait, error) {
+	return dex.AnyOf(
+		dex.Timer(TrackerDuration),
+		ActiveChannel.ForOne(),
+	), nil
 }
 
-func (trackerStep) Execute(ctx dex.Context, _ dex.None) (*dex.StepDecision, error) {
+func (trackerStep) Execute(
+	ctx dex.Context,
+	_ dex.None,
+) (*dex.StepDecision, error) {
 	if ctx.HasTimerFired() {
 		return dex.GoTo(processInactiveness{}, nil), nil
 	}
@@ -63,7 +85,7 @@ func (trackerStep) Execute(ctx dex.Context, _ dex.None) (*dex.StepDecision, erro
 <SdkSnippet lang="java">
 
 ```java
-final class TrackerStep implements Step<Void> {
+final class Tracker implements Step<Void> {
     @Override
     public Class<Void> getInputType() {
         return Void.class;
@@ -71,7 +93,9 @@ final class TrackerStep implements Step<Void> {
 
     @Override
     public Wait waitFor(final Context context, final Void input) {
-        return Wait.anyOf(Timer.byDuration(TRACKER_DURATION), activeChannel.forOne());
+        return Wait.anyOf(
+                Timer.byDuration(TRACKER_DURATION),
+                activeChannel.forOne());
     }
 
     @Override
@@ -79,7 +103,7 @@ final class TrackerStep implements Step<Void> {
         if (context.hasTimerFired()) {
             return StepDecision.goTo(ProcessInactiveness.class, null);
         }
-        return StepDecision.goTo(TrackerStep.class, null);
+        return StepDecision.goTo(Tracker.class, null);
     }
 }
 ```
@@ -89,20 +113,23 @@ final class TrackerStep implements Step<Void> {
 <SdkSnippet lang="typescript">
 
 ```typescript
-class TrackerStep implements Step<void> {
+class Tracker implements Step<void> {
   public getStepType(): string {
-    return "TrackerStep";
+    return "Tracker";
   }
 
   public waitFor(_context: Context, _input: void): Wait {
-    return Wait.anyOf(Timer.byDuration(TRACKER_DURATION_MS), activeChannel.forOne());
+    return Wait.anyOf(
+      Timer.byDuration(TRACKER_DURATION_MS),
+      activeChannel.forOne(),
+    );
   }
 
   public execute(context: Context, _input: void): StepDecision {
     if (context.hasTimerFired()) {
       return goTo(ProcessInactiveness, undefined);
     }
-    return goTo(TrackerStep, undefined);
+    return goTo(Tracker, undefined);
   }
 }
 ```
@@ -113,20 +140,23 @@ class TrackerStep implements Step<void> {
 
 ```rust
 #[derive(Default)]
-struct TrackerStep;
+struct Tracker;
 
-impl Step for TrackerStep {
+impl Step for Tracker {
     type Input = ();
 
     fn wait_for(&self, _context: &mut Context, _input: ()) -> HandlerResult<Wait> {
-        Ok(Wait::any_of([Timer::by_duration(Duration::from_secs(300)), ACTIVE_CHANNEL.for_one()]))
+        Ok(Wait::any_of([
+            Timer::by_duration(Duration::from_secs(300)),
+            ACTIVE_CHANNEL.for_one(),
+        ]))
     }
 
     fn execute(&self, context: &mut Context, _input: ()) -> HandlerResult<StepDecision> {
         if context.has_any_timer_fired() {
             return Ok(StepDecision::go_to(&ProcessInactiveness, ()));
         }
-        Ok(StepDecision::go_to(&TrackerStep, ()))
+        Ok(StepDecision::go_to(&Tracker, ()))
     }
 }
 ```
@@ -138,5 +168,6 @@ impl Step for TrackerStep {
 ## Next
 
 - [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution)
+- [Reminder](/design-patterns/durable-timer/reminder)
 - [Timer](/concepts/primitives/timer)
 - [Channel](/concepts/primitives/channel)

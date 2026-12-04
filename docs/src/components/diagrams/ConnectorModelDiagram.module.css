@@ -1,0 +1,169 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* Narrow: one column. Wide: the application on the left, the provider on the right. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.appGroup {
+  display: none;
+}
+
+.appLabel {
+  display: block;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.node {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+}
+
+.nodeNote {
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.next {
+  color: var(--cd-accent);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.outbound,
+.inbound {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.8rem;
+}
+
+div.layout .provider {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+/* A ring marks the tiles taking part in the current stage; it never changes their size. */
+div.layout .flow,
+div.layout .connection,
+div.layout .trigger,
+div.layout .provider {
+  transition: box-shadow 0.3s ease, opacity 0.3s ease;
+}
+
+div.layout .connection.dim {
+  opacity: 0.6;
+}
+
+div.layout .flow.lit,
+div.layout .trigger.lit {
+  box-shadow: 0 0 0 2px var(--cd-accent);
+}
+
+div.layout .connection.lit {
+  box-shadow: 0 0 0 2px var(--cd-line);
+}
+
+div.layout .provider.lit {
+  box-shadow: 0 0 0 2px var(--cd-external);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  div.layout .flow,
+  div.layout .connection,
+  div.layout .trigger,
+  div.layout .provider {
+    transition: none;
+  }
+}
+
+@container (min-width: 34rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(7rem, 8.5rem) minmax(0, 8.5rem);
+    grid-template-rows: auto auto auto auto;
+    column-gap: 0.7rem;
+    row-gap: 0;
+  }
+
+  .appGroup {
+    display: block;
+    grid-column: 1 / 3;
+    grid-row: 1 / 5;
+    border-radius: 16px;
+    background: var(--cd-group);
+  }
+
+  .appLabel {
+    grid-column: 1 / 3;
+    grid-row: 1;
+    padding: 0.75rem 0.65rem 0.55rem;
+  }
+
+  div.layout .flow {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    margin: 0 0.65rem;
+  }
+
+  .deliverArrow {
+    grid-column: 2;
+    grid-row: 3;
+    padding: 0.35rem 0;
+  }
+
+  div.layout .connection {
+    grid-column: 1;
+    grid-row: 4;
+    margin: 0 0 0.65rem 0.65rem;
+  }
+
+  div.layout .trigger {
+    grid-column: 2;
+    grid-row: 4;
+    margin: 0 0.65rem 0.65rem 0;
+  }
+
+  .outbound {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .inbound {
+    grid-column: 3;
+    grid-row: 4;
+    padding-bottom: 0.65rem;
+  }
+
+  div.layout .provider {
+    grid-column: 4;
+    grid-row: 1 / 5;
+    align-self: center;
+  }
+}

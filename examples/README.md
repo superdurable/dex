@@ -61,7 +61,7 @@ npm start
 
 ```bash
 dexcli dev
-cargo run --locked
+cargo run --locked --bin dex-examples-rust
 ```
 
 Default example-server ports:

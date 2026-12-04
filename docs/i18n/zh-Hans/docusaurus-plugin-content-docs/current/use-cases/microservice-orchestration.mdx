@@ -6,54 +6,49 @@ import flowDefinition from '@site/src/data/flow-definitions/microservice-orchest
 
 # 微服务编排
 
-协调并发服务调用，接收执行中的状态更新，并通过外部事件或超时兜底完成流程。
+一个 Flow 最多调用四个 API。API 2 和 API 3 并行运行。API 3 的分支先等待回调或 24 小时超时，再发出调用。
 
-**展示：**[静态并行 Step](/design-patterns/parallel/static)、[响应式更新](/design-patterns/responsive-update)。
+**SDK：** Python · Go · TypeScript · Java · Rust
+
+**展示：**[静态并行 Step](/design-patterns/parallel/static) 和[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 产品需求
+上图和下面说明中的名称来自 Python 示例。Rust 示例使用另一套名称，见 [Rust 示例](#rust-example)。
 
-流程以一个数据值启动，并且必须：
+## 产品需求 {#product-requirements}
 
-1. 调用 API 1，然后把输入持久化到 **Data** Attribute。
-2. 并发启动 `CallAPI2` 和 `CallAPI3`。
-3. 让 `CallAPI2` 读取当前数据、调用 API 2，并结束自己的分支。
-4. 让 `CallAPI3` 等待一条 **Ready** Channel 消息或一个 24 小时的持久 Timer，任一条件满足即可继续。
-5. 允许调用方在 Flow 运行期间调用 **Swap** RPC。RPC 在一次操作中写入新值并返回旧值。
-6. 收到 **Ready** 消息后，使用最新数据调用 API 3，然后完成 Flow。
-7. 如果 Timer 先触发，则调用 API 3，继续到 `CallAPI4`，使用最新数据调用 API 4，然后完成。
+<a id="产品需求"></a>
 
-**Ready** 消息通常由另一个服务在异步工作完成后发送。
+流程以一个数据值启动。它必须：
 
-需要处理的故障：
+1. 调用 API 1，并保存这个值。
+2. 然后并行调用 API 2 和 API 3。
+3. 调用 API 3 之前，等另一个服务报告就绪，最多等 24 小时。
+4. 如果先过了 24 小时，在 API 3 之后再调用 API 4。
+5. 流程运行期间，允许调用方交换这个值：在一次操作中存入新值并取回旧值。
 
-- 下游 API 可能不可用、超时或拒绝输入。Step 必须返回这个错误，让它的重试和失败策略来处理。
-- API 可能已完成一次调用，但响应丢失。重复的请求不能把变更执行两次。
-- **Swap** RPC 或 **Ready** 发布可能指向不存在或已经完成的 Flow，并返回客户端错误。调用方应保留 Flow ID，并处理这个错误。
-- **Ready** 消息可能一直不来。这是预期内的结果。Timer 触发后，Flow 会继续走 `CallAPI4`。
-- 如果 **Swap** 恰好发生在 `CallAPI2` 和 `CallAPI3` 两次读取之间，两个 Step 会看到不同的值。两个分支不共享快照，各自读取运行时的当前值。
+API 2、API 3 和 API 4 使用各自运行时的当前值。
 
-## Flow 设计
+## Flow 设计 {#flow-design}
 
-如上图所示，这个 Flow 分叉一次，有两种完成方式。
+<a id="flow-设计"></a>
 
-它组合了以下设计模式：
+`CallAPI1` 把值存入 `data` Attribute，并把 `CallAPI2` 和 `CallAPI3` 作为并行 Step 启动。每个 API 调用都是一个独立的 Step。所以重试 API 3 不会重复 API 1 或 API 2。
 
-- [**静态并行 Step**](/design-patterns/parallel/static) 把两个服务调用放在不同的 Step 中，各自独立重试。
-- **事件或超时**：`CallAPI3` 用 `Wait.anyOf` 同时等待 Channel 和 Timer。Channel 接收正常的回调，Timer 限制最长等待时间。
-- **用 Attribute 共享状态**：两个分支在运行时读取 **Data** Attribute，用的是最新值，而不是前面 Step 传下来的副本。
-- **结束分支**：`CallAPI2` 返回 `DeadEnd` 结束自己的分支，由等待的分支完成 Flow。
+`CallAPI2` 返回 `DeadEnd`，结束自己的分支。另一个分支完成 Flow。
 
-每个下游 API 都有独立 Step。因此重试 API 3 不会重复 API 1 或 API 2，Step 执行图也能准确显示哪个调用正在等待、重试或已经完成。
+`CallAPI3` 用 `AnyOf` 等待一条 `Ready` Channel 消息或一个 24 小时的 Timer。它的 Execute 调用 API 3，然后检查 Timer 是否触发。如果触发了，Flow 继续到 `CallAPI4`。
 
-给每个外部调用传入[幂等键](/concepts/step#idempotency-keys)，这样重试的 Step 不会重复产生效果。
+**Swap** RPC 锁住 `data`，写入新值并返回旧值。每个分支在运行时读取 `data`。所以如果交换发生在两次读取之间，`CallAPI2` 和 `CallAPI3` 会拿到不同的值。
 
-示例调用的是本地 stub。生产环境中，还要给每个 API 调用设置超时，并配置适合该 API 的重试或恢复策略。
+真实的 API 调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传：它调用的是本地 stub。
 
-## 核心实现
+## 核心实现 {#core-implementation}
 
-每个标签页展示可运行示例中的 Flow，包括 **Swap** RPC、并行 Step，以及 Channel 或 Timer 等待。链接的示例还包含依赖 stub、HTTP controller 和端到端集成测试。
+<a id="核心实现"></a>
+
+每个标签页先展示带 **Swap** RPC 的 Flow，再展示 `CallAPI1` 和 `CallAPI3`。
 
 <SdkTabs
   examples={{
@@ -97,8 +92,20 @@ class OrchestrationFlow(Flow[str]):
         return RPCResult(old_data)
 ```
 
-```python
+```python fold="2-13"
 class CallAPI1(Step[str]):
+    def __init__(
+        self,
+        service: MyDependencyService,
+        data: Attribute[str],
+        call_api2: CallAPI2,
+        call_api3: CallAPI3,
+    ) -> None:
+        self.service = service
+        self.data = data
+        self.call_api2 = call_api2
+        self.call_api3 = call_api3
+
     def execute(self, context: Context, input: str) -> StepDecision:
         self.service.call_api1(input)
         self.data.set(context, input)
@@ -106,8 +113,22 @@ class CallAPI1(Step[str]):
             StepMovement.of(CallAPI2, None),
             StepMovement.of(CallAPI3, None),
         )
+```
 
+```python fold="2-13"
 class CallAPI3(Step[None]):
+    def __init__(
+        self,
+        service: MyDependencyService,
+        data: Attribute[str],
+        ready: Channel[None],
+        call_api4: CallAPI4,
+    ) -> None:
+        self.service = service
+        self.data = data
+        self.ready = ready
+        self.call_api4 = call_api4
+
     def wait_for(self, context: Context, input: None) -> Wait:
         return Wait.any_of(
             Timer.by_duration(timedelta(hours=24)),
@@ -190,7 +211,9 @@ func (step callAPI1) Execute(
 		dex.MovementOf(callAPI3{}, nil),
 	), nil
 }
+```
 
+```go
 func (callAPI3) WaitFor(
 	dex.Context,
 	dex.None,
@@ -256,11 +279,15 @@ public class OrchestrationFlow implements Flow<String> {
         data.set(context, newData);
         return RPCResult.of(oldData);
     }
-}
 ```
 
-```java
+```java fold="2-6"
 final class CallAPI1 implements Step<String> {
+    @Override
+    public Class<String> getInputType() {
+        return String.class;
+    }
+
     @Override
     public StepDecision execute(final Context context, final String input) {
         service.callAPI1(input);
@@ -270,8 +297,15 @@ final class CallAPI1 implements Step<String> {
                 StepMovement.of(CallAPI3.class, null));
     }
 }
+```
 
+```java fold="2-6"
 final class CallAPI3 implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         return Wait.anyOf(Timer.byDuration(Duration.ofHours(24)), ready.forOne());
@@ -334,11 +368,18 @@ export class OrchestrationFlow implements Flow<string> {
     this.data.set(context, newData);
     return { output: oldData };
   }
-}
 ```
 
-```typescript
+```typescript fold="2-9"
 class CallAPI1 implements Step<string> {
+  public readonly inputCodec = stringCodec;
+
+  public constructor(private readonly flow: OrchestrationFlow) {}
+
+  public getStepType(): string {
+    return "CallAPI1";
+  }
+
   public execute(context: Context, input: string): StepDecision {
     this.flow.service.callAPI1(input);
     this.flow.data.set(context, input);
@@ -348,8 +389,16 @@ class CallAPI1 implements Step<string> {
     );
   }
 }
+```
 
+```typescript fold="2-7"
 class CallAPI3 implements Step<void> {
+  public constructor(private readonly flow: OrchestrationFlow) {}
+
+  public getStepType(): string {
+    return "CallAPI3";
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(Timer.byDuration(DAY_MS), ready.forOne());
   }
@@ -382,7 +431,9 @@ pub struct OrchestrationFlow {
     call_api_three: CallApiThree,
     call_api_four: CallApiFour,
 }
+```
 
+```rust
 impl Flow for OrchestrationFlow {
     type StartInput = String;
 
@@ -418,7 +469,9 @@ impl Step for CallApiOne {
         ]))
     }
 }
+```
 
+```rust
 impl Step for CallApiThree {
     type Input = ();
 
@@ -443,19 +496,32 @@ impl Step for CallApiThree {
 </SdkSnippet>
 </SdkTabs>
 
-## 演示
+## Rust 示例 {#rust-example}
 
-[运行任意示例](/use-cases#run-any-example)说明怎样启动 samples 应用。在这次运行中，Flow 以 `initial-data` 启动，**Swap** RPC 把它替换为 `updated-data`，随后一条 **Ready** 消息结束等待。`CallAPI1`、`CallAPI2` 和 `CallAPI3` 均已完成；因为 **Ready** 在 24 小时 Timer 触发之前到达，所以 `CallAPI4` 没有执行。
+Rust 示例用另一套名称运行同一个 Flow。它的 Attribute 是 `orchestration-data`，Channel 是 `orchestration-ready`，Step 是 `CallApiOne` 到 `CallApiFour`。每个 Step 记录一个事件，代替 API 调用。[运行](#run-it)中的调用对它同样适用。
 
-在 Dex Web 中打开 **Events**。选择 **Timeline**，找到 **Swap** RPC 和 **Ready** 消息。选择 **Graph**，查看哪些 API 调用 Step 实际执行了。
+## 运行 {#run-it}
+
+<a id="demo"></a>
+<a id="演示"></a>
+
+按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中选择 **Microservices**，用同一个 Flow ID 依次调用 **Start**、**Swap data (RPC)** 和 **Signal ready**。`CallAPI1` 保存值之前，**Swap** 会失败；这时再调用一次即可。
+
+下面的截图来自一次使用自选值的运行。它以 `initial-data` 启动，**Swap** 把它替换为 `updated-data`。playground 以 `test initial data` 启动，并换入 **data** 字段的值。**Ready** 在 Timer 触发前到达，所以 `CallAPI4` 没有运行。
+
+在 Dex Web 中打开 **Events**。**Timeline** 显示 **Swap** RPC 和 **Ready** 消息，**Graph** 显示哪些 Step 运行了。
 
 [![Dex Web Timeline 展示编排运行中的 Swap 和 Signal Ready 调用](/img/use-cases/microservice-orchestration-timeline.png)](/img/use-cases/microservice-orchestration-timeline.png)
 
 [![Dex Web Graph 展示编排运行中的 Swap 和 Signal Ready 调用](/img/use-cases/microservice-orchestration-graph.png)](/img/use-cases/microservice-orchestration-graph.png)
 
-## 下一步
+## 下一步 {#next}
 
+<a id="下一步"></a>
+
+- [职位发布](/use-cases/job-post)
 - [静态并行 Step](/design-patterns/parallel/static)
+- [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)
 - [Channel](/concepts/primitives/channel)
 - [Timer](/concepts/primitives/timer)
 - [RPC](/concepts/primitives/rpc)

@@ -8,11 +8,7 @@ import shipmentFlowDefinition from '@site/src/data/flow-definitions/design-patte
 
 # Child Flows with Business Identity
 
-Use this pattern when each child job has its own business number. People and other systems look the child up, retry it, or stop it by that number.
-
-An example is an order that ships as several parcels. Each shipment has a shipment number. The carrier, the support team, and the order all find the shipment by that number. The order still needs to know how each shipment ended.
-
-The order starts each shipment as its own top-level Flow. The shipment number is its Flow ID.
+Use this pattern when each child job has its own business number that people and other systems use to look it up, retry it, or stop it. The parent starts each child as a top-level Flow whose Flow ID is that number, and still learns how each child ended: in the example, an order starts one `ShipmentFlow` per shipment number.
 
 <DocsFlowDefinitionGraph graph={orderFlowDefinition} />
 
@@ -21,17 +17,15 @@ The order starts each shipment as its own top-level Flow. The shipment number is
 ## How it works
 
 1. `StartShipments` starts one branch per shipment.
-2. `StartShipment` starts a `ShipmentFlow` through the Client. Its Flow ID is the shipment number. The shipment gets its own Flow timeout. `StartShipment` passes the run ID that the start returns to the next Step.
-3. `ClaimShipment` records that run ID as the claimed run. It also merges a report that arrived before the claim.
-4. The shipment delivers. `DeliverShipment` stores its outcome in the `shipmentOutcome` Attribute.
-5. `ReportShipmentOutcome` calls the order's report RPC with its own run ID. The RPC is `RecordShipmentOutcome` in Go, `record_shipment_outcome` in Python, and `recordShipmentOutcome` in Java, TypeScript, and Rust. It fills the outcome in the shipment's record.
-6. `AwaitShipment` reads that run at each interval. A running shipment is read again later. For a closed shipment, `RecordShipmentEnd` records the terminal status, and the read outcome when no report filled it.
+2. `StartShipment` starts a `ShipmentFlow` through the Client, with the shipment number as its Flow ID and its own Flow timeout, and passes the returned run ID on.
+3. `ClaimShipment` records that run ID as the claimed run and merges a report that arrived before the claim.
+4. `DeliverShipment` stores the shipment's outcome in the `shipmentOutcome` Attribute.
+5. `ReportShipmentOutcome` calls the order's report RPC with its own run ID. It fills the outcome in the shipment's record.
+6. `AwaitShipment` reads the shipment at each interval and checks that the claimed run is still its latest run. It stops waiting once that run closes or is gone. `RecordShipmentEnd` then records the terminal status, and the read outcome when no report filled it.
 
-The report RPC and the Steps that write the records share one lock. A report RPC can wait briefly for the lock. A Step's lock stays held through its retries and backoff. So the Steps that call the Client, `StartShipment` and `AwaitShipment`, take no lock. Each hands its result to a short locked Step that only writes the records.
+The report RPC and the Steps that write the records share one lock. A Step holds its lock through its retries and backoff, so `StartShipment` and `AwaitShipment`, which call the Client, take no lock. Each hands its result to a short locked Step that only writes the records. A report that meets a lock conflict is retried by its shipment; see [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
 
-A shipment that fails or times out on its own never reports, because its report Step never runs. The interval read in step 6 covers it. A child can also route its terminal failure to a recovery Step, or its timeout to a timeout handler, that reports to the parent. Keep each shipment's Flow timeout longer than its retry budget. When the parent itself successfully cancels, fails, or terminates the claimed run by run ID with `StopFlow`, it already knows the terminal status.
-
-The [Production checklist](#production-checklist) covers the edge cases the example handles.
+The report is only a fast path. A shipment that fails or times out on its own never reports, because its report Step never runs; the interval read in step 6 records it. To report sooner, route its terminal failure to a recovery Step, or its timeout to a timeout handler, that reports. For a failure route to run before the shipment's Flow timeout, keep the Step's retry total duration shorter than the time left when the Step starts, with room for the last attempt, queueing, and the recovery Step; see [Timeouts and total duration](/reference/python/step-options#timeouts-and-total-duration).
 
 <SdkTabs
   examples={{
@@ -975,11 +969,7 @@ fn reconcile_shipment(
 
 ## Report after the outcome commits
 
-The shipment commits its outcome in one Step and reports in the next. Both Steps declare SYNC durability for `Execute`. The report Step then starts only after the outcome is stored, even when the Flow defaults to ASYNC.
-
-The report carries the shipment's own run ID. When the Client accepts an RPC request ID, the report also carries a stable one: `report:`, the shipment number, `:`, and the run ID.
-
-When the order has already closed, the report fails with a typed error. The shipment ends its attempts there. Its outcome stays readable through the Client.
+`DeliverShipment` commits the outcome, and `ReportShipmentOutcome` reports it in the next Step. Both declare SYNC durability for `Execute`, so the report starts only after the outcome is stored, even when the Flow defaults to ASYNC. The report carries the shipment's run ID and, where the SDK's Client accepts one, the stable request ID `report:<shipment number>:<run ID>`. When the order has already closed, the report fails with a typed error and the shipment stops trying. Its outcome stays readable through the Client.
 
 <SdkTabs
   examples={{
@@ -1357,9 +1347,9 @@ impl Step for ReportShipmentOutcome {
 
 ## One record per shipment {#records}
 
-The order keeps one record per shipment in the `shipmentRecords` AttributeMap, keyed by the shipment number. The record holds the status, the claimed run ID, and the outcome as separate fields.
+The order keeps one record per shipment in the `shipmentRecords` AttributeMap, keyed by the shipment number, with the status, the claimed run ID, and the outcome as separate fields. Until the claim, the record is `starting`, and the report RPC keeps the first report of each run in `pendingShipmentReports`. `ClaimShipment` merges the claimed run's report and deletes the shipment's pending reports. After the claim, the RPC accepts only the claimed run's report, and only while the record has no outcome; any other report changes nothing.
 
-The report RPC fills the outcome in the shipment's record. A report can arrive before `ClaimShipment` records the run. The RPC then keeps it in the `pendingShipmentReports` AttributeMap, keyed by the shipment number. Each entry holds the first report of each run ID. `ClaimShipment` merges the claimed run's report. The [Production checklist](#production-checklist) lists which reports it accepts.
+A report RPC can instead publish to a Channel that a parent Step consumes; this example writes the record directly under a lock.
 
 <SdkTabs
   examples={{
@@ -1617,336 +1607,55 @@ fn rpcs(&self) -> RpcList<Self> {
 </SdkSnippet>
 </SdkTabs>
 
-`AwaitShipment` describes the shipment at each interval. A running shipment is read again at the next interval, even after its report arrived. For a closed shipment, `RecordShipmentEnd` records its status, and its outcome when no report filled it.
-
-The support team can cancel a shipment by its number. A shipment canceled before its outcome commits has no outcome; the order records it as `canceled`. A shipment canceled after its outcome commits, or after it sent its report, can still have an outcome, and the order keeps it.
+A shipment canceled by its number before its outcome commits is recorded as `canceled` with no outcome. One canceled after its outcome commits, or after it reported, keeps its outcome.
 
 ## Look up a shipment by its number {#lookup}
 
-Any caller can find a shipment by its number, without knowing the order. The example's HTTP routes describe the Flow with that ID first. A Flow that is not a `ShipmentFlow` answers 404, so an order ID cannot be read or canceled as a shipment.
-
-<SdkTabs
-  examples={{
-    python: 'examples/python/dex_examples/patterns/child-flows-business-identity/controller.py',
-    go: 'examples/go/patterns/child-flows-business-identity/controller.go',
-    java: 'examples/java/src/main/java/io/superdurable/dex/patterns/childflowsbusinessidentity/ChildFlowsController.java',
-    typescript: 'examples/typescript/src/patterns/child-flows-business-identity/controller.ts',
-    rust: 'examples/rust/src/control_patterns/child_flows_business_identity/controller.rs',
-  }}>
-<SdkSnippet lang="python">
-
-```python
-async def describe_shipment(number: str) -> FlowInfo | None:
-    """Describes the Flow named by a shipment number.
-
-    Returns None when no ShipmentFlow has that Flow ID. Any other failure raises.
-    """
-    try:
-        info = await app_state.client.describe_flow(number)
-    except FlowNotFoundError:
-        return None
-    return info if info.flow_type == SHIPMENT_FLOW_TYPE else None
-
-@blueprint.get("/shipment")
-async def get_shipment() -> tuple[dict[str, str], int]:
-    """Looks a shipment up by its shipment number, which is its Flow ID."""
-    number = required_query("shipmentNumber")
-    info = await describe_shipment(number)
-    if info is None:
-        return {"error": f"shipment {number} not found"}, 404
-    values = await app_state.client.get_attributes(number, SHIPMENT_OUTCOME)
-    return {
-        "shipmentNumber": number,
-        "status": info.status.value,
-        "outcome": values.get(SHIPMENT_OUTCOME, ""),
-    }, 200
-
-@blueprint.get("/cancel-shipment")
-async def cancel_shipment() -> tuple[str | dict[str, str], int]:
-    """Stops a shipment by its number. Its order records it at the next reconcile read."""
-    number = required_query("shipmentNumber")
-    if await describe_shipment(number) is None:
-        return {"error": f"shipment {number} not found"}, 404
-    await app_state.client.stop_flow(
-        number,
-        StopFlowOptions(type=StopType.CANCEL, reason="shipment canceled"),
-    )
-    return "canceled", 200
-```
-
-</SdkSnippet>
-<SdkSnippet lang="go">
-
-```go
-// getShipment looks a shipment up by its shipment number, which is its Flow ID.
-func (controller *controller) getShipment(request *gin.Context) {
-	number, info, found := controller.describeShipment(request)
-	if !found {
-		return
-	}
-	var outcome string
-	_, err := controller.client.GetAttributes(request.Request.Context(), number,
-		dex.ReadAttribute(ShipmentOutcome, &outcome))
-	httputil.Respond(request, gin.H{
-		"shipmentNumber": number,
-		"status":         info.Status.String(),
-		"outcome":        outcome,
-	}, err)
-}
-
-// cancelShipment stops a shipment by its number. Its order records it at the next reconcile read.
-func (controller *controller) cancelShipment(request *gin.Context) {
-	number, _, found := controller.describeShipment(request)
-	if !found {
-		return
-	}
-	err := controller.client.StopFlow(request.Request.Context(), number, dex.StopOptions{
-		Type:   dex.CancelFlow,
-		Reason: "shipment canceled",
-	})
-	httputil.RespondString(request, "canceled", err)
-}
-
-// describeShipment describes the Flow named by the shipmentNumber query.
-// It returns found as false after it responded: 404 when no ShipmentFlow has that Flow ID.
-func (controller *controller) describeShipment(request *gin.Context) (string, dex.FlowInfo, bool) {
-	number, found := httputil.RequiredQuery(request, "shipmentNumber")
-	if !found {
-		return "", dex.FlowInfo{}, false
-	}
-	info, err := controller.client.DescribeFlow(request.Request.Context(), number)
-	var notFound *dex.FlowNotFoundError
-	if errors.As(err, &notFound) || (err == nil && info.FlowType != shipmentFlowType) {
-		request.JSON(http.StatusNotFound, gin.H{"error": "shipment " + number + " not found"})
-		return "", dex.FlowInfo{}, false
-	}
-	if err != nil {
-		httputil.Respond(request, nil, err)
-		return "", dex.FlowInfo{}, false
-	}
-	return number, info, true
-}
-```
-
-</SdkSnippet>
-<SdkSnippet lang="java">
-
-```java
-/** Looks a shipment up by its shipment number, which is its Flow ID. */
-@GetMapping("/shipment")
-ResponseEntity<?> getShipment(@RequestParam final String shipmentNumber) {
-    final Optional<FlowInfo> found = describeShipment(shipmentNumber);
-    if (found.isEmpty()) {
-        return shipmentNotFound(shipmentNumber);
-    }
-    final FlowInfo info = found.get();
-    final String outcome = client.getAttributes(shipmentNumber, ShipmentFlow.shipmentOutcome)
-            .get(ShipmentFlow.shipmentOutcome)
-            .orElse("");
-    final Map<String, String> response = new LinkedHashMap<String, String>();
-    response.put("shipmentNumber", shipmentNumber);
-    response.put("status", OrderFulfillmentFlow.statusName(info.getStatus()));
-    response.put("outcome", outcome);
-    return ResponseEntity.ok(response);
-}
-
-/** Stops a shipment by its number. Its order records it at the next reconcile read. */
-@GetMapping("/cancel-shipment")
-ResponseEntity<?> cancelShipment(@RequestParam final String shipmentNumber) {
-    if (describeShipment(shipmentNumber).isEmpty()) {
-        return shipmentNotFound(shipmentNumber);
-    }
-    client.stopFlow(shipmentNumber, new StopFlowOptions(StopType.CANCEL, "shipment canceled"));
-    return ResponseEntity.ok("canceled");
-}
-
-/**
- * Describes the Flow named by a shipment number.
- *
- * @param shipmentNumber the shipment number, which is the shipment's Flow ID
- * @return the shipment's Flow info, or empty when no ShipmentFlow has that Flow ID
- */
-private Optional<FlowInfo> describeShipment(final String shipmentNumber) {
-    try {
-        final FlowInfo info = client.describeFlow(shipmentNumber);
-        if (!OrderFulfillmentFlow.SHIPMENT_FLOW_TYPE.equals(info.getFlowType())) {
-            return Optional.empty();
-        }
-        return Optional.of(info);
-    } catch (final FlowNotFoundException notFound) {
-        return Optional.empty();
-    }
-}
-
-private static ResponseEntity<Map<String, String>> shipmentNotFound(final String shipmentNumber) {
-    return ResponseEntity.status(HttpStatus.NOT_FOUND)
-            .body(Map.of("error", "shipment " + shipmentNumber + " not found"));
-}
-```
-
-</SdkSnippet>
-<SdkSnippet lang="typescript">
-
-```typescript
-// Looks a shipment up by its shipment number, which is its Flow ID.
-router.get("/shipment", async (request, response) => {
-  const shipment = await describeShipment(client, request, response);
-  if (shipment === undefined) {
-    return;
-  }
-  const [outcome] = await client.getAttributes(shipment.flowId, shipmentOutcome);
-  response.json({
-    shipmentNumber: shipment.flowId,
-    status: shipmentStatusOf(shipment.status),
-    outcome: outcome ?? "",
-  });
-});
-
-// Stops a shipment by its number. Its order records it at the next reconcile read.
-router.get("/cancel-shipment", async (request, response) => {
-  const shipment = await describeShipment(client, request, response);
-  if (shipment === undefined) {
-    return;
-  }
-  await client.stopFlow(shipment.flowId, { type: StopType.CANCEL, reason: "shipment canceled" });
-  response.send("canceled");
-});
-
-/**
- * Describes the Flow named by the shipmentNumber query.
- *
- * @returns The shipment's FlowInfo, or undefined after it responded: 404 when
- * no ShipmentFlow has that Flow ID.
- */
-async function describeShipment(
-  client: Client,
-  request: Request,
-  response: Response,
-): Promise<FlowInfo | undefined> {
-  const number = requiredQuery(request, response, "shipmentNumber");
-  if (number === undefined) {
-    return undefined;
-  }
-  let info: FlowInfo | undefined;
-  try {
-    info = await client.describeFlow(number);
-  } catch (error) {
-    if (!(error instanceof FlowNotFoundError)) {
-      throw error;
-    }
-  }
-  if (info === undefined || info.flowType !== SHIPMENT_FLOW_TYPE) {
-    response.status(404).json({ error: `shipment ${number} not found` });
-    return undefined;
-  }
-  return info;
-}
-```
-
-</SdkSnippet>
-<SdkSnippet lang="rust">
-
-```rust
-/// Looks a shipment up by its shipment number, which is its Flow ID.
-async fn get_shipment(
-    State(client): State<SharedClient>,
-    Query(query): Query<ShipmentQuery>,
-) -> Response {
-    let (number, info) = match describe_shipment(&client, query).await {
-        Ok(described) => described,
-        Err(response) => return response,
-    };
-    let lookup_number = number.clone();
-    let lookup = run_blocking(move || client.get_attributes(&lookup_number, (&*SHIPMENT_OUTCOME,)));
-    match lookup {
-        Ok((outcome,)) => ok_json(ShipmentView {
-            shipment_number: number,
-            status: flow_status_name(info.status).to_string(),
-            outcome: outcome.unwrap_or_default(),
-        }),
-        Err(error) => map_sdk_error(error).into_response(),
-    }
-}
-
-/// Stops a shipment by its number. Its order records it at the next reconcile read.
-async fn cancel_shipment(
-    State(client): State<SharedClient>,
-    Query(query): Query<ShipmentQuery>,
-) -> Response {
-    let (number, _info) = match describe_shipment(&client, query).await {
-        Ok(described) => described,
-        Err(response) => return response,
-    };
-    match run_blocking(move || {
-        client.stop_flow(
-            &number,
-            StopFlowOptions::cancel().reason("shipment canceled"),
-        )
-    }) {
-        Ok(()) => ok_text("canceled"),
-        Err(error) => map_sdk_error(error).into_response(),
-    }
-}
-
-/// Describes the Flow named by the `shipmentNumber` query.
-///
-/// Returns the shipment number and its Flow info, or the error response to send:
-/// 404 when no `ShipmentFlow` has that Flow ID.
-async fn describe_shipment(
-    client: &SharedClient,
-    query: ShipmentQuery,
-) -> Result<(String, FlowInfo), Response> {
-    let number = query.shipment_number;
-    if number.is_empty() {
-        return Err(error_response(
-            StatusCode::BAD_REQUEST,
-            "shipmentNumber is required",
-        ));
-    }
-    let lookup_client = Arc::clone(client);
-    let lookup_number = number.clone();
-    match run_blocking(move || lookup_client.describe_flow(&lookup_number)) {
-        Ok(info) if info.flow_type == ShipmentFlow::default().flow_type() => Ok((number, info)),
-        Ok(_) | Err(SdkError::FlowNotFound { .. }) => Err(error_response(
-            StatusCode::NOT_FOUND,
-            &format!("shipment {number} not found"),
-        )),
-        Err(error) => Err(map_sdk_error(error).into_response()),
-    }
-}
-```
-
-</SdkSnippet>
-</SdkTabs>
-
-Try the routes in the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground). Its shipment fields default to the second shipment of the current order.
+Any caller can read or cancel a shipment by its number without knowing the order. The [example's](https://github.com/superdurable/dex/tree/main/examples/go/patterns/child-flows-business-identity) HTTP routes first check that the Flow with that ID is a `ShipmentFlow`, so an order ID cannot be read or canceled as a shipment. Try the routes in the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 
 ## Choose this or a SubFlow {#choose}
 
-Choose a [SubFlow](/concepts/primitives/subflow) when the child exists only for its parent. Dex derives its Flow ID from the parent, and the parent waits for it with a Condition.
+Choose a [SubFlow](/concepts/primitives/subflow) when the child exists only for its parent: Dex derives its Flow ID from the parent, and the parent waits for it with a Condition.
 
 Choose a top-level child Flow when the child needs its own identity:
 
 - People or systems look it up, retry it, or stop it by its own number.
 - Something other than the parent can start it.
-- It can outlive the parent, with its own Flow timeout.
+- It can outlive the parent, with its own Flow timeout. Closing the parent does not close a top-level child.
 
-The cost is more code. The parent starts the child, claims its run, receives its report, and reads it until it ends.
+The cost is more code: the parent starts the child, claims its run, receives its report, and reads it until it ends.
 
-## Production checklist {#production-checklist}
+## Stop and reconcile the claimed run {#stop-and-reconcile}
 
-- **Claim the child run.** After the start returns, `ClaimShipment` records the run ID. From then on, the order accepts reports and reads of that run only. This is a business choice: a shipment number can be reopened while the order waits, and the order must not mix runs. When a child number has only one run, the Flow ID is enough. The order first registers each number as `starting`. Every writer of the records locks the singleton `shipmentRecordsLock` Attribute: `StartShipments`, `ClaimShipment`, `RecordShipmentEnd`, and the report RPC. The lock Attribute stores no value; it lets one writer at a time change the records.
-- **Keep Client calls out of locked Steps.** `StartShipment` and `AwaitShipment` call the Client and take no lock. If a report returns a lock conflict, the shipment retries it. The locked Steps make no calls, so they hold the lock only briefly.
-- **Accept reports only from the claimed run.** A shipment that is still `starting` has no claimed run yet. The RPC keeps the first report of each run under the shipment number in `pendingShipmentReports`. A report sent under another number never hides it. `ClaimShipment` merges the claimed run's report, then deletes the shipment's whole entry, so the outcome is counted once. A rejection deletes the entry too. A report for an unknown or `rejected` number, from another run, or for a record that already has an outcome changes nothing. Otherwise the RPC fills the outcome.
-- **Read the result, then confirm the run.** `AwaitShipment` calls `reconcileShipment` (`reconcile_shipment` in Python and Rust). Its first Describe records `unavailable` only when the Flow is not found or its run ID differs from the claimed one. After it reads a terminal status, it reads the outcome Attribute. An unset Attribute means the shipment ended without an outcome. When the Attribute read returns FlowNotFound, the function keeps the status and skips the second Describe. The Attribute read sees the shipment's latest run. When it succeeds, the function describes the shipment again to check the run ID. When the run is gone or replaced, the function keeps the status and drops this read's outcome. Reports the order already received stay in the record. A Client whose describe and Attribute read take a run ID reads the claimed run directly instead. Then a newer run never replaces what the order reads, and the second Describe is not needed.
-- **Retry other read errors.** Any other error fails the `AwaitShipment` Step, so Dex retries it. The retries hold no lock, so reports still arrive.
-- **Plan for a shipment number reused later.** When the shipment cannot be found, or another run of the same number replaced the claimed one, the order records `unavailable`. That is a business policy. The order learns the terminal status of a claimed run while the order runs and the run stays the shipment's latest run. Once another caller reopens the number, the example's reads by shipment number no longer see the claimed run. Reads by the claimed run ID still see it until the run's data is deleted. A shipment number belongs to one order. When another request already used the number, the start fails with a typed already-started error. The example records that shipment as `rejected` and ignores reports for it. `rejected` is its own state, never ended or failed, and the order's records list it as rejected. The order never waits for, counts, or stops a rejected shipment, because that run belongs to another request. A reopened shipment keeps its shipment number as the Flow ID and runs as a new run. The order tracks the run ID it claimed, because Describe and the Attribute read without a run ID see only the latest run.
-- **Reject duplicate numbers in one order.** `StartShipments` checks the order before it starts anything: the reconcile interval is positive, no delivery delay is negative, and every shipment number is unique.
-- **Hash the start request.** The request ID of the start is a digest of the complete start request. A retried Step repeats the same start while the original run is still the shipment's latest run. When another caller reopens the number before the claim, the retry gets the already-started error, and the order records `rejected`. A resend of the same start request keeps its request ID. A deliberate reopen of the shipment number is a new start request with a new request ID, and resends of that request keep the new one. The request ID of the latest run's start replays that start instead of reopening. The order's own start disallows ID reuse. A reopen uses a policy that allows the closed states the business reopens from. A policy reads only how the latest run closed, not what it saved. A shipment that records a business failure and then completes is closed as completed; to reopen it after that failure, close it with a force-fail decision or allow a completed run. Every entry point in this pattern uses a policy that rejects an active run, so no start terminates or replaces a run that is still active. See [ID reuse policies](/reference/go/start-flow-options#flow-id-request-id-and-already-started).
+A parent that stops children, such as the rest after a quorum, follows these rules. The example order only reads its shipments and stops none.
+
+When the parent does not need to know how a stopped child ended, it stops the child by the claimed run ID and moves on. A stop that cancels, fails, or terminates the child starts no new handlers in it, so the child may never report. A running handler can ignore cancellation, and a report it already sent can still arrive.
+
+When the parent needs to know how a stopped child ended, such as to count its result or undo its effects, it reconciles the claimed run by its run ID. It does this after every stop result, and at each interval while a field is unresolved:
+
+1. A successful cancel, fail, or terminate stop already gives the terminal status. Go to step 4.
+2. A stop that returns a typed not-found error means the run already closed. Describe it by its run ID. A typed not-found from the describe means the run is unavailable, for example deleted after retention: apply the business policy, such as `unavailable`, and keep any recorded outcome.
+3. A running run is read again at the next interval.
+4. For a closed run, record its terminal status, then read its outcome by the claimed run ID.
+5. Return any other error, so the Step retries.
+
+A report that arrives after the stop, or after a quorum, fills the same record. Whether a success after the threshold counts is the application's decision. See [Stop a Flow](/reference/server/runtime-client#stop-a-flow), [Describe a Flow](/reference/server/runtime-client#describe-a-flow), and [Target one run](/reference/server/runtime-client#target-one-run).
+
+## Rules and pitfalls {#production-checklist}
+
+- **Claim the child run.** Claim it when the business can reopen a shipment number while the order waits and runs must not mix. When a number has only one run while the order tracks it, the Flow ID is enough.
+- **Read the claimed run, not the latest.** The example's `reconcileShipment` reads by shipment number, which sees the latest run. So after it reads the outcome, it describes the shipment again and drops the outcome when another run replaced the claimed one. Reading by the claimed run ID ([Target one run](/reference/server/runtime-client#target-one-run)) needs no second read. Any other read error fails `AwaitShipment`, so Dex retries it; the retries hold no lock, so reports still arrive.
+- **Record a lost run by policy.** Before the terminal status is known, the order records `unavailable` when the first describe cannot find the shipment or finds another run. Once it has read the terminal status, it keeps that status and any accepted report. It drops only the outcome it read when the outcome read returns not found or the second describe no longer finds the claimed run. `unavailable` is a business policy.
+- **Track only the runs this order started.** A shipment number belongs to one order. When another request already used the number, the start fails with a typed already-started error. The order records `rejected`, its own state, and ignores reports for it. It never waits for, counts, or stops that shipment, because that run belongs to another request.
+- **Or claim a run whose identity matches.** Instead of recording `rejected`, a parent can read the run that already holds the number and claim it only when its stored business identity matches the request. Otherwise that run is not this parent's child. The business decides how the parent records that rejection, and whether it goes on with the other children or stops them and fails. Skip this identity check only when the mapping from business identity to child Flow ID guarantees that only a resend of the same logical request starts the child again. People who retry or start the child by its own number break that guarantee.
+- **Set the Flow timeout at every start.** The Flow timeout is a start option and cannot change later, so every starter of a shipment number sets it. A limit that can move needs a Timer in the child.
+- **Reject duplicate numbers in one order.** `StartShipments` fails the order before it starts anything when two shipments share a number, because they would share one Flow ID.
+- **Hash the start request.** The start's request ID is a digest of the complete start request, so a retried `StartShipment` repeats the same start while the original run is still the latest. When another caller reopens the number before the claim, the retry gets the already-started error, and the order records `rejected`.
+- **Reopen with a new request ID.** A deliberate reopen of a shipment number is a new start request with a new request ID, and an ID reuse policy that rejects an active run, so no start terminates or replaces a running shipment. A start with the request ID of the latest run's start repeats that start instead of reopening. A shipment that records a business failure and completes gracefully is completed, so to reopen it under a policy that rejects completed runs, close it with `ForceFail` or allow completed runs. See [Child Flows with their own identity](/concepts/flow#child-flows) and [ID reuse policies](/reference/go/start-flow-options#flow-id-request-id-and-already-started).
 
 ## Next
 
-- [Durable Timer](/design-patterns/durable-timer)
+- [Durable Timer](/design-patterns#durable-timer)
 - [Cancel a Case with Its Child Flows](/design-patterns/subflows/cancel-case)
 - [Wait for Half](/design-patterns/subflows/wait-for-half)
 - [Child Flows with their own identity](/concepts/flow#child-flows)

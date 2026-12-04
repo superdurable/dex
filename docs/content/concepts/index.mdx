@@ -1,61 +1,71 @@
 ---
 id: index
 title: Concepts
-sidebar_label: Concepts
+sidebar_label: Overview
+pagination_label: Concepts
 slug: /concepts
-description: "Dex has a small programming model. A Flow is a durable program. Steps move it forward. Primitives hold its state and connect it to the outside world. Your application drives Flows through a Client."
+description: "A Flow is a durable program. Steps move it forward. Primitives hold its state and connect it to the outside world. Your application drives Flows through a Client."
 ---
 
 import FlowModelDiagram from '@site/src/components/diagrams/FlowModelDiagram';
 
 # Concepts
 
-Dex has a small programming model. A Flow is a durable program. Steps move it
-forward. Primitives hold its state and connect it to the outside world. Your
-application drives Flows through a Client.
+A Flow is a durable program. Steps move it forward. Primitives hold its state
+and connect it to the outside world. Your application drives Flows through a
+Client.
 
 <a id="how-they-fit-together"></a>
 
-<FlowModelDiagram markdownDescription="Your application's Client starts a Flow and calls its RPCs, reads its Attributes or waits on them, and receives live Stream updates. Inside one Flow, identified by one Flow ID, Steps run one after another or in parallel, wait on Channels, Timers, and SubFlows, and call Connectors; the Flow keeps Attributes, Channels, and Streams." />
+<FlowModelDiagram markdownDescription="Your application's Client starts a Flow. Inside the Flow, a Step runs, then two Steps run in parallel, and one of them waits for a Channel message or a Timer. Dex saves that Step's Attribute write, and the Client reads it. Then a Stream update reaches the Client live." />
 
 ## What Dex guarantees {#guarantees}
 
-Dex saves each Step's result together with the move to the next Step, so a
-finished Step does not run again (with the default SYNC durability). A Step that was cut off can run again;
-[Step guarantees](/concepts/step#guarantees) lists every guarantee and its
-limits.
+With the default
+[SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async)
+durability, Dex saves each Step's result together with the move to the next
+Step, so a finished Step does not run again. A Step that was cut off can run
+again. For an external effect that must happen once, use a receiver-side
+idempotent operation, such as a call with an
+[idempotency key](/concepts/step#idempotency-keys), or
+[verify the outcome of an earlier attempt](/concepts/step#keyless-api-calls)
+before deciding whether to retry.
+[Step guarantees](/concepts/step#guarantees) summarizes the main guarantees.
 
 ## Flow and Step
 
 | Concept | What it is | Use it to |
 | --- | --- | --- |
 | [Flow](/concepts/flow) | A durable program with a business ID. It owns its Steps, state, and messages. | Model one business process or entity. |
-| [Step](/concepts/step) | A unit of work in a Flow. It waits, executes, and decides what runs next. | Do work and move the process forward. |
+| [Step](/concepts/step) | A unit of work in a Flow. It waits, executes, and decides what runs next. | Call an API, wait for an event, or branch. |
 
 ## Primitives {#the-primitives}
 
-Primitives are the building blocks a Flow uses. Each one belongs to a Flow.
+Each Primitive belongs to one Flow.
 
 | Primitive | What it is | Use it to |
 | --- | --- | --- |
-| [Attribute](/concepts/primitives/attribute) | Durable state that belongs to one Flow. | Keep data between Steps, read it from outside, and search on it. |
-| [RPC](/concepts/primitives/rpc) | A synchronous call into a Flow. | Send commands and read views from your application. |
+| [Attribute](/concepts/primitives/attribute) | Durable state. | Keep data between Steps, read it from outside, and search on indexed values. |
+| [RPC](/concepts/primitives/rpc) | A synchronous call into a Flow. | Change or read a Flow from your application. |
 | [Channel](/concepts/primitives/channel) | A durable message queue in a Flow. | Deliver messages that Steps wait for. |
 | [Stream](/concepts/primitives/stream) | A best-effort feed that a reader can resume. | Push live progress to a UI. |
 | [Timer](/concepts/primitives/timer) | A durable wait until a time. | Set deadlines, reminders, and schedules. |
-| [SubFlow](/concepts/primitives/subflow) | A Flow that another Flow starts as a child. | Split large or parallel work into child Flows. |
+| [SubFlow](/concepts/primitives/subflow) | A Flow that another Flow starts as a child. | Give child work its own lifecycle, or fan out at scale. |
 
-## Client
+## Application {#application}
 
-The [Client](/concepts/client) is the API your application uses outside a
-Worker. Use it to start, call, read, wait for, and operate Flows.
+The [Application](/concepts/application) is your service: it registers Flows, runs Workers, and uses a Client.
 
-## Connector
+<a id="client"></a>
 
-A [Connector](/concepts/connector) connects a Flow to an external provider,
-such as an email or payment service. It gives your Flow ready-made Steps that
-call the provider, and Triggers that start or update Flows from provider
-events.
+<a id="connector"></a>
+
+## Client and Connector
+
+| Concept | What it is | Use it to |
+| --- | --- | --- |
+| [Client](/concepts/client) | The API your application calls to reach a Flow. | Start, call, read, wait for, and operate Flows. |
+| [Connector](/concepts/connector) | A packaged integration with an external provider, such as an email or payment service. | Get ready-made Steps that call the provider, and Triggers that start or update Flows from provider events. |
 
 <a id="where-to-go-next"></a>
 
@@ -63,18 +73,12 @@ events.
 
 - Read [Flow](/concepts/flow) and [Step](/concepts/step) first. The
   Primitives build on them.
-- <a id="components"></a>[Run Dex](/components) covers the processes that run
-  this model: your application hosts Flow code in Workers and calls Dex
-  through Clients, [Dex Server](/components/server) stores Flow state, and
-  `dexcli` runs Dex locally, and Dex Web inspects and operates Flows.
-- <a id="change-flow-code"></a>[Change Flow code](/concepts/change-flow-code)
-  shows how open Flows keep working after a deploy.
-  [Time Travel](/components/operate-and-debug#time-travel) runs the same Flow
-  again from an earlier point. [Clone Fork](/components/operate-and-debug#clone-fork)
-  creates a new Flow from a point of another run.
 - [Design patterns](/design-patterns) show how to combine these concepts for
   common problems.
-- [Correctness and expressiveness](/correctness-and-expressiveness)
-  shows what Dex can express and how it stays correct.
-- The [Developer reference](/reference) holds parameters, defaults, limits,
-  and version details.
+- <a id="change-flow-code"></a>[Deploy Code Changes](/concepts/change-flow-code):
+  how open Flows keep working after a deploy.
+- <a id="components"></a>[Production operations](/components): the processes
+  that run this model.
+- [Test it](/concepts/application#test-it): test Flows against a real Dex
+  Server.
+- [Developer Reference](/reference): parameters, defaults, and limits.

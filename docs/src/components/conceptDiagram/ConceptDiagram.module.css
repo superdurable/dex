@@ -15,6 +15,8 @@
   --cd-wait: var(--docs-warn, #92400e);
   /* Color roles: accent (green) is Dex, external (blue) is a third-party service or framework, neutral is your code. */
   --cd-external: #2563eb;
+  /* A Worker or process that stopped, or a run that failed, timed out, or was canceled. */
+  --cd-stop: #b42318;
   --cd-ink: var(--docs-heading, var(--text));
   --cd-text: var(--docs-text, var(--text));
   --cd-subtle: var(--muted-strong);
@@ -24,6 +26,7 @@
   --cd-accent-tint: color-mix(in srgb, var(--cd-accent) 10%, var(--surface-solid));
   --cd-wait-tint: color-mix(in srgb, var(--cd-wait) 10%, var(--surface-solid));
   --cd-external-tint: color-mix(in srgb, var(--cd-external) 9%, var(--surface-solid));
+  --cd-stop-tint: color-mix(in srgb, var(--cd-stop) 9%, var(--surface-solid));
   --cd-group: color-mix(in srgb, var(--cd-subtle) 7%, transparent);
   --cd-line: color-mix(in srgb, var(--cd-subtle) 60%, transparent);
 
@@ -44,6 +47,8 @@
   --cd-wait-tint: color-mix(in srgb, var(--cd-wait) 13%, var(--surface-solid));
   --cd-external: #60a5fa;
   --cd-external-tint: color-mix(in srgb, var(--cd-external) 14%, var(--surface-solid));
+  --cd-stop: #f87171;
+  --cd-stop-tint: color-mix(in srgb, var(--cd-stop) 14%, var(--surface-solid));
   --cd-group: color-mix(in srgb, #ffffff 4%, transparent);
 }
 
@@ -408,4 +413,44 @@
 .root .arrow.arrowExternal,
 .root .arrow.arrowExternal .arrowLabel {
   color: var(--cd-external);
+}
+
+/* ---------- Stop tone: a stopped Worker or a failed, timed-out, or canceled run ---------- */
+.root .tile.tileStop {
+  background: var(--cd-stop-tint);
+  box-shadow: none;
+}
+
+.root .title.titleStop,
+.root .code.codeStop {
+  color: var(--cd-stop);
+}
+
+.root .code.codeStop {
+  background: color-mix(in srgb, var(--cd-stop) 13%, transparent);
+}
+
+.root .chip.chipStop {
+  background: color-mix(in srgb, var(--cd-stop) 14%, transparent);
+  color: var(--cd-stop);
+}
+
+.root .chip.chipSolid.chipStop {
+  background: var(--cd-stop);
+  color: var(--cd-on-solid);
+}
+
+.root .badge.badgeStop {
+  background: var(--cd-stop-tint);
+  color: var(--cd-stop);
+}
+
+.root .badge.badgeSolid.badgeStop {
+  background: var(--cd-stop);
+  color: var(--cd-on-solid);
+}
+
+.root .arrow.arrowStop,
+.root .arrow.arrowStop .arrowLabel {
+  color: var(--cd-stop);
 }

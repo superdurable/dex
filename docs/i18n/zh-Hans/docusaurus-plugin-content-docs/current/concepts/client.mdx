@@ -2,40 +2,46 @@
 title: Client
 sidebar_label: Client
 slug: /concepts/client
+description: "Client 是你的应用通过 Dex Server 访问 Flow 的方式。"
 ---
+
+import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsDiagram';
 
 # Client
 
-**Client** 向 Dex Server 发送请求。HTTP handler、后台任务或脚本都通过它调用 Dex。它不运行 Flow 代码，Flow 代码由 Worker 运行。
+**Client** 是你的应用通过 Dex Server 访问 Flow 的方式。API handler、后台任务或脚本用它启动 Flow、调用 RPC、读取 Attribute，以及等待进展。Flow 代码由 Worker 运行；Client 从不运行 Step。
 
-Step 的 `Execute` 也可以用 Client 操作另一个 Flow。Step 读写自己所在的 Flow 时，通过 handler Context。
+<ClientRequestsDiagram markdownDescription="API 服务通过 Client 一次一个地调用 Dex Server，分六个阶段。启动 Flow 时发出请求，server 保存 Flow。保存之后，返回给 Client 的回复和 Worker 运行启动 Step 互不依赖，先后不定。调用 RPC 经 server 转给 Worker，由 Worker 运行 RPC handler。读取 Attribute 由 server 只根据已保存的状态回答。等待 Step 在 Worker 完成它时返回，也会在 Flow 关闭或等待超时时结束。跟随 Stream 时，server 把 Worker 的进度转发给 Client。" />
 
-## 什么时候用 Client
+留意哪些调用会到达 Worker。这些调用中，只有 RPC 在 Worker 上运行它的 handler；其他调用由 Dex Server 自己回答。
 
-在应用和它的 Flow 之间的边界上使用 Client：
+<a id="什么时候用-client"></a>
 
-- <a id="启动-flow"></a>**启动** Flow：一个请求开始一个业务流程时。见 [Start a Flow](/reference/server/runtime-client#start-a-flow)。
-- <a id="调用-rpc"></a><a id="读写-flow-状态"></a>**调用 RPC**：向 Flow 发送命令，或读取需要 Flow 逻辑的视图。见 [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc)。
-- <a id="read-attributes"></a>**读取 Attribute**：只需要已存储的值时。见 [Read Attributes](/reference/server/runtime-client#read-attributes)。
+## 什么时候用 Client {#when-to-use-a-client}
+
+在应用和它的 Flow 交界的地方使用 Client：
+
+- <a id="启动-flow"></a><a id="start-a-flow"></a>**启动** Flow：一个请求开始一个业务流程时。
+- <a id="调用-rpc"></a><a id="读写-flow-状态"></a><a id="invoke-an-rpc"></a><a id="read-and-write-flow-state"></a>**调用 RPC**：发送命令，或读取需要 Flow 逻辑的视图。
+- <a id="read-attributes"></a>**读取 Attribute**：已存储的值就够用时。
 - **等待**：等 Flow 结束、Step 完成，或 Attribute 达到某个值。
 - **搜索**：按 Flow type、状态或已索引的 Attribute 查找 Flow。
-- <a id="停止-flow"></a>**运维** Flow：查看、停止、跳过 Timer、更新配置或 Time Travel。停止 Flow 见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)。
+- <a id="停止-flow"></a><a id="stop-a-flow"></a>**运维** Flow：查看或停止它、跳过 Timer、更新配置或 Time Travel。
 
-## 由 Flow 做决定 {#flow-owns-decisions}
+[Client requests](/reference/server/runtime-client) 说明每个调用。
 
-Flow 自己写它的状态；Client 启动 Flow、调用 RPC 和读取，没有直接写入的接口。在这个边界内，建议让这个流程的决定和状态归 Flow 所有。调用方把业务事实作为 start input 或初始 Attribute 传入。Flow 的 Step 和 RPC handler 执行业务规则，并写入得出的状态。初始状态依赖这些规则时，在第一个 Step 里计算。这样规则只在一处，状态变化也和 Flow 的进度一起提交。Dex Web 和之后的读取使用已提交的状态。
+<a id="保证"></a>
 
-## 保证
+## 保证 {#guarantees}
 
 - `StartFlow` 返回时，Dex 已经保存了这个 Flow。即使你的进程退出，它也会继续运行。
-- `GetAttributes` 返回的值是 Dex 在同一时刻一起保存的。它不会返回 Dex 还没有保存的修改。
-- 等待检查的是 Flow 已保存的状态。条件满足、Flow 关闭或请求超时到期时，它就返回。之后再调用，会从当前状态重新开始等待。
-- 要判断发生了什么，读取 Flow 结果或业务状态。等待结束只是一个检查点，不是最终结果。
-- 用户要看到的每个结果或状态都有持久的读取路径：Client 读取的结果 Attribute，或等待 Flow 得到的完成输出。报告必须在失败后保留、或在 Flow 运行时可读时，把它放在 Attribute 里。
-- 以 cancel、fail 或 terminate 停止 Flow 时，停止请求一保存，Flow 就关闭。它不会在那个 Flow 里启动新的代码：之后的决策、失败路由和清理都不会运行。它的 Step 收到取消信号。忽略这个信号的 handler 可以继续运行并发起更多外部调用，Dex 丢弃它尚未提交的结果。等待这个 Flow 的另一个 Flow 读取它的终态，并且更早到达的报告只接受一次。
-- 返回“Flow 正在关闭”的错误，不能证明之前的请求已经成功。再次操作前，先读取 Flow 已存储的状态。
+- `GetAttributes` 返回同一时刻已保存的值。
+- 等待读取的是 Flow 已保存的状态。条件满足、Flow 关闭或请求超时到期时，它就返回。所以等待结束只是一个检查点。要知道发生了什么，读取 Flow 结果或业务状态。
+- 取消、失败或终止类的停止一提交，这个 run 就关闭。Dex 不再为它启动新的 Step 或清理工作。正在运行的 handler 如果忽略取消信号，可以继续运行。普通的只读 RPC 仍然可以查询这个保留着的 run。graceful complete 或 force complete 的停止按 [Stop a Flow](/reference/server/runtime-client#stop-a-flow) 中的规则执行。
 
-## 示例
+<a id="示例"></a>
+
+## 示例 {#example}
 
 这个 handler 启动一个 Flow。Query string 提供 Flow ID 和 start input。
 
@@ -96,38 +102,44 @@ client
 </SdkSnippet>
 </SdkTabs>
 
-可以从 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 运行它。Client 等待变化、再调用读取 RPC 的例子，见 [等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)。
-
-## 和其他原语的关系 {#related-primitives}
-
-- [Flow](/concepts/flow)：`StartFlow` 用你选择的 **Flow ID** 创建 Flow run。Flow ID 是业务身份，例如订单号。Dex 创建 Run ID。之后的调用都用 Flow ID 指定 Flow。要读取、等待或停止某一个确切的 run，例如被认领的子 Flow run，调用还要传入它的 Run ID。
-- [RPC](/concepts/primitives/rpc)：通过 RPC 修改运行中的 Flow。要修改 Attribute、AttributeMap、Channel 或 ChannelMap 状态，为每个命令定义一个 typed RPC，再用 `InvokeRPC` 调用。这样 validation、authorization、lock 和 transaction 都留在 Flow 内。RPC 需要一个已连接的 Worker。你的代码再次调用这个 RPC，它就会再运行一次。如果两次调用传入同一个 request ID，Dex 最多保存一次这个 RPC 的修改。见 [RPC 的保证](/concepts/primitives/rpc#guarantees)。
-- [Attribute](/concepts/primitives/attribute)：`GetAttributes` 直接从 server 读取已存储的值，不需要 Worker 运行。如果读取需要 Flow 内的 validation、authorization、Channel 消息、派生视图或 Attribute lock，改用 RPC。
-- [Step](/concepts/step)：`WaitForStepCompletion` 阻塞到 Step 完成。`WaitForAttributeMatch` 阻塞到 Attribute 达到某个值。需要等 Flow 有了进展再响应请求时，使用它们。见 [响应式更新](/design-patterns/responsive-update)。
-- [Stream](/concepts/primitives/stream)：Stream 把进度等实时更新推给 UI。它是 best effort。重要的结果要重新读取持久化状态。
-- 搜索：`SearchFlows` 用搜索查询查找 Flow，例如按 Flow type 或某个已索引的 Attribute。`DescribeFlow` 读取一个已知 Flow ID 的状态。
+可以从 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 运行它。
 
 ## 从 API 服务启动 Flow {#start-from-an-api-service}
 
-Client 按已注册的定义启动 Flow。它用这份注册来确定 Flow type，并编码启动输入和 RPC 参数。所以启动 Flow 的服务也要构建 Flow 对象。Client 从不运行 Step，这些对象也就从不调用它们的服务，用替身即可。[快速开始](/quick-start) 就是这样做的：它的启动程序用一个从不会被调用的 mock API 构建 Flow。每个 Client 进程还会打开自己的 [blob cache](/components/application#blob-cache)。
+Client 用 Flow 已注册的定义编码启动输入和 RPC 参数。所以只启动 Flow 的服务也要构建并注册 Flow 对象。Client 从不运行 Step，所以 Flow 用到的服务可以用替身，[快速开始示例文件夹](https://github.com/superdurable/dex/tree/main/examples/python/quick-start)就是这样做的。[应用](/concepts/application#registry) 介绍 Registry、blob cache，以及如何从另一种语言启动 Flow。
 
-## 一个命令最多处理一次 {#inbound-commands}
+## 对命令的效果去重 {#inbound-commands}
 
 <a id="deliver-without-a-worker"></a>
 
-按 Worker 离线时必须成立的条件选择方式：
+调用方需要结果时，用 RPC 发送命令。RPC 需要一个已连接的 Worker；见 [RPC 的保证](/concepts/primitives/rpc#guarantees)。要在没有 Worker 运行时保存命令，用 [`PublishToChannel`](/reference/server/runtime-client#publish-to-a-channel) 请求把它发布到 Channel。Worker 再次运行时，等待中的 Step 处理它。
 
-- **RPC** 向调用方返回结果。加锁的 RPC 可能需要先等待另一个写入方释放锁。它在 Worker 上运行。如果 10 秒内没有该 Flow type 的 Worker 接手，调用方会收到 **Unavailable** 错误，而且什么都不会保存。
-- FlowService 请求 **`PublishToChannel`** 在没有 Worker 连接时也会把 Channel 消息保存在 server 上。Worker 再次运行时，等待中的 Step 会被唤醒。SDK Client 没有提供这个请求。可以通过 gRPC 或 `dexcli api call PublishToChannel` 调用。
+新的 request ID 会让 handler 再运行一次，并再次提交它的修改。重复 `PublishToChannel` 会再保存一次消息。所以让调用方为每个命令生成一个 ID，并随 RPC 参数或 Channel 消息一起发送。处理命令的 RPC 或 Step 跳过已经处理过的 ID。让每个 handler 在同一把[锁](/concepts/primitives/attribute#locking)下检查并更新同一份收据，例如 AttributeMap 里的一项。收据和命令带来的 Flow 修改一起提交。如果重复的命令可能在之后的 run 里到达，或在收据过期后到达，就把收据放在 handler 和调用方都还能查到的地方；见英文的 [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled)。每个外部效果用它自己的稳定 key，例如一个命令只执行一次的操作，用命令 ID 加操作名。接收方无法对请求去重时，按[无键 API 调用](/concepts/step#keyless-api-calls)处理。
 
-你的代码用新的 request ID 再次调用 RPC，或者重复 `PublishToChannel`，都会再执行一次；见 [RPC 的保证](/concepts/primitives/rpc#guarantees)。让调用方为每个命令生成一个 ID，并随 RPC 参数或 Channel 消息一起发送。把已经处理过的 ID 记录在一个 Attribute 或 AttributeMap 里。处理命令的 RPC 或 Step 先检查这份记录，对已经处理过的 ID 什么也不做。如果有多个 Step 或 RPC 可能同时处理命令，就给这份记录[加锁](/concepts/primitives/attribute#locking)。
+## 由 Flow 做决定 {#flow-owns-decisions}
 
-## 参考
+Flow 自己写它的状态；Client 通过 RPC 修改它。底层的 FlowService `SetAttributes` 请求是另一个 API；正常的应用写入用 RPC。流程的决定和状态也交给 Flow。把业务事实作为 start input 或初始 Attribute 传入。Flow 的 Step 和 RPC handler 执行业务规则，并写入得出的状态。初始状态依赖这些规则时，在第一个 Step 里计算。这样规则只在一处，每次状态变化都和 Flow 的进度一起提交。
 
-- [Client requests](/reference/server/runtime-client) 说明 server 如何处理每个调用：Attribute 读取、等待、超时和上限、搜索，以及运维调用。
-- [StartFlowOptions](/reference/python/start-flow-options) 说明 start option，例如 ID reuse 和请求幂等性。
-- 每个 SDK 参考的 [Client](/reference/python/client) 页列出该语言的 Client 调用。参数和错误写在 SDK 文档注释里。
+用户要看到的每个结果都要有持久的读取路径：Client 读取的结果 Attribute，或 `WaitForFlow` 得到的 Flow 输出。结果必须在失败后保留、或在 Flow 运行时可读时，用 Attribute。
 
-## 下一步
+## 和其他原语的关系 {#related-primitives}
 
-[Connector](/concepts/connector)：Connector 把 Flow 连接到外部服务，例如邮件、支付或新闻服务。
+- [Flow](/concepts/flow)：`StartFlow` 用你选择的 **Flow ID** 创建 Flow run，例如订单号。之后的调用怎样定位 Flow 或某一个确切的 run，见[标识符](/concepts/flow#identifiers)。
+- [RPC](/concepts/primitives/rpc)：通过用 `InvokeRPC` 调用的 typed RPC 修改运行中的 Flow。这样 validation、authorization、lock 和 transaction 都留在 Flow 内。
+- [Attribute](/concepts/primitives/attribute)：`GetAttributes` 直接从 server 读取已存储的值，不需要 Worker。读取需要 Flow 逻辑时，例如 validation、派生视图或 lock，改用 RPC。
+- [Step](/concepts/step)：`WaitForStepCompletion` 和 `WaitForAttributeMatch` 让请求等 Flow 有了进展再响应。见 [响应式更新](/design-patterns#responsive-update)。Step 的 `Execute` 可以用 Client 操作另一个 Flow。它通过自己的 Context 修改自己的 Flow。
+- [Stream](/concepts/primitives/stream)：Stream 把进度等实时更新推给 UI。它是 best effort，所以重要的结果要重新读取持久化状态。
+
+<a id="参考"></a>
+
+## 参考 {#reference}
+
+- [Client requests](/reference/server/runtime-client)：server 如何处理每个调用，包括等待、超时和上限。
+- [StartFlowOptions](/reference/python/start-flow-options)：start option，例如 ID reuse 和请求幂等性。
+- [Client](/reference/python/client)：一个 SDK 的 Client 调用，以及参数和错误。
+
+这些链接打开 Python 参考。[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust) 参考有同样的页面。
+
+## 下一步 {#next}
+
+[Connector](/concepts/connector)：与外部服务的打包集成，例如邮件或支付服务。

@@ -1,19 +1,15 @@
 {
-  "sidebar.docs.category.Quick Start": {
-    "message": "快速开始",
-    "description": "The label for category Quick Start in sidebar docs"
-  },
-  "sidebar.docs.category.Durable Agents": {
-    "message": "持久化 Agent",
-    "description": "The label for category Durable Agents in sidebar docs"
+  "sidebar.docs.category.Start here": {
+    "message": "从这里开始",
+    "description": "The label for category Start here in sidebar docs"
   },
   "sidebar.docs.category.Concepts": {
     "message": "概念",
     "description": "The label for category Concepts in sidebar docs"
   },
-  "sidebar.docs.category.Primitives": {
-    "message": "原语",
-    "description": "The label for category Primitives in sidebar docs"
+  "sidebar.docs.category.Build AI Agents": {
+    "message": "构建 AI Agent",
+    "description": "The label for category Build AI Agents in sidebar docs"
   },
   "sidebar.docs.category.Design Patterns": {
     "message": "设计模式",
@@ -55,9 +51,9 @@
     "message": "示例",
     "description": "The label for category Examples in sidebar docs"
   },
-  "sidebar.docs.category.Run Dex": {
-    "message": "运行 Dex",
-    "description": "The label for category Run Dex in sidebar docs"
+  "sidebar.docs.category.Production operations": {
+    "message": "生产运维",
+    "description": "The label for category Production operations in sidebar docs"
   },
   "sidebar.docs.category.Evaluate Dex": {
     "message": "评估 Dex",
@@ -111,16 +107,8 @@
     "message": "Agents 包",
     "description": "The label for link Agents packages in sidebar docs, linking to /reference/agents/"
   },
-  "sidebar.docs.category.Agents in Depth": {
-    "message": "深入了解 Agent",
-    "description": "The label for category Agents in Depth in sidebar docs"
-  },
-  "sidebar.docs.category.Running Dex in Depth": {
-    "message": "深入了解 Dex 的运行",
-    "description": "The label for category Running Dex in Depth in sidebar docs"
-  },
-  "sidebar.docs.category.Dex Skills in Depth": {
-    "message": "深入了解 Dex Skills",
-    "description": "The label for category Dex Skills in Depth in sidebar docs"
+  "sidebar.docs.category.Dex skills": {
+    "message": "Dex Skills 参考",
+    "description": "The label for category Dex skills in sidebar docs"
   }
 }

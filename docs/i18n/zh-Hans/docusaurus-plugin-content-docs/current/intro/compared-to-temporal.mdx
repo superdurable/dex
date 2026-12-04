@@ -1,6 +1,7 @@
 ---
 title: Dex 与 Temporal 对比
-sidebar_label: Dex 与 Temporal 对比
+sidebar_label: 概览
+pagination_label: Dex 与 Temporal 对比
 slug: /intro/compared-to-temporal
 description: Dex 和 Temporal 在 Worker 内存和 CPU、server 吞吐量、运维、长时间运行的流程、功能和代码上的区别，附实测数字、两者的架构、共同点和术语对照。
 ---
@@ -32,7 +33,7 @@ Dex 和 Temporal 都能让流程在崩溃、重启和长时间等待之后继续
 
 ## 架构 {#architecture}
 
-Temporal 的 Worker [在内存里缓存 Workflow 状态](https://docs.temporal.io/sticky-execution)。Dex 的 Worker 通过磁盘上的 [blob cache](/components/application#blob-cache) 读取大的值。
+Temporal 的 Worker [在内存里缓存 Workflow 状态](https://docs.temporal.io/sticky-execution)。Dex 的 Worker 通过磁盘上的 [blob cache](/concepts/application#blob-cache) 读取大的值。
 
 <TemporalArchitectureDiagram markdownDescription="Temporal：你的 Worker 在内存里缓存 Workflow 状态，并连接 Temporal Service。Temporal Service 由 Frontend、History、Matching 和 Worker 四个服务组成，运行在数据库（Cassandra、MySQL 或 PostgreSQL）上。Dex：你的 Worker 在磁盘上保留 blob cache，并连接一个 Dex Server 二进制。Dex Server 把当前状态存在本地磁盘，并写入对象存储。" />
 
@@ -64,7 +65,7 @@ Worker 停止之后，两个引擎用不同的方式继续一次运行。
 | Activity | [Step](/concepts/step) 的 `Execute` 方法 | 一个 retry 单元。每个需要持久化的调用放在自己的 Step 里。 |
 | Local Activity | 最接近的是 ASYNC Step | 两者都用一部分持久性换取延迟。见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)。 |
 | Timer、`sleep` | Step 的 `WaitFor` 里的 [Timer](/concepts/primitives/timer) | 两者都是持久化的。 |
-| Signal | [Channel](/concepts/primitives/channel) 消息 | 没有 Worker 在线时，Temporal 也接收 Signal。在 Dex 里，FlowService 请求 `PublishToChannel` 在没有 Worker 在线时保存 Channel 消息。见[一个命令最多处理一次](/concepts/client#inbound-commands)。 |
+| Signal | [Channel](/concepts/primitives/channel) 消息 | 没有 Worker 在线时，Temporal 也接收 Signal。在 Dex 里，FlowService 请求 `PublishToChannel` 在没有 Worker 在线时保存 Channel 消息。见[对命令的效果去重](/concepts/client#inbound-commands)。 |
 | Query | `GetAttributes`，或只读 [RPC](/concepts/primitives/rpc) | Dex Server 自己回答 `GetAttributes`，不需要 Worker 在线。Query 和只读 RPC 都在 Worker 上运行 handler。见[由 server 读取 Attribute](/intro/compared-to-temporal/features#read-without-worker)。 |
 | Update | 写入 Attribute 或发布到 Channel 的 [RPC](/concepts/primitives/rpc) | 两者都需要 Worker。 |
 | Workflow 变量 | [Attribute](/concepts/primitives/attribute) | Dex 保存它们。Temporal 通过重放重建它们。 |
@@ -79,7 +80,7 @@ Worker 停止之后，两个引擎用不同的方式继续一次运行。
 | Patching、Worker Versioning | 不需要 | 见[改代码](/intro/compared-to-temporal/programming-model#change-code)。 |
 | Schedule | 在 Timer 上循环的 Flow | 见 [Cron 定时](/design-patterns/durable-timer/cron)。 |
 | Nexus | 没有直接对应 | 其他团队的服务通过 FlowService API 启动 Flow 或调用 RPC。 |
-| Temporal Web UI | [Dex Web](/components/web) | |
+| Temporal Web UI | [Dex Web](/components/dex-components#dex-web) | |
 
 Dex 由 iWF 演进而来。iWF 的 State 对应 Dex 的 Step，`WaitUntil` 对应 `WaitFor`。
 

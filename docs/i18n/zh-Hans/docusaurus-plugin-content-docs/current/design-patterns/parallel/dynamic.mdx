@@ -7,13 +7,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 动态并行 Step
 
-启动同一 Step 类型的一组 execution，数量在运行时决定。
+为每一项各运行一次同一个 Step 类型，同时进行。分支数量要到运行时才知道时使用，例如订单的每一行一个分支。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** 在运行时为每个输入项创建一个 `DoWork` movement。Dex 并发运行这些 execution。每个 worker 随机等待一小段时间，模拟耗时不同的工作，也让人看到它们完成的先后不固定。并行数量要到运行时才知道时，使用这个模式。
+## 工作方式 {#how-it-works}
 
-## 核心实现
+**InitStep** 为每个输入项创建一个 `DoWork` movement。Dex 并发运行这些 execution。每个 execution 随机等待一小段时间，所以它们完成的先后不固定。
+
+把每一项的 key 传给它的分支，这样每个结果都能对应回它的输入。一个 Flow run 中活跃的 Step execution 数量[有上限](/reference/server/configuration#step-and-channel-limits)，正在等待的 Step 也计入。可能变得很大的 fan-out 要分批，或者拆到[子 Flow](/design-patterns#subflows) 中。
+
+## 核心实现 {#core-implementation}
 
 <SdkTabs
   examples={{
@@ -34,7 +38,7 @@ class DoWork(Step[int]):
         return graceful_complete(input)
 
 
-class Init(Step[int]):
+class InitStep(Step[int]):
     def execute(self, context: Context, input: int) -> StepDecision:
         return go_to_many(
             *(StepMovement.of(DoWork, index) for index in range(input))
@@ -75,7 +79,7 @@ func (dynamicWork) Execute(_ dex.Context, item string) (*dex.StepDecision, error
 <SdkSnippet lang="java">
 
 ```java
-final class Init implements Step<Integer> {
+final class InitStep implements Step<Integer> {
     @Override
     public Class<Integer> getInputType() {
         return Integer.class;
@@ -114,20 +118,6 @@ final class DoWork implements Step<Integer> {
 <SdkSnippet lang="typescript">
 
 ```typescript
-class DynamicInitStep implements Step<number> {
-  public readonly inputCodec = doubleCodec;
-  public getStepType(): string {
-    return "Init";
-  }
-  public execute(_context: Context, count: number): StepDecision {
-    return goToMany(
-      ...Array.from({ length: count }, (_, index) =>
-        StepMovement.of(DynamicDoWork, index),
-      ),
-    );
-  }
-}
-
 class DynamicDoWork implements Step<number> {
   public readonly inputCodec = doubleCodec;
   public getStepType(): string {
@@ -138,6 +128,20 @@ class DynamicDoWork implements Step<number> {
       setTimeout(resolve, 50 + Math.floor(Math.random() * 450));
     });
     return gracefulComplete(input);
+  }
+}
+
+class DynamicInit implements Step<number> {
+  public readonly inputCodec = doubleCodec;
+  public getStepType(): string {
+    return "Init";
+  }
+  public execute(_context: Context, count: number): StepDecision {
+    return goToMany(
+      ...Array.from({ length: count }, (_, index) =>
+        StepMovement.of(DynamicDoWork, index),
+      ),
+    );
   }
 }
 ```
@@ -151,7 +155,7 @@ struct DynamicInit;
 impl Step for DynamicInit {
     type Input = usize;
     fn step_type(&self) -> &'static str {
-        "Init"
+        "InitStep"
     }
     fn execute(&self, _: &mut Context, count: usize) -> HandlerResult<StepDecision> {
         Ok(StepDecision::go_to_many(
@@ -177,6 +181,7 @@ impl Step for DynamicWork {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
-- [并行 Step](/design-patterns/parallel)
+- [等待并行 Step](/design-patterns/parallel/await)
+- [并行 Step](/design-patterns#parallel)

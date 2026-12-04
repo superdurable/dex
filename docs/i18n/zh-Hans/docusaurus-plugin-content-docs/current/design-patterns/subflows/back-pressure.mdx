@@ -10,11 +10,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-客户端启动 `SubmitRequestFlow`，而不是在内存中重试 RPC。`SubmitStep` 为请求选出一个父 Flow，并调用它的 `SendRequest` RPC。只有父 Flow 接受请求后，这个 Step 才完成。如果父 Flow 返回 false，Step 失败，普通的 Step 重试策略会在退避后再次尝试。每次重试都发送新的 RPC request ID，这是 SDK 的默认行为。启动父 Flow 时的竞争也由同一套重试处理，见[多父 Flow 分区](/design-patterns/subflows/partitioning)。即使提交进程或 Worker 重启，Dex 也会继续重试。
+## 工作方式 {#how-it-works}
 
-父 Flow 会拒绝处理不了的请求，所以负载保持有界。每个提交请求各自重试，直到有父 Flow 接受。
+客户端启动 `SubmitRequestFlow`，而不是在内存中重试 RPC。`SubmitStep` 为请求选出一个父 Flow，并调用它的 `SendRequest` RPC。只有父 Flow 接受请求后，这个 Step 才完成。父 Flow 的请求缓冲区满时，`SendRequest` 返回 false。这时 Step 失败，Step 重试策略会在退避后再次尝试。每次重试都发送新的 RPC request ID（SDK 的默认行为），所以父 Flow 会重新判断是否接受。响应丢失时，同一个请求可能被接受两次，所以父 Flow 要按稳定的业务请求 ID 对已接受的请求去重；示例中的父 Flow 没有这样做。启动父 Flow 时的竞争也由同一套重试处理，见[多父 Flow 分区](/design-patterns/subflows/partitioning)。即使提交进程或 Worker 重启，Dex 也会继续重试。
 
-## 核心实现
+父 Flow 会拒绝处理不了的请求，所以负载保持有界。每个提交请求各自重试，直到有父 Flow 接受，或者 Step 重试策略用完。重试策略用完时，提交 Flow 失败。重试上限见 [StepOptions 默认值](/reference/python/step-options#defaults)。
+
+## 核心实现 {#core-implementation}
 
 <SdkTabs
   examples={{
@@ -84,13 +86,36 @@ class SubmitRequestFlow(Flow[SubmitRequestInput]):
 <SdkSnippet lang="go">
 
 ```go
+type SubmitRequestFlow struct {
+	dex.FlowDefaults
+	getClient  func() *dex.Client
+	parentFlow *AdvancedShortLiveParentFlow
+}
+
+func NewSubmitRequestFlow(
+	getClient func() *dex.Client,
+	parentFlow *AdvancedShortLiveParentFlow,
+) *SubmitRequestFlow {
+	return &SubmitRequestFlow{getClient: getClient, parentFlow: parentFlow}
+}
+
+func (flow *SubmitRequestFlow) GetSteps() []dex.StepDef {
+	return []dex.StepDef{dex.DefineStartStep(submitStep{
+		getClient: flow.getClient, parentFlow: flow.parentFlow,
+	})}
+}
+
+func (*SubmitRequestFlow) GetPersistenceSchema() dex.PersistenceSchema {
+	return dex.PersistenceSchema{}
+}
+
 type submitStep struct {
 	dex.StepDefaultsNoWaitFor[SubmitRequestInput]
 	getClient  func() *dex.Client
 	parentFlow *AdvancedShortLiveParentFlow
 }
 
-func (submitStep) GetStepType() string { return "SubmitStep" }
+func (submitStep) GetStepType() string { return "Submit" }
 
 func (step submitStep) Execute(_ dex.Context, input SubmitRequestInput) (*dex.StepDecision, error) {
 	if len(input.ParentIDs) == 0 {
@@ -121,28 +146,20 @@ func enqueueRequest(
 	request string,
 ) (bool, error) {
 	accepted, err := invokeRequest(ctx, client, parentFlow, parentID, request)
-	if err == nil { return accepted, nil }
+	if err == nil {
+		return accepted, nil
+	}
 	var inactive *dex.FlowNotActiveOrNotFoundError
-	if !errors.As(err, &inactive) { return false, err }
+	if !errors.As(err, &inactive) {
+		return false, err
+	}
 	_, err = client.StartFlow(ctx, parentFlow, parentID, ParentInput{
 		Requests: []string{request}, Concurrency: DefaultConcurrency,
 	}, dex.StartFlowOptions{IDReusePolicy: dex.IDReuseAllowIfNotRunning})
-	if err != nil { return false, err }
+	if err != nil {
+		return false, err
+	}
 	return true, nil
-}
-
-type SubmitRequestFlow struct {
-	dex.FlowDefaults
-	getClient  func() *dex.Client
-	parentFlow *AdvancedShortLiveParentFlow
-}
-
-func (flow *SubmitRequestFlow) GetSteps() []dex.StepDef {
-	return []dex.StepDef{dex.DefineStartStep(submitStep{getClient: flow.getClient, parentFlow: flow.parentFlow})}
-}
-
-func (*SubmitRequestFlow) GetPersistenceSchema() dex.PersistenceSchema {
-	return dex.PersistenceSchema{}
 }
 ```
 
@@ -166,52 +183,52 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
     }
 
     static final class SubmitStep implements Step<SubmitRequestInput> {
-    private final ObjectProvider<Client> clientProvider;
-    private final AdvancedShortLiveParentFlow parentFlow;
+        private final ObjectProvider<Client> clientProvider;
+        private final AdvancedShortLiveParentFlow parentFlow;
 
-    SubmitStep(
-            final ObjectProvider<Client> clientProvider,
-            final AdvancedShortLiveParentFlow parentFlow) {
-        this.clientProvider = clientProvider;
-        this.parentFlow = parentFlow;
-    }
-
-    @Override
-    public Class<SubmitRequestInput> getInputType() {
-        return SubmitRequestInput.class;
-    }
-
-    @Override
-    public StepDecision execute(final Context context, final SubmitRequestInput input) {
-        if (input.parentIds.length == 0) {
-            throw new IllegalArgumentException("at least one parent Flow ID is required");
+        SubmitStep(
+                final ObjectProvider<Client> clientProvider,
+                final AdvancedShortLiveParentFlow parentFlow) {
+            this.clientProvider = clientProvider;
+            this.parentFlow = parentFlow;
         }
-        final String parentId = input.parentIds[partition(input.request, input.parentIds.length)];
-        if (!enqueueRequest(parentId, input.request)) {
-            throw new IllegalStateException("parent " + parentId + " rejected the request");
-        }
-        return StepDecision.gracefulComplete(parentId);
-    }
 
-    private boolean enqueueRequest(final String parentId, final String request) {
-        final Client client = clientProvider.getObject();
-        final AdvancedShortLiveParentFlow stub =
-                client.newRpcStub(AdvancedShortLiveParentFlow.class, parentId);
-        try {
-            return client.invokeRPC(stub::sendRequest, request);
-        } catch (final FlowNotActiveOrNotFoundException inactive) {
-            client.startFlow(
-                    parentFlow,
-                    parentId,
-                    new ParentInput(
-                            new String[] {request},
-                            AdvancedShortLiveParentFlow.DEFAULT_CONCURRENCY),
-                    StartFlowOptions.newBuilder()
-                            .idReusePolicy(IdReusePolicy.ALLOW_IF_NOT_RUNNING)
-                            .build());
-            return true;
+        @Override
+        public Class<SubmitRequestInput> getInputType() {
+            return SubmitRequestInput.class;
         }
-    }
+
+        @Override
+        public StepDecision execute(final Context context, final SubmitRequestInput input) {
+            if (input.parentIds.length == 0) {
+                throw new IllegalArgumentException("at least one parent Flow ID is required");
+            }
+            final String parentId = input.parentIds[partition(input.request, input.parentIds.length)];
+            if (!enqueueRequest(parentId, input.request)) {
+                throw new IllegalStateException("parent " + parentId + " rejected the request");
+            }
+            return StepDecision.gracefulComplete(parentId);
+        }
+
+        private boolean enqueueRequest(final String parentId, final String request) {
+            final Client client = clientProvider.getObject();
+            final AdvancedShortLiveParentFlow stub =
+                    client.newRpcStub(AdvancedShortLiveParentFlow.class, parentId);
+            try {
+                return client.invokeRPC(stub::sendRequest, request);
+            } catch (final FlowNotActiveOrNotFoundException inactive) {
+                client.startFlow(
+                        parentFlow,
+                        parentId,
+                        new ParentInput(
+                                new String[] {request},
+                                AdvancedShortLiveParentFlow.DEFAULT_CONCURRENCY),
+                        StartFlowOptions.newBuilder()
+                                .idReusePolicy(IdReusePolicy.ALLOW_IF_NOT_RUNNING)
+                                .build());
+                return true;
+            }
+        }
     }
 }
 ```
@@ -266,9 +283,17 @@ export class SubmitRequestFlow implements Flow<SubmitRequestInput> {
     this.submit = new SubmitStep(parentFlow);
   }
 
-  public getFlowType(): string { return "SubmitRequestFlow"; }
-  public getSteps() { return StepList.startStep(this.submit); }
-  public getPersistenceSchema(): PersistenceSchema { return {}; }
+  public getFlowType(): string {
+    return "SubmitRequestFlow";
+  }
+
+  public getSteps() {
+    return StepList.startStep(this.submit);
+  }
+
+  public getPersistenceSchema(): PersistenceSchema {
+    return {};
+  }
 }
 ```
 
@@ -283,7 +308,11 @@ pub struct SubmitRequestFlow {
 
 impl SubmitRequestFlow {
     pub fn new(client: Arc<Client>) -> Self {
-        Self { submit: SubmitStep { client: Some(client) } }
+        Self {
+            submit: SubmitStep {
+                client: Some(client),
+            },
+        }
     }
 }
 
@@ -348,8 +377,8 @@ fn enqueue_request(client: &Client, parent_id: &str, request: String) -> Handler
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [连同子 Flow 一起取消](/design-patterns/subflows/cancel-case)
 - [多父 Flow 分区](/design-patterns/subflows/partitioning)
-- [失败处理](/design-patterns/failure-handling)
+- [失败处理](/design-patterns#failure-handling)

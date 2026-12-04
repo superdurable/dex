@@ -1,14 +1,19 @@
 ---
 title: Stream
 slug: /concepts/primitives/stream
-description: "A Stream delivers messages from a Flow to a reader in real time. A Step or a Client writes messages. A Client reads them in order and can resume where it stopped. Dex keeps Stream messages only on a best-effort basis."
+description: "A Stream delivers live messages from a Flow to a reader, such as progress shown in a UI. A Step or a Client writes them, and a Client reads them in order. A Client resumes at the next retained message. Dex keeps Stream messages only on a best-effort basis."
 ---
+
+import StreamFeedDiagram from '@site/src/components/diagrams/StreamFeedDiagram';
 
 # Stream
 
-A **Stream** delivers messages from a Flow to a reader in real time. A Step or a
-Client writes messages. A Client reads them in order and can resume where it
-stopped. Dex keeps Stream messages only on a best-effort basis.
+A **Stream** delivers live messages from a Flow to a reader, such as progress
+shown in a UI. A Step or a Client writes them, and a Client reads them in
+order. A Client resumes at the next retained message. Dex keeps Stream messages only on a best-effort
+basis.
+
+<StreamFeedDiagram markdownDescription="A Stream in seven stages. A Step writes 25% to the Stream, and a UI reads it. The Step writes 50%, and the UI keeps a resume token. The UI disconnects, and the Step keeps writing without waiting for any reader. The Stream is full, so Dex trims the oldest messages. The UI resumes at the next retained message and misses 75%. The Step completes the Flow, and Dex saves the result. A server restart loses the messages but keeps the saved result, and the UI rebuilds from the Flow result." />
 
 ## When to use a Stream
 
@@ -16,8 +21,7 @@ Use a Stream for data that improves the user experience but is not
 business-critical:
 
 - LLM reasoning summaries, generated-text chunks, and agent progress
-- progress bars, diagnostic events, and live previews
-- transient status shown while a Step is still running
+- progress bars, live previews, and status shown while a Step still runs
 
 Use a [Channel](/concepts/primitives/channel) or an [Attribute](/concepts/primitives/attribute)
 for data that must not be lost.
@@ -29,21 +33,22 @@ for data that must not be lost.
 
 ## Guarantees
 
-A Stream gives up durability for speed:
+Best-effort means:
 
-- Dex keeps messages in the memory of the server. A server restart or a standby
-  takeover loses them.
-- Each Stream has a capacity in bytes. When it fills up, Dex removes the oldest
-  messages. A slow reader can miss them.
 - A Step write goes out at once, while the Step still runs. A later Step failure
   does not roll it back.
-- A Step succeeds even when a Stream write fails.
+- The SDK can confirm only local queuing. In a Python synchronous Step, yield
+  the write result to send it. A later server-side drop or rejection does not
+  fail the Step.
 - A reader sees messages in the order Dex stored them.
+- All runs of a Flow type share an approximate byte capacity for each Stream
+  name. Dex trims the oldest messages in the background and can reject writes
+  when the Stream is full. A slow reader can miss trimmed messages.
+- Dex keeps messages in server memory. A server restart or a standby takeover
+  loses them.
 
-The capacity is shared by all Flow runs with the same Flow type and
-Stream name. It is not a limit for each Flow ID. See [Write semantics](/reference/server/runtime-data#stream-write-semantics),
-[Capacity and trimming](/reference/server/runtime-data#stream-capacity), and
-[Best-effort storage](/reference/server/runtime-data#stream-storage).
+After a loss or a reconnect, a reader rebuilds its view from Attributes, an RPC,
+or the Flow result.
 
 <a id="define-and-register-a-stream"></a>
 
@@ -54,9 +59,9 @@ persistence schema.
 
 <a id="buffer-text-chunks"></a>
 
-This example writes progress text through a buffered text writer. Dex sends
-the buffered text before it saves the Step result. The Step does not wait for the server
-to store the text. See [Buffer text chunks](/reference/server/runtime-data#stream-buffered-text).
+This Step writes progress through a buffered text writer, which batches small
+chunks such as LLM tokens. In this example, the writer flushes the rest of its
+text before the Step reports its result.
 
 <SdkTabs examples={{
 python: 'examples/python/dex_examples/primitives/stream/stream_flow.py',
@@ -254,32 +259,30 @@ impl Step for RenderPreview {
 </SdkSnippet>
 </SdkTabs>
 
+[Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) says
+when the writer sends. A Client can also write to a Stream. An RPC handler
+writes through a Client passed to it, not through its Context.
+
 ## Read a Stream
 
-A Client has two ways to read a Stream:
+A Client reads a Stream in two ways:
 
 - <a id="resumable-reads"></a>`ReadStream` reads forward, one message at a time. Each message carries a
-  resume token. Pass the token back to read the next message. When no new
-  message exists, the call waits for one.
+  resume token. Pass it back to resume at the next retained message, also after
+  a reconnect. When no new message exists, the call waits for one until its
+  wait expires.
 - <a id="listing-messages"></a>`ListStreamMessages` pages backward from the
   newest message. It returns at once.
 
-See [Resumable reads](/reference/server/runtime-data#stream-resumable-reads) and
-[List messages](/reference/server/runtime-data#stream-listing).
-
-A Client can also write to a Stream, even when the Flow has closed. An RPC
-handler writes through an injected Client.
-
 ## Reference
 
-The links below open the Python reference. Each page has the same name in the [Go](/reference/go), [Java](/reference/java), [TypeScript](/reference/typescript), and [Rust](/reference/rust) references.
-
-The [Stream](/reference/python/stream) page of each SDK reference lists the
-API names in that language.
+Each SDK reference has a Stream page with the API names in its language:
+[Python](/reference/python/stream), [Go](/reference/go), [Java](/reference/java),
+[TypeScript](/reference/typescript), and [Rust](/reference/rust).
 
 [Data primitive semantics](/reference/server/runtime-data#streams) covers write
-semantics, buffered text, reads, listing, capacity, and storage in detail. The
-server settings are in [Streams](/reference/server/configuration#streams).
+semantics, buffered text, reads, listing, capacity, and storage. The server
+settings are in [Streams](/reference/server/configuration#streams).
 
 ## Next
 

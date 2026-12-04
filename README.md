@@ -81,7 +81,7 @@ brew install superdurable/tap/dexcli   # macOS or Linux
 dexcli dev                             # starts a local Dex Server and Dex Web
 ```
 
-Then follow the [Quick Start](https://docs.superdurable.io/quick-start), or let a coding agent build your first Flow with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill).
+Then follow the [Quick Start](https://docs.superdurable.io/quick-start), or let a coding agent build your first Flow with [Dex Skills](https://docs.superdurable.io/build-with-ai/agent-skills).
 
 ### Durable agents
 
@@ -93,7 +93,7 @@ Keep your agent framework (Claude Agent SDK, OpenAI Agents SDK, LangGraph, and m
 
 - **[Data native](https://docs.superdurable.io/concepts/primitives/attribute)**: Attributes keep state, such as an agent's whole LLM context, in a key-value store. Streams deliver live output from long-running Steps.
 - **[Connectors](https://github.com/superdurable/dex-connectors-library)**: Call products such as Stripe and Gmail through 400+ connectors, as ready-made Steps, Triggers, or agent tools.
-- **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: Dex Web draws any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill) as a graph.
+- **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: Dex Web draws any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/agent-skills) as a graph.
 
 ## SDKs
 

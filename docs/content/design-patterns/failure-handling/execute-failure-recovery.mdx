@@ -6,21 +6,21 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/exec
 
 # Execute Failure Recovery
 
-Recover automatically when an `Execute` method still fails after its retry policy is exhausted.
+Recover automatically when a Step still fails after its retry policy runs out. Use this pattern when the Flow can undo or finish the work without a person.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-`ExecuteFailureRecoveryFlow` starts `FailingStep`. Its `Execute` method can fail, and its `ExecuteFailure` policy sends the Flow to `RecoveryStep` after retries are exhausted. `RecoveryStep` performs the compensating action and completes the Flow.
+## How it works
 
-Use this pattern when the Flow can recover without a person. Make the recovery Step idempotent, because Dex may retry it separately.
+`FailureRecoveryFlow` reserves the items in `UpdateItemQuantity`, then charges for them in `ChargeForItems`. Each of these Steps sets an `ExecuteFailure` route. If `ChargeForItems` still fails after five attempts (three in the smaller Rust example), Dex moves the Flow to `VoidPaymentRecovery`. That Step voids the payment and goes to `UpdateQuantityRecovery`, which restores the stock and fails the Flow. A failed `UpdateItemQuantity` goes straight to `UpdateQuantityRecovery`.
 
-A Step whose retries ran out may still have taken effect. For example, the provider applied the change and then timed out. So compensation starts with that Step. Undo it with its original reference, and make every undo a no-op for an action that never happened.
+A recovery Step receives the failed Step's input. It can complete the Flow or fail it.
 
-A timed-out attempt can finish after a retry succeeds or after compensation starts. If the receiver cannot deduplicate by a stable reference, reconcile its final state with the intended result. Include duplicates and writes from earlier attempts that arrive late.
+The graph shows a failure route after you select its Step, such as `ChargeForItems`.
 
-## Core implementation
+## Core implementation {#code}
 
-`FailingStep` sets both its retry policy and the movement to `RecoveryStep`. `RecoveryStep` receives the same input as `FailingStep`, and it can complete or fail the Flow.
+`ChargeForItems` sets both its retry policy and its failure route. `VoidPaymentRecovery` compensates, then moves to the next recovery Step. The Rust example is smaller: one Step and one recovery Step.
 
 <SdkTabs
   examples={{
@@ -33,38 +33,44 @@ A timed-out attempt can finish after a retry succeeds or after compensation star
 <SdkSnippet lang="python">
 
 ```python
-class FailingStep(Step[str]):
+class ChargeForItems(Step[int]):
     def get_step_options(self) -> StepOptions:
         return StepOptions(
-            execute_retry=RetryPolicy(maximum_attempts=3)
-        ).on_execute_failure_proceed_to(RecoveryStep)
+            execute_retry=RetryPolicy(maximum_attempts=5)
+        ).on_execute_failure_proceed_to(VoidPaymentRecovery)
 
-    def execute(self, context: Context, input: str) -> StepDecision:
-        raise RuntimeError("planned Execute failure")
 
-class RecoveryStep(Step[str]):
-    def execute(self, context: Context, input: str) -> StepDecision:
-        return graceful_complete(f"recovered {input}")
+class VoidPaymentRecovery(Step[int]):
+    def execute(self, context: Context, input: int) -> StepDecision:
+        workflow = self.workflow_input.get(context)
+        item_value = self.database.get_item_price(workflow.item_name)
+        self.payment_processor.void_payment(workflow.requested_quantity * item_value)
+        return go_to(UpdateQuantityRecovery, workflow)
 ```
 
 </SdkSnippet>
 <SdkSnippet lang="go">
 
 ```go
-type failingStep struct{ dex.StepDefaultsNoWaitFor[string] }
-
-func (failingStep) GetStepOptions() *dex.StepOptions {
-	return &dex.StepOptions{ExecuteRetry: &dex.RetryPolicy{MaximumAttempts: 3}, ExecuteFailure: dex.ProceedToOnExecuteFailure(recoveryStep{}, nil)}
+func (chargeForItems) GetStepOptions() *dex.StepOptions {
+	return &dex.StepOptions{
+		ExecuteFailure: dex.ProceedToOnExecuteFailure(voidPaymentRecovery{}, nil),
+		ExecuteRetry:   &dex.RetryPolicy{MaximumAttempts: 5},
+	}
 }
 
-func (failingStep) Execute(_ dex.Context, _ string) (*dex.StepDecision, error) {
-	return nil, fmt.Errorf("planned Execute failure")
-}
-
-type recoveryStep struct{ dex.StepDefaultsNoWaitFor[string] }
-
-func (recoveryStep) Execute(_ dex.Context, input string) (*dex.StepDecision, error) {
-	return dex.GracefulComplete("recovered " + input), nil
+func (step voidPaymentRecovery) Execute(
+	ctx dex.Context,
+	_ int,
+) (*dex.StepDecision, error) {
+	workflow, err := WorkflowInput.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	itemValue := step.database.getItemPrice(workflow.ItemName)
+	orderValue := float64(workflow.RequestedQuantity) * itemValue
+	step.paymentProcessor.voidPayment(orderValue)
+	return dex.GoTo(updateQuantityRecovery{}, workflow), nil
 }
 ```
 
@@ -72,26 +78,25 @@ func (recoveryStep) Execute(_ dex.Context, input string) (*dex.StepDecision, err
 <SdkSnippet lang="java">
 
 ```java
-final class FailingStep implements Step<String> {
-    @Override public Class<String> getInputType() { return String.class; }
-
-    @Override public StepOptions getStepOptions() {
+final class ChargeForItems implements Step<Integer> {
+    @Override
+    public StepOptions getStepOptions() {
         return StepOptions.newBuilder()
-                .executeRetry(RetryPolicy.newBuilder().maximumAttempts(3).build())
-                .onExecuteFailureProceedTo(RecoveryStep.class)
+                .onExecuteFailureProceedTo(VoidPaymentRecovery.class)
+                .executeRetry(RetryPolicy.newBuilder().maximumAttempts(5).build())
                 .build();
-    }
-
-    @Override public StepDecision execute(final Context context, final String input) {
-        throw new IllegalStateException("planned Execute failure");
     }
 }
 
-final class RecoveryStep implements Step<String> {
-    @Override public Class<String> getInputType() { return String.class; }
-
-    @Override public StepDecision execute(final Context context, final String input) {
-        return StepDecision.gracefulComplete("recovered " + input);
+final class VoidPaymentRecovery implements Step<Integer> {
+    @Override
+    public StepDecision execute(final Context context, final Integer input) {
+        final FailureRecoveryWorkflowInput workflow =
+                workflowInput.get(context);
+        final double itemValue = database.getItemPrice(workflow.itemName);
+        final double orderValue = workflow.requestedQuantity * itemValue;
+        paymentProcessor.voidPayment(orderValue);
+        return StepDecision.goTo(UpdateQuantityRecovery.class, workflow);
     }
 }
 ```
@@ -100,23 +105,24 @@ final class RecoveryStep implements Step<String> {
 <SdkSnippet lang="typescript">
 
 ```typescript
-class FailingStep implements Step<string> {
-  public readonly inputCodec = stringCodec;
-
+class ChargeForItems implements Step<number> {
   public getStepOptions(): StepOptions {
-    return { executeRetry: { maximumAttempts: 3 }, executeFailure: ExecuteFailure.proceedTo(RecoveryStep) };
-  }
-
-  public execute(_context: Context, _input: string): StepDecision {
-    throw new Error("planned Execute failure");
+    return {
+      executeFailure: ExecuteFailure.proceedTo(VoidPaymentRecovery, {
+        executeRetry: { maximumAttempts: 5 },
+      }),
+      executeRetry: { maximumAttempts: 5 },
+    };
   }
 }
 
-class RecoveryStep implements Step<string> {
-  public readonly inputCodec = stringCodec;
-
-  public execute(_context: Context, input: string): StepDecision {
-    return gracefulComplete(`recovered ${input}`);
+class VoidPaymentRecovery implements Step<number> {
+  public execute(context: Context, _input: number): StepDecision {
+    const workflow = this.flow.workflowInput.get(context);
+    const itemValue = this.database.getItemPrice(workflow.itemName);
+    const orderValue = workflow.requestedQuantity * itemValue;
+    this.paymentProcessor.voidPayment(orderValue);
+    return goTo(UpdateQuantityRecovery, workflow);
   }
 }
 ```
@@ -125,24 +131,26 @@ class RecoveryStep implements Step<string> {
 <SdkSnippet lang="rust">
 
 ```rust
-impl Step for FailingStep {
+impl Step for Reserve {
     type Input = String;
 
-    fn options(&self) -> StepOptions<Self::Input> {
-        StepOptions::new().execute_retry(RetryPolicy::new().maximum_attempts(3))
-            .on_execute_failure_proceed_to(&RecoveryStep)
+    fn execute(&self, _context: &mut Context, _input: Self::Input) -> HandlerResult<StepDecision> {
+        Err(HandlerError::new("Recovery", "reservation failed"))
     }
 
-    fn execute(&self, _context: &mut Context, _input: Self::Input) -> HandlerResult<StepDecision> {
-        Err(HandlerError::new("FailingStep", "planned Execute failure"))
+    fn options(&self) -> StepOptions<Self::Input> {
+        StepOptions::new()
+            .execute_retry(RetryPolicy::new().maximum_attempts(3))
+            .on_execute_failure_proceed_to(&Compensate)
     }
 }
 
-impl Step for RecoveryStep {
+impl Step for Compensate {
     type Input = String;
 
-    fn execute(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<StepDecision> {
-        Ok(StepDecision::graceful_complete(format!("recovered {input}")))
+    fn execute(&self, context: &mut Context, input: Self::Input) -> HandlerResult<StepDecision> {
+        context.record_event("compensation", input)?;
+        Ok(StepDecision::graceful_complete("compensated".to_string()))
     }
 }
 ```
@@ -150,8 +158,14 @@ impl Step for RecoveryStep {
 </SdkSnippet>
 </SdkTabs>
 
+## Rules and pitfalls
+
+- Make each recovery Step idempotent. Dex may retry it like any other Step.
+- A Step whose retries ran out may still have taken effect. For example, the provider applied the change and then timed out. So compensation starts with that Step. Undo it with its original reference, and make every undo a no-op for an action that never happened.
+- A timed-out attempt can finish after a retry succeeds or after compensation starts. If the receiver cannot deduplicate by a stable reference, reconcile its final state with the intended result. Include duplicates and late writes from earlier attempts.
+
 ## Next
 
-- [Fail Fast on Permanent Errors](/design-patterns/failure-handling/fail-fast-on-permanent-errors)
-- [Failure Handling](/design-patterns/failure-handling)
+- [Fail Fast on Permanent Errors](/design-patterns/failure-handling/fail-fast-on-permanent-errors): route a permanent error before any retry.
+- [Manual Recovery](/design-patterns/failure-handling/manual-recovery): let a person decide when retries run out.
 - [Retry and failure policies](/reference/python/failure-and-retries#retry-and-failure-policies)

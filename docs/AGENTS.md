@@ -32,8 +32,8 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
 
 - Page structure, voice, and the page rewrite steps follow the "Page structure
   and voice" section of `.cursor/rules/docs-writing.mdc`. The reasons are in
-  `docs/design/plan/docs-revisit.md`. The Components pages sit in the
-  sidebar's Run Dex group.
+  `docs/design/plan/docs-revisit.md`. Production operations starts with the
+  Components overview.
 - Concept pages are the Concepts, Components, and Design pattern pages. Use
   short sentences there. Put one idea in each sentence.
 - Concept pages contain no version numbers and no compatibility notes for
@@ -63,7 +63,7 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
 - Chinese pages translate their title, sidebar label, and headings. Each
   Chinese heading keeps the English anchor as an explicit `{#anchor}`. Sidebar
   group labels are translated in the zh-Hans `current.json`, and each group's
-  Chinese overview page uses that label as its title. `npm run lint:structure`
+  Chinese overview page sets `sidebar_label: 概览`. `npm run lint:structure`
   checks the group labels.
 - The Developer reference is English only. It means the versioned
   `reference-*` docs instances and the generated API references. When a page
@@ -83,10 +83,19 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
   links to use the destination directly.
 - Docs pages never link to a README in the repository. User-facing content,
   including reference, lives in the docs; a README keeps developer notes and
-  links to the docs. Link an example's folder, not its README. Clicking a sidebar
-  group header opens that group's overview page, which is not listed again
-  under it, and that page's title is the group's name; items keep their own
-  titles, never "Overview". A group overview is a wayfinder: it links to
+  links to the docs. Link an example's folder, not its README. In the main
+  docs sidebar, a group header only expands and collapses; it has no link.
+  A group's overview page is its first page link, labelled Overview (`概览`
+  in Chinese), and keeps its own title and URL. No other item is labelled
+  Overview. A group without its own overview page, such as each Design
+  Patterns subgroup, starts with an ordinary page under its own label.
+  Main-sidebar groups mark their overview with `sidebar_label: Overview` in
+  its front matter. Each Developer reference component is a group too: its
+  version selector comes first, then its reference index as the first page
+  link. Versioned reference sidebars get their Overview items from the shared
+  sidebar transform instead; their source category links stay for
+  breadcrumbs. A group
+  overview is a wayfinder: it links to
   child pages and sections and does not repeat their caveats, limits, API
   names, or term definitions; terms go in the Glossary. Headings are
   statements, not questions. Section openings keep only essential links;
@@ -96,9 +105,8 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
   overview, the home page, or the Glossary) ends with one last
   section named Next (下一步 in Chinese); following its first link gives a
   linear reading order. The home page links straight to the one page that
-  does each job, with no ordered reading lists. The Quick Start group is the
-  one exception to the wayfinder rule: its header opens the Quick Start
-  tutorial, which owns the install. `npm run lint:structure` enforces these rules.
+  does each job, with no ordered reading lists. `npm run lint:structure`
+  enforces these rules.
 - Each paragraph, list item, and callout opens with what is true. A negation
   comes second, as a clarification. Cut a negation that only restates what the
   positive already implies, such as "dexcli does not run on Windows" after a

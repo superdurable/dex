@@ -1,0 +1,184 @@
+---
+id: install
+title: 安装
+sidebar_label: 安装
+slug: /install
+description: 在 macOS 或 Linux 上用 Homebrew 安装 dexcli，然后启动 Dex，并在 playground 里运行一个示例。
+---
+
+# 安装
+
+在 macOS 或 Linux 上安装 Dex 命令行工具 `dexcli`。然后在你的电脑上启动 Dex。
+
+## 安装 dexcli {#install-dexcli}
+
+<a id="安装-dexcli"></a>
+
+用 Homebrew：
+
+```bash
+brew install superdurable/tap/dexcli
+```
+
+没有 Homebrew 时，从发布归档包安装。
+
+### 从发布归档包安装 {#install-from-a-release-archive}
+
+从 [`dexcli` 发布版本](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true)下载适合你系统的归档包。macOS 和 Linux 各有 amd64 和 arm64 两个，例如 `dexcli_vVERSION_linux_amd64.tar.gz`。归档包里有 `dexcli` 和 **dex-server-zd**。把两个文件放在 `PATH` 上的同一个目录里：
+
+```bash
+tar xzf dexcli_vVERSION_linux_amd64.tar.gz   # VERSION is the release you downloaded
+sudo mv dexcli dex-server-zd /usr/local/bin/
+dexcli version
+```
+
+发布版本里的 `checksums.txt` 用来校验下载的文件。
+
+## 启动 Dex {#start-dex}
+
+<a id="check-that-dex-starts"></a>
+
+启动 Dex Server 和 Dex Web：
+
+```bash
+dexcli dev
+```
+
+等它打印出 `Dex development environment is ready`。在 CI 之外的交互式终端里运行时，Dex Web 随后会自动在浏览器里打开。如果浏览器没有打开，就打开它打印的 Dex Web 地址。英文的 [CLI 参考](/reference/cli/#start-locally)解释端口、状态目录和日志。
+
+想让浏览器保持关闭，加上 [`--open=false`](/reference/cli/#start-locally)：
+
+```bash
+dexcli dev --open=false
+```
+
+让它在后面的步骤中一直运行。按 Ctrl+C 停止。
+
+## 在 playground 里运行一个示例 {#run-an-example-from-the-playground}
+
+<a id="run-all-the-examples"></a>
+
+在第二个终端里启动一种语言的示例。第一条命令从仓库归档中只解压该语言的示例目录：
+
+<SdkTabs
+  examples={{
+    python: 'examples/python',
+    go: 'examples/go',
+    java: 'examples/java',
+    typescript: 'examples/typescript',
+    rust: 'examples/rust',
+  }}>
+<SdkSnippet lang="python">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/python
+cd python
+uv sync --locked
+uv run --frozen python main.py
+```
+
+你需要 Python 3.11 或更高版本，以及 uv 0.12.2。
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/go
+cd go
+make bins
+./dex-samples
+```
+
+你需要 Go 1.24 或更高版本。
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/java
+cd java
+./gradlew bootRun
+```
+
+你需要 JDK 17 或更高版本。
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
+cd typescript
+npm install
+npm start
+```
+
+你需要 Node.js 22（22.19 或更高版本）或 Node.js 24。
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/rust
+cd rust
+cargo run --locked --bin dex-examples-rust
+```
+
+你需要 Rust 1.97 或更高版本。
+
+</SdkSnippet>
+</SdkTabs>
+
+示例会启动一个 Worker 和一个 HTTP server，默认监听 8080 端口。如果 **dexcli dev** 打印的 Dex Server 地址不是 `127.0.0.1:8801`，把 `DEX_FLOW_SERVICE_ADDRESS` 设为这个地址（Rust 用 `DEX_SERVER_ADDRESS`）。[示例](/use-cases)介绍每个示例。
+
+在第三个终端里下载并启动 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground)。它需要 Python 3。如果 **dexcli dev** 打印了另一个 Dex Web 地址，把它传给 `--dex-web`：
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/playground
+cd playground
+./start.sh --port 3333 --example-server http://127.0.0.1:8080 --dex-web http://127.0.0.1:8802
+```
+
+playground 在 `http://127.0.0.1:3333` 打开。选一个示例，按顺序调用它的 API。下面的 Customer refund with manager approval 调用 **Start** 发起一笔退款，调用 **Approve or reject** 批准它，再调用 **Describe** 读取结果：
+
+<a href="/img/install/playground-customer-refund.gif"><img
+  className="docs-walkthrough-image"
+  src="/img/install/playground-customer-refund.gif"
+  alt="examples playground：选择 Customer refund with manager approval，依次调用 Start、Approve or reject 和 Describe，返回一笔已完成的退款"
+  width="1400"
+  height="1247"
+  loading="lazy"
+/></a>
+
+在 Dex Web 的 **Flows** 里选中这个 run。**Graph** 显示它运行过的 Step：
+
+<a href="/img/install/dex-web-open-run-graph.gif"><img
+  className="docs-walkthrough-image"
+  src="/img/install/dex-web-open-run-graph.gif"
+  alt="Dex Web：在 Flows 里选中退款 run，再从 Timeline 切换到 Graph"
+  width="1400"
+  height="809"
+  loading="lazy"
+/></a>
+
+在 **Timeline** 上选中一个事件，就能在 selected event panel 里看到它的输入和输出。[Dex Web](/reference/web/dex-web) 介绍每个视图。
+
+<a href="/img/install/dex-web-timeline-event.gif"><img
+  className="docs-walkthrough-image"
+  src="/img/install/dex-web-timeline-event.gif"
+  alt="Dex Web Timeline：选中 Issue Refund 事件，显示它的 Step input、Step decision 和写入的 Attribute"
+  width="1400"
+  height="820"
+  loading="lazy"
+/></a>
+
+## 解决连接问题 {#if-something-does-not-work}
+
+- **Worker 或 Client 连接失败。** 确认 **dexcli dev** 仍在运行，并且已经打印 **Dex development environment is ready**。再确认连接失败的 Worker 或 Client 用的是它打印出的 **Dex Server** 地址。
+- **dexcli dev 报错 `127.0.0.1:8801 is already in use`。** 你用 `-dex-port` 或 `-web-port` 指定的端口被占用了。换一个空闲端口，或者去掉这个 flag。
+- **Worker 已就绪，但什么都没运行。** 确认 Worker 注册了你启动的 Flow 类型，并且两边连接的是同一个 **Dex Server**。如果这个 Flow 存在，在 Dex Web 里查看它挂起或等待的原因。
+- **dexcli dev 报错退出。** 如果 server 启动失败，dexcli 可能会打印它最后几行日志和日志路径。默认路径见英文的 [Server logs](/reference/cli/#server-logs)。
+
+## 下一步 {#next}
+
+- [快速开始](/quick-start)：端到端地运行并操作一个示例。
+- [CLI 参考](/reference/cli/#start-locally)（英文）：端口、状态目录、日志，以及第二个 Dex。

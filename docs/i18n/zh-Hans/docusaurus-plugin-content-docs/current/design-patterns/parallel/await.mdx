@@ -7,13 +7,19 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 等待并行 Step
 
-等所有动态启动的 Step 都完成后，再结束 Flow。
+等所有并行分支都结束后再继续。后面的 Step 需要所有分支的结果时使用，例如把它们合成一个回复。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-`InitStep` 用 **parallel-complete** 这个 Join 开启一轮。这次 fork 在同一个 decision 里为每一项启动一个 `DoWork` execution，并启动 **Await** Step。它把同一个 round token 交给所有这些 Step，token 里有 round key 和分支数。每个 worker 随机等待一小段时间，然后结束自己的分支，并把自己的序号作为结果上报。**Await** 在 `WaitFor` 中等待这一轮的全部分支，所以它要等所有 worker 都结束后才完成。结果是持久化的，因此即使结果在 **Await** 开始等待之前上报，也仍然会被计入。
+## Join 的工作方式 {#how-the-join-works}
 
-## 核心实现
+`InitStep` 用 **parallel-complete** 这个 Join 开启一轮。这次 fork 在同一个 decision 里为每一项启动一个 `DoWork` execution，并启动 **Await** Step。它们拿到同一个 round token：round key 和分支数。每个 `DoWork` 随机等待一小段时间，然后结束自己的分支，并上报自己的序号。**Await** 在 `WaitFor` 中等待这一轮的全部分支。
+
+**Join** 是一个有名字的 ChannelMap，存放分支结果。它计数的是分支上报的结果，而不是观察分支 Step 本身。结果是持久化的，因此即使结果在 **Await** 开始等待之前上报，也仍然会被计入。每一轮的结果只计入这一轮。汇合 Step 的等待是普通的条件，可以和 Timer 组合。
+
+当工作在子 Flow 中运行时，用 `AllOf` 等待 **SubFlow** 就是原生的汇合。
+
+## 核心实现 {#core-implementation}
 
 <SdkTabs
   examples={{
@@ -323,29 +329,27 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 </SdkSnippet>
 </SdkTabs>
 
-## 规则
+## 规则和陷阱 {#rules}
 
-- 汇合 Step 要和各分支在同一次 fork 中启动。一个 Step 方法里，同一个 Join 最多 fork 一次。显式 round key 和 RPC fork 见 [Join 参考](/reference/server/runtime-data#join)。
+- 汇合 Step 要和各分支在同一次 fork 中启动。使用隐式 round key 时，一个 Step 方法里同一个 Join 最多 fork 一次。显式 round key 和 RPC fork 见 [Join 参考](/reference/server/runtime-data#join)。
 - 每个分支每轮恰好上报一个结果，Flow 仍然打开时的所有退出路径都要上报，包括失败路由去往的 Step。从不上报的分支会让汇合一直等下去。上报两次的分支会被计两次。
 - 由多个 Step 组成的分支，要把 round token 一直传到最后一个 Step，并且只由这个 Step 上报。
 - 分支自己不等待汇合。只有汇合 Step 等待它这一轮。
 - 被取消的分支不再上报，所以要么把汇合和它等待的分支一起取消，要么用 `AnyOf` 同时等待汇合和一个 Timer。
-- Join 底层是一个同名的 ChannelMap。可以通过它读取一轮中待处理的结果，例如在 RPC 中读取。不要直接向它发布消息。
+- 通过 Join 的 ChannelMap 读取一轮中待处理的结果，例如在 RPC 中读取。不要直接向它发布消息。
+- 汇合 Step 的等待已经消费了结果之后被取消时，这些结果按[被取消的 Step 的规则](/reference/server/runtime-data#canceled-step-messages)处理。
 
-## 只等待部分分支
+## 只等待部分分支 {#wait-for-some-branches}
 
-汇合 Step 也可以只等待第一个分支，或者等待 n 个分支。它可以用一个取消 sibling Step 的 decision 取消其余分支。fork 把分支和汇合一起启动，所以这些 sibling 正好是本轮的分支。每个分支处理它所在 Step 的取消信号，做法同[首个获胜的并行 Step](/design-patterns/parallel/first-win)。带取消的汇合，它的那一轮永远不复位：被取消的分支不会上报。在循环中，下一轮直接 fork 新的一轮。边界情况见 [Join 参考](/reference/server/runtime-data#join)。
+汇合 Step 也可以只等待第一个分支，或者等待 n 个分支。然后它要么取消其余分支，要么让它们继续运行。
 
-如果其余分支不取消、继续运行，它们的结果会晚到。在循环中，下一轮的拆分 Step 先复位上一轮：它的 `WaitFor` 等待上一轮剩下的结果，它的 `Execute` 可以读取这些结果。然后它 fork 下一轮。如果不复位，晚到的结果会一直待处理，直到 Flow 关闭。[Workflow Patterns 评估](/correctness-and-expressiveness/workflow-patterns#wcp-30)链接了这两种写法的可运行示例。
+要取消，汇合 Step 返回一个取消 sibling Step 的 decision。fork 把分支和汇合一起启动，所以这些 sibling 是那次 fork 启动的 Step。它们不包括多 Step 分支里后面的 Step；RPC fork 的分支要按 Step 类型取消，见 [Join 参考](/reference/server/runtime-data#join)（英文）。每个分支处理它所在 Step 的取消信号，做法同[首个获胜的并行 Step](/design-patterns/parallel/first-win)。带取消的汇合，它的那一轮永远不复位，因为被取消的分支不会上报。在循环中，下一轮直接 fork 新的一轮。
 
-## Join 的工作方式 {#how-the-join-works}
+如果其余分支继续运行，它们的结果会晚到。在循环中，下一轮的拆分 Step 先复位上一轮：它的 `WaitFor` 等待剩下的结果，它的 `Execute` 可以读取这些结果。然后它 fork 下一轮。如果不复位，晚到的结果会一直待处理，直到 Flow 关闭。
 
-**Join** 在一个 Flow 内汇合并行分支。它建在 ChannelMap 之上，五个 SDK 都提供。每一轮的结果只计入这一轮。汇合 Step 的等待是普通的条件，可以和 Timer 组合。
+边界情况见 [Join 参考](/reference/server/runtime-data#join)。[Workflow Patterns 评估](/correctness-and-expressiveness/workflow-patterns#wcp-30)链接了这两种写法的可运行示例。
 
-当工作在子 Flow 中运行时，用 `AllOf` 等待 **SubFlow** 就是原生的汇合。
+## 下一步 {#next}
 
-Join 计数的是分支上报的结果，而不是观察分支 Step 本身。汇合 Step 的等待已经消费了结果，但它的 `Execute` 结果还没保存时，它可能被取消。这些结果是否回到这一轮，取决于 server 版本，见[被取消的 Step 与已消费的消息](/reference/server/runtime-data#canceled-step-messages)。如果结果丢失，为同一轮重新建立的汇合永远不会触发。
-
-## 下一步
-
-- [并行 Step](/design-patterns/parallel)
+- [首个获胜的并行 Step](/design-patterns/parallel/first-win)
+- [并行 Step](/design-patterns#parallel)

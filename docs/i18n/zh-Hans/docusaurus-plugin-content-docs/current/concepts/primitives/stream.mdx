@@ -2,48 +2,61 @@
 title: Stream
 slug: /concepts/primitives/stream
 sidebar_label: Stream
+description: "Stream 把实时消息从 Flow 传给读取方，例如 UI 中显示的进度。Step 或 Client 写入消息，Client 按顺序读取。Client 从下一条仍保留的消息继续读。Dex 只以 best-effort 方式保存 Stream 消息。"
 ---
+
+import StreamFeedDiagram from '@site/src/components/diagrams/StreamFeedDiagram';
 
 # Stream
 
-**Stream** 把消息从 Flow 实时传给读取方。Step 或 Client 写入消息。Client 按顺序读取，并能从上次停下的地方继续。Dex 只以 best-effort 方式保存 Stream 消息。
+**Stream** 把实时消息从 Flow 传给读取方，例如 UI 中显示的进度。Step 或 Client 写入消息，Client 按顺序读取。Client 从下一条仍保留的消息继续读。Dex 只以 best-effort 方式保存 Stream 消息。
 
-## 什么时候用 Stream
+<StreamFeedDiagram markdownDescription="一个 Stream，分七步。Step 向 Stream 写入 25%，UI 读到。Step 写入 50%，UI 留下 resume token。UI 断开，Step 继续写，不等任何读取方。Stream 满了，Dex 删除最旧的几条消息。UI 从下一条保留的消息接着读，错过了 75%。Step 完成 Flow，Dex 保存结果。server 重启：消息丢失，已保存的结果仍在，UI 从 Flow 结果重建。" />
+
+<a id="什么时候用-stream"></a>
+
+## 什么时候用 Stream {#when-to-use-a-stream}
 
 Stream 适合能改善用户体验、但不属于关键业务的数据：
 
-- LLM reasoning summary、生成文本 chunk 和 Agent progress
-- 进度条、诊断事件与实时预览
-- Step 仍在运行时展示的临时状态
+- LLM 推理摘要、生成的文本片段和 Agent 进度
+- 进度条、实时预览，以及 Step 仍在运行时展示的状态
 
 必须保留的数据，用 [Channel](/concepts/primitives/channel) 或 [Attribute](/concepts/primitives/attribute)。
 
 <a id="语义"></a>
 <a id="写入语义"></a>
 <a id="近似容量"></a>
+<a id="semantics"></a>
+<a id="write-semantics"></a>
+<a id="approximate-capacity"></a>
 <a id="best-effort-storage"></a>
+<a id="保证"></a>
 
-## 保证
+## 保证 {#guarantees}
 
-Stream 用 durability 换取速度：
+best-effort 的含义：
 
-- Dex 把消息保存在 server 内存中。server 重启或 standby 接管时，消息会丢失。
-- 每个 Stream 有以字节计的容量。容量满时，Dex 删除最旧的消息。读得慢的一方可能错过它们。
 - Step 的写入立即发出，此时 Step 仍在运行。之后 Step 失败也不会撤回它。
-- Stream 写入失败永远不会让 Step 失败。
+- SDK 只能确认写入已在本地排队。在 Python 同步 Step 中，要 yield 写入结果才会发送。之后 server 丢弃或拒绝这条消息时，Step 不会失败。
 - 读取方按 Dex 保存的顺序看到消息。
+- 同一个 Flow type 的所有 run 为每个 Stream 名字共享一个近似的字节容量。Dex 在后台删除最旧的消息，Stream 满时可能拒绝写入。读得慢的一方可能错过被删除的消息。
+- Dex 把消息保存在 server 内存中。server 重启或 standby 接管时，消息会丢失。
 
-容量由同一 Flow type 和 Stream name 下的所有 Flow run 共享，不是每个 Flow ID 的限制。见 [Write semantics](/reference/server/runtime-data#stream-write-semantics)、[Capacity and trimming](/reference/server/runtime-data#stream-capacity) 和 [Best-effort storage](/reference/server/runtime-data#stream-storage)。
+丢失消息或重新连接后，读取方从 Attribute、RPC 或 Flow 结果重建它的视图。
 
 <a id="定义并注册-stream"></a>
+<a id="define-and-register-a-stream"></a>
+<a id="定义并写入-stream"></a>
 
-## 定义并写入 Stream
+## 定义并写入 Stream {#define-and-write-a-stream}
 
 Stream 有稳定的名字、消息类型和容量。把它加到 Flow 的 persistence schema。
 
 <a id="buffer-text-chunk"></a>
+<a id="buffer-text-chunks"></a>
 
-这个例子通过 buffered text writer 写入进度文本。Dex 在保存 Step 结果之前发出缓冲的文本。Step 不等待 server 保存文本。见 [Buffer text chunks](/reference/server/runtime-data#stream-buffered-text)。
+这个 Step 通过 buffered text writer 写入进度。它把 LLM token 这类小块文本合批发送。在这个例子里，writer 在 Step 报告结果之前 flush 剩下的文本。
 
 <SdkTabs examples={{
 python: 'examples/python/dex_examples/primitives/stream/stream_flow.py',
@@ -241,23 +254,25 @@ impl Step for RenderPreview {
 </SdkSnippet>
 </SdkTabs>
 
-## 读取 Stream
+[Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) 说明 writer 什么时候发送。Client 也可以写入 Stream。RPC handler 通过传给它的 Client 写入，而不是通过它的 Context。
+
+<a id="读取-stream"></a>
+
+## 读取 Stream {#read-a-stream}
 
 Client 有两种方式读取 Stream：
 
-- <a id="可续读"></a>`ReadStream` 向前读取，每次一条消息。每条消息带一个 resume token。把 token 传回去就能读下一条。没有新消息时，调用会等待。
-- <a id="列出消息"></a>`ListStreamMessages` 从最新的消息向后分页。它立即返回。
+- <a id="可续读"></a><a id="resumable-reads"></a>`ReadStream` 向前读取，每次一条消息。每条消息带一个 resume token。把它传回去，就从下一条保留的消息接着读，重新连接后也一样。没有新消息时，调用会等待新消息，直到等待超时。
+- <a id="列出消息"></a><a id="listing-messages"></a>`ListStreamMessages` 从最新的消息向后分页。它立即返回。
 
-见 [Resumable reads](/reference/server/runtime-data#stream-resumable-reads) 和 [List messages](/reference/server/runtime-data#stream-listing)。
+<a id="参考"></a>
 
-Client 也可以写入 Stream，Flow 关闭后也可以。RPC handler 通过注入的 Client 写入。
+## 参考 {#reference}
 
-## 参考
+每个 SDK 参考都有一个 Stream 页，列出该语言的 API 名称：[Python](/reference/python/stream)、[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust)。
 
-每个 SDK 参考的 [Stream](/reference/python/stream) 页列出该语言的 API 名称。
+[Data primitive semantics](/reference/server/runtime-data#streams) 说明写入语义、buffered text、读取、列表、容量和存储。server 配置见 [Streams](/reference/server/configuration#streams)。
 
-[Data primitive semantics](/reference/server/runtime-data#streams) 详细说明写入语义、buffered text、读取、列表、容量和存储。server 配置见 [Streams](/reference/server/configuration#streams)。
-
-## 下一步
+## 下一步 {#next}
 
 [Timer](/concepts/primitives/timer)：Timer 是持久化的等待，一直等到某个时间点。

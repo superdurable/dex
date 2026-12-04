@@ -18,14 +18,14 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 - **公共 API 认证默认关闭。** 在你配置 authenticator 之前，任何能连到 server 的 client 都可以调用它。
 - **Step 重试在 4 小时后停止。** 之后 Flow 失败，除非这个 Step 有自己的重试策略或失败路由。
 
-[在生产环境运行 Dex](/components/production#before-you-launch) 说明每一项怎么改。
+[生产环境检查清单](/components/production#before-you-launch)说明了每一项怎么改。
 
 ## 容量和可用性 {#capacity-and-availability}
 
 - **一个集群的上限是一个 active 节点。** Dex 把一个集群的 Flow 和任务队列分成多个分区，每个分区是这部分状态里固定的一片。一个节点拥有全部分区。所以更大的负载需要更大的节点，或者单独的集群。见[超出一个节点的容量](#grow-past-one-node)和[性能](/intro/performance)。
 - **故障转移最多需要 lease 时长加 1 秒。** lease 默认是 10 秒。单副本部署应该用 60 秒，所以崩溃后最多要等大约一分钟。正常关闭会立即交接。见 [Lease](/reference/server/high-availability#lease)（英文）。
-- **对象存储卡住会让节点停止。** 如果一次日志写入在期限内没有被对象存储接受，active 节点会停止，lease 到期后由 standby 接管。这个期限默认是 10 秒。见[依赖出故障时](/components/server#dependency-failures)。
-- **故障转移会重新运行进行中的 Step。** 恢复时，Worker 已经领取的每次尝试都会失败，每次都消耗一次重试。见[故障转移和部署](/concepts/failover-and-deploys)。
+- **对象存储卡住会让节点停止。** 如果一次日志写入在期限内没有被对象存储接受，active 节点会停止；如果配置了 standby 并且它能访问存储，lease 到期后由它接管。这个期限默认是 10 秒。见英文的 [Lease](/reference/server/high-availability#lease)。
+- **故障转移会让进行中的尝试失败。** 已持久开始、仍在进行的尝试会失败，并计入它的重试策略。策略允许时会再运行一次尝试。开始记录丢失的 ASYNC 尝试会用同一个尝试编号再次分发，不消耗重试。见[故障转移和部署](/concepts/failover-and-deploys)。
 - **分区数在第一次启动时固定。** 见 [Partition count](/reference/server/configuration#single-node-partition-count)（英文）。
 - **有些升级需要停止集群。** 有些 server 版本要求在新版本启动前，停止所有 server 进程，包括 standby。升级只能向前。升级页面列出了每个这样的版本，所以升级前先读它。见 [Upgrades and compatibility](/reference/server/upgrades)（英文）。
 
@@ -47,7 +47,7 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 - **重复的 Channel 发布会投递两次。** 响应丢失后再次发送的 `PublishToChannel` 请求，会把这条消息再存一次。
 - **重试 StopFlow 时要传入 run ID。** 不带 run ID 的重试可能停掉一个更新的 run。
 
-[命令最多发送一次](/concepts/client#inbound-commands)给出丢弃重复命令的模式。
+[对命令的效果去重](/concepts/client#inbound-commands)给出丢弃重复命令的模式。
 
 ## Worker 和代码 {#workers-and-code}
 
@@ -71,7 +71,7 @@ description: 在生产环境运行 Dex 的团队可能遇到的意外情况、De
 
 - **破坏性变更附带迁移路径。**
 - **有些选项不受支持。** Flow 启动延迟和 Flow 级别的重试策略会被拒绝；可以在第一个 Step 里等待一个 Timer，并为每个 Step 设置重试策略。Attribute Store 是可选的数据库，用来接收选定 Attribute 的副本，只能是 PostgreSQL。Flow 状态始终保存在 Dex Server 里。见 [Unsupported features](/reference/server#unsupported-features)（英文）。
-- **dexcli dev 运行它自带的 dex-server-zd 版本。** 见[本地运行](/components/run-locally)。
+- **dexcli dev 运行它自带的 dex-server-zd 版本。** 见英文的 [CLI 参考](/reference/cli/#start-locally)。
 
 ## 许可证 {#license}
 
@@ -89,5 +89,5 @@ Dex Skills 使用 MIT License。文档和示例保留各自的许可证，更早
 
 - [正确性与表达能力](/correctness-and-expressiveness)：用经计算机检查的证明说明崩溃能改变什么。
 - [性能](/intro/performance)
-- [在生产环境运行 Dex](/components/production)
+- [生产环境检查清单](/components/production)
 - [故障转移和部署](/concepts/failover-and-deploys)

@@ -22,9 +22,14 @@ import {compatibilityMatrixTable, serverCompatibilityTable} from '../../src/serv
 // Matches the tab order of SdkTabs.tsx.
 export const sdkOrder = ['python', 'go', 'java', 'typescript', 'rust'];
 const sdkLabels = {python: 'Python', go: 'Go', java: 'Java', typescript: 'TypeScript', rust: 'Rust'};
-const diagrams = new Set(['DexSystemDiagram', 'ExecutionApproachDiagram', 'StepWaitExecuteDiagram',
-  'StepDecisionMovementsDiagram', 'RpcRequestDiagram', 'ChannelScopeDiagram', 'ArchitectureComparison',
-  'RequirementChangeComparison', 'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'SessionTurnDiagram', 'FunctionToFlowDiagram', 'RecoveryModelDiagram', 'AgentTermMapDiagram']);
+const diagrams = new Set(['DexSystemDiagram',
+  'StepLifecycleDiagram', 'StepDecisionMovementsDiagram',
+  'FailoverTimelineDiagram',
+  'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'RecoveryModelDiagram',
+  'AgentTurnRecoveryDiagram',
+  'FlowOwnershipDiagram', 'AttributeLifecycleDiagram', 'RpcCallDiagram', 'ChannelQueueDiagram',
+  'StreamFeedDiagram', 'TimerWaitDiagram', 'SubFlowLifecycleDiagram', 'ClientRequestsDiagram',
+  'ConnectorModelDiagram']);
 // The Dex vs. Temporal pages name each figure Temporal<Topic>Diagram or Temporal<Topic>Chart.
 const temporalComparisonFigure = /^Temporal[A-Z]\w*(?:Diagram|Chart)$/;
 // Docusaurus default admonition keywords.
@@ -130,10 +135,33 @@ const localeCopies = {
 // SDK languages that get their own llms-full file. Python is the default llms-full.txt.
 const fullLanguages = ['go', 'java', 'typescript', 'rust'];
 // Published Markdown of moved pages. Static hosting cannot redirect a .md file, so each old file names its successor.
-// `to` receives the old .md file, and `languagesTo` receives each old .<language>.md file. Routes omit the locale.
+// `to` receives the old .md file, and `languagesTo` (default `to`) receives each old .<language>.md file. Routes
+// omit the locale and may end with a #fragment.
 export const movedMarkdownPages = [
   {from: '/intro/compared-to-durable-execution/', to: '/intro/compared-to-temporal/',
     languagesTo: '/intro/compared-to-temporal/programming-model/'},
+  {from: '/intro/what-is-dex/', to: '/concepts/'},
+  {from: '/intro/compared-to-database/', to: '/concepts/'},
+  {from: '/intro/compared-to-other-engines/', to: '/intro/compared-to-temporal/'},
+  {from: '/intro/add-to-existing-code/', to: '/concepts/application/#add-to-a-service'},
+  {from: '/concepts/primitives/', to: '/concepts/'},
+  {from: '/reference/running-dex-in-depth/', to: '/components/'},
+  {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
+  {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/how-it-works/'},
+  {from: '/agent-frameworks/approvals/', to: '/agent-frameworks/tool-calls/'},
+  {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
+  {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
+  {from: '/components/testing/', to: '/concepts/application/#test-it'},
+  {from: '/components/run-locally/', to: '/install/'},
+  {from: '/components/application/', to: '/concepts/application/'},
+  {from: '/components/self-host/', to: '/components/dex-components/#self-host'},
+  ...['server/', 'cli/', 'web/'].map((page) =>
+    ({from: `/components/${page}`, to: '/components/dex-components/'})),
+  {from: '/components/your-database/', to: '/concepts/step/#idempotency-keys'},
+  ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
+    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
+  ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
+    'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
 ];
 // Must match the content types rendered by DexSkillHostTabs.tsx.
 const hostContainerTypes = new Set(['p', 'ol', 'ul', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -356,11 +384,13 @@ export async function exportMarkdown({allContent, siteDir, outDir, baseUrl, site
 async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir, baseUrl, siteUrl, locale, copy}) {
   const byRoute = new Map(exported.map(item => [routeKey(item.page.permalink), item]));
   const localeRoute = route => `${baseUrl}${route.replace(/^\//, '')}`;
-  for (const {from, to, languagesTo} of movedMarkdown) {
+  for (const {from, to, languagesTo = to} of movedMarkdown) {
     const oldPath = markdownPath(localeRoute(from), baseUrl);
     for (const language of [undefined, ...sdkOrder]) {
-      const target = byRoute.get(routeKey(localeRoute(language ? languagesTo : to)));
-      if (!target) throw new Error(`Moved Markdown ${from} names a missing page ${language ? languagesTo : to}`);
+      // A successor may name a section, such as /design-patterns/#parallel; the link keeps the fragment.
+      const [successorRoute, fragment] = (language ? languagesTo : to).split('#');
+      const target = byRoute.get(routeKey(localeRoute(successorRoute)));
+      if (!target) throw new Error(`Moved Markdown ${from} names a missing page ${successorRoute}`);
       // A successor without that language's file gets its default file, as language links elsewhere do.
       const languagePath = language && languageMarkdownPath(target.pathname, language);
       const targetPath = languagePath && writtenPaths.has(languagePath) ? languagePath : target.pathname;
@@ -369,7 +399,8 @@ async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir
       writtenPaths.add(path);
       const fields = {title: target.page.title, canonical_url: target.frontMatter.canonical_url, locale: target.frontMatter.locale};
       const yaml = Object.entries(fields).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');
-      const link = `[${escapeLabel(target.page.title)}](${new URL(targetPath, siteUrl).href})`;
+      const targetUrl = `${new URL(targetPath, siteUrl).href}${fragment ? `#${fragment}` : ''}`;
+      const link = `[${escapeLabel(target.page.title)}](${targetUrl})`;
       const sentenceEnd = locale === 'zh-Hans' ? '。' : '.';
       await writeOutput(outDir, baseUrl, path,
         `---\n${yaml}\n---\n\n# ${target.page.title}\n\n${copy.movedTo} ${link}${sentenceEnd}\n`);
@@ -561,6 +592,7 @@ async function expandJsx(node, context) {
   if (name === 'ServerZdCompatibilityMatrix') return expandServerZdCompatibilityMatrix(context);
   if (name === 'ServerZdCompatibility') return expandServerZdCompatibility(node, context);
   if (name === 'YouTubeVideo') return expandYouTubeVideo(node, context);
+  if (serverPerformanceFigures.has(name)) return expandServerPerformance(name, node, context);
   if (name === 'img') {
     const image = {type: 'image', ...imageProperties(node, context)};
     return node.type === 'mdxJsxTextElement' ? [image] : [{type: 'paragraph', children: [image]}];
@@ -622,6 +654,41 @@ function expandYouTubeVideo(node, context) {
   return [{type: 'paragraph', children: [
     {type: 'link', url, children: [text(context.copy.watchOnYouTube)]},
     text(`${context.copy.separator}${title.trim()}`)]}];
+}
+
+// Mirrors ServerPerformance.tsx: the tiles as a list, each chart as its title, caption, and full table.
+const serverPerformanceFigures = new Set(['ServerPerformanceHighlights', 'ServerPeakThroughputChart', 'ServerLatencyChart']);
+async function expandServerPerformance(name, node, context) {
+  const data = JSON.parse(await readFile(join(context.siteDir, 'src/data/server-performance.json'), 'utf8'));
+  const copy = data.copy[context.locale] ?? data.copy.en;
+  const fillValueTemplate = (template, value) => template.replace('{value}', value);
+  const isChinese = context.locale.startsWith('zh');
+  const sentence = value => (isChinese ? `${value}。` : `${value}. `);
+  if (name === 'ServerPerformanceHighlights') {
+    const items = data.highlights.map(highlight => {
+      const item = copy.highlights.items[highlight.id];
+      const value = item.suffix ? `${highlight.value} ${item.suffix}` : highlight.value;
+      return [{type: 'strong', children: [text(value)]},
+        text(` ${sentence(item.unit)}${item.meaning}${isChinese ? '' : ' '}${sentence(item.condition)}`.trimEnd())];
+    });
+    return [list(items), paragraph(copy.highlights.caption)];
+  }
+  const instances = ['large', 'xlarge'];
+  if (name === 'ServerPeakThroughputChart') {
+    const chart = copy.peakThroughput;
+    const rowLabel = rowCopy => (rowCopy.note ? `${rowCopy.label} · ${rowCopy.note}` : rowCopy.label);
+    const rows = data.peakThroughput.groups.flatMap(group => group.rows).map(row => [rowLabel(chart.rows[row.id]),
+      ...instances.map(instance => fillValueTemplate(chart.rows[row.id].format, row[instance][1]))]);
+    return diagramTable({header: chart.tableHeader, rows}, `${sentence(chart.title)}${chart.caption}`, context, node);
+  }
+  const chart = copy.latency;
+  const instanceText = row => (row.clients
+    ? `${data.instances[row.instance].name} · ${fillValueTemplate(chart.clients, row.clients)}`
+    : data.instances[row.instance].name);
+  const rows = data.latency.groups.flatMap(group => group.rows).map(row => [chart.rows[row.id],
+    instanceText(row), fillValueTemplate(chart.throughputByRow?.[row.id] ?? chart.throughput, row.throughput),
+    row.p50[1], row.p99[1]]);
+  return diagramTable({header: chart.tableHeader, rows}, `${sentence(chart.title)}${chart.caption}`, context, node);
 }
 
 async function readServerZdCompatibility(context) {
@@ -1258,7 +1325,8 @@ function expandHostContent(content, state) {
     if (!(content.children ?? []).every(child => typeof child === 'string')) {
       fail(state.context, state.node, 'Skill host code must contain only text');
     }
-    return [{type: 'code', lang: content.language ?? null, value: (content.children ?? []).join('')}];
+    const lang = content.language === 'console' ? 'text' : content.language ?? null;
+    return [{type: 'code', lang, value: (content.children ?? []).join('')}];
   }
   if (!hostContainerTypes.has(content.type)) fail(state.context, state.node, `Unsupported skill host content type: ${content.type}`);
   const children = expandHostContent(content.children ?? [], state);

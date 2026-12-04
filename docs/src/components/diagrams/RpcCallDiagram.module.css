@@ -1,0 +1,175 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* The viewBox fixes the aspect ratio, so the stages never shift the layout. */
+.canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-family: var(--ifm-font-family-base);
+}
+
+.canvas .groupApp {
+  fill: var(--cd-group);
+}
+
+.canvas .groupFlow {
+  fill: var(--cd-accent-tint);
+}
+
+.canvas .groupExternal {
+  fill: var(--cd-external-tint);
+}
+
+.canvas .groupLabel {
+  fill: var(--cd-subtle);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.canvas .groupLabel.groupLabelFlow {
+  fill: var(--cd-accent);
+}
+
+.canvas .groupLabel.groupLabelExternal {
+  fill: var(--cd-external);
+}
+
+/* ---------- Tiles ---------- */
+
+.tile .tileFrame {
+  fill: var(--cd-tile);
+  stroke: transparent;
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.08));
+  transition: stroke 0.3s ease;
+}
+
+.tile.tileFocused .tileFrame {
+  stroke: var(--cd-accent);
+}
+
+.tile.tileExternal.tileFocused .tileFrame {
+  stroke: var(--cd-external);
+}
+
+.tile .kind {
+  fill: var(--cd-subtle);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.tile .name {
+  fill: var(--cd-ink);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.tile .title {
+  fill: var(--cd-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tile.tileExternal .title {
+  fill: var(--cd-external);
+}
+
+.tile .note {
+  fill: var(--cd-subtle);
+  font-size: 11.5px;
+}
+
+.tile .note.noteAccent {
+  fill: var(--cd-accent);
+  font-weight: 650;
+}
+
+.tile .note.noteWait {
+  fill: var(--cd-wait);
+  font-weight: 650;
+}
+
+.tile .note.noteStrong {
+  fill: var(--cd-ink);
+  font-weight: 650;
+}
+
+/* ---------- Arrows: pending is faint, active flows, done stays solid, complete is the still picture ---------- */
+
+.canvas .arrow {
+  color: var(--cd-accent);
+  transition: opacity 0.3s ease;
+}
+
+.canvas .arrow.arrowExternal {
+  color: var(--cd-external);
+}
+
+.arrow line {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.arrow polygon {
+  fill: currentColor;
+}
+
+.arrow .arrowBadge {
+  fill: currentColor;
+}
+
+.arrow .arrowBadgeText {
+  fill: var(--cd-on-solid);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.arrow .arrowLabel {
+  fill: var(--cd-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.canvas .arrow.pending {
+  opacity: 0.22;
+}
+
+.canvas .arrow.active line {
+  stroke-dasharray: 6 4;
+  animation: rpc-call-flow 0.6s linear infinite;
+}
+
+.canvas .arrow.done {
+  opacity: 0.75;
+}
+
+.canvas .arrow.complete {
+  opacity: 1;
+}
+
+@keyframes rpc-call-flow {
+  from { stroke-dashoffset: 10; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas .arrow.active line {
+    animation: none;
+  }
+
+  .tile .tileFrame,
+  .tile .message,
+  .canvas .arrow {
+    transition: none;
+  }
+}

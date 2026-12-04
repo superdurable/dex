@@ -10,56 +10,45 @@ Keep an employer and a job seeker aligned while the job seeker decides whether t
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
-**Shows:** [Static Parallel Steps](/design-patterns/parallel/static), [Reminder](/design-patterns/durable-timer/reminder), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [Responsive Update](/design-patterns/responsive-update), [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match).
+**Shows:** [Static Parallel Steps](/design-patterns/parallel/static), [Reminder](/design-patterns/durable-timer/reminder), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
+The graph and this description cover the Python, Go, Java, and TypeScript examples. The Rust example runs a shorter Flow; see [Rust example](#rust-example).
+
 ## Product requirements
 
-The process accepts an employer ID, job seeker ID, and initial notes. It must:
+The process starts with an employer ID, a job seeker ID, and notes. It must:
 
-1. Store both participants, set the status to **Initiated**, record the update time, and preserve the notes.
-2. Start three branches: watch the overall deadline, manage reminders, and notify the external recruiting system that the process started.
-3. Send a reminder every five seconds in the example while the status remains **Initiated**. A production deployment would use a longer interval.
-4. Let the job seeker opt out of reminders without ending the decision process.
-5. Let the job seeker decline while the process is **Initiated**. A declined process remains open and can later be accepted.
-6. Let the job seeker accept while the process is **Initiated** or **Declined**. Acceptance stops the overall wait, notifies the external system, and completes the Flow with **done**.
-7. Complete with **timeout** if no acceptance arrives within 60 days.
-8. Expose the current status and notes through an RPC, and make status searchable through an indexed Attribute.
-
-The deadline branch waits for the 60-day Timer or a message on `CompleteProcess`, whichever comes first. The reminder branch separately waits for a five-second Timer or a message on `OptOutReminder`.
-
-Failures and other outcomes to handle:
-
-- The deadline passes without an acceptance. This is an expected **timeout** result, not an infrastructure failure.
-- A decline is requested after the status has changed, or an acceptance is requested after completion. The RPC rejects the invalid transition without scheduling a notification Step.
-- Email and recruiting-system calls can fail temporarily. Their adapters should return the error so that Dex retries the Step that made the call.
-- An email or recruiting-system call can complete while its response is lost. A repeat must not send twice.
-- Reminder opt-out stops only future reminders. The status and overall acceptance deadline remain active.
+1. Remind the job seeker every five seconds while the status is **Initiated**. A production deployment uses a longer interval.
+2. Let the job seeker opt out of reminders. The opportunity stays open.
+3. Let the job seeker decline while the status is **Initiated**. A declined opportunity can still be accepted.
+4. Let the job seeker accept while the status is **Initiated** or **Declined**. Acceptance completes the process with **done**.
+5. Complete with **timeout** when no acceptance arrives within 60 days.
+6. Tell the recruiting system when the process starts, after each decision, and when it ends.
+7. Show the current status and notes, and find processes by status.
 
 ## Flow design
 
-After **Initialize**, the Flow splits into three parallel branches:
+**Initialize** stores the participants, the status **Initiated**, and the notes. It then starts three parallel branches:
 
-**Initialize** → `ProcessTimeout` ∥ **Reminder** ∥ `NotifyExternalSystem`
+- `ProcessTimeout` waits with `AnyOf` for a 60-day Timer or a message on the `CompleteProcess` Channel. The **Accept** RPC publishes that message. `ProcessTimeout` then completes the Flow with **done** or **timeout**.
+- **Reminder** waits for a five-second Timer or a message on `OptOutReminder`. It ends when the status is no longer **Initiated**. Otherwise an opt-out moves it to `RecordReminderOptOut`, and a fired Timer sends an email and moves it back to itself.
+- `NotifyExternalSystem` reports the start. **Accept** and **Decline** start it again with the new status.
 
-It combines these design patterns:
+The two waits use separate Channels, so an opt-out cannot accept, decline, or finish the opportunity.
 
-- [**Static parallel Steps**](/design-patterns/parallel/static) separate the deadline, the reminder loop, and the external notification. A slow branch does not block the others.
-- [**Durable reminder**](/design-patterns/durable-timer/reminder) moves **Reminder** back to itself after each Timer fires.
-- [**Decision with Deadline**](/design-patterns/external-interaction/decision-with-deadline) uses `AnyOf` so a Channel message can wake a Step before its Timer.
-- [**Responsive update**](/design-patterns/responsive-update) lets **Accept** and **Decline** RPCs validate and change persisted state while the Flow is waiting.
-- [**Attribute match**](/design-patterns/responsive-update/attribute-match) lets a caller wait until an Attribute reaches the value it expects.
-- **Completion by one branch**: `ProcessTimeout` completes the Flow with **done** or **timeout**. The other branches finish or end as dead ends.
-- [**Critical section**](/design-patterns/parallel/critical-section): **Accept**, **Decline**, and the `RecordReminderOptOut` Step register the same lock on `EngagementStatus`. Each one reads the status and notes and writes them back, so the lock stops one update from overwriting another.
+Status, notes, and the update time are Attributes. **Accept**, **Decline**, and `RecordReminderOptOut` share a lock on `EngagementStatus`, so each status check and note update sees the previous one's result. An opt-out keeps the status and adds a note. An RPC that finds a status it cannot change fails and starts no notification. **Reminder** sends its email without the lock.
 
-The reminder and deadline branches use separate Channels. Opting out of reminders therefore cannot accept, decline, or finish the opportunity. Status, notes, and timestamps live in Attributes, so every branch and RPC reads the same values. **Reminder** sends email without the lock. When the job seeker opts out, it moves to `RecordReminderOptOut`, which adds the note under the lock. The lock and `RecordReminderOptOut` apply to the Go, Python, Java, and TypeScript examples. The Rust example has no lock to share: its RPCs only publish the decision, and one later Step writes the status.
+`ProcessTimeout` completes with `GracefulComplete`, which waits for the other branches to end. After an acceptance, a running **Reminder** ends at its next Timer.
 
-Give each external call an [idempotency key](/concepts/step#idempotency-keys), so that a retried Step does not repeat its effect.
+The start endpoint returns after an Attribute-match wait sees the employer ID Attribute, so a read right after the start finds the stored participants.
+
+A real email or recruiting-system call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none: its sample service only logs its calls.
 
 ## Core implementation
 
-Each tab first declares the Flow and its Steps. It then shows the waits that control completion and reminders. The linked example also has the full RPC handlers, request models, controller, and integration test.
+Each tab declares the Flow and its Steps, then shows the two `AnyOf` waits. The Python tab also shows the reminder loop and the locked opt-out Step.
 
 <SdkTabs
   examples={{
@@ -71,10 +60,11 @@ Each tab first declares the Flow and its Steps. It then shows the waits that con
   }}>
 <SdkSnippet lang="python">
 
-```python
+```python fold="4"
 class EngagementFlow(Flow[EngagementInput]):
     employer_id = Attribute("EmployerId", str)
     job_seeker_id = Attribute("JobSeekerId", str)
+    # dex:indexed-attribute attribute-key:EngagementStatus index-key:keyword1 index-type:keyword value-type:string description:"Current engagement status"
     engagement_status = Attribute(
         "EngagementStatus",
         Status,
@@ -135,8 +125,9 @@ class ProcessTimeout(Step[None]):
             f"finished with status {description.current_status}"
         )
         return graceful_complete(result)
+```
 
-
+```python fold="25-26"
 class Reminder(Step[None]):
     def __init__(self, flow: "EngagementFlow") -> None:
         self.flow = flow
@@ -161,6 +152,8 @@ class Reminder(Step[None]):
         return go_to(Reminder, None)
 
 
+# dex:group group-id:reminders group-label:"Reminders"
+# dex:explanation text:"Record the reminder opt-out in the notes under the status lock."
 class RecordReminderOptOut(Step[None]):
     def __init__(self, flow: "EngagementFlow") -> None:
         self.flow = flow
@@ -179,7 +172,7 @@ class RecordReminderOptOut(Step[None]):
 </SdkSnippet>
 <SdkSnippet lang="go">
 
-```go
+```go fold="20-30"
 type EngagementFlow struct {
 	dex.FlowDefaults
 	service service.MyService
@@ -196,6 +189,18 @@ func (flow *EngagementFlow) GetSteps() []dex.StepDef {
 		dex.DefineStep(reminderStep{service: flow.service}),
 		dex.DefineStep(recordReminderOptOut{}),
 		dex.DefineStep(notifyExternalSystem{service: flow.service}),
+	}
+}
+
+func (flow *EngagementFlow) GetRPCs() []dex.RPCDef {
+	statusLock := &dex.RPCOptions{
+		LockAttributes: []dex.AttributeLock{dex.LockAttribute(EngagementStatus)},
+	}
+	return []dex.RPCDef{
+		dex.DefineRPC(flow.Describe, nil),
+		dex.DefineRPC(flow.OptOut, nil),
+		dex.DefineRPC(flow.Decline, statusLock),
+		dex.DefineRPC(flow.Accept, statusLock),
 	}
 }
 
@@ -223,7 +228,9 @@ func (processTimeout) WaitFor(
 		CompleteProcess.ForOne(),
 	), nil
 }
+```
 
+```go
 func (reminderStep) WaitFor(
 	dex.Context,
 	dex.None,
@@ -283,27 +290,36 @@ public class EngagementFlow implements Flow<EngagementInput> {
                 optOutReminder,
                 completeProcess);
     }
-}
 ```
 
-```java
+```java fold="2-6"
 final class ProcessTimeout implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         return Wait.anyOf(
                 Timer.byDuration(Duration.ofDays(60)),
                 completeProcess.forOne());
     }
-}
+```
 
+```java fold="2-6"
 final class Reminder implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         return Wait.anyOf(
                 Timer.byDuration(Duration.ofSeconds(5)),
                 optOutReminder.forOne());
     }
-}
 ```
 
 </SdkSnippet>
@@ -355,24 +371,35 @@ export class EngagementFlow implements Flow<EngagementInput> {
       channels: [optOutReminder, completeProcess],
     };
   }
-}
 ```
 
-```typescript
+```typescript fold="2-6"
 class ProcessTimeout implements Step<void> {
+  public constructor(private readonly flow: EngagementFlow) {}
+
+  public getStepType(): string {
+    return "ProcessTimeout";
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(
       Timer.byDuration(PROCESS_TIMEOUT_MS),
       completeProcess.forOne(),
     );
   }
-}
+```
 
+```typescript fold="2-6"
 class Reminder implements Step<void> {
+  public constructor(private readonly flow: EngagementFlow) {}
+
+  public getStepType(): string {
+    return "Reminder";
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(Timer.byDuration(REMINDER_MS), optOutReminder.forOne());
   }
-}
 ```
 
 </SdkSnippet>
@@ -385,7 +412,9 @@ pub struct EngagementFlow {
     wait_for_decision: WaitForDecision,
     notify_external_system: NotifyExternalSystem,
 }
+```
 
+```rust
 impl Flow for EngagementFlow {
     type StartInput = EngagementRequest;
 
@@ -441,23 +470,28 @@ impl Step for WaitForDecision {
 </SdkSnippet>
 </SdkTabs>
 
-## Demo
+## Rust example {#rust-example}
 
-[Run any example](/use-cases#run-any-example) starts the samples app. This demo uses the Go example. It initializes an employer and job seeker, opts out of reminders, records a decline, then accepts the opportunity. The Flow finishes with **done** after the acceptance message wakes `ProcessTimeout`.
+The Rust example serves the same six playground calls but runs a shorter Flow, to keep its integration test short. One Step waits for a 24-hour Timer or one message on a decision Channel. **Accept**, **Decline**, and **Opt out of reminder** each publish one message there. The first message decides: the Step writes it as the status, `NotifyExternalSystem` records an event, and the Flow completes. A fired Timer writes the status `reminder-due` instead. Only that Step writes the status, so it needs no lock. The Rust Flow sends no reminders and has no **done** or **timeout** result.
 
-In Dex Web, open **Events** and choose **Timeline** to find the acceptance message. Choose **Graph** to follow the Step executions through completion.
+To run it, call **Start**, then **Accept** once. **Accept** only publishes the decision, so wait for the run to close in Dex Web, or call **Describe** until it shows the status `accepted`. Make no other decision call after that, because the Flow has closed.
+
+## Run it
+
+<a id="demo"></a>
+
+Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), open **Job seeker engagement**. For Python, Go, Java, or TypeScript, call **Start**, then **Opt out of reminder**, **Decline**, and **Accept** with the returned Flow ID. For Rust, follow [Rust example](#rust-example). **Describe** shows the status and notes. **List / search** runs a search query: `keyword1 = 'Accepted'` finds accepted runs, and the default `ExecutionStatus="Running"` finds running runs.
+
+After **Accept**, the message wakes `ProcessTimeout`. The Flow completes with **done** once **Reminder** ends at its next Timer. In Dex Web, open **Events**. **Timeline** shows the acceptance message, and **Graph** shows the Step executions. The screenshots come from the Go example.
 
 [![Dex Web Timeline showing the engagement run from opt-out through acceptance](/img/use-cases/job-seeker-engagement-timeline.png)](/img/use-cases/job-seeker-engagement-timeline.png)
 
 [![Dex Web Graph showing the engagement run from opt-out through acceptance](/img/use-cases/job-seeker-engagement-graph.png)](/img/use-cases/job-seeker-engagement-graph.png)
 
-## Rust example {#rust-example}
-
-The Go, Java, Python, and TypeScript examples implement the full 60-day process. The Rust example has the same start, describe, accept, decline, opt-out, notification, and search endpoints. To keep its integration test short, it uses one decision Channel and a 24-hour Timer instead.
-
 ## Next
 
+- [Deal DSL](/use-cases/deal-dsl)
 - [Reminder](/design-patterns/durable-timer/reminder)
 - [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)
-- [Responsive update](/design-patterns/responsive-update)
+- [Responsive update](/design-patterns#responsive-update)
 - [Attribute match](/design-patterns/responsive-update/attribute-match)

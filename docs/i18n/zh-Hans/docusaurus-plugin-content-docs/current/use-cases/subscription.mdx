@@ -6,52 +6,48 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 
 # 订阅与计费生命周期
 
-让订阅经历试用期、周期扣费、价格调整和取消，同时在等待期间不丢失状态。
+让订阅经历试用期、各个计费周期、价格调整和取消。Flow 在持久的 Timer 和 Channel 上等待，所以一个订阅可以运行几个月。
 
-**展示：**[Cron 定时调度](/design-patterns/durable-timer/cron)、[静态并行 Step](/design-patterns/parallel/static)。
+**SDK：** Python · Go · TypeScript · Java · Rust
+
+**展示：**[循环 Timer](/concepts/primitives/timer)、[静态并行 Step](/design-patterns/parallel/static)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 产品需求
+图和下面的说明对应 Python、Go、Java 和 TypeScript 示例。[Rust 示例](#rust-example)有所不同。
 
-Flow 以客户和订阅计划作为输入。计划包含试用时长、计费周期时长、最大计费周期数和当前扣费金额。它必须：
+## 产品需求 {#product-requirements}
 
-1. 存储客户并初始化计费计数器。
-2. 发送欢迎邮件，然后等待试用期 Timer 触发，再开始计费。
-3. 等待每个计费周期 Timer，扣除当期费用，并重复直到达到配置的周期数。
-4. 在试用或计费 Timer 仍在等待时接受扣费金额更新。持久化新金额，让下一次扣费使用它。
-5. 随时接受取消请求。发送取消邮件并完成整个 Flow，包括仍在等待的 sibling Step。
-6. 在最后一个计费周期后结束订阅，并通知客户。
-7. 在 Flow 仍处于活动状态时，通过 **Describe** RPC 返回已存储的计划。
+<a id="产品需求"></a>
 
-Flow 用 Timer 等待试用期和每个计费周期结束，用 Channel 消息接收取消和金额更新。一次等待可以持续几天甚至几个月。Worker 重启不会让试用期重新开始，也不会丢失已接收的消息。
+订阅计划规定试用时长、计费周期时长、计费周期数和扣费金额。订阅必须：
 
-你需要决定产品如何处理这些故障：
+1. 发送欢迎邮件，试用期结束前不扣费。
+2. 每个计费周期扣费一次。最后一个周期结束后，通知客户并结束。
+3. 随时接受新的扣费金额。Flow 应用它之后开始的扣费使用新金额。
+4. 随时接受取消：通知客户并结束订阅。
+5. 通过 `describe` RPC 返回订阅计划。
 
-- 服务方可能已完成一次扣款或邮件发送，但响应丢失。重复的请求不能重复扣款或发送。
-- 金额更新必须恰好包含一个金额。消息无效时，更新 Step 会失败，不会自行猜一个金额。
-- 取消请求可能恰好在计费 Timer 触发时到达。支付提供方和取消策略必须能处理这种情况，包括退款和权益的处理。
-- Flow 被取消或完成之后，再发布消息也不能让它重新运行。客户端应把订阅视为已结束，需要时启动新的订阅。
+## Flow 设计 {#flow-design}
 
-## Flow 设计
+<a id="flow-设计"></a>
 
-**Initialize** 启动三个长期运行的分支：
+**Initialize** 把客户和计费周期计数器存进 Attribute，然后启动三个分支。**Trial** 发送欢迎邮件并等待试用期 Timer。随后 **ChargeCurrentBill** 循环运行：它的 WaitFor 把周期数加一并等待本周期的 Timer，它的 Execute 扣费后回到 **ChargeCurrentBill**。最后一个周期结束后，它通知客户并强制完成 Flow。**Cancel** 等待一条取消消息，通知客户并强制完成 Flow。**UpdateChargeAmount** 每次应用一个新金额，然后回到自身。
 
-**Initialize** → **Trial** → `ChargeCurrentBill` ↻
+这个设计有两个关键选择：
 
-**Initialize** → **Cancel**
+- 每个分支都从 Attribute 读取客户和计划。更新金额的 RPC 只把新金额放进队列，由 **UpdateChargeAmount** 写入。在这个 Step 提交之后才开始的计费 Execute 会读到新金额。已经在运行的扣费仍用旧金额，重试时也一样。
+- 强制完成 Flow 时，其他分支的等待也随之结束，不需要哪个分支去停止其他分支。
 
-**Initialize** → `UpdateChargeAmount` ↻
+取消可能在一次扣费进行中到达。**Cancel** 会结束 Flow，但已经发给支付提供方的扣费仍可能完成。这种情况由你的退款和权益策略决定。
 
-**Trial** 等待试用期 Timer 触发，然后进入计费循环。每次 `ChargeCurrentBill` 执行都会先把计费周期 Attribute 加一，再等待本周期的 Timer。Timer 触发后，它扣除本期费用。最后一个周期结束后，它改为完成整个 Flow。**Cancel** 和 `UpdateChargeAmount` 与这条路径并行运行，每次各等待一条 Channel 消息。
+真实的支付调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。合适的键是 Flow ID 加计费周期数。WaitFor 在 Execute 扣费之前提交这个周期数，所以同一次扣费的每次重试都发送相同的键，提供方可以丢弃重复的请求。欢迎、结束和取消邮件也各需要自己的键，例如 Flow ID 加邮件用途。
 
-计费计划是一个每期结束后回到自身的 Step，两次扣费之间不需要任何进程常驻内存。客户、计划和计费计数器保存在 Attribute 中，所以每个分支读到的都是当前值，而不是 Worker 内存里的副本。**Cancel** 和最后一次 `ChargeCurrentBill` 会强制完成 Flow，其他分支中的等待也随之结束。
+## 核心实现 {#core-implementation}
 
-给每个外部调用传入[幂等键](/concepts/step#idempotency-keys)，这样重试的 Step 不会重复产生效果。
+<a id="核心实现"></a>
 
-## 核心实现
-
-每个标签页展示可运行示例中的 Flow。链接的示例还包含请求模型、依赖服务、HTTP controller 和端到端测试。
+每个标签页展示可运行示例中的 Flow 类。上面的图来自 Python 的 Flow；Go、TypeScript 和 Java 的 Step 相同。
 
 <SdkTabs
   examples={{
@@ -94,6 +90,7 @@ class SubscriptionFlow(Flow[Customer]):
         )
         self.initialize = Initialize(
             self.customer_details,
+            self.billing_period_number,
             self.trial,
             self.cancel,
             self.update_charge_amount_step,
@@ -136,8 +133,8 @@ func NewSubscriptionFlow(applicationService service.MyService) *SubscriptionFlow
 func (flow *SubscriptionFlow) GetSteps() []dex.StepDef {
 	return []dex.StepDef{
 		dex.DefineStartStep(initializeStep{}),
-		dex.DefineStep(trialStep{service: flow.service}),
-		dex.DefineStep(chargeCurrentBillStep{service: flow.service}),
+		dex.DefineStep(trial{service: flow.service}),
+		dex.DefineStep(chargeCurrentBill{service: flow.service}),
 		dex.DefineStep(cancelStep{service: flow.service}),
 		dex.DefineStep(updateChargeAmountStep{}),
 	}
@@ -177,6 +174,8 @@ func (*SubscriptionFlow) Describe(
 ```java
 @Component
 public class SubscriptionFlow implements Flow<Customer> {
+    private static final String SUBSCRIPTION_OVER_KEY = "subscription-over";
+
     public final Attribute<Integer> billingPeriodNumber =
             Attribute.define("billing-period-number", Integer.class);
     public final Attribute<Customer> customerDetails =
@@ -216,7 +215,6 @@ public class SubscriptionFlow implements Flow<Customer> {
     public RPCResult<Subscription> describe(final Context context) {
         return RPCResult.of(customerDetails.get(context).subscription);
     }
-}
 ```
 
 </SdkSnippet>
@@ -259,7 +257,6 @@ export class SubscriptionFlow implements Flow<Customer> {
   public describe(context: Context): RPCResult<Subscription> {
     return { output: this.customerDetails.get(context).subscription };
   }
-}
 ```
 
 </SdkSnippet>
@@ -314,16 +311,31 @@ impl Flow for SubscriptionFlow {
 </SdkSnippet>
 </SdkTabs>
 
-## 演示
+## Rust 示例 {#rust-example}
 
-[运行任意示例](/use-cases#run-any-example)说明怎样启动 samples 应用。在这次 Go 运行中，Flow 保存了订阅，并启动 **Trial**、**Cancel** 和 `UpdateChargeAmount`。它应用了一次价格更新，随后因订阅被取消而完成。已完成的节点是执行完毕的 Step execution。等待中的节点显示取消结束 Flow 时，各 Step 仍在等待什么。
+Rust 示例更小，不调用任何服务。**Welcome** 保存订阅状态并记录一条欢迎事件，没有试用期。然后它启动两个分支。**Billing** 等待一天的 Timer，然后把已扣费周期数加一。**Control** 每次从一个命令 Channel 取一条消息，更新金额和取消的 RPC 都发布到这个 Channel。它把新金额或取消写进状态，取消时强制完成 Flow。最后一个周期之后，**Billing** 请求优雅完成，而优雅完成要等 **Control** 结束，所以这次运行只会因取消而结束。两个 Step 都在不加锁的情况下读写整个状态，所以一方可能覆盖另一方的改动。
 
-在 Dex Web 中打开 **Events**。选择 **Timeline**，找到价格更新和取消事件。选择 **Graph**，查看 Flow 结束时哪些 Step 已完成、哪些仍在等待。
+在 playground 中，**Start** 创建一个三个周期、每期 1000 cents 的计划。调用 **Update charge amount**，然后用返回的 Flow ID 反复调用 **Describe**，直到它显示新金额。**Describe** 返回金额、已扣费周期数和取消标志。**Cancel** 结束这次运行。
+
+## 运行 {#run-it}
+
+<a id="demo"></a>
+<a id="演示"></a>
+
+按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中打开 **Subscription**：
+
+1. **Start** 返回新的 Flow ID。它启动 20 秒的试用期和十个 10 秒的计费周期，每期扣费 100。
+2. 用这个 Flow ID 调用 **Update charge amount**，新金额进入队列。反复调用 **Describe**，直到它显示新金额；此后开始的扣费使用它。
+3. **Cancel** 把取消放进队列，随后 **Cancel** Step 结束订阅。
+
+在 Dex Web 中打开这次运行的 **Events**。**Timeline** 显示价格更新和取消。**Graph** 显示取消结束 Flow 时，哪些 Step 已完成、哪些仍在等待。
 
 [![Dex Web Timeline 展示订阅价格更新和取消](/img/use-cases/subscription-timeline.png)](/img/use-cases/subscription-timeline.png)
 
 [![Dex Web Graph 展示订阅价格更新和取消](/img/use-cases/subscription-graph.png)](/img/use-cases/subscription-graph.png)
 
-## 下一步
+## 下一步 {#next}
+
+<a id="下一步"></a>
 
 [用户入驻流程](/use-cases/user-onboarding-process)

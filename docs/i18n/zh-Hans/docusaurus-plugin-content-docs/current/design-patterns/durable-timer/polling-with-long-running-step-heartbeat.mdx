@@ -7,44 +7,39 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 # 用长时间运行 Step 的 heartbeat 轮询
 
-用长时间运行 Step 的 heartbeat 轮询，在一次 Step execution 里等待外部系统。当 Flow 等待云端构建、Kubernetes rollout、资源开通任务或第三方 API 的状态，并且想要最轻量的轮询循环时，使用这个模式。
-
-整个等待由一个 Step 负责。它的 `Execute` 调用外部 API，sleep，然后再次调用，直到工作进入终态。[用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 等待同类系统时，每一轮是一次 Step execution。
-
-Dex 内部的业务信号，例如 Channel message 和 RPC，不属于 polling。用 `WaitFor` 等待它们。TTL、提醒、不活跃截止时间等业务 Timer 也使用 `WaitFor`；见 [持久化定时器](/design-patterns/durable-timer)。
+用长时间运行 Step 的 heartbeat 轮询，在一次 Step execution 里等待外部系统。当 Flow 等待构建、rollout、资源开通任务或第三方状态，并且想要最轻量的轮询循环时，使用这个模式。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 结构
+## 工作方式 {#shape}
 
-轮询 Step 重复以下步骤：
+整个等待由 `AwaitJob` 负责。它的 `Execute` 重复以下步骤，直到工作进入终态：
 
-1. 调用外部 API。建议给这次调用设置较短的客户端超时，例如 10 秒。
-2. 遇到临时错误时，返回这个错误。重试策略会再次运行这个 Step。
-3. 遇到终态时，返回下一步的决定：成功或业务失败。
-4. 报告进度。状态变化时写一条 Stream 消息，否则带着 checkpoint 记录一次 heartbeat。
-5. 按轮询间隔 sleep，然后重新开始。
+1. 调用外部系统，并设置较短的客户端超时，例如 10 秒。
+2. 遇到临时错误时，返回这个错误，重试策略会再次运行这个 Step。
+3. 遇到终态时，返回成功或业务失败。
+4. 报告进度：状态变化时写一条 Stream 消息，否则带着 checkpoint 记录一次 heartbeat。
+5. 按轮询间隔 sleep。
 
-“尚未就绪”是循环里的正常分支。优先用它，而不是返回错误再靠重试循环。返回错误会把“尚未就绪”和真正的失败混在一起，还会消耗重试预算。
+把“尚未就绪”当作循环里的正常分支。返回错误会把“尚未就绪”和真正的失败混在一起，还会消耗重试预算。
 
-普通的 sleep 就够了。通过该语言 SDK 的机制响应取消。外部调用支持取消参数时，把它传进去。观察不到取消的阻塞调用最好有自己的 timeout。卡住的调用在返回之前一直占着 Worker 槽。heartbeat timeout 或 method timeout 仍会结束这个 attempt，Dex 按重试策略安排后续 attempt。取消是协作式的：循环在下一个能报告取消的边界退出。见 [Make the Step stop](/reference/server/runtime-data#cancel-honour)（英文）。
+使用该语言普通的 sleep。外部调用支持取消信号时，把它传进去；其他阻塞调用设置自己的 timeout，因为卡住的调用在返回之前一直占着 Worker 槽。heartbeat 或方法 timeout 仍会在服务端结束这次尝试，Dex 按重试策略安排后续尝试。循环在下一个能观察到取消的地方退出；见 [Make the Step stop](/reference/server/runtime-data#cancel-honour)（英文）。
 
-## 规则 {#rules}
+## 规则和陷阱 {#rules}
 
+- 只对外部系统轮询。Channel message、RPC，以及 TTL、提醒、不活跃截止时间等业务 Timer，都用 `WaitFor` 等待；见 [持久化定时器](/design-patterns#durable-timer)。
 - <a id="interval-and-timeouts"></a>每一轮都要落在 heartbeat 窗口内；计算方法见 [Heartbeat](/reference/python/step-options#heartbeat)（英文）。用户正在等待时，间隔用几秒；构建这类长任务，用几十秒。
-- <a id="limits"></a>`ExecuteMethodTimeout` 和 `TotalDuration` 使用同一个最长等待时间。Dex 会强制执行这两个值，所以 Step 不需要自己计算截止时间。Flow 的业务截止时间用下面的 watchdog。`ExecuteRetry` 使用少量带退避的尝试，用于处理临时错误和 Worker 崩溃。见 [Timeouts 和 total duration](/reference/python/step-options#timeouts-and-total-duration)（英文）。Polling Step 可以使用任一种 durability。
-- <a id="when-the-wait-expires"></a>等待超时后，Step 失败。用 `ExecuteFailure` 选项把这个失败路由到一个短 Step，由它记录业务失败；见 [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)。失败记录不包含最后的状态；从 Stream 或日志中读取它。
-- 其他业务条件仍然在循环中检查，例如由其他系统持有、可能过期的 lease。这些 timeout 只能限定固定时长。
-- <a id="deadline-watchdog"></a>业务截止时间比整个等待短，或者轮询 Step 为了提交每次状态变化而重新进入自身、Step options 无法守住截止时间时，使用 watchdog。polling Step 作为一个 Join 的唯一分支运行，join Step 让分支的结果和一个 Timer 竞争。见[截止时间 watchdog](/design-patterns/durable-timer/polling-with-wait-for-timer#rules)。
-- <a id="checkpoint-and-progress"></a>从上一个 checkpoint 继续，用 `GetLastHeartbeatValue` 读取它。示例中的 checkpoint 是上一次报告的 job 状态。从最后存储的 checkpoint 继续，可以减少重试后重复发送的进度消息。checkpoint 可能丢失，所以消费方必须容忍重复和缺失的消息；见 [Heartbeat](/reference/python/step-options#heartbeat)（英文）。
-- 只在观察到的状态变化时写入一条 Stream message，其余轮次记录 heartbeat。Stream message 是 best-effort，所以消费方从持久化状态恢复，例如 Attribute、读取 RPC 或 Flow 结果。
+- <a id="limits"></a>把 `ExecuteMethodTimeout` 和 `TotalDuration` 设成同一个最长等待时间。Dex 会强制执行这两个值，所以 Step 不需要自己计算截止时间；见 [Timeouts 和 total duration](/reference/python/step-options#timeouts-and-total-duration)（英文）。`ExecuteRetry` 使用少量带退避的尝试，用于处理临时错误和 Worker 崩溃。Polling Step 可以使用任一种 durability。
+- <a id="when-the-wait-expires"></a>等待超时后，Step 失败。用 `ExecuteFailure` 选项把这个失败路由到一个短 Step，由它记录业务失败；见 [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)。最后的状态从 Stream 或日志中读取；recovery error 不包含它。
+- 其他业务条件仍然在循环中检查，例如可能过期的外部 lease。这些 timeout 只能限定固定时长。
+- <a id="deadline-watchdog"></a>业务截止时间比整个等待短，或者轮询 Step 为了提交每次状态变化而重新进入自身、Step options 无法守住截止时间时，使用[截止时间 watchdog](/design-patterns/durable-timer/polling-with-wait-for-timer#deadline-watchdog)。polling Step 作为一个 Join 的唯一分支运行，join Step 让分支的结果和一个 Timer 竞争。
+- <a id="checkpoint-and-progress"></a>从上一个 checkpoint 继续，用 `GetLastHeartbeatValue` 读取它（示例中是上一次报告的 job 状态）。这样可以减少重试后重复发送的进度消息。checkpoint 可能丢失，所以消费方必须容忍重复和缺失的消息；见 [Heartbeat](/reference/python/step-options#heartbeat)（英文）。
+- 把 Stream message 当作 best-effort。消费方从持久化状态恢复，例如 Attribute、读取 RPC 或 Flow 结果。
 - <a id="locks"></a>由 polling Step 返回结果，需要加锁提交的内容放到随后一个短 Step 中。如果 polling Step 在整个等待期间持有 lock，需要它的 Step 都要等到循环结束，需要这把锁的 RPC 可能在循环结束前就等锁超时。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
-`PollingFlow` 等待一个模拟的外部 job。`StartJob` 以 Flow ID 作为幂等 job ID 启动 job。`AwaitJob` 每两秒查询一次 job 状态。状态变化时写入一条 `JobProgress` Stream message，并以 job 结果完成。每次尝试最多持续十分钟。失败之后，十分钟的重试预算决定是否开始下一次尝试。Dex 不再开始新的尝试时，`AwaitJob` 移动到 `RecordJobWaitFailure`。这个 Step 以恢复错误让 Flow 失败。
-
-模拟 job 先报告 QUEUED，然后是 RUNNING，启动六秒后成功。调用 complete-job endpoint 可以让它提前完成。
+`StartJob` 启动一个模拟 job，用 Flow ID 作为幂等的 job ID。`AwaitJob` 每两秒查询一次，状态变化时写入一条 `JobProgress` Stream message。同一个十分钟的值既限定每次尝试，也限定重试预算。注意 `Execute` 开头读取 checkpoint 的地方。
 
 <SdkTabs
   examples={{
@@ -423,26 +418,13 @@ impl Step for RecordJobWaitFailure {
 
 ## 比较两种轮询模式 {#compare}
 
-长时间运行的 Step 加 heartbeat 更轻量。一次 Step execution 承担整个等待。
+间隔短、或者要最轻量的循环时，选这个模式：一次 Step execution 承担整个等待，但两轮之间这次尝试一直占用一个 Worker task slot。间隔长、或者要看到每一轮并用 Time Travel 回到某一轮时，选[用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer)。[比较两种轮询模式](/design-patterns/durable-timer/polling-with-wait-for-timer#compare)列出全部区别，包括 Dex Server failover。
 
-[用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 会把每一轮都记录在 Flow 的历史中。你能清楚看到每一轮，也能用 Time Travel 回到某一轮。它稍微重一些。
+## 下一步 {#next}
 
-| 行为 | WaitFor Timer | 长时间运行 Step 的 heartbeat |
-| --- | --- | --- |
-| 每一轮 | Flow 历史中一次新的 Step execution | 一次尝试内的一次 heartbeat 或一条 Stream message |
-| 两轮之间 | 不占用 Worker task slot | 这次尝试一直占用一个 Worker task slot |
-| Dex Server failover | Timer 等待继续，不消耗重试；Worker 已收到的 `WaitFor` 或 `Execute` 尝试会失败，并消耗一次重试 | 正在运行的尝试失败，并消耗一次重试 |
-| 间隔 | 整秒 | 任意间隔 |
-
-准确的 failover 规则，包括 ASYNC 的例外，见 [Lease](/reference/server/high-availability#lease)（英文）。
-
-间隔短、或者要最轻量的循环时，选这个模式。间隔长、要看到每一轮、或者要用 Time Travel 回到某一轮时，选 Timer 模式。Time Travel 只能回到运行近期历史窗口内的轮次；见 [用 Time Travel 恢复 Flow](/components/operate-and-debug#time-travel)。
-
-## 下一步
-
-- [外部交互](/design-patterns/external-interaction)
+- [外部交互](/design-patterns#external-interaction)
 - [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer)
 - [Step options](/reference/python/step-options#timeouts-and-total-duration)
 - [Stream](/concepts/primitives/stream)
-- [失败处理](/design-patterns/failure-handling)
+- [失败处理](/design-patterns#failure-handling)
 - [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)

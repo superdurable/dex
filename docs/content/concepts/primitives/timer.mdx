@@ -1,30 +1,44 @@
 ---
 title: Timer
 slug: /concepts/primitives/timer
-description: "A Timer is a durable wait until a point in time. Dex Server keeps it. A Step returns it from WaitFor, and Execute runs when it fires. While the Step waits, no Worker holds memory, a thread, or a connection for it."
+description: "A Timer is a durable wait until a point in time. A Step returns it from WaitFor, and Dex Server keeps it until it fires or the wait ends. Once the wait is satisfied, a Worker runs the Step's Execute."
 ---
+
+import TimerWaitDiagram from '@site/src/components/diagrams/TimerWaitDiagram';
 
 # Timer
 
-A **Timer** is a durable wait until a point in time. Dex Server keeps it. A
-Step returns it from `WaitFor`, and `Execute` runs when it fires. While the
-Step waits, no Worker holds memory, a thread, or a connection for it.
+A **Timer** is a durable wait until a point in time. A [Step](/concepts/step)
+returns it from `WaitFor`, and Dex Server keeps it until it fires or the wait
+ends. Once the wait is satisfied, a Worker runs the Step's `Execute`.
+
+<TimerWaitDiagram markdownDescription="A timeline in two scenarios. Timer fires: a Step's WaitFor returns a wait on one Timer; Dex Server keeps the Timer; the Worker stops while the Timer keeps waiting; at or after its deadline, the Timer becomes ready, even with no Worker; a Worker connects again; the wait is satisfied, so the Worker runs Execute. Skip the Timer: WaitFor returns a wait on one Timer; Dex Server keeps the Timer; a Client skips the Timer, so its condition is ready now; the wait has only this Timer, so a Worker runs Execute before the original deadline." />
+
+While the Step waits, no Worker holds memory, a thread, or a connection for it.
 
 ## When to use a Timer
 
-Use a Timer for a delay, a reminder, or a deadline. Combine it with another
-condition to build a timeout. For example, a Step that waits for either a
-[Channel](/concepts/primitives/channel) message or a Timer proceeds with
-whichever comes first. In `Execute`, the Step checks whether its Timer fired.
+Use a Timer for a delay, a reminder, or a deadline. To build a timeout, wait
+for a Timer and another condition together. For example, a Step that waits for
+either a [Channel](/concepts/primitives/channel) message or a Timer proceeds
+with whichever condition is satisfied first. In `Execute`, the Step checks whether its Timer
+fired.
 
 ## Guarantees
 
-The server stores the Timer with the Flow. It survives Worker restarts and
-server failover.
+The server stores a committed Timer with the Flow. It survives Worker restarts
+and server failover. It fires at its deadline or later, never earlier, unless a
+Client skips it. [Firing time](/reference/server/runtime-data#timer-firing-time)
+covers how late it can be.
+
+A fired or skipped Timer makes its condition ready. Dex then evaluates the
+whole wait again. `Execute` runs once the wait is satisfied and a Worker takes
+the Step.
 
 ## Wait for a Timer
 
-This Step waits for the number of seconds in its input:
+This Step waits for the number of seconds in its input. Then `Execute` prints
+whether the Timer fired:
 
 <SdkTabs
   examples={{
@@ -138,41 +152,32 @@ impl Step for TimerExampleStep {
 ## Anchor a deadline to a business time {#anchor-a-deadline-to-a-business-time}
 
 A Timer's deadline is the time its `WaitFor` result is saved, plus its
-duration. When `WaitFor` runs again, it declares a new Timer. A fixed duration
-then starts the clock over. `WaitFor` runs again after a
+duration. When `WaitFor` runs again, it declares a new Timer, so a fixed
+duration starts the clock over. `WaitFor` runs again after a
 [Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) to it, and in
 a new Step execution after a deploy.
 
-When a deadline is measured from a business start time, keep that deadline,
-or the start time, where the re-run can read it. Pass it in the Step's input,
-or store it in an Attribute committed by the time that Step execution was
-created. A value from the Flow's start input reaches only the first Step, so
-pass it down as Step input. In `WaitFor`, read the current clock. Use the
-stored deadline minus now as the Timer's duration, rounded up to whole seconds
-and never below zero.
+So store the business deadline where the re-run can read it. Pass it in the
+Step's input, or store it in an Attribute committed by the time that Step
+execution was created. A value from the Flow's start input reaches only the
+first Step, so pass it down as Step input. In `WaitFor`, read the current
+clock, not the Step's first-attempt time. Use the stored deadline minus now as
+the Timer's duration, rounded up to whole seconds and never below zero.
 
-Only the saved `WaitFor` result defines the wait, and a retry just computes the
-remaining time again. Dex schedules the Timer from the server timestamp of the
-successful `WaitFor` result. With aligned clocks, rounding up and the time to
-handle the result can move the wake-up later than the business deadline. Clock
-skew between the Worker and the server can move it earlier or later. A busy
-server can delay a Timer further.
-
-Use the current clock here, not the first-attempt time from the Step's
-context. Time Travel keeps the original first-attempt time.
+[Firing time](/reference/server/runtime-data#timer-firing-time) covers how far
+the wake-up can drift from that deadline.
 
 <a id="how-to-skip-a-timer"></a>
 
 ## Skip a Timer
 
-A Client can skip a Timer with `SkipTimer`. It selects the Timer by Flow ID,
-Step execution ID, and either the Timer's condition ID or the index of its
-condition in `WaitFor`. A skipped
-Timer acts as if it had fired. Use it in tests, or in production to run a
-waiting Step early. See [Skip a Timer](/reference/server/runtime-client#skip-a-timer).
+To end a Timer early, call `SkipTimer` from your Client. Dex treats a skipped
+Timer as fired. A Worker can run `Execute` once the whole Wait is satisfied.
+Use it in tests, and in production to end a wait early. Select the Timer by Flow ID, Step execution ID, and either
+its condition ID or its index in `WaitFor`.
 
-In this test of the order-processing example, the **Ship** Step waits on a
-Timer, and the test skips it:
+This test of the order-processing example skips the Timer that the `Ship` Step
+waits on:
 
 <SdkTabs
   examples={{
@@ -242,21 +247,21 @@ match environment.client.skip_timer(
 </SdkSnippet>
 </SdkTabs>
 
-See [Step](/concepts/step) for how a Step combines conditions in `WaitFor`.
+[Skip a Timer](/reference/server/runtime-client#skip-a-timer) covers the call,
+including how to fire the Flow timeout early.
 
 ## Reference
 
 The links below open the Python reference. Each page has the same name in the [Go](/reference/go), [Java](/reference/java), [TypeScript](/reference/typescript), and [Rust](/reference/rust) references.
 
-The [Timer](/reference/python/timer) page of each SDK reference lists the
-API names in that language.
-
+- [Timer](/reference/python/timer): the API names.
 - [Waits](/reference/python/waits) and
-  [Condition results](/reference/python/waits#condition-results) cover
-  how a Timer combines with other conditions and how a Step reads which one
-  fired.
-- [Skip a Timer](/reference/server/runtime-client#skip-a-timer) covers the
-  Client call.
+  [Condition results](/reference/python/waits#condition-results): combining a
+  Timer with other conditions, and reading which one fired.
+- [Firing time](/reference/server/runtime-data#timer-firing-time): when a
+  Timer fires.
+- [Skip a Timer](/reference/server/runtime-client#skip-a-timer): the Client
+  call.
 
 ## Next
 

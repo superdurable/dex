@@ -19,7 +19,7 @@ Three defaults need a change before launch.
 - **Public API authentication is off.** Any client that reaches the server can call it until you configure an authenticator.
 - **Step retries stop after 4 hours.** The Flow then fails, unless the Step has its own retry policy or a failure route.
 
-[Run Dex in Production](/components/production#before-you-launch) says how to change each one.
+The [production checklist](/components/production#before-you-launch) says how to change each one.
 
 ## Capacity and availability
 
@@ -34,10 +34,13 @@ Three defaults need a change before launch.
   See [Lease](/reference/server/high-availability#lease).
 - **A stalled object store stops the node.** A log write that object storage
   does not accept within its deadline stops the active node, and a standby
-  takes over after the lease ends. The deadline is 10 seconds by default. See
-  [When its own dependencies fail](/components/server#dependency-failures).
-- **Failover reruns in-flight Steps.** Recovery fails every attempt that a
-  Worker had received, and each one consumes a retry. See
+  takes over after the lease ends, if one is configured and can reach the
+  store. The deadline is 10 seconds by default. See
+  [Lease](/reference/server/high-availability#lease).
+- **Failover fails in-flight attempts.** A durably started attempt still in
+  flight fails and counts against its retry policy. Another attempt runs if
+  the policy allows it. An ASYNC attempt whose start was lost is dispatched
+  again under the same attempt number and uses no retry. See
   [Failover and Deploys](/concepts/failover-and-deploys).
 - **The partition count is fixed at the first start.** See
   [Partition count](/reference/server/configuration#single-node-partition-count).
@@ -77,7 +80,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
   request sent again after a lost response stores the message a second time.
 - **A retried StopFlow without a run ID can stop a newer run.** Pass the run ID.
 
-[Send a command at most once](/concepts/client#inbound-commands) gives the pattern that drops a repeated command.
+[Deduplicate command effects](/concepts/client#inbound-commands) gives the pattern that drops a repeated command.
 
 ## Workers and code
 
@@ -113,7 +116,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
 
 - **Breaking changes come with a migration path.**
 - **Some options are unsupported.** A Flow start delay and a Flow-level retry policy are rejected; wait on a Timer in the first Step, and set retry policies per Step. An Attribute Store, the optional database that receives copies of chosen Attributes, can only be PostgreSQL. Flow state always stays in Dex Server. See [Unsupported features](/reference/server#unsupported-features).
-- **dexcli dev runs the dex-server-zd release bundled with it.** See [Run Locally](/components/run-locally).
+- **dexcli dev runs the dex-server-zd release bundled with it.** See the [CLI reference](/reference/cli/#start-locally).
 
 ## License {#license}
 
@@ -131,5 +134,5 @@ Dex Skills are under the MIT License. The docs and examples keep their own licen
 
 - [Correctness and Expressiveness](/correctness-and-expressiveness): computer-checked proofs of what a crash can change.
 - [Performance](/intro/performance)
-- [Run Dex in Production](/components/production)
+- [Production checklist](/components/production)
 - [Failover and Deploys](/concepts/failover-and-deploys)

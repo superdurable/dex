@@ -4,50 +4,55 @@ sidebar_label: Connector
 slug: /concepts/connector
 ---
 
+import ConnectorModelDiagram from '@site/src/components/diagrams/ConnectorModelDiagram';
+
 # Connector
 
-**Connector** 把 Flow 接到外部服务商，例如邮件、支付或新闻服务。它为 Flow 提供调用服务商的现成 Step，以及把服务商事件变成 Flow 启动或 RPC 调用的 Trigger。你的应用引入 Connector 包，像使用自己的 Step 一样使用它的 Step。
+**Connector** 把 Flow 接到外部服务商，例如邮件、支付或新闻服务。它为 Flow 提供调用服务商的现成 Step，以及把服务商事件变成 Flow 启动或 RPC 调用的 Trigger。自己编写对接服务商的代码之前，先[查找](#find-a-connector)有没有这个服务商的 Connector。
 
-官方 Connector 与 Dex 分开发布。自己编写对接服务商的代码之前，先[查找](#find-a-connector)有没有这个服务商的 Connector。
+<ConnectorModelDiagram markdownDescription="在你的应用里，一个 Flow 先运行一个 Step，再运行一个 Connector Step，它带着幂等 key 通过服务商发送邮件。应用使用这个 Step 指名的连接的凭证，凭证不进入 Flow 数据。Connector 的结果选出一个分支，Flow 的连线决定这个分支走向哪个 Step。服务商有事件时，例如收到回复，Flow 之外的 Connector Trigger 收到它。在这个例子里，Trigger 的 runner 把事件记录在持久 inbox 中。重启后，runner 会投递仍待处理的事件。然后 Trigger 启动一个 Flow，或者调用运行中 Flow 的 RPC。" />
 
 ## 能力 {#capabilities}
 
-一个 Connector 可以提供五种能力：
+一个 Connector 最多提供五种能力，只提供它的服务商需要的那些：
 
 - **Auth** 为一个具名连接向服务商授权。
-- **Trigger** 把服务商事件转换成带类型的事件。这个事件可以启动 Flow，也可以调用带类型的 RPC。
+- **Trigger** 把服务商事件转换成带类型的事件，用来启动 Flow 或调用带类型的 RPC。
 - **Query** 通过 Connector Step 读取服务商的状态。
 - **Mutation** 修改服务商的状态。它会发送幂等 key，并处理结果未知的调用。
-- **UI** 提供可复用的配置单元。Dex Web 把它们组合成 Step 或 Trigger 绑定的设置表单。
+- **UI** 提供配置单元，Dex Web 把它们组合成 Step 或 Trigger 绑定的设置表单。
 
-Connector 只提供它的服务商需要的能力。你的应用使用它所引入的那个 Connector 版本生成的类型。
-
+<a id="use-or-contribute-a-connector"></a>
+<a id="how-it-fits-with-the-other-components"></a>
+<a id="languages"></a>
 <a id="使用或贡献-connector"></a>
 <a id="与其他组件的关系"></a>
-
+<a id="语言"></a>
 <a id="查找-connector"></a>
 
 ## 查找 Connector {#find-a-connector}
 
-在 [Connector 目录](https://connectors.superdurable.io/)中查看已发布的 Connector、它们的操作和支持的语言。每个 Connector 的参考以目录为准。
+官方 Connector 与 Dex 分开发布。[Connector 目录](https://connectors.superdurable.io/)列出每个 Connector 的操作、支持的语言和包。每个 Connector 的参考以目录为准。Connector 支持 Go、Python 和 TypeScript。每种语言的包只实现目录为这种语言列出的操作和 Trigger。
 
-[Dex Connectors Library](https://github.com/superdurable/dex-connectors-library) 包含 manifest、生成的 API、服务商实现、界面单元和可运行示例。
+[Dex Connectors Library](https://github.com/superdurable/dex-connectors-library) 存放这些 Connector 的源码和可运行示例。
 
-应用使用已发布的 Connector 时，用 [Dex App Builder Skill](../build-with-ai/dex-developer-skill/dex-app-builder.mdx)。新增或修改官方 Connector、操作、Trigger 或界面单元时，用 [Dex Connector Contributor Skill](../build-with-ai/dex-developer-skill/dex-connector-contributor.mdx)。需要目录里缺少的 Connector 时，可以[提交请求](https://github.com/superdurable/dex-connectors-library/issues/new)。
+应用使用已发布的 Connector 时，用 [Dex App Builder Skill](../build-with-ai/agent-skills/dex-app-builder.mdx)。新增或修改官方 Connector、操作、Trigger 或界面单元时，用 [Dex Connector Contributor Skill](../build-with-ai/agent-skills/dex-connector-contributor.mdx)。需要目录里缺少的 Connector 时，可以[提交请求](https://github.com/superdurable/dex-connectors-library/issues/new)。
 
-## 操作就是现成的 Step {#operation-是-connector-step}
+<a id="operation-是-connector-step"></a>
+
+## 操作就是现成的 Step {#operations-are-connector-steps}
 
 每个操作都有一个工厂函数，用来创建 Connector Step。你的应用把当前 Step 的输入映射成服务商的输入，并把每个必需的结果分支连到另一个 Step。服务商调用在 `Execute` 中运行，所以和其他 [Step](/concepts/step) 一样，享有 Dex 的重试、超时、持久性和恢复。
 
 Connector 的结果包含操作输出、回执、选中的分支，以及（如果有的话）安全的失败分类。结果不会把上一个 Step 的输入带下去。业务上下文要保存在 [Attribute](/concepts/primitives/attribute) 中，或者在调用 Connector 之前，通过应用自己的 Step 传递。
 
-只有成功路径的分支必须连接，可选分支可以不连。如果 Connector 选中了一个没有连接的分支，Flow 会失败。服务商那边的结果仍然可见，便于恢复。
+只有成功路径的分支必须连接。如果 Connector 选中了一个没有连接的分支，Flow 会失败，服务商那边的结果仍然可见，便于恢复。
 
 <a id="queries-and-mutations"></a>
 
 ### Effect class {#effect-classes}
 
-每个操作要么是 Query，要么是 Mutation。Query 读取服务商的状态，Mutation 修改它。每个操作都有一个 effect class，说明重复调用会产生什么效果：
+每个操作都有一个 effect class，说明重复调用会产生什么效果：
 
 | Effect class | 操作 | 重复调用的效果 |
 | --- | --- | --- |
@@ -55,46 +60,38 @@ Connector 的结果包含操作输出、回执、选中的分支，以及（如�
 | 幂等写操作 | Connector 标记为可以安全重复的 Mutation | 不会产生第二次效果。Connector 作者已经确认，服务商会忽略带同一个幂等 key 的重复调用。 |
 | 非幂等写操作 | 其他所有 Mutation | 可能产生第二次效果。 |
 
-Dex 每次重试 Mutation 所在的 Step，Mutation 都发送同一个幂等 key。
+Dex 每次重试 Mutation 所在的 Step，Mutation 都发送同一个幂等 key。有界重发保持 Mutation 的 effect class：非幂等写操作的重发可能重复服务商那边的效果。
 
-Connector 操作可以声明一个有上限的重发次数。这样的 Mutation 仍然是非幂等写操作。它的结果无法确认时，Connector 可以在这个上限内重新发送它。服务商支持回读时，它会先回读这次写入。见 [Bounded resends](/reference/agents/connector-tools#bounded-resends)（英文）。
+Mutation 的结果未知时，声明了重发上限的 Connector 操作可以在上限内重新发送它。服务商支持回读时，它会先回读这次写入。结果仍然未知时，Connector 会选择 uncertainty 分支。把这个分支连到一个先查询服务商、再核对结果的 Step。重发交给 Connector。细节见英文的 [Bounded resends](/reference/agents/connector-tools#bounded-resends)。
 
-Mutation 的结果仍然无法确认时，Connector 会选择 uncertainty 分支。把它连到一个先查询服务商、再核对结果的 Step。重发交给 Connector；应用代码不要自己再发一次 Mutation。
+<a id="trigger-启动或更新-flow"></a>
 
-## Trigger 启动或更新 Flow
+## Trigger 启动或更新 Flow {#triggers-start-or-update-flows}
 
-Connector Trigger 是 Flow 之外长期运行的事件源。它保留服务商的事件 ID 和发生时间，并把每个事件至少一次地交给你的应用指定的目标。
+Connector Trigger 是 Flow 之外长期运行的事件源。它保留服务商的事件 ID 和时间，并把匹配的事件交给你的目标。
 
-你的应用提供最终的过滤条件，确定 Flow ID，并把服务商事件映射成带类型的输入。应用决定这个事件是启动一个 Flow，还是调用已有 Flow 上带类型的 [RPC](/concepts/primitives/rpc)。启动 Flow 时，服务商的事件 ID 用作请求 ID，所以重复的事件不会再启动第二个 Flow。重复投递到 RPC 目标时，需要明确的去重边界。Connector SDK 为 RPC 目标发送稳定的 request ID 时，只要 Dex Server 仍保留这个 request ID，事务型 RPC 对每个事件的 Flow 修改最多应用一次。否则 RPC 目标要用自己的状态处理重复事件，这些状态要有大小上限。
+你的应用提供最终的过滤条件，确定 Flow ID，并把服务商事件映射成带类型的输入。应用决定这个事件是启动一个 Flow，还是调用已有 Flow 上带类型的 [RPC](/concepts/primitives/rpc)。启动目标要把每个事件对应到稳定的 Flow ID，把事件 ID 用作请求 ID，并禁止复用 Flow ID。只要 Dex 仍保留这个 Flow ID，重复的事件就不能再启动一个 run。RPC 目标同样要处理重复事件。Connector SDK 为 RPC 目标发送稳定的 request ID 时，只要 Dex Server 仍保留这个 request ID，事务型 RPC 对每个事件的 Flow 修改最多应用一次。否则 RPC 目标要用自己的状态处理重复事件，这些状态要有大小上限。细节见英文的 [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)。
 
-持久 inbox 先记录匹配的事件，再向服务商确认收到。重启后，它会重新投递尚未完成的事件。请使用提供持久 inbox 的 Trigger runner 方式。
+持久 inbox 先记录匹配的事件，再向服务商确认收到。重启后，它会重新投递尚未完成的事件。请使用提供持久 inbox 的 Trigger runner；没有持久 inbox 的 runner 在崩溃时可能丢失事件。各 runner 的对比见英文的 [Durable delivery](/reference/agents/connector-triggers#durable-delivery)。
 
-## 连接 {#connection-与-configuration}
+<a id="connection-与-configuration"></a>
 
-连接是服务商那边一个具名、已授权的账号。Flow 定义按名称引用连接，而不是引用凭证。你的应用在调用服务商时，把名称解析成凭证。
+## 连接 {#connections-and-configuration}
 
-已保存的凭证始终留在 Flow 输入、Attribute、结果、回执、Stream、日志、生成的产物和 Connector 界面之外。
+连接是服务商那边一个具名、已授权的账号。Flow 定义按名称引用连接，而不是引用凭证。你的应用在调用服务商时，把名称解析成凭证。凭证始终留在 Flow 输入、Attribute、结果、回执、Stream、日志、生成的产物和 Connector 界面之外。
 
-## 语言
+<a id="在本地配置-connector"></a>
 
-Connector 支持 Go、Python 和 TypeScript。每种语言的包只实现该 Connector 为这种语言列出的操作和 Trigger。在 [Connector 目录](https://connectors.superdurable.io/)中按语言筛选，可以看到每个 Connector 提供的内容。
+## 在本地配置 Connector {#set-up-connectors-locally}
 
-Go 包就是每个 Connector 的 Go module。Python 包发布在 PyPI，名称为 **dex-connector-&lt;slug&gt;**。TypeScript 包发布在 npm，名称为 **@superdurable/connector-&lt;slug&gt;**。每个 Python 和 TypeScript 包都用验证 Go 包的同一批服务商场景测试。可运行示例位于 [Dex Connectors Library](https://github.com/superdurable/dex-connectors-library) 的 **connectors/&lt;directory&gt;/&lt;language&gt;/examples/** 下。
-
-## 在本地配置 Connector
-
-本地开发时，[Dex Web](/components/web) 为你的应用配置 Connector 连接和 Trigger 绑定。这个功能只在 **dexcli dev** 中提供。
+本地开发时，[Dex Web](/components/dex-components#dex-web) 为你的应用配置 Connector 连接和 Trigger 绑定，这个功能只在 **dexcli dev** 中提供。
 
 1. 用你的 Flow Definition Graph 目录启动 **dexcli dev**。
 2. 在 Dex Web 中打开 **Connectors** 页面。它列出 Flow 定义用到的连接名称。逐个授权。
 3. 用 Dex Web 显示的连接文件启动你的应用。
 
-Dex Web 只配置确切的官方 Connector 版本。Connector 的界面运行在沙箱 iframe 中。
+连接文件以明文保存密钥，只能在本地使用。不要把它提交到版本库。每一步的细节和设置见英文的 [Local Connector setup](/reference/web/local-connector-setup)。
 
-连接文件以明文保存密钥，只能在本地使用。不要提交它，也不要在生产环境中使用。
-
-每一步的细节和设置见英文的 [Local Connector setup](/reference/web/local-connector-setup)。Dex Web 还可以添加没有任何 Flow 定义用到的连接。
-
-## 下一步
+## 下一步 {#next}
 
 [设计模式](/design-patterns)

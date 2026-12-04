@@ -1,5 +1,37 @@
 [
   {
+    "from": "/build-with-ai/dex-developer-skill",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/dex-developer-skill/dex-app-builder",
+    "to": "/build-with-ai/agent-skills/dex-app-builder"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-app-builder",
+    "to": "/zh-Hans/build-with-ai/agent-skills/dex-app-builder"
+  },
+  {
+    "from": "/build-with-ai/dex-developer-skill/dex-sdk",
+    "to": "/build-with-ai/agent-skills/dex-sdk"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-sdk",
+    "to": "/zh-Hans/build-with-ai/agent-skills/dex-sdk"
+  },
+  {
+    "from": "/build-with-ai/dex-developer-skill/dex-connector-contributor",
+    "to": "/build-with-ai/agent-skills/dex-connector-contributor"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-connector-contributor",
+    "to": "/zh-Hans/build-with-ai/agent-skills/dex-connector-contributor"
+  },
+  {
     "from": "/design-patterns/responsive-update/attribute-equal",
     "to": "/design-patterns/responsive-update/attribute-match"
   },
@@ -9,7 +41,7 @@
   },
   {
     "from": "/production/versioning",
-    "to": "/components/application"
+    "to": "/concepts/application"
   },
   {
     "from": "/use-cases/ai-agent-email",
@@ -85,11 +117,11 @@
   },
   {
     "from": "/design-patterns/parallel-subflows",
-    "to": "/design-patterns/subflows"
+    "to": "/design-patterns#subflows"
   },
   {
     "from": "/zh-Hans/design-patterns/parallel-subflows",
-    "to": "/zh-Hans/design-patterns/subflows"
+    "to": "/zh-Hans/design-patterns#subflows"
   },
   {
     "from": "/design-patterns/parallel-subflows/basic",
@@ -213,11 +245,11 @@
   },
   {
     "from": "/design-patterns/attribute-map-partitioning",
-    "to": "/design-patterns/data-storage"
+    "to": "/design-patterns#data-storage"
   },
   {
     "from": "/zh-Hans/design-patterns/attribute-map-partitioning",
-    "to": "/zh-Hans/design-patterns/data-storage"
+    "to": "/zh-Hans/design-patterns#data-storage"
   },
   {
     "from": "/production/server-operations",
@@ -669,19 +701,19 @@
   },
   {
     "from": "/primitives/components/application",
-    "to": "/components/application"
+    "to": "/concepts/application"
   },
   {
     "from": "/primitives/components/server",
-    "to": "/components/server"
+    "to": "/components/dex-components"
   },
   {
     "from": "/primitives/components/cli",
-    "to": "/components/cli"
+    "to": "/components/dex-components"
   },
   {
     "from": "/primitives/components/web",
-    "to": "/components/web"
+    "to": "/components/dex-components"
   },
   {
     "from": "/primitives/components/connector",
@@ -693,19 +725,19 @@
   },
   {
     "from": "/zh-Hans/primitives/components/application",
-    "to": "/zh-Hans/components/application"
+    "to": "/zh-Hans/concepts/application"
   },
   {
     "from": "/zh-Hans/primitives/components/server",
-    "to": "/zh-Hans/components/server"
+    "to": "/zh-Hans/components/dex-components"
   },
   {
     "from": "/zh-Hans/primitives/components/cli",
-    "to": "/zh-Hans/components/cli"
+    "to": "/zh-Hans/components/dex-components"
   },
   {
     "from": "/zh-Hans/primitives/components/web",
-    "to": "/zh-Hans/components/web"
+    "to": "/zh-Hans/components/dex-components"
   },
   {
     "from": "/zh-Hans/primitives/components/connector",
@@ -1781,11 +1813,11 @@
   },
   {
     "from": "/intro/what-is-durable-execution",
-    "to": "/intro/compared-to-database"
+    "to": "/concepts"
   },
   {
     "from": "/zh-Hans/intro/what-is-durable-execution",
-    "to": "/zh-Hans/intro/compared-to-database"
+    "to": "/zh-Hans/concepts"
   },
   {
     "from": "/reference/python/flows-and-steps",
@@ -3477,11 +3509,11 @@
   },
   {
     "from": "/intro/port-your-process",
-    "to": "/intro/add-to-existing-code"
+    "to": "/concepts/application#add-to-a-service"
   },
   {
     "from": "/zh-Hans/intro/port-your-process",
-    "to": "/zh-Hans/intro/add-to-existing-code"
+    "to": "/zh-Hans/concepts/application#add-to-a-service"
   },
   {
     "from": "/agent-frameworks/in-your-app",
@@ -4202,5 +4234,221 @@
   {
     "from": "/zh-Hans/intro/compared-to-durable-execution",
     "to": "/zh-Hans/intro/compared-to-temporal"
+  },
+  {
+    "from": "/intro/what-is-dex",
+    "to": "/concepts"
+  },
+  {
+    "from": "/zh-Hans/intro/what-is-dex",
+    "to": "/zh-Hans/concepts"
+  },
+  {
+    "from": "/intro/compared-to-database",
+    "to": "/concepts"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-database",
+    "to": "/zh-Hans/concepts"
+  },
+  {
+    "from": "/intro/compared-to-other-engines",
+    "to": "/intro/compared-to-temporal"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-other-engines",
+    "to": "/zh-Hans/intro/compared-to-temporal"
+  },
+  {
+    "from": "/intro/add-to-existing-code",
+    "to": "/concepts/application#add-to-a-service"
+  },
+  {
+    "from": "/zh-Hans/intro/add-to-existing-code",
+    "to": "/zh-Hans/concepts/application#add-to-a-service"
+  },
+  {
+    "from": "/concepts/primitives",
+    "to": "/concepts"
+  },
+  {
+    "from": "/zh-Hans/concepts/primitives",
+    "to": "/zh-Hans/concepts"
+  },
+  {
+    "from": "/reference/running-dex-in-depth",
+    "to": "/components"
+  },
+  {
+    "from": "/zh-Hans/reference/running-dex-in-depth",
+    "to": "/zh-Hans/components"
+  },
+  {
+    "from": "/components/testing",
+    "to": "/concepts/application#test-it"
+  },
+  {
+    "from": "/zh-Hans/components/testing",
+    "to": "/zh-Hans/concepts/application#test-it"
+  },
+  {
+    "from": "/components/self-host",
+    "to": "/components/dex-components#self-host"
+  },
+  {
+    "from": "/zh-Hans/components/self-host",
+    "to": "/zh-Hans/components/dex-components#self-host"
+  },
+  {
+    "from": "/components/server",
+    "to": "/components/dex-components"
+  },
+  {
+    "from": "/zh-Hans/components/server",
+    "to": "/zh-Hans/components/dex-components"
+  },
+  {
+    "from": "/components/cli",
+    "to": "/components/dex-components"
+  },
+  {
+    "from": "/zh-Hans/components/cli",
+    "to": "/zh-Hans/components/dex-components"
+  },
+  {
+    "from": "/components/web",
+    "to": "/components/dex-components"
+  },
+  {
+    "from": "/zh-Hans/components/web",
+    "to": "/zh-Hans/components/dex-components"
+  },
+  {
+    "from": "/components/run-locally",
+    "to": "/install"
+  },
+  {
+    "from": "/zh-Hans/components/run-locally",
+    "to": "/zh-Hans/install"
+  },
+  {
+    "from": "/components/application",
+    "to": "/concepts/application"
+  },
+  {
+    "from": "/zh-Hans/components/application",
+    "to": "/zh-Hans/concepts/application"
+  },
+  {
+    "from": "/components/your-database",
+    "to": "/concepts/step#idempotency-keys"
+  },
+  {
+    "from": "/zh-Hans/components/your-database",
+    "to": "/zh-Hans/concepts/step#idempotency-keys"
+  },
+  {
+    "from": "/reference/agents-in-depth",
+    "to": "/agent-frameworks"
+  },
+  {
+    "from": "/zh-Hans/reference/agents-in-depth",
+    "to": "/zh-Hans/agent-frameworks"
+  },
+  {
+    "from": "/design-patterns/parallel",
+    "to": "/design-patterns#parallel"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/parallel",
+    "to": "/zh-Hans/design-patterns#parallel"
+  },
+  {
+    "from": "/design-patterns/subflows",
+    "to": "/design-patterns#subflows"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/subflows",
+    "to": "/zh-Hans/design-patterns#subflows"
+  },
+  {
+    "from": "/design-patterns/durable-timer",
+    "to": "/design-patterns#durable-timer"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/durable-timer",
+    "to": "/zh-Hans/design-patterns#durable-timer"
+  },
+  {
+    "from": "/design-patterns/external-interaction",
+    "to": "/design-patterns#external-interaction"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/external-interaction",
+    "to": "/zh-Hans/design-patterns#external-interaction"
+  },
+  {
+    "from": "/design-patterns/responsive-update",
+    "to": "/design-patterns#responsive-update"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/responsive-update",
+    "to": "/zh-Hans/design-patterns#responsive-update"
+  },
+  {
+    "from": "/design-patterns/drain-channels",
+    "to": "/design-patterns#drain-channels"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/drain-channels",
+    "to": "/zh-Hans/design-patterns#drain-channels"
+  },
+  {
+    "from": "/design-patterns/data-storage",
+    "to": "/design-patterns#data-storage"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/data-storage",
+    "to": "/zh-Hans/design-patterns#data-storage"
+  },
+  {
+    "from": "/design-patterns/failure-handling",
+    "to": "/design-patterns#failure-handling"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/failure-handling",
+    "to": "/zh-Hans/design-patterns#failure-handling"
+  },
+  {
+    "from": "/agent-frameworks/sessions",
+    "to": "/agent-frameworks/how-it-works"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/sessions",
+    "to": "/zh-Hans/agent-frameworks/how-it-works"
+  },
+  {
+    "from": "/agent-frameworks/approvals",
+    "to": "/agent-frameworks/tool-calls"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/approvals",
+    "to": "/zh-Hans/agent-frameworks/tool-calls"
+  },
+  {
+    "from": "/agent-frameworks/framework-support",
+    "to": "/reference/agents/frameworks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/framework-support",
+    "to": "/zh-Hans/reference/agents/frameworks"
+  },
+  {
+    "from": "/agent-frameworks/framework-details",
+    "to": "/reference/agents/frameworks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/framework-details",
+    "to": "/zh-Hans/reference/agents/frameworks"
   }
 ]

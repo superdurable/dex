@@ -16,8 +16,9 @@ A Flow registers its Steps, its persistence schema, and its RPC handlers.
   can move to through a Step decision. The start Step input type is also the
   Flow start input type. An empty Step list, or one without a start Step, is
   valid when only RPCs drive the Flow. Those RPCs can later move it into Steps.
-- The persistence schema lists every Attribute and Channel used from Steps or
-  RPCs. Dex rejects reads and writes to names that are not declared.
+- The persistence schema lists every Attribute, Channel, and Stream used from
+  Steps or RPCs. In Step and RPC code, the SDK rejects reads and writes to
+  names that are not declared.
 - Declare RPC methods with **@rpc** or **declareRPCMethod**. The durable
   RPC name is the method name unless the options supply **name**.
 

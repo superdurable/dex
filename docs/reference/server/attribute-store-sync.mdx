@@ -13,6 +13,14 @@ contract. A Flow marks an Attribute with **syncToAttributeStore** and lists a
 configured store name in its **FlowConfig**. server-zd then writes the
 Attribute to that store's tables.
 
+Use sync when other code needs Flow data as rows: reports and dashboards that
+query with SQL, support tools that list orders by status, and data that must
+stay after Dex deletes a closed Flow. The copy is one way, and the Flow stays
+the source of truth. Make Flow decisions from the Flow's Attributes. Outside
+the Flow, read them through an RPC or the Client. For example, a support tool
+can read an order's status from the table while the order Flow decides from its
+own Attribute.
+
 ## Behavior {#attribute-store-behavior}
 
 - Only **type: postgres** is supported. Any other store type fails validation,

@@ -1,0 +1,234 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* Every node keeps its size at every stage; only color, opacity, and transforms change. */
+
+/* The tinted scope is the Flow run; everything inside belongs to it. */
+.scope {
+  --cq-slot: 3.1rem;
+  --cq-gap: 0.4rem;
+  --cq-ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+
+  display: flex;
+  min-width: 0;
+  padding: 0.8rem;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--cd-group);
+}
+
+.scopeLabel {
+  display: inline-flex;
+  margin-bottom: 0.7rem;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--cd-ink);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+/* Top to bottom: publishers, the Channel, the consuming Step. */
+.layout {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.publishers {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.layout .node.node,
+.layout .channel.channel {
+  gap: 0.4rem;
+  transition: box-shadow 0.35s ease;
+}
+
+.layout .node.active {
+  box-shadow: 0 0 0 2px var(--cd-accent), var(--cd-raise);
+}
+
+.nodeHeading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nodeText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.note {
+  color: var(--cd-subtle);
+  font-size: 0.74rem;
+}
+
+.publishArrows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.layout .link.link {
+  padding: 0.15rem 0;
+  flex-direction: row;
+  gap: 0.5rem;
+}
+
+/* ---------- The queue lane: head on the right, next to the consumer ---------- */
+
+.lane {
+  position: relative;
+  display: block;
+  height: 2rem;
+  margin-top: 0.2rem;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--cd-accent) 8%, var(--cd-tile));
+}
+
+.lane .slot,
+.lane .message {
+  position: absolute;
+  top: 0.25rem;
+  right: calc(0.3rem + var(--position) * (var(--cq-slot) + var(--cq-gap)));
+  width: var(--cq-slot);
+  height: 1.5rem;
+}
+
+.lane .slot {
+  border: 1px dashed color-mix(in srgb, var(--cd-accent) 35%, transparent);
+  border-radius: 6px;
+}
+
+.message {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  border-radius: 6px;
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.74rem;
+  font-weight: 650;
+  transition: right 0.6s var(--cq-ease), transform 0.6s var(--cq-ease), opacity 0.45s ease;
+}
+
+/* An unpublished message waits off the tail; a consumed one has left past the head. */
+.message.messageUnpublished {
+  opacity: 0;
+  transform: translateX(-8rem);
+}
+
+.message.messageQueued {
+  opacity: 1;
+  transform: none;
+}
+
+.message.messageConsumed {
+  opacity: 0;
+  transform: translateX(5rem);
+}
+
+/* The loop restarts without sliding consumed messages back across the lane. */
+.scope.resetting .message {
+  transition: none;
+}
+
+.laneEnds {
+  display: flex;
+  justify-content: space-between;
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.facts {
+  color: var(--cd-accent);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+/* ---------- The consumer Step ---------- */
+
+.method {
+  display: flex;
+  min-width: 0;
+  min-height: 1.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.4rem;
+}
+
+.methodName {
+  width: 3.6rem;
+  flex: none;
+  color: var(--cd-subtle);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.status {
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-subtle) 11%, transparent);
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.35s ease, color 0.35s ease;
+}
+
+.status.statusReady {
+  background: color-mix(in srgb, var(--cd-accent) 14%, transparent);
+  color: var(--cd-accent);
+}
+
+.message.received {
+  position: static;
+  padding: 0.1rem 0.5rem;
+  animation: cq-arrive 0.55s var(--cq-ease);
+}
+
+.empty {
+  color: var(--cd-subtle);
+  font-size: 0.74rem;
+  font-style: italic;
+}
+
+@keyframes cq-arrive {
+  from {
+    opacity: 0;
+    transform: translateX(-2.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message,
+  .layout .node.node,
+  .status {
+    transition: none;
+  }
+
+  .message.received {
+    animation: none;
+  }
+}

@@ -6,15 +6,19 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/manu
 
 # 人工恢复
 
-在自动重试耗尽后，将 Step 升级给人工处理。
+在自动重试耗尽后，将 Step 升级给人工处理。当需要操作人员先解决问题、再决定这项工作是否重新运行时，使用这个模式。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-`ManualRecoveryFlow` 从 `DoWork` 开始。`DoWork` 以指数退避重试三次，然后转到 `ManualStep`。`ManualStep` 等待 **Retry** Channel 或 **Skip** Channel。操作人员解决问题后，一条 **Retry** 消息让 Flow 回到 `DoWork`。一条 **Skip** 消息让 Flow 失败，并带上明确的原因。
+## 工作方式 {#how-it-works}
 
-## 核心实现
+`ManualRecoveryFlow` 从 `DoWork` 开始。`DoWork` 以指数退避重试三次。最后一次尝试失败时，它的 `ExecuteFailure` 路由把 Flow 转到 `Manual`。`Manual` 等待 **Retry** Channel 或 **Skip** Channel。操作人员解决问题后，一条 **Retry** 消息让 Flow 回到 `DoWork`。一条 **Skip** 消息让 Flow 失败，并带上明确的原因。
 
-`DoWork` 设置重试策略，以及最后一次重试失败后转到 `ManualStep` 的 movement。`ManualStep` 等待操作人员的消息，并据此决定下一步。
+选中图中的 Step（例如 `DoWork`）后，图才会显示它的失败路由。
+
+## 核心实现 {#code}
+
+`DoWork` 设置自己的重试策略和转到 `Manual` 的失败路由。`Manual` 等待操作人员的消息，并据此决定下一步。
 
 <SdkTabs
   examples={{
@@ -36,22 +40,18 @@ class DoWork(Step[bool]):
                 maximum_interval=timedelta(seconds=4),
                 maximum_attempts=4,
             )
-        ).on_execute_failure_proceed_to(ManualStep)
+        ).on_execute_failure_proceed_to(Manual)
 
-    def execute(self, context: Context, should_fail: bool) -> StepDecision:
-        if should_fail:
-            raise RuntimeError("work failed")
-        return graceful_complete("work completed")
 
-class ManualStep(Step[bool]):
+class Manual(Step[bool]):
     def wait_for(self, context: Context, input: bool) -> Wait:
         return Wait.any_of(
-            retry_channel.for_one(),
-            skip_channel.for_one(),
+            self.retry_channel.for_one(),
+            self.skip_channel.for_one(),
         )
 
     def execute(self, context: Context, input: bool) -> StepDecision:
-        if retry_channel.results(context):
+        if self.retry_channel.results(context):
             return go_to(DoWork, False)
         return force_fail("manual recovery skipped")
 ```
@@ -62,26 +62,30 @@ class ManualStep(Step[bool]):
 ```go
 func (doWork) GetStepOptions() *dex.StepOptions {
 	return &dex.StepOptions{
-		ExecuteRetry: &dex.RetryPolicy{InitialInterval: time.Second, BackoffCoefficient: 2, MaximumInterval: 4 * time.Second, MaximumAttempts: 4},
+		ExecuteRetry: &dex.RetryPolicy{
+			InitialInterval:    time.Second,
+			BackoffCoefficient: 2,
+			MaximumInterval:    4 * time.Second,
+			MaximumAttempts:    4,
+		},
 		ExecuteFailure: dex.ProceedToOnExecuteFailure(manualStep{}, nil),
 	}
 }
 
-func (doWork) Execute(_ dex.Context, shouldFail bool) (*dex.StepDecision, error) {
-	if shouldFail {
-		return nil, fmt.Errorf("work failed")
-	}
-	return dex.GracefulComplete("work completed"), nil
-}
-
-func (manualStep) WaitFor(_ dex.Context, _ bool) (*dex.Wait, error) {
+func (manualStep) WaitFor(
+	_ dex.Context,
+	_ bool,
+) (*dex.Wait, error) {
 	return dex.AnyOf(
 		RetryChannel.ForOne(),
 		SkipChannel.ForOne(),
 	), nil
 }
 
-func (manualStep) Execute(ctx dex.Context, _ bool) (*dex.StepDecision, error) {
+func (manualStep) Execute(
+	ctx dex.Context,
+	_ bool,
+) (*dex.StepDecision, error) {
 	retryResults, err := RetryChannel.GetConditionResults(ctx)
 	if err != nil {
 		return nil, err
@@ -107,20 +111,12 @@ final class DoWork implements Step<Boolean> {
                         .maximumInterval(Duration.ofSeconds(4))
                         .maximumAttempts(4)
                         .build())
-                .onExecuteFailureProceedTo(ManualStep.class)
+                .onExecuteFailureProceedTo(Manual.class)
                 .build();
-    }
-
-    @Override
-    public StepDecision execute(final Context context, final Boolean shouldFail) {
-        if (Boolean.TRUE.equals(shouldFail)) {
-            throw new IllegalStateException("work failed");
-        }
-        return StepDecision.gracefulComplete("work completed");
     }
 }
 
-final class ManualStep implements Step<Boolean> {
+final class Manual implements Step<Boolean> {
     @Override
     public Wait waitFor(final Context context, final Boolean input) {
         return Wait.anyOf(
@@ -143,24 +139,20 @@ final class ManualStep implements Step<Boolean> {
 
 ```typescript
 class DoWork implements Step<boolean> {
-  public readonly inputCodec = booleanCodec;
-
-  public getStepOptions(): StepOptions {
+  public getStepOptions() {
     return {
-      executeRetry: { initialIntervalMs: 1_000, backoffCoefficient: 2, maximumIntervalMs: 4_000, maximumAttempts: 4 },
-      executeFailure: ExecuteFailure.proceedTo(ManualStep),
+      executeRetry: {
+        initialIntervalMs: 1_000,
+        backoffCoefficient: 2,
+        maximumIntervalMs: 4_000,
+        maximumAttempts: 4,
+      },
+      executeFailure: ExecuteFailure.proceedTo(Manual),
     };
-  }
-
-  public execute(_context: Context, shouldFail: boolean): StepDecision {
-    if (shouldFail) {
-      throw new Error("work failed");
-    }
-    return gracefulComplete("work completed");
   }
 }
 
-class ManualStep implements Step<boolean> {
+class Manual implements Step<boolean> {
   public waitFor(_context: Context, _input: boolean): Wait {
     return Wait.anyOf(
       retryChannel.forOne(),
@@ -182,33 +174,30 @@ class ManualStep implements Step<boolean> {
 
 ```rust
 impl Step for DoWork {
-    type Input = bool;
-
     fn options(&self) -> StepOptions<Self::Input> {
         StepOptions::new()
-            .execute_retry(RetryPolicy::new().maximum_attempts(4))
-            .on_execute_failure_proceed_to(&ManualStep)
-    }
-
-    fn execute(&self, _context: &mut Context, should_fail: Self::Input) -> HandlerResult<StepDecision> {
-        if should_fail {
-            return Err(HandlerError::new("DoWork", "work failed"));
-        }
-        Ok(StepDecision::graceful_complete("work completed"))
+            .execute_retry(
+                RetryPolicy::new()
+                    .initial_interval(Duration::from_secs(1))
+                    .backoff_coefficient(2.0)
+                    .maximum_interval(Duration::from_secs(4))
+                    .maximum_attempts(4),
+            )
+            .on_execute_failure_proceed_to(&Manual)
     }
 }
 
-impl Step for ManualStep {
+impl Step for Manual {
     type Input = bool;
 
     fn wait_for(&self, _context: &mut Context, _input: Self::Input) -> HandlerResult<Wait> {
-        let retry_condition = retry().for_one();
-        let skip_condition = skip().for_one();
+        let retry_condition = RETRY.for_one();
+        let skip_condition = SKIP.for_one();
         Ok(Wait::any_of([retry_condition, skip_condition]))
     }
 
     fn execute(&self, context: &mut Context, _input: Self::Input) -> HandlerResult<StepDecision> {
-        if !retry().condition_results(context)?.is_empty() {
+        if !RETRY.condition_results(context)?.is_empty() {
             return Ok(StepDecision::go_to(&DoWork, false));
         }
         Ok(StepDecision::force_fail("manual recovery skipped"))
@@ -221,9 +210,9 @@ impl Step for ManualStep {
 
 ## 只允许一个决定生效时 {#when-only-one-decision-may-count}
 
-示例里的 **Retry** 和 **Skip** RPC 只发布消息。当重试和跳过不能同时生效时，决定 RPC 在同一次提交里检查这项工作正在等待决定，并认领它。它在这项工作记录的锁下完成这一步，做法与[回应窗口](/design-patterns/external-interaction/decision-with-deadline#close-the-response-window)相同。
+Client 可以直接向这两个 Channel 发布消息；Go 示例还提供只发布消息的 **Retry** 和 **Skip** RPC。落败的那条消息可能在下一次恢复等待开始时仍在排队。当重试和跳过不能同时生效时，决定 RPC 在同一次提交里检查这项工作正在等待决定，并认领它。它在这项工作记录的锁下完成这一步，做法与[回应窗口](/design-patterns/external-interaction/decision-with-deadline#close-the-response-window)相同。
 
-## 下一步
+## 下一步 {#next}
 
-- [失败处理](/design-patterns/failure-handling)
+- [优雅超时](/design-patterns/failure-handling/graceful-timeout)：在固定的截止时间结束整个 Flow。
 - [Channel](/concepts/primitives/channel)

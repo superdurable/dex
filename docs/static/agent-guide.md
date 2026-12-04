@@ -36,13 +36,13 @@ Teach one concept at a time. Use the page for each concept; do not add rules fro
 7. **Timer.** A durable wait until a point in time. https://docs.superdurable.io/concepts/primitives/timer.md
 8. **SubFlow.** A Flow run that a parent Flow starts from one of its Steps. https://docs.superdurable.io/concepts/primitives/subflow.md
 9. **Client.** Sends requests to Dex Server. It does not run Flow code. https://docs.superdurable.io/concepts/client.md
-10. **Worker.** Hosts Flow definitions and runs the code of Steps and RPCs. https://docs.superdurable.io/components/application.md
+10. **Worker.** Hosts Flow definitions and runs the code of Steps and RPCs. https://docs.superdurable.io/concepts/application.md
 
 Items 3 to 8 are the six primitives.
 
 ## 3. Install and run
 
-The Quick Start installs Dex and runs a first Flow. Walk the person through it and let them run each command. https://docs.superdurable.io/quick-start.md
+Install sets up the CLI and checks that Dex starts. https://docs.superdurable.io/install.md
 
 On macOS or Linux with Homebrew, install the CLI and start Dex:
 
@@ -51,11 +51,13 @@ brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
-`dexcli dev` starts Dex Server and Dex Web on the person's machine. Run Locally covers installation without Homebrew: https://docs.superdurable.io/components/run-locally.md. The Quick Start shows what to expect in each terminal.
+`dexcli dev` starts Dex Server and Dex Web on the person's machine. Install shows the message Dex prints when it is ready and covers installation without Homebrew.
+
+The Quick Start then runs the Customer Refund example: a refund Flow waits for a manager, the person approves it in Dex Web or from the command line, and then operates the run with dexcli. Walk the person through it and let them run each command. It shows what to expect in each terminal. https://docs.superdurable.io/quick-start.md
 
 ## 4. Write code
 
-When the person wants to write Dex code, install the `dex-app-builder` skill first and use it for the work. Build with AI gives installation instructions for supported coding agents. https://docs.superdurable.io/build-with-ai/dex-developer-skill.md
+When the person wants to write Dex code, install the `dex-app-builder` skill first and use it for the work. Agent skills gives installation instructions for supported coding agents. https://docs.superdurable.io/build-with-ai/agent-skills.md
 
 ## Rules for you
 

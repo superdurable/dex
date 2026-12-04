@@ -5,37 +5,34 @@ sidebar_label: Built-in Agent Loop
 
 # Built-in Agent Loop
 
-The built-in agent loop runs an agent without an agent framework. Dex owns the conversation and builds every model input from durable state. So the agent does not depend on an LLM provider's conversation API.
+The built-in agent loop runs an agent without an agent framework. Dex builds every model input from the session's stored messages, so the agent needs no provider conversation API.
 
 ## When to use it
 
-Use the built-in loop for a new agent. It offers every session feature: questions, durable waits, plans, steering, compaction, and MCP tools. It also lets each session pick its model from a list that the Worker allows.
+Use it for a new agent. It has every session feature: questions, durable waits, plans, steering, compaction, and MCP tools. Each session can also pick its model from a list that the Worker allows.
 
-Use a [framework harness](/agent-frameworks#choose-a-harness) when you already have an agent written with a framework.
+Use a [framework harness](/agent-frameworks#choose-a-harness) when your agent already uses a framework.
 
 ## How a session runs
 
-Every model call is one `RunModel` Step. Every tool call is its own Step, so a crash repeats at most the one call that was running.
-
-The Steps, Attributes, Channels, RPCs, and events are the ones every Dex Agents session uses:
+Each model call is one `RunModel` Step, and each tool call is its own Step:
 
 ```text
-StartAgentSession -> AwaitUserMessage -> RunModel
-AwaitUserMessage -> steer or cancel_turn -> ApplyTurnControl
+StartAgentSession -> AwaitUserMessage, or RunModel with an initial message
+AwaitUserMessage -> RunModel
 RunModel -> final answer -> AwaitUserMessage
-RunModel -> failed after three attempts -> RecordTurnFailure -> AwaitUserMessage
+RunModel -> retries exhausted or non-retryable error -> RecordTurnFailure -> AwaitUserMessage
 RunModel -> CompactContext -> RunModel
 RunModel -> tool calls -> AwaitToolApproval -> CallTool or CallSingleAttemptTool
                           CallTool or CallSingleAttemptTool
                           AwaitQuestionAnswer      for ask_user
                           AwaitTimer               for durable_wait
                           ResumeTurn -> RunModel, or ApplyTurnControl when steered
+a wait in a turn -> steer or cancel_turn -> ApplyTurnControl
 ApplyTurnControl -> RunModel with the steered messages, else AwaitUserMessage
 ```
 
-This view is simplified. [Crashes and tool call outcomes](/reference/agents/failures) and [Workers and timeouts](/reference/agents/workers) give each Step's retries, timeout, and failure route.
-
-A failed `RunModel` retries. After its third attempt, the turn fails and the session waits for the next message. A read or an idempotent write retries in `CallTool`. Any other write runs once in `CallSingleAttemptTool`, after approval when its policy asks for one.
+The view is simplified. [How Durable Agents Work](/agent-frameworks/how-it-works#term-map) explains each Step. [Crashes and tool call outcomes](/reference/agents/failures) and [Workers and timeouts](/reference/agents/workers) give their retries, timeouts, and failure routes.
 
 ## Install
 
@@ -60,17 +57,15 @@ npm i @superdurable/dex-agents @superdurable/dex ai @modelcontextprotocol/sdk
 </SdkSnippet>
 </SdkTabs>
 
-In TypeScript, the Dex SDK is a peer package, so install it too.
-
 The **litellm** extra and the **ai** package add model clients. The **mcp** extra and `@modelcontextprotocol/sdk` add MCP tools. Leave out what you do not use.
 
-## The example
+## The example {#the-example}
 
-The AI Agent example is a general, long-running agent in Python and TypeScript. It chats with a user and calls trusted MCP tools. It waits for approval before external writes, asks the user questions, suspends itself on a durable Timer, and drafts plans for review before it runs them.
+The AI Agent example, in Python and TypeScript, chats with a user and calls trusted MCP tools. It waits for approval before external writes, asks the user questions, waits on a durable Timer, and drafts plans for review.
 
 ### The session Flow {#the-session-flow}
 
-The application declares the agent in Dex terms and builds its Flow. The Flow type is **AIAgentSession**. One Flow run is one session, and the Flow ID is the session ID.
+The session Flow's type is **AIAgentSession**.
 
 <SdkTabs
   examples={{
@@ -140,7 +135,7 @@ export function createAiAgentFlow(config: AiAgentConfig, slack: Connection | und
 </SdkSnippet>
 </SdkTabs>
 
-The allowed models, the system prompt, the context window, and the MCP servers are Worker configuration, shared by every session. Each session picks one allowed model when it starts. Its session settings hold only the model name, and the Worker maps the name to a model client, so no credential or server command comes from a browser or from Flow input. A changed prompt or model client takes effect at the next model call of every session, including a turn that is waiting, because Dex does not replay a Flow.
+The allowed models, the system prompt, the context window, and the MCP servers are Worker configuration. Each session picks one allowed model when it starts. Its settings hold only the model name, which the Worker maps to a model client, so no credential or server command comes from a browser or Flow input.
 
 ### Worker
 
@@ -181,37 +176,35 @@ const aiAgentFlow = createAiAgentFlow(aiAgentConfig, slack);
 
 ## Durable context {#durable-context}
 
-The session stores each user message, model output item, and tool result as a message. The newest messages are `AgentMessages` AttributeMap instances, and older ones move into immutable `AgentMessageChunks` instances. Model output items are kept exactly as the provider returned them, including encrypted reasoning items and thinking signatures, and replayed unchanged.
+The session stores each user message, model output item, and tool result. Model output items go back to the provider unchanged, including encrypted reasoning items and thinking signatures.
 
-When the model input nears the configured context window, a `CompactContext` Step summarizes older messages before the next model call. The model then receives the summary and the recent messages. Compaction never separates a tool call from its result. Retention can then delete old summarized messages, so a long session's state stays bounded. See [Compaction and the storage bound](/reference/agents/session-limits#compaction) for the threshold, the retention limits, and how to keep the whole transcript.
+When the model input nears the context window, a `CompactContext` Step summarizes older messages before the next model call. Retention can then remove older summarized messages; large active data and recent messages still count toward the session's state limit. [Compaction](/reference/agents/session-limits#compaction) gives the threshold, the retention limits, and how to keep the whole transcript.
 
 ## Queued messages and Steer {#queued-messages-and-steer}
 
-A message sent while a turn runs waits in the durable `QueuedUserMessages` queue. The UI shows it with **Steer** and **Delete** controls while it is pending.
-
-**Steer** applies a message at the turn's next safe Step boundary. It never stops a model call or a tool call that has started. Tool calls that have not started, and approvals, questions, and durable waits that are still waiting, record a structured cancellation result. The turn then ends, and a new turn starts with every steered message. **Stop** calls `cancel_turn`, which ends the turn without a new one. It also stops a running model call and drops its answer; a tool call that has started still finishes.
+A message sent during a turn waits in the durable `QueuedUserMessages` queue. The example page shows **Steer** and **Delete** for it. **Steer** ends the turn at its next safe Step boundary and starts a new one with the message. **Stop** (`cancel_turn`) ends the turn with no new one. Neither stops a tool call that has started; [Steer and Stop](/reference/agents/frameworks#steer-and-cancel-turn) gives the full rules.
 
 ## Questions and durable waits {#questions-and-durable-waits}
 
-The `ask_user` built-in tool asks the user a question and waits in `AwaitQuestionAnswer`. The UI shows the question with choice buttons or a text box, and the answer becomes the tool's result in the same turn.
+The `ask_user` built-in tool asks the user a question and waits in `AwaitQuestionAnswer`. The answer becomes the tool's result in the same turn.
 
-The `durable_wait` built-in tool waits in `AwaitTimer` on a [Timer](/concepts/primitives/timer). No model call or Worker holds the wait, and it survives Worker and engine restarts. Steering or **Stop** interrupts it. A queued message does not.
+The `durable_wait` built-in tool waits in `AwaitTimer` on a [Timer](/concepts/primitives/timer). No model call or Worker holds the wait.
 
 ## Durable plans {#durable-plans}
 
-Turn on **Plan mode** for a message to ask the agent for a plan. A planning turn can only call the `write_todos` built-in tool, which replaces the `AgentPlan` Attribute and advances its revision. The UI shows the draft, and **Execute plan** calls `execute_plan` with the reviewed revision. A stale revision is refused. A plan that stops with unfinished tasks stays active and can be continued. While a plan is active, other turns can call every tool; only a draft plan limits a turn to `write_todos`.
+Turn on **Plan mode** for a message to get a plan instead of actions. A planning turn can call only the `write_todos` built-in tool, which writes the `AgentPlan` Attribute. The user reviews the draft, and **Execute plan** calls `execute_plan` to run it with every tool.
 
 ## MCP tools and approvals {#mcp-tools-and-approvals}
 
-The Worker loads trusted stdio or Streamable HTTP MCP servers from local configuration. The agent takes the `McpToolSource` of Dex Agents as a tool source, so the model sees every server's tools. The Worker refuses configuration keys it does not know, including the per-tool settings of earlier versions of the example. Each MCP call runs in its own tool Step. A server that cannot be listed is left out of that model call and tried again on the next one, so the agent keeps answering when every server is down.
+The Worker loads trusted stdio or Streamable HTTP MCP servers from local configuration and offers their tools through `McpToolSource`. Each MCP call runs in its own tool Step and carries an idempotency key, so the server can drop a repeat of the same call. A new call has a new key; see [New calls can repeat an effect](/agent-frameworks/tool-calls#tool-runs-twice).
 
-A tool's effect decides how it runs, as [Tool Calls](/agent-frameworks/tool-calls) describes. When a server's annotations are trusted, a read-only tool runs at once. Every other tool waits in `AwaitToolApproval` until the user approves it. Each MCP call carries an idempotency key so the server can drop a duplicate.
+A tool's effect decides whether it waits for approval, as [Tool Calls and Approvals](/agent-frameworks/tool-calls) describes. When a server's annotations are trusted, its read-only hint makes a tool a read and its idempotent hint makes it an idempotent write, so neither waits by default. Every other tool gets the session's default effect, unclassified unless you change it, and waits in `AwaitToolApproval`. An explicit tool policy wins over the hints.
 
-With `resource_and_prompt_tools_enabled`, the tool source also offers three read tools that list and read a server's resources and prompts.
+[Built-in agent loop details](/reference/agents/frameworks#built-in-agent-loop) covers Steer, durable waits, plan revisions, and MCP servers that cannot be reached.
 
 ## Live events {#live-events}
 
-Text, reasoning summaries, tool activity, approvals, and plan updates arrive on the session's `AgentEvents` [Stream](/concepts/primitives/stream). The Python example serves it to the browser as Server-Sent Events with the library's browser stream helpers. The TypeScript example serves it as an AI SDK UI message stream for `useChat`: a route sends the user message or the tool approvals and streams the turn into the browser's chat.
+Text, reasoning summaries, tool activity, approvals, and plan updates arrive on the session's `AgentEvents` [Stream](/concepts/primitives/stream). The Python example serves it as Server-Sent Events. The TypeScript example serves it as an AI SDK UI message stream for `useChat`.
 
 <SdkTabs
   examples={{
@@ -263,11 +256,11 @@ Text, reasoning summaries, tool activity, approvals, and plan updates arrive on 
 </SdkSnippet>
 </SdkTabs>
 
-The page first loads the session snapshot with the resume token to open the Stream from. A reconnecting browser resumes from the last event it saw. Stream delivery is best effort, so the page reloads the snapshot after every turn and every eight seconds. The conversation always comes from the snapshot, which holds the newest 200 messages. **Load older messages** pages back through `list_agent_messages`.
+The page reads the conversation from the session snapshot and the live text from the Stream, as [Read the stream](/reference/agents/event-stream#read-the-stream) describes.
 
 ## Session access {#session-access}
 
-A session ID appears in the page URL, so treat it as public. So every route that names a session also checks the session's token before it calls Dex. **POST /sessions** checks the requested model against the models the Worker allows, picks a new session ID, and returns its token. The token is an HMAC-SHA256 of the session ID under `DEX_AGENT_SESSION_KEY`, so the example stores no token, and every process with the same key accepts it. A route that gets a missing or different **X-Agent-Session-Token** header answers 403.
+A session ID appears in the page URL, so the example treats it as public. **POST /sessions** checks the requested model against the models the Worker allows, picks a new session ID, and returns a token: an HMAC-SHA256 of the session ID under `DEX_AGENT_SESSION_KEY`. Every route that names a session checks the **X-Agent-Session-Token** header before it calls Dex, and answers 403 when it is missing or wrong.
 
 <SdkTabs
   examples={{
@@ -283,6 +276,8 @@ A session ID appears in the page URL, so treat it as public. So every route that
         if not hmac.compare_digest(request.headers.get(SESSION_TOKEN_HEADER, ""), expected):
             raise Forbidden("this browser has no token for the AI Agent session")
         return session_id
+
+    # ...
 
     @blueprint.post("/sessions")
     async def start_session() -> Response:
@@ -335,13 +330,11 @@ A session ID appears in the page URL, so treat it as public. So every route that
 </SdkSnippet>
 </SdkTabs>
 
-Both pages keep each token in local storage, keyed by the session ID, and put only the session ID in the page URL, so a copied URL does not grant access. Each sends the header with every request. The Python page reads the event stream with **fetch** instead of `EventSource`, which cannot send a header. The TypeScript page passes the header to the `useChat` transport, both for its requests and for its reconnects. The AI Agent routes send no CORS headers, so a page on another origin cannot call them.
-
-Without `DEX_AGENT_SESSION_KEY`, the process picks a random key when it starts, and a restart ends access to the sessions started before it. A real application replaces the token with its own sign-in and checks that the user may use the session.
+The page keeps each token in local storage, so a copied URL grants no access. The Python page reads the event stream with **fetch**, because `EventSource` cannot send a header. The TypeScript page passes the header to the `useChat` transport, so its reconnects send it too. The routes send no CORS headers. Without `DEX_AGENT_SESSION_KEY`, a restart picks a new random key and ends access to older sessions, so give every replica the same key. A real application replaces the token with its own sign-in and checks that the user may use the session.
 
 ## Run it locally {#run-the-example}
 
-In a first terminal, start Dex with **dexcli dev**. It stays in the foreground. In a second terminal, start the example. Both examples serve the AI Agent page at `http://127.0.0.1:8080/products/ai-agent/`, so run one at a time.
+Start **dexcli dev** as in [Run an example from the playground](/install), then start one example. Both serve the page at `http://127.0.0.1:8080/products/ai-agent/`, so run one at a time.
 
 <SdkTabs
   examples={{
@@ -374,9 +367,7 @@ npm start
 </SdkSnippet>
 </SdkTabs>
 
-The Python Flow and HTTP routes are under [examples/python/dex_examples/products/ai-agent](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/products/ai-agent). Its React UI, the MCP configuration examples, and the run instructions are under [examples/python/ai-agent](https://github.com/superdurable/dex/tree/main/examples/python/ai-agent). The TypeScript Flow, routes, and React UI are under [examples/typescript/src/products/ai-agent](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/ai-agent).
-
-The first page shows the Worker's model, prompt, context window, and MCP tools. The start form picks the session's model from the models the Worker allows.
+The Python Flow and HTTP routes are under [examples/python/dex_examples/products/ai-agent](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/products/ai-agent). Its React UI and MCP configuration examples are under [examples/python/ai-agent](https://github.com/superdurable/dex/tree/main/examples/python/ai-agent). The TypeScript Flow, routes, and React UI are under [examples/typescript/src/products/ai-agent](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/ai-agent).
 
 The default demo model needs no credential. It reads slash commands such as `/ask`, `/choose`, `/wait`, and `/tool`, so you can try every feature without a key. In TypeScript, the demo models are `mock/dex` and `mock/dex-mini`, and `/model` names the session's model.
 
@@ -391,13 +382,9 @@ To use real models, set these variables and restart the Worker:
 | `DEX_AGENT_MCP_CONFIG` | The MCP server configuration file. |
 | `DEX_AGENT_SESSION_KEY` | The key that signs session tokens. |
 
-Put each provider key in the Worker's environment, such as `examples/.env` for Python. The Worker reads it there. It never enters Flow state.
+Put each provider key in the Worker's environment, such as `examples/.env` for Python. It never enters Flow state.
 
-The example page has its own approval buttons. To approve from Dex Web instead, follow [Approve in Dex Web](#approve-in-dex-web) with the Flow type **AIAgentSession**.
-
-### Approve in Dex Web {#approve-in-dex-web}
-
-To approve a built-in loop call in Dex Web, use the Flow type **AIAgentSession** and the permission `ai-agent.operate`. Dex Web approves it the same way as any other session; [Approve in Dex Web](/agent-frameworks/approvals#approve-in-dex-web) shows how.
+The example page has its own approval buttons. To approve in Dex Web instead, use the Flow type **AIAgentSession** and the permission `ai-agent.operate`, as [Approve in Dex Web](/agent-frameworks/tool-calls#approve-in-dex-web) shows.
 
 ## Connect Connectors {#connect-connectors}
 
@@ -407,18 +394,13 @@ To approve a built-in loop call in Dex Web, use the Flow type **AIAgentSession**
 
 The agent can call [Connector](/concepts/connector) operations as tools. [Connectors as Tools](/agent-frameworks/connectors-as-tools/?framework=built-in-agent-loop#connect-connectors) shows the built-in loop's code on its own tab.
 
-## Limits
+## Limits {#limits}
 
-- Each model call and each tool call adds a Step round trip.
-- `AgentEvents` is best effort. Read the session snapshot for the conversation.
-- A failed `RunModel` repeats its model call.
-- See [Limits for long sessions](/reference/agents/session-limits) for the server limits, and [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice) for single-attempt tools.
+- Each model call and each tool call adds a Step round trip; see [Latency and cost](/agent-frameworks/how-it-works#latency-and-cost).
+- A session grows toward the server limits in [Limits for long sessions](/reference/agents/session-limits).
+- A new call can repeat a single-attempt tool's effect; see [New calls can repeat an effect](/agent-frameworks/tool-calls#tool-runs-twice).
 
 ## Next
 
-- [Agent Frameworks](/agent-frameworks)
+- [Run Agents in Production](/agent-frameworks/production): the checklist before you run sessions for real users.
 - [Agents reference](/reference/agents/)
-- [Attribute](/concepts/primitives/attribute)
-- [Channel](/concepts/primitives/channel)
-- [Stream](/concepts/primitives/stream)
-- [Timer](/concepts/primitives/timer)

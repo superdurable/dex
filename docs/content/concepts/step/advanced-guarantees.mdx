@@ -81,11 +81,14 @@ A Step's **durability** chooses when Dex stores its progress.
   moves on. Each commit is one write to object storage. Dex groups the
   commands that are ready at the same moment into one commit, so a commit can
   carry the work of many Flows.
-- **ASYNC** hands the task to the Worker, and starts the next work, before the
-  start and the result are stored. Dex batches these writes over about 20
-  milliseconds, so a single Flow runs faster. If a Dex Server node fails before
-  the write, Dex runs the same attempt again on a new state snapshot, so it
-  can read different Attribute values. Keep ASYNC methods idempotent.
+- **ASYNC** lets the Worker receive the task before Dex saves the attempt's
+  start and lets the Flow move on before Dex saves the result. If a Dex Server
+  node fails before the attempt start is saved, Dex can run the same attempt
+  number again on a new state snapshot, so it can read different Attribute
+  values. If the start was saved and its result was lost, an interrupted
+  attempt can consume a retry, and a method retry reuses the ordinary snapshot.
+  Keep ASYNC methods idempotent. See the default for
+  [`commit.batchWindow`](/reference/server/configuration#performance-tuning).
 - **A lost ASYNC result reruns later work only up to the first SYNC Step.** Dex
   writes a Flow's commands to its log in order. Once a SYNC Step's start is
   stored, every earlier command of that Flow is stored too, so a SYNC Step that
@@ -138,5 +141,5 @@ Use a Channel or an Attribute lock when the order matters.
 
 - [Failure transparency proof](/correctness-and-expressiveness/failure-transparency-proof) proves that failures add only repeated external effects.
 - [Attribute locks](/concepts/primitives/attribute#locking) keep parallel writers from overwriting each other.
-- [Failure Handling](/design-patterns/failure-handling) routes a failed Step to a recovery Step.
+- [Failure Handling](/design-patterns#failure-handling) routes a failed Step to a recovery Step.
 - [Performance](/intro/performance) gives measured latency for SYNC and ASYNC Steps.

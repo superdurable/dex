@@ -38,7 +38,7 @@ public final class OrderService {
     private OrderService() {
     }
 
-    /** Starts the order's Flow once, however often the request is retried. Returns after Charge. */
+    /** Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge. */
     public static void startOrder(final Client client, final OrderFlow orderFlow, final String orderId) {
         final StartFlowOptions options = StartFlowOptions.newBuilder()
                 .requestId("start-" + orderId)

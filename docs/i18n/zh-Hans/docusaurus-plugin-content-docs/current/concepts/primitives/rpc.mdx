@@ -2,50 +2,48 @@
 title: RPC
 sidebar_label: RPC
 slug: /concepts/primitives/rpc
+description: "RPC（Remote Procedure Call）是从你的应用对 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 Client 调用它，并等待回复。"
 ---
 
-import RpcRequestDiagram from '@site/src/components/primitives/rpc/RpcRequestDiagram';
+import RpcCallDiagram from '@site/src/components/diagrams/RpcCallDiagram';
 
 # RPC
 
-**RPC**（Remote Procedure Call）让 Flow 外的代码与正在运行的 Flow 交互。web handler、另一个服务或运维工具通过 [Client](/concepts/client) 调用它。
+**RPC**（Remote Procedure Call）是从你的应用对 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 [Client](/concepts/client) 调用它，并等待回复。handler 由 Worker 运行。
 
-Client 调用 RPC。Dex Server 把它路由给 Worker，保存结果，并返回输出。
+<RpcCallDiagram markdownDescription="一次 RPC 调用，分六步。你的应用通过 Client 调用 RPC approveOrder，Worker 运行 handler。handler 设置 Attribute status。它向 Channel approvals 发布一条消息。Dex 在一次提交中保存这两项修改。在这次提交中，Dex 让一直在等 approvals 的 Step FulfillOrder 就绪。调用方拿到回复和 Worker 运行这个 Step 的先后不定。这个 Step 调用外部服务。" />
 
-<RpcRequestDiagram markdownDescription="Client 将 RPC 请求发送给 Dex Server，由 Dex Server 转发给 Application Worker。Worker 通过 Dex Server 将结果返回给 Client。" />
+## 什么时候用 RPC {#when-to-use-an-rpc}
 
-## 什么时候用 RPC
+<a id="什么时候用-rpc"></a>
 
-Flow 外的事情要改变 Flow，或者要问 Flow 一个问题时，用 RPC。例如一次审批、用户按下 Stop，或者请求查看 Flow 状态。
+Flow 外的代码要改变这个 Flow，或者要问它一个问题时，用 RPC。例如一次审批、用户按下 Stop，或者请求查看 Flow 状态。
 
-RPC handler 可以做四件事：
-
-- 读写 [Attribute](/concepts/primitives/attribute)；
-- 向 [Channel](/concepts/primitives/channel) 发布消息；
-- 启动新的 [Step](/concepts/step)；
-- 取消正在运行的 Step。
+RPC handler 可以读写 [Attribute](/concepts/primitives/attribute)、向 [Channel](/concepts/primitives/channel) 发布消息、启动新的 [Step](/concepts/step)，以及取消正在运行的 Step。
 
 <a id="read-only-rpcs-and-terminal-flows"></a>
 
-只是读取时，Client 可以不用 RPC，见[什么时候读取需要 RPC](/concepts/client#related-primitives)。只读的 RPC，包括在已关闭的 Flow 上调用的，见 [Read-only RPCs and terminal Flows](/reference/server/runtime-data#read-only-rpcs-and-terminal-flows)。
+Client 直接读取已保存的 Attribute，不需要 RPC。见[什么时候读取需要 RPC](/concepts/client#related-primitives)。
 
 ## 保证 {#guarantees}
 
 <a id="保证"></a>
 
-Dex 像保存 Step 方法一样保存 RPC：它把 RPC 的 Attribute 写入和 Channel 发布与结果一起保存，而且只在 RPC 成功时保存。见 [Step 的保证](/concepts/step#guarantees)。
+Dex 把 RPC 的修改和它的结果一起提交，而且只在 RPC 成功时提交。等待这些修改的 Step 在提交后就可以运行，不管调用方是否已经拿到回复。
 
-RPC handler 读取的是 Flow 的一个快照。在这次读取之后、Dex 保存 RPC 的修改之前，Step 和其他 RPC 可能已经修改了 Flow。RPC 的修改依赖它读到的内容时，在这个 RPC 以及所有写这个 Attribute 的 Step 和 RPC 上，都声明这个 Attribute 的 lock。Dex 会让它们依次执行。如果 handler 运行期间 Flow 关闭了，Dex 会拒绝这个 RPC 的修改。但 handler 对外部系统的调用已经发生了。
+RPC handler 读取的是 Flow 的一个快照。Dex 保存 RPC 的修改之前，Step 和其他 RPC 可能已经修改了 Flow。RPC 的修改依赖它读到的内容时，使用 [Attribute lock](/concepts/primitives/attribute#locking)。
 
-调用方的截止时间包括等锁的时间。拿到锁后，处理器仍有完整的超时额度。调用方的截止时间较早时，可能在处理器结束前就停止等待。见 [RPC 等锁](/reference/server/runtime-data#rpc-lock-conflicts)（英文）。
+非 transactional、不加锁、也不产生 Flow 效果的 RPC，可以查询 Dex 仍保留的已关闭 run。修改 Flow 的 RPC 需要活跃的 run。run 在提交前关闭时，Dex 会拒绝这些修改。外部调用可能已经生效。所以外部服务要从 Step 调用，不要从 RPC handler 调用。关闭中的 Flow 仍接受哪些请求，见 [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close)（英文）。
 
-<a id="request-ids"></a>每次 RPC 调用都带有一个 request ID。默认情况下，SDK 为每次调用生成新的 request ID。所以你的代码再次调用 RPC（例如响应丢失之后）时，handler 会再运行一次，并再次保存它的修改，包括 Channel 发布。RPC handler 要能安全地重复执行；[最多发送一次命令](/concepts/client#inbound-commands)给出了做法。在 SDK 支持的情况下，调用方也可以在每次尝试时传入同一个 request ID。这样 Dex 最多保存一次这个 RPC 的修改。transactional 或 locking RPC 收到重复的 request ID 时，会返回记录下来的回复，包括它返回过的拒绝，例如 `false`。拒绝之后的业务重试（例如稍后再次报价）是一次新的逻辑调用，要用新的 request ID。哪些重复调用仍会运行 handler、Dex 保留 request ID 多久，见 [RPC request ID](/reference/server/runtime-data#rpc-request-ids)。
+<a id="request-ids"></a>每次 RPC 调用都带有一个 request ID。默认情况下，SDK 为每次调用生成新的 request ID。新的 request ID（例如响应丢失之后再次调用时）会让 handler 再运行一次，并再次提交它的修改。RPC handler 要能安全地重复执行；[对命令的效果去重](/concepts/client#inbound-commands)给出了做法。在 SDK 支持的情况下，调用方也可以在每次尝试时传入同一个 request ID。只要 run 还保留这个 request ID，Dex 最多提交一次这个 RPC 的修改。handler 本身仍可能再次运行。哪些重复调用仍会运行 handler、Dex 保留 request ID 多久，见 [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)（英文）。
 
 <a id="rpc-timeout"></a>
 
-RPC 和 Step 一样在 Worker 上运行。每次 handler 调用都受 timeout 限制。见 [RPC timeout](/reference/server/runtime-data#rpc-timeout)。
+RPC 需要这个 Flow type 有一个已连接的 Worker。如果没有 Worker 及时接收，调用就会失败。Step 则会在持久化队列里等待。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。每次 handler 调用都受 [timeout](/reference/server/runtime-data#rpc-timeout) 限制。
 
-## 定义和调用 RPC
+## 定义和调用 RPC {#define-and-invoke-an-rpc}
+
+<a id="定义和调用-rpc"></a>
 
 这个 RPC 写一个 Attribute，发布一条 Channel 消息，并启动一个 Step：
 
@@ -188,23 +186,27 @@ let result = client.invoke_rpc(&workflow_id, TRIGGER_RPC, message)?;
 </SdkSnippet>
 </SdkTabs>
 
+<a id="java-and-kotlin"></a>
+<a id="typescript-codecs"></a>
 <a id="java-和-kotlin"></a>
 <a id="typescript-codec"></a>
 
-Java、Kotlin 和 TypeScript 还有额外的 RPC 规则，见 [RPC stubs and Kotlin](/reference/java/rpc#rpc-stubs-and-kotlin) 和 [RPC codecs](/reference/typescript/rpc#rpc-codecs)。
+## 常见任务 {#more-rpc-capabilities}
 
-## 更多 RPC 能力 {#more-rpc-capabilities}
+- <a id="cancel-running-steps"></a><a id="cancel-race"></a><a id="cancel-honour"></a>**取消正在运行的 Step。** RPC 的结果可以按 Step 类型取消所在 Flow 中的活跃 Step，例如用户按下 Stop 时。Step 代码必须检查取消并停下。见 [Cancel running Steps](/reference/server/runtime-data#cancel-running-steps)（英文）。
+- <a id="transactional-reads-and-writes"></a><a id="attribute-locks"></a>**Transactional RPC。** 如果 **transactional** RPC 删除的 Channel 消息已经不在队列中，RPC 失败，Dex 不保存它的任何修改。持有 lock 的 RPC 总是 transactional。见 [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes)（英文）。
+- <a id="load-collection-state"></a><a id="load-collections"></a><a id="加载集合"></a><a id="runtime-selected-map-instances"></a><a id="运行时选择-map-instance"></a>**加载集合。** RPC 会收到普通 Attribute 和 Channel 大小。只有声明之后，它才加载 AttributeMap 条目和待处理的 Channel 消息。见 [Selective state loading](/reference/server/runtime-data#load-collection-state)（英文）。
 
-- <a id="cancel-running-steps"></a><a id="cancel-race"></a><a id="cancel-honour"></a>**取消正在运行的 Step。** RPC 的结果可以按 Step 类型取消所在 Flow 中的活跃 Step，例如报告运行时用户按下 Stop。Dex 在保存这个 RPC 的结果时执行取消。Step 代码必须检查取消并停下。见 [Cancel running Steps](/reference/server/runtime-data#cancel-running-steps)、[Resolve the race from committed state](/reference/server/runtime-data#cancel-race) 和 [Make the Step stop](/reference/server/runtime-data#cancel-honour)（英文）。
-- <a id="transactional-reads-and-writes"></a><a id="attribute-locks"></a>**Lock 和 transactional RPC。** RPC 可以声明 [Attribute lock](/concepts/primitives/attribute#locking)，然后和声明了同一个 lock 的 Step 和 RPC 依次执行。如果 **transactional** RPC 删除的 Channel 消息已经不在队列中，RPC 失败，Dex 不保存它的任何修改。非 transactional RPC 会跳过缺失的删除，Dex 保存其余修改。持有 lock 的 RPC 总是 transactional。见 [Locks](/reference/server/runtime-data#attribute-locks)、[RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) 和 [Transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes)（英文）。
-- <a id="load-collection-state"></a><a id="加载集合"></a><a id="runtime-selected-map-instances"></a><a id="运行时选择-map-instance"></a>**加载集合。** RPC 会收到普通 Attribute 和 Channel 大小。只有声明之后，它才加载 AttributeMap 条目和待处理的 Channel 消息。见 [Selective state loading](/reference/server/runtime-data#load-collection-state) 和 [Runtime-selected map instances](/reference/server/runtime-data#runtime-selected-map-instances)（英文）。
+## 参考 {#reference}
 
-## 参考
+<a id="参考"></a>
 
-每个 SDK 参考的 [RPC](/reference/python/rpc) 页列出该语言的 API 名称。
+下面的链接打开 Python 参考。[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust) 参考里有同名页面。
 
-[Data primitive semantics](/reference/server/runtime-data#rpcs) 详细说明取消、已关闭 Flow 上的只读 RPC、状态加载、transactional RPC 和 timeout。
+- [RPC](/reference/python/rpc)：RPC 的 API。
+- [Data primitive semantics](/reference/server/runtime-data#rpcs)：取消、已关闭 Flow 上的只读 RPC、lock、状态加载、transactional RPC、timeout 和 request ID。
+- [RPC stubs and Kotlin](/reference/java/rpc#rpc-stubs-and-kotlin) 和 [RPC codecs](/reference/typescript/rpc#rpc-codecs)：Java、Kotlin 和 TypeScript 的额外规则。
 
-## 下一步
+## 下一步 {#next}
 
 [Channel](/concepts/primitives/channel)：Channel 是一个 Flow run 内的持久化先进先出（FIFO）队列。

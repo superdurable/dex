@@ -1,33 +1,46 @@
 ---
 id: index
-title: Run Dex
-sidebar_label: Run Dex
-description: "A Dex application runs on four components: your application, Dex Server, dexcli, and Dex Web. You write the application. Dex provides the rest, in Dex Cloud or on your own infrastructure."
+title: Production operations
+sidebar_label: Overview
+pagination_label: Production operations
+description: "Use these pages to deploy and operate your Dex application."
 ---
 
-import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
+# Production operations
 
-# Run Dex
-
-A Dex application runs on four components: your application, Dex Server, dexcli, and Dex Web. You write the application. Dex provides the rest.
+Use these pages to deploy and operate your Dex application.
 
 <a id="how-they-fit-together"></a>
 
-<DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; Dex Server calls the Worker to run Steps and RPCs and persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
+[Components](/components/dex-components) shows how your Application, Dex Server, the Dex CLI, and Dex Web fit together.
 
-## Where to run Dex Server {#where-to-run}
+<a id="build-your-service"></a>
+<a id="local-and-production"></a>
+<a id="pages"></a>
+
+## Run in production {#run-in-production}
+
+Read these after [Application](/concepts/application), which shows how to build and test your service, in order:
+
+- [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
+- [Managed Dex App](/components/managed-dex-app): let Dex Cloud build and run your whole application from a GitHub repository.
+- [Production checklist](/components/production): the items to check before launch, each with a link to its details.
+- [Deploy Code Changes](/concepts/change-flow-code): change Flow code safely while Flows are open, and update Steps that already wait.
+- [Operate and Debug](/components/operate-and-debug): read a Flow in Dex Web or with `dexcli`, fix one that is stuck or failed, and recover it.
+- [Failover and Deploys](/concepts/failover-and-deploys): what runs again after a crash, a failover, or a deploy, and what you do about it.
+
+### Where to run Dex Server {#where-to-run}
 
 <a id="dex-cloud"></a>
 <a id="self-hosted"></a>
 
-Dex Server runs in Dex Cloud, where Super Durable operates it, or on your own infrastructure. Your Workers run your Flow code in both cases, on your servers, your cloud, or your laptop.
+Dex Server runs in Dex Cloud or on your own infrastructure. In both cases your Workers run your Flow code wherever you deploy them.
 
 | | Dex Cloud | Self-hosted |
 | --- | --- | --- |
 | Who operates Dex Server | Super Durable: storage, upgrades, capacity, and monitoring | You |
-| Where Flow state is stored | In Dex Server's storage, which Super Durable operates | In the object storage bucket you provide |
+| Where Flow state is stored | In Dex Server's storage, which Super Durable operates | In the [storage you configure](/reference/server/object-storage) |
 | How Workers connect | Over TLS, with the server's API key | Through the authentication and TLS you configure |
-| Start here | [Run on Dex Cloud](/components/dex-cloud) | [Self-Host Dex](/components/self-host) |
 
 ## Components {#components}
 
@@ -36,30 +49,6 @@ Dex Server runs in Dex Cloud, where Super Durable operates it, or on your own in
 <a id="dexcli"></a>
 <a id="dex-web"></a>
 
-| Component | What it does | Details |
-| --- | --- | --- |
-| Your application | Your code. A Worker runs your Steps and RPC handlers, and a Client starts Flows and calls RPCs. | [Your Application](/components/application) |
-| Dex Server | Stores every Flow's state in object storage and hands Steps and RPCs to Workers. | [Dex Server](/components/server) |
-| dexcli | The command-line tool. It runs Dex locally and inspects and operates Flows. | [CLI (dexcli)](/components/cli) |
-| Dex Web | The operator UI. It finds Flows, shows each run, starts Flows, and calls RPCs. | [Web (Dex Web)](/components/web) |
+- [Components](/components/dex-components): what your Application, Dex Server, the Dex CLI, and Dex Web each do, and how to run Dex Server yourself.
 
-## Local and production {#local-and-production}
-
-| Component | Local development | Production |
-| --- | --- | --- |
-| Server | **dexcli dev** starts server-zd | **dex-server-zd serve** with object storage, or Dex Cloud |
-| Web | **dexcli dev** starts Dex Web | A separate **dex-web** process, or **dexcli web** |
-| Application | Your Worker process | Your Worker service, scaled like any service |
-
-The [Quick Start](/quick-start) runs everything locally. [Run Locally](/components/run-locally) has the install options and the troubleshooting for **dexcli dev**.
-
-## Pages in this section {#pages}
-
-- [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
-- [Managed Dex App](/components/managed-dex-app): let Dex Cloud build and run your whole application from a GitHub repository.
-- [Self-Host Dex](/components/self-host): run Dex Server on your own object storage.
-- [Run Dex in Production](/components/production): the checklist before launch.
-- [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it.
-- [Deploy Code Changes](/concepts/change-flow-code): change Flow code while runs are still open.
-
-[Running Dex in Depth](/reference/running-dex-in-depth) has the full page for each component, and the [Developer Reference](/reference) has their configuration, limits, and version details.
+The [Developer Reference](/reference) has the configuration, limits, and version details of each component.

@@ -75,7 +75,7 @@ Edit only the current reference content under `reference/<component>/`.
 `reference/versions.json` records the latest released version for each component.
 SDKs, CLI, and Web use minor versions such as `1.35.x`. Server uses each
 `0.1.N` release before 1.0, then minor versions. Release train numbers can skip
-for a component; never invent a missing minor. The Dex app reference
+for a component; never invent a missing minor. The Managed Dex App reference
 (`dex-app`) follows the manifest schema version, such as `v1`, and gets a new
 version only when the manifest format changes incompatibly. Edit the current
 content for the new schema, then run
@@ -519,7 +519,7 @@ Component expansion rules:
 - `DocsFlowDefinitionGraph` reads its imported JSON. It lists the start Step, each
   Step with its WaitFor conditions and its terminal decisions, and every edge.
   Decision conditions appear on the decision. It ends with the source example link.
-- The six diagram components require a `markdownDescription` at each use. Write
+- Diagram components listed in the exporter require a `markdownDescription` at each use. Write
   one to three plain sentences describing what the diagram draws, in both locales.
   The component also uses this description as its accessible image label.
 - `DexSkillHostTabs` and the exporter read

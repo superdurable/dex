@@ -128,6 +128,30 @@ For a long wait on an external system, see
 [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer)
 and [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat).
 
+### Long or silent calls {#long-or-silent-calls}
+
+The defaults fit short calls. Dex times out an attempt that stays silent past
+its **HeartbeatTimeout**, and raising only the method timeout keeps that
+deadline. A Step whose call can stay silent that long sets:
+
+- a **HeartbeatTimeout** above the longest reasonable silent interval, with a
+  margin. Or the method sends heartbeats while the call runs, between short
+  calls or from a background task. A background heartbeat shows only that the
+  Worker runs. Dex then times out a hung call only at the method timeout, and
+  the Worker slot stays busy until the method returns.
+- a **TotalDuration**, when the default allows fewer retries than the Step
+  needs or retries must stop sooner. To allow several near-full attempts, size
+  it at about the maximum attempts times the method timeout, plus backoff.
+
+A deadline for the whole Flow uses the Flow timeout. A deadline for one wait
+uses a durable Timer. A retry budget is **TotalDuration** plus an **Execute**
+failure route to a Step that handles exhaustion. A running attempt can outlast
+that budget. For work that
+must happen at the deadline, such as a notice or a withdrawal, see
+[deadline watchdog](/design-patterns/durable-timer/polling-with-wait-for-timer#rules).
+A Timer can fire late, and cancellation cannot undo or force-stop an external
+call. So a strict external cutoff also needs a deadline check at the receiver.
+
 ## Heartbeat {#heartbeat}
 
 During an attempt, the method must send a heartbeat or a
@@ -194,6 +218,10 @@ how Dex ends a canceled attempt.
 
 Because the SDK cannot stop running code, a canceled attempt may still be
 running when the next attempt or the failure route starts.
+
+A Worker slot stays busy until the method returns. Pass the cancellation
+signal into each call that accepts one. Give a blocking call that cannot
+observe cancellation its own timeout.
 
 ## Selective state loading {#selective-state-loading}
 

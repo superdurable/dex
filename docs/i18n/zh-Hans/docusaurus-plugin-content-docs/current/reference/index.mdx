@@ -1,13 +1,14 @@
 ---
 id: index
 title: 开发者参考
-sidebar_label: 开发者参考
+sidebar_label: 概览
+pagination_label: 开发者参考
 slug: /reference
 ---
 
 # 开发者参考
 
-开发者参考记录随版本变化的细节：配置项、flag、默认值、限制、指标、边界情况和版本差异。概念请看 [概念](/concepts) 和 [运行 Dex](/components)。开发者参考只有英文版。
+开发者参考记录随版本变化的细节：配置项、flag、默认值、限制、指标、边界情况和版本差异。工作流模型见 [概念](/concepts)，部署和运维见 [生产运维](/components)。开发者参考只有英文版。
 
 ## 先确认版本 {#check-your-version-first}
 
@@ -21,10 +22,10 @@ Dex 按一个共享的 release train 发版。每次发版只给有改动的组�
 
 ## 深入指南 {#guides-in-depth}
 
-三个分组收录了较短章节背后的完整指南页面：
+较短章节背后的完整指南页面列在这些地方：
 
-- [深入了解 Dex 的运行](/reference/running-dex-in-depth)：本地运行、你的应用、Dex Server、CLI、Web 和故障转移。
-- [深入了解 Agent](/reference/agents-in-depth)：Session、tool call、审批、Connector 作为 tool、内置 Agent Loop，以及各框架如何在 Dex 上运行。
+- [生产运维](/components)：本地运行、你的应用、Dex Server、CLI、Web 和故障转移。
+- [构建 AI Agent](/agent-frameworks#pages)：Session、tool call、审批、Connector 作为 tool、内置 Agent Loop，以及各框架如何在 Dex 上运行。
 - [深入了解 Dex Skills](/reference/dex-skills)：每个 Dex Skill 的完整说明。
 
 ## 组件参考 {#component-references}
@@ -39,7 +40,8 @@ Dex 按一个共享的 release train 发版。每次发版只给有改动的组�
 | Java SDK | [Java 参考](/reference/java/) | `sdk-java/vX.Y.Z` |
 | TypeScript SDK | [TypeScript 参考](/reference/typescript/) | `sdk-typescript/vX.Y.Z` |
 | Rust SDK | [Rust 参考](/reference/rust/) | `sdk-rust/vX.Y.Z` |
-| Dex app（Managed Dex App manifest） | [Dex app 参考](/reference/dex-app/)（英文） | 无。每个 manifest schema 一个版本，例如 v1。 |
+| Agents packages | [Agents 参考](/reference/agents/)（英文） | `agents/vX.Y.Z` |
+| Managed Dex App（manifest 和仓库格式） | [Managed Dex App 参考](/reference/dex-app/)（英文） | 无。每个 manifest schema 一个版本，例如 v1。 |
 
 ## 兼容性矩阵 {#compatibility-matrix}
 

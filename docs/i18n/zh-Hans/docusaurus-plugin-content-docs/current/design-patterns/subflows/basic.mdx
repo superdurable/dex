@@ -6,13 +6,15 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 基础父 Flow
 
-为每个输入启动一个 SubFlow，并等待所有 SubFlow 完成。
+为每个输入启动一个 SubFlow，并等待所有 SubFlow 完成。每个子 Flow 都必须完成父 Flow 才能继续，而且不需要部分完成或取消时，使用这种形状。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-SubFlows Step 的 WaitFor 为每个请求创建一个 SubFlow 条件，并用 `allOf` 组合。只有所有子 Flow 都结束后，父 Flow 才会继续。不需要部分完成或取消时，使用这种形状。
+## 工作方式 {#how-it-works}
 
-## 核心实现
+SubFlows Step 的 WaitFor 为每个请求创建一个 SubFlow 条件，并用 `allOf` 组合。只有所有子 Flow 都结束后，父 Flow 才会继续。
+
+## 核心实现 {#core-implementation}
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/parallel-subflows/basic_parent_flow.py', go: 'examples/go/patterns/parallel-subflows/basic_parent_flow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/parallelsubflows/BasicParentFlow.java', typescript: 'examples/typescript/src/patterns/parallel-subflows/parallel-subflows.ts', rust: 'examples/rust/src/patterns/parallel_subflows/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -209,7 +211,8 @@ impl Step for SubFlowsStep {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [等待一半完成](/design-patterns/subflows/wait-for-half)
-- [SubFlow](/design-patterns/subflows)
+- [SubFlow](/design-patterns#subflows)
+- [SubFlow 概念](/concepts/primitives/subflow)

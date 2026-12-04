@@ -19,7 +19,7 @@ A self-hosted Temporal Service runs four services on a database, and Temporal ap
 
 | | Temporal Service | Dex Server |
 | --- | --- | --- |
-| Processes | Frontend, History, Matching, and Worker services. They can share a process. Temporal recommends separate processes in production. | One binary. One active node holds a lease in object storage. See [Dex Server](/components/server). |
+| Processes | Frontend, History, Matching, and Worker services. They can share a process. Temporal recommends separate processes in production. | One binary. One active node holds a lease in object storage. See [Dex Server](/components/dex-components#dex-server). |
 | Required storage | A database: Cassandra, MySQL, or PostgreSQL. SQLite for development and testing only. | [Object storage](/reference/server/object-storage): Amazon S3, Google Cloud Storage, Azure Blob Storage, Aliyun OSS, Tencent COS, or an S3-compatible store such as MinIO. [db9](/reference/server/object-storage#db9) can take its place. |
 | Search storage | A Visibility store: Elasticsearch, OpenSearch, MySQL, PostgreSQL, or SQLite. Temporal recommends Elasticsearch in production. Custom Search Attributes are not supported on Cassandra. | Built in by default. PostgreSQL or ParadeDB optional. |
 
@@ -106,5 +106,5 @@ When a Flow has parallel branches, Dex runs their Steps in parallel, on one Work
 
 - [Features Only in Dex](/intro/compared-to-temporal/features): Flow design, generated forms, Clone fork, Connectors, and more.
 - [Features Both Have](/intro/compared-to-temporal/shared-features): Time Travel, SubFlows, RPCs, Channels, and Streams.
-- [Run Dex in Production](/components/production): the settings to change before launch and how to size a node.
+- [Production checklist](/components/production): the settings to change before launch and how to size a node.
 - [Performance](/intro/compared-to-temporal/performance): Worker memory and server throughput.

@@ -330,7 +330,7 @@ still not describe downstream products.
   are authoritative; use the skill for application modeling guidance.
 - If the skill is unavailable, stop the examples or snippet portion of the
   change and provide the installation instructions at
-  https://docs.superdurable.io/build-with-ai/dex-developer-skill.
+  https://docs.superdurable.io/build-with-ai/agent-skills.
 
 ### User-Facing Concept Boundary
 

@@ -21,7 +21,7 @@ import TemporalDeploymentDiagram from '@site/src/components/diagrams/TemporalDep
 
 | | Temporal Service | Dex Server |
 | --- | --- | --- |
-| 进程 | Frontend、History、Matching 和 Worker 服务。它们可以共用一个进程。Temporal 建议在生产环境中分开运行。 | 一个二进制。一个活跃节点在对象存储里持有 lease。见 [Dex Server](/components/server)。 |
+| 进程 | Frontend、History、Matching 和 Worker 服务。它们可以共用一个进程。Temporal 建议在生产环境中分开运行。 | 一个二进制。一个活跃节点在对象存储里持有 lease。见 [Dex Server](/components/dex-components#dex-server)。 |
 | 必需的存储 | 一个数据库：Cassandra、MySQL 或 PostgreSQL。SQLite 只用于开发和测试。 | [对象存储](/reference/server/object-storage)（英文）：Amazon S3、Google Cloud Storage、Azure Blob Storage、阿里云 OSS、腾讯云 COS，或兼容 S3 的存储（例如 MinIO）。也可以用 [db9](/reference/server/object-storage#db9)（英文）代替。 |
 | 搜索存储 | Visibility 存储：Elasticsearch、OpenSearch、MySQL、PostgreSQL 或 SQLite。Temporal 建议生产环境使用 Elasticsearch。Cassandra 不支持自定义 Search Attribute。 | 默认内置。PostgreSQL 或 ParadeDB 可选。 |
 
@@ -108,5 +108,5 @@ Flow 有并行分支时，Dex 并行运行这些分支上的 Step，可能在同
 
 - [Dex 独有的功能](/intro/compared-to-temporal/features)：Flow design、生成的表单、Clone fork、Connector 等。
 - [两边都有的功能](/intro/compared-to-temporal/shared-features)：Time Travel、SubFlow、RPC、Channel 和 Stream。
-- [在生产环境运行 Dex](/components/production)：上线前要改的设置，以及如何确定节点规格。
+- [生产环境检查清单](/components/production)：上线前要改的设置，以及如何确定节点规格。
 - [性能](/intro/compared-to-temporal/performance)：Worker 内存和服务器吞吐。

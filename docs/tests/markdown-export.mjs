@@ -186,12 +186,14 @@ try {
   await copyFile(join(docsRoot, 'src/data/dex-skill-hosts.json'), join(siteDir, 'src/data/dex-skill-hosts.json'));
   await copyFile(join(docsRoot, 'src/data/coding-agent-hosts.json'), join(siteDir, 'src/data/coding-agent-hosts.json'));
   await copyFile(join(docsRoot, 'src/data/crash-timeline.json'), join(siteDir, 'src/data/crash-timeline.json'));
+  await copyFile(join(docsRoot, 'src/data/server-performance.json'), join(siteDir, 'src/data/server-performance.json'));
   await writeFile(join(siteDir, 'src/data/graph.json'), JSON.stringify(graph));
   await writeFile(join(outDir, 'img/example.png'), '');
   await writeFile(join(contentPath, 'index.mdx'), homeSource);
   await writeFile(join(contentPathLocalized, 'translated.mdx'),
     '# Translated\n\n<YouTubeVideo videoId="abc_123-X" title="示例视频" poster="/img/sample.jpg" />\n\n'
-    + '<YouTubeVideo videoId="short_45-Y" title="竖屏视频" poster="/img/short.jpg" orientation="vertical" />\n');
+    + '<YouTubeVideo videoId="short_45-Y" title="竖屏视频" poster="/img/short.jpg" orientation="vertical" />\n\n'
+    + '<ServerPerformanceHighlights />\n\n<ServerPeakThroughputChart />\n\n<ServerLatencyChart />\n');
   await writeFile(join(contentPath, 'translated.mdx'), '# English source\n');
   await writeFile(join(contentPath, 'older.mdx'), '# Earlier version\n');
   await writeFile(join(contentPath, 'agents.mdx'), '# Agents\n\n<FrameworkTabs>\n<FrameworkTab framework="claude-agent-sdk">\n\nClaude agents.\n\n</FrameworkTab>\n<FrameworkTab framework="mastra">\n\n## Setup\n\nMastra agents.\n\n</FrameworkTab>\n</FrameworkTabs>\n');
@@ -265,6 +267,13 @@ try {
   assert.doesNotMatch(translatedPage, /iframe|youtube-nocookie|sample\.jpg|short\.jpg/);
   // A vertical video is a YouTube Short, so its link opens the Shorts page.
   assert.match(translatedPage, /\n\[在 YouTube 上观看\]\(https:\/\/youtube\.com\/shorts\/short_45-Y\)：竖屏视频\n/);
+  // The performance figures export from server-performance.json: tiles as a list, charts as captioned tables.
+  assert.match(translatedPage, /\n- \*\*8,403\*\* 每秒 SYNC Step 数。每个都要等它的 S3 提交。单个 c7gd\.4xlarge 节点的峰值。\n/);
+  assert.match(translatedPage, /\n- \*\*1\.3 毫秒\*\* ASYNC Step 的 p50 延迟。/);
+  assert.match(translatedPage, /> \*\*图示\*\*：单个节点每秒峰值：10\.1k 个 ASYNC Step、67\.3k 个 RPC。单个 Dex Server 节点/);
+  assert.match(translatedPage, /\| 唤醒等待中 Step 的 Channel 消息 · 含不计时的准备工作 +\| 每秒 460 条 +\| 每秒 2,278 条 +\|/);
+  assert.match(translatedPage, /\| Channel 唤醒 +\| c7gd\.4xlarge +\| 每秒 1,400 次 \| 139 +\| 308 +\|/);
+  assert.match(translatedPage, /\| SYNC Step +\| c7gd\.large · 96 个 client +\| 每秒 846 个 +\| 105 +\| 285 +\|/);
   // A moved page's old Markdown names its successor: the .md file one page, each language file another.
   const movedOld = await readFile(join(outDir, 'old-page.md'), 'utf8');
   assert.match(movedOld, /\n本页已移至 \[Translated\]\(https:\/\/docs\.example\.test\/zh-Hans\/translated\.md\)。\n$/);
@@ -389,12 +398,17 @@ try {
     i18n: {currentLocale: 'en', defaultLocale: 'en', locales: ['en', 'zh-Hans']},
     allContent: {'docusaurus-plugin-content-docs': {primary: {loadedVersions: [{isLast: true, contentPath, contentPathLocalized, sidebars,
       docs: [{...fallback, permalink: '/'}, {...translated, source: '@site/reference/translated.mdx', permalink: '/translated/'}]}]}}}};
-  await writeFile(join(contentPath, 'index.mdx'), '# Home\n\n:::caution\n\nCareful.\n\n:::\n\n:::tip Short title\n\nTip.\n\n:::\n\n[Chinese](/zh-Hans/translated/)\n\n[Go API](/api/go/1.33/)\n\n[Java API](pathname:///api/java/latest/)\n\n<YouTubeVideo videoId="abc_123-X" title="Sample video" poster="/img/sample.jpg" />\n');
+  await writeFile(join(contentPath, 'index.mdx'), '# Home\n\n:::caution\n\nCareful.\n\n:::\n\n:::tip Short title\n\nTip.\n\n:::\n\n[Chinese](/zh-Hans/translated/)\n\n[Go API](/api/go/1.33/)\n\n[Java API](pathname:///api/java/latest/)\n\n<YouTubeVideo videoId="abc_123-X" title="Sample video" poster="/img/sample.jpg" />\n\n'
+    + '<ServerPerformanceHighlights />\n\n<ServerPeakThroughputChart />\n\n<ServerLatencyChart />\n');
   await exportMarkdown(english);
   const englishHome = await readFile(join(siteDir, 'build/index.md'), 'utf8');
   // A video exports as its text link, so the Markdown twin names no player.
   assert.match(englishHome, /\n\[Watch on YouTube\]\(https:\/\/youtu\.be\/abc_123-X\): Sample video\n/);
   assert.doesNotMatch(englishHome, /iframe|youtube-nocookie|sample\.jpg/);
+  // The English performance figures carry the same rows, with row notes and client counts in the tables.
+  assert.match(englishHome, /\n- \*\*8,403\*\* SYNC Steps per second\. Each one waits for its S3 commits\. Peak on one c7gd\.4xlarge node\.\n/);
+  assert.match(englishHome, /\| RPCs that lock and update one Attribute · c7gd\.4xlarge: 16,384 RPC limit, 32 connections +\| 2,165 per second +\| 13\.8k per second +\|/);
+  assert.match(englishHome, /\| SYNC Step +\| c7gd\.4xlarge · 1,024 clients +\| 4,527 per second +\| 218 +\| 382 +\|/);
   // A moved page whose successor is not a page fails the build instead of linking a missing file.
   await assert.rejects(exportMarkdown({...english, movedMarkdown: [{from: '/old-page/', to: '/translated/', languagesTo: '/gone/'}]}),
     /Moved Markdown \/old-page\/ names a missing page \/gone\//);
