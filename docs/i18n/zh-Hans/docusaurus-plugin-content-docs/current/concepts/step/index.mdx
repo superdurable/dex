@@ -231,7 +231,6 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 - **已经完成的 Step 不会再运行。** 在默认的 SYNC durability 下，Dex 把 Step 的结果和转到下一个 Step 的移动一起保存。丢失的 ASYNC 结果会再运行一次；见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)。
 - **方法重试沿用第一次 dispatch 时的状态。** 它看不到此后写入的普通 Attribute。hard-delete Attribute 每次尝试都会重新读取。start 没有保存下来的 ASYNC attempt 可能在新的快照上再运行一次。见[状态快照](/correctness-and-expressiveness/step-guarantees#state-snapshot)。
 - **方法的写入和结果一起保存。** Dex 把普通 Attribute 写入和 Channel 消息，和方法的成功结果一起保存。Dex 无法判断方法是否运行过时，会再运行一次，或者报告结果未知。
-- **并行写入可能互相覆盖。** 先读后写同一个 Attribute 的 Step 或 RPC 需要在它上面加 [lock](/concepts/primitives/attribute#locking)。
 
 ### 幂等键 {#idempotency-keys}
 

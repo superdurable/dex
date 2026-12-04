@@ -273,9 +273,6 @@ Finished work is saved. Unfinished work can repeat. The first rule and
 - **A method's writes are saved with its result.** Dex saves its ordinary
   Attribute writes and Channel publications with its successful result. When
   Dex cannot tell whether a method ran, it runs it again or reports the outcome as unknown.
-- **Parallel writers can overwrite each other.** Steps or RPCs that read and
-  then write one Attribute need a
-  [lock](/concepts/primitives/attribute#locking) on it.
 
 ### Idempotency keys {#idempotency-keys}
 
