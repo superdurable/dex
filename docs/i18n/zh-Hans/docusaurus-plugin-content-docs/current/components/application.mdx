@@ -38,7 +38,7 @@ cargo add dex-sdk@=1.45.0                                # Rust
 
 Java 项目在 Gradle 或 Maven 构建中加入 Maven Central 上的 `io.superdurable:dex-sdk:1.45.0`。
 
-这些命令固定的是快速开始所用的版本。每个快速开始示例的构建文件里都写着同样的版本：[Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml)、[Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod)、[Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle)、[TypeScript](https://github.com/superdurable/dex/blob/main/examples/typescript/quick-start/package.json) 和 [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml)。SDK 和 Dex Server 只要协议范围有重叠就能一起工作，与版本号无关；[Upgrades](/reference/server/upgrades)（英文）说明了这条规则。
+这些命令固定的是快速开始示例文件夹所用的版本。每个文件夹的构建文件里都写着同样的版本：[Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml)、[Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod)、[Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle)、[TypeScript](https://github.com/superdurable/dex/blob/main/examples/typescript/quick-start/package.json) 和 [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml)。SDK 和 Dex Server 只要协议范围有重叠就能一起工作，与版本号无关；[Upgrades](/reference/server/upgrades)（英文）说明了这条规则。
 
 Worker 可以运行在两个地方：
 
@@ -76,7 +76,7 @@ Registry 保存你的 Flow。Worker 运行其中 Flow 的 Step 和 RPC。Client 
 
 ### 只调用 API 的进程 {#api-only-process}
 
-只启动 Flow 的进程用替身服务构建 Flow，并把它注册给自己的 Client。快速开始的启动程序就是这样：它的模拟 API 从不会被调用。
+只启动 Flow 的进程用替身服务构建 Flow，并把它注册给自己的 Client。每个快速开始示例文件夹里的启动程序就是这样：它的模拟 API 从不会被调用。
 
 <SdkTabs
   examples={{
@@ -326,7 +326,7 @@ pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> S
 
 所以客户端把请求发送两次，订单也只扣款一次。这只在 run 存在期间成立；见[这些保护持续多久](/components/your-database#how-long-protections-last)。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项，[写入你的数据库](/components/your-database#write-your-row-and-start-the-flow) 展示了同时写入你自己的表的 handler。运行这个服务，然后发送一个订单。
 
-在你所用语言的快速开始文件夹（例如 `examples/python/quick-start`）里启动服务。它在同一个进程里运行 Worker，监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
+在你所用语言的快速开始示例文件夹（例如 `examples/python/quick-start`）里启动服务。它在同一个进程里运行 Worker，监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
 
 <SdkTabs>
 <SdkSnippet lang="python">

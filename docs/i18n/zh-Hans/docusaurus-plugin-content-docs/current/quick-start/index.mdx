@@ -225,7 +225,7 @@ Flow 先检查订单和退款政策。这笔退款是 1,249.00 USD，超过 1,00
 
 打开 [http://127.0.0.1:8802](http://127.0.0.1:8802)，选择 `refund1`。**Timeline** 显示已经运行的 Step，**Request Manager Approval** 标着 **Now · waiting**：
 
-<img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web：Flows 列表，然后是 refund1 的 Timeline，Request Manager Approval 标着 Now · waiting" width="1800" height="636" loading="lazy" />
+<a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web：Flows 列表，然后是 refund1 的 Timeline，Request Manager Approval 标着 Now · waiting" width="1800" height="636" loading="lazy" style={{height: 'auto'}} /></a>
 
 这个等待由 Dex Server 保存，所以即使没有 Worker 在运行，这次 run 也一直在等。在 Python、Go 和 TypeScript 中，**Design** 视图按 Worker 上传的设计图画出 Flow。
 
@@ -235,7 +235,7 @@ Flow 先检查订单和退款政策。这笔退款是 1,249.00 USD，超过 1,00
 
 在 Dex Web 中（Python、Go 或 TypeScript），选择 **Actions** 标签页。把右上角的 **Working as** 设为 `refund.manage`。填写理由，例如 `Outage confirmed`，然后点 **Approve refund**。状态变为 **Completed**：
 
-<img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web：运行中的 refund1 的 Actions 标签页显示 Approve refund 和 Reject refund，可由 refund.manage 使用；填入理由 Outage confirmed，点击 Approve refund，run 显示 Completed" width="1800" height="760" loading="lazy" />
+<a href="/img/quick-start/refund-approve-in-dex-web.gif"><img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web：运行中的 refund1 的 Actions 标签页显示 Approve refund 和 Reject refund，可由 refund.manage 使用；填入理由 Outage confirmed，点击 Approve refund，run 显示 Completed" width="1800" height="760" loading="lazy" style={{height: 'auto'}} /></a>
 
 在命令行中，每种语言都可以在第三个终端里运行示例的 `decide` 命令：
 
@@ -295,8 +295,6 @@ cargo run --locked --bin customer-refund -- decide refund1 approve "Outage confi
 Refund refund1: approved.
 ```
 
-等这次 run 开始等待经理之后再运行它。那时 `dexcli flow state refund1` 显示 `case-status` 为 `awaiting-manager`。
-
 </SdkSnippet>
 </SdkTabs>
 
@@ -309,7 +307,7 @@ Emailed billing@northstar.example: Hi Northstar Studio, we are sorry for the ser
 
 在 Dex Web 中，**Events** 标签页现在列出所有 Step。选择 **Dense**，再选中 **IssueRefund**，就能看到它写入的 `refund-id`：
 
-<img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web：已完成的 refund1 Timeline 处于 Dense 模式；选中 IssueRefund，它的输出显示 refund-id rf_1042 和 case-status refunded" width="1788" height="1640" loading="lazy" />
+<a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web：已完成的 refund1 Timeline 处于 Dense 模式；选中 IssueRefund，它的输出显示 refund-id rf_1042 和 case-status refunded" width="1788" height="1640" loading="lazy" style={{height: 'auto'}} /></a>
 
 ## 用 dexcli 操作这次 run {#operate-the-run-with-dexcli}
 
@@ -323,25 +321,6 @@ dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
 
 ```console
 {"flows":[{"closeTime":"2026-12-04T01:07:40.283308Z","flowId":"refund1","flowStatus":"FLOW_STATUS_COMPLETED","flowStatusCode":2,"flowType":"CustomerRefundFlow","indexedAttributes":[{"key":"DexWorkQueuePermissions","value":["refund.manage"]},{"key":"FlowType","value":"CustomerRefundFlow"}],"runId":"01a23e92-3b61-777b-a9e4-4c8158a9684f","startTime":"2026-12-04T01:01:40.577276Z"}],"nextPageToken":""}
-```
-
-读取这次 run 的概要：
-
-```bash
-dexcli flow summary -output table refund1
-```
-
-```console
-field           value
-closeTime       2026-12-04T01:07:40.283308Z
-firstRunId      01a23e92-3b61-777b-a9e4-4c8158a9684f
-flowId          refund1
-flowStatus      FLOW_STATUS_COMPLETED
-flowStatusCode  2
-flowType        CustomerRefundFlow
-requestId       06da85df-db52-414d-8abc-d583e558ec23
-runId           01a23e92-3b61-777b-a9e4-4c8158a9684f
-startTime       2026-12-04T01:01:40.577276Z
 ```
 
 用 Time Travel 把这次 run 带回 **IssueRefund**。Dex 保留它之前的 Step，重新运行 **IssueRefund** 和它之后的 Step。每条修改 run 的命令都要加 `--yes`：
@@ -362,6 +341,25 @@ Email to billing@northstar.example already sent (key email-refund1)
 ```
 
 这些 Step 用同样的 idempotency key 再次运行。假账单服务和假邮件服务认出了这些 key，所以没有第二次退款，也没有第二封邮件。你自己的 Step 也需要这样的 key，见 [Idempotency key](/concepts/step#idempotency-keys)。
+
+读取这次 run 的概要。它再次完成，关闭时间是新的：
+
+```bash
+dexcli flow summary -output table refund1
+```
+
+```console
+field           value
+closeTime       2026-12-04T01:12:24.567238Z
+firstRunId      01a23e92-3b61-777b-a9e4-4c8158a9684f
+flowId          refund1
+flowStatus      FLOW_STATUS_COMPLETED
+flowStatusCode  2
+flowType        CustomerRefundFlow
+requestId       06da85df-db52-414d-8abc-d583e558ec23
+runId           01a23e92-3b61-777b-a9e4-4c8158a9684f
+startTime       2026-12-04T01:01:40.577276Z
+```
 
 <a id="if-nothing-happens"></a>
 

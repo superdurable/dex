@@ -225,7 +225,7 @@ The Flow checks the order and the refund policy. The refund is 1,249.00 USD, ove
 
 Open [http://127.0.0.1:8802](http://127.0.0.1:8802) and select `refund1`. The **Timeline** shows the Steps that ran, and **Request Manager Approval** is marked **Now · waiting**:
 
-<img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web: the Flows list, then the refund1 Timeline with Request Manager Approval marked Now · waiting" width="1800" height="636" loading="lazy" />
+<a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web: the Flows list, then the refund1 Timeline with Request Manager Approval marked Now · waiting" width="1800" height="636" loading="lazy" style={{height: 'auto'}} /></a>
 
 Dex Server keeps this wait, so the run keeps waiting even while no Worker runs. In Python, Go, and TypeScript, the **Design** view draws the graph from the design the Worker uploaded.
 
@@ -235,7 +235,7 @@ Approve the refund once, in Dex Web or from the command line.
 
 In Dex Web, with Python, Go, or TypeScript, choose the **Actions** tab. Set **Working as**, at the top right, to `refund.manage`. Enter a reason, such as `Outage confirmed`, and press **Approve refund**. The status changes to **Completed**:
 
-<img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web: the Actions tab of running refund1 shows Approve refund and Reject refund, available to refund.manage; the reason Outage confirmed is entered, Approve refund is pressed, and the run shows Completed" width="1800" height="760" loading="lazy" />
+<a href="/img/quick-start/refund-approve-in-dex-web.gif"><img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web: the Actions tab of running refund1 shows Approve refund and Reject refund, available to refund.manage; the reason Outage confirmed is entered, Approve refund is pressed, and the run shows Completed" width="1800" height="760" loading="lazy" style={{height: 'auto'}} /></a>
 
 From the command line, in every language, run the example's `decide` command in the third terminal:
 
@@ -295,8 +295,6 @@ cargo run --locked --bin customer-refund -- decide refund1 approve "Outage confi
 Refund refund1: approved.
 ```
 
-Run it once the run waits for the manager. `dexcli flow state refund1` then shows `case-status` as `awaiting-manager`.
-
 </SdkSnippet>
 </SdkTabs>
 
@@ -309,7 +307,7 @@ Emailed billing@northstar.example: Hi Northstar Studio, we are sorry for the ser
 
 In Dex Web, the **Events** tab now lists every Step. Choose **Dense**, then select **IssueRefund** to see the `refund-id` it wrote:
 
-<img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web: the completed refund1 Timeline in Dense mode; IssueRefund is selected and its output shows refund-id rf_1042 and case-status refunded" width="1788" height="1640" loading="lazy" />
+<a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web: the completed refund1 Timeline in Dense mode; IssueRefund is selected and its output shows refund-id rf_1042 and case-status refunded" width="1788" height="1640" loading="lazy" style={{height: 'auto'}} /></a>
 
 ## Operate the run with dexcli {#operate-the-run-with-dexcli}
 
@@ -323,25 +321,6 @@ dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
 
 ```console
 {"flows":[{"closeTime":"2026-12-04T01:07:40.283308Z","flowId":"refund1","flowStatus":"FLOW_STATUS_COMPLETED","flowStatusCode":2,"flowType":"CustomerRefundFlow","indexedAttributes":[{"key":"DexWorkQueuePermissions","value":["refund.manage"]},{"key":"FlowType","value":"CustomerRefundFlow"}],"runId":"01a23e92-3b61-777b-a9e4-4c8158a9684f","startTime":"2026-12-04T01:01:40.577276Z"}],"nextPageToken":""}
-```
-
-Read the run's summary:
-
-```bash
-dexcli flow summary -output table refund1
-```
-
-```console
-field           value
-closeTime       2026-12-04T01:07:40.283308Z
-firstRunId      01a23e92-3b61-777b-a9e4-4c8158a9684f
-flowId          refund1
-flowStatus      FLOW_STATUS_COMPLETED
-flowStatusCode  2
-flowType        CustomerRefundFlow
-requestId       06da85df-db52-414d-8abc-d583e558ec23
-runId           01a23e92-3b61-777b-a9e4-4c8158a9684f
-startTime       2026-12-04T01:01:40.577276Z
 ```
 
 Take the run back to **IssueRefund** with Time Travel. Dex keeps the Steps before it and runs **IssueRefund** and the Steps after it again. Every command that changes a run requires `--yes`:
@@ -362,6 +341,25 @@ Email to billing@northstar.example already sent (key email-refund1)
 ```
 
 The Steps ran again with the same idempotency keys. The fake billing and email services recognized the keys, so they issued no second refund and sent no second email. Your own Steps need the same keys; see [Idempotency keys](/concepts/step#idempotency-keys).
+
+Read the run's summary. It is completed again, with a new close time:
+
+```bash
+dexcli flow summary -output table refund1
+```
+
+```console
+field           value
+closeTime       2026-12-04T01:12:24.567238Z
+firstRunId      01a23e92-3b61-777b-a9e4-4c8158a9684f
+flowId          refund1
+flowStatus      FLOW_STATUS_COMPLETED
+flowStatusCode  2
+flowType        CustomerRefundFlow
+requestId       06da85df-db52-414d-8abc-d583e558ec23
+runId           01a23e92-3b61-777b-a9e4-4c8158a9684f
+startTime       2026-12-04T01:01:40.577276Z
+```
 
 <a id="if-nothing-happens"></a>
 
