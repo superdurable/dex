@@ -17,7 +17,7 @@ Dex Web 用应用的语言展示一次 Flow run。`dexcli` 把同样的数据输
 
 下面用 **Failed** 把列表缩小到失败的 run。run 显示它的错误、失败的 Step、尝试次数，以及这个 Step 读取的 Attribute。部署修复后的 Worker 之后，**Time travel #3** 让这个 Step 重新运行，Flow 随之完成：
 
-<a href="/img/operate-and-debug/debug-failed-flow-time-travel.gif"><img src="/img/operate-and-debug/debug-failed-flow-time-travel.gif" alt="Dex Web：Failed 把 Flows 缩小到失败的 invoice run；invoice-2054 显示 Charge Card Step 上的错误 payment provider rejected charge，Failure 面板中的 attempt 3，以及 Attributes read 下的 amount-usd 1249.00；带理由的 Time travel #3 让 Charge Card 在修复后的 Worker 上重新运行，run 显示 Completed，Attempt 2 of 2" width="2480" height="1520" loading="lazy" className="docs-walkthrough-image" /></a>
+<img src="/img/operate-and-debug/debug-failed-flow-time-travel.gif" alt="Dex Web：Failed 把 Flows 缩小到失败的 invoice run；invoice-2054 显示 Charge Card Step 上的错误 payment provider rejected charge，Failure 面板中的 attempt 3，以及 Attributes read 下的 amount-usd 1249.00；带理由的 Time travel #3 让 Charge Card 在修复后的 Worker 上重新运行，run 显示 Completed，Attempt 2 of 2" width="2480" height="1520" loading="lazy" className="docs-walkthrough-image" />
 
 在终端里，用 Flow ID 和 Run ID 读取同一次 run。这些命令只读：
 
