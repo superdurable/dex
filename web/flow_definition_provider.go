@@ -43,13 +43,15 @@ type FlowDefinitionProvider interface {
 	Load(context.Context) (*FlowDefinitionSnapshot, error)
 }
 
-// flowDefinitionLookup adds the reads that do not load every definition; the routes use it.
+// flowDefinitionLookup adds narrower reads and directory validation for the routes.
 type flowDefinitionLookup interface {
 	FlowDefinitionProvider
 	// loadFlowTypes loads only the definitions of flowTypes; a Flow type without one is left out.
 	loadFlowTypes(ctx context.Context, flowTypes []string) (*FlowDefinitionSnapshot, error)
 	// listFlowTypes names every Flow type that has a definition without reading uploaded content.
 	listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error)
+	validateFlowDefinitionDirectory() error
+	catalogSource() string
 }
 
 // FlowDefinitionSnapshot is the validated catalog used throughout one HTTP request.
@@ -74,8 +76,6 @@ type flowDefinitionTypeList struct {
 	OperatorAPI  bool                     `json:"operatorAPI"`
 	FlowTypes    []flowDefinitionTypeName `json:"flowTypes"`
 	SourceErrors []string                 `json:"sourceErrors,omitempty"`
-	// source is the catalog source name that readiness reports.
-	source string
 }
 
 type flowDefinitionTypeName struct {
@@ -132,6 +132,14 @@ func (p *DirectoryFlowDefinitionProvider) loadFlowTypes(ctx context.Context, flo
 
 func (p *DirectoryFlowDefinitionProvider) listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error) {
 	return p.sources.listFlowTypes(ctx)
+}
+
+func (p *DirectoryFlowDefinitionProvider) validateFlowDefinitionDirectory() error {
+	return p.sources.validateFlowDefinitionDirectory()
+}
+
+func (p *DirectoryFlowDefinitionProvider) catalogSource() string {
+	return p.sources.catalogSource()
 }
 
 // flowDefinitionSources merges a directory and the definitions uploaded to the Dex Server.
@@ -217,7 +225,7 @@ func (s flowDefinitionSources) listFlowTypes(ctx context.Context) (*flowDefiniti
 		return nil, err
 	}
 	list := &flowDefinitionTypeList{
-		Configured: s.isConfigured(), OperatorAPI: s.server != nil, FlowTypes: []flowDefinitionTypeName{}, source: s.catalogSource(),
+		Configured: s.isConfigured(), OperatorAPI: s.server != nil, FlowTypes: []flowDefinitionTypeName{},
 	}
 	seen := make(map[string]bool)
 	for _, definition := range local {
@@ -242,6 +250,22 @@ func (s flowDefinitionSources) listFlowTypes(ctx context.Context) (*flowDefiniti
 		return list.FlowTypes[left].FlowType < list.FlowTypes[right].FlowType
 	})
 	return list, nil
+}
+
+func (s flowDefinitionSources) validateFlowDefinitionDirectory() error {
+	if s.directory == "" {
+		return nil
+	}
+	documents, err := readDirectoryDefinitionFiles(s.directory)
+	if err != nil {
+		return classifyDefinitionReadError(err)
+	}
+	for _, document := range documents {
+		if _, err := validateFlowDefinitionDocument(document.path, document); err != nil {
+			return invalidDefinitionSource(err)
+		}
+	}
+	return nil
 }
 
 func (s flowDefinitionSources) isConfigured() bool {

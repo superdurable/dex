@@ -37,9 +37,10 @@ make -C web build
 Open [http://127.0.0.1:8802](http://127.0.0.1:8802). The binary serves the
 embedded SPA, `/api/`, `/healthz`, and `/readyz`. It connects to an existing Dex
 FlowService; it does not start a Dex Server. SIGINT and SIGTERM allow ten seconds
-for HTTP requests to finish before the process exits. `/healthz` is liveness;
-`/readyz` is readiness and calls FlowService with the configured credential on
-every probe. A FlowService outage must not trigger liveness restarts.
+for HTTP requests to finish before the process exits. `/healthz` checks liveness.
+`/readyz` validates the configured definition directory and checks FlowService
+with the configured credential. Readiness does not check uploaded definitions.
+A FlowService outage must not trigger liveness restarts.
 
 Dex Web has no end-user authentication. Anyone who can reach its HTTP port can
 read and mutate Flows with the configured FlowService credential. Protect the
@@ -164,10 +165,10 @@ page, provide a directory at startup:
 dexcli dev --flow-rendering-dir ./build/flow-definitions
 ```
 
-Dex recursively scans JSON files on every definition-dependent request. Generate them with `dexcli visualize SOURCE
+Dex recursively scans JSON files on every definition-dependent request and readiness probe. Generate them with `dexcli visualize SOURCE
 --json --out ./build/flow-definitions/name`; changes become visible without a
-Dex Web restart. Invalid JSON, unsupported schema versions, and source read
-failures return a typed 503 and make `/readyz` fail.
+Dex Web restart. Invalid JSON, unsupported schema versions, and read failures
+make `/readyz` return a typed HTTP 503.
 
 Dex Web is one UI. `/` opens the Flows page at `/v1/flows`, and the header's
 main navigation holds only **Flows**. Pages that may still change sit in one
@@ -752,9 +753,9 @@ above, alongside server-zd. Pass `--flow-service-address` or `DEX_WEB_FLOW_SERVI
 to select that service.
 
 Web starts even when that upstream is unavailable. `/healthz` reports
-process liveness. `/readyz` validates the current definition snapshot and a
-FlowService `HealthCheck`, returning `definitionRevision`, source, and definition
-count; `/api/*` returns an upstream error until FlowService is available.
+process liveness. `/readyz` validates the configured definition directory and
+calls FlowService `HealthCheck`. On success it returns only `status` and `source`
+with no `ETag`. `/api/*` returns an upstream error until FlowService is available.
 Readiness uses `HealthCheck` because a search can exceed the builtin visibility
 scan budget.
 

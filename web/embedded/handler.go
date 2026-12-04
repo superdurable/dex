@@ -161,9 +161,9 @@ type dexWebHandler struct {
 // NewDexWebHandler returns an http.Handler that serves Dex Web for the Dex Server each request resolves to.
 //
 // Mount it at a path pattern that covers every Target.BasePath, such as "/dex-web/{serverID}/". The handler
-// serves the pages, assets, /api routes, /healthz, and /readyz under each base path. /readyz reports only the
-// resolved Dex Server. The handler panics when cfg is nil. It returns an error when ResolveTarget is nil or
-// FrameAncestors has an invalid entry.
+// serves the pages, assets, /api routes, /healthz, and /readyz under each base path. /readyz checks the
+// resolved Dex Server and its configured definition directory. The handler panics when cfg is nil.
+// It returns an error when ResolveTarget is nil or FrameAncestors has an invalid entry.
 //
 // Since 1.43.0.
 func NewDexWebHandler(cfg *Config) (http.Handler, error) {

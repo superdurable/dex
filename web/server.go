@@ -273,9 +273,7 @@ func readinessHandler(client dexpb.FlowServiceClient, provider flowDefinitionLoo
 		serverEngineResolver = api.NewServerEngineResolver(client)
 	}
 	return func(response http.ResponseWriter, request *http.Request) {
-		// Readiness lists Flow types instead of reading every definition, so a probe stays cheap.
-		list, err := provider.listFlowTypes(request.Context())
-		if err != nil {
+		if err := provider.validateFlowDefinitionDirectory(); err != nil {
 			writeFlowDefinitionSourceError(response, err)
 			return
 		}
@@ -285,13 +283,9 @@ func readinessHandler(client dexpb.FlowServiceClient, provider flowDefinitionLoo
 				return
 			}
 		}
-		revision := list.revision()
-		setSnapshotETag(response, revision)
-		writeWebJSON(response, http.StatusOK, map[string]interface{}{
-			"status":             "ready",
-			"definitionRevision": revision,
-			"source":             list.source,
-			"definitionCount":    len(list.FlowTypes),
+		writeWebJSON(response, http.StatusOK, map[string]string{
+			"status": "ready",
+			"source": provider.catalogSource(),
 		})
 	}
 }

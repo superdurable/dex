@@ -42,29 +42,12 @@ func (c readinessFlowServiceClient) SearchFlows(
 	return &dexpb.SearchFlowsResponse{}, c.err
 }
 
-type failingFlowDefinitionProvider struct{}
-
-func (failingFlowDefinitionProvider) Load(context.Context) (*FlowDefinitionSnapshot, error) {
-	return nil, invalidDefinitionSource(context.Canceled)
-}
-
-func (failingFlowDefinitionProvider) loadFlowTypes(context.Context, []string) (*FlowDefinitionSnapshot, error) {
-	return nil, invalidDefinitionSource(context.Canceled)
-}
-
-func (failingFlowDefinitionProvider) listFlowTypes(context.Context) (*flowDefinitionTypeList, error) {
-	return nil, invalidDefinitionSource(context.Canceled)
-}
-
-func TestReadinessReportsDefinitionSnapshot(t *testing.T) {
-	list, err := flowDefinitionSources{}.listFlowTypes(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestReadinessReportsLocalSource(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	response := httptest.NewRecorder()
 	readinessHandler(readinessFlowServiceClient{}, flowDefinitionSources{})(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), list.revision()) {
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"source":"local","status":"ready"}` ||
+		response.Header().Get("ETag") != "" {
 		t.Fatalf("readiness response = %d %q", response.Code, response.Body.String())
 	}
 }
@@ -79,15 +62,6 @@ func TestFlowDefinitionResponseReportsRevisionETag(t *testing.T) {
 	serveFlowDefinitions(flowDefinitionSources{})(response, request)
 	if response.Code != http.StatusOK || response.Header().Get("ETag") != `"`+snapshot.DefinitionRevision+`"` {
 		t.Fatalf("definition response = %d headers=%v", response.Code, response.Header())
-	}
-}
-
-func TestReadinessFailsForInvalidDefinitionSource(t *testing.T) {
-	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
-	response := httptest.NewRecorder()
-	readinessHandler(readinessFlowServiceClient{}, failingFlowDefinitionProvider{})(response, request)
-	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), flowDefinitionSourceInvalid) {
-		t.Fatalf("readiness response = %d %q", response.Code, response.Body.String())
 	}
 }
 

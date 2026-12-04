@@ -10,6 +10,7 @@ package embedded_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,10 +33,12 @@ import (
 // dexServer is one fake Dex Server; it answers only callers that send its own token.
 type dexServer struct {
 	dexpb.UnimplementedFlowServiceServer
-	name         string
-	engine       dexpb.ServerEngine
-	searchCount  atomic.Int32
-	stopRequests chan *dexpb.StopFlowRequest
+	name                 string
+	engine               dexpb.ServerEngine
+	searchCount          atomic.Int32
+	listDefinitionsCount atomic.Int32
+	getDefinitionsCount  atomic.Int32
+	stopRequests         chan *dexpb.StopFlowRequest
 }
 
 func (s *dexServer) SearchFlows(ctx context.Context, _ *dexpb.SearchFlowsRequest) (*dexpb.SearchFlowsResponse, error) {
@@ -75,6 +78,7 @@ const uploadedFlowDefinition = `{"schemaVersion":"2.0","valid":true,"source":{"l
 	`"display":{"rpcName":"GetDexDisplay","fields":[]},"actions":[]}}`
 
 func (s *dexServer) ListFlowDefinitions(ctx context.Context, _ *dexpb.ListFlowDefinitionsRequest) (*dexpb.ListFlowDefinitionsResponse, error) {
+	s.listDefinitionsCount.Add(1)
 	if err := s.checkToken(ctx); err != nil {
 		return nil, err
 	}
@@ -85,6 +89,7 @@ func (s *dexServer) ListFlowDefinitions(ctx context.Context, _ *dexpb.ListFlowDe
 }
 
 func (s *dexServer) GetFlowDefinitions(ctx context.Context, request *dexpb.GetFlowDefinitionsRequest) (*dexpb.GetFlowDefinitionsResponse, error) {
+	s.getDefinitionsCount.Add(1)
 	if err := s.checkToken(ctx); err != nil {
 		return nil, err
 	}
@@ -271,8 +276,21 @@ func TestHandlerServesPagesUnderEachBasePath(t *testing.T) {
 				t.Fatalf("GET %s%s = %d %v %s", basePath, pagePath, result.status, result.header, result.body)
 			}
 		}
-		if result := host.send(t, http.MethodGet, basePath+"/readyz", "", nil); result.status != http.StatusOK {
-			t.Fatalf("readiness of %s = %d %s", serverID, result.status, result.body)
+		result := host.send(t, http.MethodGet, basePath+"/readyz", "", nil)
+		if result.status != http.StatusOK || result.header.Get("ETag") != "" {
+			t.Fatalf("readiness of %s = %d %v %s", serverID, result.status, result.header, result.body)
+		}
+		var payload map[string]string
+		if err := json.Unmarshal([]byte(result.body), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload) != 2 || payload["status"] != "ready" || payload["source"] != "server" {
+			t.Fatalf("readiness payload of %s = %v", serverID, payload)
+		}
+	}
+	for _, server := range []*dexServer{host.serverA, host.serverB} {
+		if listCalls, getCalls := server.listDefinitionsCount.Load(), server.getDefinitionsCount.Load(); listCalls != 0 || getCalls != 0 {
+			t.Fatalf("readiness of %s made %d ListFlowDefinitions and %d GetFlowDefinitions calls", server.name, listCalls, getCalls)
 		}
 	}
 	// The host's ServeMux answers this one; Dex Web's own redirect is covered by the standalone tests.

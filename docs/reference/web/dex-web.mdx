@@ -66,13 +66,14 @@ dex-web --flow-service-address dex.example.com:443 --tls \
   --flow-service-credential-file /var/run/secrets/dex/token
 ~~~
 
-**/healthz** reports only that the process is alive. **/readyz** lists the Flow
-types that have a definition and then calls FlowService **HealthCheck** with the
-configured credential. Changed in 1.45.0: it no longer reads or validates every
-definition, and an invalid definition no longer fails it; an unreadable
-directory still does. Use **/readyz** to gate traffic and **/healthz** for
-liveness, so a FlowService outage does not restart Dex Web. On shutdown, Dex Web
-waits up to ten seconds for open HTTP requests.
+**/healthz** reports only that the process is alive. **/readyz** validates the
+definition directory when configured and checks FlowService with the configured
+credential. Readiness does not check uploaded definitions. An invalid definition,
+a directory read failure, or an unavailable FlowService returns HTTP 503.
+A successful response contains `status` and `source` and has no `ETag` header.
+Use **/readyz** to gate traffic and **/healthz** for liveness, so a FlowService
+outage does not restart Dex Web. On shutdown, Dex Web waits up to ten seconds
+for open HTTP requests.
 
 ### Access control {#dex-web-access-control}
 
