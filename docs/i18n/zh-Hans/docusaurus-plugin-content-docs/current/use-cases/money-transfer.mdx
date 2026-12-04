@@ -29,7 +29,7 @@ import flowDefinition from '@site/src/data/flow-definitions/money-transfer.json'
 
 余额不足时，**CheckBalance** 强制让 Flow 失败。资金还没有移动，所以不需要撤销。
 
-每个操作 Step 最多重试一小时。之后它的 `ExecuteFailure` 策略让 Flow 转到 **Compensate**，**Compensate** 最多重试 24 小时。**Compensate** 调用全部四个撤销操作，然后强制让 Flow 失败，这样调用方不会把已撤销的转账当成成功。它也会撤销从未运行的操作，所以每个撤销操作在无事可撤时必须什么都不做；见 [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)。
+每个操作 Step 最多重试一小时。之后它的 `ExecuteFailure` 策略让 Flow 转到 **Compensate**，**Compensate** 最多重试 24 小时。**Compensate** 调用全部四个撤销操作，然后强制让 Flow 失败，这样调用方不会把已撤销的转账当成成功。它也会撤销从未运行的操作，所以每个撤销操作在无事可撤时必须什么都不做；见 [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
 
 真实的银行调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。没有键时，银行可能收到两次借记，例如银行已经扣款，但响应丢失了。只有银行能丢弃这次重复，所以每个 memo、借记、贷记和撤销调用都要带上键。
 

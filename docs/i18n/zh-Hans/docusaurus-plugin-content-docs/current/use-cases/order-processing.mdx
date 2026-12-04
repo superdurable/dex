@@ -22,7 +22,7 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 
 - **Charge** 向买家扣款，并把 **order-status** Attribute 设为 `charged`。
 - **Ship** 等待 **seller-ok** Channel 上的卖家批准，或一个 24 小时的 Timer。Timer 先触发时，Ship 发一封提醒，然后再等一轮。批准之后，它发货并以 `shipped` 完成 Flow。
-- **Refund** 在 Ship 的重试用完后运行。它给买家退款，并以 `refunded` 完成 Flow。图中 Ship 上的失败标记代表这条路由。
+- **Refund** 在 Ship 的重试用完后运行。它给买家退款，并以 `refunded` 完成 Flow。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
 
 **approve** RPC 把批准消息发到 **seller-ok**。**describe** RPC 返回 **order-status**。
 

@@ -323,7 +323,7 @@ Its Summary shows the charge reference, requested amount, and recommendation. It
 
 ## Agentic review {#agentic-review}
 
-`AgenticCustomerRefundFlow` in Go gathers evidence in a loop of Steps. A guardrail then applies the decision automatically or waits for a manager. An OpenAI Connector Step drafts the customer message, and a person confirms or rewrites it before it is sent. The Flow records the refund intent and stores the billing idempotency key before it calls billing.
+`AgenticCustomerRefundFlow` in Go gathers evidence in a loop of Steps. A guardrail then applies the decision automatically or waits for a manager. An OpenAI Connector Step drafts the customer message, and a person confirms or rewrites it before it is sent. The Flow records the refund intent and stores the billing idempotency key before it calls billing. In the graph, ⚠ on a Step marks a failure route; select the Step to see where it goes.
 
 <DocsFlowDefinitionGraph graph={agenticFlow} />
 
