@@ -10,7 +10,7 @@ Every tool gets a policy, whatever framework runs the agent. The policy decides 
 
 ## Tool policies {#tool-policies-and-approvals}
 
-A `ToolPolicy` has two fields: the effect class, and `requires_approval` (`requiresApproval` in TypeScript).
+For an ordinary tool, two `ToolPolicy` fields decide its attempts and its approval: the effect class, and `requires_approval` (`requiresApproval` in TypeScript). Connector tools add a send cap; see [Connectors as Tools](/agent-frameworks/connectors-as-tools).
 
 ### Effect classes {#effect-classes}
 
@@ -18,10 +18,12 @@ A `ToolPolicy` has two fields: the effect class, and `requires_approval` (`requi
 | --- | --- | --- | --- |
 | **read** | Only reads. | `CallTool`, with retries | No |
 | `idempotent_write` | Writes, and a repeat with the same idempotency key has no further effect. | `CallTool`, with retries | No |
-| `non_idempotent_write` | Writes, and a repeat can repeat the effect. | `CallSingleAttemptTool`, [at most once](#tool-runs-twice) | Yes |
-| **unclassified** | Nothing is known about it. Dex treats it as a non-idempotent write. | `CallSingleAttemptTool`, [at most once](#tool-runs-twice) | Yes |
+| `non_idempotent_write` | Writes, and a repeat can repeat the effect. | `CallSingleAttemptTool`, [one attempt](#tool-runs-twice) | Yes |
+| **unclassified** | Nothing is known about it. Dex treats it as a non-idempotent write. | `CallSingleAttemptTool`, [one attempt](#tool-runs-twice) | Yes |
 
 Every attempt of a call gets the same idempotency key: the session's Flow ID, the turn ID, and the tool call ID, joined by slashes, such as `session-42/turn-3/call-7`. Pass it to the service that the tool writes to. When the service drops a repeated key, classify the tool as `idempotent_write`, so Dex can retry it.
+
+<a id="require-approval"></a>
 
 Set `requires_approval` to true to ask a person before every call, such as a refund with an idempotency key. Set it to false to let a non-idempotent write run without approval. A policy wins over framework metadata, such as an MCP read-only hint, and over the session's default effect.
 
@@ -37,7 +39,7 @@ While an approval waits, the turn waits with it, and new user messages queue unt
 
 Your application answers a pending call with the session Flow's `resolve_interrupt` RPC. It passes the interrupt ID, whether the call is approved, and an optional message for the model. `get_agent_snapshot` lists pending calls under `pending_interrupts`.
 
-The example apps expose the RPC as an HTTP route. These are excerpts; the [complete quick start app](/agent-frameworks/add-to-your-agent#web-handler) shows a whole route.
+The example apps expose the RPC as an HTTP route. These are excerpts; the linked source files include the authorization and the request checks.
 
 <SdkTabs
   examples={{
@@ -82,7 +84,7 @@ The example apps expose the RPC as an HTTP route. These are excerpts; the [compl
 </SdkSnippet>
 </SdkTabs>
 
-Check who may approve before you call the RPC. The example routes accept only a caller that holds the session's signed token. `resolve_interrupt` is safe to retry: a second call for the same interrupt returns **False** and changes nothing.
+Check who may approve before you call the RPC. The example routes accept only a caller that holds the session's signed token. Call `resolve_interrupt` through an SDK Client or Dex Web, which send the RPC's locks. Then a later call for an interrupt that is already resolved returns **False** and changes nothing, and a lock conflict is safe to retry with backoff. [RPC locks](/reference/agents/approvals#rpc-locks) says what a raw call without locks can do.
 
 ### Approve in Dex Web {#approve-in-dex-web}
 
@@ -102,19 +104,19 @@ Each tool call ends with one record:
 | Record | Meaning |
 | --- | --- |
 | **succeeded** | The tool returned a result. |
-| **failed** | The tool reported a failure, or Dex knows that the tool did not run. |
+| **failed** | The tool reported a definite failure, or Dex knows that the tool did not run. |
 | **rejected** | A person rejected the call, or its approval deadline passed. |
 | `outcome_unknown` | The tool may or may not have taken effect. |
 
 The model reads every record and decides what to do next. A failed or unknown call does not fail the session. Whether a call that stopped without a result records **failed** or `outcome_unknown` depends on whether its tool may have run; [A call that never ran](/reference/agents/failures#never-run-outcome-unknown) gives the rules.
 
-### At-most-once has one exception {#tool-runs-twice}
+### New calls can repeat an effect {#tool-runs-twice}
 
-A single-attempt tool runs in `CallSingleAttemptTool`. Dex hands each attempt to one Worker and never to another. If that Worker dies or loses its connection to Dex while the tool runs, the call records `outcome_unknown`, and the session does not run the tool again.
+`CallSingleAttemptTool` gives a call one attempt. Dex hands the attempt to one Worker and never to another. If that Worker dies or loses its connection to Dex while the tool runs, the call records `outcome_unknown`, and the session does not retry it.
 
-A cancelled attempt is the exception. Dex cancels an attempt that is still running, for example at its timeout, and records the failure. Cancellation is cooperative, so the old Worker may keep running the tool. If the model then asks for the same tool again, the new call can run while the old one is still finishing. So the same write can run twice, once from each call.
+That limit covers one call. A new call from the model has its own tool call ID and its own idempotency key, so it can repeat the effect. The model can make one after `outcome_unknown` or after an error. A new call can also overlap a cancelled attempt: Dex cancels an attempt that is still running, for example at its timeout, but cancellation is cooperative, so the old Worker may keep running the tool.
 
-So a tool with an external effect must make a repeat harmless; `CallTool` also runs a read or an idempotent write again by design, as [What runs again](/agent-frameworks/how-it-works#what-runs-again) lists. Pass the call's idempotency key to the service that the tool writes to, and have the service drop a repeated key. The overlapping new call has its own tool call ID, and so its own key: to make that case harmless too, the service must also deduplicate by a business key, such as the order ID. See [Failure and redelivery](/reference/python/failure-and-retries#failure-and-redelivery).
+So a tool with an external effect must make a repeat harmless. Pass the call's idempotency key to the service, so it drops a retry of the same call. Have the service also deduplicate by a business key, such as the order ID, so a new call cannot repeat the effect. `CallTool` retries a read or an idempotent write by design, as [What runs again](/agent-frameworks/how-it-works#what-runs-again) lists. See [Failure and redelivery](/reference/python/failure-and-retries#failure-and-redelivery).
 
 ### Reconcile outcome_unknown {#reconcile-outcome-unknown}
 
@@ -123,11 +125,11 @@ So a tool with an external effect must make a repeat harmless; `CallTool` also r
 1. **Find the call.** While the turn runs, `get_agent_snapshot` lists it under `tool_calls` with the status `outcome_unknown`, and the `AgentEvents` Stream has a `tool_call_finished` event with that status. After the turn, its tool result in the message history says that the outcome is unknown.
 2. **Rebuild its idempotency key** from the record's `turn_id` and `tool_call_id`, as [Effect classes](#effect-classes) describes.
 3. **Ask the service** whether it holds an operation with that key, or look the effect up by your own business key, such as the order ID. If the Flow's history shows that the tool Step's attempt never reached a Worker, the tool did not run. This can happen for a call that started before a server upgrade.
-4. **Tell the session the real outcome** with `send_user_message`. The model reads the report as the user's words, and your UI shows it in the transcript unless you filter it. So word it as a note from your application, such as "Note from the order system: the cancellation of order 1002 went through." The next turn's model then knows the call already happened.
+4. **Tell the session the real outcome** with `send_user_message`. The model reads the report as the user's words, and your UI shows it in the transcript unless you filter it. So word it as a note from your application, such as "Note from the order system: the cancellation of order 1002 went through." The model of the next turn then receives the report.
 
 Run these steps from a support tool, or from a small job that your app starts when it sees the status. Your app must find these calls itself: they wait on no Step, so no search lists them.
 
-This module from the Python quick start example runs steps 2 to 4 for every call in the session's history whose outcome is unknown. **check** asks your service and returns the text to report:
+This module from the Python quick start example runs steps 2 to 4 for the unknown calls among the recent messages of the snapshot. **check** asks your service and returns the text to report:
 
 <SdkTabs
   examples={{
@@ -186,7 +188,7 @@ async def report_unknown_outcomes(
 </SdkSnippet>
 </SdkTabs>
 
-To recover from a failed send, run the whole function again rather than retrying one send: it skips the calls it already reported, while a retried send [can repeat](/agent-frameworks/production#rpcs-during-a-deploy).
+The module finds an earlier report by its text among the recent messages, so its check is best effort. It reads no queued messages and no older pages, so a report that is still queued, or one whose send lost its response, can go out again; see [Calls during a deploy](/agent-frameworks/production#rpcs-during-a-deploy). For reconciliation that must not repeat, keep your own record keyed by the tool call.
 
 ## Next
 

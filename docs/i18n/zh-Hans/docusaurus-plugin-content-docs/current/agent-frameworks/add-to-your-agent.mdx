@@ -187,11 +187,11 @@ npm i @superdurable/dex-agents-vercel-ai @superdurable/dex-agents @superdurable/
 </FrameworkTab>
 </FrameworkTabs>
 
-其余的 package 是你的框架和示例用到的 package（例如它的模型客户端）；请安装你的 Agent 使用的那些。各适配器需要的版本见[安装 package](/reference/agents/install)（英文）。把模型 provider 的 key（例如 Claude Agent SDK 用的 `ANTHROPIC_API_KEY`）设置在 Worker 的环境中，不要放进 Session 输入（[Credentials](/reference/agents/credentials)（英文））。
+其余的 package 是你的框架和示例用到的 package（例如它的模型客户端）；请安装你的 Agent 使用的那些。各适配器需要的版本见[安装 package](/reference/agents/install)（英文）。把模型 provider 的 key（例如 Claude Agent SDK 用的 `ANTHROPIC_API_KEY`）设置在 Worker 的环境中，不要放进 Session 输入（[Credentials](/reference/agents/credentials)（英文））。Order Support 宿主只在设置了这个 key 时注册 Claude Agent，没有它时照常提供其他 harness。
 
 ## 你的代码有哪些变化 {#what-changes-in-your-code}
 
-示例先按框架本身的写法构建 Agent，再把它包进 Dex Agent Session，并为每个 tool 指定策略。对像这两个一样的 function tool 来说，改动只有这些：
+示例先按框架本身的写法构建 Agent，保留模型和 prompt，再把框架配置和每个 tool 的策略交给 Dex Agent Session。Claude Agent SDK 示例还要配置 CLI 和它的 tool 列表：
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -701,7 +701,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 
 ### 给每个 tool 设置策略 {#tool-policy}
 
-按重复一次会造成什么来给每个 tool 分类。`read` 或 `idempotent_write` 可以再次运行。`non_idempotent_write` 或未分类的 tool 默认等待审批，并且最多运行一次，只有[一个例外](/agent-frameworks/tool-calls#tool-runs-twice)。把调用的幂等键传给 tool 写入的服务，并让服务也按业务 key（例如订单 ID）丢弃重复。完整规则见 [Tool 策略](/agent-frameworks/tool-calls#tool-policies-and-approvals)。
+按外部效果重复一次会造成什么来给每个 tool 分类；规则见 [Tool 策略](/agent-frameworks/tool-calls#tool-policies-and-approvals)。
 
 ## 完整文件 {#complete-files}
 
@@ -952,7 +952,7 @@ Handler 把消息排入 Session 的队列，然后返回。它代替了原来等
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses/agent_harness_examples/quick_start/web.py',
-    typescript: 'examples/typescript/src/products/ai-agent',
+    typescript: 'examples/typescript/src/products/ai-agent/controller.ts',
     go: 'examples/go/agent-harnesses/ordersupport/http_routes.go',
   }}>
 <SdkSnippet lang="python">
@@ -1042,7 +1042,7 @@ def create_web_app(
     return web
 ```
 
-`send_user_message_once` 让重试的发送不会把消息排队两次；模块见[只发送一次消息](/agent-frameworks/production#send-a-message-once)。
+`send_user_message_once` 重试发送，并尽力检测重复；模块和它的局限见[重试消息发送](/agent-frameworks/production#send-a-message-once)。
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
@@ -1085,6 +1085,8 @@ func (routes *SessionRoutes) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+prefix+"/interrupts/resolve", routes.resolveInterrupt)
 	mux.HandleFunc("GET "+prefix+"/snapshot", routes.getAgentSnapshot)
 }
+
+// ...
 
 func (routes *SessionRoutes) sendUserMessage(response http.ResponseWriter, request *http.Request) {
 	var body struct {

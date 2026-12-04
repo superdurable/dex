@@ -322,7 +322,7 @@ Agent: <the model's reply about order 1001>
 </FrameworkTab>
 </FrameworkTabs>
 
-这个 Agent 有两个 tool。`look_up_order` 读取订单，因此 Dex 可以重试它。`cancel_order` 取消尚未发货的订单。它是写操作，所以要等人批准，并且最多运行一次，只有[一个例外](/agent-frameworks/tool-calls#tool-runs-twice)。
+这个 Agent 有两个 tool。`look_up_order` 读取订单，因此 Dex 可以重试它。`cancel_order` 取消尚未发货的订单。示例把它标为非幂等写操作，所以每次调用都要等人批准，并且只有一次尝试。新的调用会得到新的幂等键；见[新的调用可能重复效果](/agent-frameworks/tool-calls#tool-runs-twice)。
 
 ## 2. 批准一次写操作 {#approve-a-write}
 
@@ -334,7 +334,7 @@ cancel_order wants to run with {"order_id":"1002","reason":"requested by the cus
 
 Session 在 `AwaitToolApproval` 中等待。输入 **y**，Agent 就会取消订单并回复。
 
-:::note 给 coding agent
+:::note 在非交互终端中运行
 在命令后加上 `--approve`，代替输入 **y**。程序会批准每个正在等待的调用，并打印批准了什么。没有终端也没有 `--approve` 时，程序打印 `cancel_order` 正在等待审批，然后退出，效果和第 3 步中按 Ctrl+C 一样。随后用 `--session-id SESSION_ID --approve` 继续。
 :::
 
@@ -342,7 +342,7 @@ Session 在 `AwaitToolApproval` 中等待。输入 **y**，Agent 就会取消订
 
 再次要求取消订单 1002，这会启动一个新 Session。在审批提示处按 Ctrl+C。程序和它的 Worker 停止，而 Session 仍在 Dex 中等待。
 
-再次运行第 1 步的命令，用 `--session-id SESSION_ID` 替换消息。程序启动新的 Worker，并询问同一个 `cancel_order` 调用。输入 **y**。订单只取消一次，重启之前的模型调用仍是已完成状态。
+在同一个示例目录中，再次运行第 1 步的最后一条命令，用 `--session-id SESSION_ID` 替换消息。程序启动新的 Worker，并询问同一个 `cancel_order` 调用。输入 **y**。已批准的调用运行，重启之前的模型调用仍是已完成状态。
 
 <CrashTimeline variant="agent" />
 
@@ -351,7 +351,7 @@ Session 在 `AwaitToolApproval` 中等待。输入 **y**，Agent 就会取消订
 示例可以放慢每次 Tool Call，让你有时间停止它。
 
 1. 在第 1 步的命令前加上 `DEX_ORDER_DESK_TOOL_DELAY_SECONDS=20`，询问订单 1001。
-2. 在 20 秒内用 kill 信号杀掉程序，就像崩溃那样。Ctrl+C 会先让正在运行的调用完成。
+2. 给模型几秒钟去请求这个 tool，然后用 kill 信号杀掉程序，就像崩溃那样。20 秒从 tool 开始时计算，所以几秒后杀掉，通常正赶上 tool 在运行。Ctrl+C 会先让正在运行的调用完成。
 
 <SdkTabs
   examples={{
@@ -391,23 +391,18 @@ dexcli flow history --all SESSION_ID | jq '.events[]
   | .payload.context | {stepType, finalAttempt, failure: .lastFailureInfo.details.detail}'
 ```
 
-`CallTool` Step 的 `finalAttempt` 是 **2**。第一次尝试在 Worker 断开时失败，Dex 在新的 Worker 上再次运行了这个读操作。它之前的模型调用只运行了一次。使用 Claude Agent SDK 时，读取在 `RunModel` 里运行，所以最后一个 `RunModel` Step 的 `finalAttempt` 是 **2**：整个分段连同模型调用一起重新运行了。
+如果杀掉程序时 tool 正在运行，`CallTool` Step 的 `finalAttempt` 通常是 **2**：第一次尝试在 Worker 断开时失败，Dex 在新的 Worker 上重试了同一个读操作。它之前的模型调用保留已保存的结果。使用 Claude Agent SDK 时，`look_up_order` 是无需审批的读操作，所以在 `RunModel` 里运行；找到运行它的那个 `RunModel` Step，它的 `finalAttempt` 是 **2**，因为整个分段重新运行了。
 
-现在对写操作做同样的事：设置延迟，要求取消订单 1002，批准它，在 20 秒内杀掉程序，再带上 `--session-id` 运行。Dex 把 `cancel_order` 记录为 `outcome_unknown`，不会再次运行这个非幂等写操作。Agent 会告诉用户结果未知，由你的应用在任何人重试之前先检查订单系统。[核对 outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) 介绍具体做法。
+现在对写操作做同样的事：设置延迟，要求取消订单 1002，批准它，在 `cancel_order` 运行时杀掉程序。再带上 `--session-id` 运行。如果这次尝试可能已经运行而结果没有保存，Dex 把这次调用记录为 `outcome_unknown`，不会重试它。如果杀掉程序时尝试还没开始，调用会记录为 **failed**。Agent 会告诉用户发生了什么，由你的应用在任何人再次请求取消之前先检查订单系统。[核对 outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) 介绍具体做法。
 
 ## 是什么让它变得持久 {#make-it-durable}
 
 这个示例把你的框架构建的 Agent 包装进 Dex Agent Session，并为每个 tool 指定策略。[你的代码有哪些变化](/agent-frameworks/add-to-your-agent#what-changes-in-your-code)给出了每个框架的原始版本和持久化版本。
 
-<a id="use-it-in-your-own-agent"></a>
-<a id="complete-files"></a>
-<a id="wire-it-into-your-app"></a>
-<a id="web-handler"></a>
-
 ## 下一步 {#next}
 
 - [把 Dex 加入你的 Agent](/agent-frameworks/add-to-your-agent) 把这个 Agent 移到你自己的应用中，提供完整文件和一个 web app。
 - [持久化 Agent 如何工作](/agent-frameworks/how-it-works) 用你的框架术语解释哪些内容在重启后保留了下来。
-- [Tool Call 与审批](/agent-frameworks/tool-calls) 解释 tool 策略、你的应用或 Dex Web 如何答复审批，以及写操作可能运行两次的那一种情况。
+- [Tool Call 与审批](/agent-frameworks/tool-calls) 解释 tool 策略、你的应用或 Dex Web 如何答复审批，以及新的调用怎样可能重复一个效果。
 - [内置 Agent Loop](/agent-frameworks/built-in-agent-loop) 不用框架构建 Agent。
 - [订单客服 Agent](/use-cases/order-support-agent) 是完整的示例，包含它的 HTTP route。

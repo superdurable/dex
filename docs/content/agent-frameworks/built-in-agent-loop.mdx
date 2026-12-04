@@ -18,16 +18,17 @@ Use a [framework harness](/agent-frameworks#choose-a-harness) when your agent al
 Each model call is one `RunModel` Step, and each tool call is its own Step:
 
 ```text
-StartAgentSession -> AwaitUserMessage -> RunModel
-AwaitUserMessage -> steer or cancel_turn -> ApplyTurnControl
+StartAgentSession -> AwaitUserMessage, or RunModel with an initial message
+AwaitUserMessage -> RunModel
 RunModel -> final answer -> AwaitUserMessage
-RunModel -> failed after three attempts -> RecordTurnFailure -> AwaitUserMessage
+RunModel -> retries exhausted or non-retryable error -> RecordTurnFailure -> AwaitUserMessage
 RunModel -> CompactContext -> RunModel
 RunModel -> tool calls -> AwaitToolApproval -> CallTool or CallSingleAttemptTool
                           CallTool or CallSingleAttemptTool
                           AwaitQuestionAnswer      for ask_user
                           AwaitTimer               for durable_wait
                           ResumeTurn -> RunModel, or ApplyTurnControl when steered
+a wait in a turn -> steer or cancel_turn -> ApplyTurnControl
 ApplyTurnControl -> RunModel with the steered messages, else AwaitUserMessage
 ```
 
@@ -177,7 +178,7 @@ const aiAgentFlow = createAiAgentFlow(aiAgentConfig, slack);
 
 The session stores each user message, model output item, and tool result. Model output items go back to the provider unchanged, including encrypted reasoning items and thinking signatures.
 
-When the model input nears the context window, a `CompactContext` Step summarizes older messages before the next model call. Message retention then keeps a long session's state bounded. [Compaction](/reference/agents/session-limits#compaction) gives the threshold, the retention limits, and how to keep the whole transcript.
+When the model input nears the context window, a `CompactContext` Step summarizes older messages before the next model call. Retention can then remove older summarized messages; large active data and recent messages still count toward the session's state limit. [Compaction](/reference/agents/session-limits#compaction) gives the threshold, the retention limits, and how to keep the whole transcript.
 
 ## Queued messages and Steer {#queued-messages-and-steer}
 
@@ -195,9 +196,9 @@ Turn on **Plan mode** for a message to get a plan instead of actions. A planning
 
 ## MCP tools and approvals {#mcp-tools-and-approvals}
 
-The Worker loads trusted stdio or Streamable HTTP MCP servers from local configuration and offers their tools through `McpToolSource`. Each MCP call runs in its own tool Step and carries an idempotency key, so the server can drop a repeat of the same call. For a cancelled attempt that overlaps a new call, see [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice).
+The Worker loads trusted stdio or Streamable HTTP MCP servers from local configuration and offers their tools through `McpToolSource`. Each MCP call runs in its own tool Step and carries an idempotency key, so the server can drop a repeat of the same call. A new call has a new key; see [New calls can repeat an effect](/agent-frameworks/tool-calls#tool-runs-twice).
 
-A tool's effect decides whether it waits for approval, as [Tool Calls and Approvals](/agent-frameworks/tool-calls) describes. When a server's annotations are trusted, a read-only tool runs at once. Every other tool waits in `AwaitToolApproval`.
+A tool's effect decides whether it waits for approval, as [Tool Calls and Approvals](/agent-frameworks/tool-calls) describes. When a server's annotations are trusted, its read-only hint makes a tool a read and its idempotent hint makes it an idempotent write, so neither waits by default. Every other tool gets the session's default effect, unclassified unless you change it, and waits in `AwaitToolApproval`. An explicit tool policy wins over the hints.
 
 [Built-in agent loop details](/reference/agents/frameworks#built-in-agent-loop) covers Steer, durable waits, plan revisions, and MCP servers that cannot be reached.
 
@@ -276,6 +277,8 @@ A session ID appears in the page URL, so the example treats it as public. **POST
             raise Forbidden("this browser has no token for the AI Agent session")
         return session_id
 
+    # ...
+
     @blueprint.post("/sessions")
     async def start_session() -> Response:
         body = await request.get_json(silent=True)
@@ -327,7 +330,7 @@ A session ID appears in the page URL, so the example treats it as public. **POST
 </SdkSnippet>
 </SdkTabs>
 
-The page keeps each token in local storage, so a copied URL grants no access. The Python page reads the event stream with **fetch**, because `EventSource` cannot send a header. The routes send no CORS headers. Without `DEX_AGENT_SESSION_KEY`, a restart picks a new random key and ends access to older sessions. A real application replaces the token with its own sign-in and checks that the user may use the session.
+The page keeps each token in local storage, so a copied URL grants no access. The Python page reads the event stream with **fetch**, because `EventSource` cannot send a header. The TypeScript page passes the header to the `useChat` transport, so its reconnects send it too. The routes send no CORS headers. Without `DEX_AGENT_SESSION_KEY`, a restart picks a new random key and ends access to older sessions, so give every replica the same key. A real application replaces the token with its own sign-in and checks that the user may use the session.
 
 ## Run it locally {#run-the-example}
 
@@ -395,7 +398,7 @@ The agent can call [Connector](/concepts/connector) operations as tools. [Connec
 
 - Each model call and each tool call adds a Step round trip; see [Latency and cost](/agent-frameworks/how-it-works#latency-and-cost).
 - A session grows toward the server limits in [Limits for long sessions](/reference/agents/session-limits).
-- A single-attempt tool can run twice in one narrow case; see [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice).
+- A new call can repeat a single-attempt tool's effect; see [New calls can repeat an effect](/agent-frameworks/tool-calls#tool-runs-twice).
 
 ## Next
 

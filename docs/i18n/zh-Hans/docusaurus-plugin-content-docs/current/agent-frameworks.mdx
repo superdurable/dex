@@ -7,7 +7,7 @@ pagination_label: 构建 AI Agent
 
 # 构建 AI Agent
 
-Dex 把 AI Agent 作为持久化的 Session 运行。你的 Agent 保留它的框架、prompt 和 tool，也可以改用 Dex Agents 的内置 Agent Loop。每次模型调用、Tool Call 和审批完成时，Dex 都会保存它，所以 Session 在崩溃或部署之后继续运行。Tool Call 按策略运行，审批可以等几天，Connector 可以用作 tool，Dex Web 展示每个 Session。Dex 保存什么、什么可能再运行一次，见[持久化 Agent 如何工作](/agent-frameworks/how-it-works)。
+Dex 把 AI Agent 作为持久化的 Session 运行。你的 Agent 保留它的框架、prompt 和 tool，也可以改用 Dex Agents 的内置 Agent Loop。Dex 保存每个已完成的 Step，所以崩溃或部署之后 Session 从这些结果继续；什么可能再运行，见[持久化 Agent 如何工作](/agent-frameworks/how-it-works)。
 
 <a id="what-dex-adds"></a>
 

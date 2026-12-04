@@ -187,11 +187,11 @@ npm i @superdurable/dex-agents-vercel-ai @superdurable/dex-agents @superdurable/
 </FrameworkTab>
 </FrameworkTabs>
 
-The other packages are your framework and the packages the example uses, such as its model client; install the ones your agent uses. [Install the packages](/reference/agents/install) lists the versions each adapter needs. Set the model provider's key, such as `ANTHROPIC_API_KEY` for the Claude Agent SDK, in the Worker's environment, never in session input ([Credentials](/reference/agents/credentials)).
+The other packages are your framework and the packages the example uses, such as its model client; install the ones your agent uses. [Install the packages](/reference/agents/install) lists the versions each adapter needs. Set the model provider's key, such as `ANTHROPIC_API_KEY` for the Claude Agent SDK, in the Worker's environment, never in session input ([Credentials](/reference/agents/credentials)). The Order Support host registers the Claude agent only when that key is set, and serves the other harnesses without it.
 
 ## What changes in your code {#what-changes-in-your-code}
 
-The example builds the agent as your framework alone would, then wraps it in a Dex agent session with a policy for each tool. For function tools like these two, that is the whole change:
+The example builds the agent as your framework alone would, keeping the model and prompt, then passes the framework configuration and a policy for each tool to a Dex agent session. The Claude Agent SDK example also configures the CLI and its tool list:
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -701,7 +701,7 @@ Tools the framework runs itself, such as MCP servers and hosted tools, need the 
 
 ### Give each tool a policy {#tool-policy}
 
-Classify each tool by what a repeat would do. A `read` or an `idempotent_write` may run again. A `non_idempotent_write` or an unclassified tool waits for approval by default and runs at most once, with [one exception](/agent-frameworks/tool-calls#tool-runs-twice). Pass the call's idempotency key to the service the tool writes to, and have the service also drop a repeat by a business key, such as the order ID. [Tool policies](/agent-frameworks/tool-calls#tool-policies-and-approvals) has the full rules.
+Classify each tool by what a repeat of its external effect would do; [Tool policies](/agent-frameworks/tool-calls#tool-policies-and-approvals) has the rules.
 
 ## The complete files {#complete-files}
 
@@ -952,7 +952,7 @@ The reply arrives on the session's [AgentEvents Stream](/reference/agents/event-
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses/agent_harness_examples/quick_start/web.py',
-    typescript: 'examples/typescript/src/products/ai-agent',
+    typescript: 'examples/typescript/src/products/ai-agent/controller.ts',
     go: 'examples/go/agent-harnesses/ordersupport/http_routes.go',
   }}>
 <SdkSnippet lang="python">
@@ -1042,7 +1042,7 @@ def create_web_app(
     return web
 ```
 
-`send_user_message_once` keeps a retried send from queuing the message twice; [Send a message once](/agent-frameworks/production#send-a-message-once) has the module.
+`send_user_message_once` retries a send with best-effort duplicate detection; [Retry a message send](/agent-frameworks/production#send-a-message-once) has the module and its limits.
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
@@ -1085,6 +1085,8 @@ func (routes *SessionRoutes) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+prefix+"/interrupts/resolve", routes.resolveInterrupt)
 	mux.HandleFunc("GET "+prefix+"/snapshot", routes.getAgentSnapshot)
 }
+
+// ...
 
 func (routes *SessionRoutes) sendUserMessage(response http.ResponseWriter, request *http.Request) {
 	var body struct {
