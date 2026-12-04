@@ -17,7 +17,7 @@ Client.
 
 <a id="how-they-fit-together"></a>
 
-<FlowModelDiagram markdownDescription="Your application's Client starts a Flow. Inside the Flow, a Step runs, then two Steps run in parallel, and one of them waits for a Channel message or a Timer. That Step writes an Attribute, and the Client reads it. Then a Stream update reaches the Client live." />
+<FlowModelDiagram markdownDescription="Your application's Client starts a Flow. Inside the Flow, a Step runs, then two Steps run in parallel, and one of them waits for a Channel message or a Timer. Dex saves that Step's Attribute write, and the Client reads it. Then a Stream update reaches the Client live." />
 
 ## What Dex guarantees {#guarantees}
 
@@ -25,10 +25,11 @@ With the default
 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async)
 durability, Dex saves each Step's result together with the move to the next
 Step, so a finished Step does not run again. A Step that was cut off can run
-again, so an external call whose repeat would cause harm needs an
-[idempotency key](/concepts/step#idempotency-keys).
-[Step guarantees](/concepts/step#guarantees) lists every guarantee and its
-limits.
+again. An external effect that must happen once needs an operation that the
+receiver deduplicates, such as a call with an
+[idempotency key](/concepts/step#idempotency-keys), or a check of its outcome
+before a repeat.
+[Step guarantees](/concepts/step#guarantees) summarizes the main guarantees.
 
 ## Flow and Step
 
@@ -43,12 +44,12 @@ Each Primitive belongs to one Flow.
 
 | Primitive | What it is | Use it to |
 | --- | --- | --- |
-| [Attribute](/concepts/primitives/attribute) | Durable state. | Keep data between Steps, read it from outside, and search on it. |
+| [Attribute](/concepts/primitives/attribute) | Durable state. | Keep data between Steps, read it from outside, and search on indexed values. |
 | [RPC](/concepts/primitives/rpc) | A synchronous call into a Flow. | Change or read a Flow from your application. |
 | [Channel](/concepts/primitives/channel) | A durable message queue in a Flow. | Deliver messages that Steps wait for. |
 | [Stream](/concepts/primitives/stream) | A best-effort feed that a reader can resume. | Push live progress to a UI. |
 | [Timer](/concepts/primitives/timer) | A durable wait until a time. | Set deadlines, reminders, and schedules. |
-| [SubFlow](/concepts/primitives/subflow) | A Flow that another Flow starts as a child. | Split large or parallel work. |
+| [SubFlow](/concepts/primitives/subflow) | A Flow that another Flow starts as a child. | Give child work its own lifecycle, or fan out at scale. |
 
 <a id="client"></a>
 

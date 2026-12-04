@@ -12,7 +12,7 @@ import StepDecisionMovementsDiagram from '@site/src/components/primitives/step/S
 
 **Step** 是 [Flow](/concepts/flow) 里的一个工作单元。它等到某个条件就绪，完成自己的工作，再选择下一步运行什么。Dex 在你的 Worker 上运行 Step，并保存每个结果。
 
-<StepLifecycleDiagram markdownDescription="一个 Step（Charge-2）在默认的 SYNC durability 下的一生：它的 WaitFor 返回一个 Wait，Dex 保存它。一条审批消息到达，让 Wait 就绪，于是 Dex 运行 Execute。Execute 的第 1 次 attempt 用 key order-1042/Charge-2 向支付服务扣款，随后 Worker 停止，Dex 什么也没保存，所以第 2 次 attempt 发送同一个 key，支付服务丢弃这次重复请求。Execute 返回 GoTo(Ship)，Dex 把结果和转到 Ship 的移动一起保存，然后 Ship 才开始。" />
+<StepLifecycleDiagram markdownDescription="一个 Step（Charge-2）在默认的 SYNC durability 下的一生：它的 WaitFor 返回一个 Wait，Dex 保存它。一条审批消息到达，让 Wait 就绪，于是 Dex 运行 Execute。Execute 的第 1 次 attempt 用 key order-1042/Charge-2 向支付服务扣款，随后在 Dex 保存 Execute 结果之前 Worker 停止。retry policy 启动第 2 次 attempt，它发送同一个 key，支付服务丢弃这次重复请求。Execute 转到 Ship，Dex 把结果和转到 Ship 的移动一起保存，然后 Ship 才开始。" />
 
 <a id="step-input"></a>
 
@@ -26,7 +26,7 @@ Step 由一个原生 struct 或 class 实现，它的类型就是 `StepType`。�
 
 一个 Step 有一个或两个方法：
 
-- `WaitFor` 可选。它返回一个持久化的 **Wait**，Wait 就绪后 Dex 调用 `Execute`。没有 `WaitFor` 时，`Execute` 立即运行。
+- `WaitFor` 可选。它返回一个持久化的 **Wait**，Wait 就绪后 Dex 调用 `Execute`。没有 `WaitFor` 时，Dex 立即把 `Execute` 排入队列。
 - `Execute` 必需。它执行工作，并返回一个 `StepDecision`。
 
 可能失败的调用放在 `Execute` 里，通常包括对 provider 的所有修改，Connector 的写操作也算。`Execute` 失败后可以转到一个 recovery Step，而 `WaitFor` 不返回决定。`WaitFor` 可以做只读、幂等、带超时的调用，例如从 provider 读取到期日期，并为它返回一个 Timer。如果这样的读取遇到永久性错误，`WaitFor` 把错误记在 [Step execution local](/reference/python/step#step-execution-local)（英文）值里，并返回一个立即就绪的 Wait。`Execute` 再根据这个错误路由；见[永久错误立即失败](/design-patterns/failure-handling/fail-fast-on-permanent-errors)。
@@ -216,9 +216,9 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 决定也可以关闭 Flow 或结束一个分支：
 
 - `GracefulComplete` 请求 Dex 在没有其他 active Step 时完成 Flow。
-- `ForceComplete` 立即完成 Flow。
-- `ForceFail` 立即让 Flow 失败。
-- `DeadEnd` 结束这个分支，Flow 继续运行。
+- `ForceComplete` 取消 active Step，并完成 Flow。
+- `ForceFail` 取消 active Step，并让 Flow 失败。
+- `DeadEnd` 结束这个分支。如果有待处理的 graceful completion 请求，没有 active Step 后 Flow 就完成。
 
 完成类的决定可以带上 [Flow output](/reference/server/step-and-flow-close#flow-outputs)（英文）。决定还可以取消其他 active Step；见[并行 Step](/design-patterns#parallel) 和 [SubFlow](/design-patterns#subflows) 模式。
 
@@ -227,9 +227,9 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 完成的工作会被保存，没完成的工作可能重复。写第一个 Flow 时，前两条规则就够了。
 
 - **已经完成的 Step 不会再运行。** 在默认的 SYNC durability 下，Dex 把 Step 的结果和转到下一个 Step 的移动一起保存。丢失的 ASYNC 结果会再运行一次；见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)。
-- **被中断的 Step 可能再运行一次。** 崩溃、超时或重试，可能在方法调用过外部系统之后让它再运行。所以它的外部调用需要[幂等键](#idempotency-keys)。
-- **重试看到的是第一次尝试的状态。** `Execute` 的重试看不到此后写入的 Attribute；见[状态快照](/correctness-and-expressiveness/step-guarantees#state-snapshot)。
-- **方法的写入和结果一起保存。** 方法成功时，它的 Attribute 写入和 Channel 消息才生效。Dex 无法判断方法是否运行过时，会再运行一次，或者报告结果未知。
+- **被中断的 Step 可能再运行一次。** 崩溃、超时或重试，可能在方法调用过外部系统之后让它再运行。必须只发生一次的效果，需要接收方能去重的操作，或者在重复之前先核对结果；见[幂等键](#idempotency-keys)。
+- **方法重试沿用第一次 dispatch 时的状态。** 它看不到此后写入的普通 Attribute。hard-delete Attribute 每次尝试都会重新读取。start 没有保存下来的 ASYNC attempt 可能在新的快照上再运行一次。见[状态快照](/correctness-and-expressiveness/step-guarantees#state-snapshot)。
+- **方法的写入和结果一起保存。** Dex 把普通 Attribute 写入和 Channel 消息，和方法的成功结果一起保存。Dex 无法判断方法是否运行过时，会再运行一次，或者报告结果未知。
 - **并行写入可能互相覆盖。** 先读后写同一个 Attribute 的 Step 或 RPC 需要在它上面加 [lock](/concepts/primitives/attribute#locking)。
 
 ### 幂等键 {#idempotency-keys}
@@ -239,20 +239,15 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 - Flow 只调用一次时，用 Flow ID 加调用的名字，例如 **charge-order-1042**；
 - 同一个 Flow 里这个 Step 会运行多次时，用 Flow ID 加 `StepExecutionID`，例如 `order-1042/Charge-2`。
 
-尝试编号、时间和随机值不要放进键里，它们每次重试都会变。
+尝试编号、时间和随机值不要放进键里，它们每次重试都会变。一个键只对应一个逻辑效果，新 run 复用 Flow ID 时也一样。
 
 [Time Travel](/components/operate-and-debug#time-travel) 从恢复点开始给新的 Step execution 重新编号。所以只有同一类型的 Step execution 总是按相同顺序启动时，才适合用 `StepExecutionID` 做键。否则用业务数据构造键，例如订单号加上记在 Attribute 里的迭代次数。
 
 ### 无键 API 调用 {#keyless-api-calls}
 
-对于不接受键的 API，重复调用会产生第二次效果。两种做法可以把这个窗口缩小：
+被中断的 Step 可能再运行一次。效果必须只发生一次、而 API 不接受键时，用接收方按自身语义去重的操作，例如把状态设成一个固定值。否则，在重复调用之前先核对结果：调用时带上你自己的引用（例如订单 ID），先按这个引用查找效果。先检查能缩小这个窗口，但不能消除它，因为之前的尝试可能还在运行，或者它的效果还看不到。
 
-- **先检查。** 调用时带上你自己的引用，例如把订单 ID 放进发货单的引用字段。在 Step 开始时按这个引用查找效果，已经存在就跳过调用。
-- **记录这次尝试。** 如果 API 不支持查找，就在调用之前，向你自己的数据库写一行，键的构造方式和幂等键一样，例如 **ship-order-1042**。重跑时如果这行已经存在，说明调用可能已经发生过。这时转到一个 recovery Step 或人工检查，不要再次调用。
-
-如果在调用之后、Dex 保存 Step 之前崩溃，结果仍然未知。两种做法都把悄悄发生的重复变成一个你能看到并处理的情况。
-
-只有两个外部调用一起成功或一起失败时，才把它们放在同一个 Step 里。重跑会把两个调用都重复一遍。
+几个调用需要各自的 checkpoint 或恢复方式时，把它们放进不同的 Step。重试的方法可能把已经做过的每个调用都再做一遍。
 
 <a id="waitfor-failure-policy"></a>
 <a id="execute-failure-policy"></a>
@@ -267,7 +262,7 @@ Step 返回 `StepOptions`，控制它的每个方法如何运行：
 - **Retry policy** 在尝试失败后再次运行这个方法。
 - **Failure policy** 在重试用完后起作用。默认让 Flow 失败。`Execute` 可以改为进入一个 recovery Step，`WaitFor` 可以继续执行 `Execute`。
 - **Durability** 是 SYNC（默认）或 ASYNC。ASYNC 更快，但 server 故障后可能让方法再运行一次。
-- **Heartbeat** 让长时间运行的方法报告进度并保存 checkpoint。
+- **Heartbeat** 让长时间运行的方法报告进度。heartbeat 可以带上一个尽力而为的 checkpoint。
 - **State loading** 和 **Attribute locks** 决定方法加载和锁住哪些状态。
 
 所有 SDK 的[默认值](/reference/python/step-options#defaults)（英文）都一样，适合短调用。运行时间长或长时间静默的方法，要自己设置 heartbeat timeout 和 retry total duration；见 [Long or silent calls](/reference/python/step-options#long-or-silent-calls)（英文）。外部调用的超时按调用本身和方法超时来设，不要按剩余的重试预算来设。

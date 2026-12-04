@@ -94,7 +94,7 @@ const copy = {
       'A Step starts a SubFlow as a child Flow.',
       'A Connector Step calls a provider.',
       'The Client reads Attributes and follows a Stream.',
-      'The Flow closes with its result.',
+      'The Flow completes and returns its output.',
     ],
   },
   'zh-Hans': {
@@ -124,7 +124,7 @@ const copy = {
       '一个 Step 启动 SubFlow 作为子 Flow。',
       'Connector Step 调用外部服务。',
       'Client 读取 Attribute，跟随 Stream。',
-      'Flow 带着结果关闭。',
+      'Flow 完成，并返回它的输出。',
     ],
   },
 };

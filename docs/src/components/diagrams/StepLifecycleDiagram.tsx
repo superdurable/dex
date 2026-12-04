@@ -60,10 +60,11 @@ function buildCopy(text: {
   charged: string;
   keyLabel: string;
   stops: string;
-  nothingSaved: string;
+  resultUnsaved: string;
   dropped: string;
   sameKey: string;
   returns: string;
+  movesToShip: string;
   saves: string;
   savesDetail: string;
   next: string;
@@ -94,7 +95,7 @@ function buildCopy(text: {
         arrow: {from: 'worker', to: 'service', label: text.call},
       },
       {
-        cells: {worker: {icon: Zap, title: text.stops, detail: text.nothingSaved, tone: 'stop'}},
+        cells: {worker: {icon: Zap, title: text.stops, detail: text.resultUnsaved, tone: 'stop'}},
       },
       {
         cells: {
@@ -105,7 +106,7 @@ function buildCopy(text: {
       },
       {
         cells: {
-          worker: {icon: CircleCheck, title: text.returns, detail: 'GoTo(Ship)', tone: 'neutral'},
+          worker: {icon: CircleCheck, title: text.returns, detail: text.movesToShip, tone: 'neutral'},
           dex: {icon: Save, title: text.saves, detail: text.savesDetail, tone: 'accent'},
         },
         arrow: {from: 'worker', to: 'dex', label: text.decision},
@@ -127,10 +128,11 @@ const EN = buildCopy({
   charged: 'Charged',
   keyLabel: 'key',
   stops: 'Worker stops',
-  nothingSaved: 'Dex saves nothing',
+  resultUnsaved: 'before the result is saved',
   dropped: 'Repeat dropped',
   sameKey: 'same key',
   returns: 'Execute returns',
+  movesToShip: 'moves to Ship',
   saves: 'Result + move saved',
   savesDetail: 'SYNC, the default',
   next: 'Ship starts',
@@ -141,9 +143,9 @@ const EN = buildCopy({
     'WaitFor returns a Wait. Dex saves it.',
     'A message arrives. The Wait is ready.',
     'Execute attempt 1 charges with a key.',
-    'The Worker stops. Dex saves nothing.',
-    'Attempt 2 sends the same key. The repeat is dropped.',
-    'Execute returns. Dex saves the result and the move.',
+    'The Worker stops before Dex saves the Execute result.',
+    'The retry policy starts attempt 2. The service sees the same key and skips the charge.',
+    'Execute moves to Ship. Dex saves the result and the move.',
     'Ship starts only after the save.',
   ],
 });
@@ -158,10 +160,11 @@ const ZH = buildCopy({
   charged: '已扣款',
   keyLabel: 'key',
   stops: 'Worker 停止',
-  nothingSaved: 'Dex 没有保存',
+  resultUnsaved: '结果尚未保存',
   dropped: '丢弃重复请求',
   sameKey: '同一个 key',
   returns: 'Execute 返回',
+  movesToShip: '转到 Ship',
   saves: '保存结果和移动',
   savesDetail: 'SYNC，默认',
   next: 'Ship 开始',
@@ -172,9 +175,9 @@ const ZH = buildCopy({
     'WaitFor 返回 Wait，Dex 保存它。',
     '消息到达，Wait 就绪。',
     'Execute 第 1 次尝试带 key 扣款。',
-    'Worker 停止，Dex 没有保存。',
-    '第 2 次尝试发送同一个 key，重复请求被丢弃。',
-    'Execute 返回，Dex 保存结果和移动。',
+    'Dex 保存 Execute 结果之前，Worker 停止。',
+    'retry policy 启动第 2 次尝试，支付服务认出同一个 key，不再扣款。',
+    'Execute 转到 Ship，Dex 保存结果和移动。',
     '保存之后，Ship 才开始。',
   ],
 });

@@ -39,7 +39,7 @@ const copy = {
       'A Step runs.',
       'Two Steps run in parallel.',
       'A Step waits for a Channel message or a Timer.',
-      'The Step writes an Attribute. The Client reads it.',
+      'Dex saves the Step\'s Attribute write. The Client reads it.',
       'A Stream update reaches the Client.',
     ],
   },
@@ -55,7 +55,7 @@ const copy = {
       '一个 Step 运行。',
       '两个 Step 并行运行。',
       '一个 Step 等待 Channel 消息或 Timer。',
-      '这个 Step 写入 Attribute，Client 读取它。',
+      'Dex 保存这个 Step 写入的 Attribute，Client 读取它。',
       'Stream 更新到达 Client。',
     ],
   },
@@ -95,7 +95,7 @@ export default function FlowModelDiagram({markdownDescription}: {markdownDescrip
       <div className={styles.layout}>
         <div className={styles.app}>
           <Eyebrow icon={AppWindow}>{text.app}</Eyebrow>
-          <Tile className={styles.client}>
+          <Tile>
             <span className={styles.heading}>
               <IconBadge icon={Laptop} isSmall />
               <TileTitle>Client</TileTitle>

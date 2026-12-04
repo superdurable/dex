@@ -11,7 +11,7 @@ import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDia
 
 **Flow** 是 Dex 里的一个持久业务流程，比如订单、订阅或审批。一个 Flow type 描述一类流程，一个 Flow run 是它的一个实例，比如 42 号订单。Dex 保存每个 run 的状态，并在崩溃和重启之后继续推进它，你不需要自己的数据库或任务队列。
 
-<FlowOwnershipDiagram markdownDescription="一个 Flow 由它的 Flow ID 标识，拥有自己的 Step 及其转移，拥有 Attribute、Channel、Stream 和 Timer，以及 RPC handler。一次运行是这样的：你的应用通过 Client 按 Flow ID 启动 Flow，start Step 运行。Step 依次运行，也并行运行。一个 Step 写入 Attribute。一个 Step 等待 Channel 消息或 Timer。Client 调用 RPC，RPC 发布一条消息。一个 Step 启动 SubFlow 作为子 Flow。Connector Step 调用外部服务。Client 读取 Attribute，跟随 Stream。Flow 最后带着结果关闭。" />
+<FlowOwnershipDiagram markdownDescription="一个 Flow 由它的 Flow ID 标识，拥有自己的 Step 及其转移，拥有 Attribute、Channel、Stream 和 Timer，以及 RPC handler。一次运行是这样的：你的应用通过 Client 按 Flow ID 启动 Flow，start Step 运行。Step 依次运行，也并行运行。一个 Step 写入 Attribute。一个 Step 等待 Channel 消息或 Timer。Client 调用 RPC，RPC 发布一条消息。一个 Step 启动 SubFlow 作为子 Flow。Connector Step 调用外部服务。Client 读取 Attribute，跟随 Stream。Flow 最后完成，并返回它的输出。" />
 
 ## 什么时候用 Flow {#when-to-use}
 
@@ -31,9 +31,9 @@ import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDia
 
 Flow 实现你所用 SDK 的 `Flow` interface。它声明：
 
-- <a id="steps"></a>**Steps**：start Step，以及 Flow 能到达的其他所有 Step。
-- <a id="persistence-schema"></a>**Persistence schema**：Flow 使用的 [Attribute](/concepts/primitives/attribute)、[Channel](/concepts/primitives/channel) 和 [Stream](/concepts/primitives/stream)。
-- <a id="rpc-handlers"></a>**RPC handlers**：Client 在运行中的 Flow 上调用的方法。见 [RPC](/concepts/primitives/rpc)。
+- <a id="steps"></a>**Steps**：Flow 能到达的所有 Step，通常包括一个 start Step。没有 start Step 的 Flow 由它的 RPC 启动 Step。
+- <a id="persistence-schema"></a>**Persistence schema**：Flow 使用的 [Attribute](/concepts/primitives/attribute)、[Channel](/concepts/primitives/channel) 和 [Stream](/concepts/primitives/stream)，包括 AttributeMap 和 ChannelMap。
+- <a id="rpc-handlers"></a>**RPC handlers**：Client 在这个 Flow 上调用的方法。见 [RPC](/concepts/primitives/rpc)。
 
 下面这个 Flow 声明了两个 Step、一个 Attribute、一个 Channel 和一个 RPC。
 
@@ -176,7 +176,7 @@ impl Flow for ExampleFlow {
 
 ## 生命周期 {#lifecycle}
 
-[Client](/concepts/client) 用一个 Flow ID 和 start Step 的 input 启动 Flow。Dex 随后在 Worker 上运行 start Step。每个 Step 返回一个决定：进入下一个或多个 Step，或者关闭 Flow。同一时间可以有多个 Step 处于 active。Flow 运行期间，Client 读取它的 Attribute，调用它的 RPC。
+[Client](/concepts/client) 用一个 Flow ID 启动 Flow。如果 Flow 有 start Step，Dex 用启动 input 在 Worker 上运行它。每个 Step 返回一个决定：进入下一个或多个 Step，或者关闭 Flow。同一时间可以有多个 Step 处于 active。Flow 运行期间，Client 读取它的 Attribute，调用它的 RPC。
 
 Flow 在以下情况下关闭：
 
@@ -201,7 +201,7 @@ Flow 在以下情况下关闭：
 
 ## 启动 Flow {#start-options}
 
-用稳定的业务 Flow ID 启动每个 Flow。要安全地重试启动，每次重试都发送相同的 request ID 和 input，禁止 ID 复用，并设置 ignore-already-started 选项。[StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)（英文）给出完整做法。ID 复用策略决定能否在已经有 run 的 Flow ID 下启动新的 run。启动选项在启动之后不能修改。`FlowConfig` 保存 Flow 运行期间可以更新的设置。
+用稳定的业务 Flow ID 启动每个 Flow。要安全地重试启动，每次重试都发送相同的 Flow ID、request ID、input 和启动选项，禁止 ID 复用，并设置 ignore-already-started 选项。[StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)（英文）给出完整做法。ID 复用策略决定能否在已经有 run 的 Flow ID 下启动新的 run。启动选项在启动之后不能修改。`FlowConfig` 保存 Flow 运行期间可以更新的设置。
 
 <a id="参考"></a>
 

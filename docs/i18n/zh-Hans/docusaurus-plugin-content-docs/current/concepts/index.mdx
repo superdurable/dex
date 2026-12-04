@@ -17,11 +17,11 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 
 <a id="它们如何配合"></a>
 
-<FlowModelDiagram markdownDescription="你的应用通过 Client 启动一个 Flow。在 Flow 内部，一个 Step 先运行，接着两个 Step 并行运行，其中一个等待 Channel 消息或 Timer。这个 Step 写入 Attribute，Client 读取它。然后 Stream 的更新实时到达 Client。" />
+<FlowModelDiagram markdownDescription="你的应用通过 Client 启动一个 Flow。在 Flow 内部，一个 Step 先运行，接着两个 Step 并行运行，其中一个等待 Channel 消息或 Timer。Dex 保存这个 Step 写入的 Attribute，Client 读取它。然后 Stream 的更新实时到达 Client。" />
 
 ## Dex 保证什么 {#guarantees}
 
-在默认的 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) durability 下，Dex 把每个 Step 的结果和转到下一个 Step 的动作一起保存，所以已经完成的 Step 不会再运行。被中途打断的 Step 可能再运行一次，所以重复执行会造成危害的外部调用要带上[幂等 key](/concepts/step#idempotency-keys)。[Step 的保证](/concepts/step#guarantees)列出了每一条保证和它的限制。
+在默认的 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) durability 下，Dex 把每个 Step 的结果和转到下一个 Step 的动作一起保存，所以已经完成的 Step 不会再运行。被中途打断的 Step 可能再运行一次。必须只发生一次的外部效果，需要接收方能去重的操作，例如带[幂等 key](/concepts/step#idempotency-keys) 的调用，或者在重复之前先核对结果。[Step 的保证](/concepts/step#guarantees)总结了主要的保证。
 
 ## Flow 和 Step {#flow-and-step}
 
@@ -36,12 +36,12 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 
 | 原语 | 它是什么 | 用它来 |
 | --- | --- | --- |
-| [Attribute](/concepts/primitives/attribute) | 持久化状态。 | 在 Step 之间保存数据，从外部读取它，并按它搜索。 |
+| [Attribute](/concepts/primitives/attribute) | 持久化状态。 | 在 Step 之间保存数据，从外部读取它，并按建了索引的值搜索。 |
 | [RPC](/concepts/primitives/rpc) | 对一个 Flow 的同步调用。 | 从你的应用修改或读取一个 Flow。 |
 | [Channel](/concepts/primitives/channel) | Flow 里的一个持久化消息队列。 | 投递 Step 等待的消息。 |
 | [Stream](/concepts/primitives/stream) | 一个尽力而为、读者可以续读的数据流。 | 把实时进度推送给 UI。 |
 | [Timer](/concepts/primitives/timer) | 一个等到某个时间点的持久化等待。 | 设置截止时间、提醒和计划任务。 |
-| [SubFlow](/concepts/primitives/subflow) | 由另一个 Flow 作为子 Flow 启动的 Flow。 | 拆分大块或并行的工作。 |
+| [SubFlow](/concepts/primitives/subflow) | 由另一个 Flow 作为子 Flow 启动的 Flow。 | 让子工作有自己的生命周期，或者大规模扇出。 |
 
 <a id="client"></a>
 

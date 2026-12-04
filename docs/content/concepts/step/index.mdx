@@ -14,7 +14,7 @@ A **Step** is one unit of work in a [Flow](/concepts/flow). It waits until a
 condition is ready, does its work, and chooses what runs next. Dex runs Steps
 on your Workers and saves each result.
 
-<StepLifecycleDiagram markdownDescription="The life of one Step, Charge-2, with the default SYNC durability: its WaitFor returns a Wait, and Dex saves it. An approval message arrives and makes the Wait ready, so Dex runs Execute. Execute attempt 1 charges a payment service with the key order-1042/Charge-2, then the Worker stops before Dex saves anything, so attempt 2 sends the same key and the service drops the repeat. Execute returns GoTo(Ship), and Dex saves the result together with the move to Ship before Ship starts." />
+<StepLifecycleDiagram markdownDescription="The life of one Step, Charge-2, with the default SYNC durability: its WaitFor returns a Wait, and Dex saves it. An approval message arrives and makes the Wait ready, so Dex runs Execute. Execute attempt 1 charges a payment service with the key order-1042/Charge-2, then the Worker stops before Dex saves the Execute result. The retry policy starts attempt 2, which sends the same key, and the payment service drops the repeat. Execute moves to Ship, and Dex saves the result together with the move to Ship before Ship starts." />
 
 <a id="step-input"></a>
 
@@ -34,7 +34,8 @@ start Step's input is the Flow's start input.
 A Step has one or two methods:
 
 - `WaitFor` is optional. It returns a durable **Wait**, and Dex calls
-  `Execute` once the Wait is ready. Without `WaitFor`, `Execute` runs at once.
+  `Execute` once the Wait is ready. Without `WaitFor`, Dex queues `Execute`
+  right away.
 - `Execute` is required. It does the work and returns a `StepDecision`.
 
 Put calls that can fail in `Execute`, usually every provider change, including
@@ -241,9 +242,10 @@ runs it.
 A decision can also close the Flow or end a branch:
 
 - `GracefulComplete` asks Dex to complete the Flow once no other Step is active.
-- `ForceComplete` completes the Flow at once.
-- `ForceFail` fails the Flow at once.
-- `DeadEnd` ends this branch and leaves the Flow running.
+- `ForceComplete` cancels active Steps and completes the Flow.
+- `ForceFail` cancels active Steps and fails the Flow.
+- `DeadEnd` ends this branch. If a graceful completion request is pending, the
+  Flow completes once no Step is active.
 
 A completing decision can carry the
 [Flow output](/reference/server/step-and-flow-close#flow-outputs). A decision
@@ -261,14 +263,17 @@ enough for a first Flow.
   ASYNC result runs again; see
   [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
 - **A Step that was cut off can run again.** A crash, a timeout, or a retry
-  can repeat a method after it called an external system. So its external
-  calls need [idempotency keys](#idempotency-keys).
-- **A retry sees the state of its first attempt.** A retry of `Execute`
-  misses Attribute writes made since; see
+  can repeat a method after it called an external system. An effect that must
+  happen once needs an operation that the receiver deduplicates, or a check of
+  its outcome before a repeat; see [Idempotency keys](#idempotency-keys).
+- **A method retry reuses the state of its first dispatch.** It misses ordinary
+  Attribute writes made since. Dex rereads hard-delete Attributes on each
+  attempt. An ASYNC attempt whose start was not saved can run again on a new
+  snapshot. See
   [State snapshot](/correctness-and-expressiveness/step-guarantees#state-snapshot).
-- **A method's writes are saved with its result.** Its Attribute writes and
-  Channel publications take effect only if it succeeds. When Dex cannot tell
-  whether a method ran, it runs it again or reports the outcome as unknown.
+- **A method's writes are saved with its result.** Dex saves its ordinary
+  Attribute writes and Channel publications with its successful result. When
+  Dex cannot tell whether a method ran, it runs it again or reports the outcome as unknown.
 - **Parallel writers can overwrite each other.** Steps or RPCs that read and
   then write one Attribute need a
   [lock](/concepts/primitives/attribute#locking) on it.
@@ -286,7 +291,8 @@ repeat. Build the key from values that stay the same on every attempt:
   the Step runs more than once in the Flow.
 
 Leave out the attempt number, the time, and random values. They change on each
-retry.
+retry. Use one key for one logical effect, also when a new run reuses the Flow
+ID.
 
 A [Time Travel](/components/operate-and-debug#time-travel) numbers new Step
 executions again from the restored point. So a `StepExecutionID` key fits
@@ -296,23 +302,16 @@ count kept in an Attribute.
 
 ### Keyless API calls {#keyless-api-calls}
 
-An API that takes no key makes a second effect on a repeated call. Two
-approaches make that window small:
+An interrupted Step can run again. When an effect must happen once and the API
+takes no key, use an operation that the receiver deduplicates by its own
+semantics, such as setting a status to a fixed value. Otherwise, reconcile the
+outcome before you repeat the call: send your own reference with it, such as
+the order ID, and look the effect up by that reference first. Checking first
+narrows the window. It does not close it, because an earlier attempt can still
+be running, or its effect may not be visible yet.
 
-- **Check first.** Send your own reference with the call, such as the order ID
-  in a shipment's reference field. At the start of the Step, look the effect
-  up by that reference, and skip the call if it exists.
-- **Record the attempt.** If the API has no lookup, write a row keyed like an
-  idempotency key, such as **ship-order-1042**, to your own database just
-  before the call. On a rerun, an existing row means the call may have
-  happened. Go to a recovery Step or check by hand instead of calling again.
-
-A crash after the call and before Dex saves the Step still leaves the outcome
-unknown. Each approach turns a silent repeat into a case you can see and
-handle.
-
-Keep two external calls in one Step only when they succeed or fail together.
-A rerun repeats both.
+Use separate Steps when calls need their own checkpoint or recovery. A retried
+method can repeat every call it already made.
 
 <a id="waitfor-failure-policy"></a>
 <a id="execute-failure-policy"></a>
@@ -329,7 +328,8 @@ A Step returns `StepOptions` to control how each of its methods runs:
   `Execute`.
 - **Durability** is SYNC, the default, or ASYNC. ASYNC is faster but can run
   a method again after a server failure.
-- **Heartbeat** lets a long method report progress and save a checkpoint.
+- **Heartbeat** lets a long method report progress. A heartbeat can carry a
+  best-effort checkpoint.
 - **State loading** and **Attribute locks** choose what state the method
   loads and locks.
 
