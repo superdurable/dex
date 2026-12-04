@@ -37,6 +37,8 @@ Flow 实现你所用 SDK 的 `Flow` interface。它声明：
 - <a id="persistence-schema"></a>**Persistence schema**：Flow 使用的 [Attribute](/concepts/primitives/attribute)、[Channel](/concepts/primitives/channel) 和 [Stream](/concepts/primitives/stream)，包括 AttributeMap 和 ChannelMap。
 - <a id="rpc-handlers"></a>**RPC handlers**：Client 在这个 Flow 上调用的方法。见 [RPC](/concepts/primitives/rpc)。
 
+<a id="pass-services-to-the-flow"></a>
+
 把 Step 调用的每个服务（例如支付 API）传给 Flow 的 constructor。这样从 Worker 注册 Flow 的那一刻起，每个 Step 都拿得到它的服务；测试也用同样的方式传入 fake。
 
 下面这个 Flow 声明了两个 Step、一个 Attribute、一个 Channel 和一个 RPC。

@@ -352,16 +352,22 @@ for (const [route, ids] of Object.entries(transitionAnchors)) {
     assert.ok(html.includes(`id="${id}"`), `${route} lost the old anchor #${id}`);
   }
 }
-// Old Primitives URLs keep every section id at the page they now resolve to.
+// Old Primitives URLs keep every section id at the page they now resolve to, or forward it to a page that has it.
 const movedPrimitiveAnchors = JSON.parse(
   await readFile(join(docsRoot, 'tests', 'moved-primitive-anchors.json'), 'utf8'),
 );
+const {movedSectionDestination: forwardedSection} = await import(new URL('../src/movedSectionAnchors.mjs', import.meta.url));
 for (const [route, ids] of Object.entries(movedPrimitiveAnchors)) {
   const redirectTarget = expectedRedirects.get(route);
   const finalRoute = redirectTarget ? new URL(redirectTarget).pathname : route;
   const html = await readFile(join(root, ...finalRoute.split('/').filter(Boolean), 'index.html'), 'utf8');
   for (const id of ids) {
-    assert.ok(html.includes(`id="${id}"`), `${route}#${id} does not resolve at ${finalRoute}`);
+    if (html.includes(`id="${id}"`)) continue;
+    const forward = forwardedSection(finalRoute, `#${encodeURIComponent(id)}`);
+    assert.ok(forward, `${route}#${id} does not resolve at ${finalRoute}`);
+    const [forwardPath, forwardId] = forward.split('#');
+    const forwardHtml = await readFile(join(root, ...forwardPath.split('/').filter(Boolean), 'index.html'), 'utf8');
+    assert.ok(forwardHtml.includes(`id="${forwardId}"`), `${route}#${id} forwards to ${forward}, which lacks the anchor`);
   }
 }
 assert.match(serverTransition, /href="\/reference\/server\/configuration\/#history-window"/);
@@ -878,6 +884,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   for (const [block, oldPage] of [['installMovedSections', 'install'],
     ['quickStartMovedSections', 'quick-start'],
     ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
+    ['componentsMovedSections', 'components'],
     ['failoverMovedSections', 'concepts/failover-and-deploys'],
     ['timerMovedSections', 'concepts/primitives/timer'],
     ['agentSkillsMovedSections', 'build-with-ai/agent-skills'],
@@ -920,7 +927,13 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         // Application kept its concept sections; its setup and operations sections moved to their single homes.
         [`/concepts/application${slash}`, '#start-a-new-project', `${locale}/quick-start/`],
         [`/concepts/application${slash}`, '#api-only-process', `${locale}/reference/server/runtime-client/#start-a-flow`],
-        [`/concepts/application${slash}`, '#pass-services-to-the-flow', `${locale}/concepts/flow/#implement-a-flow`],
+        [`/concepts/application${slash}`, '#pass-services-to-the-flow', `${locale}/concepts/flow/#pass-services-to-the-flow`],
+        // The old Client page's example and operations forward to Client APIs.
+        [`/concepts/application${slash}`, '#example', `${locale}/reference/server/runtime-client/#example`],
+        [`/concepts/application${slash}`, '#start-from-an-api-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#%E5%90%AF%E5%8A%A8-flow', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#read-attributes', `${locale}/reference/server/runtime-client/#read-attributes`],
+        [`/components${slash}`, '#next', `${locale}/components/#run-in-production`],
         [`/concepts/application${slash}`, '#start-a-flow-from-a-handler', `${locale}/concepts/application/#client`],
         [`/concepts/application${slash}`, '#minimal-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
         [`/concepts/application${slash}`, '#send-commands-through-rpcs', `${locale}/concepts/application/#client`],
@@ -947,9 +960,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/build-with-ai/agent-skills${slash}`, '#where-the-former-sections-moved', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],
         [`/build-with-ai/agent-skills${slash}`, '#how-connector-gaps-are-handled', `${locale}/build-with-ai/agent-skills/#dex-connector-contributor`],
         [`/build-with-ai/agent-skills${slash}`, '#repository-and-fork-workflow', `${locale}/build-with-ai/agent-skills/#dex-connector-contributor`],
-        [`/build-with-ai/agent-skills${slash}`, '#install-and-use', `${locale}/build-with-ai/agent-skills/#install-and-use-dex-skills`],
-        [`/build-with-ai/agent-skills${slash}`, '#keep-the-plugin-current', `${locale}/build-with-ai/agent-skills/#install-and-use-dex-skills`],
-        // The Client page redirects to Application with its fragment; command deduplication moved to Client APIs.
+        [`/build-with-ai/agent-skills${slash}`, '#install-and-use', `${locale}/build-with-ai/agent-skills/#install-and-use-dex-skills`],        // The Client page redirects to Application with its fragment; command deduplication moved to Client APIs.
         [`/concepts/application${slash}`, '#inbound-commands', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
         [`/concepts/application${slash}`, '#deliver-without-a-worker', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
       ];

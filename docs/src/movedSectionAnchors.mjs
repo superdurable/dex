@@ -42,7 +42,18 @@ const installMovedSections = {
 const applicationMovedSections = {
   'start-a-new-project': {page: '/quick-start/'},
   'api-only-process': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
-  'pass-services-to-the-flow': {page: '/concepts/flow/', anchor: 'implement-a-flow'},
+  'pass-services-to-the-flow': {page: '/concepts/flow/', anchor: 'pass-services-to-the-flow'},
+  // The old Client page's example and operations live on Client APIs.
+  'example': {page: '/reference/server/runtime-client/', anchor: 'example'},
+  '示例': {page: '/reference/server/runtime-client/', anchor: 'example'},
+  'start-a-flow': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  '启动-flow': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  'start-from-an-api-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  'stop-a-flow': {page: '/reference/server/runtime-client/', anchor: 'stop-a-flow'},
+  '停止-flow': {page: '/reference/server/runtime-client/', anchor: 'stop-a-flow'},
+  'invoke-an-rpc': {page: '/reference/server/runtime-client/', anchor: 'invoke-an-rpc'},
+  '调用-rpc': {page: '/reference/server/runtime-client/', anchor: 'invoke-an-rpc'},
+  'read-attributes': {page: '/reference/server/runtime-client/', anchor: 'read-attributes'},
   'start-a-flow-from-a-handler': {page: '/concepts/application/', anchor: 'client'},
   'minimal-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
   'send-commands-through-rpcs': {page: '/concepts/application/', anchor: 'client'},
@@ -135,6 +146,12 @@ const failoverMovedSections = {
 const timerMovedSections = {
   'anchor-a-deadline-to-a-business-time': {page: '/reference/server/runtime-data/', anchor: 'timer-business-deadline'},
 };
+// The Components page merged into the Production operations overview.
+/** @type {Record<string, MovedSection>} */
+const componentsMovedSections = {
+  'next': {page: '/components/', anchor: 'run-in-production'},
+};
+
 // The Step page's keyless API rules moved to the Execute failure recovery pattern.
 /** @type {Record<string, MovedSection>} */
 const stepMovedSections = {
@@ -145,7 +162,6 @@ const stepMovedSections = {
 /** @type {Record<string, MovedSection>} */
 const agentSkillsMovedSections = {
   'install-and-use': {page: '/build-with-ai/agent-skills/', anchor: 'install-and-use-dex-skills'},
-  'keep-the-plugin-current': {page: '/build-with-ai/agent-skills/', anchor: 'install-and-use-dex-skills'},
   'relationship-to-the-other-skills': {page: '/build-with-ai/agent-skills/', anchor: 'whats-included'},
   'when-to-use-it': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
   'get-started-with-dex': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
@@ -175,6 +191,11 @@ const agentSkillsMovedSections = {
 };
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
+  {
+    path: /^(\/zh-Hans)?\/components\/?$/,
+    sections: componentsMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
   {
     path: /^(\/zh-Hans)?\/concepts\/step\/?$/,
     sections: stepMovedSections,

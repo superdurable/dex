@@ -35,7 +35,6 @@ import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram
 一个 Worker 服务一个 task queue。这个 queue 上支持该 Flow type 和 Step 的可用 Worker，可以接手它的下一个符合条件的任务。Worker 重启期间，Dex Server 保存着 Flow 的状态。后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。
 
 <a id="dex-server"></a>
-<a id="add-to-a-service"></a>
 
 Worker 可以运行在你的服务进程里；Step 需要和 API 不同的扩容方式或发布节奏时，也可以作为单独的部署运行。
 
@@ -43,20 +42,10 @@ Worker 可以运行在你的服务进程里；Step 需要和 API 不同的扩容
 
 <a id="when-to-use-a-client"></a>
 <a id="什么时候用-client"></a>
-<a id="start-a-flow"></a>
-<a id="启动-flow"></a>
-<a id="stop-a-flow"></a>
-<a id="停止-flow"></a>
-<a id="invoke-an-rpc"></a>
-<a id="调用-rpc"></a>
 <a id="read-and-write-flow-state"></a>
 <a id="读写-flow-状态"></a>
-<a id="read-attributes"></a>
-<a id="start-from-an-api-service"></a>
 <a id="flow-owns-decisions"></a>
 <a id="related-primitives"></a>
-<a id="example"></a>
-<a id="示例"></a>
 <a id="reference"></a>
 <a id="参考"></a>
 
@@ -91,6 +80,7 @@ Dex 把大的值（例如很大的 Attribute）作为引用发送。每个进程
 <a id="evolve-data-and-contracts-additively"></a>
 <a id="keep-old-definitions-until-old-flows-finish"></a>
 <a id="time-travel"></a>
+<a id="add-to-a-service"></a>
 
 ## 下一步 {#next}
 

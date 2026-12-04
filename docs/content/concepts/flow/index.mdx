@@ -59,6 +59,8 @@ A Flow implements the `Flow` interface of your SDK. It declares:
 - <a id="rpc-handlers"></a>**RPC handlers**: methods that a Client calls on the Flow. See
   [RPC](/concepts/primitives/rpc).
 
+<a id="pass-services-to-the-flow"></a>
+
 Pass each service that the Steps call, such as a payment API, to the Flow
 constructor. Every Step then has its services from the moment the Worker
 registers the Flow, and a test passes a fake the same way.

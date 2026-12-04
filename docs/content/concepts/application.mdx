@@ -42,7 +42,6 @@ holds Flow state across Worker restarts.
 Keep state that a later Step needs in Dex, not in Worker memory.
 
 <a id="dex-server"></a>
-<a id="add-to-a-service"></a>
 
 A Worker runs inside your service process, or as its own deployment when Steps
 need different scaling or release timing than your API.
@@ -50,15 +49,9 @@ need different scaling or release timing than your API.
 ## Client {#client}
 
 <a id="when-to-use-a-client"></a>
-<a id="start-a-flow"></a>
-<a id="stop-a-flow"></a>
-<a id="invoke-an-rpc"></a>
 <a id="read-and-write-flow-state"></a>
-<a id="read-attributes"></a>
-<a id="start-from-an-api-service"></a>
 <a id="flow-owns-decisions"></a>
 <a id="related-primitives"></a>
-<a id="example"></a>
 <a id="reference"></a>
 
 Your handlers use a **Client** to start Flows, call their RPCs, read
@@ -100,6 +93,7 @@ Then neither downloads a value that the other already has.
 <a id="evolve-data-and-contracts-additively"></a>
 <a id="keep-old-definitions-until-old-flows-finish"></a>
 <a id="time-travel"></a>
+<a id="add-to-a-service"></a>
 
 ## Next {#next}
 
