@@ -6,23 +6,21 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cron
 
 # Cron schedule
 
-Run fixed-interval work in one durable Flow.
-
-## Flow definition
+A cron schedule runs the same work at a fixed interval, a set number of times, in one durable Flow. Use it for recurring work that also needs a manual run now or a skipped occurrence. It counts a fixed interval, not calendar times.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-The Flow has three Step types:
+## How it works
 
-1. **Init** checks that the interval and the run count are positive, then moves to `WaitForSchedule`.
-2. `WaitForSchedule` waits for the interval Timer, a **Trigger** message, or a **Skip** message. **Skip** counts as one occurrence without running the work, and starts the next interval. The Timer or **Trigger** starts **Run**. Unless this is the final occurrence, it also starts the next `WaitForSchedule` at the same time.
-3. **Run** does the scheduled work. On the final occurrence, it completes the Flow. Otherwise its branch ends there with a dead end.
+1. **Validation** checks that the interval and the run count are positive.
+2. **Schedule** waits for the interval Timer, a trigger message, or a skip message. A skip counts as one occurrence without running the work. The Timer or a trigger starts **Run** and, unless this is the last occurrence, the next **Schedule** in the same decision.
+3. **Run** does the scheduled work. The last run completes the Flow; every other run ends its branch with a dead end.
 
-To run the work early or skip an occurrence, publish to the **Trigger** or **Skip** Channel with the Client.
+To run the work now, call the example's `TriggerNow` RPC, which publishes to the trigger Channel. To skip the next occurrence, publish to the skip Channel with the Client.
 
-## Core implementation
+## Code
 
-The snippets show the `WaitForSchedule` Step and its scheduling decision. The runnable example adds the input types, the Flow registration, and the work itself.
+Notice the `AnyOf` wait and the `GoToMany` that starts the run and the next wait together.
 
 <SdkTabs
   examples={{
@@ -233,6 +231,11 @@ impl Step for WaitForSchedule {
 
 </SdkSnippet>
 </SdkTabs>
+
+## Rules
+
+- Start the next wait in the same decision as the run. A slow run then does not shift the schedule.
+- Key each run's external effect by its occurrence, such as the Flow ID and the run number. A run that was cut off can run again, and the receiver uses the key to drop the duplicate.
 
 ## Next
 
