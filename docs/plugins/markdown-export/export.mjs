@@ -25,6 +25,7 @@ const sdkLabels = {python: 'Python', go: 'Go', java: 'Java', typescript: 'TypeSc
 const diagrams = new Set(['DexSystemDiagram', 'StepWaitExecuteDiagram',
   'StepDecisionMovementsDiagram', 'RpcRequestDiagram', 'ChannelScopeDiagram',
   'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'SessionTurnDiagram', 'RecoveryModelDiagram', 'AgentTermMapDiagram']);
+diagrams.add('FlowOwnershipDiagram');
 // The Dex vs. Temporal pages name each figure Temporal<Topic>Diagram or Temporal<Topic>Chart.
 const temporalComparisonFigure = /^Temporal[A-Z]\w*(?:Diagram|Chart)$/;
 // Docusaurus default admonition keywords.
