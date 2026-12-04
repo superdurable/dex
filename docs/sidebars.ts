@@ -10,7 +10,7 @@ const referenceComponents = [
   {component: 'typescript', label: 'TypeScript SDK'},
   {component: 'rust', label: 'Rust SDK'},
   {component: 'agents', label: 'Agents packages'},
-  {component: 'dex-app', label: 'Dex app'},
+  {component: 'dex-app', label: 'Managed Dex App'},
 ];
 
 // Group headers only expand and collapse; each group's first item is its overview, labeled Overview.
