@@ -22,9 +22,13 @@ default. A `non_idempotent_write` and an **unclassified** tool wait for
 approval by default. Connector tools add a send cap; see
 [Connector tools](/reference/agents/connector-tools).
 
-Set `requires_approval` to true to ask a person before every call, such as a
-refund with an idempotency key. Set it to false to let a non-idempotent write
-run without approval. A policy wins over framework metadata, such as an MCP
+Set `requires_approval` to true to require approval for every call, such as a
+refund with an idempotency key. By default a person gives it. When the session
+has an [approval mode provider](#approval-modes), a mode or rule can approve
+the call instead. To make every call wait for a person, also set
+`auto_approval_tag` (`autoApprovalTag`, Go `AutoApprovalTag`) to `"never"`.
+Set `requires_approval` to false to let a non-idempotent write run without
+approval. A policy wins over framework metadata, such as an MCP
 read-only hint, and over the session's default effect.
 
 ## Approve from your application {#approve-from-your-application}
