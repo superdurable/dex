@@ -12,9 +12,9 @@ Start N SubFlows, wait for half to finish, then stop the unfinished children. Us
 
 ## How it works
 
-Each child runs in its own `SubFlowStep` execution. A completed child publishes one message to `SubFlowCompletedCh`. `WaitSubFlows` waits for half of those messages, then publishes one `AllDoneCh` message for every possible unfinished child.
+Each child runs in its own `SubFlowStep` execution. When a child reaches a terminal status, successful or not, its Step publishes one message to `SubFlowCompletedCh`. `WaitSubFlows` waits for half of those messages, rounded up, then publishes one `AllDoneCh` message for every possible unfinished child.
 
-Each waiting `SubFlowStep` consumes one `AllDoneCh` message, stops its child, records the outcome in `ChildStopOutcomes` keyed by the child Flow ID, and completes gracefully. The parent completes when the last child Step ends, not at the threshold.
+Each waiting `SubFlowStep` consumes one `AllDoneCh` message, stops its child, records the outcome in `ChildStopOutcomes` keyed by the child Flow ID, and completes gracefully. The parent completes when every active Step ends, not at the threshold.
 
 ## Core implementation
 
@@ -744,9 +744,9 @@ A child can finish just as its stop message arrives. A Channel condition wins ov
 - Record a child that is not found by business policy, such as "unavailable".
 - Return any other stop or read error so the Step retries.
 
-Record every child, finished or stopped, in one record keyed by its SubFlow ID. When only the quorum matters, stop the rest and skip the read. The example is simplified: it does not read the child's terminal state after a successful stop.
+Record every child, finished or stopped, in one record keyed by its SubFlow ID. When only the quorum matters, stop the rest and skip the read. The example is simplified. It records `stopped` after a successful stop without reading the child. After a refused stop it records a closed child's status and result, records a running or missing child as `unknown`, and retries on other errors.
 
-When each child needs its own business identity, start it as a [top-level Flow](/concepts/flow#child-flows) instead. The quorum Step stops each child that has not reported and, when the parent needs its outcome, reconciles it by the [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity#production-checklist) rules. Normal reports and reconciled outcomes go into one record, keyed by the child Flow ID.
+When each child needs its own business identity, start it as a [top-level Flow](/concepts/flow#child-flows) instead. The quorum Step stops each child that has not reported and, when the parent needs its outcome, reconciles it by the [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity#stop-and-reconcile) rules. Normal reports and reconciled outcomes go into one record, keyed by the child Flow ID.
 
 ## Next
 

@@ -21,7 +21,7 @@ import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDia
 
 ### 有自己身份的子 Flow {#child-flows}
 
-有自己业务编号的子任务，建模为独立的顶层 Flow。人们或别的系统按这个编号查找、重试、停止或启动它。SubFlow 不适合这里，因为 Dex 从父 Flow 推导 SubFlow 的 ID。父 Flow 的一个 Step 通过 Client 启动子 Flow，用这个编号作为 Flow ID，并带上稳定的 request ID。父 Flow 从子 Flow run 的状态得知它怎样结束，因为被停止的子 Flow 可能永远不会报告。[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity) 给出规则和可运行的代码。
+有自己业务编号的子任务，建模为独立的顶层 Flow。人们或别的系统按这个编号查找、重试、停止或启动它。SubFlow 不适合这里，因为 Dex 从父 Flow 推导 SubFlow 的 ID。父 Flow 的一个 Step 通过 Client 启动子 Flow，用这个编号作为 Flow ID，并带上稳定的 request ID。关闭父 Flow 不会关闭顶层子 Flow。父 Flow 从子 Flow run 的状态得知它怎样结束，因为被停止的子 Flow 可能永远不会报告。[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity) 给出规则（包括怎样对账被停止的子 Flow）和可运行的代码。
 
 ## 保证 {#guarantees}
 

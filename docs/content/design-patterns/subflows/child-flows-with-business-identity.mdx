@@ -20,12 +20,12 @@ Use this pattern when each child job has its own business number that people and
 2. `StartShipment` starts a `ShipmentFlow` through the Client, with the shipment number as its Flow ID and its own Flow timeout, and passes the returned run ID on.
 3. `ClaimShipment` records that run ID as the claimed run and merges a report that arrived before the claim.
 4. `DeliverShipment` stores the shipment's outcome in the `shipmentOutcome` Attribute.
-5. `ReportShipmentOutcome` calls the order's report RPC, `RecordShipmentOutcome`, with its own run ID. It fills the outcome in the shipment's record.
-6. `AwaitShipment` reads the claimed run at each interval until it closes. `RecordShipmentEnd` then records the terminal status, and the read outcome when no report filled it.
+5. `ReportShipmentOutcome` calls the order's report RPC with its own run ID. It fills the outcome in the shipment's record.
+6. `AwaitShipment` reads the shipment at each interval and checks that the claimed run is still its latest run. It stops waiting once that run closes or is gone. `RecordShipmentEnd` then records the terminal status, and the read outcome when no report filled it.
 
 The report RPC and the Steps that write the records share one lock. A Step holds its lock through its retries and backoff, so `StartShipment` and `AwaitShipment`, which call the Client, take no lock. Each hands its result to a short locked Step that only writes the records. A report that meets a lock conflict is retried by its shipment; see [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
 
-The report is only a fast path. A shipment that fails or times out on its own never reports, because its report Step never runs; the interval read in step 6 records it. To report sooner, route its terminal failure to a recovery Step, or its timeout to a timeout handler, that reports. Keep each shipment's Flow timeout longer than its retry budget. When the parent's own `StopFlow` of the claimed run by run ID succeeds, it already knows the terminal status.
+The report is only a fast path. A shipment that fails or times out on its own never reports, because its report Step never runs; the interval read in step 6 records it. To report sooner, route its terminal failure to a recovery Step, or its timeout to a timeout handler, that reports. For a failure route to run before the shipment's Flow timeout, keep the Step's retry total duration shorter than the time left when the Step starts, with room for the last attempt, queueing, and the recovery Step; see [Timeouts and total duration](/reference/python/step-options#timeouts-and-total-duration).
 
 <SdkTabs
   examples={{
@@ -1347,7 +1347,7 @@ impl Step for ReportShipmentOutcome {
 
 ## One record per shipment {#records}
 
-The order keeps one record per shipment in the `shipmentRecords` AttributeMap, keyed by the shipment number, with the status, the claimed run ID, and the outcome as separate fields. Until the claim, the record is `starting`, and the report RPC keeps the first report of each run in `pendingShipmentReports` for `ClaimShipment` to merge. After the claim, the RPC accepts only the claimed run's report, and only while the record has no outcome; any other report changes nothing.
+The order keeps one record per shipment in the `shipmentRecords` AttributeMap, keyed by the shipment number, with the status, the claimed run ID, and the outcome as separate fields. Until the claim, the record is `starting`, and the report RPC keeps the first report of each run in `pendingShipmentReports`. `ClaimShipment` merges the claimed run's report and deletes the shipment's pending reports. After the claim, the RPC accepts only the claimed run's report, and only while the record has no outcome; any other report changes nothing.
 
 A report RPC can instead publish to a Channel that a parent Step consumes; this example writes the record directly under a lock.
 
@@ -1621,21 +1621,37 @@ Choose a top-level child Flow when the child needs its own identity:
 
 - People or systems look it up, retry it, or stop it by its own number.
 - Something other than the parent can start it.
-- It can outlive the parent, with its own Flow timeout.
+- It can outlive the parent, with its own Flow timeout. Closing the parent does not close a top-level child.
 
 The cost is more code: the parent starts the child, claims its run, receives its report, and reads it until it ends.
+
+## Stop and reconcile the claimed run {#stop-and-reconcile}
+
+The example order never stops its shipments. A parent that stops children, such as the rest after a quorum, follows these rules.
+
+When the parent does not need to know how a stopped child ended, it stops the child by the claimed run ID and moves on. A stop that cancels, fails, or terminates the child starts no new handlers in it, so the child may never report. A running handler can ignore cancellation, and a report it already sent can still arrive.
+
+When the parent needs to know how a stopped child ended, such as to count its result or undo its effects, it reconciles the claimed run by its run ID. It does this after every stop result, and at each interval while a field is unresolved:
+
+1. A successful cancel, fail, or terminate stop already gives the terminal status. Go to step 4.
+2. A stop that returns a typed not-found error means the run already closed. Describe it by its run ID. A typed not-found from the describe means the run is unavailable, for example deleted after retention: apply the business policy, such as `unavailable`, and keep any recorded outcome.
+3. A running run is read again at the next interval.
+4. For a closed run, record its terminal status, then read its outcome by the claimed run ID.
+5. Return any other error, so the Step retries.
+
+A report that arrives after the stop, or after a quorum, fills the same record. Whether a success after the threshold counts is the application's decision. See [Stop a Flow](/reference/server/runtime-client#stop-a-flow), [Describe a Flow](/reference/server/runtime-client#describe-a-flow), and [Target one run](/reference/server/runtime-client#target-one-run).
 
 ## Rules and pitfalls {#production-checklist}
 
 - **Claim the child run.** Claim it when the business can reopen a shipment number while the order waits and runs must not mix. When a number has only one run while the order tracks it, the Flow ID is enough.
 - **Read the claimed run, not the latest.** The example's `reconcileShipment` reads by shipment number, which sees the latest run. So after it reads the outcome, it describes the shipment again and drops the outcome when another run replaced the claimed one. Reading by the claimed run ID ([Target one run](/reference/server/runtime-client#target-one-run)) needs no second read. Any other read error fails `AwaitShipment`, so Dex retries it; the retries hold no lock, so reports still arrive.
-- **Record a lost run as `unavailable`.** When the shipment cannot be found, or another run of its number replaced the claimed one, the order records `unavailable`. That is a business policy.
+- **Record a lost run by policy.** Before the terminal status is known, the order records `unavailable` when the first describe cannot find the shipment or finds another run. Once it has read the terminal status, it keeps that status and any accepted report. It drops only the outcome it read when the outcome read returns not found or the second describe no longer finds the claimed run. `unavailable` is a business policy.
 - **Track only the runs this order started.** A shipment number belongs to one order. When another request already used the number, the start fails with a typed already-started error. The order records `rejected`, its own state, and ignores reports for it. It never waits for, counts, or stops that shipment, because that run belongs to another request.
 - **Or claim a run whose identity matches.** Instead of recording `rejected`, a parent can read the run that already holds the number and claim it only when its stored business identity matches the request. Otherwise that run is not this parent's child. The business decides how the parent records that rejection, and whether it goes on with the other children or stops them and fails. Skip this identity check only when the mapping from business identity to child Flow ID guarantees that only a resend of the same logical request starts the child again. People who retry or start the child by its own number break that guarantee.
 - **Set the Flow timeout at every start.** The Flow timeout is a start option and cannot change later, so every starter of a shipment number sets it. A limit that can move needs a Timer in the child.
 - **Reject duplicate numbers in one order.** `StartShipments` fails the order before it starts anything when two shipments share a number, because they would share one Flow ID.
 - **Hash the start request.** The start's request ID is a digest of the complete start request, so a retried `StartShipment` repeats the same start while the original run is still the latest. When another caller reopens the number before the claim, the retry gets the already-started error, and the order records `rejected`.
-- **Reopen with a new request ID.** A deliberate reopen of a shipment number is a new start request with a new request ID, and an ID reuse policy that rejects an active run, so no start terminates or replaces a running shipment. A start with the request ID of the latest run's start repeats that start instead of reopening. See [Child Flows with their own identity](/concepts/flow#child-flows) and [ID reuse policies](/reference/go/start-flow-options#flow-id-request-id-and-already-started).
+- **Reopen with a new request ID.** A deliberate reopen of a shipment number is a new start request with a new request ID, and an ID reuse policy that rejects an active run, so no start terminates or replaces a running shipment. A start with the request ID of the latest run's start repeats that start instead of reopening. A shipment that records a business failure and completes gracefully is completed, so to reopen it under a policy that rejects completed runs, close it with `ForceFail` or allow completed runs. See [Child Flows with their own identity](/concepts/flow#child-flows) and [ID reuse policies](/reference/go/start-flow-options#flow-id-request-id-and-already-started).
 
 ## Next
 

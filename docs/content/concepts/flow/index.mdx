@@ -34,10 +34,11 @@ A child job with its own business number becomes its own top-level Flow.
 People or other systems look it up, retry it, stop it, or start it by that
 number. A SubFlow does not fit, because Dex derives a SubFlow's ID from its
 parent. A parent Step starts the child through a Client, with the number as its Flow ID
-and a stable request ID. The parent learns how the child ended from the child
+and a stable request ID. Closing the parent does not close a top-level child.
+The parent learns how the child ended from the child
 run's status, because a stopped child may never report.
 [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity)
-has the rules and runnable code.
+has the rules, including how to reconcile a stopped child, and runnable code.
 
 ## Guarantees {#guarantees}
 

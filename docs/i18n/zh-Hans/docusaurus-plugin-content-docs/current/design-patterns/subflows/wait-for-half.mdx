@@ -12,9 +12,9 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 ## 工作方式 {#how-it-works}
 
-每个子 Flow 都在独立的 `SubFlowStep` execution 中运行。子 Flow 完成后向 `SubFlowCompletedCh` 发布一条消息。`WaitSubFlows` 等待其中一半消息，然后为每个可能尚未完成的子 Flow 发布一条 `AllDoneCh` 消息。
+每个子 Flow 都在独立的 `SubFlowStep` execution 中运行。子 Flow 进入终态后（无论成功与否），它的 Step 向 `SubFlowCompletedCh` 发布一条消息。`WaitSubFlows` 等待其中一半消息（向上取整），然后为每个可能尚未完成的子 Flow 发布一条 `AllDoneCh` 消息。
 
-每个仍在等待的 `SubFlowStep` 消费一条 `AllDoneCh` 消息，停止自己的子 Flow，按子 Flow ID 把结果写入 `ChildStopOutcomes`，然后正常完成。最后一个子 Flow Step 结束时父 Flow 才完成，而不是在达到一半时完成。
+每个仍在等待的 `SubFlowStep` 消费一条 `AllDoneCh` 消息，停止自己的子 Flow，按子 Flow ID 把结果写入 `ChildStopOutcomes`，然后正常完成。所有活跃的 Step 都结束时父 Flow 才完成，而不是在达到一半时完成。
 
 ## 核心实现 {#core-implementation}
 
@@ -744,9 +744,9 @@ impl Step for WaitSubFlows {
 - 找不到的子 Flow 按业务策略记录，比如 "unavailable"。
 - 其他停止或读取错误直接返回，让 Step 重试。
 
-每个子 Flow，无论是完成的还是被停止的，都记进同一份以 SubFlow ID 为键的记录。只需要达到所需数量时，停止剩下的子 Flow，不做这次读取。示例做了简化：停止成功后它不读取子 Flow 的终态。
+每个子 Flow，无论是完成的还是被停止的，都记进同一份以 SubFlow ID 为键的记录。只需要达到所需数量时，停止剩下的子 Flow，不做这次读取。示例做了简化。停止成功后它记录 `stopped`，不读取子 Flow。停止被拒绝后，它记录已关闭子 Flow 的状态和结果，把仍在运行或找不到的子 Flow 记为 `unknown`，其他错误则重试。
 
-如果每个子 Flow 都需要自己的业务身份，就把它作为[顶层 Flow](/concepts/flow#child-flows) 启动。等待所需数量的 Step 停止每个还没报告的子 Flow；父 Flow 需要它的结局时，按[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity#production-checklist)的规则对账。正常报告和对账得到的结果写进同一份记录，以子 Flow ID 为键。
+如果每个子 Flow 都需要自己的业务身份，就把它作为[顶层 Flow](/concepts/flow#child-flows) 启动。等待所需数量的 Step 停止每个还没报告的子 Flow；父 Flow 需要它的结局时，按[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity#stop-and-reconcile)的规则对账。正常报告和对账得到的结果写进同一份记录，以子 Flow ID 为键。
 
 ## 下一步 {#next}
 
