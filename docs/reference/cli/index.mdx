@@ -384,6 +384,24 @@ stored payload.
 long-polls for new ones. Each line is one JSON object. It stops when the run
 reaches a terminal status.
 
+**flow wait** waits for the current run of a Flow to reach a terminal status.
+It makes one long-poll request. Since 0.1.14.
+
+```bash
+dexcli flow wait order-123 --needs-results --wait-time 15s
+```
+
+| Flag | Meaning |
+| --- | --- |
+| **--needs-results** | **false**. Set it to include Step outputs when the run completes successfully. |
+| **--wait-time** | **0s**. The server long-poll duration, such as **15s** or **1m**, rounded up to whole seconds. **0s** uses the server's default wait. On server-zd this is **api.maxWaitSeconds**, which defaults to 60 seconds and also caps positive durations. |
+
+The output includes **flowId**, **flowStatus**, and any Flow error details or
+requested results. A terminal failure status is returned as a Flow result.
+If the wait ends while the run is still open, the command prints an error to
+stderr and exits with status 1. The separate client **--timeout** defaults to
+30 seconds and can end the request sooner. See [Output and errors](#output-and-errors).
+
 Every command that changes a Flow requires **--yes**. Stop and time travel act
 on the current run by default. Pass **--run-id** to act on an exact run, so an
 agent that looked up an older run cannot change a newer one.

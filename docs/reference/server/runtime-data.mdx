@@ -417,23 +417,17 @@ A hard-delete Attribute has these requirements:
 - It needs a server that supports hard-delete Attributes, such as server-zd.
   The SDKs refuse to write the Attribute to an older server.
 
-Each Flow keeps one stored value per Attribute key and overwrites it in place.
-Plan for these consequences:
+Each Flow run keeps one current value per Attribute key. A new run with the
+same Flow ID has its own values.
 
-- A Step or RPC attempt writes or deletes the stored value before its result is
-  committed. A retried attempt, other Steps and RPCs, and Attribute reads can
-  observe a write or deletion made by an attempt that later failed. Make
-  handlers safe to repeat instead of relying on a read-modify-write of the
-  Attribute.
-- When concurrent Steps or RPCs write the same key, the final value may not be
-  the last committed write.
-- A Flow start or SubFlow start that fails because the Flow ID is already
-  running still overwrites the running Flow's value. A null initial value
-  deletes it.
-- Flows that reuse a Flow ID share the stored value.
-- A deleted value always reads as absent. Time travel does not restore it. A
-  restarted SubFlow starts from the original initial value, so the value reads
-  as absent when an earlier Flow run deleted it.
+- A Step or RPC writes or deletes the value when Dex saves the handler's
+  result. An attempt that fails before its result is saved leaves the previous
+  value unchanged. When concurrent handlers write the same key, the last
+  committed write determines its value.
+- A rejected start leaves the running Flow's values unchanged.
+- A deleted value reads as absent. Time travel keeps the current value,
+  including its absence after deletion. A SubFlow whose start wrote hard-delete
+  Attributes cannot be restarted by time travel.
 - Removing the option from a definition leaves the stored value in place until
   Dex removes the Flow. Delete the value with the hard-delete definition first.
 

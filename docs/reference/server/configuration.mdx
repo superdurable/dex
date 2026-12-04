@@ -45,10 +45,17 @@ retention:
   closedFlowDuration: 7days
 metrics:
   listen: 0.0.0.0:9090
+auth:
+  authenticators:
+    - kind: staticTokens
+      file: /etc/dex-server-zd/tokens.yaml
 ~~~
 
 **cluster.nodeId**, **objectStore.bucket**, and **localStorage.directory** are
 required. Replace **BUCKET** and **PREFIX** with your bucket and key prefix.
+Before starting the server, create the token file with SHA-256 hashes of the
+bearer tokens your Workers and Clients use. See [Authentication](/reference/server/authentication)
+for the file format, JWT configuration, and TLS setup.
 Leave **objectStore.endpoint** empty to use AWS endpoint resolution. For an
 S3-compatible store, set it to an HTTP or HTTPS URL. Set
 **objectStore.forcePathStyle** when that store needs path-style addressing.
