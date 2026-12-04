@@ -8,7 +8,8 @@ description: What runs again when a Dex Server node fails over or loses an ASYNC
 
 # Server Failover
 
-A Step whose result Dex saved stays finished after a Dex Server failover. An
+A Step whose result Dex durably committed stays finished after a Dex Server
+failover. An
 attempt in flight fails and can run again. ASYNC progress that Dex had not
 saved yet can be undone.
 

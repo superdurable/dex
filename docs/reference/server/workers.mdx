@@ -151,8 +151,9 @@ number to another Worker. When the Worker disconnects or crashes, the attempt
 fails and the retry policy runs. This holds for SYNC and ASYNC Steps alike, with
 or without output. If the connection stays open, the heartbeat timeout or the
 method deadline fails the attempt. A retry gets the first attempt's state
-snapshot. Finished Steps do not run again, and a waiting Step holds no Worker,
-so a crash during a wait repeats nothing.
+snapshot. A Worker crash does not repeat a Step whose result Dex already
+committed, and a waiting Step holds no Worker, so a crash during a wait
+repeats nothing.
 
 Dex ignores a late result from an attempt that is no longer current: its
 Attribute writes, Channel publications, and decision. External calls that the

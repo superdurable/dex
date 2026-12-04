@@ -36,10 +36,11 @@ again when a Worker stops, and how to update Steps that already wait.
 
 ## When a Worker stops {#a-worker-crashes-or-stops}
 
-A deploy stops Workers, and a Worker can also crash. The attempt it was
-running fails, and another Worker runs it again if the retry policy allows.
-Steps whose results Dex saved stay finished, and a waiting Step holds no
-Worker. So give each external call an
+A deploy stops Workers, and a Worker can also crash. A graceful stop lets
+running tasks finish within the drain period. An interrupted attempt fails
+when Dex detects the disconnect or a timeout, and an eligible Worker can take
+its retry if the retry policy allows. Steps whose results Dex committed stay
+finished, and a waiting Step holds no Worker. So give each external call an
 [idempotency key](/concepts/step#idempotency-keys).
 [Attempts and Worker failures](/reference/server/workers#attempts-and-worker-failures)
 covers detection, graceful stops, and long Steps.

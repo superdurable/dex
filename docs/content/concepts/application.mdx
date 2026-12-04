@@ -36,9 +36,9 @@ Each stream runs one task at a time.
 [Workers and the task queue](/reference/server/workers#capacity-and-shutdown)
 has the settings.
 
-Each Worker serves one task queue, and any Worker of that queue can run a
-Flow's next Step. Dex Server stores the state of every Flow, so a Worker
-process can restart or be replaced and the Flow continues on another Worker.
+A Worker serves one task queue. An available Worker on that queue that
+supports the Flow type and Step can take its next eligible task. Dex Server
+holds Flow state across Worker restarts.
 Keep state that a later Step needs in Dex, not in Worker memory.
 
 <a id="dex-server"></a>

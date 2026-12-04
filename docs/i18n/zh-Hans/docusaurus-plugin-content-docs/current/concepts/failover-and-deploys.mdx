@@ -8,7 +8,7 @@ description: Dex Server 节点故障转移，或者丢失 ASYNC Step 的开始�
 
 # Server 故障转移
 
-Dex 已经保存结果的 Step，在 Dex Server 故障转移之后仍然是已完成的。进行中的尝试会失败，并可能再次运行。Dex 尚未保存的 ASYNC 进度可能被撤销。
+Dex 已经持久提交结果的 Step，在 Dex Server 故障转移之后仍然是已完成的。进行中的尝试会失败，并可能再次运行。Dex 尚未保存的 ASYNC 进度可能被撤销。
 
 | 事件 | 哪些会重新运行 | 你要做什么 |
 | --- | --- | --- |

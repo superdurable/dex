@@ -24,7 +24,7 @@ Flow 可能保持打开几天甚至几个月，所以新代码会遇到在旧代
 
 ## Worker 停止时 {#a-worker-crashes-or-stops}
 
-部署会停止 Worker，Worker 也可能崩溃。它正在运行的尝试会失败；重试策略允许时，另一个 Worker 会再运行它。Dex 已经保存结果的 Step 仍然是已完成的，正在等待的 Step 不占用 Worker。所以给每个外部调用加[幂等键](/concepts/step#idempotency-keys)。[Attempts and Worker failures](/reference/server/workers#attempts-and-worker-failures)（英文）说明怎样发现失败、优雅停止和长时间运行的 Step。
+部署会停止 Worker，Worker 也可能崩溃。优雅停止让正在运行的任务在 drain 期限内完成。被中断的尝试在 Dex 发现连接断开或超时后失败；重试策略允许时，一个符合条件的 Worker 可以接手它的重试。Dex 已经提交结果的 Step 仍然是已完成的，正在等待的 Step 不占用 Worker。所以给每个外部调用加[幂等键](/concepts/step#idempotency-keys)。[Attempts and Worker failures](/reference/server/workers#attempts-and-worker-failures)（英文）说明怎样发现失败、优雅停止和长时间运行的 Step。
 
 <FailoverTimelineDiagram markdownDescription="一个 SYNC Step 运行时 Worker 崩溃，画在四条泳道上：Dex、Worker A、Worker B 和支付服务。Worker A 完成 Reserve，Dex 保存它的结果和移到 Charge 的决定。Worker A 开始 Charge 的第 1 次尝试，用 key charge-order-1042 调用支付服务，然后在 Dex 保存第 1 次尝试的结果之前停止。Dex 发现连接断开或某个超时到期后，让第 1 次尝试失败，重试策略允许再尝试一次。Worker B 在同一个快照上用同一个 key 运行 Charge 的第 2 次尝试，支付服务丢弃重复请求。Dex 保存 Charge 的结果和移到 Ship 的决定，Ship 就绪，Reserve 不会再运行。" />
 

@@ -32,7 +32,7 @@ import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram
 
 每条 stream 一次运行一个任务。[Workers and the task queue](/reference/server/workers#capacity-and-shutdown)（英文）给出相关设置。
 
-每个 Worker 服务一个 task queue，这个 queue 上的任何一个 Worker 都可能运行 Flow 的下一个 Step。Dex Server 保存每个 Flow 的状态，所以 Worker 进程可以重启或被替换，Flow 会在另一个 Worker 上继续。后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。
+一个 Worker 服务一个 task queue。这个 queue 上支持该 Flow type 和 Step 的可用 Worker，可以接手它的下一个符合条件的任务。Worker 重启期间，Dex Server 保存着 Flow 的状态。后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。
 
 <a id="dex-server"></a>
 <a id="add-to-a-service"></a>
