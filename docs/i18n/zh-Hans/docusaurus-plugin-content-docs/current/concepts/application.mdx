@@ -28,7 +28,7 @@ import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram
 
 **Worker** 运行它的 Registry 里那些 Flow 的 Step 和 RPC handler。它主动向外连接 Dex Server，领取自己的工作。所以它不需要入站端口或 Worker 地址。
 
-<WorkerTasksDiagram markdownDescription="Worker 通过它向 Dex Server 打开的 task stream 获取工作，分六个阶段。两条空闲 stream 等待任务。Dex Server 把一个 Step 发到其中一条，Worker 运行它。一个任务占用最后一条空闲 stream 时，Worker 打开更多 stream，直到它的并发任务上限，这里是四条。所有 stream 都忙时，新的 Step 在 Dex 的 Step task queue 里等待。一个 Step 完成，结果从同一条 stream 返回，这条 stream 重新空闲。等待的 Step 随后交给这条 stream。" />
+<WorkerTasksDiagram markdownDescription="Worker 通过它向 Dex Server 打开的 task stream 获取工作，分六个阶段。这个例子是一个自适应 Worker，有四个任务槽，没有保留的 RPC 槽。两条空闲 stream 等待任务。Dex Server 把一个 Step 发到其中一条，Worker 运行它。一个 RPC 占用最后一条空闲 stream，Worker 再打开两条 stream，达到四条的上限，新的 Step 进入这两条。所有 stream 都忙时，新的 Step 在 Dex 的 Step task queue 里等待。一个 Step 完成，结果从同一条 stream 返回，这条 stream 重新空闲。在这个例子里，等待的 Step 随后交给这条 stream。" />
 
 每条 stream 一次运行一个任务。[Workers and the task queue](/reference/server/workers#capacity-and-shutdown)（英文）给出相关设置。
 

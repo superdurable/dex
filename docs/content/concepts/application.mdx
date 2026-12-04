@@ -30,7 +30,7 @@ A **Worker** runs the Steps and RPC handlers of the Flows in its Registry. It
 connects out to Dex Server and pulls its work. So it needs no inbound port or
 Worker address.
 
-<WorkerTasksDiagram markdownDescription="A Worker gets its work over task streams that it opens to Dex Server, in six stages. Two idle streams wait for a task. Dex Server sends a Step down one of them, and the Worker runs it. When a task takes the last idle stream, the Worker opens more streams, up to its concurrent task limit, here four. With every stream busy, a new Step waits in the Step task queue in Dex. A Step finishes, its result returns on the same stream, and that stream is idle again. The waiting Step then goes to that stream." />
+<WorkerTasksDiagram markdownDescription="A Worker gets its work over task streams that it opens to Dex Server, in six stages. The example is an adaptive Worker with four task slots and no reserved RPC slot. Two idle streams wait for a task. Dex Server sends a Step down one of them, and the Worker runs it. An RPC takes the last idle stream, so the Worker opens two more streams, up to its limit of four, and they take new Steps. With every stream busy, a new Step waits in the Step task queue in Dex. A Step finishes, its result returns on the same stream, and that stream is idle again. In this example, the waiting Step then goes to that stream." />
 
 Each stream runs one task at a time.
 [Workers and the task queue](/reference/server/workers#capacity-and-shutdown)

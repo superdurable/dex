@@ -102,6 +102,13 @@
   color: var(--cd-subtle);
 }
 
+.example {
+  margin: 0 0 0.6rem;
+  color: var(--cd-subtle);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .busyText {
   color: var(--cd-ink);
   font-weight: 650;

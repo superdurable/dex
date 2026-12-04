@@ -47,6 +47,7 @@ const STAGES: Stage[] = [
 ];
 
 type Copy = {
+  example: string;
   lanes: {worker: string; server: string};
   roles: {worker: string; server: string};
   worker: Record<StreamState, string>;
@@ -57,6 +58,7 @@ type Copy = {
 };
 
 const EN: Copy = {
+  example: 'Example: an adaptive Worker with four task slots and no reserved RPC slot',
   lanes: {worker: 'Your application (Worker)', server: 'Dex Server'},
   roles: {worker: 'Concurrent task limit: 4', server: 'Sends tasks, saves results'},
   worker: {closed: 'Not open', idle: 'Idle stream', step: 'Runs a Step', rpc: 'Runs an RPC handler'},
@@ -66,14 +68,15 @@ const EN: Copy = {
   stages: [
     'Idle streams wait for a task.',
     'A Step arrives on one stream.',
-    'The last idle stream is taken, so the Worker opens more, up to its limit.',
-    'At the limit, a new Step waits in Dex.',
+    'An RPC takes the last idle stream, so the Worker opens two more.',
+    'With every stream busy, a new Step waits in Dex.',
     'A result returns, and that stream is idle again.',
-    'The waiting Step goes to the idle stream.',
+    'In this example, the waiting Step goes to that stream.',
   ],
 };
 
 const ZH: Copy = {
+  example: '示例：一个自适应 Worker，有四个任务槽，没有保留的 RPC 槽',
   lanes: {worker: '你的应用（Worker）', server: 'Dex Server'},
   roles: {worker: '并发任务上限：4', server: '发送任务，保存结果'},
   worker: {closed: '未打开', idle: '空闲 stream', step: '运行 Step', rpc: '运行 RPC handler'},
@@ -83,10 +86,10 @@ const ZH: Copy = {
   stages: [
     '空闲的 stream 等待任务。',
     '一个 Step 从一条 stream 到达。',
-    '最后一条空闲 stream 被占用，Worker 打开更多 stream，直到上限。',
-    '到达上限后，新的 Step 在 Dex 里等待。',
+    '一个 RPC 占用最后一条空闲 stream，Worker 再打开两条。',
+    '所有 stream 都忙时，新的 Step 在 Dex 里等待。',
     '结果返回，这条 stream 重新空闲。',
-    '等待的 Step 交给这条空闲 stream。',
+    '在这个例子里，等待的 Step 交给这条 stream。',
   ],
 };
 
@@ -141,6 +144,7 @@ export default function WorkerTasksDiagram({markdownDescription}: {markdownDescr
   const isMoving = !player.isStill && !player.isPaused;
   return (
     <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages} className={styles.figure}>
+      <p className={styles.example}>{copy.example}</p>
       <div className={styles.grid}>
         <span />
         <Lane icon={Cpu} title={copy.lanes.worker} role={copy.roles.worker} />
