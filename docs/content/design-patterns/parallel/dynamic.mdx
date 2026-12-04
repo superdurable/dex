@@ -6,11 +6,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # Dynamic Parallel Steps
 
-Start a runtime-sized set of executions of the same Step type.
+Run the same Step type once per item, at the same time. Use it when the number of branches is known only at runtime, such as one branch per line of an order.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** builds one `DoWork` movement per input item at runtime. Dex runs those executions concurrently. Each worker sleeps for a random short time, which stands in for work of varying length and shows that they finish in any order. Use this pattern when you know the number of parallel executions only at runtime.
+**Init** builds one `DoWork` movement per input item. Dex runs those executions concurrently. Each one sleeps for a random short time, so they finish in any order.
+
+Pass each branch the key of its item, so every result maps back to its input. The active Step executions of one Flow run are [limited](/reference/server/configuration#step-and-channel-limits), and waiting Steps count too. Batch a fan-out that can grow large, or split it across [SubFlows](/design-patterns#subflows).
 
 ## Core implementation
 
@@ -178,4 +180,5 @@ impl Step for DynamicWork {
 
 ## Next
 
+- [Await Parallel Steps](/design-patterns/parallel/await)
 - [Parallel Steps](/design-patterns#parallel)

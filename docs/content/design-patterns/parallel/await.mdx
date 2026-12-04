@@ -6,11 +6,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # Await Parallel Steps
 
-Wait for every dynamically started Step before finishing the Flow.
+Continue only after every parallel branch has finished. Use it when a later Step needs the results of all branches, such as combining them into one reply.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-`InitStep` forks one round of the **parallel-complete** Join. The fork starts one `DoWork` execution per item and the **Await** Step in the same decision. It gives all of them the same round token, which holds the round key and the branch count. Each worker sleeps for a random short time, then ends its branch and reports its index as the result. In `WaitFor`, **Await** waits for every branch of the round, so it completes only after every worker has finished. Results are durable, so a result reported before **Await** starts waiting still counts.
+## How the Join works {#how-the-join-works}
+
+`InitStep` forks one round of the **parallel-complete** Join. The fork starts one `DoWork` execution per item and the **Await** Step in the same decision. All of them get one round token: the round key and the branch count. Each `DoWork` sleeps for a random short time, then ends its branch and reports its index. **Await** waits in `WaitFor` for every branch of the round.
+
+A **Join** is a named ChannelMap of branch results. It counts the results that branches report, rather than watching the branch Steps. Results are durable, so a result reported before **Await** starts waiting still counts. Results count only toward their own round. The join Step's wait is an ordinary condition, so it combines with a Timer.
+
+When the work runs in child Flows, a **SubFlow** wait with `AllOf` is the native join.
 
 ## Core implementation
 
@@ -329,31 +335,20 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 - A branch of several Steps passes the round token to its last Step, and only that Step reports.
 - Only the join Step waits for its round; branches move on.
 - A canceled branch stays silent, so cancel the join together with the branches it waits for, or wait for the join and a Timer with `AnyOf`.
-- A Join stores its results in a ChannelMap with the same name. You can read a round's pending results through it, for example in an RPC. Never publish to it directly.
+- Read a round's pending results through the Join's ChannelMap, for example in an RPC. Never publish to it directly.
+- A join Step canceled after its wait consumed results follows [the canceled Step rule](/reference/server/runtime-data#canceled-step-messages) for those results.
 
 ## Wait for some branches
 
-The join Step can also wait for the first branch or for n branches. It can cancel the rest with a decision that cancels its sibling Steps. Fork starts the branches and the join together, so the siblings are exactly this round's branches. Each branch handles its Step's cancellation signal as in [First-Win Parallel Steps](/design-patterns/parallel/first-win). A cancelling join's round is never reset: its canceled branches never report. In a loop, the next round forks a new round directly. Edge cases are in the [Join reference](/reference/server/runtime-data#join).
+The join Step can also wait for the first branch or for n branches. Then it either cancels the other branches or lets them run on.
 
-When the other branches keep running instead, their results arrive later. In a loop, the next round's split Step resets the previous round first: its `WaitFor` waits for the remaining results of that round, and its `Execute` can read them. Then it forks the next round. Without a reset, late results stay pending until the Flow closes. The [Workflow Patterns evaluation](/correctness-and-expressiveness/workflow-patterns#wcp-30) links runnable examples of both shapes.
+To cancel them, the join Step returns a decision that cancels its sibling Steps. Fork starts the branches and the join together, so the siblings are exactly this round's branches. Each branch handles its Step's cancellation signal as in [First-Win Parallel Steps](/design-patterns/parallel/first-win). A cancelling join's round is never reset, because its canceled branches never report. In a loop, the next round forks a new round directly.
 
-## How the Join works {#how-the-join-works}
+When the other branches run on, their results arrive later. In a loop, the next round's split Step resets the previous round first: its `WaitFor` waits for the remaining results, and its `Execute` can read them. Then it forks the next round. Without a reset, late results stay pending until the Flow closes.
 
-The **Join** synchronizes parallel branches inside one Flow. It is built on a
-ChannelMap, and all five SDKs provide it. Results count only toward their own
-round. The join Step's wait is an
-ordinary condition, so it combines with a Timer.
-
-When the work runs in child Flows, a **SubFlow** wait with `AllOf` is the
-native join.
-
-The Join counts the results that branches report, rather than watching the
-branch Steps. A join Step can be canceled after its wait consumed results but
-before its `Execute` result is saved. Whether those results return to the round
-depends on the server version. See
-[canceled Steps and consumed messages](/reference/server/runtime-data#canceled-step-messages).
-When they are lost, a new join for the same round never fires.
+The [Join reference](/reference/server/runtime-data#join) has the edge cases. The [Workflow Patterns evaluation](/correctness-and-expressiveness/workflow-patterns#wcp-30) links runnable examples of both shapes.
 
 ## Next
 
+- [First-Win Parallel Steps](/design-patterns/parallel/first-win)
 - [Parallel Steps](/design-patterns#parallel)

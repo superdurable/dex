@@ -6,9 +6,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/crit
 
 # Critical Section
 
-Use a Critical Section when parallel branches of one Flow must take turns on a sequence of Steps. Only one branch may be inside the sequence at a time.
-
-An example is several reviewers who edit the same contract. Each edit takes three Steps. The first takes the turn. The second makes the change. The third saves it and hands the turn on. Two edits must never interleave.
+Use a Critical Section when parallel branches of one Flow must take turns on a sequence of Steps, such as reviewers who edit one contract. Only one branch may be inside the sequence at a time.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -24,15 +22,15 @@ A dedicated Channel holds exactly one message. That message is the token.
 In the example:
 
 1. `StartContractEdits` puts the token in the Channel. Then it starts one branch for each edit, plus `FinishContractEdits`, which waits for every edit to finish.
-2. Each branch waits in `EnterContractEdit` for the token. It enters only once it holds the token.
+2. Each branch waits in `EnterContractEdit` for the token.
 3. `EditContract` changes the contract and moves to `SaveContractEdit`, which records the saved edit and puts the token back. When the reviewer withdraws, `EditContract` records the withdrawal and puts the token back instead.
 4. When the `Execute` of `EnterContractEdit`, `EditContract`, or `SaveContractEdit` runs out of retries, `ExecuteFailure` routes it to `ReleaseContractEditToken`. That Step records the failed edit and puts the token back.
 
-Any waiting branch can get the token next, in no fixed order.
+Which waiting branch gets the token next follows the [waiter order](/reference/server/runtime-data#channel-waiter-order).
 
 ## Token or Attribute lock {#why-not-an-attribute-lock}
 
-An Attribute lock, such as `ExecuteLockAttributes`, covers one Step method. It does not cover a `WaitFor`, and it does not span several Steps. Use a lock when the protected work fits in one `Execute`. Use a token when the section spans Steps.
+An Attribute lock, such as `ExecuteLockAttributes`, covers one Step method. It spans neither a `WaitFor` nor several Steps. Use a lock when the protected work fits in one `Execute`. Use a token when the section spans Steps.
 
 ## Every exit returns the token
 
@@ -42,18 +40,17 @@ The token is an ordinary message. A branch that leaves the section without publi
 - **Execute failure.** Route it with `ExecuteFailure` to a Step that publishes the token. Configure that route on every Step of the section. In the example, `EnterContractEdit`, `EditContract`, and `SaveContractEdit` all move to `ReleaseContractEditToken`.
 - **WaitFor failure.** When a later Step of the section has its own `WaitFor`, set its `WaitForFailure` policy to proceed to its `Execute`. That `Execute` sees the failure and publishes the token.
 - **Early exit.** An `Execute` that leaves the section with a business decision publishes the token in the same `Execute`.
-- **Cancellation of the handoff.** Canceling the handoff Step is safe, because it does no protected work. If Dex cancels it after its wait consumed the token but before Dex saved its `Execute` result, Dex returns the token to the front of the Channel. Another branch enters.
+- **Cancellation of the handoff.** Canceling the handoff Step is safe, because it does no protected work. A token that its wait already consumed [returns to the front of the Channel](/reference/server/runtime-data#canceled-step-messages), and another branch enters.
 - **Cancellation inside the section.** Never cancel a Step that does protected
   work. A canceled Step does not publish the token; see
   [Canceling a Step that publishes](/correctness-and-expressiveness/step-guarantees#cancellation-completion-order).
+  Its `Execute` can also keep running and writing to external systems.
   To stop a branch early, send it a stop request that its Steps check, such as
   an Attribute that an RPC sets. The Step that sees the request leaves through
   an early exit that publishes the token.
 - **Closing the Flow.** `ForceComplete`, `ForceFail`, a Flow timeout, and a Client `StopFlow` end every branch. No branch waits for the token any more.
 
 Dex saves a method's Channel publications together with its result, or not at all. A failed attempt publishes nothing, so a retry cannot create a second token.
-
-A canceled `Execute` can keep running and writing to external systems after Dex has returned its token. This is another reason never to cancel a Step that does protected work.
 
 ## Rules
 
@@ -64,7 +61,7 @@ A canceled `Execute` can keep running and writing to external systems after Dex 
 
 ## Example
 
-`ContractEditFlow` starts with a list of edits, one per reviewer. `StartContractEdits` publishes the token and starts one `EnterContractEdit` per edit, plus the join `FinishContractEdits`. `EnterContractEdit` hands off to `EditContract`, which records when the edit started. The join completes the Flow with every edit's record. The edit intervals never overlap.
+`ContractEditFlow` starts with a list of edits, one per reviewer. `EditContract` records when each edit starts, and the join completes the Flow with every edit's record. The edit intervals never overlap.
 
 Flags on an edit simulate the other exits. A failed handoff and an edit whose `SaveContractEdit` fails twice both go to `ReleaseContractEditToken`. A withdrawn edit leaves early from `EditContract`. Each of these returns the token, and the other reviewers still get their turn.
 

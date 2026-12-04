@@ -1704,7 +1704,8 @@ the join Step one round token: the round key and the branch count. See
   **ForBranches** on it fail the wait.
 - The join Step consumes results like any Channel wait. When a decision cancels
   it after its wait matched, the results follow
-  [the canceled Step rule](#canceled-step-messages).
+  [the canceled Step rule](#canceled-step-messages). When Dex drops them, a new
+  join for the same round never fires.
 - A canceled branch never reports and its failure route does not run. A branch
   that reported before the cancel committed is complete, and its result stays
   pending in the round. Dex picks the Steps to cancel at commit time, so no
