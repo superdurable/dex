@@ -987,7 +987,6 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/agent-frameworks/dex-agent-framework${slash}`, '#session-access', '/reference/agents/dex-agent-framework/#session-access'],
         [`/agent-frameworks/dex-agent-framework${slash}`, '#approve-in-dex-web', '/reference/agents/approvals/#approve-in-dex-web'],
         [`/components/production${slash}`, '#rpcs-during-a-deploy', '/reference/agents/upgrades/#rpcs-during-a-deploy'],
-        [`/components/production${slash}`, '#deployment-shape', `${locale}/components/#components`],
         [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
         [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/failover-and-deploys${slash}`, '#a-worker-crashes-or-stops', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
@@ -1014,6 +1013,8 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         assert.equal(routeDestination(`${locale}/install${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
       }
       assert.equal(routeDestination(`${locale}/components/production${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
+      assert.equal(routeDestination(`${locale}/components/production${slash}`, '#deployment-shape'), undefined,
+        'the production checklist has its own Agent deployment section');
       for (const hash of ['#registry', '#enable-pull-mode', '#add-to-a-service']) {
         assert.equal(routeDestination(`${locale}/concepts/application${slash}`, hash), undefined, `Application keeps ${hash}`);
       }

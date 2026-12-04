@@ -111,7 +111,6 @@ const toolCallsMovedSections = {
 // Run Agents in Production redirects to the Production checklist; its other sections moved elsewhere.
 /** @type {Record<string, MovedSection>} */
 const agentProductionMovedSections = {
-  'deployment-shape': {page: '/components/', anchor: 'components'},
   'rpcs-during-a-deploy': {page: '/reference/agents/upgrades/', anchor: 'rpcs-during-a-deploy'},
   'send-a-message-once': {page: '/reference/agents/upgrades/', anchor: 'send-a-message-once'},
 };
