@@ -15,6 +15,8 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 
 留意哪些调用会到达 Worker。只有 RPC 会；其他调用由 Dex Server 自己回答。
 
+<a id="什么时候用-client"></a>
+
 ## 什么时候用 Client {#when-to-use-a-client}
 
 在应用和它的 Flow 交界的地方使用 Client：
@@ -28,12 +30,16 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 
 [Client requests](/reference/server/runtime-client) 说明每个调用。
 
+<a id="保证"></a>
+
 ## 保证 {#guarantees}
 
 - `StartFlow` 返回时，Dex 已经保存了这个 Flow。即使你的进程退出，它也会继续运行。
 - `GetAttributes` 返回同一时刻已保存的值。
 - 等待读取的是 Flow 已保存的状态。条件满足、Flow 关闭或请求超时到期时，它就返回。所以等待结束只是一个检查点。要知道发生了什么，读取 Flow 结果或业务状态。
 - 停止请求一保存，Flow 就关闭，不再启动它的任何代码。忽略取消信号的 handler 可以继续运行。见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)。
+
+<a id="示例"></a>
 
 ## 示例 {#example}
 
@@ -123,6 +129,8 @@ Flow 自己写它的状态；Client 通过 RPC 修改它。流程的决定和状
 - [Attribute](/concepts/primitives/attribute)：`GetAttributes` 直接从 server 读取已存储的值，不需要 Worker。读取需要 Flow 逻辑时，例如 validation、派生视图或 lock，改用 RPC。
 - [Step](/concepts/step)：`WaitForStepCompletion` 和 `WaitForAttributeMatch` 让请求等 Flow 有了进展再响应。见 [响应式更新](/design-patterns#responsive-update)。Step 的 `Execute` 可以用 Client 操作另一个 Flow。它通过自己的 Context 修改自己的 Flow。
 - [Stream](/concepts/primitives/stream)：Stream 把进度等实时更新推给 UI。它是 best effort，所以重要的结果要重新读取持久化状态。
+
+<a id="参考"></a>
 
 ## 参考 {#reference}
 

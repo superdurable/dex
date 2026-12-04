@@ -13,6 +13,8 @@ import StreamFeedDiagram from '@site/src/components/diagrams/StreamFeedDiagram';
 
 <StreamFeedDiagram markdownDescription="一个 Stream，分七步。Step 向 Stream 写入 25%，UI 读到。Step 写入 50%，UI 留下 resume token。UI 断开，Step 继续写，不等任何读取方。Stream 满了，Dex 删除最旧的消息。UI 用 token 接着读。Step 完成，Dex 保存它的结果。server 重启：消息丢失，结果仍在，UI 从 Flow 结果重建。" />
 
+<a id="什么时候用-stream"></a>
+
 ## 什么时候用 Stream {#when-to-use-a-stream}
 
 Stream 适合能改善用户体验、但不属于关键业务的数据：
@@ -29,6 +31,7 @@ Stream 适合能改善用户体验、但不属于关键业务的数据：
 <a id="write-semantics"></a>
 <a id="approximate-capacity"></a>
 <a id="best-effort-storage"></a>
+<a id="保证"></a>
 
 ## 保证 {#guarantees}
 
@@ -44,6 +47,7 @@ best-effort 的含义：
 
 <a id="定义并注册-stream"></a>
 <a id="define-and-register-a-stream"></a>
+<a id="定义并写入-stream"></a>
 
 ## 定义并写入 Stream {#define-and-write-a-stream}
 
@@ -252,12 +256,16 @@ impl Step for RenderPreview {
 
 [Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) 说明 writer 什么时候发送。Client 也可以写入 Stream。RPC handler 通过传给它的 Client 写入，而不是通过它的 Context。
 
+<a id="读取-stream"></a>
+
 ## 读取 Stream {#read-a-stream}
 
 Client 有两种方式读取 Stream：
 
 - <a id="可续读"></a><a id="resumable-reads"></a>`ReadStream` 向前读取，每次一条消息。每条消息带一个 resume token。把它传回去就能读下一条，重新连接后也一样。没有新消息时，调用会等待。
 - <a id="列出消息"></a><a id="listing-messages"></a>`ListStreamMessages` 从最新的消息向后分页。它立即返回。
+
+<a id="参考"></a>
 
 ## 参考 {#reference}
 
