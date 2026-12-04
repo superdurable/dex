@@ -137,7 +137,7 @@ stays safe to repeat. To return the row in the response,
 <a id="deliver-without-a-worker"></a>
 
 Send a command as an RPC when the caller needs its result. An RPC needs a
-connected Worker; see [RPC guarantees](/concepts/primitives/rpc#guarantees). To
+connected Worker; see [Routing and availability](/reference/server/workers#routing-and-availability). To
 store a command while no Worker runs, publish it to a Channel with the
 [`PublishToChannel`](/reference/server/runtime-client#publish-to-a-channel)
 request. A waiting Step handles it when a Worker runs again.

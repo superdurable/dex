@@ -89,7 +89,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
   [Routing and availability](/reference/server/workers#routing-and-availability).
 - **A canceled method keeps running.** Dex does not stop the code. The method
   should check for cancellation and return. See
-  [Step](/concepts/step#guarantees).
+  [Stop a Flow](/reference/server/runtime-client#stop-a-flow).
 - **Parallel writers overwrite each other unless they lock.** See
   [Locks](/concepts/primitives/attribute#locking).
 - **Index slots are limited.** With the PostgreSQL search backend, each tenant

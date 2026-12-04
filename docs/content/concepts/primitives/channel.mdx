@@ -300,7 +300,7 @@ Inside a Step or RPC, publish with the handler `Context`.
 
 Code outside a Worker, such as a web handler, publishes by calling an RPC of the
 Flow. This keeps validation, authorization, and related state changes inside the
-Flow. The RPC needs a [connected Worker](/concepts/primitives/rpc#guarantees) of
+Flow. The RPC needs a [connected Worker](/reference/server/workers#routing-and-availability) of
 the Flow type.
 
 To store a message with no Worker online, or to drop a repeated command, see

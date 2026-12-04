@@ -275,7 +275,7 @@ Timer 分支在读取 Channel 结果之前返回。审批胜出时，它的 wait
 
 在 Step 或 RPC 里，用 handler 的 `Context` 发布。
 
-Worker 之外的代码，例如 web handler，通过调用 Flow 的 RPC 来发布。这样校验、授权和相关的状态变更都留在 Flow 内。RPC 需要这个 Flow type 的 [Worker 已连接](/concepts/primitives/rpc#guarantees)。
+Worker 之外的代码，例如 web handler，通过调用 Flow 的 RPC 来发布。这样校验、授权和相关的状态变更都留在 Flow 内。RPC 需要这个 Flow type 的 [Worker 已连接](/reference/server/workers#routing-and-availability)（英文）。
 
 要在 Worker 离线时存储消息，或者丢弃重复的命令，见[对命令的效果去重](/concepts/client#inbound-commands)。
 

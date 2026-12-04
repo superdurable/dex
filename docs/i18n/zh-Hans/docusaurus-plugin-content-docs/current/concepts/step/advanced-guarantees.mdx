@@ -53,7 +53,7 @@ Step 的 **durability** 决定 Dex 什么时候保存它的进度。
 
 ## 取消、完成和顺序 {#cancellation-completion-order}
 
-取消一个 Step，会丢弃它当前方法还没有保存的一切：Attribute 写入、Channel 发布和它的决定。它的 `WaitFor` 已经保存的内容保留。一个决定或 RPC 永远不会取消它自己启动的 Step。被取消的 Step 已经消费的消息会怎样，见 [Channel 的保证](/concepts/primitives/channel#guarantees)。
+取消一个 Step，会丢弃它当前方法还没有保存的一切：Attribute 写入、Channel 发布和它的决定。它的 `WaitFor` 已经保存的内容保留。一个决定或 RPC 永远不会取消它自己启动的 Step。被取消的 Step 已经消费的消息会怎样，见 [Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages)（英文）。
 
 被取消方法的代码会一直运行到方法返回，它的外部调用仍然会生效。方法应检查取消状态并返回。见 [Step 取消](/reference/server/step-and-flow-close#step-cancellation)。
 
