@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {expandReferenceEntries} from '../src/components/sharedDocsSidebarTransform.ts';
+import {expandReferenceEntries} from '../src/sharedDocsSidebarTransform.mjs';
 
 const entry = {type: 'link', label: 'Go SDK', href: '/reference/go/', customProps: {referenceComponent: 'go'}};
 const link = (label, href, docId) => ({type: 'link', label, href, ...(docId ? {docId} : {})});
