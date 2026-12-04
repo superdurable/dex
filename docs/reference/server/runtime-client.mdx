@@ -401,6 +401,10 @@ for the complete revision pattern and its code.
 These rules apply to **WaitForStepCompletion**, **WaitForAttributeMatch**, and
 Stream long-polls.
 
+A wait returns when its condition holds, the Flow closes, or its timeout
+expires, so a returned wait is only a checkpoint. Read the Flow result or the
+business state to see what happened.
+
 - **RequestTimeout** is the total time the SDK call may take. The default, 0,
   waits until success, Flow close, or caller cancellation. With a positive
   value, the call returns a typed request-timeout error when it expires. A later

@@ -34,10 +34,12 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 
 ## 保证 {#guarantees}
 
-- `StartFlow` 返回时，Dex 已经保存了这个 Flow。即使你的进程退出，它也会继续运行。
-- `GetAttributes` 返回同一时刻已保存的值。
-- 等待读取的是 Flow 已保存的状态。条件满足、Flow 关闭或请求超时到期时，它就返回。所以等待结束只是一个检查点。要知道发生了什么，读取 Flow 结果或业务状态。
-- 取消、失败或终止类的停止一提交，这个 run 就关闭。Dex 不再为它启动新的 Step 或清理工作。正在运行的 handler 如果忽略取消信号，可以继续运行。普通的只读 RPC 仍然可以查询这个保留着的 run。graceful complete 或 force complete 的停止按 [Stop a Flow](/reference/server/runtime-client#stop-a-flow) 中的规则执行。
+- **`StartFlow` 返回时，Dex 已经保存了这个 Flow。** 即使你的进程退出，它也会继续运行。
+- **`GetAttributes` 返回同一时刻已保存的值。**
+- **等待读取的是 Flow 已保存的状态。** 条件满足、Flow 关闭或请求超时到期时，它就返回。
+- **取消、失败或终止类的停止会关闭 run。** 停止一提交，Dex 就不再为这个 run 启动新的 Step 或清理工作。
+
+正在运行的 handler 如果忽略取消信号，可以继续运行；见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)（英文）。
 
 <a id="示例"></a>
 

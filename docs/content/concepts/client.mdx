@@ -39,17 +39,16 @@ Use a Client where your application meets its Flows:
 
 ## Guarantees {#guarantees}
 
-- When `StartFlow` returns, Dex has stored the Flow. It runs even if your
+- **When `StartFlow` returns, Dex has stored the Flow.** It runs even if your
   process exits.
-- `GetAttributes` returns saved values from one point in time.
-- A wait reads the Flow's saved state. It returns when its condition holds,
-  the Flow closes, or its request timeout expires. So a finished wait is a
-  checkpoint. Read the Flow result or the business state to see what happened.
-- A cancel, fail, or terminate stop closes the run when it commits. Dex starts
-  no new Steps or cleanup for that run. A running handler can keep going if it
-  ignores cancellation. A plain read-only RPC can still query the retained
-  run. A graceful or force complete stop follows the rules in
-  [Stop a Flow](/reference/server/runtime-client#stop-a-flow).
+- **`GetAttributes` returns saved values from one point in time.**
+- **A wait reads the Flow's saved state.** It returns when its condition holds,
+  the Flow closes, or its request timeout expires.
+- **A cancel, fail, or terminate stop closes the run.** Once the stop commits,
+  Dex starts no new Steps or cleanup for that run.
+
+A running handler can keep going if it ignores cancellation; see
+[Stop a Flow](/reference/server/runtime-client#stop-a-flow).
 
 ## Example {#example}
 
