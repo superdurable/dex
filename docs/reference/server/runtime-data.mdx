@@ -1252,7 +1252,9 @@ Attribute locks and explicit transactional execution need an active Flow run. A
 non-transactional handler that returns Attribute writes, Channel operations,
 events, or Step movements also needs an active Flow run, because Dex commits
 those effects to the Flow after the handler returns. A closed Flow rejects that
-commit, even though the Worker handler may already have run. A server can also
+commit, even though the Worker handler may already have run. An external call
+the handler made does not roll back with the rejected commit, so send a
+provider change from a Step, with its own idempotency key. A server can also
 be configured to run every RPC transactionally, which requires an active Flow
 run.
 

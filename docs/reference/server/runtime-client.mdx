@@ -88,7 +88,9 @@ as the server accepts the request.
 The Flow ID is the identity your application chooses. The server creates the
 Run ID. See [StartFlowOptions](/reference/python/start-flow-options) for the timeout,
 request idempotency, ID reuse, retry, initial Attributes, and configuration
-overrides.
+overrides. When a reply is lost, retry the start with the same request ID; see
+[Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication).
+To get a result back, [wait for a Step](#wait-for-a-step).
 
 The Client encodes the start input and RPC arguments with the Flow's
 registered definition. So a service that only starts Flows still builds and
