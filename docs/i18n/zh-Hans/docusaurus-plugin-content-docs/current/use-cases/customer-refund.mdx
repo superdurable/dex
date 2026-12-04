@@ -8,7 +8,7 @@ import agenticFlow from '@site/src/data/flow-definitions/customer-refund-agentic
 
 # 客户退款
 
-客户申请退款。Flow 检查订单和退款政策，金额较大时等待经理审批，然后退款并给客户发邮件。Go 还有两个更大的退款 Flow：[确定性策略](#deterministic-policy)和 [agentic 审核](#agentic-review)。
+Flow 根据订单和退款政策检查客户的退款申请，金额较大时等待经理审批，然后退款并给客户发邮件。Go 还有两个更大的退款 Flow：[确定性策略](#deterministic-policy)和 [agentic 审核](#agentic-review)。
 
 **SDK：** Python · Go · TypeScript · Java · Rust
 
@@ -315,6 +315,8 @@ impl Step for RequestManagerApproval {
 
 ## 确定性策略 {#deterministic-policy}
 
+<a id="确定性策略"></a>
+
 Go 中的 `CustomerRefundFlow` 先确认订单存在，再应用 30 天规则。调用支付 provider 之前，它会先记录幂等 key。如果 provider 拒绝退款，或者结果未知，Flow 会把这个结果记为 case 状态。
 
 <DocsFlowDefinitionGraph graph={deterministicFlow} />
@@ -322,6 +324,8 @@ Go 中的 `CustomerRefundFlow` 先确认订单存在，再应用 30 天规则。
 Summary 展示 charge reference、请求金额和 recommendation，Display 再加上证据、计费结果和可编辑的 operator note。它不声明任何 Action，用来说明没有 Action 的 Flow 在 Dex Web 中同样有效。源码：[`deterministic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/deterministic/workflow.go)。
 
 ## Agentic 审核 {#agentic-review}
+
+<a id="agentic-审核"></a>
 
 Go 中的 `AgenticCustomerRefundFlow` 在一个由 Step 组成的循环里收集证据。随后由 guardrail 自动执行决定，或等待经理审批。一个 OpenAI Connector Step 起草给客户的消息，由人确认或改写后再发送。Flow 先记录退款意图，并在调用 billing 之前保存 billing 的幂等 key。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
 
@@ -332,11 +336,14 @@ Flow 每打开一道人工 gate，都会生成新的 gate key。`ApproveRefund` 
 ## 运行 {#run-it}
 
 <a id="run-the-examples"></a>
+<a id="运行示例"></a>
 
 [Quick Start](/quick-start) 完整运行经理审批 Flow。[Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/products/customer_refund)、[Go](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund)、[TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/customer-refund)、[Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/products/customerrefund) 和 [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/products/customer_refund) 的示例文件夹列出了其他场景的命令：不需要经理的小额退款、拒绝、先失败后成功的退款，以及用 Time Travel 修复缺失的 billing 调用。Go 文件夹还能启动确定性和 agentic Flow。
 
 要通过 HTTP 启动退款，先按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后打开[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground)，选择 **Customer refund with manager approval**。
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 [生产运维](/components)：Dex 应用运行在四个组件上：你的应用、server、CLI 和 Web。

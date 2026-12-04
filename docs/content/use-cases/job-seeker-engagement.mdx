@@ -428,6 +428,10 @@ impl Step for WaitForDecision {
 </SdkSnippet>
 </SdkTabs>
 
+## Rust example {#rust-example}
+
+The Rust example has the same endpoints but a shorter Flow, to keep its integration test short. One Step waits for a 24-hour Timer or a message on one decision Channel. Its RPCs only publish the decision, and that Step writes the status, so it needs no lock.
+
 ## Run it
 
 <a id="demo"></a>
@@ -439,10 +443,6 @@ After **Accept**, the message wakes `ProcessTimeout` and the Flow completes with
 [![Dex Web Timeline showing the engagement run from opt-out through acceptance](/img/use-cases/job-seeker-engagement-timeline.png)](/img/use-cases/job-seeker-engagement-timeline.png)
 
 [![Dex Web Graph showing the engagement run from opt-out through acceptance](/img/use-cases/job-seeker-engagement-graph.png)](/img/use-cases/job-seeker-engagement-graph.png)
-
-## Rust example {#rust-example}
-
-The Rust example has the same endpoints but a shorter Flow, to keep its integration test short. One Step waits for a 24-hour Timer or a message on one decision Channel. Its RPCs only publish the decision, and that Step writes the status, so it needs no lock.
 
 ## Next
 

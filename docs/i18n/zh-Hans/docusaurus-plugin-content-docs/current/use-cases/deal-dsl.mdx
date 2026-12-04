@@ -16,6 +16,8 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 
 ## 产品需求 {#product-requirements}
 
+<a id="产品需求"></a>
+
 每个 Flow 是一位买家针对一件商品的一笔交易，商品可以是数据集、实体商品、订阅或服务。卖家的定义列出交易的各个状态、每个状态运行的动作、要等待的条件，以及状态转换。
 
 - 交易开始前先校验定义。所有被引用的状态和动作都必须存在，每个条件名称只属于一个等待。
@@ -26,6 +28,8 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 - 定义里可能有无出口的循环，Dex 会一直运行这样的 Flow。用校验或 Flow 超时来阻止非预期的循环。
 
 ## Flow 设计 {#flow-design}
+
+<a id="flow-设计"></a>
 
 这个 Flow 是一个小型解释器。定义决定业务路径，图中的四种 Step 一直运行它，直到交易结束。
 
@@ -39,6 +43,8 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 Go 示例另外加入了每个状态的前置动作和后置动作、保存可编辑定义的 PostgreSQL 目录，以及浏览器 UI。它的条件 RPC 会拒绝定义中没有的条件名称。它给每笔交易的流程、商品、买家、当前状态和等待中的条件建了索引，所以可以按这些字段搜索交易。
 
 ## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
 
 每个标签页展示可运行示例中的 Flow 及其四个 Step。
 
@@ -778,6 +784,8 @@ KEEP_DEAL_DSL_DEMO=1 make dealDSLDemo
 [![已完成的 Deal DSL 运行的执行图](/img/use-cases/deal-dsl-graph.png)](/img/use-cases/deal-dsl-graph.png)
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 - [设计模式](/design-patterns)
 - [概念](/concepts)

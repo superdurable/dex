@@ -16,6 +16,8 @@ import flowDefinition from '@site/src/data/flow-definitions/microservice-orchest
 
 ## 产品需求 {#product-requirements}
 
+<a id="产品需求"></a>
+
 流程以一个数据值启动。它必须：
 
 1. 调用 API 1，并保存这个值。
@@ -28,6 +30,8 @@ API 2、API 3 和 API 4 使用各自运行时的当前值。
 
 ## Flow 设计 {#flow-design}
 
+<a id="flow-设计"></a>
+
 `CallAPI1` 把值存入 **Data** Attribute，并把 `CallAPI2` 和 `CallAPI3` 作为并行 Step 启动。每个 API 调用都是一个独立的 Step。所以重试 API 3 不会重复 API 1 或 API 2。
 
 `CallAPI2` 返回 `DeadEnd`，结束自己的分支。另一个分支完成 Flow。
@@ -39,6 +43,8 @@ API 2、API 3 和 API 4 使用各自运行时的当前值。
 真实的 API 调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传：它调用的是本地 stub。
 
 ## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
 
 每个标签页先展示带 **Swap** RPC 的 Flow，再展示 `CallAPI1` 和 `CallAPI3`。
 
@@ -433,6 +439,7 @@ impl Step for CallApiThree {
 ## 运行 {#run-it}
 
 <a id="demo"></a>
+<a id="演示"></a>
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中选择 **Microservices**，依次调用 **Start**、**Swap data (RPC)** 和 **Signal ready**。
 
@@ -445,6 +452,8 @@ impl Step for CallApiThree {
 [![Dex Web Graph 展示编排运行中的 Swap 和 Signal Ready 调用](/img/use-cases/microservice-orchestration-graph.png)](/img/use-cases/microservice-orchestration-graph.png)
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 - [静态并行 Step](/design-patterns/parallel/static)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)

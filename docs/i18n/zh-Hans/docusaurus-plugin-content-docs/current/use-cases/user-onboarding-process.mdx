@@ -16,6 +16,8 @@ import flowDefinition from '@site/src/data/flow-definitions/user-onboarding-proc
 
 ## 产品需求 {#product-requirements}
 
+<a id="产品需求"></a>
+
 - 用户名就是 Flow ID。同一个用户名再次注册不会启动第二个 Flow，启动端点会报告该入驻流程已经存在。
 - 各阶段按固定顺序进行：验证邮箱、完成任务 1、完成任务 2。之后 Flow 发送欢迎邮件并完成。
 - 用户操作之前，每个阶段在示例中每 24 秒发送一次提醒。
@@ -23,6 +25,8 @@ import flowDefinition from '@site/src/data/flow-definitions/user-onboarding-proc
 - 一直不完成的用户会持续收到提醒，直到 Flow 完成、被取消或达到 Flow 超时。
 
 ## Flow 设计 {#flow-design}
+
+<a id="flow-设计"></a>
 
 每个等待 Step 用 `AnyOf` 让 24 秒的 Timer 和自己的 Channel 竞争。Channel 消息先到时，`Execute` 进入下一阶段。Timer 先触发时，`Execute` 发送提醒并回到同一个 Step，由它启动新的 Timer。
 
@@ -34,6 +38,8 @@ import flowDefinition from '@site/src/data/flow-definitions/user-onboarding-proc
 真实的邮件调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传：它的邮件发送只打印日志。
 
 ## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
 
 第一段代码声明 Flow。第二段展示 `AccomplishTask1` Step。Rust 示例记录事件，而不是发送邮件。每个链接的示例还包含 RPC、HTTP controller 和集成测试。
 
@@ -373,6 +379,7 @@ impl Step for AccomplishTask1 {
 ## 运行 {#run-it}
 
 <a id="demo"></a>
+<a id="演示"></a>
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。在[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中选择 **User onboarding process**。用同一个 `username` 依次调用 Submit、Verify、Accomplish task 1 和 Accomplish task 2。Rust 示例还提供 Start (Rust)，它会生成 Flow ID。
 
@@ -383,5 +390,7 @@ impl Step for AccomplishTask1 {
 [![Dex Web Graph 展示注册、邮箱验证和两项入驻任务](/img/use-cases/user-onboarding-process-graph.png)](/img/use-cases/user-onboarding-process-graph.png)
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 [转账](/use-cases/money-transfer)

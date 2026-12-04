@@ -16,6 +16,8 @@ import flowDefinition from '@site/src/data/flow-definitions/money-transfer.json'
 
 ## 产品需求 {#product-requirements}
 
+<a id="产品需求"></a>
+
 转账请求包含源账户、目标账户、金额和备注。流程必须：
 
 1. 源账户余额不足时，在产生任何副作用之前拒绝转账。
@@ -24,6 +26,8 @@ import flowDefinition from '@site/src/data/flow-definitions/money-transfer.json'
 4. 某个操作重试用完仍失败时，撤销转账并以失败结束。
 
 ## Flow 设计 {#flow-design}
+
+<a id="flow-设计"></a>
 
 每个操作是单独的 Step，所以 Dex Web 能分别显示每个操作的重试。重试 **Credit** 不会再次运行 **Debit**，因为 **Debit** 已经完成。
 
@@ -34,6 +38,8 @@ import flowDefinition from '@site/src/data/flow-definitions/money-transfer.json'
 真实的银行调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。没有键时，银行可能收到两次借记，例如银行已经扣款，但响应丢失了。只有银行能丢弃这次重复，所以每个 memo、借记、贷记和撤销调用都要带上键。
 
 ## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
 
 <SdkTabs
   examples={{
@@ -393,6 +399,7 @@ fn transfer_retry() -> RetryPolicy {
 ## 运行 {#run-it}
 
 <a id="demo"></a>
+<a id="演示"></a>
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 里发起转账，或者调用：
 
@@ -413,6 +420,8 @@ Rust 示例忽略查询参数，转账固定金额。它的余额检查只要金
 [![Dex Web Graph 展示完成转账的五项操作](/img/use-cases/money-transfer-graph.png)](/img/use-cases/money-transfer-graph.png)
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 - [Execute 失败恢复](/design-patterns/failure-handling/execute-failure-recovery)
 - [失败处理](/design-patterns#failure-handling)

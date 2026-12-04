@@ -16,6 +16,8 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
 
 ## 产品需求 {#product-requirements}
 
+<a id="产品需求"></a>
+
 流程接收雇主 ID、求职者 ID 和备注。它必须：
 
 1. 状态为 **Initiated** 时，每五秒提醒一次求职者。生产环境使用更长的间隔。
@@ -27,6 +29,8 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
 7. 显示当前状态和备注，并能按状态查找流程。
 
 ## Flow 设计 {#flow-design}
+
+<a id="flow-设计"></a>
 
 **Initialize** 保存双方信息、状态 **Initiated** 和备注，然后启动三个并行分支：
 
@@ -45,6 +49,8 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
 真实的邮件或招聘系统调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传：它的示例服务只打印调用。
 
 ## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
 
 每个标签页声明 Flow 和它的 Step，再展示两个 `AnyOf` 等待。Python 标签页还展示提醒循环和加锁的退订 Step。
 
@@ -428,9 +434,14 @@ impl Step for WaitForDecision {
 </SdkSnippet>
 </SdkTabs>
 
+## Rust 示例 {#rust-example}
+
+Rust 示例有相同的端点，但 Flow 更短，以便集成测试更快结束。一个 Step 等待 24 小时 Timer 或某个决策 Channel 上的消息。它的 RPC 只发布决定，由这个 Step 写入状态，所以不需要锁。
+
 ## 运行 {#run-it}
 
 <a id="demo"></a>
+<a id="演示"></a>
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。在[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中打开 **Job seeker engagement**。调用 **Start**，再用返回的 Flow ID 依次调用 **Opt out of reminder**、**Decline** 和 **Accept**。**Describe** 显示状态和备注，**List / search** 按状态查找运行。
 
@@ -440,11 +451,9 @@ impl Step for WaitForDecision {
 
 [![Dex Web Graph 展示从退订提醒到接受机会的求职者沟通运行](/img/use-cases/job-seeker-engagement-graph.png)](/img/use-cases/job-seeker-engagement-graph.png)
 
-## Rust 示例 {#rust-example}
-
-Rust 示例有相同的端点，但 Flow 更短，以便集成测试更快结束。一个 Step 等待 24 小时 Timer 或某个决策 Channel 上的消息。它的 RPC 只发布决定，由这个 Step 写入状态，所以不需要锁。
-
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 - [提醒](/design-patterns/durable-timer/reminder)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)

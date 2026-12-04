@@ -17,6 +17,8 @@ import flowDefinition from '@site/src/data/flow-definitions/job-post.json';
 
 ## 产品需求 {#product-requirements}
 
+<a id="产品需求"></a>
+
 每个 Flow 在整个生命周期内代表一条职位信息。它必须：
 
 1. 保存职位名称、描述和备注。搜索按名称查找职位；描述只保存。
@@ -27,6 +29,8 @@ import flowDefinition from '@site/src/data/flow-definitions/job-post.json';
 6. 删除职位时停止。
 
 ## Flow 设计 {#flow-design}
+
+<a id="flow-设计"></a>
 
 `InitStep` 只运行一次，为每个招聘网站启动一个 consumer Step。每个 consumer 在自己的 Channel 上等一条消息，发送这次更新，然后回到自身。
 
@@ -48,6 +52,8 @@ import flowDefinition from '@site/src/data/flow-definitions/job-post.json';
 删除会停止 Flow。仍在排队的更新不再发送，正在发送的那次仍可能完成。按产品的删除规则决定需要怎样处理。
 
 ## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
 
 注意带 lock 的 `update` RPC 把同一个更新发布到两个 Channel，以及 consumer 循环。每个标签页都链接到对应的可运行示例。
 
@@ -437,6 +443,7 @@ impl Step for UpdateLinkedInPosting {
 ## 运行 {#run-it}
 
 <a id="demo"></a>
+<a id="演示"></a>
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中选择 **Job posting**。**Create** 创建一条职位。运行两次 **Update**。**Read** 返回最新的职位信息，**Search** 按名称找到它。**Delete / stop** 停止 Flow。示例还提供 `/products/job-post/wait-for-update`，它会等到 `UpdateVersion` 超过给定的 `lastRevision`。
 
@@ -447,6 +454,8 @@ impl Step for UpdateLinkedInPosting {
 [![Dex Web Graph 展示两次职位发布更新](/img/use-cases/job-post-graph.png)](/img/use-cases/job-post-graph.png)
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 - [实体 Flow](/design-patterns/data-storage/entity-flow)
 - [静态并行 Step](/design-patterns/parallel/static)

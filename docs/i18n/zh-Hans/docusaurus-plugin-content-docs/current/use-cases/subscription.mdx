@@ -16,6 +16,8 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 
 ## 产品需求 {#product-requirements}
 
+<a id="产品需求"></a>
+
 订阅计划规定试用时长、计费周期时长、计费周期数和扣费金额。订阅必须：
 
 1. 发送欢迎邮件，试用期结束前不扣费。
@@ -25,6 +27,8 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 5. 通过 `describe` RPC 返回订阅计划。
 
 ## Flow 设计 {#flow-design}
+
+<a id="flow-设计"></a>
 
 **Initialize** 把客户和计费周期计数器存进 Attribute，然后启动三个分支。**Trial** 发送欢迎邮件并等待试用期 Timer。随后 **ChargeCurrentBill** 循环运行：它的 WaitFor 把周期数加一并等待本周期的 Timer，它的 Execute 扣费后回到 **ChargeCurrentBill**。最后一个周期结束后，它通知客户并强制完成 Flow。**Cancel** 等待一条取消消息，通知客户并强制完成 Flow。**UpdateChargeAmount** 每次应用一个新金额，然后回到自身。
 
@@ -38,6 +42,8 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 真实的支付调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。合适的键是 Flow ID 加计费周期数。WaitFor 在 Execute 扣费之前提交这个周期数，所以同一次扣费的每次重试都发送相同的键，提供方可以丢弃重复的请求。
 
 ## 核心实现 {#core-implementation}
+
+<a id="核心实现"></a>
 
 每个标签页展示可运行示例中的 Flow 类。上面的图来自 Python 的 Flow；Go、TypeScript 和 Java 的 Step 相同。Rust 示例更小：没有试用期，按固定的一天 Timer 计费，由一个 **Control** Step 从同一个 Channel 接收价格调整和取消。
 
@@ -308,6 +314,7 @@ impl Flow for SubscriptionFlow {
 ## 运行 {#run-it}
 
 <a id="demo"></a>
+<a id="演示"></a>
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中打开 **Subscription**：
 
@@ -322,5 +329,7 @@ impl Flow for SubscriptionFlow {
 [![Dex Web Graph 展示订阅价格更新和取消](/img/use-cases/subscription-graph.png)](/img/use-cases/subscription-graph.png)
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 [用户入驻流程](/use-cases/user-onboarding-process)

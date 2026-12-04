@@ -30,6 +30,7 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 
 <a id="the-flow"></a>
 <a id="2-flow-steps-and-rpcs"></a>
+<a id="2-flowstep-和-rpc"></a>
 
 扣款、发货和退款调用都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID。被中断的 Step 会带着同一个键再次运行，所以支付和发货服务可以丢弃重复的调用。见 [幂等键](/concepts/step#idempotency-keys)。真实的提醒邮件也需要幂等键，因为被中断的 Step 可能再次运行。示例没有传。
 
@@ -831,6 +832,7 @@ static SELLER_OK: LazyLock<Channel<String>> = LazyLock::new(|| Channel::new("sel
 
 <a id="3-worker-and-client"></a>
 <a id="4-controller"></a>
+<a id="3-worker-和-client"></a>
 
 示例应用在同一个进程里运行 Worker 和这些 handler。**start** 启动 Flow，用 Client 的 wait-for-Step-completion API 等 Charge 完成后才返回。**approve** 和 **describe** 调用同名的 RPC。
 
@@ -1177,6 +1179,8 @@ async fn describe(
 
 <a id="1-start-dex"></a>
 <a id="5-run"></a>
+<a id="1-启动-dex"></a>
+<a id="5-运行"></a>
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后下一个订单：
 
@@ -1193,6 +1197,8 @@ curl -s "http://127.0.0.1:8080/products/order-processing/approve?flowId=FLOW_ID"
 这条 Flow 会发货并完成。也可以在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 里选择 **Order processing**，做同样的调用。
 
 ### 试试退款路径 {#try-the-refund-path}
+
+<a id="试试退款路径"></a>
 
 下一个发货总会失败的订单，然后像上面一样批准它：
 
@@ -1219,6 +1225,8 @@ curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID
 [![Dex Web Graph 展示订单从扣款、批准到发货的过程](/img/use-cases/order-processing-graph.png)](/img/use-cases/order-processing-graph.png)
 
 ## 下一步 {#next}
+
+<a id="下一步"></a>
 
 - [概念](/concepts)：这个示例用到的 Flow、Step、Channel 和 Timer。
 - [你的应用](/components/application)：在你自己的服务里加入 Worker 和 Client。
