@@ -15,7 +15,7 @@ provider, and Triggers that turn provider events into Flow starts or RPC calls.
 Before you write provider integration code yourself,
 [find a Connector](#find-a-connector) for that provider.
 
-<ConnectorModelDiagram markdownDescription="Inside your application, a Flow runs a Step, then a Connector Step that sends an email through the provider with an idempotency key. The application uses the credentials of the connection the Step names, which stay out of Flow data. The Connector result selects a branch, and the Flow's wiring picks the Step for that branch. When the provider has an event, such as a reply, a Connector Trigger outside the Flow receives it. In this example, the Trigger's runner records the event in a durable inbox, so a restart delivers it again. The Trigger then starts a Flow or calls an RPC of a running Flow." />
+<ConnectorModelDiagram markdownDescription="Inside your application, a Flow runs a Step, then a Connector Step that sends an email through the provider with an idempotency key. The application uses the credentials of the connection the Step names, which stay out of Flow data. The Connector result selects a branch, and the Flow's wiring picks the Step for that branch. When the provider has an event, such as a reply, a Connector Trigger outside the Flow receives it. In this example, the Trigger's runner records the event in a durable inbox. After a restart, the runner delivers events that are still pending. The Trigger then starts a Flow or calls an RPC of a running Flow." />
 
 ## Capabilities {#capabilities}
 
@@ -98,15 +98,14 @@ details.
 ## Triggers start or update Flows {#triggers-start-or-update-flows}
 
 A Connector Trigger is a long-running event source outside the Flow. It keeps
-the provider event ID and occurrence time, and delivers each event to a target
-that your application owns.
+the provider event ID and time and routes matched events to your target.
 
 Your application supplies the final filter, resolves the Flow ID, and maps the
 provider event to a typed input. It chooses whether the event starts a Flow or
-calls a typed [RPC](/concepts/primitives/rpc) on an existing Flow. A start
-target that resolves each event to a stable Flow ID, uses the event ID as the
-request ID, and disallows Flow ID reuse starts one Flow per event. That holds
-while Dex Server still keeps the Flow ID. An RPC target must handle repeats too. Where the
+calls a typed [RPC](/concepts/primitives/rpc) on an existing Flow. For a start
+target, map each event to a stable Flow ID, use its event ID as the request
+ID, and disallow Flow ID reuse. A repeat cannot start another run while Dex
+retains that Flow ID. An RPC target must handle repeats too. Where the
 Connector SDK sends a stable request ID, a transactional RPC applies each
 event's Flow changes at most once while Dex Server keeps that request ID.
 Otherwise the RPC target handles duplicates in its own bounded state.

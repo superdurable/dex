@@ -247,6 +247,9 @@ A decision can also close the Flow or end a branch:
 - `DeadEnd` ends this branch. If a graceful completion request is pending, the
   Flow completes once no Step is active.
 
+Running code can keep going if it ignores cancellation; see
+[Pending close](/reference/server/runtime-client#pending-close).
+
 A completing decision can carry the
 [Flow output](/reference/server/step-and-flow-close#flow-outputs). A decision
 can also cancel other active Steps; see the
@@ -263,9 +266,11 @@ enough for a first Flow.
   ASYNC result runs again; see
   [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
 - **A Step that was cut off can run again.** A crash, a timeout, or a retry
-  can repeat a method after it called an external system. An effect that must
-  happen once needs an operation that the receiver deduplicates, or a check of
-  its outcome before a repeat; see [Idempotency keys](#idempotency-keys).
+  can repeat a method after it called an external system. For an effect that
+  must happen once, use a receiver-side idempotent operation, or verify the
+  outcome of an earlier attempt before deciding whether to retry; see
+  [Idempotency keys](#idempotency-keys) and
+  [Keyless API calls](#keyless-api-calls).
 - **A method retry reuses the state of its first dispatch.** It misses ordinary
   Attribute writes made since. Dex rereads hard-delete Attributes on each
   attempt. An ASYNC attempt whose start was not saved can run again on a new
@@ -294,11 +299,17 @@ Leave out the attempt number, the time, and random values. They change on each
 retry. Use one key for one logical effect, also when a new run reuses the Flow
 ID.
 
-A Step that writes to your own database follows the same rule. Dex saves the Step's result in a commit separate from
-your database's, so an interrupted Step can write again. Use an upsert keyed by
-a value that is the same on every attempt, such as the Flow ID, and set the
-final value rather than apply a change. A Step that runs more than once in the
-Flow adds the `StepExecutionID` to the key.
+A Step that writes to your own database follows the same rule. Dex commits the
+Step's result separately from your database, so an interrupted Step can write
+again. An upsert that sets a fixed value can be repeated when every attempt
+writes the same value to the same row, the write has no secondary effects, and
+an older attempt cannot overwrite a newer update. Otherwise give each logical
+write a stable operation ID that is the same on every retry and differs
+between writes, including across runs that reuse a Flow ID. Build it like an
+idempotency key above. In one database transaction, insert a receipt under
+that ID and apply the write only if the insert succeeds. When the write
+updates a shared row, enforce the expected version or order in the same
+transaction.
 
 A [Time Travel](/components/operate-and-debug#time-travel) numbers new Step
 executions again from the restored point. So a `StepExecutionID` key fits
@@ -308,13 +319,17 @@ count kept in an Attribute.
 
 ### Keyless API calls {#keyless-api-calls}
 
-An interrupted Step can run again. When an effect must happen once and the API
-takes no key, use an operation that the receiver deduplicates by its own
-semantics, such as setting a status to a fixed value. Otherwise, reconcile the
-outcome before you repeat the call: send your own reference with it, such as
-the order ID, and look the effect up by that reference first. Checking first
-narrows the window. It does not close it, because an earlier attempt can still
-be running, or its effect may not be visible yet.
+An interrupted Step can run again. For a keyless API, prefer an operation the
+receiver makes safe to repeat, such as setting a fixed value without secondary
+effects. For a non-idempotent request, send a stable business reference, such
+as the order ID, and use it to reconcile an uncertain outcome. A lookup miss
+can be stale or race a still-running attempt. Retry only after you verify that
+the earlier request could not have taken effect and cannot still do so.
+
+If only one attempt may send, atomically claim a unique operation ID in
+durable storage and send only from the winning claim. An existing claim may
+mean the call was never sent or its outcome is unknown. Reconcile it or send
+it for manual review before another send.
 
 Use separate Steps when calls need their own checkpoint or recovery. A retried
 method can repeat every call it already made.

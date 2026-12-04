@@ -82,7 +82,7 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
     result: 'result',
     status: {
       running: 'Running',
-      completed: 'Completed',
+      completed: 'Completed · result ready',
       timedOut: 'Timed out',
       parentRunning: 'Running',
       parentClosed: 'Closed',
@@ -115,7 +115,7 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
     result: '结果',
     status: {
       running: '运行中',
-      completed: '已完成',
+      completed: '已完成 · 结果已就绪',
       timedOut: '已超时',
       parentRunning: '运行中',
       parentClosed: '已关闭',

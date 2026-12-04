@@ -45,9 +45,10 @@ Use a Client where your application meets its Flows:
 - A wait reads the Flow's saved state. It returns when its condition holds,
   the Flow closes, or its request timeout expires. So a finished wait is a
   checkpoint. Read the Flow result or the business state to see what happened.
-- A cancel, fail, or terminate stop closes the Flow when Dex saves it, and
-  starts no more of its code. A running handler that ignores the cancellation
-  can keep going. A graceful or force complete stop follows the rules in
+- A cancel, fail, or terminate stop closes the run when it commits. Dex starts
+  no new Steps or cleanup for that run. A running handler can keep going if it
+  ignores cancellation. A plain read-only RPC can still query the retained
+  run. A graceful or force complete stop follows the rules in
   [Stop a Flow](/reference/server/runtime-client#stop-a-flow).
 
 ## Example {#example}
@@ -135,17 +136,20 @@ store a command while no Worker runs, publish it to a Channel with the
 [`PublishToChannel`](/reference/server/runtime-client#publish-to-a-channel)
 request. A waiting Step handles it when a Worker runs again.
 
-Calling an RPC again with a new request ID runs it again. A repeated
-`PublishToChannel` stores the message again. So give each command an ID from
-your caller, and send it with the RPC arguments or the Channel message. The RPC
-or Step that handles a command skips an ID it already handled. It records the
-ID in an Attribute or an AttributeMap, so the record commits with the command's
-Flow changes. If several Steps or RPCs handle commands at the same time,
-[lock](/concepts/primitives/attribute#locking) the record.
-[Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled)
-covers records that must outlast a run. An external call uses the command ID as
-its idempotency key, or follows [Keyless API calls](/concepts/step#keyless-api-calls)
-when the API takes none.
+A new request ID allows the handler to run and commit its changes again. A
+repeated `PublishToChannel` stores the message again. So give each command an
+ID from your caller, and send it with the RPC arguments or the Channel message.
+The RPC or Step that handles a command skips an ID it already handled. Have
+each handler check and update the same receipt, such as an AttributeMap entry,
+under the same [lock](/concepts/primitives/attribute#locking). The receipt and
+the command's Flow changes commit together. If repeats can arrive in a later
+run or after receipt expiry, keep a receipt where the handler and caller can
+still check it; see
+[Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled).
+Give each external effect its own stable key, such as the command ID plus the
+operation name when that operation runs once per command. Follow
+[Keyless API calls](/concepts/step#keyless-api-calls) when the receiver cannot
+deduplicate the request.
 
 ## The Flow owns decisions {#flow-owns-decisions}
 

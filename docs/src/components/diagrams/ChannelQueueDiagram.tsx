@@ -127,7 +127,7 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
   const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: STILL_STAGE});
   const stage = player.isStill ? STILL_STAGE : player.stage;
-  const isMoving = !player.isStill;
+  const hasSelectedStage = !player.isStill;
   const result = EXECUTE_RESULT[stage];
   return (
     <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages}>
@@ -138,7 +138,7 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
         </span>
         <div className={styles.layout}>
           <div className={styles.publishers}>
-            <Tile className={clsx(styles.node, isMoving && stage === 1 && styles.active)}>
+            <Tile className={clsx(styles.node, hasSelectedStage && stage === 1 && styles.active)}>
               <span className={styles.nodeHeading}>
                 <IconBadge icon={Plug} isSmall />
                 <span className={styles.nodeText}>
@@ -148,7 +148,7 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
               </span>
               <span className={styles.note}>{copy.calledByClient}</span>
             </Tile>
-            <Tile className={clsx(styles.node, isMoving && stage === 2 && styles.active)}>
+            <Tile className={clsx(styles.node, hasSelectedStage && stage === 2 && styles.active)}>
               <span className={styles.nodeHeading}>
                 <IconBadge icon={Footprints} isSmall />
                 <span className={styles.nodeText}>
@@ -164,7 +164,7 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
                 key={publishStage}
                 direction="down"
                 tone={stage === publishStage ? 'accent' : 'neutral'}
-                isFlowing={isMoving && stage === publishStage}
+                isFlowing={player.isAnimating && stage === publishStage}
                 label={copy.publish}
                 className={styles.link}
               />
@@ -193,11 +193,11 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
           <Arrow
             direction="down"
             tone={stage >= 4 ? 'accent' : 'neutral'}
-            isFlowing={isMoving && stage >= 4}
+            isFlowing={player.isAnimating && stage >= 4}
             label={copy.consume}
             className={styles.link}
           />
-          <Tile className={clsx(styles.node, isMoving && stage >= 3 && styles.active)}>
+          <Tile className={clsx(styles.node, hasSelectedStage && stage >= 3 && styles.active)}>
             <span className={styles.nodeHeading}>
               <IconBadge icon={Footprints} isSmall />
               <span className={styles.nodeText}>

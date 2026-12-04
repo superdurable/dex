@@ -20,10 +20,9 @@ const STAGE_DURATIONS_MS = [1700, 1700, 1700, 1700, 1700, 1700, 1700];
 // Shown when motion is reduced: trimming, the kept token, and the resumed read are all visible.
 const STILL_STAGE = 4;
 const MESSAGE_VALUES = ['25%', '50%', '75%', '100%'];
-// Resume tokens are opaque; these values only look like tokens.
-const RESUME_TOKENS = ['8f3a…', 'c21e…', '4b7d…', 'e905…'];
+const EXAMPLE_RESUME_TOKENS = ['8f3a…', 'c21e…', '4b7d…', 'e905…'];
 /** Trimming removes 25%, 50%, and 75%, so the resumed reader misses 75%. */
-const TRIMMED_COUNT = 3;
+const TRIMMED_MESSAGE_COUNT = 3;
 
 type MessageState = 'absent' | 'stored' | 'trimmed';
 
@@ -118,7 +117,7 @@ const slotStateClass: Record<MessageState, string> = {
 function messageStates(stage: number): MessageState[] {
   if (stage === 6) return ['absent', 'absent', 'absent', 'absent'];
   return MESSAGE_VALUES.map((_, index) => {
-    if (index < TRIMMED_COUNT && stage >= 3) return 'trimmed';
+    if (index < TRIMMED_MESSAGE_COUNT && stage >= 3) return 'trimmed';
     return index <= stage ? 'stored' : 'absent';
   });
 }
@@ -191,7 +190,8 @@ function ReaderTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
       <span className={styles.progress} aria-hidden="true">
         <span className={styles.progressFill} style={{width: `${progressPercent}%`}} />
       </span>
-      <Code icon={KeyRound}>{`token ${RESUME_TOKENS[readIndex]}`}</Code>
+      {/* A restart empties the Stream; the rebuilt view reads the Flow result and holds no token. */}
+      {isRebuilt ? null : <Code icon={KeyRound}>{`token ${EXAMPLE_RESUME_TOKENS[readIndex]}`}</Code>}
       <Detail>{detail}</Detail>
     </Tile>
   );

@@ -47,7 +47,7 @@ SDK 参考中的 Failure and redelivery 给出每种情况的确切规则（英�
 Step 的 **durability** 决定 Dex 什么时候保存它的进度。
 
 - **SYNC** 是默认值。Dex 在 Worker 收到任务之前保存每次尝试的开始，在 Flow 继续之前保存结果。每一次都要等待写入对象存储。
-- **ASYNC** 允许 Worker 在 Dex 保存尝试的开始之前收到任务，也允许 Flow 在 Dex 保存结果之前继续执行。如果 Dex Server 节点在保存这些写入之前失败，Dex 可能会在新的状态快照上再次运行同一次尝试，因此它可能读到不同的 Attribute 值。从丢失的结果开始的后续工作也会再运行。ASYNC 方法必须保持幂等。默认批处理窗口见 [`commit.batchWindow`](/reference/server/configuration#performance-tuning)。
+- **ASYNC** 允许 Worker 在 Dex 保存尝试的开始之前收到任务，也允许 Flow 在 Dex 保存结果之前继续执行。如果 Dex Server 节点在保存尝试的开始之前失败，Dex 可能会在新的状态快照上再次运行同一个尝试编号，因此它可能读到不同的 Attribute 值。如果开始已经保存、结果丢失，被中断的尝试可能消耗一次重试，方法重试沿用普通的快照。从丢失的结果开始的后续工作也会再运行。ASYNC 方法必须保持幂等。默认批处理窗口见 [`commit.batchWindow`](/reference/server/configuration#performance-tuning)。
 
 需要最严格保证的效果选 **SYNC**。延迟重要、偶尔重新运行可以接受的短 Step 选 **ASYNC**。适合 ASYNC 的有：快速读取、内部记账，以及已经有幂等键保证可以安全重复的调用。付款、发邮件，或者任何在更新的快照上重新运行可能发出不同参数的调用，都保持 **SYNC**。`StepOptions` 设置单个 Step 的 durability，`FlowConfig` 设置整个 Flow 的。[性能](/intro/performance) 给出两者的实测延迟。
 

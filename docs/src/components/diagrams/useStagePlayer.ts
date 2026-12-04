@@ -28,10 +28,7 @@ export type StagePlayer = {
   stageCount: number;
   /** True while the complete still picture shows: before playback starts, or under reduced motion. */
   isStill: boolean;
-  /**
-   * True only while stages advance: started, on screen, not paused, and motion allowed.
-   * When false, the figure also freezes every CSS animation inside the diagram.
-   */
+  /** True while the diagram advances and plays its animations. */
   isAnimating: boolean;
   isReduced: boolean;
   isPaused: boolean;
@@ -61,11 +58,12 @@ export function useStagePlayer({stageDurationsMs, stillStage, restartKey}: Stage
     }
   }, [isReduced, isOnScreen, hasStarted, stillStage]);
 
-  useEffect(() => {
+  // Reset during render, so a new scenario never draws one frame at the old stage.
+  const [shownRestartKey, setShownRestartKey] = useState(restartKey);
+  if (shownRestartKey !== restartKey) {
+    setShownRestartKey(restartKey);
     if (!isReduced && hasStarted) setStage(0);
-    // Only a new restartKey restarts playback.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restartKey]);
+  }
 
   const isAnimating = hasStarted && !isReduced && isOnScreen && !isPaused;
   useEffect(() => {

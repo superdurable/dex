@@ -83,9 +83,11 @@ A Step's **durability** chooses when Dex stores its progress.
   carry the work of many Flows.
 - **ASYNC** lets the Worker receive the task before Dex saves the attempt's
   start and lets the Flow move on before Dex saves the result. If a Dex Server
-  node fails before those writes are saved, Dex can run the same attempt again
-  on a new state snapshot, so it can read different Attribute values. ASYNC
-  methods must be idempotent. See the default for
+  node fails before the attempt start is saved, Dex can run the same attempt
+  number again on a new state snapshot, so it can read different Attribute
+  values. If the start was saved and its result was lost, an interrupted
+  attempt can consume a retry, and a method retry reuses the ordinary snapshot.
+  Keep ASYNC methods idempotent. See the default for
   [`commit.batchWindow`](/reference/server/configuration#performance-tuning).
 - **A lost ASYNC result reruns later work only up to the first SYNC Step.** Dex
   writes a Flow's commands to its log in order. Once a SYNC Step's start is

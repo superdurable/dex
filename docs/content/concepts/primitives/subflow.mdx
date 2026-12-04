@@ -45,8 +45,9 @@ still follows the rules of its whole Wait.
 
 Register the child Flow on a Worker. Its start Step takes the input that the
 parent passes. `WaitFor` declares the child. Dex starts or attaches to the
-child after it accepts the returned Wait. If Dex rejects that Wait, no child
-starts and the `WaitFor` attempt fails.
+child after it accepts the returned Wait. If Dex rejects the Wait as
+invalid, it starts none of the children in that Wait and treats the `WaitFor`
+result as failed.
 
 `Execute` reads the child's status, and the outputs of a completed child. A
 child that ends another way has no output. This example assumes the child

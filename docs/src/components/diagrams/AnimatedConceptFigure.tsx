@@ -25,7 +25,10 @@ const controlText = {
   'zh-Hans': {pause: '暂停', play: '播放', stages: '阶段', scenarios: '场景'},
 };
 
-/** The picture, then the controls and numbered stages. Keep playback controls outside the image role. */
+/**
+ * The card of an animated concept diagram: the picture, then one row of controls and the numbered stage list.
+ * The controls sit outside the role="img" picture, so keyboard and screen-reader users reach them.
+ */
 export default function AnimatedConceptFigure({
   label,
   player,
@@ -54,7 +57,7 @@ export default function AnimatedConceptFigure({
     <figure
       ref={player.figureRef}
       className={clsx('exec-diagram', styles.figure, !player.isAnimating && styles.motionStopped, className)}>
-      <div className={conceptStyles.root} role="img" aria-label={label}>
+      <div className={clsx(conceptStyles.root, styles.picture)} role="img" aria-label={label}>
         {children}
       </div>
       <figcaption className={clsx(conceptStyles.root, styles.controls)}>

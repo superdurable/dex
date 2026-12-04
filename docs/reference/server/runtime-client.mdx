@@ -25,9 +25,9 @@ overrides.
 
 **StopFlow** closes an active Flow. By default, it cancels the Flow. You can
 instead terminate it, or fail it with a reason. Each of these closes the run
-when the stop commits and starts no new application code: no later Step
-decision, failure route, or cleanup runs. Running Steps get a cancellation
-signal. A handler that ignores it can keep running and make more external
+when the stop commits. Dex starts no new Steps or cleanup for that run: no
+later Step decision, failure route, or cleanup runs. A plain read-only RPC can still query the retained run. Running Steps get a
+cancellation signal. A handler that ignores it can keep running and make more external
 calls, and Dex discards its uncommitted result. A Flow that
 waits for the stopped one reads its terminal state instead of waiting for a
 report. Make that Flow accept a report that arrived before the stop only once.

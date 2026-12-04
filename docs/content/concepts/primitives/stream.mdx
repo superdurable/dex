@@ -1,7 +1,7 @@
 ---
 title: Stream
 slug: /concepts/primitives/stream
-description: "A Stream delivers live messages from a Flow to a reader, such as progress shown in a UI. A Step or a Client writes them, and a Client reads them in order and resumes where it stopped. Dex keeps Stream messages only on a best-effort basis."
+description: "A Stream delivers live messages from a Flow to a reader, such as progress shown in a UI. A Step or a Client writes them, and a Client reads them in order. A Client resumes at the next retained message. Dex keeps Stream messages only on a best-effort basis."
 ---
 
 import StreamFeedDiagram from '@site/src/components/diagrams/StreamFeedDiagram';
@@ -9,8 +9,8 @@ import StreamFeedDiagram from '@site/src/components/diagrams/StreamFeedDiagram';
 # Stream
 
 A **Stream** delivers live messages from a Flow to a reader, such as progress
-shown in a UI. A Step or a Client writes them, and a Client reads them in order
-and resumes where it stopped. Dex keeps Stream messages only on a best-effort
+shown in a UI. A Step or a Client writes them, and a Client reads them in
+order. A Client resumes at the next retained message. Dex keeps Stream messages only on a best-effort
 basis.
 
 <StreamFeedDiagram markdownDescription="A Stream in seven stages. A Step writes 25% to the Stream, and a UI reads it. The Step writes 50%, and the UI keeps a resume token. The UI disconnects, and the Step keeps writing without waiting for any reader. The Stream is full, so Dex trims the oldest messages. The UI resumes at the next retained message and misses 75%. The Step completes the Flow, and Dex saves the result. A server restart loses the messages but keeps the saved result, and the UI rebuilds from the Flow result." />
@@ -37,8 +37,9 @@ Best-effort means:
 
 - A Step write goes out at once, while the Step still runs. A later Step failure
   does not roll it back.
-- A Step write returns once the SDK queues it locally. If the server later
-  drops or rejects the message, the Step does not fail.
+- The SDK can confirm only local queuing. In a Python synchronous Step, yield
+  the write result to send it. A later server-side drop or rejection does not
+  fail the Step.
 - A reader sees messages in the order Dex stored them.
 - All runs of a Flow type share an approximate byte capacity for each Stream
   name. Dex trims the oldest messages in the background and can reject writes
@@ -59,7 +60,7 @@ persistence schema.
 <a id="buffer-text-chunks"></a>
 
 This Step writes progress through a buffered text writer, which batches small
-chunks such as LLM tokens. In this example, the writer sends the rest of its
+chunks such as LLM tokens. In this example, the writer flushes the rest of its
 text before the Step reports its result.
 
 <SdkTabs examples={{
