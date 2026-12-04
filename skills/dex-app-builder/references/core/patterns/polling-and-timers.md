@@ -4,7 +4,7 @@ Part of the [design patterns](../patterns.md), which hold the pseudocode convent
 
 ## Polling
 
-Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds), [Snapshots](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Streams](../../../SKILL.md#streams).
+Derived from: [WaitFor and Execute](../step.md#waitfor-and-execute), [Workers and time bounds](../step.md#workers-attempts-and-time-bounds), [Snapshots](../attribute.md#repeated-execution-snapshots-and-locks), [Streams](../stream.md#streams).
 
 Use Polling whenever a Flow waits for an external system to become ready or finish, such as a build, rollout, provisioning job, or third-party status. Signals inside Dex (Channels, RPCs) and business timers (TTL, reminders, inactivity) use WaitFor, not polling. Choose one shape per wait:
 
@@ -56,7 +56,7 @@ Never:
 
 #### Deadline watchdog
 
-Derived from: [Timers](../../../SKILL.md#timers), [Time bounds](../../../SKILL.md#workers-attempts-and-time-bounds), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [Joins](../../../SKILL.md#joins).
+Derived from: [Timers](../timer.md#timers), [Time bounds](../step.md#workers-attempts-and-time-bounds), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation), [Joins](parallel.md#joins).
 
 Use it only when work, such as a notice or a withdrawal, must happen at a deadline shorter than the Flow while a polling loop or retrying Step still runs. If an overrun past the retry budget is acceptable, the retry total duration alone is enough; the overrun is about one method timeout with Workers available, longer with queueing. A round count or a Worker-clock deadline check does not replace the watchdog: a clock check runs only during an attempt, not in backoff or the queue. Timers may fire late, and cancellation cannot stop external calls, so a strict external cutoff needs a deadline check or fence at the receiver. The work runs as the only branch of a Join, and the join Step races its result against a Timer.
 
@@ -121,7 +121,7 @@ RecordJobWaitFailure.execute(context)
     read context.recoveryError() (detail, error type); record the business failure
 ```
 
-- Keep the longest gap between heartbeats and Stream writes, including the slowest healthy call and the interval, below the Step's [heartbeat timeout](../../../SKILL.md#workers-attempts-and-time-bounds) with a margin. Keep the default timeout when the loop fits it; raise it only when a healthy call is silent longer.
+- Keep the longest gap between heartbeats and Stream writes, including the slowest healthy call and the interval, below the Step's [heartbeat timeout](../step.md#workers-attempts-and-time-bounds) with a margin. Keep the default timeout when the loop fits it; raise it only when a healthy call is silent longer.
 - A business deadline shorter than the whole wait, or one the Step options cannot hold because the Step re-enters itself to commit each status change, uses the [deadline watchdog](#deadline-watchdog).
 - Never use a large attempt count as a time bound; the total duration is the bound. It is checked after a failed attempt, so a scheduled retry can still wait in the queue and run a full method timeout: the wait lasts about total duration plus one method timeout, longer with queueing. When that is acceptable, compute no deadline in code, checkpoint, or input; otherwise use the deadline watchdog.
 - Use the language's plain sleep. Pass the cancellation signal to provider calls that accept it ([suggestion](../../../SKILL.md#suggestions)); the loop exits at the next boundary that reports it. See [Make the Step stop](https://docs.superdurable.io/reference/server/runtime-data#cancel-honour).
@@ -143,7 +143,7 @@ To page through results, keep paging inside the attempt and checkpoint the page 
 
 ### Cron schedule
 
-Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), the Must to [make each external effect safe to repeat](../../../SKILL.md#must).
+Derived from: [Timers](../timer.md#timers), [Conditions](../channel.md#conditions-and-channel-messages), the Must to [make each external effect safe to repeat](../../../SKILL.md#must).
 
 Fixed-interval recurring work in one durable Flow, not calendar cron. Go folder: `cron`.
 
@@ -164,7 +164,7 @@ rpc triggerNow -> TriggerNow.publish()
 
 ### Reminder
 
-Derived from: [Timers](../../../SKILL.md#timers), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), the Musts to [make each external effect safe to repeat and keep external calls out of Step methods that hold a lock an RPC takes](../../../SKILL.md#must).
+Derived from: [Timers](../timer.md#timers), [Conditions](../channel.md#conditions-and-channel-messages), [Locks](../attribute.md#repeated-execution-snapshots-and-locks), the Musts to [make each external effect safe to repeat and keep external calls out of Step methods that hold a lock an RPC takes](../../../SKILL.md#must).
 
 Send reminders until the recipient opts out. Go folder: `reminders`.
 
@@ -183,7 +183,7 @@ rpc optOutReminders -> OptOut.publish()
 
 ### Idle Timer
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Timers](../timer.md#timers).
 
 Act only after a period with no activity. Go folder: `inactiveness-tracker-timer`.
 
@@ -198,7 +198,7 @@ Usually keep the deadline in the Flow where the activity happens: a separate Flo
 
 ### Idle Timer with Resolution
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Flow completion](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Timers](../timer.md#timers), [Flow completion](../flow.md#flow-timeout-completion-and-cancellation), [RPCs](../rpc.md#rpcs).
 
 Take inbound messages, such as replies in a conversation or ticket, until a resolution arrives or the conversation goes quiet. Go folder: `inbound-event-loop`. Runnable examples: [Go](https://github.com/superdurable/dex/tree/main/examples/go/patterns/inbound-event-loop), [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/patterns/inbound-event-loop), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/patterns/inboundeventloop), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/patterns/inbound-event-loop), [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/control_patterns/inbound_event_loop).
 

@@ -1,7 +1,8 @@
 # Dex Skills version check
 
 Use the plugin lifecycle hook result before any Skill-level network work.
-Codex has no automatic check, so its sessions always use the fallback below.
+Codex has no automatic check, so an interactive Codex session uses the fallback
+below.
 The Claude Code and Cursor hooks inject private session context beginning with
 `Dex Skills lifecycle version check` and one of these states:
 
@@ -28,7 +29,9 @@ solely for this check.
 
 ## Skill fallback
 
-Run this fallback at most once per chat and only after a Dex skill loads:
+Run this fallback at most once per chat and only after a Dex skill loads. Skip
+it when no user reads the reply, such as a non-interactive or scripted run: its
+only result is a notice to the user.
 
 1. Read the installed bundle version from [VERSION](../../VERSION). Accept only
    a stable semantic version in `MAJOR.MINOR.PATCH` form.

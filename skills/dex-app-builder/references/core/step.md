@@ -1,5 +1,12 @@
 # Step, Wait, decision, and StepOptions
 
+## WaitFor and Execute
+
+- WaitFor's result can also write Attributes, publish and delete messages, and set Step execution local values, which pass a value to Execute of the same Step execution. WaitFor can call external systems, such as a read-only, idempotent provider read; what it reads persists only through its result.
+- WaitFor has its own retry policy. When it runs out, the failure policy fails the Flow (default) or proceeds to Execute with the failure in its Context. WaitFor returns no decision; to route a permanent error at once, store it in a local value and return a ready Wait. A retry reuses the snapshot but can read a different provider value; only the committed result defines the Wait.
+- When Execute's retries run out, its failure route Step runs with the failed Step's input and the failure in its Context; without one, the Flow fails.
+- A Wait is Until, AllOf, AnyOf, AnyCombinationOf, or none (straight to Execute).
+
 ## WaitFor versus Execute
 
 Use Execute for work and WaitFor for durable waiting.
@@ -79,6 +86,16 @@ Usually choose:
 - A long method that checkpoints its progress, such as a polling loop, can stay ASYNC.
 - SYNC for any method whose recovery relies on NOT_STARTED.
 
+## Workers, attempts, and time bounds
+
+- Within one task queue, a Flow type name means one Flow definition.
+- A Worker crash or disconnect, or a Server failover, during an attempt fails it and uses a retry.
+- A Step that no Worker takes waits in the task queue without failing or using a retry, until the Flow closes or the Step is canceled.
+- The method and heartbeat timeouts start when the task is sent, not while waiting for locks or in the queue. An attempt with no heartbeat or Stream write within the heartbeat timeout (1 minute by default) times out, whatever its method timeout. A call silent for longer needs a higher heartbeat timeout or heartbeats from a background task.
+- A heartbeat can carry a checkpoint value. The next attempt gets the last stored one, which can be older than the last sent: resume state, not proof of an external effect.
+- Under ASYNC durability a Server node crash can lose a method's result and rerun the method and the work started from it; SYNC, the default, stores the attempt start and the result first.
+- Registered Flow and Step objects are shared by concurrent invocations: keep per-invocation data in the Context and input, never in a mutable field.
+
 ## Attempts
 
 A method call's attempts share the maximum attempts, the retry total duration, and 1-based attempt numbers.
@@ -135,6 +152,21 @@ A Flow may register one Step class several times under distinct Step types. A de
 ## Configure the method policy where defaults do not fit
 
 The defaults fit short, idempotent methods. Usually set StepOptions (durability, method and heartbeat timeouts, retry policy, loads, locks, failure route) only for a method that runs long or stays silent, holds a lock, makes a non-idempotent effect, needs a failure route, or loads AttributeMaps or pending messages. Exact option names and defaults are in the language's Developer reference.
+
+## IDs across repeats
+
+| Value | Retries and overlapping attempts of one call | Time travel | A later run of the same Flow ID |
+| --- | --- | --- | --- |
+| Flow ID | same | same | same |
+| Run ID | same | same | new |
+| Step execution ID | same | same if it existed at the point; otherwise may name other work | recurs |
+| Start input and initial Attributes | same | same | the new start's |
+| Value committed to an Attribute before the call | same | same if committed before the point, else regenerated | not carried over |
+| Attempt number, clock reading, fresh random value | changes | changes | changes |
+
+- An RPC's key comes from its input, such as the caller's operation ID.
+- A read at the provider before the write does not deduplicate on its own: two overlapping attempts can both read "absent".
+- A key stable across all three columns derives from business data: the start input, an RPC input, or state committed from them, such as an order number with the action's name and an iteration count kept in an Attribute. The Flow ID with a fixed name of the call is such a key when the Flow makes that call once. Add the Run ID when a later run under the same Flow ID is a new logical operation.
 
 ## External effects
 

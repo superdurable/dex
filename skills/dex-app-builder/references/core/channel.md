@@ -4,6 +4,24 @@ A Channel is an ordered, durable, typed message queue in one Flow run, consumed 
 
 A ChannelMap partitions one message contract by a runtime key, such as an approval per tool-call ID. Each instance is its own FIFO queue. Instance keys cannot contain `/`.
 
+## Conditions and Channel messages
+
+- Dex checks a Wait when it starts and after each commit that can satisfy it; messages queued before count at once, otherwise the first committed event wins.
+
+| Channel Condition | Ready when | Consumes |
+| --- | --- | --- |
+| One message | one is pending | one |
+| Exactly n | n are pending | n |
+| At least n | n are pending | every pending message |
+| Up to n | at once, even when empty | up to n |
+| Between min and max | min are pending | min up to max |
+
+- Only the selected Condition or combination consumes messages; the rest stay queued. When the Timer wins, nothing is consumed, and a later publish while the Flow runs still succeeds if the Channel has room, and stays pending.
+- Message counts do not identify senders: a repeat counts again. Distinct senders need their own Conditions or a record keyed by sender.
+- Execute reads which Condition fired from its Context. Check Channel results before the graceful completion result, which is set whenever a request exists.
+- A Step canceled before its Execute commits returns its consumed messages to the front of their Channel, so a message can be handled twice. When the Flow closes, active Steps' consumed messages are dropped, and pending messages stay unhandled in the closed run.
+- Several Steps can wait on one Channel: each message goes to one waiter, in the order their waits started (no broadcast), and an n-message wait can starve behind one-message waits. [Tricky details when Steps share a Channel or several Conditions can be ready together](#wait-and-consume).
+
 ## Publish
 
 - From outside a Flow, publish only through a typed RPC. The Client has no direct publish.

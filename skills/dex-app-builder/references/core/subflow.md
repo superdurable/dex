@@ -4,6 +4,13 @@ A SubFlow is a child Flow run that a parent Step starts in WaitFor and waits on 
 
 A top-level Flow that a Step starts through a Client is not a SubFlow; see [flow.md](flow.md#own-downstream-starts-durably). A child job that needs its own business identity, such as a number people look it up, retry it, or stop it by, is a [top-level child Flow](flow.md#child-jobs-with-their-own-identity).
 
+## SubFlows and child Flows
+
+- A SubFlow ID is derived from the parent Flow ID, the waiting Step execution ID, and the Condition index; the caller cannot choose it. A Step type that starts a SubFlow must not contain `-`. A parent retry never duplicates the child.
+- A later run of the same parent Flow ID derives the same SubFlow IDs and, under the default reuse policy, reuses the earlier running or completed children. [Tricky details when you use SubFlows](#identity-and-reuse).
+- A child keeps running when its parent Step is canceled or its parent Flow closes; Dex does not stop it.
+- A child can close without running its reporting code (StopFlow, exhausted retries, or a Fail/Cancel timeout). A SubFlow's parent still receives the terminal status as the Condition's result; the parent of a top-level child must read it.
+
 ## When to use a SubFlow
 
 Usually prefer parallel Steps inside one Flow, or a separate top-level Flow for a separate owner. Use a SubFlow when the child needs its own lifecycle, history, or retries, or when one fan-out is very large; not for code reuse or provider abstraction alone. Define the child's input, output, cancellation, failure handling, duplicate submission, and what happens to it when the parent completes.
@@ -22,7 +29,7 @@ ParentStep.execute(context, input)
 
 - The child Flow type must be registered on the Worker, and its start Step input must match the input the parent passes.
 - Use AllOf to wait for every child. Under AnyOf, the other children keep running after the wait ends; Execute can stop them or pass their Flow IDs on.
-- Bound a fan-out that grows with the data ([limits](../../SKILL.md#default-limits)). A long-running parent uses Channels, a counter Attribute, and back pressure; see [Parallel SubFlows](patterns/parallel.md#parallel-subflows).
+- Bound a fan-out that grows with the data ([limits](flow.md#default-limits)). A long-running parent uses Channels, a counter Attribute, and back pressure; see [Parallel SubFlows](patterns/parallel.md#parallel-subflows).
 
 ## Identity and reuse
 

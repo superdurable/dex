@@ -18,16 +18,35 @@ An Attribute is typed durable state inside one Flow run. Use Attributes for curr
 
 - Instance keys are never encrypted and each instance has its own overhead, so usually use stable domain keys or monotonic chunk IDs, not volatile or unbounded user text.
 - Instance keys cannot contain `/`.
-- Usually delete instances the Flow no longer needs, so its active state stays under the [limit](../../SKILL.md#default-limits).
+- Usually delete instances the Flow no longer needs, so its active state stays under the [limit](flow.md#default-limits).
 - Group very small records into bounded chunks when per-instance overhead would dominate.
 - Map size and key enumeration in a handler include its own buffered writes and are not paginated; an unbounded map is expensive to enumerate.
 - For growing collections, use the [sequentially chunked](patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) or [hash-partitioned](patterns/flow-shapes-and-state.md#hash-partitioned-attributemap) layouts.
+
+## Attributes, loading, and secrets
+
+- Ordinary Attribute values stay in retained history after an overwrite or delete. A short-lived secret the Flow must hold goes in a hard-delete Attribute, deleted after use: after a committed delete or null it is gone for good. Long-lived credentials, including Connector credentials, stay outside Flow state.
+- Payload encryption does not cover indexed or plaintext-declared Attributes, names, or IDs; never put secrets there.
+- Never write secrets to logs or Streams.
+- Search is eventually consistent; a Flow decision reads its own state, not search.
+- Attribute Store sync copies Attribute values into the application's PostgreSQL tables in the background. Commits never wait for it. Its writes can repeat or be dropped, and it never backfills; treat the table as eventually consistent.
 
 ## Loading
 
 - Select AttributeMap values explicitly: exact instances for known keys, the whole map only to enumerate it.
 - Map size and the list of instance keys need a whole-map load; with only exact instances loaded they raise the not-loaded error. To test whether one known key exists, load that instance and read it.
 - A load controls data transfer only. It does not lock or make an RPC transactional.
+
+## Repeated execution, snapshots, and locks
+
+- Every Step method and timeout handler may run more than once: on retry, after a Worker crash, after an ASYNC rollback, and as overlapping attempts after a cancellation.
+- A method or locking RPC reads its snapshot only after it holds all its locks.
+- All retries of one WaitFor, Execute, or timeout handler call reuse the snapshot of its first started attempt, so a retry never sees a later fix by another writer. Each RPC handler run reads a new snapshot.
+- A method holds its locks from its first started attempt until its result commits, its retries run out, it is canceled, or the Flow closes. Locks are held through external calls, retry backoff, and the queue wait of a retry. No command releases one lock.
+- A Step that needs a held lock queues and waits; it does not fail. A method takes all its locks at once, so locks never deadlock. Waiting RPCs go ahead of waiting Steps, so sustained RPC traffic can starve a Step.
+- A locking RPC caller's deadline includes the lock wait. An expired lock wait or a full queue returns a lock conflict before the handler runs; the caller retries with the same request ID and backoff, or reports busy. See [RPC lock waits and queue limits]](https://docs.superdurable.io/reference/server/runtime-data#rpc-lock-conflicts).
+- Locks are never inferred: a read or write without the declared lock bypasses it.
+- WaitFor and Execute each have their own snapshot and lock set; they never share one commit. No lock is held while the Step waits between them.
 
 ## Locks
 

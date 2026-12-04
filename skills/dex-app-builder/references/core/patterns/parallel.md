@@ -2,9 +2,17 @@
 
 Part of the [design patterns](../patterns.md), which hold the pseudocode conventions and the runnable examples.
 
+## Joins
+
+- A Join is a named ChannelMap that counts committed branch result messages per round; it does not infer one completion per branch. A report commits with its method, so a retry counts once; two reports from one branch, or from two logical calls, count twice.
+- Rounds are kept apart only by their round key, so never reuse one. A replacement branch that reports in the same round adds an extra result, and a join for all branches then takes the first results in commit order.
+- Canceling a branch produces no result and runs no failure route; a report committed before the cancel stays. Dex picks the Steps to cancel at commit time, so a canceller cannot safely report for a branch from its own snapshot.
+- A sibling cancel reaches only active Steps of the named types started by the same Step execution that started the decider. Later Steps of a multi-Step branch and recovery Steps are not siblings.
+- A partial join consumes only its selected results; results of late uncanceled branches stay pending until a reset.
+
 ## Parallel Steps
 
-Derived from: [Joins](../../../SKILL.md#joins), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [Snapshots](../../../SKILL.md#repeated-execution-snapshots-and-locks).
+Derived from: [Joins](#joins), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation), [Snapshots](../attribute.md#repeated-execution-snapshots-and-locks).
 
 Parallel Steps are the default when branches share one Flow identity and lifecycle. Every shape fans out with GoToMany. Go folder: `parallel`.
 
@@ -30,7 +38,7 @@ SplitItems.execute(items) -> goToMany(for each item: ProcessItem(item))
 ProcessItem.execute(item) -> do the work; deadEnd()
 ```
 
-- Bound the fan-out by the [active Step executions limit](../../../SKILL.md#default-limits), which counts waiting Steps too. Batch when it can grow large, and split a very large fan-out across [Parallel SubFlows](#parallel-subflows) or top-level Flows.
+- Bound the fan-out by the [active Step executions limit](../flow.md#default-limits), which counts waiting Steps too. Batch when it can grow large, and split a very large fan-out across [Parallel SubFlows](#parallel-subflows) or top-level Flows.
 - Keep a durable correlation between each input item and its result.
 
 ### Await parallel Steps
@@ -51,14 +59,14 @@ AwaitAllItems.execute(round) -> gracefulComplete(combine(Completed.branchResults
 - Fork starts the branches and the join Step in one decision and gives them one round token (round key and branch count). The application keeps no counter or key; pass the token unchanged in Step inputs.
 - Each branch that ends while the Flow stays open reports exactly one result per round on every exit: success, early exit, and the failure recovery route. endBranch reports and ends the branch; reportBranchResult only reports.
 - In a branch of several Steps, only the last Step gets the token and reports. A branch never waits on the join's conditions. Exactly one join Step waits per round; two waiters split the results.
-- ForAllBranches on an empty branch list is satisfied at once; ForFirstBranch and ForBranches on it fail ([Joins](../../../SKILL.md#joins)). Skip the join when nothing was selected and no continuation needs it. Forking more than once per method or from an RPC follows the [Join reference](https://docs.superdurable.io/reference/server/runtime-data#join).
+- ForAllBranches on an empty branch list is satisfied at once; ForFirstBranch and ForBranches on it fail ([Joins](#joins)). Skip the join when nothing was selected and no continuation needs it. Forking more than once per method or from an RPC follows the [Join reference](https://docs.superdurable.io/reference/server/runtime-data#join).
 - A canceled branch produces no result, so a wait for every branch never fires unless it reported before the cancel. Cancel the join with the branches, or wait `AnyOf(Completed.forAllBranches(round), Timer(deadline))` and handle the deadline in Execute.
 - The Join's ChannelMap accessor reads a round's pending results, such as in a read-only RPC. Never publish to it directly.
 - An exhausted branch without a failure route fails the Flow. To continue, route it to a recovery Step that reports a failed result.
 
 ### Partial join and reset
 
-Derived from: [Joins](../../../SKILL.md#joins), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation).
+Derived from: [Joins](#joins), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation).
 
 Use when the Flow continues after the first branch or after n of m branches. With rounds, the next round's split Step resets the previous round before it forks again. Go folder: `workflow-patterns`, in [partial_joins.go](https://github.com/superdurable/dex/blob/main/examples/go/patterns/workflow-patterns/partial_joins.go); Rust keeps it in [examples/rust/src/workflow_patterns](https://github.com/superdurable/dex/tree/main/examples/rust/src/workflow_patterns).
 
@@ -91,7 +99,7 @@ AcceptBids.execute(n, round)
 
 ### First-win parallel Steps
 
-Derived from: [Joins](../../../SKILL.md#joins), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), the Must that [branches that need their own recovery are Steps or child Flows](../../../SKILL.md#must).
+Derived from: [Joins](#joins), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation), the Must that [branches that need their own recovery are Steps or child Flows](../../../SKILL.md#must).
 
 Use when the first acceptable result is enough.
 
@@ -108,7 +116,7 @@ FetchQuote.execute -> gracefulComplete(result).cancelSiblingSteps(FetchQuote)
 
 ## Parallel SubFlows
 
-Derived from: [SubFlows and child Flows](../../../SKILL.md#subflows-and-child-flows), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Default limits](../../../SKILL.md#default-limits).
+Derived from: [SubFlows and child Flows](../subflow.md#subflows-and-child-flows), [Conditions](../channel.md#conditions-and-channel-messages), [Default limits](../flow.md#default-limits).
 
 Use these when the children need their own lifecycle, history, or retries, or when one fan-out is very large; see [subflow.md](../subflow.md#when-to-use-a-subflow). Go folder: `parallel-subflows`.
 
@@ -123,7 +131,7 @@ RunChildren.execute -> gracefulComplete(results)
 
 ### Short-lived parent
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Flow completion](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Flow completion](../flow.md#flow-timeout-completion-and-cancellation), [RPCs](../rpc.md#rpcs), [Locks](../attribute.md#repeated-execution-snapshots-and-locks).
 
 Drain an admitted batch, then complete without racing new requests.
 
@@ -143,7 +151,7 @@ rpc sendRequest(request)                         // reads admission; takes no lo
     Requests.publish(request); return true
 ```
 
-- Complete with the atomic complete-if-Channels-empty decision, not a size check in code. It counts a request another HandleRequest consumed whose Execute has not finished, covering the gap before the counter rises ([ForceCompleteIfChannelsEmpty](../../../SKILL.md#flow-timeout-completion-and-cancellation)).
+- Complete with the atomic complete-if-Channels-empty decision, not a size check in code. It counts a request another HandleRequest consumed whose Execute has not finished, covering the gap before the counter rises ([ForceCompleteIfChannelsEmpty](../flow.md#flow-timeout-completion-and-cancellation)).
 - The Steps that change the counter declare the same `admission` lock. The RPC takes no lock; it only reads the gate.
 - The intake opens only after the first Step queued the start batch, so an earlier RPC is rejected and an empty start batch completes at once. Check the start batch against the limit at the start boundary.
 - The buffer limit is soft: concurrent RPCs can read the same size, and the size counts only queued requests. A hard limit needs atomic admission, such as a locked reservation.
@@ -152,7 +160,7 @@ rpc sendRequest(request)                         // reads admission; takes no lo
 
 ### Long-lived parent
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Default limits](../../../SKILL.md#default-limits), [RPCs](../../../SKILL.md#rpcs), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Default limits](../flow.md#default-limits), [RPCs](../rpc.md#rpcs), [Locks](../attribute.md#repeated-execution-snapshots-and-locks).
 
 The parent stays available to admit and coordinate children over time.
 
@@ -176,9 +184,9 @@ CloseIntake.waitFor -> Until(CloseRequests.ForOne())
 CloseIntake.execute -> gracefulComplete()
 ```
 
-- The N interchangeable workers share one Requests Channel; timing decides who gets a request ([several waiters on one Channel](../../../SKILL.md#conditions-and-channel-messages)).
-- The admission RPC checks the Channel size, which every RPC receives; keep no separate waiting counter. A waiting list in one Channel must fit the [pending messages limit](../../../SKILL.md#default-limits); split a longer one across Channels.
-- The admission RPC deduplicates by the recorded business request ID, because a submitter may retry with a new RPC request ID and a run keeps only its newest RPC request IDs ([Default limits](../../../SKILL.md#default-limits)). Keep the growing record in a [hash-partitioned AttributeMap](flow-shapes-and-state.md#hash-partitioned-attributemap) the RPC locks and loads per instance, and prune it after a retention window longer than the submitter's retry period; a pruned ID can be admitted again.
+- The N interchangeable workers share one Requests Channel; timing decides who gets a request ([several waiters on one Channel](../channel.md#conditions-and-channel-messages)).
+- The admission RPC checks the Channel size, which every RPC receives; keep no separate waiting counter. A waiting list in one Channel must fit the [pending messages limit](../flow.md#default-limits); split a longer one across Channels.
+- The admission RPC deduplicates by the recorded business request ID, because a submitter may retry with a new RPC request ID and a run keeps only its newest RPC request IDs ([Default limits](../flow.md#default-limits)). Keep the growing record in a [hash-partitioned AttributeMap](flow-shapes-and-state.md#hash-partitioned-attributemap) the RPC locks and loads per instance, and prune it after a retention window longer than the submitter's retry period; a pruned ID can be admitted again.
 - The worker's wait takes no lock; the later locked Execute decides to process or return the consumed request, which that worker owns. A close must define which queued requests it finishes: here admitted children finish and still-queued requests are returned. Under the `intakeClosed` lock the worker only commits its next move: `HandleChild` starts the child without the lock and finishes even after the close; `ReturnRequest` sends the request back without the lock, idempotently keyed by the request. The RPCs wait a bounded time for that lock, so the locked Execute calls no other system or Flow. A submitter that gets a lock conflict can resubmit, as in [Back pressure](#back-pressure). No queued request is dropped or returned twice.
 - The runnable long-lived examples show the basic variant: a later Step starts each child and a stop RPC ends the workers, with no closable intake, admission lock, admitted-ID record, or returned-request reply.
 - After the close, Channel Conditions still win over the graceful completion Condition, so workers keep returning queued requests. Once the queue is empty, idle workers wake through the graceful completion Condition and DeadEnd. Running children finish first; the Flow completes when the last branch ends.
@@ -187,7 +195,7 @@ CloseIntake.execute -> gracefulComplete()
 
 ### Wait for half
 
-Derived from: [SubFlows and child Flows](../../../SKILL.md#subflows-and-child-flows), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation).
+Derived from: [SubFlows and child Flows](../subflow.md#subflows-and-child-flows), [Conditions](../channel.md#conditions-and-channel-messages), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation).
 
 A quorum of children is enough; the rest are stopped.
 
@@ -213,7 +221,7 @@ WaitForQuorum.execute -> publish one AllDone message per unfinished child; grace
 
 ### Partitioning
 
-Derived from: [Starting a Flow and ID reuse](../../../SKILL.md#starting-a-flow-and-id-reuse), [RPCs](../../../SKILL.md#rpcs).
+Derived from: [Starting a Flow and ID reuse](../flow.md#starting-a-flow-and-id-reuse), [RPCs](../rpc.md#rpcs).
 
 Spread children across several parent Flow IDs to raise total concurrency.
 
@@ -232,7 +240,7 @@ The parent's first Step publishes its start input to Requests, so nothing is los
 
 ### Back pressure
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Default limits](../../../SKILL.md#default-limits), [RPCs](../../../SKILL.md#rpcs), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Timers](../../../SKILL.md#timers), [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Default limits](../flow.md#default-limits), [RPCs](../rpc.md#rpcs), [Locks](../attribute.md#repeated-execution-snapshots-and-locks), [Timers](../timer.md#timers), [Workers and time bounds](../step.md#workers-attempts-and-time-bounds).
 
 Separate admission from processing and make admission durable.
 
@@ -247,7 +255,7 @@ SubmitRequest.execute(attempt)
 ```
 
 - The Client starts a short submit Flow instead of retrying an RPC in memory, so submissions survive submitter and Worker restarts.
-- When `sendRequest` returns false (buffer full), loop with a WaitFor Timer and a normal GoTo. Returning an error spends the retry budget (4 hours by default); a parent full for longer fails the submit Flow and loses the submission ([Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds)).
+- When `sendRequest` returns false (buffer full), loop with a WaitFor Timer and a normal GoTo. Returning an error spends the retry budget (4 hours by default); a parent full for longer fails the submit Flow and loses the submission ([Workers and time bounds](../step.md#workers-attempts-and-time-bounds)).
 - `sendRequest` holds a lock, so a repeated RPC request ID returns the recorded reply without running the handler. Each round sends a new RPC request ID, and the parent deduplicates by business request ID, as in [Long-lived parent](#long-lived-parent).
 - An already-started error or a lock conflict loops the same way. Bound the loop with a round limit or the submit Flow's timeout when the business must give up.
 - On acceptance, the submit Flow completes with the parent ID.
