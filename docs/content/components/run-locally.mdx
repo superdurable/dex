@@ -31,6 +31,7 @@ Dex development environment is ready
 Dex Web:       http://127.0.0.1:8802
 Connectors MCP: http://127.0.0.1:8802/mcp
 Dex Server:    127.0.0.1:8801
+Server version: VERSION (protocol MIN-MAX)
 State dir:     /Users/you/.dex/zd/8801
 Logs:          /tmp/dexcli/dev-8801.log
 
@@ -74,23 +75,28 @@ dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
 ```
 
-Wait for **Dex development environment is ready**, then point the tests at `127.0.0.1:19802`. `processCrashSafe` is faster and only for tests; [Durability](/reference/server/configuration#single-node-local-durability) compares the modes. The test script in each language folder of the [examples](https://github.com/superdurable/dex/tree/main/examples) does this.
+Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`. The Quick Start examples read that variable and default to `127.0.0.1:8801`. `processCrashSafe` is faster and only for tests; [Durability](/reference/server/configuration#single-node-local-durability) compares the modes. The `run-*-tests.sh` script in each language folder of the [examples](https://github.com/superdurable/dex/tree/main/examples) does this.
 
 - **Give every test a unique Flow ID**, so tests share one server and leftover Flows do not interfere.
-- **Give a crash test its own Worker.** Workers that register the same Flow type share its tasks.
+- **Run a crash test on its own task queue or server.** Workers on one task queue that register the same Flow type share its tasks.
 - **Test a recovery Step directly.** Dex runs it only after the real retry budget is spent, so do not re-test that by shortening attempts.
 
 To skip a wait, such as a Timer, see [Skip a Timer](/concepts/primitives/timer#skip-a-timer).
 
-To find Steps that are not safe to run again, add result loss injection. The server drops about that share of Step results, and each drop fails its attempt like a Worker crash:
+To find Steps that are not safe to run again, add result loss injection. The server drops about that share of Step results, and each drop fails its attempt like a Worker crash. Stop the earlier test server first, because this one uses the same ports:
 
 ```bash
 dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -zd-binary /path/to/dex-server-zd \
   -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
 ```
 
-Then check that the Flow still reaches the same result, that each external effect happens once per Flow (a fake that records every call shows the repeats), and that a Step that runs again sees correct state. [Worker result loss injection](/reference/server/configuration#dev-worker-result-loss) gives the exact rules, and the [CLI reference](/reference/cli/#start-locally) lists every flag of **dexcli dev**.
+These flags need a newer **dex-server-zd** than some released dexcli archives bundle; pass one that supports them with `-zd-binary`, as the [CLI reference](/reference/cli/#start-locally) states.
+
+Then check that the Flow still reaches the same result, that each business effect happens once per Flow, and that a Step that runs again sees correct state. A fake that drops repeated idempotency keys and records every call shows both the effects and the repeats. [Worker result loss injection](/reference/server/configuration#dev-worker-result-loss) gives the exact rules, and the [CLI reference](/reference/cli/#start-locally) lists every flag of **dexcli dev**.
+
+<a id="reference"></a>
 
 ## Next
 
