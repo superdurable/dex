@@ -9,7 +9,7 @@ import RpcCallDiagram from '@site/src/components/diagrams/RpcCallDiagram';
 
 # RPC
 
-**RPC**（Remote Procedure Call）是从你的应用对 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 [Client](/concepts/client) 调用它，并等待回复。handler 由 Worker 运行。
+**RPC**（Remote Procedure Call）是从你的应用对 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 [Client](/concepts/application#client) 调用它，并等待回复。handler 由 Worker 运行。
 
 <RpcCallDiagram markdownDescription="一次 RPC 调用，分六步。你的应用通过 Client 调用 RPC approveOrder，Worker 运行 handler。handler 设置 Attribute status。它向 Channel approvals 发布一条消息。Dex 在一次提交中保存这两项修改。在这次提交中，Dex 让一直在等 approvals 的 Step FulfillOrder 就绪。调用方拿到回复和 Worker 运行这个 Step 的先后不定。这个 Step 调用外部服务。" />
 
@@ -23,7 +23,7 @@ RPC handler 可以读写 [Attribute](/concepts/primitives/attribute)、向 [Chan
 
 <a id="read-only-rpcs-and-terminal-flows"></a>
 
-Client 直接读取已保存的 Attribute，不需要 RPC。见[什么时候读取需要 RPC](/concepts/client#when-to-use-a-client)。
+Client 直接读取已保存的 Attribute，不需要 RPC。见英文的 [Read Attributes](/reference/server/runtime-client#read-attributes)。
 
 ## 保证 {#guarantees}
 

@@ -10,7 +10,7 @@ import RpcCallDiagram from '@site/src/components/diagrams/RpcCallDiagram';
 
 An **RPC** (Remote Procedure Call) is a synchronous call from your application
 into a Flow. A web handler, another service, or an operator tool calls
-it through a [Client](/concepts/client) and waits for the reply. A Worker
+it through a [Client](/concepts/application#client) and waits for the reply. A Worker
 runs the handler.
 
 <RpcCallDiagram markdownDescription="One RPC call in six stages. Your application calls the RPC approveOrder through a Client, and a Worker runs the handler. The handler sets the Attribute status. It publishes a message to the Channel approvals. Dex commits both changes together. In that commit, Dex makes the Step FulfillOrder, which waits on approvals, ready. The caller can get its reply and a Worker can run the Step in either order. The Step calls the external provider." />
@@ -28,7 +28,7 @@ publish to a [Channel](/concepts/primitives/channel), start new
 <a id="read-only-rpcs-and-terminal-flows"></a>
 
 A Client reads stored Attributes directly, without an RPC. See
-[when a read needs an RPC](/concepts/client#when-to-use-a-client).
+[Read Attributes](/reference/server/runtime-client#read-attributes).
 
 ## Guarantees
 

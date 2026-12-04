@@ -43,7 +43,6 @@ const sidebars: SidebarsConfig = {
         'concepts/primitives/timer',
         'concepts/primitives/subflow',
         'concepts/application',
-        'concepts/client',
         'concepts/connector',
       ],
     },

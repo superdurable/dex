@@ -178,7 +178,7 @@ impl Flow for ExampleFlow {
 
 ## 生命周期 {#lifecycle}
 
-[Client](/concepts/client) 用一个 Flow ID 启动 Flow。如果 Flow 有 start Step，Dex 用启动 input 在 Worker 上运行它。每个 Step 返回一个决定：进入下一个或多个 Step，或者关闭 Flow。同一时间可以有多个 Step 处于 active。Flow 运行期间，Client 读取它的 Attribute，调用它的 RPC。
+[Client](/concepts/application#client) 用一个 Flow ID 启动 Flow。如果 Flow 有 start Step，Dex 用启动 input 在 Worker 上运行它。每个 Step 返回一个决定：进入下一个或多个 Step，或者关闭 Flow。同一时间可以有多个 Step 处于 active。Flow 运行期间，Client 读取它的 Attribute，调用它的 RPC。
 
 Flow 在以下情况下关闭：
 

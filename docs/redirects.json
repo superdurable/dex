@@ -341,7 +341,7 @@
   },
   {
     "from": "/primitives/client/basic",
-    "to": "/concepts/client"
+    "to": "/concepts/application"
   },
   {
     "from": "/primitives/client/advanced",
@@ -349,7 +349,7 @@
   },
   {
     "from": "/zh-Hans/primitives/client/basic",
-    "to": "/zh-Hans/concepts/client"
+    "to": "/zh-Hans/concepts/application"
   },
   {
     "from": "/zh-Hans/primitives/client/advanced",
@@ -625,7 +625,11 @@
   },
   {
     "from": "/primitives/client",
-    "to": "/concepts/client"
+    "to": "/concepts/application"
+  },
+  {
+    "from": "/concepts/client",
+    "to": "/concepts/application"
   },
   {
     "from": "/primitives/components",
@@ -669,7 +673,11 @@
   },
   {
     "from": "/zh-Hans/primitives/client",
-    "to": "/zh-Hans/concepts/client"
+    "to": "/zh-Hans/concepts/application"
+  },
+  {
+    "from": "/zh-Hans/concepts/client",
+    "to": "/zh-Hans/concepts/application"
   },
   {
     "from": "/zh-Hans/primitives/components",

@@ -334,11 +334,11 @@ self.progress
 
 <a id="读取和搜索-attribute"></a>
 
-你的应用通过 [Client](/concepts/client) 读取 Attribute。读到的只有已保存的值。Client 还可以等待某个 Attribute 匹配一个值。
+你的应用通过 [Client](/concepts/application#client) 读取 Attribute。读到的只有已保存的值。Client 还可以等待某个 Attribute 匹配一个值。
 
 给 Attribute 建 index，就能用 `SearchFlows` 按它的值查找 Flow run。搜索结果可能比保存晚一些。上面的例子把 status 放在共享槽位 `keyword1` 里。
 
-细节见 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)、[初始值](/reference/server/runtime-data#initial-attribute-values)和 [Indexes](/reference/server/runtime-data#attribute-indexes)（均为英文）。读取需要 Flow 内的检查或 lock 时，改用 RPC，见[什么时候读取需要 RPC](/concepts/client#when-to-use-a-client)。
+细节见 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)、[初始值](/reference/server/runtime-data#initial-attribute-values)和 [Indexes](/reference/server/runtime-data#attribute-indexes)（均为英文）。读取需要 Flow 内的检查或 lock 时，改用 [RPC](/concepts/primitives/rpc)。
 
 ## Lock {#locking}
 

@@ -348,7 +348,7 @@ ordered, append-only data with hash partitions for lookup by a stable key.
 
 ## Read and search Attributes
 
-Your application reads Attributes through the [Client](/concepts/client). A
+Your application reads Attributes through the [Client](/concepts/application#client). A
 read returns saved values only. The Client can also wait until an Attribute
 matches a value.
 
@@ -359,8 +359,8 @@ results can lag a save. The example indexes status under the shared slot
 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow),
 [initial values](/reference/server/runtime-data#initial-attribute-values), and
 [indexes](/reference/server/runtime-data#attribute-indexes) have the details.
-Use an RPC when a read needs Flow-side checks or locks; see
-[when a read needs an RPC](/concepts/client#when-to-use-a-client).
+Use an [RPC](/concepts/primitives/rpc) when a read needs Flow-side checks or
+locks.
 
 ## Locks {#locking}
 

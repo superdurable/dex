@@ -6,6 +6,7 @@ description: "An Application is the service you build with the Dex SDK. Its Work
 ---
 
 import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
+import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsDiagram';
 
 # Application
 
@@ -34,11 +35,44 @@ memory.
 
 ## Client {#client}
 
-Your handlers use a **Client** to start Flows, call RPCs, and read Flow state.
-A process that only starts or calls Flows holds only a Client. It still
-registers those Flows;
-[Start a Flow](/reference/server/runtime-client#start-a-flow)
-explains why.
+<a id="when-to-use-a-client"></a>
+<a id="start-a-flow"></a>
+<a id="stop-a-flow"></a>
+<a id="invoke-an-rpc"></a>
+<a id="read-and-write-flow-state"></a>
+<a id="read-attributes"></a>
+<a id="start-from-an-api-service"></a>
+<a id="flow-owns-decisions"></a>
+<a id="related-primitives"></a>
+<a id="example"></a>
+<a id="reference"></a>
+
+Your handlers use a **Client** to start Flows, call their RPCs, read
+Attributes, wait for progress, and stop a Flow. It encodes with the Flow's
+registered definition, so a service that only starts Flows still registers
+them. The Flow writes its own state, and a Client changes it through RPCs. A
+handler only starts the Flow or calls an RPC, and a Step writes your database
+row, because writing a row and then starting a Flow is not atomic.
+
+<ClientRequestsDiagram markdownDescription="An API service calls Dex Server through its Client, one call at a time, in six stages. Starting a Flow sends the request, and the server saves the Flow. After the save, the reply to the Client and a Worker running the start Step are independent and come in no fixed order. Invoking an RPC goes through the server to a Worker, which runs the RPC handler. The server answers a read of Attributes from saved state alone. A wait for a Step returns when the Worker completes it, or ends when the Flow closes or the wait times out. Following a Stream relays the Worker's progress to the Client." />
+
+<a id="guarantees"></a>
+
+### Guarantees {#client-guarantees}
+
+- **A started Flow is stored before the call returns.** It runs even if your
+  process exits.
+- **An Attribute read returns saved values from one moment.**
+- **A wait reads the Flow's saved state.** It returns when its condition holds,
+  the Flow closes, or its request timeout expires.
+- **A cancel, fail, or terminate stop closes the run.** Once the stop commits,
+  Dex starts no new Steps or cleanup for that run.
+
+[Client APIs](/reference/server/runtime-client) describes each call, with a
+runnable example. The Client page of each SDK reference lists its names:
+[Go](/reference/go/client), [Python](/reference/python/client),
+[Java](/reference/java/client), [TypeScript](/reference/typescript/client),
+and [Rust](/reference/rust/client).
 
 ## Dex Server {#dex-server}
 
@@ -67,7 +101,7 @@ release timing than your API.
 
 ## Next {#next}
 
-- [Client](/concepts/client): start Flows, call RPCs, and read Flow state from your service.
+- [Connector](/concepts/connector): a packaged integration with an external provider, such as an email or payment service.
 - [Flow](/concepts/flow): what a Flow definition contains and how a run starts.
 - [Step](/concepts/step): the unit of work a Worker runs.
 - [Components](/components/dex-components): how your Application, Dex Server, the Dex CLI, and Dex Web fit together.

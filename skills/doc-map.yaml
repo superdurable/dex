@@ -28,7 +28,6 @@ mappings:
       - docs/content/concepts/primitives/stream.mdx
       - docs/content/concepts/primitives/timer.mdx
       - docs/content/concepts/primitives/subflow.mdx
-      - docs/content/concepts/client.mdx
       - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/flow.md
@@ -70,7 +69,7 @@ mappings:
 
   - skill: dex-app-builder/references/core/client.md
     docs:
-      - docs/content/concepts/client.mdx
+      - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/application.md
     docs:

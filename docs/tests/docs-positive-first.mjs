@@ -77,8 +77,6 @@ function headingNegative(text, chinese) {
 // Headings that name a failure case keep their negation: the failure is the subject.
 // Each entry: [file, heading text, reason].
 const headingAllowlist = [
-  ['content/concepts/client.mdx', 'Deliver an event when no Worker runs', 'names the case: no Worker is running when the event arrives'],
-  ['i18n/zh-Hans/docusaurus-plugin-content-docs/current/concepts/client.mdx', '没有 Worker 时投递事件', 'the Chinese copy of the same case'],
   ['content/correctness-and-expressiveness/workflow-patterns.mdx', 'WCP-12 Multiple Instances without Synchronization', 'the Workflow Patterns catalogue name'],
   ['content/correctness-and-expressiveness/workflow-patterns.mdx', 'WCP-15 Multiple Instances without a priori Run-Time Knowledge', 'the Workflow Patterns catalogue name'],
   ['i18n/zh-Hans/docusaurus-plugin-content-docs/current/production/server-zd-operations.mdx', '不支持的功能', 'names the list of unsupported features, like the English "Unsupported features"'],

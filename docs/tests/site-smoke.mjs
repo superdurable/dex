@@ -968,8 +968,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     ['quickStartMovedSections', 'quick-start'],
     ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
     ['failoverMovedSections', 'concepts/failover-and-deploys'],
-    ['timerMovedSections', 'concepts/primitives/timer'],
-    ['clientMovedSections', 'concepts/client']]) {
+    ['timerMovedSections', 'concepts/primitives/timer']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -1010,9 +1009,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/application${slash}`, '#api-only-process', `${locale}/reference/server/runtime-client/#start-a-flow`],
         [`/concepts/application${slash}`, '#blob-cache', `${locale}/reference/server/workers/#blob-cache`],
         [`/concepts/application${slash}`, '#pass-services-to-the-flow', `${locale}/concepts/flow/#implement-a-flow`],
-        [`/concepts/application${slash}`, '#start-a-flow-from-a-handler', `${locale}/concepts/client/#flow-owns-decisions`],
+        [`/concepts/application${slash}`, '#start-a-flow-from-a-handler', `${locale}/concepts/application/#client`],
         [`/concepts/application${slash}`, '#minimal-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
-        [`/concepts/application${slash}`, '#send-commands-through-rpcs', `${locale}/concepts/client/#when-to-use-a-client`],
+        [`/concepts/application${slash}`, '#send-commands-through-rpcs', `${locale}/concepts/application/#client`],
         [`/concepts/application${slash}`, '#task-queues', `${locale}/reference/server/workers/#named-task-queues`],
         [`/concepts/application${slash}`, '#capacity-and-shutdown', `${locale}/reference/server/workers/#capacity-and-shutdown`],
         [`/concepts/application${slash}`, '#%E5%AE%B9%E9%87%8F%E5%92%8C%E5%85%B3%E9%97%AD', `${locale}/reference/server/workers/#capacity-and-shutdown`],
@@ -1028,10 +1027,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/failover-and-deploys${slash}`, '#you-change-waitfor-code', `${locale}/concepts/change-flow-code/#apply-new-waitfor-code`],
         [`/concepts/failover-and-deploys${slash}`, '#you-run-time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/primitives/timer${slash}`, '#anchor-a-deadline-to-a-business-time', `${locale}/reference/server/runtime-data/#timer-business-deadline`],
-        [`/concepts/client${slash}`, '#start-from-an-api-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
-        [`/concepts/client${slash}`, '#inbound-commands', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
-        [`/concepts/client${slash}`, '#deliver-without-a-worker', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
-        [`/concepts/client${slash}`, '#related-primitives', `${locale}/concepts/client/#when-to-use-a-client`],
+        // The Client page redirects to Application with its fragment; command deduplication moved to Client APIs.
+        [`/concepts/application${slash}`, '#inbound-commands', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
+        [`/concepts/application${slash}`, '#deliver-without-a-worker', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);

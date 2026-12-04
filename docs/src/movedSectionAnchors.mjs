@@ -44,9 +44,12 @@ const applicationMovedSections = {
   'api-only-process': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
   'blob-cache': {page: '/reference/server/workers/', anchor: 'blob-cache'},
   'pass-services-to-the-flow': {page: '/concepts/flow/', anchor: 'implement-a-flow'},
-  'start-a-flow-from-a-handler': {page: '/concepts/client/', anchor: 'flow-owns-decisions'},
+  'start-a-flow-from-a-handler': {page: '/concepts/application/', anchor: 'client'},
   'minimal-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
-  'send-commands-through-rpcs': {page: '/concepts/client/', anchor: 'when-to-use-a-client'},
+  'send-commands-through-rpcs': {page: '/concepts/application/', anchor: 'client'},
+  // The Client page merged into this page; its command deduplication moved to Client APIs.
+  'inbound-commands': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
+  'deliver-without-a-worker': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
   'task-queues': {page: '/reference/server/workers/', anchor: 'named-task-queues'},
   'capacity-and-shutdown': {page: '/reference/server/workers/', anchor: 'capacity-and-shutdown'},
   '容量和关闭': {page: '/reference/server/workers/', anchor: 'capacity-and-shutdown'},
@@ -130,16 +133,6 @@ const failoverMovedSections = {
 const timerMovedSections = {
   'anchor-a-deadline-to-a-business-time': {page: '/reference/server/runtime-data/', anchor: 'timer-business-deadline'},
 };
-
-// The Client page kept its concept sections; command deduplication and API detail moved to Client APIs.
-/** @type {Record<string, MovedSection>} */
-const clientMovedSections = {
-  'start-from-an-api-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
-  'inbound-commands': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
-  'deliver-without-a-worker': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
-  'related-primitives': {page: '/concepts/client/', anchor: 'when-to-use-a-client'},
-};
-
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
   {
@@ -195,11 +188,6 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/concepts\/primitives\/timer\/?$/,
     sections: timerMovedSections,
-    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
-  },
-  {
-    path: /^(\/zh-Hans)?\/concepts\/client\/?$/,
-    sections: clientMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];

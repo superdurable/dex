@@ -1,14 +1,81 @@
 ---
 title: Client APIs
 sidebar_label: Client APIs
-description: "The Client page explains the concepts. For each language's names, parameters, and errors, see the SDK doc comments in the language references, such as the Go reference."
+description: "How Dex Server handles each Client call. The Application page explains the Client concept and its guarantees."
 ---
 
 # Client APIs
 
-The [Client](/concepts/client) page explains the concepts. For each language's names, parameters, and errors, see
-the SDK doc comments in the language references, such as the
-[Go reference](/reference/go/).
+The [Client](/concepts/application#client) section of the Application page
+explains the concept and its
+[guarantees](/concepts/application#client-guarantees). For each language's
+names, parameters, and errors, see the SDK doc comments in the language
+references, such as the [Go reference](/reference/go/).
+
+## Example {#example}
+
+This handler starts a Flow. The query string supplies the Flow ID and the start
+input.
+
+<SdkTabs examples={{python: 'examples/python/dex_examples/primitives/client-apis/controller.py', go: 'examples/go/primitives/client-apis/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/clientapis/ClientApisController.java', typescript: 'examples/typescript/src/primitives/client-apis/controller.ts', rust: 'examples/rust/src/primitives/client_apis/controller.rs'}}>
+<SdkSnippet lang="python">
+
+```python
+flow_id = required_query("workflowId")
+run_id = await app_state.client.start_flow(
+    app_state.client_apis,
+    flow_id,
+    required_query("keyword"),
+    start_options(),
+)
+return started_flow(flow_id, run_id)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```go
+runID, err := controller.client.StartFlow(
+	request.Request.Context(),
+	controller.flow,
+	flowID,
+	keyword,
+	primitiveStartOptions(),
+)
+httputil.Respond(request, gin.H{"flowID": flowID, "runID": runID}, err)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```java
+final String runId =
+        client.startFlow(flow, workflowId, keyword, ExampleFlows.startOptions());
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+const runId = await client.startFlow(clientApisFlow, workflowId, keyword, startOptions());
+response.json({ flowID: workflowId, runID: runId });
+```
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```rust
+let flow = ClientApisFlow::default();
+client
+    .start_flow(&flow, &flow_id, keyword)
+    .map(|run_id| StartResponse { flow_id, run_id })
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+Run it from the
+[examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 
 ## Start a Flow {#start-a-flow}
 
