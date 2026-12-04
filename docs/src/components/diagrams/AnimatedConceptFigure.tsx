@@ -15,6 +15,7 @@ import {Pause, Play} from 'lucide-react';
 
 import {DiagramIcon} from '../conceptDiagram/ConceptDiagram';
 import conceptStyles from '../conceptDiagram/ConceptDiagram.module.css';
+import {useHorizontalOverflow} from '../useHorizontalOverflow';
 import type {StagePlayer} from './useStagePlayer';
 import styles from './AnimatedConceptFigure.module.css';
 
@@ -53,9 +54,12 @@ export default function AnimatedConceptFigure({
   const {i18n} = useDocusaurusContext();
   const text = i18n.currentLocale === 'zh-Hans' ? controlText['zh-Hans'] : controlText.en;
   const {stage, isStill, isReduced, isPaused} = player;
+  const isOverflowing = useHorizontalOverflow(player.figureRef);
+  // A figure wider than the column is focusable, so keyboard users can scroll it.
   return (
     <figure
       ref={player.figureRef}
+      tabIndex={isOverflowing ? 0 : undefined}
       className={clsx('exec-diagram', styles.figure, !player.isAnimating && styles.motionStopped, className)}>
       <div className={clsx(conceptStyles.root, styles.picture)} role="img" aria-label={label}>
         {children}
