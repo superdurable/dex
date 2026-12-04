@@ -324,3 +324,12 @@ Each tab lists the limits of one adapter that change how you write an agent, wit
 </FrameworkTabs>
 
 [Limits for long sessions](/reference/agents/session-limits) has the server limits.
+
+## Built-in agent loop details {#built-in-agent-loop}
+
+These rules apply to sessions on the [built-in agent loop](/agent-frameworks/built-in-agent-loop).
+
+- **Steer.** **Steer** applies at the turn's next safe Step boundary. Tool calls that have not started, and approvals, questions, and durable waits that are still waiting, record a structured cancellation result. The turn then ends, and a new turn starts with every steered message.
+- **Durable waits.** **Steer** or **Stop** interrupts a `durable_wait`. A queued message does not.
+- **Plans.** `write_todos` replaces the `AgentPlan` Attribute and advances its revision. `execute_plan` takes the revision the user reviewed and refuses a stale one. A plan that stops with unfinished tasks stays active and can be continued. While a plan is active, every turn can call every tool; only a draft plan limits a turn to `write_todos`.
+- **MCP servers.** `McpToolSource` leaves a server that cannot be listed out of that model call and tries it again on the next one, so the agent keeps answering when every server is down. With `resource_and_prompt_tools_enabled` (`resourceAndPromptToolsEnabled` in TypeScript), it also offers three read tools that list and read a server's resources and prompts.
