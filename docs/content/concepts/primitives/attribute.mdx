@@ -363,7 +363,8 @@ Two Steps or RPCs can write the same Attribute at the same time. If both read
 and then write it, one can overwrite the other's update. An **Attribute lock**
 runs them one at a time. Dex takes the lock before the Step method or RPC
 starts and releases it when the method finishes. A Step waits for its lock. An
-RPC waits a short time, then returns a lock conflict.
+RPC waits a short time for its lock. If the lock stays busy, the RPC returns a
+lock conflict.
 
 Lock any Attribute that two parallel Steps, or a Step and an RPC, read and then
 write. A lock binds only the methods that declare it. To make a missing lock an

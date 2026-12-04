@@ -340,7 +340,7 @@ self.progress
 
 ## Lock {#locking}
 
-两个 Step 或 RPC 可能同时写同一个 Attribute。如果两者都先读后写，一方可能覆盖另一方的更新。**Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前拿到 lock，method 结束后释放。Step 会等待它的 lock。RPC 只等一小段时间，然后返回 lock conflict。
+两个 Step 或 RPC 可能同时写同一个 Attribute。如果两者都先读后写，一方可能覆盖另一方的更新。**Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前拿到 lock，method 结束后释放。Step 会等待它的 lock。RPC 会等一小段时间；lock 一直被占用时，RPC 返回 lock conflict。
 
 两个并行 Step，或者一个 Step 和一个 RPC，如果都会先读后写同一个 Attribute，就给它加 lock。lock 只约束声明了它的 method。要让漏加 lock 变成错误，在 Attribute 上声明每次写入都必须持有这个 lock。之后不持有它就写入的 method 会被 Worker 判为失败。见 [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)（英文）。
 
