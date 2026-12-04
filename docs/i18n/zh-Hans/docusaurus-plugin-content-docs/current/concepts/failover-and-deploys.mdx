@@ -24,7 +24,7 @@ active 节点崩溃后，如果配置了 standby 并且它能访问存储，它�
 
 ### Agent 工具和 server 升级 {#agent-tools-and-server-upgrades}
 
-故障转移期间正在运行的 Agent 的单次尝试（single-attempt）tool，会以 `outcome_unknown` 结束，因为它的尝试已经到达 Worker，然后失败了。见 [Tool Call](/agent-frameworks/tool-calls)。
+故障转移期间正在运行的 Agent 的单次尝试（single-attempt）tool，会以 `outcome_unknown` 结束，因为它的尝试已经到达 Worker，然后失败了。见 [Tool call outcomes](/reference/agents/failures#tool-call-outcomes)（英文）。
 
 有些 server 升级会停止所有 server 进程，这会以同样的方式让进行中的尝试失败。做这类升级之前，先优雅地停止 Worker。然后停止并升级 server，再重新启动 Worker。没有 Worker 运行时，Step 在队列中等待，RPC 会失败。见 [Upgrades](/reference/server/upgrades)（英文）。
 

@@ -84,8 +84,33 @@ TLS 和载荷加密（payload encryption）保护的东西不同。
 
 [Payload encryption reference](/reference/server/payload-encryption)（英文）列出 server 能看到的内容、每个 SDK 的配置方法、Dex Web 和 dexcli 用的 codec server、上线和 key 轮换的步骤，以及各项限制。
 
+## Agents {#agents}
+
+Agent Session 和其他 Flow 运行在同一个 Dex Server 上，所以上面的各项都适用。Agent 还要多做这些事：
+
+| 项目 | 要点 | 详情 |
+| --- | --- | --- |
+| 凭据 | 把模型 API key 和 tool 的 credential 放在 Worker 的环境或 secret store 中，不要放进 Session input 或 message。 | [Credentials](/reference/agents/credentials) |
+| 对话记录 | 需要保留的 transcript 复制到你自己的存储，因为保留期过后 Dex 可能清除已停止的 Session。 | [History and retention](/reference/agents/session-limits#history) |
+| 未知结果 | 对记录为 `outcome_unknown` 的调用，在有人再次要求这个效果之前，先定好由谁核对。 | [Reconcile outcome_unknown](/reference/agents/failures#reconcile-outcome-unknown) |
+| 升级 | 当某个发布版本标为不兼容时，先优雅停止每个旧 Worker，再启动新的。 | [Upgrades](/reference/agents/upgrades#in-flight-calls) |
+| 部署期间的调用 | 没有 Worker 运行时要退避重试，因为 Session RPC 需要 Worker。用新的 request ID 重试 `send_user_message`，可能让这条 message 再次入队。 | [RPCs during a deploy](/reference/agents/upgrades#rpcs-during-a-deploy) |
+| Workers | 按并行 Tool Call 的数量确定 Worker 规模：每个运行中的模型调用、Tool Call 和 RPC 都占一个 task slot。 | [Workers and timeouts](/reference/agents/workers) |
+| Session 大小 | 用 compaction 和 message 保留策略（所用 harness 提供时）让 Session 低于 state 上限。 | [Session limits](/reference/agents/session-limits) |
+| 模型花费 | 在你自己的代码里，围绕每次模型调用按账号或 API key 检查花费。 | [Spend limits](/reference/agents/spend-limits) |
+| 审批截止时间 | 调用不能无限等人时，设置截止时间。 | [Approval deadlines](/reference/agents/approvals#approval-deadlines) |
+| 实时事件 | 按你的流量设置 AgentEvents Stream 的规模。 | [AgentEvents Stream](/reference/agents/event-stream) |
+| 链路追踪 | 安装 OpenTelemetry SDK 和 exporter，接收 Session 为每次模型调用和 Tool Call 发出的 span。 | [Tracing](/reference/agents/tracing) |
+
+### Agent 部署 {#deployment-shape}
+
+Agent 应用运行三类进程：
+
+- **Web 应用副本**持有 Client。它们启动 Session、发送 message、流式返回回复。它们注册 Session Flow 的定义以编码调用，但从不运行 Step。
+- **Worker 进程**运行 Session Flow：每次模型调用、Tool Call 和审批等待。小型部署可以在 Web 应用进程中运行 Worker，就像 [Web 应用示例](/reference/agents/frameworks#web-handler)（英文）那样。
+- **Dex Server** 保存每个 Session。Worker 主动连接它，所以不需要入站端口。
+
 ## 下一步 {#next}
 
 - [部署代码变更](/concepts/change-flow-code)：在 run 还未结束时修改 Flow 代码。
 - [运维和排错](/components/operate-and-debug)：找到 Flow，修复停住或失败的 Flow，并恢复它。
-- [在生产环境运行 Agent](/agent-frameworks/production)：Agent Session 的检查清单。

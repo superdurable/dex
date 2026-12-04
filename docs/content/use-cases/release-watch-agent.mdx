@@ -10,7 +10,7 @@ Release Watch reads the new releases of the libraries your application depends o
 
 **SDKs:** TypeScript, in its own repository: [superdurable-apps/release-watch-example](https://github.com/superdurable-apps/release-watch-example)
 
-**Shows:** [Cron schedule](/design-patterns/durable-timer/cron), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [agent sessions](/agent-frameworks/how-it-works#a-durable-agent-session), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), and an outbox in an [Attribute](/concepts/primitives/attribute).
+**Shows:** [Cron schedule](/design-patterns/durable-timer/cron), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [agent sessions](/agent-frameworks/agent-sdks#how-it-works), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), and an outbox in an [Attribute](/concepts/primitives/attribute).
 
 ## Product requirements
 
@@ -44,7 +44,7 @@ The app is four Flows:
 | `ReleaseAnalystAgentFlow` | `<digestId>-analyst` | The analyst agent. Submits one report. |
 | `ReleaseTriageAgentFlow` | `release-triage-<channel>-<thread>` | The triage agent. One session per digest thread. |
 
-Both agents run on the [built-in agent loop](/agent-frameworks/built-in-agent-loop).
+Both agents run on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework).
 
 The digest reads one source per [Connector](/concepts/connector) Step. A failed source goes to `RecordSourceFailure`, which lists the failure in the digest. Then the digest reads the next source.
 
@@ -76,4 +76,4 @@ List the libraries you depend on in `src/watchlist.ts`, and a few facts about yo
 
 - [Order Support Agent](/use-cases/order-support-agent): one agent built in each agent framework.
 - [Build AI Agents](/agent-frameworks): what Dex adds to an agent, and how to build one.
-- [Tool Calls and Approvals](/agent-frameworks/tool-calls): how Dex runs each tool call.
+- [Give each tool a policy](/agent-frameworks/agent-sdks#give-each-tool-a-policy): how Dex runs each tool call.

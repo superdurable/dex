@@ -37,7 +37,7 @@ describes.
 
 An agent's single-attempt tool that was running during a failover ends as
 `outcome_unknown`, because its attempt reached a Worker and then failed. See
-[Tool Calls](/agent-frameworks/tool-calls).
+[Tool call outcomes](/reference/agents/failures#tool-call-outcomes).
 
 Some server upgrades stop every server process, which fails in-flight attempts
 the same way. Before such an upgrade, stop the Workers gracefully. Then stop

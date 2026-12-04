@@ -8,7 +8,7 @@ description: "A crash repeats at most the one call that was running. This page l
 
 A crash repeats at most the one call that was running. This page lists what
 each failure repeats, and how a tool Step's failure decides the call's record.
-[Agent Frameworks](/agent-frameworks/tool-calls#tool-call-outcomes) explains the outcomes
+[Agent Frameworks](/reference/agents/failures#tool-call-outcomes) explains the outcomes
 and how to reconcile **outcome_unknown**.
 
 ## Crash matrix {#worker-failures}
@@ -65,7 +65,7 @@ step down are covered at the server level: see the
 
 A single-attempt tool can still run twice in one narrow case: a cancelled
 attempt that keeps running. See
-[At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice). For
+[At-most-once has one exception](/reference/agents/failures#tool-runs-twice). For
 deploys and the drain timeout, see
 [Graceful stop](/reference/agents/0.6.x/workers#graceful-stop).
 
@@ -90,7 +90,7 @@ Go.
 **outcome_unknown**. For example, the server crashed after it recorded the
 attempt start but before the task reached the Worker. Treat that outcome as
 unknown. To check it, see
-[Reconcile outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown).
+[Reconcile outcome_unknown](/reference/agents/failures#reconcile-outcome-unknown).
 
 A tool Step that waits in the queue does not fail and uses no attempt. See
 [Keep tool Steps dispatchable](/reference/agents/0.6.x/workers#dispatchable).
@@ -134,7 +134,7 @@ is cut there, with a marker that gives the omitted and total sizes; the record
 keeps the whole message. `ToolOutcomeUnknownError` and a `ToolExecutionError`
 on a retry keep the second text. Both texts start with "The tool call's outcome
 is unknown: ", so a job that finds these calls in the message history can match
-that, as [Reconcile outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown)
+that, as [Reconcile outcome_unknown](/reference/agents/failures#reconcile-outcome-unknown)
 does.
 
 A passed time limit usually shows the second text. The Python and TypeScript

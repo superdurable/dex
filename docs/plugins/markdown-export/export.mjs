@@ -17,6 +17,7 @@ import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
 import {toString as mdastToString} from 'mdast-util-to-string';
 import {markdownPath} from '../../src/markdownPath.mjs';
+import {keptSectionAnchors} from '../../src/movedSectionAnchors.mjs';
 import {compatibilityMatrixTable, serverCompatibilityTable} from '../../src/serverZdCompatibility.mjs';
 
 // Matches the tab order of SdkTabs.tsx.
@@ -25,7 +26,7 @@ const sdkLabels = {python: 'Python', go: 'Go', java: 'Java', typescript: 'TypeSc
 const diagrams = new Set(['DexSystemDiagram',
   'StepLifecycleDiagram', 'StepDecisionMovementsDiagram',
   'FailoverTimelineDiagram',
-  'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'RecoveryModelDiagram',
+  'FlowModelDiagram', 'AgentStackDiagram', 'RecoveryModelDiagram',
   'AgentTurnRecoveryDiagram',
   'FlowOwnershipDiagram', 'AttributeLifecycleDiagram', 'RpcCallDiagram', 'ChannelQueueDiagram',
   'StreamFeedDiagram', 'TimerWaitDiagram', 'SubFlowLifecycleDiagram', 'ClientRequestsDiagram',
@@ -79,7 +80,7 @@ const localeCopies = {
     missingFrameworkPage: 'default page',
     frameworkIs: label => `This file shows the ${label} version. Other frameworks: `,
     frameworkFiles: 'By framework: ',
-    frameworkNote: 'Agent pages with framework tabs have one Markdown file per framework, such as quick-start.mastra.md, and per framework and language, such as quick-start.openai-agents-sdk.typescript.md.',
+    frameworkNote: 'Agent pages with framework tabs have one Markdown file per framework, such as agent-sdks.mastra.md, and per framework and language, such as agent-sdks.openai-agents-sdk.typescript.md.',
     otherPages: 'Other pages',
     admonitions: {note: 'Note', tip: 'Tip', info: 'Info', warning: 'Warning', danger: 'Danger', caution: 'Caution',
       important: 'Important', secondary: 'Secondary', success: 'Success'},
@@ -126,7 +127,7 @@ const localeCopies = {
     missingFrameworkPage: '默认页面',
     frameworkIs: label => `本文件为 ${label} 版本。其他框架：`,
     frameworkFiles: '按框架：',
-    frameworkNote: '带框架标签页的 Agent 页面按框架各有一个 Markdown 文件，例如 quick-start.mastra.md；也按框架和语言各有一个，例如 quick-start.openai-agents-sdk.typescript.md。',
+    frameworkNote: '带框架标签页的 Agent 页面按框架各有一个 Markdown 文件，例如 agent-sdks.mastra.md；也按框架和语言各有一个，例如 agent-sdks.openai-agents-sdk.typescript.md。',
     otherPages: '其他页面',
     admonitions: {note: '备注', tip: '提示', info: '信息', warning: '注意', danger: '危险', caution: '警告',
       important: '重要', secondary: '补充', success: '成功'},
@@ -134,9 +135,15 @@ const localeCopies = {
 };
 // SDK languages that get their own llms-full file. Python is the default llms-full.txt.
 const fullLanguages = ['go', 'java', 'typescript', 'rust'];
+// The .<framework>.md and .<framework>.<language>.md files that the old agent guide pages published, in both locales.
+const agentGuideFrameworkFiles = {
+  'claude-agent-sdk': ['python', 'typescript'], 'eino': [], 'google-adk': [], 'langchain-langgraph': [], 'mastra': [],
+  'openai-agents-sdk': ['python', 'typescript'], 'pi': [], 'pydantic-ai': [], 'vercel-ai-sdk': [],
+};
 // Published Markdown of moved pages. Static hosting cannot redirect a .md file, so each old file names its successor.
 // `to` receives the old .md file, and `languagesTo` (default `to`) receives each old .<language>.md file. Routes
-// omit the locale and may end with a #fragment.
+// omit the locale and may end with a #fragment. `frameworks` lists the old page's framework files and their
+// languages; each gets a notice that links the successor's file for the same framework and language.
 export const movedMarkdownPages = [
   {from: '/intro/compared-to-durable-execution/', to: '/intro/compared-to-temporal/',
     languagesTo: '/intro/compared-to-temporal/programming-model/'},
@@ -148,8 +155,14 @@ export const movedMarkdownPages = [
   {from: '/concepts/client/', to: '/concepts/application/#client'},
   {from: '/reference/running-dex-in-depth/', to: '/components/'},
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
-  {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/how-it-works/'},
-  {from: '/agent-frameworks/approvals/', to: '/agent-frameworks/tool-calls/'},
+  {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/agent-sdks/'},
+  {from: '/agent-frameworks/approvals/', to: '/reference/agents/approvals/'},
+  ...['quick-start/', 'add-to-your-agent/'].map((page) =>
+    ({from: `/agent-frameworks/${page}`, to: '/agent-frameworks/agent-sdks/', frameworks: agentGuideFrameworkFiles})),
+  {from: '/agent-frameworks/how-it-works/', to: '/agent-frameworks/agent-sdks/'},
+  {from: '/agent-frameworks/tool-calls/', to: '/reference/agents/approvals/'},
+  {from: '/agent-frameworks/built-in-agent-loop/', to: '/agent-frameworks/dex-agent-framework/'},
+  {from: '/agent-frameworks/production/', to: '/components/production/'},
   {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
   {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
   {from: '/components/testing/', to: '/reference/cli/#test-your-application'},
@@ -388,17 +401,23 @@ export async function exportMarkdown({allContent, siteDir, outDir, baseUrl, site
 async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir, baseUrl, siteUrl, locale, copy}) {
   const byRoute = new Map(exported.map(item => [routeKey(item.page.permalink), item]));
   const localeRoute = route => `${baseUrl}${route.replace(/^\//, '')}`;
-  for (const {from, to, languagesTo = to} of movedMarkdown) {
+  for (const {from, to, languagesTo = to, frameworks = {}} of movedMarkdown) {
     const oldPath = markdownPath(localeRoute(from), baseUrl);
-    for (const language of [undefined, ...sdkOrder]) {
+    const variants = [...[undefined, ...sdkOrder].map(language => ({language})),
+      ...Object.entries(frameworks).flatMap(([framework, languages]) =>
+        [undefined, ...languages].map(language => ({framework, language})))];
+    for (const {framework, language} of variants) {
       // A successor may name a section, such as /design-patterns/#parallel; the link keeps the fragment.
-      const [successorRoute, fragment] = (language ? languagesTo : to).split('#');
+      const [successorRoute, fragment] = (language && !framework ? languagesTo : to).split('#');
       const target = byRoute.get(routeKey(localeRoute(successorRoute)));
       if (!target) throw new Error(`Moved Markdown ${from} names a missing page ${successorRoute}`);
-      // A successor without that language's file gets its default file, as language links elsewhere do.
-      const languagePath = language && languageMarkdownPath(target.pathname, language);
-      const targetPath = languagePath && writtenPaths.has(languagePath) ? languagePath : target.pathname;
-      const path = language ? languageMarkdownPath(oldPath, language) : oldPath;
+      // A successor without that variant's file gets its nearest file, as language links elsewhere do.
+      const candidates = framework
+        ? [frameworkMarkdownPath(target.pathname, framework, language), frameworkMarkdownPath(target.pathname, framework)]
+        : [language && languageMarkdownPath(target.pathname, language)];
+      const targetPath = candidates.find(candidate => candidate && writtenPaths.has(candidate)) ?? target.pathname;
+      const path = framework ? frameworkMarkdownPath(oldPath, framework, language)
+        : language ? languageMarkdownPath(oldPath, language) : oldPath;
       if (writtenPaths.has(path)) throw new Error(`Duplicate Markdown output: ${path}`);
       writtenPaths.add(path);
       const fields = {title: target.page.title, canonical_url: target.frontMatter.canonical_url, locale: target.frontMatter.locale};
@@ -596,6 +615,7 @@ async function expandJsx(node, context) {
   if (name === 'ServerZdCompatibilityMatrix') return expandServerZdCompatibilityMatrix(context);
   if (name === 'ServerZdCompatibility') return expandServerZdCompatibility(node, context);
   if (name === 'YouTubeVideo') return expandYouTubeVideo(node, context);
+  if (name === 'KeptSectionAnchors') return expandKeptSectionAnchors(node, context);
   if (serverPerformanceFigures.has(name)) return expandServerPerformance(name, node, context);
   if (name === 'img') {
     const image = {type: 'image', ...imageProperties(node, context)};
@@ -642,6 +662,17 @@ async function expandServerZdCompatibility(node, context) {
   const table = serverCompatibilityTable(await readServerZdCompatibility(context), version ?? latest, context.locale);
   const summary = paragraph(table.summary);
   return table.header ? [summary, ...diagramTable({header: table.header, rows: table.rows}, undefined, context, node)] : [summary];
+}
+
+// Mirrors KeptSectionAnchors.tsx: each moved section's anchor on a link to its new home.
+function expandKeptSectionAnchors(node, context) {
+  const page = attribute(node, 'page', context);
+  const kept = typeof page === 'string' ? keptSectionAnchors[page] : undefined;
+  if (!kept) fail(context, node, `KeptSectionAnchors has unknown page ${JSON.stringify(page)}`);
+  const items = Object.entries(kept.sections).map(([id, moved]) => [anchor(id), {type: 'link',
+    url: rewriteLink(`${moved.page}${moved.anchor ? `#${moved.anchor}` : ''}`, context, node),
+    children: [text(kept.titles[id] ?? id)]}]);
+  return [paragraph('Sections that moved to other pages:'), list(items)];
 }
 
 // Mirrors YouTubeVideo.tsx without the player: its text link to the video.
@@ -722,7 +753,7 @@ const frameworkLabels = {
   'claude-agent-sdk': 'Claude Agent SDK', eino: 'Eino',
   'openai-agents-sdk': 'OpenAI Agents SDK', pi: 'Pi', 'pydantic-ai': 'Pydantic AI',
   'langchain-langgraph': 'LangGraph', 'google-adk': 'Google ADK',
-  'vercel-ai-sdk': 'Vercel AI SDK', mastra: 'Mastra', 'built-in-agent-loop': 'Built-in agent loop',
+  'vercel-ai-sdk': 'Vercel AI SDK', mastra: 'Mastra', 'built-in-agent-loop': 'Dex Agent Framework',
 };
 // Tab order, as in src/components/agentFrameworks.ts.
 export const frameworkOrder = ['claude-agent-sdk', 'eino', 'google-adk', 'langchain-langgraph', 'mastra', 'openai-agents-sdk',

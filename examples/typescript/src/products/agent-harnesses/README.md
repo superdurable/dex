@@ -151,6 +151,84 @@ The Claude Agent SDK example authenticates only with `ANTHROPIC_API_KEY`:
 
 The other harnesses still register without their keys; only their model calls fail.
 
+## Quick start
+
+[Use Dex with Agent SDKs](https://docs.superdurable.io/agent-frameworks/agent-sdks#run-the-example)
+runs the quick start program in [`quick-start/`](./quick-start). It needs Node.js 22 (22.19 or
+later) or 24 and the harness's provider key. Start `dexcli dev`, then, from `examples/typescript`:
+
+```bash
+npm install
+npm run agent-quick-start -- openai-agents "Look up order 1001"
+```
+
+```console
+Session openai-agents-quick-start-<8 hex digits>
+Agent: <the model's reply about order 1001>
+```
+
+The first argument picks the harness: `claude-agent-sdk` (`ANTHROPIC_API_KEY`), `mastra`,
+`openai-agents`, `pi`, or `vercel-ai` (each `OPENAI_API_KEY`). For Pi, set `DEX_PI_MODEL` to
+another pi-ai model, such as `anthropic/claude-opus-5-5`, with its provider's key.
+
+### Approve a write
+
+Run the same command with the message `Cancel order 1002`. The program stops and asks:
+
+```console
+cancel_order wants to run with {"order_id":"1002","reason":"requested by the customer"}. Approve? [y/N]
+```
+
+The session waits in `AwaitToolApproval`. Type `y`, and the agent cancels the order and replies.
+
+Without an interactive terminal, add `--approve` in place of typing `y`. The program then approves
+each waiting call and prints what it approved. Without a terminal and without `--approve`, the
+program prints that `cancel_order` waits for approval and exits. Resume with
+`--session-id SESSION_ID --approve`.
+
+### Stop the program while the agent waits
+
+Ask to cancel order 1002 again, which starts a new session. At the approval prompt, press Ctrl+C.
+The program and its Worker stop, and the session keeps waiting in Dex.
+
+Run the command again with `--session-id SESSION_ID` in place of the message. The program starts a
+new Worker and asks about the same `cancel_order` call. Type `y`. The approved call runs, and the
+model calls from before the restart stay done.
+
+### Stop it while a tool runs
+
+1. Put `DEX_ORDER_DESK_TOOL_DELAY_SECONDS=20` in front of the command and ask about order 1001.
+2. Give the model a few seconds to ask for the tool, then kill the program as a crash would. The 20
+   seconds start when the tool starts, so a kill a few seconds in normally lands while the tool
+   runs. Ctrl+C lets a running call finish first.
+
+   ```bash
+   pkill -9 -f quick-start-main.js
+   ```
+
+3. Run the program again with `--session-id` and no message. The agent answers with the order.
+4. Check how the tool call ran. The command needs `jq`:
+
+   ```bash
+   dexcli flow history --all SESSION_ID | jq '.events[]
+     | select(.payload.context.stepType == "CallTool" or .payload.context.stepType == "RunModel")
+     | .payload.context | {stepType, finalAttempt, failure: .lastFailureInfo.details.detail}'
+   ```
+
+If the kill came while the tool ran, the `CallTool` Step normally shows `finalAttempt` 2: the first
+attempt failed when the Worker disconnected, and Dex retried the same read on the new Worker. The
+model call before it kept its saved result. With the Claude Agent SDK, `look_up_order` is a read
+without approval, so it runs inside `RunModel`; look for the `RunModel` Step that ran it, which
+shows `finalAttempt` 2 because the whole segment ran again.
+
+Now do the same with a write: set the delay, ask to cancel order 1002, approve it, and kill the
+program while `cancel_order` runs. Run it again with `--session-id`. When the attempt may have run
+and no result was saved, Dex records the call as `outcome_unknown` and does not retry it. If the
+kill came before the attempt started, the call records `failed` instead. The agent tells the user
+what happened, and your application checks the order system before anyone asks for the
+cancellation again; see
+[Reconcile outcome_unknown](https://docs.superdurable.io/reference/agents/failures#reconcile-outcome-unknown).
+
 ## Routes
 
 Each harness mounts the same routes under `/products/agent-harnesses/<harness>`, where `<harness>`

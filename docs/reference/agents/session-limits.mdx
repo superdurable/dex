@@ -126,10 +126,10 @@ or from one of the session's own tools. It needs server-zd 0.1.34 or later.
 
 Compaction keeps the model input under the context window. To turn it on, set
 **compaction** in **AgentSessionOptions**, or in the agent definition of an
-agent on the built-in agent loop, with the model's context window in tokens. The runner must
-support compaction. The built-in agent loop does, and so do the adapters for the OpenAI Agents
+agent on the Dex Agent Framework, with the model's context window in tokens. The runner must
+support compaction. The Dex Agent Framework does, and so do the adapters for the OpenAI Agents
 SDK, Pydantic AI, LangGraph, Google ADK, the Vercel AI SDK, and
-Mastra. The Go core has no compaction, so a session on the Go built-in loop or
+Mastra. The Go core has no compaction, so a session on the Go Dex Agent Framework or
 the Eino adapter sends every stored message to the model. Its turns fail once
 the conversation outgrows the model's context window, well before the default
 state limit. The provider rejects the model call, usually with HTTP 400, so the
@@ -142,7 +142,7 @@ session runs a **CompactContext** Step instead. It makes one model call that
 folds the earlier messages into a summary. The next model call receives the
 summary and the newest messages. When the earlier messages do not fit in the
 window, the runner leaves the oldest of them out of the summary call and tells
-the model so. With the built-in agent loop, a long turn with many tool calls compacts in the
+the model so. With the Dex Agent Framework, a long turn with many tool calls compacts in the
 middle of the turn. Compaction never separates a tool call from its result.
 
 A framework adapter compacts differently, because the framework builds the

@@ -116,8 +116,33 @@ The [Payload encryption reference](/reference/server/payload-encryption) lists
 what the server can see, the setup for each SDK, codec servers for Dex Web and
 dexcli, rollout and key rotation, and the limits.
 
+## Agents {#agents}
+
+Agent sessions run on the same Dex Server as every other Flow, so the items above apply. These items are what agents add:
+
+| Item | What to know | Details |
+| --- | --- | --- |
+| Credentials | Keep model API keys and tool credentials in the Worker's environment or a secret store, never in session input or messages. | [Credentials](/reference/agents/credentials) |
+| Transcripts | Copy transcripts you must keep to your own store, because Dex can purge a stopped session after the retention period. | [History and retention](/reference/agents/session-limits#history) |
+| Unknown outcomes | Decide who reconciles a call recorded as `outcome_unknown` before anyone asks for the effect again. | [Reconcile outcome_unknown](/reference/agents/failures#reconcile-outcome-unknown) |
+| Upgrades | Stop every older Worker gracefully before new ones start when a release is marked incompatible. | [Upgrades](/reference/agents/upgrades#in-flight-calls) |
+| Calls during a deploy | Back off while no Worker runs, because session RPCs need one. A `send_user_message` retried with a new request ID can queue the message again. | [RPCs during a deploy](/reference/agents/upgrades#rpcs-during-a-deploy) |
+| Workers | Size Workers for parallel tool calls: each running model call, tool call, and RPC holds a task slot. | [Workers and timeouts](/reference/agents/workers) |
+| Session size | Keep a session below the state limit with compaction and message retention where the harness has them. | [Session limits](/reference/agents/session-limits) |
+| Model spend | Check spend per account or API key around each model call in your own code. | [Spend limits](/reference/agents/spend-limits) |
+| Approval deadlines | Set a deadline when a call must not wait forever for a person. | [Approval deadlines](/reference/agents/approvals#approval-deadlines) |
+| Streaming | Size the AgentEvents Stream for your traffic. | [AgentEvents Stream](/reference/agents/event-stream) |
+| Tracing | Install an OpenTelemetry SDK and exporter to receive the spans that sessions emit for each model call and tool call. | [Tracing](/reference/agents/tracing) |
+
+### Agent deployment {#deployment-shape}
+
+An agent app runs three kinds of process:
+
+- **Web app replicas** hold a Client. They start sessions, send messages, and stream replies. They register the session Flow's definition to encode calls, but never run a Step.
+- **Worker processes** run the session Flow: every model call, tool call, and approval wait. A small deployment can run the Worker in its web app process, as the [web app example](/reference/agents/frameworks#web-handler) does.
+- **Dex Server** keeps every session. Workers connect out to it, so they need no inbound port.
+
 ## Next
 
 - [Deploy Code Changes](/concepts/change-flow-code): change Flow code while runs are still open.
 - [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it.
-- [Run Agents in Production](/agent-frameworks/production): the checklist for agent sessions.

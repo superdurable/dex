@@ -10,7 +10,7 @@ This agent reviews each new Dex Cloud sign-up with admins in Slack. It applies t
 
 **SDKs:** TypeScript and Go, in its own repository: [superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
 
-**Shows:** [agent sessions](/agent-frameworks/how-it-works#a-durable-agent-session), [Connectors as Tools](/agent-frameworks/connectors-as-tools), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), a wait of days for a person, and [Time Travel](/components/operate-and-debug#time-travel).
+**Shows:** [agent sessions](/agent-frameworks/agent-sdks#how-it-works), [Connectors as Tools](/agent-frameworks/connectors-as-tools), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), a wait of days for a person, and [Time Travel](/components/operate-and-debug#time-travel).
 
 ## Product requirements
 
@@ -29,7 +29,7 @@ This agent reviews each new Dex Cloud sign-up with admins in Slack. It applies t
 
 Each sign-up gets one agent session, a Flow with the ID `signup-review-<accountId>`. A loop in the Worker lists the pending sign-ups registered since a configured cutoff, every 30 seconds by default. It starts a session for each one, with the sign-up data as the first message. The start uses the fixed Flow ID, disallows its reuse, and treats an already started review as done, so each account gets one review.
 
-The application is the agent's prompt and nine tools. Each tool's [effect class](/agent-frameworks/tool-calls#effect-classes) decides how Dex runs it:
+The application is the agent's prompt and nine tools. Each tool's [effect class](/agent-frameworks/agent-sdks#give-each-tool-a-policy) decides how Dex runs it:
 
 | Tool | What it does | Effect class | Runs in |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ The application is the agent's prompt and nine tools. Each tool's [effect class]
 
 The Slack and Gmail tools come from the official Slack and Gmail Connectors, so the app has no Slack or Gmail client code. Each operation's manifest sets its effect class. The Slack and Gmail write operations used here allow at most three sends per call.
 
-The same prompt and tools run on three harnesses: Pi and the Claude Agent SDK in TypeScript, and Eino in Go. With the Claude Agent SDK, one `RunModel` Step runs a turn segment, with the model calls and the reads inside it. Each write runs in its own Step. [Framework adapters](/reference/agents/frameworks) shows which Steps each one runs.
+The same prompt and tools run on three harnesses: Pi and the Claude Agent SDK in TypeScript, and Eino in Go. With the Claude Agent SDK, one `RunModel` Step runs a turn segment, with the model calls and the reads inside it. Each write runs in its own Step. [Agent SDK adapters](/reference/agents/frameworks) shows which Steps each one runs.
 
 ## Wait for a reviewer {#wait-for-a-reviewer}
 
@@ -77,4 +77,4 @@ The repository lists every setting, the Slack app's scopes, and how to run the a
 - [Order Support Agent](/use-cases/order-support-agent): one agent built in each agent framework.
 - [Build AI Agents](/agent-frameworks): what Dex adds to an agent, and how to build one.
 - [Connectors as Tools](/agent-frameworks/connectors-as-tools)
-- [Tool Calls and Approvals](/agent-frameworks/tool-calls)
+- [Give each tool a policy](/agent-frameworks/agent-sdks#give-each-tool-a-policy)

@@ -7,59 +7,50 @@ pagination_label: Build AI Agents
 
 # Build AI Agents
 
-Dex runs an AI agent as a durable session. Your agent keeps its framework, prompts, and tools, or uses the built-in agent loop of Dex Agents. Dex saves each completed Step, so after a crash or a deploy the session continues from those results; [How Durable Agents Work](/agent-frameworks/how-it-works) says what can run again.
+Dex runs an AI agent as a durable session. Your agent keeps its agent SDK, prompts, and tools, or uses the Dex Agent Framework. Dex saves each completed Step, so after a crash or a deploy the session continues from those results; [How it works](/agent-frameworks/agent-sdks#how-it-works) says what can run again.
 
 <a id="what-dex-adds"></a>
 
-## Choose a harness {#choose-a-harness}
+## Choose an agent SDK {#choose-a-harness}
 
 <a id="coming-from-a-framework"></a>
+<a id="pages"></a>
 
-A harness runs the agent loop: the built-in loop or a framework. Pick yours to open its Agent Quick Start. [Framework adapters](/reference/agents/frameworks) lists each framework's features and limits.
+Pick your agent SDK to see how Dex wraps it, or pick the Dex Agent Framework to start without one. [Agent SDK adapters](/reference/agents/frameworks) lists each agent SDK's features and limits.
 
 <div className="docs-home-sections docs-harness-cards">
-  <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/agent-frameworks/quick-start/?framework=claude-agent-sdk" title="Claude Agent SDK">
+  <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/agent-frameworks/agent-sdks/?framework=claude-agent-sdk" title="Claude Agent SDK">
     Python, TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/quick-start/?framework=eino" title="Eino">
+  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/agent-sdks/?framework=eino" title="Eino">
     Go
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="google-adk" to="/agent-frameworks/quick-start/?framework=google-adk" title="Google ADK">
+  <DocsSection section="agent-frameworks" logo="google-adk" to="/agent-frameworks/agent-sdks/?framework=google-adk" title="Google ADK">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="langchain-langgraph" to="/agent-frameworks/quick-start/?framework=langchain-langgraph" title="LangGraph">
+  <DocsSection section="agent-frameworks" logo="langchain-langgraph" to="/agent-frameworks/agent-sdks/?framework=langchain-langgraph" title="LangGraph">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="mastra" to="/agent-frameworks/quick-start/?framework=mastra" title="Mastra">
+  <DocsSection section="agent-frameworks" logo="mastra" to="/agent-frameworks/agent-sdks/?framework=mastra" title="Mastra">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="openai-agents-sdk" to="/agent-frameworks/quick-start/?framework=openai-agents-sdk" title="OpenAI Agents SDK">
+  <DocsSection section="agent-frameworks" logo="openai-agents-sdk" to="/agent-frameworks/agent-sdks/?framework=openai-agents-sdk" title="OpenAI Agents SDK">
     Python, TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/quick-start/?framework=pi" title="Pi">
+  <DocsSection section="agent-frameworks" icon="code" to="/agent-frameworks/agent-sdks/?framework=pi" title="Pi">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="pydantic-ai" to="/agent-frameworks/quick-start/?framework=pydantic-ai" title="Pydantic AI">
+  <DocsSection section="agent-frameworks" logo="pydantic-ai" to="/agent-frameworks/agent-sdks/?framework=pydantic-ai" title="Pydantic AI">
     Python
   </DocsSection>
-  <DocsSection section="agent-frameworks" logo="vercel-ai-sdk" to="/agent-frameworks/quick-start/?framework=vercel-ai-sdk" title="Vercel AI SDK">
+  <DocsSection section="agent-frameworks" logo="vercel-ai-sdk" to="/agent-frameworks/agent-sdks/?framework=vercel-ai-sdk" title="Vercel AI SDK">
     TypeScript
   </DocsSection>
-  <DocsSection section="agent-frameworks" icon="bot" to="/agent-frameworks/built-in-agent-loop" title="Built-in agent loop">
-    Python, TypeScript, no framework
+  <DocsSection section="agent-frameworks" icon="bot" to="/agent-frameworks/dex-agent-framework" title="Dex Agent Framework">
+    Python, TypeScript, no agent SDK
   </DocsSection>
 </div>
 
-## Pages in this section {#pages}
+To try a durable agent before you write code, chat with one in your terminal through the [Dex Agents CLI](/agent-frameworks/dex-agents-cli).
 
-| Page | Read it when |
-| --- | --- |
-| [Agent Quick Start](/agent-frameworks/quick-start) | You want to see a session continue after its Worker stops. |
-| [Add Dex to Your Agent](/agent-frameworks/add-to-your-agent) | You move your own agent onto Dex and wire it into your app. |
-| [How Durable Agents Work](/agent-frameworks/how-it-works) | You need to know what Dex saves, what runs again, and what a turn costs. |
-| [Tool Calls and Approvals](/agent-frameworks/tool-calls) | You set each tool's policy or answer an approval. |
-| [Connectors as Tools](/agent-frameworks/connectors-as-tools) | Your agent should call official Connector operations. |
-| [Built-in Agent Loop](/agent-frameworks/built-in-agent-loop) | You start without a framework. |
-| [Run Agents in Production](/agent-frameworks/production) | You deploy sessions for real users. |
-
-Two examples run end to end: [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) on the built-in loop, and [Order Support Agent](/use-cases/order-support-agent) on each framework. The [Agents reference](/reference/agents/) holds the options and limits, and the [Glossary](/glossary) defines the terms.
+Two examples run end to end: [AI Agent](/agent-frameworks/dex-agent-framework#the-example) on the Dex Agent Framework, and [Order Support Agent](/use-cases/order-support-agent) on each agent SDK. The [Agents reference](/reference/agents/) holds the options and limits, and the [Glossary](/glossary) defines the terms.

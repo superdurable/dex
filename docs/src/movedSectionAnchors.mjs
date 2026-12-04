@@ -17,6 +17,8 @@
  * @property {Record<string, MovedSection>} sections
  * @property {(match: RegExpExecArray, moved: MovedSection) => string} destinationPath
  *   Builds the destination path from the matched page path and the moved section.
+ * @property {boolean} [forwardsKeptAnchors]
+ *   Forwards a moved section even though the page keeps a hidden anchor for it.
  */
 
 // Sections of the old Dex vs. Temporal page that moved to other pages. The page redirect keeps the hash,
@@ -73,29 +75,44 @@ const quickStartMovedSections = {
   '6-stop-the-worker-inside-a-step': {page: '/concepts/change-flow-code/', anchor: 'a-worker-crashes-or-stops'},
 };
 
-// The Sessions page redirects to How Durable Agents Work; these sections moved elsewhere.
+// Agent Quick Start, Add Dex to Your Agent, How Durable Agents Work, and the older Sessions page redirect to
+// Use Dex with Agent SDKs; these of their sections moved elsewhere.
 /** @type {Record<string, MovedSection>} */
-const agentSessionsMovedSections = {
-  'send-a-message-once': {page: '/agent-frameworks/production/', anchor: 'send-a-message-once'},
+const agentSdksMovedSections = {
+  'complete-files': {page: '/reference/agents/frameworks/', anchor: 'complete-files'},
+  'web-handler': {page: '/reference/agents/frameworks/', anchor: 'web-handler'},
+  'term-map': {page: '/reference/agents/frameworks/', anchor: 'term-map'},
+  'what-runs-again': {page: '/reference/agents/failures/', anchor: 'what-runs-again'},
+  'latency-and-cost': {page: '/reference/agents/frameworks/', anchor: 'latency-and-cost'},
+  'send-a-message-once': {page: '/reference/agents/upgrades/', anchor: 'send-a-message-once'},
   'connector-triggers': {page: '/reference/agents/connector-triggers/', anchor: 'start-and-feed-sessions'},
   'framework-support': {page: '/reference/agents/frameworks/', anchor: 'features-by-harness'},
   'features-by-harness': {page: '/reference/agents/frameworks/', anchor: 'features-by-harness'},
   'how-each-framework-runs-a-turn': {page: '/reference/agents/frameworks/', anchor: 'how-each-framework-runs-a-turn'},
-  limits: {page: '/reference/agents/frameworks/', anchor: 'limits'},
+  'limits': {page: '/reference/agents/frameworks/', anchor: 'limits'},
   'in-depth': {page: '/agent-frameworks/', anchor: 'pages'},
-  sessions: {page: '/agent-frameworks/how-it-works/', anchor: 'a-durable-agent-session'},
-  'tool-calls': {page: '/agent-frameworks/tool-calls/'},
-  approvals: {page: '/agent-frameworks/tool-calls/', anchor: 'approvals'},
-  connectors: {page: '/agent-frameworks/connectors-as-tools/'},
+  'sessions': {page: '/agent-frameworks/agent-sdks/', anchor: 'how-it-works'},
+  'tool-calls': {page: '/agent-frameworks/agent-sdks/', anchor: 'give-each-tool-a-policy'},
+  'approvals': {page: '/reference/agents/approvals/'},
+  'connectors': {page: '/agent-frameworks/connectors-as-tools/'},
 };
 
-// Agent Quick Start sections that moved to Add Dex to Your Agent.
+// Tool Calls and Approvals redirects to the Approvals reference; its policy and outcome sections moved elsewhere.
 /** @type {Record<string, MovedSection>} */
-const agentQuickStartMovedSections = {
-  'use-it-in-your-own-agent': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'use-it-in-your-own-agent'},
-  'complete-files': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'complete-files'},
-  'wire-it-into-your-app': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'wire-it-into-your-app'},
-  'web-handler': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'web-handler'},
+const toolCallsMovedSections = {
+  'tool-policies-and-approvals': {page: '/agent-frameworks/agent-sdks/', anchor: 'give-each-tool-a-policy'},
+  'effect-classes': {page: '/agent-frameworks/agent-sdks/', anchor: 'give-each-tool-a-policy'},
+  'tool-call-outcomes': {page: '/reference/agents/failures/', anchor: 'tool-call-outcomes'},
+  'tool-runs-twice': {page: '/reference/agents/failures/', anchor: 'tool-runs-twice'},
+  'reconcile-outcome-unknown': {page: '/reference/agents/failures/', anchor: 'reconcile-outcome-unknown'},
+  'next': {page: '/agent-frameworks/agent-sdks/', anchor: 'next'},
+};
+
+// Run Agents in Production redirects to the Production checklist; its other sections moved elsewhere.
+/** @type {Record<string, MovedSection>} */
+const agentProductionMovedSections = {
+  'rpcs-during-a-deploy': {page: '/reference/agents/upgrades/', anchor: 'rpcs-during-a-deploy'},
+  'send-a-message-once': {page: '/reference/agents/upgrades/', anchor: 'send-a-message-once'},
 };
 
 // Connectors as Tools sections whose detail moved to the Connector tools reference.
@@ -108,11 +125,113 @@ const connectorToolsMovedSections = {
   'configure-connector-connection': {page: '/reference/agents/connector-tools/', anchor: 'connector-tools-connection'},
 };
 
-// Built-in Agent Loop sections that now live on Tool Calls and Approvals.
+// Built-in Agent Loop redirects to Dex Agent Framework; these of its sections moved to the reference.
 /** @type {Record<string, MovedSection>} */
 const builtInAgentLoopMovedSections = {
-  'approve-in-dex-web': {page: '/agent-frameworks/tool-calls/', anchor: 'approve-in-dex-web'},
+  'approve-in-dex-web': {page: '/reference/agents/approvals/', anchor: 'approve-in-dex-web'},
+  'session-access': {page: '/reference/agents/dex-agent-framework/', anchor: 'session-access'},
+  'limits': {page: '/reference/agents/dex-agent-framework/', anchor: 'limits'},
+  'offer-connector-tools': {page: '/agent-frameworks/connectors-as-tools/', anchor: 'connect-connectors'},
+  'connector-tool-calls': {page: '/reference/agents/connector-tools/', anchor: 'framework-adapters'},
+  'configure-connector-connection': {page: '/reference/agents/connector-tools/', anchor: 'connector-tools-connection'},
 };
+
+// The Agents CLI reference split into pages; these sections left its first page.
+/** @type {Record<string, MovedSection>} */
+const agentsCliMovedSections = {
+  'first-run': {page: '/reference/agents/cli-first-run/'},
+  'dex-server': {page: '/reference/agents/cli-first-run/', anchor: 'dex-server'},
+  'remote-server': {page: '/reference/agents/cli-first-run/', anchor: 'remote-server'},
+  'payload-encryption': {page: '/reference/agents/cli-payload-encryption/'},
+  'payload-key-file-care': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-key-file-care'},
+  'payload-encryption-effects': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption-effects'},
+  'payload-encryption-errors': {page: '/reference/agents/cli-payload-encryption/', anchor: 'payload-encryption-errors'},
+  'configuration': {page: '/reference/agents/cli-configuration/', anchor: 'configuration'},
+  'harness-options': {page: '/reference/agents/cli-configuration/', anchor: 'harness-options'},
+  'session-settings': {page: '/reference/agents/cli-configuration/', anchor: 'session-settings'},
+  'model-and-effort': {page: '/reference/agents/cli-configuration/', anchor: 'model-and-effort'},
+  'chat': {page: '/reference/agents/cli-chat/', anchor: 'chat'},
+  'terminal-ui': {page: '/reference/agents/cli-chat/', anchor: 'terminal-ui'},
+  'plain-chat': {page: '/reference/agents/cli-chat/', anchor: 'plain-chat'},
+  'resume': {page: '/reference/agents/cli-chat/', anchor: 'resume'},
+  'other-environments': {page: '/reference/agents/cli-chat/', anchor: 'other-environments'},
+  'one-terminal-per-session': {page: '/reference/agents/cli-chat/', anchor: 'one-terminal-per-session'},
+  'fork': {page: '/reference/agents/cli-chat/', anchor: 'fork'},
+  'local-tools': {page: '/reference/agents/cli-tools/', anchor: 'local-tools'},
+  'approval-modes': {page: '/reference/agents/cli-tools/', anchor: 'approval-modes'},
+  'harness-tools': {page: '/reference/agents/cli-tools/', anchor: 'harness-tools'},
+  'connectors': {page: '/reference/agents/cli-tools/', anchor: 'connectors'},
+  'mcp-servers': {page: '/reference/agents/cli-tools/', anchor: 'mcp-servers'},
+  'images': {page: '/reference/agents/cli-tools/', anchor: 'images'},
+};
+
+// Link text for the fallback links that a page with kept anchors shows for each moved section.
+/** @type {Record<string, string>} */
+const agentsCliMovedSectionTitles = {
+  'first-run': 'First run',
+  'dex-server': 'First run: The local Dex server',
+  'remote-server': 'First run: Run against a remote Dex server',
+  'payload-encryption': 'Payload encryption',
+  'payload-key-file-care': 'Payload encryption: Key file care',
+  'payload-encryption-effects': 'Payload encryption: What encryption changes',
+  'payload-encryption-errors': 'Payload encryption: Errors',
+  'configuration': 'Configuration: The configuration file',
+  'harness-options': 'Configuration: Harness options',
+  'session-settings': 'Configuration: Session settings',
+  'model-and-effort': 'Configuration: Model and reasoning effort',
+  'chat': 'Chat and resume: The chat',
+  'terminal-ui': 'Chat and resume: The terminal UI',
+  'plain-chat': 'Chat and resume: The plain chat',
+  'resume': 'Chat and resume: Resume a session',
+  'other-environments': 'Chat and resume: Sessions in other environments',
+  'one-terminal-per-session': 'Chat and resume: One terminal per session',
+  'fork': 'Chat and resume: Fork a session',
+  'local-tools': 'Tools: Workspace and local tools',
+  'approval-modes': 'Tools: Approval modes',
+  'harness-tools': 'Tools: Harnesses with their own tools',
+  'connectors': 'Tools: Connectors',
+  'mcp-servers': 'Tools: Remote MCP servers',
+  'images': 'Tools: Images',
+};
+
+// The Framework adapters page's Dex Agent Framework section is its own reference page.
+/** @type {Record<string, MovedSection>} */
+const frameworksMovedSections = {
+  'built-in-agent-loop': {page: '/reference/agents/dex-agent-framework/'},
+};
+
+/**
+ * The moved sections that a reference page keeps anchors for, by the `page` prop of KeptSectionAnchors.
+ *
+ * @type {Record<string, {sections: Record<string, MovedSection>; titles: Record<string, string>}>}
+ */
+export const keptSectionAnchors = {
+  'agents-cli': {sections: agentsCliMovedSections, titles: agentsCliMovedSectionTitles},
+  'agents-frameworks': {
+    sections: frameworksMovedSections,
+    titles: {'built-in-agent-loop': 'Dex Agent Framework reference'},
+  },
+};
+
+// Destination pages whose FrameworkTabs read ?framework=, so a forward keeps the reader's agent SDK.
+const pagesWithFrameworkTabs = new Set([
+  '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/connectors-as-tools/',
+  '/reference/agents/frameworks/',
+  '/reference/agents/connector-tools/',
+  '/use-cases/order-support-agent/',
+]);
+
+/**
+ * Builds a moved section's path on the same locale prefix as the old page; the reference is served under both.
+ *
+ * @param {RegExpExecArray} match
+ * @param {MovedSection} moved
+ * @returns {string} The destination path without its fragment.
+ */
+function samePrefixDestinationPath(match, moved) {
+  return `${match[1] ?? ''}${moved.page}`;
+}
 
 /**
  * Builds a moved section's path for an agent page, keeping the Chinese prefix except for the English-only reference.
@@ -207,13 +326,18 @@ const pagesWithMovedSections = [
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
   {
-    path: /^(\/zh-Hans)?\/agent-frameworks\/how-it-works\/?$/,
-    sections: agentSessionsMovedSections,
+    path: /^(\/zh-Hans)?\/agent-frameworks\/agent-sdks\/?$/,
+    sections: agentSdksMovedSections,
     destinationPath: agentPageDestinationPath,
   },
   {
-    path: /^(\/zh-Hans)?\/agent-frameworks\/quick-start\/?$/,
-    sections: agentQuickStartMovedSections,
+    path: /^(\/zh-Hans)?\/reference\/agents\/approvals\/?$/,
+    sections: toolCallsMovedSections,
+    destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^(\/zh-Hans)?\/components\/production\/?$/,
+    sections: agentProductionMovedSections,
     destinationPath: agentPageDestinationPath,
   },
   {
@@ -222,9 +346,22 @@ const pagesWithMovedSections = [
     destinationPath: agentPageDestinationPath,
   },
   {
-    path: /^(\/zh-Hans)?\/agent-frameworks\/built-in-agent-loop\/?$/,
+    path: /^(\/zh-Hans)?\/agent-frameworks\/dex-agent-framework\/?$/,
     sections: builtInAgentLoopMovedSections,
     destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^(\/zh-Hans)?\/reference\/agents\/cli\/?$/,
+    sections: agentsCliMovedSections,
+    destinationPath: samePrefixDestinationPath,
+    // Released change logs still link these anchors, so the page keeps them with fallback links.
+    forwardsKeptAnchors: true,
+  },
+  {
+    path: /^(\/zh-Hans)?\/reference\/agents\/frameworks\/?$/,
+    sections: frameworksMovedSections,
+    destinationPath: samePrefixDestinationPath,
+    forwardsKeptAnchors: true,
   },
   {
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
@@ -268,9 +405,12 @@ const pagesWithMovedSections = [
  *
  * @param {string} pathname
  * @param {string} hash
- * @returns {string | undefined} The destination path with its fragment, or undefined when the route or fragment has no move.
+ * @param {string} [search] The old URL's query; its SDK choice is kept, and its framework choice when the
+ *   destination reads it.
+ * @returns {string | undefined} The destination path with its query and fragment, or undefined when the route or
+ *   fragment has no move.
  */
-export function movedSectionDestination(pathname, hash) {
+export function movedSectionDestination(pathname, hash, search = '') {
   for (const page of pagesWithMovedSections) {
     const match = page.path.exec(pathname);
     if (!match) continue;
@@ -284,7 +424,18 @@ export function movedSectionDestination(pathname, hash) {
     }
     if (!Object.hasOwn(page.sections, id)) return undefined;
     const moved = page.sections[id];
-    return `${page.destinationPath(match, moved)}${moved.anchor ? `#${moved.anchor}` : ''}`;
+    const destinationPath = page.destinationPath(match, moved);
+    const oldQuery = new URLSearchParams(search);
+    const keptQuery = new URLSearchParams();
+    // Every page reads ?sdk= (clientModules/sdkFromQuery.ts); only some read ?framework=.
+    const sdk = oldQuery.get('sdk');
+    if (sdk) keptQuery.set('sdk', sdk);
+    const framework = oldQuery.get('framework');
+    if (framework && pagesWithFrameworkTabs.has(destinationPath.replace(/^\/zh-Hans/, ''))) {
+      keptQuery.set('framework', framework);
+    }
+    const query = keptQuery.toString() ? `?${keptQuery}` : '';
+    return `${destinationPath}${query}${moved.anchor ? `#${moved.anchor}` : ''}`;
   }
   return undefined;
 }
@@ -292,12 +443,15 @@ export function movedSectionDestination(pathname, hash) {
 /**
  * Sends a link to a moved section to its new page and anchor.
  *
- * @param {{location: {pathname: string; hash: string}}} route
+ * @param {{location: {pathname: string; hash: string; search?: string}}} route
  * @returns {void}
  */
 export function onRouteDidUpdate({location}) {
-  const destination = movedSectionDestination(location.pathname, location.hash);
+  const destination = movedSectionDestination(location.pathname, location.hash, location.search);
+  if (!destination) return;
+  const forwardsKeptAnchors = pagesWithMovedSections.some(
+    (page) => page.forwardsKeptAnchors && page.path.test(location.pathname));
   // A section that still exists on this page keeps its own anchor.
-  if (!destination || document.getElementById(decodeURIComponent(location.hash.slice(1)))) return;
+  if (!forwardsKeptAnchors && document.getElementById(decodeURIComponent(location.hash.slice(1)))) return;
   window.location.replace(destination);
 }

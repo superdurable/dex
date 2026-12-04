@@ -10,7 +10,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 **SDK：** TypeScript，代码在独立仓库：[superdurable-apps/release-watch-example](https://github.com/superdurable-apps/release-watch-example)
 
-**展示：** [Cron schedule](/design-patterns/durable-timer/cron)、[Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)、[Agent Session](/agent-frameworks/how-it-works#a-durable-agent-session)、[Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文），以及保存在 [Attribute](/concepts/primitives/attribute) 中的 outbox。
+**展示：** [Cron schedule](/design-patterns/durable-timer/cron)、[Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)、[Agent Session](/agent-frameworks/agent-sdks#how-it-works)、[Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文），以及保存在 [Attribute](/concepts/primitives/attribute) 中的 outbox。
 
 ## 产品需求 {#product-requirements}
 
@@ -44,7 +44,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 | `ReleaseAnalystAgentFlow` | `<digestId>-analyst` | 分析 Agent。提交一份报告。 |
 | `ReleaseTriageAgentFlow` | `release-triage-<channel>-<thread>` | 分拣 Agent。每个摘要 thread 一个 Session。 |
 
-两个 Agent 都运行在[内置 Agent Loop](/agent-frameworks/built-in-agent-loop) 上。
+两个 Agent 都运行在[Dex Agent Framework](/agent-frameworks/dex-agent-framework) 上。
 
 摘要在每个 [Connector](/concepts/connector) Step 中读取一个来源。失败的来源进入 `RecordSourceFailure`，它把这次失败列进摘要。然后摘要读取下一个来源。
 
@@ -78,4 +78,4 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 - [订单客服 Agent](/use-cases/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。
 - [构建 AI Agent](/agent-frameworks)：Dex 为 Agent 带来什么，以及如何构建一个 Agent。
-- [Tool Call 与审批](/agent-frameworks/tool-calls)：Dex 如何运行每次 tool call。
+- [为每个 tool 设定策略](/agent-frameworks/agent-sdks#give-each-tool-a-policy)：Dex 如何运行每次 tool call。

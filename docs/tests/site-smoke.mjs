@@ -470,8 +470,14 @@ const retiredPages = {
   '/concepts/primitives/': '/concepts/',
   '/reference/running-dex-in-depth/': '/components/',
   '/reference/agents-in-depth/': '/agent-frameworks/',
-  '/agent-frameworks/sessions/': '/agent-frameworks/how-it-works/',
-  '/agent-frameworks/approvals/': '/agent-frameworks/tool-calls/',
+  '/agent-frameworks/sessions/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/approvals/': '/reference/agents/approvals/',
+  '/agent-frameworks/quick-start/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/add-to-your-agent/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/how-it-works/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/tool-calls/': '/reference/agents/approvals/',
+  '/agent-frameworks/built-in-agent-loop/': '/agent-frameworks/dex-agent-framework/',
+  '/agent-frameworks/production/': '/components/production/',
   '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
   '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
   '/components/testing/': '/reference/cli/#test-your-application',
@@ -888,7 +894,11 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     ['failoverMovedSections', 'concepts/failover-and-deploys'],
     ['timerMovedSections', 'concepts/primitives/timer'],
     ['agentSkillsMovedSections', 'build-with-ai/agent-skills'],
-    ['stepMovedSections', 'concepts/step']]) {
+    ['stepMovedSections', 'concepts/step'],
+    ['agentSdksMovedSections', 'agent-frameworks/agent-sdks'],
+    ['toolCallsMovedSections', 'reference/agents/approvals'],
+    ['agentProductionMovedSections', 'components/production'],
+    ['builtInAgentLoopMovedSections', 'agent-frameworks/dex-agent-framework']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -900,17 +910,40 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       }
     }
   }
+  // The agents reference keeps each moved anchor on a fallback link, in HTML and Markdown, under both prefixes.
+  for (const [block, oldPage] of [['agentsCliMovedSections', 'reference/agents/cli'],
+    ['frameworksMovedSections', 'reference/agents/frameworks']]) {
+    const targets = movedEntries(block);
+    assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
+    for (const localeRoot of ['', 'zh-Hans/']) {
+      const oldHtml = await readFile(join(root, localeRoot, ...oldPage.split('/'), 'index.html'), 'utf8');
+      for (const [, oldId, page, anchor] of targets) {
+        const fallback = `${localeRoot ? '/zh-Hans' : ''}${page}${anchor ? `#${anchor}` : ''}`;
+        assert.match(oldHtml, new RegExp(`<li id="${oldId}"><a href="${fallback}"`),
+          `${localeRoot}${oldPage} must keep #${oldId} on a link to ${fallback}`);
+        const target = await readFile(join(root, localeRoot, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
+        if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}${page} must have #${anchor}`);
+      }
+    }
+    const oldMarkdown = await readFile(join(root, `${oldPage}.md`), 'utf8');
+    for (const [, oldId, page, anchor] of targets) {
+      const fallback = `https://docs.superdurable.io${page.replace(/\/$/, '')}.md${anchor ? `#${anchor}` : ''}`;
+      assert.ok(oldMarkdown.includes(`<a id="${oldId}"></a>[`) && oldMarkdown.includes(`](${fallback})`),
+        `${oldPage}.md must keep #${oldId} beside a link to ${fallback}`);
+      await access(join(root, `${page.replace(/\/$/, '')}.md`));
+    }
+  }
 }
 // The route callback sends each published old fragment to its exact destination and leaves others alone.
 {
   const {onRouteDidUpdate} = await import(new URL('../src/movedSectionAnchors.mjs', import.meta.url));
-  const routeDestination = (pathname, hash, existingIds = []) => {
+  const routeDestination = (pathname, hash, existingIds = [], search = '') => {
     let replacedWith;
     const saved = {document: globalThis.document, window: globalThis.window};
     globalThis.document = {getElementById: (id) => (existingIds.includes(id) ? {} : null)};
     globalThis.window = {location: {replace: (url) => { replacedWith = url; }}};
     try {
-      onRouteDidUpdate({location: {pathname, hash}});
+      onRouteDidUpdate({location: {pathname, hash, search}});
     } finally {
       Object.assign(globalThis, saved);
     }
@@ -943,10 +976,17 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/application${slash}`, '#run-in-containers', `${locale}/reference/server/workers/#run-in-containers`],
         [`/concepts/application${slash}`, '#test-it', `${locale}/reference/cli/#test-your-application`],
         [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
-        // The old Sessions page redirects here with its fragment; the English-only reference drops the locale.
-        [`/agent-frameworks/how-it-works${slash}`, '#send-a-message-once', `${locale}/agent-frameworks/production/#send-a-message-once`],
-        [`/agent-frameworks/how-it-works${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
-        [`/agent-frameworks/quick-start${slash}`, '#web-handler', `${locale}/agent-frameworks/add-to-your-agent/#web-handler`],
+        // Old agent guide pages redirect here with their fragments; the English-only reference drops the locale.
+        [`/agent-frameworks/agent-sdks${slash}`, '#send-a-message-once', '/reference/agents/upgrades/#send-a-message-once'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#web-handler', '/reference/agents/frameworks/#web-handler'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#what-runs-again', '/reference/agents/failures/#what-runs-again'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#tool-calls', `${locale}/agent-frameworks/agent-sdks/#give-each-tool-a-policy`],
+        [`/reference/agents/approvals${slash}`, '#effect-classes', `${locale}/agent-frameworks/agent-sdks/#give-each-tool-a-policy`],
+        [`/reference/agents/approvals${slash}`, '#reconcile-outcome-unknown', '/reference/agents/failures/#reconcile-outcome-unknown'],
+        [`/agent-frameworks/dex-agent-framework${slash}`, '#session-access', '/reference/agents/dex-agent-framework/#session-access'],
+        [`/agent-frameworks/dex-agent-framework${slash}`, '#approve-in-dex-web', '/reference/agents/approvals/#approve-in-dex-web'],
+        [`/components/production${slash}`, '#rpcs-during-a-deploy', '/reference/agents/upgrades/#rpcs-during-a-deploy'],
         [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
         [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/failover-and-deploys${slash}`, '#a-worker-crashes-or-stops', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
@@ -973,10 +1013,58 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         assert.equal(routeDestination(`${locale}/install${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
       }
       assert.equal(routeDestination(`${locale}/components/production${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
+      assert.equal(routeDestination(`${locale}/components/production${slash}`, '#deployment-shape'), undefined,
+        'the production checklist has its own Agent deployment section');
       for (const hash of ['#registry', '#enable-pull-mode', '#add-to-a-service']) {
         assert.equal(routeDestination(`${locale}/concepts/application${slash}`, hash), undefined, `Application keeps ${hash}`);
       }
     }
+  }
+  // The agents reference is served under both prefixes; its split pages forward within the prefix of the old URL.
+  // An English URL with a Chinese language preference first gains /zh-Hans with its hash (docusaurus.config.ts).
+  for (const locale of ['', '/zh-Hans']) {
+    for (const slash of ['', '/']) {
+      for (const [path, hash, destination] of [
+        [`/reference/agents/cli${slash}`, '#images', '/reference/agents/cli-tools/#images'],
+        [`/reference/agents/cli${slash}`, '#resume', '/reference/agents/cli-chat/#resume'],
+        [`/reference/agents/cli${slash}`, '#remote-server', '/reference/agents/cli-first-run/#remote-server'],
+        [`/reference/agents/cli${slash}`, '#payload-key-file-care', '/reference/agents/cli-payload-encryption/#payload-key-file-care'],
+        [`/reference/agents/cli${slash}`, '#model-and-effort', '/reference/agents/cli-configuration/#model-and-effort'],
+        [`/reference/agents/cli${slash}`, '#one-terminal-per-session', '/reference/agents/cli-chat/#one-terminal-per-session'],
+        [`/reference/agents/frameworks${slash}`, '#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
+      ]) {
+        assert.equal(routeDestination(`${locale}${path}`, hash), `${locale}${destination}`, `${locale}${path}${hash}`);
+        assert.equal(routeDestination(`${locale}${path}`, hash, [hash.slice(1)]), `${locale}${destination}`,
+          `the kept copy of ${locale}${path}${hash} still forwards`);
+      }
+      assert.equal(routeDestination(`${locale}/reference/agents/cli${slash}`, '#commands', ['commands']), undefined,
+        'the CLI page keeps #commands');
+    }
+  }
+  const docusaurusConfig = await readFile(join(docsRoot, 'docusaurus.config.ts'), 'utf8');
+  assert.match(docusaurusConfig, /location\.replace\([^)]*location\.hash\)/,
+    'the language preference redirect must keep the hash, so the forward above runs on the /zh-Hans URL');
+  // A forward keeps the reader's SDK choice, and the agent SDK choice where the destination has FrameworkTabs.
+  assert.equal(routeDestination('/agent-frameworks/agent-sdks/', '#complete-files', [], '?framework=eino'),
+    '/reference/agents/frameworks/?framework=eino#complete-files');
+  assert.equal(routeDestination('/agent-frameworks/agent-sdks/', '#what-runs-again', [], '?framework=eino&sdk=go'),
+    '/reference/agents/failures/?sdk=go#what-runs-again');
+  assert.equal(routeDestination('/zh-Hans/reference/agents/approvals/', '#effect-classes', [], '?framework=mastra'),
+    '/zh-Hans/agent-frameworks/agent-sdks/?framework=mastra#give-each-tool-a-policy');
+  assert.equal(routeDestination('/reference/agents/approvals/', '#next'), '/agent-frameworks/agent-sdks/#next',
+    'the old Tool Calls page Next section lands on the guide Next section');
+}
+// The old agent guide pages' framework files name the same framework's file of Use Dex with Agent SDKs.
+for (const [localeRoot, prefix] of [['', ''], ['zh-Hans/', '/zh-Hans']]) {
+  for (const [oldFile, newFile] of [
+    ['quick-start.claude-agent-sdk.md', 'agent-sdks.claude-agent-sdk.md'],
+    ['quick-start.mastra.md', 'agent-sdks.mastra.md'],
+    ['add-to-your-agent.openai-agents-sdk.typescript.md', 'agent-sdks.openai-agents-sdk.typescript.md'],
+  ]) {
+    const notice = await readFile(join(root, localeRoot, 'agent-frameworks', oldFile), 'utf8');
+    assert.ok(notice.includes(`](https://docs.superdurable.io${prefix}/agent-frameworks/${newFile})`),
+      `${localeRoot}agent-frameworks/${oldFile} must link ${newFile}`);
+    await access(join(root, localeRoot, 'agent-frameworks', newFile));
   }
 }
 // A concept page's Go file links the Go reference, and the note about the Python reference stays in the Python file.
