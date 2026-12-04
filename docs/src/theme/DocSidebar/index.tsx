@@ -12,6 +12,7 @@ import React, {type ReactNode, useEffect, useLayoutEffect, useMemo} from 'react'
 import DocSidebar from '@theme-original/DocSidebar';
 import {usePluginData} from '@docusaurus/useGlobalData';
 import ExecutionEnvironment from '@docusaurus/ExecutionEnvironment';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {useActiveDocContext, useActivePlugin} from '@docusaurus/plugin-content-docs/client';
 import {useWindowSize} from '@docusaurus/theme-common';
 import type {PropSidebar, PropSidebarItem} from '@docusaurus/plugin-content-docs';
@@ -42,17 +43,37 @@ function versionSelectorItem(component: string): PropSidebarItem {
   };
 }
 
+function overviewLink(href: string, overviewLabel: string): PropSidebarItem {
+  return {type: 'link', label: overviewLabel, href};
+}
+
+// Group headers only expand and collapse: a header that opens a page becomes that page's Overview item.
+function moveReferenceHeaderLinks(items: PropSidebar, overviewLabel: string): PropSidebar {
+  return items.map((item): PropSidebarItem => {
+    if (item.type !== 'category') {
+      return item;
+    }
+    const children = moveReferenceHeaderLinks(item.items, overviewLabel);
+    if (!item.href) {
+      return {...item, items: children};
+    }
+    const {href, linkUnlisted: _linkUnlisted, ...category} = item;
+    return {...category, items: [overviewLink(href, overviewLabel), ...children]};
+  });
+}
+
 function expandReferenceEntries(
   items: PropSidebar,
   references: SharedDocsSidebarData['references'],
   activeComponent: string | undefined,
   activeVersionName: string | undefined,
+  overviewLabel: string,
 ): PropSidebar {
   return items.map((item): PropSidebarItem => {
     if (item.type === 'category') {
       return {
         ...item,
-        items: expandReferenceEntries(item.items, references, activeComponent, activeVersionName),
+        items: expandReferenceEntries(item.items, references, activeComponent, activeVersionName, overviewLabel),
       };
     }
     const component = item.customProps?.referenceComponent;
@@ -65,19 +86,18 @@ function expandReferenceEntries(
     if (!versions) {
       return item;
     }
-    const versionItems = versions[versionName] ?? versions.current ?? [];
-    // The header opens the component's overview, so the overview is not listed again under it.
-    // Older snapshots still list it; their header opens that version's overview.
+    const versionItems = moveReferenceHeaderLinks(versions[versionName] ?? versions.current ?? [], overviewLabel);
+    // The component's index page is its group's Overview item, after the version selector.
     const overview = versionItems.find((child) => child.type === 'link' && child.docId === 'index');
     const referenceItems = versionItems.filter((child) => child !== overview);
+    const overviewItem = overview?.type === 'link' ? {...overview, label: overviewLabel} : overviewLink(item.href, overviewLabel);
     return {
       type: 'category',
       label: item.label,
-      href: overview?.type === 'link' ? overview.href : item.href,
       collapsible: true,
       collapsed: true,
       customProps: item.customProps,
-      items: [versionSelectorItem(component), ...referenceItems],
+      items: [versionSelectorItem(component), overviewItem, ...referenceItems],
     };
   });
 }
@@ -90,9 +110,11 @@ function useSharedDocsSidebar(): PropSidebar {
     ? pluginId.slice(referencePluginPrefix.length)
     : undefined;
   const activeVersionName = activeComponent ? activeVersion?.name : undefined;
+  const {i18n} = useDocusaurusContext();
+  const overviewLabel = i18n.currentLocale === 'zh-Hans' ? '概览' : 'Overview';
   return useMemo(
-    () => expandReferenceEntries(mainSidebar, references, activeComponent, activeVersionName),
-    [mainSidebar, references, activeComponent, activeVersionName],
+    () => expandReferenceEntries(mainSidebar, references, activeComponent, activeVersionName, overviewLabel),
+    [mainSidebar, references, activeComponent, activeVersionName, overviewLabel],
   );
 }
 

@@ -89,8 +89,8 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
   (`概览` in Chinese), and keeps its own title and URL. No other item is
   labelled Overview. A group without its own overview page, such as each
   Design Patterns subgroup, starts with an ordinary page under its own label.
-  Each Developer reference component entry is the one exception to header
-  links: its header opens the component's reference index. A group
+  Each Developer reference component is such a group too: its reference
+  index is its Overview item. A group
   overview is a wayfinder: it links to
   child pages and sections and does not repeat their caveats, limits, API
   names, or term definitions; terms go in the Glossary. Headings are

@@ -231,14 +231,11 @@ const cronSidebar = sidebarOf(cron);
 assert.ok(cronSidebar, 'a docs page has a sidebar menu');
 assert.doesNotMatch(cronSidebar, /href="\/get-started\/"/);
 // A group header only expands and collapses, even before hydration: it is a button with no href. Developer
-// Reference component entries are the exception; their headers open the component's reference index.
-const componentEntryLabels = new Set(['Server (server-zd)', 'CLI (dexcli)', 'Web (Dex Web)', 'Go SDK', 'Python SDK',
-  'Java SDK', 'TypeScript SDK', 'Rust SDK', 'Agents packages', 'Dex app']);
+// Reference components are groups too; each one's index page is its Overview item.
 for (const page of [cron, zhCron, quickStart, zhQuickStart]) {
   const headers = sidebarLinks(page).filter(([, , attributes]) => /menu__link--sublist/.test(attributes));
-  const groupHeaders = headers.filter(([label]) => !componentEntryLabels.has(label));
-  assert.ok(groupHeaders.length >= 8, 'the sidebar must render its group headers');
-  for (const [label, href, attributes] of groupHeaders) {
+  assert.ok(headers.length >= 8, 'the sidebar must render its group headers');
+  for (const [label, href, attributes] of headers) {
     assert.equal(href, undefined, `the sidebar group header ${label} navigates to ${href}`);
     assert.match(attributes, /type="button"/, `the sidebar group header ${label} must be a button`);
     assert.match(attributes, /menu__link--sublist-caret/, `the sidebar group header ${label} needs its caret`);
@@ -606,13 +603,16 @@ for (const filePath of htmlIndexFiles) {
     const [, component, version] = referenceMatch;
     const sidebarHtml = html.match(/<nav aria-label="[^"]*" class="menu thin-scrollbar[\s\S]*?<\/nav>/)?.[0] ?? '';
     assert.match(sidebarHtml, route.startsWith("/zh-Hans/") ? />设计模式</ : />Design Patterns</, `${route} must show the main docs sidebar`);
-    // The component header opens its overview, so no item under it opens that page again.
+    // The component header only expands; its overview is the component's Overview item, and no header is a link.
     const componentRoot = `/${route.startsWith('/zh-Hans/') ? 'zh-Hans/' : ''}reference/${component}/${version ? `${version}/` : ''}`;
-    const rootLinks = [...sidebarHtml.matchAll(/<a\b[^>]*>/g)].map(([tag]) => tag)
-      .filter((tag) => attributeValue(tag, 'href') === componentRoot);
-    assert.equal(rootLinks.length, 1, `${route}: the sidebar must open ${componentRoot} once, from the component header`);
-    assert.match(attributeValue(rootLinks[0], 'class') ?? '', /menu__link--sublist/,
-      `${route}: ${componentRoot} must be the component header's link, not an item under it`);
+    const sidebarAnchors = [...sidebarHtml.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)];
+    const rootLinks = sidebarAnchors.filter(([tag]) => attributeValue(tag.match(/<a\b[^>]*>/)[0], 'href') === componentRoot);
+    assert.equal(rootLinks.length, 1, `${route}: the sidebar must open ${componentRoot} once`);
+    assert.equal(htmlText(rootLinks[0][1]).trim(), route.startsWith('/zh-Hans/') ? '概览' : 'Overview',
+      `${route}: ${componentRoot} must be the component's Overview item`);
+    for (const [tag] of sidebarAnchors) {
+      assert.doesNotMatch(tag.match(/<a\b[^>]*>/)[0], /menu__link--sublist/, `${route}: a sidebar group header is a link`);
+    }
     assert.match(sidebarHtml, /menu__link--active[^>]*aria-current="page"|aria-current="page"[^>]*menu__link--active/,
       `${route} must highlight its page in the sidebar`);
     const select = html.match(/<select\b[^>]*>[\s\S]*?<\/select>/)?.[0];
