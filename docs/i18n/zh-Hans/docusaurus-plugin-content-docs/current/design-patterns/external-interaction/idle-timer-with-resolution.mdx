@@ -7,52 +7,49 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 # 带结论的空闲定时器
 
-记录每一条到达的消息，在有人给出结论或一段时间内没有新消息时结束（以前叫作入站事件循环，Inbound Event Loop）。
-
-当 Flow 需要持续接收外部消息，直到收到结论或对话长时间没有动静时，使用这个模式。例如工单里的回复、聊天会话里的消息，或评审讨论里的答复。它是 [空闲定时器](/design-patterns/external-interaction/idle-timer) 的扩展：每条消息都会让不活跃 Timer 重新计时，另一个表示结论的消息会结束循环。
+带结论的空闲定时器记录每一条到达的消息，直到有人给出结论，或一段时间内没有新消息。适用于工单里的回复、聊天会话里的消息，或评审讨论里的答复。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## 工作方式 {#how-it-works}
 
+它是 [空闲定时器](/design-patterns/external-interaction/idle-timer) 的扩展：每条消息都会让不活跃 Timer 重新计时，另一个表示结论的消息会结束循环。
+
 1. 一个 RPC 校验每条回复，然后把它发布到回复 Channel。另一个 RPC 校验结论，然后把它发布到结论 Channel。
 2. 一个等待中的 Step 返回 `AnyOf`，等待回复 Channel、结论 Channel 和不活跃 Timer。
 3. 回复胜出时，它的 `Execute` 把回复追加到 transcript，然后回到同一个 Step。新的执行会注册新的等待，所以不活跃 Timer 重新开始计时。
 4. 结论胜出时，`Execute` 进入关闭已解决工单的 Step。Timer 胜出时，进入关闭长时间没有动静的工单的 Step。
-5. 每个结束 Step 都用 `ForceCompleteIfChannelsEmpty` 结束 Flow。关闭决策检查这个 Step 指定的 Channel，并在同一次原子提交里接受关闭。在这次检查之前已提交、并且仍在受检 Channel 里的消息，会让 Dex 回到等待中的 Step，而不是关闭 Flow。
+5. 每个结束 Step 都用 `ForceCompleteIfChannelsEmpty` 结束 Flow。如果受检的 Channel 里还有排队的消息，Dex 回到等待中的 Step，而不是关闭 Flow。
+
+这个模式以前叫作入站事件循环（Inbound Event Loop）。
 
 ## 规则 {#rules}
 
-- RPC 只校验输入，然后把它发布到 Channel。它不写入等待中的 Step 会读取或加锁的 Attribute。
-- 只有一个等待中的 Step。它用 `AnyOf` 等待回复 Channel、结论 Channel 和不活跃 Timer。
+<a id="why-the-rpc-does-not-write-the-transcript"></a>
+
+- RPC 只校验输入，然后把它发布到 Channel。它不写入等待中的 Step 会读取或加锁的 Attribute。发布不需要锁，所以并发的回复不会冲突。如果由 RPC 追加 transcript，它就要和等待中的 Step 共用一把锁；回复集中到来或 Step 运行时间长时，调用方都得重试锁冲突。
 - 先声明回复 Channel，再声明结论 Channel。多个 Channel Condition 同时就绪时，先声明的那个胜出，并且只消费胜出者的消息。所以在结论之前收到的回复总会先被记录。
 - Channel Condition 只有胜出时才消费消息。`Execute` 运行期间到达的回复会留在队列里，由下一次执行处理，不会丢失。
-- `Execute` 把消费到的消息追加到一个 Attribute，例如 transcript。等待中的 Step 是这个 Attribute 唯一的写入者。
-- 然后 `Execute` 回到同一个 Step。新的执行会注册新的等待，所以每条消息之后不活跃 Timer 都会重新开始。
+- 等待中的 Step 是 transcript 这个 Attribute 唯一的写入者。
 - 要一次取走所有排队的回复，用“至少一条”的 Channel Condition。也可以每次执行只取一条。
 - 让 transcript 保持有界。长对话把消息存放在 [sequentially chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map) 中。示例中等待中的 Step 只加载当前分块。
-
-## 为什么由 Step 负责 transcript {#why-the-rpc-does-not-write-the-transcript}
-
-如果由 RPC 追加 transcript，等待中的 Step 就必须锁住 transcript，RPC 为了读取再修改也必须加锁。回复集中到来时，等锁队列可能排满。Step 持锁时间长时，RPC 也可能等锁超时。这两种情况下客户端都需要重试。发布到 Channel 不需要锁，所以并发的回复不会冲突。
 
 ## 关闭时到达的消息 {#messages-at-the-close}
 
 每个结束 Step 都在回复 Channel 上用 `ForceCompleteIfChannelsEmpty` 结束 Flow，做法见 [排空外部 Channel](/design-patterns/draining-channel-for-external-publishing)。它的 fallback 回到等待中的 Step。
 
-- 只有原子检查时回复 Channel 为空，结论才会关闭 Flow。这次检查时回复 Channel 不为空，就会触发 fallback；见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。fallback 带着结论回到等待中的 Step。这个 Step 只等待回复，把它们写入 transcript，然后再次进入结论关闭。
-- 因不活跃而关闭时，还要检查结论 Channel。回复或结论可能在 Timer 胜出之后、不活跃关闭运行之前提交。它的检查发现这条消息，fallback 重新开始等待。之后回复会写入 transcript，结论会进入结论关闭。
+- 只有原子检查时回复 Channel 为空，结论才会关闭 Flow。否则 fallback 带着结论回到等待中的 Step。这个 Step 只等待回复，把它们写入 transcript，然后再次进入结论关闭。见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。
+- 因不活跃而关闭时，还要检查结论 Channel，因为回复或结论可能在 Timer 胜出之后提交。这时 fallback 重新开始等待。回复写入 transcript，结论进入结论关闭。
 - 回复 Channel 只能由等待中的 Step 消费。
+- 结论 RPC 拒绝空的原因，因为空的待定结论表示“没有结论”。
 
-结论 RPC 拒绝空的原因，因为空的待定结论表示“没有结论”。
+关闭仍在进行时发布消息的 RPC 会因 `FLOW_CLOSING` 失败；见 [Pending close](/reference/server/runtime-client#pending-close)（英文）和 [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close)（英文）。
 
-在检查之后、关闭仍在进行时发布消息的 RPC 会因 `FLOW_CLOSING` 失败，不提交任何内容；见 [Pending close](/reference/server/runtime-client#pending-close)（英文）。Flow 关闭期间到达的请求，处理方式见 [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close)（英文）。
-
-RPC 成功只确认消息已经发布。确认消息已被处理是另一件事。调用方必须确认每条回复都已处理时，等待中的 Step 在同一次提交里记录回复的业务 ID，调用方读取这份记录。重试同一次投递时，沿用它的 RPC request ID。重新投递一条回复之前，先在这份记录里检查它的业务 ID。见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
+RPC 成功只确认消息已经发布。调用方必须确认每条回复都已处理时，等待中的 Step 在同一次提交里记录回复的业务 ID，调用方读取这份记录。重试和重新投递的做法见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
 
 ## 示例 {#example}
 
-`SupportTicketConversationFlow` 接收支持工单的回复。`sendTicketReply` 拒绝空回复和过长的回复。`resolveTicket` 拒绝空的原因。`AwaitTicketMessage` 记录回复，或者进入 `CloseResolvedTicket` 或 `CloseInactiveTicket`。它的输入是待定结论；只有结论关闭走了 fallback 时，这个输入才不为空。不活跃 Timer 是 24 小时。测试用 Client 的 `SkipTimer` 跳过它，而不是缩短时间。
+`SupportTicketConversationFlow` 接收支持工单的回复。`sendTicketReply` 拒绝空回复和过长的回复，`resolveTicket` 拒绝空的原因。`AwaitTicketMessage` 记录回复，或者进入 `CloseResolvedTicket` 或 `CloseInactiveTicket`。它的输入是待定结论；只有结论关闭走了 fallback 时，这个输入才不为空。不活跃 Timer 是 24 小时。测试用 Client 的 `SkipTimer` 跳过它，而不是缩短时间。
 
 <SdkTabs
   examples={{
