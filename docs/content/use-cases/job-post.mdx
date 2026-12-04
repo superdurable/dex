@@ -10,7 +10,7 @@ Store one job posting, make it searchable, and deliver every accepted update to 
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
-**Shows:** [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync), [Responsive Update](/design-patterns#responsive-update).
+**Shows:** [Entity Flow](/design-patterns/data-storage/entity-flow), [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -33,7 +33,7 @@ The `update` RPC declares a lock on `UpdatePostingLock`, an Attribute that holds
 
 Four choices carry the design:
 
-- [**Entity Flow with Attribute Sync**](/design-patterns/data-storage/entity-flow-attribute-sync): the Flow ID is the posting, and its searchable state lives in Attributes. `Title` is indexed as `text1`.
+- [**Entity Flow**](/design-patterns/data-storage/entity-flow): the Flow ID is the posting, and its searchable state lives in Attributes. `Title` is indexed as `text1`.
 - **State and messages saved together**: Dex saves the posting and both Channel messages as one RPC result. An accepted update is always queued for both job boards.
 - **Snapshot in the message**: each message carries the posting as its RPC saw it. Consumers never read Attributes that may have changed since.
 - **FIFO consumer loop**: a consumer handles one message, then moves back to itself. While it retries, later messages for its job board wait, so v2 never overtakes v1.
@@ -447,7 +447,7 @@ In Dex Web, open **Events**. **Timeline** shows the two updates in order. **Grap
 
 ## Next
 
-- [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync)
+- [Entity Flow](/design-patterns/data-storage/entity-flow)
 - [Static Parallel Steps](/design-patterns/parallel/static)
 - [Channels](/concepts/primitives/channel)
 - [RPCs](/concepts/primitives/rpc)

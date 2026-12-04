@@ -10,7 +10,7 @@ Describe each deal as data. One Flow then runs any deal, for any sellable item.
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
-**Shows:** [Workflow DSL](/design-patterns/workflow-dsl) and [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
+**Shows:** [Workflow DSL](/design-patterns/workflow-dsl).
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -36,7 +36,7 @@ The Flow is a small interpreter. The definition picks the business path, and the
 
 A Step that was cut off can run again, so each action passes an [idempotency key](/concepts/step#idempotency-keys) for the provider to deduplicate. The key is the Flow ID plus the `StepExecutionID`. It stays the same across retries of one action and changes when a loop runs the same action again.
 
-The Go example adds pre-actions and post-actions per state, a PostgreSQL catalog of editable definitions, and a browser UI. Its condition RPC rejects a condition name the definition does not define. [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) makes each deal's process, item, buyer, current state, and pending condition searchable.
+The Go example adds pre-actions and post-actions per state, a PostgreSQL catalog of editable definitions, and a browser UI. Its condition RPC rejects a condition name the definition does not define. It indexes each deal's process, item, buyer, current state, and pending condition, so search finds deals by them.
 
 ## Core implementation
 

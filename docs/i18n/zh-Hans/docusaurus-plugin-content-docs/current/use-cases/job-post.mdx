@@ -11,7 +11,7 @@ import flowDefinition from '@site/src/data/flow-definitions/job-post.json';
 
 **SDK：** Python · Go · TypeScript · Java · Rust
 
-**展示：**[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)、[响应式更新](/design-patterns#responsive-update)。
+**展示：**[实体 Flow](/design-patterns/data-storage/entity-flow)、[等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -34,7 +34,7 @@ import flowDefinition from '@site/src/data/flow-definitions/job-post.json';
 
 设计靠四个选择：
 
-- [**带 Attribute 同步的实体 Flow**](/design-patterns/data-storage/entity-flow-attribute-sync)：Flow ID 就是这条职位，可检索的状态保存在 Attribute 中。`Title` 以 `text1` 建索引。
+- [**实体 Flow**](/design-patterns/data-storage/entity-flow)：Flow ID 就是这条职位，可检索的状态保存在 Attribute 中。`Title` 以 `text1` 建索引。
 - **状态和消息一起保存**：Dex 把职位信息和两条 Channel 消息作为同一个 RPC 结果保存。已接受的更新总会同时排进两个招聘网站的队列。
 - **消息自带快照**：每条消息都带着 RPC 当时看到的职位信息。consumer 从不读之后可能已改变的 Attribute。
 - **FIFO consumer 循环**：consumer 处理完一条消息再回到自身。它重试期间，该招聘网站的后续消息都在等待，所以 v2 永远排在 v1 之后。
@@ -448,7 +448,7 @@ impl Step for UpdateLinkedInPosting {
 
 ## 下一步 {#next}
 
-- [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)
+- [实体 Flow](/design-patterns/data-storage/entity-flow)
 - [静态并行 Step](/design-patterns/parallel/static)
 - [Channel](/concepts/primitives/channel)
 - [RPC](/concepts/primitives/rpc)

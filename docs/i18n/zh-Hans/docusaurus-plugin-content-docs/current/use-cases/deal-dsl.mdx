@@ -10,7 +10,7 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 
 **SDK：** Python · Go · TypeScript · Java · Rust
 
-**展示：**[工作流 DSL](/design-patterns/workflow-dsl)和[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
+**展示：**[工作流 DSL](/design-patterns/workflow-dsl)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -36,7 +36,7 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 
 被中断的 Step 可能再次运行，所以每个动作都传入一个[幂等键](/concepts/step#idempotency-keys)，供服务方去重。幂等键由 Flow ID 加 `StepExecutionID` 组成。同一个动作重试时它不变；循环再次运行同一个动作时它会变化。
 
-Go 示例另外加入了每个状态的前置动作和后置动作、保存可编辑定义的 PostgreSQL 目录，以及浏览器 UI。它的条件 RPC 会拒绝定义中没有的条件名称。[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) 让每笔交易的流程、商品、买家、当前状态和等待中的条件可以搜索。
+Go 示例另外加入了每个状态的前置动作和后置动作、保存可编辑定义的 PostgreSQL 目录，以及浏览器 UI。它的条件 RPC 会拒绝定义中没有的条件名称。它给每笔交易的流程、商品、买家、当前状态和等待中的条件建了索引，所以可以按这些字段搜索交易。
 
 ## 核心实现 {#core-implementation}
 
