@@ -6,7 +6,7 @@ import flowDefinition from '@site/src/data/flow-definitions/money-transfer.json'
 
 # Money Transfer
 
-Move money between two accounts without leaving a partial debit or credit when a downstream operation fails.
+Move money between two accounts. When an operation still fails after its retries, the Flow undoes the transfer and fails.
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
@@ -16,41 +16,24 @@ Move money between two accounts without leaving a partial debit or credit when a
 
 ## Product requirements
 
-The transfer accepts a source account, destination account, amount, and note. It must:
+The transfer takes a source account, destination account, amount, and note. It must:
 
-1. Check that the source account can cover the transfer. Reject the Flow before creating any side effect when the balance is insufficient.
-2. Create a debit memo, debit the source account, create a credit memo, and credit the destination account in that order.
-3. Complete only after the destination account is credited.
-4. Compensate the transfer when a side-effecting Step still fails after all its retries.
-
-The Flow waits only between retries, never for approval, a Channel message, or an RPC. The Go, Java, Python, and TypeScript examples retry each side-effecting Step for up to one hour, then retry compensation for up to 24 hours.
-
-Failures fall into three groups:
-
-- An insufficient balance is a business rejection. The Flow fails immediately because no money has moved.
-- Memo, debit, and credit calls can fail temporarily. Dex retries them with backoff, and the Flow stays at the same Step.
-- An operation can still fail after all its retries. The Flow then moves to compensation, reverses the transfer, and finishes as failed. Dex retries compensation too, because an incomplete compensation is also a failure.
-
-A bank can complete a memo, debit, or credit whose response is lost. A repeat must not move money twice.
+1. Reject the transfer before any side effect when the source balance is too low.
+2. Create a debit memo, debit the source, create a credit memo, and credit the destination, in that order.
+3. Complete only after the credit.
+4. Undo the transfer and fail when an operation still fails after its retries.
 
 ## Flow design
 
-The Flow is a saga that runs one Step after another:
+Each operation is its own Step, so Dex Web shows the retries of each one. A retry of **Credit** does not run **Debit** again, because **Debit** already finished.
 
-`CheckBalance` → `CreateDebitMemo` → **Debit** → `CreateCreditMemo` → **Credit**
+An insufficient balance force-fails the Flow in **CheckBalance**. Nothing needs undoing, because no money has moved.
 
-It uses these design patterns:
+Each operation Step retries for up to one hour. Its `ExecuteFailure` policy then moves the Flow to **Compensate**, which retries for up to 24 hours. **Compensate** calls all four undo operations, then force-fails the Flow, so a caller never takes a reversed transfer for a success. It also undoes operations that never ran. Each undo must therefore do nothing when there is nothing to undo; see [Execute Failure Recovery](/design-patterns/failure-handling/execute-failure-recovery).
 
-- [**Execute Failure Recovery**](/design-patterns/failure-handling/execute-failure-recovery) moves a side-effecting Step that has used up its retries to **Compensate**.
-- **Saga compensation**: **Compensate** reverses the completed operations, then force-fails the Flow. A caller therefore never mistakes a reversed transfer for a success.
-
-Each side effect has its own Step. You can see the retry state and history of each operation. A retry of **Credit** also does not repeat **Debit**.
-
-Give each external call an [idempotency key](/concepts/step#idempotency-keys), so that a retried Step does not repeat its effect.
+A Step that was cut off runs again, so the bank can receive a debit or credit twice, for example when it applied the debit but the response was lost. Only the bank can drop the repeat. Send an [idempotency key](/concepts/step#idempotency-keys) with every memo, debit, credit, and undo call. The example's service calls carry no key; a real bank client needs one.
 
 ## Core implementation
-
-Each tab shows the Flow from the runnable example, including its retry policy and compensation path. The linked example also has the request model, dependency service, HTTP controller, and integration test.
 
 <SdkTabs
   examples={{
@@ -407,22 +390,25 @@ fn transfer_retry() -> RetryPolicy {
 </SdkSnippet>
 </SdkTabs>
 
-## Demo
+## Run it
 
-[Run any example](/use-cases#run-any-example) starts the samples app. In this run, the Flow transferred 42 units. The Flow debited **checking-account**, credited **savings-account**, and completed all five operations in order: balance check, debit memo, debit, credit memo, and credit.
+Start the examples of one language as in [Run an example from the playground](/install). Then start a transfer from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), or call:
 
-In Dex Web, open **Events** and choose **Timeline** to inspect the input and output of each operation. Choose **Graph** to follow the five Steps in order.
+```text
+http://localhost:8080/products/money-transfer/start?fromAccount=test1&toAccount=test2&amount=100&notes=hello
+```
+
+The shared dependency service is a stub: the balance check passes and every call succeeds. To watch retries and compensation, make one of its methods return an error.
+
+<a id="rust-example"></a>
+
+The Rust example ignores the query and transfers a fixed amount. Its balance check passes any positive amount, and its Steps record events instead of calling a service. Every Rust Step, **Compensate** included, makes three attempts, so its integration test finishes quickly.
+
+This run moved 42 units from **checking-account** to **savings-account**. In Dex Web, **Events** → **Timeline** shows the input and output of each operation, and **Graph** shows the five Steps in order.
 
 [![Dex Web Timeline showing the five operations in the completed transfer](/img/use-cases/money-transfer-timeline.png)](/img/use-cases/money-transfer-timeline.png)
 
 [![Dex Web Graph showing the five operations in the completed transfer](/img/use-cases/money-transfer-graph.png)](/img/use-cases/money-transfer-graph.png)
-
-## Rust example {#rust-example}
-
-The Rust example allows three attempts per Step instead of an hour of retries, so its integration test finishes quickly.
-
-The Rust example stubs the balance check: any positive amount passes. It records ledger changes as events. The other examples call an in-memory dependency service with explicit balance and undo methods.
-
 ## Next
 
 - [Execute Failure Recovery](/design-patterns/failure-handling/execute-failure-recovery)
