@@ -93,7 +93,7 @@ Usually choose:
 - Within one task queue, a Flow type name means one Flow definition.
 - A Worker crash or disconnect, or a Server failover, during an attempt fails it and uses a retry.
 - A Step that no Worker takes waits in the task queue without failing or using a retry, until the Flow closes or the Step is canceled.
-- The method and heartbeat timeouts start when the task is sent, not while waiting for locks or in the queue. An attempt with no heartbeat or Stream write within the heartbeat timeout (1 minute by default) times out, whatever its method timeout. A call silent for longer needs a higher heartbeat timeout or heartbeats from a background task.
+- The method and heartbeat timeouts start when the task is sent, not while waiting for locks or in the queue.
 - A heartbeat can carry a checkpoint value. The next attempt gets the last stored one, which can be older than the last sent: resume state, not proof of an external effect.
 - Under ASYNC durability a Server node crash can lose a method's result and rerun the method and the work started from it; SYNC, the default, stores the attempt start and the result first.
 - Registered Flow and Step objects are shared by concurrent invocations: keep per-invocation data in the Context and input, never in a mutable field.

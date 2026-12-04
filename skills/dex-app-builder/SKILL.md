@@ -70,6 +70,7 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Dex does not replay handler code. Each method start runs the code deployed now, found by Flow type, Step type, and RPC name, and reads state by Attribute and Channel name; a Step that already waits keeps the Conditions its WaitFor returned. After a rename, old-type Steps wait for a Worker that registers them, old RPC names fail, and renamed state reads empty. A run is not pinned to a Worker build; a run that must keep earlier business behavior stores a behavior version, and the code defines what an absent version means.
 - Decide what already happened from Attributes, never from Flow history: record a side effect's progress in an Attribute when it happens. History is pruned and is for diagnosis.
 - By default a failing method retries with backoff for up to 4 hours in total.
+- An attempt with no heartbeat or Stream write within the heartbeat timeout (1 minute by default) times out, whatever its method timeout. A call silent for longer needs a higher heartbeat timeout or heartbeats from a background task.
 
 ## Must
 
