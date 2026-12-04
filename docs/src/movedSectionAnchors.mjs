@@ -42,7 +42,6 @@ const installMovedSections = {
 const applicationMovedSections = {
   'start-a-new-project': {page: '/quick-start/'},
   'api-only-process': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
-  'blob-cache': {page: '/reference/server/workers/', anchor: 'blob-cache'},
   'pass-services-to-the-flow': {page: '/concepts/flow/', anchor: 'implement-a-flow'},
   'start-a-flow-from-a-handler': {page: '/concepts/application/', anchor: 'client'},
   'minimal-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},

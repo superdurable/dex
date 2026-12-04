@@ -88,6 +88,14 @@ runnable example. The Client page of each SDK reference lists its names:
 [Java](/reference/java/client), [TypeScript](/reference/typescript/client),
 and [Rust](/reference/rust/client).
 
+## Blob cache {#blob-cache}
+
+Dex sends a large value, such as a big Attribute, as a reference. Each process
+keeps a local **blob cache** of the values it downloads. The Client and the
+Worker of one process can share one blob cache, as they share the Registry.
+Then a value that one of them downloaded is not downloaded again by the other.
+[Blob cache](/reference/server/workers#blob-cache) has its size and settings.
+
 <a id="operate-it-in-production"></a>
 <a id="versioning-flow-code"></a>
 <a id="versioning-example"></a>

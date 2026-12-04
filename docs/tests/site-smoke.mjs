@@ -1007,7 +1007,6 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         // Application kept its concept sections; its setup and operations sections moved to their single homes.
         [`/concepts/application${slash}`, '#start-a-new-project', `${locale}/quick-start/`],
         [`/concepts/application${slash}`, '#api-only-process', `${locale}/reference/server/runtime-client/#start-a-flow`],
-        [`/concepts/application${slash}`, '#blob-cache', `${locale}/reference/server/workers/#blob-cache`],
         [`/concepts/application${slash}`, '#pass-services-to-the-flow', `${locale}/concepts/flow/#implement-a-flow`],
         [`/concepts/application${slash}`, '#start-a-flow-from-a-handler', `${locale}/concepts/application/#client`],
         [`/concepts/application${slash}`, '#minimal-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
