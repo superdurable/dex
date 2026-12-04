@@ -20,7 +20,7 @@ description: 在生产环境运行 Dex 的检查清单，从 server 拓扑和容
 | --- | --- | --- |
 | 身份验证和 TLS | 身份验证默认关闭，API 是明文 gRPC：配置一个 authenticator，并在前面加 TLS，或只在私有网络开放端口。 | [Authentication](/reference/server/authentication)（英文），[TLS](/reference/server/authentication#tls)（英文）|
 | 载荷加密 | server 和它的存储不能读到你的值时，开启载荷加密。 | [载荷加密](#payload-encryption) |
-| 拓扑 | 运行一个 active 节点；需要快速故障转移时，加一个 hot standby。 | [自托管 Dex Server](/components/dex-components#self-host)，[Lease, hot standby, and step down](/reference/server/high-availability)（英文）|
+| 拓扑 | 运行一个 active 节点；需要快速故障转移时，加一个 hot standby。 | [自托管 Dex Server](/reference/server/configuration#install-and-start)（英文），[Lease, hot standby, and step down](/reference/server/high-availability)（英文）|
 | 存储和备份 | 为 bucket prefix 开启版本控制或复制，并演练一次恢复。 | [Backup and restore](/reference/server/object-storage#backup-and-restore)（英文）|
 | 保留期 | 已关闭 run 的保留时间要长于 Client 最长的重试时间；需要保留更久的数据复制到你自己的数据库。 | [Retention](/reference/server/configuration#retention)（英文），[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) |
 | 监控 | 提供 metrics；节点停止服务和 lease 续约失败时告警。 | [Metrics and alerts](/reference/server/metrics#alerts)（英文）|

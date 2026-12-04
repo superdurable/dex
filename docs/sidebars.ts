@@ -205,7 +205,6 @@ const sidebars: SidebarsConfig = {
         'concepts/change-flow-code',
         'components/operate-and-debug',
         'concepts/failover-and-deploys',
-        'components/dex-components',
       ],
     },
     {

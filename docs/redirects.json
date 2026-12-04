@@ -713,15 +713,15 @@
   },
   {
     "from": "/primitives/components/server",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/primitives/components/cli",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/primitives/components/web",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/primitives/components/connector",
@@ -737,15 +737,15 @@
   },
   {
     "from": "/zh-Hans/primitives/components/server",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/zh-Hans/primitives/components/cli",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/zh-Hans/primitives/components/web",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/zh-Hans/primitives/components/connector",
@@ -4300,36 +4300,44 @@
     "to": "/zh-Hans/reference/cli/#test-your-application"
   },
   {
+    "from": "/components/dex-components",
+    "to": "/components"
+  },
+  {
+    "from": "/zh-Hans/components/dex-components",
+    "to": "/zh-Hans/components"
+  },
+  {
     "from": "/components/self-host",
-    "to": "/components/dex-components#self-host"
+    "to": "/components#self-host"
   },
   {
     "from": "/zh-Hans/components/self-host",
-    "to": "/zh-Hans/components/dex-components#self-host"
+    "to": "/zh-Hans/components#self-host"
   },
   {
     "from": "/components/server",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/zh-Hans/components/server",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/components/cli",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/zh-Hans/components/cli",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/components/web",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/zh-Hans/components/web",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/components/run-locally",
