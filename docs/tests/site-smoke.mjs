@@ -80,30 +80,9 @@ const zhPullWorkersTransition = await readFile(
   'utf8',
 );
 const dexSkills = await readFile(join(root, 'build-with-ai', 'agent-skills', 'index.html'), 'utf8');
-const dexAppBuilder = await readFile(
-  join(root, 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html'),
-  'utf8',
-);
-const dexSdk = await readFile(join(root, 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html'), 'utf8');
-const dexConnectorContributor = await readFile(
-  join(root, 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html'),
-  'utf8',
-);
 const connector = await readFile(join(root, 'concepts', 'connector', 'index.html'), 'utf8');
 const zhCron = await readFile(join(root, 'zh-Hans', 'design-patterns', 'durable-timer', 'cron', 'index.html'), 'utf8');
 const zhDexSkills = await readFile(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'index.html'), 'utf8');
-const zhDexAppBuilder = await readFile(
-  join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html'),
-  'utf8',
-);
-const zhDexSdk = await readFile(
-  join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html'),
-  'utf8',
-);
-const zhDexConnectorContributor = await readFile(
-  join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html'),
-  'utf8',
-);
 const zhConnector = await readFile(join(root, 'zh-Hans', 'concepts', 'connector', 'index.html'), 'utf8');
 const zhQuickStart = await readFile(join(root, 'zh-Hans', 'quick-start', 'index.html'), 'utf8');
 const zhSubflow = await readFile(join(root, 'zh-Hans', 'concepts', 'primitives', 'subflow', 'index.html'), 'utf8');
@@ -111,9 +90,6 @@ const dexSkillHostTabsSource = await readFile(join(docsRoot, 'src', 'components'
 const dexSkillHostData = JSON.parse(await readFile(join(docsRoot, 'src', 'data', 'dex-skill-hosts.json'), 'utf8'));
 const dexSkillSourcePaths = [
   join(docsRoot, 'content', 'build-with-ai', 'agent-skills.mdx'),
-  join(docsRoot, 'content', 'build-with-ai', 'agent-skills', 'dex-app-builder.mdx'),
-  join(docsRoot, 'content', 'build-with-ai', 'agent-skills', 'dex-sdk.mdx'),
-  join(docsRoot, 'content', 'build-with-ai', 'agent-skills', 'dex-connector-contributor.mdx'),
   join(
     docsRoot,
     'i18n',
@@ -122,36 +98,6 @@ const dexSkillSourcePaths = [
     'current',
     'build-with-ai',
     'agent-skills.mdx',
-  ),
-  join(
-    docsRoot,
-    'i18n',
-    'zh-Hans',
-    'docusaurus-plugin-content-docs',
-    'current',
-    'build-with-ai',
-    'agent-skills',
-    'dex-app-builder.mdx',
-  ),
-  join(
-    docsRoot,
-    'i18n',
-    'zh-Hans',
-    'docusaurus-plugin-content-docs',
-    'current',
-    'build-with-ai',
-    'agent-skills',
-    'dex-sdk.mdx',
-  ),
-  join(
-    docsRoot,
-    'i18n',
-    'zh-Hans',
-    'docusaurus-plugin-content-docs',
-    'current',
-    'build-with-ai',
-    'agent-skills',
-    'dex-connector-contributor.mdx',
   ),
 ];
 const dexSkillSources = await Promise.all(dexSkillSourcePaths.map((filePath) => readFile(filePath, 'utf8')));
@@ -406,16 +352,22 @@ for (const [route, ids] of Object.entries(transitionAnchors)) {
     assert.ok(html.includes(`id="${id}"`), `${route} lost the old anchor #${id}`);
   }
 }
-// Old Primitives URLs keep every section id at the page they now resolve to.
+// Old Primitives URLs keep every section id at the page they now resolve to, or forward it to a page that has it.
 const movedPrimitiveAnchors = JSON.parse(
   await readFile(join(docsRoot, 'tests', 'moved-primitive-anchors.json'), 'utf8'),
 );
+const {movedSectionDestination: forwardedSection} = await import(new URL('../src/movedSectionAnchors.mjs', import.meta.url));
 for (const [route, ids] of Object.entries(movedPrimitiveAnchors)) {
   const redirectTarget = expectedRedirects.get(route);
   const finalRoute = redirectTarget ? new URL(redirectTarget).pathname : route;
   const html = await readFile(join(root, ...finalRoute.split('/').filter(Boolean), 'index.html'), 'utf8');
   for (const id of ids) {
-    assert.ok(html.includes(`id="${id}"`), `${route}#${id} does not resolve at ${finalRoute}`);
+    if (html.includes(`id="${id}"`)) continue;
+    const forward = forwardedSection(finalRoute, `#${encodeURIComponent(id)}`);
+    assert.ok(forward, `${route}#${id} does not resolve at ${finalRoute}`);
+    const [forwardPath, forwardId] = forward.split('#');
+    const forwardHtml = await readFile(join(root, ...forwardPath.split('/').filter(Boolean), 'index.html'), 'utf8');
+    assert.ok(forwardHtml.includes(`id="${forwardId}"`), `${route}#${id} forwards to ${forward}, which lacks the anchor`);
   }
 }
 assert.match(serverTransition, /href="\/reference\/server\/configuration\/#history-window"/);
@@ -429,24 +381,16 @@ assert.match(dexSkills, /dex-connector-contributor/);
 assert.match(dexSkills, /main skill/i);
 assert.match(dexSkills, /https:\/\/docs\.superdurable\.io\/agent-guide\.md/);
 // Agent prompts and pasted install inputs render as dark terminal blocks without prompt markers.
-for (const page of [dexSkills, zhDexSkills, dexAppBuilder, dexSdk, dexConnectorContributor]) {
+for (const page of [dexSkills, zhDexSkills]) {
   assert.match(page, /language-console/);
   assert.doesNotMatch(page, /language-text/);
 }
-assert.match(dexAppBuilder, /writable\s+repository or project, file-editing tools, and command execution/);
+assert.match(dexSkills, /writable\s+repository, file editing, and command execution/);
 assert.match(dexSkills, /https:\/\/github\.com\/superdurable\/dex-skills/);
 
-// The full install lives once, on the Agent skills overview. Each skill page links to it and shows its own invocation.
+// The full install lives once, on the Agent skills page.
 assertDexSkillHostTabs(dexSkills, 'Other clients', false);
 assertDexSkillHostTabs(zhDexSkills, '其他客户端', true);
-for (const [page, skill] of [[dexAppBuilder, 'dex-app-builder'], [dexSdk, 'dex-sdk'],
-  [dexConnectorContributor, 'dex-connector-contributor'], [zhDexAppBuilder, 'dex-app-builder'], [zhDexSdk, 'dex-sdk'],
-  [zhDexConnectorContributor, 'dex-connector-contributor']]) {
-  assert.equal((page.match(/role="tab"/g) ?? []).length, 0, `${skill} page repeats the install tabs`);
-  assert.match(page, /href="\/(?:zh-Hans\/)?build-with-ai\/agent-skills\/#install-and-use-dex-skills"/);
-  assert.match(htmlText(page), new RegExp(`\\$${skill} `));
-  assert.match(htmlText(page), new RegExp(`/superdurable-dex:${skill} `));
-}
 
 assert.match(dexSkillHostTabsSource, /defaultValue=\{hosts\[0\]\.id\}/);
 assert.match(dexSkillHostTabsSource, /groupId="dex-skill-host"/);
@@ -457,9 +401,7 @@ for (const {hosts} of Object.values(dexSkillHostData.locales)) {
 }
 assert.doesNotMatch(dexSkillHostTabsSource, /\blazy(?:=|\s)/);
 for (const source of dexSkillSources) {
-  // Only the overview carries the install tabs; skill pages link to it.
-  if (/^id: agent-skills$/m.test(source)) assert.match(source, /<DexSkillHostTabs skill="all" \/>/);
-  else assert.doesNotMatch(source, /<DexSkillHostTabs/);
+  assert.match(source, /<DexSkillHostTabs skill="all" \/>/);
   assert.doesNotMatch(source, /^## (?:Install for|安装到) (?:Codex|Claude|Cursor)$/m);
   assert.doesNotMatch(source, /\[(?:installation overview|安装总览)\]/i);
 }
@@ -471,65 +413,29 @@ assert.match(dexSkillsText, /\$dex-connector-contributor Add <XYZ> to Dex offici
 assert.match(dexSkillsText, /\/superdurable-dex:dex-connector-contributor Add <XYZ>/);
 assert.doesNotMatch(dexSkillsText, /Add this Trigger to the official Slack Connector/);
 
-assert.match(htmlText(dexAppBuilder), /\$dex-app-builder Design and build an event-registration application\./);
-assert.match(htmlText(dexSdk), /\$dex-sdk Diagnose why this Flow retries after the payment Step completes\./);
-assert.match(
-  htmlText(dexConnectorContributor),
-  /\$dex-connector-contributor Add <XYZ> to Dex official connector library/,
-);
-for (const page of [dexAppBuilder, zhDexAppBuilder]) {
-  assertSkillInvocationExamples(page, 'dex-app-builder', 'Design and build an event-registration application.');
-}
-for (const page of [dexSdk, zhDexSdk]) {
-  assertSkillInvocationExamples(page, 'dex-sdk', 'Diagnose why this Flow retries after the payment Step completes.');
-}
-for (const page of [dexConnectorContributor, zhDexConnectorContributor]) {
-  assertSkillInvocationExamples(page, 'dex-connector-contributor', 'Add <XYZ> to Dex official connector library');
-}
 assert.ok(dexSkills.indexOf('dex-app-builder') < dexSkills.indexOf('dex-sdk'));
-assert.match(dexSkills, /agent-skills\/dex-app-builder/);
-assert.match(dexSkills, /agent-skills\/dex-sdk/);
-assert.match(dexSkills, /agent-skills\/dex-connector-contributor/);
-assert.match(dexAppBuilder, /primary skill/i);
-assert.match(dexAppBuilder, /Your UI and Connectors are optional/);
-assert.match(dexAppBuilder, /call external providers only from <code>Execute<\/code>/);
-// Dex SDK merged into Dex App Builder; its page explains the transition.
-assert.match(dexAppBuilder, /Version and source authority/);
-assert.match(dexAppBuilder, /Python, Go, Java, TypeScript, and Rust/);
-assert.match(dexAppBuilder, /the skill only reads by default/);
-assert.match(dexSdk, /now part of/);
-assert.match(dexConnectorContributor, /Repository and fork workflow/);
-assert.match(dexConnectorContributor, /Update <code>connector.yaml<\/code> before writing provider code/);
-assert.match(dexConnectorContributor, /not ready for production until the Connector is released/);
-assert.match(dexConnectorContributor, /needs a Go implementation/);
-assert.match(dexConnectorContributor, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/blob\/main\/AGENTS\.md/);
-assert.match(zhDexSkills, /<h1>Agent skills<\/h1>/);
+assert.match(zhDexSkills, /<h1>Agent 技能<\/h1>/);
 assert.match(zhDexSkills, /主 Skill/);
 assert.match(zhDexSkills, /agent-guide\.md/);
-// The overview points to App Builder's workspace prerequisites and its Connector-gap handling.
-for (const [page, prefix] of [[dexSkills, ''], [zhDexSkills, '/zh-Hans']]) {
-  for (const anchor of ['before-implementation', 'how-connector-gaps-are-handled']) {
-    assert.ok(page.includes(`href="${prefix}/build-with-ai/agent-skills/dex-app-builder/#${anchor}"`),
-      `${prefix}/build-with-ai/agent-skills/ must link App Builder #${anchor}`);
-  }
-}
-assert.match(zhDexAppBuilder, /写入 repository 或项目目录/);
 assert.ok(zhDexSkills.indexOf('dex-app-builder') < zhDexSkills.indexOf('dex-sdk'));
-assert.match(zhDexAppBuilder, /主要 Skill/);
-assert.match(zhDexAppBuilder, /UI 和 Connector 都是可选的/);
-assert.match(zhDexAppBuilder, /版本与来源/);
-assert.match(zhDexAppBuilder, /Skill 默认只读/);
-assert.match(zhDexSdk, /Dex App Builder 的一部分/);
-assert.match(zhDexConnectorContributor, /Repository 与 Fork 工作流/);
-assert.match(zhDexConnectorContributor, /在 Connector 以确切版本\s*发布之前，应用不能进入生产/);
-assert.match(zhDexConnectorContributor, /必须有 Go 实现/);
-assert.match(zhDexConnectorContributor, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/blob\/main\/AGENTS\.md/);
+// Each skill has one short section on the page, linking its source; the former Dex SDK keeps its anchor.
+for (const [page, isChinese] of [[dexSkills, false], [zhDexSkills, true]]) {
+  for (const id of ['dex-app-builder', 'dex-connector-contributor', 'dex-sdk', 'before-implementation']) {
+    assert.match(page, new RegExp(`id="${id}"`), `Agent skills lacks #${id}`);
+  }
+  for (const skill of ['dex-app-builder', 'dex-connector-contributor']) {
+    assert.ok(page.includes(`href="https://github.com/superdurable/dex-skills/tree/main/${skill}"`), `Agent skills must link the ${skill} source`);
+  }
+  assert.match(page, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/blob\/main\/AGENTS\.md/);
+  assert.match(page, isChinese ? /必须有 Go 实现/ : /needs a Go\s+implementation/);
+  assert.match(page, isChinese ? /Dex App Builder 的一部分/ : /now part of Dex App Builder/);
+}
 assert.match(connector, /ready-made Steps/);
-assert.match(connector, /Connectors support Go, Python, and TypeScript/);
+assert.match(connector, /the languages it supports: Go, Python, or TypeScript/);
 assert.match(connector, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/issues\/new/);
 assert.match(connector, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/concepts\/connector\/"/);
 assert.match(zhConnector, /现成 Step/);
-assert.match(zhConnector, /Connector 支持 Go、Python 和 TypeScript/);
+assert.match(zhConnector, /支持的语言：Go、Python 或 TypeScript/);
 assert.match(zhConnector, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/issues\/new/);
 assert.match(zhConnector, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/zh-Hans\/concepts\/connector\/"/);
 assert.match(zhSubflow, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/zh-Hans\/concepts\/primitives\/subflow\/"/);
@@ -548,17 +454,11 @@ await Promise.all([
   access(join(root, 'zh-Hans', 'components', 'application', 'index.html')),
   access(join(root, 'zh-Hans', 'reference', 'rust', 'index.html')),
   access(join(root, 'build-with-ai', 'agent-skills', 'index.html')),
-  access(join(root, 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html')),
-  access(join(root, 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html')),
-  access(join(root, 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html')),
   access(join(root, 'zh-Hans', 'install', 'index.html')),
   access(join(root, 'zh-Hans', 'install.md')),
   access(join(root, 'zh-Hans', 'quick-start', 'index.html')),
   access(join(root, 'zh-Hans', 'primitives', 'connector', 'index.html')),
   access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html')),
 ]);
 
 // Retired pages redirect straight to their successor in both locales.
@@ -574,16 +474,20 @@ const retiredPages = {
   '/agent-frameworks/approvals/': '/agent-frameworks/tool-calls/',
   '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
   '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
-  '/components/testing/': '/concepts/application/#test-it',
+  '/components/testing/': '/reference/cli/#test-your-application',
   '/components/run-locally/': '/install/',
   '/components/application/': '/concepts/application/',
-  '/components/self-host/': '/components/dex-components/#self-host',
-  '/components/server/': '/components/dex-components/',
-  '/components/cli/': '/components/dex-components/',
-  '/components/web/': '/components/dex-components/',
+  '/components/self-host/': '/components/#self-host',
+  '/components/server/': '/components/',
+  '/components/cli/': '/components/',
+  '/components/web/': '/components/',
+  '/components/dex-components/': '/components/',
   '/components/your-database/': '/concepts/step/#idempotency-keys',
   ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    [`/build-with-ai/dex-developer-skill/${page}`, `/build-with-ai/agent-skills/${page}`])),
+    [`/build-with-ai/dex-developer-skill/${page}`, '/build-with-ai/agent-skills/'])),
+  ...Object.fromEntries(['dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
+    [`/build-with-ai/agent-skills/${page}`, '/build-with-ai/agent-skills/'])),
+  '/reference/dex-skills/': '/build-with-ai/agent-skills/',
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
     'drain-channels', 'data-storage', 'failure-handling'].map((group) => [`/design-patterns/${group}/`, `/design-patterns#${group}`])),
 };
@@ -624,13 +528,26 @@ for (const [page, group, firstLink] of [
   assert.match(found.header, /^<button\b[^>]*type="button"/, `/${page}/: ${group} header must be a button`);
   assert.deepEqual(found.links[0], firstLink, `/${page}/: ${group} must start with ${firstLink.join(' ')}`);
 }
-// Installed skills and prompts name the old skills Markdown; each old file names its successor.
+// The retired Client page's Markdown names its section on Application, in both locales and language files.
 for (const locale of ['', 'zh-Hans']) {
-  for (const page of ['', '/dex-app-builder', '/dex-sdk', '/dex-connector-contributor']) {
+  for (const suffix of ['.md', '.go.md']) {
+    const moved = await readFile(join(root, locale, 'concepts', `client${suffix}`), 'utf8');
+    assert.ok(moved.includes(`${locale ? '/zh-Hans' : ''}/concepts/application`) && moved.includes('#client)'),
+      `${locale}/concepts/client${suffix} must name Application #client`);
+  }
+}
+// Installed skills and prompts name the old skills Markdown; each old file names the merged Agent skills page.
+for (const locale of ['', 'zh-Hans']) {
+  const oldSkillsMarkdown = [
+    ...['', '/dex-app-builder', '/dex-sdk', '/dex-connector-contributor'].map((page) => `build-with-ai/dex-developer-skill${page}`),
+    ...['dex-app-builder', 'dex-sdk', 'dex-connector-contributor'].map((page) => `build-with-ai/agent-skills/${page}`),
+    'reference/dex-skills',
+  ];
+  for (const page of oldSkillsMarkdown) {
     for (const suffix of ['.md', '.go.md']) {
-      const moved = await readFile(join(root, locale, 'build-with-ai', `dex-developer-skill${page}${suffix}`), 'utf8');
-      assert.ok(moved.includes(`${locale ? '/zh-Hans' : ''}/build-with-ai/agent-skills${page}.md)`),
-        `${locale}/build-with-ai/dex-developer-skill${page}${suffix} must name its successor`);
+      const moved = await readFile(join(root, locale, `${page}${suffix}`), 'utf8');
+      assert.ok(moved.includes(`${locale ? '/zh-Hans' : ''}/build-with-ai/agent-skills.md)`),
+        `${locale}/${page}${suffix} must name its successor`);
     }
   }
 }
@@ -967,7 +884,11 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   for (const [block, oldPage] of [['installMovedSections', 'install'],
     ['quickStartMovedSections', 'quick-start'],
     ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
-    ['failoverMovedSections', 'concepts/failover-and-deploys']]) {
+    ['componentsMovedSections', 'components'],
+    ['failoverMovedSections', 'concepts/failover-and-deploys'],
+    ['timerMovedSections', 'concepts/primitives/timer'],
+    ['agentSkillsMovedSections', 'build-with-ai/agent-skills'],
+    ['stepMovedSections', 'concepts/step']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -1001,17 +922,47 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/intro/compared-to-temporal${slash}`, '#run-the-server', `${locale}/intro/compared-to-temporal/operations/#run-the-server`],
         [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/concepts/application/#add-to-a-service`],
-        [`/install${slash}`, '#run-a-server-for-tests', `${locale}/concepts/application/#test-it`],
-        [`/install${slash}`, '#reference', `${locale}/concepts/application/#test-it`],
-        [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/failover-and-deploys/#a-worker-crashes-or-stops`],
+        [`/install${slash}`, '#run-a-server-for-tests', `${locale}/reference/cli/#test-your-application`],
+        [`/install${slash}`, '#reference', `${locale}/reference/cli/#test-your-application`],
+        // Application kept its concept sections; its setup and operations sections moved to their single homes.
+        [`/concepts/application${slash}`, '#start-a-new-project', `${locale}/quick-start/`],
+        [`/concepts/application${slash}`, '#api-only-process', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#pass-services-to-the-flow', `${locale}/concepts/flow/#pass-services-to-the-flow`],
+        // The old Client page's example and operations forward to Client APIs.
+        [`/concepts/application${slash}`, '#example', `${locale}/reference/server/runtime-client/#example`],
+        [`/concepts/application${slash}`, '#start-from-an-api-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#%E5%90%AF%E5%8A%A8-flow', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#read-attributes', `${locale}/reference/server/runtime-client/#read-attributes`],
+        [`/components${slash}`, '#next', `${locale}/components/#run-in-production`],
+        [`/concepts/application${slash}`, '#start-a-flow-from-a-handler', `${locale}/concepts/application/#client`],
+        [`/concepts/application${slash}`, '#minimal-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#send-commands-through-rpcs', `${locale}/concepts/application/#client`],
+        [`/concepts/application${slash}`, '#task-queues', `${locale}/reference/server/workers/#named-task-queues`],
+        [`/concepts/application${slash}`, '#capacity-and-shutdown', `${locale}/reference/server/workers/#capacity-and-shutdown`],
+        [`/concepts/application${slash}`, '#%E5%AE%B9%E9%87%8F%E5%92%8C%E5%85%B3%E9%97%AD', `${locale}/reference/server/workers/#capacity-and-shutdown`],
+        [`/concepts/application${slash}`, '#run-in-containers', `${locale}/reference/server/workers/#run-in-containers`],
+        [`/concepts/application${slash}`, '#test-it', `${locale}/reference/cli/#test-your-application`],
+        [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
         // The old Sessions page redirects here with its fragment; the English-only reference drops the locale.
         [`/agent-frameworks/how-it-works${slash}`, '#send-a-message-once', `${locale}/agent-frameworks/production/#send-a-message-once`],
         [`/agent-frameworks/how-it-works${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
         [`/agent-frameworks/quick-start${slash}`, '#web-handler', `${locale}/agent-frameworks/add-to-your-agent/#web-handler`],
         [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
         [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
+        [`/concepts/failover-and-deploys${slash}`, '#a-worker-crashes-or-stops', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
+        [`/concepts/failover-and-deploys${slash}`, '#you-deploy-new-code', `${locale}/concepts/change-flow-code/#you-deploy-new-code`],
         [`/concepts/failover-and-deploys${slash}`, '#you-change-waitfor-code', `${locale}/concepts/change-flow-code/#apply-new-waitfor-code`],
         [`/concepts/failover-and-deploys${slash}`, '#you-run-time-travel', `${locale}/components/operate-and-debug/#time-travel`],
+        [`/concepts/primitives/timer${slash}`, '#anchor-a-deadline-to-a-business-time', `${locale}/reference/server/runtime-data/#timer-business-deadline`],
+        [`/concepts/step${slash}`, '#keyless-api-calls', `${locale}/design-patterns/failure-handling/execute-failure-recovery/#keyless-api-calls`],
+        // The four skill pages redirect to Agent skills with their fragments; each old section lands on its skill.
+        [`/build-with-ai/agent-skills${slash}`, '#sdk-work', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],
+        [`/build-with-ai/agent-skills${slash}`, '#where-the-former-sections-moved', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],
+        [`/build-with-ai/agent-skills${slash}`, '#how-connector-gaps-are-handled', `${locale}/build-with-ai/agent-skills/#dex-connector-contributor`],
+        [`/build-with-ai/agent-skills${slash}`, '#repository-and-fork-workflow', `${locale}/build-with-ai/agent-skills/#dex-connector-contributor`],
+        [`/build-with-ai/agent-skills${slash}`, '#install-and-use', `${locale}/build-with-ai/agent-skills/#install-and-use-dex-skills`],        // The Client page redirects to Application with its fragment; command deduplication moved to Client APIs.
+        [`/concepts/application${slash}`, '#inbound-commands', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
+        [`/concepts/application${slash}`, '#deliver-without-a-worker', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);
@@ -1022,6 +973,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         assert.equal(routeDestination(`${locale}/install${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
       }
       assert.equal(routeDestination(`${locale}/components/production${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
+      for (const hash of ['#registry', '#enable-pull-mode', '#add-to-a-service']) {
+        assert.equal(routeDestination(`${locale}/concepts/application${slash}`, hash), undefined, `Application keeps ${hash}`);
+      }
     }
   }
 }
@@ -1079,22 +1033,6 @@ function assertDexSkillHostTabs(html, otherClientsLabel, isChinese) {
   assert.match(text, isChinese ? /Plugin（推荐）/ : /Plugin \(recommended\)/);
   assert.match(text, isChinese ? /独立 Skill（Standalone）/ : /Standalone Skills/);
   assert.match(text, isChinese ? /安装.*使用.*更新/s : /Install.*Use.*Update/s);
-}
-
-function assertSkillInvocationExamples(html, skillName, prompt) {
-  const text = htmlText(html);
-  // Skill pages show the Codex and Claude Code Plugin invocations; the overview lists every host.
-  assert.ok(text.includes(`$${skillName} ${prompt}`));
-  assert.ok(text.includes(`/superdurable-dex:${skillName} ${prompt}`));
-  for (const otherPrompt of [
-    'Design and build an event-registration application.',
-    'Diagnose why this Flow retries after the payment Step completes.',
-    'Add <XYZ> to Dex official connector library',
-  ]) {
-    if (otherPrompt !== prompt) {
-      assert.equal(text.includes(otherPrompt), false);
-    }
-  }
 }
 
 function headerLinks(html) {

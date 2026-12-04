@@ -29,7 +29,7 @@ const diagrams = new Set(['DexSystemDiagram',
   'AgentTurnRecoveryDiagram',
   'FlowOwnershipDiagram', 'AttributeLifecycleDiagram', 'RpcCallDiagram', 'ChannelQueueDiagram',
   'StreamFeedDiagram', 'TimerWaitDiagram', 'SubFlowLifecycleDiagram', 'ClientRequestsDiagram',
-  'ConnectorModelDiagram']);
+  'WorkerTasksDiagram', 'ConnectorModelDiagram']);
 // The Dex vs. Temporal pages name each figure Temporal<Topic>Diagram or Temporal<Topic>Chart.
 const temporalComparisonFigure = /^Temporal[A-Z]\w*(?:Diagram|Chart)$/;
 // Docusaurus default admonition keywords.
@@ -145,21 +145,25 @@ export const movedMarkdownPages = [
   {from: '/intro/compared-to-other-engines/', to: '/intro/compared-to-temporal/'},
   {from: '/intro/add-to-existing-code/', to: '/concepts/application/#add-to-a-service'},
   {from: '/concepts/primitives/', to: '/concepts/'},
+  {from: '/concepts/client/', to: '/concepts/application/#client'},
   {from: '/reference/running-dex-in-depth/', to: '/components/'},
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
   {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/how-it-works/'},
   {from: '/agent-frameworks/approvals/', to: '/agent-frameworks/tool-calls/'},
   {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
   {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
-  {from: '/components/testing/', to: '/concepts/application/#test-it'},
+  {from: '/components/testing/', to: '/reference/cli/#test-your-application'},
   {from: '/components/run-locally/', to: '/install/'},
   {from: '/components/application/', to: '/concepts/application/'},
-  {from: '/components/self-host/', to: '/components/dex-components/#self-host'},
-  ...['server/', 'cli/', 'web/'].map((page) =>
-    ({from: `/components/${page}`, to: '/components/dex-components/'})),
+  {from: '/components/self-host/', to: '/components/#self-host'},
+  ...['server/', 'cli/', 'web/', 'dex-components/'].map((page) =>
+    ({from: `/components/${page}`, to: '/components/'})),
   {from: '/components/your-database/', to: '/concepts/step/#idempotency-keys'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
+    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: '/build-with-ai/agent-skills/'})),
+  ...['dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
+    ({from: `/build-with-ai/agent-skills/${page}`, to: '/build-with-ai/agent-skills/'})),
+  {from: '/reference/dex-skills/', to: '/build-with-ai/agent-skills/'},
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
     'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
 ];
@@ -717,7 +721,7 @@ async function expandCrashTimeline(node, context) {
 const frameworkLabels = {
   'claude-agent-sdk': 'Claude Agent SDK', eino: 'Eino',
   'openai-agents-sdk': 'OpenAI Agents SDK', pi: 'Pi', 'pydantic-ai': 'Pydantic AI',
-  'langchain-langgraph': 'LangChain and LangGraph', 'google-adk': 'Google ADK',
+  'langchain-langgraph': 'LangGraph', 'google-adk': 'Google ADK',
   'vercel-ai-sdk': 'Vercel AI SDK', mastra: 'Mastra', 'built-in-agent-loop': 'Built-in agent loop',
 };
 // Tab order, as in src/components/agentFrameworks.ts.

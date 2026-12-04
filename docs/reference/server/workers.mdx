@@ -1,14 +1,17 @@
 ---
 title: Workers and the task queue
 sidebar_label: Workers and task queue
-description: "Every Dex Worker is a pull Worker. It opens outbound task streams to Dex Server and never listens for incoming calls. For Worker setup, see Application."
+description: "Every Dex Worker is a pull Worker. It opens outbound task streams to Dex Server and never listens for incoming calls. To start a Worker, see the Workers reference of your SDK."
 ---
 
 # Workers and the task queue
 
 Every Dex Worker is a pull Worker. It opens outbound task streams to Dex Server
-and never listens for incoming calls. For Worker setup, see
-[Application](/concepts/application#enable-pull-mode).
+and never listens for incoming calls. To start a Worker, see the Workers
+reference of your SDK: [Go](/reference/go/workers),
+[Python](/reference/python/workers), [Java](/reference/java/workers),
+[TypeScript](/reference/typescript/workers), or
+[Rust](/reference/rust/workers).
 
 This page uses "task queue" in two senses. A **named task queue** is a routing
 name that a Flow chooses at start and a Worker serves; see
@@ -146,7 +149,28 @@ the type again after a Worker with that ID completes a Step.
 Once Dex hands a Step attempt to a Worker, Dex never hands the same attempt
 number to another Worker. When the Worker disconnects or crashes, the attempt
 fails and the retry policy runs. This holds for SYNC and ASYNC Steps alike, with
-or without output.
+or without output. If the connection stays open, the heartbeat timeout or the
+method deadline fails the attempt. A retry gets the first attempt's ordinary
+state snapshot; Dex reads hard-delete Attributes again on every attempt. One
+exception: when a Dex Server node fails before it saves an ASYNC attempt's
+start, Dex can dispatch the same attempt number again on a new snapshot; see
+[SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
+A Worker crash does not repeat a Step whose result Dex already
+committed, and a waiting Step holds no Worker, so a crash during a wait
+repeats nothing.
+
+Dex ignores a late result from an attempt that is no longer current: its
+Attribute writes, Channel publications, and decision. External calls that the
+attempt made remain, so the next attempt must use the same idempotency keys. A
+graceful stop lets running methods finish first; see
+[Capacity and shutdown](#capacity-and-shutdown).
+
+A rerun Step starts from the beginning, which can repeat hours of work. To
+resume a long Step instead, send heartbeats with a checkpoint value, such as
+the last batch it finished. The next attempt receives the latest stored
+checkpoint. A checkpoint can be lost, so the work after it must be safe to
+repeat. See [Heartbeat](/reference/python/step-options#heartbeat) in the SDK
+reference (every SDK has the same section).
 
 There is one exception. A Dex Server node can crash before it writes an ASYNC
 attempt's start to object storage. Dex then rolls the start back and runs the
@@ -537,6 +561,45 @@ dispatch](#pull-worker-dispatch) lists the matching limits and wait settings.
 All five SDKs, **dexcli**, and Dex Web can send the required bearer credential.
 Workers and Clients have separate credential options. See the
 [authentication settings](/reference/server/authentication).
+
+## Blob cache {#blob-cache}
+
+Dex sends a large value, such as a big Attribute, as a reference. The blob
+cache is a local, size-limited directory of those values, so a process does
+not download them again. The Client and the Workers of one process can share
+one open cache instance. Each open instance needs its own directory, so give
+each process its own. The cache holds only copies; deleting it loses no data.
+
+Open a cache with the constructor of your SDK:
+[open_blob_cache](pathname:///api/python/latest/dex.html#open_blob_cache)
+in Python, **blobcache.New** in Go,
+[BlobCache.open](pathname:///api/java/latest/io/superdurable/dex/BlobCache.html)
+in Java,
+[openBlobCache](pathname:///api/typescript/latest/functions/openBlobCache.html)
+in TypeScript, and **BlobCache::open** in Rust.
+
+## Run in containers {#run-in-containers}
+
+A Worker and a Client fit a stateless container:
+
+- **Network.** Set the server address in each process's configuration, such
+  as an environment variable. The container needs no inbound port for Dex.
+- **Credentials.** When the server requires authentication, mount the token
+  as a file and pass it through the `credential` option. See
+  [Send credentials from Workers and Clients](/reference/server/authentication#sdk-credentials).
+- **Blob cache.** An ephemeral directory per process, such as the container's
+  scratch disk, is enough. A new container starts with an empty
+  [blob cache](#blob-cache).
+- **State lives in Dex.** Keep state that a later Step or RPC reads in Dex
+  or in a store every Worker can reach. The next handler may run on another
+  Worker.
+- **Same Flow definitions.** Build every Worker and Client image from code
+  that registers the same Flows, so the Client encodes inputs the way the
+  Worker decodes them. During a rolling deployment, an older Worker that lacks
+  a Step type hands that call to a newer one
+  ([What a deploy changes](/concepts/change-flow-code#what-a-deploy-changes)).
+- **Graceful stop.** Give the process time to finish running tasks after the
+  stop signal, before the container is killed.
 
 ## Pull Worker dispatch {#pull-worker-dispatch}
 

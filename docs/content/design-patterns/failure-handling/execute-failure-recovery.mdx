@@ -164,6 +164,43 @@ impl Step for Compensate {
 - A Step whose retries ran out may still have taken effect. For example, the provider applied the change and then timed out. So compensation starts with that Step. Undo it with its original reference, and make every undo a no-op for an action that never happened.
 - A timed-out attempt can finish after a retry succeeds or after compensation starts. If the receiver cannot deduplicate by a stable reference, reconcile its final state with the intended result. Include duplicates and late writes from earlier attempts.
 
+## Repeat a database write safely {#repeat-a-database-write}
+
+Dex commits a Step's result separately from your database, so an interrupted
+Step can write again. An upsert that sets fixed values is safe to repeat only
+when all of these hold:
+
+- every attempt writes the same values to the same row;
+- the write has only its own effect, with no increment, trigger, or
+  notification;
+- a newer update always wins over an older attempt.
+
+Otherwise, give each logical write a stable operation ID. It is the same on
+every retry and differs between writes, also across runs that reuse a Flow
+ID. Build it like an [idempotency key](/concepts/step#idempotency-keys). In
+one database transaction, insert a receipt with a unique constraint on that
+ID, and apply the write only when the insert succeeds. When the write updates
+a shared row, check the expected version or order in the same transaction.
+
+## Keyless API calls {#keyless-api-calls}
+
+Some APIs take no idempotency key. Prefer an operation the receiver makes safe
+to repeat, such as setting a fixed value without secondary effects. For a
+request that is not safe to repeat, send a stable business reference, such as
+the order ID, and use it to reconcile an uncertain outcome.
+
+A lookup that finds nothing can be stale, or it can race an attempt that is
+still running. Send again only after you confirm that the original request did
+not take effect and cannot still take effect.
+
+If only one attempt may send, claim a unique operation ID in durable storage,
+atomically, and send only from the winning claim. An existing claim can mean
+the call was never sent, or that its outcome is unknown. Reconcile it, or hand
+it to a person, before another send.
+
+Use separate Steps when calls need their own checkpoint or recovery. A retried
+method can repeat every call it already made.
+
 ## Next
 
 - [Fail Fast on Permanent Errors](/design-patterns/failure-handling/fail-fast-on-permanent-errors): route a permanent error before any retry.

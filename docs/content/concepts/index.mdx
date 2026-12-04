@@ -25,11 +25,8 @@ With the default
 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async)
 durability, Dex saves each Step's result together with the move to the next
 Step, so a finished Step does not run again. A Step that was cut off can run
-again. For an external effect that must happen once, use a receiver-side
-idempotent operation, such as a call with an
-[idempotency key](/concepts/step#idempotency-keys), or
-[verify the outcome of an earlier attempt](/concepts/step#keyless-api-calls)
-before deciding whether to retry.
+again. So make each external effect idempotent, such as with an
+[idempotency key](/concepts/step#idempotency-keys).
 [Step guarantees](/concepts/step#guarantees) summarizes the main guarantees.
 
 ## Flow and Step
@@ -64,7 +61,7 @@ The [Application](/concepts/application) is your service: it registers Flows, ru
 
 | Concept | What it is | Use it to |
 | --- | --- | --- |
-| [Client](/concepts/client) | The API your application calls to reach a Flow. | Start, call, read, wait for, and operate Flows. |
+| [Client](/concepts/application#client) | The API your application calls to reach a Flow. | Start, call, read, wait for, and operate Flows. |
 | [Connector](/concepts/connector) | A packaged integration with an external provider, such as an email or payment service. | Get ready-made Steps that call the provider, and Triggers that start or update Flows from provider events. |
 
 <a id="where-to-go-next"></a>
@@ -79,6 +76,6 @@ The [Application](/concepts/application) is your service: it registers Flows, ru
   how open Flows keep working after a deploy.
 - <a id="components"></a>[Production operations](/components): the processes
   that run this model.
-- [Test it](/concepts/application#test-it): test Flows against a real Dex
+- [Test your application](/reference/cli/#test-your-application): test Flows against a real Dex
   Server.
 - [Developer Reference](/reference): parameters, defaults, and limits.

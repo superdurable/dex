@@ -9,27 +9,59 @@
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-app-builder",
-    "to": "/build-with-ai/agent-skills/dex-app-builder"
+    "to": "/build-with-ai/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-app-builder",
-    "to": "/zh-Hans/build-with-ai/agent-skills/dex-app-builder"
+    "to": "/zh-Hans/build-with-ai/agent-skills"
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-sdk",
-    "to": "/build-with-ai/agent-skills/dex-sdk"
+    "to": "/build-with-ai/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-sdk",
-    "to": "/zh-Hans/build-with-ai/agent-skills/dex-sdk"
+    "to": "/zh-Hans/build-with-ai/agent-skills"
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-connector-contributor",
-    "to": "/build-with-ai/agent-skills/dex-connector-contributor"
+    "to": "/build-with-ai/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-connector-contributor",
-    "to": "/zh-Hans/build-with-ai/agent-skills/dex-connector-contributor"
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/agent-skills/dex-app-builder",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/agent-skills/dex-app-builder",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/agent-skills/dex-sdk",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/agent-skills/dex-sdk",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/agent-skills/dex-connector-contributor",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/agent-skills/dex-connector-contributor",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/reference/dex-skills",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/reference/dex-skills",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
   },
   {
     "from": "/design-patterns/responsive-update/attribute-equal",
@@ -341,7 +373,7 @@
   },
   {
     "from": "/primitives/client/basic",
-    "to": "/concepts/client"
+    "to": "/concepts/application"
   },
   {
     "from": "/primitives/client/advanced",
@@ -349,7 +381,7 @@
   },
   {
     "from": "/zh-Hans/primitives/client/basic",
-    "to": "/zh-Hans/concepts/client"
+    "to": "/zh-Hans/concepts/application"
   },
   {
     "from": "/zh-Hans/primitives/client/advanced",
@@ -625,7 +657,11 @@
   },
   {
     "from": "/primitives/client",
-    "to": "/concepts/client"
+    "to": "/concepts/application"
+  },
+  {
+    "from": "/concepts/client",
+    "to": "/concepts/application"
   },
   {
     "from": "/primitives/components",
@@ -669,7 +705,11 @@
   },
   {
     "from": "/zh-Hans/primitives/client",
-    "to": "/zh-Hans/concepts/client"
+    "to": "/zh-Hans/concepts/application"
+  },
+  {
+    "from": "/zh-Hans/concepts/client",
+    "to": "/zh-Hans/concepts/application"
   },
   {
     "from": "/zh-Hans/primitives/components",
@@ -705,15 +745,15 @@
   },
   {
     "from": "/primitives/components/server",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/primitives/components/cli",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/primitives/components/web",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/primitives/components/connector",
@@ -729,15 +769,15 @@
   },
   {
     "from": "/zh-Hans/primitives/components/server",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/zh-Hans/primitives/components/cli",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/zh-Hans/primitives/components/web",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/zh-Hans/primitives/components/connector",
@@ -4285,43 +4325,51 @@
   },
   {
     "from": "/components/testing",
-    "to": "/concepts/application#test-it"
+    "to": "/reference/cli/#test-your-application"
   },
   {
     "from": "/zh-Hans/components/testing",
-    "to": "/zh-Hans/concepts/application#test-it"
+    "to": "/zh-Hans/reference/cli/#test-your-application"
+  },
+  {
+    "from": "/components/dex-components",
+    "to": "/components"
+  },
+  {
+    "from": "/zh-Hans/components/dex-components",
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/components/self-host",
-    "to": "/components/dex-components#self-host"
+    "to": "/components#self-host"
   },
   {
     "from": "/zh-Hans/components/self-host",
-    "to": "/zh-Hans/components/dex-components#self-host"
+    "to": "/zh-Hans/components#self-host"
   },
   {
     "from": "/components/server",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/zh-Hans/components/server",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/components/cli",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/zh-Hans/components/cli",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/components/web",
-    "to": "/components/dex-components"
+    "to": "/components"
   },
   {
     "from": "/zh-Hans/components/web",
-    "to": "/zh-Hans/components/dex-components"
+    "to": "/zh-Hans/components"
   },
   {
     "from": "/components/run-locally",

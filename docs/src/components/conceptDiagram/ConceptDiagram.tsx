@@ -82,7 +82,7 @@ export function Tile({
   return <div className={clsx(styles.tile, toneClass('tile', tone), className)}>{children}</div>;
 }
 
-/** A small uppercase label above a title. name renders as a code identifier. */
+/** A small label above a title. name renders as a code identifier. */
 export function Eyebrow({
   icon,
   name,

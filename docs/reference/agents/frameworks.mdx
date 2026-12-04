@@ -17,7 +17,7 @@ Every harness gets a durable session, tool policies, approvals, Connectors as to
 | Claude Agent SDK | Python, TypeScript | Writes, reads that need approval, and Connector calls. Other reads run inside the model call's Step. | No. Claude Code compacts its own transcript. | No |
 | Eino | Go | Yes. The tools of an agent tool's sub-agent run inside that tool's Step. | No. The Go core has no compaction. | No |
 | Google ADK | Python | Yes | Yes | No |
-| LangChain and LangGraph | Python | Yes. Provider-run tools run at the provider. | Yes | No |
+| LangGraph | Python | Yes. Provider-run tools run at the provider. | Yes | No |
 | Mastra | TypeScript | Yes, except tools that Mastra runs itself | Yes | No |
 | OpenAI Agents SDK | Python, TypeScript | Function tools. Hosted tools run at the provider. | Yes | No |
 | Pi | TypeScript | Yes | Yes | Yes |

@@ -26,32 +26,20 @@ To wait for parallel branches to finish, use a **Join**; see
 
 ## Guarantees
 
-- Dex stores every message durably with the Flow run. A new run does not
-  inherit pending messages.
-- Messages stay in arrival order.
-- One satisfied wait takes each pending message. Dex does not copy it to other
+- **Committed messages belong to one Flow run.** A new run does not inherit
+  pending messages.
+- **Waits consume pending messages in FIFO order.** A pending message stays
+  until a wait consumes it or it is deleted.
+- **Each message goes to one satisfied wait.** Dex does not copy it to other
   waiting Steps.
-  Steps that each take any one message, such as a pool of workers, can share a
-  Channel. For an event that every waiter must receive, use one ChannelMap key
-  per waiter.
-- When several Steps wait on one Channel,
-  [Waiter order](/reference/server/runtime-data#channel-waiter-order) says which
-  one receives a message. Waits for different counts on one Channel can starve
-  each other.
-- A message can arrive before a Step starts waiting. Dex keeps it until a later
-  wait consumes it.
-- Dex publishes a message only when the Step method or RPC that published it
-  succeeds. See [Step guarantees](/concepts/step#guarantees).
-- A message can reach `Execute` twice. A repeated publish request stores it
-  twice, and a
-  [canceled Step](/reference/server/runtime-data#canceled-step-messages) can
-  return the messages it consumed. Put a business key in the message and skip
-  keys already handled.
-- Drain a Channel before the Flow closes when its late messages must still be
-  handled, for example with
-  [`ForceCompleteIfChannelsEmpty`](/reference/python/step-decisions#forcecompleteifchannelsempty).
+- **Step and RPC publications commit with their successful result.** A
+  client's direct `PublishToChannel` needs no Step or RPC.
 
-## Define, publish, and wait {#persistence-schema}
+A message can be delivered more than once; see
+[Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages)
+and [Publish to a Channel](/reference/server/runtime-client#publish-to-a-channel).
+
+## How to use {#persistence-schema}
 
 Define a Channel with a stable name and a message type, and add it to the Flow
 persistence schema.
@@ -60,10 +48,13 @@ In this example, the start Step waits for one message on the
 `ApprovalMessages` Channel, or for a Timer. The
 `publishApprovalMessage` RPC publishes the approval.
 
-The Step also reads a second Channel, `QueuedMessages`, without waiting on
-it. Its `StepOptions` load that Channel's pending messages for `Execute`.
-`Execute` deletes the message it uses by ID, so it is not read again. For a
-plain wait, you need only the first Channel and the RPC.
+A Step can also read a Channel without waiting on it. Pending messages are
+[not loaded by default](/reference/python/step-options#selective-state-loading),
+so the Step's `StepOptions` select the Channel to load for `Execute`. In this
+example the Step reads
+`QueuedMessages` that way, and `Execute` deletes the message it uses by ID, so
+it is not read again. For a plain wait, you need only the first Channel and the
+RPC.
 
 <SdkTabs
 examples={{
@@ -122,6 +113,12 @@ var (
 	PrioritizedMessages = dex.DefineChannel[string]("PrioritizedMessages")
 )
 
+func (channelWait) GetStepOptions() *dex.StepOptions {
+	return &dex.StepOptions{
+		ExecuteLoadChannels: []dex.ChannelDef{QueuedMessages},
+	}
+}
+
 func (channelWait) WaitFor(_ dex.Context, input int) (*dex.Wait, error) {
 	return dex.AnyOf(
 		ApprovalMessages.ForOne(),
@@ -166,6 +163,13 @@ public final Channel<String> approvalMessages =
         Channel.define("ApprovalMessages", String.class);
 
 @Override
+public StepOptions getStepOptions() {
+    return StepOptions.newBuilder()
+            .addExecuteLoadChannel(queuedMessages)
+            .build();
+}
+
+@Override
 public Wait waitFor(final Context context, final Integer input) {
     return Wait.anyOf(
             approvalMessages.forOne(),
@@ -200,6 +204,10 @@ public void publishApprovalMessage(final Context context) {
 ```typescript
 const approvalMessages = new Channel("ApprovalMessages", stringCodec);
 
+public getStepOptions(): StepOptions {
+  return { executeLoadChannels: [queuedMessages] };
+}
+
 public waitFor(_context: Context, input: number): Wait {
   return Wait.anyOf(
     approvalMessages.forOne(),
@@ -232,6 +240,10 @@ public publishApprovalMessage(context: Context): void {
 ```rust
 static APPROVAL_MESSAGES: LazyLock<Channel<String>> =
     LazyLock::new(|| Channel::new("ApprovalMessages"));
+
+fn options(&self) -> StepOptions<Self::Input> {
+    StepOptions::new().execute_load_channel(&QUEUED_MESSAGES)
+}
 
 fn wait_for(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<Wait> {
     Ok(Wait::any_of([
@@ -267,9 +279,7 @@ fn publish_approval_message(&self, context: &mut Context) -> HandlerResult<()> {
 </SdkSnippet>
 </SdkTabs>
 
-The Timer branch returns before it reads Channel results. If the approval wins,
-its wait consumed one message, so the first result is present. The full example
-also registers the Channels and the RPC.
+The full example also registers the Channels and the RPC.
 
 ## Wait and consume {#wait-and-consume}
 
@@ -288,11 +298,11 @@ Inside a Step or RPC, publish with the handler `Context`.
 
 Code outside a Worker, such as a web handler, publishes by calling an RPC of the
 Flow. This keeps validation, authorization, and related state changes inside the
-Flow. The RPC needs a [connected Worker](/concepts/primitives/rpc#guarantees) of
+Flow. The RPC needs a [connected Worker](/reference/server/workers#routing-and-availability) of
 the Flow type.
 
 To store a message with no Worker online, or to drop a repeated command, see
-[Deduplicate command effects](/concepts/client#inbound-commands).
+[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands).
 
 ## Manage pending messages {#manage-pending-messages}
 
@@ -307,6 +317,21 @@ covers stale lists and deleting a message that is gone.
 Use a **ChannelMap** when one Flow needs many independent queues, such as one
 per order, customer, or job. A ChannelMap has one name and one message type.
 Each instance key has its own FIFO queue.
+
+Steps that each take any one message, such as a pool of workers, can share one
+Channel. For an event that every waiter must receive, use one ChannelMap key
+per waiter.
+
+- [Channel API](/reference/python/channel): the ChannelMap API names, in the
+  Python reference and its Go, Java, TypeScript, and Rust counterparts.
+- [ChannelMap semantics](/reference/server/runtime-data#channelmap): reading
+  keys and sizes, loading a whole map or exact instances, and the key rules.
+- [Deal DSL](/use-cases/deal-dsl#flow-design): a runnable Flow with one
+  ChannelMap keyed by condition name.
+- [Join](/design-patterns/parallel/await#how-the-join-works): parallel
+  branches report their results to a ChannelMap.
+- [Several children](/design-patterns/subflows/cancel-case#several-children):
+  one ChannelMap key per waiting Step, so each Step receives the cancel.
 
 ## Reference
 

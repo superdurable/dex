@@ -27,16 +27,9 @@ counter, a customer profile, or the result of an earlier Step. Use a
 Use a [Stream](/concepts/primitives/stream) for live progress that a user can afford to
 lose.
 
-## Use an Attribute {#define-an-attribute}
+## How to use {#define-an-attribute}
 
-Declare each Attribute in the Flow's persistence schema. The Worker rejects an
-Attribute that the schema does not declare. Setting an Attribute to null
-deletes it.
-
-Attribute writes take effect only when the Step method or RPC succeeds. See
-[Step guarantees](/concepts/step#guarantees).
-
-This Step sets the indexed status Attribute in `WaitFor` and again in
+Declare each Attribute in the Flow's persistence schema. This Step sets the indexed status Attribute in `WaitFor` and again in
 `Execute`:
 
 <SdkTabs
@@ -338,13 +331,24 @@ Split a collection that keeps growing across bounded AttributeMap instances.
 [Data Storage](/design-patterns#data-storage) compares sequential chunks for
 ordered, append-only data with hash partitions for lookup by a stable key.
 
+- [Attribute API](/reference/python/attribute): the AttributeMap API names, in
+  the Python reference and its Go, Java, TypeScript, and Rust counterparts.
+- [Indexed AttributeMap](/reference/server/runtime-data#indexed-attributemap):
+  why an indexed map needs an explicit index key, and what the index covers.
+- [AttributeMap partitioning examples](/reference/server/runtime-data#attributemap-partitioning-examples):
+  the stored layout rules the partitioning examples fix in every SDK.
+- [Coordinate writes across the whole AttributeMap](/reference/server/runtime-data#whole-map-coordination):
+  a lock key for an invariant that spans several instances.
+- [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map):
+  a runnable pattern that splits ordered data into bounded chunks.
+
 <a id="initial-attribute-values"></a>
 <a id="read-from-outside-a-flow"></a>
 <a id="indexed-attributes"></a>
 
 ## Read and search Attributes
 
-Your application reads Attributes through the [Client](/concepts/client). A
+Your application reads Attributes through the [Client](/concepts/application#client). A
 read returns saved values only. The Client can also wait until an Attribute
 matches a value.
 
@@ -355,8 +359,8 @@ results can lag a save. The example indexes status under the shared slot
 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow),
 [initial values](/reference/server/runtime-data#initial-attribute-values), and
 [indexes](/reference/server/runtime-data#attribute-indexes) have the details.
-Use an RPC when a read needs Flow-side checks or locks; see
-[when a read needs an RPC](/concepts/client#related-primitives).
+Use an [RPC](/concepts/primitives/rpc) when a read needs Flow-side checks or
+locks.
 
 ## Locks {#locking}
 
@@ -475,14 +479,15 @@ StepOptions::new()
 RPC locks, [lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts),
 and [locks over a whole AttributeMap](/reference/server/runtime-data#whole-map-coordination).
 
-## Short-lived secrets {#hard-delete-attributes}
+## Storing credentials {#hard-delete-attributes}
 
-A **hard-delete Attribute** holds a short-lived secret, such as an API key that
-a Flow uses a few times and then discards. Once deletion commits, Dex no
-longer exposes that value. Neither Dex APIs nor Flow history can recover it.
-Backups outside Dex may keep a copy. Like other
-writes, a hard-delete write takes effect only when Dex saves the handler's
-result. Each Flow run has its own values. See
+A credential, such as an API key or an access token, must be deletable for
+good, with no copy left in the Flow's history. A default Attribute cannot do
+that: Flow history keeps its earlier values, until the run's history window
+passes them or Dex deletes the run. Declare the Attribute as **hard-delete**
+instead. Once its deletion commits, Dex no longer exposes the value, and
+neither Dex APIs nor Flow history can recover it. Backups outside Dex may keep
+a copy. See
 [Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes)
 for the requirements and their consequences.
 
@@ -491,7 +496,7 @@ for the requirements and their consequences.
 <a id="delivery-and-retries"></a>
 <a id="attribute-store-local-development"></a>
 
-## Keep data after the Flow {#attribute-store-projection}
+## Sync Attribute data to an external store {#attribute-store-projection}
 
 **Attribute Store sync** copies selected Attributes to PostgreSQL tables that
 you own, called **Attribute Stores**. The tables keep the data after Dex

@@ -25,22 +25,20 @@ Channel 适合 Step 要等待的事件，例如一次审批、用户回复或新
 
 ## 保证 {#guarantees}
 
-- Dex 把每条消息和 Flow run 一起持久化存储。新的 run 不继承待处理消息。
-- 消息保持到达顺序。
-- 每条待处理消息由一个已满足的 wait 取走。Dex 不会把它复制给其他等待中的 Step。每次取任意一条消息的 Step，例如一组 worker，可以共享一个 Channel。每个等待者都必须收到的事件，给每个等待者一个 ChannelMap key。
-- 多个 Step 等待同一个 Channel 时，哪个 Step 收到消息见[等待者顺序](/reference/server/runtime-data#channel-waiter-order)（英文）。在同一个 Channel 上等待不同数量消息的 wait 可能让对方永远等不到。
-- 消息可以在 Step 开始等待之前到达。Dex 会保留它，直到之后的 wait 消费它。
-- 只有发布消息的 Step 方法或 RPC 成功时，Dex 才会发布这条消息。见 [Step 的保证](/concepts/step#guarantees)。
-- 一条消息可能两次到达 `Execute`。重复的发布请求会把它存储两次，[被取消的 Step](/reference/server/runtime-data#canceled-step-messages)（英文）也可能放回它已消费的消息。在消息里放一个业务 key，已经处理过的 key 就跳过。
-- 晚到的消息仍然必须处理时，在 Flow 关闭前排空这个 Channel，例如用 [`ForceCompleteIfChannelsEmpty`](/reference/python/step-decisions#forcecompleteifchannelsempty)（英文）。
+- **已提交的消息属于一个 Flow run。** 新的 run 不继承待处理消息。
+- **wait 按 FIFO 顺序消费待处理消息。** 待处理消息会一直保留，直到某个 wait 消费它或它被删除。
+- **每条消息只交给一个已满足的 wait。** Dex 不会把它复制给其他等待中的 Step。
+- **Step 和 RPC 的发布随成功的结果一起提交。** 客户端直接调用 `PublishToChannel` 不需要 Step 或 RPC。
 
-## 定义、发布和等待 {#persistence-schema}
+一条消息可能被投递不止一次；见 [Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages) 和 [Publish to a Channel](/reference/server/runtime-client#publish-to-a-channel)（英文）。
+
+## 如何使用 {#persistence-schema}
 
 用稳定的名字和消息类型定义 Channel，再把它加到 Flow 的 persistence schema。
 
 在这个例子里，start Step 等待 `ApprovalMessages` Channel 上的一条消息，或者一个 Timer。`publishApprovalMessage` RPC 发布审批消息。
 
-这个 Step 还会读取第二个 Channel `QueuedMessages`，但不等待它。它的 `StepOptions` 为 `Execute` 加载这个 Channel 的待处理消息。`Execute` 按 ID 删除它用掉的那条，这样它不会被再次读到。只做普通等待时，你只需要第一个 Channel 和这个 RPC。
+Step 也可以读取一个 Channel 而不等待它。待处理消息[默认不加载](/reference/python/step-options#selective-state-loading)（英文），所以 Step 的 `StepOptions` 选择为 `Execute` 加载哪个 Channel。这个例子里的 Step 就这样读取 `QueuedMessages`，`Execute` 按 ID 删除它用掉的那条，这样它不会被再次读到。只做普通等待时，你只需要第一个 Channel 和这个 RPC。
 
 <SdkTabs
 examples={{
@@ -99,6 +97,12 @@ var (
 	PrioritizedMessages = dex.DefineChannel[string]("PrioritizedMessages")
 )
 
+func (channelWait) GetStepOptions() *dex.StepOptions {
+	return &dex.StepOptions{
+		ExecuteLoadChannels: []dex.ChannelDef{QueuedMessages},
+	}
+}
+
 func (channelWait) WaitFor(_ dex.Context, input int) (*dex.Wait, error) {
 	return dex.AnyOf(
 		ApprovalMessages.ForOne(),
@@ -143,6 +147,13 @@ public final Channel<String> approvalMessages =
         Channel.define("ApprovalMessages", String.class);
 
 @Override
+public StepOptions getStepOptions() {
+    return StepOptions.newBuilder()
+            .addExecuteLoadChannel(queuedMessages)
+            .build();
+}
+
+@Override
 public Wait waitFor(final Context context, final Integer input) {
     return Wait.anyOf(
             approvalMessages.forOne(),
@@ -177,6 +188,10 @@ public void publishApprovalMessage(final Context context) {
 ```typescript
 const approvalMessages = new Channel("ApprovalMessages", stringCodec);
 
+public getStepOptions(): StepOptions {
+  return { executeLoadChannels: [queuedMessages] };
+}
+
 public waitFor(_context: Context, input: number): Wait {
   return Wait.anyOf(
     approvalMessages.forOne(),
@@ -209,6 +224,10 @@ public publishApprovalMessage(context: Context): void {
 ```rust
 static APPROVAL_MESSAGES: LazyLock<Channel<String>> =
     LazyLock::new(|| Channel::new("ApprovalMessages"));
+
+fn options(&self) -> StepOptions<Self::Input> {
+    StepOptions::new().execute_load_channel(&QUEUED_MESSAGES)
+}
 
 fn wait_for(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<Wait> {
     Ok(Wait::any_of([
@@ -244,7 +263,7 @@ fn publish_approval_message(&self, context: &mut Context) -> HandlerResult<()> {
 </SdkSnippet>
 </SdkTabs>
 
-Timer 分支在读取 Channel 结果之前返回。审批胜出时，它的 wait 已经消费了一条消息，所以第一个结果一定存在。完整示例还会注册这些 Channel 和 RPC。
+完整示例还会注册这些 Channel 和 RPC。
 
 ## 等待并消费 {#wait-and-consume}
 
@@ -256,9 +275,9 @@ Timer 分支在读取 Channel 结果之前返回。审批胜出时，它的 wait
 
 在 Step 或 RPC 里，用 handler 的 `Context` 发布。
 
-Worker 之外的代码，例如 web handler，通过调用 Flow 的 RPC 来发布。这样校验、授权和相关的状态变更都留在 Flow 内。RPC 需要这个 Flow type 的 [Worker 已连接](/concepts/primitives/rpc#guarantees)。
+Worker 之外的代码，例如 web handler，通过调用 Flow 的 RPC 来发布。这样校验、授权和相关的状态变更都留在 Flow 内。RPC 需要这个 Flow type 的 [Worker 已连接](/reference/server/workers#routing-and-availability)（英文）。
 
-要在 Worker 离线时存储消息，或者丢弃重复的命令，见[对命令的效果去重](/concepts/client#inbound-commands)。
+要在 Worker 离线时存储消息，或者丢弃重复的命令，见[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands)（英文）。
 
 ## 管理待处理消息 {#manage-pending-messages}
 
@@ -267,6 +286,14 @@ Dex 接受每条消息时会给它一个 ID。Step 或 RPC 可以加载待处理
 ## ChannelMap {#channelmap}
 
 一个 Flow 需要很多独立队列时，例如每个订单、客户或任务一条，用 **ChannelMap**。ChannelMap 有一个名字和一种消息类型。每个 instance key 有自己的 FIFO 队列。
+
+每次取任意一条消息的 Step，例如一组 worker，可以共享一个 Channel。每个等待者都必须收到的事件，给每个等待者一个 ChannelMap key。
+
+- [Channel API](/reference/python/channel)（英文）：ChannelMap 的 API 名字，见 Python 参考以及 Go、Java、TypeScript、Rust 参考里的同名页面。
+- [ChannelMap 语义](/reference/server/runtime-data#channelmap)（英文）：读取 key 和数量，加载整个 map 或指定 instance，以及 key 的规则。
+- [Deal DSL](/use-cases/deal-dsl#flow-design)：一个可运行的 Flow，用一个按条件名做 key 的 ChannelMap。
+- [Join](/design-patterns/parallel/await#how-the-join-works)：并行分支把结果上报到一个 ChannelMap。
+- [多个子 Flow](/design-patterns/subflows/cancel-case#several-children)：每个等待的 Step 一个 ChannelMap key，这样每个 Step 都能收到取消消息。
 
 <a id="参考"></a>
 

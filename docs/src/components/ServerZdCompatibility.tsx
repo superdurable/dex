@@ -9,13 +9,13 @@
 import React, {type ReactNode} from 'react';
 import useBrokenLinks from '@docusaurus/useBrokenLinks';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
+import DocsTableScroll from '@site/src/components/DocsTableScroll';
 
 import compatibility from '@site/static/compatibility/server-zd.json';
 import referenceVersions from '@site/reference/versions.json';
 import {compatibilityMatrixTable, serverCompatibilityTable} from '@site/src/serverZdCompatibility.mjs';
 
 // Wide tables scroll inside their own box instead of the page; a version range never wraps.
-const scrollBoxStyle = {overflowX: 'auto'} as const;
 const cellStyle = {whiteSpace: 'nowrap'} as const;
 
 function useLocale(): string {
@@ -28,7 +28,7 @@ export function ServerZdCompatibilityMatrix(): ReactNode {
   const table = compatibilityMatrixTable(compatibility, useLocale());
   for (const row of table.rows) brokenLinks.collectAnchor(row.anchor);
   return (
-    <div style={scrollBoxStyle}>
+    <DocsTableScroll>
       <table>
         <thead>
           <tr>{table.header.map((label) => <th key={label}>{label}</th>)}</tr>
@@ -41,7 +41,7 @@ export function ServerZdCompatibilityMatrix(): ReactNode {
           ))}
         </tbody>
       </table>
-    </div>
+    </DocsTableScroll>
   );
 }
 
@@ -52,7 +52,7 @@ export function ServerZdCompatibility({version}: {version?: string}): ReactNode 
     <>
       <p>{table.summary}</p>
       {table.header ? (
-        <div style={scrollBoxStyle}>
+        <DocsTableScroll>
           <table>
             <thead>
               <tr>{table.header.map((label) => <th key={label}>{label}</th>)}</tr>
@@ -63,7 +63,7 @@ export function ServerZdCompatibility({version}: {version?: string}): ReactNode 
               ))}
             </tbody>
           </table>
-        </div>
+        </DocsTableScroll>
       ) : null}
     </>
   );

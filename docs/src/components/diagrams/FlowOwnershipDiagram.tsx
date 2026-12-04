@@ -68,10 +68,10 @@ const WAIT_STAGE = 4;
 
 const copy = {
   en: {
-    app: 'YOUR APPLICATION',
-    flow: 'ONE FLOW · FLOW ID order-42',
-    started: 'STARTED BY THE FLOW',
-    outside: 'OUTSIDE',
+    app: 'Your application',
+    flow: 'Flow · ID order-42',
+    started: 'Started by the Flow',
+    outside: 'Outside',
     start: 'Start · Flow ID',
     rpc: 'RPC',
     read: 'Read Attributes',
@@ -99,7 +99,7 @@ const copy = {
   },
   'zh-Hans': {
     app: '你的应用',
-    flow: '一个 Flow · Flow ID order-42',
+    flow: 'Flow · ID order-42',
     started: '由 Flow 启动',
     outside: '外部',
     start: '启动 · Flow ID',

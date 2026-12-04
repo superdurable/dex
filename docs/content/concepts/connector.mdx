@@ -38,38 +38,21 @@ A Connector exposes up to five capabilities, only the ones its provider needs:
 
 Official Connectors are released separately from Dex. The
 [Connector catalog](https://connectors.superdurable.io/) lists each one with
-its operations, languages, and packages. The catalog is the reference for each
-Connector. Connectors support Go, Python, and TypeScript. Each language
-package implements only the operations and Triggers that the catalog lists for
-that language.
-
-The [Dex Connectors Library](https://github.com/superdurable/dex-connectors-library)
-holds the Connectors' source and runnable examples.
-
-Use the [Dex App Builder skill](../build-with-ai/agent-skills/dex-app-builder.mdx) when an
-application uses a released Connector. Use the
-[Dex Connector Contributor skill](../build-with-ai/agent-skills/dex-connector-contributor.mdx)
-to add or change an official Connector, operation, Trigger, or UI unit. To
-ask for a Connector the catalog lacks,
+its operations and the languages it supports: Go, Python, or TypeScript.
+Source and runnable examples are in the
+[Dex Connectors Library](https://github.com/superdurable/dex-connectors-library).
+To ask for a Connector the catalog lacks,
 [open a request](https://github.com/superdurable/dex-connectors-library/issues/new).
 
 ## Operations are ready-made Steps {#operations-are-connector-steps}
 
-Each operation has a factory that creates a Connector Step. Your application
-maps the current Step input to the provider input and connects each required
-result branch to another Step. The provider call runs in `Execute`, so it
-gets Dex retries, timeouts, durability, and recovery like any other
-[Step](/concepts/step).
-
-A Connector result contains the operation output, a receipt, the selected
-branch, and a safe failure classification when one exists. It does not carry
-the previous Step input forward. Keep business context in an
-[Attribute](/concepts/primitives/attribute), or pass it through an application
-Step before the Connector.
-
-Only the happy-path branch must be connected. If the Connector selects an
-unconnected branch, the Flow fails, and the provider outcome stays visible for
-recovery.
+Each operation is a ready-made [Step](/concepts/step). Your application maps
+the Step input to the provider input and connects the result branches to other
+Steps. The provider call runs in `Execute`, so it gets the retries, timeouts,
+and durability of any Step. Only the happy-path branch must be connected; if
+the Connector selects an unconnected branch, the Flow fails. The result does
+not carry the previous Step input forward, so keep business context in an
+[Attribute](/concepts/primitives/attribute).
 
 <a id="queries-and-mutations"></a>
 
@@ -80,66 +63,43 @@ Each operation has an effect class that says what a repeated call does:
 | Effect class | Operations | What a repeated call does |
 | --- | --- | --- |
 | Read | Every Query | Changes nothing. |
-| Idempotent write | A Mutation that its Connector marks safe to repeat | Makes no second effect. The Connector author has confirmed that the provider ignores a repeat with the same idempotency key. |
+| Idempotent write | A Mutation that its Connector marks safe to repeat | The provider applies at most one effect for the same idempotency key while its deduplication applies. The Connector author has confirmed this. |
 | Non-idempotent write | Every other Mutation | Can make a second effect. |
 
-A Mutation sends the same idempotency key every time Dex retries its Step.
-A bounded resend keeps a Mutation's effect class: a resend of a
-non-idempotent write can repeat the provider effect.
-
-When a Mutation's outcome is unknown, a Connector operation that declares a
-resend limit may send it again within that limit. It reads the write back
-first when the provider supports it. If the outcome stays unknown, the
-Connector selects an uncertainty branch. Connect that branch to a Step that
-queries the provider and reconciles. Leave resending to the Connector.
+A Mutation sends the same idempotency key every time Dex retries its Step. A
+Connector operation configured for bounded resends can send again after an
+unknown outcome, up to its declared cap, and a resend of a non-idempotent
+write can repeat the effect. In a Flow, route an unknown outcome to a Step
+that queries the provider and reconciles.
 [Bounded resends](/reference/agents/connector-tools#bounded-resends) gives the
-details.
+rules for agent tools.
 
 ## Triggers start or update Flows {#triggers-start-or-update-flows}
 
-A Connector Trigger is a long-running event source outside the Flow. It keeps
-the provider event ID and time and routes matched events to your target.
-
-Your application supplies the final filter, resolves the Flow ID, and maps the
-provider event to a typed input. It chooses whether the event starts a Flow or
-calls a typed [RPC](/concepts/primitives/rpc) on an existing Flow. For a start
-target, map each event to a stable Flow ID, use its event ID as the request
-ID, and disallow Flow ID reuse. A repeat cannot start another run while Dex
-retains that Flow ID. An RPC target must handle repeats too. Where the
-Connector SDK sends a stable request ID, a transactional RPC applies each
-event's Flow changes at most once while Dex Server keeps that request ID.
-Otherwise the RPC target handles duplicates in its own bounded state.
-[RPC request IDs](/reference/server/runtime-data#rpc-request-ids) gives the
-details.
-
-A durable inbox records a matched event before the provider is acknowledged.
-After a restart, it delivers the events that were still pending. Use a Trigger
-runner that provides it; a runner without one can lose an event in a crash.
-[Durable delivery](/reference/agents/connector-triggers#durable-delivery)
-compares the runners.
+A Trigger is a long-running event source outside the Flow. Your application
+maps each provider event to a typed input, and chooses whether the event
+starts a Flow or calls an [RPC](/concepts/primitives/rpc) on an existing Flow.
+A provider can deliver an event more than once, so the target must handle
+repeats; see
+[RPC request IDs](/reference/server/runtime-data#trigger-event-request-ids).
+Use a runner that persists matched events before acknowledging them. After a
+process restart, it sends its stored pending events again; see
+[Durable delivery](/reference/agents/connector-triggers#durable-delivery).
 
 ## Connections {#connections-and-configuration}
 
 A connection is a named, authorized account at a provider. Flow definitions
-refer to a connection by its name, not by its credentials. Your application
-resolves the name to credentials when it calls the provider. Credentials stay
-out of Flow input, Attributes, results, receipts, Streams, logs, generated
-artifacts, and Connector UI.
+refer to it by name, and your application resolves the name to credentials
+when it calls the provider. Keep credentials in the connection store. Never
+put them in Flow data, receipts, Streams, logs, or generated artifacts.
 
 ## Set up Connectors locally {#set-up-connectors-locally}
 
-For local development, [Dex Web](/components/dex-components#dex-web) configures Connector
-connections and Trigger bindings in **dexcli dev** only.
-
-1. Start **dexcli dev** with your Flow Definition Graph directory.
-2. Open the **Connectors** page in Dex Web. It lists the connection names that
-   your Flow definitions use. Authorize each one.
-3. Start your application with the connection file that Dex Web shows.
-
-The connection file holds plaintext secrets for local use only. Keep it out of
-version control.
-[Local Connector setup](/reference/web/local-connector-setup) describes each
-step and its settings.
+For local development, [Dex Web](/reference/web/dex-web) in
+**dexcli dev** lists the connection names that your Flow definitions use and
+authorizes each one.
+[Local Connector setup](/reference/web/local-connector-setup) describes the
+steps.
 
 ## Next {#next}
 

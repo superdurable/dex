@@ -21,7 +21,7 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 
 ## Dex 保证什么 {#guarantees}
 
-在默认的 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) durability 下，Dex 把每个 Step 的结果和转到下一个 Step 的动作一起保存，所以已经完成的 Step 不会再运行。被中途打断的 Step 可能再运行一次。必须只发生一次的外部效果，用接收方保证幂等的操作，例如带[幂等 key](/concepts/step#idempotency-keys) 的调用，或者[先核实之前尝试的结果](/concepts/step#keyless-api-calls)，再决定是否重试。[Step 的保证](/concepts/step#guarantees)总结了主要的保证。
+在默认的 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) durability 下，Dex 把每个 Step 的结果和转到下一个 Step 的动作一起保存，所以已经完成的 Step 不会再运行。被中途打断的 Step 可能再运行一次。所以每个外部效果都要做成幂等的，例如带上[幂等 key](/concepts/step#idempotency-keys)。[Step 的保证](/concepts/step#guarantees)总结了主要的保证。
 
 ## Flow 和 Step {#flow-and-step}
 
@@ -55,7 +55,7 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 
 | 概念 | 它是什么 | 用它来 |
 | --- | --- | --- |
-| [Client](/concepts/client) | 你的应用用来访问 Flow 的 API。 | 启动、调用、读取、等待和操作 Flow。 |
+| [Client](/concepts/application#client) | 你的应用用来访问 Flow 的 API。 | 启动、调用、读取、等待和操作 Flow。 |
 | [Connector](/concepts/connector) | 对外部服务商（例如邮件或支付服务）的封装集成。 | 获得调用该服务商的现成 Step，以及根据服务商事件启动或更新 Flow 的 Trigger。 |
 
 <a id="下一步"></a>
@@ -68,5 +68,5 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 - [设计模式](/design-patterns)说明怎样组合这些概念来解决常见问题。
 - <a id="change-flow-code"></a>[部署代码变更](/concepts/change-flow-code)：部署后未结束的 Flow 怎样继续工作。
 - <a id="component"></a><a id="components"></a>[生产运维](/components)：运行这个模型的进程。
-- [测试](/concepts/application#test-it)：对着真实的 Dex Server 测试 Flow。
+- [Test your application](/reference/cli/#test-your-application)（英文）：对着真实的 Dex Server 测试 Flow。
 - [开发者参考](/reference)：参数、默认值和限制。

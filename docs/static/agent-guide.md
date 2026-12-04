@@ -35,7 +35,7 @@ Teach one concept at a time. Use the page for each concept; do not add rules fro
 6. **Stream.** A best-effort, ordered feed of live messages from a Flow to a reader. https://docs.superdurable.io/concepts/primitives/stream.md
 7. **Timer.** A durable wait until a point in time. https://docs.superdurable.io/concepts/primitives/timer.md
 8. **SubFlow.** A Flow run that a parent Flow starts from one of its Steps. https://docs.superdurable.io/concepts/primitives/subflow.md
-9. **Client.** Sends requests to Dex Server. It does not run Flow code. https://docs.superdurable.io/concepts/client.md
+9. **Client.** Sends requests to Dex Server. It does not run Flow code. https://docs.superdurable.io/concepts/application.md
 10. **Worker.** Hosts Flow definitions and runs the code of Steps and RPCs. https://docs.superdurable.io/concepts/application.md
 
 Items 3 to 8 are the six primitives.

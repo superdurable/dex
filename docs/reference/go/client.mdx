@@ -7,7 +7,7 @@ description: "This page lists the Go SDK names for the Client. The doc comment o
 
 # Client
 
-This page lists the Go SDK names for the [Client](/concepts/client).
+This page lists the Go SDK names for the [Client](/concepts/application#client).
 The doc comment of each API gives its parameters, defaults, and errors. Read
 them in the [Go SDK API reference](./index.mdx#api-reference).
 
@@ -15,7 +15,7 @@ them in the [Go SDK API reference](./index.mdx#api-reference).
 
 | Task | Go API | Dex behavior |
 | --- | --- | --- |
-| Create a Client | **NewClient**, with **ClientOptions**. It returns a **Client**. | [Client requests](/reference/server/runtime-client) |
+| Create a Client | **NewClient**, with **ClientOptions**. It returns a **Client**. | [Client APIs](/reference/server/runtime-client) |
 | Start a Flow | **StartFlow**, with **StartFlowOptions** | [Start a Flow](/reference/server/runtime-client#start-a-flow) |
 | Invoke an RPC | **InvokeRPC** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
 | Read Attributes | **GetAttributes** | [Read Attributes](/reference/server/runtime-client#read-attributes) |
@@ -31,7 +31,7 @@ them in the [Go SDK API reference](./index.mdx#api-reference).
 | Write and read a Stream | **WriteStream**, **ReadStream**, and **ListStreamMessages** | [Stream](./stream.mdx) |
 | Upload Flow definitions | **UploadFlowDefinitions**, with **FlowDefinitionDocument** (read files with **ReadFlowDefinitionFiles**); returns **FlowDefinitionUploadResult** values. Since 1.45.0 | [Flow definitions](./workers.mdx#flow-definitions) |
 | Time travel a Flow | **TimeTravel**, with **TimeTravelOptions** | [Time travel](/reference/server/runtime-client#time-travel) |
-| Handle a failed request | **ServiceError**, with **ErrorSubStatus** | [Client requests](/reference/server/runtime-client) |
+| Handle a failed request | **ServiceError**, with **ErrorSubStatus** | [Client APIs](/reference/server/runtime-client) |
 
 Every **Client** method that calls Dex Server takes a **context.Context** as
 its first argument. Canceling a wait ends the call. It does not stop the Flow.

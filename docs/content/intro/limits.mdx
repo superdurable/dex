@@ -41,7 +41,7 @@ The [production checklist](/components/production#before-you-launch) says how to
   flight fails and counts against its retry policy. Another attempt runs if
   the policy allows it. An ASYNC attempt whose start was lost is dispatched
   again under the same attempt number and uses no retry. See
-  [Failover and Deploys](/concepts/failover-and-deploys).
+  [Server Failover](/concepts/failover-and-deploys).
 - **The partition count is fixed at the first start.** See
   [Partition count](/reference/server/configuration#single-node-partition-count).
 - **Some upgrades stop the cluster.** Some server releases need every server
@@ -80,7 +80,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
   request sent again after a lost response stores the message a second time.
 - **A retried StopFlow without a run ID can stop a newer run.** Pass the run ID.
 
-[Deduplicate command effects](/concepts/client#inbound-commands) gives the pattern that drops a repeated command.
+[Deduplicate commands](/reference/server/runtime-client#deduplicate-commands) gives the pattern that drops a repeated command.
 
 ## Workers and code
 
@@ -89,7 +89,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
   [Routing and availability](/reference/server/workers#routing-and-availability).
 - **A canceled method keeps running.** Dex does not stop the code. The method
   should check for cancellation and return. See
-  [Step](/concepts/step#guarantees).
+  [Stop a Flow](/reference/server/runtime-client#stop-a-flow).
 - **Parallel writers overwrite each other unless they lock.** See
   [Locks](/concepts/primitives/attribute#locking).
 - **Index slots are limited.** With the PostgreSQL search backend, each tenant
@@ -109,7 +109,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
 | Dex | Beta. Published APIs, configuration, wire formats, and stored data stay compatible. No support period for older releases is promised. |
 | Dex Server (server-zd) | Version 0.1.x. Upgrades roll forward only, and some stop the cluster. |
 | SDKs | Version 1.x, in Go, Python, Java, TypeScript, and Rust. |
-| Dex Cloud | Super Durable runs Dex Server for you. [Run on Dex Cloud](/components/dex-cloud) describes what it operates and what you run. |
+| Dex Cloud | Super Durable runs Dex Server for you. [Use Dex Cloud](/components/dex-cloud) describes what it operates and what you run. |
 | Compatibility | Decided by protocol ranges, not version numbers. A Worker or Client works with a server when their ranges overlap. |
 
 [Upgrades and compatibility](/reference/server/upgrades) gives the protocol ranges.
@@ -135,4 +135,4 @@ Dex Skills are under the MIT License. The docs and examples keep their own licen
 - [Correctness and Expressiveness](/correctness-and-expressiveness): computer-checked proofs of what a crash can change.
 - [Performance](/intro/performance)
 - [Production checklist](/components/production)
-- [Failover and Deploys](/concepts/failover-and-deploys)
+- [Server Failover](/concepts/failover-and-deploys)

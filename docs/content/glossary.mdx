@@ -33,7 +33,7 @@ A durable, typed variable on a Flow. You can index it for search.
 
 A PostgreSQL table set that you own, to which Dex Server copies selected Attributes. The copy is one-way, and the Flow stays the source of truth.
 
-#### [Blob cache](/concepts/application#blob-cache)
+#### [Blob cache](/reference/server/workers#blob-cache)
 
 A local, size-limited disk cache of large Dex values. Dex sends a large value as a reference, and the cache keeps the value so a Worker or Client does not download it again. Each Worker and Client process opens its own cache directory. Losing the cache loses no data.
 
@@ -45,7 +45,7 @@ A durable FIFO queue inside one Flow run. Steps wait on it. Steps, RPCs, and the
 
 A family of Channels under one name, with one FIFO queue per instance key, such as one queue per order or per job.
 
-#### [Client](/concepts/client)
+#### [Client](/concepts/application#client)
 
 The part of your application that talks to Dex from outside a Worker. It starts Flows, calls RPCs, reads Attributes, and waits for Steps. It does not run Flow code.
 
@@ -65,7 +65,7 @@ A package that connects a Flow to an external provider. It gives the Flow ready-
 
 A separate database product that speaks the PostgreSQL wire protocol. Dex Server can keep its data there instead of in object storage. Stock PostgreSQL is not supported as a production store.
 
-#### [Dex Server](/components/dex-components#dex-server)
+#### [Dex Server](/components#components)
 
 The server that stores every Flow's state and hands work to Workers. Its binary is **dex-server-zd**, and its reference calls it **server-zd**.
 
@@ -89,7 +89,7 @@ A standby Dex Server process taking over after the active one stops. Every attem
 
 The top-level durable program. It contains Steps, Attributes, Channels, and RPCs.
 
-#### [Flow Definition Graph](/components/dex-components#dex-web)
+#### [Flow Definition Graph](/reference/web/flow-visualization)
 
 A map of a Flow type's Steps and every move their code can make. **dexcli visualize** builds it from your source code without running it. Workers or dexcli publish it, and Dex Web draws the Flow from it.
 
@@ -103,7 +103,7 @@ A Client API that reads committed Attribute values from outside a Flow. It does 
 
 #### [Hard-delete Attribute](/concepts/primitives/attribute#hard-delete-attributes)
 
-An Attribute for a short-lived secret. Deleting it erases the stored value permanently. Dex reads it again on every attempt instead of from the attempt's snapshot.
+An Attribute for a credential. Deleting it erases the stored value permanently. Dex reads it again on every attempt instead of from the attempt's snapshot.
 
 #### [Harness](/agent-frameworks#choose-a-harness)
 
@@ -153,7 +153,7 @@ A Worker handler that reads or writes a running Flow from outside.
 
 The ID that the engine assigns to each run of a Flow ID.
 
-#### [server-zd](/components/dex-components#dex-server)
+#### [server-zd](/reference/server)
 
 The implementation name of [Dex Server](#dex-server), used by releases and reference pages.
 

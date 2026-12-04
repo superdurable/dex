@@ -28,19 +28,49 @@ const movedSections = {
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
 };
 
-// The Install page dropped its SDK section; Application has the install commands.
-// Run Locally redirects here with its hash, so its testing sections continue to Application.
+// The Install page dropped its SDK section; Application links the install commands.
+// Run Locally redirects here with its hash, so its testing sections continue to the CLI reference.
 /** @type {Record<string, MovedSection>} */
 const installMovedSections = {
   'install-the-sdk': {page: '/concepts/application/', anchor: 'add-to-a-service'},
-  'run-a-server-for-tests': {page: '/concepts/application/', anchor: 'test-it'},
-  'reference': {page: '/concepts/application/', anchor: 'test-it'},
+  'run-a-server-for-tests': {page: '/reference/cli/', anchor: 'test-your-application'},
+  'reference': {page: '/reference/cli/', anchor: 'test-your-application'},
 };
 
-// The Quick Start dropped its stop-inside-a-Step exercise; Failover and Deploys owns that behavior.
+// Application became a short concept page; its setup and operations sections moved to their single homes.
+/** @type {Record<string, MovedSection>} */
+const applicationMovedSections = {
+  'start-a-new-project': {page: '/quick-start/'},
+  'api-only-process': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  'pass-services-to-the-flow': {page: '/concepts/flow/', anchor: 'pass-services-to-the-flow'},
+  // The old Client page's example and operations live on Client APIs.
+  'example': {page: '/reference/server/runtime-client/', anchor: 'example'},
+  '示例': {page: '/reference/server/runtime-client/', anchor: 'example'},
+  'start-a-flow': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  '启动-flow': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  'start-from-an-api-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  'stop-a-flow': {page: '/reference/server/runtime-client/', anchor: 'stop-a-flow'},
+  '停止-flow': {page: '/reference/server/runtime-client/', anchor: 'stop-a-flow'},
+  'invoke-an-rpc': {page: '/reference/server/runtime-client/', anchor: 'invoke-an-rpc'},
+  '调用-rpc': {page: '/reference/server/runtime-client/', anchor: 'invoke-an-rpc'},
+  'read-attributes': {page: '/reference/server/runtime-client/', anchor: 'read-attributes'},
+  'start-a-flow-from-a-handler': {page: '/concepts/application/', anchor: 'client'},
+  'minimal-service': {page: '/reference/server/runtime-client/', anchor: 'start-a-flow'},
+  'send-commands-through-rpcs': {page: '/concepts/application/', anchor: 'client'},
+  // The Client page merged into this page; its command deduplication moved to Client APIs.
+  'inbound-commands': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
+  'deliver-without-a-worker': {page: '/reference/server/runtime-client/', anchor: 'deduplicate-commands'},
+  'task-queues': {page: '/reference/server/workers/', anchor: 'named-task-queues'},
+  'capacity-and-shutdown': {page: '/reference/server/workers/', anchor: 'capacity-and-shutdown'},
+  '容量和关闭': {page: '/reference/server/workers/', anchor: 'capacity-and-shutdown'},
+  'run-in-containers': {page: '/reference/server/workers/', anchor: 'run-in-containers'},
+  'test-it': {page: '/reference/cli/', anchor: 'test-your-application'},
+};
+
+// The Quick Start dropped its stop-inside-a-Step exercise; Deploy Code Changes owns that behavior.
 /** @type {Record<string, MovedSection>} */
 const quickStartMovedSections = {
-  '6-stop-the-worker-inside-a-step': {page: '/concepts/failover-and-deploys/', anchor: 'a-worker-crashes-or-stops'},
+  '6-stop-the-worker-inside-a-step': {page: '/concepts/change-flow-code/', anchor: 'a-worker-crashes-or-stops'},
 };
 
 // The Sessions page redirects to How Durable Agents Work; these sections moved elsewhere.
@@ -104,12 +134,78 @@ const changeFlowCodeMovedSections = {
 // Failover and Deploys turned two link-only sections into table rows that link to the owning pages.
 /** @type {Record<string, MovedSection>} */
 const failoverMovedSections = {
+  // Server Failover kept the server events; Worker stops and deploys moved to Deploy Code Changes.
+  'a-worker-crashes-or-stops': {page: '/concepts/change-flow-code/', anchor: 'a-worker-crashes-or-stops'},
+  'you-deploy-new-code': {page: '/concepts/change-flow-code/', anchor: 'you-deploy-new-code'},
   'you-change-waitfor-code': {page: '/concepts/change-flow-code/', anchor: 'apply-new-waitfor-code'},
   'you-run-time-travel': {page: '/components/operate-and-debug/', anchor: 'time-travel'},
 };
 
+// The Timer page's business-deadline rule moved to the server data reference.
+/** @type {Record<string, MovedSection>} */
+const timerMovedSections = {
+  'anchor-a-deadline-to-a-business-time': {page: '/reference/server/runtime-data/', anchor: 'timer-business-deadline'},
+};
+// The Components page merged into the Production operations overview.
+/** @type {Record<string, MovedSection>} */
+const componentsMovedSections = {
+  'next': {page: '/components/', anchor: 'run-in-production'},
+};
+
+// The Step page's keyless API rules moved to the Execute failure recovery pattern.
+/** @type {Record<string, MovedSection>} */
+const stepMovedSections = {
+  'keyless-api-calls': {page: '/design-patterns/failure-handling/execute-failure-recovery/', anchor: 'keyless-api-calls'},
+};
+
+// The four skill pages merged into Agent skills; their redirects keep the hash and land here.
+/** @type {Record<string, MovedSection>} */
+const agentSkillsMovedSections = {
+  'install-and-use': {page: '/build-with-ai/agent-skills/', anchor: 'install-and-use-dex-skills'},
+  'relationship-to-the-other-skills': {page: '/build-with-ai/agent-skills/', anchor: 'whats-included'},
+  'when-to-use-it': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'get-started-with-dex': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'workflow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '1-confirm-the-business-process': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '2-design-and-implement-the-backend': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '3-design-and-implement-the-flow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '3-verify-and-hand-off': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '4-verify-and-hand-off': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  '2-choose-the-application-surface': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'ui-and-connectors-are-optional': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'sdk-work': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'version-and-source-authority': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'model-implement-and-verify': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'diagnostics-and-operations': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'expected-result': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'where-the-former-sections-moved': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'model-before-implementation': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'implementation-and-verification': {page: '/build-with-ai/agent-skills/', anchor: 'dex-app-builder'},
+  'how-connector-gaps-are-handled': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'scope-and-source-requirements': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'repository-and-fork-workflow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'contribution-workflow': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'durability-and-security-boundaries': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'example-and-verification-gates': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+  'relationship-to-app-builder': {page: '/build-with-ai/agent-skills/', anchor: 'dex-connector-contributor'},
+};
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
+  {
+    path: /^(\/zh-Hans)?\/components\/?$/,
+    sections: componentsMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/concepts\/step\/?$/,
+    sections: stepMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/build-with-ai\/agent-skills\/?$/,
+    sections: agentSkillsMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
   {
     path: /^(\/zh-Hans)?\/agent-frameworks\/how-it-works\/?$/,
     sections: agentSessionsMovedSections,
@@ -141,6 +237,11 @@ const pagesWithMovedSections = [
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
   {
+    path: /^(\/zh-Hans)?\/concepts\/application\/?$/,
+    sections: applicationMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
     path: /^(\/zh-Hans)?\/quick-start\/?$/,
     sections: quickStartMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
@@ -153,6 +254,11 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/concepts\/failover-and-deploys\/?$/,
     sections: failoverMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/concepts\/primitives\/timer\/?$/,
+    sections: timerMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];

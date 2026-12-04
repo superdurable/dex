@@ -1,14 +1,83 @@
 ---
-title: Client requests
-sidebar_label: Client requests
-description: "The Client page explains the concepts. For each language's names, parameters, and errors, see the SDK doc comments in the language references, such as the Go reference."
+title: Client APIs
+sidebar_label: Client APIs
+description: "How Dex Server handles each Client call. The Application page explains the Client concept and its guarantees."
 ---
 
-# Client requests
+# Client APIs
 
-The [Client](/concepts/client) page explains the concepts. For each language's names, parameters, and errors, see
-the SDK doc comments in the language references, such as the
-[Go reference](/reference/go/).
+The [Client](/concepts/application#client) section of the Application page
+explains the concept and its
+[guarantees](/concepts/application#client-guarantees). For each language's
+names, parameters, and errors, see the Client page of each SDK reference:
+[Go](/reference/go/client), [Python](/reference/python/client),
+[Java](/reference/java/client), [TypeScript](/reference/typescript/client),
+and [Rust](/reference/rust/client).
+
+## Example {#example}
+
+This handler starts a Flow. The query string supplies the Flow ID and the start
+input.
+
+<SdkTabs examples={{python: 'examples/python/dex_examples/primitives/client-apis/controller.py', go: 'examples/go/primitives/client-apis/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/clientapis/ClientApisController.java', typescript: 'examples/typescript/src/primitives/client-apis/controller.ts', rust: 'examples/rust/src/primitives/client_apis/controller.rs'}}>
+<SdkSnippet lang="python">
+
+```python
+flow_id = required_query("workflowId")
+run_id = await app_state.client.start_flow(
+    app_state.client_apis,
+    flow_id,
+    required_query("keyword"),
+    start_options(),
+)
+return started_flow(flow_id, run_id)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```go
+runID, err := controller.client.StartFlow(
+	request.Request.Context(),
+	controller.flow,
+	flowID,
+	keyword,
+	primitiveStartOptions(),
+)
+httputil.Respond(request, gin.H{"flowID": flowID, "runID": runID}, err)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```java
+final String runId =
+        client.startFlow(flow, workflowId, keyword, ExampleFlows.startOptions());
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+const runId = await client.startFlow(clientApisFlow, workflowId, keyword, startOptions());
+response.json({ flowID: workflowId, runID: runId });
+```
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```rust
+let flow = ClientApisFlow::default();
+client
+    .start_flow(&flow, &flow_id, keyword)
+    .map(|run_id| StartResponse { flow_id, run_id })
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+Run it from the
+[examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 
 ## Start a Flow {#start-a-flow}
 
@@ -19,7 +88,26 @@ as the server accepts the request.
 The Flow ID is the identity your application chooses. The server creates the
 Run ID. See [StartFlowOptions](/reference/python/start-flow-options) for the timeout,
 request idempotency, ID reuse, retry, initial Attributes, and configuration
-overrides.
+overrides. When a reply is lost, retry the start with the same request ID; see
+[Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication).
+To get a result back, [wait for a Step](#wait-for-a-step).
+
+The Client encodes the start input and RPC arguments with the Flow's
+registered definition. So a service that only starts Flows still builds and
+registers the Flow objects. The Client never runs a Step, so the Flow's
+services can be stand-ins, as in the
+[Quick Start example folder](https://github.com/superdurable/dex/tree/main/examples/python/quick-start).
+Pass the Client and the Flow definition to each HTTP handler through its
+constructor or factory.
+
+Pass business facts as start input or initial Attributes. The Flow's Steps and
+RPC handlers apply the business rules and write the resulting state. If an
+initial status depends on those rules, compute it in the first Step. Then the
+rules live in one place, and each status change commits with the Flow's
+progress.
+
+A Step's **Execute** can use a Client to act on another Flow. It changes its
+own Flow through its Context.
 
 ## Stop a Flow {#stop-a-flow}
 
@@ -63,6 +151,9 @@ server still retains. An RPC that commits effects needs an active Flow run.
 To retry an RPC without applying it twice, reuse its request ID, as described
 in [RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
 
+Application writes to Flow state go through RPCs. The low-level FlowService
+**SetAttributes** request is a separate API.
+
 ## Publish to a Channel {#publish-to-a-channel}
 
 **PublishToChannel** is a FlowService request that stores Channel messages for
@@ -72,6 +163,36 @@ when one is available. The SDK Clients do not expose this
 request. Call it through gRPC, or with `dexcli api call PublishToChannel`. A
 closing Flow rejects it, as
 [Requests during Flow close](#requests-during-flow-close) describes.
+
+A repeated **PublishToChannel** request stores its messages again. Put a
+business ID in each message, so the consuming Step can skip one it already
+handled.
+
+## Deduplicate commands {#deduplicate-commands}
+
+Send a command as an RPC when the caller needs its result. An RPC needs a
+connected Worker; see
+[Routing and availability](/reference/server/workers#routing-and-availability).
+To store a command while no Worker runs, publish it with
+[PublishToChannel](#publish-to-a-channel). A waiting Step handles it when a
+Worker runs again.
+
+A new RPC request ID lets the handler run and commit its changes again, and a
+repeated **PublishToChannel** stores the message again. So give each command
+an ID from your caller, and send it with the RPC arguments or the Channel
+message:
+
+- The RPC or Step that handles a command skips an ID it already handled.
+- Each handler checks and updates the same receipt, such as an AttributeMap
+  entry, under the same [lock](/reference/server/runtime-data#attribute-locks).
+  The receipt and the command's Flow changes commit together.
+- When repeats can arrive in a later run or after the receipt expires, keep
+  the receipt where the handler and the caller can still check it; see
+  [Confirm that a message was handled](#confirm-message-handled).
+- Give each external effect its own stable key, such as the command ID plus
+  the operation name when that operation runs once per command. For an API
+  without idempotency keys, see
+  [Keyless API calls](/design-patterns/failure-handling/execute-failure-recovery#keyless-api-calls).
 
 ## Requests during Flow close {#requests-during-flow-close}
 
@@ -92,6 +213,10 @@ While a Flow closes, the server still accepts **SetAttributes** and RPCs that
 are neither transactional nor locking. An RPC that commits during the close
 starts and cancels no Steps. An RPC whose result publishes to a Channel fails
 during the close, as [Pending close](#pending-close) describes.
+
+When the run closes before an RPC commits, Dex rejects the RPC's Flow changes.
+External calls that its handler already made stay done, so call external
+providers from a Step, not from an RPC handler.
 
 ### Pending close {#pending-close}
 
@@ -364,10 +489,16 @@ another Step or a client closed the Flow. **GetFlowState** and the result that a
 a child Flow follow the same rule. Changed in 0.1.26: before, such a Flow kept
 the outputs collected before it closed.
 
+Give every result a user must see a durable read path: a result Attribute that
+a Client reads, or the Flow's output from **WaitForFlow**. Use an Attribute
+when the result must survive a failure or be readable while the Flow runs.
+
 ## Wait for a Step {#wait-for-a-step}
 
 **WaitForStepCompletion** waits for one **StepExecutionID** to complete while
 the Flow continues. It confirms completion but does not return the Step output.
+To return a row that a Step writes in an API response, wait for that Step; see
+[Step completion](/design-patterns/responsive-update/step-completion).
 
 ## Wait for an Attribute match {#wait-for-an-attribute-match}
 
@@ -392,6 +523,10 @@ for the complete revision pattern and its code.
 
 These rules apply to **WaitForStepCompletion**, **WaitForAttributeMatch**, and
 Stream long-polls.
+
+A wait returns when its condition holds, the Flow closes, or its timeout
+expires, so a returned wait is only a checkpoint. Read the Flow result or the
+business state to see what happened.
 
 - **RequestTimeout** is the total time the SDK call may take. The default, 0,
   waits until success, Flow close, or caller cancellation. With a positive

@@ -28,7 +28,6 @@ mappings:
       - docs/content/concepts/primitives/stream.mdx
       - docs/content/concepts/primitives/timer.mdx
       - docs/content/concepts/primitives/subflow.mdx
-      - docs/content/concepts/client.mdx
       - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/flow.md
@@ -70,7 +69,7 @@ mappings:
 
   - skill: dex-app-builder/references/core/client.md
     docs:
-      - docs/content/concepts/client.mdx
+      - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/application.md
     docs:
@@ -81,12 +80,12 @@ mappings:
 
   - skill: dex-app-builder/references/core/server.md
     docs:
-      - docs/content/components/dex-components.mdx
+      - docs/content/components/index.mdx
       - docs/content/components/production.mdx
 
   - skill: dex-app-builder/references/core/cli.md
     docs:
-      - docs/content/components/dex-components.mdx
+      - docs/content/components/index.mdx
 
   - skill: dex-app-builder/references/core/testing.md
     docs:
@@ -98,7 +97,7 @@ mappings:
 
   - skill: dex-app-builder/references/core/web.md
     docs:
-      - docs/content/components/dex-components.mdx
+      - docs/content/components/index.mdx
 
   - skill: dex-app-builder/references/core/patterns.md
     docs:
@@ -170,11 +169,11 @@ mappings:
 
   - skill: dex-app-builder/references/dex-web-v2.md
     docs:
-      - docs/content/components/dex-components.mdx
+      - docs/content/components/index.mdx
 
   - skill: dex-app-builder/references/fdg-authoring.md
     docs:
-      - docs/content/components/dex-components.mdx
+      - docs/content/components/index.mdx
 
   - skill: dex-app-builder/references/managed-dex-app.md
     docs:

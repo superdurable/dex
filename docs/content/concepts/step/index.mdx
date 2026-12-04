@@ -258,32 +258,23 @@ can also cancel other active Steps; see the
 
 ## Guarantees {#guarantees}
 
-Finished work is saved. Unfinished work can repeat. The first two rules are
-enough for a first Flow.
+Finished work is saved. Unfinished work can repeat. The first rule and
+[Idempotency keys](#idempotency-keys) are enough for a first Flow.
 
-- **A finished Step stays finished.** With SYNC durability, the default, Dex
-  saves the Step's result together with the move to the next Step. A lost
-  ASYNC result runs again; see
-  [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
-- **A Step that was cut off can run again.** A crash, a timeout, or a retry
-  can repeat a method after it called an external system. For an effect that
-  must happen once, use a receiver-side idempotent operation, or verify the
-  outcome of an earlier attempt before deciding whether to retry; see
-  [Idempotency keys](#idempotency-keys) and
-  [Keyless API calls](#keyless-api-calls).
-- **A method retry reuses the state of its first dispatch.** It misses ordinary
-  Attribute writes made since. Dex rereads hard-delete Attributes on each
-  attempt. An ASYNC attempt whose start was not saved can run again on a new
-  snapshot. See
+- **With SYNC durability, a finished Step stays finished.**
+  [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) is
+  the default, and Dex saves the Step's result together with the move to the
+  next Step.
+- **A retry reuses the ordinary state of its first dispatch.** Dex reads
+  hard-delete Attributes again on every attempt; see
   [State snapshot](/correctness-and-expressiveness/step-guarantees#state-snapshot).
 - **A method's writes are saved with its result.** Dex saves its ordinary
-  Attribute writes and Channel publications with its successful result. When
-  Dex cannot tell whether a method ran, it runs it again or reports the outcome as unknown.
-- **Parallel writers can overwrite each other.** Steps or RPCs that read and
-  then write one Attribute need a
-  [lock](/concepts/primitives/attribute#locking) on it.
+  Attribute writes and Channel publications only when the method succeeds.
 
 ### Idempotency keys {#idempotency-keys}
+
+A Step method can run more than once, after a crash, a timeout, or a retry.
+So make each external effect idempotent.
 
 Send an idempotency key with each external call whose repeat would cause harm,
 such as a charge or an order email. A harmless repeat, such as a reminder, can
@@ -299,40 +290,17 @@ Leave out the attempt number, the time, and random values. They change on each
 retry. Use one key for one logical effect, also when a new run reuses the Flow
 ID.
 
-A Step that writes to your own database follows the same rule. Dex commits the
-Step's result separately from your database, so an interrupted Step can write
-again. An upsert that sets a fixed value can be repeated when every attempt
-writes the same value to the same row, the write has no secondary effects, and
-an older attempt cannot overwrite a newer update. Otherwise give each logical
-write a stable operation ID that is the same on every retry and differs
-between writes, including across runs that reuse a Flow ID. Build it like an
-idempotency key above. In one database transaction, insert a receipt under
-that ID and apply the write only if the insert succeeds. When the write
-updates a shared row, enforce the expected version or order in the same
-transaction.
+A Step that writes to your own database follows the same rule. An upsert is
+safe to repeat only when it sets the same fixed values under a key that is the
+same on every attempt;
+[Repeat a database write safely](/design-patterns/failure-handling/execute-failure-recovery#repeat-a-database-write)
+covers the other cases.
 
 A [Time Travel](/components/operate-and-debug#time-travel) numbers new Step
 executions again from the restored point. So a `StepExecutionID` key fits
 only a Step type whose executions always start in the same order. Otherwise,
 build the key from business data, such as the order number and an iteration
 count kept in an Attribute.
-
-### Keyless API calls {#keyless-api-calls}
-
-An interrupted Step can run again. For a keyless API, prefer an operation the
-receiver makes safe to repeat, such as setting a fixed value without secondary
-effects. For a non-idempotent request, send a stable business reference, such
-as the order ID, and use it to reconcile an uncertain outcome. A lookup miss
-can be stale or race a still-running attempt. Retry only after you verify that
-the earlier request could not have taken effect and cannot still do so.
-
-If only one attempt may send, atomically claim a unique operation ID in
-durable storage and send only from the winning claim. An existing claim may
-mean the call was never sent or its outcome is unknown. Reconcile it or send
-it for manual review before another send.
-
-Use separate Steps when calls need their own checkpoint or recovery. A retried
-method can repeat every call it already made.
 
 <a id="waitfor-failure-policy"></a>
 <a id="execute-failure-policy"></a>

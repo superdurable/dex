@@ -75,8 +75,8 @@ type DiagramCopy = {
 
 const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
   en: {
-    parent: 'PARENT FLOW',
-    child: 'CHILD FLOW',
+    parent: 'Parent Flow',
+    child: 'Child Flow',
     history: 'History',
     start: 'start',
     result: 'result',

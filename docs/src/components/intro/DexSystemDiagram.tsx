@@ -37,13 +37,13 @@ type Copy = {
 };
 
 const EN: Copy = {
-  app: 'APPLICATION',
+  app: 'Application',
   client: 'Start and interact with Flow instances.',
   worker: 'Hosts the Flow. Runs Step and RPC implementations.',
   toServer: 'startFlow / invokeRPC',
   fromServer: 'invoke Step / RPC',
   persist: 'Persists Flow instances and execution.',
-  operate: 'OPERATE',
+  operate: 'Operate',
   cli: 'Run Dex locally; manage Flows.',
   web: 'Inspect and act on Flows.',
 };

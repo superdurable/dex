@@ -3,7 +3,7 @@ id: agent-skills
 title: Agent skills
 sidebar_label: Agent skills
 slug: /build-with-ai/agent-skills
-description: "Install Dex Skills to teach a coding agent, such as Claude Code, Codex, or Cursor, to design, build, and test Dex applications, and find the docs written for coding agents."
+description: "Install Dex Skills to teach a coding agent, such as Claude Code, Codex, or Cursor, to design, build, and test Dex applications. See when to use each skill and what it needs, and find the docs written for coding agents."
 ---
 
 # Agent skills
@@ -22,20 +22,59 @@ page. Start with the [Quick Start](/quick-start).
 
 ## What is included {#whats-included}
 
+<a id="choose-a-skill"></a>
+
 Dex Skills is one plugin. Describe the task, and your agent loads the skill
 that fits.
 
 | Skill | Role | Covers |
 | --- | --- | --- |
-| [Dex App Builder](./agent-skills/dex-app-builder.mdx) | Main skill | Applications, from process design to tested code, and SDK work such as debugging a Flow or adding a Step, in Python, Go, Java, TypeScript, or Rust |
-| [Dex Connector Contributor](./agent-skills/dex-connector-contributor.mdx) | Sub-skill | A new or fixed official Connector, operation, Trigger, or configuration UI unit |
-| [Dex SDK](./agent-skills/dex-sdk.mdx) | Former name | Now part of Dex App Builder. Invoking `dex-sdk` still loads it. |
+| [Dex App Builder](#dex-app-builder) | Main skill | Applications, from process design to tested code, including released Connectors, and SDK work such as debugging a Flow or adding a Step, in Python, Go, Java, TypeScript, or Rust |
+| [Dex Connector Contributor](#dex-connector-contributor) | Sub-skill | A new or fixed official Connector, operation, Trigger, or configuration UI unit |
 
-Dex App Builder lists what it needs from your workspace in [Before implementation](./agent-skills/dex-app-builder.mdx#before-implementation) and what it does about a missing Connector in [How Connector gaps are handled](./agent-skills/dex-app-builder.mdx#how-connector-gaps-are-handled).
+<a id="keep-the-plugin-current"></a>
 
+The source and releases of Dex Skills are in
+[superdurable/dex-skills](https://github.com/superdurable/dex-skills). Its
+optional hook, or a fallback check in the skill when the hook does not run,
+compares the installed version with the public GitHub release metadata and
+tells you when a newer release exists; it installs nothing.
+
+<a id="trust-and-permissions"></a>
+
+## Dex App Builder {#dex-app-builder}
+
+<a id="dex-sdk"></a>
 <a id="what-app-builder-does"></a>
 <a id="before-implementation"></a>
-<a id="choose-a-skill"></a>
+
+Use Dex App Builder for any Dex application work. To build an application, it
+settles your process, roles, and permissions with you, then delivers a backend
+tested against a real Dex Server, with your own UI, Dex Web, or both, and
+released Connectors when you choose them. For SDK work, such as debugging a
+Flow or adding a Step, it keeps the application's language and structure,
+uses source that matches the installed SDK, and tests the change. It needs a
+writable repository, file editing, and command execution; without them, it
+can only design and plan. The former Dex
+SDK skill is now part of Dex App Builder, and invoking `dex-sdk` still loads
+it. Its full workflow is in
+[its source](https://github.com/superdurable/dex-skills/tree/main/dex-app-builder).
+
+## Dex Connector Contributor {#dex-connector-contributor}
+
+Use Dex Connector Contributor to add or fix one operation, Trigger, or
+configuration UI unit in the official
+[Dex Connectors Library](https://github.com/superdurable/dex-connectors-library).
+By default, it submits one tested pull request from your verified GitHub fork,
+and it asks before it creates a fork, changes remotes, pushes, or opens a pull
+request. It builds on the provider's public API or official SDK. Every new official Connector needs a Go
+implementation; Python and TypeScript packages are optional. Dex App Builder
+hands work to it when a Connector your application needs is missing or broken,
+and that application is not ready for production until the Connector is
+released. The library's
+[AGENTS.md](https://github.com/superdurable/dex-connectors-library/blob/main/AGENTS.md)
+and [the skill's source](https://github.com/superdurable/dex-skills/tree/main/dex-connector-contributor)
+hold its full rules.
 
 ## Docs for coding agents {#docs-for-coding-agents}
 
@@ -47,17 +86,7 @@ Dex App Builder lists what it needs from your workspace in [Before implementatio
 - `https://docs.superdurable.io/agent-guide.md` is the guide an agent reads to
   help you understand and set up Dex.
 
-## Trust and permissions {#trust-and-permissions}
-
-The source and releases of Dex Skills are in
-[superdurable/dex-skills](https://github.com/superdurable/dex-skills). Dex
-Skills adds no MCP server, asks for no credentials, and contains no application
-runtime code. Its optional hook compares the installed version with the public
-GitHub release metadata and tells you when a newer release exists; it installs
-nothing. The agent still needs your permission to create a GitHub fork, push a
-branch, open a pull request, or change a running Flow.
-
-## Next
+## Next {#next}
 
 - [Quick Start](/quick-start): run a Flow with your coding agent.
 - [Agent Quick Start](/agent-frameworks/quick-start): run a durable agent.

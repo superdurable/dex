@@ -25,13 +25,12 @@ Timer 适合延迟、提醒或截止时间。要实现超时，就同时等待�
 
 ## 保证 {#guarantees}
 
-server 把已提交的 Timer 和 Flow 一起保存。Worker 重启和 server failover 都不会丢失它。Timer 在截止时间或更晚触发，不会提前，除非 Client 跳过它。会晚多少，见 [Firing time](/reference/server/runtime-data#timer-firing-time)。
-
-触发或被跳过的 Timer 让它的 condition 就绪。Dex 随后重新判断整个 wait。wait 满足、且有 Worker 接手这个 Step 时，`Execute` 才运行。
+- **已提交的 Timer 在 Worker 重启和 failover 后仍在。** server 把它和 Flow 一起保存。
+- **Timer 在截止时间或更晚触发。** 只有 Client 跳过它时才会更早就绪；会晚多少，见 [Firing time](/reference/server/runtime-data#timer-firing-time)（英文）。
 
 <a id="等待-timer"></a>
 
-## 等待 Timer {#wait-for-a-timer}
+## 如何使用 {#wait-for-a-timer}
 
 这个 Step 等待输入中给出的秒数。然后 `Execute` 打印 Timer 是否已触发：
 
@@ -143,14 +142,6 @@ impl Step for TimerExampleStep {
 
 </SdkSnippet>
 </SdkTabs>
-
-## 把截止时间锚定到业务时间 {#anchor-a-deadline-to-a-business-time}
-
-Timer 的截止时间是它的 `WaitFor` 结果被保存的时间，加上它的时长。`WaitFor` 再次运行时，会声明一个新的 Timer，所以固定的时长会让计时重新开始。对 `WaitFor` 做 [Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) 之后，以及部署之后新的 Step execution 中，`WaitFor` 都会再次运行。
-
-所以要把业务截止时间存在重新运行时能读到的地方：放进 Step 的输入，或者存进一个在那个 Step execution 创建时已经提交的 Attribute。Flow 启动输入中的值只会交给第一个 Step，所以要把它作为 Step 输入往下传。在 `WaitFor` 中读取当前时钟，而不是 Step 的 first-attempt 时间。用保存的截止时间减去当前时间作为 Timer 的时长，向上取整到整秒，并且不小于零。
-
-唤醒时间会偏离这个截止时间多少，见 [Firing time](/reference/server/runtime-data#timer-firing-time)。
 
 <a id="如何跳过-timer"></a>
 <a id="how-to-skip-a-timer"></a>

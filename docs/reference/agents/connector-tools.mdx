@@ -113,7 +113,9 @@ it. If read-back finds the write, the call records **succeeded** without
 another send. Otherwise, or without read-back, the Connector sends again while
 the call's sends stay below the cap. At the cap, a write that read-back cannot
 find selects **uncertain**, and the call records `outcome_unknown`. A definite
-failure, such as a branch marked **rejected**, is never resent.
+failure, such as a branch marked **rejected**, is never resent. Leave
+resending to the Connector, rather than sending the write again from your own
+Step.
 
 Every attempt passes the call's stored cap to the Connector. A deploy that
 changes the manifest's cap, or drops the tier, does not change the cap of a

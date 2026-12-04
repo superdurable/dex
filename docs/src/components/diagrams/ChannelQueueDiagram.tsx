@@ -152,7 +152,7 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
               <span className={styles.nodeHeading}>
                 <IconBadge icon={Footprints} isSmall />
                 <span className={styles.nodeText}>
-                  <Eyebrow>STEP</Eyebrow>
+                  <Eyebrow>Step</Eyebrow>
                   <TileTitle>PlanStep</TileTitle>
                 </span>
               </span>
@@ -174,7 +174,7 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
             <span className={styles.nodeHeading}>
               <IconBadge icon={MessagesSquare} tone="accent" isSolid isSmall />
               <span className={styles.nodeText}>
-                <Eyebrow>CHANNEL</Eyebrow>
+                <Eyebrow>Channel</Eyebrow>
                 <TileTitle tone="accent">WorkItems</TileTitle>
               </span>
             </span>
@@ -201,7 +201,7 @@ export default function ChannelQueueDiagram({markdownDescription}: {markdownDesc
             <span className={styles.nodeHeading}>
               <IconBadge icon={Footprints} isSmall />
               <span className={styles.nodeText}>
-                <Eyebrow>STEP</Eyebrow>
+                <Eyebrow>Step</Eyebrow>
                 <TileTitle>WorkStep</TileTitle>
               </span>
             </span>

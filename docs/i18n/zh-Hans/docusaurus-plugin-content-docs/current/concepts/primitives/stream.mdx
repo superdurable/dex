@@ -35,28 +35,23 @@ Stream 适合能改善用户体验、但不属于关键业务的数据：
 
 ## 保证 {#guarantees}
 
-best-effort 的含义：
+- **Step 的写入立即发出。** 之后 Step 失败也不会撤回它。
+- **读取方按 Dex 保存的顺序看到消息。**
 
-- Step 的写入立即发出，此时 Step 仍在运行。之后 Step 失败也不会撤回它。
-- SDK 只能确认写入已在本地排队。在 Python 同步 Step 中，要 yield 写入结果才会发送。之后 server 丢弃或拒绝这条消息时，Step 不会失败。
-- 读取方按 Dex 保存的顺序看到消息。
-- 同一个 Flow type 的所有 run 为每个 Stream 名字共享一个近似的字节容量。Dex 在后台删除最旧的消息，Stream 满时可能拒绝写入。读得慢的一方可能错过被删除的消息。
-- Dex 把消息保存在 server 内存中。server 重启或 standby 接管时，消息会丢失。
-
-丢失消息或重新连接后，读取方从 Attribute、RPC 或 Flow 结果重建它的视图。
+Stream 是 best effort 的：消息可能丢失；见 [Best-effort storage](/reference/server/runtime-data#stream-storage)（英文）。
 
 <a id="定义并注册-stream"></a>
 <a id="define-and-register-a-stream"></a>
 <a id="定义并写入-stream"></a>
 
-## 定义并写入 Stream {#define-and-write-a-stream}
+## 如何使用 {#define-and-write-a-stream}
 
 Stream 有稳定的名字、消息类型和容量。把它加到 Flow 的 persistence schema。
 
 <a id="buffer-text-chunk"></a>
 <a id="buffer-text-chunks"></a>
 
-这个 Step 通过 buffered text writer 写入进度。它把 LLM token 这类小块文本合批发送。在这个例子里，writer 在 Step 报告结果之前 flush 剩下的文本。
+这个 Step 通过 buffered text writer 写入进度。它把 LLM token 这类小块文本合批发送。
 
 <SdkTabs examples={{
 python: 'examples/python/dex_examples/primitives/stream/stream_flow.py',
@@ -254,7 +249,7 @@ impl Step for RenderPreview {
 </SdkSnippet>
 </SdkTabs>
 
-[Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) 说明 writer 什么时候发送。Client 也可以写入 Stream。RPC handler 通过传给它的 Client 写入，而不是通过它的 Context。
+[Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) 说明 writer 什么时候发送。
 
 <a id="读取-stream"></a>
 

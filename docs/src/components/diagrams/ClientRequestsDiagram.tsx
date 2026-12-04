@@ -130,7 +130,7 @@ const EN: Copy = {
   stages: [
     'Start a Flow: the server saves it.',
     'The reply and the start Step follow, in no fixed order.',
-    'Invoke an RPC: a Worker runs its handler.',
+    'A new RPC request: a Worker runs its handler.',
     'Read Attributes: the server answers alone.',
     'Wait for a Step: it returns on completion, close, or timeout.',
     'Follow a Stream: the server relays progress.',
@@ -162,7 +162,7 @@ const ZH: Copy = {
   stages: [
     '启动 Flow：server 保存它。',
     '之后的回复和启动 Step 互不依赖，先后不定。',
-    '调用 RPC：Worker 运行它的 handler。',
+    '新的 RPC 请求：Worker 运行它的 handler。',
     '读取 Attribute：server 自己回答。',
     '等待 Step：Step 完成、Flow 关闭或超时时返回。',
     '跟随 Stream：server 转发进度。',

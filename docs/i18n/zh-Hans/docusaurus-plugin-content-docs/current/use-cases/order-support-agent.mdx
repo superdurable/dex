@@ -1370,7 +1370,7 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 | Claude Agent SDK | `DEX_CLAUDE_AGENT_SDK_MODEL` | `claude-opus-5-5` | `ANTHROPIC_API_KEY`，必填 |
 | Eino | `DEX_EINO_MODEL` | `mock/order-support` | `OPENAI_API_KEY`，用于 OpenAI 模型，例如 `gpt-5-mini` |
 | Google ADK | `DEX_GOOGLE_ADK_MODEL` | `mock/order-support` | `GOOGLE_API_KEY`，用于 Gemini 模型，例如 `gemini-2.5-flash` |
-| LangChain 和 LangGraph | `DEX_LANGCHAIN_MODEL` | `mock/order-support` | 对应 provider 的 key，例如 `openai:gpt-5.2` 用 `OPENAI_API_KEY` |
+| LangGraph | `DEX_LANGCHAIN_MODEL` | `mock/order-support` | 对应 provider 的 key，例如 `openai:gpt-5.2` 用 `OPENAI_API_KEY` |
 | Mastra | `DEX_MASTRA_MODEL` | `openai/gpt-5-mini`，一个 Mastra model router ID | router 使用的 provider key，例如 `OPENAI_API_KEY` |
 | OpenAI Agents SDK | `DEX_OPENAI_AGENTS_MODEL` | Python：`mock/order-support`。TypeScript：`gpt-5-mini`。 | `OPENAI_API_KEY`，用于 TypeScript 或 OpenAI 模型 |
 | Pi | `DEX_PI_MODEL` | `openai/gpt-5-mini`，pi-ai 目录中的 `<provider>/<model ID>` | 对应 provider 的 key，例如 `OPENAI_API_KEY` |

@@ -3,33 +3,30 @@ id: index
 title: 生产运维
 sidebar_label: 概览
 pagination_label: 生产运维
-description: 用这些页面部署和运维你的 Dex 应用。
+description: 一个 Dex 应用运行在四个组件上：你的应用、Dex Server、Dex CLI 和 Dex Web。用这些页面部署和运维它。
 ---
+
+import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 
 # 生产运维
 
-用这些页面部署和运维你的 Dex 应用。
+一个 Dex 应用运行在四个组件上：你的应用，以及 Dex 提供的 Dex Server、Dex CLI 和 Dex Web。你的服务、Dex CLI 和 Dex Web 都连接 Dex Server。用这些页面部署和运维它。
 
 <a id="how-they-fit-together"></a>
 <a id="组件之间的关系"></a>
+<a id="how-it-fits-with-the-other-components"></a>
+<a id="与其他组件的关系"></a>
+<a id="reference"></a>
+<a id="参考"></a>
 
-[组件](/components/dex-components)介绍你的应用、Dex Server、Dex CLI 和 Dex Web 怎样配合。
+<DexSystemDiagram withOperatorTools markdownDescription="你的应用包含 Client 和 Worker，两者都用 Dex SDK 构建。Client 在 Dex Server 上启动 Flow 并调用 RPC。Worker 连接 Dex Server，并通过这个连接领取 Step 和 RPC；Dex Server 持久化每个 Flow。Dex CLI 和 Dex Web 也连接 Dex Server，用来查看和操作 Flow；CLI 还可以启动本地 server 和 Dex Web。" />
 
-<a id="build-your-service"></a>
-<a id="local-and-production"></a>
-<a id="本地和生产环境"></a>
-<a id="pages"></a>
+## 组件 {#components}
 
-## 在生产环境运行 {#run-in-production}
-
-读完介绍怎样构建和测试服务的[应用](/concepts/application)之后，按顺序读这些页面：
-
-- [在 Dex Cloud 上运行](/components/dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
-- [Managed Dex App](/components/managed-dex-app)：让 Dex Cloud 从 GitHub 仓库构建并运行你的整个应用。
-- [生产环境检查清单](/components/production)：上线之前要检查的各项，每项都链接到详情。
-- [部署代码变更](/concepts/change-flow-code)：在 Flow 还未结束时安全地修改 Flow 代码，并更新已经在等待的 Step。
-- [运维和排错](/components/operate-and-debug)：在 Dex Web 或用 `dexcli` 读取 Flow，修复停住或失败的 Flow，并恢复它。
-- [故障转移和部署](/concepts/failover-and-deploys)：崩溃、故障转移或部署之后哪些会再次运行，以及你要做什么。
+- <a id="your-application"></a><a id="application"></a>**应用**：你用 Dex SDK 构建的服务。它的 Worker 运行你的 Flow，它的 Client 启动和调用这些 Flow。见[应用](/concepts/application)。
+- <a id="dex-server"></a><a id="how-it-works"></a><a id="工作方式"></a><a id="dependencies"></a><a id="dependency-failures"></a>**Dex Server**：保存每个 Flow 的状态，并把 Step 和 RPC 交给 Worker。它是一个二进制 **dex-server-zd**，参考文档称它为 **server-zd**。见 [server 参考](/reference/server)（英文）。
+- <a id="dexcli"></a><a id="dex-cli"></a><a id="what-it-does"></a><a id="功能"></a>**Dex CLI**：`dexcli` 用 **dexcli dev** 在你的机器上运行 Dex Server 和 Dex Web，也用来查看和操作 Flow。见 [CLI 参考](/reference/cli)（英文）。
+- <a id="dex-web"></a><a id="what-it-shows"></a><a id="显示的内容"></a>**Dex Web**：运维界面。它查找 Flow，显示一次 run 的事件、Attribute 和失败。见 [Dex Web](/reference/web/dex-web)（英文）。
 
 ### Dex Server 运行在哪里 {#where-to-run}
 
@@ -44,13 +41,25 @@ Dex Server 可以运行在 Dex Cloud，也可以运行在你自己的基础设�
 | Flow 状态存在哪里 | 存在 Dex Server 的存储中，由 Super Durable 运维 | 存在[你配置的存储](/reference/server/object-storage)（英文）中 |
 | Worker 怎样连接 | 通过 TLS，使用这个 server 的 API key | 使用你配置的认证和 TLS |
 
-## 组件 {#components}
+<a id="self-host"></a>
+<a id="failover"></a>
 
-<a id="your-application"></a>
-<a id="dex-server"></a>
-<a id="dexcli"></a>
-<a id="dex-web"></a>
+要自己运行 Dex Server，按 server 参考中的 [Install and start](/reference/server/configuration#install-and-start)（英文）操作。
 
-- [组件](/components/dex-components)：你的应用、Dex Server、Dex CLI 和 Dex Web 各自做什么，以及怎样自己运行 Dex Server。
+<a id="build-your-service"></a>
+<a id="local-and-production"></a>
+<a id="本地和生产环境"></a>
+<a id="pages"></a>
+
+## 在生产环境运行 {#run-in-production}
+
+读完[应用](/concepts/application)之后，按顺序读这些页面：
+
+- [使用 Dex Cloud](/components/dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
+- [Managed Dex App](/components/managed-dex-app)：让 Dex Cloud 从 GitHub 仓库构建并运行你的整个应用。
+- [生产环境检查清单](/components/production)：上线之前要检查的各项，每项都链接到详情。
+- [部署代码变更](/concepts/change-flow-code)：在 Flow 还未结束时安全地修改 Flow 代码，了解 Worker 停止或重启时哪些会重新运行，并更新已经在等待的 Step。
+- [运维和排错](/components/operate-and-debug)：在 Dex Web 或用 `dexcli` 读取 Flow，修复停住或失败的 Flow，并恢复它。
+- [Server 故障转移](/concepts/failover-and-deploys)：Dex Server 节点故障转移时哪些会再次运行，以及你要做什么。
 
 [开发者参考](/reference)有每个组件的配置、限制和版本细节。

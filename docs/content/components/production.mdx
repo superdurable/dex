@@ -8,7 +8,7 @@ description: A checklist for running Dex in production, with a link to the page 
 # Production checklist
 
 Check each item before launch. Each item links to the page with the details.
-In Dex Cloud, Super Durable runs the server; the Worker, Step retry,
+In [Dex Cloud](https://superdurable.io/dex-cloud/), Super Durable runs the server; the Worker, Step retry,
 code-change, and database items still apply.
 
 <a id="smallest-deployment"></a>
@@ -22,7 +22,7 @@ code-change, and database items still apply.
 | --- | --- | --- |
 | Authentication and TLS | Authentication is off by default and the API is plaintext gRPC: configure an authenticator, and put TLS in front or keep the port private. | [Authentication](/reference/server/authentication), [TLS](/reference/server/authentication#tls) |
 | Payload encryption | Turn it on when the server and its storage must not read your values. | [Payload encryption](#payload-encryption) |
-| Topology | Run one active node; add a hot standby for fast failover. | [Self-host Dex Server](/components/dex-components#self-host), [Lease, hot standby, and step down](/reference/server/high-availability) |
+| Topology | Run one active node; add a hot standby for fast failover. | [Self-host Dex Server](/reference/server/configuration#install-and-start), [Lease, hot standby, and step down](/reference/server/high-availability) |
 | Storage and backup | Version or replicate the bucket prefix, and practice a restore. | [Backup and restore](/reference/server/object-storage#backup-and-restore) |
 | Retention | Keep closed runs longer than your longest client retry; copy data you need longer to your own database. | [Retention](/reference/server/configuration#retention), [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) |
 | Monitoring | Serve metrics; alert on a node that is not serving and on failed lease renewals. | [Metrics and alerts](/reference/server/metrics#alerts) |

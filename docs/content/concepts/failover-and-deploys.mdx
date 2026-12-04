@@ -1,57 +1,23 @@
 ---
 id: failover-and-deploys
-title: Failover and Deploys
-sidebar_label: Failover and Deploys
+title: Server Failover
+sidebar_label: Server Failover
 slug: /concepts/failover-and-deploys
-description: What runs again when a Worker crashes, a Dex Server node fails over, or you deploy new code, and what you must do about it.
+description: What runs again when a Dex Server node fails over or loses an ASYNC Step's start or result, and what you do about it.
 ---
 
-import FailoverTimelineDiagram from '@site/src/components/diagrams/FailoverTimelineDiagram';
+# Server Failover
 
-# Failover and Deploys
-
-A Step whose result Dex saved stays finished after a crash or a deploy. An
-attempt in progress can run again, and a server crash can also undo ASYNC
-progress that Dex had not saved yet. This page lists each event, what runs
-again, and what you do about it.
-
-<FailoverTimelineDiagram markdownDescription="A Worker crashes during a SYNC Step, shown over four lanes: Dex, Worker A, Worker B, and a payment service. Worker A finishes Reserve, and Dex saves its result with the move to Charge. Worker A starts Charge attempt 1, calls the payment service with the key charge-order-1042, and stops before Dex saves the result of attempt 1. Dex fails attempt 1 when it detects the disconnect or a deadline expires, and the retry policy allows another attempt. Worker B runs Charge attempt 2 on the same snapshot with the same key, and the payment service drops the repeat. Dex saves Charge's result with the move to Ship, Ship is ready, and Reserve does not run again." />
+A Step whose result Dex durably committed stays finished after a Dex Server
+failover. An
+attempt in flight fails and can run again. ASYNC progress that Dex had not
+saved yet can be undone.
 
 | Event | What runs again | What you do |
 | --- | --- | --- |
-| [A Worker crashes or stops](#a-worker-crashes-or-stops) | The attempt it was running, if the retry policy allows another | Give external calls an [idempotency key](/concepts/step#idempotency-keys). |
-| [A Dex Server node fails over](#a-dex-server-node-fails-over) | A durably started attempt still in flight fails and counts against its retry policy. Another attempt runs if the policy allows it. | The same. |
+| [A Dex Server node fails over](#a-dex-server-node-fails-over) | A durably started attempt still in flight fails and counts against its retry policy. Another attempt runs if the policy allows it. | Give external calls an [idempotency key](/concepts/step#idempotency-keys). |
 | [An ASYNC Step's start is lost](#an-async-steps-start-or-result-is-lost) | The same attempt number, maybe on a different snapshot | Keep ASYNC methods idempotent; use SYNC when the Step must see one snapshot. |
 | [An ASYNC Step's result is lost](#an-async-steps-start-or-result-is-lost) | That Step and later work up to the next SYNC Step | Make that Step and the work before the next SYNC Step safe to repeat. |
-| [You deploy new code](#you-deploy-new-code) | Nothing that already finished | Keep open Flows working: [Versioning Flow code](/concepts/change-flow-code#versioning-flow-code). |
-| You change `WaitFor` code | Nothing; waiting Steps keep their old conditions | To apply it, [time travel each run](/concepts/change-flow-code#apply-new-waitfor-code) to that Step's `WaitFor`. |
-| You run Time Travel | Work after the chosen point, maybe on a different path | Give external calls idempotency keys. See [Time Travel](/components/operate-and-debug#time-travel). |
-
-## A Worker crashes or stops {#a-worker-crashes-or-stops}
-
-If a Worker stops in the middle of a Step, the attempt fails when Dex detects
-the disconnect. If the connection stays open, the heartbeat timeout or the
-method deadline fails it. If the retry policy allows another attempt, a Worker
-that takes it gets the first attempt's state snapshot. Finished Steps do not
-run again. A waiting Step holds no Worker, so a crash during a wait repeats
-nothing. [Step guarantees](/concepts/step#guarantees) has the details.
-
-Dex ignores a late result from an attempt that is no longer current: its
-Attribute writes, Channel publications, and decision. External calls that the
-attempt made remain, so the next attempt must use the same
-[idempotency keys](/concepts/step#idempotency-keys).
-
-A graceful stop takes no new work and lets running methods finish and send
-their results, up to a drain timeout. Then it asks them to cancel; an attempt
-interrupted this way can use a retry. See
-[Capacity and shutdown](/reference/server/workers#capacity-and-shutdown).
-
-A rerun Step starts from the beginning, which can repeat hours of work. To
-resume a long Step instead, send heartbeats with a checkpoint value, such as
-the last batch it finished. The next attempt receives the latest stored
-checkpoint. A checkpoint can be lost, so the work after it must be safe to
-repeat. See [Heartbeat](/reference/python/step-options#heartbeat) in the SDK
-reference (every SDK has the same section).
 
 ## A Dex Server node fails over {#a-dex-server-node-fails-over}
 
@@ -60,13 +26,12 @@ one is configured and can reach the store. If a standby takes over, it recovers
 durable state. A durably started attempt still in flight fails and counts
 against its retry policy, even if its Worker kept running, because the new node
 cannot learn whether it finished. Another attempt runs if the policy allows it.
-An ASYNC attempt whose start was lost is dispatched again under the same
-attempt number and uses no retry. A graceful step down releases the lease, so
-a standby takes over at once.
+A graceful step down releases the lease, so a standby takes over at once.
 [Lease](/reference/server/high-availability#lease) gives the timings.
 
-If the original Worker finishes later, Dex ignores its result, as for a Worker
-crash.
+If the original Worker finishes later, Dex ignores its result, as
+[Attempts and Worker failures](/reference/server/workers#attempts-and-worker-failures)
+describes.
 
 ### Agent tools and server upgrades {#agent-tools-and-server-upgrades}
 
@@ -90,17 +55,8 @@ Keep ASYNC methods idempotent.
 [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async)
 explains why the repeat stops there.
 
-## You deploy new code {#you-deploy-new-code}
-
-Each Step attempt runs the code of the Worker that takes it, so a deploy
-repeats nothing that already finished. A Step that already waits keeps the
-conditions its old `WaitFor` returned.
-[What a deploy changes](/concepts/change-flow-code#what-a-deploy-changes)
-explains both, and how a rolling deploy routes calls.
-
 ## Next
 
-- [Dex Server](/components/dex-components#dex-server): what the server depends on, how it stores Flows, and how to self-host it.
+- [Deploy Code Changes](/concepts/change-flow-code): what a deploy changes, and what runs again when a Worker stops.
 - [Step guarantees](/concepts/step#guarantees)
 - [Limits](/intro/limits)
-- [Deploy Code Changes](/concepts/change-flow-code): change Flow code while runs are still open.

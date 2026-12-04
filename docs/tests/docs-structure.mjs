@@ -149,6 +149,7 @@ const docTitles = (root) => docFields(root, 'title');
 const groupOverviews = new Map([
   ['Start here', 'index'],
   ['Concepts', 'concepts/index'],
+  ['Primitives', null],
   ['Build AI Agents', 'agent-frameworks'],
   ['Design Patterns', 'design-patterns/index'],
   ['Parallel Steps', null],
@@ -160,12 +161,13 @@ const groupOverviews = new Map([
   ['Data Storage', null],
   ['Failure Handling', null],
   ['Examples', 'use-cases/index'],
+  ['AI agents', null],
+  ['Workflows', null],
   ['Production operations', 'components/index'],
   ['Evaluate Dex', 'intro/evaluate'],
   ['Dex vs. Temporal', 'intro/compared-to-temporal'],
   ['Correctness and Expressiveness', 'correctness-and-expressiveness/index'],
   ['Developer Reference', 'reference/index'],
-  ['Dex skills', 'reference/dex-skills'],
 ]);
 const chineseRoot = 'i18n/zh-Hans/docusaurus-plugin-content-docs/current';
 const chineseLabels = JSON.parse(readFileSync(join(docsRoot, `${chineseRoot}.json`), 'utf8'));

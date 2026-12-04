@@ -6,11 +6,13 @@ slug: /concepts/change-flow-code
 description: What a deploy changes for open Flows, how to deploy changed Flow code while Flows are still open, with a worked example, and how to update Steps that already wait with Time Travel.
 ---
 
+import FailoverTimelineDiagram from '@site/src/components/diagrams/FailoverTimelineDiagram';
+
 # Deploy Code Changes
 
 Flows can stay open for days or months, so new code meets Flows that started
-under old code. This page shows how to change Flow code safely and how to
-update Steps that already wait.
+under old code. This page shows how to change Flow code safely, what runs
+again when a Worker stops, and how to update Steps that already wait.
 
 <CodingAgentBox prompt="Follow https://docs.superdurable.io/concepts/change-flow-code.md to check whether my change to a Dex Flow is safe for its open runs. Read only: do not deploy, stop, or rerun anything." />
 
@@ -29,6 +31,21 @@ update Steps that already wait.
   existing condition, publish to its Channel or skip its Timer. To install new
   conditions, start a new Flow or
   [time travel the run](#apply-new-waitfor-code) to that Step's `WaitFor`.
+
+<a id="you-deploy-new-code"></a>
+
+## When a Worker stops {#a-worker-crashes-or-stops}
+
+A deploy stops Workers, and a Worker can also crash. A graceful stop lets
+running tasks finish within the drain period. An interrupted attempt fails
+when Dex detects the disconnect or a timeout, and an eligible Worker can take
+its retry if the retry policy allows. Steps whose results Dex committed stay
+finished, and a waiting Step holds no Worker. So give each external call an
+[idempotency key](/concepts/step#idempotency-keys).
+[Attempts and Worker failures](/reference/server/workers#attempts-and-worker-failures)
+covers detection, graceful stops, and long Steps.
+
+<FailoverTimelineDiagram markdownDescription="A Worker crashes during a SYNC Step, shown over four lanes: Dex, Worker A, Worker B, and a payment service. Worker A finishes Reserve, and Dex saves its result with the move to Charge. Worker A starts Charge attempt 1, calls the payment service with the key charge-order-1042, and stops before Dex saves the result of attempt 1. Dex fails attempt 1 when it detects the disconnect or a deadline expires, and the retry policy allows another attempt. Worker B runs Charge attempt 2 on the same snapshot with the same key, and the payment service drops the repeat. Dex saves Charge's result with the move to Ship, Ship is ready, and Reserve does not run again." />
 
 ## Versioning Flow code {#versioning-flow-code}
 
@@ -124,7 +141,7 @@ Test a new Worker build against open Flows:
 2. **Confirm the new build registers every Step type and RPC those Flows can
    reach.** If no Worker has one, a Step waits in the queue and an RPC fails.
 3. **Test the new build against Flows started by the old one.** Use a
-   [server for tests](/concepts/application#test-it). The
+   [server for tests](/reference/cli/#test-your-application). The
    Quick Start's restart test has the shape to copy:
    1. Start a Worker from the old build. Start Flows and wait until each
       reaches the Step you care about: wait for an earlier Step to complete,
@@ -180,14 +197,14 @@ differs between Dex Web, the CLI, and a Client; see
 
 The new `WaitFor` declares its Timers again. So a deadline measured from a
 business time must come from a stored value, as
-[Anchor a deadline to a business time](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)
+[Business deadlines](/reference/server/runtime-data#timer-business-deadline)
 shows. A Flow timeout that was still pending at the point restarts with its
 full duration.
 
 ## Next
 
 - [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it with Time Travel.
-- [Failover and Deploys](/concepts/failover-and-deploys): what runs again during a deploy and a failover.
-- [Run a server for tests](/concepts/application#test-it): test a new build against Flows started by the old one.
+- [Server Failover](/concepts/failover-and-deploys): what runs again when a Dex Server node fails over.
+- [Run a server for tests](/reference/cli/#test-your-application): test a new build against Flows started by the old one.
 - [Time travel](/reference/server/runtime-client#time-travel) in the server reference: the point types and how to [read open Step executions](/reference/server/runtime-client#read-open-step-executions).
 - [Step guarantees](/concepts/step#guarantees)

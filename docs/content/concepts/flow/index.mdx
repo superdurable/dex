@@ -41,8 +41,11 @@ has the rules, including how to reconcile a stopped child, and runnable code.
 
 ## Guarantees {#guarantees}
 
-A Flow ID has at most one active run at a time. What each Step saves, and when
-it can run again, is covered in [Step guarantees](/concepts/step#guarantees).
+- **A Flow ID has at most one active run.** A new run of the same Flow ID
+  starts only after the earlier run closes.
+
+What each Step saves, and when it can run again, is covered in
+[Step guarantees](/concepts/step#guarantees).
 
 ## What a Flow contains {#implement-a-flow}
 
@@ -55,6 +58,12 @@ A Flow implements the `Flow` interface of your SDK. It declares:
   the Flow uses, including AttributeMaps and ChannelMaps.
 - <a id="rpc-handlers"></a>**RPC handlers**: methods that a Client calls on the Flow. See
   [RPC](/concepts/primitives/rpc).
+
+<a id="pass-services-to-the-flow"></a>
+
+Pass each service that the Steps call, such as a payment API, to the Flow
+constructor. Every Step then has its services from the moment the Worker
+registers the Flow, and a test passes a fake the same way.
 
 This Flow declares two Steps, one Attribute, one Channel, and one RPC.
 
@@ -195,7 +204,7 @@ impl Flow for ExampleFlow {
 
 ## Lifecycle {#lifecycle}
 
-A [Client](/concepts/client) starts a Flow with a Flow ID. If the Flow has a
+A [Client](/concepts/application#client) starts a Flow with a Flow ID. If the Flow has a
 start Step, Dex runs it on a Worker with the start input. Each Step returns a
 decision
 that moves to the next Steps or closes the Flow. Several Steps can be active
@@ -249,7 +258,7 @@ These links open the Python reference. The [Go](/reference/go), [Java](/referenc
 - [StartFlowOptions](/reference/python/start-flow-options): the Flow timeout,
   timeout handler, ID reuse policy, and request ID.
 - [StartFlow best practices](/reference/python/start-flow-options#start-flow-best-practices).
-- [Client requests](/reference/server/runtime-client): stop a Flow, or
+- [Client APIs](/reference/server/runtime-client): stop a Flow, or
   [target one run](/reference/server/runtime-client#target-one-run).
 
 ## Next

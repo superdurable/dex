@@ -6,7 +6,18 @@ description: "How to install server-zd, a minimal production configuration, and 
 
 # Install and configure server-zd
 
-## Install and start
+## Install and start {#install-and-start}
+
+server-zd runs in one of three modes. **dexcli dev** runs it for local
+development, with embedded object storage, plus Dex Web.
+**dex-server-zd serve --config FILE** runs production on external object
+storage or db9, with optional hot standbys. **dex-server-zd local --data-dir
+DIR** runs one production node on local disk; see
+[Single node on local disk](#single-node-local) and
+[Compared with dev and serve](#single-node-local-commands). On Kubernetes, run
+it as a StatefulSet; see [Kubernetes](/reference/server/kubernetes). The
+[production checklist](/components/production#minimal-configuration) has a
+minimal configuration with authentication on.
 
 Each **server-zd/vX.Y.Z** GitHub Release publishes **dex-server-zd** archives
 for Linux amd64, Linux arm64, macOS amd64, and macOS arm64. The release also includes a

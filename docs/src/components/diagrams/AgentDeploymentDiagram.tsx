@@ -27,7 +27,7 @@ import styles from './AgentDeploymentDiagram.module.css';
 
 const copy = {
   en: {
-    users: 'USERS',
+    users: 'Users',
     web: 'Web app replicas',
     webDetail: 'Hold a Client.',
     worker: 'Worker processes',
