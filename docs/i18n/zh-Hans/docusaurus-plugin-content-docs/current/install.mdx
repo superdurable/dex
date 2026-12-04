@@ -30,11 +30,87 @@ dexcli dev
 
 **dexcli dev** 先打印 server 日志。等它打印出 `Dex development environment is ready`，Dex 就准备好了。端口和完整的就绪摘要见[本地运行](/components/run-locally#start-dex)。
 
+想让浏览器保持关闭，加上 [`--open=false`](/reference/cli/#start-locally)：
+
+```bash
+dexcli dev --open=false
+```
+
 让它一直运行，接着做[快速开始](/quick-start)；或者按 Ctrl+C 停止它。
 
-## 把 SDK 加入你的代码 {#install-the-sdk}
+## 运行全部示例 {#run-all-the-examples}
 
-每个快速开始示例都在自己的构建文件里固定了 Dex SDK 的版本，所以快速开始不需要单独安装 SDK。要把 SDK 加入你自己的服务，运行[把 Dex 加入现有服务](/components/application#add-to-a-service)中对应语言的安装命令。
+在第二个终端里下载你所用语言的示例并启动。这条命令下载仓库归档，只解压该语言的示例目录：
+
+<SdkTabs
+  examples={{
+    python: 'examples/python',
+    go: 'examples/go',
+    java: 'examples/java',
+    typescript: 'examples/typescript',
+    rust: 'examples/rust',
+  }}>
+<SdkSnippet lang="python">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/python
+cd python
+uv sync --locked
+uv run --frozen python main.py
+```
+
+你需要 Python 3.11 或更高版本，以及 uv。
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/go
+cd go
+make bins
+./dex-samples
+```
+
+你需要 Go 1.24 或更高版本。
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/java
+cd java
+./gradlew bootRun
+```
+
+你需要 JDK 17 或更高版本。
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
+cd typescript
+npm install
+npm start
+```
+
+你需要 Node.js 22.19 或更高版本。
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/rust
+cd rust
+cargo run --locked
+```
+
+你需要 Rust 1.97 或更高版本。
+
+</SdkSnippet>
+</SdkTabs>
+
+这条命令启动一个应用：一个托管该语言示例 Flow 的 Worker，以及一个监听 8080 端口的 HTTP server。[示例](/use-cases)介绍每个示例。从 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 启动 Flow。
 
 ## 下一步 {#next}
 

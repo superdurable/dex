@@ -30,11 +30,87 @@ dexcli dev
 
 **dexcli dev** first prints server log lines. Wait for `Dex development environment is ready`; then Dex is ready. [Run Locally](/components/run-locally#start-dex) shows the ports and the full ready summary.
 
+To keep the browser closed, add [`--open=false`](/reference/cli/#start-locally):
+
+```bash
+dexcli dev --open=false
+```
+
 Keep it running for the [Quick Start](/quick-start), or press Ctrl+C to stop it.
 
-## Add the SDK to your code {#install-the-sdk}
+## Run all the examples
 
-Each Quick Start example pins the Dex SDK in its build file, so the Quick Start needs no separate SDK install. To add the SDK to a service of your own, run the install command for your language in [Add Dex to an existing service](/components/application#add-to-a-service).
+In a second terminal, download your language's examples and start them. The command downloads the repository archive and extracts only that language's examples folder:
+
+<SdkTabs
+  examples={{
+    python: 'examples/python',
+    go: 'examples/go',
+    java: 'examples/java',
+    typescript: 'examples/typescript',
+    rust: 'examples/rust',
+  }}>
+<SdkSnippet lang="python">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/python
+cd python
+uv sync --locked
+uv run --frozen python main.py
+```
+
+You need Python 3.11 or later, with uv.
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/go
+cd go
+make bins
+./dex-samples
+```
+
+You need Go 1.24 or later.
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/java
+cd java
+./gradlew bootRun
+```
+
+You need JDK 17 or later.
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/typescript
+cd typescript
+npm install
+npm start
+```
+
+You need Node.js 22.19 or later.
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/rust
+cd rust
+cargo run --locked
+```
+
+You need Rust 1.97 or later.
+
+</SdkSnippet>
+</SdkTabs>
+
+The command starts one application: a Worker that hosts the language's example Flows, and an HTTP server on port 8080. [Examples](/use-cases) describes each example. Start Flows from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 
 ## Next
 
