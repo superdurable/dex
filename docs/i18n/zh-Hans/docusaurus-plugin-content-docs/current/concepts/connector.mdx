@@ -49,22 +49,22 @@ import ConnectorModelDiagram from '@site/src/components/diagrams/ConnectorModelD
 | Effect class | 操作 | 重复调用的效果 |
 | --- | --- | --- |
 | Read | 所有 Query | 不改变任何东西。 |
-| 幂等写操作 | Connector 标记为可以安全重复的 Mutation | 不会产生第二次效果。Connector 作者已经确认，服务商会忽略带同一个幂等 key 的重复调用。 |
+| 幂等写操作 | Connector 标记为可以安全重复的 Mutation | 在服务商的去重有效期内，同一个幂等 key 最多产生一次效果。Connector 作者已经确认了这一点。 |
 | 非幂等写操作 | 其他所有 Mutation | 可能产生第二次效果。 |
 
-Dex 每次重试 Mutation 所在的 Step，Mutation 都发送同一个幂等 key。结果未知时，Connector 可以在上限内重新发送它，而非幂等写操作的重发可能重复效果。结果仍然未知时，它会选择 uncertainty 分支。把这个分支连到一个查询服务商并核对结果的 Step。细节见英文的 [Bounded resends](/reference/agents/connector-tools#bounded-resends)。
+Dex 每次重试 Mutation 所在的 Step，Mutation 都发送同一个幂等 key。配置了 bounded resend 的 Connector 操作，可以在结果未知后、在声明的上限内再次发送，而非幂等写操作的重发可能重复效果。在 Flow 里，把结果未知的情况路由到一个查询服务商并核对结果的 Step。Agent tool 的规则见英文的 [Bounded resends](/reference/agents/connector-tools#bounded-resends)。
 
 <a id="trigger-启动或更新-flow"></a>
 
 ## Trigger 启动或更新 Flow {#triggers-start-or-update-flows}
 
-Trigger 是 Flow 之外长期运行的事件源。你的应用把每个服务商事件映射成带类型的输入，并决定这个事件是启动一个 Flow，还是调用已有 Flow 上的 [RPC](/concepts/primitives/rpc)。服务商可能把同一个事件投递多次，所以目标要处理重复；见英文的 [RPC request IDs](/reference/server/runtime-data#trigger-event-request-ids)。使用带持久 inbox 的 Trigger runner，崩溃时就不会丢失事件；见英文的 [Durable delivery](/reference/agents/connector-triggers#durable-delivery)。
+Trigger 是 Flow 之外长期运行的事件源。你的应用把每个服务商事件映射成带类型的输入，并决定这个事件是启动一个 Flow，还是调用已有 Flow 上的 [RPC](/concepts/primitives/rpc)。服务商可能把同一个事件投递多次，所以目标要处理重复；见英文的 [RPC request IDs](/reference/server/runtime-data#trigger-event-request-ids)。使用在确认事件之前先持久保存匹配事件的 runner。进程重启后，它会再次发送已保存的待处理事件；见英文的 [Durable delivery](/reference/agents/connector-triggers#durable-delivery)。
 
 <a id="connection-与-configuration"></a>
 
 ## 连接 {#connections-and-configuration}
 
-连接是服务商那边一个具名、已授权的账号。Flow 定义按名称引用它，你的应用在调用服务商时把名称解析成凭证。凭证始终留在 Flow 数据、日志、生成的产物和 Connector 界面之外。
+连接是服务商那边一个具名、已授权的账号。Flow 定义按名称引用它，你的应用在调用服务商时把名称解析成凭证。把凭证放在连接存储里。不要把它们放进 Flow 数据、收据、Stream、日志或生成的产物。
 
 <a id="在本地配置-connector"></a>
 

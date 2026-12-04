@@ -63,16 +63,16 @@ Each operation has an effect class that says what a repeated call does:
 | Effect class | Operations | What a repeated call does |
 | --- | --- | --- |
 | Read | Every Query | Changes nothing. |
-| Idempotent write | A Mutation that its Connector marks safe to repeat | Makes no second effect. The Connector author has confirmed that the provider ignores a repeat with the same idempotency key. |
+| Idempotent write | A Mutation that its Connector marks safe to repeat | The provider applies at most one effect for the same idempotency key while its deduplication applies. The Connector author has confirmed this. |
 | Non-idempotent write | Every other Mutation | Can make a second effect. |
 
-A Mutation sends the same idempotency key every time Dex retries its Step.
-When its outcome is unknown, the Connector may send it again within a limit,
-and a resend of a non-idempotent write can repeat the effect. If the outcome
-stays unknown, it selects an uncertainty branch. Connect that branch to a Step
+A Mutation sends the same idempotency key every time Dex retries its Step. A
+Connector operation configured for bounded resends can send again after an
+unknown outcome, up to its declared cap, and a resend of a non-idempotent
+write can repeat the effect. In a Flow, route an unknown outcome to a Step
 that queries the provider and reconciles.
 [Bounded resends](/reference/agents/connector-tools#bounded-resends) gives the
-details.
+rules for agent tools.
 
 ## Triggers start or update Flows {#triggers-start-or-update-flows}
 
@@ -82,15 +82,16 @@ starts a Flow or calls an [RPC](/concepts/primitives/rpc) on an existing Flow.
 A provider can deliver an event more than once, so the target must handle
 repeats; see
 [RPC request IDs](/reference/server/runtime-data#trigger-event-request-ids).
-Use a Trigger runner with a durable inbox, so a crash does not lose an event;
-see [Durable delivery](/reference/agents/connector-triggers#durable-delivery).
+Use a runner that persists matched events before acknowledging them. After a
+process restart, it sends its stored pending events again; see
+[Durable delivery](/reference/agents/connector-triggers#durable-delivery).
 
 ## Connections {#connections-and-configuration}
 
 A connection is a named, authorized account at a provider. Flow definitions
 refer to it by name, and your application resolves the name to credentials
-when it calls the provider. Credentials stay out of Flow data, logs, generated
-artifacts, and Connector UI.
+when it calls the provider. Keep credentials in the connection store. Never
+put them in Flow data, receipts, Streams, logs, or generated artifacts.
 
 ## Set up Connectors locally {#set-up-connectors-locally}
 
