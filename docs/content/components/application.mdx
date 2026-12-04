@@ -64,7 +64,7 @@ The Worker can run in two places:
 Either way, the Worker only makes outbound connections, so it needs no load
 balancer or inbound port. Your handlers create a Client to start Flows and call
 RPCs. [Write to Your Database](/components/your-database) explains how Steps
-write to the database your service already has. [Test Your Flows](/components/testing) shows how to test them against a real Dex Server.
+write to the database your service already has. [Run a server for tests](/components/run-locally#run-a-server-for-tests) shows how to test them against a real Dex Server.
 
 ## Start a new project {#start-a-new-project}
 
@@ -502,4 +502,5 @@ Time Travel reruns a Flow from an earlier point after you deploy a fix.
 
 ## Next
 
-[Test Your Flows](/components/testing): Test a Flow against a real Dex Server started with dexcli dev.
+- [Write to Your Database](/components/your-database): write from a Step so that a retry is safe.
+- [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a Flow against a real Dex Server started with **dexcli dev**.

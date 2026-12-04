@@ -81,6 +81,48 @@ restarts of **dexcli dev**.
 A second **dexcli dev** on the same machine picks other free ports and its own
 state directory. Pass the **Dex Server** address that it prints to `-server`.
 
+## Run a server for tests {#run-a-server-for-tests}
+
+Tests run against a real Dex Server, because only a real server shows that a
+Flow survives a Worker restart. The SDKs have no in-memory server. **dexcli
+dev** starts in a few seconds, so each test run can start its own on ports and
+a data directory that only the tests use:
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+```
+
+Wait for **Dex development environment is ready**, then run the tests with
+`DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`. The `processCrashSafe` setting is
+faster and for tests only; [Durability](/reference/server/configuration#single-node-local-durability)
+compares the modes. Each language folder of the examples has a
+`run-integ-tests.sh` that does this in CI.
+
+- **Give every test a unique Flow ID**, so tests share one server and leftover Flows do not interfere.
+- **Give a crash test its own Worker.** Workers that register the same Flow type share its tasks.
+- **Test a recovery Step directly.** Dex schedules it after the real retry budget is spent, so do not re-test that by shortening attempts.
+
+To skip a wait, such as a Timer, see [Skip a Timer](/concepts/primitives/timer#skip-a-timer).
+
+To find Steps that are not safe to run again, add result loss injection. The
+server drops about that share of Step method results, and each dropped result
+fails its attempt like a Worker crash:
+
+```bash
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
+```
+
+Then check that the Flow still reaches the same result, that each external
+effect happens once per Flow (a fake that records every call shows the
+repeats), and that a Step that runs again sees correct state. The
+[CLI reference](/reference/cli/#start-locally) lists the flags, and
+[Worker result loss injection](/reference/server/configuration#dev-worker-result-loss)
+gives the exact rules.
+
 ## Reference
 
 The [CLI reference](/reference/cli) covers every command, its flags, and the

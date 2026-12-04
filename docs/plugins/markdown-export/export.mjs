@@ -142,6 +142,7 @@ export const movedMarkdownPages = [
   {from: '/concepts/primitives/', to: '/concepts/'},
   {from: '/reference/running-dex-in-depth/', to: '/components/'},
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
+  {from: '/components/testing/', to: '/components/run-locally/#run-a-server-for-tests'},
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
     'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
 ];

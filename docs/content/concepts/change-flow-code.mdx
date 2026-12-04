@@ -133,7 +133,7 @@ To test a new Worker build against open Flows, run these checks:
    reach.** A Worker that lacks one hands the call to another Worker. If none has
    it, a Step waits in the queue and an RPC fails.
 3. **Run the integration tests of the new build against Flows started by the old
-   one.** [Test Your Flows](/components/testing) shows the setup. The Quick
+   one.** [Run a server for tests](/components/run-locally#run-a-server-for-tests) shows the setup. The Quick
    Start's restart test is the shape to copy: it stops one Worker in the middle
    of a Flow and finishes the Flow with another. For a version check:
    1. Check out the old build. Start a Worker from it, start Flows, and wait

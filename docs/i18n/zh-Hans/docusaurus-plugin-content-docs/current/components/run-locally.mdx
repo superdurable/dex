@@ -70,6 +70,34 @@ Press Ctrl+C to stop.
 
 在同一台机器上再开一个 **dexcli dev**，它会改用其他空闲端口和独立的状态目录。把它打印出的 **Dex Server** 地址传给 `-server`。
 
+## 为测试运行一个 server {#run-a-server-for-tests}
+
+测试要对着真实的 Dex Server 运行，因为只有真实的 server 才能证明 Flow 在 Worker 重启后继续运行。SDK 没有内存版的 server。**dexcli dev** 几秒内就能启动，所以每次测试运行都可以用只给测试用的端口和数据目录启动自己的 server：
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+```
+
+等它打印出 **Dex development environment is ready**，再用 `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802` 运行测试。`processCrashSafe` 更快，只用于测试；[Durability](/reference/server/configuration#single-node-local-durability)（英文）比较了各种模式。示例的每个语言目录都有一个 `run-integ-tests.sh`，在 CI 里就是这样做的。
+
+- **每个测试用唯一的 Flow ID**，这样多个测试可以共用一个 server，上一次留下的 Flow 也不会干扰。
+- **崩溃测试用自己的 Worker。** 注册同一个 Flow 类型的 Worker 会共享它的任务。
+- **直接测试恢复 Step。** Dex 在真实的重试预算用完后才调度它，所以不要靠缩短尝试次数来重新测试这一点。
+
+要跳过 Timer 之类的等待，见[跳过 Timer](/concepts/primitives/timer#skip-a-timer)。
+
+加上结果丢失注入，可以检查每个 Step 能否安全地再次运行。server 会按这个比例丢弃 Step 方法的结果，每个被丢弃的结果都像 Worker 崩溃一样让这次尝试失败：
+
+```bash
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
+```
+
+然后检查：Flow 仍然得到同样的结果；每个外部效果对每个 Flow 只发生一次（记录每次调用的 fake 能看出重复）；再次运行的 Step 看到的状态是正确的。[CLI 参考](/reference/cli/#start-locally)（英文）列出了这些 flag，[Worker result loss injection](/reference/server/configuration#dev-worker-result-loss)（英文）给出了确切规则。
+
 ## 参考 {#reference}
 
 [CLI 参考](/reference/cli)（英文）介绍每个命令、它的 flag，以及 **dexcli dev** 的持久化选项。

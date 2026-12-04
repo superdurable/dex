@@ -91,7 +91,7 @@ mappings:
 
   - skill: dex-app-builder/references/core/testing.md
     docs:
-      - docs/content/components/testing.mdx
+      - docs/content/components/run-locally.mdx
 
   - skill: dex-app-builder/references/core/data-handling.md
     docs:

@@ -194,7 +194,6 @@ const sidebars: SidebarsConfig = {
         'components/run-locally',
         'components/application',
         'components/your-database',
-        'components/testing',
         'components/server',
         'components/cli',
         'components/web',

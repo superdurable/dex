@@ -510,6 +510,7 @@ const retiredPages = {
   '/concepts/primitives/': '/concepts/',
   '/reference/running-dex-in-depth/': '/components/',
   '/reference/agents-in-depth/': '/agent-frameworks/',
+  '/components/testing/': '/components/run-locally/#run-a-server-for-tests',
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
     'drain-channels', 'data-storage', 'failure-handling'].map((group) => [`/design-patterns/${group}/`, `/design-patterns#${group}`])),
 };
