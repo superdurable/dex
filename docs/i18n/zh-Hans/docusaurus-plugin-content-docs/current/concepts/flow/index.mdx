@@ -201,7 +201,7 @@ Flow 在以下情况下关闭：
 
 ## 启动 Flow {#start-options}
 
-用稳定的业务 Flow ID 启动每个 Flow。要安全地重试启动，每次重试都发送相同的 request ID 和 input，禁止 ID 复用，并忽略 already-started 错误。[StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)（英文）给出完整做法。ID 复用策略决定能否在已经运行过的 Flow ID 下启动新的 run。启动选项在启动之后不能修改。`FlowConfig` 保存 Flow 运行期间可以更新的设置。
+用稳定的业务 Flow ID 启动每个 Flow。要安全地重试启动，每次重试都发送相同的 request ID 和 input，禁止 ID 复用，并设置 ignore-already-started 选项。[StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)（英文）给出完整做法。ID 复用策略决定能否在已经有 run 的 Flow ID 下启动新的 run。启动选项在启动之后不能修改。`FlowConfig` 保存 Flow 运行期间可以更新的设置。
 
 <a id="参考"></a>
 

@@ -234,11 +234,11 @@ finds its code by them.
 ## Start a Flow {#start-options}
 
 Start each Flow with a stable business Flow ID. To retry a start safely, send
-the same request ID and input on every retry, disallow ID reuse, and ignore
-the already-started error.
+the same request ID and input on every retry, disallow ID reuse, and set the
+ignore-already-started option.
 [StartFlow best practices](/reference/python/start-flow-options#start-flow-best-practices)
 has the recipe. The ID reuse policy decides whether a new run may start under a
-Flow ID that already ran. Start options cannot change after the start. `FlowConfig`
+Flow ID that already has a run. Start options cannot change after the start. `FlowConfig`
 holds the settings you can update while the Flow runs.
 
 ## Reference
