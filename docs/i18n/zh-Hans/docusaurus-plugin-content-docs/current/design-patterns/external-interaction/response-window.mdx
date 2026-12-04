@@ -23,11 +23,11 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 示例用 Attribute 锁堵住这些缺口：
 
 1. `offerResponseWindow` Attribute 初始为打开：未设置的值视为打开。
-2. 两个回应 RPC 都锁住 `offerResponseWindow`。带锁的 RPC 是事务性的，所以它的检查、发布和窗口写入一起提交。第一个回应发布消息、关闭窗口，并返回“已记录”。之后的回应不发布任何消息，返回“窗口已关闭”。任何时候最多只有一个回应在排队。
+2. 两个回应 RPC 都锁住 `offerResponseWindow`。带锁的 RPC 是事务性的，所以它的检查、发布和窗口写入一起提交。第一个回应发布消息、关闭窗口，并返回“已记录”。Flow 仍活跃时，之后的回应不发布任何消息，返回“窗口已关闭”。任何时候最多只有一个回应在排队。
 3. `AwaitOfferResponse` 的 `Execute` 锁住同一个 Attribute，并在每个分支上关闭窗口。Dex 先拿到锁，再把 `Execute` 交给 Worker，之后才读取状态。
 4. Timer 胜出时，在拿锁之前提交的回应已经在它的 Channel 里。`Execute` 通过 Channel 大小看到它，进入 `RouteResponseBeforeExpiry`，这个 Step 的等待会立刻取走这条回应。
 
-这是一个软截止。截止点是加锁的 `Execute` 拿到锁的那一刻，而不是 Timer 触发的那一刻。在这之间提交的第一个回应会被接受，并决定这份报价。这个 `Execute` 提交后，窗口保持关闭。之后的回应先等锁，拿到锁时窗口已经关闭。调用方得到的每个业务结果都是真实的。
+这是一个软截止。截止点是加锁的 `Execute` 拿到锁的那一刻，而不是 Timer 触发的那一刻。在这之间提交的第一个回应会被接受，并决定这份报价。这个 `Execute` 提交后，窗口保持关闭。之后的回应先等锁，拿到锁时窗口已经关闭。handler 正常返回时给出的每个业务结果都是真实的。
 
 ### 严格截止 {#hard-cutoff}
 
@@ -35,14 +35,14 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 ## 规则 {#rules}
 
-- 每个写回应 Channel 的 RPC 都声明同一把锁。不声明锁的 RPC 会绕过窗口。每个回应 Channel 最好只有一个入口 RPC。
+- 每个写回应 Channel 的 RPC 都声明同一把锁。每个回应 Channel 最好只有一个入口 RPC。
 - 每个能做出决定的 RPC 都检查并关闭同一个窗口。
 - 只锁 `Execute`。`WaitFor` 不加锁。
 - 加锁的 `Execute` 设置窗口、检查胜出者和 Channel 大小，然后路由。外部调用放到下一个 Step，因为回应 RPC 在等这把锁。
 - 给加锁的 `Execute` 设一个短的重试预算。失败的 `Execute` 在重试期间一直持有锁，等待中的回应可能因此达到等锁上限。参见 [Lock holding](/reference/server/runtime-data#lock-holding)（英文）。
 - 调用方遇到锁冲突时，用有上限的退避重试，重试用完时得到错误。让每个回应都是幂等的，例如使用业务回应 ID。参见 [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds)（英文）。
 - 回应 RPC 也可以在锁下把被接纳的回应记录为结果。`Execute` 仍然检查是哪个 Condition 触发了，并且只从 Timer 结果得知 Timer 是否触发。
-- 得到业务结果的调用方，得到的是明确的结果。Flow 关闭后，Dex 在 handler 运行之前就拒绝这个 RPC，所以示例的 HTTP 路由会读取已关闭的 Flow，返回“窗口已关闭”。从未存在的 Flow 返回 `404`。
+- 只有 handler 正常返回的调用才得到业务结果。Flow 关闭后，Dex 在 handler 运行之前就拒绝这个 RPC。示例的 HTTP 路由把仍在保留期内的已关闭 Flow 映射为 `409`，把找不到的 Flow 映射为 `404`。
 - 要再次等待时，在开始下一轮等待的 `Execute` 里，在同一把锁下重新打开窗口。
 - 窗口关闭后仍在排队的回应会留在它的 Channel 里，下一次等待这个 Channel 时会消费它。再次等待之前，删除它，或者按轮次给回应设键。
 
@@ -52,9 +52,9 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 - 截止时间之前的回应做出决定。
 - 紧接着发送的两个回应，一个得到“已记录”，一个得到“窗口已关闭”。
-- 窗口关闭后的回应得到“窗口已关闭”。
+- Flow 仍活跃、窗口已关闭时到达的回应得到“窗口已关闭”。
 - 在 Timer 胜出之后、加锁的 `Execute` 运行之前提交的回应，通过 Channel 大小检查被取走。
-- 使用严格截止时，超过已保存截止时间的回应得到“窗口已关闭”。
+- 使用严格截止时，达到或超过已保存截止时间的回应得到“窗口已关闭”。
 
 ## 核心实现 {#example}
 

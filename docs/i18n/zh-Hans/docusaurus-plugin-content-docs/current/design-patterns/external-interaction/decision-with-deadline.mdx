@@ -15,7 +15,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 一个 Step 同时等待所有事件。它的 `WaitFor` 返回 `AnyOf`，每个事件一个 Condition：每种客户回应是一个 Channel Condition，截止时间是一个 Timer。第一个 Condition 满足后，`Execute` 检查是哪个 Condition 胜出，然后进入对应的分支。
 
-1. 客户通过 RPC 接受或拒绝报价。第一个回应把客户的备注发布到各自的 Channel，并关闭回应窗口。之后的回应会得到“窗口已关闭”。
+1. 客户通过 RPC 接受或拒绝报价。第一个回应把客户的备注发布到各自的 Channel，并关闭回应窗口。Flow 仍活跃时，之后的回应会得到“窗口已关闭”。
 2. `AwaitOfferResponse` 等待接受、拒绝或 3 天截止时间，以先到者为准。
 3. 如果还没有回应关闭窗口，它的 `Execute` 会关闭回应窗口。
 4. 接受 Channel 胜出时，进入 `FulfillOffer`。拒绝 Channel 胜出时，进入 `CloseRejectedOffer`。

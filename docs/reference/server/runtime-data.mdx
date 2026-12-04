@@ -785,10 +785,16 @@ patterns.
   [Coordinate writes across the whole AttributeMap](#whole-map-coordination).
 - A submission answers "closed" only while the Flow is active, for a closed
   or unknown round. After the Flow closes, a new submission fails before the
-  handler runs. A retry with the same request ID returns the recorded result
-  while Dex retains the run. See [RPC request IDs](#rpc-request-ids). The
-  Java example sends no request ID, because the Java SDK release it uses
-  cannot pass one.
+  handler runs. A retry with the same caller-chosen request ID returns the
+  recorded result when it reaches the same run and Dex still retains that
+  request. See [RPC request IDs](#rpc-request-ids). The Java example cannot
+  supply a caller-chosen request ID. Its SDK sends a fresh request ID on each
+  call.
+- The Python, Java, and TypeScript examples pass the run ID that the start
+  call returned, so a late submission never reaches a newer run with the same
+  Flow ID. The Go and Rust SDK releases the examples use cannot pin a run.
+  With them, do not reuse a Flow ID while a late request can still arrive, or
+  use a round key that is unique across runs.
 - Without an arbitration failure route, the Flow fails, and senders learn
   the result from its final state.
 - A Timer win can leave a round's wake-up pending. A long-running Flow that

@@ -23,11 +23,11 @@ A Channel size read in `Execute` alone leaves these gaps open, because a respons
 The example closes the gaps with an Attribute lock:
 
 1. The `offerResponseWindow` Attribute starts open: an unset value reads as open.
-2. Both response RPCs lock `offerResponseWindow`. A locked RPC is transactional, so its check, its publish, and its window write commit together. The first response publishes, closes the window, and returns "recorded". A later response publishes nothing and returns "window closed". At most one response is ever queued.
+2. Both response RPCs lock `offerResponseWindow`. A locked RPC is transactional, so its check, its publish, and its window write commit together. The first response publishes, closes the window, and returns "recorded". While the Flow is active, a later response publishes nothing and returns "window closed". At most one response is ever queued.
 3. The `Execute` of `AwaitOfferResponse` locks the same Attribute and closes the window on every branch. Dex takes the lock before it hands `Execute` to a Worker, and reads the state after that.
 4. When the Timer won, a response that committed before the lock is already in its Channel. `Execute` sees it through the Channel size and moves to `RouteResponseBeforeExpiry`, whose wait takes that response at once.
 
-This is a soft cutoff. The deadline is the moment the locked `Execute` takes the lock, not the instant the Timer fires. A first response that commits in between is accepted and decides the offer. Once that `Execute` commits, the window stays closed. A later response waits for the lock, then finds the window closed. Every business result a caller gets is truthful.
+This is a soft cutoff. The deadline is the moment the locked `Execute` takes the lock, not the instant the Timer fires. A first response that commits in between is accepted and decides the offer. Once that `Execute` commits, the window stays closed. A later response waits for the lock, then finds the window closed. Every business result from a returned handler is truthful.
 
 ### Hard cutoff {#hard-cutoff}
 
@@ -35,14 +35,14 @@ For a hard business cutoff, store the deadline in the Flow before the wait start
 
 ## Rules {#rules}
 
-- Every RPC that writes a response Channel declares the same lock. An RPC without the lock bypasses the window. Prefer one entry RPC per response Channel.
+- Every RPC that writes a response Channel declares the same lock. Prefer one entry RPC per response Channel.
 - Every RPC that can decide checks and closes the same window.
 - Lock `Execute` only. `WaitFor` stays unlocked.
 - The locked `Execute` sets the window, checks the winner and the size, and routes. External calls go in the next Step, because the response RPCs wait for this lock.
 - Give the locked `Execute` a short retry budget. A failing `Execute` keeps the lock through its retries, so waiting responses can reach their lock wait limit. See [Lock holding](/reference/server/runtime-data#lock-holding).
 - Callers retry a lock conflict with a bounded backoff, and get an error when it runs out. Make each response idempotent, such as with a business reply ID. See [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds).
 - The response RPC may also record the admitted response as the outcome under the lock. `Execute` still checks which Condition fired, and learns about the Timer only from the Timer result.
-- A caller that gets a business result gets a clear one. After the Flow closes, Dex rejects the RPC before its handler runs, so the example's HTTP route reads the closed Flow and answers "window closed". A Flow that never existed gets `404`.
+- A business result comes only from a call whose handler returned. After the Flow closes, Dex rejects the RPC before its handler runs. The example's HTTP route maps a retained closed Flow to `409` and a Flow not found to `404`.
 - To wait again, reopen the window under the same lock, in the `Execute` that starts the next wait.
 - A response left pending after the window closed stays in its Channel, and the next wait on that Channel consumes it. Delete it, or key responses by round, before you wait again.
 
@@ -52,9 +52,9 @@ Cover these scenarios:
 
 - A response before the deadline decides.
 - Two responses sent back to back get one "recorded" and one "window closed".
-- A response after the window closed gets "window closed".
+- A response to an active Flow after the window closed gets "window closed".
 - A response that commits after the Timer won, but before the locked `Execute` runs, is taken through the size check.
-- With a hard cutoff, a response past the stored deadline gets "window closed".
+- With a hard cutoff, a response at or past the stored deadline gets "window closed".
 
 ## Core implementation {#example}
 
