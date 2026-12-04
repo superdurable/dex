@@ -13,7 +13,9 @@ import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {usePluginData} from '@docusaurus/useGlobalData';
 import {useActiveDocContext, useActivePlugin} from '@docusaurus/plugin-content-docs/client';
 import type {PropSidebar} from '@docusaurus/plugin-content-docs';
-import {expandReferenceEntries, type ReferenceSidebars} from './sharedDocsSidebarTransform';
+import {expandReferenceEntries} from '@site/src/sharedDocsSidebarTransform.mjs';
+
+type ReferenceSidebars = Record<string, Record<string, PropSidebar>>;
 
 const referencePluginPrefix = 'reference-';
 
