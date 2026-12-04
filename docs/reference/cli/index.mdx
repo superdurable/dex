@@ -131,6 +131,36 @@ stays silent.
 Since 1.47.17; earlier releases printed every skipped release's notes in the
 reminder.
 
+## Test your application {#test-your-application}
+
+Tests run against a real Dex Server, because the SDKs have no in-memory server. Start one for each test run with [`dexcli dev`](#start-locally), on its own ports and a temporary state directory:
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+test_dex_pid=$!
+```
+
+Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`. At the end of the test run, stop it with `kill "$test_dex_pid"; wait "$test_dex_pid"`.
+
+- **Give every test its own Flow ID.**
+- **Run a crash test on its own task queue or server.** Workers on one task queue that register the same Flow type share its tasks. A crash and a graceful drain test different recovery paths.
+- **Keep business durations** and [skip the Timer](/concepts/primitives/timer#skip-a-timer) instead.
+- **Test a recovery Step directly**, rather than spending the real retry budget.
+
+To find Steps that are not safe to run again, stop that instance and start one with result loss injection:
+
+```bash
+kill "$test_dex_pid"; wait "$test_dex_pid"
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -zd-binary /path/to/dex-server-zd -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
+test_dex_pid=$!
+```
+
+Use a server binary that supports result loss injection; see [Start a local development server](#start-locally). The server drops about that share of eligible WaitFor and Execute results. A dropped result fails the attempt as a Worker disconnect. The retry policy decides whether it runs again. Use a fake that applies each idempotency key once and records every call. Check both applied effects and repeated attempts, the same final result, and correct state in each rerun Step.
+
 ## Connectors MCP server {#connectors-mcp}
 
 Since 1.43. **dexcli dev** serves the agent tools of authorized Connector

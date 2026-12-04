@@ -106,7 +106,9 @@ client
 
 ## 从 API 服务启动 Flow {#start-from-an-api-service}
 
-Client 用 Flow 已注册的定义编码启动输入和 RPC 参数。所以只启动 Flow 的服务也要构建并注册 Flow 对象。Client 从不运行 Step，所以 Flow 用到的服务可以用替身，[快速开始示例文件夹](https://github.com/superdurable/dex/tree/main/examples/python/quick-start)就是这样做的。[应用](/concepts/application#registry) 介绍 Registry、blob cache，以及如何从另一种语言启动 Flow。
+Client 用 Flow 已注册的定义编码启动输入和 RPC 参数。所以只启动 Flow 的服务也要构建并注册 Flow 对象。Client 从不运行 Step，所以 Flow 用到的服务可以用替身，[快速开始示例文件夹](https://github.com/superdurable/dex/tree/main/examples/python/quick-start)就是这样做的。通过 constructor 或 factory 把 Client 和 Flow 定义传给每个 HTTP handler。
+
+handler 只启动 Flow 或调用它的 RPC；数据库的行由 Step 写。handler 先写一行再启动 Flow，是两件不具备原子性的事。[幂等键](/concepts/step#idempotency-keys)介绍 Step 的写入怎样做到可以安全重复。要在响应里返回这一行，就[等待那个 Step](/design-patterns/responsive-update/step-completion)。
 
 ## 对命令的效果去重 {#inbound-commands}
 

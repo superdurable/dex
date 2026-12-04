@@ -123,8 +123,15 @@ definition. So a service that only starts Flows still builds and registers the
 Flow objects. The Client never runs a Step, so the Flow's services can be
 stand-ins, as in the
 [Quick Start example folder](https://github.com/superdurable/dex/tree/main/examples/python/quick-start).
-[Application](/concepts/application#registry) covers the Registry, the
-blob cache, and starting a Flow from another language.
+Pass the Client and the Flow definition to each HTTP handler through its
+constructor or factory.
+
+The handler only starts the Flow or calls its RPC; a Step writes your
+database row. A handler that writes a row and then starts a Flow does two
+things that are not atomic.
+[Idempotency keys](/concepts/step#idempotency-keys) shows how the Step's write
+stays safe to repeat. To return the row in the response,
+[wait for that Step](/design-patterns/responsive-update/step-completion).
 
 ## Deduplicate command effects {#inbound-commands}
 
