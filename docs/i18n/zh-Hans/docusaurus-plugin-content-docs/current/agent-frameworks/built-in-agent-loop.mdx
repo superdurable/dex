@@ -181,7 +181,7 @@ Session 保存每条 user message、模型输出 item 与 tool result。模型�
 
 ## 排队消息与 Steer {#queued-messages-and-steer}
 
-Turn 运行期间发送的 message 在持久化的 `QueuedUserMessages` queue 中等待。示例页面为它显示 **Steer** 与 **Delete**。**Steer** 和 **Stop**（`cancel_turn`）的行为见 [持久化 Agent 如何工作](/agent-frameworks/how-it-works#term-map)。
+Turn 运行期间发送的 message 在持久化的 `QueuedUserMessages` queue 中等待。示例页面为它显示 **Steer** 与 **Delete**。**Steer** 在 turn 的下一个安全 Step 边界结束 turn，并用这条 message 开始新的 turn。**Stop**（`cancel_turn`）结束 turn，不开始新的 turn。两者都不会停止已经开始的 tool call；完整规则见 [Steer and Stop](/reference/agents/frameworks#steer-and-cancel-turn)（英文）。
 
 ## 提问与持久化 wait {#questions-and-durable-waits}
 

@@ -25,7 +25,7 @@ The session ID is the Flow ID. The session keeps its conversation in Attributes.
 | --- | --- | --- |
 | Thread, conversation, session | A **session**: one Flow run | It survives crashes and deploys. |
 | Run the agent | The `send_user_message` RPC from a Client (`sendUserMessage` in TypeScript) | Dex saves the message first. Messages sent during a turn queue. |
-| Turn | A **turn**: the Steps from one user message to the reply | [Steer](/agent-frameworks/built-in-agent-loop#queued-messages-and-steer) and `cancel_turn` end a turn early. |
+| Turn | A **turn**: the Steps from one user message to the reply [Steer and `cancel_turn`](/reference/agents/frameworks#steer-and-cancel-turn) end a turn early. Neither stops a tool call that has started. |
 | LLM call | A `RunModel` Step | Dex saves the response. |
 | Tool call, function call | A `CallTool` Step for a read or an idempotent write, a `CallSingleAttemptTool` Step for any other write | The [tool policy](/agent-frameworks/tool-calls#tool-policies-and-approvals) picks the Step. |
 | Parallel tool calls | Tool Steps that run in parallel, then a `ResumeTurn` Step | `ResumeTurn` gives every result to the model. |

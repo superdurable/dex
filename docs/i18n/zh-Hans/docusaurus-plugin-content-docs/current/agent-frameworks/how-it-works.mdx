@@ -25,7 +25,7 @@ Session ID 就是 Flow ID。Session 把对话保存在 Attribute 中。两个 tu
 | --- | --- | --- |
 | Thread、对话、session | 一个 **Session**：一次 Flow run | 它能经受崩溃和部署。 |
 | 运行 Agent | 从 Client 调用 `send_user_message` RPC（TypeScript 中是 `sendUserMessage`） | Dex 先保存这条消息。turn 进行中发送的消息会排队。 |
-| Turn | 一个 **turn**：从一条用户消息到回复的那些 Step | [Steer](/agent-frameworks/built-in-agent-loop#queued-messages-and-steer) 和 `cancel_turn` 会提前结束 turn。 |
+| Turn | 一个 **turn**：从一条用户消息到回复的那些 Step | [Steer 和 `cancel_turn`](/reference/agents/frameworks#steer-and-cancel-turn)（英文）会提前结束 turn。两者都不会停止已经开始的 tool call。 |
 | LLM 调用 | 一个 `RunModel` Step | Dex 保存响应。 |
 | Tool call、function call | 读取或幂等写入用 `CallTool` Step，其他写入用 `CallSingleAttemptTool` Step | [tool policy](/agent-frameworks/tool-calls#tool-policies-and-approvals) 决定用哪个 Step。 |
 | 并行 tool call | 并行运行的 tool Step，然后是一个 `ResumeTurn` Step | `ResumeTurn` 把所有结果交给模型。 |

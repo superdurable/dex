@@ -181,7 +181,7 @@ When the model input nears the context window, a `CompactContext` Step summarize
 
 ## Queued messages and Steer {#queued-messages-and-steer}
 
-A message sent during a turn waits in the durable `QueuedUserMessages` queue. The example page shows **Steer** and **Delete** for it. **Steer** and **Stop** (`cancel_turn`) work as [How Durable Agents Work](/agent-frameworks/how-it-works#term-map) describes.
+A message sent during a turn waits in the durable `QueuedUserMessages` queue. The example page shows **Steer** and **Delete** for it. **Steer** ends the turn at its next safe Step boundary and starts a new one with the message. **Stop** (`cancel_turn`) ends the turn with no new one. Neither stops a tool call that has started; [Steer and Stop](/reference/agents/frameworks#steer-and-cancel-turn) gives the full rules.
 
 ## Questions and durable waits {#questions-and-durable-waits}
 
