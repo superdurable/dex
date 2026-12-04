@@ -1043,14 +1043,17 @@ fn locked_decision_rounds_reject_a_new_submission_after_the_flow_closed() {
     // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
     let client = Arc::clone(&environment.client);
     let late_flow_id = flow_id.clone();
-    let late = call_within_wait_timeout(format!("late withdrawal to {flow_id}"), move || {
-        submit_claim_withdrawal_with_round_locks(
-            &client,
-            &late_flow_id,
-            "withdraw-late-submit",
-            claim_withdrawal(&round_id_of(1), "withdraw-late"),
-        )
-    });
+    let late = call_within_wait_timeout(
+        format!("late withdrawal to {} of {flow_id}", round_id_of(1)),
+        move || {
+            submit_claim_withdrawal_with_round_locks(
+                &client,
+                &late_flow_id,
+                "withdraw-late-submit",
+                claim_withdrawal(&round_id_of(1), "withdraw-late"),
+            )
+        },
+    );
     assert!(
         matches!(late, Err(SdkError::FlowNotActiveOrNotFound { .. })),
         "{flow_id}: {late:?}"
