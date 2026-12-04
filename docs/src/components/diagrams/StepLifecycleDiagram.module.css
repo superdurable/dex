@@ -1,0 +1,286 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* A three-lane sequence: Dex, the Worker running your Step, and a third-party service. */
+
+.figure {
+  margin: 0;
+}
+
+.sequence {
+  --sl-crash: #b45309;
+
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+:global(html[data-theme='dark']) .sequence {
+  --sl-crash: #f59e0b;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.6rem minmax(0, 1fr) 4.6rem minmax(0, 1fr);
+  align-items: center;
+}
+
+.laneHead {
+  display: flex;
+  padding: 0.3rem 0.55rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.lane_dex {
+  background: color-mix(in srgb, var(--cd-accent) 14%, transparent);
+  color: var(--cd-accent);
+}
+
+.lane_worker {
+  background: color-mix(in srgb, var(--cd-subtle) 12%, transparent);
+  color: var(--cd-ink);
+}
+
+.lane_service {
+  background: color-mix(in srgb, var(--cd-external) 14%, transparent);
+  color: var(--cd-external);
+}
+
+/* Each moment row keeps its height, so highlighting never moves the layout. */
+.moment {
+  min-height: 3.5rem;
+  padding: 0.22rem 0;
+  transition: opacity 0.35s ease;
+}
+
+.upcoming {
+  opacity: 0.38;
+}
+
+.lifeline {
+  justify-self: center;
+  width: 2px;
+  height: 100%;
+  min-height: 3.1rem;
+  background: var(--cd-line);
+  opacity: 0.55;
+}
+
+.cell {
+  display: flex;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  align-items: flex-start;
+  gap: 0.45rem;
+  border-radius: 10px;
+  background: var(--cd-tile);
+  box-shadow: var(--cd-raise);
+  transition: box-shadow 0.35s ease;
+}
+
+.cellIcon {
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+}
+
+.cellText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.cellTitle {
+  color: var(--cd-ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.cellDetail {
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.tone_accent {
+  background: var(--cd-accent-tint);
+  box-shadow: none;
+}
+
+.tone_accent .cellIcon {
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+}
+
+.tone_neutral .cellIcon {
+  background: color-mix(in srgb, var(--cd-subtle) 14%, transparent);
+  color: var(--cd-ink);
+}
+
+.tone_external {
+  background: var(--cd-external-tint);
+  box-shadow: none;
+}
+
+.tone_external .cellIcon {
+  background: var(--cd-external);
+  color: var(--cd-on-solid);
+}
+
+.tone_crash {
+  background: color-mix(in srgb, var(--sl-crash) 13%, var(--surface-solid));
+  box-shadow: none;
+}
+
+.tone_crash .cellIcon {
+  background: var(--sl-crash);
+  color: var(--cd-on-solid);
+}
+
+.tone_crash .cellTitle {
+  color: var(--sl-crash);
+}
+
+/* The active moment gets a ring in its own color. */
+.cellActive.tone_accent {
+  box-shadow: 0 0 0 2px var(--cd-accent);
+}
+
+.cellActive.tone_neutral {
+  box-shadow: 0 0 0 2px var(--cd-ink);
+}
+
+.cellActive.tone_external {
+  box-shadow: 0 0 0 2px var(--cd-external);
+}
+
+.cellActive.tone_crash {
+  box-shadow: 0 0 0 2px var(--sl-crash);
+}
+
+/* ---------- Arrows between neighboring lanes ---------- */
+
+.arrow {
+  display: flex;
+  min-width: 0;
+  padding: 0 0.2rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15rem;
+  color: var(--cd-line);
+}
+
+.arrowActive {
+  color: var(--cd-ink);
+}
+
+.arrowLabel {
+  color: var(--cd-subtle);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.arrowLine {
+  position: relative;
+  height: 2px;
+  background: currentColor;
+}
+
+.arrowLine::after {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 10px;
+  background: currentColor;
+  content: '';
+  transform: translateY(-50%);
+}
+
+.arrowRight .arrowLine::after {
+  right: -2px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.arrowLeft .arrowLine::after {
+  left: -2px;
+  clip-path: polygon(100% 0, 100% 100%, 0 50%);
+}
+
+.arrowActive.arrowRight .arrowLine,
+.arrowActive.arrowLeft .arrowLine {
+  background: repeating-linear-gradient(to right, currentColor 0 6px, transparent 6px 10px);
+  animation: sl-flow 0.9s linear infinite;
+}
+
+.arrowActive.arrowLeft .arrowLine {
+  animation-direction: reverse;
+}
+
+@keyframes sl-flow {
+  from { background-position: 0 0; }
+  to { background-position: 10px 0; }
+}
+
+/* ---------- Control ---------- */
+
+.controls {
+  display: flex;
+  min-height: 2rem;
+  padding-top: 0.4rem;
+  justify-content: flex-end;
+}
+
+.control {
+  display: inline-flex;
+  padding: 0.2rem 0.65rem;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ifm-color-emphasis-800);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.control:hover {
+  border-color: var(--ifm-color-primary);
+  color: var(--ifm-color-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment,
+  .cell {
+    transition: none;
+  }
+
+  .arrowActive.arrowRight .arrowLine,
+  .arrowActive.arrowLeft .arrowLine {
+    animation: none;
+  }
+}

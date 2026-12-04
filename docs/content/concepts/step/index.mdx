@@ -2,62 +2,48 @@
 title: Step
 sidebar_label: Step
 slug: /concepts/step
-description: "A Step is one unit of background work in a Flow. It can wait durably for something to happen, then do its work, then choose what runs next. Dex runs Steps on your Workers and records each result."
+description: "A Step is one unit of work in a Flow. It waits until a condition is ready, does its work, and chooses what runs next. Dex runs Steps on your Workers and saves each result."
 ---
 
-import StepWaitExecuteDiagram from '@site/src/components/primitives/step/StepWaitExecuteDiagram';
+import StepLifecycleDiagram from '@site/src/components/diagrams/StepLifecycleDiagram';
 import StepDecisionMovementsDiagram from '@site/src/components/primitives/step/StepDecisionMovementsDiagram';
 
 # Step
 
-A **Step** is one unit of background work in a [Flow](/concepts/flow). It
-can wait durably for something to happen, then do its work, then choose what
-runs next. Dex runs Steps on your Workers and records each result.
+A **Step** is one unit of work in a [Flow](/concepts/flow). It waits until a
+condition is ready, does its work, and chooses what runs next. Dex runs Steps
+on your Workers and saves each result.
 
-Key guarantee: Dex saves a finished Step's result and does not run it again.
-An interrupted Step can run again, so make its external calls idempotent; see
-[Guarantees](#guarantees).
+<StepLifecycleDiagram markdownDescription="The life of one Step, Charge-2, with the default SYNC durability: its WaitFor returns a Wait, and Dex runs Execute once an approval message makes the Wait ready. Execute attempt 1 charges a payment service with the key order-1042/Charge-2, then the Worker stops before Dex saves anything, so attempt 2 sends the same key and the service drops the repeat. Execute returns GoTo(Ship), and Dex saves the result together with the move to Ship before Ship starts." />
+
+<a id="step-input"></a>
+
+## Step types and executions {#step-types-and-executions}
 
 A native struct or class implements the Step. Its type is the `StepType`.
 One Step type can run many times in a Flow, even in parallel. Each run is a
-`StepExecution`, identified by a `StepExecutionID` such as
-**Charge-2**: the Step type, then the execution number of that type in the Flow.
-So **Charge-2** is the second run of **Charge**.
+`StepExecution`, identified by a `StepExecutionID` such as **Charge-2**, the
+second run of **Charge** in the Flow.
 
-## Step input {#step-input}
-
-Each Step execution has its own typed input. Dex stores it with the execution.
-The input tells executions of the same Step type apart. The start Step's input
-is the Flow's start input.
+Each Step execution has its own typed input, which Dex stores with it. The
+start Step's input is the Flow's start input.
 
 ## WaitFor and Execute {#waitfor-and-execute}
 
-A Step has one or two methods.
+A Step has one or two methods:
 
-- `WaitFor` is optional. It returns a durable **Wait**. Dex stores the wait,
-  checks its conditions for you, and calls `Execute` once they are met.
+- `WaitFor` is optional. It returns a durable **Wait**, and Dex calls
+  `Execute` once the Wait is ready. Without `WaitFor`, `Execute` runs at once.
 - `Execute` is required. It does the work and returns a `StepDecision`.
 
-If a Step has no `WaitFor`, `Execute` runs immediately.
-
-Prefer calls that can fail in `Execute`. Usually every provider change,
-including a Connector write operation, runs in `Execute`. An `Execute` failure
-can route to another Step, and Dex Web shows `WaitFor` as the wait. When the
-retries of `WaitFor` run out, its failure policy fails the Flow, which is the
-default, or proceeds to `Execute`. That `Execute` sees the failure and can
-route it. `WaitFor` itself returns no decision. `WaitFor` may make read-only,
-idempotent calls with a timeout. For example, it can read a due date from a
-provider and return a Timer for it. The Timer is durable once the result of
-`WaitFor` commits.
-
-If a read in `WaitFor` gets a permanent error, it
-records the error in a Step execution local value and returns a wait that is
-ready at once. `Execute` then routes on that error. When a provider confirms a
-permanent error, `Execute` routes to a failure-handling Step or fails the Flow
-with `ForceFail`. Retrying a permanent error only repeats it. See
-[Step execution local](/reference/python/step#step-execution-local).
-
-<StepWaitExecuteDiagram markdownDescription="The WaitFor of ExampleStep returns a Wait, and Dex evaluates its Timer, Channel, or SubFlow condition. When the condition is satisfied, Execute returns GoTo(Complete Flow, input + 1). A StepDecision can be GoTo, GracefulComplete, or ForceFail." />
+Put calls that can fail in `Execute`, usually every provider change, including
+a Connector write. A failed `Execute` can route to a recovery Step, while
+`WaitFor` returns no decision. `WaitFor` may make read-only, idempotent calls
+with a timeout, such as reading a due date and returning a Timer for it. If
+such a read gets a permanent error, `WaitFor` records it in a
+[Step execution local](/reference/python/step#step-execution-local) value and
+returns a Wait that is ready at once. `Execute` then routes the error; see
+[Fail Fast on Permanent Errors](/design-patterns/failure-handling/fail-fast-on-permanent-errors).
 
 This Step waits for an approval message, then moves to a second Step that
 completes the Flow.
@@ -225,159 +211,133 @@ impl Step for StepSecond {
 
 ## Waiting {#waiting}
 
-Dex keeps a wait in the Flow's state, so it holds no Worker or thread, and wakes the Step when a condition is met. A Step can wait on four kinds of
-condition:
+Dex keeps a Wait in the Flow's state, so it holds no Worker or thread. A Step
+can wait for four kinds of condition:
 
 - a [Timer](/concepts/primitives/timer) fires;
 - a message arrives on a [Channel](/concepts/primitives/channel);
 - a [SubFlow](/concepts/primitives/subflow) completes;
-- the Flow has a graceful completion request, from `GracefulComplete` or a
-  stop with graceful complete.
+- the Flow has a
+  [graceful completion request](/reference/server/step-and-flow-close#graceful-completion-condition).
 
-Combine conditions with `AnyOf` or `AllOf`. `AnyCombinationOf` accepts
-any one of several groups of conditions. After the wait, `Execute` reads what
-satisfied it, such as the Channel messages it consumed. See
+Combine conditions with `AnyOf` or `AllOf`. `Execute` then reads what satisfied
+the Wait, such as the Channel messages it consumed. See
 [Waits](/reference/python/waits).
 
-A Step that waits for the next message can combine that Channel with the
-graceful completion condition in `AnyOf`. A completion request then wakes it
-even without a message. In `Execute`, handle consumed messages first. Return
-`DeadEnd` only when no message was consumed and the request exists. See
-[Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition).
-
-To wait for parallel branches, use a **Join**. It is not another kind of
-condition: it waits on a [ChannelMap](/concepts/primitives/channel#channelmap) that the branches report to. See
-[Await Parallel Steps](/design-patterns/parallel/await).
+To wait for parallel branches, use a [Join](/design-patterns/parallel/await).
+It waits on a [ChannelMap](/concepts/primitives/channel#channelmap) that the
+branches report to.
 
 ## StepDecision {#stepdecision-movements}
 
-`Execute` returns a `StepDecision`. It can go to one next Step or to
-several Steps at once. This is how you build branching, loops, and parallel
-work. `GoTo` names the next Step by its Step type and passes its input. The
-Flow's registered instance of that Step type runs it.
+`Execute` returns a `StepDecision`. It can go to one next Step or to several
+at once, which builds branches, loops, and parallel work. `GoTo` names the
+next Step type and its input, and the Flow's registered instance of that type
+runs it.
 
 <StepDecisionMovementsDiagram markdownDescription="GoTo: ExampleStep returns GoTo(Complete Flow), which completes the Flow. GoToMany: ExampleStep starts StepA and StepB, which run in parallel. Loop: ExampleStep goes to ProcessStep, and ProcessStep goes back to ExampleStep." />
 
 A decision can also close the Flow or end a branch:
 
 - `GracefulComplete` asks Dex to complete the Flow once no other Step is active.
-- `ForceComplete` completes the Flow immediately.
-- `ForceFail` fails the Flow immediately.
-- `DeadEnd` ends this branch without closing the Flow.
+- `ForceComplete` completes the Flow at once.
+- `ForceFail` fails the Flow at once.
+- `DeadEnd` ends this branch and leaves the Flow running.
 
-Completing decisions can return the Flow output, which a client reads as the
-Flow result. Only a Flow that completes returns outputs. See
-[Flow outputs](/reference/server/step-and-flow-close#flow-outputs).
-
-A decision can also cancel other active Steps. See the
+A completing decision can carry the
+[Flow output](/reference/server/step-and-flow-close#flow-outputs). A decision
+can also cancel other active Steps; see the
 [Parallel Steps](/design-patterns#parallel) and
 [SubFlows](/design-patterns#subflows) patterns.
 
 ## Guarantees {#guarantees}
 
-In short: finished work is saved, unfinished work can repeat.
+Finished work is saved. Unfinished work can repeat. The first two rules are
+enough for a first Flow.
 
-Five rules apply. The first two are enough for a first Flow.
-[Advanced Step Guarantees](/correctness-and-expressiveness/step-guarantees) explains the
-details behind the others.
-
-- **A finished Step stays finished.** Dex saves its result together with
-  the move to the next Step. This holds for SYNC Steps, the default; an ASYNC
-  result lost in a server failover reruns, as
-  [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async) explains.
+- **A finished Step stays finished.** With SYNC durability, the default, Dex
+  saves the Step's result together with the move to the next Step. A lost
+  ASYNC result runs again; see
+  [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
 - **A Step that was cut off can run again.** A crash, a timeout, or a retry
-  can repeat a method that already called an external system. As in other
-  durable execution engines, a Step runs at least once. The next section says
-  how to make that safe.
-- **A retry sees the state of its first attempt.** A retry of `Execute` does
-  not see Attribute writes made after Dex handed attempt 1 to a Worker; see
+  can repeat a method after it called an external system. So its external
+  calls need [idempotency keys](#idempotency-keys).
+- **A retry sees the state of its first attempt.** A retry of `Execute`
+  misses Attribute writes made since; see
   [State snapshot](/correctness-and-expressiveness/step-guarantees#state-snapshot).
-- **A method's writes are saved with its result.** Its Attribute writes and Channel publications take effect only when the method succeeds. When Dex cannot tell whether a method ran, it runs it again or reports the outcome as unknown.
-- **Parallel writers can overwrite each other.** Two Steps or RPCs that read
-  and then write the same Attribute need a lock on it. See
-  [Attribute locks](/concepts/primitives/attribute#locking).
+- **A method's writes are saved with its result.** Its Attribute writes and
+  Channel publications take effect only if it succeeds. When Dex cannot tell
+  whether a method ran, it runs it again or reports the outcome as unknown.
+- **Parallel writers can overwrite each other.** Steps or RPCs that read and
+  then write one Attribute need a
+  [lock](/concepts/primitives/attribute#locking) on it.
 
 ### Idempotency keys {#idempotency-keys}
 
 Send an idempotency key with each external call whose repeat would cause harm,
 such as a charge or an order email. A harmless repeat, such as a reminder, can
-skip the key. The service that applies the effect uses the key to
-drop a repeat. Build the key from values that stay the same on every attempt:
+skip the key. The service that applies the effect uses the key to drop a
+repeat. Build the key from values that stay the same on every attempt:
 
 - the Flow ID and a name for the call, such as **charge-order-1042**, when the
   Flow makes that call once;
-- the Flow ID and the `StepExecutionID`, such as `order-1042/Charge-2`,
-  when the Step runs more than once in the Flow.
+- the Flow ID and the `StepExecutionID`, such as `order-1042/Charge-2`, when
+  the Step runs more than once in the Flow.
 
-A Time Travel numbers the Step executions it creates again from the restored
-point. A `StepExecutionID` then names the same call only when Steps of that
-type always start in the same order. Otherwise, build the key from business
-data, such as the order number and an iteration count kept in an Attribute.
+Leave out the attempt number, the time, and random values. They change on each
+retry.
 
-The attempt number, the time, and a random value change on each retry, so leave them out of the key.
+A [Time Travel](/components/operate-and-debug#time-travel) numbers new Step
+executions again from the restored point. So a `StepExecutionID` key fits
+only a Step type whose executions always start in the same order. Otherwise,
+build the key from business data, such as the order number and an iteration
+count kept in an Attribute.
+
+### Keyless API calls {#keyless-api-calls}
+
+An API that takes no key makes a second effect on a repeated call. Two
+approaches make that window small:
+
+- **Check first.** Send your own reference with the call, such as the order ID
+  in a shipment's reference field. At the start of the Step, look the effect
+  up by that reference, and skip the call if it exists.
+- **Record the attempt.** If the API has no lookup, write a row keyed like an
+  idempotency key, such as **ship-order-1042**, to your own database just
+  before the call. On a rerun, an existing row means the call may have
+  happened. Go to a recovery Step or check by hand instead of calling again.
+
+A crash after the call and before Dex saves the Step still leaves the outcome
+unknown. Each approach turns a silent repeat into a case you can see and
+handle.
+
+Keep two external calls in one Step only when they succeed or fail together.
+A rerun repeats both.
+
+<a id="waitfor-failure-policy"></a>
+<a id="execute-failure-policy"></a>
+<a id="step-failed-events-and-last-failure-info"></a>
 
 ## StepOptions {#stepoptions}
 
-A Step returns `StepOptions` to control how its methods run. `WaitFor` and
-`Execute` each have their own settings.
+A Step returns `StepOptions` to control how each of its methods runs:
 
-- **Timeout** limits one attempt of a method.
-- **Retry policy** runs the same method again after a failed attempt.
-- <a id="waitfor-failure-policy"></a><a id="execute-failure-policy"></a><a id="step-failed-events-and-last-failure-info"></a>**Failure
-  policy** decides what happens when retries run out. By default the Flow
-  fails. `Execute` can go to a recovery Step instead. `WaitFor` can proceed
-  to `Execute`. See [WaitFor failure policy](/reference/python/failure-and-retries#waitfor-failure-policy),
-  [Execute failure policy](/reference/python/failure-and-retries#execute-failure-policy), and
-  [Last failure info](/reference/python/failure-and-retries#last-failure-info).
-- **Durability** chooses when Dex stores the result. **SYNC**, the default,
-  stores it before the next work starts. **ASYNC** is faster, but a server
-  failure can make the method run again. See
-  [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
+- **Timeout** limits one attempt.
+- **Retry policy** runs the method again after a failed attempt.
+- **Failure policy** acts when retries run out. By default the Flow fails.
+  `Execute` can go to a recovery Step instead, and `WaitFor` can proceed to
+  `Execute`.
+- **Durability** is SYNC, the default, or ASYNC. ASYNC is faster but can run
+  a method again after a server failure.
 - **Heartbeat** lets a long method report progress and save a checkpoint.
-- **State loading** and **Attribute locks** choose which state the method
-  loads and which Attributes it locks.
+- **State loading** and **Attribute locks** choose what state the method
+  loads and locks.
 
-A `StepDecision` can override the options for one Step execution.
-
-Each method uses the server defaults until StepOptions set its own. The
-defaults are the same in every SDK; see
-[StepOptions defaults](/reference/python/step-options#defaults).
-
-The defaults fit short calls, and the default heartbeat timeout is short. If
-the attempt reaches its heartbeat deadline without a heartbeat or a Dex
-Stream write, Dex times out the attempt. Raising only the method timeout
-keeps that deadline. A Step with a call that can stay silent that long sets
-its heartbeat timeout itself, and checks its retry total duration:
-
-- a heartbeat timeout above the longest reasonable silent interval, with a
-  margin. Or the Step sends heartbeats while the call runs, between short
-  calls or from a background task. A background heartbeat shows only that the
-  Worker runs, so a truly hung call then ends at the method timeout.
-- a retry total duration, when the default would allow fewer retries than
-  the Step needs or retries must stop sooner. It is the retry budget, counted
-  from the first attempt. To allow several near-full attempts, size it at
-  about the maximum attempts times the method timeout, plus backoff. A
-  deadline for the whole Flow uses the Flow timeout. A deadline for one wait
-  uses a durable Timer.
-
-"Keep trying for up to X" is the retry total duration plus an Execute
-failure route to a Step that handles the failure. The total duration counts
-from the first attempt. Dex checks it after an attempt fails, so the last
-attempt can run past X: by about one method timeout while Workers are
-available, and longer when a retry waits in the queue. When work must happen
-at the deadline, such as a notice or a withdrawal, use a
-[deadline watchdog](/design-patterns/durable-timer/polling-with-wait-for-timer#rules).
-It requests the deadline action independently of the retrying method. A Timer
-can fire late, and cancellation cannot undo or force-stop an external call, so
-a strict external cutoff also needs a deadline check at the receiver.
-
-Size the provider call's timeout for the call and its method timeout. Dex checks the retry budget between attempts. Shortening a call to fit the remaining retry budget can fail an attempt that Dex would still accept.
-
-These timeouts end a hung attempt. Dex sends cancellation to the handler and
-retries the attempt by its retry policy. Pass the cancellation signal into
-each call that accepts one. A Worker slot is released only when the handler
-returns. So prefer giving a blocking call that cannot observe cancellation
-its own timeout.
+The [defaults](/reference/python/step-options#defaults) are the same in every
+SDK and fit short calls. A method that runs long or stays silent sets its own
+heartbeat timeout and retry total duration; see
+[Long or silent calls](/reference/python/step-options#long-or-silent-calls).
+Size each provider call's timeout for the call and the method timeout, never
+for the remaining retry budget.
 
 <a id="advanced-guarantees"></a>
 <a id="what-dex-saves"></a>
@@ -392,26 +352,19 @@ its own timeout.
 
 ## Reference
 
-The links below open the Python reference. Each page has the same name in the [Go](/reference/go), [Java](/reference/java), [TypeScript](/reference/typescript), and [Rust](/reference/rust) references.
+The links below open the Python reference. Each page has the same name in the
+[Go](/reference/go), [Java](/reference/java),
+[TypeScript](/reference/typescript), and [Rust](/reference/rust) references.
 
-The SDK reference covers:
-
-- [Step methods](/reference/python/step) and what each one commits;
-- [waits](/reference/python/waits), condition results, and
-  [AnyCombinationOf](/reference/python/waits#anycombinationof);
-- [Step decisions](/reference/python/step-decisions), including
-  [ForceCompleteIfChannelsEmpty](/reference/python/step-decisions#forcecompleteifchannelsempty);
-- [retry and failure policies](/reference/python/failure-and-retries#retry-and-failure-policies),
-  [durability](/reference/python/step-options#durability),
-  [timeouts](/reference/python/step-options#timeouts-and-total-duration),
-  [heartbeats](/reference/python/step-options#heartbeat), and
-  [cancellation](/reference/python/step-options#cancellation);
-- [state loading](/reference/python/step-options#selective-state-loading) and
-  [Attribute locks](/reference/server/runtime-data#attribute-locks);
-- [failure and redelivery](/reference/python/failure-and-retries#failure-and-redelivery).
+- [Step methods](/reference/python/step)
+- [Waits](/reference/python/waits)
+- [Step decisions](/reference/python/step-decisions)
+- [Failure and retries](/reference/python/failure-and-retries)
+- [StepOptions](/reference/python/step-options)
 
 ## Next
 
-[Primitives](/concepts#the-primitives): Attributes, RPCs, Channels, Streams, Timers, and SubFlows, the building blocks a Step reads, writes, and waits on.
-
-For the exact rules behind these guarantees, see [Advanced Step Guarantees](/correctness-and-expressiveness/step-guarantees).
+- [Attribute](/concepts/primitives/attribute), the first Primitive: durable
+  state that Steps read and write.
+- [Advanced Step Guarantees](/correctness-and-expressiveness/step-guarantees):
+  the exact rules behind these guarantees.
