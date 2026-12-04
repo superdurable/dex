@@ -41,7 +41,7 @@ After a Worker crash, a Connector call follows [What runs again](/reference/agen
 
 Connector writes of one model response run one at a time, in the model's order. Reads, and calls of other tools, run in parallel. A write that needs approval asks for it only when its turn comes.
 
-When a write fails, ends `outcome_unknown`, or is rejected, the later Connector writes of that response are skipped. Each records **failed** with **skipped** set and an error that starts "the tool did not run, so it is safe to call again". The Claude Agent SDK refuses such a write inside its segment instead; see [Framework adapters](/reference/agents/connector-tools#framework-adapters).
+When a write fails, ends `outcome_unknown`, or is rejected, the later Connector writes of that response are skipped. Each records **failed** with **skipped** set and an error that starts "the tool did not run, so it is safe to call again". The Claude Agent SDK refuses such a write inside its segment instead; see [Connector tools: Framework adapters](/reference/agents/connector-tools#framework-adapters).
 
 ## Connect a Connector {#connect-connectors}
 

@@ -41,7 +41,7 @@ Worker 崩溃后，Connector 调用遵循[崩溃后什么会再运行](/referenc
 
 同一个模型响应中的 Connector 写操作按模型给出的顺序逐个运行。读操作和其他 tool 的调用并行运行。需要审批的写操作要等轮到它时才请求审批。
 
-当一个写操作失败、以 `outcome_unknown` 结束或被拒绝时，同一响应中后面的 Connector 写操作都会被跳过。每个被跳过的写操作记录为 **failed** 并设置 **skipped**，错误信息以“the tool did not run, so it is safe to call again”开头。Claude Agent SDK 则在它的分段内直接拒绝这样的写操作；见 [Framework adapters](/reference/agents/connector-tools#framework-adapters)（英文）。
+当一个写操作失败、以 `outcome_unknown` 结束或被拒绝时，同一响应中后面的 Connector 写操作都会被跳过。每个被跳过的写操作记录为 **failed** 并设置 **skipped**，错误信息以“the tool did not run, so it is safe to call again”开头。Claude Agent SDK 则在它的分段内直接拒绝这样的写操作；见 [Connector tools: Framework adapters](/reference/agents/connector-tools#framework-adapters)（英文）。
 
 ## 连接 Connector {#connect-connectors}
 
