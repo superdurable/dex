@@ -19,7 +19,7 @@ Dex 单独保存每次 `WaitFor` 或 `Execute` 调用。它把这次调用的 At
 
 ### 状态快照 {#state-snapshot}
 
-方法的**状态快照**是 Dex 传给它的 Flow 状态：每个普通 Attribute、每个 Channel 的大小，以及它的 `StepOptions` 选中的 AttributeMap 值和待处理的 Channel 消息。Dex 在把第一次尝试交给 Worker 时生成快照。`Execute` 的重试复用这个快照，所以看不到之后写入的 Attribute。要等待这样的写入，让写入方发布一条 Channel 消息，并在下一个 Step 的 `WaitFor` 里等待它。hard-delete Attribute 是例外：Dex 在每次尝试时都会重新读取它们。见[短期 secret](/concepts/primitives/attribute#hard-delete-attributes)。
+方法的**状态快照**是 Dex 传给它的 Flow 状态：每个普通 Attribute、每个 Channel 的大小，以及它的 `StepOptions` 选中的 AttributeMap 值和待处理的 Channel 消息。Dex 在把第一次尝试交给 Worker 时生成快照。`Execute` 的重试复用这个快照，所以看不到之后写入的 Attribute。要等待这样的写入，让写入方发布一条 Channel 消息，并在下一个 Step 的 `WaitFor` 里等待它。hard-delete Attribute 是例外：Dex 在每次尝试时都会重新读取它们。见[存储凭据](/concepts/primitives/attribute#hard-delete-attributes)。
 
 Step 在重试退避和等待 Worker 接手重试期间仍持有声明的锁。需要同一把锁的 RPC 可能在 Step 开始重试前就耗尽等锁时间。
 

@@ -475,14 +475,15 @@ StepOptions::new()
 RPC locks, [lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts),
 and [locks over a whole AttributeMap](/reference/server/runtime-data#whole-map-coordination).
 
-## Short-lived secrets {#hard-delete-attributes}
+## Storing credentials {#hard-delete-attributes}
 
-A **hard-delete Attribute** holds a short-lived secret, such as an API key that
-a Flow uses a few times and then discards. Once deletion commits, Dex no
-longer exposes that value. Neither Dex APIs nor Flow history can recover it.
-Backups outside Dex may keep a copy. Like other
-writes, a hard-delete write takes effect only when Dex saves the handler's
-result. Each Flow run has its own values. See
+A credential, such as an API key or an access token, must be deletable for
+good, with no copy left in the Flow's history. A default Attribute cannot do
+that: Flow history keeps its earlier values, until the run's history window
+passes them or Dex deletes the run. Declare the Attribute as **hard-delete**
+instead. Once its deletion commits, Dex no longer exposes the value, and
+neither Dex APIs nor Flow history can recover it. Backups outside Dex may keep
+a copy. See
 [Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes)
 for the requirements and their consequences.
 
