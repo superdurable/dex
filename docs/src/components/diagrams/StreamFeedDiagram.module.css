@@ -155,15 +155,15 @@
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
-  transition: background 0.25s ease, color 0.25s ease;
 }
 
 .stage:hover {
   color: var(--cd-ink);
 }
 
-.stageActive {
+.stage.stageActive {
   background: var(--cd-accent-tint);
+  box-shadow: inset 2px 0 0 var(--cd-accent);
   /* Same weight as the other stages, so the active one never rewraps and shifts the layout. */
   color: var(--cd-ink);
 }
@@ -198,8 +198,7 @@
   }
 
   .dimmed,
-  .progressFill,
-  .stage {
+  .progressFill {
     transition: none;
   }
 }
