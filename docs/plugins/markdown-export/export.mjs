@@ -135,9 +135,15 @@ const localeCopies = {
 };
 // SDK languages that get their own llms-full file. Python is the default llms-full.txt.
 const fullLanguages = ['go', 'java', 'typescript', 'rust'];
+// The .<framework>.md and .<framework>.<language>.md files that the old agent guide pages published, in both locales.
+const agentGuideFrameworkFiles = {
+  'claude-agent-sdk': ['python', 'typescript'], 'eino': [], 'google-adk': [], 'langchain-langgraph': [], 'mastra': [],
+  'openai-agents-sdk': ['python', 'typescript'], 'pi': [], 'pydantic-ai': [], 'vercel-ai-sdk': [],
+};
 // Published Markdown of moved pages. Static hosting cannot redirect a .md file, so each old file names its successor.
 // `to` receives the old .md file, and `languagesTo` (default `to`) receives each old .<language>.md file. Routes
-// omit the locale and may end with a #fragment.
+// omit the locale and may end with a #fragment. `frameworks` lists the old page's framework files and their
+// languages; each gets a notice that links the successor's file for the same framework and language.
 export const movedMarkdownPages = [
   {from: '/intro/compared-to-durable-execution/', to: '/intro/compared-to-temporal/',
     languagesTo: '/intro/compared-to-temporal/programming-model/'},
@@ -151,8 +157,9 @@ export const movedMarkdownPages = [
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
   {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/agent-sdks/'},
   {from: '/agent-frameworks/approvals/', to: '/reference/agents/approvals/'},
-  ...['quick-start/', 'add-to-your-agent/', 'how-it-works/'].map((page) =>
-    ({from: `/agent-frameworks/${page}`, to: '/agent-frameworks/agent-sdks/'})),
+  ...['quick-start/', 'add-to-your-agent/'].map((page) =>
+    ({from: `/agent-frameworks/${page}`, to: '/agent-frameworks/agent-sdks/', frameworks: agentGuideFrameworkFiles})),
+  {from: '/agent-frameworks/how-it-works/', to: '/agent-frameworks/agent-sdks/'},
   {from: '/agent-frameworks/tool-calls/', to: '/reference/agents/approvals/'},
   {from: '/agent-frameworks/built-in-agent-loop/', to: '/agent-frameworks/dex-agent-framework/'},
   {from: '/agent-frameworks/production/', to: '/components/production/'},
@@ -394,17 +401,23 @@ export async function exportMarkdown({allContent, siteDir, outDir, baseUrl, site
 async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir, baseUrl, siteUrl, locale, copy}) {
   const byRoute = new Map(exported.map(item => [routeKey(item.page.permalink), item]));
   const localeRoute = route => `${baseUrl}${route.replace(/^\//, '')}`;
-  for (const {from, to, languagesTo = to} of movedMarkdown) {
+  for (const {from, to, languagesTo = to, frameworks = {}} of movedMarkdown) {
     const oldPath = markdownPath(localeRoute(from), baseUrl);
-    for (const language of [undefined, ...sdkOrder]) {
+    const variants = [...[undefined, ...sdkOrder].map(language => ({language})),
+      ...Object.entries(frameworks).flatMap(([framework, languages]) =>
+        [undefined, ...languages].map(language => ({framework, language})))];
+    for (const {framework, language} of variants) {
       // A successor may name a section, such as /design-patterns/#parallel; the link keeps the fragment.
-      const [successorRoute, fragment] = (language ? languagesTo : to).split('#');
+      const [successorRoute, fragment] = (language && !framework ? languagesTo : to).split('#');
       const target = byRoute.get(routeKey(localeRoute(successorRoute)));
       if (!target) throw new Error(`Moved Markdown ${from} names a missing page ${successorRoute}`);
-      // A successor without that language's file gets its default file, as language links elsewhere do.
-      const languagePath = language && languageMarkdownPath(target.pathname, language);
-      const targetPath = languagePath && writtenPaths.has(languagePath) ? languagePath : target.pathname;
-      const path = language ? languageMarkdownPath(oldPath, language) : oldPath;
+      // A successor without that variant's file gets its nearest file, as language links elsewhere do.
+      const candidates = framework
+        ? [frameworkMarkdownPath(target.pathname, framework, language), frameworkMarkdownPath(target.pathname, framework)]
+        : [language && languageMarkdownPath(target.pathname, language)];
+      const targetPath = candidates.find(candidate => candidate && writtenPaths.has(candidate)) ?? target.pathname;
+      const path = framework ? frameworkMarkdownPath(oldPath, framework, language)
+        : language ? languageMarkdownPath(oldPath, language) : oldPath;
       if (writtenPaths.has(path)) throw new Error(`Duplicate Markdown output: ${path}`);
       writtenPaths.add(path);
       const fields = {title: target.page.title, canonical_url: target.frontMatter.canonical_url, locale: target.frontMatter.locale};

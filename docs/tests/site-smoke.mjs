@@ -1053,6 +1053,19 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   assert.equal(routeDestination('/reference/agents/approvals/', '#next'), '/agent-frameworks/agent-sdks/#next',
     'the old Tool Calls page Next section lands on the guide Next section');
 }
+// The old agent guide pages' framework files name the same framework's file of Use Dex with Agent SDKs.
+for (const [localeRoot, prefix] of [['', ''], ['zh-Hans/', '/zh-Hans']]) {
+  for (const [oldFile, newFile] of [
+    ['quick-start.claude-agent-sdk.md', 'agent-sdks.claude-agent-sdk.md'],
+    ['quick-start.mastra.md', 'agent-sdks.mastra.md'],
+    ['add-to-your-agent.openai-agents-sdk.typescript.md', 'agent-sdks.openai-agents-sdk.typescript.md'],
+  ]) {
+    const notice = await readFile(join(root, localeRoot, 'agent-frameworks', oldFile), 'utf8');
+    assert.ok(notice.includes(`](https://docs.superdurable.io${prefix}/agent-frameworks/${newFile})`),
+      `${localeRoot}agent-frameworks/${oldFile} must link ${newFile}`);
+    await access(join(root, localeRoot, 'agent-frameworks', newFile));
+  }
+}
 // A concept page's Go file links the Go reference, and the note about the Python reference stays in the Python file.
 {
   const stepGo = await readFile(join(root, 'concepts/step.go.md'), 'utf8');
