@@ -6,23 +6,23 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cron
 
 # Cron schedule
 
-Run fixed-interval work in one durable Flow.
-
-## Flow definition
+A cron schedule runs the same work at a fixed interval, a set number of times, in one durable Flow. Use it for recurring work that also needs a manual run now or a skipped occurrence.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-The Flow has three Step types:
+## How it works
 
-1. **Init** checks that the interval and the run count are positive, then moves to `WaitForSchedule`.
-2. `WaitForSchedule` waits for the interval Timer, a **Trigger** message, or a **Skip** message. **Skip** counts as one occurrence without running the work, and starts the next interval. The Timer or **Trigger** starts **Run**. Unless this is the final occurrence, it also starts the next `WaitForSchedule` at the same time.
-3. **Run** does the scheduled work. On the final occurrence, it completes the Flow. Otherwise its branch ends there with a dead end.
+The schedule counts a fixed interval, not calendar times.
 
-To run the work early or skip an occurrence, publish to the **Trigger** or **Skip** Channel with the Client.
+1. **Validation** checks that the interval and the run count are positive.
+2. **Schedule** waits for the interval Timer, a trigger message, or a skip message. A skip uses up one occurrence without running the work. It starts the next interval, or completes the Flow gracefully when it skips the last occurrence. The Timer or a trigger starts **Run** and, unless this is the last occurrence, the next **Schedule** in the same decision.
+3. **Run** does the scheduled work. The last run completes the Flow; every other run ends its branch with a dead end.
 
-## Core implementation
+To run the work now, publish to the trigger Channel with the Client. The Go, Python, and TypeScript examples also wrap this in a `TriggerNow` RPC. To skip the next occurrence, publish to the skip Channel.
 
-The snippets show the `WaitForSchedule` Step and its scheduling decision. The runnable example adds the input types, the Flow registration, and the work itself.
+## Core implementation {#code}
+
+Notice the `AnyOf` wait and the `GoToMany` that starts the run and the next wait together.
 
 <SdkTabs
   examples={{
@@ -201,13 +201,13 @@ impl Step for WaitForSchedule {
     fn wait_for(&self, _context: &mut Context, state: Self::Input) -> HandlerResult<Wait> {
         Ok(Wait::any_of([
             Timer::by_duration(state.interval.duration()),
-            trigger().for_one(),
-            skip().for_one(),
+            TRIGGER.for_one(),
+            SKIP.for_one(),
         ]))
     }
 
     fn execute(&self, context: &mut Context, state: Self::Input) -> HandlerResult<StepDecision> {
-        if !skip().condition_results(context)?.is_empty() {
+        if !SKIP.condition_results(context)?.is_empty() {
             return Ok(next_schedule(state));
         }
         let run_input = RunInput {
@@ -233,6 +233,11 @@ impl Step for WaitForSchedule {
 
 </SdkSnippet>
 </SdkTabs>
+
+## Rules and pitfalls {#rules}
+
+- Start the next wait in the same decision as the run. A slow run then does not shift the schedule.
+- Key each run's external effect by its occurrence, such as the Flow ID and the run number. A run that was cut off can run again, and the receiver uses the key to drop the duplicate.
 
 ## Next
 

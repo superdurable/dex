@@ -8,31 +8,22 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/enti
 
 # Entity Flow
 
-Keep one long-lived Flow for each business entity, such as a customer, an order, or an account. The Flow holds the entity's state for as long as the entity exists. Every change goes through the Flow, so Dex saves it durably.
-
-The runnable example keeps one `CustomerAccountFlow` per customer account. It stores a display name, an email address, a credit balance, and whether the account is retired. Try its routes in the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
+Keep one long-lived Flow for each business entity, such as a customer account, a cart, or a device. Use it when several callers change the entity's state over time and each change must be checked against the current state.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## When to use this pattern
-
-Use an Entity Flow when one business entity needs durable state that several callers change over time. Each change must be validated against the current state. Typical examples are a customer account, a shopping cart, a device, or a subscription record.
-
-To also query the latest state of many entities with SQL, extend this pattern with [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
-
-Concurrent requests from Clients or other Flows can read the same balance. Each accepted adjustment must take effect, so a short RPC holds the same lock across the read and the write and returns the new balance. Independent accounts can use different locks. A request waits for the lock for a bounded time. A caller whose request is refused because that wait ran out or too many requests were waiting retries it or gets a "try again" answer.
-
-When callers can neither retry nor take that refusal, or the change cannot stay short, publish requests to a Channel and let one Step apply them, and close the Flow only when the Channel is empty. This takes more code. Callers handle refused publishes. A successful publish confirms admission, so a caller that needs the decision reads or waits for it. [Drain accepted messages before closing](/design-patterns/draining-channel-for-external-publishing).
+<a id="when-to-use-this-pattern"></a>
 
 ## How it works
 
-1. **Open the account.** The application starts a Flow whose ID comes from the account ID, such as `customer-account-42`. The start request sets the initial Attributes and an ID reuse policy that rejects every reused ID. A second start with the same account ID fails while Dex keeps the account's Flow, so each account has exactly one Flow.
-2. **Change the contact details.** `UpdateContactDetails` checks that the account is open, validates the new name and email address, then writes both Attributes.
-3. **Adjust the credit balance.** `AdjustCreditBalance` checks that the account is open, reads the balance, adds the amount, and rejects a result below zero. All three RPCs that change the account declare the same lock. Calls that get the lock run one at a time. The caller retries with backoff if a call returns a lock conflict.
-4. **Read the account.** The application reads the Attributes with the Client. No Worker runs for the read.
-5. **Retire the account.** `RetireAccount` checks that the balance is zero, marks the account retired, and starts `CloseAccountStep`. While the Flow still accepts RPCs, a repeated retire changes nothing. `CloseAccountStep` archives the account once and completes the Flow gracefully.
+The example keeps one `CustomerAccountFlow` per customer account. Its Attributes hold a display name, an email address, a credit balance, and a retired flag.
 
-Between these calls the Flow has no active Step. It keeps running and holds no Worker, so it can live for months or years.
+1. **Open the account.** The application starts the Flow with an ID from the account ID, such as `customer-account-42`. The start request sets the initial Attributes and an ID reuse policy that rejects every reused ID. So each account has one Flow while Dex keeps it.
+2. **Change the account.** `UpdateContactDetails` and `AdjustCreditBalance` check that the account is open, validate the input against the current state, and write the Attributes. `AdjustCreditBalance` rejects a balance below zero and returns the new balance.
+3. **Read the account.** The application reads the Attributes with the Client.
+4. **Retire the account.** `RetireAccount` requires a zero balance, marks the account retired, and starts `CloseAccountStep`. That Step archives the account and completes the Flow.
+
+Between these calls the Flow has no active Step and holds no Worker. So it can live for months or years.
 
 ## Core implementation
 
@@ -140,7 +131,7 @@ pub fn open_account_options(contact: ContactDetails) -> StartFlowOptions {
 
 ### Change state through RPCs
 
-Each RPC checks that the account is open, validates its input against the current state, then writes the Attributes. `UpdateContactDetails`, `AdjustCreditBalance`, and `RetireAccount` declare a lock on the balance Attribute. The lock makes each check and its write one step, so no change slips in after the account is retired and no adjustment overwrites another.
+Clients and other Flows can call at the same time. `UpdateContactDetails`, `AdjustCreditBalance`, and `RetireAccount` declare the same lock on the balance Attribute. The lock makes each check and its write one step. So no change slips in after the account is retired, and no adjustment overwrites another.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-flow/customer_account_flow.py', go: 'examples/go/patterns/entity-flow/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entityflow/CustomerAccountFlow.java', typescript: 'examples/typescript/src/patterns/entity-flow/customer-account-flow.ts', rust: 'examples/rust/src/data_storage/entity_flow/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -352,11 +343,9 @@ fn require_open_account(context: &Context) -> HandlerResult<()> {
 </SdkSnippet>
 </SdkTabs>
 
-Only calls that get the lock run, and they run one at a time. A caller can receive a lock conflict if the queue fills or the wait expires. Retry only that error, with backoff, and pass any other error to the caller. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
-
 ### Read state with the Client
 
-Read stored Attributes with the Client's Attribute read. It returns committed values and runs no Worker. Use a read-only RPC instead when the read needs Flow code, such as authorization or a derived view; see [Read-only RPCs](/reference/server/runtime-data#read-only-rpcs-and-terminal-flows).
+The Client's Attribute read returns committed values and runs no Worker. When the read needs Flow code, such as authorization or a derived view, use a [read-only RPC](/reference/server/runtime-data#read-only-rpcs-and-terminal-flows) instead.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-flow/controller.py', go: 'examples/go/patterns/entity-flow/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entityflow/EntityFlowController.java', typescript: 'examples/typescript/src/patterns/entity-flow/controller.ts', rust: 'examples/rust/src/data_storage/entity_flow/controller.rs'}}>
 <SdkSnippet lang="python">
@@ -419,13 +408,7 @@ client.get_attributes(&flow_id, (&DISPLAY_NAME, &EMAIL, &CREDIT_BALANCE))
 
 ### Retire the entity
 
-`RetireAccount` holds the same lock as the other RPCs. It checks the balance, sets the `retired` Attribute, and starts `CloseAccountStep`. While the Flow still accepts RPCs, a repeated retire finds the account retired and returns without starting another Step.
-
-`CloseAccountStep` archives the account and returns `GracefulComplete`, and the Flow completes. Until the Flow closes, `UpdateContactDetails` and `AdjustCreditBalance` see `retired` under the lock and return the "account is retired" error. When the archive is unavailable, the Step fails and Dex retries it. During those retries the Flow stays running and the account stays retired.
-
-Dex can run the same Step execution more than once, for example when an attempt archives the account but its result is lost. The archive uses the account's Flow ID as a unique key, so a retried attempt finds the record and succeeds without archiving twice. A real archive service does the same with a unique insert or an idempotent upsert.
-
-After the Flow completes, read the retained Attributes with the Client until Dex purges the Flow. Dex rejects locked RPCs to a closing or closed Flow, so a caller that repeats a request then handles that error and reads the retained state.
+While the Flow still accepts RPCs, a repeated retire finds the account retired and returns without starting another Step. `CloseAccountStep` returns `GracefulComplete`. Until the Flow closes, the other RPCs see `retired` under the lock and return "account is retired". If the archive is unavailable, the Step fails and Dex retries it, while the account stays retired.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-flow/customer_account_flow.py', go: 'examples/go/patterns/entity-flow/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entityflow/CustomerAccountFlow.java', typescript: 'examples/typescript/src/patterns/entity-flow/customer-account-flow.ts', rust: 'examples/rust/src/data_storage/entity_flow/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -563,11 +546,16 @@ fn execute(&self, context: &mut Context, _input: ()) -> HandlerResult<StepDecisi
 </SdkSnippet>
 </SdkTabs>
 
-An entity Flow can also have a Step that waits on something long, such as a Channel of incoming commands. Add the graceful completion condition to that wait where your SDK and Server provide it; a completion request then wakes the Step. Where they do not, have the retire RPC publish an explicit close message to that Channel, and let the Step end when it reads the message. See [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition) for the Server support, and the Waits reference of your SDK for its support: [Python](/reference/python/waits#graceful-completion-requests), [Go](/reference/go/waits#graceful-completion-requests), [Java](/reference/java/waits#graceful-completion-requests), [TypeScript](/reference/typescript/waits#graceful-completion-requests), or [Rust](/reference/rust/waits#graceful-completion-requests).
+<a id="keep-the-state-bounded"></a>
 
-## Keep the state bounded
+## Rules and pitfalls
 
-Each Attribute holds one value that the Flow rewrites on every change. Keep the entity's current state in plain Attributes. When the entity collects a growing history, such as its orders or audit events, store that history in a [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map).
+- **Retry only lock conflicts.** A call waits for the lock for a bounded time. If the wait runs out or too many calls are waiting, it returns a lock conflict. Retry that error with backoff, or answer "try again". Pass every other error to the caller. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
+- **Use a Channel when callers cannot retry.** If callers can take neither a retry nor a refusal, or a change cannot stay short, publish requests to a Channel and let one Step apply them. Callers handle a refused publish. A successful publish confirms admission only, so a caller that needs the decision reads or waits for it. Close the Flow only when the Channel is empty, as in [Drain External Channels](/design-patterns/draining-channel-for-external-publishing).
+- **Make the archive safe to repeat.** A Step that was cut off can run again, for example after it archived the account but before Dex saved its result. The example archive uses the Flow ID as a unique key, so a repeated attempt finds the record. A real archive service does the same with a unique insert or an idempotent upsert.
+- **Read a closed account from its Attributes.** Dex rejects locked RPCs to a closing or closed Flow. A caller that repeats a request handles that error and reads the retained Attributes with the Client, until Dex purges the Flow.
+- **Wake a long wait to close.** If the entity Flow has a Step with a long wait, such as on a Channel of commands, add the graceful completion condition to that wait. Without that support, have the retire RPC publish a close message to the Channel, and end the Step when it reads it. Support is listed in [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition) and in your SDK's Waits reference: [Python](/reference/python/waits#graceful-completion-requests), [Go](/reference/go/waits#graceful-completion-requests), [Java](/reference/java/waits#graceful-completion-requests), [TypeScript](/reference/typescript/waits#graceful-completion-requests), or [Rust](/reference/rust/waits#graceful-completion-requests).
+- **Keep the state bounded.** Each Attribute is rewritten as a whole on every change. Keep the current state in plain Attributes. Store a growing history, such as orders or audit events, in a [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map).
 
 ## API endpoints
 
@@ -581,7 +569,7 @@ The [examples playground](https://github.com/superdurable/dex/tree/main/examples
 
 ## Next
 
-- [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync)
+- [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync): also query the latest state of many entities with SQL.
 - [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map)
 - [Attribute](/concepts/primitives/attribute)
 - [RPC](/concepts/primitives/rpc)

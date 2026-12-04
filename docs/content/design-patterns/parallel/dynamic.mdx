@@ -6,11 +6,15 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # Dynamic Parallel Steps
 
-Start a runtime-sized set of executions of the same Step type.
+Run the same Step type once per item, at the same time. Use it when the number of branches is known only at runtime, such as one branch per line of an order.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** builds one `DoWork` movement per input item at runtime. Dex runs those executions concurrently. Each worker sleeps for a random short time, which stands in for work of varying length and shows that they finish in any order. Use this pattern when you know the number of parallel executions only at runtime.
+## How it works
+
+**InitStep** builds one `DoWork` movement per input item. Dex runs those executions concurrently. Each one sleeps for a random short time, so they finish in any order.
+
+Pass each branch the key of its item, so every result maps back to its input. The active Step executions of one Flow run are [limited](/reference/server/configuration#step-and-channel-limits), and waiting Steps count too. Batch a fan-out that can grow large, or split it across [SubFlows](/design-patterns#subflows).
 
 ## Core implementation
 
@@ -33,7 +37,7 @@ class DoWork(Step[int]):
         return graceful_complete(input)
 
 
-class Init(Step[int]):
+class InitStep(Step[int]):
     def execute(self, context: Context, input: int) -> StepDecision:
         return go_to_many(
             *(StepMovement.of(DoWork, index) for index in range(input))
@@ -74,7 +78,7 @@ func (dynamicWork) Execute(_ dex.Context, item string) (*dex.StepDecision, error
 <SdkSnippet lang="java">
 
 ```java
-final class Init implements Step<Integer> {
+final class InitStep implements Step<Integer> {
     @Override
     public Class<Integer> getInputType() {
         return Integer.class;
@@ -113,20 +117,6 @@ final class DoWork implements Step<Integer> {
 <SdkSnippet lang="typescript">
 
 ```typescript
-class DynamicInitStep implements Step<number> {
-  public readonly inputCodec = doubleCodec;
-  public getStepType(): string {
-    return "Init";
-  }
-  public execute(_context: Context, count: number): StepDecision {
-    return goToMany(
-      ...Array.from({ length: count }, (_, index) =>
-        StepMovement.of(DynamicDoWork, index),
-      ),
-    );
-  }
-}
-
 class DynamicDoWork implements Step<number> {
   public readonly inputCodec = doubleCodec;
   public getStepType(): string {
@@ -137,6 +127,20 @@ class DynamicDoWork implements Step<number> {
       setTimeout(resolve, 50 + Math.floor(Math.random() * 450));
     });
     return gracefulComplete(input);
+  }
+}
+
+class DynamicInit implements Step<number> {
+  public readonly inputCodec = doubleCodec;
+  public getStepType(): string {
+    return "Init";
+  }
+  public execute(_context: Context, count: number): StepDecision {
+    return goToMany(
+      ...Array.from({ length: count }, (_, index) =>
+        StepMovement.of(DynamicDoWork, index),
+      ),
+    );
   }
 }
 ```
@@ -150,7 +154,7 @@ struct DynamicInit;
 impl Step for DynamicInit {
     type Input = usize;
     fn step_type(&self) -> &'static str {
-        "Init"
+        "InitStep"
     }
     fn execute(&self, _: &mut Context, count: usize) -> HandlerResult<StepDecision> {
         Ok(StepDecision::go_to_many(
@@ -178,4 +182,5 @@ impl Step for DynamicWork {
 
 ## Next
 
+- [Await Parallel Steps](/design-patterns/parallel/await)
 - [Parallel Steps](/design-patterns#parallel)

@@ -8,114 +8,105 @@ slug: /design-patterns
 
 # Design Patterns
 
-Each pattern solves a common problem with a reusable Flow shape. Every page links to runnable code in each SDK language.
+Each pattern solves one common problem with a reusable Flow shape and runnable code in every SDK language. Find your problem in a group below, then open its pattern.
 
-The patterns start with workflows defined as data and the structure inside a Flow. They continue with external interaction, data, and failure handling.
-
-- [Workflow DSL](/design-patterns/workflow-dsl) — Define workflows as data at runtime and run them with one interpreter Flow.
-- <a id="flow-control"></a>[Parallel Steps](#parallel) — Run Steps concurrently: a fixed or dynamic set, waiting for all of them or for the first. Let parallel branches take turns on a sequence of Steps.
-- [SubFlows](#subflows) — Fan out work to SubFlows, limit how many a parent runs at once, spread them across several parents, add durable back pressure, and stop child Flows when a case is canceled.
-- [Durable Timer](#durable-timer) — Run work on a schedule, send reminders, or wait for an external system in one long-running Step.
-- [External Interaction](#external-interaction) — Wait for a decision with a deadline, act after a period of inactivity, take inbound messages, or control long-running work on request.
-- <a id="messaging"></a>[Responsive Update](#responsive-update) — Let a caller wait for one Step, an Attribute value, or a stream of updates instead of the whole Flow.
-- [Drain Channels](#drain-channels) — Finish a Flow only after its Channel messages are processed.
-- <a id="data"></a>[Data Storage](#data-storage) — Keep one Flow per entity, project its Attributes into SQL, or split a growing collection into bounded AttributeMap instances.
-- <a id="reliability"></a>[Failure Handling](#failure-handling) — Recover from `Execute` or `WaitFor` failures, escalate to an operator, or enforce a business deadline.
+- [Workflow DSL](#workflow-dsl) — Run workflows that users define as data.
+- <a id="flow-control"></a>[Parallel Steps](#parallel) — Run Steps at the same time.
+- [SubFlows](#subflows) — Give each piece of work its own child Flow.
+- [Durable Timer](#durable-timer) — Run work on a schedule or wait for an external system.
+- [External Interaction](#external-interaction) — Wait for people and systems outside the Flow.
+- <a id="messaging"></a>[Responsive Update](#responsive-update) — Answer a caller before the Flow finishes.
+- [Drain Channels](#drain-channels) — Finish a Flow only after its Channel messages are handled.
+- <a id="data"></a>[Data Storage](#data-storage) — Keep business data in Flows.
+- <a id="reliability"></a>[Failure Handling](#failure-handling) — Recover when retries are not enough.
 
 Full samples live under `examples/`. Try the HTTP samples from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 
+## Workflow DSL {#workflow-dsl}
+
+When operators, customers, or other systems define workflows as data, such as JSON, run them all with one interpreter Flow: [Workflow DSL](/design-patterns/workflow-dsl). A new workflow then needs no code release.
+
 ## Parallel Steps {#parallel}
 
-Choose how a Flow runs Steps at the same time and when it continues.
-
-- [Static parallel Steps](/design-patterns/parallel/static) — Fan out to a fixed set of distinct Step types.
-- [Dynamic parallel Steps](/design-patterns/parallel/dynamic) — Fan out to a runtime-sized set of executions of one Step type.
-- [Await parallel Steps](/design-patterns/parallel/await) — Wait until every dynamic execution has reported its result.
-- [First-win parallel Steps](/design-patterns/parallel/first-win) — Let the first completed execution cancel its siblings.
-- [Critical Section](/design-patterns/parallel/critical-section) — Let parallel branches take turns on a sequence of Steps.
+| When you need to | Use |
+|---|---|
+| Run a fixed set of distinct Step types at the same time | [Static Parallel Steps](/design-patterns/parallel/static) |
+| Run the same Step type once per item when the count is known only at runtime | [Dynamic Parallel Steps](/design-patterns/parallel/dynamic) |
+| Continue only after every parallel branch has finished | [Await Parallel Steps](/design-patterns/parallel/await) |
+| Keep the first result and cancel the rest | [First-Win Parallel Steps](/design-patterns/parallel/first-win) |
+| Let parallel branches take turns on a sequence of Steps | [Critical Section](/design-patterns/parallel/critical-section) |
 
 ## SubFlows {#subflows}
 
-Use SubFlows when:
+Use SubFlows when each piece of work needs its own history, retries, and lifecycle, or when you need more concurrent work than one Flow allows.
 
-1. Each piece of work needs its own history, retries, and lifecycle.
-2. You need more concurrent work than the concurrency limit of one Flow allows.
+| When you need to | Use |
+|---|---|
+| Start one SubFlow per input and wait for every one to complete | [Basic Parent Flow](/design-patterns/subflows/basic) |
+| Continue after half of the children finish, and stop the rest | [Wait for Half](/design-patterns/subflows/wait-for-half) |
+| Run at most N children at once while the parent accepts more requests | [Advanced: Long-lived Parent](/design-patterns/subflows/long-lived-parent) |
+| Drain queued requests, then complete without losing a late one | [Advanced: Short-lived Parent](/design-patterns/subflows/short-lived-parent) |
+| Run more SubFlows at once than one parent allows | [Advanced: Multiple Parents with Partitioning](/design-patterns/subflows/partitioning) |
+| Submit requests to a parent that may reject them when overloaded | [Advanced: Back Pressure for High Availability](/design-patterns/subflows/back-pressure) |
+| Stop the child Flows when their parent Flow is canceled | [Cancel a Case with Its Child Flows](/design-patterns/subflows/cancel-case) |
+| Give each child job its own business number and learn how each ended | [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity) |
 
-The patterns:
-
-- [Basic parent Flow](/design-patterns/subflows/basic) — Start a runtime-sized group and wait for every SubFlow.
-- [Wait for half](/design-patterns/subflows/wait-for-half) — Wait for half of the SubFlows, then let each unfinished Step stop its own child.
-- [Advanced: long-lived parent](/design-patterns/subflows/long-lived-parent) — Keep a fixed worker pool alive and accept requests through an RPC that publishes to a Channel.
-- [Advanced: short-lived parent](/design-patterns/subflows/short-lived-parent) — Drain queued requests, then complete when no SubFlow is running and the Channel is empty, without losing a request that arrives at the end.
-- [Advanced: multiple parents with partitioning](/design-patterns/subflows/partitioning) — Spread requests across several parent Flows, so total SubFlow concurrency grows with the number of parents.
-- [Advanced: back pressure for high availability](/design-patterns/subflows/back-pressure) — When an overloaded parent rejects a request, submit it through a Flow that retries until a parent accepts it.
-- [Cancel with Child Flows](/design-patterns/subflows/cancel-case) — Stop the child Flows a Flow started when the Flow is canceled.
-- [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity) — Start child jobs as top-level Flows named by their own business number, and record how each one ended.
-
-The first four pages are parent Flow shapes. Partitioning and back pressure build on them. The [SubFlow](/concepts/primitives/subflow) concept page explains the primitive itself.
+Partitioning and back pressure build on the parent Flow shapes. The [SubFlow](/concepts/primitives/subflow) page explains the primitive.
 
 ## Durable Timer {#durable-timer}
 
-A Timer keeps its schedule when Workers restart. Use these patterns for recurring work, reminders, or a wait on an external system.
-
-- [Cron schedule](/design-patterns/durable-timer/cron) — Run fixed-interval work in one Flow.
-- [Reminder](/design-patterns/durable-timer/reminder) — Send periodic reminders until the recipient opts out.
-- [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) — Wait for an external system with one Step execution per round.
-- [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) — Wait for an external system in one long-running Step.
-
-To act after a period of inactivity, see [Idle Timer](/design-patterns/external-interaction/idle-timer).
+| When you need to | Use |
+|---|---|
+| Run the same work at a fixed interval, a set number of times | [Cron schedule](/design-patterns/durable-timer/cron) |
+| Send a message every interval until the recipient opts out | [Reminder](/design-patterns/durable-timer/reminder) |
+| Wait for an external system with one Step execution per check | [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) |
+| Wait for an external system inside one Step execution | [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) |
 
 ## External Interaction {#external-interaction}
 
-These patterns cover how a Flow interacts with people and systems outside it. The Flow waits for a decision, notices inactivity, takes a stream of messages, or changes and stops its work on request. The pages go from simple to complex.
-
-- [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline) — Wait for one of several outside decisions, or a deadline, and let the first one decide what happens next.
-- [Idle Timer](/design-patterns/external-interaction/idle-timer) — Reset the inactivity window whenever new activity arrives.
-- [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution) — Record every incoming message until someone resolves the conversation or it goes quiet.
-- [Control Long-Running Work](/design-patterns/external-interaction/control-long-running-work) — Change a running loop, such as its batch size, and choose how to stop it: stop the whole run, complete gracefully, or cancel chosen Steps.
+| When you need to | Use |
+|---|---|
+| Wait for one of several outside decisions, or a deadline | [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline) |
+| Act only after a period without activity | [Idle Timer](/design-patterns/external-interaction/idle-timer) |
+| Record incoming messages until someone resolves the conversation or it goes quiet | [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution) |
+| Change or stop a long-running loop while it runs | [Control Long-Running Work](/design-patterns/external-interaction/control-long-running-work) |
 
 When a caller waits for the Flow instead, see [Responsive Update](#responsive-update).
 
 ## Responsive Update {#responsive-update}
 
-With a responsive update, an interactive caller waits only until the point it needs, instead of waiting for the whole Flow or polling its state. The Flow keeps running the rest of the work. When the Flow itself waits for an external system, use [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) or [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat).
-
-Choose the point to wait for:
-
-- [Wait for Step Completion](/design-patterns/responsive-update/step-completion) returns after one named Step has completed. Use it when that Step makes the result safe for a client to read or use.
-- [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match) returns the current matching Attribute value. Use a revision watermark when callers need to refresh after business state changes.
-- [Wait and Stream](/design-patterns/responsive-update/stream) long-polls for the next incremental update and resumes from its token. Use it for progress or a changing feed.
-
-The first two waits read durable state. They do not replace an application timeout or the final Flow result. For timeouts and limits, see [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits). The [Client](/concepts/client), [Attribute](/concepts/primitives/attribute), and [Stream](/concepts/primitives/stream) pages explain the calls these patterns use.
-
-## Drain Channels {#drain-channels}
-
-Finish a Flow only after every Channel message has been processed. Choose by who publishes the messages.
-
-- [Drain Internal Channels](/design-patterns/drain-internal-channels) — Messages come from another branch of the same Flow. A sentinel message marks the end.
-- [Drain External Channels](/design-patterns/draining-channel-for-external-publishing) — Messages come from outside the Worker. The Flow completes when the Channel is empty.
-
-## Data Storage {#data-storage}
-
-These patterns keep business data in Flows. Choose by how the data is read and how it grows.
+A caller waits only until the point it needs, while the Flow runs the rest of the work.
 
 | When you need to | Use |
 |---|---|
-| Keep one business entity, such as a customer account, with durable state that callers change through RPCs | [Entity Flow](/design-patterns/data-storage/entity-flow) |
+| Answer once one Step execution of a running Flow has completed | [Wait for Step Completion](/design-patterns/responsive-update/step-completion) |
+| Refresh once an Attribute matches a comparison, such as a newer revision | [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match) |
+| Show a series of updates, such as progress, and resume after the last one read | [Wait and Stream](/design-patterns/responsive-update/stream) |
+
+## Drain Channels {#drain-channels}
+
+| When you need to | Use |
+|---|---|
+| Finish after one branch handles every message another branch of the same Flow published | [Drain Internal Channels](/design-patterns/drain-internal-channels) |
+| Handle messages that clients publish, and complete as soon as the Channel is empty | [Drain External Channels](/design-patterns/draining-channel-for-external-publishing) |
+
+## Data Storage {#data-storage}
+
+| When you need to | Use |
+|---|---|
+| Keep one long-lived Flow per business entity, such as a customer account, whose state several callers change | [Entity Flow](/design-patterns/data-storage/entity-flow) |
 | Query the latest state of many entities, such as users or orders, with SQL | [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) |
-| Append ordered history and read it page by page | [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map) |
-| Look up or update a record by a stable key | [Hash-Partitioned AttributeMap](/design-patterns/data-storage/hash-partitioned-attribute-map) |
+| Split append-only data that keeps its order into bounded chunks | [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map) |
+| Spread keyed records across a fixed number of map instances by a hash of their key | [Hash-Partitioned AttributeMap](/design-patterns/data-storage/hash-partitioned-attribute-map) |
 
 ## Failure Handling {#failure-handling}
 
-Dex retries a failed Step method with exponential backoff.
+Dex retries a failed Step method by its [retry policy](/reference/python/failure-and-retries#retry-and-failure-policies). When retries alone are not enough:
 
-When retries alone do not meet the requirement, choose one of these recovery patterns.
-
-- [Execute Failure Recovery](/design-patterns/failure-handling/execute-failure-recovery) — Retry failed work, then move to a recovery Step.
-- [Fail Fast on Permanent Errors](/design-patterns/failure-handling/fail-fast-on-permanent-errors) — Route an error that the provider confirms as permanent at once, and retry only transient errors.
-- [Manual Recovery](/design-patterns/failure-handling/manual-recovery) — When retries run out, wait for an operator to fix the problem and decide what happens next.
-- [Graceful Timeout](/design-patterns/failure-handling/graceful-timeout) — Run your own handler when the whole Flow times out.
-- [WaitFor Failure Recovery](/design-patterns/failure-handling/wait-for-failure-recovery) — When `WaitFor` still fails after its retries, handle the failure in Step code.
-
-To wait for an external system, use [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) or [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) instead. [Retry and failure policies](/reference/python/failure-and-retries#retry-and-failure-policies) and [Timer](/concepts/primitives/timer) cover the options these patterns set.
+| When you need to | Use |
+|---|---|
+| Recover automatically after a Step's retries run out | [Execute Failure Recovery](/design-patterns/failure-handling/execute-failure-recovery) |
+| Route a permanent error at once and retry only transient errors | [Fail Fast on Permanent Errors](/design-patterns/failure-handling/fail-fast-on-permanent-errors) |
+| Escalate to a person after the retries run out | [Manual Recovery](/design-patterns/failure-handling/manual-recovery) |
+| Close the whole Flow at a fixed deadline | [Graceful Timeout](/design-patterns/failure-handling/graceful-timeout) |
+| Recover after `WaitFor` exhausts its retries | [WaitFor Failure Recovery](/design-patterns/failure-handling/wait-for-failure-recovery) |

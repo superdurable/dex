@@ -7,25 +7,25 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/drai
 
 # 排空外部 Channel
 
-处理客户端发布到 Channel 的消息，Channel 一空就完成 Flow。
-
-## 问题与做法
-
-当消息来自 Worker 外部、而且可能突发到来时，使用这个模式。Client 调用 RPC，由 RPC 把每条消息追加到 Channel。Channel 一空，Flow 就完成，所以 Flow 只在有工作时运行。下一条消息会再次启动它。
-
-RPC 只校验消息并把它发布到 Channel。它不写任何 Step 会读取或锁住的 Attribute，比如计数器或每个实体的状态。这些状态归 `ProcessMessage` 所有，所以并发的 RPC 不会遇到 lock 冲突。
-
-`ProcessMessage` 返回 `ForceCompleteIfChannelsEmpty` decision。Dex 在保存这个 decision 时检查 Channel，并在同一次提交里记录关闭决定。Channel 为空时，Flow 完成。否则 Dex 会改走 fallback movement，回到 `ProcessMessage`；见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。
-
-如果 Dex 改走 fallback，Flow 不会完成，但 Step 已经写入的 Attribute 仍然保存。这时写下的最终状态（比如 `closed`）会一直留着，而 Flow 还在继续处理消息。只有确定会关闭时才写最终状态，否则就在 fallback 路径上把它改回来。如果这次关闭是为了响应某个请求（比如结束命令），就通过 input 或 Attribute 把这个请求传给 fallback Step，让 Flow 在处理完后到的消息之后仍然关闭。
-
-直接完成 Flow 可能留下已接受但尚未处理的消息。只要仍允许发布，就用上面的原子关闭操作。如果先停止接收新消息，就在发布 RPC 也会获取的 lock 下关闭入口。等已接受的消息全部处理完再完成 Flow。
-
-## Step Graph
+处理客户端发布到 Channel 的消息，Channel 一空就完成 Flow。当消息来自 Worker 外部、而且可能突发到来时，使用这个模式：Flow 只在有工作时运行，下一条消息会再次启动它。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 核心实现
+## 工作方式 {#how-it-works}
+
+<a id="problem-and-approach"></a><a id="step-graph"></a>
+
+Client 调用 RPC，由 RPC 把每条消息追加到 Channel。RPC 只校验消息并发布它。它不写任何 Step 会读取或锁住的 Attribute，比如计数器或每个实体的状态。这些状态归 **ProcessMessage** 所有，所以发布消息的 RPC 不会争用消费方的 Attribute lock。
+
+**ProcessMessage** 处理一条消息，然后返回 `ForceCompleteIfChannelsEmpty` decision。Dex 原子地检查 Channel 并记录关闭决定。Channel 为空时，Flow 完成。否则 Dex 改走 fallback movement，回到 **ProcessMessage**。见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。
+
+## 安全关闭 {#close-safely}
+
+只要发布方仍可能提交消息，就用这个原子 decision 关闭。先检查数量再直接完成，可能漏掉在两步之间到达的消息。如果先停止接收新消息，就在发布 RPC 也会获取的 lock 下关闭入口，并等已接受的消息全部处理完再完成 Flow。
+
+改走 fallback 时，Step 已经写入的 Attribute 仍然保存。这时写下的最终状态（比如 `closed`）会一直留着，而 Flow 还在继续处理消息。只有确定会关闭时才写最终状态，否则就在 fallback 路径上把它改回来。如果这次关闭是为了响应某个请求（比如结束命令），就通过 input 或 Attribute 把这个请求传给 fallback Step，让 Flow 在处理完后到的消息之后仍然关闭。
+
+## 核心实现 {#core-implementation}
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/drain-channels/external_publishing/draining_channel_flow.py', go: 'examples/go/patterns/drain-channels/external-publishing/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/drainchannels/externalpublishing/DrainingExternalChannelFlow.java', typescript: 'examples/typescript/src/patterns/drain-channels/external-publishing/draining-channel-flow.ts', rust: 'examples/rust/src/patterns/drain_channels/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -392,13 +392,13 @@ impl Step for DrainChannel {
 </SdkSnippet>
 </SdkTabs>
 
-## Controller
+## 控制器 {#controller}
 
 每个实体有一个稳定的 Flow ID，同一时刻最多一个活跃的 run。run 按发布提交的顺序处理消息。
 
-Controller 先用实体的 Flow ID 启动一次 Flow run，并把消息作为启动输入。启动允许复用 run 已关闭的 Flow ID。它的 request ID 按消息固定，并对这个 request ID 忽略"已经启动"错误。只要原来的 run 仍是这个 Flow ID 的最新 run，而且启动 request ID 匹配，重试启动就返回原来的 run。如果另一个启动请求拥有活跃的 run，启动会报告 Flow 已经启动。Controller 接着对那个 run 调用发布 RPC；SDK 支持 RPC request ID 时，用从消息 ID 推导出的 request ID。如果那个 run 在发布之前已经关闭，Controller 重新启动。成功响应表示 run 接受了这条消息，不表示某个 Step 已经处理了它。试了几次仍不成功时，Controller 返回带消息 ID 的 HTTP 409：结果未知，调用方用同一个 ID 再次发送这条消息。其他错误直接返回给调用方。
+Controller 先用实体的 Flow ID 启动一次 run，并把消息作为启动输入。启动允许复用已关闭的 Flow ID，使用按消息固定的 request ID，并对这个 request ID 忽略"已经启动"错误。如果另一个启动请求拥有活跃的 run，Controller 对那个 run 调用发布 RPC；SDK 支持 RPC request ID 时，用从消息 ID 推导出的 request ID。如果那个 run 在发布之前已经关闭，Controller 重新启动。试了几次仍不成功时，它返回带消息 ID 的 HTTP 409：结果未知，调用方用同一个 ID 再次发送这条消息。其他错误直接返回给调用方。重试的启动如何解析，见 [What Dex Server does](/reference/go/start-flow-options#start-request-server-behavior)（英文）。
 
-调用方必须确认每条消息都已处理时，消费的 Step 在同一次提交里记录消息的业务 ID，调用方读取这份记录；见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
+成功响应表示 run 接受了这条消息，不表示某个 Step 已经处理了它。调用方必须确认每条消息都已处理时，消费的 Step 在同一次提交里记录消息的业务 ID，调用方读取这份记录；见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/drain-channels/external_publishing/controller.py', go: 'examples/go/patterns/drain-channels/external-publishing/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/drainchannels/DrainChannelsController.java', typescript: 'examples/typescript/src/patterns/drain-channels/external-publishing/controller.ts', rust: 'examples/rust/src/patterns/drain_channels/controller.rs'}}>
 <SdkSnippet lang="python">
@@ -748,7 +748,7 @@ fn new_message_id() -> String {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [Channel](/concepts/primitives/channel)
 - [RPC](/concepts/primitives/rpc)

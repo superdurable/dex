@@ -6,15 +6,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 等待一半完成
 
-启动 N 个 SubFlow，等待其中一半完成，然后停止尚未完成的子 Flow。
+启动 N 个 SubFlow，等待其中一半完成，然后停止尚未完成的子 Flow。只要有足够数量的结果、其余子 Flow 应该停止时，使用这种形状。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-每个子 Flow 都在独立的 `SubFlowStep` execution 中运行。子 Flow 完成后向 `SubFlowCompletedCh` 发布一条消息。`WaitSubFlows` 等待其中一半消息，然后为每个可能尚未完成的子 Flow 发布一条 `AllDoneCh` 消息。
+## 工作方式 {#how-it-works}
 
-一半子 Flow 结束后，每个仍在等待的 `SubFlowStep` 消费一条 `AllDoneCh` 消息，并尝试停止自己的子 Flow。该 Step 按子 Flow ID 将结果写入 `ChildStopOutcomes`，然后正常完成。停止成功时记录 `stopped`。如果停止请求返回找不到 Flow、Flow 已非活动状态或正在关闭的类型化错误，Step 会读取子 Flow 的状态。它记录已关闭子 Flow 的最终状态和已有结果，或将仍在运行、正在关闭或找不到的子 Flow 记为 `unknown`，留待之后读取。其他错误由 Step 重试。
+每个子 Flow 都在独立的 `SubFlowStep` execution 中运行。子 Flow 进入终态后（无论成功与否），它的 Step 向 `SubFlowCompletedCh` 发布一条消息。`WaitSubFlows` 等待其中一半消息（向上取整），然后为每个可能尚未完成的子 Flow 发布一条 `AllDoneCh` 消息。
 
-## 核心实现
+每个仍在等待的 `SubFlowStep` 消费一条 `AllDoneCh` 消息，停止自己的子 Flow，按子 Flow ID 把结果写入 `ChildStopOutcomes`，然后正常完成。所有活跃的 Step 都结束时父 Flow 才完成，而不是在达到一半时完成。
+
+## 核心实现 {#core-implementation}
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/parallel-subflows/wait_for_half_parent_flow.py', go: 'examples/go/patterns/parallel-subflows/wait_for_half_parent_flow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/parallelsubflows/WaitForHalfParentFlow.java', typescript: 'examples/typescript/src/patterns/parallel-subflows/parallel-subflows.ts', rust: 'examples/rust/src/patterns/parallel_subflows/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -53,10 +55,15 @@ class SubFlowStep(Step[str]):
         self.all_done_ch = all_done_ch
 
     def wait_for(self, context: Context, request: str) -> Wait:
-        return Wait.any_of(SubFlow.run(self.example_subflow, request), self.all_done_ch.for_one())
+        return Wait.any_of(
+            SubFlow.run(self.example_subflow, request), self.all_done_ch.for_one()
+        )
 
-    async def execute(self, context: AsyncContext, request: str) -> StepDecision:
-        if SubFlow.get_condition_results(context).status is not FlowStatus.RUNNING:
+    async def execute(  # type: ignore[override]
+        self, context: AsyncContext, request: str
+    ) -> StepDecision:
+        result = SubFlow.get_condition_results(context)
+        if result.status is not FlowStatus.RUNNING:
             self.subflow_completed_ch.publish(context, True)
             return graceful_complete()
         client = self.client_provider()
@@ -113,11 +120,17 @@ class WaitForHalfParentFlow(Flow[list[str]]):
         example_subflow: ExampleSubFlow,
     ) -> None:
         self.init = WaitForHalfInit()
-        self.subflow = SubFlowStep(client_provider, example_subflow, self.subflow_completed_ch, self.all_done_ch)
-        self.wait_subflows = WaitSubFlows(self.subflow_completed_ch, self.all_done_ch)
+        self.subflow = SubFlowStep(
+            client_provider, example_subflow, self.subflow_completed_ch, self.all_done_ch
+        )
+        self.wait_subflows = WaitSubFlows(
+            self.subflow_completed_ch, self.all_done_ch
+        )
 
     def get_steps(self) -> StepList[list[str]]:
-        return StepList.start_step(self.init).other_steps(self.subflow, self.wait_subflows)
+        return StepList.start_step(self.init).other_steps(
+            self.subflow, self.wait_subflows
+        )
 
     def get_persistence_schema(self) -> PersistenceSchema:
         return PersistenceSchema.of(
@@ -146,15 +159,18 @@ type WaitForHalfParentFlow struct {
 	exampleFlow *ExampleSubFlow
 }
 
-func NewWaitForHalfParentFlow(getClient func() *dex.Client, exampleFlow *ExampleSubFlow) *WaitForHalfParentFlow {
+func NewWaitForHalfParentFlow(
+	getClient func() *dex.Client,
+	exampleFlow *ExampleSubFlow,
+) *WaitForHalfParentFlow {
 	return &WaitForHalfParentFlow{getClient: getClient, exampleFlow: exampleFlow}
 }
 
 func (flow *WaitForHalfParentFlow) GetSteps() []dex.StepDef {
 	return []dex.StepDef{
 		dex.DefineStartStep(waitForHalfInit{}),
-		dex.DefineStep(subFlowStep{getClient: flow.getClient, exampleFlow: flow.exampleFlow}),
-		dex.DefineStep(waitSubFlowsStep{}),
+		dex.DefineStep(subFlow{getClient: flow.getClient, exampleFlow: flow.exampleFlow}),
+		dex.DefineStep(waitSubFlows{}),
 	}
 }
 
@@ -172,25 +188,30 @@ type waitForHalfInit struct {
 func (waitForHalfInit) GetStepType() string { return "Init" }
 
 func (waitForHalfInit) Execute(_ dex.Context, requests []string) (*dex.StepDecision, error) {
-	if len(requests) == 0 { return dex.GracefulComplete(nil), nil }
-	movements := []dex.StepMovement{dex.MovementOf(waitSubFlowsStep{}, len(requests))}
-	for _, request := range requests { movements = append(movements, dex.MovementOf(subFlowStep{}, request)) }
+	if len(requests) == 0 {
+		return dex.GracefulComplete(nil), nil
+	}
+	movements := make([]dex.StepMovement, 0, len(requests)+1)
+	movements = append(movements, dex.MovementOf(waitSubFlows{}, len(requests)))
+	for _, request := range requests {
+		movements = append(movements, dex.MovementOf(subFlow{}, request))
+	}
 	return dex.GoToMany(movements...), nil
 }
 
-type subFlowStep struct {
+type subFlow struct {
 	dex.StepDefaults
 	getClient   func() *dex.Client
 	exampleFlow *ExampleSubFlow
 }
 
-func (subFlowStep) GetStepType() string { return "SubFlowStep" }
+func (subFlow) GetStepType() string { return "SubFlow" }
 
-func (step subFlowStep) WaitFor(_ dex.Context, request string) (*dex.Wait, error) {
+func (step subFlow) WaitFor(_ dex.Context, request string) (*dex.Wait, error) {
 	return dex.AnyOf(dex.SubFlow(step.exampleFlow, request), AllDoneCh.ForOne()), nil
 }
 
-func (step subFlowStep) Execute(ctx dex.Context, _ string) (*dex.StepDecision, error) {
+func (step subFlow) Execute(ctx dex.Context, _ string) (*dex.StepDecision, error) {
 	result, err := dex.SubFlowResult(ctx)
 	if err != nil {
 		return nil, err
@@ -255,17 +276,20 @@ func readChildStopOutcome(ctx context.Context, client *dex.Client, flowID string
 	return outcome, nil
 }
 
-type waitSubFlowsStep struct{ dex.StepDefaults }
+type waitSubFlows struct{ dex.StepDefaults }
 
-func (waitSubFlowsStep) GetStepType() string { return "WaitSubFlows" }
+func (waitSubFlows) GetStepType() string { return "WaitSubFlows" }
 
-func (waitSubFlowsStep) WaitFor(_ dex.Context, total int) (*dex.Wait, error) {
+func (waitSubFlows) WaitFor(_ dex.Context, total int) (*dex.Wait, error) {
 	return dex.Until(SubFlowCompletedCh.ForN((total + 1) / 2)), nil
 }
 
-func (waitSubFlowsStep) Execute(ctx dex.Context, total int) (*dex.StepDecision, error) {
-	for index := 0; index < total-(total+1)/2; index++ {
-		if err := AllDoneCh.Publish(ctx, true); err != nil { return nil, err }
+func (waitSubFlows) Execute(ctx dex.Context, total int) (*dex.StepDecision, error) {
+	remaining := total - (total+1)/2
+	for index := 0; index < remaining; index++ {
+		if err := AllDoneCh.Publish(ctx, true); err != nil {
+			return nil, err
+		}
 	}
 	return dex.GracefulComplete(nil), nil
 }
@@ -277,13 +301,15 @@ func (waitSubFlowsStep) Execute(ctx dex.Context, total int) (*dex.StepDecision, 
 ```java
 @Component
 public final class WaitForHalfParentFlow implements Flow<String[]> {
-    public final Channel<Boolean> subFlowCompletedCh = Channel.define("SubFlowCompletedCh", Boolean.class);
+    public final Channel<Boolean> subFlowCompletedCh =
+            Channel.define("SubFlowCompletedCh", Boolean.class);
     public final Channel<Boolean> allDoneCh = Channel.define("AllDoneCh", Boolean.class);
     public final AttributeMap<ChildStopOutcome> childStopOutcomes =
             AttributeMap.define("ChildStopOutcomes", ChildStopOutcome.class);
 
     public record ChildStopOutcome(String status, String result) {}
-    private final Init initStep = new Init();
+
+    private final InitStep initStep = new InitStep();
     private final SubFlowStep subFlowStep;
     private final WaitSubFlows waitSubFlowsStep = new WaitSubFlows();
 
@@ -291,32 +317,53 @@ public final class WaitForHalfParentFlow implements Flow<String[]> {
         subFlowStep = new SubFlowStep(clientProvider);
     }
 
+    @Override
     public StepList<String[]> getSteps() {
         return StepList.startStep(initStep).otherSteps(subFlowStep, waitSubFlowsStep);
     }
 
+    @Override
     public PersistenceSchema getPersistenceSchema() {
         return PersistenceSchema.of(subFlowCompletedCh, allDoneCh, childStopOutcomes);
     }
 
-    final class Init implements Step<String[]> {
-        public Class<String[]> getInputType() { return String[].class; }
+    final class InitStep implements Step<String[]> {
+        @Override
+        public Class<String[]> getInputType() {
+            return String[].class;
+        }
+
+        @Override
         public StepDecision execute(final Context context, final String[] requests) {
-            if (requests.length == 0) return StepDecision.gracefulComplete(null);
+            if (requests.length == 0) {
+                return StepDecision.gracefulComplete(null);
+            }
             final StepMovement<?>[] movements = new StepMovement<?>[requests.length + 1];
             movements[0] = StepMovement.of(WaitSubFlows.class, requests.length);
-            for (int index = 0; index < requests.length; index++) movements[index + 1] = StepMovement.of(SubFlowStep.class, requests[index]);
+            for (int index = 0; index < requests.length; index++) {
+                movements[index + 1] = StepMovement.of(SubFlowStep.class, requests[index]);
+            }
             return StepDecision.goToMany(movements);
         }
     }
 
     final class SubFlowStep implements Step<String> {
         private final ObjectProvider<Client> clientProvider;
-        SubFlowStep(final ObjectProvider<Client> clientProvider) { this.clientProvider = clientProvider; }
-        public Class<String> getInputType() { return String.class; }
+        SubFlowStep(final ObjectProvider<Client> clientProvider) {
+            this.clientProvider = clientProvider;
+        }
+
+        @Override
+        public Class<String> getInputType() {
+            return String.class;
+        }
+
+        @Override
         public Wait waitFor(final Context context, final String request) {
             return Wait.anyOf(SubFlow.run(ExampleSubFlow.class, request), allDoneCh.forOne());
         }
+
+        @Override
         public StepDecision execute(final Context context, final String request) {
             final FlowResult result = SubFlow.getConditionResults(context);
             if (result.getStatus() != FlowStatus.RUNNING) {
@@ -354,12 +401,22 @@ public final class WaitForHalfParentFlow implements Flow<String[]> {
     }
 
     final class WaitSubFlows implements Step<Integer> {
-        public Class<Integer> getInputType() { return Integer.class; }
+        @Override
+        public Class<Integer> getInputType() {
+            return Integer.class;
+        }
+
+        @Override
         public Wait waitFor(final Context context, final Integer total) {
             return Wait.until(subFlowCompletedCh.forN((total + 1) / 2));
         }
+
+        @Override
         public StepDecision execute(final Context context, final Integer total) {
-            for (int index = 0; index < total - (total + 1) / 2; index++) allDoneCh.publish(context, true);
+            final int remaining = total - (total + 1) / 2;
+            for (int index = 0; index < remaining; index++) {
+                allDoneCh.publish(context, true);
+            }
             return StepDecision.gracefulComplete(null);
         }
     }
@@ -380,35 +437,35 @@ interface ChildStopOutcome {
 
 const childStopOutcomes = new AttributeMap("ChildStopOutcomes", jsonCodec<ChildStopOutcome>());
 
-export class WaitForHalfParentFlow implements Flow<readonly string[]> {
-  private readonly init = new WaitForHalfInit();
-  private readonly subFlow: SubFlowStep;
-  private readonly waitSubFlows = new WaitSubFlows();
-
-  public constructor(exampleSubFlow: ExampleSubFlow) {
-    this.subFlow = new SubFlowStep(exampleSubFlow);
-  }
-  public getFlowType(): string { return "WaitForHalfParentFlow"; }
-  public getSteps() { return StepList.startStep(this.init).otherSteps(this.subFlow, this.waitSubFlows); }
-  public getPersistenceSchema(): PersistenceSchema { return { attributes: [childStopOutcomes], channels: [subFlowCompletedCh, allDoneCh] }; }
-}
-
 class WaitForHalfInit implements Step<readonly string[]> {
   public readonly inputCodec = stringArrayCodec;
-  public getStepType(): string { return "Init"; }
+
+  public getStepType(): string {
+    return "Init";
+  }
+
   public execute(_context: Context, requests: readonly string[]): StepDecision {
     if (requests.length === 0) return gracefulComplete();
-    return goToMany(StepMovement.of(WaitSubFlows, requests.length), ...requests.map((request) => StepMovement.of(SubFlowStep, request)));
+    return goToMany(
+      StepMovement.of(WaitSubFlows, requests.length),
+      ...requests.map((request) => StepMovement.of(SubFlowStep, request)),
+    );
   }
 }
 
 class SubFlowStep implements Step<string> {
   public readonly inputCodec = stringCodec;
+
   public constructor(private readonly exampleSubFlow: ExampleSubFlow) {}
-  public getStepType(): string { return "SubFlowStep"; }
+
+  public getStepType(): string {
+    return "SubFlowStep";
+  }
+
   public waitFor(_context: Context, request: string): Wait {
     return Wait.anyOf(SubFlow.run(this.exampleSubFlow, request), allDoneCh.forOne());
   }
+
   public async execute(context: Context, _request: string): Promise<StepDecision> {
     if (SubFlow.getConditionResults(context).status !== "running") {
       subFlowCompletedCh.publish(context, true);
@@ -450,11 +507,41 @@ class SubFlowStep implements Step<string> {
 
 class WaitSubFlows implements Step<number> {
   public readonly inputCodec = doubleCodec;
-  public getStepType(): string { return "WaitSubFlows"; }
-  public waitFor(_context: Context, total: number): Wait { return Wait.until(subFlowCompletedCh.forN(Math.ceil(total / 2))); }
+
+  public getStepType(): string {
+    return "WaitSubFlows";
+  }
+
+  public waitFor(_context: Context, total: number): Wait {
+    return Wait.until(subFlowCompletedCh.forN(Math.ceil(total / 2)));
+  }
+
   public execute(context: Context, total: number): StepDecision {
-    for (let index = 0; index < total - Math.ceil(total / 2); index++) allDoneCh.publish(context, true);
+    const remaining = total - Math.ceil(total / 2);
+    for (let index = 0; index < remaining; index++) allDoneCh.publish(context, true);
     return gracefulComplete();
+  }
+}
+
+export class WaitForHalfParentFlow implements Flow<readonly string[]> {
+  private readonly init = new WaitForHalfInit();
+  private readonly subFlow: SubFlowStep;
+  private readonly waitSubFlows = new WaitSubFlows();
+
+  public constructor(exampleSubFlow: ExampleSubFlow) {
+    this.subFlow = new SubFlowStep(exampleSubFlow);
+  }
+
+  public getFlowType(): string {
+    return "WaitForHalfParentFlow";
+  }
+
+  public getSteps() {
+    return StepList.startStep(this.init).otherSteps(this.subFlow, this.waitSubFlows);
+  }
+
+  public getPersistenceSchema(): PersistenceSchema {
+    return { attributes: [childStopOutcomes], channels: [subFlowCompletedCh, allDoneCh] };
   }
 }
 ```
@@ -484,17 +571,29 @@ pub struct WaitForHalfParentFlow {
 
 impl WaitForHalfParentFlow {
     pub fn new(client: Arc<Client>) -> Self {
-        Self { sub_flow: SubFlowStep { client: Some(client) }, ..Self::default() }
+        Self {
+            sub_flow: SubFlowStep {
+                client: Some(client),
+            },
+            ..Self::default()
+        }
     }
 }
 
 impl Flow for WaitForHalfParentFlow {
     type StartInput = Vec<String>;
+
     fn steps(&self) -> StepList<'_, Self::StartInput> {
-        StepList::start(&self.init).and(&self.sub_flow).and(&self.wait_sub_flows)
+        StepList::start(&self.init)
+            .and(&self.sub_flow)
+            .and(&self.wait_sub_flows)
     }
+
     fn persistence(&self) -> PersistenceSchema {
-        PersistenceSchema::new().channel(&SUB_FLOW_COMPLETED_CH).channel(&ALL_DONE_CH).attribute_map(&CHILD_STOP_OUTCOMES)
+        PersistenceSchema::new()
+            .channel(&SUB_FLOW_COMPLETED_CH)
+            .channel(&ALL_DONE_CH)
+            .attribute_map(&CHILD_STOP_OUTCOMES)
     }
 }
 
@@ -503,10 +602,26 @@ struct WaitForHalfInit;
 
 impl Step for WaitForHalfInit {
     type Input = Vec<String>;
-    fn execute(&self, _context: &mut Context, requests: Self::Input) -> HandlerResult<StepDecision> {
-        if requests.is_empty() { return Ok(StepDecision::graceful_complete(())); }
-        let mut movements = vec![StepMovement::to(&WaitSubFlows, requests.len())];
-        movements.extend(requests.into_iter().map(|request| StepMovement::to(&SubFlowStep::default(), request)));
+
+    fn step_type(&self) -> &'static str {
+        "InitStep"
+    }
+
+    fn execute(
+        &self,
+        _context: &mut Context,
+        requests: Self::Input,
+    ) -> HandlerResult<StepDecision> {
+        if requests.is_empty() {
+            return Ok(StepDecision::graceful_complete(()));
+        }
+        let mut movements = Vec::with_capacity(requests.len() + 1);
+        movements.push(StepMovement::to(&WaitSubFlows, requests.len()));
+        movements.extend(
+            requests
+                .into_iter()
+                .map(|request| StepMovement::to(&SubFlowStep::default(), request)),
+        );
         Ok(StepDecision::go_to_many(movements))
     }
 }
@@ -518,9 +633,13 @@ struct SubFlowStep {
 
 impl Step for SubFlowStep {
     type Input = String;
+
     fn wait_for(&self, _context: &mut Context, request: Self::Input) -> HandlerResult<Wait> {
-        Ok(Wait::any_of([SubFlow::run(&ExampleSubFlow::default(), request).map_err(HandlerError::from_error)?, ALL_DONE_CH.for_one()]))
+        let sub_flow =
+            SubFlow::run(&ExampleSubFlow::default(), request).map_err(HandlerError::from_error)?;
+        Ok(Wait::any_of([sub_flow, ALL_DONE_CH.for_one()]))
     }
+
     fn execute(&self, context: &mut Context, _request: Self::Input) -> HandlerResult<StepDecision> {
         if SubFlow::condition_result(context)?.status() != FlowStatus::Running {
             SUB_FLOW_COMPLETED_CH.publish(context, true)?;
@@ -598,11 +717,15 @@ struct WaitSubFlows;
 
 impl Step for WaitSubFlows {
     type Input = usize;
+
     fn wait_for(&self, _context: &mut Context, total: Self::Input) -> HandlerResult<Wait> {
         Ok(Wait::until(SUB_FLOW_COMPLETED_CH.for_n(total.div_ceil(2))))
     }
+
     fn execute(&self, context: &mut Context, total: Self::Input) -> HandlerResult<StepDecision> {
-        for _ in 0..total - total.div_ceil(2) { ALL_DONE_CH.publish(context, true)?; }
+        for _ in 0..total - total.div_ceil(2) {
+            ALL_DONE_CH.publish(context, true)?;
+        }
         Ok(StepDecision::graceful_complete(()))
     }
 }
@@ -613,11 +736,19 @@ impl Step for WaitSubFlows {
 
 ## 在阈值时刻结束的子 Flow {#late-finishers}
 
-报告要计入每个子 Flow，或后续动作取决于每个子 Flow 怎样结束时，Step 在每次停止之后都读取子 Flow，并记录它是怎样结束的。父 Flow 只需要达到所需数量时，停止剩下的子 Flow 后直接往下走，不做这次读取。子 Flow 可能恰好在停止消息到达时结束；两者同时就绪时，Channel condition 优先于 SubFlow condition，所以 Step 可能去停止一个已经结束的子 Flow。停止成功后，或停止被拒绝（比如 "not found"、"not active" 或 "closing"）后，都通过 Client 读取子 Flow。记录已关闭子 Flow 的终态和已存储的结果，让报告计入每个已经结束的子 Flow。仍在运行或正在关闭的子 Flow 稍后再读。找不到的子 Flow 按业务策略记录，比如 "unavailable"。其他停止或读取错误直接返回，让 Step 重试。每个子 Flow，无论是完成的还是被停止的，都记进同一份以 SubFlow ID 为键的记录。示例做了简化：停止成功后它不读取子 Flow 的终态。
+子 Flow 可能恰好在停止消息到达时结束。两者同时就绪时，Channel condition 优先于 SubFlow condition，所以 Step 可能去停止一个已经结束的子 Flow。报告要计入每个子 Flow，或后续动作取决于每个子 Flow 怎样结束时，每次停止之后都读取子 Flow：
 
-如果每个子 Flow 都需要自己的业务身份，就把它作为[顶层 Flow](/concepts/flow#child-flows) 启动。等待所需数量的 Step 停止每个还没报告的子 Flow；父 Flow 需要它的结局时，按那一页的规则对账。正常报告和对账得到的结果写进同一份记录，以子 Flow ID 为键。
+- 停止成功后，或停止被拒绝（比如 "not found"、"not active" 或 "closing"）后，都通过 Client 读取子 Flow。
+- 记录已关闭子 Flow 的终态和已存储的结果，让报告计入每个已经结束的子 Flow。
+- 仍在运行或正在关闭的子 Flow 稍后再读。
+- 找不到的子 Flow 按业务策略记录，比如 "unavailable"。
+- 其他停止或读取错误直接返回，让 Step 重试。
 
-## 下一步
+每个子 Flow，无论是完成的还是被停止的，都记进同一份以 SubFlow ID 为键的记录。只需要达到所需数量时，停止剩下的子 Flow，不做这次读取。示例做了简化。停止成功后它记录 `stopped`，不读取子 Flow。停止被拒绝后，它记录已关闭子 Flow 的状态和结果，把仍在运行或找不到的子 Flow 记为 `unknown`，其他错误则重试。
+
+如果每个子 Flow 都需要自己的业务身份，就把它作为[顶层 Flow](/concepts/flow#child-flows) 启动。等待所需数量的 Step 停止每个还没报告的子 Flow；父 Flow 需要它的结局时，按[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity#stop-and-reconcile)的规则对账。正常报告和对账得到的结果写进同一份记录，以子 Flow ID 为键。
+
+## 下一步 {#next}
 
 - [长生命周期父 Flow](/design-patterns/subflows/long-lived-parent)
 - [基础父 Flow](/design-patterns/subflows/basic)

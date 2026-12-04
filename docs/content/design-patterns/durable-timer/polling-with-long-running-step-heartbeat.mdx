@@ -7,73 +7,68 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 # Polling with Long-Running Step Heartbeat
 
-Polling with a long-running Step heartbeat waits for an external system inside one Step execution. Use it when a Flow waits for a cloud build, a Kubernetes rollout, a provisioning job, or the status of a third-party API, and you want the lightest polling loop.
-
-One Step owns the whole wait. Its `Execute` calls the external API, sleeps, and calls again until the work reaches a terminal state. [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) waits for the same kind of system with one Step execution per round.
-
-Business signals inside Dex, such as Channel messages and RPCs, are not polling. Wait for them with `WaitFor`. Business timers, such as a TTL, a reminder, or an inactivity deadline, also use `WaitFor`; see [Durable Timer](/design-patterns#durable-timer).
+Polling with a long-running Step heartbeat waits for an external system inside one Step execution. Use it when a Flow waits for a build, a rollout, a provisioning job, or a third-party status, and you want the lightest polling loop.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## Shape
+## How it works {#shape}
 
-The polling Step repeats these steps:
+`AwaitJob` owns the whole wait. Its `Execute` repeats these steps until the work reaches a terminal state:
 
-1. Call the external API. A short client timeout, such as 10 seconds, is recommended.
-2. On a transient error, return the error. The retry policy runs the Step again.
-3. On a terminal status, return the next decision: success or a business failure.
-4. Report progress. Write a Stream message when the status changes. Otherwise record a heartbeat with the checkpoint.
-5. Sleep for the polling interval, then start again.
+1. Call the external system with a short client timeout, such as 10 seconds.
+2. On a transient error, return the error, and the retry policy runs the Step again.
+3. On a terminal status, return success or a business failure.
+4. Report progress: write a Stream message when the status changes, or else record a heartbeat with the checkpoint.
+5. Sleep for the polling interval.
 
-"Not ready yet" is a normal branch of the loop. Prefer it to returning an error and letting retries loop. An error mixes "not ready" with real failures and spends the retry budget.
+Treat "not ready yet" as a normal branch of the loop. An error mixes "not ready" with real failures and spends the retry budget.
 
-A plain sleep is enough. Honor cancellation through the language SDK's mechanism. When the external call accepts a cancellation argument, pass it. Prefer giving a blocking call that cannot observe cancellation its own timeout. A stuck call keeps its Worker slot until it returns. The heartbeat or method timeout still ends the attempt, and Dex schedules later attempts by the retry policy. Cancellation is cooperative: the loop exits at the next boundary that can report it. See [Make the Step stop](/reference/server/runtime-data#cancel-honour).
+Use the language's plain sleep. Pass the cancellation signal to external calls that accept it, and give other blocking calls their own timeout, because a stuck call keeps its Worker slot until it returns. The heartbeat or method timeout still ends the attempt on the server, and Dex schedules later attempts by the retry policy. The loop exits at the next point that observes cancellation; see [Make the Step stop](/reference/server/runtime-data#cancel-honour).
 
-## Rules {#rules}
+## Rules and pitfalls {#rules}
 
+- Poll only external systems. Wait for Channel messages, RPCs, and business
+  timers, such as a TTL, a reminder, or an inactivity deadline, with
+  `WaitFor`; see [Durable Timer](/design-patterns#durable-timer).
 - <a id="interval-and-timeouts"></a>Keep each round inside the heartbeat
   window; [Heartbeat](/reference/python/step-options#heartbeat) gives the
   arithmetic. Use an interval of a few seconds when a user is watching, and
   tens of seconds for long jobs such as builds.
-- <a id="limits"></a>Use one maximum-wait value for both `ExecuteMethodTimeout`
-  and `TotalDuration`. Dex enforces both, so the Step computes no deadline of
-  its own. A business deadline for the Flow uses the watchdog below. Give `ExecuteRetry` a few attempts with backoff for transient errors
-  and Worker crashes. See
+- <a id="limits"></a>Set `ExecuteMethodTimeout` and `TotalDuration` to the
+  same maximum wait. Dex enforces both, so the Step computes no deadline of
+  its own; see
   [Timeouts and total duration](/reference/python/step-options#timeouts-and-total-duration).
-  The polling Step can use either durability.
-- <a id="when-the-wait-expires"></a>When the wait expires, the Step fails. Route
-  that failure with the `ExecuteFailure` option to a short Step that records
-  the business failure; see
+  Give `ExecuteRetry` a few attempts with backoff for transient errors and
+  Worker crashes. The polling Step can use either durability.
+- <a id="when-the-wait-expires"></a>When the wait expires, the Step fails.
+  Route that failure with the `ExecuteFailure` option to a short Step that
+  records the business failure; see
   [Execute Failure Recovery](/design-patterns/failure-handling/execute-failure-recovery).
-  The failure record omits the last status; read it from the Stream or the logs.
-- Check any other business condition inside the loop, such as a lease that
-  another system owns and that can expire. The timeouts bound only a fixed
-  duration.
-- <a id="deadline-watchdog"></a>Use a watchdog for a business deadline that is
-  shorter than the whole wait, or that the Step options cannot hold because the
-  polling Step re-enters itself to commit each status change. The polling Step
-  runs as the only branch of a Join, and the join Step races the branch's
-  result against a Timer. See the
-  [deadline watchdog](/design-patterns/durable-timer/polling-with-wait-for-timer#rules).
+  Read the last status from the Stream or the logs; the recovery error omits it.
+- Check any other business condition inside the loop, such as an external
+  lease that can expire. The timeouts bound only a fixed duration.
+- <a id="deadline-watchdog"></a>Use a
+  [deadline watchdog](/design-patterns/durable-timer/polling-with-wait-for-timer#deadline-watchdog)
+  for a business deadline that is shorter than the whole wait, or that the
+  Step options cannot hold because the polling Step re-enters itself to commit
+  each status change. The polling Step runs as the only branch of a Join, and
+  the join Step races the branch's result against a Timer.
 - <a id="checkpoint-and-progress"></a>Resume from the last checkpoint, which
-  `GetLastHeartbeatValue` returns. In the example, the checkpoint is the last
-  reported job status. Resuming from the last stored checkpoint reduces
-  repeated progress messages after a retry. A checkpoint can be lost, so
-  consumers must tolerate duplicate and missing messages; see
-  [Heartbeat](/reference/python/step-options#heartbeat).
-- Write a Stream message only when the observed status changes, and record a
-  heartbeat otherwise. Stream messages are best effort, so consumers recover
-  from durable state, such as Attributes, a read RPC, or the Flow result.
+  `GetLastHeartbeatValue` returns (in the example, the last reported job
+  status). This reduces repeated progress messages after a retry. A
+  checkpoint can be lost, so consumers must tolerate duplicate and missing
+  messages; see [Heartbeat](/reference/python/step-options#heartbeat).
+- Treat Stream messages as best effort. Consumers recover from durable state,
+  such as Attributes, a read RPC, or the Flow result.
 - <a id="locks"></a>Return the result from the polling Step, and commit
   anything that needs a lock in a short following Step. A polling Step that
-  held the lock for the whole wait would make every Step that needs it wait
-  until the loop ends. An RPC that needs the lock may exhaust its wait before the loop finishes.
+  held the lock for the whole wait would block every Step that needs it until
+  the loop ends. An RPC that needs the lock may exhaust its wait before the
+  loop finishes.
 
-## Example
+## Core implementation {#example}
 
-`PollingFlow` waits for a simulated external job. `StartJob` starts the job with the Flow ID as an idempotent job ID. `AwaitJob` polls the job status every two seconds. It writes a `JobProgress` Stream message when the status changes and completes with the job result. Each attempt lasts at most ten minutes. After a failure, the ten-minute retry budget decides whether another attempt starts. When Dex starts no further attempt, `AwaitJob` moves to `RecordJobWaitFailure`. That Step fails the Flow with the recovery error.
-
-The simulated job reports QUEUED, then RUNNING, and succeeds six seconds after it starts. Call the complete-job endpoint to finish it early.
+`StartJob` starts a simulated job with the Flow ID as its idempotent job ID. `AwaitJob` polls it every two seconds and writes a `JobProgress` Stream message when the status changes. One ten-minute value bounds each attempt and the retry budget. Notice the checkpoint read at the start of `Execute`.
 
 <SdkTabs
   examples={{
@@ -452,20 +447,7 @@ impl Step for RecordJobWaitFailure {
 
 ## Compare the polling patterns {#compare}
 
-The long-running Step with heartbeat is lighter. One Step execution holds the whole wait.
-
-[Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) records every round in the Flow's history. You see each round clearly, and you can Time Travel back to a round. It is somewhat heavier.
-
-| Behavior | WaitFor Timer | Long-running Step heartbeat |
-| --- | --- | --- |
-| Each round | A new Step execution in the Flow's history | A heartbeat or Stream message inside one attempt |
-| Between rounds | No Worker task slot is held | The attempt holds a Worker task slot |
-| Dex Server failover | A Timer wait continues and uses no retry; a `WaitFor` or `Execute` attempt a Worker had received fails and uses a retry | The running attempt fails and uses a retry |
-| Interval | Whole seconds | Any interval |
-
-[Lease](/reference/server/high-availability#lease) gives the exact failover rules, including the ASYNC exception.
-
-Choose this pattern for short intervals or the lightest loop. Choose the Timer pattern for long intervals, to see each round, or to Time Travel to a round. Time Travel reaches a round only inside the run's recent history window; see [Recover a Flow with Time Travel](/components/operate-and-debug#time-travel).
+Choose this pattern for short intervals or the lightest loop: one Step execution holds the whole wait, but the attempt holds a Worker task slot between rounds. Choose [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) for long intervals or to see and Time Travel to each round. [Compare the polling patterns](/design-patterns/durable-timer/polling-with-wait-for-timer#compare) lists every difference, including Dex Server failover.
 
 ## Next
 

@@ -7,63 +7,36 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 # Polling with WaitFor Timer
 
-Polling with a WaitFor Timer checks an external system once per round, and each round is a new Step execution. Use it when a Flow waits for a cloud build, a provisioning job, or a third-party status, and you want to see every round in the Flow's history.
-
-The polling Step waits for a Timer in `WaitFor`. Its `Execute` calls the external system once. While the work is not finished, the Step moves to itself for the next round.
+Polling with a WaitFor Timer checks an external system once per round, and each round is a new Step execution. Use it when a Flow waits for a build, a provisioning job, or a third-party status, and you want each round in the Flow's history.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## Shape {#shape}
+## How it works {#shape}
 
-Each round of the polling Step runs these steps:
+Each round of `CheckJobStatus` runs these steps:
 
 1. `WaitFor` returns a Timer for the polling interval.
-2. When the Timer fires, `Execute` calls the external API once. A short client timeout on that call is recommended.
-3. On a transient error, `Execute` returns the error. The retry policy runs the round again.
-4. On a terminal status, `Execute` returns the next decision: success or a business failure.
-5. While the work is not finished, `Execute` returns `GoTo` to the same Step with the next round's input.
+2. When the Timer fires, `Execute` calls the external system once, with a short client timeout.
+3. On a transient error, `Execute` returns the error, and the retry policy runs the round again.
+4. On a terminal status, `Execute` returns success or a business failure.
+5. Otherwise `Execute` returns `GoTo` to the same Step with the next round's input. Each `GoTo` starts a new Step execution with a new Timer.
 
-"Not ready yet" is a normal decision. Prefer it to returning an error and letting retries loop. An error mixes "not ready" with real failures and spends the retry budget.
+<a id="not-ready"></a>Treat "not ready yet" as a normal decision. An error mixes "not ready" with real failures and spends the retry budget.
 
-## Rules {#rules}
+## Rules and pitfalls {#rules}
 
-- <a id="not-ready"></a>Return `GoTo` to the same Step when the work is not
-  ready. Each `GoTo` starts a new Step execution, which waits for a new Timer.
 - <a id="bound-the-loop"></a>Bound the loop. Carry a round number in the Step
-  input and stop at a maximum. The round limit bounds the number of checks.
-  It does not bound the elapsed time: each round also spends time on the
-  external call, retries, and queueing. For a durable deadline that polling
-  retries cannot delay, use the
+  input and stop at a maximum. A round limit bounds the number of checks, not
+  the elapsed time, because calls, retries, and queueing add time. For a
+  deadline that retries cannot delay, use the
   [Flow timeout](/reference/python/start-flow-options#timeout-and-timeout-policy)
-  or the deadline watchdog below.
-- <a id="deadline-watchdog"></a>Use a deadline watchdog for a deadline
-  shorter than the Flow that must fire while the polling loop or its retries
-  are still running. The polling interval Timer has already fired when
-  `Execute` begins, so it cannot enforce a deadline while `Execute` retries.
-  Computing the next round's Timer from a stored deadline does not cover that
-  retrying round. The watchdog runs the polling loop as the only branch of a
-  [Join](/design-patterns/parallel/await#how-the-join-works). The Step that
-  starts the job forks one round: the first polling Step and a join Step.
-  Each polling Step passes the round token to the next round. When it sees a
-  finished job, it reports the result with `EndBranch`. Its failure route goes
-  to a Step that reports a failed result the same way. The join Step waits on
-  `AnyOf` with `ForFirstBranch` and a Timer for the deadline.
-- The join Step is the only decider. It needs no lock. Branches report with
-  `EndBranch`. Its `Execute` checks which Condition fired. When
-  the Timer fired, it records the job as overdue and completes. It cancels the
-  polling Step type and the failure Step type with `CancelSteps` in the same
-  decision. Later polling rounds come from `GoTo`, not from the fork, so they
-  are not siblings of the join Step. A cancel by Step type is correct while
-  one round is active. Otherwise the join Step reads the result with
-  `BranchResults`, records it, and completes. A result reported after the
-  Timer won stays pending in its round. It is harmless and does not block
-  `GracefulComplete`.
+  or a [deadline watchdog](#deadline-watchdog).
 - <a id="step-input"></a>Keep the Step input small and fixed in size, such as
   the job ID and the round number. Keep accumulated state, such as collected
-  results, in Attributes, never in a growing Step input.
-- <a id="external-calls"></a>Check the job status in `Execute`. A call
-  there gets the retries and failure route of `Execute`, and its result
-  commits. In this pattern, `WaitFor` only declares the Timer.
+  results, in Attributes.
+- <a id="external-calls"></a>Call the external system only in `Execute`.
+  There it gets retries, a failure route, and a committed result. `WaitFor`
+  only declares the Timer.
 - <a id="retries"></a>Give `ExecuteRetry` a few attempts with backoff for
   transient errors. Route exhausted retries with the `ExecuteFailure` option
   to a short Step that records the failure; see
@@ -75,11 +48,20 @@ Each round of the polling Step runs these steps:
   `SkipTimer` instead of shortening the interval; see
   [Skip a Timer](/concepts/primitives/timer#skip-a-timer).
 
-## Example
+### Deadline watchdog {#deadline-watchdog}
 
-`PollingWithTimerFlow` waits for the same simulated job as the [heartbeat example](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat#example). `StartJob` starts the job with the Flow ID as an idempotent job ID. `CheckJobStatus` waits for a 10-second Timer, then reads the job status once. While the job runs, it moves to itself with the next round number. It stops after 60 rounds. When its retries run out, it moves to `RecordJobWaitFailure`, which fails the Flow with the recovery error.
+Use a deadline watchdog when a deadline shorter than the Flow must fire while the polling loop or its retries still run. The interval Timer has already fired when `Execute` begins, so neither it nor a next Timer computed from a stored deadline acts while `Execute` retries.
 
-The simulated job succeeds six seconds after it starts, so the first round finds it finished. Call the complete-job endpoint to finish it early.
+1. The Step that starts the job forks one round of a [Join](/design-patterns/parallel/await#how-the-join-works): the first polling Step as the only branch, and a join Step.
+2. Each polling Step passes the round token to the next round. When it sees a finished job, it reports the result with `EndBranch`. Its failure route goes to a Step that reports a failed result the same way.
+3. The join Step waits on `AnyOf` with `ForFirstBranch` and a deadline Timer. It is the only decider and needs no lock.
+4. If the Timer fired, the join Step records the job as overdue, completes, and cancels the polling and failure Step types with `CancelSteps` in the same decision. Otherwise it reads the result with `BranchResults`, records it, and completes.
+
+Later polling rounds come from `GoTo`, not from the fork, so they are not siblings of the join Step. Canceling by Step type is correct while one round is active. A result reported after the Timer won stays pending in its round. It does not block `GracefulComplete`.
+
+## Core implementation {#example}
+
+`StartJob` starts a simulated job with the Flow ID as its idempotent job ID. `CheckJobStatus` waits 10 seconds before each check, for at most 60 rounds. Notice the Timer condition ID, the round limit, and the `GoTo` to the same Step.
 
 <SdkTabs
   examples={{
@@ -379,20 +361,16 @@ impl Step for CheckJobStatus {
 
 ## Compare the polling patterns {#compare}
 
-Polling with WaitFor Timer records every round in the Flow's history. You see each round clearly, and you can Time Travel back to a round. It is somewhat heavier.
+Both polling patterns wait for the same kind of system. They differ in these ways:
 
-[Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) is lighter. One Step execution holds the whole wait.
-
-| Behavior | WaitFor Timer | Long-running Step heartbeat |
+| Behavior | WaitFor Timer | [Long-running Step heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) |
 | --- | --- | --- |
-| Each round | A new Step execution in the Flow's history | A heartbeat or Stream message inside one attempt |
+| Each round | A new Step execution in the Flow's history (heavier) | A heartbeat or Stream message inside one attempt (lighter) |
 | Between rounds | No Worker task slot is held | The attempt holds a Worker task slot |
-| Dex Server failover | A Timer wait continues and uses no retry; a `WaitFor` or `Execute` attempt a Worker had received fails and uses a retry | The running attempt fails and uses a retry |
+| Dex Server failover | A Timer wait continues and uses no retry; a `WaitFor` or `Execute` attempt a Worker had received follows the [lease rules](/reference/server/high-availability#lease) | The running attempt follows the [lease rules](/reference/server/high-availability#lease) |
 | Interval | Whole seconds | Any interval |
 
-[Lease](/reference/server/high-availability#lease) gives the exact failover rules, including the ASYNC exception.
-
-Choose this pattern for long intervals, to see each round, or to Time Travel to a round. Choose the heartbeat pattern for short intervals or the lightest loop. Time Travel reaches a round only inside the run's recent history window; see [Recover a Flow with Time Travel](/components/operate-and-debug#time-travel).
+Choose this pattern for long intervals, to see each round, or to Time Travel to a round. [Time Travel](/components/operate-and-debug#time-travel) reaches only rounds in the run's recent history window. Choose the heartbeat pattern for short intervals or the lightest loop. [Lease](/reference/server/high-availability#lease) gives the exact failover rules.
 
 ## Next
 

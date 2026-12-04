@@ -4,13 +4,17 @@ title: 等待并流式接收更新
 
 # 等待并流式接收更新
 
-当调用方需要接收一系列更新，而不是只等待一个节点时，使用 Stream。`ReadStream` 会等待所提供 resume token 之后的下一条消息。响应带有一个新 token；在下一次读取中传入它，即可按顺序继续。
+调用方逐条读取 Flow 的 Stream，并从上一条消息的 token 处继续。当调用方要展示一系列更新（例如进度），而不是只等待一个节点时，使用这个模式。
 
-`StreamFlow` 示例公开一个 progress Stream。它的 read endpoint 最多长轮询 20 秒，返回一条消息，并提供客户端应保存的 token。客户端处理这条消息后可以立刻发起下一次读取。[用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) 示例把 job 进度写入一个 Stream，客户端用同样的方式读取。
+## 工作方式 {#how-it-works}
 
-Stream 是 best-effort、有序消息，而不是最终 Flow 结果。当调用方必须在继续前等待一个特定持久化条件时，使用 `WaitForStepCompletion` 或 `WaitForAttributeMatch`。
+Flow 把消息写入 Stream。`ReadStream` 会等待所提供 resume token 之后的下一条消息。响应带有一个新 token。在下一次读取中传入它，即可按顺序继续。
 
-## 核心实现
+在示例中，`StreamFlow` 写入一个 progress Stream。它的 read endpoint 长轮询下一条消息，返回一条消息，并提供客户端应保存的 token。客户端处理完这条消息后可以立刻发起下一次读取。
+
+## 核心实现 {#core-implementation}
+
+Read endpoint 接收调用方的 token，返回消息和新的 resume token。Go 示例使用服务端的等待上限，其他示例最多请求 20 秒。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/primitives/stream/controller.py', go: 'examples/go/primitives/stream/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/stream/StreamController.java', typescript: 'examples/typescript/src/primitives/stream/controller.ts', rust: 'examples/rust/src/primitives/stream/controller.rs'}}>
 <SdkSnippet lang="go">
@@ -131,7 +135,13 @@ async fn read(
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 规则和陷阱 {#rules-and-pitfalls}
+
+- **用别的方式等待持久化条件。** Stream 消息是 best-effort 的，也不是 Flow 的结果。当调用方必须在继续前等待一个特定的持久化条件时，使用[等待 Step 完成](/design-patterns/responsive-update/step-completion)或[等待 Attribute 匹配](/design-patterns/responsive-update/attribute-match)。
+
+[用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)模式把 job 进度写入一个 Stream，客户端用同样的方式读取。
+
+## 下一步 {#next}
 
 - [Stream](/concepts/primitives/stream)
 - [Client](/concepts/client)

@@ -6,13 +6,11 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cont
 
 # Control Long-Running Work
 
-Control Long-Running Work, formerly Stop Long-Running Work and Interruptible execution, changes or stops a loop while it runs.
-
-Use this pattern for work that loops for a long time, such as a backfill or batch processing. A caller can change how the loop works, such as how many items each iteration loads. A caller can also ask the loop to stop. To wait for an external system, use [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) or [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) instead.
+Control Long-Running Work changes or stops a loop while it runs. Use it for a long loop, such as a backfill or batch processing, when a caller must change how the loop works, such as its batch size, or ask it to stop.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## Control a running loop {#control-a-running-loop}
+## How it works {#control-a-running-loop}
 
 1. An RPC writes control Attributes, such as a batch size and a stop request.
 2. The loop Step waits between iterations, for example on a Timer.
@@ -20,7 +18,9 @@ Use this pattern for work that loops for a long time, such as a backfill or batc
 4. When a stop is requested, `Execute` completes. Otherwise it processes one unit with the current controls.
 5. `Execute` moves back to the same Step with the next position as its input.
 
-## Rules {#rules}
+To wait for an external system, use [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) or [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) instead. This pattern was formerly called Stop Long-Running Work and Interruptible execution.
+
+## Rules and pitfalls {#rules}
 
 - Keep the loop position in the Step input. Keep the controls in Attributes.
 - A new control value applies from the next iteration. The running iteration keeps the values it read.
@@ -40,7 +40,7 @@ When every accepted command must be handled before the loop stops, drain the Cha
 
 ## Choose how to stop {#choose-how-to-stop}
 
-Dex has three built-in ways to stop work. Choose by what must stop and what must still run.
+Dex has three built-in ways to stop work. Choose by what must stop and what must keep running.
 
 | Way | What stops | Use it when |
 | --- | --- | --- |
@@ -54,35 +54,27 @@ The example below keeps its stop request in a control Attribute, next to its oth
 
 ### Stop the whole run with StopFlow {#stopflow}
 
-A client calls `StopFlow` to cancel, fail, or terminate the run. Each type records a different terminal status. The run closes as soon as the stop commits.
-
-After the stop commits, only handlers that were already running can still run. No later Step decision, failure route, or cleanup runs. Running Steps get a cancellation signal. A handler that ignores it keeps running, and its calls to external systems still take effect. Dex discards its uncommitted result. Whoever waits for the stopped Flow reads its terminal state instead of waiting for a report.
-
-Use StopFlow when nothing in the Flow needs to finish its work or run cleanup. See [Stop a Flow](/reference/server/runtime-client#stop-a-flow) for every stop type.
+A client calls `StopFlow` to cancel, fail, or terminate the run. No later Step decision, failure route, or cleanup runs. A running handler that ignores its cancellation signal keeps running, and its calls to external systems still take effect. See [Stop a Flow](/reference/server/runtime-client#stop-a-flow) for every stop type.
 
 ### Ask the Flow to complete gracefully {#graceful-completion}
 
-The Flow is asked to complete gracefully: a client calls `StopFlow` with graceful complete, or a Step returns `GracefulComplete`. Active Steps keep running, and their decisions still apply. The Flow completes once no Step is active.
+A client calls `StopFlow` with graceful complete, or a Step returns `GracefulComplete`. Active Steps keep running, and their decisions still apply. The Flow completes once no Step is active.
 
-A waiting Step that includes the graceful completion Condition stops waiting when the request arrives. Its `Execute` handles any message it consumed first. Otherwise it ends its branch. Steps whose wait lacks the Condition keep running and keep the Flow open. A loop that moves to its next unit through a Timer and `GoTo` keeps looping until it checks for the request itself.
-
-Use graceful completion when each branch should finish its current unit and then stop. Add the Condition to every wait that would otherwise keep a branch alive. Every SDK has the graceful completion Condition: Go, Python, Java, TypeScript, and Rust. See [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition).
+A waiting Step that includes the graceful completion Condition wakes when the request arrives. It handles any message it consumed, and otherwise ends its branch. Steps whose wait lacks the Condition keep the Flow open. A loop that moves to its next unit through a Timer and `GoTo` keeps looping until it checks for the request itself. So add the Condition to every wait that would otherwise keep a branch alive. See [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition).
 
 ### Cancel running Steps {#cancel-running-steps}
 
-A Step decision or an RPC cancels chosen active Steps, for example by Step type. The rest of the Flow keeps running. The SDK passes a cancellation signal to each canceled handler. The handler checks the signal and returns. Dex discards the canceled Step's later result.
+A Step decision or an RPC cancels chosen active Steps, for example by Step type. The rest of the Flow keeps running. The SDK signals cancellation to each canceled handler; have the handler observe the signal and return. Dex discards the handler's uncommitted result. When the cancel comes before Execute commits and the Flow stays open, the Step's consumed messages return to the front of their Channels, so keep each handler idempotent. See [Step cancellation](/reference/server/step-and-flow-close#step-cancellation).
 
-Use Step cancellation to stop one branch, such as one job that the user no longer needs. Keep each handler idempotent, because a canceled Step's consumed messages normally return to their Channels. See [Step cancellation](/reference/server/step-and-flow-close#step-cancellation).
-
-## Example {#example}
+## Core implementation {#example}
 
 <a id="core-implementation"></a>
 
-`RecordBackfillFlow` processes 1000 records in batches. `StartRecordBackfill` moves to `ProcessRecordBatch` at the first record. `ProcessRecordBatch` waits one second between batches. Each `Execute` reads the `stopRequested` and `batchSize` Attributes first. The batch size is 10 until the batch size RPC sets it.
+`RecordBackfillFlow` processes 1000 records in batches. `StartRecordBackfill` moves to `ProcessRecordBatch` at the first record. `ProcessRecordBatch` waits one second between batches. The loop reads `batchSize` as 10 until the batch size RPC sets it.
 
 The example prints each batch to simulate processing. Each committed `GoTo` moves the position past the processed range, so a new batch size never skips or repeats a range. A retried `Execute` can process the same range again. Real processing must therefore be idempotent by each record's business ID.
 
-The batch size RPC rejects a size below 1 or above 1000. The stop RPC sets `stopRequested`. The loop then completes gracefully before its next batch. The Flow completes once the loop has stopped.
+The batch size RPC rejects a size below 1 or above 1000. The stop RPC sets `stopRequested`. The loop then completes gracefully before its next batch.
 
 The RPCs write the controls:
 

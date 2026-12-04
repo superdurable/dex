@@ -4,23 +4,24 @@ title: Hash 分区 AttributeMap
 
 # Hash 分区 AttributeMap
 
-当记录有稳定的查找 key，而且每条记录都是结构化数据时，使用这个模式。示例按 email 地址保存客户 profile。一次查找只读取一个 partition，而不是整个目录。
+按 key 的 hash 把带 key 的记录分散到固定数量的 AttributeMap instance 中。当记录有稳定的查找 key（例如 email 地址），并且调用方每次读取或更新一条记录时，使用这个模式。
 
-`CustomerDirectoryFlow` 是只处理 RPC 的 Flow。只需启动一次，不设置 Flow timeout。`CustomerProfilesByEmailPartition` 这个 AttributeMap 最多有 1,000 个 instance，每个 instance 在需要时才出现。每个 instance 保存一个从 canonical email 到完整 profile 的 dictionary。
+<a id="stable-partition-algorithm"></a>
+<a id="exact-lookup-and-serialized-writes"></a>
 
-## 稳定分区算法
+## 工作方式 {#how-it-works}
 
-每种 SDK 都先规范化 email，再用 32-bit FNV-1a 计算 hash，并取 **hash modulo 1000** 作为 partition；见 [Hash partition algorithm](/reference/server/runtime-data#hash-partition-algorithm)（英文）。
+示例按 email 地址保存客户 profile。`CustomerDirectoryFlow` 是只处理 RPC 的 Flow，只启动一次，不设置 Flow timeout。它的 `CustomerProfilesByEmailPartition` 这个 AttributeMap 最多有 1,000 个 instance，每个 instance 在第一次写入时才出现。每个 instance 保存一个从 canonical email 到 profile 的 dictionary。
 
-Hash 冲突只会让多个 email 落进同一个 partition。Dictionary 仍然用完整的 canonical email 区分记录。
+每种 SDK 都先规范化 email，再用 32-bit FNV-1a 计算 hash，并取 **hash modulo 1000** 作为 partition（[具体步骤](/reference/server/runtime-data#hash-partition-algorithm)，英文）。Hash 冲突只会让多个 email 落进同一个 partition。Dictionary 仍然用完整的 canonical email 区分每条记录。
 
-## 精确查找与串行写入
+Controller 计算 partition，然后调用 `UpsertCustomerProfile`。这次调用要求 Dex 只加载这一个 partition instance 并给它加锁。Handler 再次计算 partition，在 dictionary 中更新一条 profile，再写回。同一 partition 的写入逐个执行。不同 partition 的写入并发执行。
 
-Controller 和 RPC handler 各自计算 partition。Controller 调用 `UpsertCustomerProfile` 时，要求 Dex 只加载这一个 partition instance 并给它加锁。Handler 再次计算 partition，读取 bucket，更新一条 profile，再写回 bucket。同一 partition 的写入逐个执行，不同 partition 可以并发写入。
+`GetCustomerProfileByEmail` 只加载一个 partition，不加锁。Partition 不存在或 email 不存在时都返回 not found。
 
-同一 partition 的并发写入可能收到 lock-conflict 错误。upsert 是幂等的，所以直接重试，见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)。要协调整张 map 的写入，见 [整张 map 的协调锁](/reference/server/runtime-data#whole-map-coordination)。
+## 核心实现 {#core-implementation}
 
-`GetCustomerProfileByEmail` 只加载一个 partition，不增加写锁。Partition 不存在或 canonical email 不存在时都会返回 not found。
+upsert 指定要加载并加锁的那一个 partition instance。
 
 <SdkTabs
   examples={{
@@ -99,7 +100,7 @@ await client.invokeRPCWithOptions(
     lockAttributeMapInstances: [profiles.lock(partitionName)],
     loadAttributeMapInstances: [profiles.load(partitionName)],
   },
-)
+),
 ```
 
 </SdkSnippet>
@@ -123,9 +124,14 @@ client.invoke_rpc_with_options(
 </SdkSnippet>
 </SdkTabs>
 
-每个写入方都必须给它要写的 partition instance 加锁。锁只能挡住同样加锁的其他写入方。不加锁的写入方仍可能覆盖它们的修改。
+## 规则和陷阱 {#rules-and-pitfalls}
 
-## HTTP API
+- **每次写入都加锁。** 每个写入方都给它要写的 partition instance 加锁。锁只能挡住同样加锁的写入方，所以跳过锁的写入方可能覆盖它们的修改。
+- **遇到锁冲突就重试。** 同一 partition 的并发写入可能返回锁冲突。upsert 是幂等的，所以重试它。见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)。涉及整张 map 的规则，用[整张 map 的协调锁](/reference/server/runtime-data#whole-map-coordination)。
+- **固定 partition 数量。** Partition 数量和 hash 算法是存储布局的一部分。修改它们会移动大多数 key，因此需要完整 rehash 或新的 Flow 版本。把数量定义成一个有名字的常量，并用注释写明这一点。
+- **其他访问方式自己设计。** 示例只覆盖 upsert 和精确查找。删除、列出整个目录、按其他字段搜索和调整 partition 数量，都需要单独设计。
+
+## HTTP 接口 {#http-api}
 
 ```text
 POST /patterns/hash-partitioned-attribute-map/start
@@ -133,9 +139,7 @@ PUT  /patterns/hash-partitioned-attribute-map/customer-profile
 GET  /patterns/hash-partitioned-attribute-map/customer-profile?emailAddress=alice@example.com
 ```
 
-Partition 数量是持久化数据的一部分。修改它会把大多数 key 移到别的 partition，因此需要完整 rehash 或新的 Flow 版本。把它定义成一个有名字的常量，并用代码注释写明这一点。这个示例没有实现删除、全目录枚举、跨字段搜索和调整 partition 数量。
-
-## 下一步
+## 下一步 {#next}
 
 - [失败处理](/design-patterns#failure-handling)
 - [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)：为每个实体（例如一个用户）保留一个 Flow。

@@ -6,11 +6,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # Static Parallel Steps
 
-Start a fixed set of distinct Step types concurrently.
+Run a fixed set of distinct Step types at the same time. Use it when each branch has a known job and input type, such as charging a payment and reserving stock for one order.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** returns one movement for `WorkAStep` and one for `WorkBStep` in a single decision. Dex runs both at the same time, and each completes on its own. Use this shape when each branch has a known job and input type.
+## How it works
+
+In the graph, **InitStep** returns one movement for `WorkA` and one for `WorkB` in a single decision. Dex runs both at the same time, and each completes on its own. Add a join only when a later Step needs their results; see [Await Parallel Steps](/design-patterns/parallel/await).
 
 Prefer one domain-named Step type per fixed kind of work, even when the branches look alike. The graph then shows each kind, and each can have its own options and failure route. A single Step type with a kind field hides them.
 
@@ -27,21 +29,21 @@ Prefer one domain-named Step type per fixed kind of work, even when the branches
 <SdkSnippet lang="python">
 
 ```python
-class WorkAStep(Step[str]):
+class WorkA(Step[str]):
     def execute(self, context: Context, input: str) -> StepDecision:
         return graceful_complete(f"A:{input}")
 
 
-class WorkBStep(Step[str]):
+class WorkB(Step[str]):
     def execute(self, context: Context, input: str) -> StepDecision:
         return graceful_complete(f"B:{input}")
 
 
-class Init(Step[str]):
+class InitStep(Step[str]):
     def execute(self, context: Context, input: str) -> StepDecision:
         return go_to_many(
-            StepMovement.of(WorkAStep, input),
-            StepMovement.of(WorkBStep, input),
+            StepMovement.of(WorkA, input),
+            StepMovement.of(WorkB, input),
         )
 ```
 
@@ -63,7 +65,7 @@ type workA struct {
 	dex.StepDefaultsNoWaitFor[string]
 }
 
-func (workA) GetStepType() string { return "WorkAStep" }
+func (workA) GetStepType() string { return "WorkA" }
 
 func (workA) Execute(_ dex.Context, input string) (*dex.StepDecision, error) {
 	return dex.GracefulComplete(fmt.Sprintf("A:%s", input)), nil
@@ -73,7 +75,7 @@ type workB struct {
 	dex.StepDefaultsNoWaitFor[string]
 }
 
-func (workB) GetStepType() string { return "WorkBStep" }
+func (workB) GetStepType() string { return "WorkB" }
 
 func (workB) Execute(_ dex.Context, input string) (*dex.StepDecision, error) {
 	return dex.GracefulComplete(fmt.Sprintf("B:%s", input)), nil
@@ -84,7 +86,7 @@ func (workB) Execute(_ dex.Context, input string) (*dex.StepDecision, error) {
 <SdkSnippet lang="java">
 
 ```java
-final class Init implements Step<String> {
+final class InitStep implements Step<String> {
     @Override
     public Class<String> getInputType() {
         return String.class;
@@ -93,12 +95,12 @@ final class Init implements Step<String> {
     @Override
     public StepDecision execute(final Context context, final String input) {
         return StepDecision.goToMany(
-                StepMovement.of(WorkAStep.class, input),
-                StepMovement.of(WorkBStep.class, input));
+                StepMovement.of(WorkA.class, input),
+                StepMovement.of(WorkB.class, input));
     }
 }
 
-final class WorkAStep implements Step<String> {
+final class WorkA implements Step<String> {
     @Override
     public Class<String> getInputType() {
         return String.class;
@@ -110,7 +112,7 @@ final class WorkAStep implements Step<String> {
     }
 }
 
-final class WorkBStep implements Step<String> {
+final class WorkB implements Step<String> {
     @Override
     public Class<String> getInputType() {
         return String.class;
@@ -127,35 +129,35 @@ final class WorkBStep implements Step<String> {
 <SdkSnippet lang="typescript">
 
 ```typescript
-class WorkAStep implements Step<string> {
+class WorkA implements Step<string> {
   public readonly inputCodec = stringCodec;
   public getStepType(): string {
-    return "WorkAStep";
+    return "WorkA";
   }
   public execute(_context: Context, input: string): StepDecision {
     return gracefulComplete(`A:${input}`);
   }
 }
 
-class WorkBStep implements Step<string> {
+class WorkB implements Step<string> {
   public readonly inputCodec = stringCodec;
   public getStepType(): string {
-    return "WorkBStep";
+    return "WorkB";
   }
   public execute(_context: Context, input: string): StepDecision {
     return gracefulComplete(`B:${input}`);
   }
 }
 
-class StaticInitStep implements Step<string> {
+class StaticInit implements Step<string> {
   public readonly inputCodec = stringCodec;
   public getStepType(): string {
     return "Init";
   }
   public execute(_context: Context, input: string): StepDecision {
     return goToMany(
-      StepMovement.of(WorkAStep, input),
-      StepMovement.of(WorkBStep, input),
+      StepMovement.of(WorkA, input),
+      StepMovement.of(WorkB, input),
     );
   }
 }
@@ -170,7 +172,7 @@ struct StaticInit;
 impl Step for StaticInit {
     type Input = String;
     fn step_type(&self) -> &'static str {
-        "Init"
+        "InitStep"
     }
     fn execute(&self, _: &mut Context, input: String) -> HandlerResult<StepDecision> {
         Ok(StepDecision::go_to_many([
@@ -210,4 +212,5 @@ impl Step for WorkB {
 
 ## Next
 
+- [Dynamic Parallel Steps](/design-patterns/parallel/dynamic)
 - [Parallel Steps](/design-patterns#parallel)

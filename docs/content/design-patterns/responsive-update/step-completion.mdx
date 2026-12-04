@@ -4,13 +4,17 @@ title: Wait for Step Completion
 
 # Wait for Step Completion
 
-Use `WaitForStepCompletion` when a Flow reaches a durable point that the client can use before its background work finishes. The caller starts the Flow, waits for that Step, then reads the result it needs. Later Steps keep running after the caller has its response.
+`WaitForStepCompletion` returns once one Step execution of a running Flow has completed. Use it when a Flow reaches a durable point that the caller can use before the background work finishes.
 
-The `WaitForStepCompletionFlow` sample persists a record in `PersistData`, then starts `BackgroundWork`. Its controller waits for `PersistData` before querying the persisted record. Wait for a Step that completes only after it has saved the state the response needs.
+## How it works
 
-When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. The runnable controller below leaves it unset. See [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
+The caller starts the Flow, waits for that Step execution, then reads the result it needs. The caller does not wait for later Steps.
+
+In the example, `PersistData` saves a record, then starts the background Step. The controller waits for the first `PersistData` execution. Then it reads the saved record through an RPC, except in Rust, which returns only the Flow ID and run ID.
 
 ## Core implementation
+
+The controller starts the Flow, waits for `PersistData`, and reads the record.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/wait-for-step-completion/controller.py', go: 'examples/go/patterns/wait-for-step-completion/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/waitforstepcompletion/WaitForStepCompletionController.java', typescript: 'examples/typescript/src/patterns/wait-for-step-completion/controller.ts', rust: 'examples/rust/src/patterns/wait_for_step_completion/controller.rs'}}>
 <SdkSnippet lang="go">
@@ -23,7 +27,11 @@ func (controller *controller) start(request *gin.Context) {
 	}
 	input := JobSeekerData{ID: 1}
 	_, err := controller.client.StartFlow(
-		request.Request.Context(), controller.flow, flowID, input, patternStartOptions(),
+		request.Request.Context(),
+		controller.flow,
+		flowID,
+		input,
+		patternStartOptions(),
 	)
 	if err != nil {
 		httputil.RespondString(request, "", err)
@@ -32,7 +40,10 @@ func (controller *controller) start(request *gin.Context) {
 	waitContext, cancelWait := context.WithTimeout(request.Request.Context(), 5*time.Minute)
 	defer cancelWait()
 	err = controller.client.WaitForStepCompletion(
-		waitContext, flowID, sdk.StepExecutionID{StepType: "PersistData"}, sdk.WaitForStepCompletionOptions{},
+		waitContext,
+		flowID,
+		sdk.StepExecutionID{StepType: "PersistData"},
+		sdk.WaitForStepCompletionOptions{},
 	)
 	if err != nil {
 		httputil.RespondString(request, "", err)
@@ -40,8 +51,11 @@ func (controller *controller) start(request *gin.Context) {
 	}
 	var persistedData JobSeekerData
 	err = controller.client.InvokeRPC(
-		request.Request.Context(), flowID, controller.flow.GetJobSeekerData,
-		nil, &persistedData,
+		request.Request.Context(),
+		flowID,
+		controller.flow.GetJobSeekerData,
+		nil,
+		&persistedData,
 	)
 	if err != nil {
 		httputil.RespondString(request, "", err)
@@ -53,7 +67,9 @@ func (controller *controller) start(request *gin.Context) {
 		return
 	}
 	httputil.RespondString(
-		request, fmt.Sprintf("success for workflow %s with data %s", flowID, serialized), nil,
+		request,
+		fmt.Sprintf("success for workflow %s with data %s", flowID, serialized),
+		nil,
 	)
 }
 ```
@@ -174,6 +190,12 @@ async fn start(
 
 </SdkSnippet>
 </SdkTabs>
+
+## Rules and pitfalls
+
+- **Wait for the Step that saved the state.** Choose a Step that completes only after it has saved the state the response needs.
+- **Read the result separately.** The wait confirms completion and returns no Step output. Read the state through an RPC or a Client Attribute read.
+- **Set a request timeout behind a deadline.** When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. The runnable controllers leave it unset; the Go controller bounds the call with a five-minute context. See [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
 
 ## Next
 

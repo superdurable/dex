@@ -10,13 +10,15 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-使用稳定的分区键，例如请求 ID 哈希对父 Flow 数量取模。相同键的请求始终到达同一个父 Flow。每个父 Flow 各自执行 Channel 缓冲区上限和 SubFlow 并发限制。增加父 Flow 就能提高总容量，单个 Flow 也不会无限增长。
+## 工作方式 {#how-it-works}
+
+图中的 `SubmitStep` 为每个请求选出父 Flow。使用稳定的分区键，例如请求 ID 哈希对父 Flow 数量取模。相同键的请求始终到达同一个父 Flow。每个父 Flow 各自执行 Channel 缓冲区上限和 SubFlow 并发限制。增加父 Flow 就能提高总容量，单个 Flow 也不会无限增长。
 
 改变父 Flow 的数量或顺序，会让一部分键落到别的父 Flow 上。如果扩容时每个键仍要落到同一个父 Flow，请使用带版本的父 Flow 集合或一致性哈希。
 
-## 核心实现
+## 核心实现 {#core-implementation}
 
-`SubmitStep` 先调用目标父 Flow 的 RPC。如果父 Flow 不存在或已不在运行，`SubmitStep` 就以该请求作为初始输入启动它。父 Flow 的 **Init** 会把这个输入发布到 `RequestChannel`，所以请求不会丢失。如果另一个提交方抢先启动了父 Flow，本次启动会以 `FlowAlreadyStarted` 失败，`SubmitStep` 随后重试。下一次执行会在正在运行的父 Flow 上调用 RPC。
+`SubmitStep` 先调用目标父 Flow 的 RPC。如果父 Flow 不存在或已不在运行，`SubmitStep` 就以该请求作为初始输入启动它。父 Flow 的 **Init** 会把这个输入发布到 `RequestChannel`，所以成功的启动会带上这个请求。示例对请求字符串做哈希来选择父 Flow。如果另一个提交方抢先启动了父 Flow，本次启动会以 `FlowAlreadyStarted` 失败，`SubmitStep` 随后重试。重试时会在正在运行的父 Flow 上调用 RPC。
 
 <SdkTabs
   examples={{
@@ -29,7 +31,12 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 <SdkSnippet lang="python">
 
 ```python
-async def enqueue_request(client, parent_flow, parent_id: str, request: str) -> bool:
+async def enqueue_request(
+    client: AsyncClient,
+    parent_flow: AdvancedShortLiveParentFlow,
+    parent_id: str,
+    request: str,
+) -> bool:
     try:
         return await client.invoke_rpc(parent_flow.send_request, parent_id, request)
     except FlowNotActiveOrNotFoundError:
@@ -54,15 +61,27 @@ def partition(request: str, partitions: int) -> int:
 <SdkSnippet lang="go">
 
 ```go
-func enqueueRequest(ctx context.Context, client *dex.Client, parentFlow *AdvancedShortLiveParentFlow, parentID string, request string) (bool, error) {
+func enqueueRequest(
+	ctx context.Context,
+	client *dex.Client,
+	parentFlow *AdvancedShortLiveParentFlow,
+	parentID string,
+	request string,
+) (bool, error) {
 	accepted, err := invokeRequest(ctx, client, parentFlow, parentID, request)
-	if err == nil { return accepted, nil }
+	if err == nil {
+		return accepted, nil
+	}
 	var inactive *dex.FlowNotActiveOrNotFoundError
-	if !errors.As(err, &inactive) { return false, err }
+	if !errors.As(err, &inactive) {
+		return false, err
+	}
 	_, err = client.StartFlow(ctx, parentFlow, parentID, ParentInput{
 		Requests: []string{request}, Concurrency: DefaultConcurrency,
 	}, dex.StartFlowOptions{IDReusePolicy: dex.IDReuseAllowIfNotRunning})
-	if err != nil { return false, err }
+	if err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
@@ -90,8 +109,12 @@ private boolean enqueueRequest(final String parentId, final String request) {
         client.startFlow(
                 parentFlow,
                 parentId,
-                new ParentInput(new String[] {request}, AdvancedShortLiveParentFlow.DEFAULT_CONCURRENCY),
-                StartFlowOptions.newBuilder().idReusePolicy(IdReusePolicy.ALLOW_IF_NOT_RUNNING).build());
+                new ParentInput(
+                        new String[] {request},
+                        AdvancedShortLiveParentFlow.DEFAULT_CONCURRENCY),
+                StartFlowOptions.newBuilder()
+                        .idReusePolicy(IdReusePolicy.ALLOW_IF_NOT_RUNNING)
+                        .build());
         return true;
     }
 }
@@ -110,7 +133,12 @@ private static int partition(final String request, final int partitions) {
 <SdkSnippet lang="typescript">
 
 ```typescript
-async function enqueueRequest(client: Client, parentFlow: AdvancedShortLiveParentFlow, parentId: string, request: string): Promise<boolean> {
+async function enqueueRequest(
+  client: Client,
+  parentFlow: AdvancedShortLiveParentFlow,
+  parentId: string,
+  request: string,
+): Promise<boolean> {
   try {
     return await client.invokeRPC(parentFlow.sendRequest, parentId, request);
   } catch (error) {
@@ -144,9 +172,14 @@ fn enqueue_request(client: &Client, parent_id: &str, request: String) -> Handler
         Ok(accepted) => Ok(accepted),
         Err(SdkError::FlowNotFound { .. } | SdkError::FlowNotActiveOrNotFound { .. }) => {
             let parent = AdvancedShortLiveParentFlow::default();
-            let input = ParentInput { requests: vec![request.clone()], concurrency: DEFAULT_CONCURRENCY };
+            let input = ParentInput {
+                requests: vec![request.clone()],
+                concurrency: DEFAULT_CONCURRENCY,
+            };
             let options = StartFlowOptions::new().id_reuse_policy(IdReusePolicy::AllowIfNotRunning);
-            client.start_flow_with_options(&parent, parent_id, input, options).map_err(HandlerError::from_error)?;
+            client
+                .start_flow_with_options(&parent, parent_id, input, options)
+                .map_err(HandlerError::from_error)?;
             Ok(true)
         }
         Err(error) => Err(HandlerError::from_error(error)),
@@ -166,7 +199,7 @@ fn partition(request: &str, partitions: usize) -> usize {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [高可用背压](/design-patterns/subflows/back-pressure)
 - [短生命周期父 Flow](/design-patterns/subflows/short-lived-parent)

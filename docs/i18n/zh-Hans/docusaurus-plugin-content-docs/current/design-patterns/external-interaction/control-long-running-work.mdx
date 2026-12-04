@@ -7,13 +7,11 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cont
 
 # 控制长时间运行的工作
 
-控制长时间运行的工作（Control Long-Running Work，原名“停止长时间运行的工作”（Stop Long-Running Work）和“可中断执行”（Interruptible execution））用来调整或停止正在运行的循环。
-
-这个模式适合长时间循环运行的工作，例如数据回填或批处理。调用方可以调整循环的工作方式，例如每一轮加载多少条数据。调用方也可以要求循环停止。如果要等待外部系统，请改用 [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 或 [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)。
+控制长时间运行的工作用来调整或停止正在运行的循环。适用于数据回填、批处理这类长时间运行的循环：调用方需要调整循环的工作方式（例如批量大小），或要求它停止。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 控制正在运行的循环 {#control-a-running-loop}
+## 工作方式 {#control-a-running-loop}
 
 1. 一个 RPC 写入控制 Attribute，例如批量大小和停止请求。
 2. 循环 Step 在两轮之间等待，例如等待一个 Timer。
@@ -21,7 +19,9 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cont
 4. 已请求停止时，`Execute` 完成。否则它按当前的控制值处理一个单元。
 5. `Execute` 回到同一个 Step，把下一个位置作为输入。
 
-## 规则 {#rules}
+如果要等待外部系统，请改用 [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 或 [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)。这个模式以前叫作“停止长时间运行的工作”（Stop Long-Running Work）和“可中断执行”（Interruptible execution）。
+
+## 规则和陷阱 {#rules}
 
 - 循环位置放在 Step 输入里。控制值放在 Attribute 里。
 - 新的控制值从下一轮开始生效。正在运行的这一轮使用它已经读到的值。
@@ -41,7 +41,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cont
 
 ## 选择停止方式 {#choose-how-to-stop}
 
-Dex 内置三种停止工作的方式。按哪些工作必须停、哪些工作还要继续来选择。
+Dex 内置三种停止工作的方式。按哪些工作必须停、哪些工作还要继续运行来选择。
 
 | 方式 | 停止什么 | 适用场景 |
 | --- | --- | --- |
@@ -55,35 +55,27 @@ Dex 内置三种停止工作的方式。按哪些工作必须停、哪些工作�
 
 ### 用 StopFlow 停止整个运行 {#stopflow}
 
-客户端调用 `StopFlow` 来取消（cancel）、失败（fail）或终止（terminate）这个运行。每种类型记录不同的终止状态。stop 一提交，运行就关闭。
-
-stop 提交后，只有已经在运行的 handler 还能继续运行。之后的 Step 决定、失败路由和清理都不会运行。正在运行的 Step 会收到取消信号。忽略这个信号的 handler 会继续运行，它对外部系统的调用仍然生效。Dex 会丢弃它未提交的结果。等待这个 Flow 的一方读取它的终止状态，而不是等它汇报。
-
-当 Flow 里没有工作需要做完、也没有清理需要运行时，使用 StopFlow。各种 stop 类型见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)（英文）。
+客户端调用 `StopFlow` 来取消（cancel）、失败（fail）或终止（terminate）这个运行。之后的 Step 决定、失败路由和清理都不会运行。正在运行、但忽略取消信号的 handler 会继续运行，它对外部系统的调用仍然生效。各种 stop 类型见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)（英文）。
 
 ### 请求 Flow graceful completion {#graceful-completion}
 
-Flow 收到 graceful completion 请求：客户端用 graceful complete 调用 `StopFlow`，或者某个 Step 返回 `GracefulComplete`。正在运行的 Step 继续运行，它们的决定仍然生效。没有活跃的 Step 时，Flow 完成。
+客户端用 graceful complete 调用 `StopFlow`，或者某个 Step 返回 `GracefulComplete`。正在运行的 Step 继续运行，它们的决定仍然生效。没有活跃的 Step 时，Flow 完成。
 
-等待中的 Step 如果包含 graceful completion Condition，请求到达时就停止等待。它的 `Execute` 先处理已经消费的消息。没有消息时，它结束自己的分支。等待中不含这个 Condition 的 Step 会继续运行，让 Flow 保持打开。通过 Timer 和 `GoTo` 进入下一个单元的循环会一直循环，直到它自己检查这个请求。
-
-当每个分支应先做完当前单元再停止时，使用 graceful completion。在每个本来会让分支一直存活的等待里加上这个 Condition。所有 SDK 都提供 graceful completion Condition：Go、Python、Java、TypeScript 和 Rust。见 [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition)（英文）。
+等待中的 Step 如果包含 graceful completion Condition，请求到达时被唤醒。它先处理已消费的消息，否则结束自己的分支。等待中不含这个 Condition 的 Step 会让 Flow 保持打开。通过 Timer 和 `GoTo` 进入下一个单元的循环会一直循环，直到它自己检查这个请求。所以要在每个本来会让分支一直存活的等待里加上这个 Condition。见 [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition)（英文）。
 
 ### 取消正在运行的 Step {#cancel-running-steps}
 
-Step 决定或 RPC 可以取消选定的活跃 Step，例如按 Step 类型取消。Flow 的其余部分继续运行。SDK 把取消信号传给每个被取消的 handler。handler 检查这个信号并返回。Dex 丢弃被取消 Step 之后的结果。
+Step 决定或 RPC 可以取消选定的活跃 Step，例如按 Step 类型取消。Flow 的其余部分继续运行。SDK 向每个被取消的 handler 发出取消信号；handler 要观察这个信号并返回。Dex 丢弃 handler 未提交的结果。如果取消发生在 Execute 提交之前，且 Flow 仍然打开，被取消 Step 消费的消息会回到 Channel 的最前面，所以每个 handler 都要保持幂等。见 [Step cancellation](/reference/server/step-and-flow-close#step-cancellation)（英文）。
 
-要停止一个分支时使用 Step 取消，例如用户不再需要的一个任务。被取消 Step 消费的消息通常会回到它们的 Channel，所以每个 handler 都要保持幂等。见 [Step cancellation](/reference/server/step-and-flow-close#step-cancellation)（英文）。
-
-## 示例 {#example}
+## 核心实现 {#example}
 
 <a id="core-implementation"></a>
 
-`RecordBackfillFlow` 分批处理 1000 条记录。`StartRecordBackfill` 从第一条记录开始，进入 `ProcessRecordBatch`。`ProcessRecordBatch` 在两批之间等待一秒。每次 `Execute` 先读取 `stopRequested` 和 `batchSize` 两个 Attribute。在批量大小 RPC 设置它之前，批量大小是 10。
+`RecordBackfillFlow` 分批处理 1000 条记录。`StartRecordBackfill` 从第一条记录开始，进入 `ProcessRecordBatch`。`ProcessRecordBatch` 在两批之间等待一秒。在批量大小 RPC 设置 `batchSize` 之前，循环把它当作 10。
 
 示例用打印来模拟处理每一批。每次已提交的 `GoTo` 都把位置推进到已处理范围之后，所以修改批量大小不会跳过或重复某个范围。重试的 `Execute` 可能再次处理同一个范围。因此真实的处理必须按每条记录的业务 ID 保持幂等。
 
-批量大小 RPC 拒绝小于 1 或大于 1000 的值。停止 RPC 写入 `stopRequested`。循环随后在下一批开始前 graceful complete。循环停下后，Flow 完成。
+批量大小 RPC 拒绝小于 1 或大于 1000 的值。停止 RPC 写入 `stopRequested`。循环随后在下一批开始前 graceful complete。
 
 RPC 写入控制值：
 
