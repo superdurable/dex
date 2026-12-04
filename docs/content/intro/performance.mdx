@@ -10,17 +10,13 @@ description: Measured throughput and latency of one Dex Server node on AWS with 
 
 This page gives measured numbers for one Dex Server node and what it costs to run.
 
+<ServerPerformanceHighlights />
+
 ## Peak throughput
 
-| Operation | c7gd.large | c7gd.4xlarge |
-| --- | ---: | ---: |
-| SYNC Steps | 1,772 per second | 8,403 per second |
-| ASYNC Steps | 2,105 per second | 10.1k per second |
-| Flows started and completed, one Step each | 1,111 per second | 5,626 per second |
-| RPCs that read one Attribute | 15,392 per second | 67.3k per second |
-| RPCs that lock and update one Attribute | 2,165 per second | 13.8k per second |
-| Reads of ten 16 KiB Attributes, without a Worker | 5,941 per second | 11.3k per second |
-| Channel messages that wake a waiting Step | 460 per second | 2,278 per second |
+Each row is one operation at its peak, on a 2-vCPU and a 16-vCPU node.
+
+<ServerPeakThroughputChart />
 
 ## What the numbers mean
 
@@ -35,17 +31,11 @@ This page gives measured numbers for one Dex Server node and what it costs to ru
 
 ## Latency below the peak
 
-These rows ran at about half of peak throughput. Latency is in milliseconds. The client count differs by row, and latency grows with it. The SYNC rows ran with 96 clients on c7gd.large and 1,024 on c7gd.4xlarge. So the larger node shows a higher SYNC latency because it carried more than ten times the load, not because it is slower.
+These rows ran at about half of peak throughput. The client count differs by row, and latency grows with it. Each line runs from p50 to p99, and the two panels use different scales.
 
-| Operation | Instance | Throughput | p50 | p99 |
-| --- | --- | ---: | ---: | ---: |
-| SYNC Step | c7gd.large | 846 per second | 105 | 285 |
-| SYNC Step | c7gd.4xlarge | 4,527 per second | 218 | 382 |
-| ASYNC Step | c7gd.large | 1,224 per second | 1.3 | 4.9 |
-| ASYNC Step | c7gd.4xlarge | 4,766 per second | 1.6 | 3.3 |
-| RPC that reads one Attribute | c7gd.large | 7,501 per second | 0.5 | 0.9 |
-| RPC that reads one Attribute | c7gd.4xlarge | 35.0k per second | 0.6 | 2.1 |
-| Channel wake | c7gd.4xlarge | 1,400 per second | 139 | 308 |
+<ServerLatencyChart />
+
+The SYNC rows ran with 96 clients on c7gd.large and 1,024 on c7gd.4xlarge. So the larger node shows a higher SYNC latency because it carried more than ten times the load, not because it is slower.
 
 The Channel wake throughput includes untimed setup before each publish. Only its latency, from the publish to the start of the woken Step, measures Dex. A wake commits the publish to object storage, then the end of the wait and the start of the woken Step, so it takes at least as long as a SYNC Step. Compare its latency, not wakes per second, with Steps.
 

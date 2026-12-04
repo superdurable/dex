@@ -1,0 +1,386 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* Both instance sizes are Dex, so they share the brand green: the larger node is the stronger step. */
+
+.figure,
+.highlights {
+  --perf-ink: var(--docs-heading);
+  --perf-text: var(--docs-text);
+  --perf-subtle: var(--docs-subtle);
+  --perf-grid: color-mix(in srgb, var(--docs-subtle) 28%, transparent);
+  --perf-axis: color-mix(in srgb, var(--docs-subtle) 70%, transparent);
+  --perf-xlarge: var(--sd-accent);
+  --perf-large: #5fb38a;
+  --perf-tile: var(--surface-solid);
+  --perf-label-width: 13.5rem;
+}
+
+:global(html[data-theme='dark']) .figure,
+:global(html[data-theme='dark']) .highlights {
+  --perf-large: #2b7a55;
+  --perf-tile: color-mix(in srgb, #ffffff 5%, var(--surface-solid));
+}
+
+.figure {
+  margin: 1.5rem 0 2rem;
+}
+
+.title {
+  color: var(--perf-ink);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin: 0.55rem 0 0.9rem;
+  color: var(--perf-text);
+  font-size: 0.8rem;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+}
+
+.chart {
+  container-type: inline-size;
+}
+
+.panel + .panel {
+  margin-top: 1.4rem;
+}
+
+.panelTitle {
+  margin-bottom: 0.35rem;
+  color: var(--perf-subtle);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: var(--perf-label-width) minmax(0, 1fr);
+  column-gap: 0.9rem;
+  align-items: center;
+}
+
+.rowLabel {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0;
+  color: var(--perf-ink);
+  font-size: 0.82rem;
+  font-weight: 550;
+  line-height: 1.3;
+}
+
+.rowLabel small {
+  color: var(--perf-subtle);
+  font-size: 0.72rem;
+  font-weight: 450;
+}
+
+.plot {
+  position: relative;
+  align-self: stretch;
+  /* Room on the right for the value label of the longest bar. */
+  margin-right: 3.2rem;
+}
+
+.barPlot {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0.45rem 0;
+}
+
+.gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--perf-grid);
+}
+
+.baseline {
+  background: var(--perf-axis);
+}
+
+.barTrack {
+  position: relative;
+  height: 12px;
+}
+
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  transform-origin: left center;
+}
+
+.large {
+  background: var(--perf-large);
+}
+
+.xlarge {
+  background: var(--perf-xlarge);
+}
+
+.value {
+  position: absolute;
+  top: 50%;
+  padding-left: 0.4rem;
+  color: var(--perf-ink);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.axis {
+  position: relative;
+  height: 1.3rem;
+  margin-right: 3.2rem;
+}
+
+.tick {
+  position: absolute;
+  top: 0.2rem;
+  color: var(--perf-subtle);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+}
+
+.tickFirst {
+  transform: none;
+}
+
+.axisTitle {
+  color: var(--perf-subtle);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-align: right;
+}
+
+/* ---------- Latency ranges ---------- */
+
+.rangePlot {
+  min-height: 2.6rem;
+}
+
+.range {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--perf-xlarge) 45%, transparent);
+  transform: translateY(-50%);
+  transform-origin: left center;
+}
+
+.dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.dotP50 {
+  background: var(--perf-xlarge);
+}
+
+.dotP99 {
+  border: 2.5px solid var(--perf-xlarge);
+  background: var(--perf-tile);
+}
+
+.rangeDot {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.valueBefore {
+  padding-right: 0.55rem;
+  padding-left: 0;
+  transform: translate(-100%, -50%);
+}
+
+.valueAfter {
+  padding-left: 0.55rem;
+}
+
+/* ---------- Grow once into view ---------- */
+
+.waiting .bar,
+.waiting .range {
+  transform: scaleX(0);
+}
+
+.waiting .range {
+  transform: translateY(-50%) scaleX(0);
+}
+
+.waiting .value,
+.waiting .dotP99 {
+  opacity: 0;
+}
+
+.grown .bar,
+.grown .range {
+  transition: transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.grown .value,
+.grown .dotP99 {
+  transition: opacity 300ms ease 500ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar,
+  .range,
+  .value,
+  .dotP99 {
+    transition: none !important;
+  }
+}
+
+/* ---------- Caption and table ---------- */
+
+.caption {
+  margin: 0.9rem 0 0;
+  color: var(--perf-subtle);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.details {
+  margin-top: 0.6rem;
+  font-size: 0.8rem;
+}
+
+.details summary {
+  color: var(--perf-text);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.table {
+  display: table;
+  width: 100%;
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+}
+
+.table td:not(:first-child),
+.table th:not(:first-child) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ---------- Headline tiles ---------- */
+
+.highlights {
+  margin: 1.25rem 0 1.75rem;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.85rem 0.9rem 0.9rem;
+  border-radius: 12px;
+  background: var(--perf-tile);
+  box-shadow: inset 0 3px 0 var(--perf-xlarge), 0 1px 2px rgb(0 0 0 / 0.05), 0 10px 24px -14px rgb(0 0 0 / 0.22);
+}
+
+.tileValue {
+  color: var(--perf-ink);
+  font-size: 2rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.tileSuffix {
+  margin-left: 0.2rem;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.tileUnit {
+  color: var(--perf-ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.tileMeaning {
+  color: var(--perf-text);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.tileCondition {
+  margin-top: auto;
+  padding-top: 0.35rem;
+  color: var(--perf-subtle);
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+/* ---------- Narrow screens: labels above their plot ---------- */
+
+@container (max-width: 34rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rowLabel {
+    padding-bottom: 0;
+  }
+
+  .axisTitle {
+    text-align: left;
+  }
+}

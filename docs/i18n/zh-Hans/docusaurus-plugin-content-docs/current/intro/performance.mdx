@@ -10,17 +10,13 @@ description: 单个 Dex Server 节点在 AWS 上使用 S3 时的实测吞吐和�
 
 本页给出单个 Dex Server 节点的实测数据和运行成本。
 
+<ServerPerformanceHighlights />
+
 ## 峰值吞吐 {#peak-throughput}
 
-| 操作 | c7gd.large | c7gd.4xlarge |
-| --- | ---: | ---: |
-| SYNC Step | 每秒 1,772 个 | 每秒 8,403 个 |
-| ASYNC Step | 每秒 2,105 个 | 每秒 10.1k 个 |
-| 启动并完成的 Flow，每个一个 Step | 每秒 1,111 个 | 每秒 5,626 个 |
-| 读取一个 Attribute 的 RPC | 每秒 15,392 个 | 每秒 67.3k 个 |
-| 加锁并更新一个 Attribute 的 RPC | 每秒 2,165 个 | 每秒 13.8k 个 |
-| 读取十个 16 KiB 的 Attribute，不经过 Worker | 每秒 5,941 次 | 每秒 11.3k 次 |
-| 唤醒等待中 Step 的 Channel 消息 | 每秒 460 条 | 每秒 2,278 条 |
+每一行是一种操作在 2 vCPU 和 16 vCPU 节点上的峰值。
+
+<ServerPeakThroughputChart />
 
 ## 这些数据说明什么 {#what-the-numbers-mean}
 
@@ -35,17 +31,11 @@ description: 单个 Dex Server 节点在 AWS 上使用 S3 时的实测吞吐和�
 
 ## 峰值以下的延迟 {#latency-below-the-peak}
 
-这些行在大约一半的峰值吞吐下运行。延迟单位是毫秒。每行的 client 数不同，延迟随它增长。SYNC 行在 c7gd.large 上用 96 个 client，在 c7gd.4xlarge 上用 1,024 个。所以较大节点的 SYNC 延迟更高，是因为它承担了十倍以上的负载，而不是因为它更慢。
+这些行在大约一半的峰值吞吐下运行。每行的 client 数不同，延迟随它增长。每条线从 p50 画到 p99，两个面板的刻度不同。
 
-| 操作 | 实例 | 吞吐 | p50 | p99 |
-| --- | --- | ---: | ---: | ---: |
-| SYNC Step | c7gd.large | 每秒 846 个 | 105 | 285 |
-| SYNC Step | c7gd.4xlarge | 每秒 4,527 个 | 218 | 382 |
-| ASYNC Step | c7gd.large | 每秒 1,224 个 | 1.3 | 4.9 |
-| ASYNC Step | c7gd.4xlarge | 每秒 4,766 个 | 1.6 | 3.3 |
-| 读取一个 Attribute 的 RPC | c7gd.large | 每秒 7,501 个 | 0.5 | 0.9 |
-| 读取一个 Attribute 的 RPC | c7gd.4xlarge | 每秒 35.0k 个 | 0.6 | 2.1 |
-| Channel 唤醒 | c7gd.4xlarge | 每秒 1,400 次 | 139 | 308 |
+<ServerLatencyChart />
+
+SYNC 行在 c7gd.large 上用 96 个 client，在 c7gd.4xlarge 上用 1,024 个。所以较大节点的 SYNC 延迟更高，是因为它承担了十倍以上的负载，而不是因为它更慢。
 
 Channel 唤醒的吞吐包含每次发布前不计时的准备工作。只有它的延迟，即从发布到被唤醒的 Step 开始运行，衡量的是 Dex。一次唤醒要先把发布提交到对象存储，再提交等待结束和被唤醒 Step 的开始，所以它至少和一个 SYNC Step 一样耗时。和 Step 比较时，请比较延迟，而不是每秒唤醒数。
 
