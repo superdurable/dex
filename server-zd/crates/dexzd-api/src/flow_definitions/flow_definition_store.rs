@@ -23,6 +23,8 @@ use crate::FlowOperationError;
 const MAX_OBJECT_KEY_BYTES: usize = 1024;
 /// Longest key segment a page token carries; above any key S3 (1 KiB) or db9 indexes (under 3 KiB) hold.
 pub(super) const MAX_PAGE_TOKEN_SEGMENT_BYTES: usize = 64 * 1024;
+/// Longest Flow definition revision; a longer ETag gives an empty revision, bounding each listed entry.
+pub(super) const MAX_FLOW_DEFINITION_REVISION_BYTES: usize = 256;
 
 /// One stored record, checked against its key, with the ETag that conditional replacement needs.
 #[derive(Debug, Clone)]
@@ -189,14 +191,18 @@ pub(super) async fn read_flow_definition(
 /// Returns the strong ETag without one pair of surrounding quotes, because a listing and a
 /// read may quote the same ETag differently. An unquoted opaque token, such as db9's, is
 /// returned as is. Returns an empty revision, which clients treat as not cacheable, for a
-/// weak, empty, or malformed ETag.
+/// weak, empty, or malformed ETag, and for one longer than
+/// [`MAX_FLOW_DEFINITION_REVISION_BYTES`].
 pub(super) fn flow_definition_revision_from_etag(etag: &str) -> String {
+    if etag.starts_with("W/") {
+        return String::new();
+    }
     let opaque_tag = etag
         .strip_prefix('"')
         .and_then(|quoted| quoted.strip_suffix('"'))
         .unwrap_or(etag);
     let is_strong_opaque_tag = !opaque_tag.is_empty()
-        && !opaque_tag.starts_with("W/")
+        && opaque_tag.len() <= MAX_FLOW_DEFINITION_REVISION_BYTES
         && opaque_tag
             .bytes()
             .all(|byte| byte.is_ascii_graphic() && byte != b'"');
@@ -264,13 +270,19 @@ mod tests {
                 "0b6c7d1e-5f3a-4c2b-9d8e-7a6b5c4d3e2f",
                 "0b6c7d1e-5f3a-4c2b-9d8e-7a6b5c4d3e2f",
             ),
+            ("\"W/abc\"", "W/abc"),
         ] {
             assert_eq!(flow_definition_revision_from_etag(etag), revision, "{etag}");
         }
+        let longest = "r".repeat(MAX_FLOW_DEFINITION_REVISION_BYTES);
+        assert_eq!(
+            flow_definition_revision_from_etag(&format!("\"{longest}\"")),
+            longest
+        );
+        let too_long = format!("\"{longest}r\"");
         for not_cacheable in [
             "W/\"abc\"",
             "W/abc",
-            "\"W/abc\"",
             "",
             "\"\"",
             "\"\"abc\"\"",
@@ -278,6 +290,7 @@ mod tests {
             "abc\"",
             "a b",
             "\"é\"",
+            too_long.as_str(),
         ] {
             assert_eq!(
                 flow_definition_revision_from_etag(not_cacheable),

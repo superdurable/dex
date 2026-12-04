@@ -1234,9 +1234,12 @@ public final class FlowServiceGrpc {
      * limit. A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
-     * never proves that a definition was removed. Fails with InvalidArgument for
-     * a negative page_size or an invalid page token, and with Unavailable when
-     * object storage fails.
+     * never proves that a definition was removed; the server still checks the
+     * current version of each Flow type that the listing finds. Fails with
+     * InvalidArgument for a negative page_size or an invalid page token, with
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
+     * Flow type and its page token alone exceed the server's gRPC message limit,
+     * and with Unavailable when object storage fails.
      * </pre>
      */
     default void listFlowDefinitions(io.superdurable.gen.ListFlowDefinitionsRequest request,
@@ -1556,9 +1559,12 @@ public final class FlowServiceGrpc {
      * limit. A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
-     * never proves that a definition was removed. Fails with InvalidArgument for
-     * a negative page_size or an invalid page token, and with Unavailable when
-     * object storage fails.
+     * never proves that a definition was removed; the server still checks the
+     * current version of each Flow type that the listing finds. Fails with
+     * InvalidArgument for a negative page_size or an invalid page token, with
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
+     * Flow type and its page token alone exceed the server's gRPC message limit,
+     * and with Unavailable when object storage fails.
      * </pre>
      */
     public void listFlowDefinitions(io.superdurable.gen.ListFlowDefinitionsRequest request,
@@ -1838,9 +1844,12 @@ public final class FlowServiceGrpc {
      * limit. A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
-     * never proves that a definition was removed. Fails with InvalidArgument for
-     * a negative page_size or an invalid page token, and with Unavailable when
-     * object storage fails.
+     * never proves that a definition was removed; the server still checks the
+     * current version of each Flow type that the listing finds. Fails with
+     * InvalidArgument for a negative page_size or an invalid page token, with
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
+     * Flow type and its page token alone exceed the server's gRPC message limit,
+     * and with Unavailable when object storage fails.
      * </pre>
      */
     public io.superdurable.gen.ListFlowDefinitionsResponse listFlowDefinitions(io.superdurable.gen.ListFlowDefinitionsRequest request) {
@@ -2146,9 +2155,12 @@ public final class FlowServiceGrpc {
      * limit. A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
-     * never proves that a definition was removed. Fails with InvalidArgument for
-     * a negative page_size or an invalid page token, and with Unavailable when
-     * object storage fails.
+     * never proves that a definition was removed; the server still checks the
+     * current version of each Flow type that the listing finds. Fails with
+     * InvalidArgument for a negative page_size or an invalid page token, with
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
+     * Flow type and its page token alone exceed the server's gRPC message limit,
+     * and with Unavailable when object storage fails.
      * </pre>
      */
     public com.google.common.util.concurrent.ListenableFuture<io.superdurable.gen.ListFlowDefinitionsResponse> listFlowDefinitions(

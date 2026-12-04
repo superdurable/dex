@@ -169,8 +169,9 @@ private static final long serialVersionUID = 0L;
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
    * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-   * also during a rolling upgrade; read the Flow types of flow_types with
-   * GetFlowDefinitions then.
+   * also during a rolling upgrade. A page whose flow_types is not empty and
+   * whose revisions is empty comes from such a server; read its Flow types
+   * with GetFlowDefinitions.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -183,8 +184,9 @@ private static final long serialVersionUID = 0L;
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
    * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-   * also during a rolling upgrade; read the Flow types of flow_types with
-   * GetFlowDefinitions then.
+   * also during a rolling upgrade. A page whose flow_types is not empty and
+   * whose revisions is empty comes from such a server; read its Flow types
+   * with GetFlowDefinitions.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -198,8 +200,9 @@ private static final long serialVersionUID = 0L;
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
    * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-   * also during a rolling upgrade; read the Flow types of flow_types with
-   * GetFlowDefinitions then.
+   * also during a rolling upgrade. A page whose flow_types is not empty and
+   * whose revisions is empty comes from such a server; read its Flow types
+   * with GetFlowDefinitions.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -212,8 +215,9 @@ private static final long serialVersionUID = 0L;
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
    * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-   * also during a rolling upgrade; read the Flow types of flow_types with
-   * GetFlowDefinitions then.
+   * also during a rolling upgrade. A page whose flow_types is not empty and
+   * whose revisions is empty comes from such a server; read its Flow types
+   * with GetFlowDefinitions.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -226,8 +230,9 @@ private static final long serialVersionUID = 0L;
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
    * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-   * also during a rolling upgrade; read the Flow types of flow_types with
-   * GetFlowDefinitions then.
+   * also during a rolling upgrade. A page whose flow_types is not empty and
+   * whose revisions is empty comes from such a server; read its Flow types
+   * with GetFlowDefinitions.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -924,8 +929,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -941,8 +947,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -958,8 +965,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -975,8 +983,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -999,8 +1008,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1020,8 +1030,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1043,8 +1054,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1067,8 +1079,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1088,8 +1101,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1109,8 +1123,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1131,8 +1146,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1151,8 +1167,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1171,8 +1188,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1185,8 +1203,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1202,8 +1221,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1220,8 +1240,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1234,8 +1255,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1249,8 +1271,9 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
      * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-     * also during a rolling upgrade; read the Flow types of flow_types with
-     * GetFlowDefinitions then.
+     * also during a rolling upgrade. A page whose flow_types is not empty and
+     * whose revisions is empty comes from such a server; read its Flow types
+     * with GetFlowDefinitions.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>

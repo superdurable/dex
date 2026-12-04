@@ -415,7 +415,8 @@ export enum ErrorSubStatus {
   ERROR_SUB_STATUS_FLOW_DEFINITION_INVALID = 11,
   /**
    * ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE - The Flow definitions that GetFlowDefinitions requested would not fit in
-   * one response message.
+   * one response message. Since server-zd 0.1.39, ListFlowDefinitions also
+   * returns it when one listed Flow type and its page token alone would not fit.
    */
   ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE = 12,
   UNRECOGNIZED = -1,
@@ -2534,7 +2535,7 @@ export interface FlowDefinitionInfo {
    * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
    * the content under the Dex cluster, the tenant, the Flow type, and this
    * revision. Do not cache it under a revision from ListFlowDefinitions: a
-   * replacement between the two calls makes them differ. Empty from servers
+   * replacement between the two calls may make them differ. Empty from servers
    * older than server-zd 0.1.39, and when the server has no reliable revision
    * for the document; do not cache the content then.
    */
@@ -2562,9 +2563,11 @@ export interface FlowDefinitionRevision {
    * changes whenever the stored definition is replaced. Equal non-empty
    * revisions mean the same stored document. A replacement whose content
    * equals an earlier version's content can still get a new revision. It is
-   * not derived from FlowDefinitionInfo.digest. Empty when the server has no
-   * reliable revision for the definition: treat it as not cacheable and always
-   * read it with GetFlowDefinitions.
+   * not derived from FlowDefinitionInfo.digest. A cached document is current
+   * only when its cached revision and this revision are equal and not empty.
+   * At most 256 bytes. Empty when the server has no reliable revision for the
+   * definition: treat it as not cacheable and always read it with
+   * GetFlowDefinitions.
    */
   revision: string;
 }
@@ -2584,8 +2587,9 @@ export interface ListFlowDefinitionsResponse {
   /**
    * The Flow types of flow_types, in the same order, each with the revision of
    * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-   * also during a rolling upgrade; read the Flow types of flow_types with
-   * GetFlowDefinitions then.
+   * also during a rolling upgrade. A page whose flow_types is not empty and
+   * whose revisions is empty comes from such a server; read its Flow types
+   * with GetFlowDefinitions.
    */
   revisions: FlowDefinitionRevision[];
 }
@@ -18495,9 +18499,12 @@ export const FlowServiceService = {
    * limit. A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
-   * never proves that a definition was removed. Fails with InvalidArgument for
-   * a negative page_size or an invalid page token, and with Unavailable when
-   * object storage fails.
+   * never proves that a definition was removed; the server still checks the
+   * current version of each Flow type that the listing finds. Fails with
+   * InvalidArgument for a negative page_size or an invalid page token, with
+   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
+   * Flow type and its page token alone exceed the server's gRPC message limit,
+   * and with Unavailable when object storage fails.
    */
   listFlowDefinitions: {
     path: "/dex.FlowService/ListFlowDefinitions" as const,
@@ -18602,9 +18609,12 @@ export interface FlowServiceServer extends UntypedServiceImplementation {
    * limit. A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
-   * never proves that a definition was removed. Fails with InvalidArgument for
-   * a negative page_size or an invalid page token, and with Unavailable when
-   * object storage fails.
+   * never proves that a definition was removed; the server still checks the
+   * current version of each Flow type that the listing finds. Fails with
+   * InvalidArgument for a negative page_size or an invalid page token, with
+   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
+   * Flow type and its page token alone exceed the server's gRPC message limit,
+   * and with Unavailable when object storage fails.
    */
   listFlowDefinitions: handleUnaryCall<ListFlowDefinitionsRequest, ListFlowDefinitionsResponse>;
   /**
@@ -19072,9 +19082,12 @@ export interface FlowServiceClient extends Client {
    * limit. A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
-   * never proves that a definition was removed. Fails with InvalidArgument for
-   * a negative page_size or an invalid page token, and with Unavailable when
-   * object storage fails.
+   * never proves that a definition was removed; the server still checks the
+   * current version of each Flow type that the listing finds. Fails with
+   * InvalidArgument for a negative page_size or an invalid page token, with
+   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
+   * Flow type and its page token alone exceed the server's gRPC message limit,
+   * and with Unavailable when object storage fails.
    */
   listFlowDefinitions(
     request: ListFlowDefinitionsRequest,

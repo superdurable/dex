@@ -285,7 +285,7 @@ private static final long serialVersionUID = 0L;
    * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
    * the content under the Dex cluster, the tenant, the Flow type, and this
    * revision. Do not cache it under a revision from ListFlowDefinitions: a
-   * replacement between the two calls makes them differ. Empty from servers
+   * replacement between the two calls may make them differ. Empty from servers
    * older than server-zd 0.1.39, and when the server has no reliable revision
    * for the document; do not cache the content then.
    * </pre>
@@ -312,7 +312,7 @@ private static final long serialVersionUID = 0L;
    * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
    * the content under the Dex cluster, the tenant, the Flow type, and this
    * revision. Do not cache it under a revision from ListFlowDefinitions: a
-   * replacement between the two calls makes them differ. Empty from servers
+   * replacement between the two calls may make them differ. Empty from servers
    * older than server-zd 0.1.39, and when the server has no reliable revision
    * for the document; do not cache the content then.
    * </pre>
@@ -1394,7 +1394,7 @@ private static final long serialVersionUID = 0L;
      * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
      * the content under the Dex cluster, the tenant, the Flow type, and this
      * revision. Do not cache it under a revision from ListFlowDefinitions: a
-     * replacement between the two calls makes them differ. Empty from servers
+     * replacement between the two calls may make them differ. Empty from servers
      * older than server-zd 0.1.39, and when the server has no reliable revision
      * for the document; do not cache the content then.
      * </pre>
@@ -1420,7 +1420,7 @@ private static final long serialVersionUID = 0L;
      * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
      * the content under the Dex cluster, the tenant, the Flow type, and this
      * revision. Do not cache it under a revision from ListFlowDefinitions: a
-     * replacement between the two calls makes them differ. Empty from servers
+     * replacement between the two calls may make them differ. Empty from servers
      * older than server-zd 0.1.39, and when the server has no reliable revision
      * for the document; do not cache the content then.
      * </pre>
@@ -1447,7 +1447,7 @@ private static final long serialVersionUID = 0L;
      * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
      * the content under the Dex cluster, the tenant, the Flow type, and this
      * revision. Do not cache it under a revision from ListFlowDefinitions: a
-     * replacement between the two calls makes them differ. Empty from servers
+     * replacement between the two calls may make them differ. Empty from servers
      * older than server-zd 0.1.39, and when the server has no reliable revision
      * for the document; do not cache the content then.
      * </pre>
@@ -1470,7 +1470,7 @@ private static final long serialVersionUID = 0L;
      * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
      * the content under the Dex cluster, the tenant, the Flow type, and this
      * revision. Do not cache it under a revision from ListFlowDefinitions: a
-     * replacement between the two calls makes them differ. Empty from servers
+     * replacement between the two calls may make them differ. Empty from servers
      * older than server-zd 0.1.39, and when the server has no reliable revision
      * for the document; do not cache the content then.
      * </pre>
@@ -1490,7 +1490,7 @@ private static final long serialVersionUID = 0L;
      * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
      * the content under the Dex cluster, the tenant, the Flow type, and this
      * revision. Do not cache it under a revision from ListFlowDefinitions: a
-     * replacement between the two calls makes them differ. Empty from servers
+     * replacement between the two calls may make them differ. Empty from servers
      * older than server-zd 0.1.39, and when the server has no reliable revision
      * for the document; do not cache the content then.
      * </pre>

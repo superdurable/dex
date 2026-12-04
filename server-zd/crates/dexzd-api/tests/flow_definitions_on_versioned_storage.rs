@@ -8,9 +8,9 @@
 
 //! Flow definition uploads, reads, and listings over `AliyunOssObjectStore`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use dexzd_api::{FlowDefinitions, FlowDefinitionsConfig};
@@ -26,6 +26,23 @@ use dexzd_protocol::dex::{
 };
 
 const TYPES_PREFIX: &str = "registry/flow-definitions/0/types/";
+const SUPERSEDED_AGE_BEFORE_RECLAMATION: Duration = Duration::from_secs(60);
+
+/// The physical store's clock, which tests move forward to make versions reclaimable.
+struct StoreClock(AtomicI64);
+
+impl StoreClock {
+    fn advance(&self, duration: Duration) {
+        let micros = i64::try_from(duration.as_micros()).expect("the advance fits in i64");
+        self.0.fetch_add(micros, Ordering::SeqCst);
+    }
+}
+
+impl WallClock for StoreClock {
+    fn now_unix_micros(&self) -> i64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
 
 struct FixedWallClock;
 
@@ -65,7 +82,7 @@ fn versioned_store(
 ) -> Arc<dyn ObjectStore> {
     Arc::new(AliyunOssObjectStore::with_version_discovery(
         Arc::clone(physical) as Arc<dyn ObjectStore>,
-        std::time::Duration::from_secs(60),
+        SUPERSEDED_AGE_BEFORE_RECLAMATION,
         dexzd_metrics::NodeMetrics::unregistered(),
         version_discovery,
     ))
@@ -330,6 +347,84 @@ async fn head_probing_lists_the_newest_revision_of_a_key_that_a_stale_listing_sh
     let restarted =
         flow_definitions_over(versioned_store(&physical, VersionDiscovery::HeadProbing));
     assert_eq!(listed_revisions(&restarted, 1000).await, converged);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_definition_recreated_after_reclamation_gets_a_revision_it_never_had() {
+    let store_clock = Arc::new(StoreClock(AtomicI64::new(1_800_000_000_000_000)));
+    let physical = Arc::new(InMemoryObjectStore::with_options(
+        InMemoryObjectStoreOptions {
+            injector: None,
+            clock: Some(Arc::clone(&store_clock) as Arc<dyn WallClock>),
+            rejects_replace_if_etag_matches: true,
+        },
+    ));
+    let adapter = versioned_store(&physical, VersionDiscovery::Listing);
+    let definitions = flow_definitions_over(Arc::clone(&adapter));
+    let mut historical_revisions = BTreeSet::new();
+    for (written, force, outcome) in [
+        (
+            upload("Alpha", 1, 100),
+            false,
+            FlowDefinitionUploadOutcome::Created,
+        ),
+        (
+            upload("Alpha", 2, 101),
+            false,
+            FlowDefinitionUploadOutcome::Replaced,
+        ),
+        (
+            upload("Alpha", 1, 10),
+            true,
+            FlowDefinitionUploadOutcome::Replaced,
+        ),
+    ] {
+        store_clock.advance(SUPERSEDED_AGE_BEFORE_RECLAMATION + Duration::from_secs(1));
+        assert_eq!(upload_outcome(&definitions, written, force).await, outcome);
+        assert!(historical_revisions.insert(read_revision(&definitions, "Alpha").await));
+    }
+
+    store_clock.advance(SUPERSEDED_AGE_BEFORE_RECLAMATION + Duration::from_secs(1));
+    adapter
+        .delete(&format!("{TYPES_PREFIX}Alpha"))
+        .await
+        .expect("the delete writes a tombstone");
+    // The tombstone is generation 4, so reclamation deletes generations 1 and 2.
+    let reclaimed_keys =
+        [1, 2].map(|generation| format!("{TYPES_PREFIX}Alpha.v/{:020}", u64::MAX - generation));
+    for _ in 0..1000 {
+        let mut remaining = 0;
+        for key in &reclaimed_keys {
+            if physical.head(key).await.expect("head").is_some() {
+                remaining += 1;
+            }
+        }
+        if remaining == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    for key in &reclaimed_keys {
+        assert!(
+            physical.head(key).await.expect("head").is_none(),
+            "{key} is reclaimed"
+        );
+    }
+    assert!(read_definitions(&definitions, "Alpha").await.is_empty());
+
+    assert_eq!(
+        upload_outcome(&definitions, upload("Alpha", 3, 200), false).await,
+        FlowDefinitionUploadOutcome::Created
+    );
+    let recreated = listed_revisions(&definitions, 1000).await["Alpha"].clone();
+    assert!(
+        !historical_revisions.contains(&recreated),
+        "{recreated} is new"
+    );
+    let reopened = flow_definitions_over(versioned_store(&physical, VersionDiscovery::Listing));
+    let reread = read_definitions(&reopened, "Alpha").await;
+    assert_eq!(reread[0].content, document("Alpha", 3));
+    assert_eq!(reread[0].info.as_ref().expect("info").revision, recreated);
 }
 
 /// Lists every Flow type, checking that `revisions` follows `flow_types` and nothing repeats.

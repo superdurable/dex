@@ -713,7 +713,12 @@ returned page token to read the next page; an empty token means the last page.
 Tokens are opaque. Pages follow the order of the stored object keys, which is
 stable but not exactly the order of Flow types. Objects under the prefix that
 the server did not write are skipped, so a page can hold fewer Flow types than
-**page_size**, even none, and still have a next page.
+**page_size**, even none, and still have a next page. When one listed Flow type
+and its page token alone exceed **api.grpcMaxMessageBytes**, the call fails
+with **RESOURCE_EXHAUSTED** and the **FLOW_DEFINITION_RESPONSE_TOO_LARGE**
+sub-status; raise the limit. Changed in 0.1.39: an object stored at exactly
+the prefix, such as a folder marker, is skipped like the other objects the
+server did not write; before, it could end the listing early.
 
 Since 0.1.39, each page also has **revisions**: every listed Flow type with the
 **revision** of its stored document, in the order of **flow_types**. The server
@@ -722,24 +727,29 @@ revision is opaque; compare two revisions of one Flow type only for equality.
 It changes whenever the stored document is replaced, and equal non-empty
 revisions mean the same stored document. A replacement whose content equals an
 earlier version's content can get a new revision. An upload that ends
-**UNCHANGED** or **KEPT_EXISTING** keeps the revision. An empty revision means
-the server has no reliable revision for that document: treat it as not
-cacheable and always read it with **GetFlowDefinitions**.
+**UNCHANGED** or **KEPT_EXISTING** keeps the revision. A revision is at most
+256 bytes. An empty revision means the server has no reliable revision for
+that document: treat it as not cacheable and always read it with
+**GetFlowDefinitions**.
 
 A client that caches documents works like this:
 
-- It lists every page, keeps each cached document whose listed revision is
-  unchanged, and reads the other Flow types with **GetFlowDefinitions**.
+- It lists every page. A cached document is a hit only when its cached
+  revision equals the listed revision and both are not empty. The client
+  reads every other Flow type with **GetFlowDefinitions**.
 - It caches a document under the Dex cluster, the tenant, the Flow type, and
   the non-empty **revision** that **GetFlowDefinitions** returned, never under
-  the listed revision. A replacement between the two calls makes them differ.
-- A page without **revisions** comes from a server older than 0.1.39, for
-  example during a rolling upgrade. The client then reads the Flow types of
-  **flow_types** with **GetFlowDefinitions**.
+  the listed revision. A replacement between the two calls may make them
+  differ.
+- A page whose **flow_types** is not empty and whose **revisions** is empty
+  comes from a server older than 0.1.39, for example during a rolling upgrade.
+  The client then reads the Flow types of **flow_types** with
+  **GetFlowDefinitions**.
 - On an object store whose listings are eventually consistent, such as Tencent
-  COS, a listing can miss Flow types that are stored. The client keeps a
-  cached Flow type that one listing misses, and lists again or reads it with
-  **GetFlowDefinitions**, instead of concluding that it was removed.
+  COS, a listing can miss Flow types that are stored. For each Flow type that
+  a listing finds, the server still checks its current version. The client
+  keeps a cached Flow type that one listing misses, and lists again or reads
+  it with **GetFlowDefinitions**, instead of concluding that it was removed.
 
 **GetFlowDefinitions** returns the stored documents of up to 256 Flow types,
 with the digest, **generated_at**, upload time, and uploader of each. Since

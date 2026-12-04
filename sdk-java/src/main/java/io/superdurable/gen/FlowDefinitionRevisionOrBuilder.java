@@ -37,9 +37,11 @@ public interface FlowDefinitionRevisionOrBuilder extends
    * changes whenever the stored definition is replaced. Equal non-empty
    * revisions mean the same stored document. A replacement whose content
    * equals an earlier version's content can still get a new revision. It is
-   * not derived from FlowDefinitionInfo.digest. Empty when the server has no
-   * reliable revision for the definition: treat it as not cacheable and always
-   * read it with GetFlowDefinitions.
+   * not derived from FlowDefinitionInfo.digest. A cached document is current
+   * only when its cached revision and this revision are equal and not empty.
+   * At most 256 bytes. Empty when the server has no reliable revision for the
+   * definition: treat it as not cacheable and always read it with
+   * GetFlowDefinitions.
    * </pre>
    *
    * <code>string revision = 2;</code>
@@ -53,9 +55,11 @@ public interface FlowDefinitionRevisionOrBuilder extends
    * changes whenever the stored definition is replaced. Equal non-empty
    * revisions mean the same stored document. A replacement whose content
    * equals an earlier version's content can still get a new revision. It is
-   * not derived from FlowDefinitionInfo.digest. Empty when the server has no
-   * reliable revision for the definition: treat it as not cacheable and always
-   * read it with GetFlowDefinitions.
+   * not derived from FlowDefinitionInfo.digest. A cached document is current
+   * only when its cached revision and this revision are equal and not empty.
+   * At most 256 bytes. Empty when the server has no reliable revision for the
+   * definition: treat it as not cacheable and always read it with
+   * GetFlowDefinitions.
    * </pre>
    *
    * <code>string revision = 2;</code>

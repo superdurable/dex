@@ -1468,7 +1468,8 @@ const (
 	// a Flow type mismatch, or a size or item count limit.
 	ErrorSubStatus_ERROR_SUB_STATUS_FLOW_DEFINITION_INVALID ErrorSubStatus = 11
 	// The Flow definitions that GetFlowDefinitions requested would not fit in
-	// one response message.
+	// one response message. Since server-zd 0.1.39, ListFlowDefinitions also
+	// returns it when one listed Flow type and its page token alone would not fit.
 	ErrorSubStatus_ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE ErrorSubStatus = 12
 )
 
@@ -13798,7 +13799,7 @@ type FlowDefinitionInfo struct {
 	// the rules of FlowDefinitionRevision.revision. When it is not empty, cache
 	// the content under the Dex cluster, the tenant, the Flow type, and this
 	// revision. Do not cache it under a revision from ListFlowDefinitions: a
-	// replacement between the two calls makes them differ. Empty from servers
+	// replacement between the two calls may make them differ. Empty from servers
 	// older than server-zd 0.1.39, and when the server has no reliable revision
 	// for the document; do not cache the content then.
 	Revision      string `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
@@ -13944,9 +13945,11 @@ type FlowDefinitionRevision struct {
 	// changes whenever the stored definition is replaced. Equal non-empty
 	// revisions mean the same stored document. A replacement whose content
 	// equals an earlier version's content can still get a new revision. It is
-	// not derived from FlowDefinitionInfo.digest. Empty when the server has no
-	// reliable revision for the definition: treat it as not cacheable and always
-	// read it with GetFlowDefinitions.
+	// not derived from FlowDefinitionInfo.digest. A cached document is current
+	// only when its cached revision and this revision are equal and not empty.
+	// At most 256 bytes. Empty when the server has no reliable revision for the
+	// definition: treat it as not cacheable and always read it with
+	// GetFlowDefinitions.
 	Revision      string `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -14007,8 +14010,9 @@ type ListFlowDefinitionsResponse struct {
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	// The Flow types of flow_types, in the same order, each with the revision of
 	// its stored definition. Servers older than server-zd 0.1.39 leave it empty,
-	// also during a rolling upgrade; read the Flow types of flow_types with
-	// GetFlowDefinitions then.
+	// also during a rolling upgrade. A page whose flow_types is not empty and
+	// whose revisions is empty comes from such a server; read its Flow types
+	// with GetFlowDefinitions.
 	Revisions     []*FlowDefinitionRevision `protobuf:"bytes,3,rep,name=revisions,proto3" json:"revisions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -469,6 +469,95 @@ async fn list_pages_end_before_the_response_exceeds_the_message_limit() {
     }
 }
 
+#[tokio::test]
+async fn a_list_page_that_cannot_hold_one_entry_and_its_token_is_resource_exhausted() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let uploader = flow_definitions(store.clone());
+    let flow_types = ["A".repeat(200), "B".repeat(200)];
+    uploader
+        .upload_flow_definitions(
+            TenantId::DEFAULT,
+            request(
+                flow_types
+                    .iter()
+                    .map(|flow_type| upload(flow_type, 1, 1))
+                    .collect(),
+            ),
+        )
+        .await
+        .unwrap();
+    let first_page = uploader
+        .list_flow_definitions(
+            TenantId::DEFAULT,
+            ListFlowDefinitionsRequest {
+                page_size: 1,
+                next_page_token: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(first_page.flow_types, flow_types[..1]);
+    assert!(!first_page.next_page_token.is_empty());
+    let one_entry_page_bytes = first_page.encoded_len();
+
+    let fitting = flow_definitions_with_config(
+        store.clone(),
+        &config_with(|config| config.max_response_bytes = one_entry_page_bytes),
+    );
+    let (paged, pages) = listed_revisions_within(&fitting, 0, one_entry_page_bytes).await;
+    assert_eq!(paged.into_keys().collect::<Vec<_>>(), flow_types.to_vec());
+    assert_eq!(pages, 2);
+
+    let too_small = flow_definitions_with_config(
+        store,
+        &config_with(|config| config.max_response_bytes = one_entry_page_bytes - 1),
+    );
+    let status = too_small
+        .list_flow_definitions(
+            TenantId::DEFAULT,
+            ListFlowDefinitionsRequest {
+                page_size: 0,
+                next_page_token: String::new(),
+            },
+        )
+        .await
+        .unwrap_err()
+        .into_status();
+    assert_eq!(status.code(), Code::ResourceExhausted);
+    assert_eq!(
+        sub_status(&status),
+        ErrorSubStatus::FlowDefinitionResponseTooLarge
+    );
+}
+
+#[tokio::test]
+async fn a_folder_marker_at_the_list_prefix_does_not_end_the_listing() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let definitions = flow_definitions(store.clone());
+    store
+        .put(TYPES_PREFIX, Bytes::new(), WriteCondition::Unconditional)
+        .await
+        .unwrap();
+    assert_eq!(
+        upload_outcome(&definitions, upload("Alpha", 1, 1)).await,
+        FlowDefinitionUploadOutcome::Created
+    );
+    let page = definitions
+        .list_flow_definitions(
+            TenantId::DEFAULT,
+            ListFlowDefinitionsRequest {
+                page_size: 1,
+                next_page_token: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.flow_types, ["Alpha"]);
+    let max_response_bytes = FlowDefinitionsConfig::default().max_response_bytes;
+    let (listed, _) = listed_revisions_within(&definitions, 1, max_response_bytes).await;
+    assert_eq!(listed.into_keys().collect::<Vec<_>>(), ["Alpha"]);
+}
+
 /// Lists every Flow type in pages of up to 1000, checking each page; see
 /// [`listed_revisions_within`].
 async fn listed_revisions(definitions: &FlowDefinitions) -> BTreeMap<String, String> {

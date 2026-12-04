@@ -108,7 +108,9 @@ impl FlowDefinitions {
     /// read. A page also ends before its encoded response would exceed `max_response_bytes`.
     ///
     /// Skips keys under the prefix that this server did not write. Returns `InvalidArgument` for
-    /// a negative page size or a malformed page token, and `Unavailable` when object storage fails.
+    /// a negative page size or a malformed page token, `ResourceExhausted` with
+    /// `FLOW_DEFINITION_RESPONSE_TOO_LARGE` when one listed key and its page token alone exceed
+    /// `max_response_bytes`, and `Unavailable` when object storage fails.
     pub async fn list_flow_definitions(
         &self,
         tenant_id: TenantId,
@@ -125,18 +127,19 @@ impl FlowDefinitions {
         };
         let prefix = flow_definition_types_prefix(tenant_id);
         let start_after = if request.next_page_token.is_empty() {
-            None
+            // Starting after the prefix skips a folder marker object stored at exactly the prefix.
+            prefix.clone()
         } else {
             let segment = decode_page_token(&request.next_page_token).ok_or_else(|| {
                 FlowOperationError::invalid_argument(
                     "next_page_token is not a token that ListFlowDefinitions returned",
                 )
             })?;
-            Some(format!("{prefix}{segment}"))
+            format!("{prefix}{segment}")
         };
         let listing = self
             .object_store
-            .list(&prefix, start_after.as_deref(), page_size)
+            .list(&prefix, Some(&start_after), page_size)
             .await
             .map_err(|error| object_store_unavailable("list", &prefix, &error))?;
         let mut response = ListFlowDefinitionsResponse::default();
@@ -182,6 +185,10 @@ impl FlowDefinitions {
         };
         if let Some(key) = resume_after_key {
             response.next_page_token = next_page_token(&prefix, key)?;
+        }
+        // Only a first key whose entry and page token alone exceed the limit gets here.
+        if response.encoded_len() > self.config.max_response_bytes {
+            return Err(self.list_page_too_large());
         }
         Ok(response)
     }
@@ -238,6 +245,17 @@ impl FlowDefinitions {
             ErrorSubStatus::FlowDefinitionResponseTooLarge,
             format!(
                 "the requested Flow definitions exceed the {}-byte response limit; request fewer Flow types",
+                self.config.max_response_bytes
+            ),
+        )
+    }
+
+    fn list_page_too_large(&self) -> FlowOperationError {
+        FlowOperationError::rejected(
+            Code::ResourceExhausted,
+            ErrorSubStatus::FlowDefinitionResponseTooLarge,
+            format!(
+                "one listed Flow type and its page token exceed the {}-byte response limit; raise api.grpcMaxMessageBytes",
                 self.config.max_response_bytes
             ),
         )

@@ -79,7 +79,8 @@ public enum ErrorSubStatus
   /**
    * <pre>
    * The Flow definitions that GetFlowDefinitions requested would not fit in
-   * one response message.
+   * one response message. Since server-zd 0.1.39, ListFlowDefinitions also
+   * returns it when one listed Flow type and its page token alone would not fit.
    * </pre>
    *
    * <code>ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE = 12;</code>
@@ -165,7 +166,8 @@ public enum ErrorSubStatus
   /**
    * <pre>
    * The Flow definitions that GetFlowDefinitions requested would not fit in
-   * one response message.
+   * one response message. Since server-zd 0.1.39, ListFlowDefinitions also
+   * returns it when one listed Flow type and its page token alone would not fit.
    * </pre>
    *
    * <code>ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE = 12;</code>
