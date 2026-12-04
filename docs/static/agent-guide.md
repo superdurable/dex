@@ -53,7 +53,7 @@ dexcli dev
 
 `dexcli dev` starts Dex Server and Dex Web on the person's machine. Install shows the message Dex prints when it is ready, and Run Locally covers installation without Homebrew: https://docs.superdurable.io/components/run-locally.md.
 
-The Quick Start then runs a first Flow. Walk the person through it and let them run each command. It shows what to expect in each terminal. https://docs.superdurable.io/quick-start.md
+The Quick Start then runs the Customer Refund example: a refund Flow waits for a manager, the person approves it in Dex Web or from the command line, and then operates the run with dexcli. Walk the person through it and let them run each command. It shows what to expect in each terminal. https://docs.superdurable.io/quick-start.md
 
 ## 4. Write code
 

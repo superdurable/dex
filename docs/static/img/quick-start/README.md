@@ -1,1 +1,1 @@
-Drop Dex Web PNG screenshots here (step-graph.png, timeline.png) and update Quick Start captions.
+The Quick Start GIFs come from a real Customer Refund run in Dex Web: 1280px viewport at 2x, cropped, encoded with gifski.

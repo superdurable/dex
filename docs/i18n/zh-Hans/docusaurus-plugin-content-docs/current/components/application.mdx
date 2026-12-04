@@ -49,7 +49,7 @@ Worker 可以运行在两个地方：
 
 ## 新建项目 {#start-a-new-project}
 
-每种语言的 [快速开始](/quick-start) 文件夹都是一个完整的小项目。把你所用语言的文件夹（例如 `examples/python/quick-start`）从仓库里复制出来，就能开始自己的项目。每份副本都包含同样的部分：
+每种语言的[快速开始示例文件夹](https://github.com/superdurable/dex/tree/main/examples/python/quick-start)都是一个完整的小项目。把你所用语言的文件夹（例如 `examples/python/quick-start`）从仓库里复制出来，就能开始自己的项目。每份副本都包含同样的部分：
 
 | 部分 | Python | Go | Java | TypeScript | Rust |
 | --- | --- | --- | --- | --- | --- |
@@ -216,7 +216,7 @@ Flow 要调用的每个服务，比如支付 API，都通过 Flow 的构造函�
 
 ### 一个最小的服务 {#minimal-service}
 
-每个 [快速开始](/quick-start) 示例都还有一个服务。它处理 **POST /orders**，并在同一个进程里运行 Worker。它的 handler 启动订单的 Flow，然后等待 Charge 完成：
+每个快速开始示例文件夹（例如 [`examples/python/quick-start`](https://github.com/superdurable/dex/tree/main/examples/python/quick-start)）都还有一个服务。它处理 **POST /orders**，并在同一个进程里运行 Worker。它的 handler 启动订单的 Flow，然后等待 Charge 完成：
 
 <SdkTabs
   examples={{

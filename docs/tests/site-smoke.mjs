@@ -337,9 +337,9 @@ assert.match(cron, /CronScheduleFlow/);
 assert.match(zhCron, /docs-flow-canvas-placeholder/);
 assert.match(zhCron, /CronScheduleFlow/);
 assert.match(quickStart, /docs-flow-canvas-placeholder/);
-assert.match(quickStart, /OrderFlow/);
+assert.match(quickStart, /CustomerRefundFlow/);
 assert.match(zhQuickStart, /docs-flow-canvas-placeholder/);
-assert.match(zhQuickStart, /OrderFlow/);
+assert.match(zhQuickStart, /CustomerRefundFlow/);
 assert.match(components, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/components\/"/);
 assert.match(referenceLanding, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/reference\/"/);
 assert.match(referenceLanding, /id="compatibility-matrix"/);
@@ -845,7 +845,8 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     }
   }
   // Sections that left the database and Install pages land on a same-locale page and anchor that exist.
-  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install']]) {
+  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install'],
+    ['quickStartMovedSections', 'quick-start']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.ts must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {

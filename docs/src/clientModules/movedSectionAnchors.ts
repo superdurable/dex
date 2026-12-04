@@ -35,6 +35,11 @@ const installMovedSections: Record<string, MovedSection> = {
   'install-the-sdk': {page: '/components/application/', anchor: 'add-to-a-service'},
 };
 
+// The Quick Start dropped its stop-inside-a-Step exercise; Failover and Deploys owns that behavior.
+const quickStartMovedSections: Record<string, MovedSection> = {
+  '6-stop-the-worker-inside-a-step': {page: '/concepts/failover-and-deploys/', anchor: 'a-worker-crashes-or-stops'},
+};
+
 const pagesWithMovedSections: PageWithMovedSections[] = [
   {
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
@@ -49,6 +54,11 @@ const pagesWithMovedSections: PageWithMovedSections[] = [
   {
     path: /^(\/zh-Hans)?\/install\/?$/,
     sections: installMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/quick-start\/?$/,
+    sections: quickStartMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];
