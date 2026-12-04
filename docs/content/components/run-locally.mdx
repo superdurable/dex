@@ -2,24 +2,16 @@
 title: Run Locally
 sidebar_label: Run Locally
 slug: /components/run-locally
-description: "Install dexcli and run Dex Server and Dex Web on your machine with dexcli dev, on macOS or Linux."
+description: "dexcli dev runs Dex Server and Dex Web on your machine. Install it from a release archive, use the addresses it prints, fix connection problems, and start a server for tests."
 ---
 
 # Run Locally
 
-**dexcli dev** runs a complete Dex on your machine: Dex Server and Dex Web. Use it to build and test Flows before you deploy.
+**dexcli dev** runs Dex Server and Dex Web on your machine. Use it to build and test Flows before you deploy. [Install](/install) covers the Homebrew install and [the first start](/install#start-dex).
 
-## Install dexcli
+## Install from a release archive {#install-dexcli}
 
-`dexcli` runs on macOS and Linux, on amd64 and arm64. Windows is not supported. The Linux archive may run under WSL 2; the docs do not cover it.
-
-With Homebrew, on macOS or Linux, follow [Install](/install#install-dexcli). To upgrade to the latest release later:
-
-```bash
-brew update && brew upgrade superdurable/tap/dexcli
-```
-
-Without Homebrew, download the archive for your system from the [`dexcli` releases](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true). Each release has a **cli-v** tag and one archive per system, such as `dexcli_vVERSION_linux_amd64.tar.gz`. The archive holds `dexcli` and **dex-server-zd**. Keep both files in the same directory on your `PATH`:
+Download the archive for your system from the [`dexcli` releases](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true). There is one for macOS and Linux, each on amd64 and arm64, such as `dexcli_vVERSION_linux_amd64.tar.gz`. It holds `dexcli` and **dex-server-zd**. Keep both in the same directory on your `PATH`:
 
 ```bash
 tar xzf dexcli_vVERSION_linux_amd64.tar.gz   # VERSION is the release you downloaded
@@ -27,66 +19,55 @@ sudo mv dexcli dex-server-zd /usr/local/bin/
 dexcli version
 ```
 
-The release also has `checksums.txt` to verify the download.
+The release's `checksums.txt` verifies the download.
 
-## Start Dex
+## Use the printed addresses {#start-dex}
 
-```bash
-dexcli dev
-```
+When Dex is ready, **dexcli dev** prints a summary:
 
-**dexcli dev** starts **Dex Server** (server-zd) and **Dex Web**. It stores state
-on local disk, in `RocksDB` and an embedded `s3local` object store. When the
-default ports are free, the addresses are:
-
-| Service | Address |
-| --- | --- |
-| Dex Web | `http://127.0.0.1:8802` |
-| Dex Server | **127.0.0.1:8801** |
-
-**dexcli dev** first prints server log lines. When Dex is ready, it ends with a
-summary like this:
-
-```console
+```text
 Dex development environment is ready
 
 Dex Web:       http://127.0.0.1:8802
 Connectors MCP: http://127.0.0.1:8802/mcp
 Dex Server:    127.0.0.1:8801
+Server version: VERSION (protocol MIN-MAX)
 State dir:     /Users/you/.dex/zd/8801
+Logs:          /tmp/dexcli/dev-8801.log
 
 Press Ctrl+C to stop.
 ```
 
-Point your Workers and Clients at the **Dex Server** address. Open the
-**Dex Web** address in a browser. The state directory keeps your Flows across
-restarts of **dexcli dev**.
+- **Dex Server**: point your Workers, Clients, and `dexcli` commands here.
+- **Dex Web**: open it in a browser.
+- **State dir**: keeps your Flows across restarts. To start clean, stop **dexcli dev** and delete this directory. Every Flow is lost.
+- **Logs**: the full server log. By default the terminal shows only its warnings and errors.
+- **Connectors MCP**: the [Connectors MCP server](/reference/cli/#connectors-mcp) for coding agents.
 
-## Troubleshooting {#if-something-does-not-work}
-
-- **A Worker or Client fails to connect.** Check that **dexcli dev** is still
-  running and printed **Dex development environment is ready**. Use the
-  **Dex Server** address that it printed. The examples read it from
-  `DEX_FLOW_SERVICE_ADDRESS` and default to **127.0.0.1:8801**.
-- **A port is taken.** **dexcli dev** then picks other free ports and prints
-  them. To choose the ports yourself, pass `-dex-port` and `-web-port`.
-- **The Worker is ready, but nothing runs.** Check that the Worker and the
-  start command register the same Flow, and that they connect to the same
-  **Dex Server**. Dex Web lists the Flow and shows the Step that waits.
-- **You want a clean start.** Stop **dexcli dev** and delete its state
-  directory. Every Flow is lost.
+If a default port is taken, **dexcli dev** picks the next free one. So always use the addresses it printed.
 
 ## Run a second Dex
 
-A second **dexcli dev** on the same machine picks other free ports and its own
-state directory. Pass the **Dex Server** address that it prints to `-server`.
+A second **dexcli dev** on the same machine picks the next free ports, such as 8803 and 8804, and its own state directory. Pass its **Dex Server** address to `dexcli` with `--server`:
+
+```bash
+dexcli --server 127.0.0.1:8803 health
+```
+
+```text
+{"condition":"OK","duration":0,"hostname":"dev"}
+```
+
+## Fix connection problems {#if-something-does-not-work}
+
+- **A Worker or Client fails to connect.** Check that **dexcli dev** still runs and printed **Dex development environment is ready**. Then check that the Worker uses the **Dex Server** address it printed.
+- **dexcli dev fails with `127.0.0.1:8801 is already in use`.** A port you passed with `-dex-port` or `-web-port` is taken. Pass a free one, or leave the flag out.
+- **The Worker is ready, but nothing runs.** Check that the Worker registers the Flow type you start, and that both connect to the same **Dex Server**. Dex Web shows the Step that waits.
+- **dexcli dev stops with an error.** It prints the last server lines. The file on the **Logs** line has the rest.
 
 ## Run a server for tests {#run-a-server-for-tests}
 
-Tests run against a real Dex Server, because only a real server shows that a
-Flow survives a Worker restart. The SDKs have no in-memory server. **dexcli
-dev** starts in a few seconds, so each test run can start its own on ports and
-a data directory that only the tests use:
+Tests run against a real Dex Server, because only a real server shows that a Flow survives a Worker restart. The SDKs have no in-memory server. Start one for each test run, on its own ports and a temporary state directory:
 
 ```bash
 printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
@@ -94,40 +75,29 @@ dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
 ```
 
-Wait for **Dex development environment is ready**, then run the tests with
-`DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`. The `processCrashSafe` setting is
-faster and for tests only; [Durability](/reference/server/configuration#single-node-local-durability)
-compares the modes. Each language folder of the examples has a
-`run-integ-tests.sh` that does this in CI.
+Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`. The Quick Start examples read that variable and default to `127.0.0.1:8801`. `processCrashSafe` is faster and only for tests; [Durability](/reference/server/configuration#single-node-local-durability) compares the modes. The `run-*-tests.sh` script in each language folder of the [examples](https://github.com/superdurable/dex/tree/main/examples) does this.
 
 - **Give every test a unique Flow ID**, so tests share one server and leftover Flows do not interfere.
-- **Give a crash test its own Worker.** Workers that register the same Flow type share its tasks.
-- **Test a recovery Step directly.** Dex schedules it after the real retry budget is spent, so do not re-test that by shortening attempts.
+- **Run a crash test on its own task queue or server.** Workers on one task queue that register the same Flow type share its tasks.
+- **Test a recovery Step directly.** Dex runs it only after the real retry budget is spent, so do not re-test that by shortening attempts.
 
 To skip a wait, such as a Timer, see [Skip a Timer](/concepts/primitives/timer#skip-a-timer).
 
-To find Steps that are not safe to run again, add result loss injection. The
-server drops about that share of Step method results, and each dropped result
-fails its attempt like a Worker crash:
+To find Steps that are not safe to run again, add result loss injection. The server drops about that share of Step results, and each drop fails its attempt like a Worker crash. Stop the earlier test server first, because this one uses the same ports:
 
 ```bash
 dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -zd-binary /path/to/dex-server-zd \
   -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
 ```
 
-Then check that the Flow still reaches the same result, that each external
-effect happens once per Flow (a fake that records every call shows the
-repeats), and that a Step that runs again sees correct state. The
-[CLI reference](/reference/cli/#start-locally) lists the flags, and
-[Worker result loss injection](/reference/server/configuration#dev-worker-result-loss)
-gives the exact rules.
+These flags need a newer **dex-server-zd** than some released dexcli archives bundle; pass one that supports them with `-zd-binary`, as the [CLI reference](/reference/cli/#start-locally) states.
 
-## Reference
+Then check that the Flow still reaches the same result, that each business effect happens once per Flow, and that a Step that runs again sees correct state. A fake that drops repeated idempotency keys and records every call shows both the effects and the repeats. [Worker result loss injection](/reference/server/configuration#dev-worker-result-loss) gives the exact rules, and the [CLI reference](/reference/cli/#start-locally) lists every flag of **dexcli dev**.
 
-The [CLI reference](/reference/cli) covers every command, its flags, and the
-persistence options of **dexcli dev**.
+<a id="reference"></a>
 
 ## Next
 
-[Your Application](/components/application): Your Dex application is the code you deploy.
+[Your Application](/components/application): add Dex to your own service.

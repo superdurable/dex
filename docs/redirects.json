@@ -4292,6 +4292,14 @@
     "to": "/zh-Hans/components/run-locally#run-a-server-for-tests"
   },
   {
+    "from": "/components/self-host",
+    "to": "/components/server#self-host"
+  },
+  {
+    "from": "/zh-Hans/components/self-host",
+    "to": "/zh-Hans/components/server#self-host"
+  },
+  {
     "from": "/reference/agents-in-depth",
     "to": "/agent-frameworks"
   },

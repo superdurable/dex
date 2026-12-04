@@ -575,6 +575,7 @@ const retiredPages = {
   '/agent-frameworks/approvals/': '/agent-frameworks/tool-calls/',
   '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
   '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
+  '/components/self-host/': '/components/server/#self-host',
   ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     [`/build-with-ai/dex-developer-skill/${page}`, `/build-with-ai/agent-skills/${page}`])),
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
@@ -958,7 +959,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   }
   // Moved sections land on an existing page and anchor in the same locale.
   for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install'],
-    ['quickStartMovedSections', 'quick-start']]) {
+    ['quickStartMovedSections', 'quick-start'],
+    ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
+    ['failoverMovedSections', 'concepts/failover-and-deploys']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -999,6 +1002,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/agent-frameworks/how-it-works${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
         [`/agent-frameworks/quick-start${slash}`, '#web-handler', `${locale}/agent-frameworks/add-to-your-agent/#web-handler`],
         [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
+        [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
+        [`/concepts/failover-and-deploys${slash}`, '#you-change-waitfor-code', `${locale}/concepts/change-flow-code/#apply-new-waitfor-code`],
+        [`/concepts/failover-and-deploys${slash}`, '#you-run-time-travel', `${locale}/components/operate-and-debug/#time-travel`],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);

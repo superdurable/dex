@@ -2,26 +2,18 @@
 title: 本地运行
 sidebar_label: 本地运行
 slug: /components/run-locally
-description: "安装 dexcli，用 dexcli dev 在你的 macOS 或 Linux 机器上运行 Dex Server 和 Dex Web。"
+description: "dexcli dev 在你的机器上运行 Dex Server 和 Dex Web。从发布归档包安装它，使用它打印的地址，解决连接问题，并为测试启动 server。"
 ---
 
 # 本地运行
 
-**dexcli dev** 在你的机器上运行一套完整的 Dex：Dex Server 和 Dex Web。部署之前，用它来构建和测试 Flow。
+**dexcli dev** 在你的机器上运行 Dex Server 和 Dex Web。部署之前，用它来构建和测试 Flow。用 Homebrew 安装见[安装](/install)，第一次启动见[启动 Dex](/install#start-dex)。
 
-## 安装 dexcli {#install-dexcli}
+## 从发布归档包安装 {#install-dexcli}
 
 <a id="安装-dexcli"></a>
 
-`dexcli` 支持 macOS 和 Linux，amd64 和 arm64 架构都可以。Windows 不受支持。Linux 归档包或许能在 WSL 2 下运行，文档不涉及这种用法。
-
-在 macOS 或 Linux 上用 Homebrew 安装，按[安装](/install#install-dexcli)操作。以后要升级到最新版本：
-
-```bash
-brew update && brew upgrade superdurable/tap/dexcli
-```
-
-不用 Homebrew 时，从 [`dexcli` 发布版本](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true) 下载适合你系统的归档包。每个发布版本带有 **cli-v** 标签，每种系统一个归档包，例如 `dexcli_vVERSION_linux_amd64.tar.gz`。归档包里有 `dexcli` 和 **dex-server-zd**。把这两个文件放在 `PATH` 上的同一个目录里：
+从 [`dexcli` 发布版本](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true)下载适合你系统的归档包。macOS 和 Linux 各有 amd64 和 arm64 两个，例如 `dexcli_vVERSION_linux_amd64.tar.gz`。归档包里有 `dexcli` 和 **dex-server-zd**。把两个文件放在 `PATH` 上的同一个目录里：
 
 ```bash
 tar xzf dexcli_vVERSION_linux_amd64.tar.gz   # VERSION is the release you downloaded
@@ -29,50 +21,55 @@ sudo mv dexcli dex-server-zd /usr/local/bin/
 dexcli version
 ```
 
-发布版本里还有 `checksums.txt`，可以用来校验下载的文件。
+发布版本里的 `checksums.txt` 用来校验下载的文件。
 
-## 启动 Dex {#start-dex}
+## 使用打印出的地址 {#start-dex}
 
-```bash
-dexcli dev
-```
+Dex 准备好后，**dexcli dev** 会打印一段摘要：
 
-**dexcli dev** 会启动 **Dex Server**（server-zd）和 **Dex Web**。状态保存在本地磁盘上的 `RocksDB` 和内嵌的 `s3local` 对象存储中。默认端口空闲时，地址如下：
-
-| Service | Address |
-| --- | --- |
-| Dex Web | `http://127.0.0.1:8802` |
-| Dex Server | **127.0.0.1:8801** |
-
-**dexcli dev** 先打印服务器日志。Dex 准备好后，最后会输出类似下面的摘要：
-
-```console
+```text
 Dex development environment is ready
 
 Dex Web:       http://127.0.0.1:8802
 Connectors MCP: http://127.0.0.1:8802/mcp
 Dex Server:    127.0.0.1:8801
+Server version: VERSION (protocol MIN-MAX)
 State dir:     /Users/you/.dex/zd/8801
+Logs:          /tmp/dexcli/dev-8801.log
 
 Press Ctrl+C to stop.
 ```
 
-让 Worker 和 Client 连接 **Dex Server** 地址，在浏览器中打开 **Dex Web** 地址。状态目录会在 **dexcli dev** 重启后保留你的 Flow。
+- **Dex Server**：让 Worker、Client 和 `dexcli` 命令连接这个地址。
+- **Dex Web**：在浏览器中打开。
+- **State dir**：在重启之间保留你的 Flow。要从头开始，停止 **dexcli dev** 并删除这个目录。所有 Flow 都会丢失。
+- **Logs**：完整的 server 日志。默认情况下，终端里只显示其中的警告和错误。
+- **Connectors MCP**：给编程 agent 用的 [Connectors MCP server](/reference/cli/#connectors-mcp)（英文）。
 
-## 排查问题 {#if-something-does-not-work}
-
-- **Worker 或 Client 连接失败。** 确认 **dexcli dev** 仍在运行，并且已经打印 **Dex development environment is ready**。使用它打印出的 **Dex Server** 地址。示例从 `DEX_FLOW_SERVICE_ADDRESS` 读取这个地址，默认是 **127.0.0.1:8801**。
-- **端口被占用。** **dexcli dev** 会改用其他空闲端口并打印出来。要自己指定端口，传入 `-dex-port` 和 `-web-port`。
-- **Worker 已就绪，但什么都没运行。** 确认 Worker 和启动命令注册的是同一个 Flow，并且连接的是同一个 **Dex Server**。Dex Web 会列出这个 Flow，并显示正在等待的 Step。
-- **想从头开始。** 停止 **dexcli dev**，删除它的状态目录。所有 Flow 都会被删除。
+默认端口被占用时，**dexcli dev** 会改用下一个空闲端口。所以始终使用它打印出的地址。
 
 ## 再运行一个 Dex {#run-a-second-dex}
 
-在同一台机器上再开一个 **dexcli dev**，它会改用其他空闲端口和独立的状态目录。把它打印出的 **Dex Server** 地址传给 `-server`。
+在同一台机器上再开一个 **dexcli dev**，它会改用下一组空闲端口（例如 8803 和 8804）和独立的状态目录。用 `--server` 把它的 **Dex Server** 地址传给 `dexcli`：
+
+```bash
+dexcli --server 127.0.0.1:8803 health
+```
+
+```text
+{"condition":"OK","duration":0,"hostname":"dev"}
+```
+
+## 解决连接问题 {#if-something-does-not-work}
+
+- **Worker 或 Client 连接失败。** 确认 **dexcli dev** 仍在运行，并且已经打印 **Dex development environment is ready**。再确认 Worker 用的是它打印出的 **Dex Server** 地址。
+- **dexcli dev 报错 `127.0.0.1:8801 is already in use`。** 你用 `-dex-port` 或 `-web-port` 指定的端口被占用了。换一个空闲端口，或者去掉这个 flag。
+- **Worker 已就绪，但什么都没运行。** 确认 Worker 注册了你启动的 Flow 类型，并且两边连接的是同一个 **Dex Server**。Dex Web 会显示正在等待的 Step。
+- **dexcli dev 报错退出。** 它会打印 server 最后几行输出。其余内容在 **Logs** 一行的文件里。
 
 ## 为测试运行一个 server {#run-a-server-for-tests}
 
-测试要对着真实的 Dex Server 运行，因为只有真实的 server 才能证明 Flow 在 Worker 重启后继续运行。SDK 没有内存版的 server。**dexcli dev** 几秒内就能启动，所以每次测试运行都可以用只给测试用的端口和数据目录启动自己的 server：
+测试要对着真实的 Dex Server 运行，因为只有真实的 server 才能证明 Flow 在 Worker 重启后继续运行。SDK 没有内存版的 server。每次测试运行都启动一个，用自己的端口和临时状态目录：
 
 ```bash
 printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
@@ -80,28 +77,29 @@ dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
 ```
 
-等它打印出 **Dex development environment is ready**，再用 `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802` 运行测试。`processCrashSafe` 更快，只用于测试；[Durability](/reference/server/configuration#single-node-local-durability)（英文）比较了各种模式。示例的每个语言目录都有一个 `run-integ-tests.sh`，在 CI 里就是这样做的。
+等它打印出 **Dex development environment is ready**，再用 `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802` 运行测试。快速开始的示例读取这个变量，默认连接 `127.0.0.1:8801`。`processCrashSafe` 更快，只用于测试；[Durability](/reference/server/configuration#single-node-local-durability)（英文）比较了各种模式。[示例](https://github.com/superdurable/dex/tree/main/examples)每个语言目录里的 `run-*-tests.sh` 脚本都是这样做的。
 
 - **每个测试用唯一的 Flow ID**，这样多个测试可以共用一个 server，上一次留下的 Flow 也不会干扰。
-- **崩溃测试用自己的 Worker。** 注册同一个 Flow 类型的 Worker 会共享它的任务。
-- **直接测试恢复 Step。** Dex 在真实的重试预算用完后才调度它，所以不要靠缩短尝试次数来重新测试这一点。
+- **崩溃测试用自己的 task queue 或 server。** 同一个 task queue 上注册同一个 Flow 类型的 Worker 会共享它的任务。
+- **直接测试恢复 Step。** Dex 在真实的重试预算用完后才运行它，所以不要靠缩短尝试次数来重新测试这一点。
 
 要跳过 Timer 之类的等待，见[跳过 Timer](/concepts/primitives/timer#skip-a-timer)。
 
-加上结果丢失注入，可以检查每个 Step 能否安全地再次运行。server 会按这个比例丢弃 Step 方法的结果，每个被丢弃的结果都像 Worker 崩溃一样让这次尝试失败：
+加上结果丢失注入，可以找出不能安全再次运行的 Step。server 会丢弃大约这个比例的 Step 结果，每次丢弃都像 Worker 崩溃一样让这次尝试失败。先停止前面的测试 server，因为这个 server 用同样的端口：
 
 ```bash
 dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -zd-binary /path/to/dex-server-zd \
   -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
 ```
 
-然后检查：Flow 仍然得到同样的结果；每个外部效果对每个 Flow 只发生一次（记录每次调用的 fake 能看出重复）；再次运行的 Step 看到的状态是正确的。[CLI 参考](/reference/cli/#start-locally)（英文）列出了这些 flag，[Worker result loss injection](/reference/server/configuration#dev-worker-result-loss)（英文）给出了确切规则。
+这些 flag 需要比部分已发布 dexcli 归档包自带的更新的 **dex-server-zd**；用 `-zd-binary` 传入支持它们的 server，见 [CLI 参考](/reference/cli/#start-locally)（英文）。
 
-## 参考 {#reference}
+然后检查：Flow 仍然得到同样的结果；每个业务效果对每个 Flow 只发生一次；再次运行的 Step 看到的状态是正确的。一个丢弃重复幂等键、并记录每次调用的 fake，既能显示效果，也能显示重复。[Worker result loss injection](/reference/server/configuration#dev-worker-result-loss)（英文）给出了确切规则，[CLI 参考](/reference/cli/#start-locally)（英文）列出了 **dexcli dev** 的所有 flag。
 
-[CLI 参考](/reference/cli)（英文）介绍每个命令、它的 flag，以及 **dexcli dev** 的持久化选项。
+<a id="reference"></a>
 
 ## 下一步 {#next}
 
-[你的应用](/components/application)：Dex 应用就是你部署的代码。
+[你的应用](/components/application)：把 Dex 加进你自己的服务。

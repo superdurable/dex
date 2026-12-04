@@ -180,19 +180,29 @@ const sidebars: SidebarsConfig = {
       customProps: {section: 'components'},
       items: [
         'components/index',
-        'components/dex-cloud',
-        'components/managed-dex-app',
-        'components/self-host',
-        'components/production',
-        'components/operate-and-debug',
-        'concepts/failover-and-deploys',
-        'concepts/change-flow-code',
-        'components/run-locally',
-        'components/application',
-        'components/your-database',
-        'components/server',
-        'components/cli',
-        'components/web',
+        {
+          type: 'category',
+          label: 'Build your service',
+          items: ['components/run-locally', 'components/application', 'components/your-database'],
+        },
+        {
+          type: 'category',
+          label: 'Run in production',
+          // Dex Cloud and Managed Dex App each end with Next to the following page, so keep this order.
+          items: [
+            'components/dex-cloud',
+            'components/managed-dex-app',
+            'components/production',
+            'concepts/change-flow-code',
+            'components/operate-and-debug',
+            'concepts/failover-and-deploys',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'Components',
+          items: ['components/server', 'components/cli', 'components/web'],
+        },
       ],
     },
     {

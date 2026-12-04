@@ -24,6 +24,7 @@ export const sdkOrder = ['python', 'go', 'java', 'typescript', 'rust'];
 const sdkLabels = {python: 'Python', go: 'Go', java: 'Java', typescript: 'TypeScript', rust: 'Rust'};
 const diagrams = new Set(['DexSystemDiagram',
   'StepLifecycleDiagram', 'StepDecisionMovementsDiagram',
+  'FailoverTimelineDiagram',
   'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'RecoveryModelDiagram',
   'AgentTurnRecoveryDiagram',
   'FlowOwnershipDiagram', 'AttributeLifecycleDiagram', 'RpcCallDiagram', 'ChannelQueueDiagram',
@@ -151,6 +152,7 @@ export const movedMarkdownPages = [
   {from: '/agent-frameworks/approvals/', to: '/agent-frameworks/tool-calls/'},
   {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
   {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
+  {from: '/components/self-host/', to: '/components/server/#self-host'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',

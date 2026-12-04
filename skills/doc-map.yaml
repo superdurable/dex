@@ -206,6 +206,5 @@ unmapped:
   - docs/content/concepts/index.mdx
   # Operations guides for people running Dex; the Skills cover code, not hosting choices or deploy runbooks.
   - docs/content/components/dex-cloud.mdx
-  - docs/content/components/self-host.mdx
   - docs/content/components/operate-and-debug.mdx
   - docs/content/concepts/failover-and-deploys.mdx

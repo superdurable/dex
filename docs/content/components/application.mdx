@@ -15,27 +15,26 @@ Your Dex application is the code you deploy. It has two parts:
 
 A process can run a Worker, a Client, or both.
 
-## How it fits with the other components
+## How it fits with the other components {#how-it-fits-with-the-other-components}
 
-Workers and Clients connect to Dex Server. Every Worker is a
-pull Worker. It opens outbound task streams to the server and never listens for
-calls. So a Worker needs no inbound port and can run behind NAT or a firewall.
+Workers and Clients connect to Dex Server. Every Worker pulls: it opens
+outbound task streams to the server and never listens for calls. So a Worker
+needs no inbound port or load balancer and can run behind NAT or a firewall.
 
-Dex sends every Flow, SubFlow, Step, and RPC call to your Workers. There is no
-Worker address to configure. A Flow that [Dex Web](/components/web)
-or `dexcli` starts also runs on your Workers.
+Dex sends every Flow, SubFlow, Step, and RPC call to your Workers, including
+Flows that [Dex Web](/components/web) or `dexcli` starts. There is no Worker
+address to configure.
 
-A Worker can publish the Flow Definition Graphs of its Flows to the server when
-it starts. Dex Web reads them there to draw each Flow.
+A Worker can publish the Flow Definition Graphs of its Flows when it starts.
+Dex Web draws each Flow from them.
 
 ## Add Dex to an existing service {#add-to-a-service}
 
-Dex adds a library to your service, not a framework around it. Install the SDK
-for your language:
+Dex is a library in your service. Install the SDK for your language:
 
 ~~~bash
 pip install dex-python-sdk==1.45.0                       # Python
-go get github.com/superdurable/dex/sdk-go@v1.45.0        # Go
+go get github.com/superdurable/dex/sdk-go@v1.45.16       # Go
 npm install @superdurable/dex@1.45.0                     # TypeScript
 cargo add dex-sdk@=1.45.0                                # Rust
 ~~~
@@ -43,34 +42,30 @@ cargo add dex-sdk@=1.45.0                                # Rust
 For Java, add `io.superdurable:dex-sdk:1.45.0` from Maven Central to your Gradle or
 Maven build.
 
-These lines pin the version the Quick Start example folders use. Each folder shows the same pin in its build file:
+These are the pins in the build files of the Quick Start example folders:
 [Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml),
 [Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod),
 [Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle),
 [TypeScript](https://github.com/superdurable/dex/blob/main/examples/typescript/quick-start/package.json), and
-[Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml). An SDK and a Dex Server work together when their protocol ranges overlap,
-whatever their version numbers; [Upgrades](/reference/server/upgrades)
-explains the rule.
+[Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml).
+An SDK works with any Dex Server whose protocol range overlaps its own; see
+[Upgrades](/reference/server/upgrades).
 
-The Worker can run in two places:
+Run the Worker in one of two places:
 
-- **Inside your service process.** Start it next to your HTTP server, as the
+- **Inside your service process**, next to your HTTP server, as the
   [Order Processing](/use-cases/order-processing) example does. One deployment
-  then serves requests and runs Steps.
-- **In its own process.** Deploy it separately when Steps need different
-  scaling, resources, or release timing than your API. The
-  [Quick Start](/quick-start) runs its Worker this way.
+  serves requests and runs Steps.
+- **In its own process**, when Steps need different scaling, resources, or
+  release timing than your API. The [Quick Start](/quick-start) does this.
 
-Either way, the Worker only makes outbound connections, so it needs no load
-balancer or inbound port. Your handlers create a Client to start Flows and call
-RPCs. [Write to Your Database](/components/your-database) explains how Steps
-write to the database your service already has. [Run a server for tests](/components/run-locally#run-a-server-for-tests) shows how to test them against a real Dex Server.
+Your handlers use a Client to start Flows and call RPCs.
 
 ## Start a new project {#start-a-new-project}
 
 The [Quick Start example folder](https://github.com/superdurable/dex/tree/main/examples/python/quick-start) of each language is a complete small
 project. Copy your language's folder, such as `examples/python/quick-start`, out of
-the repository to start your own. Each copy has the same parts:
+the repository. Each copy has the same parts:
 
 | Part | Python | Go | Java | TypeScript | Rust |
 | --- | --- | --- | --- | --- | --- |
@@ -83,37 +78,34 @@ the repository to start your own. Each copy has the same parts:
 | HTTP service with the Worker inside | `service.py` | `cmd/service` and `service.go` | `ServiceMain.java` and `OrderService.java` | `service.ts` and `order-service.ts` | `src/bin/service.rs` and `src/order_service.rs` |
 | Integration test | `tests/test_quick_start.py` | `quickstart_test.go` | `QuickStartTest.java` | `test/quick-start.test.ts` | `tests/quick_start.rs` |
 
-After you copy it, rename the project: **name** in `pyproject.toml`, the
+Then rename the project: **name** in `pyproject.toml`, the
 **module** path in `go.mod`, `rootProject.name` in `settings.gradle` and
 the Java package, **name** in `package.json`, or **name** in `Cargo.toml`.
-Then replace the order Flow and the mock API with your own. Keep the SDK pin
-from the copied build file, and update it when you upgrade.
+Replace the order Flow and the mock API with your own. Keep the SDK pin, and
+update it when you upgrade.
 
 ## Start a Worker {#enable-pull-mode}
 
-Configure the Worker with the server address. A Client needs only the server
-address too. You can also set pull options to tune task capacity,
-registration, and shutdown.
-
-A Worker and a Client each take two more objects: a Registry and a blob cache.
+A Worker and a Client each take the server address, a Registry, and a blob
+cache. Each SDK's Workers reference has a runnable startup example:
+[Go](/reference/go/workers), [Python](/reference/python/workers),
+[Java](/reference/java/workers), [TypeScript](/reference/typescript/workers),
+and [Rust](/reference/rust/workers).
 
 ### Registry {#registry}
 
-A Registry holds your Flows. The Worker runs the Steps and RPCs of the Flows
-in it. The Client uses the same definitions to encode a Flow's start input and
-its RPC arguments, and to decode results. So a Client builds the Flow objects
-too, even though it never runs a Step. Pass stand-ins for the Flow's services
-in a process that only starts Flows, because the Client never calls them;
-[Start Flows from an API service](/concepts/client#start-from-an-api-service)
-explains this. A service in another language either has the Flow code in its
-own language, or calls the FlowService `StartFlow` request over gRPC with the
-Flow type and an input that the Flow can decode, as `dexcli flow start` does.
+A Registry holds your Flows. The Worker runs their Steps and RPCs. The Client
+uses the same definitions to encode start input and RPC arguments and to
+decode results.
 
 ### An API-only process {#api-only-process}
 
-A process that only starts Flows builds the Flow with a stand-in service and
-registers it for its Client. The start program in each Quick Start example
-folder is one: its mock API is never called.
+A process that only starts Flows registers the Flow with a stand-in service.
+The start program in each Quick Start example folder is one: its mock API is
+never called.
+[Start Flows from an API service](/concepts/client#start-from-an-api-service)
+explains why stand-ins work and how a service in another language starts a
+Flow.
 
 <SdkTabs
   examples={{
@@ -240,26 +232,28 @@ fn main() -> Result<(), Box<dyn Error>> {
 ### Blob cache {#blob-cache}
 
 Dex sends a large value, such as a big Attribute, as a reference. The blob
-cache is a local, size-limited directory that keeps those values, so the
-process does not download them again. Give each Worker and Client process its
-own directory. The cache holds only copies, so deleting it loses no data.
-
-Each SDK reference has a runnable startup example:
-[Go](/reference/go/workers), [Python](/reference/python/workers),
-[Java](/reference/java/workers), [TypeScript](/reference/typescript/workers),
-and [Rust](/reference/rust/workers).
+cache is a local, size-limited directory of those values, so a process does
+not download them again. Give each Worker and Client process its own
+directory. The cache holds only copies; deleting it loses no data.
 
 ## Pass services to the Flow {#pass-services-to-the-flow}
 
-Pass each service that a Flow calls, such as a payment API, to the Flow constructor. Then every Step has its services from the moment the Worker registers the Flow, and a test can pass a fake service the same way. A setter or a global variable leaves a window in which a Step can run without its service.
+Pass each service that a Flow calls, such as a payment API, to the Flow
+constructor. Every Step then has its services from the moment the Worker
+registers the Flow, and a test passes a fake the same way. A setter or a
+global variable leaves a window in which a Step runs without its service.
 
 ## Start a Flow from a handler {#start-a-flow-from-a-handler}
 
-A **start** handler starts the Flow. When the caller needs to know that the first Step finished, such as a charge before the order page shows "paid", the handler waits for that Step with the Client's wait-for-Step-completion call: `wait_for_step_completion` in Python and Rust, `WaitForStepCompletion` in Go, and `waitForStepCompletion` in Java and TypeScript. The wait ends when Dex records the Step, so the handler needs no status table or polling loop of its own.
+A **start** handler starts the Flow. When the caller must know that the first
+Step finished, such as a charge before the order page shows "paid", the
+handler then waits with the Client's wait-for-Step-completion call. The wait
+ends when Dex records the Step, so the handler needs no status table or
+polling loop.
 
 ### A minimal service {#minimal-service}
 
-Each Quick Start example folder, such as [`examples/python/quick-start`](https://github.com/superdurable/dex/tree/main/examples/python/quick-start), also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge:
+Each Quick Start example folder, such as [`examples/python/quick-start`](https://github.com/superdurable/dex/tree/main/examples/python/quick-start), also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge. For a repeated request, the start returns the existing run while Dex retains it; an external effect still needs its own idempotency key:
 
 <SdkTabs
   examples={{
@@ -363,13 +357,13 @@ pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> S
 
 Three start options make a retried request safe:
 
-- The **order ID is the Flow ID**. Dex keeps one Flow for each ID, and its default ID reuse policy rejects a second start.
-- The **request ID** is **start-** plus the order ID. It is the same on every retry of this request.
-- The **already-started option** returns the existing run when its request ID matches. It is `ignore_already_started` in Python and Rust, `ignoreAlreadyStarted` in Java and TypeScript, and `AlreadyStarted.IgnoreError` in Go. A different request ID for the same order still gets an already-started error, which the service answers with 409.
+- The **order ID is the Flow ID**. Dex keeps one Flow for each ID; the default ID reuse policy rejects a second start.
+- The **request ID**, **start-** plus the order ID, is the same on every retry.
+- The **already-started option** returns the existing run when the request ID matches. A different request ID for the same order still gets an already-started error, which the service answers with 409.
 
-So when a client sends the request twice, the order is charged once. This holds only while the run exists; see [How long these protections last](/components/your-database#how-long-protections-last). [Start options and configuration](/concepts/flow#start-options) lists the options, and [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) shows the handler that also writes your own table. Run the service, then send an order.
+So, under the default ID reuse policy, a repeated request starts no second Flow while Dex retains the latest run ([How long these protections last](/components/your-database#how-long-protections-last)). [Start options and configuration](/concepts/flow#start-options) lists the options. [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) adds a write to your own table.
 
-Start the service from your language's Quick Start example folder, such as `examples/python/quick-start`. It runs the Worker in the same process and listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
+Start the service from your language's Quick Start example folder, such as `examples/python/quick-start`. It listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
 
 <SdkTabs>
 <SdkSnippet lang="python">
@@ -412,95 +406,77 @@ cargo run --locked --bin service
 Then send the same order twice:
 
 ```bash
-curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
-curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
+curl -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"orderId": "order-1"}'
+curl -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"orderId": "order-1"}'
 ```
 
-Both requests return the same Flow, and the Worker prints **Charged** once.
+Both requests return the same Flow, so no second Flow runs Charge. A retry of
+Charge itself can still repeat its call, which its idempotency key covers when
+the payment service honors that key.
 
 ## Send commands and read state through RPCs {#send-commands-through-rpcs}
 
-A handler that changes a Flow calls an RPC, such as **approve**. The RPC publishes the message to a Channel, and the waiting Step wakes. A handler that reads a Flow calls a read RPC, such as **describe**. An RPC runs against the Flow's current state on a Worker, so the handler reads and writes the same state that the Steps use. The handlers get the Client and the Flow from their constructor or factory arguments.
+A handler that changes a Flow calls an RPC, such as **approve**: the RPC publishes to a Channel, and the waiting Step wakes. A handler that reads a Flow calls a read RPC, such as **describe**. An RPC runs on a Worker against the Flow's current state, the same state the Steps use. Pass the Client and the Flow definition to each HTTP handler through its constructor or factory.
 
-An RPC needs a running Worker ([RPC guarantees](/concepts/primitives/rpc#guarantees)). To store a message while no Worker runs, see [Deduplicate command effects](/concepts/client#inbound-commands).
-
-The [Order Processing](/use-cases/order-processing) example shows these three patterns in full code.
+An RPC needs a running Worker ([RPC guarantees](/concepts/primitives/rpc#guarantees)). To store a message while no Worker runs, see [Deduplicate command effects](/concepts/client#inbound-commands). The [Order Processing](/use-cases/order-processing) example shows these patterns in full code.
 
 ## Run a Flow on its own Worker pool {#task-queues}
 
-A Worker serves one task queue. A Flow names its task queue when it starts and
-keeps it for its whole run. Only Workers of that task queue run the Flow's
-Steps and RPCs. A SubFlow runs on its parent's task queue unless it names
-another one. Flows and Workers that name no task queue use the default task
-queue.
+A Worker serves one task queue, the default one when it names none. A Flow's
+task queue is fixed when it starts, and only Workers of that task queue run
+its Steps and RPCs. A SubFlow uses its parent's task queue unless it names
+another.
 
-Use a task queue for work that needs its own hosts, such as hosts with GPUs.
-Start that work as a SubFlow on the task queue, and run the pool's Workers on
+Use a task queue for work that needs its own hosts, such as hosts with GPUs:
+start that work as a SubFlow on the task queue, and run the pool's Workers on
 it. A task queue also keeps tests apart on a shared server.
+[Named task queues](/reference/server/workers#named-task-queues) has the
+name rules, routing, and rollback steps.
 
-[Named task queues](/reference/server/workers#named-task-queues) lists the name
-rules, the routing details, and the rollback steps.
+## Capacity and shutdown {#capacity-and-shutdown}
 
-## Capacity and shutdown
-
-Each task slot of a Worker is served by one stream. A Worker can keep every
-slot's stream open, or open streams only as load needs them. Dex sends a task only to a free
-slot, so a Worker never has to decline work for lack of capacity. A Step that no Worker takes
-waits durably in Dex until a Worker takes it. A locking RPC can first wait for its keys. Once ready for dispatch, it fails if no Worker takes it in time.
-Stop Workers gracefully during a deployment, so running tasks can finish.
-
-[Workers and the task queue](/reference/server/workers) describes readiness,
-routing, capacity, shutdown, and network settings.
+Dex sends a task only to a free task slot, so a Worker never declines work for
+capacity. A Step that no Worker takes waits durably in Dex until one does. An
+RPC instead fails if no Worker takes it in time, after any wait for its locks. Stop Workers gracefully during a deployment, so
+running tasks can finish.
+[Workers and the task queue](/reference/server/workers) covers readiness,
+slots, shutdown, and network settings.
 
 ## Run in containers {#run-in-containers}
 
 A Worker and a Client fit a stateless container:
 
-- **Network.** A Worker only opens outbound connections to Dex Server, so its
-  container needs no inbound port or load balancer for Dex. Set the server
-  address in each process's configuration, such as an environment variable.
+- **Network.** Set the server address in each process's configuration, such
+  as an environment variable. The container needs no inbound port for Dex.
 - **Credentials.** When the server requires authentication, mount the token
-  as a file and pass a file credential through the `credential` option. See
+  as a file and pass it through the `credential` option. See
   [Send credentials from Workers and Clients](/reference/server/authentication#sdk-credentials).
-- **Blob cache.** The [blob cache](#blob-cache) is a local cache of copies.
-  An ephemeral directory, such as the container's scratch disk, is enough.
-  Give each process its own directory. A new container starts with an empty
-  cache and loads values again as it needs them.
+- **Blob cache.** An ephemeral directory per process, such as the container's
+  scratch disk, is enough. A new container starts with an empty
+  [blob cache](#blob-cache).
 - **State lives in Dex.** Keep state that a later Step or RPC reads in Dex
   or in a store every Worker can reach. The next handler may run on another
-  Worker, so one Worker's memory or disk is not such a store.
+  Worker.
 - **Same Flow definitions.** Build every Worker and Client image from code
   that registers the same Flows, so the Client encodes inputs the way the
   Worker decodes them. During a rolling deployment, an older Worker that lacks
-  a Step type hands that call to a newer one. See
-  [Failover and Deploys](/concepts/failover-and-deploys).
-- **Graceful stop.** Send the stop signal and give the process time to finish
-  running tasks before the container is killed. See
-  [Capacity and shutdown](#capacity-and-shutdown).
+  a Step type hands that call to a newer one
+  ([What a deploy changes](/concepts/change-flow-code#what-a-deploy-changes)).
+- **Graceful stop.** Give the process time to finish running tasks after the
+  stop signal, before the container is killed.
 
-## Operate it in production
-
-The [production checklist](/components/production) lists what to set up before
-launch. When a Flow does not advance or fails, follow
-[Operate and Debug](/components/operate-and-debug).
-
-## Versioning Flow code {#versioning-flow-code}
-
-Open Flows keep running while you deploy new code.
-[Deploy Code Changes](/concepts/change-flow-code) explains how to keep them working,
-with a [worked example](/concepts/change-flow-code#versioning-example).
-
+<a id="operate-it-in-production"></a>
+<a id="versioning-flow-code"></a>
 <a id="versioning-example"></a>
 <a id="lock-business-behavior-at-flow-start"></a>
 <a id="evolve-data-and-contracts-additively"></a>
 <a id="keep-old-definitions-until-old-flows-finish"></a>
+<a id="time-travel"></a>
 
-## Recover a Flow with Time Travel {#time-travel}
+## Next {#next}
 
-Time Travel reruns a Flow from an earlier point after you deploy a fix.
-[Recover a Flow with Time Travel](/components/operate-and-debug#time-travel) explains it.
-
-## Next
-
-- [Write to Your Database](/components/your-database): write from a Step so that a retry is safe.
-- [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a Flow against a real Dex Server started with **dexcli dev**.
+- [Write to Your Database](/components/your-database): write your own rows from a Step or a handler so that a retry is safe.
+- [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a Flow against a real Dex Server.
+- [Production checklist](/components/production): what to set up before launch.
+- [Deploy Code Changes](/concepts/change-flow-code): keep open Flows working while you deploy new code.
+- [Operate and Debug](/components/operate-and-debug): fix a Flow that does not advance or fails, and recover it with Time Travel.
