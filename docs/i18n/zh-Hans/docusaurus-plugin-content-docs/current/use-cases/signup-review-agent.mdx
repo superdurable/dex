@@ -41,7 +41,7 @@ slug: /use-cases/signup-review-agent
 
 Slack 和 Gmail 的 tool 来自官方 Slack 和 Gmail Connector，所以应用里没有 Slack 或 Gmail 客户端代码。每个 operation 的 manifest 决定它的 effect class。这里用到的 Slack 和 Gmail 写操作，一次调用最多发送三次。
 
-同一套 prompt 和 tool 运行在三个 harness 上：TypeScript 的 Pi 和 Claude Agent SDK，以及 Go 的 Eino。使用 Claude Agent SDK 时，一个 `RunModel` Step 运行一个 turn segment，模型调用和读操作都在其中。每个写操作在自己的 Step 中运行。[Framework adapters](/reference/agents/frameworks)（英文）说明了各自运行哪些 Step。
+同一套 prompt 和 tool 运行在三个 harness 上：TypeScript 的 Pi 和 Claude Agent SDK，以及 Go 的 Eino。使用 Claude Agent SDK 时，一个 `RunModel` Step 运行一个 turn segment，模型调用和读操作都在其中。每个写操作在自己的 Step 中运行。[Agent SDK adapters](/reference/agents/frameworks)（英文）说明了各自运行哪些 Step。
 
 ## 等待审核人 {#wait-for-a-reviewer}
 

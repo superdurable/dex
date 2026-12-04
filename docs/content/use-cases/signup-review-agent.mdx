@@ -41,7 +41,7 @@ The application is the agent's prompt and nine tools. Each tool's [effect class]
 
 The Slack and Gmail tools come from the official Slack and Gmail Connectors, so the app has no Slack or Gmail client code. Each operation's manifest sets its effect class. The Slack and Gmail write operations used here allow at most three sends per call.
 
-The same prompt and tools run on three harnesses: Pi and the Claude Agent SDK in TypeScript, and Eino in Go. With the Claude Agent SDK, one `RunModel` Step runs a turn segment, with the model calls and the reads inside it. Each write runs in its own Step. [Framework adapters](/reference/agents/frameworks) shows which Steps each one runs.
+The same prompt and tools run on three harnesses: Pi and the Claude Agent SDK in TypeScript, and Eino in Go. With the Claude Agent SDK, one `RunModel` Step runs a turn segment, with the model calls and the reads inside it. Each write runs in its own Step. [Agent SDK adapters](/reference/agents/frameworks) shows which Steps each one runs.
 
 ## Wait for a reviewer {#wait-for-a-reviewer}
 
