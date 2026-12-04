@@ -83,10 +83,10 @@
           "flows": {"label": "Flows started and completed, one Step each", "short": "Flows, one Step each", "format": "{value} per second"},
           "channelWakes": {"label": "Channel messages that wake a waiting Step", "short": "Channel wakes", "note": "Includes untimed setup", "format": "{value} per second"},
           "rpcReads": {"label": "RPCs that read one Attribute", "format": "{value} per second"},
-          "rpcLocks": {"label": "RPCs that lock and update one Attribute", "format": "{value} per second"},
+          "rpcLocks": {"label": "RPCs that lock and update one Attribute", "note": "c7gd.4xlarge: 16,384 RPC limit, 32 connections", "format": "{value} per second"},
           "directReads": {"label": "Reads of ten 16 KiB Attributes, without a Worker", "short": "Reads of ten 16 KiB Attributes, no Worker", "format": "{value} per second"}
         },
-        "caption": "One Dex Server node, log in S3 Standard, AWS us-west-2, 2026-11-09. Most points are the median of three runs; Flow starts ran once."
+        "caption": "One Dex Server node, log in S3 Standard, AWS us-west-2, 2026-11-09. Most points are the median of three runs; Flow starts ran once. The 13.8k locking RPC peak ran with a 16,384 RPC limit and 32 connections."
       },
       "latency": {
         "title": "A SYNC Step waits for S3; an ASYNC Step moves on at once",
@@ -128,10 +128,10 @@
           "flows": {"label": "启动并完成的 Flow，每个一个 Step", "short": "Flow，每个一个 Step", "format": "每秒 {value} 个"},
           "channelWakes": {"label": "唤醒等待中 Step 的 Channel 消息", "short": "Channel 唤醒", "note": "含不计时的准备工作", "format": "每秒 {value} 条"},
           "rpcReads": {"label": "读取一个 Attribute 的 RPC", "format": "每秒 {value} 个"},
-          "rpcLocks": {"label": "加锁并更新一个 Attribute 的 RPC", "format": "每秒 {value} 个"},
+          "rpcLocks": {"label": "加锁并更新一个 Attribute 的 RPC", "note": "c7gd.4xlarge：RPC 上限 16,384，32 个连接", "format": "每秒 {value} 个"},
           "directReads": {"label": "读取十个 16 KiB 的 Attribute，不经过 Worker", "format": "每秒 {value} 次"}
         },
-        "caption": "单个 Dex Server 节点，日志写入 S3 Standard，AWS us-west-2，2026-11-09。大多数测试点是三次运行的中位数；Flow 启动只运行一次。"
+        "caption": "单个 Dex Server 节点，日志写入 S3 Standard，AWS us-west-2，2026-11-09。大多数测试点是三次运行的中位数；Flow 启动只运行一次。13.8k 的加锁 RPC 峰值在 RPC 上限 16,384、32 个连接下测得。"
       },
       "latency": {
         "title": "SYNC Step 要等 S3；ASYNC Step 立即继续",

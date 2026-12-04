@@ -24,8 +24,8 @@ description: 单个 Dex Server 节点在 AWS 上使用 S3 时的实测吞吐和�
 - **一个 Flow 会多出多少时间。** 在 c7gd.large 的半峰值负载下（96 个并发 client），一个 SYNC Step 的 p50 是 105 毫秒。所以一个依次运行五个 SYNC Step 的 Flow，大约要花半秒等待 Dex 提交，再加上你自己代码的时间。Agent Session 用 SYNC Step 处理模型调用和 Tool Call，所以每次调用都给一轮对话增加一次提交。
 - **低负载时。** benchmark 没有在低负载下测量 SYNC Step。轻负载下的 SYNC Step 仍然要等两次提交，即开始和结果，所以一个等待 `Charge` 的 handler 会先后经历大约两次对象存储写入，再加上你自己代码的时间。这些写入在峰值下平均 41 到 98 毫秒；低负载时，预计为你所用对象存储的单次写入延迟。这是估算，不是测量结果。
 - **ASYNC Step 立即继续。** Flow 在提交之前就继续往下走，所以低负载时一个 Step 耗时 1 到 2 毫秒。[SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async) 解释其中的取舍。
-- **S3 请求数跟随批次，而不是 Step。** Dex Server 把写入合并成日志批次。一个繁忙节点每秒发出 23 到 98 次日志 PUT，与节点大小无关。[运行成本](#what-it-costs-to-run)给出它们的费用。
-- **CPU 是瓶颈。** 2 vCPU 节点在每个峰值下都用了 93% 到 99% 的 CPU。16 vCPU 节点在大多数峰值下用了 68% 到 87% 的 CPU。16 vCPU 节点读取大 Attribute 时，瓶颈则是它 15 Gbps 的网络。
+- **S3 请求数跟随批次，而不是 Step。** Dex Server 把写入合并成日志批次。一个繁忙节点每秒发出约 15 到 112 次日志 PUT，与节点大小无关。这个范围涵盖写日志的峰值和半峰值测试点的每一次运行。只读的测试点只发出空闲节点的 lease 续约。[运行成本](#what-it-costs-to-run)给出它们的费用。
+- **CPU 是瓶颈。** 2 vCPU 节点在每个峰值下都用了 93% 到 99% 的 CPU。16 vCPU 节点在大多数峰值下用了 66% 到 88% 的 CPU；在 S3 提交平均耗时 98 毫秒的那一次 SYNC 运行中用了 60%。16 vCPU 节点读取大 Attribute 时，瓶颈则是它 15 Gbps 的网络。
 - **读取需要的只有 Dex Server。** RPC 在 Worker 上运行。直接读取 Attribute 只访问 Dex Server，不需要 Worker。
 - **这些峰值是一个集群的上限。** 一个集群由一个 active 节点服务。[限制](/intro/limits#capacity-and-availability)介绍这个上限、故障转移和升级。
 
@@ -46,8 +46,8 @@ Dex Server 需要一台实例、一台可选的 standby 实例，以及对象存
 | 场景 | 每秒 PUT 次数 | 每 30 天 PUT 次数 | 每月 PUT 费用 |
 | --- | ---: | ---: | ---: |
 | 空闲节点，只续约 lease | 约 0.3 | 约 78 万 | 约 4 美元 |
-| 繁忙节点，实测范围的下限 | 23 | 约 6,000 万 | 约 300 美元 |
-| 繁忙节点，整月保持实测最高速率 | 98 | 约 2.54 亿 | 约 1,270 美元 |
+| 繁忙节点，实测范围的下限 | 约 15 | 约 3,900 万 | 约 190 美元 |
+| 繁忙节点，整月保持实测范围的上限 | 约 112 | 约 2.9 亿 | 约 1,450 美元 |
 
 只在部分时间繁忙的节点落在前两行之间。
 
@@ -61,10 +61,10 @@ Dex Server 需要一台实例、一台可选的 standby 实例，以及对象存
 
 本页数据于 2026-11-09 在 AWS us-west-2 测得：
 
-- **Server：** 一个 Dex Server 节点，运行在 c7gd.large（2 vCPU）或 c7gd.4xlarge（16 vCPU）上。本地存储在实例的 NVMe 磁盘上。日志写入同一 Region 的 S3 Standard。
+- **Server：** 一个 Dex Server 节点，运行在 c7gd.large（2 vCPU）或 c7gd.4xlarge（16 vCPU）上。本地存储在实例的 NVMe 磁盘上。日志写入同一 Region 的 S3 Standard。c7gd.4xlarge 上每秒 13.8k 个加锁 Attribute 的 RPC 峰值，是在 in-flight RPC 上限调高到 16,384、client 使用 32 个连接时测得的。
 - **负载：** 同一可用区里另一台 c7g.8xlarge 运行 benchmark 工具和一个 Go SDK Worker。它的 CPU 一直低于 38%。
 - **版本：** Step、Flow 和 Channel 唤醒使用 Dex Server（server-zd）v0.1.23；RPC 和读取使用 v0.1.25。
-- **运行方式：** 每个测试点在一个新 server 上先预热 10 秒，再测量 45 秒。大多数测试点运行三次，表中给出中位数。Flow 启动的每个测试点只运行一次。
+- **运行方式：** 每个测试点在一个新 server 上先预热 10 秒，再测量 45 秒。Flow 启动的测试点预热 5 秒、测量 15 秒，只运行一次。大多数测试点运行三次，表中给出中位数。
 - **负载模型：** 固定数量的并发 client，每个 client 在上一个请求返回后发送下一个请求。server 繁忙之后，延迟随 client 数增长。
 
 每次运行及其设置都在 [benchmark 结果目录](https://github.com/superdurable/dex/tree/main/benchmark/results)里。
