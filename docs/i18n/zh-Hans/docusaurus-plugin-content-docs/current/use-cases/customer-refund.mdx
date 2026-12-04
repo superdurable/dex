@@ -20,7 +20,7 @@ Flow 根据订单和退款政策检查客户的退款申请，金额较大时等
 
 这张图由 Python 源码生成。在 TypeScript、Java 和 Rust 中，**Check policy** 只有一条拒绝分支，而不是两条。在 Go 中，Flow 类型是 `ManagerApprovalRefundFlow`，因为 `CustomerRefundFlow` 已是确定性策略的 Go Flow。
 
-**Check policy** 应用退款政策。超过 30 天的扣款，或没有记录到服务中断的扣款，会被拒绝。1,000 USD 或以下直接退款，更大的金额进入 **Request manager approval**。这个 Step 在一个 Channel 上等待一条消息，再按经理的决定退款或拒绝。
+**Check policy** 应用退款政策。超过 30 天的扣款，或没有记录到服务中断的扣款，会被拒绝。1,000 USD 或以下的金额直接进入 **Issue refund**，更大的金额进入 **Request manager approval**。这个 Step 在一个 Channel 上等待一条消息，再按经理的决定退款或拒绝。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/products/customer_refund/refund_flow.py', go: 'examples/go/products/customer-refund/managerapproval/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/products/customerrefund/CustomerRefundFlow.java', typescript: 'examples/typescript/src/products/customer-refund/refund-flow.ts', rust: 'examples/rust/src/products/customer_refund/refund_flow.rs'}}>
 <SdkSnippet lang="python">
@@ -305,19 +305,19 @@ impl Step for RequestManagerApproval {
 </SdkSnippet>
 </SdkTabs>
 
-一个批准 RPC 和一个拒绝 RPC 把经理的决定发布到这个 Channel。每个 RPC 都要求填写原因，并且只在 `case-status` 为 `awaiting-manager` 时发布。在 Python、Go 和 TypeScript 中，这两个 RPC 同时是 Dex Web 的 Action：**Approve refund** 和 **Reject refund**。Java 和 Rust 没有 Action，用示例的 `decide` 命令批准。
+一个批准 RPC 和一个拒绝 RPC 把经理的决定发布到这个 Channel。每个 RPC 都要求填写原因，并且只在 `case-status` 为 `awaiting-manager` 时发布。在 Python、Go 和 TypeScript 中，这两个 RPC 同时是 Dex Web 的 Action：**Approve refund** 和 **Reject refund**。每种语言都能用示例的 `decide` 命令批准或拒绝。Java 和 Rust 没有 Action。
 
 这个示例还展示了生产环境的退款需要什么：
 
-- **Issue refund** 和 **Send message** 向 billing 和 email 传入由 Flow ID 生成的幂等 key。被中断的 Step 可能再次运行，Time Travel 点之后的 Step 也会再次运行。fake 服务把每个 key 记在一份共用的账本里，遇到重复的 key 就跳过，所以每个 key 只有一次退款和一封邮件。各用一份账本的 Worker 会各退一次款。
+- **Issue refund** 和 **Send message** 向 billing 和 email 传入由 Flow ID 生成的幂等 key：`refund-<Flow ID>` 和 `email-<Flow ID>`。被中断的 Step 可能再次运行，Time Travel 点之后的 Step 也会再次运行。每个 fake 服务遇到自己持久化记录里已有的 key 就跳过。Worker 必须共用这些记录；各用一份记录的 Worker 会各退一次款。
 - **Issue refund** 遇到支付超时，每 5 秒重试一次。在 `fail-then-succeed` 场景中，Dex Web 里最后一个 **Issue refund** 事件显示第 3 次尝试成功，并保留最近一次失败的详情。
-- 在 Python、Go 和 TypeScript 中，提供 payload key 文件后，Worker 和 Client 会加密 payload。`case-status` 和 `customer-email` 保持明文，所以 Dex Web 能显示它们并判断 Action 是否可用。
+- 在 Python、Go 和 TypeScript 中，提供 payload key 文件后，Worker 和 Client 会加密 payload。`case-status` 和 `customer-email` 保持明文，所以 Dex Web 能显示它们。Dex Web 根据 `case-status` 判断 Action 的条件。
 
 ## 确定性策略 {#deterministic-policy}
 
 <a id="确定性策略"></a>
 
-Go 中的 `CustomerRefundFlow` 先确认订单存在，再应用 30 天规则。调用支付 provider 之前，它会先记录幂等 key。如果 provider 拒绝退款，或者结果未知，Flow 会把这个结果记为 case 状态。
+Go 中的 `CustomerRefundFlow` 先确认订单存在，再应用 30 天规则。**Issue refund** 用 case ID 加 `:refund` 生成 billing key，传给支付 provider，并随 Step 结果一起保存。如果 provider 拒绝退款，或者结果未知，Flow 会把这个结果记为 case 状态。
 
 <DocsFlowDefinitionGraph graph={deterministicFlow} />
 
@@ -327,11 +327,11 @@ Summary 展示 charge reference、请求金额和 recommendation，Display 再�
 
 <a id="agentic-审核"></a>
 
-Go 中的 `AgenticCustomerRefundFlow` 在一个由 Step 组成的循环里收集证据。随后由 guardrail 自动执行决定，或等待经理审批。一个 OpenAI Connector Step 起草给客户的消息，由人确认或改写后再发送。Flow 先记录退款意图，并在调用 billing 之前保存 billing 的幂等 key。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
+Go 中的 `AgenticCustomerRefundFlow` 在一个由 Step 组成的循环里收集证据。随后由 guardrail 自动执行决定，或等待经理审批。一个 OpenAI Connector Step 起草给客户的消息，由人确认或改写后再发送。Flow 在 billing 之前用单独的 Step 记录退款意图。billing Step 把 case ID 加 `:refund`（账户抵扣用 `:credit`）作为 key 传给 billing，并随结果一起保存。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
 
 <DocsFlowDefinitionGraph graph={agenticFlow} />
 
-Flow 每打开一道人工 gate，都会生成新的 gate key。`ApproveRefund` Action 直接显示为按钮，不需要输入。其他 Action 把 gate key 放在隐藏输入里，由 Dex Web 从页面打开时读到的 Attribute 值填入。RPC 发布之前会把它与当前 gate 比较；如果 gate 已经变了，RPC 返回错误，操作员刷新页面。每个 RPC 还会检查 case 状态，因为 Action 的可见性条件只决定按钮是否出现，不做任何授权。源码：[`agentic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/agentic/workflow.go)。
+Flow 每打开一道人工 gate，都会生成新的 gate key。`ApproveRefund` Action 直接显示为按钮，不需要输入。`RejectRefund` 要求填写原因，`EditCustomerMessage` 要求填写要发送的消息。这两个 Action 和 `ConfirmCustomerMessage` 还把 gate key 放在隐藏输入里，由 Dex Web 从页面打开时读到的 Attribute 值填入。RPC 发布之前会把它与当前 gate 比较；如果 gate 已经变了，RPC 返回错误，操作员刷新页面。每个 RPC 还会检查 case 状态，因为 Action 的可见性条件只决定按钮是否出现，不做任何授权。源码：[`agentic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/agentic/workflow.go)。
 
 ## 运行 {#run-it}
 

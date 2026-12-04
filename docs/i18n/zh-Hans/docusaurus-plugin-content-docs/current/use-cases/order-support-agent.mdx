@@ -21,9 +21,9 @@ Agent 有两个 tool，作用于一个内存中的 order desk。订单 1001 已�
 | Tool | Policy | Dex 做什么 |
 | --- | --- | --- |
 | `look_up_order` | 读 | 无需审批即可运行，失败时重试。 |
-| `cancel_order` | 非幂等写 | 在 `AwaitToolApproval` 中等待，然后最多运行一次。 |
+| `cancel_order` | 非幂等写 | 在 `AwaitToolApproval` 中等待。批准后的调用在单次尝试的 tool Step 里运行。 |
 
-`cancel_order` 只在订单仍处于处理中时才能取消它。有名为 `support-slack` 的 Slack connection 时，每个 Agent 还会多一个在 Slack 线程里回复的 tool，它同样要等审批。
+`cancel_order` 只在订单仍处于处理中时才能取消它。针对同一订单的新 tool call 仍可能重复这次写入，见[最多一次有一个例外](/agent-frameworks/tool-calls#tool-runs-twice)。这个演示的内存取消操作不接收 key。真实的取消要传一个稳定的 key，由订单服务去重。有名为 `support-slack` 的 Slack connection 时，每个 Agent 还会多一个在 Slack 线程里回复的 tool，它同样要等审批。
 
 ## 核心实现 {#core-implementation}
 
@@ -567,7 +567,7 @@ export function createVercelAiOrderSupportFlow(
 
 <a id="register-the-worker"></a>
 
-每种语言各有一个应用，它为每个框架的 Session Flow 运行 Worker，并为每个框架提供相同的 HTTP 路由。每个路由进行一次 Dex Agents 调用，也就是你的应用要做的同一个调用：
+每种语言各有一个应用，它为每个框架的 Session Flow 运行 Worker，并为每个框架提供相同的 HTTP 路由。每个路由使用下表列出的 Dex Agents 操作，也就是你的应用要用的同一个操作：
 
 | 路由做什么 | Python | TypeScript | Go |
 | --- | --- | --- | --- |
@@ -668,7 +668,9 @@ func (routes *SessionRoutes) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+prefix+"/interrupts/resolve", routes.resolveInterrupt)
 	mux.HandleFunc("GET "+prefix+"/snapshot", routes.getAgentSnapshot)
 }
+```
 
+```go
 func (routes *SessionRoutes) startSession(response http.ResponseWriter, request *http.Request) {
 	// The server picks the session ID, so a caller cannot claim an existing session.
 	sessionID := fmt.Sprintf("%s-order-support-%s", routes.harnessName, randomID())
@@ -680,7 +682,9 @@ func (routes *SessionRoutes) startSession(response http.ResponseWriter, request 
 		"session_id": sessionID, "session_token": SignSessionID(routes.sessionKey, sessionID),
 	})
 }
+```
 
+```go
 func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, request *http.Request) {
 	var body struct {
 		SessionID        string  `json:"session_id"`
@@ -714,7 +718,7 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 
 <a id="run-it-locally"></a>
 
-每个标签页都在仓库的 clone 中运行 Agent，不在[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动的 playground 里。每个标签页有三步。先带着 Session 图启动 Dex，这样 Dex Web 能显示 Session 和它的审批控件。再在第二个终端里启动示例。最后启动一个 Session，让 Agent 取消订单 1002，然后批准这次调用。
+每个标签页都在仓库的 clone 中运行 Agent，不在[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动的 playground 里。每个标签页有三步。先带着 Session 图启动 Dex，这样 Dex Web 能显示 Session 和它的审批控件。再在第二个终端里启动示例。最后启动一个 Session，让 Agent 取消订单 1002，然后批准这次调用。这些命令要用到 `jq`。
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -1357,7 +1361,7 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 </FrameworkTab>
 </FrameworkTabs>
 
-循环会一直读取 snapshot，直到 Agent 请求运行 `cancel_order`。这次调用先等你批准，然后运行。再读一次 snapshot，就能看到 Agent 的回答。有 Session 图时，也可以在 Dex Web（`http://127.0.0.1:8802`）里批准这次调用。
+循环会一直读取 snapshot，直到 Agent 请求运行 `cancel_order`。这次调用先等你批准。批准请求只记录你的决定。轮询 snapshot，直到这一轮结束，再读取 Agent 的回答。有 Session 图时，也可以在 Dex Web（`dexcli dev` 打印的地址，例如 `http://127.0.0.1:8802`）里批准这次调用。
 
 每个框架从一个变量读取模型：
 
@@ -1368,7 +1372,7 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 | Google ADK | `DEX_GOOGLE_ADK_MODEL` | `mock/order-support` | `GOOGLE_API_KEY`，用于 Gemini 模型，例如 `gemini-2.5-flash` |
 | LangChain 和 LangGraph | `DEX_LANGCHAIN_MODEL` | `mock/order-support` | 对应 provider 的 key，例如 `openai:gpt-5.2` 用 `OPENAI_API_KEY` |
 | Mastra | `DEX_MASTRA_MODEL` | `openai/gpt-5-mini`，一个 Mastra model router ID | router 使用的 provider key，例如 `OPENAI_API_KEY` |
-| OpenAI Agents SDK | `DEX_OPENAI_AGENTS_MODEL` | Python：`mock/order-support`。TypeScript：`gpt-5-mini`。 | `OPENAI_API_KEY` |
+| OpenAI Agents SDK | `DEX_OPENAI_AGENTS_MODEL` | Python：`mock/order-support`。TypeScript：`gpt-5-mini`。 | `OPENAI_API_KEY`，用于 TypeScript 或 OpenAI 模型 |
 | Pi | `DEX_PI_MODEL` | `openai/gpt-5-mini`，pi-ai 目录中的 `<provider>/<model ID>` | 对应 provider 的 key，例如 `OPENAI_API_KEY` |
 | Pydantic AI | `DEX_PYDANTIC_AI_MODEL` | `mock/order-support` | 对应 provider 的 key，例如 `openai:gpt-5.2` 用 `OPENAI_API_KEY` |
 | Vercel AI SDK | `DEX_VERCEL_AI_MODEL` | `gpt-5-mini` | `OPENAI_API_KEY`，必填 |
@@ -1379,6 +1383,7 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 
 ## 下一步 {#next}
 
+- [订单处理](/use-cases/order-processing)
 - [Agent 快速开始](/agent-frameworks/quick-start)
 - [审批](/agent-frameworks/approvals)
 - [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)

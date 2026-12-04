@@ -21,8 +21,8 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 <a id="how-the-flow-works"></a>
 
 - **Charge** 向买家扣款，并把 **order-status** Attribute 设为 `charged`。
-- **Ship** 等待 **seller-ok** Channel 上的卖家批准，或一个 24 小时的 Timer。Timer 先触发时，Ship 发一封提醒，然后再等一轮。批准之后，它发货并以 `shipped` 完成 Flow。
-- **Refund** 在 Ship 的重试用完后运行。它给买家退款，并以 `refunded` 完成 Flow。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
+- **Ship** 等待 **seller-ok** Channel 上的卖家批准，或一个 24 小时的 Timer。Timer 先触发时，Ship 发一封提醒，然后再等一轮。批准之后，它发货，把 **order-status** 设为 `shipped`，并以输出 `shipped:<订单 ID>` 完成 Flow。
+- **Refund** 在 Ship 的重试用完后运行。它给买家退款，把 **order-status** 设为 `refunded`，并以 `refunded:<订单 ID>` 完成 Flow。图中 Step 上的 ⚠ 表示一条失败路由；选中这个 Step 可以看到它通向哪里。
 
 **approve** RPC 把批准消息发到 **seller-ok**。**describe** RPC 返回 **order-status**。
 
@@ -32,19 +32,19 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 <a id="2-flow-steps-and-rpcs"></a>
 <a id="2-flowstep-和-rpc"></a>
 
-扣款、发货和退款调用都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID。被中断的 Step 会带着同一个键再次运行，所以支付和发货服务可以丢弃重复的调用。见 [幂等键](/concepts/step#idempotency-keys)。真实的提醒邮件也需要幂等键，因为被中断的 Step 可能再次运行。示例没有传。
+扣款、发货和退款调用都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID：`charge-<订单 ID>`、`ship-<订单 ID>` 和 `refund-<订单 ID>`。被中断的 Step 可能带着同一个键再次运行，所以支付和发货服务可以丢弃重复的调用。见 [幂等键](/concepts/step#idempotency-keys)。真实的提醒邮件也需要幂等键，因为被中断的 Step 可能再次运行。示例没有传。
 
-每个 Step 重试 3 秒，让演示很快结束；代码注释建议生产环境用一小时。Ship 的失败路由转到 Refund，Refund 有自己的短重试。
+每个 Step 的 Execute 有 3 秒的重试预算，让演示很快结束；代码注释建议生产环境用一小时。Ship 的失败路由转到 Refund，Refund 有自己的短重试。
 
 Flow 通过 constructor 拿到服务（[把服务传给 Flow](/components/application#pass-services-to-the-flow)）。**order-status** 建了索引，所以可以按状态搜索 Flow。`dex:group` 和 `dex:explanation` 注释标注上图中的各个 Step。
 
 <SdkTabs
   examples={{
-    python: 'examples/python/dex_examples/products/order-processing',
-    go: 'examples/go/products/order-processing',
-    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing',
-    typescript: 'examples/typescript/src/products/order-processing',
-    rust: 'examples/rust/src/products/order_processing',
+    python: 'examples/python/dex_examples/products/order-processing/order_processing_flow.py',
+    go: 'examples/go/products/order-processing/workflow.go',
+    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing/OrderProcessingFlow.java',
+    typescript: 'examples/typescript/src/products/order-processing/order-processing-flow.ts',
+    rust: 'examples/rust/src/products/order_processing/flow.rs',
   }}>
 <SdkSnippet lang="python">
 
@@ -828,7 +828,7 @@ static SELLER_OK: LazyLock<Channel<String>> = LazyLock::new(|| Channel::new("sel
 </SdkSnippet>
 </SdkTabs>
 
-## HTTP handler {#http-handlers}
+## HTTP 处理器 {#http-handlers}
 
 <a id="3-worker-and-client"></a>
 <a id="4-controller"></a>
@@ -838,11 +838,11 @@ static SELLER_OK: LazyLock<Channel<String>> = LazyLock::new(|| Channel::new("sel
 
 <SdkTabs
   examples={{
-    python: 'examples/python/dex_examples/products/order-processing',
-    go: 'examples/go/products/order-processing',
-    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing',
-    typescript: 'examples/typescript/src/products/order-processing',
-    rust: 'examples/rust/src/products/order_processing',
+    python: 'examples/python/dex_examples/products/order-processing/controller.py',
+    go: 'examples/go/products/order-processing/controller.go',
+    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing/OrderProcessingController.java',
+    typescript: 'examples/typescript/src/products/order-processing/controller.ts',
+    rust: 'examples/rust/src/products/order_processing/controller.rs',
   }}>
 <SdkSnippet lang="python">
 
@@ -1188,31 +1188,31 @@ async fn describe(
 curl -s 'http://127.0.0.1:8080/products/order-processing/start'
 ```
 
-从响应里复制 `flowID`。在 Dex Web（[http://127.0.0.1:8802](http://127.0.0.1:8802)）里，这条 Flow 停在 Ship 等待。把 `FLOW_ID` 换成它，批准发货：
+从响应里复制 `flowID`。在 Dex Web（`dexcli dev` 打印的地址，例如 `http://127.0.0.1:8802`）里，这条 Flow 停在 Ship 等待。把 `FLOW_ID` 换成它，批准发货：
 
 ```bash
 curl -s "http://127.0.0.1:8080/products/order-processing/approve?flowId=FLOW_ID"
 ```
 
-这条 Flow 会发货并完成。也可以在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 里选择 **Order processing**，做同样的调用。
+这个调用把批准消息发到 **seller-ok**。随后 Ship 发货，Flow 完成；可以在 Dex Web 里看到这个过程。也可以在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 里选择 **Order processing**，做同样的调用。
 
 ### 试试退款路径 {#try-the-refund-path}
 
 <a id="试试退款路径"></a>
 
-下一个发货总会失败的订单，然后像上面一样批准它：
+下一个发货总会失败的订单：
 
 ```bash
 curl -s 'http://127.0.0.1:8080/products/order-processing/start?testFailAtShipping=true'
 ```
 
-Ship 一直失败，直到 3 秒的重试窗口结束，然后 Refund 运行。读取它的状态：
+复制新的 `flowID`，像上面一样批准它。随后 Ship 一直失败，直到 3 秒的重试预算用完，然后 Refund 运行。在 Dex Web 里等到 Refund 完成，或者重复下面的调用，直到状态变成 **refunded**：
 
 ```bash
 curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID"
 ```
 
-状态是 **refunded**。在 Dex Web 的 **Events** 下，**Graph** 显示 Charge、Ship，然后是 Refund。
+在 Dex Web 的 **Events** 下，**Graph** 显示 Charge、Ship，然后是 Refund。
 
 ## 在 Dex Web 中查看运行 {#dex-web}
 
@@ -1228,6 +1228,7 @@ curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID
 
 <a id="下一步"></a>
 
+- [订阅与计费生命周期](/use-cases/subscription)：下一个示例。
 - [概念](/concepts)：这个示例用到的 Flow、Step、Channel 和 Timer。
 - [你的应用](/components/application)：在你自己的服务里加入 Worker 和 Client。
 - [示例](/use-cases)：更多示例。

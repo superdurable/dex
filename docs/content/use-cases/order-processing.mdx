@@ -21,8 +21,8 @@ Charge a buyer, wait for the seller to approve the shipment, then ship. If shipp
 <a id="how-the-flow-works"></a>
 
 - **Charge** charges the buyer and sets the **order-status** Attribute to `charged`.
-- **Ship** waits for the seller's approval on the **seller-ok** Channel or for a 24-hour Timer. When the Timer fires first, Ship sends a reminder and waits again. After approval, it ships the item and completes the Flow with `shipped`.
-- **Refund** runs when Ship's retries run out. It refunds the buyer and completes the Flow with `refunded`. In the graph, ⚠ on a Step marks a failure route; select the Step to see where it goes.
+- **Ship** waits for the seller's approval on the **seller-ok** Channel or for a 24-hour Timer. When the Timer fires first, Ship sends a reminder and waits again. After approval, it ships the item, sets **order-status** to `shipped`, and completes the Flow with the output `shipped:<order ID>`.
+- **Refund** runs when Ship's retries run out. It refunds the buyer, sets **order-status** to `refunded`, and completes the Flow with `refunded:<order ID>`. In the graph, ⚠ on a Step marks a failure route; select the Step to see where it goes.
 
 The **approve** RPC publishes the approval to **seller-ok**. The **describe** RPC returns **order-status**.
 
@@ -31,19 +31,19 @@ The **approve** RPC publishes the approval to **seller-ok**. The **describe** RP
 <a id="the-flow"></a>
 <a id="2-flow-steps-and-rpcs"></a>
 
-The charge, shipment, and refund calls carry an idempotency key built from the order ID, which is also the Flow ID. A Step that is cut off runs again with the same key, so the payment and shipping services can drop the repeat. See [Idempotency keys](/concepts/step#idempotency-keys). A real reminder email needs a key too, because a Step that was cut off can run again. The example passes none.
+The charge, shipment, and refund calls carry an idempotency key built from the order ID, which is also the Flow ID: `charge-<order ID>`, `ship-<order ID>`, and `refund-<order ID>`. A Step that is cut off can run again with the same key, so the payment and shipping services can drop the repeat. See [Idempotency keys](/concepts/step#idempotency-keys). A real reminder email needs a key too, because a Step that was cut off can run again. The example passes none.
 
-Each Step retries for 3 seconds to keep the demo short; the code comments suggest one hour in production. Ship's failure route moves to Refund, which has its own short retry.
+Each Step's Execute has a 3-second retry budget to keep the demo short; the code comments suggest one hour in production. Ship's failure route moves to Refund, which has its own short retry.
 
 The Flow receives its services in its constructor ([Pass services to the Flow](/components/application#pass-services-to-the-flow)). **order-status** is indexed, so you can search Flows by status. The `dex:group` and `dex:explanation` comments label the Steps in the graph above.
 
 <SdkTabs
   examples={{
-    python: 'examples/python/dex_examples/products/order-processing',
-    go: 'examples/go/products/order-processing',
-    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing',
-    typescript: 'examples/typescript/src/products/order-processing',
-    rust: 'examples/rust/src/products/order_processing',
+    python: 'examples/python/dex_examples/products/order-processing/order_processing_flow.py',
+    go: 'examples/go/products/order-processing/workflow.go',
+    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing/OrderProcessingFlow.java',
+    typescript: 'examples/typescript/src/products/order-processing/order-processing-flow.ts',
+    rust: 'examples/rust/src/products/order_processing/flow.rs',
   }}>
 <SdkSnippet lang="python">
 
@@ -836,11 +836,11 @@ The examples application runs the Worker and these handlers in one process. **st
 
 <SdkTabs
   examples={{
-    python: 'examples/python/dex_examples/products/order-processing',
-    go: 'examples/go/products/order-processing',
-    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing',
-    typescript: 'examples/typescript/src/products/order-processing',
-    rust: 'examples/rust/src/products/order_processing',
+    python: 'examples/python/dex_examples/products/order-processing/controller.py',
+    go: 'examples/go/products/order-processing/controller.go',
+    java: 'examples/java/src/main/java/io/superdurable/dex/products/orderprocessing/OrderProcessingController.java',
+    typescript: 'examples/typescript/src/products/order-processing/controller.ts',
+    rust: 'examples/rust/src/products/order_processing/controller.rs',
   }}>
 <SdkSnippet lang="python">
 
@@ -1184,29 +1184,29 @@ Start the examples of one language as in [Run an example from the playground](/i
 curl -s 'http://127.0.0.1:8080/products/order-processing/start'
 ```
 
-Copy `flowID` from the response. In Dex Web at [http://127.0.0.1:8802](http://127.0.0.1:8802), the Flow waits in Ship. Approve the shipment, replacing `FLOW_ID`:
+Copy `flowID` from the response. In Dex Web, at the address `dexcli dev` prints, such as `http://127.0.0.1:8802`, the Flow waits in Ship. Approve the shipment, replacing `FLOW_ID`:
 
 ```bash
 curl -s "http://127.0.0.1:8080/products/order-processing/approve?flowId=FLOW_ID"
 ```
 
-The Flow ships the item and completes. You can make the same calls from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground): choose **Order processing**.
+The call publishes the approval to **seller-ok**. Ship then ships the item and the Flow completes; watch it in Dex Web. You can make the same calls from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground): choose **Order processing**.
 
 ### Try the refund path {#try-the-refund-path}
 
-Start an order whose shipping always fails, then approve it as before:
+Start an order whose shipping always fails:
 
 ```bash
 curl -s 'http://127.0.0.1:8080/products/order-processing/start?testFailAtShipping=true'
 ```
 
-Ship fails until its 3-second retry window ends, then Refund runs. Read its status:
+Copy the new `flowID` and approve it as before. Ship then fails until its 3-second retry budget runs out, and Refund runs. Wait in Dex Web until Refund completes, or repeat this call until the status is **refunded**:
 
 ```bash
 curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID"
 ```
 
-The status is **refunded**. In Dex Web, **Events** → **Graph** shows Charge, Ship, and then Refund.
+In Dex Web, **Events** → **Graph** shows Charge, Ship, and then Refund.
 
 ## See the run in Dex Web {#dex-web}
 
@@ -1220,6 +1220,7 @@ Open an approved run and select **Events**. **Timeline** shows the charge, appro
 
 ## Next
 
+- [Subscription and Billing Lifecycle](/use-cases/subscription): the next example.
 - [Concepts](/concepts): the Flow, Step, Channel, and Timer this example uses.
 - [Your Application](/components/application): add a Worker and a Client to your own service.
 - [Examples](/use-cases): more examples.

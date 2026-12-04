@@ -20,7 +20,7 @@ The Flow checks a customer's refund request against the order and the refund pol
 
 The graph is drawn from the Python source. In TypeScript, Java, and Rust, **Check policy** has one denial branch instead of two. In Go, the Flow type is `ManagerApprovalRefundFlow`, because `CustomerRefundFlow` names the deterministic Go Flow.
 
-**Check policy** applies the refund policy. It denies a charge older than 30 days or one with no recorded outage. It refunds 1,000 USD or less at once and sends a larger amount to **Request manager approval**. That Step waits for one message on a Channel, then refunds or denies by the manager's decision.
+**Check policy** applies the refund policy. It denies a charge older than 30 days or one with no recorded outage. It sends an amount of 1,000 USD or less straight to **Issue refund** and a larger amount to **Request manager approval**. That Step waits for one message on a Channel, then refunds or denies by the manager's decision.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/products/customer_refund/refund_flow.py', go: 'examples/go/products/customer-refund/managerapproval/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/products/customerrefund/CustomerRefundFlow.java', typescript: 'examples/typescript/src/products/customer-refund/refund-flow.ts', rust: 'examples/rust/src/products/customer_refund/refund_flow.rs'}}>
 <SdkSnippet lang="python">
@@ -305,17 +305,17 @@ impl Step for RequestManagerApproval {
 </SdkSnippet>
 </SdkTabs>
 
-An approve RPC and a reject RPC publish the manager's decision to that Channel. Each requires a reason and publishes only while `case-status` is `awaiting-manager`. In Python, Go, and TypeScript, the two RPCs are also the Dex Web Actions **Approve refund** and **Reject refund**. Java and Rust have no Actions; approve with the example's `decide` command.
+An approve RPC and a reject RPC publish the manager's decision to that Channel. Each requires a reason and publishes only while `case-status` is `awaiting-manager`. In Python, Go, and TypeScript, the two RPCs are also the Dex Web Actions **Approve refund** and **Reject refund**. In every language, the example's `decide` command also approves or rejects. Java and Rust have no Actions.
 
 The example also shows what a production refund needs:
 
-- **Issue refund** and **Send message** pass billing and email an idempotency key built from the Flow ID. A Step that was cut off can run again, and so can the Steps after a Time Travel point. The fake services record each key in one shared ledger and skip a repeated key, so each key gets one refund and one email. Workers with separate ledgers would each refund.
+- **Issue refund** and **Send message** pass billing and email an idempotency key built from the Flow ID: `refund-<Flow ID>` and `email-<Flow ID>`. A Step that was cut off can run again, and so can the Steps after a Time Travel point. Each fake service skips a key that its persistent records already hold. Workers must share those records; Workers with separate records would each refund.
 - **Issue refund** retries a payment timeout every 5 seconds. In the `fail-then-succeed` scenario, the final **Issue refund** event in Dex Web shows that attempt 3 succeeded and keeps the details of the last failure.
-- In Python, Go, and TypeScript, a payload key file makes the Worker and the Client encrypt payloads. `case-status` and `customer-email` stay plaintext, so Dex Web can show them and evaluate the Actions.
+- In Python, Go, and TypeScript, a payload key file makes the Worker and the Client encrypt payloads. `case-status` and `customer-email` stay plaintext, so Dex Web can show them. Dex Web evaluates the Actions' condition on `case-status`.
 
 ## Deterministic policy {#deterministic-policy}
 
-`CustomerRefundFlow` in Go checks that the order exists and applies the 30-day rule. It records an idempotency key before it calls the payment provider. When the provider declines the refund, or its result is unknown, the Flow records that outcome as the case status.
+`CustomerRefundFlow` in Go checks that the order exists and applies the 30-day rule. **Issue refund** builds the billing key as the case ID plus `:refund`, passes it to the payment provider, and saves it with the Step result. When the provider declines the refund, or its result is unknown, the Flow records that outcome as the case status.
 
 <DocsFlowDefinitionGraph graph={deterministicFlow} />
 
@@ -323,11 +323,11 @@ Its Summary shows the charge reference, requested amount, and recommendation. It
 
 ## Agentic review {#agentic-review}
 
-`AgenticCustomerRefundFlow` in Go gathers evidence in a loop of Steps. A guardrail then applies the decision automatically or waits for a manager. An OpenAI Connector Step drafts the customer message, and a person confirms or rewrites it before it is sent. The Flow records the refund intent and stores the billing idempotency key before it calls billing. In the graph, ⚠ on a Step marks a failure route; select the Step to see where it goes.
+`AgenticCustomerRefundFlow` in Go gathers evidence in a loop of Steps. A guardrail then applies the decision automatically or waits for a manager. An OpenAI Connector Step drafts the customer message, and a person confirms or rewrites it before it is sent. The Flow records the refund intent in its own Step before billing. The billing Step passes billing a key of the case ID plus `:refund`, or `:credit` for account credit, and saves it with its result. In the graph, ⚠ on a Step marks a failure route; select the Step to see where it goes.
 
 <DocsFlowDefinitionGraph graph={agenticFlow} />
 
-Each human gate the Flow opens gets a new gate key. The `ApproveRefund` Action is a direct button with no input. The other Actions carry the gate key in a hidden input, which Dex Web fills from the Attribute values it read when the page opened. The RPC compares it with the current gate before it publishes; if the gate has changed, it returns an error and the operator refreshes the page. Each RPC also checks the case status, because an Action's visibility condition only decides whether a button appears and authorizes no one. Source: [`agentic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/agentic/workflow.go).
+Each human gate the Flow opens gets a new gate key. The `ApproveRefund` Action is a direct button with no input. `RejectRefund` asks for a reason, and `EditCustomerMessage` asks for the message to send. Those two and `ConfirmCustomerMessage` also carry the gate key in a hidden input, which Dex Web fills from the Attribute values it read when the page opened. The RPC compares it with the current gate before it publishes; if the gate has changed, it returns an error and the operator refreshes the page. Each RPC also checks the case status, because an Action's visibility condition only decides whether a button appears and authorizes no one. Source: [`agentic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/agentic/workflow.go).
 
 ## Run it
 
