@@ -36,7 +36,7 @@ A ready Step needs a compatible Worker to run its method. A waiting Step needs i
 | The Flow must not continue. | The run page in Dex Web. | [Stop it](/reference/server/runtime-client#stop-a-flow) from Dex Web, a Client, or `dexcli flow stop`. |
 | A Timer should fire now, as in a test. | The waiting Step under **State**. | [Skip the Timer](/reference/server/runtime-client#skip-a-timer) from a Client or `dexcli flow skip-timer`. `Execute` starts once the rest of the Wait is met. |
 
-A fixed Worker picks up an active retry that still has budget, so do not restart or time travel a Flow only to test connectivity. [Troubleshoot a Flow run](/reference/web/debugging) has the full checklist and the read-only workflow.
+A ready retry can go to any available compatible Worker while it remains eligible, so do not restart or time travel a Flow only to test connectivity. [Troubleshoot a Flow run](/reference/web/debugging) has the full checklist and the read-only workflow.
 
 ## Recover a Flow with Time Travel {#time-travel}
 
@@ -44,7 +44,7 @@ Time Travel moves a run back to an earlier point in its history and runs it agai
 
 Work after that point can run again, with its external calls, and can take another path under new code or new input. So each call needs an [idempotency key](/concepts/step#idempotency-keys).
 
-Time Travel restores the run's state at that point: Attributes, Channel messages, and the Steps that were waiting or ready. **Write reapply** then applies again the recorded writes that reached the run from outside after the point: the writes of RPC calls, Channel publications, and Client Attribute writes. It runs no RPC handler again. You choose it for each time travel. Without it, a Step that waits for outside input, such as a human approval, waits for new input. Dex Web, the [CLI](/reference/cli#time-travel-and-clone-fork), and a Client each have their own default; see [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog).
+Time Travel restores the run's state at that point: Attributes, Channel messages, and the Steps that were waiting or ready. **Write reapply** then applies again the eligible recorded writes that reached the run from outside after the point: the writes of RPC calls, Channel publications, and Client Attribute writes. It runs no RPC handler again. You choose it for each time travel. Without it, a Step that waits for outside input, such as a human approval, waits for new input. Dex Web, the [CLI](/reference/cli#time-travel-and-clone-fork), and a Client each have their own default; see [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog).
 
 The point must be inside the run's recent history window. The beginning of the run is always available.
 

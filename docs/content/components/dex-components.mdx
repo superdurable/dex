@@ -10,19 +10,20 @@ import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 # Components
 
 A Dex application runs on four components: your Application, and Dex Server,
-the Dex CLI, and Dex Web, which Dex provides. All three connect to Dex Server.
+the Dex CLI, and Dex Web, which Dex provides. Your service, the Dex CLI, and
+Dex Web connect to Dex Server. The CLI can also start a local server and Dex
+Web.
 
 <a id="how-they-fit-together"></a>
 <a id="how-it-fits-with-the-other-components"></a>
 <a id="reference"></a>
 
-<DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; the Worker connects to Dex Server and takes Steps and RPCs over that connection, and Dex Server persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
+<DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client starts Flows and calls RPCs on Dex Server. The Worker connects to Dex Server and takes Steps and RPCs over that connection, and Dex Server persists every Flow. The Dex CLI and Dex Web also connect to Dex Server, to inspect and operate Flows; the CLI can also start a local server and Dex Web." />
 
 ## Application {#application}
 
-The Application is your own service. Its processes register Flows in a
-Registry, run Workers, and use a Client, and they connect to Dex Server.
-Workers open outbound connections and take Steps and RPCs over them, so they
+The Application is the service you build with the Dex SDK. A process can host
+a Worker, a Client, or both. Workers open outbound connections and take Steps and RPCs over them, so they
 need no inbound port. [Application](/concepts/application) shows how to build
 and test it.
 
@@ -34,20 +35,19 @@ and test it.
 
 Dex Server stores every Flow's state and hands Steps and RPCs to Workers. It
 ships as one binary, **dex-server-zd**; its releases and reference call it
-**server-zd**. It makes each change durable in the configured authoritative
-store: external object storage or db9 with **serve**, and an embedded object
-store with **local**. One active process serves a cluster, and optional
-standbys take over when it stops.
+**server-zd**. It persists Flow state in the configured store: external object
+storage or db9 with **serve**, and an embedded object store with **local**.
+Search works without an external backend. One active process serves a cluster.
+A configured standby can take over when the active process stops.
 
-When Dex reports that something happened, such as a started Flow or a SYNC
-Step result, the change is already durable. An ASYNC Step is the exception:
-Dex moves the Flow on before it stores the Step's start and result, so after a
-crash the attempt or later work can run again. Keep ASYNC methods idempotent;
-[Failover and Deploys](/concepts/failover-and-deploys) has the details.
+For SYNC, Dex saves an attempt start before dispatch and its result before
+advancing. ASYNC can dispatch or advance before the corresponding record is
+durable, so after a crash the attempt or later work can run again. Keep ASYNC
+methods idempotent; [Failover and Deploys](/concepts/failover-and-deploys) has
+the details.
 
 ### Run Dex Server yourself {#self-host}
 
-<a id="run-it"></a>
 <a id="failover"></a>
 
 | Mode | Command | Use |
@@ -56,8 +56,10 @@ crash the attempt or later work can run again. Keep ASYNC methods idempotent;
 | Production | `dex-server-zd serve --config FILE` | One YAML file; binaries, a container image, or a StatefulSet on Kubernetes |
 | One node on local disk | `dex-server-zd local --data-dir DIR` | An embedded object store in its data directory; no standby |
 
-The API is plaintext gRPC, and authentication is off by default. Configure an
-authenticator, and terminate TLS in front of the server.
+The [production checklist](/components/production#minimal-configuration) has a
+minimal configuration with authentication on. The API is plaintext gRPC, and
+authentication is off by default. Configure an authenticator, and terminate
+TLS in front of the server.
 
 Reference: [install and configure](/reference/server/configuration),
 [high availability](/reference/server/high-availability),
@@ -73,8 +75,10 @@ Reference: [install and configure](/reference/server/configuration),
 agents. **dexcli dev** runs Dex Server and Dex Web on your machine. Other
 commands inspect and operate Flows, call any public API method, upload Flow
 Definition Graphs, check protocol compatibility with a server, and describe or
-step down the active server process. By default `dexcli` connects to
-**127.0.0.1:8801**, where **dexcli dev** listens.
+step down the active server process. Commands that operate on Flows connect to
+Dex Server. By default `dexcli` connects to **127.0.0.1:8801**, the default
+gRPC address for **dexcli dev**. If **dexcli dev** prints a different address,
+pass it with **--server**.
 
 See [Install](/install) and the [CLI reference](/reference/cli/).
 
@@ -89,11 +93,13 @@ its own process on the same server API. **dexcli dev** starts it locally, and
 **dex-web** or **dexcli web** runs it against an existing server.
 
 - Workers or `dexcli` publish one Flow Definition Graph per Flow type to the
-  server. An optional directory of graphs wins for the same Flow type. Dex Web
-  validates each graph on its own, and a graph never changes how Flows run.
-- `dexcli visualize` builds the graph by static analysis. Each `Execute`
-  returns its decision, and each successful `WaitFor` return resolves to a
-  Wait factory the analyzer can read.
+  server. An optional directory of graphs wins when a file claims that Flow
+  type; see [Definition sources](/reference/web/flow-visualization#definition-sources).
+  Dex Web validates each graph on its own: an invalid graph shows its error,
+  and the other Flow types stay available. A graph never changes how Flows run.
+- `dexcli visualize` builds the graph by static analysis of Flow source. The
+  [supported source profile](/reference/web/flow-visualization#supported-source-profile)
+  lists what the analyzer can read.
 - Dex Web leaves end-user authentication to you. Place it behind TLS and an
   authenticating reverse proxy, and never expose it to the public Internet.
 

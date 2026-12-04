@@ -3,18 +3,16 @@ id: index
 title: Production operations
 sidebar_label: Overview
 pagination_label: Production operations
-description: "Build a service on Dex, run it in production, and operate it. A Dex application runs on four components: your application, Dex Server, dexcli, and Dex Web."
+description: "Use these pages to deploy and operate your Dex application."
 ---
-
-import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 
 # Production operations
 
-These pages take your Dex application from your laptop to production and help you operate it. A Dex application runs on four components: your application, Dex Server, dexcli, and Dex Web. You write the application; Dex provides the rest.
+Use these pages to deploy and operate your Dex application.
 
 <a id="how-they-fit-together"></a>
 
-<DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; the Worker connects to Dex Server and takes Steps and RPCs over that connection, and Dex Server persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
+[Components](/components/dex-components) shows how your Application, Dex Server, the Dex CLI, and Dex Web fit together.
 
 <a id="build-your-service"></a>
 <a id="local-and-production"></a>

@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 use crate::order_flow::OrderFlow;
 
-/// Starts the order's Flow once, however often the request is retried. Returns after Charge.
+/// Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge.
 pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> SdkResult<()> {
     let options = StartFlowOptions::new()
         .request_id(format!("start-{order_id}"))

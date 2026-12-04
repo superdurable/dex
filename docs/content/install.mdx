@@ -42,7 +42,7 @@ Start Dex Server and Dex Web:
 dexcli dev
 ```
 
-Wait for `Dex development environment is ready`. Dex Web then opens in your browser. If the browser stays closed, open the Dex Web address it prints. The [CLI reference](/reference/cli/#start-locally) explains the ports, the state directory, and the logs.
+Wait for `Dex development environment is ready`. Dex Web then opens automatically in your browser when you run it in an interactive terminal outside CI. If the browser stays closed, open the Dex Web address it prints. The [CLI reference](/reference/cli/#start-locally) explains the ports, the state directory, and the logs.
 
 To keep the browser closed, add [`--open=false`](/reference/cli/#start-locally):
 
@@ -171,10 +171,10 @@ On **Timeline**, select an event to see its input and output in the selected eve
 
 ## Fix connection problems {#if-something-does-not-work}
 
-- **A Worker or Client fails to connect.** Check that **dexcli dev** still runs and printed **Dex development environment is ready**. Then check that the Worker uses the **Dex Server** address it printed.
+- **A Worker or Client fails to connect.** Check that **dexcli dev** still runs and printed **Dex development environment is ready**. Then check that the failing Worker or Client uses the **Dex Server** address it printed.
 - **dexcli dev fails with `127.0.0.1:8801 is already in use`.** A port you passed with `-dex-port` or `-web-port` is taken. Pass a free one, or leave the flag out.
-- **The Worker is ready, but nothing runs.** Check that the Worker registers the Flow type you start, and that both connect to the same **Dex Server**. Dex Web shows the Step that waits.
-- **dexcli dev stops with an error.** It prints the last server lines. The file on the **Logs** line has the rest.
+- **The Worker is ready, but nothing runs.** Check that the Worker registers the Flow type you start, and that both connect to the same **Dex Server**. If the Flow exists, inspect its pending or waiting reason in Dex Web.
+- **dexcli dev stops with an error.** If the server fails to start, dexcli can print its last log lines and the log path. See [Server logs](/reference/cli/#server-logs) for the default path.
 
 ## Next
 

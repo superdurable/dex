@@ -54,7 +54,7 @@ Dex 根据保存的状态决定 Flow 的下一个 Step，不会再运行之前�
 dexcli flow search --all --query 'FlowType = "OldFlowType"'
 ~~~
 
-只有在结果为空，或者剩下的每个 Flow 都有经过批准的退役计划时，才删除旧代码。搜索结果可能滞后，所以把这次搜索和它的结果保存在你的变更记录里。
+停止可能走旧路径的新启动。考虑搜索的滞后，直接检查候选 run，并记录哪些 run 已批准退役。只有在不再有候选 run，或者剩下的每个 run 都已批准时，才删除旧代码。
 
 ### 部署前检查 {#check-before-you-deploy}
 
