@@ -67,9 +67,9 @@ const expectedRedirects = new Map(
 
 const home = await readFile(join(root, 'index.html'), 'utf8');
 const cloud = await readFile(join(root, 'cloud', 'index.html'), 'utf8');
-const cron = await readFile(join(root, 'design-patterns', 'durable-timer', 'cron', 'index.html'), 'utf8');
+const cron = await readFile(join(root, 'design-patterns', 'durable-timer', 'cron-schedule', 'index.html'), 'utf8');
 const quickStart = await readFile(join(root, 'quick-start', 'index.html'), 'utf8');
-const components = await readFile(join(root, 'components', 'index.html'), 'utf8');
+const components = await readFile(join(root, 'production-operations', 'index.html'), 'utf8');
 const referenceLanding = await readFile(join(root, 'reference', 'index.html'), 'utf8');
 const zhReferenceLanding = await readFile(join(root, 'zh-Hans', 'reference', 'index.html'), 'utf8');
 const serverReference = await readFile(join(root, 'reference', 'server', 'workers', 'index.html'), 'utf8');
@@ -79,10 +79,10 @@ const zhPullWorkersTransition = await readFile(
   join(root, 'zh-Hans', 'production', 'pull-workers', 'index.html'),
   'utf8',
 );
-const dexSkills = await readFile(join(root, 'build-with-ai', 'agent-skills', 'index.html'), 'utf8');
+const dexSkills = await readFile(join(root, 'agent-skills', 'index.html'), 'utf8');
 const connector = await readFile(join(root, 'concepts', 'connector', 'index.html'), 'utf8');
-const zhCron = await readFile(join(root, 'zh-Hans', 'design-patterns', 'durable-timer', 'cron', 'index.html'), 'utf8');
-const zhDexSkills = await readFile(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'index.html'), 'utf8');
+const zhCron = await readFile(join(root, 'zh-Hans', 'design-patterns', 'durable-timer', 'cron-schedule', 'index.html'), 'utf8');
+const zhDexSkills = await readFile(join(root, 'zh-Hans', 'agent-skills', 'index.html'), 'utf8');
 const zhConnector = await readFile(join(root, 'zh-Hans', 'concepts', 'connector', 'index.html'), 'utf8');
 const zhQuickStart = await readFile(join(root, 'zh-Hans', 'quick-start', 'index.html'), 'utf8');
 const zhSubflow = await readFile(join(root, 'zh-Hans', 'concepts', 'primitives', 'subflow', 'index.html'), 'utf8');
@@ -137,7 +137,7 @@ assert.doesNotMatch(mobileMenu, /sd-locale/);
 const headerTabs = header.match(/<nav class="sd-tabs" aria-label="Docs sections">[\s\S]*?<\/details><\/div><\/nav>/)?.[0] ?? '';
 assert.deepEqual(
   [...headerTabs.matchAll(/<a class="sd-tab[^"]*"[^>]*? href="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)<\/a>/g)].map((match) => [match[2], match[1]]),
-  [['Home', '/'], ['Quick Start', '/quick-start/'], ['AI Agents', '/agent-frameworks/'], ['Examples', '/use-cases/']],
+  [['Home', '/'], ['Quick Start', '/quick-start/'], ['AI Agents', '/build-ai-agents/'], ['Examples', '/examples/']],
 );
 assert.match(headerTabs, /<a class="sd-tab sd-tab--active" aria-current="page" href="\/">/);
 // A page that no tab covers marks no tab active.
@@ -212,7 +212,8 @@ for (const page of [cron, zhCron, quickStart, zhQuickStart]) {
 }
 // An overview page's search path names its group, never its own Overview item.
 for (const [page, searchPath] of [['concepts', 'Concepts'], ['zh-Hans/concepts', '概念'],
-  ['design-patterns/durable-timer/cron', 'Design Patterns › Durable Timer'], ['zh-Hans/design-patterns/durable-timer/cron', '设计模式 › 持久化定时器']]) {
+  ['design-patterns/durable-timer/cron-schedule', 'Design Patterns › Durable Timer'],
+  ['zh-Hans/design-patterns/durable-timer/cron-schedule', '设计模式 › 持久化定时器']]) {
   const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
   const actual = html.match(/data-search-path="">([^<]*)</)?.[1];
   assert.equal(actual && htmlText(actual), searchPath, `${page} has the search path ${actual}`);
@@ -221,8 +222,8 @@ for (const [page, searchPath] of [['concepts', 'Concepts'], ['zh-Hans/concepts',
 const groupFirstItems = [
   [cron, 'Design Patterns', ['Overview', '/design-patterns/']],
   // Collapsed groups render no items, so the Evaluate Dex check reads a page inside that group.
-  [await readFile(join(root, 'intro', 'limits', 'index.html'), 'utf8'), 'Evaluate Dex', ['Overview', '/evaluate/']],
-  [await readFile(join(root, 'zh-Hans', 'intro', 'limits', 'index.html'), 'utf8'), '评估 Dex', ['概览', '/zh-Hans/evaluate/']],
+  [await readFile(join(root, 'evaluate-dex', 'limits', 'index.html'), 'utf8'), 'Evaluate Dex', ['Overview', '/evaluate-dex/']],
+  [await readFile(join(root, 'zh-Hans', 'evaluate-dex', 'limits', 'index.html'), 'utf8'), '评估 Dex', ['概览', '/zh-Hans/evaluate-dex/']],
   [quickStart, 'Start here', ['Overview', '/']],
   [zhQuickStart, '从这里开始', ['概览', '/zh-Hans/']],
 ];
@@ -234,7 +235,7 @@ for (const [page, group, [label, href]] of groupFirstItems) {
 }
 assert.deepEqual(
   sidebarLinks(quickStart).slice(1, 5).map(([text, href]) => [text, href]),
-  [['Overview', '/'], ['Install', '/install/'], ['Quick Start', '/quick-start/'], ['Agent skills', '/build-with-ai/agent-skills/']],
+  [['Overview', '/'], ['Install', '/install/'], ['Quick Start', '/quick-start/'], ['Agent skills', '/agent-skills/']],
   'Start here lists the home page, Install, the Quick Start, and Agent skills',
 );
 
@@ -254,13 +255,14 @@ for (const retiredLabel of ['运行 Dex', '持久化 Agent', '帮助', '构建�
   assert.ok(!sidebarOf(zhCron).includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
 // The renamed overview pages carry their group's name as their title.
-for (const [page, title] of [['components', 'Production operations'], ['zh-Hans/components', '生产运维'],
-  ['agent-frameworks', 'Build AI Agents'], ['zh-Hans/agent-frameworks', '构建 AI Agent']]) {
+for (const [page, title] of [['production-operations', 'Production operations'], ['zh-Hans/production-operations', '生产运维'],
+  ['build-ai-agents', 'Build AI Agents'], ['zh-Hans/build-ai-agents', '构建 AI Agent']]) {
   const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
   assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`), `${page} must be titled ${title}`);
 }
 // The production page is titled as a checklist in both locales.
-for (const [page, title] of [['components/production', 'Production checklist'], ['zh-Hans/components/production', '生产环境检查清单']]) {
+for (const [page, title] of [['production-operations/production-checklist', 'Production checklist'],
+  ['zh-Hans/production-operations/production-checklist', '生产环境检查清单']]) {
   const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
   assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`), `${page} must be titled ${title}`);
 }
@@ -329,7 +331,7 @@ for (const page of [quickStart, zhQuickStart]) {
     assert.match(page, new RegExp(`id="${legacyId}"`), `Quick Start must keep #${legacyId}`);
   }
 }
-assert.match(components, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/components\/"/);
+assert.match(components, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/production-operations\/"/);
 assert.match(referenceLanding, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/reference\/"/);
 assert.match(referenceLanding, /id="compatibility-matrix"/);
 assert.match(zhReferenceLanding, /rel="canonical" href="https:\/\/docs\.superdurable\.io\/zh-Hans\/reference\/"/);
@@ -453,47 +455,47 @@ await Promise.all([
   access(join(root, 'reference', 'agents', 'workers', 'index.html')),
   access(join(root, 'zh-Hans', 'components', 'application', 'index.html')),
   access(join(root, 'zh-Hans', 'reference', 'rust', 'index.html')),
-  access(join(root, 'build-with-ai', 'agent-skills', 'index.html')),
+  access(join(root, 'agent-skills', 'index.html')),
   access(join(root, 'zh-Hans', 'install', 'index.html')),
   access(join(root, 'zh-Hans', 'install.md')),
   access(join(root, 'zh-Hans', 'quick-start', 'index.html')),
   access(join(root, 'zh-Hans', 'primitives', 'connector', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'index.html')),
+  access(join(root, 'zh-Hans', 'agent-skills', 'index.html')),
 ]);
 
 // Retired pages redirect straight to their successor in both locales.
 const retiredPages = {
   '/intro/what-is-dex/': '/concepts/',
   '/intro/compared-to-database/': '/concepts/',
-  '/intro/compared-to-other-engines/': '/intro/compared-to-temporal/',
+  '/intro/compared-to-other-engines/': '/evaluate-dex/dex-vs-temporal/',
   '/intro/add-to-existing-code/': '/concepts/application/#add-to-a-service',
   '/concepts/primitives/': '/concepts/',
-  '/reference/running-dex-in-depth/': '/components/',
-  '/reference/agents-in-depth/': '/agent-frameworks/',
-  '/agent-frameworks/sessions/': '/agent-frameworks/agent-sdks/',
+  '/reference/running-dex-in-depth/': '/production-operations/',
+  '/reference/agents-in-depth/': '/build-ai-agents/',
+  '/agent-frameworks/sessions/': '/build-ai-agents/use-dex-with-agent-sdks/',
   '/agent-frameworks/approvals/': '/reference/agents/approvals/',
-  '/agent-frameworks/quick-start/': '/agent-frameworks/agent-sdks/',
-  '/agent-frameworks/add-to-your-agent/': '/agent-frameworks/agent-sdks/',
-  '/agent-frameworks/how-it-works/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/quick-start/': '/build-ai-agents/use-dex-with-agent-sdks/',
+  '/agent-frameworks/add-to-your-agent/': '/build-ai-agents/use-dex-with-agent-sdks/',
+  '/agent-frameworks/how-it-works/': '/build-ai-agents/use-dex-with-agent-sdks/',
   '/agent-frameworks/tool-calls/': '/reference/agents/approvals/',
-  '/agent-frameworks/built-in-agent-loop/': '/agent-frameworks/dex-agent-framework/',
-  '/agent-frameworks/production/': '/components/production/',
-  '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
-  '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
+  '/agent-frameworks/built-in-agent-loop/': '/build-ai-agents/dex-agent-framework/',
+  '/agent-frameworks/production/': '/production-operations/production-checklist/',
+  '/agent-frameworks/framework-support/': '/reference/agents/agent-sdk-adapters/',
+  '/agent-frameworks/framework-details/': '/reference/agents/agent-sdk-adapters/',
   '/components/testing/': '/reference/cli/#test-your-application',
   '/components/run-locally/': '/install/',
   '/components/application/': '/concepts/application/',
-  '/components/self-host/': '/components/#self-host',
-  '/components/server/': '/components/',
-  '/components/cli/': '/components/',
-  '/components/web/': '/components/',
-  '/components/dex-components/': '/components/',
+  '/components/self-host/': '/production-operations/#self-host',
+  '/components/server/': '/production-operations/',
+  '/components/cli/': '/production-operations/',
+  '/components/web/': '/production-operations/',
+  '/components/dex-components/': '/production-operations/',
   '/components/your-database/': '/concepts/step/#idempotency-keys',
   ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    [`/build-with-ai/dex-developer-skill/${page}`, '/build-with-ai/agent-skills/'])),
+    [`/build-with-ai/dex-developer-skill/${page}`, '/agent-skills/'])),
   ...Object.fromEntries(['dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    [`/build-with-ai/agent-skills/${page}`, '/build-with-ai/agent-skills/'])),
-  '/reference/dex-skills/': '/build-with-ai/agent-skills/',
+    [`/build-with-ai/agent-skills/${page}`, '/agent-skills/'])),
+  '/reference/dex-skills/': '/agent-skills/',
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
     'drain-channels', 'data-storage', 'failure-handling'].map((group) => [`/design-patterns/${group}/`, `/design-patterns#${group}`])),
 };
@@ -552,7 +554,7 @@ for (const locale of ['', 'zh-Hans']) {
   for (const page of oldSkillsMarkdown) {
     for (const suffix of ['.md', '.go.md']) {
       const moved = await readFile(join(root, locale, `${page}${suffix}`), 'utf8');
-      assert.ok(moved.includes(`${locale ? '/zh-Hans' : ''}/build-with-ai/agent-skills.md)`),
+      assert.ok(moved.includes(`${locale ? '/zh-Hans' : ''}/agent-skills.md)`),
         `${locale}/${page}${suffix} must name its successor`);
     }
   }
@@ -846,7 +848,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   for (const language of [undefined, ...sdkOrder]) {
     const suffix = language ? `.${language}.md` : '.md';
     const oldPath = `${localeRoot}intro/compared-to-durable-execution${suffix}`;
-    const successor = `${siteOrigin}/${localeRoot}intro/${language ? 'compared-to-temporal/programming-model' : 'compared-to-temporal'}${suffix}`;
+    const successor = `${siteOrigin}/${localeRoot}evaluate-dex/${language ? 'dex-vs-temporal/programming-model' : 'dex-vs-temporal'}${suffix}`;
     const text = await readFile(join(root, oldPath), 'utf8');
     assert.ok(text.includes(`](${successor})`), `${oldPath} must link ${successor}`);
     assert.ok(outputFilePaths.has(new URL(successor).pathname.slice(1)), `${oldPath} links missing ${successor}`);
@@ -879,27 +881,27 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   const movedTargets = movedEntries('movedSections');
   assert.ok(movedTargets.length >= 3, 'movedSectionAnchors.mjs must list the moved sections');
   for (const localeRoot of ['', 'zh-Hans/']) {
-    const overview = await readFile(join(root, localeRoot, 'intro', 'compared-to-temporal', 'index.html'), 'utf8');
+    const overview = await readFile(join(root, localeRoot, 'evaluate-dex', 'dex-vs-temporal', 'index.html'), 'utf8');
     for (const [, oldId, page, anchor] of movedTargets) {
-      assert.doesNotMatch(overview, new RegExp(`id="${oldId}"`), `${localeRoot}intro/compared-to-temporal keeps #${oldId}, so the move never runs`);
-      const target = await readFile(join(root, localeRoot, 'intro', ...page.split('/'), 'index.html'), 'utf8');
-      if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}intro/${page} must have #${anchor}`);
+      assert.doesNotMatch(overview, new RegExp(`id="${oldId}"`), `${localeRoot}evaluate-dex/dex-vs-temporal keeps #${oldId}, so the move never runs`);
+      const target = await readFile(join(root, localeRoot, 'evaluate-dex', ...page.split('/'), 'index.html'), 'utf8');
+      if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}evaluate-dex/${page} must have #${anchor}`);
     }
   }
   // Moved sections land on an existing page and anchor in the same locale.
   for (const [block, oldPage] of [['installMovedSections', 'install'],
     ['quickStartMovedSections', 'quick-start'],
-    ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
-    ['componentsMovedSections', 'components'],
-    ['failoverMovedSections', 'concepts/failover-and-deploys'],
+    ['changeFlowCodeMovedSections', 'production-operations/deploy-code-changes'],
+    ['componentsMovedSections', 'production-operations'],
+    ['failoverMovedSections', 'production-operations/server-failover'],
     ['timerMovedSections', 'concepts/primitives/timer'],
     ['decisionWithDeadlineMovedSections', 'design-patterns/external-interaction/decision-with-deadline'],
-    ['agentSkillsMovedSections', 'build-with-ai/agent-skills'],
+    ['agentSkillsMovedSections', 'agent-skills'],
     ['stepMovedSections', 'concepts/step'],
-    ['agentSdksMovedSections', 'agent-frameworks/agent-sdks'],
+    ['agentSdksMovedSections', 'build-ai-agents/use-dex-with-agent-sdks'],
     ['toolCallsMovedSections', 'reference/agents/approvals'],
-    ['agentProductionMovedSections', 'components/production'],
-    ['builtInAgentLoopMovedSections', 'agent-frameworks/dex-agent-framework']]) {
+    ['agentProductionMovedSections', 'production-operations/production-checklist'],
+    ['builtInAgentLoopMovedSections', 'build-ai-agents/dex-agent-framework']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -913,7 +915,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   }
   // The agents reference keeps each moved anchor on a fallback link, in HTML and Markdown, under both prefixes.
   for (const [block, oldPage] of [['agentsCliMovedSections', 'reference/agents/cli'],
-    ['frameworksMovedSections', 'reference/agents/frameworks']]) {
+    ['frameworksMovedSections', 'reference/agents/agent-sdk-adapters']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -953,61 +955,66 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   for (const locale of ['', '/zh-Hans']) {
     for (const slash of ['', '/']) {
       const expected = [
-        [`/intro/compared-to-temporal${slash}`, '#run-the-server', `${locale}/intro/compared-to-temporal/operations/#run-the-server`],
-        [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
+        [`/evaluate-dex/dex-vs-temporal${slash}`, '#run-the-server', `${locale}/evaluate-dex/dex-vs-temporal/operations/#run-the-server`],
+        [`/evaluate-dex/dex-vs-temporal${slash}`, '#the-same-process-in-both-models',
+          `${locale}/evaluate-dex/dex-vs-temporal/programming-model/#complete-code`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/concepts/application/#add-to-a-service`],
         [`/install${slash}`, '#run-a-server-for-tests', `${locale}/reference/cli/#test-your-application`],
         [`/install${slash}`, '#reference', `${locale}/reference/cli/#test-your-application`],
         // Application kept its concept sections; its setup and operations sections moved to their single homes.
         [`/concepts/application${slash}`, '#start-a-new-project', `${locale}/quick-start/`],
-        [`/concepts/application${slash}`, '#api-only-process', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#api-only-process', `${locale}/reference/server/client-apis/#start-a-flow`],
         [`/concepts/application${slash}`, '#pass-services-to-the-flow', `${locale}/concepts/flow/#pass-services-to-the-flow`],
         // The old Client page's example and operations forward to Client APIs.
-        [`/concepts/application${slash}`, '#example', `${locale}/reference/server/runtime-client/#example`],
-        [`/concepts/application${slash}`, '#start-from-an-api-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
-        [`/concepts/application${slash}`, '#%E5%90%AF%E5%8A%A8-flow', `${locale}/reference/server/runtime-client/#start-a-flow`],
-        [`/concepts/application${slash}`, '#read-attributes', `${locale}/reference/server/runtime-client/#read-attributes`],
-        [`/components${slash}`, '#next', `${locale}/components/#run-in-production`],
+        [`/concepts/application${slash}`, '#example', `${locale}/reference/server/client-apis/#example`],
+        [`/concepts/application${slash}`, '#start-from-an-api-service', `${locale}/reference/server/client-apis/#start-a-flow`],
+        [`/concepts/application${slash}`, '#%E5%90%AF%E5%8A%A8-flow', `${locale}/reference/server/client-apis/#start-a-flow`],
+        [`/concepts/application${slash}`, '#read-attributes', `${locale}/reference/server/client-apis/#read-attributes`],
+        [`/production-operations${slash}`, '#next', `${locale}/production-operations/#run-in-production`],
         [`/concepts/application${slash}`, '#start-a-flow-from-a-handler', `${locale}/concepts/application/#client`],
-        [`/concepts/application${slash}`, '#minimal-service', `${locale}/reference/server/runtime-client/#start-a-flow`],
+        [`/concepts/application${slash}`, '#minimal-service', `${locale}/reference/server/client-apis/#start-a-flow`],
         [`/concepts/application${slash}`, '#send-commands-through-rpcs', `${locale}/concepts/application/#client`],
         [`/concepts/application${slash}`, '#task-queues', `${locale}/reference/server/workers/#named-task-queues`],
         [`/concepts/application${slash}`, '#capacity-and-shutdown', `${locale}/reference/server/workers/#capacity-and-shutdown`],
         [`/concepts/application${slash}`, '#%E5%AE%B9%E9%87%8F%E5%92%8C%E5%85%B3%E9%97%AD', `${locale}/reference/server/workers/#capacity-and-shutdown`],
         [`/concepts/application${slash}`, '#run-in-containers', `${locale}/reference/server/workers/#run-in-containers`],
         [`/concepts/application${slash}`, '#test-it', `${locale}/reference/cli/#test-your-application`],
-        [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
+        [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/production-operations/deploy-code-changes/#a-worker-crashes-or-stops`],
         // Old agent guide pages redirect here with their fragments; the English-only reference drops the locale.
-        [`/agent-frameworks/agent-sdks${slash}`, '#send-a-message-once', '/reference/agents/upgrades/#send-a-message-once'],
-        [`/agent-frameworks/agent-sdks${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
-        [`/agent-frameworks/agent-sdks${slash}`, '#web-handler', '/reference/agents/frameworks/#web-handler'],
-        [`/agent-frameworks/agent-sdks${slash}`, '#what-runs-again', '/reference/agents/failures/#what-runs-again'],
-        [`/agent-frameworks/agent-sdks${slash}`, '#tool-calls', `${locale}/agent-frameworks/agent-sdks/#give-each-tool-a-policy`],
-        [`/reference/agents/approvals${slash}`, '#effect-classes', `${locale}/agent-frameworks/agent-sdks/#give-each-tool-a-policy`],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#send-a-message-once', '/reference/agents/upgrades/#send-a-message-once'],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#web-handler', '/reference/agents/agent-sdk-adapters/#web-handler'],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#what-runs-again', '/reference/agents/failures/#what-runs-again'],
+        [`/build-ai-agents/use-dex-with-agent-sdks${slash}`, '#tool-calls',
+          `${locale}/build-ai-agents/use-dex-with-agent-sdks/#give-each-tool-a-policy`],
+        [`/reference/agents/approvals${slash}`, '#effect-classes', `${locale}/build-ai-agents/use-dex-with-agent-sdks/#give-each-tool-a-policy`],
         [`/reference/agents/approvals${slash}`, '#reconcile-outcome-unknown', '/reference/agents/failures/#reconcile-outcome-unknown'],
-        [`/agent-frameworks/dex-agent-framework${slash}`, '#session-access', '/reference/agents/dex-agent-framework/#session-access'],
-        [`/agent-frameworks/dex-agent-framework${slash}`, '#approve-in-dex-web', '/reference/agents/approvals/#approve-in-dex-web'],
-        [`/components/production${slash}`, '#rpcs-during-a-deploy', '/reference/agents/upgrades/#rpcs-during-a-deploy'],
-        [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
-        [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
-        [`/concepts/failover-and-deploys${slash}`, '#a-worker-crashes-or-stops', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
-        [`/concepts/failover-and-deploys${slash}`, '#you-deploy-new-code', `${locale}/concepts/change-flow-code/#you-deploy-new-code`],
-        [`/concepts/failover-and-deploys${slash}`, '#you-change-waitfor-code', `${locale}/concepts/change-flow-code/#apply-new-waitfor-code`],
-        [`/concepts/failover-and-deploys${slash}`, '#you-run-time-travel', `${locale}/components/operate-and-debug/#time-travel`],
-        [`/concepts/primitives/timer${slash}`, '#anchor-a-deadline-to-a-business-time', `${locale}/reference/server/runtime-data/#timer-business-deadline`],
+        [`/build-ai-agents/dex-agent-framework${slash}`, '#session-access', '/reference/agents/dex-agent-framework/#session-access'],
+        [`/build-ai-agents/dex-agent-framework${slash}`, '#approve-in-dex-web', '/reference/agents/approvals/#approve-in-dex-web'],
+        [`/production-operations/production-checklist${slash}`, '#rpcs-during-a-deploy', '/reference/agents/upgrades/#rpcs-during-a-deploy'],
+        [`/build-ai-agents/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
+        [`/production-operations/deploy-code-changes${slash}`, '#time-travel', `${locale}/production-operations/operate-and-debug/#time-travel`],
+        [`/production-operations/server-failover${slash}`, '#a-worker-crashes-or-stops',
+          `${locale}/production-operations/deploy-code-changes/#a-worker-crashes-or-stops`],
+        [`/production-operations/server-failover${slash}`, '#you-deploy-new-code', `${locale}/production-operations/deploy-code-changes/#you-deploy-new-code`],
+        [`/production-operations/server-failover${slash}`, '#you-change-waitfor-code',
+          `${locale}/production-operations/deploy-code-changes/#apply-new-waitfor-code`],
+        [`/production-operations/server-failover${slash}`, '#you-run-time-travel', `${locale}/production-operations/operate-and-debug/#time-travel`],
+        [`/concepts/primitives/timer${slash}`, '#anchor-a-deadline-to-a-business-time',
+          `${locale}/reference/server/data-primitive-semantics/#timer-business-deadline`],
         [`/concepts/step${slash}`, '#keyless-api-calls', `${locale}/design-patterns/failure-handling/execute-failure-recovery/#keyless-api-calls`],
         // Decision with Deadline moved its response window and locked rounds to their own pages.
         [`/design-patterns/external-interaction/decision-with-deadline${slash}`, '#close-the-response-window', `${locale}/design-patterns/external-interaction/response-window/#how-it-works`],
         [`/design-patterns/external-interaction/decision-with-deadline${slash}`, '#arbitrate-by-business-priority', `${locale}/design-patterns/external-interaction/locked-decision-rounds/#arbitrate-by-business-priority`],
         [`/design-patterns/external-interaction/decision-with-deadline${slash}`, '#locked-round', `${locale}/design-patterns/external-interaction/locked-decision-rounds/#how-it-works`],
         // The four skill pages redirect to Agent skills with their fragments; each old section lands on its skill.
-        [`/build-with-ai/agent-skills${slash}`, '#sdk-work', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],
-        [`/build-with-ai/agent-skills${slash}`, '#where-the-former-sections-moved', `${locale}/build-with-ai/agent-skills/#dex-app-builder`],
-        [`/build-with-ai/agent-skills${slash}`, '#how-connector-gaps-are-handled', `${locale}/build-with-ai/agent-skills/#dex-connector-contributor`],
-        [`/build-with-ai/agent-skills${slash}`, '#repository-and-fork-workflow', `${locale}/build-with-ai/agent-skills/#dex-connector-contributor`],
-        [`/build-with-ai/agent-skills${slash}`, '#install-and-use', `${locale}/build-with-ai/agent-skills/#install-and-use-dex-skills`],        // The Client page redirects to Application with its fragment; command deduplication moved to Client APIs.
-        [`/concepts/application${slash}`, '#inbound-commands', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
-        [`/concepts/application${slash}`, '#deliver-without-a-worker', `${locale}/reference/server/runtime-client/#deduplicate-commands`],
+        [`/agent-skills${slash}`, '#sdk-work', `${locale}/agent-skills/#dex-app-builder`],
+        [`/agent-skills${slash}`, '#where-the-former-sections-moved', `${locale}/agent-skills/#dex-app-builder`],
+        [`/agent-skills${slash}`, '#how-connector-gaps-are-handled', `${locale}/agent-skills/#dex-connector-contributor`],
+        [`/agent-skills${slash}`, '#repository-and-fork-workflow', `${locale}/agent-skills/#dex-connector-contributor`],
+        [`/agent-skills${slash}`, '#install-and-use', `${locale}/agent-skills/#install-and-use-dex-skills`],        // The Client page redirects to Application with its fragment; command deduplication moved to Client APIs.
+        [`/concepts/application${slash}`, '#inbound-commands', `${locale}/reference/server/client-apis/#deduplicate-commands`],
+        [`/concepts/application${slash}`, '#deliver-without-a-worker', `${locale}/reference/server/client-apis/#deduplicate-commands`],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);
@@ -1017,8 +1024,9 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       for (const hash of ['#not-a-section', '#constructor', '#__proto__', '#%', '']) {
         assert.equal(routeDestination(`${locale}/install${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
       }
-      assert.equal(routeDestination(`${locale}/components/production${slash}`, '#install-the-sdk'), undefined, 'other pages stay');
-      assert.equal(routeDestination(`${locale}/components/production${slash}`, '#deployment-shape'), undefined,
+      assert.equal(routeDestination(`${locale}/production-operations/production-checklist${slash}`, '#install-the-sdk'), undefined,
+        'other pages stay');
+      assert.equal(routeDestination(`${locale}/production-operations/production-checklist${slash}`, '#deployment-shape'), undefined,
         'the production checklist has its own Agent deployment section');
       for (const hash of ['#registry', '#enable-pull-mode', '#add-to-a-service']) {
         assert.equal(routeDestination(`${locale}/concepts/application${slash}`, hash), undefined, `Application keeps ${hash}`);
@@ -1036,7 +1044,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/reference/agents/cli${slash}`, '#payload-key-file-care', '/reference/agents/cli-payload-encryption/#payload-key-file-care'],
         [`/reference/agents/cli${slash}`, '#model-and-effort', '/reference/agents/cli-configuration/#model-and-effort'],
         [`/reference/agents/cli${slash}`, '#one-terminal-per-session', '/reference/agents/cli-chat/#one-terminal-per-session'],
-        [`/reference/agents/frameworks${slash}`, '#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
+        [`/reference/agents/agent-sdk-adapters${slash}`, '#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
       ]) {
         assert.equal(routeDestination(`${locale}${path}`, hash), `${locale}${destination}`, `${locale}${path}${hash}`);
         assert.equal(routeDestination(`${locale}${path}`, hash, [hash.slice(1)]), `${locale}${destination}`,
@@ -1050,26 +1058,73 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   assert.match(docusaurusConfig, /location\.replace\([^)]*location\.hash\)/,
     'the language preference redirect must keep the hash, so the forward above runs on the /zh-Hans URL');
   // A forward keeps the reader's SDK choice, and the agent SDK choice where the destination has FrameworkTabs.
-  assert.equal(routeDestination('/agent-frameworks/agent-sdks/', '#complete-files', [], '?framework=eino'),
-    '/reference/agents/frameworks/?framework=eino#complete-files');
-  assert.equal(routeDestination('/agent-frameworks/agent-sdks/', '#what-runs-again', [], '?framework=eino&sdk=go'),
+  assert.equal(routeDestination('/build-ai-agents/use-dex-with-agent-sdks/', '#complete-files', [], '?framework=eino'),
+    '/reference/agents/agent-sdk-adapters/?framework=eino#complete-files');
+  assert.equal(routeDestination('/build-ai-agents/use-dex-with-agent-sdks/', '#what-runs-again', [], '?framework=eino&sdk=go'),
     '/reference/agents/failures/?sdk=go#what-runs-again');
   assert.equal(routeDestination('/zh-Hans/reference/agents/approvals/', '#effect-classes', [], '?framework=mastra'),
-    '/zh-Hans/agent-frameworks/agent-sdks/?framework=mastra#give-each-tool-a-policy');
-  assert.equal(routeDestination('/reference/agents/approvals/', '#next'), '/agent-frameworks/agent-sdks/#next',
+    '/zh-Hans/build-ai-agents/use-dex-with-agent-sdks/?framework=mastra#give-each-tool-a-policy');
+  assert.equal(routeDestination('/reference/agents/approvals/', '#next'), '/build-ai-agents/use-dex-with-agent-sdks/#next',
     'the old Tool Calls page Next section lands on the guide Next section');
 }
 // The old agent guide pages' framework files name the same framework's file of Use Dex with Agent SDKs.
 for (const [localeRoot, prefix] of [['', ''], ['zh-Hans/', '/zh-Hans']]) {
   for (const [oldFile, newFile] of [
-    ['quick-start.claude-agent-sdk.md', 'agent-sdks.claude-agent-sdk.md'],
-    ['quick-start.mastra.md', 'agent-sdks.mastra.md'],
-    ['add-to-your-agent.openai-agents-sdk.typescript.md', 'agent-sdks.openai-agents-sdk.typescript.md'],
+    ['quick-start.claude-agent-sdk.md', 'use-dex-with-agent-sdks.claude-agent-sdk.md'],
+    ['quick-start.mastra.md', 'use-dex-with-agent-sdks.mastra.md'],
+    ['add-to-your-agent.openai-agents-sdk.typescript.md', 'use-dex-with-agent-sdks.openai-agents-sdk.typescript.md'],
+    // The renamed page's own old framework files.
+    ['agent-sdks.claude-agent-sdk.md', 'use-dex-with-agent-sdks.claude-agent-sdk.md'],
+    ['agent-sdks.openai-agents-sdk.python.md', 'use-dex-with-agent-sdks.openai-agents-sdk.python.md'],
+    ['connectors-as-tools.mastra.md', 'connectors-as-tools.mastra.md'],
   ]) {
     const notice = await readFile(join(root, localeRoot, 'agent-frameworks', oldFile), 'utf8');
-    assert.ok(notice.includes(`](https://docs.superdurable.io${prefix}/agent-frameworks/${newFile})`),
-      `${localeRoot}agent-frameworks/${oldFile} must link ${newFile}`);
-    await access(join(root, localeRoot, 'agent-frameworks', newFile));
+    const newPath = `build-ai-agents/${newFile}`;
+    assert.ok(notice.includes(`](https://docs.superdurable.io${prefix}/${newPath})`),
+      `${localeRoot}agent-frameworks/${oldFile} must link ${newPath}`);
+    await access(join(root, localeRoot, ...newPath.split('/')));
+  }
+}
+// Every renamed page: its old URL redirects straight to the new one in both locales, the new URL is canonical
+// and in the sitemap, the old one is not, and its old Markdown file names the new Markdown file.
+{
+  const renamedPages = JSON.parse(await readFile(join(docsRoot, 'renamed-pages.json'), 'utf8'));
+  assert.ok(renamedPages.length >= 50, 'renamed-pages.json lists the renamed pages');
+  for (const {from, to} of renamedPages) {
+    for (const locale of ['', '/zh-Hans']) {
+      const oldRoute = routeWithTrailingSlash(`${locale}${from}`);
+      const newRoute = routeWithTrailingSlash(`${locale}${to}`);
+      assert.equal(expectedRedirects.get(oldRoute), redirectTargetWithTrailingSlash(newRoute), `${oldRoute} must redirect to ${newRoute}`);
+      assert.equal(actualRedirects.get(oldRoute), redirectTargetWithTrailingSlash(newRoute), `the build must redirect ${oldRoute}`);
+      assert.ok(canonicalPages.has(new URL(newRoute, siteOrigin).href), `${newRoute} must be a canonical page`);
+      assert.ok(sitemapUrls.includes(new URL(newRoute, siteOrigin).href), `${newRoute} must be in the sitemap`);
+      assert.equal(sitemapUrls.includes(new URL(oldRoute, siteOrigin).href), false, `${oldRoute} must leave the sitemap`);
+      const oldMarkdown = await readFile(join(root, `${oldRoute.slice(1, -1)}.md`), 'utf8');
+      assert.ok(oldMarkdown.includes(`](${siteOrigin}${newRoute.slice(0, -1)}.md)`), `${oldRoute.slice(0, -1)}.md must name ${newRoute.slice(0, -1)}.md`);
+    }
+  }
+  // Old fragment links still land on their section: the redirect keeps the hash, then the section forward runs.
+  const {movedSectionDestination: forwardOldFragment} = await import(new URL('../src/movedSectionAnchors.mjs', import.meta.url));
+  for (const [oldUrl, finalUrl] of [
+    ['/components/#next', '/production-operations/#run-in-production'],
+    ['/zh-Hans/concepts/change-flow-code/#time-travel', '/zh-Hans/production-operations/operate-and-debug/#time-travel'],
+    ['/agent-frameworks/agent-sdks/#web-handler', '/reference/agents/agent-sdk-adapters/#web-handler'],
+    ['/intro/compared-to-temporal/#run-the-server', '/evaluate-dex/dex-vs-temporal/operations/#run-the-server'],
+    ['/reference/agents/frameworks/#built-in-agent-loop', '/reference/agents/dex-agent-framework/'],
+    ['/build-with-ai/agent-skills/#install-and-use', '/agent-skills/#install-and-use-dex-skills'],
+  ]) {
+    const {pathname, hash} = new URL(oldUrl, siteOrigin);
+    const landing = new URL(expectedRedirects.get(routeWithTrailingSlash(pathname))).pathname;
+    assert.equal(forwardOldFragment(landing, hash), finalUrl, `${oldUrl} must end at ${finalUrl}`);
+    const [finalPath, finalId] = finalUrl.split('#');
+    const finalHtml = await readFile(join(root, ...finalPath.split('/').filter(Boolean), 'index.html'), 'utf8');
+    if (finalId) assert.ok(finalHtml.includes(`id="${finalId}"`), `${finalUrl} lacks its section`);
+  }
+  // A section that kept its id on the renamed page lands there directly through the hash-keeping redirect.
+  for (const [oldUrl, id] of [['/concepts/failover-and-deploys/', 'next'], ['/zh-Hans/use-cases/customer-refund/', 'next']]) {
+    const landing = new URL(expectedRedirects.get(oldUrl)).pathname;
+    const html = await readFile(join(root, ...landing.split('/').filter(Boolean), 'index.html'), 'utf8');
+    assert.ok(html.includes(`id="${id}"`), `${oldUrl}#${id} must land on ${landing}#${id}`);
   }
 }
 // A concept page's Go file links the Go reference, and the note about the Python reference stays in the Python file.

@@ -1,75 +1,75 @@
 [
   {
     "from": "/build-with-ai/dex-developer-skill",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-app-builder",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-app-builder",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-sdk",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-sdk",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/build-with-ai/dex-developer-skill/dex-connector-contributor",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-connector-contributor",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/build-with-ai/agent-skills/dex-app-builder",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/agent-skills/dex-app-builder",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/build-with-ai/agent-skills/dex-sdk",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/agent-skills/dex-sdk",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/build-with-ai/agent-skills/dex-connector-contributor",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/build-with-ai/agent-skills/dex-connector-contributor",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/reference/dex-skills",
-    "to": "/build-with-ai/agent-skills"
+    "to": "/agent-skills"
   },
   {
     "from": "/zh-Hans/reference/dex-skills",
-    "to": "/zh-Hans/build-with-ai/agent-skills"
+    "to": "/zh-Hans/agent-skills"
   },
   {
     "from": "/design-patterns/responsive-update/attribute-equal",
-    "to": "/design-patterns/responsive-update/attribute-match"
+    "to": "/design-patterns/responsive-update/wait-for-attribute-match"
   },
   {
     "from": "/zh-Hans/design-patterns/responsive-update/attribute-equal",
-    "to": "/zh-Hans/design-patterns/responsive-update/attribute-match"
+    "to": "/zh-Hans/design-patterns/responsive-update/wait-for-attribute-match"
   },
   {
     "from": "/production/versioning",
@@ -77,19 +77,19 @@
   },
   {
     "from": "/use-cases/ai-agent-email",
-    "to": "/agent-frameworks/dex-agent-framework"
+    "to": "/build-ai-agents/dex-agent-framework"
   },
   {
     "from": "/zh-Hans/use-cases/ai-agent-email",
-    "to": "/zh-Hans/agent-frameworks/dex-agent-framework"
+    "to": "/zh-Hans/build-ai-agents/dex-agent-framework"
   },
   {
     "from": "/use-cases/ai-agent",
-    "to": "/agent-frameworks/dex-agent-framework"
+    "to": "/build-ai-agents/dex-agent-framework"
   },
   {
     "from": "/zh-Hans/use-cases/ai-agent",
-    "to": "/zh-Hans/agent-frameworks/dex-agent-framework"
+    "to": "/zh-Hans/build-ai-agents/dex-agent-framework"
   },
   {
     "from": "/production/supervision",
@@ -157,11 +157,11 @@
   },
   {
     "from": "/design-patterns/parallel-subflows/basic",
-    "to": "/design-patterns/subflows/basic"
+    "to": "/design-patterns/subflows/basic-parent-flow"
   },
   {
     "from": "/zh-Hans/design-patterns/parallel-subflows/basic",
-    "to": "/zh-Hans/design-patterns/subflows/basic"
+    "to": "/zh-Hans/design-patterns/subflows/basic-parent-flow"
   },
   {
     "from": "/design-patterns/parallel-subflows/wait-for-half",
@@ -189,27 +189,27 @@
   },
   {
     "from": "/design-patterns/parallel-subflows/partitioning",
-    "to": "/design-patterns/subflows/partitioning"
+    "to": "/design-patterns/subflows/multiple-parents-with-partitioning"
   },
   {
     "from": "/zh-Hans/design-patterns/parallel-subflows/partitioning",
-    "to": "/zh-Hans/design-patterns/subflows/partitioning"
+    "to": "/zh-Hans/design-patterns/subflows/multiple-parents-with-partitioning"
   },
   {
     "from": "/design-patterns/parallel-subflows/back-pressure",
-    "to": "/design-patterns/subflows/back-pressure"
+    "to": "/design-patterns/subflows/back-pressure-for-high-availability"
   },
   {
     "from": "/zh-Hans/design-patterns/parallel-subflows/back-pressure",
-    "to": "/zh-Hans/design-patterns/subflows/back-pressure"
+    "to": "/zh-Hans/design-patterns/subflows/back-pressure-for-high-availability"
   },
   {
     "from": "/design-patterns/cancel-case",
-    "to": "/design-patterns/subflows/cancel-case"
+    "to": "/design-patterns/subflows/cancel-case-with-child-flows"
   },
   {
     "from": "/zh-Hans/design-patterns/cancel-case",
-    "to": "/zh-Hans/design-patterns/subflows/cancel-case"
+    "to": "/zh-Hans/design-patterns/subflows/cancel-case-with-child-flows"
   },
   {
     "from": "/design-patterns/deferred-choice",
@@ -253,11 +253,11 @@
   },
   {
     "from": "/design-patterns/entity-store",
-    "to": "/design-patterns/data-storage/entity-flow-attribute-sync"
+    "to": "/design-patterns/data-storage/entity-flow-with-attribute-sync"
   },
   {
     "from": "/zh-Hans/design-patterns/entity-store",
-    "to": "/zh-Hans/design-patterns/data-storage/entity-flow-attribute-sync"
+    "to": "/zh-Hans/design-patterns/data-storage/entity-flow-with-attribute-sync"
   },
   {
     "from": "/design-patterns/sequentially-chunked-attribute-map",
@@ -301,11 +301,11 @@
   },
   {
     "from": "/production",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/zh-Hans/production",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/production/agents",
@@ -377,7 +377,7 @@
   },
   {
     "from": "/primitives/client/advanced",
-    "to": "/reference/server/runtime-client"
+    "to": "/reference/server/client-apis"
   },
   {
     "from": "/zh-Hans/primitives/client/basic",
@@ -385,7 +385,7 @@
   },
   {
     "from": "/zh-Hans/primitives/client/advanced",
-    "to": "/zh-Hans/reference/server/runtime-client"
+    "to": "/zh-Hans/reference/server/client-apis"
   },
   {
     "from": "/reference/server/0.1.15/attribute-store-sync/",
@@ -421,11 +421,11 @@
   },
   {
     "from": "/reference/server/0.1.15/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.15/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.15/runtime-steps/",
@@ -477,11 +477,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.15/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.15/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.15/runtime-steps/",
@@ -665,7 +665,7 @@
   },
   {
     "from": "/primitives/components",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/primitives/flow",
@@ -713,7 +713,7 @@
   },
   {
     "from": "/zh-Hans/primitives/components",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/zh-Hans/primitives/flow",
@@ -745,15 +745,15 @@
   },
   {
     "from": "/primitives/components/server",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/primitives/components/cli",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/primitives/components/web",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/primitives/components/connector",
@@ -769,15 +769,15 @@
   },
   {
     "from": "/zh-Hans/primitives/components/server",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/zh-Hans/primitives/components/cli",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/zh-Hans/primitives/components/web",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/zh-Hans/primitives/components/connector",
@@ -1369,11 +1369,11 @@
   },
   {
     "from": "/reference/server/0.1.16/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.16/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.16/runtime-steps/",
@@ -1429,11 +1429,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.16/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.16/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.16/runtime-steps/",
@@ -1489,11 +1489,11 @@
   },
   {
     "from": "/reference/server/0.1.17/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.17/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.17/runtime-steps/",
@@ -1549,11 +1549,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.17/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.17/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.17/runtime-steps/",
@@ -1609,11 +1609,11 @@
   },
   {
     "from": "/reference/server/0.1.18/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.18/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.18/runtime-steps/",
@@ -1669,11 +1669,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.18/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.18/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.18/runtime-steps/",
@@ -2221,27 +2221,27 @@
   },
   {
     "from": "/concepts/correctness-and-expressiveness",
-    "to": "/correctness-and-expressiveness"
+    "to": "/evaluate-dex/correctness-and-expressiveness"
   },
   {
     "from": "/zh-Hans/concepts/correctness-and-expressiveness",
-    "to": "/zh-Hans/correctness-and-expressiveness"
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness"
   },
   {
     "from": "/concepts/correctness-and-expressiveness/expressiveness-proof",
-    "to": "/correctness-and-expressiveness/expressiveness-proof"
+    "to": "/evaluate-dex/correctness-and-expressiveness/expressiveness-proof"
   },
   {
     "from": "/zh-Hans/concepts/correctness-and-expressiveness/expressiveness-proof",
-    "to": "/zh-Hans/correctness-and-expressiveness/expressiveness-proof"
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness/expressiveness-proof"
   },
   {
     "from": "/concepts/correctness-and-expressiveness/workflow-patterns",
-    "to": "/correctness-and-expressiveness/workflow-patterns"
+    "to": "/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation"
   },
   {
     "from": "/zh-Hans/concepts/correctness-and-expressiveness/workflow-patterns",
-    "to": "/zh-Hans/correctness-and-expressiveness/workflow-patterns"
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation"
   },
   {
     "from": "/components/external-attribute-sync",
@@ -3393,11 +3393,11 @@
   },
   {
     "from": "/reference/server/0.1.19/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.19/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.19/runtime-steps/",
@@ -3453,11 +3453,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.19/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.19/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.19/runtime-steps/",
@@ -3477,75 +3477,75 @@
   },
   {
     "from": "/agent-frameworks/claude-agent-sdk",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/claude-agent-sdk",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/openai-agents-sdk",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/openai-agents-sdk",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/pydantic-ai",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/pydantic-ai",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/langchain-langgraph",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/langchain-langgraph",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/google-adk",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/google-adk",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/vercel-ai-sdk",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/vercel-ai-sdk",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/mastra",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/mastra",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/intro/limits-and-sharp-edges",
-    "to": "/intro/limits"
+    "to": "/evaluate-dex/limits"
   },
   {
     "from": "/zh-Hans/intro/limits-and-sharp-edges",
-    "to": "/zh-Hans/intro/limits"
+    "to": "/zh-Hans/evaluate-dex/limits"
   },
   {
     "from": "/intro/performance-and-maturity",
-    "to": "/intro/performance"
+    "to": "/evaluate-dex/performance"
   },
   {
     "from": "/zh-Hans/intro/performance-and-maturity",
-    "to": "/zh-Hans/intro/performance"
+    "to": "/zh-Hans/evaluate-dex/performance"
   },
   {
     "from": "/intro/port-your-process",
@@ -3557,11 +3557,11 @@
   },
   {
     "from": "/agent-frameworks/in-your-app",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/in-your-app",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/reference/server/0.1.20/attribute-store-sync/",
@@ -3601,11 +3601,11 @@
   },
   {
     "from": "/reference/server/0.1.20/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.20/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.20/runtime-steps/",
@@ -3661,11 +3661,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.20/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.20/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.20/runtime-steps/",
@@ -3721,11 +3721,11 @@
   },
   {
     "from": "/reference/server/0.1.23/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.23/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.23/search/",
@@ -3777,11 +3777,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.23/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.23/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.23/search/",
@@ -3797,19 +3797,19 @@
   },
   {
     "from": "/concepts/step/advanced-guarantees",
-    "to": "/correctness-and-expressiveness/step-guarantees"
+    "to": "/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees"
   },
   {
     "from": "/zh-Hans/concepts/step/advanced-guarantees",
-    "to": "/zh-Hans/correctness-and-expressiveness/step-guarantees"
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees"
   },
   {
     "from": "/components/choose-how-to-run",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/zh-Hans/components/choose-how-to-run",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/reference/server/0.1.24/attribute-store-sync/",
@@ -3849,11 +3849,11 @@
   },
   {
     "from": "/reference/server/0.1.24/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.24/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.24/search/",
@@ -3905,11 +3905,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.24/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.24/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.24/search/",
@@ -3969,11 +3969,11 @@
   },
   {
     "from": "/reference/server/0.1.25/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.25/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.25/search/",
@@ -4025,11 +4025,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.25/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.25/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.25/search/",
@@ -4081,11 +4081,11 @@
   },
   {
     "from": "/reference/server/0.1.26/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.26/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.26/search/",
@@ -4137,11 +4137,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.26/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.26/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.26/search/",
@@ -4193,11 +4193,11 @@
   },
   {
     "from": "/reference/server/0.1.27/runtime-client/",
-    "to": "/reference/server/runtime-client/"
+    "to": "/reference/server/client-apis/"
   },
   {
     "from": "/reference/server/0.1.27/runtime-data/",
-    "to": "/reference/server/runtime-data/"
+    "to": "/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/reference/server/0.1.27/search/",
@@ -4249,11 +4249,11 @@
   },
   {
     "from": "/zh-Hans/reference/server/0.1.27/runtime-client/",
-    "to": "/zh-Hans/reference/server/runtime-client/"
+    "to": "/zh-Hans/reference/server/client-apis/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.27/runtime-data/",
-    "to": "/zh-Hans/reference/server/runtime-data/"
+    "to": "/zh-Hans/reference/server/data-primitive-semantics/"
   },
   {
     "from": "/zh-Hans/reference/server/0.1.27/search/",
@@ -4269,11 +4269,11 @@
   },
   {
     "from": "/intro/compared-to-durable-execution",
-    "to": "/intro/compared-to-temporal"
+    "to": "/evaluate-dex/dex-vs-temporal"
   },
   {
     "from": "/zh-Hans/intro/compared-to-durable-execution",
-    "to": "/zh-Hans/intro/compared-to-temporal"
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal"
   },
   {
     "from": "/intro/what-is-dex",
@@ -4293,11 +4293,11 @@
   },
   {
     "from": "/intro/compared-to-other-engines",
-    "to": "/intro/compared-to-temporal"
+    "to": "/evaluate-dex/dex-vs-temporal"
   },
   {
     "from": "/zh-Hans/intro/compared-to-other-engines",
-    "to": "/zh-Hans/intro/compared-to-temporal"
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal"
   },
   {
     "from": "/intro/add-to-existing-code",
@@ -4317,11 +4317,11 @@
   },
   {
     "from": "/reference/running-dex-in-depth",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/zh-Hans/reference/running-dex-in-depth",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/components/testing",
@@ -4333,43 +4333,43 @@
   },
   {
     "from": "/components/dex-components",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/zh-Hans/components/dex-components",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/components/self-host",
-    "to": "/components#self-host"
+    "to": "/production-operations#self-host"
   },
   {
     "from": "/zh-Hans/components/self-host",
-    "to": "/zh-Hans/components#self-host"
+    "to": "/zh-Hans/production-operations#self-host"
   },
   {
     "from": "/components/server",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/zh-Hans/components/server",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/components/cli",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/zh-Hans/components/cli",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/components/web",
-    "to": "/components"
+    "to": "/production-operations"
   },
   {
     "from": "/zh-Hans/components/web",
-    "to": "/zh-Hans/components"
+    "to": "/zh-Hans/production-operations"
   },
   {
     "from": "/components/run-locally",
@@ -4397,11 +4397,11 @@
   },
   {
     "from": "/reference/agents-in-depth",
-    "to": "/agent-frameworks"
+    "to": "/build-ai-agents"
   },
   {
     "from": "/zh-Hans/reference/agents-in-depth",
-    "to": "/zh-Hans/agent-frameworks"
+    "to": "/zh-Hans/build-ai-agents"
   },
   {
     "from": "/design-patterns/parallel",
@@ -4469,11 +4469,11 @@
   },
   {
     "from": "/agent-frameworks/sessions",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/sessions",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/approvals",
@@ -4485,43 +4485,43 @@
   },
   {
     "from": "/agent-frameworks/framework-support",
-    "to": "/reference/agents/frameworks"
+    "to": "/reference/agents/agent-sdk-adapters"
   },
   {
     "from": "/zh-Hans/agent-frameworks/framework-support",
-    "to": "/zh-Hans/reference/agents/frameworks"
+    "to": "/zh-Hans/reference/agents/agent-sdk-adapters"
   },
   {
     "from": "/agent-frameworks/framework-details",
-    "to": "/reference/agents/frameworks"
+    "to": "/reference/agents/agent-sdk-adapters"
   },
   {
     "from": "/zh-Hans/agent-frameworks/framework-details",
-    "to": "/zh-Hans/reference/agents/frameworks"
+    "to": "/zh-Hans/reference/agents/agent-sdk-adapters"
   },
   {
     "from": "/agent-frameworks/quick-start",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/quick-start",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/add-to-your-agent",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/add-to-your-agent",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/how-it-works",
-    "to": "/agent-frameworks/agent-sdks"
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/how-it-works",
-    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
   },
   {
     "from": "/agent-frameworks/tool-calls",
@@ -4533,18 +4533,474 @@
   },
   {
     "from": "/agent-frameworks/built-in-agent-loop",
-    "to": "/agent-frameworks/dex-agent-framework"
+    "to": "/build-ai-agents/dex-agent-framework"
   },
   {
     "from": "/zh-Hans/agent-frameworks/built-in-agent-loop",
-    "to": "/zh-Hans/agent-frameworks/dex-agent-framework"
+    "to": "/zh-Hans/build-ai-agents/dex-agent-framework"
   },
   {
     "from": "/agent-frameworks/production",
-    "to": "/components/production"
+    "to": "/production-operations/production-checklist"
   },
   {
     "from": "/zh-Hans/agent-frameworks/production",
-    "to": "/zh-Hans/components/production"
+    "to": "/zh-Hans/production-operations/production-checklist"
+  },
+  {
+    "from": "/build-with-ai/agent-skills",
+    "to": "/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/agent-skills",
+    "to": "/zh-Hans/agent-skills"
+  },
+  {
+    "from": "/agent-frameworks",
+    "to": "/build-ai-agents"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks",
+    "to": "/zh-Hans/build-ai-agents"
+  },
+  {
+    "from": "/agent-frameworks/agent-sdks",
+    "to": "/build-ai-agents/use-dex-with-agent-sdks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/agent-sdks",
+    "to": "/zh-Hans/build-ai-agents/use-dex-with-agent-sdks"
+  },
+  {
+    "from": "/agent-frameworks/dex-agents-cli",
+    "to": "/build-ai-agents/dex-agents-cli"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/dex-agents-cli",
+    "to": "/zh-Hans/build-ai-agents/dex-agents-cli"
+  },
+  {
+    "from": "/agent-frameworks/connectors-as-tools",
+    "to": "/build-ai-agents/connectors-as-tools"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/connectors-as-tools",
+    "to": "/zh-Hans/build-ai-agents/connectors-as-tools"
+  },
+  {
+    "from": "/agent-frameworks/dex-agent-framework",
+    "to": "/build-ai-agents/dex-agent-framework"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/dex-agent-framework",
+    "to": "/zh-Hans/build-ai-agents/dex-agent-framework"
+  },
+  {
+    "from": "/design-patterns/parallel/static",
+    "to": "/design-patterns/parallel/static-parallel-steps"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/parallel/static",
+    "to": "/zh-Hans/design-patterns/parallel/static-parallel-steps"
+  },
+  {
+    "from": "/design-patterns/parallel/dynamic",
+    "to": "/design-patterns/parallel/dynamic-parallel-steps"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/parallel/dynamic",
+    "to": "/zh-Hans/design-patterns/parallel/dynamic-parallel-steps"
+  },
+  {
+    "from": "/design-patterns/parallel/await",
+    "to": "/design-patterns/parallel/await-parallel-steps"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/parallel/await",
+    "to": "/zh-Hans/design-patterns/parallel/await-parallel-steps"
+  },
+  {
+    "from": "/design-patterns/parallel/first-win",
+    "to": "/design-patterns/parallel/first-win-parallel-steps"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/parallel/first-win",
+    "to": "/zh-Hans/design-patterns/parallel/first-win-parallel-steps"
+  },
+  {
+    "from": "/design-patterns/subflows/basic",
+    "to": "/design-patterns/subflows/basic-parent-flow"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/subflows/basic",
+    "to": "/zh-Hans/design-patterns/subflows/basic-parent-flow"
+  },
+  {
+    "from": "/design-patterns/subflows/partitioning",
+    "to": "/design-patterns/subflows/multiple-parents-with-partitioning"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/subflows/partitioning",
+    "to": "/zh-Hans/design-patterns/subflows/multiple-parents-with-partitioning"
+  },
+  {
+    "from": "/design-patterns/subflows/back-pressure",
+    "to": "/design-patterns/subflows/back-pressure-for-high-availability"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/subflows/back-pressure",
+    "to": "/zh-Hans/design-patterns/subflows/back-pressure-for-high-availability"
+  },
+  {
+    "from": "/design-patterns/subflows/cancel-case",
+    "to": "/design-patterns/subflows/cancel-case-with-child-flows"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/subflows/cancel-case",
+    "to": "/zh-Hans/design-patterns/subflows/cancel-case-with-child-flows"
+  },
+  {
+    "from": "/design-patterns/durable-timer/cron",
+    "to": "/design-patterns/durable-timer/cron-schedule"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/durable-timer/cron",
+    "to": "/zh-Hans/design-patterns/durable-timer/cron-schedule"
+  },
+  {
+    "from": "/design-patterns/responsive-update/step-completion",
+    "to": "/design-patterns/responsive-update/wait-for-step-completion"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/responsive-update/step-completion",
+    "to": "/zh-Hans/design-patterns/responsive-update/wait-for-step-completion"
+  },
+  {
+    "from": "/design-patterns/responsive-update/attribute-match",
+    "to": "/design-patterns/responsive-update/wait-for-attribute-match"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/responsive-update/attribute-match",
+    "to": "/zh-Hans/design-patterns/responsive-update/wait-for-attribute-match"
+  },
+  {
+    "from": "/design-patterns/responsive-update/stream",
+    "to": "/design-patterns/responsive-update/wait-and-stream"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/responsive-update/stream",
+    "to": "/zh-Hans/design-patterns/responsive-update/wait-and-stream"
+  },
+  {
+    "from": "/design-patterns/draining-channel-for-external-publishing",
+    "to": "/design-patterns/drain-external-channels"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/draining-channel-for-external-publishing",
+    "to": "/zh-Hans/design-patterns/drain-external-channels"
+  },
+  {
+    "from": "/design-patterns/data-storage/entity-flow-attribute-sync",
+    "to": "/design-patterns/data-storage/entity-flow-with-attribute-sync"
+  },
+  {
+    "from": "/zh-Hans/design-patterns/data-storage/entity-flow-attribute-sync",
+    "to": "/zh-Hans/design-patterns/data-storage/entity-flow-with-attribute-sync"
+  },
+  {
+    "from": "/use-cases",
+    "to": "/examples"
+  },
+  {
+    "from": "/zh-Hans/use-cases",
+    "to": "/zh-Hans/examples"
+  },
+  {
+    "from": "/use-cases/signup-review-agent",
+    "to": "/examples/sign-up-review-agent"
+  },
+  {
+    "from": "/zh-Hans/use-cases/signup-review-agent",
+    "to": "/zh-Hans/examples/sign-up-review-agent"
+  },
+  {
+    "from": "/use-cases/release-watch-agent",
+    "to": "/examples/release-watch-agent"
+  },
+  {
+    "from": "/zh-Hans/use-cases/release-watch-agent",
+    "to": "/zh-Hans/examples/release-watch-agent"
+  },
+  {
+    "from": "/use-cases/order-support-agent",
+    "to": "/examples/order-support-agent"
+  },
+  {
+    "from": "/zh-Hans/use-cases/order-support-agent",
+    "to": "/zh-Hans/examples/order-support-agent"
+  },
+  {
+    "from": "/use-cases/order-processing",
+    "to": "/examples/order-processing"
+  },
+  {
+    "from": "/zh-Hans/use-cases/order-processing",
+    "to": "/zh-Hans/examples/order-processing"
+  },
+  {
+    "from": "/use-cases/subscription",
+    "to": "/examples/subscription-and-billing-lifecycle"
+  },
+  {
+    "from": "/zh-Hans/use-cases/subscription",
+    "to": "/zh-Hans/examples/subscription-and-billing-lifecycle"
+  },
+  {
+    "from": "/use-cases/user-onboarding-process",
+    "to": "/examples/user-onboarding-process"
+  },
+  {
+    "from": "/zh-Hans/use-cases/user-onboarding-process",
+    "to": "/zh-Hans/examples/user-onboarding-process"
+  },
+  {
+    "from": "/use-cases/money-transfer",
+    "to": "/examples/money-transfer"
+  },
+  {
+    "from": "/zh-Hans/use-cases/money-transfer",
+    "to": "/zh-Hans/examples/money-transfer"
+  },
+  {
+    "from": "/use-cases/job-seeker-engagement",
+    "to": "/examples/job-seeker-engagement"
+  },
+  {
+    "from": "/zh-Hans/use-cases/job-seeker-engagement",
+    "to": "/zh-Hans/examples/job-seeker-engagement"
+  },
+  {
+    "from": "/use-cases/deal-dsl",
+    "to": "/examples/deal-dsl"
+  },
+  {
+    "from": "/zh-Hans/use-cases/deal-dsl",
+    "to": "/zh-Hans/examples/deal-dsl"
+  },
+  {
+    "from": "/use-cases/microservice-orchestration",
+    "to": "/examples/microservice-orchestration"
+  },
+  {
+    "from": "/zh-Hans/use-cases/microservice-orchestration",
+    "to": "/zh-Hans/examples/microservice-orchestration"
+  },
+  {
+    "from": "/use-cases/job-post",
+    "to": "/examples/job-posting"
+  },
+  {
+    "from": "/zh-Hans/use-cases/job-post",
+    "to": "/zh-Hans/examples/job-posting"
+  },
+  {
+    "from": "/use-cases/customer-refund",
+    "to": "/examples/customer-refund"
+  },
+  {
+    "from": "/zh-Hans/use-cases/customer-refund",
+    "to": "/zh-Hans/examples/customer-refund"
+  },
+  {
+    "from": "/components",
+    "to": "/production-operations"
+  },
+  {
+    "from": "/zh-Hans/components",
+    "to": "/zh-Hans/production-operations"
+  },
+  {
+    "from": "/components/dex-cloud",
+    "to": "/production-operations/use-dex-cloud"
+  },
+  {
+    "from": "/zh-Hans/components/dex-cloud",
+    "to": "/zh-Hans/production-operations/use-dex-cloud"
+  },
+  {
+    "from": "/components/managed-dex-app",
+    "to": "/production-operations/managed-dex-app"
+  },
+  {
+    "from": "/zh-Hans/components/managed-dex-app",
+    "to": "/zh-Hans/production-operations/managed-dex-app"
+  },
+  {
+    "from": "/components/production",
+    "to": "/production-operations/production-checklist"
+  },
+  {
+    "from": "/zh-Hans/components/production",
+    "to": "/zh-Hans/production-operations/production-checklist"
+  },
+  {
+    "from": "/concepts/change-flow-code",
+    "to": "/production-operations/deploy-code-changes"
+  },
+  {
+    "from": "/zh-Hans/concepts/change-flow-code",
+    "to": "/zh-Hans/production-operations/deploy-code-changes"
+  },
+  {
+    "from": "/components/operate-and-debug",
+    "to": "/production-operations/operate-and-debug"
+  },
+  {
+    "from": "/zh-Hans/components/operate-and-debug",
+    "to": "/zh-Hans/production-operations/operate-and-debug"
+  },
+  {
+    "from": "/concepts/failover-and-deploys",
+    "to": "/production-operations/server-failover"
+  },
+  {
+    "from": "/zh-Hans/concepts/failover-and-deploys",
+    "to": "/zh-Hans/production-operations/server-failover"
+  },
+  {
+    "from": "/evaluate",
+    "to": "/evaluate-dex"
+  },
+  {
+    "from": "/zh-Hans/evaluate",
+    "to": "/zh-Hans/evaluate-dex"
+  },
+  {
+    "from": "/intro/compared-to-temporal",
+    "to": "/evaluate-dex/dex-vs-temporal"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-temporal",
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal"
+  },
+  {
+    "from": "/intro/compared-to-temporal/performance",
+    "to": "/evaluate-dex/dex-vs-temporal/performance"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-temporal/performance",
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal/performance"
+  },
+  {
+    "from": "/intro/compared-to-temporal/operations",
+    "to": "/evaluate-dex/dex-vs-temporal/operations"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-temporal/operations",
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal/operations"
+  },
+  {
+    "from": "/intro/compared-to-temporal/features",
+    "to": "/evaluate-dex/dex-vs-temporal/features-only-in-dex"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-temporal/features",
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal/features-only-in-dex"
+  },
+  {
+    "from": "/intro/compared-to-temporal/shared-features",
+    "to": "/evaluate-dex/dex-vs-temporal/features-both-have"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-temporal/shared-features",
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal/features-both-have"
+  },
+  {
+    "from": "/intro/compared-to-temporal/programming-model",
+    "to": "/evaluate-dex/dex-vs-temporal/programming-model"
+  },
+  {
+    "from": "/zh-Hans/intro/compared-to-temporal/programming-model",
+    "to": "/zh-Hans/evaluate-dex/dex-vs-temporal/programming-model"
+  },
+  {
+    "from": "/intro/performance",
+    "to": "/evaluate-dex/performance"
+  },
+  {
+    "from": "/zh-Hans/intro/performance",
+    "to": "/zh-Hans/evaluate-dex/performance"
+  },
+  {
+    "from": "/intro/limits",
+    "to": "/evaluate-dex/limits"
+  },
+  {
+    "from": "/zh-Hans/intro/limits",
+    "to": "/zh-Hans/evaluate-dex/limits"
+  },
+  {
+    "from": "/correctness-and-expressiveness",
+    "to": "/evaluate-dex/correctness-and-expressiveness"
+  },
+  {
+    "from": "/zh-Hans/correctness-and-expressiveness",
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness"
+  },
+  {
+    "from": "/correctness-and-expressiveness/step-guarantees",
+    "to": "/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees"
+  },
+  {
+    "from": "/zh-Hans/correctness-and-expressiveness/step-guarantees",
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees"
+  },
+  {
+    "from": "/correctness-and-expressiveness/expressiveness-proof",
+    "to": "/evaluate-dex/correctness-and-expressiveness/expressiveness-proof"
+  },
+  {
+    "from": "/zh-Hans/correctness-and-expressiveness/expressiveness-proof",
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness/expressiveness-proof"
+  },
+  {
+    "from": "/correctness-and-expressiveness/failure-transparency-proof",
+    "to": "/evaluate-dex/correctness-and-expressiveness/failure-transparency-proof"
+  },
+  {
+    "from": "/zh-Hans/correctness-and-expressiveness/failure-transparency-proof",
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness/failure-transparency-proof"
+  },
+  {
+    "from": "/correctness-and-expressiveness/workflow-patterns",
+    "to": "/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation"
+  },
+  {
+    "from": "/zh-Hans/correctness-and-expressiveness/workflow-patterns",
+    "to": "/zh-Hans/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation"
+  },
+  {
+    "from": "/reference/server/runtime-client",
+    "to": "/reference/server/client-apis"
+  },
+  {
+    "from": "/zh-Hans/reference/server/runtime-client",
+    "to": "/zh-Hans/reference/server/client-apis"
+  },
+  {
+    "from": "/reference/server/runtime-data",
+    "to": "/reference/server/data-primitive-semantics"
+  },
+  {
+    "from": "/zh-Hans/reference/server/runtime-data",
+    "to": "/zh-Hans/reference/server/data-primitive-semantics"
+  },
+  {
+    "from": "/reference/agents/frameworks",
+    "to": "/reference/agents/agent-sdk-adapters"
+  },
+  {
+    "from": "/zh-Hans/reference/agents/frameworks",
+    "to": "/zh-Hans/reference/agents/agent-sdk-adapters"
   }
 ]

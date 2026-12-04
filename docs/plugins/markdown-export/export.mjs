@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
 
-import {existsSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {dirname, join, relative, resolve} from 'node:path';
 import {unified} from 'unified';
@@ -144,41 +144,46 @@ const agentGuideFrameworkFiles = {
 // `to` receives the old .md file, and `languagesTo` (default `to`) receives each old .<language>.md file. Routes
 // omit the locale and may end with a #fragment. `frameworks` lists the old page's framework files and their
 // languages; each gets a notice that links the successor's file for the same framework and language.
+// `frameworks: 'successor'` takes that list from the successor's own files.
+// Pages whose URL changed to match their sidebar group and title; tests/site-smoke.mjs reads the same file.
+const renamedPages = JSON.parse(readFileSync(new URL('../../renamed-pages.json', import.meta.url), 'utf8'));
 export const movedMarkdownPages = [
-  {from: '/intro/compared-to-durable-execution/', to: '/intro/compared-to-temporal/',
-    languagesTo: '/intro/compared-to-temporal/programming-model/'},
+  {from: '/intro/compared-to-durable-execution/', to: '/evaluate-dex/dex-vs-temporal/',
+    languagesTo: '/evaluate-dex/dex-vs-temporal/programming-model/'},
   {from: '/intro/what-is-dex/', to: '/concepts/'},
   {from: '/intro/compared-to-database/', to: '/concepts/'},
-  {from: '/intro/compared-to-other-engines/', to: '/intro/compared-to-temporal/'},
+  {from: '/intro/compared-to-other-engines/', to: '/evaluate-dex/dex-vs-temporal/'},
   {from: '/intro/add-to-existing-code/', to: '/concepts/application/#add-to-a-service'},
   {from: '/concepts/primitives/', to: '/concepts/'},
   {from: '/concepts/client/', to: '/concepts/application/#client'},
-  {from: '/reference/running-dex-in-depth/', to: '/components/'},
-  {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
-  {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/agent-sdks/'},
+  {from: '/reference/running-dex-in-depth/', to: '/production-operations/'},
+  {from: '/reference/agents-in-depth/', to: '/build-ai-agents/'},
+  {from: '/agent-frameworks/sessions/', to: '/build-ai-agents/use-dex-with-agent-sdks/'},
   {from: '/agent-frameworks/approvals/', to: '/reference/agents/approvals/'},
-  ...['quick-start/', 'add-to-your-agent/'].map((page) =>
-    ({from: `/agent-frameworks/${page}`, to: '/agent-frameworks/agent-sdks/', frameworks: agentGuideFrameworkFiles})),
-  {from: '/agent-frameworks/how-it-works/', to: '/agent-frameworks/agent-sdks/'},
+  ...['quick-start/', 'add-to-your-agent/'].map((page) => ({from: `/agent-frameworks/${page}`,
+    to: '/build-ai-agents/use-dex-with-agent-sdks/', frameworks: agentGuideFrameworkFiles})),
+  {from: '/agent-frameworks/how-it-works/', to: '/build-ai-agents/use-dex-with-agent-sdks/'},
   {from: '/agent-frameworks/tool-calls/', to: '/reference/agents/approvals/'},
-  {from: '/agent-frameworks/built-in-agent-loop/', to: '/agent-frameworks/dex-agent-framework/'},
-  {from: '/agent-frameworks/production/', to: '/components/production/'},
-  {from: '/agent-frameworks/framework-support/', to: '/reference/agents/frameworks/'},
-  {from: '/agent-frameworks/framework-details/', to: '/reference/agents/frameworks/'},
+  {from: '/agent-frameworks/built-in-agent-loop/', to: '/build-ai-agents/dex-agent-framework/'},
+  {from: '/agent-frameworks/production/', to: '/production-operations/production-checklist/'},
+  {from: '/agent-frameworks/framework-support/', to: '/reference/agents/agent-sdk-adapters/'},
+  {from: '/agent-frameworks/framework-details/', to: '/reference/agents/agent-sdk-adapters/'},
   {from: '/components/testing/', to: '/reference/cli/#test-your-application'},
   {from: '/components/run-locally/', to: '/install/'},
   {from: '/components/application/', to: '/concepts/application/'},
-  {from: '/components/self-host/', to: '/components/#self-host'},
+  {from: '/components/self-host/', to: '/production-operations/#self-host'},
   ...['server/', 'cli/', 'web/', 'dex-components/'].map((page) =>
-    ({from: `/components/${page}`, to: '/components/'})),
+    ({from: `/components/${page}`, to: '/production-operations/'})),
   {from: '/components/your-database/', to: '/concepts/step/#idempotency-keys'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: '/build-with-ai/agent-skills/'})),
+    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: '/agent-skills/'})),
   ...['dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
-    ({from: `/build-with-ai/agent-skills/${page}`, to: '/build-with-ai/agent-skills/'})),
-  {from: '/reference/dex-skills/', to: '/build-with-ai/agent-skills/'},
+    ({from: `/build-with-ai/agent-skills/${page}`, to: '/agent-skills/'})),
+  {from: '/reference/dex-skills/', to: '/agent-skills/'},
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
     'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
+  // A renamed page published the same framework files as its successor, so each gets a notice too.
+  ...renamedPages.map(({from, to}) => ({from: `${from}/`, to: `${to}/`, frameworks: 'successor'})),
 ];
 // Must match the content types rendered by DexSkillHostTabs.tsx.
 const hostContainerTypes = new Set(['p', 'ol', 'ul', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -401,8 +406,10 @@ export async function exportMarkdown({allContent, siteDir, outDir, baseUrl, site
 async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir, baseUrl, siteUrl, locale, copy}) {
   const byRoute = new Map(exported.map(item => [routeKey(item.page.permalink), item]));
   const localeRoute = route => `${baseUrl}${route.replace(/^\//, '')}`;
-  for (const {from, to, languagesTo = to, frameworks = {}} of movedMarkdown) {
+  for (const {from, to, languagesTo = to, frameworks: declaredFrameworks = {}} of movedMarkdown) {
     const oldPath = markdownPath(localeRoute(from), baseUrl);
+    const frameworks = declaredFrameworks === 'successor'
+      ? successorFrameworkFiles(byRoute.get(routeKey(localeRoute(to.split('#')[0]))), writtenPaths) : declaredFrameworks;
     const variants = [...[undefined, ...sdkOrder].map(language => ({language})),
       ...Object.entries(frameworks).flatMap(([framework, languages]) =>
         [undefined, ...languages].map(language => ({framework, language})))];
@@ -429,6 +436,17 @@ async function writeMovedMarkdown({movedMarkdown, exported, writtenPaths, outDir
         `---\n${yaml}\n---\n\n# ${target.page.title}\n\n${copy.movedTo} ${link}${sentenceEnd}\n`);
     }
   }
+}
+
+/**
+ * Lists the framework files a page published, by framework, with the languages each framework has its own file for.
+ *
+ * @returns {Record<string, string[]>} Each framework's languages; empty when the page has no framework tabs or is missing.
+ */
+function successorFrameworkFiles(target, writtenPaths) {
+  if (!target) return {};
+  return Object.fromEntries(target.frameworks.map(framework => [framework,
+    sdkOrder.filter(language => writtenPaths.has(frameworkMarkdownPath(target.pathname, framework, language)))]));
 }
 
 function llmsSections(versions, copy, movedPages = new Set()) {
