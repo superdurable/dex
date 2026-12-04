@@ -28,7 +28,9 @@ type Copy = {
   staged: string;
   channelMessage: string;
   channelEmpty: string;
+  channelClaimed: string;
   stepWaiting: string;
+  stepReady: string;
   stepRunning: string;
   provider: string;
   providerName: string;
@@ -49,18 +51,20 @@ const EN: Copy = {
   staged: 'unsaved',
   channelMessage: '1 message',
   channelEmpty: 'empty',
+  channelClaimed: 'published, claimed',
   stepWaiting: 'waiting',
+  stepReady: 'message ready',
   stepRunning: 'running',
   provider: 'Provider',
   providerName: 'Shipping API',
   providerNote: 'called by a Step',
-  arrows: ['call', 'write', 'publish', 'reply', 'receive', 'call'],
+  arrows: ['call', 'write', 'publish', 'reply', 'run', 'call'],
   stages: [
     <>The Client calls <code>approveOrder</code>. A Worker runs the handler.</>,
     <>The handler sets <code>status</code>, not yet saved.</>,
     <>It publishes to <code>approvals</code>, not yet saved.</>,
-    <>Dex commits both changes together.</>,
-    <>The reply and the waiting Step follow, in no fixed order.</>,
+    <>Dex commits both changes and releases the waiting Step.</>,
+    <>The reply and the Step's run come in either order.</>,
     <>The Step calls the provider.</>,
   ],
 };
@@ -77,23 +81,25 @@ const ZH: Copy = {
   staged: '未保存',
   channelMessage: '1 条消息',
   channelEmpty: '空',
+  channelClaimed: '已发布并领取',
   stepWaiting: '等待中',
+  stepReady: '已就绪',
   stepRunning: '运行中',
   provider: '外部服务',
   providerName: '物流 API',
   providerNote: '由 Step 调用',
-  arrows: ['调用', '写入', '发布', '回复', '接收', '调用'],
+  arrows: ['调用', '写入', '发布', '回复', '执行', '调用'],
   stages: [
     <>Client 调用 <code>approveOrder</code>，Worker 运行 handler。</>,
     <>handler 设置 <code>status</code>，此时尚未保存。</>,
     <>handler 发布到 <code>approvals</code>，此时尚未保存。</>,
-    <>Dex 在一次提交中保存这两项修改。</>,
-    <>回复和等待中的 Step 随后进行，先后不定。</>,
+    <>Dex 一次提交这两项修改，并放行等待中的 Step。</>,
+    <>回复和 Step 的运行先后不定。</>,
     <>Step 调用外部服务。</>,
   ],
 };
 
-/** Arrow numbers are diagram stages: stage 4 commits without an arrow; the two stage-5 arrows are independent. */
+/** Stage five draws both independent paths. */
 const COMMIT_STAGE = 4;
 const ALL_DONE = 7;
 const STAGE_DURATIONS_MS = [1500, 1500, 1500, 1800, 1800, 1800];
@@ -162,7 +168,6 @@ function Tile({
   isFocused,
   tone,
   isCodeName = true,
-  children,
 }: {
   isCodeName?: boolean;
   x: number;
@@ -174,7 +179,6 @@ function Tile({
   noteTone?: NoteTone;
   isFocused: boolean;
   tone?: 'external';
-  children?: ReactNode;
 }): ReactNode {
   return (
     <g className={clsx(styles.tile, isFocused && styles.tileFocused, tone === 'external' && styles.tileExternal)}>
@@ -196,14 +200,14 @@ function Tile({
         y={y + 64}>
         {note}
       </text>
-      {children}
     </g>
   );
 }
 
 /**
  * One RPC call over time: a Worker runs the handler, which stages an Attribute write and a Channel publish;
- * Dex commits both, then the reply and the waiting Step proceed independently, and the Step calls the provider.
+ * Dex commits both and releases the waiting Step, then the reply and the Step's run proceed independently,
+ * and the Step calls the provider.
  */
 export default function RpcCallDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
@@ -211,13 +215,15 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
   const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: STAGE_DURATIONS_MS.length - 1});
   const stage = player.isStill ? ALL_DONE : player.stage + 1;
   const isCommitted = stage >= COMMIT_STAGE;
-  const hasMessage = stage === COMMIT_STAGE;
+  const isClaimed = stage === COMMIT_STAGE;
   const attributeNote = isCommitted ? '= approved' : stage >= 2 ? `approved · ${copy.staged}` : '= pending';
-  const channelNote = hasMessage
-    ? copy.channelMessage
+  const channelNote = isClaimed
+    ? copy.channelClaimed
     : stage === 3
       ? `${copy.channelMessage} · ${copy.staged}`
       : copy.channelEmpty;
+  const stepNote = stage >= 5 ? copy.stepRunning : isClaimed ? copy.stepReady : copy.stepWaiting;
+  const stepNoteTone: NoteTone = stage >= 5 ? 'strong' : isClaimed ? 'accent' : 'wait';
   return (
     <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages}>
       <svg className={styles.canvas} viewBox="0 0 720 290" aria-hidden="true" focusable="false">
@@ -272,19 +278,18 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
           kind="Channel"
           name="approvals"
           note={channelNote}
-          noteTone={hasMessage ? 'accent' : undefined}
-          isFocused={stage === 3 || stage === COMMIT_STAGE}>
-          <rect className={clsx(styles.message, hasMessage && styles.messageShown)} x={298} y={212} width={16} height={12} rx={3} />
-        </Tile>
+          noteTone={isClaimed ? 'accent' : undefined}
+          isFocused={stage === 3 || stage === COMMIT_STAGE}
+        />
         <Tile
           x={392}
           y={196}
           width={140}
           kind="Step"
           name="FulfillOrder"
-          note={stage >= 5 ? copy.stepRunning : copy.stepWaiting}
-          noteTone={stage >= 5 ? 'strong' : 'wait'}
-          isFocused={stage === 5}
+          note={stepNote}
+          noteTone={stepNoteTone}
+          isFocused={stage === COMMIT_STAGE || stage === 5}
         />
         <Tile
           x={584}

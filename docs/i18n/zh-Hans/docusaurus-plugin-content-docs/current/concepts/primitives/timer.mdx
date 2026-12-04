@@ -159,7 +159,7 @@ Timer 的截止时间是它的 `WaitFor` 结果被保存的时间，加上它的
 
 <a id="跳过-timer"></a>
 
-要提前结束一个 Timer，在你的 Client 中调用 `SkipTimer`。Dex 把被跳过的 Timer 当作已经触发。wait 的其余部分也满足时，Step 才继续。测试中用它，生产中也可以用它提前结束等待。按 Flow ID、Step execution ID，以及 Timer 的 condition ID 或它在 `WaitFor` 中的序号选择 Timer。
+要提前结束一个 Timer，在你的 Client 中调用 `SkipTimer`。Dex 把被跳过的 Timer 当作已经触发。整个 Wait 满足后，Worker 就可以运行 Execute。测试中用它，生产中也可以用它提前结束等待。按 Flow ID、Step execution ID，以及 Timer 的 condition ID 或它在 `WaitFor` 中的序号选择 Timer。
 
 order-processing 示例的这个测试跳过了 `Ship` Step 等待的 Timer：
 

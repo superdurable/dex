@@ -104,16 +104,6 @@
   font-weight: 650;
 }
 
-.tile .message {
-  fill: var(--cd-accent);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.tile .message.messageShown {
-  opacity: 1;
-}
-
 /* ---------- Arrows: pending is faint, active flows, done stays solid, complete is the still picture ---------- */
 
 .canvas .arrow {

@@ -1,7 +1,7 @@
 ---
 title: RPC
 slug: /concepts/primitives/rpc
-description: "An RPC (Remote Procedure Call) is a synchronous call from your application into a running Flow. A web handler, another service, or an operator tool calls it through a Client and waits for the reply."
+description: "An RPC (Remote Procedure Call) is a synchronous call from your application into a Flow. A web handler, another service, or an operator tool calls it through a Client and waits for the reply."
 ---
 
 import RpcCallDiagram from '@site/src/components/diagrams/RpcCallDiagram';
@@ -9,11 +9,11 @@ import RpcCallDiagram from '@site/src/components/diagrams/RpcCallDiagram';
 # RPC
 
 An **RPC** (Remote Procedure Call) is a synchronous call from your application
-into a running Flow. A web handler, another service, or an operator tool calls
+into a Flow. A web handler, another service, or an operator tool calls
 it through a [Client](/concepts/client) and waits for the reply. A Worker
 runs the handler.
 
-<RpcCallDiagram markdownDescription="One RPC call in six stages. Your application calls the RPC approveOrder through a Client, and a Worker runs the handler. The handler sets the Attribute status. It publishes a message to the Channel approvals. Dex commits both changes together. Then the caller gets the reply, and the Step FulfillOrder, which waits on approvals, receives the message and can run. Neither waits for the other. The Step calls the external provider." />
+<RpcCallDiagram markdownDescription="One RPC call in six stages. Your application calls the RPC approveOrder through a Client, and a Worker runs the handler. The handler sets the Attribute status. It publishes a message to the Channel approvals. Dex commits both changes together. In that commit, Dex makes the Step FulfillOrder, which waits on approvals, ready. The caller can get its reply and a Worker can run the Step in either order. The Step calls the external provider." />
 
 ## When to use an RPC
 
@@ -40,17 +40,17 @@ An RPC handler reads a snapshot of the Flow. Steps and other RPCs can change
 the Flow before Dex saves the RPC's changes. When the RPC's change depends on
 what it read, use an [Attribute lock](/concepts/primitives/attribute#locking).
 
-An RPC that only reads can also read a closed Flow run that Dex still retains.
-An RPC that changes the Flow needs an active run. When the run closes before
-the commit, Dex rejects the changes, but the handler's calls to external
-systems have still happened. So call external providers from a Step, not from
+A non-transactional RPC with no locks and no Flow effects can query a retained
+closed run. An RPC that changes the Flow needs an active run. When the run
+closes before the commit, Dex rejects the changes. External calls may already
+have taken effect. So call external providers from a Step, not from
 the RPC handler.
 [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close)
 lists what a closing Flow still accepts.
 
 <a id="request-ids"></a>Each RPC call carries a request ID. By default, the SDK
-generates a new one for each call. So calling the RPC again, such as after a
-lost response, runs the handler again and saves its changes a second time.
+generates a new one for each call. A new request ID, such as on a call after
+a lost response, allows the handler to run and commit its changes again.
 Make RPC handlers safe to repeat;
 [Deduplicate command effects](/concepts/client#inbound-commands) gives the
 pattern. A caller can instead pass the same request ID on every attempt, where

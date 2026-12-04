@@ -37,7 +37,7 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 - `StartFlow` 返回时，Dex 已经保存了这个 Flow。即使你的进程退出，它也会继续运行。
 - `GetAttributes` 返回同一时刻已保存的值。
 - 等待读取的是 Flow 已保存的状态。条件满足、Flow 关闭或请求超时到期时，它就返回。所以等待结束只是一个检查点。要知道发生了什么，读取 Flow 结果或业务状态。
-- 取消、失败或终止类的停止一保存，Flow 就关闭，不再启动它的任何代码。忽略取消信号的 handler 可以继续运行。graceful complete 或 force complete 的停止按 [Stop a Flow](/reference/server/runtime-client#stop-a-flow) 中的规则执行。
+- 取消、失败或终止类的停止一提交，这个 run 就关闭。Dex 不再为它启动新的 Step 或清理工作。正在运行的 handler 如果忽略取消信号，可以继续运行。普通的只读 RPC 仍然可以查询这个保留着的 run。graceful complete 或 force complete 的停止按 [Stop a Flow](/reference/server/runtime-client#stop-a-flow) 中的规则执行。
 
 <a id="示例"></a>
 
@@ -114,7 +114,7 @@ Client 用 Flow 已注册的定义编码启动输入和 RPC 参数。所以只�
 
 调用方需要结果时，用 RPC 发送命令。RPC 需要一个已连接的 Worker；见 [RPC 的保证](/concepts/primitives/rpc#guarantees)。要在没有 Worker 运行时保存命令，用 [`PublishToChannel`](/reference/server/runtime-client#publish-to-a-channel) 请求把它发布到 Channel。Worker 再次运行时，等待中的 Step 处理它。
 
-用新的 request ID 再次调用 RPC，它会再运行一次。重复 `PublishToChannel` 会再保存一次消息。所以让调用方为每个命令生成一个 ID，并随 RPC 参数或 Channel 消息一起发送。处理命令的 RPC 或 Step 跳过已经处理过的 ID。它把 ID 记录在一个 Attribute 或 AttributeMap 里，这样记录和命令带来的 Flow 修改一起提交。如果多个 Step 或 RPC 同时处理命令，就给这份记录[加锁](/concepts/primitives/attribute#locking)。记录要比一次 run 保留得更久时，见英文的 [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled)。外部调用把命令 ID 作为幂等 key；API 不接受 key 时，按 [无键 API 调用](/concepts/step#keyless-api-calls) 处理。
+新的 request ID 会让 handler 再运行一次，并再次提交它的修改。重复 `PublishToChannel` 会再保存一次消息。所以让调用方为每个命令生成一个 ID，并随 RPC 参数或 Channel 消息一起发送。处理命令的 RPC 或 Step 跳过已经处理过的 ID。让每个 handler 在同一把[锁](/concepts/primitives/attribute#locking)下检查并更新同一份收据，例如 AttributeMap 里的一项。收据和命令带来的 Flow 修改一起提交。如果重复的命令可能在之后的 run 里到达，或在收据过期后到达，就把收据放在 handler 和调用方都还能查到的地方；见英文的 [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled)。每个外部效果用它自己的稳定 key，例如一个命令只执行一次的操作，用命令 ID 加操作名。接收方无法对请求去重时，按[无键 API 调用](/concepts/step#keyless-api-calls)处理。
 
 ## 由 Flow 做决定 {#flow-owns-decisions}
 

@@ -10,7 +10,7 @@ import ConnectorModelDiagram from '@site/src/components/diagrams/ConnectorModelD
 
 **Connector** 把 Flow 接到外部服务商，例如邮件、支付或新闻服务。它为 Flow 提供调用服务商的现成 Step，以及把服务商事件变成 Flow 启动或 RPC 调用的 Trigger。自己编写对接服务商的代码之前，先[查找](#find-a-connector)有没有这个服务商的 Connector。
 
-<ConnectorModelDiagram markdownDescription="在你的应用里，一个 Flow 先运行一个 Step，再运行一个 Connector Step，它带着幂等 key 通过服务商发送邮件。应用使用这个 Step 指名的连接的凭证，凭证不进入 Flow 数据。Connector 的结果选出一个分支，Flow 的连线决定这个分支走向哪个 Step。服务商有事件时，例如收到回复，Flow 之外的 Connector Trigger 收到它。在这个例子里，Trigger 的 runner 把事件记录在持久 inbox 中，所以重启后会再次投递。然后 Trigger 启动一个 Flow，或者调用运行中 Flow 的 RPC。" />
+<ConnectorModelDiagram markdownDescription="在你的应用里，一个 Flow 先运行一个 Step，再运行一个 Connector Step，它带着幂等 key 通过服务商发送邮件。应用使用这个 Step 指名的连接的凭证，凭证不进入 Flow 数据。Connector 的结果选出一个分支，Flow 的连线决定这个分支走向哪个 Step。服务商有事件时，例如收到回复，Flow 之外的 Connector Trigger 收到它。在这个例子里，Trigger 的 runner 把事件记录在持久 inbox 中。重启后，runner 会投递仍待处理的事件。然后 Trigger 启动一个 Flow，或者调用运行中 Flow 的 RPC。" />
 
 ## 能力 {#capabilities}
 
@@ -68,9 +68,9 @@ Mutation 的结果未知时，声明了重发上限的 Connector 操作可以在
 
 ## Trigger 启动或更新 Flow {#triggers-start-or-update-flows}
 
-Connector Trigger 是 Flow 之外长期运行的事件源。它保留服务商的事件 ID 和发生时间，并把每个事件交给你的应用指定的目标。
+Connector Trigger 是 Flow 之外长期运行的事件源。它保留服务商的事件 ID 和时间，并把匹配的事件交给你的目标。
 
-你的应用提供最终的过滤条件，确定 Flow ID，并把服务商事件映射成带类型的输入。应用决定这个事件是启动一个 Flow，还是调用已有 Flow 上带类型的 [RPC](/concepts/primitives/rpc)。启动目标把每个事件对应到稳定的 Flow ID，把事件 ID 用作请求 ID，并禁止复用 Flow ID 时，每个事件只启动一个 Flow。这在 Dex Server 仍保留这个 Flow ID 期间成立。RPC 目标同样要处理重复事件。Connector SDK 为 RPC 目标发送稳定的 request ID 时，只要 Dex Server 仍保留这个 request ID，事务型 RPC 对每个事件的 Flow 修改最多应用一次。否则 RPC 目标要用自己的状态处理重复事件，这些状态要有大小上限。细节见英文的 [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)。
+你的应用提供最终的过滤条件，确定 Flow ID，并把服务商事件映射成带类型的输入。应用决定这个事件是启动一个 Flow，还是调用已有 Flow 上带类型的 [RPC](/concepts/primitives/rpc)。启动目标要把每个事件对应到稳定的 Flow ID，把事件 ID 用作请求 ID，并禁止复用 Flow ID。只要 Dex 仍保留这个 Flow ID，重复的事件就不能再启动一个 run。RPC 目标同样要处理重复事件。Connector SDK 为 RPC 目标发送稳定的 request ID 时，只要 Dex Server 仍保留这个 request ID，事务型 RPC 对每个事件的 Flow 修改最多应用一次。否则 RPC 目标要用自己的状态处理重复事件，这些状态要有大小上限。细节见英文的 [RPC request IDs](/reference/server/runtime-data#rpc-request-ids)。
 
 持久 inbox 先记录匹配的事件，再向服务商确认收到。重启后，它会重新投递尚未完成的事件。请使用提供持久 inbox 的 Trigger runner；没有持久 inbox 的 runner 在崩溃时可能丢失事件。各 runner 的对比见英文的 [Durable delivery](/reference/agents/connector-triggers#durable-delivery)。
 

@@ -172,7 +172,7 @@ the wake-up can drift from that deadline.
 ## Skip a Timer
 
 To end a Timer early, call `SkipTimer` from your Client. Dex treats a skipped
-Timer as fired. The Step proceeds when the rest of its wait is also satisfied.
+Timer as fired. A Worker can run `Execute` once the whole Wait is satisfied.
 Use it in tests, and in production to end a wait early. Select the Timer by Flow ID, Step execution ID, and either
 its condition ID or its index in `WaitFor`.
 

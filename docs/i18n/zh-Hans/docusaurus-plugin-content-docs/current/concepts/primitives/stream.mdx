@@ -2,14 +2,14 @@
 title: Stream
 slug: /concepts/primitives/stream
 sidebar_label: Stream
-description: "Stream 把实时消息从 Flow 传给读取方，例如 UI 中显示的进度。Step 或 Client 写入消息，Client 按顺序读取，并从上次停下的地方继续。Dex 只以 best-effort 方式保存 Stream 消息。"
+description: "Stream 把实时消息从 Flow 传给读取方，例如 UI 中显示的进度。Step 或 Client 写入消息，Client 按顺序读取。Client 从下一条仍保留的消息继续读。Dex 只以 best-effort 方式保存 Stream 消息。"
 ---
 
 import StreamFeedDiagram from '@site/src/components/diagrams/StreamFeedDiagram';
 
 # Stream
 
-**Stream** 把实时消息从 Flow 传给读取方，例如 UI 中显示的进度。Step 或 Client 写入消息，Client 按顺序读取，并从上次停下的地方继续。Dex 只以 best-effort 方式保存 Stream 消息。
+**Stream** 把实时消息从 Flow 传给读取方，例如 UI 中显示的进度。Step 或 Client 写入消息，Client 按顺序读取。Client 从下一条仍保留的消息继续读。Dex 只以 best-effort 方式保存 Stream 消息。
 
 <StreamFeedDiagram markdownDescription="一个 Stream，分七步。Step 向 Stream 写入 25%，UI 读到。Step 写入 50%，UI 留下 resume token。UI 断开，Step 继续写，不等任何读取方。Stream 满了，Dex 删除最旧的几条消息。UI 从下一条保留的消息接着读，错过了 75%。Step 完成 Flow，Dex 保存结果。server 重启：消息丢失，已保存的结果仍在，UI 从 Flow 结果重建。" />
 
@@ -38,7 +38,7 @@ Stream 适合能改善用户体验、但不属于关键业务的数据：
 best-effort 的含义：
 
 - Step 的写入立即发出，此时 Step 仍在运行。之后 Step 失败也不会撤回它。
-- SDK 在本地把写入排队后，Step 的写入就返回。之后 server 丢弃或拒绝这条消息时，Step 不会失败。
+- SDK 只能确认写入已在本地排队。在 Python 同步 Step 中，要 yield 写入结果才会发送。之后 server 丢弃或拒绝这条消息时，Step 不会失败。
 - 读取方按 Dex 保存的顺序看到消息。
 - 同一个 Flow type 的所有 run 为每个 Stream 名字共享一个近似的字节容量。Dex 在后台删除最旧的消息，Stream 满时可能拒绝写入。读得慢的一方可能错过被删除的消息。
 - Dex 把消息保存在 server 内存中。server 重启或 standby 接管时，消息会丢失。
@@ -56,7 +56,7 @@ Stream 有稳定的名字、消息类型和容量。把它加到 Flow 的 persis
 <a id="buffer-text-chunk"></a>
 <a id="buffer-text-chunks"></a>
 
-这个 Step 通过 buffered text writer 写入进度。它把 LLM token 这类小块文本合批发送。在这个例子里，writer 在 Step 报告结果之前发出剩下的文本。
+这个 Step 通过 buffered text writer 写入进度。它把 LLM token 这类小块文本合批发送。在这个例子里，writer 在 Step 报告结果之前 flush 剩下的文本。
 
 <SdkTabs examples={{
 python: 'examples/python/dex_examples/primitives/stream/stream_flow.py',

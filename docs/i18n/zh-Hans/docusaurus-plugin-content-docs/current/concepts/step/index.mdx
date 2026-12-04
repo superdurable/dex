@@ -220,6 +220,8 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 - `ForceFail` 取消 active Step，并让 Flow 失败。
 - `DeadEnd` 结束这个分支。如果有待处理的 graceful completion 请求，没有 active Step 后 Flow 就完成。
 
+正在运行的代码如果忽略取消信号，可以继续运行；见英文的 [Pending close](/reference/server/runtime-client#pending-close)。
+
 完成类的决定可以带上 [Flow output](/reference/server/step-and-flow-close#flow-outputs)（英文）。决定还可以取消其他 active Step；见[并行 Step](/design-patterns#parallel) 和 [SubFlow](/design-patterns#subflows) 模式。
 
 ## 保证 {#guarantees}
@@ -227,7 +229,7 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 完成的工作会被保存，没完成的工作可能重复。写第一个 Flow 时，前两条规则就够了。
 
 - **已经完成的 Step 不会再运行。** 在默认的 SYNC durability 下，Dex 把 Step 的结果和转到下一个 Step 的移动一起保存。丢失的 ASYNC 结果会再运行一次；见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)。
-- **被中断的 Step 可能再运行一次。** 崩溃、超时或重试，可能在方法调用过外部系统之后让它再运行。必须只发生一次的效果，需要接收方能去重的操作，或者在重复之前先核对结果；见[幂等键](#idempotency-keys)。
+- **被中断的 Step 可能再运行一次。** 崩溃、超时或重试，可能在方法调用过外部系统之后让它再运行。必须只发生一次的效果，用接收方保证幂等的操作，或者先核实之前尝试的结果，再决定是否重试；见[幂等键](#idempotency-keys)和[无键 API 调用](#keyless-api-calls)。
 - **方法重试沿用第一次 dispatch 时的状态。** 它看不到此后写入的普通 Attribute。hard-delete Attribute 每次尝试都会重新读取。start 没有保存下来的 ASYNC attempt 可能在新的快照上再运行一次。见[状态快照](/correctness-and-expressiveness/step-guarantees#state-snapshot)。
 - **方法的写入和结果一起保存。** Dex 把普通 Attribute 写入和 Channel 消息，和方法的成功结果一起保存。Dex 无法判断方法是否运行过时，会再运行一次，或者报告结果未知。
 - **并行写入可能互相覆盖。** 先读后写同一个 Attribute 的 Step 或 RPC 需要在它上面加 [lock](/concepts/primitives/attribute#locking)。
@@ -241,13 +243,15 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 
 尝试编号、时间和随机值不要放进键里，它们每次重试都会变。一个键只对应一个逻辑效果，新 run 复用 Flow ID 时也一样。
 
-写入你自己数据库的 Step 遵循同样的规则。Dex 保存 Step 结果的提交和你的数据库的提交是分开的，所以被中断的 Step 可能再写一次。用 upsert，按每次尝试都相同的值（例如 Flow ID）作键，并写入最终值，而不是写入一个变化量。同一个 Flow 里会运行多次的 Step，在键里加上 `StepExecutionID`。
+写入你自己数据库的 Step 遵循同样的规则。Dex 保存 Step 结果的提交和你的数据库的提交是分开的，所以被中断的 Step 可能再写一次。每次尝试都把同一个值写到同一行、写入没有附带效果、旧的尝试也不会覆盖更新的值时，设置固定值的 upsert 可以重复执行。否则给每个逻辑写入一个稳定的操作 ID：每次重试都相同，不同写入之间不同，复用 Flow ID 的不同 run 之间也不同。按上面幂等键的方式构造它。在同一个数据库事务里，用这个 ID 插入一条收据，只有插入成功才执行写入。写入会更新共享的行时，在同一个事务里检查预期的版本或顺序。
 
 [Time Travel](/components/operate-and-debug#time-travel) 从恢复点开始给新的 Step execution 重新编号。所以只有同一类型的 Step execution 总是按相同顺序启动时，才适合用 `StepExecutionID` 做键。否则用业务数据构造键，例如订单号加上记在 Attribute 里的迭代次数。
 
 ### 无键 API 调用 {#keyless-api-calls}
 
-被中断的 Step 可能再运行一次。效果必须只发生一次、而 API 不接受键时，用接收方按自身语义去重的操作，例如把状态设成一个固定值。否则，在重复调用之前先核对结果：调用时带上你自己的引用（例如订单 ID），先按这个引用查找效果。先检查能缩小这个窗口，但不能消除它，因为之前的尝试可能还在运行，或者它的效果还看不到。
+被中断的 Step 可能再运行一次。API 不接受键时，优先用接收方保证可安全重复的操作，例如设成一个固定值、且没有附带效果。非幂等的请求，带上稳定的业务引用（例如订单 ID），用它核对不确定的结果。查不到可能只是数据还没更新，也可能和仍在运行的尝试竞争。只有确认之前的请求没有生效、以后也不会生效，才能重试。
+
+如果只允许一次尝试发送，先在持久存储里原子地占用一个唯一的操作 ID，只由占用成功的那次发送。已有占用可能表示调用从没发出，也可能表示结果未知。再次发送之前，先核对它，或者交给人工处理。
 
 几个调用需要各自的 checkpoint 或恢复方式时，把它们放进不同的 Step。重试的方法可能把已经做过的每个调用都再做一遍。
 

@@ -21,7 +21,7 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 
 ## Dex 保证什么 {#guarantees}
 
-在默认的 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) durability 下，Dex 把每个 Step 的结果和转到下一个 Step 的动作一起保存，所以已经完成的 Step 不会再运行。被中途打断的 Step 可能再运行一次。必须只发生一次的外部效果，需要接收方能去重的操作，例如带[幂等 key](/concepts/step#idempotency-keys) 的调用，或者在重复之前先核对结果。[Step 的保证](/concepts/step#guarantees)总结了主要的保证。
+在默认的 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) durability 下，Dex 把每个 Step 的结果和转到下一个 Step 的动作一起保存，所以已经完成的 Step 不会再运行。被中途打断的 Step 可能再运行一次。必须只发生一次的外部效果，用接收方保证幂等的操作，例如带[幂等 key](/concepts/step#idempotency-keys) 的调用，或者[先核实之前尝试的结果](/concepts/step#keyless-api-calls)，再决定是否重试。[Step 的保证](/concepts/step#guarantees)总结了主要的保证。
 
 ## Flow 和 Step {#flow-and-step}
 
