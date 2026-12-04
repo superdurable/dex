@@ -46,8 +46,8 @@ const copy = {
     stages: [
       'A Step sets status to paid.',
       'The Step succeeds. Dex saves the write.',
-      'The Client and the next Step each read paid. Neither waits for the other.',
-      'Once the index catches up, a search by status finds the Flow.',
+      'The Client and the next Step each read paid, independently.',
+      'After the index catches up, a search finds the Flow.',
     ],
   },
   'zh-Hans': {
