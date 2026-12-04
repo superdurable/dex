@@ -32,7 +32,12 @@ import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram
 
 每条打开的 stream 一次运行一个任务，总数不超过 Worker 的并发任务上限。[Workers and the task queue](/reference/server/workers#capacity-and-shutdown)（英文）给出相关设置。
 
-每个 Worker 服务一个 task queue。Flow 所在 task queue 上的任何一个 Worker 都可能运行它的下一个 Step。所以后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。
+每个 Worker 服务一个 task queue。Flow 所在 task queue 上的任何一个 Worker 都可能运行它的下一个 Step。所以后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。Dex Server 保存每个 Flow 的状态，所以 Worker 进程可以重启或被替换，Flow 会在另一个 Worker 上继续。
+
+<a id="dex-server"></a>
+<a id="add-to-a-service"></a>
+
+Worker 可以运行在你的服务进程里；Step 需要和 API 不同的扩容方式或发布节奏时，也可以作为单独的部署运行。
 
 ## Client {#client}
 
@@ -71,16 +76,6 @@ import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram
 
 [Client APIs](/reference/server/runtime-client)（英文）说明每个调用，并给出可运行的示例。各 SDK 参考的 Client 页列出该语言的名称（英文）：[Go](/reference/go/client)、[Python](/reference/python/client)、[Java](/reference/java/client)、[TypeScript](/reference/typescript/client) 和 [Rust](/reference/rust/client)。
 
-## Dex Server {#dex-server}
-
-Dex Server 保存所有 Flow 的状态，并把它们的 Step 和 RPC 交给 Worker。应用自己不保存 Flow 状态。所以 Worker 进程可以重启或被替换，Flow 会在另一个 Worker 上继续。
-
-测试也对着真实的 Dex Server 运行，因为 SDK 没有内存中的 server。[Test your application](/reference/cli/#test-your-application)（英文）给出命令和规则。
-
-## 进程 {#add-to-a-service}
-
-一个进程承载 Worker、Client，或者两者都有。想用一次部署既处理请求又运行 Step，就把 Worker 放在服务进程里。Step 需要和 API 不同的扩容方式、资源或发布节奏时，把它作为单独的部署运行。
-
 <a id="operate-it-in-production"></a>
 <a id="在生产环境中运维"></a>
 <a id="在-flow-启动时锁定业务行为"></a>
@@ -97,7 +92,6 @@ Dex Server 保存所有 Flow 的状态，并把它们的 Step 和 RPC 交给 Wor
 
 - [Connector](/concepts/connector)：与外部服务商的打包集成，例如邮件或支付服务。
 - [Flow](/concepts/flow)：Flow 定义包含什么，一个 run 怎样启动。
-- [Step](/concepts/step)：Worker 运行的工作单元。
-- [组件](/components/dex-components)：你的应用、Dex Server、Dex CLI 和 Dex Web 怎样配合。
 - 启动 Worker：各 SDK 的 Workers 参考（英文）：[Go](/reference/go/workers)、[Python](/reference/python/workers)、[Java](/reference/java/workers)、[TypeScript](/reference/typescript/workers) 或 [Rust](/reference/rust/workers)。
 - [安装](/install)：装好 `dexcli` 并启动本地 Dex。各 SDK 参考（英文）有安装命令：[Go](/reference/go/#install)、[Python](/reference/python/#install)、[Java](/reference/java/#install)、[TypeScript](/reference/typescript/#install) 和 [Rust](/reference/rust/#install)。
+- [Test your application](/reference/cli/#test-your-application)（英文）：对着真实的 Dex Server 运行你的测试。

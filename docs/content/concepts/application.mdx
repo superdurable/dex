@@ -38,7 +38,14 @@ has the settings.
 
 Each Worker serves one task queue. Any Worker of a Flow's task queue can run
 its next Step. So keep state that a later Step needs in Dex, not in Worker
-memory.
+memory. Dex Server stores the state of every Flow, so a Worker process can
+restart or be replaced and the Flow continues on another Worker.
+
+<a id="dex-server"></a>
+<a id="add-to-a-service"></a>
+
+A Worker runs inside your service process, or as its own deployment when Steps
+need different scaling or release timing than your API.
 
 ## Client {#client}
 
@@ -81,23 +88,6 @@ runnable example. The Client page of each SDK reference lists its names:
 [Java](/reference/java/client), [TypeScript](/reference/typescript/client),
 and [Rust](/reference/rust/client).
 
-## Dex Server {#dex-server}
-
-Dex Server stores the state of every Flow and hands its Steps and RPCs to
-Workers. The Application keeps no Flow state of its own. So a Worker process
-can restart or be replaced, and the Flow continues on another Worker.
-
-Tests run against a real Dex Server too, because the SDKs have no in-memory
-server. [Test your application](/reference/cli/#test-your-application) has the
-commands and the rules.
-
-## Processes {#add-to-a-service}
-
-A process hosts a Worker, a Client, or both. Run the Worker inside your
-service process when one deployment should serve requests and run Steps. Run
-it as its own deployment when Steps need different scaling, resources, or
-release timing than your API.
-
 <a id="operate-it-in-production"></a>
 <a id="versioning-flow-code"></a>
 <a id="versioning-example"></a>
@@ -110,7 +100,6 @@ release timing than your API.
 
 - [Connector](/concepts/connector): a packaged integration with an external provider, such as an email or payment service.
 - [Flow](/concepts/flow): what a Flow definition contains and how a run starts.
-- [Step](/concepts/step): the unit of work a Worker runs.
-- [Components](/components/dex-components): how your Application, Dex Server, the Dex CLI, and Dex Web fit together.
 - Start a Worker: the Workers reference of [Go](/reference/go/workers), [Python](/reference/python/workers), [Java](/reference/java/workers), [TypeScript](/reference/typescript/workers), or [Rust](/reference/rust/workers).
 - [Install](/install): set up `dexcli` and a local Dex. Each SDK reference has its install command: [Go](/reference/go/#install), [Python](/reference/python/#install), [Java](/reference/java/#install), [TypeScript](/reference/typescript/#install), and [Rust](/reference/rust/#install).
+- [Test your application](/reference/cli/#test-your-application): run your tests against a real Dex Server.
