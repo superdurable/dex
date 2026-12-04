@@ -51,7 +51,7 @@ Stream 有稳定的名字、消息类型和容量。把它加到 Flow 的 persis
 <a id="buffer-text-chunk"></a>
 <a id="buffer-text-chunks"></a>
 
-这个 Step 通过 buffered text writer 写入进度。它把 LLM token 这类小块文本合批发送。在这个例子里，writer 在 Step 报告结果之前 flush 剩下的文本。
+这个 Step 通过 buffered text writer 写入进度。它把 LLM token 这类小块文本合批发送。
 
 <SdkTabs examples={{
 python: 'examples/python/dex_examples/primitives/stream/stream_flow.py',
@@ -249,7 +249,7 @@ impl Step for RenderPreview {
 </SdkSnippet>
 </SdkTabs>
 
-[Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) 说明 writer 什么时候发送。Client 也可以写入 Stream。RPC handler 通过传给它的 Client 写入，而不是通过它的 Context。
+[Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) 说明 writer 什么时候发送。
 
 <a id="读取-stream"></a>
 

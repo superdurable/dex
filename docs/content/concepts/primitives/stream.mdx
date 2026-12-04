@@ -50,8 +50,7 @@ persistence schema.
 <a id="buffer-text-chunks"></a>
 
 This Step writes progress through a buffered text writer, which batches small
-chunks such as LLM tokens. In this example, the writer flushes the rest of its
-text before the Step reports its result.
+chunks such as LLM tokens.
 
 <SdkTabs examples={{
 python: 'examples/python/dex_examples/primitives/stream/stream_flow.py',
@@ -250,8 +249,7 @@ impl Step for RenderPreview {
 </SdkTabs>
 
 [Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) says
-when the writer sends. A Client can also write to a Stream. An RPC handler
-writes through a Client passed to it, not through its Context.
+when the writer sends.
 
 ## Read a Stream
 
