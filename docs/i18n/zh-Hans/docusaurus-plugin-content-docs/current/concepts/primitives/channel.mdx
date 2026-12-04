@@ -25,10 +25,10 @@ Channel 适合 Step 要等待的事件，例如一次审批、用户回复或新
 
 ## 保证 {#guarantees}
 
-- **Dex 把每条消息和 Flow run 一起存储。** 新的 run 不继承待处理消息。
-- **消息保持到达顺序。** 在任何 Step 等待之前发布的消息会一直保留，直到某个 wait 消费它。
+- **已提交的消息属于一个 Flow run。** 新的 run 不继承待处理消息。
+- **wait 按 FIFO 顺序消费待处理消息。** 待处理消息会一直保留，直到某个 wait 消费它或它被删除。
 - **每条消息只交给一个已满足的 wait。** Dex 不会把它复制给其他等待中的 Step。
-- **消息只随成功的结果发布。** 发布它的 Step 方法或 RPC 成功时，Dex 才发布这条消息。
+- **Step 和 RPC 的发布随成功的结果一起提交。** 客户端直接调用 `PublishToChannel` 不需要 Step 或 RPC。
 
 一条消息可能被投递不止一次；见 [Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages) 和 [Publish to a Channel](/reference/server/runtime-client#publish-to-a-channel)（英文）。
 

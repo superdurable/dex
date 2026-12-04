@@ -26,14 +26,14 @@ To wait for parallel branches to finish, use a **Join**; see
 
 ## Guarantees
 
-- **Dex stores every message with the Flow run.** A new run does not inherit
+- **Committed messages belong to one Flow run.** A new run does not inherit
   pending messages.
-- **Messages stay in arrival order.** A message published before any Step
-  waits is kept until a wait consumes it.
+- **Waits consume pending messages in FIFO order.** A pending message stays
+  until a wait consumes it or it is deleted.
 - **Each message goes to one satisfied wait.** Dex does not copy it to other
   waiting Steps.
-- **A message is published only with a successful result.** Dex publishes it
-  when the Step method or RPC that published it succeeds.
+- **Step and RPC publications commit with their successful result.** A
+  client's direct `PublishToChannel` needs no Step or RPC.
 
 A message can be delivered more than once; see
 [Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages)
