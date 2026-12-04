@@ -12,9 +12,9 @@ Run several Steps at the same time, keep the first result, and cancel the rest. 
 
 ## How it works
 
-**InitStep** starts several `DoWork` executions. Each one sleeps for a random short time, so any of them can finish first. The first execution to return a decision cancels its sibling `DoWork` executions.
+**InitStep** starts several `DoWork` executions. Each one sleeps for a random short time, so any of them can finish first. The first decision that Dex commits keeps its result and cancels the sibling `DoWork` executions.
 
-Each branch is its own Step execution, with its own retries, failure route, and durable result. Use separate Steps or child Flows when Dex must retry, cancel, or record results for individual branches. In-process concurrency inside one `Execute`, such as `Promise.any`, asyncio tasks, or threads, retries all its calls together. It fits idempotent reads that succeed or retry together.
+Each branch is its own Step execution, with its own retries, failure route, and durable result. Use separate Steps or child Flows when Dex must retry, cancel, or record results for individual branches. With in-process concurrency inside one `Execute`, such as `Promise.any`, asyncio tasks, or threads, Dex retries the whole `Execute`, so all its calls run again together. It fits idempotent reads that succeed or retry together.
 
 ## Core implementation
 

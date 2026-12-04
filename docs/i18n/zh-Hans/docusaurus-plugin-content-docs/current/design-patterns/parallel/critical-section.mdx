@@ -43,7 +43,7 @@ token 只是一条普通消息。如果某个分支离开这段流程时没有�
 - **Execute 失败。** 用 `ExecuteFailure` 把失败路由到一个发布 token 的 Step。这段流程的每个 Step 都要配置这条路由。在示例中，`EnterContractEdit`、`EditContract` 和 `SaveContractEdit` 都会进入 `ReleaseContractEditToken`。
 - **WaitFor 失败。** 如果这段流程中后面的某个 Step 有自己的 `WaitFor`，给它配置继续执行 `Execute` 的 `WaitForFailure` 策略。那个 `Execute` 看到失败后发布 token。
 - **提前退出。** 用业务决定提前离开这段流程的 `Execute`，要在同一个 `Execute` 中发布 token。
-- **交接 Step 被取消。** 取消交接 Step 是安全的，因为它不做受保护的工作。它的等待已经消费的 token 会[回到 Channel 的最前面](/reference/server/runtime-data#canceled-step-messages)，另一个分支随后进入。
+- **交接 Step 被取消。** 取消交接 Step 是安全的，因为它不做受保护的工作。如果 Step 决定或 RPC 在交接 Step 的 Execute 提交之前取消它，且 Flow 仍然打开，Dex 会把已消费的 token [放回 Channel 的最前面](/reference/server/runtime-data#canceled-step-messages)，另一个分支随后进入。
 - **在段内被取消。** 绝不要取消做受保护工作的 Step。被取消的 Step 不会发布 token；见[取消一个会发布消息的 Step](/correctness-and-expressiveness/step-guarantees#cancellation-completion-order)。它的 `Execute` 还可能继续运行，并写入外部系统。要提前停止一个分支，给它发送一个它会检查的停止请求，例如由 RPC 设置的 Attribute。看到请求的 Step 通过发布 token 的提前退出离开这段流程。
 - **关闭 Flow。** `ForceComplete`、`ForceFail`、Flow timeout 和 Client 的 `StopFlow` 会结束所有分支，不再有分支等待 token。
 

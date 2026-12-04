@@ -12,13 +12,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/fail
 
 ## 工作方式 {#how-it-works}
 
-Step 重试会重试 Step 代码抛出的每一个错误，直到重试总时长用完。所以 `Execute` 抛出的永久错误只会白白重试。
+`Execute` 抛出的错误受 Step 的[重试策略](/reference/python/failure-and-retries#retry-and-failure-policies)（英文）约束。所以 `Execute` 抛出的永久错误只会白白重试。
 
-在示例中，`ExpenseReimbursementFlow` 通过支付服务商支付一笔报销单。它用报销单启动 `SubmitPayout`。Flow ID 就是报销单 ID，也是服务商的幂等键。
+在示例中，`ExpenseReimbursementFlow` 通过支付服务商支付一笔报销单。它用报销单启动 `SubmitPayout`。Flow ID 就是报销单 ID，也是服务商的幂等键；服务商按它对付款去重。
 
 - 服务商付款成功时，`SubmitPayout` 把付款记录到 `PayoutOutcome` Attribute，并完成 Flow。
-- 服务商超时时，这是暂时错误。`SubmitPayout` 让它使本次尝试失败，Step 重试带退避再次调用服务商，最长一小时。
-- 服务商拒绝银行账户时，这是永久错误。`SubmitPayout` 带着固定的原因转到 `RecordRejectedClaim`，这个错误不会再让 `SubmitPayout` 重试。`RecordRejectedClaim` 把拒绝记录到 `PayoutOutcome`，并完成 Flow。
+- 服务商超时时，这是暂时错误。`SubmitPayout` 让它使本次尝试失败，Step 重试带退避再次调用服务商。示例允许 Dex 在一小时内安排重试。
+- 服务商拒绝银行账户时，这是永久错误。`SubmitPayout` 带着固定的原因转到 `RecordRejectedClaim`。这个 decision 提交后，Dex 不再重试 `SubmitPayout`。`RecordRejectedClaim` 把拒绝记录到 `PayoutOutcome`，并完成 Flow。
 
 ## 核心实现 {#code}
 

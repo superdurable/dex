@@ -61,11 +61,11 @@ Dex 内置三种停止工作的方式。按哪些工作必须停、哪些工作�
 
 客户端用 graceful complete 调用 `StopFlow`，或者某个 Step 返回 `GracefulComplete`。正在运行的 Step 继续运行，它们的决定仍然生效。没有活跃的 Step 时，Flow 完成。
 
-等待中的 Step 如果包含 graceful completion Condition，请求到达时就停止等待。等待中不含这个 Condition 的 Step 会让 Flow 保持打开。通过 Timer 和 `GoTo` 进入下一个单元的循环会一直循环，直到它自己检查这个请求。所以要在每个本来会让分支一直存活的等待里加上这个 Condition。见 [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition)（英文）。
+等待中的 Step 如果包含 graceful completion Condition，请求到达时被唤醒。它先处理已消费的消息，否则结束自己的分支。等待中不含这个 Condition 的 Step 会让 Flow 保持打开。通过 Timer 和 `GoTo` 进入下一个单元的循环会一直循环，直到它自己检查这个请求。所以要在每个本来会让分支一直存活的等待里加上这个 Condition。见 [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition)（英文）。
 
 ### 取消正在运行的 Step {#cancel-running-steps}
 
-Step 决定或 RPC 可以取消选定的活跃 Step，例如按 Step 类型取消。Flow 的其余部分继续运行。每个被取消的 handler 收到取消信号，检查它并返回。被取消 Step 消费的消息通常会回到它们的 Channel，所以每个 handler 都要保持幂等。见 [Step cancellation](/reference/server/step-and-flow-close#step-cancellation)（英文）。
+Step 决定或 RPC 可以取消选定的活跃 Step，例如按 Step 类型取消。Flow 的其余部分继续运行。SDK 向每个被取消的 handler 发出取消信号；handler 要观察这个信号并返回。Dex 丢弃 handler 未提交的结果。如果取消发生在 Execute 提交之前，且 Flow 仍然打开，被取消 Step 消费的消息会回到 Channel 的最前面，所以每个 handler 都要保持幂等。见 [Step cancellation](/reference/server/step-and-flow-close#step-cancellation)（英文）。
 
 ## 核心实现 {#example}
 

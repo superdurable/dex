@@ -12,9 +12,9 @@ Keep a fixed pool of worker Steps running while the Flow accepts more requests. 
 
 ## How it works
 
-The Init Step publishes the initial requests to `RequestChannel` and starts N HandleRequest Step executions. Each worker takes the oldest message and moves to the HandleSubFlow Step, which starts `ExampleSubFlow` and waits for it. When the child completes, the worker loops back to HandleRequest. If the **Stop** RPC has set **Stopped** to true, it completes gracefully instead. Only the **Stop** RPC writes **Stopped**, so a Stop that arrives before Init finishes is kept.
+The Init Step publishes the initial requests to `RequestChannel` and starts N HandleRequest Step executions. Each worker takes the oldest message and moves to the HandleSubFlow Step, which starts `ExampleSubFlow` and waits for it. When the child completes, the worker loops back to HandleRequest. If the **Stop** RPC has set **Stopped** to true, it completes gracefully instead. Only the **Stop** RPC writes **Stopped**, so a Stop that arrives before Init finishes is kept. Stop does not wake an idle worker or close admission; use [Close the intake](#close-the-intake) for that.
 
-`SendRequest` returns false when the Channel has reached the buffer limit. The caller can then back off and retry, and the parent is not overloaded.
+`SendRequest` returns false when the Channel has reached the buffer limit, and the caller backs off and retries. The check takes no lock, so concurrent calls can pass it together; each Channel is still bound by the server's [per-Channel message limit](/reference/server/configuration#limits).
 
 ## Core implementation
 
@@ -601,9 +601,9 @@ The runnable examples show the basic variant. They have no closable intake, shar
 
 Rules for this variant:
 
-- Both RPCs and the worker's `Execute` take the same lock, so no worker calls another system or Flow while holding it. A queued request is never dropped or handed back twice.
+- Both RPCs and the worker's `Execute` take the same lock, so no worker calls another system or Flow while holding it. The lock commits one route for each consumed request. `ReturnRequest` can run again if interrupted, so the receiver deduplicates returned requests by their business ID.
 - Channel conditions still win over the graceful completion condition. After the close, workers keep taking and returning queued requests. Once the queue is empty, idle workers end their branch. Workers with a running child finish it first.
-- The admission RPC checks the Channel size for its limit. Every RPC receives Channel sizes, so the parent keeps no separate waiting counter. The waiting list in one Channel must fit the server's [per-Channel message limit](/reference/server/configuration#limits); split a longer list across Channels. This does not depend on server configuration.
+- The admission RPC checks the Channel size for its limit. Every RPC receives Channel sizes, so the parent keeps no separate waiting counter. The waiting list in one Channel must fit the server's [per-Channel message limit](/reference/server/configuration#limits); split a longer list across Channels.
 - Where the graceful completion condition is unavailable ([Graceful completion requests](/reference/go/waits#graceful-completion-requests)), the close Step publishes one wake message per worker. Each worker also waits for that wake Channel, declared after the request Channel.
 
 ## Next

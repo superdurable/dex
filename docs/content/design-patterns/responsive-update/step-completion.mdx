@@ -4,13 +4,13 @@ title: Wait for Step Completion
 
 # Wait for Step Completion
 
-`WaitForStepCompletion` returns once one named Step of a running Flow has completed. Use it when a Flow reaches a durable point that the caller can use before the background work finishes.
+`WaitForStepCompletion` returns once one Step execution of a running Flow has completed. Use it when a Flow reaches a durable point that the caller can use before the background work finishes.
 
 ## How it works
 
-The caller starts the Flow, waits for that Step, then reads the result it needs. Later Steps keep running after the caller has its response.
+The caller starts the Flow, waits for that Step execution, then reads the result it needs. The caller does not wait for later Steps.
 
-In the example, `PersistData` saves a record, then moves to `UpdateExternalSystem`. The controller waits for `PersistData`, then reads the saved record through an RPC.
+In the example, `PersistData` saves a record, then starts the background Step. The controller waits for the first `PersistData` execution. Then it reads the saved record through an RPC, except in Rust, which returns only the Flow ID and run ID.
 
 ## Core implementation
 
@@ -195,7 +195,7 @@ async fn start(
 
 - **Wait for the Step that saved the state.** Choose a Step that completes only after it has saved the state the response needs.
 - **Read the result separately.** The wait confirms completion and returns no Step output. Read the state through an RPC or a Client Attribute read.
-- **Set a request timeout behind a deadline.** When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. The runnable controllers leave it unset. See [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
+- **Set a request timeout behind a deadline.** When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. The runnable controllers leave it unset; the Go controller bounds the call with a five-minute context. See [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
 
 ## Next
 

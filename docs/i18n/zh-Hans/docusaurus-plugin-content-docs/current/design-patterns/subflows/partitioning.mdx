@@ -18,7 +18,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 ## 核心实现 {#core-implementation}
 
-`SubmitStep` 先调用目标父 Flow 的 RPC。如果父 Flow 不存在或已不在运行，`SubmitStep` 就以该请求作为初始输入启动它。父 Flow 的 **Init** 会把这个输入发布到 `RequestChannel`，所以请求不会丢失。如果另一个提交方抢先启动了父 Flow，本次启动会以 `FlowAlreadyStarted` 失败，`SubmitStep` 随后重试。重试时会在正在运行的父 Flow 上调用 RPC。
+`SubmitStep` 先调用目标父 Flow 的 RPC。如果父 Flow 不存在或已不在运行，`SubmitStep` 就以该请求作为初始输入启动它。父 Flow 的 **Init** 会把这个输入发布到 `RequestChannel`，所以成功的启动会带上这个请求。示例对请求字符串做哈希来选择父 Flow。如果另一个提交方抢先启动了父 Flow，本次启动会以 `FlowAlreadyStarted` 失败，`SubmitStep` 随后重试。重试时会在正在运行的父 Flow 上调用 RPC。
 
 <SdkTabs
   examples={{

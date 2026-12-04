@@ -12,13 +12,13 @@ Route an error that the provider confirms as permanent at once, and retry only t
 
 ## How it works
 
-Step retry retries every error that Step code raises, until the retry total duration runs out. So a permanent error that `Execute` raises is retried for nothing.
+An error that `Execute` raises is subject to the Step's [retry policy](/reference/python/failure-and-retries#retry-and-failure-policies). So a permanent error that `Execute` raises is retried for nothing.
 
-In the example, `ExpenseReimbursementFlow` pays an expense claim through a payment provider. It starts `SubmitPayout` with the claim. The Flow ID is the claim ID and the provider's idempotency key.
+In the example, `ExpenseReimbursementFlow` pays an expense claim through a payment provider. It starts `SubmitPayout` with the claim. The Flow ID is the claim ID and the provider's idempotency key; the provider deduplicates payouts by it.
 
 - If the provider pays, `SubmitPayout` records the payout in the `PayoutOutcome` Attribute and completes the Flow.
-- If the provider times out, the error is transient. `SubmitPayout` lets it fail the attempt, and Step retry calls the provider again with backoff for up to one hour.
-- If the provider rejects the bank account, the error is permanent. `SubmitPayout` goes to `RecordRejectedClaim` with a fixed reason, and that error never retries `SubmitPayout`. `RecordRejectedClaim` records the rejection in `PayoutOutcome` and completes the Flow.
+- If the provider times out, the error is transient. `SubmitPayout` lets it fail the attempt, and Step retry calls the provider again with backoff. The example lets Dex schedule retries for up to one hour.
+- If the provider rejects the bank account, the error is permanent. `SubmitPayout` goes to `RecordRejectedClaim` with a fixed reason. Once that decision commits, Dex does not retry `SubmitPayout`. `RecordRejectedClaim` records the rejection in `PayoutOutcome` and completes the Flow.
 
 ## Core implementation {#code}
 

@@ -40,7 +40,7 @@ The token is an ordinary message. A branch that leaves the section without publi
 - **Execute failure.** Route it with `ExecuteFailure` to a Step that publishes the token. Configure that route on every Step of the section. In the example, `EnterContractEdit`, `EditContract`, and `SaveContractEdit` all move to `ReleaseContractEditToken`.
 - **WaitFor failure.** When a later Step of the section has its own `WaitFor`, set its `WaitForFailure` policy to proceed to its `Execute`. That `Execute` sees the failure and publishes the token.
 - **Early exit.** An `Execute` that leaves the section with a business decision publishes the token in the same `Execute`.
-- **Cancellation of the handoff.** Canceling the handoff Step is safe, because it does no protected work. A token that its wait already consumed [returns to the front of the Channel](/reference/server/runtime-data#canceled-step-messages), and another branch enters.
+- **Cancellation of the handoff.** Canceling the handoff Step is safe, because it does no protected work. If a decision or RPC cancels the handoff before its Execute commits while the Flow stays open, Dex [returns the consumed token to the front of the Channel](/reference/server/runtime-data#canceled-step-messages), and another branch enters.
 - **Cancellation inside the section.** Never cancel a Step that does protected
   work. A canceled Step does not publish the token; see
   [Canceling a Step that publishes](/correctness-and-expressiveness/step-guarantees#cancellation-completion-order).

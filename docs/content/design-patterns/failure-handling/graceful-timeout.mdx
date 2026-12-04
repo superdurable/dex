@@ -6,15 +6,15 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/grac
 
 # Graceful Timeout
 
-A Graceful Timeout closes the whole Flow at a deadline through a Flow timeout that every start sets. Use it when the whole Flow has a fixed deadline.
+A Graceful Timeout sets a deadline for the whole Flow through a Flow timeout that every start sets. Use it when the whole Flow has a fixed deadline.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## How it works
 
-Choose the fail or cancel policy when closing must begin even if no Worker is available. Choose a timeout handler when the application must record an outcome or clean up and can wait for a Worker to do it.
+Choose the fail or cancel policy when closing must begin even if no Worker is available. Choose a timeout handler when the application must record an outcome or clean up and can wait for a Worker to do it. A Flow with a timeout handler defaults to the handler policy; see [Timeout and TimeoutPolicy](/reference/python/start-flow-options#timeout-and-timeout-policy).
 
-`FlowGracefulTimeout` starts `LongWait`, which waits on a 65-second Timer unless its input says the task already succeeded. The Flow starts with a one-minute timeout. If the deadline passes first, Dex runs `handleTimeout`, which fails the Flow with a reason.
+`FlowGracefulTimeout` starts `LongWait`. For the slow case, `LongWait` waits on a 65-second Timer. The Flow starts with a one-minute timeout. If the deadline passes first, Dex runs `handleTimeout`, which fails the Flow with a reason.
 
 The timeout handler works like an `Execute` method. If it succeeds, Dex applies its staged writes, best-effort Channel deletions, Channel publications, and decision. If it still fails after its retries, Dex fails the Flow.
 
@@ -303,11 +303,11 @@ client
 ## Rules and pitfalls
 
 - Active Steps keep running until the handler commits, including Steps that wait on a Channel or a Timer. Until then, they can also start successors.
-- When the handler commits a force-complete or force-fail decision, Dex starts closing the Flow and cancels those Steps. So they need no deadline check of their own.
+- When the handler commits a force-complete or force-fail decision, Dex starts closing the Flow and cancels those Steps. So a waiting Step needs no extra Condition to end when the Flow closes.
 - A graceful completion, or a move to a Step that completes gracefully, waits until every other active Step ends.
 - To start closing the Flow when the timeout fires, use the fail or cancel timeout policy. That policy stops scheduling new Steps once Dex processes the timeout. A short handler retry budget does not do this; it limits only the handler's own retries.
 - Use the handler when the work needs a graceful withdrawal by its stable reference.
-- The timeout can fire late, and the close cancels running handlers cooperatively. So a strict external cutoff also needs a deadline check at the receiver.
+- Timeout processing can be late, and the close cancels running handlers cooperatively. So enforce a strict external cutoff at the receiving service.
 
 ## Next
 

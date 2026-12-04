@@ -14,7 +14,7 @@ Drain the queued requests, then complete the parent without losing a request tha
 
 The Init Step fills `RequestChannel`, sets `CurrSubFlowNum` to 0, and starts N workers. `CurrSubFlowNum` counts the running SubFlows. HandleRequest adds one and HandleSubFlow subtracts one, each in an Execute that holds a lock on that Attribute.
 
-The worker that brings the count to 0 returns `ForceCompleteIfChannelsEmpty`. Dex completes the Flow only if `RequestChannel` is empty. If an RPC has published a request first, Dex schedules another HandleRequest Step instead. The check and the completion happen together, so no request can arrive between them. Checking the Channel size in application code cannot give this guarantee.
+The worker that brings the count to 0 returns `ForceCompleteIfChannelsEmpty`. Dex completes the Flow only if `RequestChannel` is empty. A request that another HandleRequest has consumed keeps it non-empty until that Execute commits. If an RPC has published a request first, Dex schedules another HandleRequest Step instead. The check and the completion happen together, so no request can arrive between them. Checking the Channel size in application code cannot give this guarantee.
 
 ## Core implementation
 
@@ -567,7 +567,7 @@ The example is simplified: its RPC can publish as soon as the Flow starts, and i
 
 1. `AdmitBatch` takes the start batch while it holds the lock on the admission Attribute. An empty batch returns `GracefulComplete`, because the intake never opened.
 2. Otherwise `AdmitBatch`, in one commit, queues each request in the `Requests` Channel, opens the intake, sets the active child count to 0, and starts the workers in `HandleRequest`.
-3. `sendRequest` reads the admission Attribute without a lock. It accepts a request only while the intake is open and the queue is below the limit.
+3. `sendRequest` reads the admission Attribute without a lock. It accepts a request only while the intake is open and the queue is below the limit. On acceptance it publishes to the same `Requests` Channel.
 
 Rules for this variant:
 

@@ -13,9 +13,9 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 ## 工作方式 {#how-it-works}
 
-Init Step 将初始请求发布到 `RequestChannel`，并启动 N 个 HandleRequest Step。每个 worker 取出最早的一条消息，跳转到 HandleSubFlow Step，由它启动并等待 `ExampleSubFlow`。子 Flow 完成后，worker 回到 HandleRequest；如果 **Stop** RPC 已把 **Stopped** 设为 true，它就 graceful complete。只有 **Stop** RPC 会写 **Stopped**，所以在 Init 完成之前到达的 Stop 也不会丢失。
+Init Step 将初始请求发布到 `RequestChannel`，并启动 N 个 HandleRequest Step。每个 worker 取出最早的一条消息，跳转到 HandleSubFlow Step，由它启动并等待 `ExampleSubFlow`。子 Flow 完成后，worker 回到 HandleRequest；如果 **Stop** RPC 已把 **Stopped** 设为 true，它就 graceful complete。只有 **Stop** RPC 会写 **Stopped**，所以在 Init 完成之前到达的 Stop 也不会丢失。Stop 不会唤醒空闲的 worker，也不会关闭接收；需要时用[关闭接收](#close-the-intake)。
 
-Channel 达到 buffer 上限时，`SendRequest` 返回 false。调用方可以稍后重试，父 Flow 也不会过载。
+Channel 达到 buffer 上限时，`SendRequest` 返回 false，调用方退避后重试。这个检查不持有 lock，所以并发调用可能同时通过；每个 Channel 仍受 server 的[每个 Channel 消息上限](/reference/server/configuration#limits)（英文）约束。
 
 ## 核心实现 {#core-implementation}
 
@@ -602,9 +602,9 @@ impl Step for LongLiveHandleSubFlow {
 
 这个变体的规则：
 
-- 两个 RPC 和 worker 的 `Execute` 拿同一个 lock，所以 worker 持有它时不调用其他系统或 Flow。排队的请求不会被丢掉，也不会被交还两次。
+- 两个 RPC 和 worker 的 `Execute` 拿同一个 lock，所以 worker 持有它时不调用其他系统或 Flow。这个 lock 保证每个被消费的请求只提交一条去向。`ReturnRequest` 被中断时可能再次运行，所以接收方要按请求的业务 ID 对交还的请求去重。
 - Channel condition 仍然优先于 graceful completion condition。关闭后 worker 继续领取并交还排队的请求。队列清空后，空闲的 worker 结束自己的分支。有运行中子 Flow 的 worker 先等它结束。
-- 接收 RPC 用 Channel 大小检查上限。每个 RPC 都能拿到 Channel 大小，所以父 Flow 不需要另外的等待计数器。放在一个 Channel 里的等待列表必须在 server 的[每个 Channel 消息上限](/reference/server/configuration#limits)（英文）之内；更长的列表拆到多个 Channel。这样不依赖 server 配置。
+- 接收 RPC 用 Channel 大小检查上限。每个 RPC 都能拿到 Channel 大小，所以父 Flow 不需要另外的等待计数器。放在一个 Channel 里的等待列表必须在 server 的[每个 Channel 消息上限](/reference/server/configuration#limits)（英文）之内；更长的列表拆到多个 Channel。
 - graceful completion condition 不可用时（见 [Graceful completion requests](/reference/go/waits#graceful-completion-requests)，英文），关闭 Step 给每个 worker 发布一条唤醒消息。每个 worker 同时等待这个唤醒 Channel，它声明在请求 Channel 之后。
 
 ## 下一步 {#next}

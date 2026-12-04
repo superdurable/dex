@@ -16,10 +16,10 @@ Cron 定时调度在一个持久化 Flow 里按固定间隔、固定次数执行
 调度按固定间隔计时，不按日历时间。
 
 1. **Validation** 检查间隔和运行次数都是正数。
-2. **Schedule** 等待间隔 Timer、trigger 消息或 skip 消息。一次 skip 算作一次运行，但不执行工作。Timer 或 trigger 会启动 **Run**；如果这不是最后一次，同一个 decision 还会启动下一次 **Schedule**。
+2. **Schedule** 等待间隔 Timer、trigger 消息或 skip 消息。一次 skip 用掉一个调度周期，但不执行工作。它启动下一个间隔；如果跳过的是最后一次，就优雅完成 Flow。Timer 或 trigger 会启动 **Run**；如果这不是最后一次，同一个 decision 还会启动下一次 **Schedule**。
 3. **Run** 执行计划中的工作。最后一次运行完成 Flow；其他每次运行以 dead end 结束自己的分支。
 
-要立即运行，调用示例的 `TriggerNow` RPC，它向 trigger Channel 发布消息。要跳过下一次，用 Client 向 skip Channel 发布消息。
+要立即运行，用 Client 向 trigger Channel 发布消息。Go、Python 和 TypeScript 示例还把这一步包装成 `TriggerNow` RPC。要跳过下一次，向 skip Channel 发布消息。
 
 ## 核心实现 {#code}
 

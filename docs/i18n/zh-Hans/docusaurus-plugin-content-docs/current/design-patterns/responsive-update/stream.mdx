@@ -10,11 +10,11 @@ title: 等待并流式接收更新
 
 Flow 把消息写入 Stream。`ReadStream` 会等待所提供 resume token 之后的下一条消息。响应带有一个新 token。在下一次读取中传入它，即可按顺序继续。
 
-在示例中，`StreamFlow` 写入一个 progress Stream。它的 read endpoint 最多长轮询 20 秒，返回一条消息，并提供客户端应保存的 token。客户端处理完这条消息后可以立刻发起下一次读取。
+在示例中，`StreamFlow` 写入一个 progress Stream。它的 read endpoint 长轮询下一条消息，返回一条消息，并提供客户端应保存的 token。客户端处理完这条消息后可以立刻发起下一次读取。
 
 ## 核心实现 {#core-implementation}
 
-Read endpoint 接收调用方的 token，返回消息和下一个 token。
+Read endpoint 接收调用方的 token，返回消息和新的 resume token。Go 示例使用服务端的等待上限，其他示例最多请求 20 秒。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/primitives/stream/controller.py', go: 'examples/go/primitives/stream/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/stream/StreamController.java', typescript: 'examples/typescript/src/primitives/stream/controller.ts', rust: 'examples/rust/src/primitives/stream/controller.rs'}}>
 <SdkSnippet lang="go">

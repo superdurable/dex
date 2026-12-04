@@ -15,10 +15,10 @@ A cron schedule runs the same work at a fixed interval, a set number of times, i
 The schedule counts a fixed interval, not calendar times.
 
 1. **Validation** checks that the interval and the run count are positive.
-2. **Schedule** waits for the interval Timer, a trigger message, or a skip message. A skip counts as one occurrence without running the work. The Timer or a trigger starts **Run** and, unless this is the last occurrence, the next **Schedule** in the same decision.
+2. **Schedule** waits for the interval Timer, a trigger message, or a skip message. A skip uses up one occurrence without running the work. It starts the next interval, or completes the Flow gracefully when it skips the last occurrence. The Timer or a trigger starts **Run** and, unless this is the last occurrence, the next **Schedule** in the same decision.
 3. **Run** does the scheduled work. The last run completes the Flow; every other run ends its branch with a dead end.
 
-To run the work now, call the example's `TriggerNow` RPC, which publishes to the trigger Channel. To skip the next occurrence, publish to the skip Channel with the Client.
+To run the work now, publish to the trigger Channel with the Client. The Go, Python, and TypeScript examples also wrap this in a `TriggerNow` RPC. To skip the next occurrence, publish to the skip Channel.
 
 ## Core implementation {#code}
 

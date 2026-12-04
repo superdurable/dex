@@ -10,11 +10,11 @@ A caller reads a Flow's Stream one message at a time and resumes from the token 
 
 The Flow writes messages to a Stream. `ReadStream` waits for the next message after the supplied resume token. The response includes a new token. Pass it to the next read to continue in order.
 
-In the example, `StreamFlow` writes to a progress Stream. Its read endpoint long-polls for up to 20 seconds, returns one message, and gives the client the token to keep. The client can issue the next read right after it handles that message.
+In the example, `StreamFlow` writes to a progress Stream. Its read endpoint long-polls for the next message, returns one message, and gives the client the token to keep. The client can issue the next read right after it handles that message.
 
 ## Core implementation
 
-The read endpoint takes the caller's token and returns the message with the next one.
+The read endpoint takes the caller's token and returns the message with a new resume token. The Go example uses the server's wait cap; the others request up to 20 seconds.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/primitives/stream/controller.py', go: 'examples/go/primitives/stream/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/stream/StreamController.java', typescript: 'examples/typescript/src/primitives/stream/controller.ts', rust: 'examples/rust/src/primitives/stream/controller.rs'}}>
 <SdkSnippet lang="go">

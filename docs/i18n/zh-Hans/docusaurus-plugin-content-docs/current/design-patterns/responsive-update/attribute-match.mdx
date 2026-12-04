@@ -182,7 +182,7 @@ Ok(RpcResult::new(version))
 
 ## 等待后刷新 {#wait-then-refresh}
 
-等待只接收 Flow ID，不接收 run ID。它返回大于调用方 watermark 的 revision 后，controller 再调用 read RPC。
+等待按 Flow ID 定位活跃的 run，并接收 Attribute 和比较条件。它返回大于调用方 watermark 的 revision 后，controller 再调用 read RPC。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/products/job-post/controller.py', go: 'examples/go/products/job-post/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/products/jobpost/JobPostingController.java', typescript: 'examples/typescript/src/products/job-post/controller.ts', rust: 'examples/rust/src/products/job_post/controller.rs'}}>
 <SdkSnippet lang="python">

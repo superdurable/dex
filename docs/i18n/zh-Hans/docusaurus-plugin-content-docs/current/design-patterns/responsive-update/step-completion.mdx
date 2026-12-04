@@ -4,13 +4,13 @@ title: 等待 Step 完成
 
 # 等待 Step 完成
 
-`WaitForStepCompletion` 在运行中的 Flow 的某个指定 Step 完成后返回。当 Flow 在后台工作结束前，会先到达一个调用方已经可以使用的持久化节点时，使用这个模式。
+`WaitForStepCompletion` 在运行中的 Flow 的某一次 Step execution 完成后返回。当 Flow 在后台工作结束前，会先到达一个调用方已经可以使用的持久化节点时，使用这个模式。
 
 ## 工作方式 {#how-it-works}
 
-调用方启动 Flow、等待该 Step，然后读取需要的结果。调用方拿到响应后，后续 Step 继续运行。
+调用方启动 Flow、等待这次 Step execution，然后读取需要的结果。调用方不等待后续 Step。
 
-在示例中，`PersistData` 保存一条记录，然后转到 `UpdateExternalSystem`。Controller 等待 `PersistData`，再通过 RPC 读取保存的记录。
+在示例中，`PersistData` 保存一条记录，然后启动后台 Step。Controller 等待第一次 `PersistData` execution，再通过 RPC 读取保存的记录；Rust 例外，它只返回 Flow ID 和 run ID。
 
 ## 核心实现 {#core-implementation}
 
@@ -195,7 +195,7 @@ async fn start(
 
 - **等待已保存状态的 Step。** 选一个在保存好响应所需的状态之后才完成的 Step。
 - **另外读取结果。** 等待只确认完成，不返回 Step 的输出。通过 RPC 或 Client 的 Attribute read 读取状态。
-- **有截止时间的入口要设请求超时。** 如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，设置 `RequestTimeout`。可运行的 controller 没有设置它。见[等待超时与上限](/reference/server/runtime-client#wait-timeouts-and-limits)。
+- **有截止时间的入口要设请求超时。** 如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，设置 `RequestTimeout`。可运行的 controller 没有设置它；Go controller 用五分钟的 context 限制这次调用。见[等待超时与上限](/reference/server/runtime-client#wait-timeouts-and-limits)。
 
 ## 下一步 {#next}
 
