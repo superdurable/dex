@@ -15,7 +15,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/drai
 
 <a id="problem-and-approach"></a><a id="step-graph"></a>
 
-Client 调用 RPC，由 RPC 把每条消息追加到 Channel。RPC 只校验消息并发布它。它不写任何 Step 会读取或锁住的 Attribute，比如计数器或每个实体的状态。这些状态归 **ProcessMessage** 所有，所以并发的 RPC 不会遇到 lock 冲突。
+Client 调用 RPC，由 RPC 把每条消息追加到 Channel。RPC 只校验消息并发布它。它不写任何 Step 会读取或锁住的 Attribute，比如计数器或每个实体的状态。这些状态归 **ProcessMessage** 所有，所以发布消息的 RPC 不会争用消费方的 Attribute lock。
 
 **ProcessMessage** 处理一条消息，然后返回 `ForceCompleteIfChannelsEmpty` decision。Dex 原子地检查 Channel 并记录关闭决定。Channel 为空时，Flow 完成。否则 Dex 改走 fallback movement，回到 **ProcessMessage**。见 [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty)（英文）。
 
@@ -392,7 +392,7 @@ impl Step for DrainChannel {
 </SdkSnippet>
 </SdkTabs>
 
-## Controller {#controller}
+## 控制器 {#controller}
 
 每个实体有一个稳定的 Flow ID，同一时刻最多一个活跃的 run。run 按发布提交的顺序处理消息。
 

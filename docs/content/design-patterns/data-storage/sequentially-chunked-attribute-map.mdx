@@ -4,7 +4,7 @@ title: Sequentially Chunked AttributeMap
 
 # Sequentially Chunked AttributeMap
 
-Split append-only data that keeps its insertion order, such as agent messages, subscriber history, or audit events, into bounded AttributeMap chunks. Use it when the collection can grow without a small limit, because a single Attribute would grow too and every append would rewrite it whole.
+Split append-only data that keeps its insertion order, such as agent messages, subscriber history, or audit events, into bounded AttributeMap chunks. Use it when the collection can grow without a small limit, because a single Attribute would grow too and every append would load and rewrite the whole value.
 
 ## How it works {#data-layout}
 
@@ -117,7 +117,7 @@ client.invoke_rpc_with_options(
 - **Treat archived chunks as fixed.** A page read again, such as on a retry, returns the same records while its chunk is retained. To update older records, use a different pattern or a separate index.
 - **Retry a lock conflict.** Concurrent appends contend on **current** and can return a lock conflict. Retry that invocation. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) and, for a rule across the whole map, [whole-map coordination](/reference/server/runtime-data#whole-map-coordination).
 - **Route busy appends through a Channel.** When appends would conflict often, have an RPC publish each record to a Channel. One writing Step consumes it and appends, as in the [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution).
-- **Keep the chunk size.** The chunk size is part of the stored layout. A later version can use a new size for new archives. Its page-token logic must then read both layouts.
+- **Handle chunk-size changes.** The chunk size is part of the stored layout. A later version can use a new size for new archives. Its page-token logic must then read both layouts.
 
 A page token is **current** or the 20-digit name of an archived chunk. The validation rules are in [Chunk page tokens](/reference/server/runtime-data#chunk-page-tokens).
 

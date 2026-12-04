@@ -53,7 +53,7 @@ The example closes the gaps with an Attribute lock:
 - A response that committed before the lock is in the Channel. `Execute` sees it through the Channel size and moves to `RouteResponseBeforeExpiry`. That Step waits on both Channels, and the queued response wins at once.
 - A response RPC can wait for `Execute` to release the lock. On a lock conflict, the example's HTTP route retries a few times with a short backoff. After the window closes, the retry returns "window closed", and the route answers `409`. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
 
-This is a soft cutoff. The business deadline is the moment the locked `Execute` takes the lock and closes the window, not the instant the Timer fires. A first response that commits after the Timer fired, but before that moment, is accepted and decides the offer. A later response waits for the lock, then finds the window closed. The pattern chooses this on purpose, so every caller gets a truthful answer.
+This is a soft cutoff. The business deadline is the moment the locked `Execute` acquires the lock, not the instant the Timer fires. A first response that commits after the Timer fired, but before that moment, is accepted and decides the offer. The window stays closed once that `Execute` commits. A later response waits for the lock, then finds the window closed. The pattern chooses this on purpose, so every caller gets a truthful answer.
 
 For a hard business cutoff, store the deadline in the Flow. Each response RPC takes the window lock and compares the business timestamp with that deadline before admitting the reply. A cutoff based on receipt time then holds even if the Timer fires late.
 

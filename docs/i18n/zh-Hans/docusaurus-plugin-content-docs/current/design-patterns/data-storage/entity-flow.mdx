@@ -408,7 +408,7 @@ client.get_attributes(&flow_id, (&DISPLAY_NAME, &EMAIL, &CREDIT_BALANCE))
 
 ### 停用实体 {#retire-the-entity}
 
-重复停用会发现账户已停用，直接返回，不再启动新的 Step。`CloseAccountStep` 返回 `GracefulComplete`。在 Flow 结束之前，其他 RPC 会在锁内读到 `retired`，返回 "account is retired"。如果归档系统不可用，这个 Step 失败，Dex 会重试它，账户保持停用。
+在 Flow 仍接受 RPC 时，重复停用会发现账户已停用，直接返回，不再启动新的 Step。`CloseAccountStep` 返回 `GracefulComplete`。在 Flow 结束之前，其他 RPC 会在锁内读到 `retired`，返回 "account is retired"。如果归档系统不可用，这个 Step 失败，Dex 会重试它，账户保持停用。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-flow/customer_account_flow.py', go: 'examples/go/patterns/entity-flow/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entityflow/CustomerAccountFlow.java', typescript: 'examples/typescript/src/patterns/entity-flow/customer-account-flow.ts', rust: 'examples/rust/src/data_storage/entity_flow/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -557,7 +557,7 @@ fn execute(&self, context: &mut Context, _input: ()) -> HandlerResult<StepDecisi
 - **唤醒长时间的等待以便关闭。** 如果实体 Flow 有一个长时间等待的 Step，例如等待命令 Channel，就把 graceful completion 条件加进这个等待。不支持时，让停用 RPC 向这个 Channel 发布一条关闭消息，Step 读到它后结束。支持情况见 [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition) 和所用 SDK 的 Waits 参考：[Python](/reference/python/waits#graceful-completion-requests)、[Go](/reference/go/waits#graceful-completion-requests)、[Java](/reference/java/waits#graceful-completion-requests)、[TypeScript](/reference/typescript/waits#graceful-completion-requests) 或 [Rust](/reference/rust/waits#graceful-completion-requests)。
 - **控制状态的大小。** 每次修改都会重写整个 Attribute。实体的当前状态放在普通 Attribute 里。不断增长的历史，例如订单或审计事件，存进[顺序分块 AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map)。
 
-## API endpoints {#api-endpoints}
+## API 端点 {#api-endpoints}
 
 - **POST /patterns/entity-flow/account**：开户
 - **POST /patterns/entity-flow/account/contact**：修改联系方式

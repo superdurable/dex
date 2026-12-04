@@ -44,7 +44,7 @@ Every closing Step completes with `ForceCompleteIfChannelsEmpty` on the reply Ch
 
 An RPC that publishes while the close is pending fails with `FLOW_CLOSING`; see [Pending close](/reference/server/runtime-client#pending-close) and [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close).
 
-A successful RPC confirms only that the message was published. When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit, and the caller reads that record. See [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled) for retries and new deliveries.
+A successful RPC confirms only that the message was published. When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit, and the caller reads that record. Reusing the RPC request ID covers only retries of the same request; the business ID confirms handling. See [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled) for retries and new deliveries.
 
 ## Core implementation {#example}
 

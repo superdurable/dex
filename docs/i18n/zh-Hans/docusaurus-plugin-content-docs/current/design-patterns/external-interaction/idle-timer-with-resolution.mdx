@@ -45,7 +45,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 关闭仍在进行时发布消息的 RPC 会因 `FLOW_CLOSING` 失败；见 [Pending close](/reference/server/runtime-client#pending-close)（英文）和 [Requests during Flow close](/reference/server/runtime-client#requests-during-flow-close)（英文）。
 
-RPC 成功只确认消息已经发布。调用方必须确认每条回复都已处理时，等待中的 Step 在同一次提交里记录回复的业务 ID，调用方读取这份记录。重试和重新投递的做法见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
+RPC 成功只确认消息已经发布。调用方必须确认每条回复都已处理时，等待中的 Step 在同一次提交里记录回复的业务 ID，调用方读取这份记录。复用 RPC request ID 只覆盖同一次请求的重试；确认处理靠业务 ID。重试和重新投递的做法见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
 
 ## 核心实现 {#example}
 

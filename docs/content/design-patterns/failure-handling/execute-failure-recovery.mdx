@@ -12,7 +12,7 @@ Recover automatically when a Step still fails after its retry policy runs out. U
 
 ## How it works
 
-`FailureRecoveryFlow` reserves the items in `UpdateItemQuantity`, then charges for them in `ChargeForItems`. Each of these Steps sets an `ExecuteFailure` route. If `ChargeForItems` still fails after five attempts, Dex moves the Flow to `VoidPaymentRecovery`. That Step voids the payment and goes to `UpdateQuantityRecovery`, which restores the stock and fails the Flow. A failed `UpdateItemQuantity` goes straight to `UpdateQuantityRecovery`.
+`FailureRecoveryFlow` reserves the items in `UpdateItemQuantity`, then charges for them in `ChargeForItems`. Each of these Steps sets an `ExecuteFailure` route. If `ChargeForItems` still fails after five attempts (three in the smaller Rust example), Dex moves the Flow to `VoidPaymentRecovery`. That Step voids the payment and goes to `UpdateQuantityRecovery`, which restores the stock and fails the Flow. A failed `UpdateItemQuantity` goes straight to `UpdateQuantityRecovery`.
 
 A recovery Step receives the failed Step's input. It can complete the Flow or fail it.
 

@@ -58,7 +58,7 @@ Partitioning and back pressure build on the parent Flow shapes. The [SubFlow](/c
 | When you need to | Use |
 |---|---|
 | Run the same work at a fixed interval, a set number of times | [Cron schedule](/design-patterns/durable-timer/cron) |
-| Send a message at a fixed interval until the recipient opts out | [Reminder](/design-patterns/durable-timer/reminder) |
+| Send a message every interval until the recipient opts out | [Reminder](/design-patterns/durable-timer/reminder) |
 | Wait for an external system with one Step execution per check | [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) |
 | Wait for an external system inside one Step execution | [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) |
 
@@ -101,7 +101,7 @@ A caller waits only until the point it needs, while the Flow runs the rest of th
 
 ## Failure Handling {#failure-handling}
 
-Dex retries a failed Step. When retries alone are not enough:
+Dex retries a failed Step method by its [retry policy](/reference/python/failure-and-retries#retry-and-failure-policies). When retries alone are not enough:
 
 | When you need to | Use |
 |---|---|

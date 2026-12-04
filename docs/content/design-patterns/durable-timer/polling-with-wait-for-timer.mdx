@@ -61,7 +61,7 @@ Later polling rounds come from `GoTo`, not from the fork, so they are not siblin
 
 ## Core implementation {#example}
 
-`StartJob` starts a simulated job with the Flow ID as its idempotent job ID. `CheckJobStatus` checks it every 10 seconds for at most 60 rounds. Notice the Timer condition ID, the round limit, and the `GoTo` to the same Step.
+`StartJob` starts a simulated job with the Flow ID as its idempotent job ID. `CheckJobStatus` waits 10 seconds before each check, for at most 60 rounds. Notice the Timer condition ID, the round limit, and the `GoTo` to the same Step.
 
 <SdkTabs
   examples={{
@@ -367,7 +367,7 @@ Both polling patterns wait for the same kind of system. They differ in these way
 | --- | --- | --- |
 | Each round | A new Step execution in the Flow's history (heavier) | A heartbeat or Stream message inside one attempt (lighter) |
 | Between rounds | No Worker task slot is held | The attempt holds a Worker task slot |
-| Dex Server failover | A Timer wait continues and uses no retry; a `WaitFor` or `Execute` attempt a Worker had received fails and uses a retry | The running attempt fails and uses a retry |
+| Dex Server failover | A Timer wait continues and uses no retry; a `WaitFor` or `Execute` attempt a Worker had received follows the [lease rules](/reference/server/high-availability#lease) | The running attempt follows the [lease rules](/reference/server/high-availability#lease) |
 | Interval | Whole seconds | Any interval |
 
 Choose this pattern for long intervals, to see each round, or to Time Travel to a round. [Time Travel](/components/operate-and-debug#time-travel) reaches only rounds in the run's recent history window. Choose the heartbeat pattern for short intervals or the lightest loop. [Lease](/reference/server/high-availability#lease) gives the exact failover rules.

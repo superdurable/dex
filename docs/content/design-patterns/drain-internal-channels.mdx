@@ -16,7 +16,7 @@ Finish a Flow only after one branch has handled every message that another branc
 
 **Init** starts **Main** and **Side** in parallel. **Main** publishes each document command to the `SideStepData` Channel. **Side** waits for one message, writes it, and waits again.
 
-After **Main** has published every ordinary message, **Finalize** publishes a final command, the sentinel. A Channel delivers messages in the order they were published, so **Side** receives the sentinel only after every earlier message. **Side** completes only on the sentinel, so the Flow cannot finish before **Side** has handled every document.
+After **Main** has published every ordinary message, **Finalize** publishes a final command, the sentinel. A Channel delivers messages in the order they were published, so **Side** receives the sentinel only after every earlier message. **Side** completes only on the sentinel, so the Flow cannot finish before **Side** has handled every document. Draining orders the writes but does not make them exactly once, so make the receiving store handle retries with a stable key.
 
 With several producer branches, make **Finalize** wait for all of them before it publishes the sentinel.
 

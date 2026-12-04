@@ -53,7 +53,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 - 在拿锁之前提交的回应已经在 Channel 里。`Execute` 通过 Channel 大小看到它，进入 `RouteResponseBeforeExpiry`。这个 Step 等待两个 Channel，排队的回应会立刻胜出。
 - 回应 RPC 可以等待 `Execute` 释放锁。遇到锁冲突时，示例的 HTTP 路由会做几次短暂的退避重试。窗口关闭后，重试会返回“窗口已关闭”，路由返回 `409`。参见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)（英文）。
 
-这是一个软截止。业务截止时间是加锁的 `Execute` 拿到锁并关闭窗口的那一刻，而不是 Timer 触发的那一刻。第一个回应如果在 Timer 触发之后、这一刻之前提交，会被接受并决定这份报价。之后的回应先等锁，拿到锁时窗口已经关闭。这个模式有意这样选择，让每个调用方都得到真实的答复。
+这是一个软截止。业务截止时间是加锁的 `Execute` 拿到锁的那一刻，而不是 Timer 触发的那一刻。第一个回应如果在 Timer 触发之后、这一刻之前提交，会被接受并决定这份报价。这个 `Execute` 提交后，窗口保持关闭。之后的回应先等锁，拿到锁时窗口已经关闭。这个模式有意这样选择，让每个调用方都得到真实的答复。
 
 如果业务要求严格截止，就在 Flow 中保存截止时间。每个回应 RPC 拿到窗口锁后，先比较业务时间戳和截止时间，再决定是否接受回应。这样按收到时间截止时，即使 Timer 触发晚了，截止也仍然成立。
 

@@ -23,7 +23,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 把“尚未就绪”当作循环里的正常分支。返回错误会把“尚未就绪”和真正的失败混在一起，还会消耗重试预算。
 
-使用该语言普通的 sleep。外部调用支持取消信号时，把它传进去；其他阻塞调用设置自己的 timeout，因为卡住的调用在返回之前一直占着 Worker 槽。循环在下一个能观察到取消的地方退出；见 [Make the Step stop](/reference/server/runtime-data#cancel-honour)（英文）。
+使用该语言普通的 sleep。外部调用支持取消信号时，把它传进去；其他阻塞调用设置自己的 timeout，因为卡住的调用在返回之前一直占着 Worker 槽。heartbeat 或方法 timeout 仍会在服务端结束这次尝试，Dex 按重试策略安排后续尝试。循环在下一个能观察到取消的地方退出；见 [Make the Step stop](/reference/server/runtime-data#cancel-honour)（英文）。
 
 ## 规则和陷阱 {#rules}
 

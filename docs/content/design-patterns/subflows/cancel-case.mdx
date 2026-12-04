@@ -23,7 +23,7 @@ The example is a loan application that runs its credit check as a child Flow. Wh
 
 ## Core implementation {#example}
 
-In `RunCreditCheck`, notice that the cancel condition comes first and that `stopCreditCheck` treats a child that is already gone as stopped.
+In `RunCreditCheck`, notice that the cancel Channel wins over the child's SubFlow condition when both are ready, whatever their order, and that `stopCreditCheck` treats a child that is already gone as stopped.
 
 <SdkTabs
   examples={{

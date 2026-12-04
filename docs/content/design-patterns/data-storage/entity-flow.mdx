@@ -408,7 +408,7 @@ client.get_attributes(&flow_id, (&DISPLAY_NAME, &EMAIL, &CREDIT_BALANCE))
 
 ### Retire the entity
 
-A repeated retire finds the account retired and returns without starting another Step. `CloseAccountStep` returns `GracefulComplete`. Until the Flow closes, the other RPCs see `retired` under the lock and return "account is retired". If the archive is unavailable, the Step fails and Dex retries it, while the account stays retired.
+While the Flow still accepts RPCs, a repeated retire finds the account retired and returns without starting another Step. `CloseAccountStep` returns `GracefulComplete`. Until the Flow closes, the other RPCs see `retired` under the lock and return "account is retired". If the archive is unavailable, the Step fails and Dex retries it, while the account stays retired.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-flow/customer_account_flow.py', go: 'examples/go/patterns/entity-flow/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entityflow/CustomerAccountFlow.java', typescript: 'examples/typescript/src/patterns/entity-flow/customer-account-flow.ts', rust: 'examples/rust/src/data_storage/entity_flow/flow.rs'}}>
 <SdkSnippet lang="python">

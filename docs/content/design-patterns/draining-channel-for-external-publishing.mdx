@@ -14,7 +14,7 @@ Handle Channel messages that clients publish, and complete the Flow as soon as t
 
 <a id="problem-and-approach"></a><a id="step-graph"></a>
 
-A Client calls an RPC that appends each message to the Channel. The RPC only validates the message and publishes it. It writes no Attribute that a Step reads or locks, such as a counter or a per-entity status. **ProcessMessage** owns that state, so concurrent RPCs never hit a lock conflict.
+A Client calls an RPC that appends each message to the Channel. The RPC only validates the message and publishes it. It writes no Attribute that a Step reads or locks, such as a counter or a per-entity status. **ProcessMessage** owns that state, so the publishing RPC does not contend for the consumer's Attribute locks.
 
 **ProcessMessage** handles one message and returns a `ForceCompleteIfChannelsEmpty` decision. Dex checks the Channel and records the close decision atomically. If the Channel is empty, the Flow completes. Otherwise Dex takes the fallback movement back to **ProcessMessage**. See [ForceCompleteIfChannelsEmpty](/reference/go/step-decisions#forcecompleteifchannelsempty).
 

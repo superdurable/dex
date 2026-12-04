@@ -5,7 +5,7 @@ sidebar_label: 带 Attribute 同步的实体 Flow
 
 # 带 Attribute 同步的实体 Flow
 
-每个实体对应一个 Flow，由 Attribute Store 同步把选定的 Attribute 复制到一张归你所有的 SQL 表中。当实体（例如一个用户）通过 RPC 修改，而你的应用还要用 SQL 查询大量实体的最新状态时，使用这个模式。
+每个实体对应一个 Flow，由 Attribute Store 同步把选定的 Attribute 复制到一张归你所有的 SQL 表中。当实体需要持久状态，而你还要用 SQL 查询这些状态时，使用这个模式，例如通过 RPC 修改、又要一起搜索的用户。
 
 <a id="when-to-use-this-pattern"></a>
 
@@ -331,9 +331,9 @@ FlowConfig::new().attribute_store_names(vec![STORE_NAME.to_owned()])
 - **把表当作最新状态的副本。** Dex 异步写入这张表，一行只保存最新的值。用它做读取和查询。
 - **删除后列为 NULL。** 删除 Attribute 时行会保留，对应列写为 `NULL`。
 
-列类型、同步时延和重试见 [Attribute Store sync reference](/reference/server/attribute-store-sync)。
+列类型、同步时延和重试见 [Attribute Store 同步参考](/reference/server/attribute-store-sync)。
 
-## API endpoints {#api-endpoints}
+## API 端点 {#api-endpoints}
 
 - **POST /patterns/entity-store/profile**：创建 profile Flow
 - **POST /patterns/entity-store/profile/update**：更新同步的字段

@@ -14,7 +14,7 @@ An Idle Timer acts only after a period without activity. Use it for work such as
 
 `Tracker` waits for either the Timer or the **Active** Channel. If activity arrives first, `Tracker` moves to itself, which starts a new Timer. If the Timer fires first, the Flow moves to `ProcessInactiveness`.
 
-So each activity starts a full window. A fresh Timer is less code, and tests can skip it. Computing the rest of the window from a stored timestamp also works.
+So after `Tracker` handles an activity, its next wait starts a full window. A fresh Timer is less code, and tests can skip it. Computing the rest of the window from a stored timestamp also works.
 
 This pattern was formerly called Inactiveness Tracker Timer.
 

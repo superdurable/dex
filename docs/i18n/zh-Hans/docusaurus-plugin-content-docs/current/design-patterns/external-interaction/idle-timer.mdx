@@ -15,7 +15,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inac
 
 `Tracker` 等待 Timer 或 **Active** Channel。如果活动先到达，`Tracker` 转回自身，从而开始一个新的 Timer。如果 Timer 先触发，Flow 转到 `ProcessInactiveness`。
 
-所以每次活动都开始一个完整的窗口。新的 Timer 代码更少，测试也能跳过它。用存下的时间戳推算窗口的剩余时间也可以。
+所以 `Tracker` 处理完一次活动后，它的下一次等待开始一个完整的窗口。新的 Timer 代码更少，测试也能跳过它。用存下的时间戳推算窗口的剩余时间也可以。
 
 这个模式以前叫作不活跃追踪定时器（Inactiveness Tracker Timer）。
 

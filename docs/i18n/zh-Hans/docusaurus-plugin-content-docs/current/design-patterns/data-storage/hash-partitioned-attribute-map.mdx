@@ -131,7 +131,7 @@ client.invoke_rpc_with_options(
 - **固定 partition 数量。** Partition 数量和 hash 算法是存储布局的一部分。修改它们会移动大多数 key，因此需要完整 rehash 或新的 Flow 版本。把数量定义成一个有名字的常量，并用注释写明这一点。
 - **其他访问方式自己设计。** 示例只覆盖 upsert 和精确查找。删除、列出整个目录、按其他字段搜索和调整 partition 数量，都需要单独设计。
 
-## HTTP API {#http-api}
+## HTTP 接口 {#http-api}
 
 ```text
 POST /patterns/hash-partitioned-attribute-map/start

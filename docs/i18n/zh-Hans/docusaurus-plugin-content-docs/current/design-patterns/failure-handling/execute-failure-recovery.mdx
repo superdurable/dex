@@ -12,7 +12,7 @@ Step 的重试策略耗尽后仍然失败时，自动恢复。当 Flow 无需人
 
 ## 工作方式 {#how-it-works}
 
-`FailureRecoveryFlow` 先在 `UpdateItemQuantity` 中预留商品，再在 `ChargeForItems` 中扣款。这两个 Step 都设置了 `ExecuteFailure` 路由。如果 `ChargeForItems` 尝试五次后仍然失败，Dex 把 Flow 转到 `VoidPaymentRecovery`。这个 Step 撤销付款，然后转到 `UpdateQuantityRecovery`，由它恢复库存并让 Flow 失败。`UpdateItemQuantity` 失败时直接转到 `UpdateQuantityRecovery`。
+`FailureRecoveryFlow` 先在 `UpdateItemQuantity` 中预留商品，再在 `ChargeForItems` 中扣款。这两个 Step 都设置了 `ExecuteFailure` 路由。如果 `ChargeForItems` 尝试五次（较小的 Rust 示例是三次）后仍然失败，Dex 把 Flow 转到 `VoidPaymentRecovery`。这个 Step 撤销付款，然后转到 `UpdateQuantityRecovery`，由它恢复库存并让 Flow 失败。`UpdateItemQuantity` 失败时直接转到 `UpdateQuantityRecovery`。
 
 恢复 Step 收到失败 Step 的输入。它可以完成 Flow，也可以让 Flow 失败。
 

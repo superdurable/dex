@@ -78,7 +78,7 @@ type ExampleFlow struct {
 
 func (*ExampleFlow) GetSteps() []dex.StepDef {
 	return []dex.StepDef{
-		dex.DefineStartStep(Example{}),
+		dex.DefineStartStep(ExampleStep{}),
 		dex.DefineStep(Finish{}),
 	}
 }
@@ -133,8 +133,8 @@ public class ExampleFlow implements Flow<Integer> {
 
 ```typescript
 export class ExampleFlow implements Flow<number> {
-  public getSteps() {
-    return StepList.startStep(this.example).otherSteps(this.finish);
+  public getSteps(): StepList<number> {
+    return StepList.startStep<number>(this.example).otherSteps(this.finish);
   }
 
   public getPersistenceSchema(): PersistenceSchema {
@@ -160,9 +160,7 @@ impl Flow for ExampleFlow {
     }
 
     fn persistence(&self) -> PersistenceSchema {
-        PersistenceSchema::new()
-            .attribute(&status())
-            .channel(&notify())
+        PersistenceSchema::new().attribute(&STATUS).channel(&NOTIFY)
     }
 
     fn rpcs(&self) -> RpcList<Self> {

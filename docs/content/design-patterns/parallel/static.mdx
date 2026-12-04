@@ -12,7 +12,7 @@ Run a fixed set of distinct Step types at the same time. Use it when each branch
 
 ## How it works
 
-**InitStep** returns one movement for `WorkA` and one for `WorkB` in a single decision. Dex runs both at the same time, and each completes on its own. Add a join only when a later Step needs their results; see [Await Parallel Steps](/design-patterns/parallel/await).
+In the graph, **InitStep** returns one movement for `WorkA` and one for `WorkB` in a single decision. Dex runs both at the same time, and each completes on its own. Add a join only when a later Step needs their results; see [Await Parallel Steps](/design-patterns/parallel/await).
 
 Prefer one domain-named Step type per fixed kind of work, even when the branches look alike. The graph then shows each kind, and each can have its own options and failure route. A single Step type with a kind field hides them.
 

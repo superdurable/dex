@@ -58,7 +58,7 @@ slug: /design-patterns
 | 需要做的事 | 使用 |
 |---|---|
 | 按固定间隔、固定次数执行同一项工作 | [Cron 定时调度](/design-patterns/durable-timer/cron) |
-| 按固定间隔发送消息，直到接收者退订 | [提醒](/design-patterns/durable-timer/reminder) |
+| 每隔一个间隔发送消息，直到接收者退订 | [提醒](/design-patterns/durable-timer/reminder) |
 | 等待外部系统，每次检查是一个 Step execution | [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) |
 | 在一个 Step execution 内等待外部系统 | [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) |
 
@@ -101,7 +101,7 @@ slug: /design-patterns
 
 ## 失败处理 {#failure-handling}
 
-Dex 会重试失败的 Step。只靠重试不够时：
+Dex 按[重试策略](/reference/python/failure-and-retries#retry-and-failure-policies)（英文）重试失败的 Step 方法。只靠重试不够时：
 
 | 需要做的事 | 使用 |
 |---|---|

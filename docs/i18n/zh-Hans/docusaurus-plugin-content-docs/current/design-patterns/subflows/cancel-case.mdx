@@ -23,7 +23,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/canc
 
 ## 核心实现 {#example}
 
-在 `RunCreditCheck` 中注意两点：取消条件写在最前面；`stopCreditCheck` 把已经不存在的子 Flow 当作已经停止。
+在 `RunCreditCheck` 中注意两点：两者同时就绪时，无论声明顺序如何，取消 Channel 都优先于子 Flow 的 SubFlow condition；`stopCreditCheck` 把已经不存在的子 Flow 当作已经停止。
 
 <SdkTabs
   examples={{

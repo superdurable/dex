@@ -4,7 +4,7 @@ title: 顺序分块 AttributeMap
 
 # 顺序分块 AttributeMap
 
-把保留写入顺序的 append-only 数据（例如 Agent messages、subscriber history 或 audit events）拆成大小有上限的 AttributeMap chunk。当集合没有较小的上限、会一直增长时，使用这个模式；放在单个 Attribute 里，它也会一直增长，每次 append 都要重写整个值。
+把保留写入顺序的 append-only 数据（例如 Agent messages、subscriber history 或 audit events）拆成大小有上限的 AttributeMap chunk。当集合没有较小的上限、会一直增长时，使用这个模式；放在单个 Attribute 里，它也会一直增长，每次 append 都要读取并重写整个值。
 
 ## 工作方式 {#data-layout}
 
@@ -117,11 +117,11 @@ client.invoke_rpc_with_options(
 - **把 archive chunk 当作固定不变。** 只要该 chunk 仍被保留，同一页再读一次（例如重试时）得到的记录就相同。如果需要更新旧记录，换用其他模式或增加独立索引。
 - **遇到锁冲突就重试。** 并发 append 都会争用 **current**，可能返回锁冲突。重试那次调用。见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)；涉及整张 map 的规则，见[整张 map 的协调锁](/reference/server/runtime-data#whole-map-coordination)。
 - **频繁的 append 走 Channel。** 冲突频繁时，让 RPC 把每条记录发布到 Channel，由一个负责写入的 Step 消费并 append，做法见[带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution)。
-- **保持 chunk size。** Chunk size 是存储布局的一部分。新版本可以为之后的 archive 使用新的 size。这时它的 page token 逻辑必须能读取两种布局。
+- **处理 chunk size 的变化。** Chunk size 是存储布局的一部分。新版本可以为之后的 archive 使用新的 size。这时它的 page token 逻辑必须能读取两种布局。
 
 页 token 是 **current**，或者某个 archive chunk 的 20 位名称。校验规则见 [Chunk page tokens](/reference/server/runtime-data#chunk-page-tokens)（英文）。
 
-## HTTP API {#http-api}
+## HTTP 接口 {#http-api}
 
 ```text
 POST /patterns/sequentially-chunked-attribute-map/start

@@ -54,7 +54,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 ## 核心实现 {#example}
 
-`StartJob` 启动一个模拟 job，用 Flow ID 作为幂等的 job ID。`CheckJobStatus` 每 10 秒检查一次，最多 60 轮。注意 Timer 的 condition ID、轮次上限，以及指向同一个 Step 的 `GoTo`。
+`StartJob` 启动一个模拟 job，用 Flow ID 作为幂等的 job ID。`CheckJobStatus` 每次检查前等待 10 秒，最多 60 轮。注意 Timer 的 condition ID、轮次上限，以及指向同一个 Step 的 `GoTo`。
 
 <SdkTabs
   examples={{
@@ -360,7 +360,7 @@ impl Step for CheckJobStatus {
 | --- | --- | --- |
 | 每一轮 | Flow 历史中一次新的 Step execution（较重） | 一次尝试内的一次 heartbeat 或一条 Stream message（较轻） |
 | 两轮之间 | 不占用 Worker task slot | 这次尝试一直占用一个 Worker task slot |
-| Dex Server failover | Timer 等待继续，不消耗重试；Worker 已收到的 `WaitFor` 或 `Execute` 尝试会失败，并消耗一次重试 | 正在运行的尝试失败，并消耗一次重试 |
+| Dex Server failover | Timer 等待继续，不消耗重试；Worker 已收到的 `WaitFor` 或 `Execute` 尝试遵循 [lease 规则](/reference/server/high-availability#lease)（英文） | 正在运行的尝试遵循 [lease 规则](/reference/server/high-availability#lease)（英文） |
 | 间隔 | 整秒 | 任意间隔 |
 
 间隔长、要看到每一轮、或者要用 Time Travel 回到某一轮时，选这个模式。[Time Travel](/components/operate-and-debug#time-travel) 只能回到运行近期历史窗口内的轮次。间隔短、或者要最轻量的循环时，选 heartbeat 模式。准确的 failover 规则见 [Lease](/reference/server/high-availability#lease)（英文）。
