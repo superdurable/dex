@@ -27,15 +27,19 @@ function usePerformanceCopy(): PerformanceCopy {
   return copies[i18n.currentLocale] ?? copies.en;
 }
 
-function fill(template: string, value: string): string {
+function fillValueTemplate(template: string, value: string): string {
   return template.replace('{value}', value);
+}
+
+function peakRowLabel(row: PeakRowCopy): string {
+  return row.note ? `${row.label} · ${row.note}` : row.label;
 }
 
 function instanceLabel(instance: InstanceKey): string {
   return `${benchmark.instances[instance].name} · ${benchmark.instances[instance].vcpus} vCPU`;
 }
 
-function percentOf(value: number, axisMax: number): string {
+function axisPositionPercent(value: number, axisMax: number): string {
   return `${((value / axisMax) * 100).toFixed(2)}%`;
 }
 
@@ -73,7 +77,7 @@ function AxisTicks({ticks, axisMax}: {ticks: number[]; axisMax: number}): ReactN
         <span
           key={tick}
           className={clsx(styles.tick, index === 0 && styles.tickFirst)}
-          style={{left: percentOf(tick, axisMax)}}>
+          style={{left: axisPositionPercent(tick, axisMax)}}>
           {tickLabel(tick)}
         </span>
       ))}
@@ -85,13 +89,13 @@ function Gridlines({ticks, axisMax}: {ticks: number[]; axisMax: number}): ReactN
   return (
     <>
       {ticks.map((tick) => (
-        <span key={tick} className={clsx(styles.gridline, tick === 0 && styles.baseline)} style={{left: percentOf(tick, axisMax)}} />
+        <span key={tick} className={clsx(styles.gridline, tick === 0 && styles.baseline)} style={{left: axisPositionPercent(tick, axisMax)}} />
       ))}
     </>
   );
 }
 
-function DataTable({summary, header, rows}: {summary: string; header: string[]; rows: string[][]}): ReactNode {
+function ServerPerformanceDataTable({summary, header, rows}: {summary: string; header: string[]; rows: string[][]}): ReactNode {
   return (
     <details className={styles.details}>
       <summary>{summary}</summary>
@@ -153,8 +157,8 @@ export function ServerPeakThroughputChart(): ReactNode {
   const groups = benchmark.peakThroughput.groups;
   const rows = groups.flatMap((group) => group.rows);
   const description = `${copy.title}. ${rows
-    .map((row) => `${rowCopy[row.id].label}: ${instanceOrder
-      .map((instance) => `${benchmark.instances[instance].name} ${(row[instance] as Measurement)[1]}`)
+    .map((row) => `${peakRowLabel(rowCopy[row.id])}: ${instanceOrder
+      .map((instance) => `${benchmark.instances[instance].name} ${fillValueTemplate(rowCopy[row.id].format, (row[instance] as Measurement)[1])}`)
       .join(', ')}`)
     .join('; ')}.`;
   return (
@@ -184,7 +188,7 @@ export function ServerPeakThroughputChart(): ReactNode {
                     <Gridlines ticks={group.ticks} axisMax={group.axisMax} />
                     {instanceOrder.map((instance) => {
                       const [value, text] = row[instance] as Measurement;
-                      const width = percentOf(value, group.axisMax);
+                      const width = axisPositionPercent(value, group.axisMax);
                       return (
                         <div key={instance} className={styles.barTrack}>
                           <span className={clsx(styles.bar, styles[instance])} style={{width}} />
@@ -206,12 +210,12 @@ export function ServerPeakThroughputChart(): ReactNode {
         ))}
       </div>
       <p className={styles.caption}>{copy.caption}</p>
-      <DataTable
+      <ServerPerformanceDataTable
         summary={copy.tableLabel}
         header={copy.tableHeader}
         rows={rows.map((row) => [
-          rowCopy[row.id].label,
-          ...instanceOrder.map((instance) => fill(rowCopy[row.id].format, (row[instance] as Measurement)[1])),
+          peakRowLabel(rowCopy[row.id]),
+          ...instanceOrder.map((instance) => fillValueTemplate(rowCopy[row.id].format, (row[instance] as Measurement)[1])),
         ])}
       />
     </figure>
@@ -224,10 +228,14 @@ export function ServerLatencyChart(): ReactNode {
   const rowCopy = copy.rows as Record<string, string>;
   const [ref, phase] = useGrowOnceInView();
   const groups = benchmark.latency.groups;
-  const throughputText = (id: string, value: string): string => fill(copy.throughputByRow?.[id] ?? copy.throughput, value);
+  const throughputText = (id: string, value: string): string => fillValueTemplate(copy.throughputByRow?.[id] ?? copy.throughput, value);
   const rows = groups.flatMap((group) => group.rows);
+  const instanceText = (row: (typeof rows)[number]): string => {
+    const name = benchmark.instances[row.instance as InstanceKey].name;
+    return 'clients' in row ? `${name} · ${fillValueTemplate(copy.clients, row.clients as string)}` : name;
+  };
   const description = `${copy.title}. ${rows
-    .map((row) => `${rowCopy[row.id]}, ${benchmark.instances[row.instance as InstanceKey].name}, ${throughputText(row.id, row.throughput)}: p50 ${row.p50[1]}, p99 ${row.p99[1]}`)
+    .map((row) => `${rowCopy[row.id]}, ${instanceText(row)}, ${throughputText(row.id, row.throughput)}: p50 ${row.p50[1]} ${copy.unit}, p99 ${row.p99[1]} ${copy.unit}`)
     .join('; ')}.`;
   return (
     <figure className={clsx('exec-diagram', styles.figure)}>
@@ -248,9 +256,9 @@ export function ServerLatencyChart(): ReactNode {
             <div className={styles.panelTitle}>{(copy.groups as Record<string, string>)[group.id]}</div>
             {group.rows.map((row) => {
               const instance = row.instance as InstanceKey;
-              const clients = 'clients' in row ? fill(copy.clients, row.clients as string) : undefined;
-              const p50 = percentOf(row.p50[0] as number, group.axisMax);
-              const p99 = percentOf(row.p99[0] as number, group.axisMax);
+              const clients = 'clients' in row ? fillValueTemplate(copy.clients, row.clients as string) : undefined;
+              const p50 = axisPositionPercent(row.p50[0] as number, group.axisMax);
+              const p99 = axisPositionPercent(row.p99[0] as number, group.axisMax);
               return (
                 <div key={`${row.id}-${instance}`} className={styles.row}>
                   <div className={styles.rowLabel}>
@@ -286,12 +294,12 @@ export function ServerLatencyChart(): ReactNode {
         ))}
       </div>
       <p className={styles.caption}>{copy.caption}</p>
-      <DataTable
+      <ServerPerformanceDataTable
         summary={copy.tableLabel}
         header={copy.tableHeader}
         rows={rows.map((row) => [
           rowCopy[row.id],
-          benchmark.instances[row.instance as InstanceKey].name,
+          instanceText(row),
           throughputText(row.id, row.throughput),
           row.p50[1] as string,
           row.p99[1] as string,

@@ -67,12 +67,12 @@
           "syncSteps": {"unit": "SYNC Steps per second", "meaning": "Each one waits for its S3 commits.", "condition": "Peak on one c7gd.4xlarge node"},
           "asyncSteps": {"unit": "ASYNC Steps per second", "meaning": "The Flow moves on before the commit.", "condition": "Peak on one c7gd.4xlarge node"},
           "rpcReads": {"unit": "RPCs per second", "meaning": "Each RPC reads one Attribute.", "condition": "Peak on one c7gd.4xlarge node"},
-          "asyncLatency": {"suffix": "ms", "unit": "ASYNC Step latency at p50", "meaning": "Measured at 1,224 Steps per second.", "condition": "Half of peak on one c7gd.large node"}
+          "asyncLatency": {"suffix": "ms", "unit": "ASYNC Step latency at p50", "meaning": "Measured at 1,224 Steps per second.", "condition": "58% of peak on one c7gd.large node"}
         },
         "caption": "AWS us-west-2, log in S3 Standard, measured on 2026-11-09."
       },
       "peakThroughput": {
-        "title": "Peak per second on one node: up to 10.1k Steps and 67.3k RPCs",
+        "title": "Peak per second on one node: 10.1k ASYNC Steps and 67.3k RPCs",
         "axis": "Per second",
         "tableLabel": "Show the numbers as a table",
         "tableHeader": ["Operation", "c7gd.large", "c7gd.4xlarge"],
@@ -86,13 +86,14 @@
           "rpcLocks": {"label": "RPCs that lock and update one Attribute", "note": "c7gd.4xlarge: 16,384 RPC limit, 32 connections", "format": "{value} per second"},
           "directReads": {"label": "Reads of ten 16 KiB Attributes, without a Worker", "short": "Reads of ten 16 KiB Attributes, no Worker", "format": "{value} per second"}
         },
-        "caption": "One Dex Server node, log in S3 Standard, AWS us-west-2, 2026-11-09. Most points are the median of three runs; Flow starts ran once. The 13.8k locking RPC peak ran with a 16,384 RPC limit and 32 connections."
+        "caption": "One Dex Server node, log in S3 Standard, AWS us-west-2, 2026-11-09. Most values are the median throughput of three runs; Flow starts ran once. The 13.8k locking RPC peak ran with a 16,384 RPC limit and 32 connections."
       },
       "latency": {
         "title": "A SYNC Step waits for S3; an ASYNC Step moves on at once",
         "axis": "Milliseconds",
+        "unit": "ms",
         "tableLabel": "Show the numbers as a table",
-        "tableHeader": ["Operation", "Instance", "Throughput", "p50", "p99"],
+        "tableHeader": ["Operation", "Instance", "Throughput", "p50 (ms)", "p99 (ms)"],
         "groups": {"slow": "SYNC Steps and Channel wakes, 0 to 500 ms", "fast": "ASYNC Steps and RPC reads, 0 to 6 ms"},
         "rows": {
           "syncSteps": "SYNC Step",
@@ -102,7 +103,7 @@
         },
         "throughput": "{value} per second",
         "clients": "{value} clients",
-        "caption": "About half of peak throughput. Latency is in milliseconds. The client count differs by row, and latency grows with it."
+        "caption": "About half of peak throughput. Latency is in milliseconds, from the run with the median throughput. The client count differs by row, and latency grows with it."
       }
     },
     "zh-Hans": {
@@ -112,12 +113,12 @@
           "syncSteps": {"unit": "每秒 SYNC Step 数", "meaning": "每个都要等它的 S3 提交。", "condition": "单个 c7gd.4xlarge 节点的峰值"},
           "asyncSteps": {"unit": "每秒 ASYNC Step 数", "meaning": "Flow 在提交之前就继续往下走。", "condition": "单个 c7gd.4xlarge 节点的峰值"},
           "rpcReads": {"unit": "每秒 RPC 数", "meaning": "每个 RPC 读取一个 Attribute。", "condition": "单个 c7gd.4xlarge 节点的峰值"},
-          "asyncLatency": {"suffix": "毫秒", "unit": "ASYNC Step 的 p50 延迟", "meaning": "在每秒 1,224 个 Step 时测得。", "condition": "单个 c7gd.large 节点，一半峰值"}
+          "asyncLatency": {"suffix": "毫秒", "unit": "ASYNC Step 的 p50 延迟", "meaning": "在每秒 1,224 个 Step 时测得。", "condition": "单个 c7gd.large 节点，峰值的 58%"}
         },
         "caption": "AWS us-west-2，日志写入 S3 Standard，2026-11-09 测得。"
       },
       "peakThroughput": {
-        "title": "单个节点每秒峰值：最多 10.1k 个 Step、67.3k 个 RPC",
+        "title": "单个节点每秒峰值：10.1k 个 ASYNC Step、67.3k 个 RPC",
         "axis": "每秒",
         "tableLabel": "以表格显示数据",
         "tableHeader": ["操作", "c7gd.large", "c7gd.4xlarge"],
@@ -131,13 +132,14 @@
           "rpcLocks": {"label": "加锁并更新一个 Attribute 的 RPC", "note": "c7gd.4xlarge：RPC 上限 16,384，32 个连接", "format": "每秒 {value} 个"},
           "directReads": {"label": "读取十个 16 KiB 的 Attribute，不经过 Worker", "format": "每秒 {value} 次"}
         },
-        "caption": "单个 Dex Server 节点，日志写入 S3 Standard，AWS us-west-2，2026-11-09。大多数测试点是三次运行的中位数；Flow 启动只运行一次。13.8k 的加锁 RPC 峰值在 RPC 上限 16,384、32 个连接下测得。"
+        "caption": "单个 Dex Server 节点，日志写入 S3 Standard，AWS us-west-2，2026-11-09。大多数数值是三次运行的吞吐中位数；Flow 启动只运行一次。13.8k 的加锁 RPC 峰值在 RPC 上限 16,384、32 个连接下测得。"
       },
       "latency": {
         "title": "SYNC Step 要等 S3；ASYNC Step 立即继续",
         "axis": "毫秒",
+        "unit": "毫秒",
         "tableLabel": "以表格显示数据",
-        "tableHeader": ["操作", "实例", "吞吐", "p50", "p99"],
+        "tableHeader": ["操作", "实例", "吞吐", "p50（毫秒）", "p99（毫秒）"],
         "groups": {"slow": "SYNC Step 和 Channel 唤醒，0 到 500 毫秒", "fast": "ASYNC Step 和 RPC 读取，0 到 6 毫秒"},
         "rows": {
           "syncSteps": "SYNC Step",
@@ -148,7 +150,7 @@
         "throughput": "每秒 {value} 个",
         "throughputByRow": {"channelWakes": "每秒 {value} 次"},
         "clients": "{value} 个 client",
-        "caption": "约一半峰值吞吐。延迟单位是毫秒。每行的 client 数不同，延迟随它增长。"
+        "caption": "约一半峰值吞吐。延迟单位是毫秒，取自吞吐为中位数的那一次运行。每行的 client 数不同，延迟随它增长。"
       }
     }
   }

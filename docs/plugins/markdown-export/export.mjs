@@ -646,7 +646,7 @@ const serverPerformanceFigures = new Set(['ServerPerformanceHighlights', 'Server
 async function expandServerPerformance(name, node, context) {
   const data = JSON.parse(await readFile(join(context.siteDir, 'src/data/server-performance.json'), 'utf8'));
   const copy = data.copy[context.locale] ?? data.copy.en;
-  const fill = (template, value) => template.replace('{value}', value);
+  const fillValueTemplate = (template, value) => template.replace('{value}', value);
   const isChinese = context.locale.startsWith('zh');
   const sentence = value => (isChinese ? `${value}。` : `${value}. `);
   if (name === 'ServerPerformanceHighlights') {
@@ -661,13 +661,17 @@ async function expandServerPerformance(name, node, context) {
   const instances = ['large', 'xlarge'];
   if (name === 'ServerPeakThroughputChart') {
     const chart = copy.peakThroughput;
-    const rows = data.peakThroughput.groups.flatMap(group => group.rows).map(row => [chart.rows[row.id].label,
-      ...instances.map(instance => fill(chart.rows[row.id].format, row[instance][1]))]);
+    const rowLabel = rowCopy => (rowCopy.note ? `${rowCopy.label} · ${rowCopy.note}` : rowCopy.label);
+    const rows = data.peakThroughput.groups.flatMap(group => group.rows).map(row => [rowLabel(chart.rows[row.id]),
+      ...instances.map(instance => fillValueTemplate(chart.rows[row.id].format, row[instance][1]))]);
     return diagramTable({header: chart.tableHeader, rows}, `${sentence(chart.title)}${chart.caption}`, context, node);
   }
   const chart = copy.latency;
+  const instanceText = row => (row.clients
+    ? `${data.instances[row.instance].name} · ${fillValueTemplate(chart.clients, row.clients)}`
+    : data.instances[row.instance].name);
   const rows = data.latency.groups.flatMap(group => group.rows).map(row => [chart.rows[row.id],
-    data.instances[row.instance].name, fill(chart.throughputByRow?.[row.id] ?? chart.throughput, row.throughput),
+    instanceText(row), fillValueTemplate(chart.throughputByRow?.[row.id] ?? chart.throughput, row.throughput),
     row.p50[1], row.p99[1]]);
   return diagramTable({header: chart.tableHeader, rows}, `${sentence(chart.title)}${chart.caption}`, context, node);
 }

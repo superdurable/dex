@@ -14,18 +14,20 @@
 .highlights {
   --perf-ink: var(--docs-heading);
   --perf-text: var(--docs-text);
-  --perf-subtle: var(--docs-subtle);
+  /* Light text and bars reach 4.5:1 and 3:1 on the frame's tinted top. */
+  --perf-subtle: #62626c;
   --perf-grid: color-mix(in srgb, var(--docs-subtle) 28%, transparent);
   --perf-axis: color-mix(in srgb, var(--docs-subtle) 70%, transparent);
   --perf-xlarge: var(--sd-accent);
-  --perf-large: #5fb38a;
+  --perf-large: #347e59;
   --perf-tile: var(--surface-solid);
   --perf-label-width: 13.5rem;
 }
 
 :global(html[data-theme='dark']) .figure,
 :global(html[data-theme='dark']) .highlights {
-  --perf-large: #2b7a55;
+  --perf-subtle: var(--docs-subtle);
+  --perf-large: #389367;
   --perf-tile: color-mix(in srgb, #ffffff 5%, var(--surface-solid));
 }
 
@@ -148,8 +150,10 @@
   transform-origin: left center;
 }
 
+/* Stripes tell the 2-vCPU bars apart without relying on color. */
 .large {
-  background: var(--perf-large);
+  background: repeating-linear-gradient(-45deg, var(--perf-large) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 1.5px var(--perf-large);
 }
 
 .xlarge {
@@ -206,7 +210,7 @@
   top: 50%;
   height: 4px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--perf-xlarge) 45%, transparent);
+  background: var(--perf-xlarge);
   transform: translateY(-50%);
   transform-origin: left center;
 }
