@@ -116,7 +116,7 @@ handler 只启动 Flow 或调用它的 RPC；数据库的行由 Step 写。handl
 
 调用方需要结果时，用 RPC 发送命令。RPC 需要一个已连接的 Worker；见 [RPC 的保证](/concepts/primitives/rpc#guarantees)。要在没有 Worker 运行时保存命令，用 [`PublishToChannel`](/reference/server/runtime-client#publish-to-a-channel) 请求把它发布到 Channel。Worker 再次运行时，等待中的 Step 处理它。
 
-新的 request ID 会让 handler 再运行一次，并再次提交它的修改。重复 `PublishToChannel` 会再保存一次消息。所以让调用方为每个命令生成一个 ID，并随 RPC 参数或 Channel 消息一起发送。处理命令的 RPC 或 Step 跳过已经处理过的 ID。让每个 handler 在同一把[锁](/concepts/primitives/attribute#locking)下检查并更新同一份收据，例如 AttributeMap 里的一项。收据和命令带来的 Flow 修改一起提交。如果重复的命令可能在之后的 run 里到达，或在收据过期后到达，就把收据放在 handler 和调用方都还能查到的地方；见英文的 [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled)。每个外部效果用它自己的稳定 key，例如一个命令只执行一次的操作，用命令 ID 加操作名。接收方无法对请求去重时，按[无键 API 调用](/concepts/step#keyless-api-calls)处理。
+新的 request ID 会让 handler 再运行一次，并再次提交它的修改。重复 `PublishToChannel` 会再保存一次消息。所以让调用方为每个命令生成一个 ID，并随 RPC 参数或 Channel 消息一起发送。处理命令的 RPC 或 Step 跳过已经处理过的 ID。让每个 handler 在同一把[锁](/concepts/primitives/attribute#locking)下检查并更新同一份收据，例如 AttributeMap 里的一项。收据和命令带来的 Flow 修改一起提交。如果重复的命令可能在之后的 run 里到达，或在收据过期后到达，就把收据放在 handler 和调用方都还能查到的地方；见英文的 [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled)。每个外部效果用它自己的稳定 key，例如一个命令只执行一次的操作，用命令 ID 加操作名。
 
 ## 由 Flow 做决定 {#flow-owns-decisions}
 

@@ -25,11 +25,8 @@ With the default
 [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async)
 durability, Dex saves each Step's result together with the move to the next
 Step, so a finished Step does not run again. A Step that was cut off can run
-again. For an external effect that must happen once, use a receiver-side
-idempotent operation, such as a call with an
-[idempotency key](/concepts/step#idempotency-keys), or
-[verify the outcome of an earlier attempt](/concepts/step#keyless-api-calls)
-before deciding whether to retry.
+again. So make each external effect idempotent, such as with an
+[idempotency key](/concepts/step#idempotency-keys).
 [Step guarantees](/concepts/step#guarantees) summarizes the main guarantees.
 
 ## Flow and Step

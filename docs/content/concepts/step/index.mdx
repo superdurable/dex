@@ -279,6 +279,11 @@ Finished work is saved. Unfinished work can repeat. The first rule and
 
 ### Idempotency keys {#idempotency-keys}
 
+<a id="keyless-api-calls"></a>
+
+A Step method can run more than once, after a crash, a timeout, or a retry.
+So make each external effect idempotent.
+
 Send an idempotency key with each external call whose repeat would cause harm,
 such as a charge or an order email. A harmless repeat, such as a reminder, can
 skip the key. The service that applies the effect uses the key to drop a
@@ -312,23 +317,6 @@ executions again from the restored point. So a `StepExecutionID` key fits
 only a Step type whose executions always start in the same order. Otherwise,
 build the key from business data, such as the order number and an iteration
 count kept in an Attribute.
-
-### Keyless API calls {#keyless-api-calls}
-
-An interrupted Step can run again. For a keyless API, prefer an operation the
-receiver makes safe to repeat, such as setting a fixed value without secondary
-effects. For a non-idempotent request, send a stable business reference, such
-as the order ID, and use it to reconcile an uncertain outcome. A lookup miss
-can be stale or race a still-running attempt. Retry only after you verify that
-the earlier request could not have taken effect and cannot still do so.
-
-If only one attempt may send, atomically claim a unique operation ID in
-durable storage and send only from the winning claim. An existing claim may
-mean the call was never sent or its outcome is unknown. Reconcile it or send
-it for manual review before another send.
-
-Use separate Steps when calls need their own checkpoint or recovery. A retried
-method can repeat every call it already made.
 
 <a id="waitfor-failure-policy"></a>
 <a id="execute-failure-policy"></a>

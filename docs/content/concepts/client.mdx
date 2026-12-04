@@ -154,9 +154,7 @@ run or after receipt expiry, keep a receipt where the handler and caller can
 still check it; see
 [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled).
 Give each external effect its own stable key, such as the command ID plus the
-operation name when that operation runs once per command. Follow
-[Keyless API calls](/concepts/step#keyless-api-calls) when the receiver cannot
-deduplicate the request.
+operation name when that operation runs once per command.
 
 ## The Flow owns decisions {#flow-owns-decisions}
 
