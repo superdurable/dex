@@ -57,10 +57,10 @@ const EN: Copy = {
   arrows: ['call', 'write', 'publish', 'reply', 'receive', 'call'],
   stages: [
     <>The Client calls <code>approveOrder</code>. A Worker runs the handler.</>,
-    <>The handler sets <code>status</code>. Nothing is saved yet.</>,
-    <>The handler publishes to <code>approvals</code>. Nothing is saved yet.</>,
+    <>The handler sets <code>status</code>, not yet saved.</>,
+    <>It publishes to <code>approvals</code>, not yet saved.</>,
     <>Dex commits both changes together.</>,
-    <>The caller gets the reply, and the waiting Step can run. Neither waits for the other.</>,
+    <>The reply and the waiting Step follow, in no fixed order.</>,
     <>The Step calls the provider.</>,
   ],
 };
@@ -88,7 +88,7 @@ const ZH: Copy = {
     <>handler 设置 <code>status</code>，此时尚未保存。</>,
     <>handler 发布到 <code>approvals</code>，此时尚未保存。</>,
     <>Dex 在一次提交中保存这两项修改。</>,
-    <>调用方拿到回复，等待中的 Step 可以运行，两者互不等待。</>,
+    <>回复和等待中的 Step 随后进行，先后不定。</>,
     <>Step 调用外部服务。</>,
   ],
 };

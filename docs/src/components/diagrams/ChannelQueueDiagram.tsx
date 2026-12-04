@@ -46,7 +46,7 @@ const EN: Copy = {
     'An RPC publishes m1.',
     'A Step publishes m2. No Step waits, so both stay.',
     'WorkStep returns a wait for one message.',
-    'Dex satisfies the wait and consumes m1. Execute receives m1.',
+    'The wait is satisfied: Dex consumes m1 for Execute.',
     'The next WorkStep execution waits and consumes m2.',
   ],
 };
@@ -67,7 +67,7 @@ const ZH: Copy = {
     'RPC 发布 m1。',
     'Step 发布 m2。没有 Step 在等待，两条都留下。',
     'WorkStep 返回一个等待一条消息的 wait。',
-    'Dex 满足这个 wait，消费 m1。Execute 收到 m1。',
+    'wait 满足：Dex 消费 m1，交给 Execute。',
     'WorkStep 的下一次 execution 等待并消费 m2。',
   ],
 };
