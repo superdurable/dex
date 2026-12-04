@@ -265,8 +265,8 @@ Finished work is saved. Unfinished work can repeat. The first rule and
   [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) is
   the default, and Dex saves the Step's result together with the move to the
   next Step.
-- **A method retry reuses the state of its first dispatch.** It does not see
-  ordinary Attribute writes made since; see
+- **A retry reuses the ordinary state of its first dispatch.** Dex reads
+  hard-delete Attributes again on every attempt; see
   [State snapshot](/correctness-and-expressiveness/step-guarantees#state-snapshot).
 - **A method's writes are saved with its result.** Dex saves its ordinary
   Attribute writes and Channel publications only when the method succeeds.

@@ -229,7 +229,7 @@ Dex 把 Wait 保存在 Flow 的状态里，所以它不占用 Worker 或线程�
 完成的工作会被保存，没完成的工作可能重复。写第一个 Flow 时，第一条规则和[幂等键](#idempotency-keys)就够了。
 
 - **在 SYNC durability 下，完成的 Step 不会再运行。** [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) 是默认值，Dex 把 Step 的结果和转到下一个 Step 的移动一起保存。
-- **方法重试沿用第一次 dispatch 时的状态。** 它看不到此后写入的普通 Attribute；见[状态快照](/correctness-and-expressiveness/step-guarantees#state-snapshot)。
+- **重试沿用第一次 dispatch 时的普通状态。** Dex 在每次尝试时都重新读取 hard-delete Attribute；见[状态快照](/correctness-and-expressiveness/step-guarantees#state-snapshot)。
 - **方法的写入和结果一起保存。** Dex 只在方法成功时保存它的普通 Attribute 写入和 Channel 消息。
 
 ### 幂等键 {#idempotency-keys}

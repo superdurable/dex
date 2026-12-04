@@ -150,8 +150,12 @@ Once Dex hands a Step attempt to a Worker, Dex never hands the same attempt
 number to another Worker. When the Worker disconnects or crashes, the attempt
 fails and the retry policy runs. This holds for SYNC and ASYNC Steps alike, with
 or without output. If the connection stays open, the heartbeat timeout or the
-method deadline fails the attempt. A retry gets the first attempt's state
-snapshot. A Worker crash does not repeat a Step whose result Dex already
+method deadline fails the attempt. A retry gets the first attempt's ordinary
+state snapshot; Dex reads hard-delete Attributes again on every attempt. One
+exception: when a Dex Server node fails before it saves an ASYNC attempt's
+start, Dex can dispatch the same attempt number again on a new snapshot; see
+[SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
+A Worker crash does not repeat a Step whose result Dex already
 committed, and a waiting Step holds no Worker, so a crash during a wait
 repeats nothing.
 
