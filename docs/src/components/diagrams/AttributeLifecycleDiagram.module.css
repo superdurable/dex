@@ -1,0 +1,210 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* The Flow run sits above your application. Wide: each band lays its cards out in a row. */
+.layout {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.band {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem 0.7rem 0.75rem;
+  border-radius: 16px;
+}
+
+.flow {
+  background: var(--cd-accent-tint);
+}
+
+.app {
+  background: var(--cd-group);
+}
+
+.flowRow,
+.calls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.next {
+  display: none;
+  align-self: center;
+  color: var(--cd-accent);
+  font-weight: 700;
+}
+
+.card {
+  display: flex;
+  min-width: 0;
+  min-height: 6.4rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 12px;
+  background: var(--cd-tile);
+  box-shadow: var(--cd-raise);
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  transition: outline-color 0.3s ease;
+}
+
+.card code {
+  overflow-wrap: anywhere;
+}
+
+.value {
+  color: var(--cd-subtle);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.2;
+  transition: color 0.3s ease;
+}
+
+.value.valueSaved {
+  color: var(--cd-accent);
+}
+
+/* Keeps the swapped chips on one line so the figure does not change height. */
+.slot {
+  display: flex;
+  min-height: 1.4rem;
+  align-items: center;
+}
+
+.up {
+  align-self: center;
+  margin: 0.15rem 0;
+  color: var(--cd-line);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+  transition: color 0.3s ease;
+}
+
+.up.upActive {
+  color: var(--cd-accent);
+}
+
+.client {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.call {
+  display: flex;
+  min-width: 0;
+  min-height: 3.9rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 10px;
+  background: var(--cd-tile);
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  transition: outline-color 0.3s ease;
+}
+
+.call code {
+  overflow-wrap: anywhere;
+}
+
+.layout .active {
+  outline-color: var(--cd-accent);
+}
+
+.stages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.3rem 0.8rem;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--cd-text);
+  font-size: 0.78rem;
+  font-weight: 550;
+  line-height: 1.35;
+  transition: color 0.3s ease, opacity 0.3s ease;
+}
+
+.stageNumber {
+  display: inline-grid;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-subtle) 14%, transparent);
+  color: var(--cd-ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.stage.stageCurrent {
+  color: var(--cd-accent);
+}
+
+.stage.stageCurrent .stageNumber {
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+}
+
+.stage.stageLater {
+  opacity: 0.55;
+}
+
+@container (min-width: 28rem) {
+  .flowRow {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+
+  .next {
+    display: block;
+  }
+
+  .calls {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .call,
+  .value,
+  .up,
+  .stage,
+  .stageNumber {
+    transition: none;
+  }
+}
