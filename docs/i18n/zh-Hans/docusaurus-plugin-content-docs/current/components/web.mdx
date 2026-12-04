@@ -1,29 +1,34 @@
 ---
 title: Web（Dex Web）
 sidebar_label: Web
+description: "Dex Web 是 Dex 的运维界面。用它查找 Flow、跟踪一次运行、读取输入、Attribute 和失败信息，并对 Flow 执行操作。"
 ---
 
 # Web（Dex Web）
 
 Dex Web 是 Dex 的运维界面。用它查找 Flow、跟踪一次运行、读取输入、Attribute 和失败信息，并对 Flow 执行操作。
 
-## 显示的内容
+<a id="显示的内容"></a>
 
-- **Search and Summary** 查找 Flow 并显示其状态。
-- 运行页面显示一次运行的活动 Step、Attribute 和 Channel。它的 **Timeline** 列出这次运行的每个事件，以及事件的输入、输出和 Attribute 变化。
-- **Flow canvas** 根据 Flow Definition Graph 画出 Flow 的 Step 和转移。`dexcli visualize` 通过静态分析 Flow 源码生成这份图。每个 `Execute` 返回它的 decision；`WaitFor` 每次成功返回的 Wait 都要能被分析器解析到一个 Wait factory，可以直接写在方法里，也可以通过局部变量。这份图目前是实验性功能。当前限制和问题反馈方式见 [Flow 可视化参考](/reference/web/flow-visualization)。
-- **Start Flow** 启动 Flow，**Actions** 在选中的运行上调用 RPC。
-- **Designs**、**Work Queue**、**Connectors** 和 **Agent session** 视图等功能只在适用时显示。它们的发布状态见 [Dex Web 参考](/reference/web/dex-web)。
+## 显示的内容 {#what-it-shows}
 
-## 与其他组件的关系
+- **Flows** 通过搜索查找 Flow，并显示其状态。
+- 运行页面显示一次运行的活动 Step、Attribute 和 Channel，以及每个事件的输入、输出和 Attribute 变化。
+- **Flow canvas** 根据 Flow Definition Graph 画出 Flow 的 Step 和转移。`dexcli visualize` 通过静态分析 Flow 源码生成这份图。每个 `Execute` 返回它的 decision；`WaitFor` 每次成功返回的 Wait 都要能被分析器解析到一个 Wait factory，可以直接写在方法里，也可以通过局部变量。这份图目前是实验性功能；它的限制见 [Flow 可视化参考](/reference/web/flow-visualization)。
+- **Start Flow** 启动 Flow，**Actions** 在一次运行上调用 RPC。
+- **Designs**、**Work Queue** 和 **Connectors** 等实验性页面只在适用时出现。
 
-Dex Web 作为单独的进程运行。它连接 [server](/components/server) 的 API，也就是 [Worker 和 Client](/components/application) 使用的同一个 API。Dex Web 启动的 Flow 在你的 Worker 上运行。本地开发时，Dex Web 还负责配置 [Connector](/concepts/connector)。
+<a id="与其他组件的关系"></a>
 
-Dex Web 从 server 读取 Flow Definition Graph。Worker 或 `dexcli` 把它们发布到 server。Dex Web 也可以从一个目录读取 graph。这个目录是可选的。同一个 Flow type 两边都有 graph 时，以目录为准。
+## 与其他组件的关系 {#how-it-fits-with-the-other-components}
 
-Dex Web 单独校验每份 graph。无效的 graph 会显示它的错误。其他 Flow type 不受影响。
+Dex Web 作为单独的进程运行，使用和 [Worker 与 Client](/components/application) 相同的 [server](/components/server) API。Dex Web 启动的 Flow 在你的 Worker 上运行。本地开发时，Dex Web 还负责配置 [Connector](/concepts/connector)。
 
-## 运行
+Dex Web 从 server 读取 Flow Definition Graph，Worker 或 `dexcli` 把它们发布到那里。还可以另外提供一个 graph 目录；同一个 Flow type 两边都有 graph 时，以目录为准。Dex Web 单独校验每份 graph：无效的 graph 会显示它的错误，其他 Flow type 不受影响。
+
+<a id="运行"></a>
+
+## 运行 {#run-it}
 
 - **dexcli dev** 启动 Dex Web 和本地 server-zd。
 - **dex-web** 是用于生产环境的独立二进制文件和容器镜像。
@@ -35,10 +40,12 @@ dex-web --flow-service-address 127.0.0.1:8801
 
 Dex Web 把终端用户身份验证留给你。把它放在 TLS 和执行身份验证的反向代理之后，不要直接暴露到公网。
 
-## 参考
+<a id="参考"></a>
 
-英文的 [Web 参考](/reference/web/) 介绍 **dex-web** 的设置、访问控制、每个界面、Flow 源码分析器，以及只读排障流程。
+## 参考 {#reference}
 
-## 下一步
+英文的 [Web 参考](/reference/web/) 介绍 **dex-web** 的设置、访问控制、每个界面、Flow 源码分析器，以及排查流程。
+
+## 下一步 {#next}
 
 [运维和排错](/components/operate-and-debug)：在 Dex Web 中找到 Flow，修复停住或失败的 Flow。
