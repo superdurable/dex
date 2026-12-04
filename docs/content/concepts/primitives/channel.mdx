@@ -279,9 +279,7 @@ fn publish_approval_message(&self, context: &mut Context) -> HandlerResult<()> {
 </SdkSnippet>
 </SdkTabs>
 
-The Timer branch returns before it reads Channel results. If the approval wins,
-its wait consumed one message, so the first result is present. The full example
-also registers the Channels and the RPC.
+The full example also registers the Channels and the RPC.
 
 ## Wait and consume {#wait-and-consume}
 
