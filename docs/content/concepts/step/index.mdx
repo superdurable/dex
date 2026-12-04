@@ -261,18 +261,15 @@ can also cancel other active Steps; see the
 Finished work is saved. Unfinished work can repeat. The first rule and
 [Idempotency keys](#idempotency-keys) are enough for a first Flow.
 
-- **A finished Step stays finished.** With SYNC durability, the default, Dex
-  saves the Step's result together with the move to the next Step. A lost
-  ASYNC result runs again; see
-  [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async).
-- **A method retry reuses the state of its first dispatch.** It misses ordinary
-  Attribute writes made since. Dex rereads hard-delete Attributes on each
-  attempt. An ASYNC attempt whose start was not saved can run again on a new
-  snapshot. See
+- **With SYNC durability, a finished Step stays finished.**
+  [SYNC](/correctness-and-expressiveness/step-guarantees#sync-and-async) is
+  the default, and Dex saves the Step's result together with the move to the
+  next Step.
+- **A method retry reuses the state of its first dispatch.** It does not see
+  ordinary Attribute writes made since; see
   [State snapshot](/correctness-and-expressiveness/step-guarantees#state-snapshot).
 - **A method's writes are saved with its result.** Dex saves its ordinary
-  Attribute writes and Channel publications with its successful result. When
-  Dex cannot tell whether a method ran, it runs it again or reports the outcome as unknown.
+  Attribute writes and Channel publications only when the method succeeds.
 
 ### Idempotency keys {#idempotency-keys}
 
