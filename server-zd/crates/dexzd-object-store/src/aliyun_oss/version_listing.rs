@@ -10,6 +10,9 @@
 
 use std::collections::BTreeMap;
 
+use futures::StreamExt;
+use futures::stream::FuturesOrdered;
+
 use crate::aliyun_oss::version_discovery::NewestVersionLocator;
 use crate::aliyun_oss::version_keys::{
     is_reserved_physical_key, may_list_versioned_keys, versioned_logical_key,
@@ -22,6 +25,10 @@ use crate::{
 
 /// Keys read per inner listing request.
 const PHYSICAL_PAGE_KEYS: u32 = 1000;
+
+/// Newest-version reads one listing keeps in flight: tens of keys take a few round trips,
+/// without request bursts.
+const MAX_CONCURRENT_NEWEST_VERSION_READS: usize = 16;
 
 /// One logical key found in a physical listing.
 enum ListedKey {
@@ -51,33 +58,62 @@ pub(super) async fn list_logical_keys(
         return inner.list(prefix, start_after, max_keys).await;
     }
     let listed_keys = list_physical_keys(inner, prefix, start_after).await?;
+    read_visible_page(locator, listed_keys, max_keys as usize).await
+}
+
+/// Returns the first `max_keys` visible keys in key order, reading newest versions concurrently.
+///
+/// It reads a key only while fewer than `max_keys + 1` keys may be visible, as a sequential
+/// read would. The first error in key order ends the listing.
+async fn read_visible_page(
+    locator: &NewestVersionLocator,
+    listed_keys: BTreeMap<String, ListedKey>,
+    max_keys: usize,
+) -> ObjectStoreResult<ObjectListing> {
+    let mut unread_keys = listed_keys.into_iter();
+    let mut reads = FuturesOrdered::new();
     let mut objects = Vec::new();
-    let mut has_more_keys = false;
-    for (logical_key, listed_key) in listed_keys {
-        let metadata = match listed_key {
-            ListedKey::Plain(metadata) => Some(metadata),
-            ListedKey::Versioned => {
-                head_versioned(locator, ObjectStoreOperation::List, &logical_key).await?
-            }
+    loop {
+        while reads.len() < MAX_CONCURRENT_NEWEST_VERSION_READS
+            && objects.len() + reads.len() <= max_keys
+        {
+            let Some((logical_key, listed_key)) = unread_keys.next() else {
+                break;
+            };
+            reads.push_back(read_listed_key(locator, logical_key, listed_key));
+        }
+        let Some(read) = reads.next().await else {
+            return Ok(ObjectListing {
+                objects,
+                next_start_after: None,
+            });
         };
-        let Some(metadata) = metadata else {
+        let Some(metadata) = read? else {
             continue;
         };
-        if objects.len() == max_keys as usize {
-            has_more_keys = true;
-            break;
+        if objects.len() == max_keys {
+            let next_start_after = objects.last().map(|object| object.key.clone());
+            return Ok(ObjectListing {
+                objects,
+                next_start_after,
+            });
         }
         objects.push(metadata);
     }
-    let next_start_after = if has_more_keys {
-        objects.last().map(|object| object.key.clone())
-    } else {
-        None
-    };
-    Ok(ObjectListing {
-        objects,
-        next_start_after,
-    })
+}
+
+/// Returns the metadata of one listed key, or `None` when it is deleted or has no version.
+async fn read_listed_key(
+    locator: &NewestVersionLocator,
+    logical_key: String,
+    listed_key: ListedKey,
+) -> ObjectStoreResult<Option<ObjectMetadata>> {
+    match listed_key {
+        ListedKey::Plain(metadata) => Ok(Some(metadata)),
+        ListedKey::Versioned => {
+            head_versioned(locator, ObjectStoreOperation::List, &logical_key).await
+        }
+    }
 }
 
 /// Reads every physical object under `prefix` after `start_after`; `K.v/...` sorts after `K`.
