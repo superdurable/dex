@@ -171,7 +171,7 @@
   background: var(--cd-accent-tint);
   color: var(--cd-accent);
   opacity: 1;
-  transition: width 60ms linear;
+  transition: none;
 }
 
 .timerDone {
@@ -264,7 +264,8 @@
   margin: 0.9rem 0 0;
   padding: 0;
   list-style: none;
-  min-height: 3.6rem;
+  /* Room for three rows, so switching scenes never moves the page. */
+  min-height: 5.8rem;
   align-content: flex-start;
 }
 
@@ -276,11 +277,12 @@
   border-radius: 999px;
   color: var(--cd-subtle);
   font-size: 0.78rem;
-  opacity: 0.45;
+  opacity: 0.4;
   transition: opacity 0.3s ease, background 0.3s ease;
 }
 
-.stageReached {
+.stage.stageReached {
+  color: var(--cd-text);
   opacity: 1;
 }
 
