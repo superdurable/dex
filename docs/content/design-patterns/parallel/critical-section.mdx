@@ -52,14 +52,14 @@ The token is an ordinary message. A branch that leaves the section without publi
 
 Dex saves a method's Channel publications together with its result, or not at all. A failed attempt publishes nothing, so a retry cannot create a second token.
 
-## Rules
+## Rules and pitfalls {#rules}
 
 - Publish exactly one token, in the Step that starts the branches or before. A second token lets two branches into the section at once.
 - Use the token Channel for the token only.
 - Keep the section short. Every other branch waits while one branch is inside.
 - Keep the protected state in Attributes; the token's value carries no meaning.
 
-## Example
+## Core implementation {#example}
 
 `ContractEditFlow` starts with a list of edits, one per reviewer. `EditContract` records when each edit starts, and the join completes the Flow with every edit's record. The edit intervals never overlap.
 

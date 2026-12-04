@@ -21,7 +21,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/canc
 4. 如果取消消息胜出，`Execute` 用 `SubFlowID` 读取子 Flow ID，用 Client 的 `StopFlow` 停止子 Flow，再用 `ForceFail` 关闭父 Flow。
 5. 之后每个需要等待的 Step 也同时等待取消 Channel。所以子 Flow 结束后才到达的取消，仍然能关闭这个 case。`AwaitUnderwriterDecision` 收到取消时让申请失败，收到审批人的决定时让申请完成。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
 在 `RunCreditCheck` 中注意两点：取消条件写在最前面；`stopCreditCheck` 把已经不存在的子 Flow 当作已经停止。
 

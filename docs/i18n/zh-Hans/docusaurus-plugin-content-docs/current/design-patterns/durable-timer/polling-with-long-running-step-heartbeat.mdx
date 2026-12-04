@@ -25,7 +25,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 使用该语言普通的 sleep。外部调用支持取消信号时，把它传进去；其他阻塞调用设置自己的 timeout，因为卡住的调用在返回之前一直占着 Worker 槽。循环在下一个能观察到取消的地方退出；见 [Make the Step stop](/reference/server/runtime-data#cancel-honour)（英文）。
 
-## 规则 {#rules}
+## 规则和陷阱 {#rules}
 
 - 只对外部系统轮询。Channel message、RPC，以及 TTL、提醒、不活跃截止时间等业务 Timer，都用 `WaitFor` 等待；见 [持久化定时器](/design-patterns#durable-timer)。
 - <a id="interval-and-timeouts"></a>每一轮都要落在 heartbeat 窗口内；计算方法见 [Heartbeat](/reference/python/step-options#heartbeat)（英文）。用户正在等待时，间隔用几秒；构建这类长任务，用几十秒。
@@ -37,7 +37,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 - 把 Stream message 当作 best-effort。消费方从持久化状态恢复，例如 Attribute、读取 RPC 或 Flow 结果。
 - <a id="locks"></a>由 polling Step 返回结果，需要加锁提交的内容放到随后一个短 Step 中。如果 polling Step 在整个等待期间持有 lock，需要它的 Step 都要等到循环结束，需要这把锁的 RPC 可能在循环结束前就等锁超时。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
 `StartJob` 启动一个模拟 job，用 Flow ID 作为幂等的 job ID。`AwaitJob` 每两秒查询一次，状态变化时写入一条 `JobProgress` Stream message。同一个十分钟的值既限定每次尝试，也限定重试预算。注意 `Execute` 开头读取 checkpoint 的地方。
 
@@ -420,7 +420,7 @@ impl Step for RecordJobWaitFailure {
 
 间隔短、或者要最轻量的循环时，选这个模式：一次 Step execution 承担整个等待，但两轮之间这次尝试一直占用一个 Worker task slot。间隔长、或者要看到每一轮并用 Time Travel 回到某一轮时，选[用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer)。[比较两种轮询模式](/design-patterns/durable-timer/polling-with-wait-for-timer#compare)列出全部区别，包括 Dex Server failover。
 
-## 下一步
+## 下一步 {#next}
 
 - [外部交互](/design-patterns#external-interaction)
 - [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer)

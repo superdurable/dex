@@ -18,7 +18,7 @@ A recovery Step receives the failed Step's input. It can complete the Flow or fa
 
 The graph shows a failure route after you select its Step, such as `ChargeForItems`.
 
-## Code
+## Core implementation {#code}
 
 `ChargeForItems` sets both its retry policy and its failure route. `VoidPaymentRecovery` compensates, then moves to the next recovery Step. The Rust example is smaller: one Step and one recovery Step.
 

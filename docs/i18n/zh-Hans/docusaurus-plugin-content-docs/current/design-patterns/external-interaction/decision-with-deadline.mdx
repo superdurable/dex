@@ -23,7 +23,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 只有一个 Condition 会胜出，所以只有一个分支会开始。这个模式也叫作延迟选择（Deferred Choice）。
 
-## 规则 {#rules}
+## 规则和陷阱 {#rules}
 
 - `AnyOf` 只消费胜出 Condition 的消息。落败的回应仍留在它的 Channel 中等待。
 - 第一个满足等待的事件触发 Step。同一次检查时都已就绪的条件中，已就绪的 Timer 优先，其次按声明顺序选第一个已就绪的 Channel。见 [Condition results](/reference/go/waits#condition-results)（英文）。
@@ -103,7 +103,7 @@ Timer 胜出时，`Execute` 仍可能接收在它关闭窗口之前已提交的�
 - [提醒](/design-patterns/durable-timer/reminder)、[空闲定时器](/design-patterns/external-interaction/idle-timer) 和 [带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution) 也等待 Timer 和 Channel 的 `AnyOf`。它们会回到同一个 Step 循环。这个模式只决定一次，然后继续往下走。
 - [首个获胜的并行 Step](/design-patterns/parallel/first-win) 让 Flow 自己启动的工作互相竞争。这个模式让外部事件互相竞争。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
 `OfferResponseFlow` 以报价 ID 启动。`acceptCustomerOffer` 和 `rejectCustomerOffer` 两个 RPC 发布客户回应。每个结果 Step 都用各自的结果完成 Flow。
 

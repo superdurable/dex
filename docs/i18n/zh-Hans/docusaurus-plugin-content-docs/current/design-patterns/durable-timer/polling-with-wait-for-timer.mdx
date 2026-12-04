@@ -23,7 +23,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 <a id="not-ready"></a>把“尚未就绪”当作正常的决定。返回错误会把“尚未就绪”和真正的失败混在一起，还会消耗重试预算。
 
-## 规则 {#rules}
+## 规则和陷阱 {#rules}
 
 - <a id="bound-the-loop"></a>给循环设上限。在 Step 输入里带上轮次编号，到达最大值就停止。
   轮次上限限制的是检查次数，不是耗时，因为调用、重试和排队都会增加时间。
@@ -52,7 +52,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/poll
 
 后面的轮询轮次来自 `GoTo`，不是来自 fork，所以它们不是 join Step 的 sibling。按 Step 类型取消在同时只有一个活跃轮次时是正确的。Timer 胜出之后才报告的结果留在它的轮次里等待处理。它不会阻塞 `GracefulComplete`。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
 `StartJob` 启动一个模拟 job，用 Flow ID 作为幂等的 job ID。`CheckJobStatus` 每 10 秒检查一次，最多 60 轮。注意 Timer 的 condition ID、轮次上限，以及指向同一个 Step 的 `GoTo`。
 

@@ -6,17 +6,19 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/grac
 
 # 优雅超时
 
-如果整个 Flow 在启动时就有固定的截止时间，每个启动入口都要设置 Flow 超时。即使没有可用的 Worker 也必须开始关闭时，选择失败或取消策略。如果应用需要记录结果或清理资源，而且可以等到 Worker 可用，再选择超时处理器。
+优雅超时通过每个启动入口都设置的 Flow 超时，在截止时间关闭整个 Flow。整个 Flow 在启动时就有固定的截止时间时，使用这个模式。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## 工作方式 {#how-it-works}
 
+即使没有可用的 Worker 也必须开始关闭时，选择失败或取消策略。如果应用需要记录结果或清理资源，而且可以等到 Worker 可用，再选择超时处理器。
+
 `FlowGracefulTimeout` 启动 `LongWait`。除非输入表明任务已经成功，`LongWait` 会等待一个 65 秒的 Timer。Flow 启动时带一分钟的 timeout。如果截止时间先到，Dex 运行 `handleTimeout`，它带着原因让 Flow 失败。
 
 timeout handler 的用法和 `Execute` 方法一样。它成功时，Dex 应用它暂存的写入、best-effort 的 Channel 删除、Channel 发布和 decision。如果它重试用完后仍然失败，Dex 会让 Flow 失败。
 
-## 代码 {#code}
+## 核心实现 {#code}
 
 Flow 注册 `LongWait` 和 timeout handler。启动 Flow 时设置一个正的 timeout。示例显式把 timeout policy 设为 `HANDLER`。`FlowTimeoutHandlerOptions` 为 handler 单独设置尝试超时和重试策略。
 

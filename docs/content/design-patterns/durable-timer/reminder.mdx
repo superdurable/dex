@@ -15,7 +15,7 @@ A reminder Flow sends a message at a fixed interval until the recipient opts out
 
 `ReminderStep` waits for the interval Timer or an `OptOut` message, whichever comes first. If the Timer fired, it sends a reminder and moves to itself, which starts a new Timer. If `OptOut` arrived first, it completes the Flow.
 
-## Code
+## Core implementation {#code}
 
 Notice how `Execute` uses `HasTimerFired` to tell which Condition won.
 
@@ -157,7 +157,7 @@ impl Step for ReminderStep {
 
 </SdkTabs>
 
-## Rules {#rules}
+## Rules and pitfalls {#rules}
 
 <a id="production-notes"></a>
 

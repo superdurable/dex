@@ -10,7 +10,9 @@ Run the same Step type once per item, at the same time. Use it when the number o
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** builds one `DoWork` movement per input item. Dex runs those executions concurrently. Each one sleeps for a random short time, so they finish in any order.
+## How it works
+
+**InitStep** builds one `DoWork` movement per input item. Dex runs those executions concurrently. Each one sleeps for a random short time, so they finish in any order.
 
 Pass each branch the key of its item, so every result maps back to its input. The active Step executions of one Flow run are [limited](/reference/server/configuration#step-and-channel-limits), and waiting Steps count too. Batch a fan-out that can grow large, or split it across [SubFlows](/design-patterns#subflows).
 

@@ -6,11 +6,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cron
 
 # Cron schedule
 
-A cron schedule runs the same work at a fixed interval, a set number of times, in one durable Flow. Use it for recurring work that also needs a manual run now or a skipped occurrence. It counts a fixed interval, not calendar times.
+A cron schedule runs the same work at a fixed interval, a set number of times, in one durable Flow. Use it for recurring work that also needs a manual run now or a skipped occurrence.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## How it works
+
+The schedule counts a fixed interval, not calendar times.
 
 1. **Validation** checks that the interval and the run count are positive.
 2. **Schedule** waits for the interval Timer, a trigger message, or a skip message. A skip counts as one occurrence without running the work. The Timer or a trigger starts **Run** and, unless this is the last occurrence, the next **Schedule** in the same decision.
@@ -18,7 +20,7 @@ A cron schedule runs the same work at a fixed interval, a set number of times, i
 
 To run the work now, call the example's `TriggerNow` RPC, which publishes to the trigger Channel. To skip the next occurrence, publish to the skip Channel with the Client.
 
-## Code
+## Core implementation {#code}
 
 Notice the `AnyOf` wait and the `GoToMany` that starts the run and the next wait together.
 
@@ -232,7 +234,7 @@ impl Step for WaitForSchedule {
 </SdkSnippet>
 </SdkTabs>
 
-## Rules
+## Rules and pitfalls {#rules}
 
 - Start the next wait in the same decision as the run. A slow run then does not shift the schedule.
 - Key each run's external effect by its occurrence, such as the Flow ID and the run number. A run that was cut off can run again, and the receiver uses the key to drop the duplicate.

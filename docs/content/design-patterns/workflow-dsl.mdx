@@ -7,7 +7,7 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 
 # Workflow DSL
 
-Define workflows at runtime as data, usually JSON, and run every one with a single interpreter Flow. Use this pattern when operators, customers, partners, or another system build workflows from the same set of actions and external conditions. For example, a seller adds a purchase workflow that sends a sample before the charge, with no code release.
+Define workflows at runtime as data, usually JSON, and run every one with a single interpreter Flow. Use this pattern when operators, customers, partners, or another system build workflows from the same set of actions and external conditions, such as a seller who adds a purchase workflow that sends a sample before the charge, with no code release.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -20,7 +20,7 @@ Define workflows at runtime as data, usually JSON, and run every one with a sing
 5. **EvaluateDealTransition** can wait for another condition and merges its message into the same map. It reads the map to choose the next state. The four Steps advance with `GoTo` until the workflow reaches a state with no next transition.
 6. **Record progress.** Write what the definition calls progress, such as the current state or a custom stage, to Attributes so the Client can read it. Use [Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) when progress must be searchable.
 
-## Example {#example}
+## Core implementation {#example}
 
 **WaitForDealCondition** and **ExecuteDealAction** from the Deal DSL example:
 

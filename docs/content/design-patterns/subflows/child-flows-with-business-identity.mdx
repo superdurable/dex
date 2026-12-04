@@ -1625,7 +1625,7 @@ Choose a top-level child Flow when the child needs its own identity:
 
 The cost is more code: the parent starts the child, claims its run, receives its report, and reads it until it ends.
 
-## Production checklist {#production-checklist}
+## Rules and pitfalls {#production-checklist}
 
 - **Claim the child run.** Claim it when the business can reopen a shipment number while the order waits and runs must not mix. When a number has only one run while the order tracks it, the Flow ID is enough.
 - **Read the claimed run, not the latest.** The example's `reconcileShipment` reads by shipment number, which sees the latest run. So after it reads the outcome, it describes the shipment again and drops the outcome when another run replaced the claimed one. Reading by the claimed run ID ([Target one run](/reference/server/runtime-client#target-one-run)) needs no second read. Any other read error fails `AwaitShipment`, so Dex retries it; the retries hold no lock, so reports still arrive.

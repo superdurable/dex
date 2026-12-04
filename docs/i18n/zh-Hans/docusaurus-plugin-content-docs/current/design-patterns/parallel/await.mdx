@@ -19,7 +19,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 当工作在子 Flow 中运行时，用 `AllOf` 等待 **SubFlow** 就是原生的汇合。
 
-## 核心实现
+## 核心实现 {#core-implementation}
 
 <SdkTabs
   examples={{
@@ -329,7 +329,7 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 </SdkSnippet>
 </SdkTabs>
 
-## 规则
+## 规则和陷阱 {#rules}
 
 - 汇合 Step 要和各分支在同一次 fork 中启动。一个 Step 方法里，同一个 Join 最多 fork 一次。显式 round key 和 RPC fork 见 [Join 参考](/reference/server/runtime-data#join)。
 - 每个分支每轮恰好上报一个结果，Flow 仍然打开时的所有退出路径都要上报，包括失败路由去往的 Step。从不上报的分支会让汇合一直等下去。上报两次的分支会被计两次。
@@ -339,7 +339,7 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 - 通过 Join 的 ChannelMap 读取一轮中待处理的结果，例如在 RPC 中读取。不要直接向它发布消息。
 - 汇合 Step 的等待已经消费了结果之后被取消时，这些结果按[被取消的 Step 的规则](/reference/server/runtime-data#canceled-step-messages)处理。
 
-## 只等待部分分支
+## 只等待部分分支 {#wait-for-some-branches}
 
 汇合 Step 也可以只等待第一个分支，或者等待 n 个分支。然后它要么取消其余分支，要么让它们继续运行。
 
@@ -349,7 +349,7 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 
 边界情况见 [Join 参考](/reference/server/runtime-data#join)。[Workflow Patterns 评估](/correctness-and-expressiveness/workflow-patterns#wcp-30)链接了这两种写法的可运行示例。
 
-## 下一步
+## 下一步 {#next}
 
 - [首个获胜的并行 Step](/design-patterns/parallel/first-win)
 - [并行 Step](/design-patterns#parallel)

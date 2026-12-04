@@ -23,7 +23,7 @@ Each round of `CheckJobStatus` runs these steps:
 
 <a id="not-ready"></a>Treat "not ready yet" as a normal decision. An error mixes "not ready" with real failures and spends the retry budget.
 
-## Rules {#rules}
+## Rules and pitfalls {#rules}
 
 - <a id="bound-the-loop"></a>Bound the loop. Carry a round number in the Step
   input and stop at a maximum. A round limit bounds the number of checks, not
@@ -59,7 +59,7 @@ Use a deadline watchdog when a deadline shorter than the Flow must fire while th
 
 Later polling rounds come from `GoTo`, not from the fork, so they are not siblings of the join Step. Canceling by Step type is correct while one round is active. A result reported after the Timer won stays pending in its round. It does not block `GracefulComplete`.
 
-## Example {#example}
+## Core implementation {#example}
 
 `StartJob` starts a simulated job with the Flow ID as its idempotent job ID. `CheckJobStatus` checks it every 10 seconds for at most 60 rounds. Notice the Timer condition ID, the round limit, and the `GoTo` to the same Step.
 

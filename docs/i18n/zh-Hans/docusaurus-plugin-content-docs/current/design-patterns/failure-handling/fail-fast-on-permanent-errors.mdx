@@ -20,7 +20,7 @@ Step 重试会重试 Step 代码抛出的每一个错误，直到重试总时长
 - 服务商超时时，这是暂时错误。`SubmitPayout` 让它使本次尝试失败，Step 重试带退避再次调用服务商，最长一小时。
 - 服务商拒绝银行账户时，这是永久错误。`SubmitPayout` 带着固定的原因转到 `RecordRejectedClaim`，这个错误不会再让 `SubmitPayout` 重试。`RecordRejectedClaim` 把拒绝记录到 `PayoutOutcome`，并完成 Flow。
 
-## 代码 {#code}
+## 核心实现 {#code}
 
 `SubmitPayout` 捕获拒绝错误，返回 `GoTo` decision。其他错误都让本次尝试失败。模拟服务商拒绝所有不是八位 ASCII 数字的银行账户。每个有效报销单第一次提交时它会超时，之后才付款。可以在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中运行 HTTP 示例。
 

@@ -23,7 +23,7 @@ One Step waits for every event at once. Its `WaitFor` returns `AnyOf` with one C
 
 Only one Condition wins, so only one branch ever starts. This pattern is also known as Deferred Choice.
 
-## Rules
+## Rules and pitfalls {#rules}
 
 - `AnyOf` consumes a message only from the Condition that wins. A response that lost stays pending in its Channel.
 - The first event to satisfy the wait triggers the Step. Among Conditions ready at the same check, a ready Timer comes first, then the first ready Channel in declaration order. See [Condition results](/reference/go/waits#condition-results).
@@ -103,7 +103,7 @@ Losing candidates stay in the record. Lock order is commit order, not business p
 - [Reminder](/design-patterns/durable-timer/reminder), [Idle Timer](/design-patterns/external-interaction/idle-timer), and [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution) also wait on `AnyOf` of a Timer and a Channel. They loop back to the same Step. This pattern decides once and moves on.
 - [First-Win Parallel Steps](/design-patterns/parallel/first-win) races work that the Flow started itself. This pattern races events from outside.
 
-## Example
+## Core implementation {#example}
 
 `OfferResponseFlow` starts with the offer ID. The `acceptCustomerOffer` and `rejectCustomerOffer` RPCs publish the responses. Each outcome Step completes the Flow with its outcome.
 

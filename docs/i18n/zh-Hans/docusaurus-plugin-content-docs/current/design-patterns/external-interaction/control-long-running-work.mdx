@@ -11,7 +11,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cont
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 控制正在运行的循环 {#control-a-running-loop}
+## 工作方式 {#control-a-running-loop}
 
 1. 一个 RPC 写入控制 Attribute，例如批量大小和停止请求。
 2. 循环 Step 在两轮之间等待，例如等待一个 Timer。
@@ -21,7 +21,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cont
 
 如果要等待外部系统，请改用 [用 WaitFor Timer 轮询](/design-patterns/durable-timer/polling-with-wait-for-timer) 或 [用长时间运行 Step 的 heartbeat 轮询](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat)。这个模式以前叫作“停止长时间运行的工作”（Stop Long-Running Work）和“可中断执行”（Interruptible execution）。
 
-## 规则 {#rules}
+## 规则和陷阱 {#rules}
 
 - 循环位置放在 Step 输入里。控制值放在 Attribute 里。
 - 新的控制值从下一轮开始生效。正在运行的这一轮使用它已经读到的值。
@@ -67,7 +67,7 @@ Dex 内置三种停止工作的方式。按哪些工作必须停、哪些工作�
 
 Step 决定或 RPC 可以取消选定的活跃 Step，例如按 Step 类型取消。Flow 的其余部分继续运行。每个被取消的 handler 收到取消信号，检查它并返回。被取消 Step 消费的消息通常会回到它们的 Channel，所以每个 handler 都要保持幂等。见 [Step cancellation](/reference/server/step-and-flow-close#step-cancellation)（英文）。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
 <a id="core-implementation"></a>
 

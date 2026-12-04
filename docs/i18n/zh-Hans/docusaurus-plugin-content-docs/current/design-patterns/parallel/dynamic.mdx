@@ -11,11 +11,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** 为每个输入项创建一个 `DoWork` movement。Dex 并发运行这些 execution。每个 execution 随机等待一小段时间，所以它们完成的先后不固定。
+## 工作方式 {#how-it-works}
+
+**InitStep** 为每个输入项创建一个 `DoWork` movement。Dex 并发运行这些 execution。每个 execution 随机等待一小段时间，所以它们完成的先后不固定。
 
 把每一项的 key 传给它的分支，这样每个结果都能对应回它的输入。一个 Flow run 中活跃的 Step execution 数量[有上限](/reference/server/configuration#step-and-channel-limits)，正在等待的 Step 也计入。可能变得很大的 fan-out 要分批，或者拆到[子 Flow](/design-patterns#subflows) 中。
 
-## 核心实现
+## 核心实现 {#core-implementation}
 
 <SdkTabs
   examples={{
@@ -179,7 +181,7 @@ impl Step for DynamicWork {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [等待并行 Step](/design-patterns/parallel/await)
 - [并行 Step](/design-patterns#parallel)

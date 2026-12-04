@@ -25,7 +25,7 @@ Treat "not ready yet" as a normal branch of the loop. An error mixes "not ready"
 
 Use the language's plain sleep. Pass the cancellation signal to external calls that accept it, and give other blocking calls their own timeout, because a stuck call keeps its Worker slot until it returns. The loop exits at the next point that observes cancellation; see [Make the Step stop](/reference/server/runtime-data#cancel-honour).
 
-## Rules {#rules}
+## Rules and pitfalls {#rules}
 
 - Poll only external systems. Wait for Channel messages, RPCs, and business
   timers, such as a TTL, a reminder, or an inactivity deadline, with
@@ -66,7 +66,7 @@ Use the language's plain sleep. Pass the cancellation signal to external calls t
   the loop ends. An RPC that needs the lock may exhaust its wait before the
   loop finishes.
 
-## Example {#example}
+## Core implementation {#example}
 
 `StartJob` starts a simulated job with the Flow ID as its idempotent job ID. `AwaitJob` polls it every two seconds and writes a `JobProgress` Stream message when the status changes. One ten-minute value bounds each attempt and the retry budget. Notice the checkpoint read at the start of `Execute`.
 

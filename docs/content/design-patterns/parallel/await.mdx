@@ -328,7 +328,7 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 </SdkSnippet>
 </SdkTabs>
 
-## Rules
+## Rules and pitfalls {#rules}
 
 - Start the join Step in the same fork as the branches. Fork a Join at most once in one Step method. Explicit round keys and RPC forks are in the [Join reference](/reference/server/runtime-data#join).
 - Each branch reports exactly one result per round, on every exit path that leaves the Flow open. That includes the Step that a failure route goes to. A branch that never reports leaves the join waiting forever. A branch that reports twice counts twice.

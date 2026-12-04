@@ -7,7 +7,7 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 
 # 工作流 DSL
 
-在运行时把工作流定义为数据（通常是 JSON），再用同一个解释器 Flow 运行所有工作流。当操作人员、客户、合作伙伴或其他系统用同一组动作和外部条件搭建工作流时，使用这个模式。例如，卖家新增一个先寄样品再扣款的购买流程，不需要发布代码。
+在运行时把工作流定义为数据（通常是 JSON），再用同一个解释器 Flow 运行所有工作流。当操作人员、客户、合作伙伴或其他系统用同一组动作和外部条件搭建工作流时，使用这个模式，例如卖家不发布代码就新增一个先寄样品再扣款的购买流程。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -20,7 +20,7 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 5. **EvaluateDealTransition** 可以等待另一个条件，并将收到的消息合并到同一个映射。它读取映射来选择下一个状态。这四种 Step 用 `GoTo` 推进，直到工作流到达没有后续转换的状态。
 6. **记录进度。** 把定义所说的进度（例如当前状态或自定义阶段）写入 Attribute，供 Client 读取。需要搜索进度时，使用 [Attribute 同步](/design-patterns/data-storage/entity-flow-attribute-sync)。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
 Deal DSL 示例中的 **WaitForDealCondition** 和 **ExecuteDealAction**：
 

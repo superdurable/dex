@@ -20,7 +20,7 @@ In the example, `ExpenseReimbursementFlow` pays an expense claim through a payme
 - If the provider times out, the error is transient. `SubmitPayout` lets it fail the attempt, and Step retry calls the provider again with backoff for up to one hour.
 - If the provider rejects the bank account, the error is permanent. `SubmitPayout` goes to `RecordRejectedClaim` with a fixed reason, and that error never retries `SubmitPayout`. `RecordRejectedClaim` records the rejection in `PayoutOutcome` and completes the Flow.
 
-## Code
+## Core implementation {#code}
 
 `SubmitPayout` catches the rejection and returns a `GoTo` decision. Any other error fails the attempt. The fake provider rejects any bank account that is not eight ASCII digits. It times out on the first submission of every valid claim, then pays it. Run the HTTP sample from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 

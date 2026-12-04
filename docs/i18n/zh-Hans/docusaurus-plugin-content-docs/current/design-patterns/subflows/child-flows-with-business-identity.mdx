@@ -1625,7 +1625,7 @@ fn rpcs(&self) -> RpcList<Self> {
 
 代价是更多代码：父 Flow 要启动子 Flow、认领它的 run、接收它的报告，并一直读取它，直到它结束。
 
-## 生产检查清单 {#production-checklist}
+## 规则和陷阱 {#production-checklist}
 
 - **认领子 run。** 订单等待期间业务可能重开发货单号，而不同的 run 不能混用时，就认领。订单跟踪期间一个单号只有一个 run 时，Flow ID 就够了。
 - **读被认领的 run，而不是最新的 run。** 示例的 `reconcileShipment` 按发货单号读取，看到的是最新的 run。所以它读完结果后再描述一次发货单，另一个 run 取代了被认领的 run 时，丢弃这个结果。按被认领的 run ID 读取（[Target one run](/reference/server/runtime-client#target-one-run)，英文）就不需要第二次读取。其他读取错误让 `AwaitShipment` 失败，Dex 会重试它；重试期间不持有锁，所以报告仍能到达。

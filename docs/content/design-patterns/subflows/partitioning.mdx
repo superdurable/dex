@@ -10,6 +10,8 @@ Spread requests across several parent Flow IDs, so the total number of running S
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
+## How it works
+
 In the graph, `SubmitStep` picks the parent for each request. Use a stable partition key, such as a request ID hash modulo the number of parents. Every request with the same key reaches the same parent. Each parent applies its own Channel buffer limit and SubFlow concurrency limit. Adding parents adds total capacity, and no single Flow grows without limit.
 
 Changing the number or order of parents sends some keys to a different parent. If each key must keep reaching the same parent while you scale, use a versioned parent set or consistent hashing.

@@ -23,7 +23,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 这个模式以前叫作入站事件循环（Inbound Event Loop）。
 
-## 规则 {#rules}
+## 规则和陷阱 {#rules}
 
 <a id="why-the-rpc-does-not-write-the-transcript"></a>
 
@@ -47,7 +47,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/inbo
 
 RPC 成功只确认消息已经发布。调用方必须确认每条回复都已处理时，等待中的 Step 在同一次提交里记录回复的业务 ID，调用方读取这份记录。重试和重新投递的做法见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
 
-## 示例 {#example}
+## 核心实现 {#example}
 
 `SupportTicketConversationFlow` 接收支持工单的回复。`sendTicketReply` 拒绝空回复和过长的回复，`resolveTicket` 拒绝空的原因。`AwaitTicketMessage` 记录回复，或者进入 `CloseResolvedTicket` 或 `CloseInactiveTicket`。它的输入是待定结论；只有结论关闭走了 fallback 时，这个输入才不为空。不活跃 Timer 是 24 小时。测试用 Client 的 `SkipTimer` 跳过它，而不是缩短时间。
 

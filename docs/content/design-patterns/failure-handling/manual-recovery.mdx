@@ -16,7 +16,7 @@ Escalate a Step to a person after its automatic retries run out. Use this patter
 
 The graph shows a failure route after you select its Step, such as `DoWork`.
 
-## Code
+## Core implementation {#code}
 
 `DoWork` sets its retry policy and its failure route to `Manual`. `Manual` waits for the operator's message and turns it into the next decision.
 

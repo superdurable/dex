@@ -6,7 +6,7 @@ title: 顺序分块 AttributeMap
 
 把保留写入顺序的 append-only 数据（例如 Agent messages、subscriber history 或 audit events）拆成大小有上限的 AttributeMap chunk。当集合没有较小的上限、会一直增长时，使用这个模式；放在单个 Attribute 里，它也会一直增长，每次 append 都要重写整个值。
 
-## 数据布局 {#data-layout}
+## 工作方式 {#data-layout}
 
 示例保存 subscriber。`ChunkedSubscriberFlow` 是 RPC-only Flow，只启动一次，不设置 Flow timeout。每个 chunk 最多保存 100 个 subscriber。
 

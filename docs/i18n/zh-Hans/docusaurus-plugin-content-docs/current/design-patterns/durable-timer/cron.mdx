@@ -7,11 +7,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/cron
 
 # Cron 定时调度
 
-Cron 定时调度在一个持久化 Flow 里按固定间隔、固定次数执行同一项工作。适合还需要手动"立即运行"或"跳过一次"的周期性工作。它按固定间隔计时，不按日历时间。
+Cron 定时调度在一个持久化 Flow 里按固定间隔、固定次数执行同一项工作。适合还需要手动"立即运行"或"跳过一次"的周期性工作。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## 工作方式 {#how-it-works}
+
+调度按固定间隔计时，不按日历时间。
 
 1. **Validation** 检查间隔和运行次数都是正数。
 2. **Schedule** 等待间隔 Timer、trigger 消息或 skip 消息。一次 skip 算作一次运行，但不执行工作。Timer 或 trigger 会启动 **Run**；如果这不是最后一次，同一个 decision 还会启动下一次 **Schedule**。
@@ -19,7 +21,7 @@ Cron 定时调度在一个持久化 Flow 里按固定间隔、固定次数执行
 
 要立即运行，调用示例的 `TriggerNow` RPC，它向 trigger Channel 发布消息。要跳过下一次，用 Client 向 skip Channel 发布消息。
 
-## 代码 {#code}
+## 核心实现 {#code}
 
 注意 `AnyOf` 等待，以及同时启动本次运行和下一次等待的 `GoToMany`。
 
@@ -233,12 +235,12 @@ impl Step for WaitForSchedule {
 </SdkSnippet>
 </SdkTabs>
 
-## 规则 {#rules}
+## 规则和陷阱 {#rules}
 
 - 在启动本次运行的同一个 decision 里启动下一次等待。这样运行慢了也不会推迟调度。
 - 每次运行的外部副作用用它的 occurrence 作为键，例如 Flow ID 加运行序号。被中断的运行可能再执行一次，接收方用这个键丢弃重复。
 
-## 下一步
+## 下一步 {#next}
 
 - [提醒](/design-patterns/durable-timer/reminder)
 - [Channel](/concepts/primitives/channel)

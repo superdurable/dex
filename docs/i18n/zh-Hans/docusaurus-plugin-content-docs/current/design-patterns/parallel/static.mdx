@@ -11,11 +11,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** 在同一个 decision 中为 `WorkAStep` 和 `WorkBStep` 各返回一个 movement。Dex 同时运行这两个 Step，它们各自完成。只有后面的 Step 需要它们的结果时才加汇合，见[等待并行 Step](/design-patterns/parallel/await)。
+## 工作方式 {#how-it-works}
+
+**InitStep** 在同一个 decision 中为 `WorkA` 和 `WorkB` 各返回一个 movement。Dex 同时运行这两个 Step，它们各自完成。只有后面的 Step 需要它们的结果时才加汇合，见[等待并行 Step](/design-patterns/parallel/await)。
 
 每种固定的工作最好都用自己按业务领域命名的 Step 类型，即使分支看起来相似。这样图上能看出每种工作，每种也能有自己的选项和失败路由。用一个 Step 类型加 kind 字段会把它们藏起来。
 
-## 核心实现
+## 核心实现 {#core-implementation}
 
 <SdkTabs
   examples={{
@@ -209,7 +211,7 @@ impl Step for WorkB {
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [动态并行 Step](/design-patterns/parallel/dynamic)
 - [并行 Step](/design-patterns#parallel)

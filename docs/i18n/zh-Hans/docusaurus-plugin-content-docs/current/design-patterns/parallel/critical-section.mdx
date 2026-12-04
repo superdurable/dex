@@ -11,7 +11,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/crit
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 工作方式
+## 工作方式 {#how-it-works}
 
 一个专用 Channel 里恰好只有一条消息，这条消息就是 token。
 
@@ -35,7 +35,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/crit
 
 Attribute lock（例如 `ExecuteLockAttributes`）只覆盖一个 Step 方法，既不覆盖 `WaitFor`，也不跨越多个 Step。受保护的工作能放进一次 `Execute` 时，用 lock。这段流程跨越多个 Step 时，用 token。
 
-## 每个出口都要归还 token
+## 每个出口都要归还 token {#every-exit-returns-the-token}
 
 token 只是一条普通消息。如果某个分支离开这段流程时没有把它发布回去，其他所有分支会永远等待。列出离开这段流程、但 Flow 仍在运行的每一种方式，并在每一种方式上发布 token。
 
@@ -49,14 +49,14 @@ token 只是一条普通消息。如果某个分支离开这段流程时没有�
 
 Dex 把一个方法的 Channel 发布和它的结果一起保存，要么都保存，要么都不保存。失败的尝试不会发布任何消息，所以重试不会产生第二个 token。
 
-## 规则
+## 规则和陷阱 {#rules}
 
 - 只发布一个 token，在启动各分支的 Step 中发布，或者更早。多一个 token，就会有两个分支同时进入这段流程。
 - token Channel 只用于 token。
 - 让这段流程尽量短。一个分支在段内时，其余分支都在等待。
 - token 的值无关紧要。受保护的状态放在 Attribute 中。
 
-## 示例
+## 核心实现 {#example}
 
 `ContractEditFlow` 以一组编辑请求启动，每位审核人一个。`EditContract` 记录每次编辑开始的时间，汇合 Step 用每次编辑的记录完成 Flow。这些编辑的时间段互不重叠。
 
@@ -630,7 +630,7 @@ fn leave_contract_edit(
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 下一步 {#next}
 
 - [子 Flow](/design-patterns#subflows)
 - [Channel](/concepts/primitives/channel)

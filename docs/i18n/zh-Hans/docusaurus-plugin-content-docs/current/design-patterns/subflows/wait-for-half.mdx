@@ -10,13 +10,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 工作原理 {#how-it-works}
+## 工作方式 {#how-it-works}
 
 每个子 Flow 都在独立的 `SubFlowStep` execution 中运行。子 Flow 完成后向 `SubFlowCompletedCh` 发布一条消息。`WaitSubFlows` 等待其中一半消息，然后为每个可能尚未完成的子 Flow 发布一条 `AllDoneCh` 消息。
 
 每个仍在等待的 `SubFlowStep` 消费一条 `AllDoneCh` 消息，停止自己的子 Flow，按子 Flow ID 把结果写入 `ChildStopOutcomes`，然后正常完成。最后一个子 Flow Step 结束时父 Flow 才完成，而不是在达到一半时完成。
 
-## 核心实现
+## 核心实现 {#core-implementation}
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/parallel-subflows/wait_for_half_parent_flow.py', go: 'examples/go/patterns/parallel-subflows/wait_for_half_parent_flow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/parallelsubflows/WaitForHalfParentFlow.java', typescript: 'examples/typescript/src/patterns/parallel-subflows/parallel-subflows.ts', rust: 'examples/rust/src/patterns/parallel_subflows/flow.rs'}}>
 <SdkSnippet lang="python">
@@ -627,7 +627,7 @@ impl Step for WaitSubFlows {
 
 如果每个子 Flow 都需要自己的业务身份，就把它作为[顶层 Flow](/concepts/flow#child-flows) 启动。等待所需数量的 Step 停止每个还没报告的子 Flow；父 Flow 需要它的结局时，按[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity#production-checklist)的规则对账。正常报告和对账得到的结果写进同一份记录，以子 Flow ID 为键。
 
-## 下一步
+## 下一步 {#next}
 
 - [长生命周期父 Flow](/design-patterns/subflows/long-lived-parent)
 - [基础父 Flow](/design-patterns/subflows/basic)

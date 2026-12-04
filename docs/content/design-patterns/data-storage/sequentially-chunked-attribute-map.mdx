@@ -6,7 +6,7 @@ title: Sequentially Chunked AttributeMap
 
 Split append-only data that keeps its insertion order, such as agent messages, subscriber history, or audit events, into bounded AttributeMap chunks. Use it when the collection can grow without a small limit, because a single Attribute would grow too and every append would rewrite it whole.
 
-## Data layout
+## How it works {#data-layout}
 
 The example stores subscribers. `ChunkedSubscriberFlow` is an RPC-only Flow, started once with no Flow timeout. Each chunk holds at most 100 subscribers.
 

@@ -16,7 +16,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/manu
 
 选中图中的 Step（例如 `DoWork`）后，图才会显示它的失败路由。
 
-## 代码 {#code}
+## 核心实现 {#code}
 
 `DoWork` 设置自己的重试策略和转到 `Manual` 的失败路由。`Manual` 等待操作人员的消息，并据此决定下一步。
 

@@ -22,7 +22,7 @@ It extends the [Idle Timer](/design-patterns/external-interaction/idle-timer): e
 
 This pattern was formerly called Inbound Event Loop.
 
-## Rules
+## Rules and pitfalls {#rules}
 
 <a id="why-the-rpc-does-not-write-the-transcript"></a>
 
@@ -46,7 +46,7 @@ An RPC that publishes while the close is pending fails with `FLOW_CLOSING`; see 
 
 A successful RPC confirms only that the message was published. When the caller must confirm each reply was handled, the waiting Step records the reply's business ID in the same commit, and the caller reads that record. See [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled) for retries and new deliveries.
 
-## Example
+## Core implementation {#example}
 
 `SupportTicketConversationFlow` takes replies to a support ticket. `sendTicketReply` rejects empty and overlong replies, and `resolveTicket` rejects an empty reason. `AwaitTicketMessage` records replies, or moves to `CloseResolvedTicket` or `CloseInactiveTicket`. Its input is the pending resolution, which is empty until a resolution close falls back. The inactivity Timer is 24 hours. The tests skip it with the Client `SkipTimer` instead of shortening it.
 

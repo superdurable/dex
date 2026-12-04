@@ -21,7 +21,7 @@ The example is a loan application that runs its credit check as a child Flow. Wh
 4. When the cancel message wins, `Execute` reads the child Flow ID with `SubFlowID`. It stops the child with the Client `StopFlow` and closes the parent with `ForceFail`.
 5. Every later Step that waits also waits for the cancel Channel. So a cancel that arrives after the child finished still closes the case. `AwaitUnderwriterDecision` fails the application on a cancel and completes it on the underwriter's decision.
 
-## Example
+## Core implementation {#example}
 
 In `RunCreditCheck`, notice that the cancel condition comes first and that `stopCreditCheck` treats a child that is already gone as stopped.
 
