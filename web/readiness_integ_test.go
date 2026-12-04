@@ -9,8 +9,10 @@
 package web_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,59 +81,72 @@ func (s *readinessFlowServiceWithBrokenDefinitions) GetFlowDefinitions(
 	return nil, status.Error(codes.Unavailable, "cannot read uploaded definitions")
 }
 
-func TestWebServerReadinessSkipsUploadedDefinitions(t *testing.T) {
-	service := &readinessFlowServiceWithBrokenDefinitions{}
-	directory := t.TempDir()
-	definition := `{"schemaVersion":"1.0","valid":true,"source":{"language":"go"},"nodes":[],"edges":[],"diagnostics":[]}`
-	if err := os.WriteFile(filepath.Join(directory, "flow.json"), []byte(definition), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	harness := newHarnessWithConfig(t, service, &dexweb.Config{FlowRenderingDirectory: directory})
-
-	response := get(t, harness.http.URL+"/readyz")
-	defer response.Body.Close()
-	body := readBody(t, response)
-	if response.StatusCode != http.StatusOK || response.Header.Get("ETag") != "" {
-		t.Fatalf("readiness response = %d %v %q", response.StatusCode, response.Header, body)
-	}
-	var payload map[string]string
-	if err := json.Unmarshal([]byte(body), &payload); err != nil {
-		t.Fatal(err)
-	}
-	if len(payload) != 2 || payload["status"] != "ready" || payload["source"] != "local+server" {
-		t.Fatalf("readiness payload = %v", payload)
-	}
-	if listCalls, getCalls := service.listCalls.Load(), service.getCalls.Load(); listCalls != 0 || getCalls != 0 {
-		t.Fatalf("readiness made %d ListFlowDefinitions and %d GetFlowDefinitions calls", listCalls, getCalls)
-	}
-}
-
-func TestWebServerReadinessValidatesDefinitionDirectory(t *testing.T) {
+func TestWebServerReadinessSkipsFlowDefinitions(t *testing.T) {
 	for _, testCase := range []struct {
 		name    string
-		file    string
-		content string
-		code    string
-		message string
+		warning string
 	}{
-		{name: "invalid JSON", file: "broken.json", content: `{`, code: "FLOW_DEFINITION_INVALID", message: "Flow Definition source is invalid"},
-		{name: "unsupported schema", file: "unsupported.json", content: `{"schemaVersion":"9.0"}`, code: "FLOW_DEFINITION_INVALID", message: "Flow Definition source is invalid"},
-		{name: "unreadable directory", code: "FLOW_DEFINITION_SOURCE_UNAVAILABLE", message: "Flow Definition source is unavailable"},
+		{name: "missing directory", warning: "Dex Web Flow rendering directory is unavailable"},
+		{name: "file instead of directory", warning: "Dex Web Flow rendering path is not a directory"},
+		{name: "unreadable directory"},
+		{name: "invalid JSON"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			directory := t.TempDir()
-			if testCase.file == "" {
+			switch testCase.name {
+			case "missing directory":
 				directory = filepath.Join(directory, "missing")
-			} else if err := os.WriteFile(filepath.Join(directory, testCase.file), []byte(testCase.content), 0o600); err != nil {
-				t.Fatal(err)
+			case "file instead of directory":
+				directory = filepath.Join(directory, "file")
+				if err := os.WriteFile(directory, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "unreadable directory":
+				if err := os.Chmod(directory, 0o100); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.Chmod(directory, 0o700); err != nil {
+						t.Error(err)
+					}
+				})
+			case "invalid JSON":
+				if err := os.WriteFile(filepath.Join(directory, "broken.json"), []byte(`{`), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			harness := newHarnessWithConfig(t, &readinessFlowService{}, &dexweb.Config{FlowRenderingDirectory: directory})
-			response := get(t, harness.http.URL+"/readyz")
-			defer response.Body.Close()
-			body := readBody(t, response)
-			if response.StatusCode != http.StatusServiceUnavailable ||
-				!strings.Contains(body, `"code":"`+testCase.code+`"`) || !strings.Contains(body, testCase.message) {
-				t.Fatalf("readiness response = %d %q", response.StatusCode, body)
+			var diagnosticLog bytes.Buffer
+			previousLogger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&diagnosticLog, nil)))
+			t.Cleanup(func() { slog.SetDefault(previousLogger) })
+			service := &readinessFlowServiceWithBrokenDefinitions{}
+			harness := newHarnessWithConfig(t, service, &dexweb.Config{FlowRenderingDirectory: directory})
+			if testCase.warning != "" && strings.Count(diagnosticLog.String(), testCase.warning) != 1 {
+				t.Fatalf("startup log = %q, want one %q warning", diagnosticLog.String(), testCase.warning)
+			}
+			for range 2 {
+				response := get(t, harness.http.URL+"/readyz")
+				body := readBody(t, response)
+				if err := response.Body.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if response.StatusCode != http.StatusOK || len(response.Header.Values("ETag")) != 0 {
+					t.Fatalf("readiness response = %d %v %q", response.StatusCode, response.Header, body)
+				}
+				var payload map[string]any
+				if err := json.Unmarshal([]byte(body), &payload); err != nil {
+					t.Fatal(err)
+				}
+				if len(payload) != 4 || payload["status"] != "ready" || payload["source"] != "local+server" ||
+					payload["definitionRevision"] != "" || payload["definitionCount"] != float64(0) {
+					t.Fatalf("readiness payload = %v", payload)
+				}
+			}
+			if testCase.warning != "" && strings.Count(diagnosticLog.String(), testCase.warning) != 1 {
+				t.Fatalf("readiness repeated startup warning: %q", diagnosticLog.String())
+			}
+			if listCalls, getCalls := service.listCalls.Load(), service.getCalls.Load(); listCalls != 0 || getCalls != 0 {
+				t.Fatalf("readiness made %d ListFlowDefinitions and %d GetFlowDefinitions calls", listCalls, getCalls)
 			}
 		})
 	}

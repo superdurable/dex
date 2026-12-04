@@ -45,9 +45,10 @@ func (c readinessFlowServiceClient) SearchFlows(
 func TestReadinessReportsLocalSource(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	response := httptest.NewRecorder()
-	readinessHandler(readinessFlowServiceClient{}, flowDefinitionSources{})(response, request)
-	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"source":"local","status":"ready"}` ||
-		response.Header().Get("ETag") != "" {
+	readinessHandler(readinessFlowServiceClient{}, "local")(response, request)
+	if response.Code != http.StatusOK ||
+		strings.TrimSpace(response.Body.String()) != `{"definitionCount":0,"definitionRevision":"","source":"local","status":"ready"}` ||
+		len(response.Header().Values("ETag")) != 0 {
 		t.Fatalf("readiness response = %d %q", response.Code, response.Body.String())
 	}
 }
@@ -70,7 +71,7 @@ func TestReadinessFailsForUnavailableFlowService(t *testing.T) {
 	response := httptest.NewRecorder()
 	readinessHandler(
 		readinessFlowServiceClient{err: context.DeadlineExceeded},
-		flowDefinitionSources{},
+		"local",
 	)(response, request)
 	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "FLOW_SERVICE_UNAVAILABLE") {
 		t.Fatalf("readiness response = %d %q", response.Code, response.Body.String())

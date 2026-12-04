@@ -88,6 +88,7 @@ func NewServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS) (*Serv
 	if err != nil {
 		return nil, err
 	}
+	warnUnavailableFlowRenderingDirectory(flowDefinitions.directory)
 	return newServer(cfg, client, assets, flowDefinitions)
 }
 
@@ -196,7 +197,7 @@ func (pages *sitePages) newTargetRouteMux(routes targetRoutes) *http.ServeMux {
 	if routes.connectorSetup != nil {
 		routes.connectorSetup.registerHandlers(mux)
 	}
-	mux.HandleFunc("GET /readyz", readinessHandler(routes.client, routes.flowDefinitions))
+	mux.HandleFunc("GET /readyz", readinessHandler(routes.client, routes.flowDefinitions.catalogSource()))
 	mux.Handle("/", pages.spaHandler(routes.basePath, routes.connectorSetup != nil, routes.hasHostNavigation))
 	return mux
 }
@@ -267,25 +268,24 @@ func (s *Server) Handler() http.Handler {
 	return s.httpServer.Handler
 }
 
-func readinessHandler(client dexpb.FlowServiceClient, provider flowDefinitionLookup) http.HandlerFunc {
+func readinessHandler(client dexpb.FlowServiceClient, source string) http.HandlerFunc {
 	var serverEngineResolver *api.ServerEngineResolver
 	if client != nil {
 		serverEngineResolver = api.NewServerEngineResolver(client)
 	}
 	return func(response http.ResponseWriter, request *http.Request) {
-		if err := provider.validateFlowDefinitionDirectory(); err != nil {
-			writeFlowDefinitionSourceError(response, err)
-			return
-		}
 		if client != nil {
 			if err := checkFlowServiceReadiness(request.Context(), client, serverEngineResolver); err != nil {
 				api.WriteCodedError(response, http.StatusServiceUnavailable, "FLOW_SERVICE_UNAVAILABLE", "Dex FlowService is unavailable")
 				return
 			}
 		}
-		writeWebJSON(response, http.StatusOK, map[string]string{
+		writeWebJSON(response, http.StatusOK, map[string]any{
 			"status": "ready",
-			"source": provider.catalogSource(),
+			"source": source,
+			// Both definition fields are kept only for compatibility with released clients.
+			"definitionRevision": "",
+			"definitionCount":    0,
 		})
 	}
 }

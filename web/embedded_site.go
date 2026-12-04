@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/api"
@@ -30,7 +31,7 @@ type EmbeddedSiteConfig struct {
 	WebVersion string
 }
 
-// EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no part of it after the request.
+// EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no client after the request.
 type EmbeddedSiteTarget struct {
 	// FlowServiceClient is required and already carries the credentials for the Dex Server.
 	FlowServiceClient dexpb.FlowServiceClient
@@ -48,11 +49,12 @@ type EmbeddedSiteTarget struct {
 	HasHostNavigation bool
 }
 
-// EmbeddedSite serves Dex Web for a target chosen per request. It shares only immutable pages between targets.
+// EmbeddedSite serves Dex Web for a target chosen per request. Targets share pages and directory warning state.
 type EmbeddedSite struct {
-	pages      *sitePages
-	protection apiRequestProtection
-	webVersion string
+	pages                       *sitePages
+	protection                  apiRequestProtection
+	webVersion                  string
+	checkedRenderingDirectories sync.Map
 }
 
 // NewEmbeddedSite builds the shared pages from assets, whose "dist" directory holds the built SPA.
@@ -106,7 +108,16 @@ func (site *EmbeddedSite) ServeTarget(response http.ResponseWriter, request *htt
 		client: target.FlowServiceClient, flowDefinitions: flowDefinitions, basePath: basePath, hasHostNavigation: target.HasHostNavigation,
 		webVersion: site.webVersion,
 	})
-	serveUnderBasePath(response, request, basePath, site.protection.wrap(refuseWorkerHealthProbes(routes)))
+	targetHandler := site.protection.wrap(refuseWorkerHealthProbes(routes))
+	serveUnderBasePath(response, request, basePath, http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		// Embedded targets first become known when the host resolves a request.
+		if flowDefinitions.directory != "" && request.URL.Path != "/readyz" && request.URL.Path != "/healthz" {
+			if _, checked := site.checkedRenderingDirectories.LoadOrStore(flowDefinitions.directory, struct{}{}); !checked {
+				warnUnavailableFlowRenderingDirectory(flowDefinitions.directory)
+			}
+		}
+		targetHandler.ServeHTTP(response, request)
+	}))
 }
 
 // refuseWorkerHealthProbes keeps callers from making the host process dial addresses inside its network.

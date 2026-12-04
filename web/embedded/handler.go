@@ -17,8 +17,8 @@
 // in front of the handler. The resolver must return only a client the caller may use. Use IsMutatingRequest to
 // allow read-only callers to view but not change Flows.
 //
-// The handler shares no state between Dex Servers. It keeps no client, cache, or readiness result after a
-// request ends, and it never closes a client. The host owns each FlowService client: it creates, caches, and
+// The handler keeps no client, definition cache, or readiness result after a request ends,
+// and it never closes a client. The host owns each FlowService client: it creates, caches, and
 // closes them. Local Connector configuration and Worker health probes are not available; their /api routes
 // return HTTP 404.
 //
@@ -161,8 +161,8 @@ type dexWebHandler struct {
 // NewDexWebHandler returns an http.Handler that serves Dex Web for the Dex Server each request resolves to.
 //
 // Mount it at a path pattern that covers every Target.BasePath, such as "/dex-web/{serverID}/". The handler
-// serves the pages, assets, /api routes, /healthz, and /readyz under each base path. /readyz checks the
-// resolved Dex Server and its configured definition directory. The handler panics when cfg is nil.
+// serves the pages, assets, /api routes, /healthz, and /readyz under each base path. /readyz checks only the
+// resolved Dex Server. The handler panics when cfg is nil.
 // It returns an error when ResolveTarget is nil or FrameAncestors has an invalid entry.
 //
 // Since 1.43.0.

@@ -640,12 +640,10 @@ describe("CLI startup: configuration, the Dex server, and connectors", () => {
 
   test("dex.server auto refuses a server on its ports that is not a dexcli dev", async () => {
     const [dexPort, webPort] = await findFreeLoopbackPorts(2);
-    let definitionCount = 0;
+    let source = "local";
     const impostor = createServer((request, response) => {
       if (request.url === "/readyz") {
-        response
-          .writeHead(200, { "content-type": "application/json; charset=utf-8", etag: JSON.stringify("sha256:r1") })
-          .end(JSON.stringify({ status: "ready", definitionRevision: "sha256:r1", source: "local", definitionCount }));
+        response.writeHead(200).end(JSON.stringify({ status: "ready", source }));
         return;
       }
       response.writeHead(404).end();
@@ -665,10 +663,10 @@ describe("CLI startup: configuration, the Dex server, and connectors", () => {
       assert.doesNotMatch(cli.stderr.all, /Starting dexcli dev/);
       assert.doesNotMatch(cli.stdout.all, /Session /);
 
-      definitionCount = -1;
+      source = "";
       const wrongValues = start(home);
       assert.equal(await wrongValues.waitForExit(), 1);
-      assert.match(wrongValues.stderr.all, /its \/readyz does not answer with Dex Web's readiness JSON and entity tag/);
+      assert.match(wrongValues.stderr.all, /its \/readyz does not answer with Dex Web's readiness JSON/);
     } finally {
       impostor.closeAllConnections();
       impostor.close();

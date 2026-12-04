@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -43,14 +44,13 @@ type FlowDefinitionProvider interface {
 	Load(context.Context) (*FlowDefinitionSnapshot, error)
 }
 
-// flowDefinitionLookup adds narrower reads and directory validation for the routes.
+// flowDefinitionLookup adds the reads that do not load every definition; the routes use it.
 type flowDefinitionLookup interface {
 	FlowDefinitionProvider
 	// loadFlowTypes loads only the definitions of flowTypes; a Flow type without one is left out.
 	loadFlowTypes(ctx context.Context, flowTypes []string) (*FlowDefinitionSnapshot, error)
 	// listFlowTypes names every Flow type that has a definition without reading uploaded content.
 	listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error)
-	validateFlowDefinitionDirectory() error
 	catalogSource() string
 }
 
@@ -132,10 +132,6 @@ func (p *DirectoryFlowDefinitionProvider) loadFlowTypes(ctx context.Context, flo
 
 func (p *DirectoryFlowDefinitionProvider) listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error) {
 	return p.sources.listFlowTypes(ctx)
-}
-
-func (p *DirectoryFlowDefinitionProvider) validateFlowDefinitionDirectory() error {
-	return p.sources.validateFlowDefinitionDirectory()
 }
 
 func (p *DirectoryFlowDefinitionProvider) catalogSource() string {
@@ -252,22 +248,6 @@ func (s flowDefinitionSources) listFlowTypes(ctx context.Context) (*flowDefiniti
 	return list, nil
 }
 
-func (s flowDefinitionSources) validateFlowDefinitionDirectory() error {
-	if s.directory == "" {
-		return nil
-	}
-	documents, err := readDirectoryDefinitionFiles(s.directory)
-	if err != nil {
-		return classifyDefinitionReadError(err)
-	}
-	for _, document := range documents {
-		if _, err := validateFlowDefinitionDocument(document.path, document); err != nil {
-			return invalidDefinitionSource(err)
-		}
-	}
-	return nil
-}
-
 func (s flowDefinitionSources) isConfigured() bool {
 	return s.directory != "" || s.server != nil || s.memory != nil
 }
@@ -308,6 +288,19 @@ func (s flowDefinitionSources) catalogSource() string {
 		return "server"
 	default:
 		return "local"
+	}
+}
+
+func warnUnavailableFlowRenderingDirectory(directory string) {
+	if directory == "" {
+		return
+	}
+	info, err := os.Stat(directory)
+	switch {
+	case err != nil:
+		slog.Warn("Dex Web Flow rendering directory is unavailable", "directory", directory, "error", err)
+	case !info.IsDir():
+		slog.Warn("Dex Web Flow rendering path is not a directory", "directory", directory)
 	}
 }
 

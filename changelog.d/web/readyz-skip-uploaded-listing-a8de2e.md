@@ -1,4 +1,4 @@
 ---
-section: Breaking
+section: Changed
 ---
-- **/readyz** no longer lists uploaded Flow definitions or returns **definitionRevision** or **definitionCount**. Readiness checks the definition directory and the Dex Server. [Reference](/reference/web/dex-web).
+- **/readyz** checks only the Dex Server. It no longer reads the definition directory or uploaded definitions. **definitionRevision** and **definitionCount** always return an empty string and 0, and no **ETag** header is set. [Reference](/reference/web/dex-web).

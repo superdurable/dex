@@ -128,9 +128,11 @@ unary FlowService RPCs.
 | **HasHostNavigation** | Optional. Since 1.45.4. Defaults false, which gives Dex Web its own left rail of pages and its home link. Set it when your page draws the navigation around Dex Web, such as a Dex Server's own rail in your console that holds Dex Web as one of its pages. Dex Web then draws no rail, and its bar starts with the name of the page it shows. Link your navigation to Dex Web's pages by path under **BasePath**: **/v1/flows** for the runs, **/v1/flows/FLOW_ID/RUN_ID** for one run, and **/v1/work-queue** for Work Queue. Since 1.45.6, Dex Web also [reports its page](#host-location) to your page. |
 
 The handler serves the pages, assets, **/api** routes, **/healthz**, and
-**/readyz** under **BasePath**. **/readyz** checks the resolved Dex Server and
-validates its definition directory when configured. Readiness does not check
-uploaded definitions.
+**/readyz** under **BasePath**. Changed in 1.45.22: **/readyz** checks only the
+resolved Dex Server's FlowService and uses the same [readiness response](/reference/web/dex-web#run-against-server-zd)
+as standalone Dex Web. If **FlowRenderingDirectory** is missing or points to a
+file, Dex Web logs a warning on the first request for that directory outside the
+probes and continues serving.
 A request outside **BasePath** gets HTTP 404, and so does a path with an empty,
 **.**, or **..** segment. A missing client or an invalid **BasePath** is a host
 error and gets HTTP 500.

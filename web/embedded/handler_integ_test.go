@@ -9,14 +9,17 @@
 package embedded_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -25,8 +28,10 @@ import (
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/embedded"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -38,6 +43,7 @@ type dexServer struct {
 	searchCount          atomic.Int32
 	listDefinitionsCount atomic.Int32
 	getDefinitionsCount  atomic.Int32
+	healthUnavailable    atomic.Bool
 	stopRequests         chan *dexpb.StopFlowRequest
 }
 
@@ -59,6 +65,9 @@ func (s *dexServer) GetServerInfo(ctx context.Context, _ *emptypb.Empty) (*dexpb
 }
 
 func (s *dexServer) HealthCheck(ctx context.Context, _ *emptypb.Empty) (*dexpb.HealthInfo, error) {
+	if s.healthUnavailable.Load() {
+		return nil, status.Error(codes.Unavailable, "starting")
+	}
 	return &dexpb.HealthInfo{}, s.checkToken(ctx)
 }
 
@@ -277,16 +286,7 @@ func TestHandlerServesPagesUnderEachBasePath(t *testing.T) {
 			}
 		}
 		result := host.send(t, http.MethodGet, basePath+"/readyz", "", nil)
-		if result.status != http.StatusOK || result.header.Get("ETag") != "" {
-			t.Fatalf("readiness of %s = %d %v %s", serverID, result.status, result.header, result.body)
-		}
-		var payload map[string]string
-		if err := json.Unmarshal([]byte(result.body), &payload); err != nil {
-			t.Fatal(err)
-		}
-		if len(payload) != 2 || payload["status"] != "ready" || payload["source"] != "server" {
-			t.Fatalf("readiness payload of %s = %v", serverID, payload)
-		}
+		requireReadyResponse(t, result, "server")
 	}
 	for _, server := range []*dexServer{host.serverA, host.serverB} {
 		if listCalls, getCalls := server.listDefinitionsCount.Load(), server.getDefinitionsCount.Load(); listCalls != 0 || getCalls != 0 {
@@ -297,6 +297,63 @@ func TestHandlerServesPagesUnderEachBasePath(t *testing.T) {
 	redirect := host.send(t, http.MethodGet, "/dex-web/server-a", "", nil)
 	if redirect.status/100 != 3 || redirect.header.Get("Location") != "/dex-web/server-a/" {
 		t.Fatalf("mount without slash = %d %v", redirect.status, redirect.header)
+	}
+}
+
+func TestHandlerReadinessSkipsMissingDirectory(t *testing.T) {
+	var diagnosticLog bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&diagnosticLog, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+	server, client := startDexServer(t, "server", dexpb.ServerEngine_SERVER_ENGINE_ZD)
+	directory := filepath.Join(t.TempDir(), "missing")
+	handler, err := embedded.NewDexWebHandler(&embedded.Config{
+		ResolveTarget: func(*http.Request) (embedded.Target, error) {
+			return embedded.Target{FlowServiceClient: client, BasePath: "/dex", FlowRenderingDirectory: directory}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := httptest.NewRecorder()
+	handler.ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/dex/readyz", nil))
+	requireReadyResponse(t, response{status: probe.Code, header: probe.Header(), body: probe.Body.String()}, "local+server")
+	if diagnosticLog.Len() != 0 {
+		t.Fatalf("readiness checked the definition directory: %q", diagnosticLog.String())
+	}
+	server.healthUnavailable.Store(true)
+	probe = httptest.NewRecorder()
+	handler.ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/dex/readyz", nil))
+	if probe.Code != http.StatusServiceUnavailable || !strings.Contains(probe.Body.String(), `"code":"FLOW_SERVICE_UNAVAILABLE"`) {
+		t.Fatalf("readiness response = %d %s", probe.Code, probe.Body.String())
+	}
+	if listCalls, getCalls := server.listDefinitionsCount.Load(), server.getDefinitionsCount.Load(); listCalls != 0 || getCalls != 0 {
+		t.Fatalf("readiness made %d ListFlowDefinitions and %d GetFlowDefinitions calls", listCalls, getCalls)
+	}
+	for range 2 {
+		page := httptest.NewRecorder()
+		handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/dex/", nil))
+		if page.Code != http.StatusOK {
+			t.Fatalf("page response = %d %s", page.Code, page.Body.String())
+		}
+	}
+	if strings.Count(diagnosticLog.String(), "Dex Web Flow rendering directory is unavailable") != 1 {
+		t.Fatalf("directory warning log = %q", diagnosticLog.String())
+	}
+}
+
+func requireReadyResponse(t *testing.T, result response, source string) {
+	t.Helper()
+	if result.status != http.StatusOK || len(result.header.Values("ETag")) != 0 {
+		t.Fatalf("readiness response = %d %v %s", result.status, result.header, result.body)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(result.body), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload) != 4 || payload["status"] != "ready" || payload["source"] != source ||
+		payload["definitionRevision"] != "" || payload["definitionCount"] != float64(0) {
+		t.Fatalf("readiness payload = %v", payload)
 	}
 }
 
