@@ -2,27 +2,25 @@
 title: Add Dex to Your Agent
 sidebar_label: Add Dex to Your Agent
 slug: /agent-frameworks/add-to-your-agent
-description: Install the adapter for your framework, copy the complete agent and host files, and wire a durable agent session into a web app that streams replies.
+description: Install the adapter for your framework, wrap your agent in a durable Dex agent session, and wire the session into a web app that streams replies.
 ---
 
 # Add Dex to Your Agent
 
-Move the example agent of the [Agent Quick Start](/agent-frameworks/quick-start) into your own code: install your framework's adapter, copy the complete files, and serve the session from a web app.
+Move the example agent of the [Agent Quick Start](/agent-frameworks/quick-start) into your own code: install your framework's adapter, wrap the agent, and serve the session from a web app.
 
 <CodingAgentBox prompt="Follow https://docs.superdurable.io/agent-frameworks/add-to-your-agent.md to make the agent in this repository durable with Dex. Ask me about any tool you cannot classify." />
 
 ## What changes in your app {#what-changes-in-your-app}
 
 - **Your agent definition stays.** You wrap it and give each tool a policy.
-- **Your request handler changes shape.** It sends the user's message to the session and returns. The reply arrives on the session's event stream, or in its snapshot.
-- **You run two more things.** A Worker process runs the session Steps, and Dex Server stores them. Dex Server runs in Dex Cloud or on your own infrastructure; [Where to run Dex Server](/components#where-to-run) compares the two.
-- **Each turn waits on Dex commits.** A turn with three parallel tool calls adds about 0.4 seconds; [Latency and cost](/agent-frameworks/how-it-works#latency-and-cost) shows the math.
+- **Your request handler changes shape.** It sends the user's message to the session and returns. The reply arrives on the session's event stream or in its snapshot.
+- **You run two more things.** A Worker runs the session's Steps, and Dex Server stores them, in Dex Cloud or on your own infrastructure ([Where to run Dex Server](/components#where-to-run)).
+- **Each turn waits on Dex.** Dex saves each Step before the session moves on; [Latency and cost](/agent-frameworks/how-it-works#latency-and-cost) gives the numbers.
 
-[Run Agents in Production](/agent-frameworks/production) lists what to set up. [Performance](/intro/performance) gives the numbers, and [Limits](/intro/limits) gives the release status and the license.
+## Install the adapter {#use-it-in-your-own-agent}
 
-## Use it in your own agent {#use-it-in-your-own-agent}
-
-Install the adapter with its framework. Each adapter brings in the Dex Agents core. Then copy [the complete files](#complete-files).
+Install your framework's adapter. In Python and Go it brings in the Dex Agents core. In TypeScript the core and the Dex SDK are peer packages, so the command lists them.
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -48,12 +46,6 @@ npm i @superdurable/dex-agents-claude-agent-sdk @superdurable/dex-agents @superd
 </SdkSnippet>
 </SdkTabs>
 
-**Authentication**
-
-The Worker authenticates the Claude Code CLI with `ANTHROPIC_API_KEY`. Set it in the Worker's environment. It never enters Flow state.
-
-The example builds the CLI's environment so that `ANTHROPIC_API_KEY` is its only credential. Without the key, the example does not register the Claude agent. It serves the other harnesses.
-
 </FrameworkTab>
 <FrameworkTab framework="eino">
 
@@ -70,8 +62,6 @@ go get github.com/cloudwego/eino-ext/components/model/openai
 
 </SdkSnippet>
 </SdkTabs>
-
-The adapter brings in the Go core, `github.com/superdurable/dex/agents/go/core`, at the same version. The second line installs the eino-ext model client the example uses; install the one your agent uses. [Install the packages](/reference/agents/install#go) has the Go and Eino versions it needs.
 
 </FrameworkTab>
 <FrameworkTab framework="google-adk">
@@ -162,8 +152,6 @@ npm i @earendil-works/pi-agent-core @earendil-works/pi-schema
 </SdkSnippet>
 </SdkTabs>
 
-The second line installs Pi's agent core, for the `AgentTool` type, and pi-schema, for typed arguments. Install them when your tools use them. pi-ai needs Node.js 22.19 or later.
-
 </FrameworkTab>
 <FrameworkTab framework="pydantic-ai">
 
@@ -199,9 +187,11 @@ npm i @superdurable/dex-agents-vercel-ai @superdurable/dex-agents @superdurable/
 </FrameworkTab>
 </FrameworkTabs>
 
+The other packages are your framework and the packages the example uses, such as its model client; install the ones your agent uses. [Install the packages](/reference/agents/install) lists the versions each adapter needs. Set the model provider's key, such as `ANTHROPIC_API_KEY` for the Claude Agent SDK, in the Worker's environment, never in session input ([Credentials](/reference/agents/credentials)).
+
 ## What changes in your code {#what-changes-in-your-code}
 
-The example writes the agent as your framework alone would, then wraps it in a Dex agent session and gives each tool a policy. For these two function tools, that is the only change:
+The example builds the agent as your framework alone would, then wraps it in a Dex agent session with a policy for each tool. For function tools like these two, that is the whole change:
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -286,12 +276,8 @@ export function buildDurableAgent(
 </SdkSnippet>
 </SdkTabs>
 
-The Claude Agent SDK takes the tools in a list next to the options, so Dex runs each one itself.
-
 </FrameworkTab>
 <FrameworkTab framework="eino">
-
-The tools are Eino `InferTool` tools in an `adk.ChatModelAgentConfig`. The plain agent passes the config to `adk.NewChatModelAgent`. The durable agent passes the same config to `dexeino.NewAgentSessionFlow`, with an effect for each tool, because Eino tools carry none.
 
 <SdkTabs
   examples={{
@@ -452,8 +438,6 @@ def build_durable_agent(order_desk: OrderDesk, model: str | BaseChatModel) -> Ag
 </SdkSnippet>
 </SdkTabs>
 
-`DurableToolCallMiddleware` runs each tool call as its own Step.
-
 </FrameworkTab>
 <FrameworkTab framework="mastra">
 
@@ -589,8 +573,6 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: string | Model): 
 </FrameworkTab>
 <FrameworkTab framework="pi">
 
-The tools are Pi `AgentTool` objects. Pi's `Agent` runs the plain agent. The durable agent keeps the model and the tools, and Dex runs the loop.
-
 <SdkTabs
   examples={{
     typescript: 'examples/typescript/src/products/agent-harnesses/quick-start/pi-quick-start.ts',
@@ -715,15 +697,15 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 </FrameworkTab>
 </FrameworkTabs>
 
-Tools the framework runs itself, such as MCP servers and hosted tools, need the changes in your framework's [Limits](/reference/agents/frameworks#limits). The session runs in a Worker and is driven by a Client. [Wire the session into your app](#wire-it-into-your-app) shows the host code.
+Tools the framework runs itself, such as MCP servers and hosted tools, need the changes in your framework's [Limits](/reference/agents/frameworks#limits).
 
 ### Give each tool a policy {#tool-policy}
 
-Classify each tool by what a repeat would do. A **read** or an `idempotent_write` may run again. A `non_idempotent_write` or an unclassified tool runs at most once and, by default, waits for approval. Every attempt of a call gets the same idempotency key; pass it to the service the tool writes to. [Tool policies](/agent-frameworks/tool-calls#tool-policies-and-approvals) has the full rules.
+Classify each tool by what a repeat would do. A `read` or an `idempotent_write` may run again. A `non_idempotent_write` or an unclassified tool waits for approval by default and runs at most once, with [one exception](/agent-frameworks/tool-calls#tool-runs-twice). Pass the call's idempotency key to the service the tool writes to. [Tool policies](/agent-frameworks/tool-calls#tool-policies-and-approvals) has the full rules.
 
 ## The complete files {#complete-files}
 
-The quick start program is three files per language. They use only Dex, Dex Agents, and your framework, apart from the example's order desk with its tools and the settings the entry point reads. Read them in the repository:
+The quick start program is three files per language. Apart from the example's order desk and settings, they use only Dex, Dex Agents, and your framework:
 
 | File | Python | TypeScript | Go |
 | --- | --- | --- | --- |
@@ -733,7 +715,7 @@ The quick start program is three files per language. They use only Dex, Dex Agen
 
 ## Wire the session into your app {#wire-it-into-your-app}
 
-The change to your agent is small: the wrap in [What changes in your code](#what-changes-in-your-code). The rest is hosting code that every Dex app has, a Worker that runs Steps and a Client that calls them. This function is the smallest host. It runs one Worker and one Client in your process, starts a session, sends one message, and returns the session after the turn:
+The rest is hosting code that every Dex app has: a Worker that runs Steps and a Client that calls them. The smallest host runs both in your process, starts a session, sends one message, and returns the session after the turn:
 
 <SdkTabs
   examples={{
@@ -938,70 +920,34 @@ func AskAgent(
 </SdkSnippet>
 </SdkTabs>
 
-It takes the session Flow that your module's `build_durable_agent`, `buildDurableAgent`, or `NewDurableEinoAgent` returns. A turn that needs an approval waits until your app resolves it; [Approve from your application](/agent-frameworks/tool-calls#approve-from-your-application) shows how.
+Pass it the session Flow that `build_durable_agent`, `buildDurableAgent`, or `NewDurableEinoAgent` returns. A turn that needs approval waits until your app answers it.
 
 A web app splits the same pieces across routes:
 
-1. A **Registry** with your session Flow, a **Worker** that runs its Steps, and a **Client** that calls it, as in the function above. The Worker connects out to Dex, so it needs no open port. Both open a blob cache, a local cache for large values; [Registry and blob cache](/components/application#blob-cache) explains it.
+1. The Registry, Worker, and Client, as in the function above. The Worker connects out to Dex, so it needs no open port. Both use a [blob cache](/components/application#blob-cache), a local cache for large values.
 2. A route that starts a session. The session ID is the Flow ID.
-3. A route that sends a user message, and one that reads the session snapshot with the agent's reply. To stream the reply as it is written, read the AgentEvents Stream, as [the next section](#web-handler) shows.
+3. A route that sends a user message, and one that reads the session snapshot with the agent's reply or streams it, as [the next section](#web-handler) shows.
 4. A route that approves or rejects a waiting tool call. [Approve from your application](/agent-frameworks/tool-calls#approve-from-your-application) covers it.
 
 The [Order Support Agent](/use-cases/order-support-agent) example has these routes over HTTP, for every framework.
 
 ### What replaces the framework call in a web handler {#web-handler}
 
-The handler queues the message on the session and returns.
+The handler queues the message on the session and returns. It replaces the framework call that waited for the reply:
 
-<FrameworkTabs>
-<FrameworkTab framework="claude-agent-sdk">
+| Framework | Call it replaces |
+| --- | --- |
+| Claude Agent SDK | `query` |
+| Eino | `Runner.Query` |
+| Google ADK | `Runner.run_async` |
+| LangChain and LangGraph | `agent.invoke` |
+| Mastra | `agent.generate` |
+| OpenAI Agents SDK | `Runner.run` |
+| Pi | `agent.prompt` |
+| Pydantic AI | `agent.run` |
+| Vercel AI SDK | `generateText` |
 
-This replaces the `query` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="eino">
-
-This replaces the `Runner.Query` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="google-adk">
-
-This replaces the `Runner.run_async` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="langchain-langgraph">
-
-This replaces the `agent.invoke` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="mastra">
-
-This replaces the `agent.generate` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="openai-agents-sdk">
-
-This replaces the `Runner.run` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="pi">
-
-This replaces the `agent.prompt` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="pydantic-ai">
-
-This replaces the `agent.run` call that waited for the reply.
-
-</FrameworkTab>
-<FrameworkTab framework="vercel-ai-sdk">
-
-This replaces the `generateText` call that waited for the reply.
-
-</FrameworkTab>
-</FrameworkTabs>
-
-The reply arrives on the session's [AgentEvents Stream](/reference/agents/event-stream#read-the-stream), which your UI reads as server-sent events. The function above polls the session snapshot, which suits scripts and tests. A chat UI reads the stream instead.
+The reply arrives on the session's [AgentEvents Stream](/reference/agents/event-stream#read-the-stream), which a chat UI reads as server-sent events. Polling the snapshot, as the function above does, suits scripts and tests.
 
 <SdkTabs
   examples={{
@@ -1011,7 +957,7 @@ The reply arrives on the session's [AgentEvents Stream](/reference/agents/event-
   }}>
 <SdkSnippet lang="python">
 
-This complete app hosts the Worker and the Client and serves every route a chat UI needs: start a session, send a message, read the session, stream its events, and answer an approval. The whole module, `quick_start/web.py`:
+The whole module, `quick_start/web.py`, is a complete app: it hosts the Worker and the Client and serves every route a chat UI needs.
 
 ```python
 """A complete web app for a durable agent: start, message, read, stream, approve.
@@ -1101,7 +1047,7 @@ def create_web_app(
 </SdkSnippet>
 <SdkSnippet lang="typescript">
 
-The [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) example's chat routes show the same pieces. One chat route queues the message, or the approval answers, and streams the reply in the Vercel AI SDK UI message format. A second route resumes the stream after a reconnect. This is an excerpt: `requireBody`, `authorizeSession`, `session`, and the other helpers are defined in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/ai-agent/controller.ts).
+The [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) example's chat routes show the same pieces. `/api/chat` queues the message or the approval answers and streams the reply in the Vercel AI SDK UI message format. The second route resumes the stream after a reconnect. The helpers are in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/typescript/src/products/ai-agent/controller.ts).
 
 ```ts
   router.post("/api/chat", async (request, response) => {
@@ -1128,7 +1074,7 @@ The [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) example's chat
 </SdkSnippet>
 <SdkSnippet lang="go">
 
-The Go example serves its session routes with `net/http`: start a session, send a message, read the session, and answer an approval. The Go core has no UI stream helpers, so a Go app reads the session snapshot, or the AgentEvents Stream with `AgentSessionClient.ReadAgentEvent`. This is an excerpt: `readSessionRequest`, `writeDexError`, and the other routes are in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/go/agent-harnesses/ordersupport/http_routes.go).
+The Go example serves the session routes with `net/http`. A Go app reads the session snapshot, or the AgentEvents Stream with `AgentSessionClient.ReadAgentEvent`; the Go core has no UI stream helpers. The other routes and helpers are in the [full routes file](https://github.com/superdurable/dex/blob/main/examples/go/agent-harnesses/ordersupport/http_routes.go).
 
 ```go
 // Register adds the routes to mux.
@@ -1168,3 +1114,4 @@ func (routes *SessionRoutes) sendUserMessage(response http.ResponseWriter, reque
 
 - [How Durable Agents Work](/agent-frameworks/how-it-works): your framework's terms mapped to Dex.
 - [Framework adapters](/reference/agents/frameworks): what your framework supports, and its limits.
+- [Run Agents in Production](/agent-frameworks/production): what to set up before launch.
