@@ -17,8 +17,8 @@ point leaves a state you can complete.
 
 A Step writes to your database the same way it calls a payment API. Dex
 records the Step's result after the method returns, in a commit separate from
-yours. A crash between the two commits runs the Step again, and the write runs
-a second time.
+yours. A crash between the two commits can run the Step again under its retry
+policy, and the write runs a second time.
 
 Make the write safe to repeat:
 
@@ -44,11 +44,14 @@ A handler often writes its own row and starts a Flow for the same request.
 Start the Flow so that a retry finds the same run: the order ID as the Flow ID,
 the same request ID on every retry, and the already-started option.
 [A minimal service](/components/application#minimal-service) shows this start
-in every SDK. When the caller retries until the request succeeds, no
-transactional outbox is needed.
+in every SDK.
 
-Write the row first, then start the Flow. Each stop then leaves a state that
-the next retry, or a periodic job, completes:
+Upsert the row first, then start the Flow. If the row write fails, return the
+error without starting a Flow. Retrying both is safe with the same IDs while
+Dex retains the earlier run, so a caller that retries until the request
+succeeds needs no transactional outbox. When a retry can outlast retention, or
+a request may never be retried, keep a durable repair record instead. Each
+stop leaves a state that the next retry, or a periodic job, completes:
 
 | The handler stops | What exists | What completes it |
 | --- | --- | --- |
@@ -59,10 +62,13 @@ the next retry, or a periodic job, completes:
 
 A retry upserts the row by order ID again. Its start then either creates the
 Flow or returns the run that an earlier attempt created, so no second Flow
-starts. The periodic job sends the same start call for each recent row. Limit
-it to rows younger than the [retention](#how-long-protections-last) of closed
-runs: after Dex deletes a closed run, the same start creates a new Flow, which
-repeats its effects.
+starts. The periodic job sends the same start call for each recent row. Judge
+"recent" by an immutable timestamp of the original request, and keep the
+horizon shorter than the shortest [retention](#how-long-protections-last) its
+runs can have. After Dex deletes a closed run, the same start creates a new
+Flow, which can repeat external effects unless the downstream system
+deduplicates them. Reconcile older rows against your own records before you
+start a Flow.
 
 The other order, start first and then the row, can fail silently. The Flow's
 first Step can run before the row exists, so a Step that reads the row can
@@ -74,7 +80,7 @@ To need no job at all, let the Flow write the row. The handler only starts
 the Flow, and the first Step upserts the row by Flow ID, as
 [A Step writes to your database](#step-writes) describes. A crash before the
 start leaves nothing to clean up; a crash after it leaves a Flow that retries
-its Step.
+its Step under its retry policy.
 
 ### Write your row and call an RPC {#write-your-row-and-call-an-rpc}
 
@@ -83,17 +89,22 @@ A handler that updates your row and then signals a running Flow, such as an
 request ID that is the same on every retry of the request, such as
 **approve-** plus the order ID. A retry writes the row again and calls the RPC
 again. With the same request ID, Dex applies the RPC's Flow changes at most
-once. The RPC handler itself can run again, so its external calls need their
-own idempotency keys. Without a retry, a periodic job calls the RPC with the
-same request ID. See [RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
+once while that run retains the recorded ID. The RPC handler itself can run
+again, so its external calls need their own idempotency keys.
+
+Without a retry, a periodic job repairs it. Store the target Run ID and the
+request ID with the row, and retry against that run while it can still take
+the RPC and still retains the ID. After that, check your own records before
+you call again. See [RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
 
 ### How long these protections last {#how-long-protections-last}
 
 A repeated start returns the existing run only while that run exists. Keep
 retention longer than the time a caller or a periodic job can retry; see
 [Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication).
-A repeated RPC request ID counts only while the run keeps it, as
-[RPC request IDs](/reference/server/runtime-data#rpc-request-ids) describes.
+A run keeps a limited number of recent RPC request IDs, so a busy run can
+forget an old one well before retention ends; see
+[RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
 
 ## Dex copies Attributes to your database {#attribute-store-sync}
 
@@ -105,16 +116,17 @@ configuration and behavior.
 ## The order example {#order-example}
 
 In the [Order Processing](/use-cases/order-processing) example, Dex owns the
-order process. Your service can add its own tables for other readers, such
-as a payments ledger:
+order process. If you add your own tables for other readers, such as a
+payments ledger, each piece of data keeps one owner:
 
 | Data | Where it lives | How it gets there |
 | --- | --- | --- |
 | Which Step the order is in, its waits and retries | The Flow, in Dex | Dex records it |
-| A ledger row for the charge | Your payments table | The Charge Step upserts it by order ID |
+| A ledger row for the charge | Your payments table | Charge would upsert it by order ID |
 
 Charge already sends its payment call with an idempotency key built from the
-order ID. A rerun of Charge then sends the same key and upserts the same row.
+order ID. With a ledger, a rerun of Charge would send the same key and upsert
+the same row.
 
 ## Next {#next}
 
