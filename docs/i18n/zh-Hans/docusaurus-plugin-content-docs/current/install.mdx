@@ -3,24 +3,26 @@ id: install
 title: 安装
 sidebar_label: 安装
 slug: /install
-description: 在 macOS 或 Linux 上用 Homebrew 安装 dexcli，然后用 dexcli dev 在你的电脑上启动 Dex Server 和 Dex Web。
+description: 在 macOS 或 Linux 上用 Homebrew 安装 dexcli，然后启动 Dex，并在 playground 里运行一个示例。
 ---
 
 # 安装
 
-在 macOS 或 Linux 上安装 Dex 命令行工具 `dexcli`。然后用一条命令在你的电脑上启动 Dex Server 和 Dex Web。
+在 macOS 或 Linux 上安装 Dex 命令行工具 `dexcli`。然后在你的电脑上启动 Dex。
 
 ## 安装 dexcli {#install-dexcli}
 
-用 Homebrew 安装 `dexcli`：
+用 Homebrew：
 
 ```bash
 brew install superdurable/tap/dexcli
 ```
 
-要改用发布归档安装，按[本地运行](/components/run-locally#install-dexcli)操作。
+没有 Homebrew 时，[从发布归档安装](/components/run-locally#install-dexcli)。
 
-## 确认 Dex 能启动 {#check-that-dex-starts}
+## 启动 Dex {#start-dex}
+
+<a id="check-that-dex-starts"></a>
 
 启动 Dex Server 和 Dex Web：
 
@@ -28,7 +30,7 @@ brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
-**dexcli dev** 先打印 server 日志。等它打印出 `Dex development environment is ready`。端口和完整的就绪摘要见[本地运行](/components/run-locally#start-dex)。
+等它打印出 `Dex development environment is ready`。Dex Web 随后会在浏览器里打开。如果浏览器没有打开，就打开它打印的 Dex Web 地址。[本地运行](/components/run-locally#start-dex)解释它打印的地址。
 
 想让浏览器保持关闭，加上 [`--open=false`](/reference/cli/#start-locally)：
 
@@ -36,11 +38,13 @@ dexcli dev
 dexcli dev --open=false
 ```
 
-让它一直运行，接着运行下面的示例或做[快速开始](/quick-start)；或者按 Ctrl+C 停止它。
+让它在后面的步骤中一直运行。按 Ctrl+C 停止。
 
-## 运行全部示例 {#run-all-the-examples}
+## 在 playground 里运行一个示例 {#run-an-example-from-the-playground}
 
-选择一种语言，在第二个终端里启动它的共享示例应用。这条命令下载仓库归档，只解压该语言的示例目录：
+<a id="run-all-the-examples"></a>
+
+在第二个终端里启动一种语言的示例。第一条命令从仓库归档中只解压该语言的示例目录：
 
 <SdkTabs
   examples={{
@@ -82,7 +86,7 @@ cd java
 ./gradlew bootRun
 ```
 
-你需要 JDK 17 或更高版本来启动 Gradle；Gradle 会下载它构建时用的 Java toolchain。
+你需要 JDK 17 或更高版本。
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
@@ -94,7 +98,7 @@ npm install
 npm start
 ```
 
-你需要 Node.js 22 系列中的 22.19 或更高版本，或者 Node.js 24。
+你需要 Node.js 22（22.19 或更高版本）或 Node.js 24。
 
 </SdkSnippet>
 <SdkSnippet lang="rust">
@@ -110,9 +114,50 @@ cargo run --locked --bin dex-examples-rust
 </SdkSnippet>
 </SdkTabs>
 
-共享示例应用会启动一个 Worker，默认监听 HTTP 端口 8080。有自己启动命令的示例，在链接的示例目录里有说明。**dexcli dev** 打印的 Dex Server 地址不是 127.0.0.1:8801 时，把它设到 `DEX_FLOW_SERVICE_ADDRESS`；Rust 用 `DEX_SERVER_ADDRESS`。[示例](/use-cases)介绍每个示例。从 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 启动 Flow。
+示例会启动一个 Worker 和一个 HTTP server，默认监听 8080 端口。如果 **dexcli dev** 打印的 Dex Server 地址不是 `127.0.0.1:8801`，把 `DEX_FLOW_SERVICE_ADDRESS` 设为这个地址（Rust 用 `DEX_SERVER_ADDRESS`）。[示例](/use-cases)介绍每个示例。
+
+在第三个终端里下载并启动 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground)。它需要 Python 3。如果 **dexcli dev** 打印了另一个 Dex Web 地址，把它传给 `--dex-web`：
+
+```bash
+curl -sL https://codeload.github.com/superdurable/dex/tar.gz/main | tar -xz --strip-components=2 dex-main/examples/playground
+cd playground
+./start.sh --port 3333 --example-server http://127.0.0.1:8080 --dex-web http://127.0.0.1:8802
+```
+
+playground 在 `http://127.0.0.1:3333` 打开。选一个示例，按顺序调用它的 API。下面的 Customer refund with manager approval 调用 **Start** 发起一笔退款，调用 **Approve or reject** 批准它，再调用 **Describe** 读取结果：
+
+<a href="/img/install/playground-customer-refund.gif"><img
+  className="docs-walkthrough-image"
+  src="/img/install/playground-customer-refund.gif"
+  alt="examples playground：选择 Customer refund with manager approval，依次调用 Start、Approve or reject 和 Describe，返回一笔已完成的退款"
+  width="1400"
+  height="1247"
+  loading="lazy"
+/></a>
+
+在 Dex Web 的 **Flows** 里选中这个 run。**Graph** 显示它运行过的 Step：
+
+<a href="/img/install/dex-web-open-run-graph.gif"><img
+  className="docs-walkthrough-image"
+  src="/img/install/dex-web-open-run-graph.gif"
+  alt="Dex Web：在 Flows 里选中退款 run，再从 Timeline 切换到 Graph"
+  width="1400"
+  height="809"
+  loading="lazy"
+/></a>
+
+在 **Timeline** 上选中一个事件，就能在 selected event panel 里看到它的输入和输出。[Dex Web](/reference/web/dex-web) 介绍每个视图。
+
+<a href="/img/install/dex-web-timeline-event.gif"><img
+  className="docs-walkthrough-image"
+  src="/img/install/dex-web-timeline-event.gif"
+  alt="Dex Web Timeline：选中 Issue Refund 事件，显示它的 Step input、Step decision 和写入的 Attribute"
+  width="1400"
+  height="820"
+  loading="lazy"
+/></a>
 
 ## 下一步 {#next}
 
-- [快速开始](/quick-start)：运行一个等待经理审批的退款 Flow，批准它，再用 dexcli 和 Dex Web 操作这次 run。
-- [本地运行](/components/run-locally)：**dexcli dev** 使用的端口，以及怎样解决端口或连接问题。
+- [快速开始](/quick-start)：端到端地运行并操作一个示例。
+- [本地运行](/components/run-locally)：端口、第二个 Dex，以及连接问题。

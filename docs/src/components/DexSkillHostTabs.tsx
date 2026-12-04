@@ -34,7 +34,7 @@ function renderHostContent(content: HostContent, skill: DexSkillContext): ReactN
   }
   if (content.type === 'invocations') {
     const invocations = hostData.invocations[skill];
-    return <CodeBlock language="text">{invocations[content.style as keyof typeof invocations]}</CodeBlock>;
+    return <CodeBlock language="console">{invocations[content.style as keyof typeof invocations]}</CodeBlock>;
   }
   if (content.type === 'code') {
     // CodeBlock highlights and adds the copy button only for string children.

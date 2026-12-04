@@ -29,7 +29,7 @@ const referenceSearchContexts = [
   {path: 'reference/cli', label: {en: 'CLI', 'zh-Hans': 'CLI'}},
   {path: 'reference/web', label: {en: 'Dex Web', 'zh-Hans': 'Dex Web'}},
   {path: 'reference/agents', label: {en: 'Agents packages', 'zh-Hans': 'Agents 包'}},
-  {path: 'reference/dex-app', label: {en: 'Dex app', 'zh-Hans': 'Dex app'}},
+  {path: 'reference/dex-app', label: {en: 'Managed Dex App', 'zh-Hans': 'Managed Dex App'}},
 ];
 
 // src/theme/Navbar/Content renders the header itself; only the locale switch comes from themeConfig.

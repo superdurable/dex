@@ -143,6 +143,8 @@ export const movedMarkdownPages = [
   {from: '/reference/running-dex-in-depth/', to: '/components/'},
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
   {from: '/components/testing/', to: '/components/run-locally/#run-a-server-for-tests'},
+  ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
+    ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',
     'data-storage', 'failure-handling'].map((group) => ({from: `/design-patterns/${group}/`, to: `/design-patterns/#${group}`})),
 ];
@@ -1272,7 +1274,8 @@ function expandHostContent(content, state) {
     if (!(content.children ?? []).every(child => typeof child === 'string')) {
       fail(state.context, state.node, 'Skill host code must contain only text');
     }
-    return [{type: 'code', lang: content.language ?? null, value: (content.children ?? []).join('')}];
+    const lang = content.language === 'console' ? 'text' : content.language ?? null;
+    return [{type: 'code', lang, value: (content.children ?? []).join('')}];
   }
   if (!hostContainerTypes.has(content.type)) fail(state.context, state.node, `Unsupported skill host content type: ${content.type}`);
   const children = expandHostContent(content.children ?? [], state);

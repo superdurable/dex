@@ -23,7 +23,7 @@ Run a refund Flow that waits for a manager, approve the refund, and operate the 
 
 ## Get the example {#get-the-example}
 
-This page starts where [Install](/install) ends: `dexcli` is installed and `dexcli dev` is running. Keep `dexcli dev` running. If you started the shared examples application on the Install page, stop it before you start the refund Worker; it registers this Flow too.
+This page starts where [Install](/install) ends: `dexcli` is installed and [`dexcli dev` is running](/install#start-dex). Keep `dexcli dev` running. If you started the [shared examples application](/install#run-an-example-from-the-playground) on the Install page, stop it before you start the refund Worker; it registers this Flow too.
 
 If you already downloaded your language's examples folder on the Install page, go to that folder. Otherwise, in a second terminal, download it. The command downloads the repository archive and extracts only that folder:
 
@@ -228,7 +228,7 @@ The Flow checks the order and the refund policy. The refund is 1,249.00 USD, abo
 
 Open the **Dex Web** address that `dexcli dev` printed, normally [http://127.0.0.1:8802](http://127.0.0.1:8802), and select `refund1`. The **Timeline** shows the Steps that ran, and **Request Manager Approval** is marked **Now · waiting**:
 
-<a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web: the Flows list, then the refund1 Timeline with Request Manager Approval marked Now · waiting" width="1800" height="636" loading="lazy" style={{height: 'auto'}} /></a>
+<a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web: the Flows list, then the refund1 Timeline with Request Manager Approval marked Now · waiting" width="1800" height="636" loading="lazy" className="docs-walkthrough-image" /></a>
 
 Dex Server keeps this wait, so the run keeps waiting even while no Worker runs. [A Worker crashes or stops](/concepts/failover-and-deploys#a-worker-crashes-or-stops) explains what happens when the Worker comes back. In Python, Go, and TypeScript, the **Design** view draws the graph from the design the Worker uploaded.
 
@@ -238,7 +238,7 @@ Approve the refund once, in Dex Web or from the command line.
 
 In Dex Web, with Python, Go, or TypeScript, choose the **Actions** tab. Set **Working as**, at the top right, to `refund.manage`. Enter a reason, such as `Outage confirmed`, and press **Approve refund**. The status changes to **Completed**:
 
-<a href="/img/quick-start/refund-approve-in-dex-web.gif"><img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web: the Actions tab of running refund1 shows Approve refund and Reject refund, available to refund.manage; the reason Outage confirmed is entered, Approve refund is pressed, and the run shows Completed" width="1800" height="760" loading="lazy" style={{height: 'auto'}} /></a>
+<a href="/img/quick-start/refund-approve-in-dex-web.gif"><img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web: the Actions tab of running refund1 shows Approve refund and Reject refund, available to refund.manage; the reason Outage confirmed is entered, Approve refund is pressed, and the run shows Completed" width="1800" height="760" loading="lazy" className="docs-walkthrough-image" /></a>
 
 From the command line, in every language, run the example's `decide` command in the third terminal:
 
@@ -312,7 +312,7 @@ The `decide` command returns once the approval is recorded; the Worker then runs
 
 In Dex Web, the **Events** tab now lists every Step. Choose **Dense**, then select **IssueRefund** to see the `refund-id` it wrote:
 
-<a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web: the completed refund1 Timeline in Dense mode; IssueRefund is selected and its output shows refund-id rf_1042 and case-status refunded" width="1788" height="1640" loading="lazy" style={{height: 'auto'}} /></a>
+<a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web: the completed refund1 Timeline in Dense mode; IssueRefund is selected and its output shows refund-id rf_1042 and case-status refunded" width="1788" height="1640" loading="lazy" className="docs-walkthrough-image" /></a>
 
 ## Operate the run with dexcli {#operate-the-run-with-dexcli}
 

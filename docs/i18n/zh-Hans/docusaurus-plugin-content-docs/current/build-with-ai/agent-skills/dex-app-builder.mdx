@@ -2,7 +2,7 @@
 id: dex-app-builder
 title: Dex App Builder
 sidebar_label: Dex App Builder
-slug: /build-with-ai/dex-developer-skill/dex-app-builder
+slug: /build-with-ai/agent-skills/dex-app-builder
 description: "Dex App Builder 是创建 Dex 应用或流程产品的主要 Skill，也负责已有应用的 SDK 工作。它覆盖完整的过程：梳理业务流程、用 Go、Python、TypeScript、Java 或 Rust 构建后端、在本地测试，最后交付结果。你自己的 UI、Dex Web 和已发布的 Connector 都是可选的。"
 ---
 
@@ -12,14 +12,14 @@ Dex App Builder 是创建 Dex 应用或流程产品的**主要 Skill**。它覆�
 
 ## 安装与使用 {#install-and-use}
 
-先[安装 Dex Skills](/build-with-ai/dex-developer-skill#install-and-use-dex-skills)，一次安装全部三个 Skills。然后在编程 Agent中调用这个 Skill，例如在 Codex 中，以及在装了 Plugin 的 Claude Code 中：
+先[安装 Dex Skills](/build-with-ai/agent-skills#install-and-use-dex-skills)，一次安装全部三个 Skills。然后在编程 Agent中调用这个 Skill，例如在 Codex 中，以及在装了 Plugin 的 Claude Code 中：
 
-```text
+```console
 $dex-app-builder Design and build an event-registration application.
 /superdurable-dex:dex-app-builder Design and build an event-registration application.
 ```
 
-[安装和使用 Dex Skills](/build-with-ai/dex-developer-skill#install-and-use-dex-skills) 列出了每个 host 的调用方式。
+[安装和使用 Dex Skills](/build-with-ai/agent-skills#install-and-use-dex-skills) 列出了每个 host 的调用方式。
 
 ## 何时使用 {#when-to-use-it}
 
@@ -40,7 +40,7 @@ $dex-app-builder Design and build an event-registration application.
 
 App Builder 也可以帮你了解并搭建 Dex。例如这样问它：
 
-```text
+```console
 $dex-app-builder Help me understand and set up Dex.
 ```
 
@@ -114,7 +114,7 @@ App Builder 在确认业务流程时，对下面每一项只问你一次，并�
 
 对已有应用做范围明确的技术工作时，App Builder 跳过产品发现以及 UI 和 Connector 的问题，直接进入 Flow 和 SDK 规则。它支持 Python、Go、Java、TypeScript 和 Rust。例如这样问它：
 
-```text
+```console
 $dex-app-builder Add a reminder Step to this approval Flow.
 ```
 
@@ -161,5 +161,5 @@ App Builder 完成后，你会得到：
 
 ## 下一步 {#next}
 
-- [使用 AI 构建](/build-with-ai/dex-developer-skill)：安装 Dex Skills 并选择 Skill。
-- [Dex Connector Contributor](/build-with-ai/dex-developer-skill/dex-connector-contributor)：贡献官方 Connector 的 Skill。
+- [Agent skills](/build-with-ai/agent-skills)：安装 Dex Skills 并选择 Skill。
+- [Dex Connector Contributor](/build-with-ai/agent-skills/dex-connector-contributor)：贡献官方 Connector 的 Skill。

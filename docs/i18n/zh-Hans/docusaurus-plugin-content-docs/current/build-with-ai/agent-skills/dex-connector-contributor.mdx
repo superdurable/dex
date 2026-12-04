@@ -2,7 +2,7 @@
 id: dex-connector-contributor
 title: Dex Connector Contributor
 sidebar_label: Dex Connector Contributor
-slug: /build-with-ai/dex-developer-skill/dex-connector-contributor
+slug: /build-with-ai/agent-skills/dex-connector-contributor
 description: "Dex Connector Contributor 是一个专用子 Skill。它为官方 Dex Connectors Library 添加一项能力，完成测试，再以一个便于 review 的 pull request 提交到上游。"
 ---
 
@@ -20,14 +20,14 @@ Dex Connector Contributor 是一个专用子 Skill。它为官方 [Dex Connector
 
 ## 安装与使用 {#install-and-use}
 
-先[安装 Dex Skills](/build-with-ai/dex-developer-skill#install-and-use-dex-skills)，一次安装全部三个 Skills。然后在编程 Agent中调用这个 Skill，例如在 Codex 中，以及在装了 Plugin 的 Claude Code 中：
+先[安装 Dex Skills](/build-with-ai/agent-skills#install-and-use-dex-skills)，一次安装全部三个 Skills。然后在编程 Agent中调用这个 Skill，例如在 Codex 中，以及在装了 Plugin 的 Claude Code 中：
 
-```text
+```console
 $dex-connector-contributor Add <XYZ> to Dex official connector library
 /superdurable-dex:dex-connector-contributor Add <XYZ> to Dex official connector library
 ```
 
-[安装和使用 Dex Skills](/build-with-ai/dex-developer-skill#install-and-use-dex-skills) 列出了每个 host 的调用方式。
+[安装和使用 Dex Skills](/build-with-ai/agent-skills#install-and-use-dex-skills) 列出了每个 host 的调用方式。
 
 如果你的应用只是使用已发布的 Connector，请改用 [Dex App Builder](./dex-app-builder.mdx)。
 
@@ -80,5 +80,5 @@ request 必须写明哪些真实行为没有测试。
 
 ## 下一步 {#next}
 
-- [使用 AI 构建](/build-with-ai/dex-developer-skill)：安装 Dex Skills 并选择 Skill。
-- [Dex App Builder](/build-with-ai/dex-developer-skill/dex-app-builder)：构建使用这个 Connector 的应用。
+- [Agent skills](/build-with-ai/agent-skills)：安装 Dex Skills 并选择 Skill。
+- [Dex App Builder](/build-with-ai/agent-skills/dex-app-builder)：构建使用这个 Connector 的应用。

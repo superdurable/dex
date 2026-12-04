@@ -23,7 +23,7 @@ import refundFlow from '@site/src/data/flow-definitions/customer-refund-python.j
 
 ## 获取示例 {#get-the-example}
 
-本页接着[安装](/install)往下做：`dexcli` 已经装好，`dexcli dev` 正在运行。让 `dexcli dev` 一直运行。如果你在安装页启动了共享示例应用，先停掉它，再启动退款 Worker；它也注册了这个 Flow。
+本页接着[安装](/install)往下做：`dexcli` 已经装好，[`dexcli dev` 正在运行](/install#start-dex)。让 `dexcli dev` 一直运行。如果你在安装页启动了[共享示例应用](/install#run-an-example-from-the-playground)，先停掉它，再启动退款 Worker；它也注册了这个 Flow。
 
 如果你已经在安装页下载过所用语言的示例文件夹，直接进入那个文件夹。否则在第二个终端里下载它。这条命令下载仓库压缩包，只解压这一个文件夹：
 
@@ -228,7 +228,7 @@ Flow 先检查订单和退款政策。这笔退款是 1,249.00 USD，超过 1,00
 
 打开 `dexcli dev` 打印的 **Dex Web** 地址，通常是 [http://127.0.0.1:8802](http://127.0.0.1:8802)，选择 `refund1`。**Timeline** 显示已经运行的 Step，**Request Manager Approval** 标着 **Now · waiting**：
 
-<a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web：Flows 列表，然后是 refund1 的 Timeline，Request Manager Approval 标着 Now · waiting" width="1800" height="636" loading="lazy" style={{height: 'auto'}} /></a>
+<a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web：Flows 列表，然后是 refund1 的 Timeline，Request Manager Approval 标着 Now · waiting" width="1800" height="636" loading="lazy" className="docs-walkthrough-image" /></a>
 
 这个等待由 Dex Server 保存，所以即使没有 Worker 在运行，这次 run 也一直在等。[Worker 崩溃或停止](/concepts/failover-and-deploys#a-worker-crashes-or-stops)说明 Worker 回来之后会发生什么。在 Python、Go 和 TypeScript 中，**Design** 视图按 Worker 上传的设计图画出 Flow。
 
@@ -238,7 +238,7 @@ Flow 先检查订单和退款政策。这笔退款是 1,249.00 USD，超过 1,00
 
 在 Dex Web 中（Python、Go 或 TypeScript），选择 **Actions** 标签页。把右上角的 **Working as** 设为 `refund.manage`。填写理由，例如 `Outage confirmed`，然后点 **Approve refund**。状态变为 **Completed**：
 
-<a href="/img/quick-start/refund-approve-in-dex-web.gif"><img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web：运行中的 refund1 的 Actions 标签页显示 Approve refund 和 Reject refund，可由 refund.manage 使用；填入理由 Outage confirmed，点击 Approve refund，run 显示 Completed" width="1800" height="760" loading="lazy" style={{height: 'auto'}} /></a>
+<a href="/img/quick-start/refund-approve-in-dex-web.gif"><img src="/img/quick-start/refund-approve-in-dex-web.gif" alt="Dex Web：运行中的 refund1 的 Actions 标签页显示 Approve refund 和 Reject refund，可由 refund.manage 使用；填入理由 Outage confirmed，点击 Approve refund，run 显示 Completed" width="1800" height="760" loading="lazy" className="docs-walkthrough-image" /></a>
 
 在命令行中，每种语言都可以在第三个终端里运行示例的 `decide` 命令：
 
@@ -312,7 +312,7 @@ Emailed billing@northstar.example: Hi Northstar Studio, we are sorry for the ser
 
 在 Dex Web 中，**Events** 标签页现在列出所有 Step。选择 **Dense**，再选中 **IssueRefund**，就能看到它写入的 `refund-id`：
 
-<a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web：已完成的 refund1 Timeline 处于 Dense 模式；选中 IssueRefund，它的输出显示 refund-id rf_1042 和 case-status refunded" width="1788" height="1640" loading="lazy" style={{height: 'auto'}} /></a>
+<a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web：已完成的 refund1 Timeline 处于 Dense 模式；选中 IssueRefund，它的输出显示 refund-id rf_1042 和 case-status refunded" width="1788" height="1640" loading="lazy" className="docs-walkthrough-image" /></a>
 
 ## 用 dexcli 操作这次 run {#operate-the-run-with-dexcli}
 
