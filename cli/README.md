@@ -449,9 +449,14 @@ against the system root CAs.
 
 `dexcli web` serves the embedded Dex Web UI against the existing server given by
 `--server`, instead of starting one like `dexcli dev`. It uses the same TLS and
-credential settings as the other commands. When the remote FlowService port is
-bound only to the remote host's loopback address, open an SSH tunnel. `ssh -N`
-stays in the foreground, so run it in one terminal and leave it running:
+credential settings as the other commands.
+
+`dexcli dev` and `dexcli web` use gzip for eligible Dex Web assets and API
+responses when the browser accepts it.
+
+When the remote FlowService port is bound only to the remote host's loopback
+address, open an SSH tunnel. `ssh -N` stays in the foreground, so run it in one
+terminal and leave it running:
 
 ```bash
 ssh -N -L 8801:127.0.0.1:8801 operator@dex-host

@@ -22,6 +22,7 @@ import (
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/api"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -140,7 +141,7 @@ func newServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS, flowDe
 	return &Server{
 		cfg: cfg,
 		httpServer: &http.Server{
-			Handler:           newStandaloneBasePathHandler(basePath, pages.framePolicy, protectedRoutes),
+			Handler:           gzipresponse.Wrap(newStandaloneBasePathHandler(basePath, pages.framePolicy, protectedRoutes)),
 			ReadTimeout:       30 * time.Second,
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       90 * time.Second,
