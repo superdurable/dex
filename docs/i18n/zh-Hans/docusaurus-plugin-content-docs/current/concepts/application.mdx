@@ -2,17 +2,15 @@
 title: 应用
 sidebar_label: 应用
 slug: /concepts/application
-description: "应用就是你的服务：它的进程在 Registry 里注册 Flow，运行 Worker，并使用 Client，它们都连接 Dex Server。"
+description: "应用是你用 Dex SDK 构建的服务。一个进程可以承载 Worker、Client，或者两者都有。"
 ---
 
 # 应用
 
-应用就是你的服务。它的进程在 Registry 里注册 Flow，运行从 Dex Server 领取 Step 和 RPC 的 Worker，并用 Client 启动和调用 Flow。它包含两部分：
+应用是你用 Dex SDK 构建的服务。一个进程可以承载 Worker、Client，或者两者都有：
 
-- **Worker** 承载 Flow 定义。Dex 分配工作时，它运行 `WaitFor`、`Execute` 和 RPC handler。
+- **Worker** 承载它的 Registry 里的 Flow 定义。它从 Dex Server 领取 Step 和 RPC，运行 `WaitFor`、`Execute` 和 RPC handler。
 - **Client** 启动 Flow、调用 RPC、读取 Attribute 和搜索 Flow。见 [Client](/concepts/client)。
-
-一个进程可以只运行 Worker，只运行 Client，也可以两者都运行。
 
 <a id="与其他组件的关系"></a>
 
@@ -28,29 +26,20 @@ Worker 启动时可以发布它的 Flow 的 Flow Definition Graph。Dex Web 用�
 
 ## 在现有服务中加入 Dex {#add-to-a-service}
 
-Dex 是你服务里的一个库。安装你所用语言的 SDK：
+Dex 是你服务里的一个库：SDK 为它提供 Worker 和 Client。每个 SDK 参考都有安装命令和要固定的版本（英文）：[Go](/reference/go/#install)、[Python](/reference/python/#install)、[Java](/reference/java/#install)、[TypeScript](/reference/typescript/#install) 和 [Rust](/reference/rust/#install)。[安装](/install)介绍怎样装好 `dexcli` 并启动本地 Dex。
 
-~~~bash
-pip install dex-python-sdk==1.45.0                       # Python
-go get github.com/superdurable/dex/sdk-go@v1.45.16       # Go
-npm install @superdurable/dex@1.45.0                     # TypeScript
-cargo add dex-sdk@=1.45.0                                # Rust
-~~~
-
-Java 项目在 Gradle 或 Maven 构建中加入 Maven Central 上的 `io.superdurable:dex-sdk:1.45.0`。
-
-这些就是快速开始示例文件夹的构建文件里固定的版本：[Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml)、[Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod)、[Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle)、[TypeScript](https://github.com/superdurable/dex/blob/main/examples/typescript/quick-start/package.json) 和 [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml)。只要协议范围有重叠，SDK 就能和任何版本的 Dex Server 一起工作；见 [Upgrades](/reference/server/upgrades)（英文）。
+`quick-start` 示例的构建文件给出可用的固定版本：[Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml)、[Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod)、[Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle)、[TypeScript](https://github.com/superdurable/dex/blob/main/examples/typescript/quick-start/package.json) 和 [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml)。只要协议范围有重叠，SDK 就能和任何版本的 Dex Server 一起工作；见 [Upgrades](/reference/server/upgrades)（英文）。
 
 Worker 可以运行在两个地方之一：
 
 - **在你的服务进程里**，和 HTTP server 一起，[订单处理](/use-cases/order-processing) 示例就是这样。一次部署既处理请求，也运行 Step。
-- **在单独的进程里**，适用于 Step 需要和 API 不同的扩容方式、资源或发布节奏的情况。[快速开始](/quick-start) 就是这样。
+- **在单独的进程里**，适用于 Step 需要和 API 不同的扩容方式、资源或发布节奏的情况。每个 `quick-start` 示例（例如 `examples/python/quick-start`）的 Worker 程序就是这样。
 
 你的 handler 用 Client 启动 Flow、调用 RPC。
 
 ## 新建项目 {#start-a-new-project}
 
-每种语言的[快速开始示例文件夹](https://github.com/superdurable/dex/tree/main/examples/python/quick-start)都是一个完整的小项目。把你所用语言的文件夹（例如 `examples/python/quick-start`）从仓库里复制出来。每份副本都包含同样的部分：
+每种语言的 `examples/<lang>/quick-start` 文件夹都是一个完整的小项目。把你所用语言的文件夹（例如 `examples/python/quick-start`）从仓库里复制出来。每份副本都包含同样的部分：
 
 | 部分 | Python | Go | Java | TypeScript | Rust |
 | --- | --- | --- | --- | --- | --- |
@@ -75,7 +64,7 @@ Registry 保存你的 Flow。Worker 运行它们的 Step 和 RPC。Client 用同
 
 ### 只调用 API 的进程 {#api-only-process}
 
-只启动 Flow 的进程用替身服务注册 Flow。每个快速开始示例文件夹里的启动程序就是这样：它的模拟 API 从不会被调用。[从 API 服务启动 Flow](/concepts/client#start-from-an-api-service) 说明替身为什么可行，以及其他语言写的服务怎样启动 Flow。
+只启动 Flow 的进程用替身服务注册 Flow。每个 `quick-start` 示例的启动程序就是这样：它的模拟 API 从不会被调用。[从 API 服务启动 Flow](/concepts/client#start-from-an-api-service) 说明替身为什么可行，以及其他语言写的服务怎样启动 Flow。
 
 <SdkTabs
   examples={{
@@ -213,7 +202,7 @@ Flow 要调用的每个服务，比如支付 API，都通过 Flow 的构造函�
 
 ### 一个最小的服务 {#minimal-service}
 
-每个快速开始示例文件夹（例如 [`examples/python/quick-start`](https://github.com/superdurable/dex/tree/main/examples/python/quick-start)）都还有一个服务。它处理 **POST /orders**，并在同一个进程里运行 Worker。它的 handler 启动订单的 Flow，然后等待 Charge 完成。对于重复的请求，只要 Dex 还保留着已有的 run，启动就返回它；外部效果仍然需要自己的幂等键：
+每个 `examples/<lang>/quick-start` 文件夹都还有一个服务。它处理 **POST /orders**，并在同一个进程里运行 Worker。它的 handler 启动订单的 Flow，然后等待 Charge 完成。对于重复的请求，只要 Dex 还保留着已有的 run，启动就返回它；外部效果仍然需要自己的幂等键：
 
 <SdkTabs
   examples={{
@@ -227,7 +216,7 @@ Flow 要调用的每个服务，比如支付 API，都通过 Flow 的构造函�
 
 ```python
 def start_order(client: Client, order_flow: OrderFlow, order_id: str) -> None:
-    """Starts the order's Flow once, however often the request is retried."""
+    """Starts the order's Flow, or returns the run of the same start request while Dex retains it."""
     options = StartFlowOptions(
         request_id=f"start-{order_id}",
         ignore_already_started=True,
@@ -244,7 +233,7 @@ def start_order(client: Client, order_flow: OrderFlow, order_id: str) -> None:
 <SdkSnippet lang="go">
 
 ```go
-// StartOrder starts the order's Flow once, however often the request is retried.
+// StartOrder starts the order's Flow, or returns the run of the same start request while Dex retains it.
 // It returns after Charge completes.
 func StartOrder(ctx context.Context, client *dex.Client, flow *OrderFlow, orderID string) error {
 	requestID := "start-" + orderID
@@ -264,7 +253,7 @@ func StartOrder(ctx context.Context, client *dex.Client, flow *OrderFlow, orderI
 <SdkSnippet lang="java">
 
 ```java
-/** Starts the order's Flow once, however often the request is retried. Returns after Charge. */
+/** Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge. */
 public static void startOrder(final Client client, final OrderFlow orderFlow, final String orderId) {
     final StartFlowOptions options = StartFlowOptions.newBuilder()
             .requestId("start-" + orderId)
@@ -282,7 +271,7 @@ public static void startOrder(final Client client, final OrderFlow orderFlow, fi
 <SdkSnippet lang="typescript">
 
 ```ts
-/** Starts the order's Flow once, however often the request is retried. Returns after Charge. */
+/** Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge. */
 export async function startOrder(client: Client, orderFlow: OrderFlow, orderId: string): Promise<void> {
   await client.startFlow(orderFlow, orderId, orderId, {
     requestId: `start-${orderId}`,
@@ -298,7 +287,7 @@ export async function startOrder(client: Client, orderFlow: OrderFlow, orderId: 
 <SdkSnippet lang="rust">
 
 ```rust
-/// Starts the order's Flow once, however often the request is retried. Returns after Charge.
+/// Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge.
 pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> SdkResult<()> {
     let options = StartFlowOptions::new()
         .request_id(format!("start-{order_id}"))
@@ -323,9 +312,9 @@ pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> S
 
 所以在默认的 ID 复用策略下，只要 Dex 还保留着最新的 run，重复的请求就不会启动第二个 Flow（[Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication)，英文）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。
 
-让 Flow 来写你的表。handler 只启动 Flow 或调用它的 RPC，由一个 Step 按 Flow ID 作键 upsert 这一行，所以重试会再次设置同一行。在一个 handler 里写入一行又启动 Flow，这两件事不是原子的，所以把写入交给 Step。调用方必须在响应之前看到这一行时，[等待那个 Step 完成](/design-patterns/responsive-update/step-completion)。要在 SQL 里保留一份可查询的 Flow 状态副本、又不用自己写入，见[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
+让 Flow 来写你的表。handler 只启动 Flow 或调用它的 RPC。在一个 handler 里写入一行又启动 Flow，这两件事不是原子的，所以把写入交给 Step。每个 Flow 一行时，让一个 Step 按 Flow ID upsert 这一行，写入最终值。会运行多次的 Step 各自拥有自己的行时，再加上一个稳定的执行键或业务键。条件见[幂等键](/concepts/step#idempotency-keys)。重试的 Step 从你的数据库读到的数据可能和第一次尝试时不同，所以决策所依赖的值要由更早的 Step 保存到 Attribute 里。调用方必须在响应之前看到这一行时，[等待那个 Step 完成](/design-patterns/responsive-update/step-completion)。要在 SQL 里保留一份可查询的 Flow 状态副本、又不用自己写入，见[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
 
-在你所用语言的快速开始示例文件夹（例如 `examples/python/quick-start`）里启动服务。它监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
+在你所用语言的 `quick-start` 示例文件夹（例如 `examples/python/quick-start`）里启动服务。它监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
 
 <SdkTabs>
 <SdkSnippet lang="python">
@@ -378,7 +367,7 @@ curl -X POST localhost:8080/orders -H 'Content-Type: application/json' -d '{"ord
 
 要改变 Flow 的 handler 调用一个 RPC，比如 **approve**：RPC 把消息发到 Channel，正在等待的 Step 就会醒来。要读取 Flow 的 handler 调用读 RPC，比如 **describe**。RPC 在 Worker 上基于 Flow 的当前状态运行，和 Step 用的是同一份状态。通过构造函数或工厂，把 Client 和 Flow 定义传给每个 HTTP handler。
 
-RPC 需要有正在运行的 Worker（[RPC 保证](/concepts/primitives/rpc#guarantees)）。要在没有 Worker 运行时保存一条消息，见[对命令的效果去重](/concepts/client#inbound-commands)。[订单处理](/use-cases/order-processing) 示例用完整代码展示了这些模式。
+RPC 需要有正在运行的 Worker（[RPC 保证](/concepts/primitives/rpc#guarantees)）。要在没有 Worker 运行时保存一条消息，见[去重命令的效果](/concepts/client#inbound-commands)。[订单处理](/use-cases/order-processing) 示例用完整代码展示了这些模式。
 
 ## 让 Flow 在自己的 Worker 池上运行 {#task-queues}
 
@@ -412,16 +401,27 @@ Worker 和 Client 适合运行在无状态容器中：
 printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
 dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+test_dex_pid=$!
 ```
 
-等它打印出 **Dex development environment is ready**，再用 `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802` 运行测试。
+等它打印出 **Dex development environment is ready**，再用 `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802` 运行测试。测试运行结束时，用 `kill "$test_dex_pid"; wait "$test_dex_pid"` 停掉它。
 
 - **每个测试用自己的 Flow ID。**
 - **崩溃测试用自己的 task queue 或 server。** 同一个 task queue 上注册同一个 Flow 类型的 Worker 会共享它的任务。崩溃和优雅排空测试的是不同的恢复路径。
 - **保留业务上的时长**，改为[跳过 Timer](/concepts/primitives/timer#skip-a-timer)。
 - **直接测试恢复用的 Step**，不要真的耗尽重试预算。
 
-要检查每个 Step 能否安全地再次运行，加上 `-inject-step-result-loss 0.3 -inject-result-loss-seed 7`。server 会丢弃大约这个比例的 Step 结果，这些 Step 会再运行一次。检查最终结果不变、每个外部效果只发生一次、每个重跑的 Step 看到的状态正确。这些 flag 需要支持它们的 server；见英文的 [CLI 参考](/reference/cli/#start-locally)。
+要检查每个 Step 能否安全地再次运行，停掉这个实例，再启动一个带结果丢失注入的实例：
+
+```bash
+kill "$test_dex_pid"; wait "$test_dex_pid"
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -zd-binary /path/to/dex-server-zd -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
+test_dex_pid=$!
+```
+
+使用支持结果丢失注入的 server 二进制文件；见英文的 [CLI 参考](/reference/cli/#start-locally)。server 会丢弃大约这个比例的、符合条件的 WaitFor 和 Execute 结果。被丢弃的结果会让这次尝试像 Worker 断开一样失败。是否再运行一次由重试策略决定。用一个 fake：每个幂等键只应用一次，并记录每次调用。同时检查已应用的效果和重复的尝试、最终结果不变，以及每个重跑的 Step 看到的状态正确。
 
 <a id="operate-it-in-production"></a>
 <a id="在-flow-启动时锁定业务行为"></a>

@@ -1,19 +1,21 @@
 ---
 title: server-zd reference
 slug: /
-description: "server-zd is a Dex Server whose only runtime dependency is object storage, such as Amazon S3 or an S3-compatible store. It keeps Flow state in a local store. It writes every change to object storage before it acknowledges the change."
+description: "server-zd stores durable Flow state in its configured authoritative store: external object storage or db9 in serve mode, and an embedded object store in the data directory in local mode."
 ---
 
 # server-zd reference
 
-server-zd is a Dex Server whose only runtime dependency is object storage, such
-as Amazon S3 or an S3-compatible store. It keeps Flow state in a local store. It
-writes every change to object storage before it acknowledges the change. The
-local disk is only a cache: a node rebuilds it from the latest snapshot and the
-command log in object storage.
+server-zd stores durable Flow state in its configured authoritative store. In
+**serve** mode that store is external object storage or
+[db9](/reference/server/object-storage#db9), and a node can rebuild its local
+cache from it. After a node loses its whole cache disk, it rebuilds the local
+store from that store when it starts; see
+[Local store volume](/reference/server/kubernetes#local-store-volume). In
+**local** mode the embedded object store is authoritative and lives in the
+data directory.
 
-[db9](/reference/server/object-storage#db9) can take the place of object
-storage. Every other dependency is optional: a
+Every other dependency is optional: a
 [search backend](/reference/server/search), an
 [Attribute Store](/reference/server/attribute-store-sync), and a
 [metrics](/reference/server/metrics) listener. One active node is the ceiling

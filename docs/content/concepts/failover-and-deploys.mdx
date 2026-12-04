@@ -20,7 +20,7 @@ again, and what you do about it.
 | Event | What runs again | What you do |
 | --- | --- | --- |
 | [A Worker crashes or stops](#a-worker-crashes-or-stops) | The attempt it was running, if the retry policy allows another | Give external calls an [idempotency key](/concepts/step#idempotency-keys). |
-| [A Dex Server node fails over](#a-dex-server-node-fails-over) | Every attempt a Worker had received; each uses a retry | The same. |
+| [A Dex Server node fails over](#a-dex-server-node-fails-over) | A durably started attempt still in flight fails and counts against its retry policy. Another attempt runs if the policy allows it. | The same. |
 | [An ASYNC Step's start is lost](#an-async-steps-start-or-result-is-lost) | The same attempt number, maybe on a different snapshot | Keep ASYNC methods idempotent; use SYNC when the Step must see one snapshot. |
 | [An ASYNC Step's result is lost](#an-async-steps-start-or-result-is-lost) | That Step and later work up to the next SYNC Step | Make that Step and the work before the next SYNC Step safe to repeat. |
 | [You deploy new code](#you-deploy-new-code) | Nothing that already finished | Keep open Flows working: [Versioning Flow code](/concepts/change-flow-code#versioning-flow-code). |
@@ -55,13 +55,14 @@ reference (every SDK has the same section).
 
 ## A Dex Server node fails over {#a-dex-server-node-fails-over}
 
-When the active node crashes, a standby takes over after the lease expires.
-Recovery then fails every attempt that a Worker had received, and each one uses
-a retry. So a Step that was running during a failover runs again, even if its
-Worker kept running. The new node cannot learn whether those attempts finished.
-An ASYNC attempt whose start the node had not saved is the exception: it runs
-again under the same attempt number and uses no retry. A graceful step down
-releases the lease, so a standby takes over at once.
+When the active node crashes, a standby takes over after the lease expires, if
+one is configured and can reach the store. If a standby takes over, it recovers
+durable state. A durably started attempt still in flight fails and counts
+against its retry policy, even if its Worker kept running, because the new node
+cannot learn whether it finished. Another attempt runs if the policy allows it.
+An ASYNC attempt whose start was lost is dispatched again under the same
+attempt number and uses no retry. A graceful step down releases the lease, so
+a standby takes over at once.
 [Lease](/reference/server/high-availability#lease) gives the timings.
 
 If the original Worker finishes later, Dex ignores its result, as for a Worker

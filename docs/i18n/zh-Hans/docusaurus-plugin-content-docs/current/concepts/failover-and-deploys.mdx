@@ -17,7 +17,7 @@ Dex 已经保存结果的 Step，在崩溃或部署之后仍然是已完成的�
 | 事件 | 哪些会重新运行 | 你要做什么 |
 | --- | --- | --- |
 | [Worker 崩溃或停止](#a-worker-crashes-or-stops) | 它正在运行的尝试，前提是重试策略允许再尝试一次 | 给外部调用加[幂等键](/concepts/step#idempotency-keys)。 |
-| [Dex Server 节点故障转移](#a-dex-server-node-fails-over) | Worker 已经收到的每次尝试；每次都消耗一次重试 | 同上。 |
+| [Dex Server 节点故障转移](#a-dex-server-node-fails-over) | 已持久开始、仍在进行的尝试失败，并计入它的重试策略。策略允许时会再运行一次尝试。 | 同上。 |
 | [ASYNC Step 的开始记录丢失](#an-async-steps-start-or-result-is-lost) | 同一个尝试编号，可能在不同的快照上运行 | ASYNC 方法要保持幂等；Step 必须看到同一个快照时，用 SYNC。 |
 | [ASYNC Step 的结果丢失](#an-async-steps-start-or-result-is-lost) | 这个 Step，以及直到下一个 SYNC Step 的后续工作 | 让这个 Step 和下一个 SYNC Step 之前的工作可以安全地重复。 |
 | [你部署新代码](#you-deploy-new-code) | 已经完成的都不会 | 让未结束的 Flow 继续正常工作：[Flow 代码的版本管理](/concepts/change-flow-code#versioning-flow-code)。 |
@@ -36,7 +36,7 @@ Dex 会忽略来自过期尝试的迟到结果：它的 Attribute 写入、Chann
 
 ## Dex Server 节点故障转移 {#a-dex-server-node-fails-over}
 
-active 节点崩溃后，standby 在 lease 到期之后接管。接着，恢复过程让 Worker 已经收到的每次尝试失败，每次都消耗一次重试。所以故障转移期间正在运行的 Step 会再运行一次，即使它的 Worker 一直在运行。新节点无法知道这些尝试是否已经完成。例外是节点还没保存开始记录的 ASYNC 尝试：它用同一个尝试编号再运行一次，不消耗重试。优雅的 step down 会释放 lease，所以 standby 立即接管。[Lease](/reference/server/high-availability#lease)（英文）给出具体时间。
+active 节点崩溃后，如果配置了 standby 并且它能访问存储，它会在 lease 到期之后接管。standby 接管后会恢复已持久保存的状态。已持久开始、仍在进行的尝试会失败，并计入它的重试策略，即使它的 Worker 一直在运行，因为新节点无法知道它是否已经完成。策略允许时会再运行一次尝试。开始记录丢失的 ASYNC 尝试会用同一个尝试编号再次分发，不消耗重试。优雅的 step down 会释放 lease，所以 standby 立即接管。[Lease](/reference/server/high-availability#lease)（英文）给出具体时间。
 
 如果原来的 Worker 之后才完成，Dex 会忽略它的结果，和 Worker 崩溃时一样。
 

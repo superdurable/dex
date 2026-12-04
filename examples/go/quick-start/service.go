@@ -30,7 +30,7 @@ import (
 	"github.com/superdurable/dex/sdk-go/dex"
 )
 
-// StartOrder starts the order's Flow once, however often the request is retried.
+// StartOrder starts the order's Flow, or returns the run of the same start request while Dex retains it.
 // It returns after Charge completes.
 func StartOrder(ctx context.Context, client *dex.Client, flow *OrderFlow, orderID string) error {
 	requestID := "start-" + orderID

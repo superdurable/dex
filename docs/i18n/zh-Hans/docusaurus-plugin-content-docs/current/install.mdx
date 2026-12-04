@@ -12,6 +12,8 @@ description: 在 macOS 或 Linux 上用 Homebrew 安装 dexcli，然后启动 De
 
 ## 安装 dexcli {#install-dexcli}
 
+<a id="安装-dexcli"></a>
+
 用 Homebrew：
 
 ```bash
@@ -42,7 +44,7 @@ dexcli version
 dexcli dev
 ```
 
-等它打印出 `Dex development environment is ready`。Dex Web 随后会在浏览器里打开。如果浏览器没有打开，就打开它打印的 Dex Web 地址。英文的 [CLI 参考](/reference/cli/#start-locally)解释端口、状态目录和日志。
+等它打印出 `Dex development environment is ready`。在 CI 之外的交互式终端里运行时，Dex Web 随后会自动在浏览器里打开。如果浏览器没有打开，就打开它打印的 Dex Web 地址。英文的 [CLI 参考](/reference/cli/#start-locally)解释端口、状态目录和日志。
 
 想让浏览器保持关闭，加上 [`--open=false`](/reference/cli/#start-locally)：
 
@@ -171,10 +173,10 @@ playground 在 `http://127.0.0.1:3333` 打开。选一个示例，按顺序调�
 
 ## 解决连接问题 {#if-something-does-not-work}
 
-- **Worker 或 Client 连接失败。** 确认 **dexcli dev** 仍在运行，并且已经打印 **Dex development environment is ready**。再确认 Worker 用的是它打印出的 **Dex Server** 地址。
+- **Worker 或 Client 连接失败。** 确认 **dexcli dev** 仍在运行，并且已经打印 **Dex development environment is ready**。再确认连接失败的 Worker 或 Client 用的是它打印出的 **Dex Server** 地址。
 - **dexcli dev 报错 `127.0.0.1:8801 is already in use`。** 你用 `-dex-port` 或 `-web-port` 指定的端口被占用了。换一个空闲端口，或者去掉这个 flag。
-- **Worker 已就绪，但什么都没运行。** 确认 Worker 注册了你启动的 Flow 类型，并且两边连接的是同一个 **Dex Server**。Dex Web 会显示正在等待的 Step。
-- **dexcli dev 报错退出。** 它会打印 server 最后几行输出。其余内容在 **Logs** 一行的文件里。
+- **Worker 已就绪，但什么都没运行。** 确认 Worker 注册了你启动的 Flow 类型，并且两边连接的是同一个 **Dex Server**。如果这个 Flow 存在，在 Dex Web 里查看它挂起或等待的原因。
+- **dexcli dev 报错退出。** 如果 server 启动失败，dexcli 可能会打印它最后几行日志和日志路径。默认路径见英文的 [Server logs](/reference/cli/#server-logs)。
 
 ## 下一步 {#next}
 

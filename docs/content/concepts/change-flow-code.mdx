@@ -103,9 +103,10 @@ type. `--all` reads every page of results:
 dexcli flow search --all --query 'FlowType = "OldFlowType"'
 ~~~
 
-Remove the old code only when the result is empty or every remaining Flow has
-an approved retirement plan. Search results can lag, so keep the search and
-its result with your change record.
+Stop new starts that can take the old path. Account for search lag, check the
+candidate runs directly, and record which runs are approved for retirement.
+Remove the old code only when no candidate run remains or every remaining run
+is approved.
 
 ### Check before you deploy {#check-before-you-deploy}
 

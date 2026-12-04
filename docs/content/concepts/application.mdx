@@ -2,21 +2,18 @@
 title: Application
 sidebar_label: Application
 slug: /concepts/application
-description: "An Application is your service: its processes register Flows in a Registry, run Workers, and use a Client, and they connect to Dex Server."
+description: "An Application is the service you build with the Dex SDK. A process can host a Worker, a Client, or both."
 ---
 
 # Application
 
-An Application is your service. Its processes register Flows in a Registry,
-run Workers that take Steps and RPCs from Dex Server, and use a Client to
-start and call Flows. It has two parts:
+An Application is the service you build with the Dex SDK. A process can host a
+Worker, a Client, or both:
 
-- A **Worker** hosts Flow definitions. It runs `WaitFor`, `Execute`, and RPC
-  handlers when Dex hands it work.
+- A **Worker** hosts the Flow definitions of its Registry. It takes Steps and
+  RPCs from Dex Server and runs `WaitFor`, `Execute`, and RPC handlers.
 - A **Client** starts Flows, calls RPCs, reads Attributes, and searches Flows.
   See [Client](/concepts/client).
-
-A process can run a Worker, a Client, or both.
 
 ## How it fits with the other components {#how-it-fits-with-the-other-components}
 
@@ -33,19 +30,14 @@ Dex Web draws each Flow from them.
 
 ## Add Dex to an existing service {#add-to-a-service}
 
-Dex is a library in your service. Install the SDK for your language:
+Dex is a library in your service: the SDK gives it the Worker and the Client.
+Each SDK reference has the install command and the release to pin:
+[Go](/reference/go/#install), [Python](/reference/python/#install),
+[Java](/reference/java/#install), [TypeScript](/reference/typescript/#install),
+and [Rust](/reference/rust/#install). [Install](/install) sets up `dexcli`
+and a local Dex.
 
-~~~bash
-pip install dex-python-sdk==1.45.0                       # Python
-go get github.com/superdurable/dex/sdk-go@v1.45.16       # Go
-npm install @superdurable/dex@1.45.0                     # TypeScript
-cargo add dex-sdk@=1.45.0                                # Rust
-~~~
-
-For Java, add `io.superdurable:dex-sdk:1.45.0` from Maven Central to your Gradle or
-Maven build.
-
-These are the pins in the build files of the Quick Start example folders:
+The build files of the `quick-start` examples show working pins:
 [Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml),
 [Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod),
 [Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle),
@@ -60,13 +52,14 @@ Run the Worker in one of two places:
   [Order Processing](/use-cases/order-processing) example does. One deployment
   serves requests and runs Steps.
 - **In its own process**, when Steps need different scaling, resources, or
-  release timing than your API. The [Quick Start](/quick-start) does this.
+  release timing than your API. The worker program of each `quick-start`
+  example, such as `examples/python/quick-start`, does this.
 
 Your handlers use a Client to start Flows and call RPCs.
 
 ## Start a new project {#start-a-new-project}
 
-The [Quick Start example folder](https://github.com/superdurable/dex/tree/main/examples/python/quick-start) of each language is a complete small
+The `examples/<lang>/quick-start` folder of each language is a complete small
 project. Copy your language's folder, such as `examples/python/quick-start`, out of
 the repository. Each copy has the same parts:
 
@@ -104,8 +97,8 @@ decode results.
 ### An API-only process {#api-only-process}
 
 A process that only starts Flows registers the Flow with a stand-in service.
-The start program in each Quick Start example folder is one: its mock API is
-never called.
+The start program of each `quick-start` example is one: its mock API is never
+called.
 [Start Flows from an API service](/concepts/client#start-from-an-api-service)
 explains why stand-ins work and how a service in another language starts a
 Flow.
@@ -256,7 +249,7 @@ polling loop.
 
 ### A minimal service {#minimal-service}
 
-Each Quick Start example folder, such as [`examples/python/quick-start`](https://github.com/superdurable/dex/tree/main/examples/python/quick-start), also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge. For a repeated request, the start returns the existing run while Dex retains it; an external effect still needs its own idempotency key:
+Each `examples/<lang>/quick-start` folder also has a service that serves **POST /orders** and runs the Worker in the same process. Its handler starts the order's Flow and waits for Charge. For a repeated request, the start returns the existing run while Dex retains it; an external effect still needs its own idempotency key:
 
 <SdkTabs
   examples={{
@@ -270,7 +263,7 @@ Each Quick Start example folder, such as [`examples/python/quick-start`](https:/
 
 ```python
 def start_order(client: Client, order_flow: OrderFlow, order_id: str) -> None:
-    """Starts the order's Flow once, however often the request is retried."""
+    """Starts the order's Flow, or returns the run of the same start request while Dex retains it."""
     options = StartFlowOptions(
         request_id=f"start-{order_id}",
         ignore_already_started=True,
@@ -287,7 +280,7 @@ def start_order(client: Client, order_flow: OrderFlow, order_id: str) -> None:
 <SdkSnippet lang="go">
 
 ```go
-// StartOrder starts the order's Flow once, however often the request is retried.
+// StartOrder starts the order's Flow, or returns the run of the same start request while Dex retains it.
 // It returns after Charge completes.
 func StartOrder(ctx context.Context, client *dex.Client, flow *OrderFlow, orderID string) error {
 	requestID := "start-" + orderID
@@ -307,7 +300,7 @@ func StartOrder(ctx context.Context, client *dex.Client, flow *OrderFlow, orderI
 <SdkSnippet lang="java">
 
 ```java
-/** Starts the order's Flow once, however often the request is retried. Returns after Charge. */
+/** Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge. */
 public static void startOrder(final Client client, final OrderFlow orderFlow, final String orderId) {
     final StartFlowOptions options = StartFlowOptions.newBuilder()
             .requestId("start-" + orderId)
@@ -325,7 +318,7 @@ public static void startOrder(final Client client, final OrderFlow orderFlow, fi
 <SdkSnippet lang="typescript">
 
 ```ts
-/** Starts the order's Flow once, however often the request is retried. Returns after Charge. */
+/** Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge. */
 export async function startOrder(client: Client, orderFlow: OrderFlow, orderId: string): Promise<void> {
   await client.startFlow(orderFlow, orderId, orderId, {
     requestId: `start-${orderId}`,
@@ -341,7 +334,7 @@ export async function startOrder(client: Client, orderFlow: OrderFlow, orderId: 
 <SdkSnippet lang="rust">
 
 ```rust
-/// Starts the order's Flow once, however often the request is retried. Returns after Charge.
+/// Starts the order's Flow, or returns the run of the same start request while Dex retains it. Returns after Charge.
 pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> SdkResult<()> {
     let options = StartFlowOptions::new()
         .request_id(format!("start-{order_id}"))
@@ -366,9 +359,9 @@ Three start options make a retried request safe:
 
 So, under the default ID reuse policy, a repeated request starts no second Flow while Dex retains the latest run ([Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication)). [Start options and configuration](/concepts/flow#start-options) lists the options.
 
-Let the Flow write your tables. The handler only starts the Flow or calls its RPC, and a Step upserts the row keyed by the Flow ID, so a retry sets the same row again. A handler that writes a row and starts a Flow does two things that are not atomic, so leave the write to the Step. When the caller must see the row before the response, [wait for that Step](/design-patterns/responsive-update/step-completion). To keep a queryable SQL copy of Flow state without writing it yourself, see [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
+Let the Flow write your tables. The handler only starts the Flow or calls its RPC. A handler that writes a row and starts a Flow does two things that are not atomic, so leave the write to a Step. For one row per Flow, have a Step upsert it by Flow ID, writing the final value. When a Step that runs more than once owns its own row, add a stable execution or business key. [Idempotency keys](/concepts/step#idempotency-keys) has the conditions. A retried Step can read different data from your database than its first attempt did, so an earlier Step saves a value that a decision depends on to an Attribute. When the caller must see the row before the response, [wait for that Step](/design-patterns/responsive-update/step-completion). To keep a queryable SQL copy of Flow state without writing it yourself, see [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
 
-Start the service from your language's Quick Start example folder, such as `examples/python/quick-start`. It listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
+Start the service from your language's `quick-start` example folder, such as `examples/python/quick-start`. It listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
 
 <SdkTabs>
 <SdkSnippet lang="python">
@@ -478,16 +471,27 @@ Tests run against a real Dex Server, because the SDKs have no in-memory server. 
 printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
 dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
   -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+test_dex_pid=$!
 ```
 
-Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`.
+Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`. At the end of the test run, stop it with `kill "$test_dex_pid"; wait "$test_dex_pid"`.
 
 - **Give every test its own Flow ID.**
 - **Run a crash test on its own task queue or server.** Workers on one task queue that register the same Flow type share its tasks. A crash and a graceful drain test different recovery paths.
 - **Keep business durations** and [skip the Timer](/concepts/primitives/timer#skip-a-timer) instead.
 - **Test a recovery Step directly**, rather than spending the real retry budget.
 
-To find Steps that are not safe to run again, add `-inject-step-result-loss 0.3 -inject-result-loss-seed 7`. The server then drops that share of Step results, so those Steps run again. Check the same final result, one external effect each, and correct state in each rerun Step. These flags need a server that supports them; see the [CLI reference](/reference/cli/#start-locally).
+To find Steps that are not safe to run again, stop that instance and start one with result loss injection:
+
+```bash
+kill "$test_dex_pid"; wait "$test_dex_pid"
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -zd-binary /path/to/dex-server-zd -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
+test_dex_pid=$!
+```
+
+Use a server binary that supports result loss injection; see the [CLI reference](/reference/cli/#start-locally). The server drops about that share of eligible WaitFor and Execute results. A dropped result fails the attempt as a Worker disconnect. The retry policy decides whether it runs again. Use a fake that applies each idempotency key once and records every call. Check both applied effects and repeated attempts, the same final result, and correct state in each rerun Step.
 
 <a id="operate-it-in-production"></a>
 <a id="versioning-flow-code"></a>

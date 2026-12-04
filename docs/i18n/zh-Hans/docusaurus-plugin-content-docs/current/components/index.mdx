@@ -3,19 +3,17 @@ id: index
 title: 生产运维
 sidebar_label: 概览
 pagination_label: 生产运维
-description: 在 Dex 上构建服务，在生产环境运行并运维它。一个 Dex 应用由四个组件组成：你的应用、Dex Server、dexcli 和 Dex Web。
+description: 用这些页面部署和运维你的 Dex 应用。
 ---
-
-import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 
 # 生产运维
 
-这些页面带你的 Dex 应用从笔记本走到生产环境，并帮助你运维它。一个 Dex 应用由四个组件组成：你的应用、Dex Server、dexcli 和 Dex Web。应用由你编写，其余由 Dex 提供。
+用这些页面部署和运维你的 Dex 应用。
 
 <a id="how-they-fit-together"></a>
 <a id="组件之间的关系"></a>
 
-<DexSystemDiagram withOperatorTools markdownDescription="你的应用包含 Client 和 Worker，两者都用 Dex SDK 构建。Client 通过 startFlow 和 invokeRPC 调用 Dex Server；Worker 连接 Dex Server，并通过这个连接领取 Step 和 RPC；Dex Server 持久化每个 Flow。dexcli 和 Dex Web 也连接 Dex Server，用来在本机运行 Dex，以及查看和操作 Flow。" />
+[组件](/components/dex-components)介绍你的应用、Dex Server、Dex CLI 和 Dex Web 怎样配合。
 
 <a id="build-your-service"></a>
 <a id="local-and-production"></a>

@@ -45,7 +45,7 @@ from quick_start.order_flow import OrderFlow
 
 
 def start_order(client: Client, order_flow: OrderFlow, order_id: str) -> None:
-    """Starts the order's Flow once, however often the request is retried."""
+    """Starts the order's Flow, or returns the run of the same start request while Dex retains it."""
     options = StartFlowOptions(
         request_id=f"start-{order_id}",
         ignore_already_started=True,
