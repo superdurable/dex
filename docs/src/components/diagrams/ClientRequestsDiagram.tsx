@@ -8,14 +8,15 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import type {LucideIcon} from 'lucide-react';
-import {Cpu, Laptop, Pause, Play, Server} from 'lucide-react';
+import {Cpu, Laptop, Server} from 'lucide-react';
 
-import {DiagramIcon, IconBadge} from '../conceptDiagram/ConceptDiagram';
-import conceptStyles from '../conceptDiagram/ConceptDiagram.module.css';
+import {IconBadge} from '../conceptDiagram/ConceptDiagram';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './ClientRequestsDiagram.module.css';
 
 /** One trip of a request or reply along an arrow; the delay is from the start of its row. */
@@ -33,13 +34,17 @@ type Copy = {
   lanes: {client: string; server: string; worker: string};
   roles: {client: string; server: string; worker: string};
   rows: Row[];
-  pause: string;
-  play: string;
+  stages: string[];
 };
 
 const ROW_MS = 1800;
 
 function rows(text: {
+  start: string;
+  invoke: string;
+  read: string;
+  wait: string;
+  follow: string;
   saves: string;
   returned: string;
   dispatches: string;
@@ -55,7 +60,7 @@ function rows(text: {
 }): Row[] {
   return [
     {
-      call: 'StartFlow',
+      call: text.start,
       clientToServer: [{direction: 'right', delayMs: 0}, {direction: 'left', delayMs: 700}],
       server: text.saves,
       serverToWorker: [],
@@ -68,14 +73,14 @@ function rows(text: {
       worker: text.runsStep,
     },
     {
-      call: 'InvokeRPC',
+      call: text.invoke,
       clientToServer: [{direction: 'right', delayMs: 0}, {direction: 'left', delayMs: 1200}],
       server: text.routes,
       serverToWorker: [{direction: 'right', delayMs: 400}, {direction: 'left', delayMs: 800}],
       worker: text.runsRpc,
     },
     {
-      call: 'GetAttributes',
+      call: text.read,
       clientToServer: [{direction: 'right', delayMs: 0}, {direction: 'left', delayMs: 700}],
       server: text.reads,
       serverToWorker: [],
@@ -83,14 +88,14 @@ function rows(text: {
       isWorkerIdle: true,
     },
     {
-      call: 'WaitForStepCompletion',
+      call: text.wait,
       clientToServer: [{direction: 'right', delayMs: 0}, {direction: 'left', delayMs: 1200}],
       server: text.answers,
       serverToWorker: [{direction: 'left', delayMs: 600}],
       worker: text.completes,
     },
     {
-      call: 'ReadStream',
+      call: text.follow,
       clientToServer: [{direction: 'left', delayMs: 700}],
       server: text.relays,
       serverToWorker: [{direction: 'left', delayMs: 200}],
@@ -103,6 +108,11 @@ const EN: Copy = {
   lanes: {client: 'Client', server: 'Dex Server', worker: 'Worker'},
   roles: {client: 'In your API service', server: 'Saves Flow state', worker: 'Runs Flow code'},
   rows: rows({
+    start: 'Start a Flow',
+    invoke: 'Invoke an RPC',
+    read: 'Read Attributes',
+    wait: 'Wait for a Step',
+    follow: 'Follow a Stream',
     saves: 'Saves the Flow',
     returned: 'Already returned',
     dispatches: 'Dispatches a Step',
@@ -116,14 +126,25 @@ const EN: Copy = {
     relays: 'Relays updates',
     writes: 'Writes progress',
   }),
-  pause: 'Pause',
-  play: 'Play',
+  stages: [
+    'Start a Flow: the server saves it and returns.',
+    'A Worker runs the first Step.',
+    'Invoke an RPC: a Worker runs its handler.',
+    'Read Attributes: the server answers alone.',
+    'Wait for a Step: the answer comes when it completes.',
+    'Follow a Stream: the server relays progress.',
+  ],
 };
 
 const ZH: Copy = {
   lanes: {client: 'Client', server: 'Dex Server', worker: 'Worker'},
   roles: {client: '在你的 API 服务里', server: '保存 Flow 状态', worker: '运行 Flow 代码'},
   rows: rows({
+    start: '启动 Flow',
+    invoke: '调用 RPC',
+    read: '读取 Attribute',
+    wait: '等待 Step',
+    follow: '跟随 Stream',
     saves: '保存 Flow',
     returned: '已经返回',
     dispatches: '派发 Step',
@@ -137,52 +158,17 @@ const ZH: Copy = {
     relays: '转发更新',
     writes: '写入进度',
   }),
-  pause: '暂停',
-  play: '播放',
+  stages: [
+    '启动 Flow：server 保存后返回。',
+    'Worker 运行第一个 Step。',
+    '调用 RPC：Worker 运行它的 handler。',
+    '读取 Attribute：server 自己回答。',
+    '等待 Step：Step 完成时返回。',
+    '跟随 Stream：server 转发进度。',
+  ],
 };
 
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/** Tracks whether the element is on screen, so the loop does not run off-screen. */
-function useIsVisible(ref: React.RefObject<HTMLElement>): boolean {
-  const [isVisible, setIsVisible] = useState(false);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !ref.current) {
-      setIsVisible(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      setIsVisible(entries.some((entry) => entry.isIntersecting));
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return isVisible;
-}
-
-/** The active row index, or null when every row is shown at once (before start and with reduced motion). */
-function useActiveRow(rowCount: number, isRunning: boolean): number | null {
-  const [active, setActive] = useState<number | null>(null);
-  useEffect(() => {
-    if (!isRunning) return undefined;
-    setActive((current) => current ?? 0);
-    const timer = window.setInterval(() => {
-      setActive((current) => ((current ?? -1) + 1) % rowCount);
-    }, ROW_MS);
-    return () => window.clearInterval(timer);
-  }, [rowCount, isRunning]);
-  return active;
-}
+const ROW_DURATIONS_MS = Array.from({length: 6}, () => ROW_MS);
 
 function Lane({icon, title, role, isAccent}: {icon: LucideIcon; title: string; role: string; isAccent?: boolean}): ReactNode {
   return (
@@ -223,53 +209,39 @@ function Link({trips, isMoving}: {trips: Trip[]; isMoving: boolean}): ReactNode 
 export default function ClientRequestsDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
-  const figureRef = useRef<HTMLElement>(null);
-  const isReduced = usePrefersReducedMotion();
-  const isVisible = useIsVisible(figureRef);
-  const [isPaused, setIsPaused] = useState(false);
-  const active = useActiveRow(copy.rows.length, !isReduced && isVisible && !isPaused);
-  const shownActive = isReduced ? null : active;
+  const player = useStagePlayer({stageDurationsMs: ROW_DURATIONS_MS, stillStage: 0});
+  const active = player.isStill ? null : player.stage;
   return (
-    <figure ref={figureRef} className={clsx('exec-diagram', styles.figure)}>
-      <div className={conceptStyles.root} role="img" aria-label={markdownDescription}>
-        <div className={styles.grid}>
-          <span />
-          <Lane icon={Laptop} title={copy.lanes.client} role={copy.roles.client} />
-          <span />
-          <Lane icon={Server} title={copy.lanes.server} role={copy.roles.server} isAccent />
-          <span />
-          <Lane icon={Cpu} title={copy.lanes.worker} role={copy.roles.worker} />
-          {copy.rows.map((row, index) => {
-            const isActive = shownActive === index;
-            const isDim = shownActive !== null && !isActive;
-            const rowClass = clsx(styles.cell, isActive && styles.active, isDim && styles.dim);
-            return (
-              <React.Fragment key={row.call ?? row.server}>
-                <span className={clsx(rowClass, styles.number)}>{index + 1}</span>
-                <span className={clsx(rowClass, styles.clientCell)}>
-                  {row.call ? <code className={styles.call}>{row.call}</code> : <span className={styles.muted}>{row.client}</span>}
-                </span>
-                <span className={clsx(rowClass, styles.linkCell)}>
-                  <Link trips={row.clientToServer} isMoving={isActive} />
-                </span>
-                <span className={clsx(rowClass, styles.serverCell)}>{row.server}</span>
-                <span className={clsx(rowClass, styles.linkCell)}>
-                  <Link trips={row.serverToWorker} isMoving={isActive} />
-                </span>
-                <span className={clsx(rowClass, styles.workerCell, row.isWorkerIdle && styles.muted)}>{row.worker}</span>
-              </React.Fragment>
-            );
-          })}
-        </div>
+    <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages} className={styles.figure}>
+      <div className={styles.grid}>
+        <span />
+        <Lane icon={Laptop} title={copy.lanes.client} role={copy.roles.client} />
+        <span />
+        <Lane icon={Server} title={copy.lanes.server} role={copy.roles.server} isAccent />
+        <span />
+        <Lane icon={Cpu} title={copy.lanes.worker} role={copy.roles.worker} />
+        {copy.rows.map((row, index) => {
+          const isActive = active === index;
+          const isDim = active !== null && !isActive;
+          const rowClass = clsx(styles.cell, isActive && styles.active, isDim && styles.dim);
+          return (
+            <React.Fragment key={index}>
+              <span className={clsx(rowClass, styles.number)}>{index + 1}</span>
+              <span className={clsx(rowClass, styles.clientCell)}>
+                {row.call ? <b className={styles.call}>{row.call}</b> : <span className={styles.muted}>{row.client}</span>}
+              </span>
+              <span className={clsx(rowClass, styles.linkCell)}>
+                <Link trips={row.clientToServer} isMoving={isActive && !player.isPaused} />
+              </span>
+              <span className={clsx(rowClass, styles.serverCell)}>{row.server}</span>
+              <span className={clsx(rowClass, styles.linkCell)}>
+                <Link trips={row.serverToWorker} isMoving={isActive && !player.isPaused} />
+              </span>
+              <span className={clsx(rowClass, styles.workerCell, row.isWorkerIdle && styles.muted)}>{row.worker}</span>
+            </React.Fragment>
+          );
+        })}
       </div>
-      {!isReduced ? (
-        <figcaption className={styles.controls}>
-          <button type="button" className={styles.toggle} onClick={() => setIsPaused((paused) => !paused)}>
-            <DiagramIcon icon={isPaused ? Play : Pause} size={13} />
-            {isPaused ? copy.play : copy.pause}
-          </button>
-        </figcaption>
-      ) : null}
-    </figure>
+    </AnimatedConceptFigure>
   );
 }

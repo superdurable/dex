@@ -14,7 +14,7 @@ API handler, a background job, or a script uses it to start Flows, call RPCs,
 read Attributes, and wait for progress. Workers run the Flow code; a Client
 never runs a Step.
 
-<ClientRequestsDiagram markdownDescription="An API service calls Dex Server through its Client, one call at a time. StartFlow returns once the server saves the Flow, and a Worker then runs its Steps. InvokeRPC goes through the server to a Worker, which runs the RPC handler. GetAttributes and WaitForStepCompletion are answered by the server from saved state, and a Stream relays the Worker's progress to the Client." />
+<ClientRequestsDiagram markdownDescription="An API service calls Dex Server through its Client, one call at a time, in six stages. Starting a Flow returns once the server saves the Flow, and a Worker then runs its first Step. Invoking an RPC goes through the server to a Worker, which runs the RPC handler. The server answers a read of Attributes from saved state alone, and answers a wait for a Step when the Worker completes it. Following a Stream relays the Worker's progress to the Client." />
 
 Watch which calls reach a Worker. Only an RPC does; Dex Server answers the
 others itself.

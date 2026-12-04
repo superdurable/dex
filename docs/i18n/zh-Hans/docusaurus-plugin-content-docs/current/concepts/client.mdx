@@ -11,7 +11,7 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 
 **Client** 是你的应用通过 Dex Server 访问 Flow 的方式。API handler、后台任务或脚本用它启动 Flow、调用 RPC、读取 Attribute，以及等待进展。Flow 代码由 Worker 运行；Client 从不运行 Step。
 
-<ClientRequestsDiagram markdownDescription="API 服务通过 Client 一次一个地调用 Dex Server。StartFlow 在 server 保存 Flow 后返回，之后由 Worker 运行它的 Step。InvokeRPC 经 server 转给 Worker，由 Worker 运行 RPC handler。GetAttributes 和 WaitForStepCompletion 由 server 根据已保存的状态回答，Stream 把 Worker 的进度转发给 Client。" />
+<ClientRequestsDiagram markdownDescription="API 服务通过 Client 一次一个地调用 Dex Server，分六个阶段。启动 Flow 在 server 保存 Flow 后返回，之后由 Worker 运行第一个 Step。调用 RPC 经 server 转给 Worker，由 Worker 运行 RPC handler。读取 Attribute 由 server 只根据已保存的状态回答；等待 Step 在 Worker 完成它时返回。跟随 Stream 时，server 把 Worker 的进度转发给 Client。" />
 
 留意哪些调用会到达 Worker。只有 RPC 会；其他调用由 Dex Server 自己回答。
 
