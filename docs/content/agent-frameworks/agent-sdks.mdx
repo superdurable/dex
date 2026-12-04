@@ -15,6 +15,10 @@ The Dex adapter wraps the agent you built with your agent SDK in a durable Dex a
 
 <CodingAgentBox prompt="Follow https://docs.superdurable.io/agent-frameworks/agent-sdks.md to make the agent in this repository durable with Dex. Ask me which agent SDK it uses if you cannot tell, and ask me about any tool you cannot classify." />
 
+This recording runs the [example](#run-the-example) with the OpenAI Agents SDK, stops it while `cancel_order` waits for approval, and starts it again.
+
+<img src="/img/agent-frameworks/agent-sdks-dex-web.gif" alt="Dex Web: the example session's Events tab shows each model call and tool call as a Step, run by worker-1; cancel_order waits for approval after the program stops; the program starts again as worker-2; cancel_order is approved in Dex Web; the same session finishes the turn with its earlier history, and the new Steps show worker-2" width="1800" height="1080" loading="lazy" className="docs-walkthrough-image" />
+
 ## How it works {#how-it-works}
 
 <a id="a-durable-agent-session"></a>

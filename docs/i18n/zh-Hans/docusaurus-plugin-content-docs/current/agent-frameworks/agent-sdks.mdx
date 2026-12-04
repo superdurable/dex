@@ -15,6 +15,10 @@ Dex adapter 把你用 agent SDK 构建的 Agent 包装成持久化的 Dex Agent 
 
 <CodingAgentBox prompt="Follow https://docs.superdurable.io/agent-frameworks/agent-sdks.md to make the agent in this repository durable with Dex. Ask me which agent SDK it uses if you cannot tell, and ask me about any tool you cannot classify." />
 
+这段录屏用 OpenAI Agents SDK 运行[示例](#run-the-example)，在 `cancel_order` 等待审批时停下程序，再重新启动。
+
+<img src="/img/agent-frameworks/agent-sdks-dex-web.gif" alt="Dex Web：示例 Session 的 Events 标签页把每次 model call 和 tool call 显示为 Step，由 worker-1 运行；程序停下后 cancel_order 等待审批；程序作为 worker-2 重新启动；在 Dex Web 里批准 cancel_order；同一个 Session 带着之前的历史完成这一轮，新的 Step 显示 worker-2" width="1800" height="1080" loading="lazy" className="docs-walkthrough-image" />
+
 ## 工作方式 {#how-it-works}
 
 <a id="a-durable-agent-session"></a>
