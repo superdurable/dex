@@ -7,7 +7,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 # 回应窗口
 
-回应窗口告诉每个调用方，它的回应是否起了决定作用。当调用方必须知道自己的回应是否赶上了截止时间时，把它加到[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)上，例如客户恰好在报价过期时接受报价。
+回应窗口告诉每个得到业务结果的调用方，它的回应是否起了决定作用。当调用方必须知道自己的回应是否赶上了截止时间时，把它加到[带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)上，例如客户恰好在报价过期时接受报价。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -38,7 +38,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 - 每个写回应 Channel 的 RPC 都声明同一把锁。不声明锁的 RPC 会绕过窗口。每个回应 Channel 最好只有一个入口 RPC。
 - 每个能做出决定的 RPC 都检查并关闭同一个窗口。
 - 只锁 `Execute`。`WaitFor` 不加锁。
-- 加锁的 `Execute` 设置窗口、检查胜出者和 Channel 大小，然后路由。外部调用（例如过期通知）放到下一个 Step，因为回应 RPC 在等这把锁。
+- 加锁的 `Execute` 设置窗口、检查胜出者和 Channel 大小，然后路由。外部调用放到下一个 Step，因为回应 RPC 在等这把锁。
 - 给加锁的 `Execute` 设一个短的重试预算。失败的 `Execute` 在重试期间一直持有锁，等待中的回应可能因此达到等锁上限。参见 [Lock holding](/reference/server/runtime-data#lock-holding)（英文）。
 - 调用方遇到锁冲突时，用有上限的退避重试，重试用完时得到错误。让每个回应都是幂等的，例如使用业务回应 ID。参见 [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds)（英文）。
 - 回应 RPC 也可以在锁下把被接纳的回应记录为结果。`Execute` 仍然检查是哪个 Condition 触发了，并且只从 Timer 结果得知 Timer 是否触发。

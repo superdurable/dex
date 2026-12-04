@@ -7,7 +7,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 
 # Response Window
 
-A response window tells every caller whether its response decides. Add it to [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline) when a caller must learn whether its response made the deadline, such as a customer who accepts an offer just as it expires.
+A response window tells each caller that gets a business result whether its response decides. Add it to [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline) when a caller must learn whether its response made the deadline, such as a customer who accepts an offer just as it expires.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
@@ -38,7 +38,7 @@ For a hard business cutoff, store the deadline in the Flow before the wait start
 - Every RPC that writes a response Channel declares the same lock. An RPC without the lock bypasses the window. Prefer one entry RPC per response Channel.
 - Every RPC that can decide checks and closes the same window.
 - Lock `Execute` only. `WaitFor` stays unlocked.
-- The locked `Execute` sets the window, checks the winner and the size, and routes. External calls, such as an expiry notice, go in the next Step, because the response RPCs wait for this lock.
+- The locked `Execute` sets the window, checks the winner and the size, and routes. External calls go in the next Step, because the response RPCs wait for this lock.
 - Give the locked `Execute` a short retry budget. A failing `Execute` keeps the lock through its retries, so waiting responses can reach their lock wait limit. See [Lock holding](/reference/server/runtime-data#lock-holding).
 - Callers retry a lock conflict with a bounded backoff, and get an error when it runs out. Make each response idempotent, such as with a business reply ID. See [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds).
 - The response RPC may also record the admitted response as the outcome under the lock. `Execute` still checks which Condition fired, and learns about the Timer only from the Timer result.
