@@ -13,7 +13,7 @@ import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {AppWindow, Database, Laptop, Workflow} from 'lucide-react';
 
-import {Chip, Code, Eyebrow, IconBadge, TileTitle} from '../conceptDiagram/ConceptDiagram';
+import {Chip, Detail, Eyebrow, IconBadge, TileTitle} from '../conceptDiagram/ConceptDiagram';
 import AnimatedConceptFigure from './AnimatedConceptFigure';
 import {useStagePlayer} from './useStagePlayer';
 import styles from './AttributeLifecycleDiagram.module.css';
@@ -28,6 +28,8 @@ const copy = {
     app: 'YOUR APPLICATION',
     step: 'Step',
     nextStep: 'Next Step',
+    sets: 'Sets status to paid',
+    reads: 'Reads status',
     running: 'running',
     succeeded: 'succeeded',
     notStarted: 'not started',
@@ -55,6 +57,8 @@ const copy = {
     app: '你的应用',
     step: 'Step',
     nextStep: '下一个 Step',
+    sets: '把 status 设为 paid',
+    reads: '读取 status',
     running: '运行中',
     succeeded: '已成功',
     notStarted: '未开始',
@@ -101,7 +105,7 @@ export default function AttributeLifecycleDiagram({markdownDescription}: {markdo
           <div className={styles.flowRow}>
             <div className={clsx(styles.card, isActive(0, 1) && styles.active)}>
               <TileTitle>{text.step}</TileTitle>
-              <Code>status.set("paid")</Code>
+              <Detail>{text.sets}</Detail>
               <span className={styles.slot}>
                 <Chip tone={isSaved ? 'accent' : 'neutral'} isSolid={isSaved}>
                   {isSaved ? text.succeeded : text.running}
@@ -119,7 +123,7 @@ export default function AttributeLifecycleDiagram({markdownDescription}: {markdo
             <span className={clsx(styles.next, isNextStep && styles.nextActive)}>→</span>
             <div className={clsx(styles.card, isActive(4) && styles.active)}>
               <TileTitle>{text.nextStep}</TileTitle>
-              <Code>status.get()</Code>
+              <Detail>{text.reads}</Detail>
               <span className={styles.slot}>
                 {isNextStep ? <Chip tone="accent">{text.readsPaid}</Chip> : <Chip>{text.notStarted}</Chip>}
               </span>
