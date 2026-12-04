@@ -72,14 +72,13 @@ checks only FlowService with the configured credential. An unavailable FlowServi
 returns HTTP 503 **FLOW_SERVICE_UNAVAILABLE**.
 A successful response contains **status** set to `"ready"` and the configured
 **source**. It has no **ETag** header. **definitionRevision** and **definitionCount**
-return `""` and `0` for compatibility with released clients. Both fields will be
-removed in a later release.
+return `""` and `0` for compatibility with released clients.
 Use **/readyz** to gate traffic and **/healthz** for liveness, so a FlowService
 outage does not restart Dex Web. On shutdown, Dex Web waits up to ten seconds
 for open HTTP requests.
 
-If the configured definition directory is missing or its path points to a file,
-Dex Web logs a warning at startup and continues serving.
+Since 1.45.22. If the configured Flow rendering directory is missing or its path
+points to a file, Dex Web logs a warning at startup and continues serving.
 
 ### Access control {#dex-web-access-control}
 

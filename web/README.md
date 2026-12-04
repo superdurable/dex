@@ -46,7 +46,7 @@ for HTTP requests to finish before the process exits. `/healthz` checks liveness
 `/readyz` checks only FlowService with the configured credential. A successful
 response includes `status` and `source` and has no `ETag` header.
 `definitionRevision` and `definitionCount` return `""` and `0` for compatibility
-with released clients. Both fields will be removed in a later release.
+with released clients.
 A FlowService outage must not trigger liveness restarts.
 
 Dex Web has no end-user authentication. Anyone who can reach its HTTP port can
@@ -187,6 +187,7 @@ Dex recursively scans JSON files on every definition request. Generate them with
 `dexcli visualize SOURCE --json --out ./build/flow-definitions/name`. Changes
 become visible without a Dex Web restart. If the configured directory is missing
 or the path points to a file, Dex Web logs a warning and continues starting.
+Invalid JSON, unsupported schema versions, and source read failures return a typed 503.
 
 Dex Web is one UI. `/` opens the Flows page at `/v1/flows`, and the header's
 main navigation holds only **Flows**. Pages that may still change sit in one

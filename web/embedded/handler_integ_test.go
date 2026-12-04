@@ -307,23 +307,42 @@ func TestHandlerReadinessSkipsMissingDirectory(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&diagnosticLog, nil)))
 	t.Cleanup(func() { slog.SetDefault(previousLogger) })
 	server, client := startDexServer(t, "server", dexpb.ServerEngine_SERVER_ENGINE_ZD)
-	directory := filepath.Join(t.TempDir(), "missing")
+	targets := []embedded.Target{
+		{FlowServiceClient: client, BasePath: "/dex", FlowRenderingDirectory: filepath.Join(t.TempDir(), "missing-first")},
+		{FlowServiceClient: client, BasePath: "/other", FlowRenderingDirectory: filepath.Join(t.TempDir(), "missing-second")},
+	}
 	handler, err := embedded.NewDexWebHandler(&embedded.Config{
-		ResolveTarget: func(*http.Request) (embedded.Target, error) {
-			return embedded.Target{FlowServiceClient: client, BasePath: "/dex", FlowRenderingDirectory: directory}, nil
+		AllowedHosts: []string{"dex.example"},
+		ResolveTarget: func(request *http.Request) (embedded.Target, error) {
+			if strings.HasPrefix(request.URL.Path, "/other/") {
+				return targets[1], nil
+			}
+			return targets[0], nil
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe := httptest.NewRecorder()
-	handler.ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/dex/readyz", nil))
-	requireReadyResponse(t, response{status: probe.Code, header: probe.Header(), body: probe.Body.String()}, "local+server")
+	for _, target := range targets {
+		readiness := httptest.NewRecorder()
+		handler.ServeHTTP(readiness, httptest.NewRequest(http.MethodGet, target.BasePath+"/readyz", nil))
+		requireReadyResponse(t, response{status: readiness.Code, header: readiness.Header(), body: readiness.Body.String()}, "local+server")
+		health := httptest.NewRecorder()
+		handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, target.BasePath+"/healthz", nil))
+		if health.Code != http.StatusOK {
+			t.Fatalf("health response = %d %s", health.Code, health.Body.String())
+		}
+		rejected := httptest.NewRecorder()
+		handler.ServeHTTP(rejected, httptest.NewRequest(http.MethodGet, "http://denied.example"+target.BasePath+"/api/v2/flow-types", nil))
+		if rejected.Code != http.StatusForbidden {
+			t.Fatalf("response to rejected Host = %d %s", rejected.Code, rejected.Body.String())
+		}
+	}
 	if diagnosticLog.Len() != 0 {
-		t.Fatalf("readiness checked the definition directory: %q", diagnosticLog.String())
+		t.Fatalf("probes or rejected requests checked a Flow rendering directory: %q", diagnosticLog.String())
 	}
 	server.healthUnavailable.Store(true)
-	probe = httptest.NewRecorder()
+	probe := httptest.NewRecorder()
 	handler.ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/dex/readyz", nil))
 	if probe.Code != http.StatusServiceUnavailable || !strings.Contains(probe.Body.String(), `"code":"FLOW_SERVICE_UNAVAILABLE"`) {
 		t.Fatalf("readiness response = %d %s", probe.Code, probe.Body.String())
@@ -331,14 +350,19 @@ func TestHandlerReadinessSkipsMissingDirectory(t *testing.T) {
 	if listCalls, getCalls := server.listDefinitionsCount.Load(), server.getDefinitionsCount.Load(); listCalls != 0 || getCalls != 0 {
 		t.Fatalf("readiness made %d ListFlowDefinitions and %d GetFlowDefinitions calls", listCalls, getCalls)
 	}
-	for range 2 {
-		page := httptest.NewRecorder()
-		handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/dex/", nil))
-		if page.Code != http.StatusOK {
-			t.Fatalf("page response = %d %s", page.Code, page.Body.String())
+	for _, target := range targets {
+		for range 2 {
+			page := httptest.NewRecorder()
+			handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, target.BasePath+"/", nil))
+			if page.Code != http.StatusOK {
+				t.Fatalf("page response = %d %s", page.Code, page.Body.String())
+			}
+		}
+		if !strings.Contains(diagnosticLog.String(), target.FlowRenderingDirectory) {
+			t.Fatalf("warning for %q: %q", target.FlowRenderingDirectory, diagnosticLog.String())
 		}
 	}
-	if strings.Count(diagnosticLog.String(), "Dex Web Flow rendering directory is unavailable") != 1 {
+	if strings.Count(diagnosticLog.String(), "Dex Web Flow rendering directory is unavailable") != len(targets) {
 		t.Fatalf("directory warning log = %q", diagnosticLog.String())
 	}
 }

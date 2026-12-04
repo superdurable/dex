@@ -51,6 +51,7 @@ type flowDefinitionLookup interface {
 	loadFlowTypes(ctx context.Context, flowTypes []string) (*FlowDefinitionSnapshot, error)
 	// listFlowTypes names every Flow type that has a definition without reading uploaded content.
 	listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error)
+	// catalogSource names the configured definition sources that readiness reports.
 	catalogSource() string
 }
 
@@ -132,10 +133,6 @@ func (p *DirectoryFlowDefinitionProvider) loadFlowTypes(ctx context.Context, flo
 
 func (p *DirectoryFlowDefinitionProvider) listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error) {
 	return p.sources.listFlowTypes(ctx)
-}
-
-func (p *DirectoryFlowDefinitionProvider) catalogSource() string {
-	return p.sources.catalogSource()
 }
 
 // flowDefinitionSources merges a directory and the definitions uploaded to the Dex Server.

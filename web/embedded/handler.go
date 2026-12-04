@@ -17,10 +17,11 @@
 // in front of the handler. The resolver must return only a client the caller may use. Use IsMutatingRequest to
 // allow read-only callers to view but not change Flows.
 //
-// The handler keeps no client, definition cache, or readiness result after a request ends,
-// and it never closes a client. The host owns each FlowService client: it creates, caches, and
-// closes them. Local Connector configuration and Worker health probes are not available; their /api routes
-// return HTTP 404.
+// The handler shares no state between Dex Servers.
+// The only exception is a once-per-directory warning record shared across requests.
+// It keeps no client, cache, or readiness result after a request ends, and it never closes a client.
+// The host owns each FlowService client: it creates, caches, and closes them. Local Connector configuration
+// and Worker health probes are not available; their /api routes return HTTP 404.
 //
 // Mutating /api requests must be same-origin and must send Content-Type: application/json, which stops
 // cross-site request forgery even when the host authenticates with cookies.

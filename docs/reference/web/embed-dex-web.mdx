@@ -129,7 +129,7 @@ unary FlowService RPCs.
 
 The handler serves the pages, assets, **/api** routes, **/healthz**, and
 **/readyz** under **BasePath**. Changed in 1.45.22: **/readyz** checks only the
-resolved Dex Server's FlowService and uses the same [readiness response](/reference/web/dex-web#run-against-server-zd)
+resolved Dex Server's FlowService and uses the same [readiness response](/reference/web/dex-web#run-dex-web)
 as standalone Dex Web. If **FlowRenderingDirectory** is missing or points to a
 file, Dex Web logs a warning on the first request for that directory outside the
 probes and continues serving.

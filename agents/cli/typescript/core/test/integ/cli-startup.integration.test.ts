@@ -638,6 +638,30 @@ describe("CLI startup: configuration, the Dex server, and connectors", () => {
     assert.equal(readStartedDexcliDev(readCliEnvironment(home.environment())), undefined);
   });
 
+  test("dex.server auto accepts minimal Dex Web readiness with a reachable FlowService", async () => {
+    const readinessServer = createServer((request, response) => {
+      if (request.url === "/readyz") {
+        response.writeHead(200).end(JSON.stringify({ status: "ready", source: "server" }));
+        return;
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => readinessServer.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port: webPort } = readinessServer.address() as AddressInfo;
+      const home = new TestHome({ dexPort: enginePorts(engine).dexPort, webPort });
+      home.writeConfig("connectors: {enabled: []}\nlocal_tools: {browser: false}\n");
+      const cli = start(home);
+      await cli.waitForSession();
+      assert.doesNotMatch(cli.stderr.all, /Starting dexcli dev/);
+      cli.writeLine("/exit");
+      assert.equal(await cli.waitForExit(), 0);
+    } finally {
+      readinessServer.closeAllConnections();
+      readinessServer.close();
+    }
+  });
+
   test("dex.server auto refuses a server on its ports that is not a dexcli dev", async () => {
     const [dexPort, webPort] = await findFreeLoopbackPorts(2);
     let source = "local";

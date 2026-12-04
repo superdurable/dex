@@ -35,7 +35,8 @@ type EmbeddedSiteConfig struct {
 	HistoryWaitTimeout time.Duration
 }
 
-// EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no client after the request.
+// EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no part of it after the request.
+// The only exception is the directory path in the once-per-directory warning record.
 type EmbeddedSiteTarget struct {
 	// FlowServiceClient is required and already carries the credentials for the Dex Server.
 	FlowServiceClient dexpb.FlowServiceClient
@@ -53,7 +54,8 @@ type EmbeddedSiteTarget struct {
 	HasHostNavigation bool
 }
 
-// EmbeddedSite serves Dex Web for a target chosen per request. Targets share pages and directory warning state.
+// EmbeddedSite serves Dex Web for a target chosen per request. It shares only immutable pages between targets.
+// The only exception is the once-per-directory warning record.
 type EmbeddedSite struct {
 	pages                       *sitePages
 	protection                  apiRequestProtection
@@ -134,16 +136,26 @@ func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, 
 		client: target.FlowServiceClient, flowDefinitions: flowDefinitions, basePath: basePath, hasHostNavigation: target.HasHostNavigation,
 		webVersion: site.webVersion, historyWaitTimeout: site.historyWaitTimeout,
 	})
-	targetHandler := site.protection.wrap(refuseWorkerHealthProbes(routes))
-	serveUnderBasePath(response, request, basePath, http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		// Embedded targets first become known when the host resolves a request.
-		if flowDefinitions.directory != "" && request.URL.Path != "/readyz" && request.URL.Path != "/healthz" {
-			if _, checked := site.checkedRenderingDirectories.LoadOrStore(flowDefinitions.directory, struct{}{}); !checked {
-				warnUnavailableFlowRenderingDirectory(flowDefinitions.directory)
-			}
+	targetHandler := &embeddedRenderingDirectoryWarning{
+		site: site, directory: flowDefinitions.directory, next: refuseWorkerHealthProbes(routes),
+	}
+	serveUnderBasePath(response, request, basePath, site.protection.wrap(targetHandler))
+}
+
+type embeddedRenderingDirectoryWarning struct {
+	site      *EmbeddedSite
+	directory string
+	next      http.Handler
+}
+
+func (warning *embeddedRenderingDirectoryWarning) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	// Embedded targets first become known when the host resolves a request.
+	if warning.directory != "" && request.URL.Path != "/readyz" && request.URL.Path != "/healthz" {
+		if _, checked := warning.site.checkedRenderingDirectories.LoadOrStore(warning.directory, struct{}{}); !checked {
+			warnUnavailableFlowRenderingDirectory(warning.directory)
 		}
-		targetHandler.ServeHTTP(response, request)
-	}))
+	}
+	warning.next.ServeHTTP(response, request)
 }
 
 // refuseWorkerHealthProbes keeps callers from making the host process dial addresses inside its network.
