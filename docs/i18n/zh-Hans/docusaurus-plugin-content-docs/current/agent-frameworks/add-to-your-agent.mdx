@@ -2,7 +2,7 @@
 title: 把 Dex 加入你的 Agent
 sidebar_label: 把 Dex 加入你的 Agent
 slug: /agent-frameworks/add-to-your-agent
-description: 安装你所用框架的适配器，复制完整的 Agent 文件与宿主文件，再把持久化的 Agent Session 接入一个流式返回回复的 Web 应用。
+description: 安装你所用框架的适配器，把你的 Agent 包装成持久化的 Dex Agent Session，再把 Session 接入一个流式返回回复的 Web 应用。
 ---
 
 # 把 Dex 加入你的 Agent
@@ -20,7 +20,7 @@ description: 安装你所用框架的适配器，复制完整的 Agent 文件与
 
 ## 安装适配器 {#use-it-in-your-own-agent}
 
-安装你所用框架的适配器。它会引入 Dex Agents core。
+安装你所用框架的适配器。在 Python 和 Go 中，它会引入 Dex Agents core。在 TypeScript 中，core 和 Dex SDK 是 peer package，所以命令里列出了它们。
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -187,7 +187,7 @@ npm i @superdurable/dex-agents-vercel-ai @superdurable/dex-agents @superdurable/
 </FrameworkTab>
 </FrameworkTabs>
 
-其余的 package 是示例使用的框架和模型客户端；请安装你的 Agent 使用的那些。各适配器需要的版本见[安装 package](/reference/agents/install)（英文）。把模型 provider 的 key（例如 Claude Agent SDK 用的 `ANTHROPIC_API_KEY`）设置在 Worker 的环境中，不要放进 Session 输入（[Credentials](/reference/agents/credentials)（英文））。
+其余的 package 是你的框架和示例用到的 package（例如它的模型客户端）；请安装你的 Agent 使用的那些。各适配器需要的版本见[安装 package](/reference/agents/install)（英文）。把模型 provider 的 key（例如 Claude Agent SDK 用的 `ANTHROPIC_API_KEY`）设置在 Worker 的环境中，不要放进 Session 输入（[Credentials](/reference/agents/credentials)（英文））。
 
 ## 你的代码有哪些变化 {#what-changes-in-your-code}
 

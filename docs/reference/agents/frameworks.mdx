@@ -206,6 +206,7 @@ Each tab lists the limits of one adapter that change how you write an agent, wit
 - Claude Code compacts its own transcript, and context compaction by Dex stays off. A long session ends at the state limit, not the context window: the active state of one session, 64 MiB by default ([Session limits](/reference/agents/session-limits)).
 - A recorded tool result keeps text only.
 - A write call inside a subagent is denied. The model is asked to call it from the main conversation.
+- The Claude Code CLI inherits the Worker's environment, including any other Anthropic or Claude Code sign-in setting. Set the options' `env` so that `ANTHROPIC_API_KEY` is its only credential, as the examples' `build_claude_cli_environment` does.
 
 </FrameworkTab>
 <FrameworkTab framework="eino">

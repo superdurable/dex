@@ -2,7 +2,7 @@
 title: Add Dex to Your Agent
 sidebar_label: Add Dex to Your Agent
 slug: /agent-frameworks/add-to-your-agent
-description: Install the adapter for your framework, copy the complete agent and host files, and wire a durable agent session into a web app that streams replies.
+description: Install the adapter for your framework, wrap your agent in a durable Dex agent session, and wire the session into a web app that streams replies.
 ---
 
 # Add Dex to Your Agent
@@ -20,7 +20,7 @@ Move the example agent of the [Agent Quick Start](/agent-frameworks/quick-start)
 
 ## Install the adapter {#use-it-in-your-own-agent}
 
-Install your framework's adapter. It brings in the Dex Agents core.
+Install your framework's adapter. In Python and Go it brings in the Dex Agents core. In TypeScript the core and the Dex SDK are peer packages, so the command lists them.
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -187,7 +187,7 @@ npm i @superdurable/dex-agents-vercel-ai @superdurable/dex-agents @superdurable/
 </FrameworkTab>
 </FrameworkTabs>
 
-The other packages are the framework and the model client that the example uses; install the ones your agent uses. [Install the packages](/reference/agents/install) lists the versions each adapter needs. Set the model provider's key, such as `ANTHROPIC_API_KEY` for the Claude Agent SDK, in the Worker's environment, never in session input ([Credentials](/reference/agents/credentials)).
+The other packages are your framework and the packages the example uses, such as its model client; install the ones your agent uses. [Install the packages](/reference/agents/install) lists the versions each adapter needs. Set the model provider's key, such as `ANTHROPIC_API_KEY` for the Claude Agent SDK, in the Worker's environment, never in session input ([Credentials](/reference/agents/credentials)).
 
 ## What changes in your code {#what-changes-in-your-code}
 
