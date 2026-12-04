@@ -470,8 +470,14 @@ const retiredPages = {
   '/concepts/primitives/': '/concepts/',
   '/reference/running-dex-in-depth/': '/components/',
   '/reference/agents-in-depth/': '/agent-frameworks/',
-  '/agent-frameworks/sessions/': '/agent-frameworks/how-it-works/',
-  '/agent-frameworks/approvals/': '/agent-frameworks/tool-calls/',
+  '/agent-frameworks/sessions/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/approvals/': '/reference/agents/approvals/',
+  '/agent-frameworks/quick-start/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/add-to-your-agent/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/how-it-works/': '/agent-frameworks/agent-sdks/',
+  '/agent-frameworks/tool-calls/': '/reference/agents/approvals/',
+  '/agent-frameworks/built-in-agent-loop/': '/agent-frameworks/dex-agent-framework/',
+  '/agent-frameworks/production/': '/components/production/',
   '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
   '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
   '/components/testing/': '/reference/cli/#test-your-application',
@@ -888,7 +894,11 @@ for (const localeRoot of ['', 'zh-Hans/']) {
     ['failoverMovedSections', 'concepts/failover-and-deploys'],
     ['timerMovedSections', 'concepts/primitives/timer'],
     ['agentSkillsMovedSections', 'build-with-ai/agent-skills'],
-    ['stepMovedSections', 'concepts/step']]) {
+    ['stepMovedSections', 'concepts/step'],
+    ['agentSdksMovedSections', 'agent-frameworks/agent-sdks'],
+    ['toolCallsMovedSections', 'reference/agents/approvals'],
+    ['agentProductionMovedSections', 'components/production'],
+    ['builtInAgentLoopMovedSections', 'agent-frameworks/dex-agent-framework']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -943,10 +953,18 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/application${slash}`, '#run-in-containers', `${locale}/reference/server/workers/#run-in-containers`],
         [`/concepts/application${slash}`, '#test-it', `${locale}/reference/cli/#test-your-application`],
         [`/quick-start${slash}`, '#6-stop-the-worker-inside-a-step', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],
-        // The old Sessions page redirects here with its fragment; the English-only reference drops the locale.
-        [`/agent-frameworks/how-it-works${slash}`, '#send-a-message-once', `${locale}/agent-frameworks/production/#send-a-message-once`],
-        [`/agent-frameworks/how-it-works${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
-        [`/agent-frameworks/quick-start${slash}`, '#web-handler', `${locale}/agent-frameworks/add-to-your-agent/#web-handler`],
+        // Old agent guide pages redirect here with their fragments; the English-only reference drops the locale.
+        [`/agent-frameworks/agent-sdks${slash}`, '#send-a-message-once', '/reference/agents/upgrades/#send-a-message-once'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#web-handler', '/reference/agents/frameworks/#web-handler'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#what-runs-again', '/reference/agents/failures/#what-runs-again'],
+        [`/agent-frameworks/agent-sdks${slash}`, '#tool-calls', `${locale}/agent-frameworks/agent-sdks/#give-each-tool-a-policy`],
+        [`/reference/agents/approvals${slash}`, '#effect-classes', `${locale}/agent-frameworks/agent-sdks/#give-each-tool-a-policy`],
+        [`/reference/agents/approvals${slash}`, '#reconcile-outcome-unknown', '/reference/agents/failures/#reconcile-outcome-unknown'],
+        [`/agent-frameworks/dex-agent-framework${slash}`, '#session-access', '/reference/agents/dex-agent-framework/#session-access'],
+        [`/agent-frameworks/dex-agent-framework${slash}`, '#approve-in-dex-web', '/reference/agents/approvals/#approve-in-dex-web'],
+        [`/components/production${slash}`, '#rpcs-during-a-deploy', '/reference/agents/upgrades/#rpcs-during-a-deploy'],
+        [`/components/production${slash}`, '#deployment-shape', `${locale}/components/#components`],
         [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
         [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/failover-and-deploys${slash}`, '#a-worker-crashes-or-stops', `${locale}/concepts/change-flow-code/#a-worker-crashes-or-stops`],

@@ -77,19 +77,19 @@
   },
   {
     "from": "/use-cases/ai-agent-email",
-    "to": "/agent-frameworks/built-in-agent-loop"
+    "to": "/agent-frameworks/dex-agent-framework"
   },
   {
     "from": "/zh-Hans/use-cases/ai-agent-email",
-    "to": "/zh-Hans/agent-frameworks/built-in-agent-loop"
+    "to": "/zh-Hans/agent-frameworks/dex-agent-framework"
   },
   {
     "from": "/use-cases/ai-agent",
-    "to": "/agent-frameworks/built-in-agent-loop"
+    "to": "/agent-frameworks/dex-agent-framework"
   },
   {
     "from": "/zh-Hans/use-cases/ai-agent",
-    "to": "/zh-Hans/agent-frameworks/built-in-agent-loop"
+    "to": "/zh-Hans/agent-frameworks/dex-agent-framework"
   },
   {
     "from": "/production/supervision",
@@ -3477,59 +3477,59 @@
   },
   {
     "from": "/agent-frameworks/claude-agent-sdk",
-    "to": "/agent-frameworks/quick-start"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/claude-agent-sdk",
-    "to": "/zh-Hans/agent-frameworks/quick-start"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/agent-frameworks/openai-agents-sdk",
-    "to": "/agent-frameworks/quick-start"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/openai-agents-sdk",
-    "to": "/zh-Hans/agent-frameworks/quick-start"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/agent-frameworks/pydantic-ai",
-    "to": "/agent-frameworks/quick-start"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/pydantic-ai",
-    "to": "/zh-Hans/agent-frameworks/quick-start"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/agent-frameworks/langchain-langgraph",
-    "to": "/agent-frameworks/quick-start"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/langchain-langgraph",
-    "to": "/zh-Hans/agent-frameworks/quick-start"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/agent-frameworks/google-adk",
-    "to": "/agent-frameworks/quick-start"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/google-adk",
-    "to": "/zh-Hans/agent-frameworks/quick-start"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/agent-frameworks/vercel-ai-sdk",
-    "to": "/agent-frameworks/quick-start"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/vercel-ai-sdk",
-    "to": "/zh-Hans/agent-frameworks/quick-start"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/agent-frameworks/mastra",
-    "to": "/agent-frameworks/quick-start"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/mastra",
-    "to": "/zh-Hans/agent-frameworks/quick-start"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/intro/limits-and-sharp-edges",
@@ -3557,11 +3557,11 @@
   },
   {
     "from": "/agent-frameworks/in-your-app",
-    "to": "/agent-frameworks/add-to-your-agent"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/in-your-app",
-    "to": "/zh-Hans/agent-frameworks/add-to-your-agent"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/reference/server/0.1.20/attribute-store-sync/",
@@ -4469,19 +4469,19 @@
   },
   {
     "from": "/agent-frameworks/sessions",
-    "to": "/agent-frameworks/how-it-works"
+    "to": "/agent-frameworks/agent-sdks"
   },
   {
     "from": "/zh-Hans/agent-frameworks/sessions",
-    "to": "/zh-Hans/agent-frameworks/how-it-works"
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
   },
   {
     "from": "/agent-frameworks/approvals",
-    "to": "/agent-frameworks/tool-calls"
+    "to": "/reference/agents/approvals"
   },
   {
     "from": "/zh-Hans/agent-frameworks/approvals",
-    "to": "/zh-Hans/agent-frameworks/tool-calls"
+    "to": "/zh-Hans/reference/agents/approvals"
   },
   {
     "from": "/agent-frameworks/framework-support",
@@ -4498,5 +4498,53 @@
   {
     "from": "/zh-Hans/agent-frameworks/framework-details",
     "to": "/zh-Hans/reference/agents/frameworks"
+  },
+  {
+    "from": "/agent-frameworks/quick-start",
+    "to": "/agent-frameworks/agent-sdks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/quick-start",
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+  },
+  {
+    "from": "/agent-frameworks/add-to-your-agent",
+    "to": "/agent-frameworks/agent-sdks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/add-to-your-agent",
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+  },
+  {
+    "from": "/agent-frameworks/how-it-works",
+    "to": "/agent-frameworks/agent-sdks"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/how-it-works",
+    "to": "/zh-Hans/agent-frameworks/agent-sdks"
+  },
+  {
+    "from": "/agent-frameworks/tool-calls",
+    "to": "/reference/agents/approvals"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/tool-calls",
+    "to": "/zh-Hans/reference/agents/approvals"
+  },
+  {
+    "from": "/agent-frameworks/built-in-agent-loop",
+    "to": "/agent-frameworks/dex-agent-framework"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/built-in-agent-loop",
+    "to": "/zh-Hans/agent-frameworks/dex-agent-framework"
+  },
+  {
+    "from": "/agent-frameworks/production",
+    "to": "/components/production"
+  },
+  {
+    "from": "/zh-Hans/agent-frameworks/production",
+    "to": "/zh-Hans/components/production"
   }
 ]

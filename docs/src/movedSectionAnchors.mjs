@@ -73,29 +73,44 @@ const quickStartMovedSections = {
   '6-stop-the-worker-inside-a-step': {page: '/concepts/change-flow-code/', anchor: 'a-worker-crashes-or-stops'},
 };
 
-// The Sessions page redirects to How Durable Agents Work; these sections moved elsewhere.
+// Agent Quick Start, Add Dex to Your Agent, How Durable Agents Work, and the older Sessions page redirect to
+// Use Dex with Agent SDKs; these of their sections moved elsewhere.
 /** @type {Record<string, MovedSection>} */
-const agentSessionsMovedSections = {
-  'send-a-message-once': {page: '/agent-frameworks/production/', anchor: 'send-a-message-once'},
+const agentSdksMovedSections = {
+  'complete-files': {page: '/reference/agents/frameworks/', anchor: 'complete-files'},
+  'web-handler': {page: '/reference/agents/frameworks/', anchor: 'web-handler'},
+  'term-map': {page: '/reference/agents/frameworks/', anchor: 'term-map'},
+  'what-runs-again': {page: '/reference/agents/failures/', anchor: 'what-runs-again'},
+  'latency-and-cost': {page: '/reference/agents/frameworks/', anchor: 'latency-and-cost'},
+  'send-a-message-once': {page: '/reference/agents/upgrades/', anchor: 'send-a-message-once'},
   'connector-triggers': {page: '/reference/agents/connector-triggers/', anchor: 'start-and-feed-sessions'},
   'framework-support': {page: '/reference/agents/frameworks/', anchor: 'features-by-harness'},
   'features-by-harness': {page: '/reference/agents/frameworks/', anchor: 'features-by-harness'},
   'how-each-framework-runs-a-turn': {page: '/reference/agents/frameworks/', anchor: 'how-each-framework-runs-a-turn'},
-  limits: {page: '/reference/agents/frameworks/', anchor: 'limits'},
+  'limits': {page: '/reference/agents/frameworks/', anchor: 'limits'},
   'in-depth': {page: '/agent-frameworks/', anchor: 'pages'},
-  sessions: {page: '/agent-frameworks/how-it-works/', anchor: 'a-durable-agent-session'},
-  'tool-calls': {page: '/agent-frameworks/tool-calls/'},
-  approvals: {page: '/agent-frameworks/tool-calls/', anchor: 'approvals'},
-  connectors: {page: '/agent-frameworks/connectors-as-tools/'},
+  'sessions': {page: '/agent-frameworks/agent-sdks/', anchor: 'how-it-works'},
+  'tool-calls': {page: '/agent-frameworks/agent-sdks/', anchor: 'give-each-tool-a-policy'},
+  'approvals': {page: '/reference/agents/approvals/'},
+  'connectors': {page: '/agent-frameworks/connectors-as-tools/'},
 };
 
-// Agent Quick Start sections that moved to Add Dex to Your Agent.
+// Tool Calls and Approvals redirects to the Approvals reference; its policy and outcome sections moved elsewhere.
 /** @type {Record<string, MovedSection>} */
-const agentQuickStartMovedSections = {
-  'use-it-in-your-own-agent': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'use-it-in-your-own-agent'},
-  'complete-files': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'complete-files'},
-  'wire-it-into-your-app': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'wire-it-into-your-app'},
-  'web-handler': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'web-handler'},
+const toolCallsMovedSections = {
+  'tool-policies-and-approvals': {page: '/agent-frameworks/agent-sdks/', anchor: 'give-each-tool-a-policy'},
+  'effect-classes': {page: '/agent-frameworks/agent-sdks/', anchor: 'give-each-tool-a-policy'},
+  'tool-call-outcomes': {page: '/reference/agents/failures/', anchor: 'tool-call-outcomes'},
+  'tool-runs-twice': {page: '/reference/agents/failures/', anchor: 'tool-runs-twice'},
+  'reconcile-outcome-unknown': {page: '/reference/agents/failures/', anchor: 'reconcile-outcome-unknown'},
+};
+
+// Run Agents in Production redirects to the Production checklist; its other sections moved elsewhere.
+/** @type {Record<string, MovedSection>} */
+const agentProductionMovedSections = {
+  'deployment-shape': {page: '/components/', anchor: 'components'},
+  'rpcs-during-a-deploy': {page: '/reference/agents/upgrades/', anchor: 'rpcs-during-a-deploy'},
+  'send-a-message-once': {page: '/reference/agents/upgrades/', anchor: 'send-a-message-once'},
 };
 
 // Connectors as Tools sections whose detail moved to the Connector tools reference.
@@ -108,10 +123,15 @@ const connectorToolsMovedSections = {
   'configure-connector-connection': {page: '/reference/agents/connector-tools/', anchor: 'connector-tools-connection'},
 };
 
-// Built-in Agent Loop sections that now live on Tool Calls and Approvals.
+// Built-in Agent Loop redirects to Dex Agent Framework; these of its sections moved to the reference.
 /** @type {Record<string, MovedSection>} */
 const builtInAgentLoopMovedSections = {
-  'approve-in-dex-web': {page: '/agent-frameworks/tool-calls/', anchor: 'approve-in-dex-web'},
+  'approve-in-dex-web': {page: '/reference/agents/approvals/', anchor: 'approve-in-dex-web'},
+  'session-access': {page: '/reference/agents/dex-agent-framework/', anchor: 'session-access'},
+  'limits': {page: '/reference/agents/dex-agent-framework/', anchor: 'limits'},
+  'offer-connector-tools': {page: '/agent-frameworks/connectors-as-tools/', anchor: 'connect-connectors'},
+  'connector-tool-calls': {page: '/reference/agents/connector-tools/', anchor: 'framework-adapters'},
+  'configure-connector-connection': {page: '/reference/agents/connector-tools/', anchor: 'connector-tools-connection'},
 };
 
 /**
@@ -207,13 +227,18 @@ const pagesWithMovedSections = [
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
   {
-    path: /^(\/zh-Hans)?\/agent-frameworks\/how-it-works\/?$/,
-    sections: agentSessionsMovedSections,
+    path: /^(\/zh-Hans)?\/agent-frameworks\/agent-sdks\/?$/,
+    sections: agentSdksMovedSections,
     destinationPath: agentPageDestinationPath,
   },
   {
-    path: /^(\/zh-Hans)?\/agent-frameworks\/quick-start\/?$/,
-    sections: agentQuickStartMovedSections,
+    path: /^(\/zh-Hans)?\/reference\/agents\/approvals\/?$/,
+    sections: toolCallsMovedSections,
+    destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^(\/zh-Hans)?\/components\/production\/?$/,
+    sections: agentProductionMovedSections,
     destinationPath: agentPageDestinationPath,
   },
   {
@@ -222,7 +247,7 @@ const pagesWithMovedSections = [
     destinationPath: agentPageDestinationPath,
   },
   {
-    path: /^(\/zh-Hans)?\/agent-frameworks\/built-in-agent-loop\/?$/,
+    path: /^(\/zh-Hans)?\/agent-frameworks\/dex-agent-framework\/?$/,
     sections: builtInAgentLoopMovedSections,
     destinationPath: agentPageDestinationPath,
   },
