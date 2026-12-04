@@ -57,7 +57,7 @@ and [Performance](/intro/performance).
 
 ## How it fits with the other components {#how-it-fits-with-the-other-components}
 
-- [Workers and Clients](/components/application) connect to the
+- [Workers and Clients](/concepts/application) connect to the
   server's API port. Workers open outbound streams; the server never calls in.
 - [Dex Web](/components/web) runs as a separate process and reads
   Flows through the same API.
@@ -81,7 +81,7 @@ business.
 
 | Mode | Command | Use |
 | --- | --- | --- |
-| Local development | `dexcli dev` | Dex Server with embedded object storage, plus Dex Web; see [Run Locally](/components/run-locally) |
+| Local development | `dexcli dev` | Dex Server with embedded object storage, plus Dex Web; see [Install](/install#start-dex) |
 | Production | `dex-server-zd serve --config FILE` | One YAML file; [binaries and a container image](/reference/server/configuration#install-and-start), or a [StatefulSet](/reference/server/kubernetes) on Kubernetes |
 | One node on local disk | `dex-server-zd local --data-dir DIR` | An [embedded object store](/reference/server/configuration#single-node-local) in its data directory; no standby |
 

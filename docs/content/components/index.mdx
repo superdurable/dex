@@ -16,16 +16,13 @@ These pages take your Dex application from your laptop to production and help yo
 
 <DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; the Worker connects to Dex Server and takes Steps and RPCs over that connection, and Dex Server persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
 
-## Build your service {#build-your-service}
-
+<a id="build-your-service"></a>
 <a id="local-and-production"></a>
 <a id="pages"></a>
 
-Read these after the [Quick Start](/quick-start), in order:
-
-- [Run Locally](/components/run-locally): run Dex Server and Dex Web on your machine with **dexcli dev**, and start a server for tests.
-- [Your Application](/components/application): the Worker and Client you deploy, and how to add them to your service.
 ## Run in production {#run-in-production}
+
+Read these after [Application](/concepts/application), which shows how to build and test your service, in order:
 
 - [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
 - [Managed Dex App](/components/managed-dex-app): let Dex Cloud build and run your whole application from a GitHub repository.

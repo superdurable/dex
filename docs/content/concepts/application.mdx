@@ -1,12 +1,15 @@
 ---
-title: Your Application
-sidebar_label: Your Application
-description: "Your Dex application is the code you deploy."
+title: Application
+sidebar_label: Application
+slug: /concepts/application
+description: "An Application is your service: its processes register Flows in a Registry, run Workers, and use a Client, and they connect to Dex Server."
 ---
 
-# Your Application
+# Application
 
-Your Dex application is the code you deploy. It has two parts:
+An Application is your service. Its processes register Flows in a Registry,
+run Workers that take Steps and RPCs from Dex Server, and use a Client to
+start and call Flows. It has two parts:
 
 - A **Worker** hosts Flow definitions. It runs `WaitFor`, `Execute`, and RPC
   handlers when Dex hands it work.
@@ -466,6 +469,25 @@ A Worker and a Client fit a stateless container:
 - **Graceful stop.** Give the process time to finish running tasks after the
   stop signal, before the container is killed.
 
+## Test it {#test-it}
+
+Tests run against a real Dex Server, because the SDKs have no in-memory server. Start one for each test run with [`dexcli dev`](/reference/cli/#start-locally), on its own ports and a temporary state directory:
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+```
+
+Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`.
+
+- **Give every test its own Flow ID.**
+- **Run a crash test on its own task queue or server.** Workers on one task queue that register the same Flow type share its tasks. A crash and a graceful drain test different recovery paths.
+- **Keep business durations** and [skip the Timer](/concepts/primitives/timer#skip-a-timer) instead.
+- **Test a recovery Step directly**, rather than spending the real retry budget.
+
+To find Steps that are not safe to run again, add `-inject-step-result-loss 0.3 -inject-result-loss-seed 7`. The server then drops that share of Step results, so those Steps run again. Check the same final result, one external effect each, and correct state in each rerun Step. These flags need a server that supports them; see the [CLI reference](/reference/cli/#start-locally).
+
 <a id="operate-it-in-production"></a>
 <a id="versioning-flow-code"></a>
 <a id="versioning-example"></a>
@@ -476,8 +498,8 @@ A Worker and a Client fit a stateless container:
 
 ## Next {#next}
 
+- [Client](/concepts/client): start Flows, call RPCs, and read Flow state from your service.
 - [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
-- [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a Flow against a real Dex Server.
 - [Production checklist](/components/production): what to set up before launch.
 - [Deploy Code Changes](/concepts/change-flow-code): keep open Flows working while you deploy new code.
 - [Operate and Debug](/components/operate-and-debug): fix a Flow that does not advance or fails, and recover it with Time Travel.

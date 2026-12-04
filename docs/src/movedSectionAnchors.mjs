@@ -28,10 +28,13 @@ const movedSections = {
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
 };
 
-// The Install page dropped its SDK section; Your Application has the install commands.
+// The Install page dropped its SDK section; Application has the install commands.
+// Run Locally redirects here with its hash, so its testing sections continue to Application.
 /** @type {Record<string, MovedSection>} */
 const installMovedSections = {
-  'install-the-sdk': {page: '/components/application/', anchor: 'add-to-a-service'},
+  'install-the-sdk': {page: '/concepts/application/', anchor: 'add-to-a-service'},
+  'run-a-server-for-tests': {page: '/concepts/application/', anchor: 'test-it'},
+  'reference': {page: '/concepts/application/', anchor: 'test-it'},
 };
 
 // Deploy Code Changes dropped its Time Travel introduction; Operate and Debug has it.

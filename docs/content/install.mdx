@@ -18,7 +18,19 @@ With Homebrew:
 brew install superdurable/tap/dexcli
 ```
 
-Without Homebrew, [install from a release archive](/components/run-locally#install-dexcli).
+Without Homebrew, install from a release archive.
+
+### Install from a release archive {#install-from-a-release-archive}
+
+Download the archive for your system from the [`dexcli` releases](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true). There is one for macOS and Linux, each on amd64 and arm64, such as `dexcli_vVERSION_linux_amd64.tar.gz`. It holds `dexcli` and **dex-server-zd**. Keep both in the same directory on your `PATH`:
+
+```bash
+tar xzf dexcli_vVERSION_linux_amd64.tar.gz   # VERSION is the release you downloaded
+sudo mv dexcli dex-server-zd /usr/local/bin/
+dexcli version
+```
+
+The release's `checksums.txt` verifies the download.
 
 ## Start Dex {#start-dex}
 
@@ -30,7 +42,7 @@ Start Dex Server and Dex Web:
 dexcli dev
 ```
 
-Wait for `Dex development environment is ready`. Dex Web then opens in your browser. If the browser stays closed, open the Dex Web address it prints. [Run Locally](/components/run-locally#start-dex) explains the addresses it prints.
+Wait for `Dex development environment is ready`. Dex Web then opens in your browser. If the browser stays closed, open the Dex Web address it prints. The [CLI reference](/reference/cli/#start-locally) explains the ports, the state directory, and the logs.
 
 To keep the browser closed, add [`--open=false`](/reference/cli/#start-locally):
 
@@ -157,7 +169,14 @@ On **Timeline**, select an event to see its input and output in the selected eve
   loading="lazy"
 /></a>
 
+## Fix connection problems {#if-something-does-not-work}
+
+- **A Worker or Client fails to connect.** Check that **dexcli dev** still runs and printed **Dex development environment is ready**. Then check that the Worker uses the **Dex Server** address it printed.
+- **dexcli dev fails with `127.0.0.1:8801 is already in use`.** A port you passed with `-dex-port` or `-web-port` is taken. Pass a free one, or leave the flag out.
+- **The Worker is ready, but nothing runs.** Check that the Worker registers the Flow type you start, and that both connect to the same **Dex Server**. Dex Web shows the Step that waits.
+- **dexcli dev stops with an error.** It prints the last server lines. The file on the **Logs** line has the rest.
+
 ## Next
 
 - [Quick Start](/quick-start): run and operate one example end to end.
-- [Run Locally](/components/run-locally): ports, a second Dex, and connection problems.
+- [CLI reference](/reference/cli/#start-locally): ports, the state directory, logs, and a second Dex.

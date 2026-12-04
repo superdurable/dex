@@ -36,7 +36,7 @@ Teach one concept at a time. Use the page for each concept; do not add rules fro
 7. **Timer.** A durable wait until a point in time. https://docs.superdurable.io/concepts/primitives/timer.md
 8. **SubFlow.** A Flow run that a parent Flow starts from one of its Steps. https://docs.superdurable.io/concepts/primitives/subflow.md
 9. **Client.** Sends requests to Dex Server. It does not run Flow code. https://docs.superdurable.io/concepts/client.md
-10. **Worker.** Hosts Flow definitions and runs the code of Steps and RPCs. https://docs.superdurable.io/components/application.md
+10. **Worker.** Hosts Flow definitions and runs the code of Steps and RPCs. https://docs.superdurable.io/concepts/application.md
 
 Items 3 to 8 are the six primitives.
 
@@ -51,7 +51,7 @@ brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
-`dexcli dev` starts Dex Server and Dex Web on the person's machine. Install shows the message Dex prints when it is ready, and Run Locally covers installation without Homebrew: https://docs.superdurable.io/components/run-locally.md.
+`dexcli dev` starts Dex Server and Dex Web on the person's machine. Install shows the message Dex prints when it is ready and covers installation without Homebrew.
 
 The Quick Start then runs a first Flow. Walk the person through it and let them run each command. It shows what to expect in each terminal. https://docs.superdurable.io/quick-start.md
 

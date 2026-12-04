@@ -29,7 +29,7 @@ mappings:
       - docs/content/concepts/primitives/timer.mdx
       - docs/content/concepts/primitives/subflow.mdx
       - docs/content/concepts/client.mdx
-      - docs/content/components/application.mdx
+      - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/flow.md
     docs:
@@ -75,7 +75,7 @@ mappings:
   - skill: dex-app-builder/references/core/application.md
     docs:
       - docs/content/components/index.mdx
-      - docs/content/components/application.mdx
+      - docs/content/concepts/application.mdx
       - docs/content/components/production.mdx
       - docs/content/concepts/change-flow-code.mdx
 
@@ -87,11 +87,10 @@ mappings:
   - skill: dex-app-builder/references/core/cli.md
     docs:
       - docs/content/components/cli.mdx
-      - docs/content/components/run-locally.mdx
 
   - skill: dex-app-builder/references/core/testing.md
     docs:
-      - docs/content/components/run-locally.mdx
+      - docs/content/concepts/application.mdx
 
   - skill: dex-app-builder/references/core/data-handling.md
     docs:

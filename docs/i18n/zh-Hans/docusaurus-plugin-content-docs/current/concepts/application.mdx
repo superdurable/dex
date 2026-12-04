@@ -1,12 +1,13 @@
 ---
-title: 你的应用
-sidebar_label: 你的应用
-description: "Dex 应用就是你部署的代码。"
+title: 应用
+sidebar_label: 应用
+slug: /concepts/application
+description: "应用就是你的服务：它的进程在 Registry 里注册 Flow，运行 Worker，并使用 Client，它们都连接 Dex Server。"
 ---
 
-# 你的应用
+# 应用
 
-Dex 应用就是你部署的代码。它包含两部分：
+应用就是你的服务。它的进程在 Registry 里注册 Flow，运行从 Dex Server 领取 Step 和 RPC 的 Worker，并用 Client 启动和调用 Flow。它包含两部分：
 
 - **Worker** 承载 Flow 定义。Dex 分配工作时，它运行 `WaitFor`、`Execute` 和 RPC handler。
 - **Client** 启动 Flow、调用 RPC、读取 Attribute 和搜索 Flow。见 [Client](/concepts/client)。
@@ -403,6 +404,25 @@ Worker 和 Client 适合运行在无状态容器中：
 - **优雅停止。** 收到停止信号后、容器被强制终止前，给进程留出时间完成正在运行的任务。
 
 <a id="在生产环境中运维"></a>
+## 测试 {#test-it}
+
+测试要对着真实的 Dex Server 运行，因为 SDK 没有内存版的 server。每次测试运行都用 [`dexcli dev`](/reference/cli/#start-locally)（英文）启动一个，用自己的端口和临时状态目录：
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+```
+
+等它打印出 **Dex development environment is ready**，再用 `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802` 运行测试。
+
+- **每个测试用自己的 Flow ID。**
+- **崩溃测试用自己的 task queue 或 server。** 同一个 task queue 上注册同一个 Flow 类型的 Worker 会共享它的任务。崩溃和优雅排空测试的是不同的恢复路径。
+- **保留业务上的时长**，改为[跳过 Timer](/concepts/primitives/timer#skip-a-timer)。
+- **直接测试恢复用的 Step**，不要真的耗尽重试预算。
+
+要检查每个 Step 能否安全地再次运行，加上 `-inject-step-result-loss 0.3 -inject-result-loss-seed 7`。server 会丢弃大约这个比例的 Step 结果，这些 Step 会再运行一次。检查最终结果不变、每个外部效果只发生一次、每个重跑的 Step 看到的状态正确。这些 flag 需要支持它们的 server；见英文的 [CLI 参考](/reference/cli/#start-locally)。
+
 <a id="operate-it-in-production"></a>
 <a id="在-flow-启动时锁定业务行为"></a>
 <a id="以增量方式演进数据与契约"></a>
@@ -416,8 +436,8 @@ Worker 和 Client 适合运行在无状态容器中：
 
 ## 下一步 {#next}
 
+- [Client](/concepts/client)：从你的服务启动 Flow、调用 RPC、读取 Flow 状态。
 - [在 Dex Cloud 上运行](/components/dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
-- [为测试运行一个 server](/components/run-locally#run-a-server-for-tests)：对着真实的 Dex Server 测试 Flow。
 - [生产环境检查清单](/components/production)：上线前要准备的事项。
 - [部署代码变更](/concepts/change-flow-code)：部署新代码时让未结束的 Flow 继续正常工作。
 - [运维和排错](/components/operate-and-debug)：修复不再推进或失败的 Flow，并用 Time Travel 恢复它。

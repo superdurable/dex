@@ -477,7 +477,7 @@ Both programs build the same Flow and register it in a `Registry`, the list of F
 
 Both Steps are SYNC, the default: Dex stores each result before the Flow moves on. [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async) explains the other choice.
 
-The Client uses the registered Flow to name its type and encode the input, so its copy of the mock API is never called. In your own API service, pass stand-ins the same way; see [Start Flows from an API service](/concepts/client#start-from-an-api-service). The SDK Clients have no call that starts a Flow by its type name alone; **dexcli flow start -flow-type** does that from a terminal. Each program also opens a local [blob cache](/components/application#blob-cache), which keeps copies of large values.
+The Client uses the registered Flow to name its type and encode the input, so its copy of the mock API is never called. In your own API service, pass stand-ins the same way; see [Start Flows from an API service](/concepts/client#start-from-an-api-service). The SDK Clients have no call that starts a Flow by its type name alone; **dexcli flow start -flow-type** does that from a terminal. Each program also opens a local [blob cache](/concepts/application#blob-cache), which keeps copies of large values.
 
 :::
 
@@ -970,6 +970,6 @@ You have run your first durable Flow. Its Worker stopped in the middle of a wait
 ## Next
 
 - [Concepts](/concepts): Flows, Steps, waits, and the other building blocks.
-- [A minimal service](/components/application#minimal-service): the same Flow started from an HTTP handler, with the Worker in the same process.
+- [A minimal service](/concepts/application#minimal-service): the same Flow started from an HTTP handler, with the Worker in the same process.
 - [Order Processing](/use-cases/order-processing): a full product example with approvals, retries, and a refund.
 - [Agent Quick Start](/agent-frameworks/quick-start): run an AI agent as a durable session.

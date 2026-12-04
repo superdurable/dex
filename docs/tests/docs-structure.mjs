@@ -161,7 +161,6 @@ const groupOverviews = new Map([
   ['Failure Handling', null],
   ['Examples', 'use-cases/index'],
   ['Production operations', 'components/index'],
-  ['Build your service', null],
   ['Run in production', null],
   ['Components', null],
   ['Evaluate Dex', 'intro/evaluate'],

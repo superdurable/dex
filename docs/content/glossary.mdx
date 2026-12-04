@@ -33,7 +33,7 @@ A durable, typed variable on a Flow. You can index it for search.
 
 A PostgreSQL table set that you own, to which Dex Server copies selected Attributes. The copy is one-way, and the Flow stays the source of truth.
 
-#### [Blob cache](/components/application#blob-cache)
+#### [Blob cache](/concepts/application#blob-cache)
 
 A local, size-limited disk cache of large Dex values. Dex sends a large value as a reference, and the cache keeps the value so a Worker or Client does not download it again. Each Worker and Client process opens its own cache directory. Losing the cache loses no data.
 
@@ -69,7 +69,7 @@ A separate database product that speaks the PostgreSQL wire protocol. Dex Server
 
 The server that stores every Flow's state and hands work to Workers. Its binary is **dex-server-zd**, and its reference calls it **server-zd**.
 
-#### [dexcli](/components/run-locally)
+#### [dexcli](/reference/cli/)
 
 The Dex CLI. It runs Dex Server and Dex Web on your machine, and it inspects and operates Flows.
 
@@ -141,7 +141,7 @@ A decision to go to another Step, or to complete or fail the Flow.
 
 The list of Attributes and Channels that a Flow declares. A Worker rejects an Attribute that the schema does not list.
 
-#### [Registry](/components/application#registry)
+#### [Registry](/concepts/application#registry)
 
 The set of Flows that a Worker or a Client registers. The Worker runs the Steps and RPCs of those Flows. The Client uses the same definitions to encode inputs and decode results.
 
@@ -213,6 +213,6 @@ Changing Flow code while Flows are still open. Dex does not replay code, so a de
 
 The Step method that registers the durable Conditions to wait for before Execute.
 
-#### [Worker](/components/application)
+#### [Worker](/concepts/application)
 
 The process that hosts Flow definitions and runs WaitFor, Execute, and RPC handlers.

@@ -18,7 +18,19 @@ description: 在 macOS 或 Linux 上用 Homebrew 安装 dexcli，然后启动 De
 brew install superdurable/tap/dexcli
 ```
 
-没有 Homebrew 时，[从发布归档安装](/components/run-locally#install-dexcli)。
+没有 Homebrew 时，从发布归档包安装。
+
+### 从发布归档包安装 {#install-from-a-release-archive}
+
+从 [`dexcli` 发布版本](https://github.com/superdurable/dex/releases?q=cli-v&expanded=true)下载适合你系统的归档包。macOS 和 Linux 各有 amd64 和 arm64 两个，例如 `dexcli_vVERSION_linux_amd64.tar.gz`。归档包里有 `dexcli` 和 **dex-server-zd**。把两个文件放在 `PATH` 上的同一个目录里：
+
+```bash
+tar xzf dexcli_vVERSION_linux_amd64.tar.gz   # VERSION is the release you downloaded
+sudo mv dexcli dex-server-zd /usr/local/bin/
+dexcli version
+```
+
+发布版本里的 `checksums.txt` 用来校验下载的文件。
 
 ## 启动 Dex {#start-dex}
 
@@ -30,7 +42,7 @@ brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
-等它打印出 `Dex development environment is ready`。Dex Web 随后会在浏览器里打开。如果浏览器没有打开，就打开它打印的 Dex Web 地址。[本地运行](/components/run-locally#start-dex)解释它打印的地址。
+等它打印出 `Dex development environment is ready`。Dex Web 随后会在浏览器里打开。如果浏览器没有打开，就打开它打印的 Dex Web 地址。英文的 [CLI 参考](/reference/cli/#start-locally)解释端口、状态目录和日志。
 
 想让浏览器保持关闭，加上 [`--open=false`](/reference/cli/#start-locally)：
 
@@ -157,7 +169,14 @@ playground 在 `http://127.0.0.1:3333` 打开。选一个示例，按顺序调�
   loading="lazy"
 /></a>
 
+## 解决连接问题 {#if-something-does-not-work}
+
+- **Worker 或 Client 连接失败。** 确认 **dexcli dev** 仍在运行，并且已经打印 **Dex development environment is ready**。再确认 Worker 用的是它打印出的 **Dex Server** 地址。
+- **dexcli dev 报错 `127.0.0.1:8801 is already in use`。** 你用 `-dex-port` 或 `-web-port` 指定的端口被占用了。换一个空闲端口，或者去掉这个 flag。
+- **Worker 已就绪，但什么都没运行。** 确认 Worker 注册了你启动的 Flow 类型，并且两边连接的是同一个 **Dex Server**。Dex Web 会显示正在等待的 Step。
+- **dexcli dev 报错退出。** 它会打印 server 最后几行输出。其余内容在 **Logs** 一行的文件里。
+
 ## 下一步 {#next}
 
 - [快速开始](/quick-start)：端到端地运行并操作一个示例。
-- [本地运行](/components/run-locally)：端口、第二个 Dex，以及连接问题。
+- [CLI 参考](/reference/cli/#start-locally)（英文）：端口、状态目录、日志，以及第二个 Dex。

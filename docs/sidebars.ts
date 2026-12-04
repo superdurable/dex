@@ -42,6 +42,7 @@ const sidebars: SidebarsConfig = {
         'concepts/primitives/stream',
         'concepts/primitives/timer',
         'concepts/primitives/subflow',
+        'concepts/application',
         'concepts/client',
         'concepts/connector',
       ],
@@ -184,11 +185,6 @@ const sidebars: SidebarsConfig = {
       customProps: {section: 'components'},
       items: [
         'components/index',
-        {
-          type: 'category',
-          label: 'Build your service',
-          items: ['components/run-locally', 'components/application'],
-        },
         {
           type: 'category',
           label: 'Run in production',

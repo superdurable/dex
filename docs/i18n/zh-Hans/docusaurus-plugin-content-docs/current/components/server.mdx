@@ -45,7 +45,7 @@ active 节点的容量就是整个集群的上限。见[限制](/intro/limits)�
 
 <a id="与其他组件的关系"></a>
 
-- [Worker 和 Client](/components/application) 连接 server 的 API 端口。Worker 主动建立出站 stream，server 从不主动调用它们。
+- [Worker 和 Client](/concepts/application) 连接 server 的 API 端口。Worker 主动建立出站 stream，server 从不主动调用它们。
 - [Dex Web](/components/web) 作为单独的进程运行，通过同一个 API 读取 Flow。
 - [dexcli](/components/cli) 调用同一个 API。**dexcli dev** 还会在你的机器上启动 Dex Server。
 - Dex Server 为每个 Flow 类型保存一份 Flow Definition Graph。Worker 或 `dexcli` 发布它，Dex Web 把它画出来。已发布的 graph 何时替换已保存的 graph，见 [Flow definitions 参考](/reference/server/runtime-client#flow-definitions)（英文）。
@@ -61,7 +61,7 @@ active 节点的容量就是整个集群的上限。见[限制](/intro/limits)�
 
 | 方式 | 命令 | 用途 |
 | --- | --- | --- |
-| 本地开发 | `dexcli dev` | 使用内嵌对象存储的 Dex Server，加上 Dex Web；见[本地运行](/components/run-locally) |
+| 本地开发 | `dexcli dev` | 使用内嵌对象存储的 Dex Server，加上 Dex Web；见[安装](/install#start-dex) |
 | 生产环境 | `dex-server-zd serve --config FILE` | 一个 YAML 文件；[二进制文件和容器镜像](/reference/server/configuration#install-and-start)（英文），或在 Kubernetes 上作为 [StatefulSet](/reference/server/kubernetes)（英文）运行 |
 | 本地磁盘上的单节点 | `dex-server-zd local --data-dir DIR` | 数据目录中的[内嵌对象存储](/reference/server/configuration#single-node-local)（英文）；没有 standby |
 

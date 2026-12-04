@@ -12,7 +12,7 @@ Run an order Flow. You start Dex, run the samples app, start an order over HTTP,
 
 ## 1. Start Dex
 
-Start a local Dex with **dexcli dev**, as [Run locally](/components/run-locally) shows. Keep it running.
+Start a local Dex with **dexcli dev**, as [Install](/install#start-dex) shows. Keep it running.
 
 In a second terminal, get the examples. Every command below runs from the **dex** folder that this creates.
 
@@ -26,7 +26,7 @@ cd dex
 
 The code below is the Flow, with its Steps, its approve and describe RPCs, and its Attribute.
 
-Pass the mock payment and shipping API to the Flow constructor, so every Step has them from the moment the Worker registers the Flow. A setter or a global variable leaves a window in which a Step runs without them. See [Pass services to the Flow](/components/application#pass-services-to-the-flow).
+Pass the mock payment and shipping API to the Flow constructor, so every Step has them from the moment the Worker registers the Flow. A setter or a global variable leaves a window in which a Step runs without them. See [Pass services to the Flow](/concepts/application#pass-services-to-the-flow).
 
 Each Step passes an idempotency key built from the order ID, which is also the Flow ID. [Idempotency keys](/concepts/step#idempotency-keys) explains why.
 
@@ -1412,5 +1412,5 @@ After you approve the order, open the run in Dex Web and select **Events**. Choo
 ## Next
 
 - [Concepts](/concepts): Flows, Steps, Channels, Timers, and the other building blocks this example uses.
-- [Your Application](/components/application): how to add a Worker and a Client to your own service.
+- [Application](/concepts/application): how to add a Worker and a Client to your own service.
 - [Examples](/use-cases): more complete examples, including two AI agents.

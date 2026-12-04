@@ -22,7 +22,7 @@ Dex Web 是 Dex 的运维界面。用它查找 Flow、跟踪一次运行、读�
 
 ## 与其他组件的关系 {#how-it-fits-with-the-other-components}
 
-Dex Web 作为单独的进程运行，使用和 [Worker 与 Client](/components/application) 相同的 [server](/components/server) API。Dex Web 启动的 Flow 在你的 Worker 上运行。本地开发时，Dex Web 还负责配置 [Connector](/concepts/connector)。
+Dex Web 作为单独的进程运行，使用和 [Worker 与 Client](/concepts/application) 相同的 [server](/components/server) API。Dex Web 启动的 Flow 在你的 Worker 上运行。本地开发时，Dex Web 还负责配置 [Connector](/concepts/connector)。
 
 Dex Web 从 server 读取 Flow Definition Graph，Worker 或 `dexcli` 把它们发布到那里。还可以另外提供一个 graph 目录；同一个 Flow type 两边都有 graph 时，以目录为准。Dex Web 单独校验每份 graph：无效的 graph 会显示它的错误，其他 Flow type 不受影响。
 

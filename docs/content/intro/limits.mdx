@@ -113,7 +113,7 @@ As in any durable execution engine, an interrupted Step runs again; see [Idempot
 
 - **Breaking changes come with a migration path.**
 - **Some options are unsupported.** A Flow start delay and a Flow-level retry policy are rejected; wait on a Timer in the first Step, and set retry policies per Step. An Attribute Store, the optional database that receives copies of chosen Attributes, can only be PostgreSQL. Flow state always stays in Dex Server. See [Unsupported features](/reference/server#unsupported-features).
-- **dexcli dev runs the dex-server-zd release bundled with it.** See [Run Locally](/components/run-locally).
+- **dexcli dev runs the dex-server-zd release bundled with it.** See the [CLI reference](/reference/cli/#start-locally).
 
 ## License {#license}
 

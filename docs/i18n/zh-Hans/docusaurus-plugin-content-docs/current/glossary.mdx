@@ -33,7 +33,7 @@ Flow 上一个持久化、有类型的变量。可以为它建索引，用于搜
 
 一组由你自己管理的 PostgreSQL 表，Dex Server 会把选定的 Attribute 复制进去。复制是单向的，Flow 始终是数据的权威来源。
 
-#### [Blob cache](/components/application#blob-cache)（Blob 缓存） {#blob-cache}
+#### [Blob cache](/concepts/application#blob-cache)（Blob 缓存） {#blob-cache}
 
 本地磁盘上一个有容量上限的缓存，用来存放较大的 Dex 值。Dex 用引用来传递大值，缓存保留这些值，Worker 或 Client 就不用重复下载。每个 Worker 和 Client 进程各自打开一个缓存目录。缓存丢失也不会丢数据。
 
@@ -69,7 +69,7 @@ Step 要等待的东西，由 `WaitFor` 返回：一个 Timer、一条 Channel �
 
 保存每条 Flow 的状态、把工作分发给 Worker 的服务器。它的二进制文件是 **dex-server-zd**，参考文档里称它为 **server-zd**。
 
-#### [dexcli](/components/run-locally)
+#### [dexcli](/reference/cli/)
 
 Dex 的 CLI。它在本机运行 Dex Server 和 Dex Web，也用来查看和操作 Flow。
 
@@ -141,7 +141,7 @@ Agent turn 中等待人来处理的点。审批就是一种 interrupt：Session 
 
 Flow 声明的 Attribute 和 Channel 列表。Worker 会拒绝 schema 中未列出的 Attribute。
 
-#### [Registry](/components/application#registry)（注册表） {#registry}
+#### [Registry](/concepts/application#registry)（注册表） {#registry}
 
 Worker 或 Client 注册的一组 Flow。Worker 运行这些 Flow 的 Step 和 RPC，Client 用同样的定义来编码输入、解码结果。
 
@@ -213,6 +213,6 @@ Dex 把一条 Flow 的下一个 Step 或 RPC 优先发给之前服务过这条 F
 
 Step 的一个方法，在 Execute 之前登记要等待的持久化 Condition。
 
-#### [Worker](/components/application)
+#### [Worker](/concepts/application)
 
 托管 Flow 定义的进程，运行 WaitFor、Execute 和 RPC handler。
