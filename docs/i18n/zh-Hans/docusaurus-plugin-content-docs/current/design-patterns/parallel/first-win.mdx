@@ -7,19 +7,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 首个获胜的并行 Step
 
-采用最先完成的并发 Step，并取消其余的 sibling。
+同时运行多个 Step，采用第一个结果，取消其余的。第一个可接受的结果就够用时使用，例如在几个报价服务中取最快的一个。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** 启动多个 `DoWork` execution。每个 execution 随机等待一小段时间，所以任何一个都可能最先完成。最先返回 decision 的 execution 会取消其他 `DoWork` sibling execution。Flow 保留第一个结果，并停止已经无法改变结果的工作。
+**Init** 启动多个 `DoWork` execution。每个 execution 随机等待一小段时间，所以任何一个都可能最先完成。最先返回 decision 的 execution 会取消其他 `DoWork` sibling execution。
 
-每个分支都是独立的 Step execution，有自己的重试、失败路由和持久结果。如果 Dex 需要单独重试或取消某个分支，或单独记录分支结果，就使用独立的 Step 或子 Flow。如果多个调用共用一个 `Execute`，重试会一起重跑这些调用。在一个 `Execute` 里用进程内并发（例如 `Promise.any`、asyncio task 或线程）适合一起成功或一起重试的幂等读取。
+每个分支都是独立的 Step execution，有自己的重试、失败路由和持久结果。如果 Dex 需要单独重试或取消某个分支，或单独记录分支结果，就使用独立的 Step 或子 Flow。在一个 `Execute` 里用进程内并发（例如 `Promise.any`、asyncio task 或线程），重试会一起重跑所有调用。它适合一起成功或一起重试的幂等读取。
 
 ## 核心实现
 
-取消选择器只取消同一 Step 类型的 sibling execution。其他分支继续运行。
-
-每个落败的 execution 都要关注它所在 Step 的取消信号。支持取消的调用，把信号传给它。其他调用设置较短的超时，并在调用之间检查信号。取消是协作式的，不会撤销已经发生的外部效果。已经生效的预留，用一次独立、有界、幂等的调用撤回。必须释放的预留，使用会到期的租约，或以业务 ID 为键的持久补偿分支。
+每个 `DoWork` 在同一个 decision 里完成，并取消它的 sibling `DoWork` execution。
 
 <SdkTabs
   examples={{
@@ -179,6 +177,12 @@ impl Step for FirstWinWork {
 
 </SdkSnippet>
 </SdkTabs>
+
+## 规则 {#rules}
+
+- 取消选择器只取消同一 Step 类型的 sibling execution。其他分支继续运行。
+- 每个落败的 execution 都要关注它所在 Step 的取消信号。支持取消的调用，把信号传给它。其他调用设置较短的超时，并在调用之间检查信号。
+- 取消是协作式的，不会撤销已经发生的外部效果。已经生效的预留，用一次独立、有界、幂等的调用撤回。必须释放的预留，使用会到期的租约，或以业务 ID 为键的持久补偿分支。
 
 ## 下一步
 
