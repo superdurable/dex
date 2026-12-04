@@ -17,39 +17,39 @@ Dex 应用就是你部署的代码。它包含两部分：
 
 ## 与其他组件的关系 {#how-it-fits-with-the-other-components}
 
-Worker 和 Client 连接 Dex Server。每个 Worker 都是拉取模式 Worker：它主动向 server 建立出站任务流，从不监听调用。因此 Worker 不需要开放入站端口，可以运行在 NAT 或防火墙后面。
+Worker 和 Client 连接 Dex Server。每个 Worker 都主动拉取：它向 server 建立出站任务流，从不监听调用。因此 Worker 不需要入站端口或负载均衡器，可以运行在 NAT 或防火墙后面。
 
-Dex 把所有 Flow、SubFlow、Step 和 RPC 调用都发给你的 Worker，不需要配置 Worker 地址。[Dex Web](/components/web) 或 `dexcli` 启动的 Flow 也在你的 Worker 上运行。
+Dex 把所有 Flow、SubFlow、Step 和 RPC 调用都发给你的 Worker，包括 [Dex Web](/components/web) 或 `dexcli` 启动的 Flow。不需要配置 Worker 地址。
 
-Worker 启动时，可以把它的 Flow 的 Flow Definition Graph 发布到 server。Dex Web 从 server 读取它们，画出每个 Flow。
+Worker 启动时可以发布它的 Flow 的 Flow Definition Graph。Dex Web 用它们画出每个 Flow。
 
 <a id="启用拉取模式"></a>
 
 ## 在现有服务中加入 Dex {#add-to-a-service}
 
-Dex 是加进你服务里的一个库，不是包在服务外面的框架。安装你所用语言的 SDK：
+Dex 是你服务里的一个库。安装你所用语言的 SDK：
 
 ~~~bash
 pip install dex-python-sdk==1.45.0                       # Python
-go get github.com/superdurable/dex/sdk-go@v1.45.0        # Go
+go get github.com/superdurable/dex/sdk-go@v1.45.16       # Go
 npm install @superdurable/dex@1.45.0                     # TypeScript
 cargo add dex-sdk@=1.45.0                                # Rust
 ~~~
 
 Java 项目在 Gradle 或 Maven 构建中加入 Maven Central 上的 `io.superdurable:dex-sdk:1.45.0`。
 
-这些命令固定的是快速开始所用的版本。每个快速开始示例的构建文件里都写着同样的版本：[Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml)、[Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod)、[Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle)、[TypeScript](https://github.com/superdurable/dex/blob/main/examples/typescript/quick-start/package.json) 和 [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml)。SDK 和 Dex Server 只要协议范围有重叠就能一起工作，与版本号无关；[Upgrades](/reference/server/upgrades)（英文）说明了这条规则。
+这些就是快速开始构建文件里固定的版本：[Python](https://github.com/superdurable/dex/blob/main/examples/python/quick-start/pyproject.toml)、[Go](https://github.com/superdurable/dex/blob/main/examples/go/quick-start/go.mod)、[Java](https://github.com/superdurable/dex/blob/main/examples/java/quick-start/build.gradle)、[TypeScript](https://github.com/superdurable/dex/blob/main/examples/typescript/quick-start/package.json) 和 [Rust](https://github.com/superdurable/dex/blob/main/examples/rust/quick-start/Cargo.toml)。只要协议范围有重叠，SDK 就能和任何版本的 Dex Server 一起工作；见 [Upgrades](/reference/server/upgrades)（英文）。
 
-Worker 可以运行在两个地方：
+Worker 可以运行在两个地方之一：
 
-- **在你的服务进程里。** 和 HTTP server 一起启动，[订单处理](/use-cases/order-processing) 示例就是这样。一次部署既处理请求，也运行 Step。
-- **在单独的进程里。** 如果 Step 需要和 API 不同的扩容方式、资源或发布节奏，就单独部署。[快速开始](/quick-start) 的 Worker 就是这样运行的。
+- **在你的服务进程里**，和 HTTP server 一起，[订单处理](/use-cases/order-processing) 示例就是这样。一次部署既处理请求，也运行 Step。
+- **在单独的进程里**，适用于 Step 需要和 API 不同的扩容方式、资源或发布节奏的情况。[快速开始](/quick-start) 就是这样。
 
-无论哪种方式，Worker 只发起出站连接，所以不需要负载均衡器或入站端口。你的 handler 创建 Client 来启动 Flow、调用 RPC。[写入你的数据库](/components/your-database)说明 Step 怎样写入你服务已有的数据库。[为测试运行一个 server](/components/run-locally#run-a-server-for-tests) 介绍怎样用真实的 Dex Server 测试它们。
+你的 handler 用 Client 启动 Flow、调用 RPC。
 
 ## 新建项目 {#start-a-new-project}
 
-每种语言的 [快速开始](/quick-start) 文件夹都是一个完整的小项目。把你所用语言的文件夹（例如 `examples/python/quick-start`）从仓库里复制出来，就能开始自己的项目。每份副本都包含同样的部分：
+每种语言的 [快速开始](/quick-start) 文件夹都是一个完整的小项目。把你所用语言的文件夹（例如 `examples/python/quick-start`）从仓库里复制出来。每份副本都包含同样的部分：
 
 | 部分 | Python | Go | Java | TypeScript | Rust |
 | --- | --- | --- | --- | --- | --- |
@@ -62,21 +62,19 @@ Worker 可以运行在两个地方：
 | 内含 Worker 的 HTTP 服务 | `service.py` | `cmd/service` 和 `service.go` | `ServiceMain.java` 和 `OrderService.java` | `service.ts` 和 `order-service.ts` | `src/bin/service.rs` 和 `src/order_service.rs` |
 | 集成测试 | `tests/test_quick_start.py` | `quickstart_test.go` | `QuickStartTest.java` | `test/quick-start.test.ts` | `tests/quick_start.rs` |
 
-复制之后，给项目改名：`pyproject.toml` 里的 **name**、`go.mod` 里的 **module** 路径、`settings.gradle` 里的 `rootProject.name` 和 Java 包名、`package.json` 里的 **name**，或 `Cargo.toml` 里的 **name**。然后用你自己的 Flow 和 API 替换订单 Flow 和模拟 API。保留复制来的构建文件里的 SDK 版本，升级时再更新它。
+然后给项目改名：`pyproject.toml` 里的 **name**、`go.mod` 里的 **module** 路径、`settings.gradle` 里的 `rootProject.name` 和 Java 包名、`package.json` 里的 **name**，或 `Cargo.toml` 里的 **name**。用你自己的 Flow 和 API 替换订单 Flow 和模拟 API。保留 SDK 版本，升级时再更新它。
 
 ## 启动 Worker {#enable-pull-mode}
 
-给 Worker 配置 server 地址。Client 也只需要 server 地址。你还可以设置 pull 选项，调整任务容量、注册和关闭行为。
-
-Worker 和 Client 各自还需要两个对象：一个 Registry 和一个 blob cache。
+Worker 和 Client 各自需要 server 地址、一个 Registry 和一个 blob cache。每个 SDK 的 Workers 参考都有一个可运行的启动示例：[Go](/reference/go/workers)、[Python](/reference/python/workers)、[Java](/reference/java/workers)、[TypeScript](/reference/typescript/workers) 和 [Rust](/reference/rust/workers)（英文）。
 
 ### Registry {#registry}
 
-Registry 保存你的 Flow。Worker 运行其中 Flow 的 Step 和 RPC。Client 用同样的定义来编码 Flow 的启动输入和 RPC 参数，并解码结果。[从 API 服务启动 Flow](/concepts/client#start-from-an-api-service) 说明为什么只启动 Flow 的进程可以给 Flow 传入替身服务，以及其他语言写的服务怎样启动 Flow。
+Registry 保存你的 Flow。Worker 运行它们的 Step 和 RPC。Client 用同样的定义编码启动输入和 RPC 参数，并解码结果。
 
 ### 只调用 API 的进程 {#api-only-process}
 
-只启动 Flow 的进程用替身服务构建 Flow，并把它注册给自己的 Client。快速开始的启动程序就是这样：它的模拟 API 从不会被调用。
+只启动 Flow 的进程用替身服务注册 Flow。快速开始的启动程序就是这样：它的模拟 API 从不会被调用。[从 API 服务启动 Flow](/concepts/client#start-from-an-api-service) 说明替身为什么可行，以及其他语言写的服务怎样启动 Flow。
 
 <SdkTabs
   examples={{
@@ -202,17 +200,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 ### Blob cache {#blob-cache}
 
-Dex 用引用来传递大的值，例如很大的 Attribute。blob cache 是本地一个有大小上限的目录，用来保存这些值，进程就不必再次下载。每个 Worker 和 Client 进程使用自己的目录。缓存里只有副本，删除它不会丢数据。
-
-各 SDK 参考都有可运行的启动示例：[Go](/reference/go/workers)（英文）、[Python](/reference/python/workers)（英文）、[Java](/reference/java/workers)（英文）、[TypeScript](/reference/typescript/workers)（英文）和 [Rust](/reference/rust/workers)（英文）。
+Dex 用引用来传递大的值，例如很大的 Attribute。blob cache 是本地一个有大小上限的目录，保存这些值，进程就不必再次下载。每个 Worker 和 Client 进程使用自己的目录。缓存里只有副本，删除它不会丢数据。
 
 ## 把服务传给 Flow {#pass-services-to-the-flow}
 
-Flow 要调用的每个服务，比如支付 API，都通过 Flow 的构造函数传入。这样从 Worker 注册 Flow 的那一刻起，每个 Step 就有了它的服务，测试也可以用同样的方式传入假服务。用 setter 或全局变量会留下一段空档，Step 可能在没有服务的情况下运行。
+Flow 要调用的每个服务，比如支付 API，都通过 Flow 的构造函数传入。这样从 Worker 注册 Flow 的那一刻起，每个 Step 就有了它的服务，测试也用同样的方式传入假服务。用 setter 或全局变量会留下一段空档，Step 可能在没有服务的情况下运行。
 
 ## 在 handler 里启动 Flow {#start-a-flow-from-a-handler}
 
-**start** handler 启动 Flow。如果调用方需要知道第一个 Step 已经完成，比如订单页显示“已付款”之前要先扣款，handler 就用 Client 的等待 Step 完成调用来等这个 Step：Python 和 Rust 中是 `wait_for_step_completion`，Go 中是 `WaitForStepCompletion`，Java 和 TypeScript 中是 `waitForStepCompletion`。Dex 记录下这个 Step 时等待就结束，所以 handler 不需要自己的状态表或轮询循环。
+**start** handler 启动 Flow。如果调用方必须知道第一个 Step 已经完成，比如订单页显示“已付款”之前要先扣款，handler 接着用 Client 的等待 Step 完成调用来等待。Dex 记录下这个 Step 时等待就结束，所以 handler 不需要状态表或轮询循环。
 
 ### 一个最小的服务 {#minimal-service}
 
@@ -320,13 +316,13 @@ pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> S
 
 有三个启动选项让重试的请求变得安全：
 
-- **订单 ID 就是 Flow ID。** Dex 为每个 ID 只保留一个 Flow，默认的 ID 复用策略会拒绝第二次启动。
-- **request ID** 是 **start-** 加上订单 ID。这个请求每次重试时它都相同。
-- **already-started 选项**在 request ID 匹配时返回已有的 run。它在 Python 和 Rust 中是 `ignore_already_started`，在 Java 和 TypeScript 中是 `ignoreAlreadyStarted`，在 Go 中是 `AlreadyStarted.IgnoreError`。同一个订单如果用了不同的 request ID，仍然会收到 already-started 错误，服务用 409 回应。
+- **订单 ID 就是 Flow ID。** Dex 为每个 ID 只保留一个 Flow；默认的 ID 复用策略会拒绝第二次启动。
+- **request ID** 是 **start-** 加上订单 ID，每次重试都相同。
+- **already-started 选项**在 request ID 匹配时返回已有的 run。同一个订单如果用了不同的 request ID，仍然会收到 already-started 错误，服务用 409 回应。
 
-所以客户端把请求发送两次，订单也只扣款一次。这只在 run 存在期间成立；见[这些保护持续多久](/components/your-database#how-long-protections-last)。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项，[写入你的数据库](/components/your-database#write-your-row-and-start-the-flow) 展示了同时写入你自己的表的 handler。运行这个服务，然后发送一个订单。
+所以在 run 存在期间，重复的请求不会启动第二个 Flow（[这些保护持续多久](/components/your-database#how-long-protections-last)）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。[写入你的数据库](/components/your-database#write-your-row-and-start-the-flow) 在此基础上加入对你自己的表的写入。
 
-在你所用语言的快速开始文件夹（例如 `examples/python/quick-start`）里启动服务。它在同一个进程里运行 Worker，监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
+在你所用语言的快速开始文件夹（例如 `examples/python/quick-start`）里启动服务。它监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
 
 <SdkTabs>
 <SdkSnippet lang="python">
@@ -377,38 +373,32 @@ curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
 
 ## 通过 RPC 发命令、读状态 {#send-commands-through-rpcs}
 
-要改变 Flow 的 handler 调用一个 RPC，比如 **approve**。RPC 把消息发到 Channel，正在等待的 Step 就会醒来。要读取 Flow 的 handler 调用读 RPC，比如 **describe**。RPC 在 Worker 上基于 Flow 的当前状态运行，所以 handler 读写的状态和 Step 用的是同一份。handler 从构造函数或工厂函数参数拿到 Client 和 Flow。
+要改变 Flow 的 handler 调用一个 RPC，比如 **approve**：RPC 把消息发到 Channel，正在等待的 Step 就会醒来。要读取 Flow 的 handler 调用读 RPC，比如 **describe**。RPC 在 Worker 上基于 Flow 的当前状态运行，和 Step 用的是同一份状态。
 
-RPC 需要有正在运行的 Worker（[RPC 保证](/concepts/primitives/rpc#guarantees)）。要在没有 Worker 运行时保存一条消息，见[一个命令最多处理一次](/concepts/client#inbound-commands)。
-
-[订单处理](/use-cases/order-processing) 示例用完整代码展示了这三种模式。
+RPC 需要有正在运行的 Worker（[RPC 保证](/concepts/primitives/rpc#guarantees)）。要在没有 Worker 运行时保存一条消息，见[一个命令最多处理一次](/concepts/client#inbound-commands)。[订单处理](/use-cases/order-processing) 示例用完整代码展示了这些模式。
 
 ## 让 Flow 在自己的 Worker 池上运行 {#task-queues}
 
-一个 Worker 服务一个 task queue（任务队列）。Flow 在启动时指定自己的 task queue，并在整个运行期间保持不变。只有这个 task queue 的 Worker 会运行这个 Flow 的 Step 和 RPC。SubFlow 默认在父 Flow 的 task queue 上运行，也可以指定另一个。没有指定 task queue 的 Flow 和 Worker 使用默认 task queue。
+一个 Worker 服务一个 task queue（任务队列），没有指定时用默认 task queue。Flow 的 task queue 在启动时确定，只有这个 task queue 的 Worker 会运行它的 Step 和 RPC。SubFlow 使用父 Flow 的 task queue，除非它指定另一个。
 
-需要专用主机的工作，比如需要 GPU 的工作，可以用一个 task queue。把这项工作作为 SubFlow 启动在这个 task queue 上，再让这批主机上的 Worker 服务它。task queue 也能让共享 server 上的测试互不干扰。
-
-[Named task queues](/reference/server/workers#named-task-queues)（英文）列出命名规则、路由细节和回滚步骤。
+需要专用主机的工作，比如需要 GPU 的工作，用一个 task queue：把这项工作作为 SubFlow 启动在这个 task queue 上，再让这批主机上的 Worker 服务它。task queue 也能让共享 server 上的测试互不干扰。[Named task queues](/reference/server/workers#named-task-queues)（英文）有命名规则、路由和回滚步骤。
 
 ## 容量和关闭 {#capacity-and-shutdown}
 
 <a id="容量和关闭"></a>
 
-Worker 的每个任务槽位由一个 stream 服务。Worker 可以让每个槽位的 stream 一直保持打开，也可以只在负载需要时才打开 stream。Dex 只把任务发给空闲的槽位，所以 Worker 不会因为容量不足而拒绝工作。没有 Worker 接手的 Step 会在 Dex 中持久地等待，直到有 Worker 接手。加锁的 RPC 可以先等待所需的锁。拿到锁后，如果在限定时间内没有 Worker 接手，它就会失败。部署时要优雅地停止 Worker，让正在运行的任务完成。
-
-[Workers and the task queue](/reference/server/workers)（英文）介绍就绪检查、路由、容量、关闭和网络设置。
+Dex 只把任务发给空闲的任务槽位，所以 Worker 不会因为容量不足而拒绝工作。没有 Worker 接手的 Step 会在 Dex 中持久地等待，直到有 Worker 接手。RPC 则不同：在等待所需的锁之后，如果在限定时间内没有 Worker 接手，它就会失败。部署时要优雅地停止 Worker，让正在运行的任务完成。[Workers and the task queue](/reference/server/workers)（英文）介绍就绪检查、槽位、关闭和网络设置。
 
 ## 在容器中运行 {#run-in-containers}
 
 Worker 和 Client 适合运行在无状态容器中：
 
-- **网络。** Worker 只向 Dex Server 发起出站连接，所以它的容器不需要为 Dex 开放入站端口或负载均衡器。在每个进程的配置中设置服务器地址，例如用环境变量。
-- **凭据。** 服务器要求认证时，把 token 作为文件挂载，并通过 `credential` 选项传入文件凭据。见[从 Worker 和 Client 发送凭据](/reference/server/authentication#sdk-credentials)（英文）。
-- **Blob cache。** [blob cache](#blob-cache) 是本地副本缓存。临时目录（例如容器的临时磁盘）就够用。每个进程使用自己的目录。新容器从空缓存开始，需要时再重新加载数据。
-- **状态放在 Dex 里。** 之后的 Step 或 RPC 要读的状态，放在 Dex 里，或放在每个 Worker 都能访问的存储里。下一个 handler 可能在另一个 Worker 上运行，所以单个 Worker 的内存或磁盘不是这样的存储。
-- **相同的 Flow 定义。** 用注册同一组 Flow 的代码构建每个 Worker 和 Client 镜像，这样 Client 编码输入的方式和 Worker 解码的方式一致。滚动部署期间，缺少某个 Step 类型的旧 Worker 会把这次调用交给新 Worker。见 [故障转移和部署](/concepts/failover-and-deploys)。
-- **优雅停止。** 先发送停止信号，在容器被强制终止前给进程留出时间完成正在运行的任务。见[容量和关闭](#capacity-and-shutdown)。
+- **网络。** 在每个进程的配置中设置服务器地址，例如用环境变量。容器不需要为 Dex 开放入站端口。
+- **凭据。** 服务器要求认证时，把 token 作为文件挂载，并通过 `credential` 选项传入。见[从 Worker 和 Client 发送凭据](/reference/server/authentication#sdk-credentials)（英文）。
+- **Blob cache。** 每个进程一个临时目录（例如容器的临时磁盘）就够用。新容器从空的 [blob cache](#blob-cache) 开始。
+- **状态放在 Dex 里。** 之后的 Step 或 RPC 要读的状态，放在 Dex 里，或放在每个 Worker 都能访问的存储里。下一个 handler 可能在另一个 Worker 上运行。
+- **相同的 Flow 定义。** 用注册同一组 Flow 的代码构建每个 Worker 和 Client 镜像，这样 Client 编码输入的方式和 Worker 解码的方式一致。滚动部署期间，缺少某个 Step 类型的旧 Worker 会把这次调用交给新 Worker（[故障转移和部署](/concepts/failover-and-deploys)）。
+- **优雅停止。** 收到停止信号后、容器被强制终止前，给进程留出时间完成正在运行的任务。
 
 <a id="在生产环境中运维"></a>
 <a id="operate-it-in-production"></a>
@@ -424,8 +414,8 @@ Worker 和 Client 适合运行在无状态容器中：
 
 ## 下一步 {#next}
 
-- [写入你的数据库](/components/your-database)：从 Step 写入，让重试是安全的。
-- [为测试运行一个 server](/components/run-locally#run-a-server-for-tests)：对着用 **dexcli dev** 启动的真实 Dex Server 测试 Flow。
+- [写入你的数据库](/components/your-database)：从 Step 或 handler 写入你自己的行，让重试是安全的。
+- [为测试运行一个 server](/components/run-locally#run-a-server-for-tests)：对着真实的 Dex Server 测试 Flow。
 - [生产环境检查清单](/components/production)：上线前要准备的事项。
-- [部署代码变更](/concepts/change-flow-code)：部署新代码时让未结束的 Flow 继续正常工作，附有一个[完整示例](/concepts/change-flow-code#versioning-example)。
+- [部署代码变更](/concepts/change-flow-code)：部署新代码时让未结束的 Flow 继续正常工作。
 - [运维和排错](/components/operate-and-debug)：修复不再推进或失败的 Flow，并用 Time Travel 恢复它。
