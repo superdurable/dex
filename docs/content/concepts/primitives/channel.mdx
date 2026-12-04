@@ -1,19 +1,18 @@
 ---
 title: Channel
 slug: /concepts/primitives/channel
-description: "A Channel is a durable first-in, first-out (FIFO) queue inside one Flow run. Steps and RPCs publish typed messages to it. A Step consumes messages by waiting on the Channel in WaitFor. Messages never move between Flow runs."
+description: "A Channel is a durable first-in, first-out (FIFO) queue inside one Flow run. Steps and RPCs publish typed messages to it. A Step consumes messages by waiting on the Channel in WaitFor."
 ---
 
-import ChannelScopeDiagram from '@site/src/components/primitives/channel/ChannelScopeDiagram';
+import ChannelQueueDiagram from '@site/src/components/diagrams/ChannelQueueDiagram';
 
 # Channel
 
 A **Channel** is a durable first-in, first-out (FIFO) queue inside one Flow
 run. Steps and RPCs publish typed messages to it. A Step consumes messages
-by waiting on the Channel in `WaitFor`. Messages never move between Flow
-runs.
+by waiting on the Channel in `WaitFor`.
 
-<ChannelScopeDiagram markdownDescription="A Flow run owns a FIFO Channel shared by its Steps and RPCs. Publishers add messages, and one waiting consumer Step consumes each message." />
+<ChannelQueueDiagram markdownDescription="A Client calls an RPC that publishes message m1 to a Channel, and a Step publishes m2; both stay queued while no Step waits. Then a Step whose WaitFor waits for one message on the Channel consumes m1, the oldest, and its Execute receives it. Its next wait consumes m2." />
 
 ## When to use a Channel
 
@@ -29,45 +28,40 @@ To wait for parallel branches to finish, use a **Join**; see
 
 - Dex stores every message durably with the Flow.
 - Messages stay in arrival order.
-- One wait consumes a message. Dex does not copy it to other waiting Steps.
-  When several Steps wait on one Channel, Dex offers each new message to them
-  in the order their waits started. A wait that needs more messages than are
-  queued is skipped, so it can wait forever. Steps that each take one message
-  and may take any message, such as a pool of workers, can share a Channel;
-  which one receives a message then depends on timing. For an event that
-  every waiter must receive, use one ChannelMap key per waiter.
+- One wait consumes each message. Dex does not copy it to other waiting Steps.
+  Steps that each take any one message, such as a pool of workers, can share a
+  Channel. For an event that every waiter must receive, use one ChannelMap key
+  per waiter.
+- When several Steps wait on one Channel,
+  [Waiter order](/reference/server/runtime-data#channel-waiter-order) says which
+  one receives a message. Waits for different counts on one Channel can starve
+  each other.
 - A message can arrive before a Step starts waiting. Dex keeps it until a later
   wait consumes it.
 - Dex publishes a message only when the Step method or RPC that published it
   succeeds. See [Step guarantees](/concepts/step#guarantees).
-- A repeated publish request stores the message twice. Put a business key in
-  the message and skip keys already handled.
+- A message can reach `Execute` twice. A repeated publish request stores it
+  twice, and a
+  [canceled Step](/reference/server/runtime-data#canceled-step-messages) can
+  return the messages it consumed. Put a business key in the message and skip
+  keys already handled.
 - Drain a Channel before the Flow closes when its late messages must still be
-  handled. A cancel or withdrawal Channel stays undrained once the decision is
-  final, so a late cancel cannot override the decision. See
-  [Cancel a case](/design-patterns/subflows/cancel-case).
-
-A canceled Step can return its consumed messages to the Channel, so a message
-can reach `Execute` twice; a Flow close drops them instead. Waits for one and
-for several messages on the same Channel can starve each other. See
-[Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages)
-and [Waiter order](/reference/server/runtime-data#channel-waiter-order).
+  handled, for example with
+  [`ForceCompleteIfChannelsEmpty`](/reference/python/step-decisions#forcecompleteifchannelsempty).
 
 ## Define, publish, and wait {#persistence-schema}
 
-A Channel has a stable name and a message type. Define it and add it to the
-Flow persistence schema.
+Define a Channel with a stable name and a message type, and add it to the Flow
+persistence schema.
 
 In this example, the start Step waits for one message on the
 `ApprovalMessages` Channel, or for a Timer. The
 `publishApprovalMessage` RPC publishes the approval.
 
 The Step also reads a second Channel, `QueuedMessages`, without waiting on
-it. Its `StepOptions` ask Dex to load that Channel's pending messages for
-`Execute`. `Execute` checks them first. It deletes the message it uses by
-its ID, so the message is not read again. [Manage pending
-messages](#manage-pending-messages) explains these calls. For a plain wait,
-you need only the first Channel and the RPC.
+it. Its `StepOptions` load that Channel's pending messages for `Execute`.
+`Execute` deletes the message it uses by ID, so it is not read again. For a
+plain wait, you need only the first Channel and the RPC.
 
 <SdkTabs
 examples={{
@@ -272,9 +266,8 @@ fn publish_approval_message(&self, context: &mut Context) -> HandlerResult<()> {
 </SdkTabs>
 
 The Timer branch returns before it reads Channel results. If the approval wins,
-the Channel condition has consumed one message, so the first result is present.
-The full example also registers the Channels in the persistence schema and
-registers the RPC.
+its wait consumed one message, so the first result is present. The full example
+also registers the Channels and the RPC.
 
 ## Wait and consume {#wait-and-consume}
 
@@ -282,22 +275,18 @@ A Channel condition in `WaitFor` waits until enough messages are queued. Dex
 then removes the selected messages in FIFO order and passes them to `Execute`
 as Channel results.
 
-| Condition | When it proceeds | What it consumes |
-| --- | --- | --- |
-| `ForOne` | At least one message is queued. | Exactly one message. |
-| `ForN` | At least the requested number is queued. | Exactly that number of messages. |
-| `AtLeast` | At least the requested number is queued. | Every message currently available. |
-| `AtMost` | Immediately, including when the queue is empty. | Up to the requested number of currently queued messages. |
-| `AtLeastAtMost` | At least the lower bound is queued. | From the lower bound up to the upper bound of currently queued messages. |
+`ForOne` takes one message.
+[Wait conditions](/reference/server/runtime-data#channel-conditions) lists the
+conditions that take several.
 
 ## Publish messages {#publish-messages}
 
-Inside a Step or RPC, publish with the handler **Context**.
+Inside a Step or RPC, publish with the handler `Context`.
 
 Code outside a Worker, such as a web handler, publishes by calling an RPC of the
 Flow. This keeps validation, authorization, and related state changes inside the
-Flow. An RPC runs on a Worker, so a Worker of the Flow type must be connected; see
-[RPC guarantees](/concepts/primitives/rpc#guarantees).
+Flow. The RPC needs a [connected Worker](/concepts/primitives/rpc#guarantees) of
+the Flow type.
 
 To store a message with no Worker online, or to drop a repeated command, see
 [Send a command at most once](/concepts/client#inbound-commands).
@@ -306,13 +295,9 @@ To store a message with no Worker online, or to drop a repeated command, see
 
 Each message gets an ID when Dex accepts it. A Step or RPC can load the pending
 messages, read them in FIFO order, and delete one by ID. Reading does not
-consume a message. Other Steps and RPCs can change the queue while a handler
-runs, so a loaded list can be stale.
-
-Inside a Step or a non-transactional RPC, deleting a message that is gone does
-nothing. A transactional RPC fails instead, and Dex saves none of its changes. A direct delete
-from dexcli or Dex Web fails with a not-found error. See
-[Pending messages](/reference/server/runtime-data#manage-pending-messages).
+consume a message.
+[Pending messages](/reference/server/runtime-data#manage-pending-messages)
+covers stale lists and deleting a message that is gone.
 
 ## ChannelMap {#channelmap}
 
@@ -328,8 +313,7 @@ The [Channel](/reference/python/channel) page of each SDK reference lists the
 API names in that language.
 
 [Data primitive semantics](/reference/server/runtime-data#channels) covers wait
-conditions, pending messages, deletion, state loading, and ChannelMap keys in
-detail.
+conditions, waiter order, canceled Steps, pending messages, and ChannelMap keys.
 
 ## Next
 
