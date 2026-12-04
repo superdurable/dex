@@ -14,7 +14,7 @@ These pages take your Dex application from your laptop to production and help yo
 
 <a id="how-they-fit-together"></a>
 
-<DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; Dex Server calls the Worker to run Steps and RPCs and persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
+<DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; the Worker connects to Dex Server and takes Steps and RPCs over that connection, and Dex Server persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
 
 ## Build your service {#build-your-service}
 
@@ -46,7 +46,7 @@ Dex Server runs in Dex Cloud or on your own infrastructure. In both cases your W
 | | Dex Cloud | Self-hosted |
 | --- | --- | --- |
 | Who operates Dex Server | Super Durable: storage, upgrades, capacity, and monitoring | You |
-| Where Flow state is stored | In Dex Server's storage, which Super Durable operates | In the object storage bucket you provide |
+| Where Flow state is stored | In Dex Server's storage, which Super Durable operates | In the [storage you configure](/components/server#dependencies) |
 | How Workers connect | Over TLS, with the server's API key | Through the authentication and TLS you configure |
 
 ## Components {#components}

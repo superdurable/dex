@@ -15,7 +15,7 @@ import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 <a id="how-they-fit-together"></a>
 <a id="组件之间的关系"></a>
 
-<DexSystemDiagram withOperatorTools markdownDescription="你的应用包含 Client 和 Worker，两者都用 Dex SDK 构建。Client 通过 startFlow 和 invokeRPC 调用 Dex Server；Dex Server 调用 Worker 运行 Step 和 RPC，并持久化每个 Flow。dexcli 和 Dex Web 也连接 Dex Server，用来在本机运行 Dex，以及查看和操作 Flow。" />
+<DexSystemDiagram withOperatorTools markdownDescription="你的应用包含 Client 和 Worker，两者都用 Dex SDK 构建。Client 通过 startFlow 和 invokeRPC 调用 Dex Server；Worker 连接 Dex Server，并通过这个连接领取 Step 和 RPC；Dex Server 持久化每个 Flow。dexcli 和 Dex Web 也连接 Dex Server，用来在本机运行 Dex，以及查看和操作 Flow。" />
 
 ## 构建你的服务 {#build-your-service}
 
@@ -48,7 +48,7 @@ Dex Server 可以运行在 Dex Cloud，也可以运行在你自己的基础设�
 | | Dex Cloud | 自托管 |
 | --- | --- | --- |
 | 谁运维 Dex Server | Super Durable：存储、升级、容量和监控 | 你自己 |
-| Flow 状态存在哪里 | 存在 Dex Server 的存储中，由 Super Durable 运维 | 存在你提供的对象存储 bucket 中 |
+| Flow 状态存在哪里 | 存在 Dex Server 的存储中，由 Super Durable 运维 | 存在[你配置的存储](/components/server#dependencies)中 |
 | Worker 怎样连接 | 通过 TLS，使用这个 server 的 API key | 使用你配置的认证和 TLS |
 
 ## 组件 {#components}
