@@ -203,3 +203,30 @@ func TestFlowTypeDefinitionRouteAcceptsDotNamesAndHTTPValidators(t *testing.T) {
 		}
 	}
 }
+
+func TestDexWebGzipFlowDefinitionValidator(t *testing.T) {
+	graph := strings.Replace(validFlowDefinitionV2("RefundFlow", true), `"description":"Status"`,
+		`"description":"`+strings.Repeat("Refund status. ", 200)+`"`, 1)
+	service := newFakeDefinitionFlowService(map[string]string{"RefundFlow": graph})
+	handler := newDefinitionTestServer(t, "", service)
+	const route = "/api/flow-definitions/by-type?flowType=RefundFlow"
+	request := httptest.NewRequest(http.MethodGet, route, nil)
+	request.Header.Set("Accept-Encoding", "gzip")
+	encoded := httptest.NewRecorder()
+	handler.ServeHTTP(encoded, request)
+	etag := encoded.Header().Get("ETag")
+	if encoded.Code != http.StatusOK || encoded.Header().Get("Content-Encoding") != "gzip" || !strings.HasPrefix(etag, `W/"`) {
+		t.Fatalf("gzip response = %d %v", encoded.Code, encoded.Header())
+	}
+	for _, encoding := range []string{"", "gzip"} {
+		request := httptest.NewRequest(http.MethodGet, route, nil)
+		request.Header.Set("Accept-Encoding", encoding)
+		request.Header.Set("If-None-Match", etag)
+		cached := httptest.NewRecorder()
+		handler.ServeHTTP(cached, request)
+		if cached.Code != http.StatusNotModified || cached.Body.Len() != 0 ||
+			cached.Header().Get("Content-Encoding") != "" || cached.Header().Get("Vary") != "Accept-Encoding" {
+			t.Fatalf("conditional response with %q = %d %v", encoding, cached.Code, cached.Header())
+		}
+	}
+}

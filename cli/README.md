@@ -446,6 +446,9 @@ against the system root CAs.
 
 ## View a remote server in Dex Web
 
+`dexcli web` uses gzip for eligible Dex Web assets and API responses when the
+browser accepts it.
+
 `dexcli web` serves the embedded Dex Web UI against the existing server given by
 `--server`, instead of starting one like `dexcli dev`. It uses the same TLS and
 credential settings as the other commands. When the remote FlowService port is

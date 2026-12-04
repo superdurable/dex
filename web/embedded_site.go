@@ -15,6 +15,7 @@ import (
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/api"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 )
 
 // EmbeddedSiteConfig configures Dex Web pages that a host HTTP server serves for many Dex Servers.
@@ -84,6 +85,16 @@ func (site *EmbeddedSite) SetFramingHeaders(header http.Header) {
 // The probes /healthz and /readyz are served under target.BasePath and report only this target. Every response
 // carries the framing headers.
 func (site *EmbeddedSite) ServeTarget(response http.ResponseWriter, request *http.Request, target EmbeddedSiteTarget) {
+	gzipresponse.Serve(response, request, http.HandlerFunc((&embeddedTargetRequest{site: site, target: target}).serve))
+}
+
+type embeddedTargetRequest struct {
+	site   *EmbeddedSite
+	target EmbeddedSiteTarget
+}
+
+func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, request *http.Request) {
+	site, target := targetRequest.site, targetRequest.target
 	site.SetFramingHeaders(response.Header())
 	if target.FlowServiceClient == nil {
 		slog.Error("Dex Web target has no FlowService client")

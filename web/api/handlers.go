@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -458,6 +459,7 @@ func (h *handler) getFlowState(response http.ResponseWriter, request *http.Reque
 }
 
 func (h *handler) waitForHistoryEvent(response http.ResponseWriter, request *http.Request) {
+	gzipresponse.Disable(response)
 	flowID, runID, ok := flowRunIDs(response, request)
 	if !ok {
 		return

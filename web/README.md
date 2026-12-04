@@ -14,6 +14,10 @@ The production Web server is Go. It serves an embedded React SPA and translates
 same-origin HTTP/JSON requests under `/api/` to Dex `FlowService` gRPC calls.
 The FlowService credential never enters the browser.
 
+Dex Web uses gzip for compressible responses of at least 1 KiB when the client
+accepts gzip. It reuses compressed frontend assets and sends streaming responses
+and Flow history long polls without compression.
+
 `GetHistoryEvents` returns the same `input`, `output`, and `context` step-event
 shape for sync, async, and async-fallback execution. Timeline, Execution graph,
 Time Travel and the selected event panel use that common structure.
