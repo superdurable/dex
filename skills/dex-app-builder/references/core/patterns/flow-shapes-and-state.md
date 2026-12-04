@@ -4,7 +4,7 @@ Part of the [design patterns](../patterns.md).
 
 ## Workflow DSL
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Joins](../../../SKILL.md#joins), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), the Must to [make each external effect safe to repeat](../../../SKILL.md#must).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Repeated execution](../attribute.md#repeated-execution-snapshots-and-locks), [Joins](parallel.md#joins), [Workers](../step.md#workers-attempts-and-time-bounds), the Must to [make each external effect safe to repeat](../../../SKILL.md#must).
 
 Use when operators, customers, partners, or another system must define workflows at runtime from the same set of actions and external conditions. Give definitions a serializable schema, usually JSON, and version them in the application's own definition store. One interpreter Flow runs them all. Go folder: `products/deal-dsl`.
 
@@ -43,7 +43,7 @@ Anti-patterns:
 
 ## Root Flow admission
 
-Derived from: [Starting a Flow and ID reuse](../../../SKILL.md#starting-a-flow-and-id-reuse).
+Derived from: [Starting a Flow and ID reuse](../flow.md#starting-a-flow-and-id-reuse).
 
 Start one domain-named root Flow directly from the application boundary.
 
@@ -56,11 +56,11 @@ Full rules: [error-handling.md](../error-handling.md#start-identity-and-duplicat
 
 ## Entity Flow with Attribute Sync
 
-Derived from: [Starting a Flow](../../../SKILL.md#starting-a-flow-and-id-reuse), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Runs and reads](../../../SKILL.md#runs-reads-and-outputs), [Attributes](../../../SKILL.md#attributes-loading-and-secrets).
+Derived from: [Starting a Flow](../flow.md#starting-a-flow-and-id-reuse), [Locks](../attribute.md#repeated-execution-snapshots-and-locks), [Runs and reads](../client.md#runs-reads-and-outputs), [Attributes](../attribute.md#attributes-loading-and-secrets).
 
 One Flow per entity, whose Attributes the Attribute Store syncs into a SQL table for queries. Go folder: `entity-store`.
 
-The plain Entity Flow is the same shape without the SQL table: one long-lived Flow per entity, with a Flow ID from the entity ID, state in Attributes, changes through short locked RPCs that can return the resulting state, and reads through the Client. When bursts would exceed the [lock wait or queue limits](../../../SKILL.md#repeated-execution-snapshots-and-locks), route changes through a Channel to one applying Step; it applies messages in the order Dex stored them and enforces any other business order, such as a sequence number. Go folder: `entity-flow`; in Rust, [data_storage/entity_flow](https://github.com/superdurable/dex/tree/main/examples/rust/src/data_storage/entity_flow).
+The plain Entity Flow is the same shape without the SQL table: one long-lived Flow per entity, with a Flow ID from the entity ID, state in Attributes, changes through short locked RPCs that can return the resulting state, and reads through the Client. When bursts would exceed the [lock wait or queue limits](../attribute.md#repeated-execution-snapshots-and-locks), route changes through a Channel to one applying Step; it applies messages in the order Dex stored them and enforces any other business order, such as a sequence number. Go folder: `entity-flow`; in Rust, [data_storage/entity_flow](https://github.com/superdurable/dex/tree/main/examples/rust/src/data_storage/entity_flow).
 
 - Use when an entity needs durable state and RPC updates, and the application needs database queries over latest state.
 - The Flow ID is the entity ID. It becomes the table's primary key, or its key columns with a row key template.
@@ -84,7 +84,7 @@ Neither creates server-side map pagination or a secondary index. The layout is p
 
 ### Sequentially chunked AttributeMap
 
-Derived from: [Default limits](../../../SKILL.md#default-limits), [Loading](../../../SKILL.md#attributes-loading-and-secrets), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks).
+Derived from: [Default limits](../flow.md#default-limits), [Loading](../attribute.md#attributes-loading-and-secrets), [Locks](../attribute.md#repeated-execution-snapshots-and-locks).
 
 Go folder: `sequentially-chunked-attribute-map`.
 
@@ -111,7 +111,7 @@ rpc getPage(token)             // invocation option loads only chunks[token]
 ```
 
 - Use it for a collection that can grow without a small business bound; a collection with a small bound fits in one Attribute.
-- For a long-lived Flow, also bound the total by chunk count or age, because one value and a run's active state each have a [size limit](../../../SKILL.md#default-limits). Archiving, pruning, and recording the oldest retained token happen in one commit, as above.
+- For a long-lived Flow, also bound the total by chunk count or age, because one value and a run's active state each have a [size limit](../flow.md#default-limits). Archiving, pruning, and recording the oldest retained token happen in one commit, as above.
 - The `current` token is always valid; an empty `current` returns an empty page.
 - Concurrent appends take the same lock on `current`. Retry only the invocation that returned a lock conflict.
 - Updating old records needs another pattern or an index.
@@ -119,7 +119,7 @@ rpc getPage(token)             // invocation option loads only chunks[token]
 
 ### Hash-partitioned AttributeMap
 
-Derived from: [Default limits](../../../SKILL.md#default-limits), [Loading](../../../SKILL.md#attributes-loading-and-secrets), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks).
+Derived from: [Default limits](../flow.md#default-limits), [Loading](../attribute.md#attributes-loading-and-secrets), [Locks](../attribute.md#repeated-execution-snapshots-and-locks).
 
 Go folder: `hash-partitioned-attribute-map`.
 

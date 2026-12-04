@@ -2,6 +2,11 @@
 
 A Stream carries best-effort, resumable live messages, such as progress or LLM tokens shown in a UI. Delivery that must be durable uses a Channel or an Attribute.
 
+## Streams
+
+- A Stream write is best effort: sent at once outside the commit, never rolled back, dropped without failing the Step when the Stream Store cannot take it, and lost on Server restart or failover.
+- A retry writes its deltas again, and a write can reach readers before its progress commits, so readers replace live text with committed state after a stop, a completion, or a Stream loss.
+
 ## Guarantees
 
 - A Step write fails at once only on a local encoding or registration error. Dex does not acknowledge storage.

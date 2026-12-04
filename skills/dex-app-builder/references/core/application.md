@@ -67,7 +67,7 @@ Upgrade order and rollback: [Server upgrades reference](https://docs.superdurabl
 
 ## Versioning Flow code
 
-Dex does not replay handler code ([Workers](../../SKILL.md#workers-attempts-and-time-bounds)), so open Flows meet the new code: changed business rules, missing Step implementations, renamed RPCs, or incompatible data.
+Dex does not replay handler code ([Workers](../../SKILL.md#easy-to-miss)), so open Flows meet the new code: changed business rules, missing Step implementations, renamed RPCs, or incompatible data.
 
 Treat these names as data: Flow types, Step types, RPC names, Attribute, AttributeMap, Channel, ChannelMap, and Stream names, map instance keys, chunk sizes, partition counts, hash algorithms, and value schemas.
 
@@ -111,7 +111,7 @@ To shorten deadlines, run a periodic job or an operator action:
 - When an old run has no reliable record, a person must verify it before anyone skips its Timer.
 - A skipped Timer counts as fired; `Execute` runs once the whole Wait is satisfied, so the deadline branch needs no new code, Step type, RPC, or generated Server API call.
 
-To apply new `WaitFor` code to Steps that already wait, an operator or deploy job uses [time travel](../../SKILL.md#time-travel), a privileged mutation:
+To apply new `WaitFor` code to Steps that already wait, an operator or deploy job uses [time travel](diagnosis-and-recovery.md#time-travel), a privileged mutation:
 
 1. Wait until every Worker that serves the Flow's task queue runs the new build.
 2. Find candidate runs, such as with the [`ActiveStepTypes` search field](https://docs.superdurable.io/reference/server/search#query-fields). It is only a candidate list: a Flow config can turn active-Step search off, a match does not say whether the Step waits or runs a method, and search can lag.
@@ -123,7 +123,7 @@ To apply new `WaitFor` code to Steps that already wait, an operator or deploy jo
 - Time travel restores the whole run. Work after the point can run again, including parallel Steps and their external calls, and changed code can change the later path and Step execution numbering. Use it only when repeating that work is safe.
 - Choose explicitly whether later input applies again (write reapply); the default differs between Dex Web, dexcli, and the Client ([CLI](https://docs.superdurable.io/reference/cli#time-travel-and-clone-fork), [Dex Web](https://docs.superdurable.io/reference/web/dex-web#time-travel-dialog)). Dex applies eligible input before `WaitFor` runs; check that the new Wait still listens to any Channel whose messages must count.
 - A Timer present at the point keeps its fire time, so a past one fires at once. A restored method call's retry total duration restarts, recorded request IDs stay, and a child follows the SubFlow reset policy ([subflow.md](subflow.md#identity-and-reuse)).
-- The re-run `WaitFor` declares its Timers again, so take a business deadline from a stored value ([Timers](../../SKILL.md#timers)). A Flow timeout still pending at the point restarts with its full duration.
+- The re-run `WaitFor` declares its Timers again, so take a business deadline from a stored value ([Timers](timer.md#timers)). A Flow timeout still pending at the point restarts with its full duration.
 
 ### Incompatible changes
 

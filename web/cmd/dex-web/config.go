@@ -51,6 +51,7 @@ func parseCommandConfig(arguments []string, output io.Writer) (*commandConfig, e
 	flags.SetOutput(output)
 	flags.StringVar(&cfg.web.BindAddress, "bind-address", "127.0.0.1", "HTTP bind address")
 	flags.IntVar(&cfg.web.Port, "port", web.DefaultPort, "HTTP bind port")
+	flags.DurationVar(&cfg.web.HistoryWaitTimeout, "history-wait-timeout", web.DefaultHistoryWaitTimeout, "maximum wait for new Flow history events")
 	flags.StringVar(&cfg.flowServiceAddress, "flow-service-address", "127.0.0.1:8801", "FlowService gRPC target")
 	flags.StringVar(&cfg.web.FlowRenderingDirectory, "flow-rendering-dir", "", "Flow Definition Graph JSON directory")
 	flags.Bool("start-flow-worker-target-headless", false, "deprecated: has no effect; Dex Web starts Flows on pull Workers")
@@ -84,6 +85,9 @@ func parseCommandConfig(arguments []string, output io.Writer) (*commandConfig, e
 	if cfg.shouldPrintVersion {
 		return cfg, nil
 	}
+	if err := web.ValidateHistoryWaitTimeout(cfg.web.HistoryWaitTimeout); err != nil {
+		return nil, err
+	}
 	cfg.web.AllowedHosts = web.SplitAllowedHosts(cfg.allowedHosts)
 	basePath, err := web.ValidateBasePath(cfg.web.BasePath)
 	if err != nil {
@@ -113,6 +117,7 @@ func (defaults *commandEnvironmentDefaults) applyDefault(option *flag.Flag) {
 	environmentName := map[string]string{
 		"bind-address":                      "DEX_WEB_BIND_ADDRESS",
 		"port":                              "DEX_WEB_HTTP_PORT_NUMBER",
+		"history-wait-timeout":              "DEX_WEB_HISTORY_WAIT_TIMEOUT",
 		"flow-service-address":              "DEX_WEB_FLOW_SERVICE_ADDRESS",
 		"flow-rendering-dir":                "DEX_WEB_FLOW_RENDERING_DIRECTORY",
 		"start-flow-worker-target-headless": "DEX_WEB_START_FLOW_WORKER_TARGET_HEADLESS",

@@ -376,9 +376,9 @@ runs the launcher's rules over every case file in
    `~/.dex/agents/dexcli-dev.json`. The command owns it from its spawn on and
    stops it when it exits; see below. With a payload key file, it adds
    `-codec-key-file=<absolute path>`.
-2. Dex Web answers `/readyz` with its readiness JSON (`status: "ready"` with
-   `definitionRevision`, `source`, and `definitionCount`), and within five
-   seconds the Dex port answers as FlowService, reporting an unknown Flow as not
+2. Dex Web answers `/readyz` with its readiness JSON (`status: "ready"` and a
+   non-empty string `source`), and within five seconds the Dex port answers
+   as FlowService, reporting an unknown Flow as not
    found: the command reuses it. It checks this even for the `dexcli dev` it
    started itself. While Dex Web reports that Dex is starting, it waits up to
    a minute. With a payload key file, it also needs `GET /api/codec-server`
@@ -391,9 +391,7 @@ runs the launcher's rules over every case file in
    trusting it, because that service would stand in for Dex and the connectors
    MCP server.
 
-The readiness JSON is checked by its values: `status` is `"ready"`,
-`definitionRevision` and `source` are strings, and `definitionCount` is an
-integer. These checks tell a `dexcli dev` from an unrelated service, but they
+These checks tell a `dexcli dev` from an unrelated service, but they
 do not prove who owns the ports: another local user's process that binds them
 first and answers the same way is not detected. Run on a machine you do not
 share, or set `dex.server` and `connectors.mcp` to URLs you trust.
