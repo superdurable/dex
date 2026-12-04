@@ -7,11 +7,13 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 动态并行 Step
 
-启动同一 Step 类型的一组 execution，数量在运行时决定。
+为每一项各运行一次同一个 Step 类型，同时进行。分支数量要到运行时才知道时使用，例如订单的每一行一个分支。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** 在运行时为每个输入项创建一个 `DoWork` movement。Dex 并发运行这些 execution。每个 worker 随机等待一小段时间，模拟耗时不同的工作，也让人看到它们完成的先后不固定。并行数量要到运行时才知道时，使用这个模式。
+**Init** 为每个输入项创建一个 `DoWork` movement。Dex 并发运行这些 execution。每个 execution 随机等待一小段时间，所以它们完成的先后不固定。
+
+把每一项的 key 传给它的分支，这样每个结果都能对应回它的输入。一个 Flow run 中活跃的 Step execution 数量[有上限](/reference/server/configuration#step-and-channel-limits)，正在等待的 Step 也计入。可能变得很大的 fan-out 要分批，或者拆到[子 Flow](/design-patterns#subflows) 中。
 
 ## 核心实现
 
@@ -179,4 +181,5 @@ impl Step for DynamicWork {
 
 ## 下一步
 
+- [等待并行 Step](/design-patterns/parallel/await)
 - [并行 Step](/design-patterns#parallel)
