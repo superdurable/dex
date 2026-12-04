@@ -34,6 +34,7 @@ const (
 type webOptions struct {
 	bindAddress            string
 	webPort                int
+	historyWaitTimeout     time.Duration
 	flowRenderingDirectory string
 	// allowedHosts defaults empty; it is the comma-separated --allowed-hosts value.
 	allowedHosts      string
@@ -50,6 +51,7 @@ func (a *App) executeWeb(ctx context.Context, args []string, options options) er
 	}
 	flags.StringVar(&parsedWebOptions.bindAddress, "bind-address", parsedWebOptions.bindAddress, "Dex Web bind address")
 	flags.IntVar(&parsedWebOptions.webPort, "web-port", parsedWebOptions.webPort, "Dex Web port")
+	flags.DurationVar(&parsedWebOptions.historyWaitTimeout, "history-wait-timeout", dexweb.DefaultHistoryWaitTimeout, "maximum wait for new Flow history events")
 	flags.StringVar(
 		&parsedWebOptions.flowRenderingDirectory,
 		"flow-rendering-dir",
@@ -73,6 +75,9 @@ func (a *App) executeWeb(ctx context.Context, args []string, options options) er
 	}
 	if parsedWebOptions.webPort < 0 || parsedWebOptions.webPort > 65535 {
 		return newUsageError(webOperation, fmt.Errorf("web-port must be between 0 and 65535"))
+	}
+	if err := dexweb.ValidateHistoryWaitTimeout(parsedWebOptions.historyWaitTimeout); err != nil {
+		return newUsageError(webOperation, err)
 	}
 	return a.serveWeb(ctx, options, parsedWebOptions)
 }
@@ -103,6 +108,7 @@ func (a *App) serveWeb(ctx context.Context, options options, webOptions webOptio
 		&dexweb.Config{
 			BindAddress:            webOptions.bindAddress,
 			Port:                   webOptions.webPort,
+			HistoryWaitTimeout:     webOptions.historyWaitTimeout,
 			FlowRenderingDirectory: webOptions.flowRenderingDirectory,
 			ConnectorSetupEnabled:  false,
 			AllowedHosts:           dexweb.SplitAllowedHosts(webOptions.allowedHosts),
@@ -211,6 +217,7 @@ func printWebUsage(output io.Writer) {
 	fmt.Fprintln(output, "Flags:")
 	fmt.Fprintln(output, "  --bind-address address      Dex Web bind address (default 127.0.0.1)")
 	fmt.Fprintln(output, "  --web-port port             Dex Web port (default 8802)")
+	fmt.Fprintln(output, "  --history-wait-timeout duration   maximum wait for new Flow history events (default 50s)")
 	fmt.Fprintln(output, "  --flow-rendering-dir path   directory containing Flow Definition Graph JSON files")
 	fmt.Fprintln(output, "  --allowed-hosts names       comma-separated extra host names that /api requests may use; enables the Host check")
 	fmt.Fprintln(output, "  --open                      open Dex Web in the default browser (default true; --open=false disables)")

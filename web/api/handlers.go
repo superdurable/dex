@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,18 +32,20 @@ import (
 
 const (
 	maxRequestBytes = 1 << 20
+	// DefaultHistoryWaitTimeout limits the wait for new Flow history events.
 	// Finish before common 60-second proxy timeouts.
-	historyEventLongPollTimeout = 50 * time.Second
+	DefaultHistoryWaitTimeout = 50 * time.Second
 )
 
 // serverProtocolUnsupportedCode marks a request for an option the connected server's protocol lacks.
 const serverProtocolUnsupportedCode = "SERVER_PROTOCOL_UNSUPPORTED"
 
 type handler struct {
-	client           dexpb.FlowServiceClient
-	serverEngine     *ServerEngineResolver
-	webVersion       string
-	localCodecServer LocalCodecServerSettings
+	client             dexpb.FlowServiceClient
+	serverEngine       *ServerEngineResolver
+	webVersion         string
+	localCodecServer   LocalCodecServerSettings
+	historyWaitTimeout time.Duration
 }
 
 // HandlerConfig holds the optional settings of RegisterHandlersWithConfig.
@@ -52,6 +55,8 @@ type HandlerConfig struct {
 	WebVersion string
 	// LocalCodecServer defaults empty. GET /api/codec-server reports it.
 	LocalCodecServer LocalCodecServerSettings
+	// HistoryWaitTimeout limits GET /api/flows/wait. Zero uses DefaultHistoryWaitTimeout.
+	HistoryWaitTimeout time.Duration
 }
 
 // LocalCodecServerSettings names a local codec server that the browser calls directly.
@@ -96,9 +101,13 @@ func RegisterHandlersWithConfig(mux *http.ServeMux, client dexpb.FlowServiceClie
 	if client == nil {
 		panic("Dex FlowService client must not be nil")
 	}
+	if config.HistoryWaitTimeout == 0 {
+		config.HistoryWaitTimeout = DefaultHistoryWaitTimeout
+	}
 	handler := &handler{
 		client: client, serverEngine: NewServerEngineResolver(client), webVersion: config.WebVersion,
-		localCodecServer: config.LocalCodecServer,
+		localCodecServer:   config.LocalCodecServer,
+		historyWaitTimeout: config.HistoryWaitTimeout,
 	}
 	mux.HandleFunc("GET /api/server-info", handler.getServerInfo)
 	mux.HandleFunc("GET /api/codec-server", handler.getCodecServer)
@@ -472,7 +481,24 @@ func (h *handler) waitForHistoryEvent(response http.ResponseWriter, request *htt
 		)
 		return
 	}
-	waitContext, cancelWait := context.WithTimeout(request.Context(), historyEventLongPollTimeout)
+	waitTimeout := h.historyWaitTimeout
+	query, err := url.ParseQuery(request.URL.RawQuery)
+	if err != nil {
+		WriteError(response, http.StatusBadRequest, "invalid query string", nil)
+		return
+	}
+	if timeoutSeconds := query["timeoutSeconds"]; len(timeoutSeconds) > 0 {
+		requestedSeconds := strings.TrimLeft(strings.TrimPrefix(timeoutSeconds[0], "+"), "0")
+		if requestedSeconds == "" || strings.Trim(requestedSeconds, "0123456789") != "" {
+			WriteError(response, http.StatusBadRequest, "timeoutSeconds must be a positive integer", nil)
+			return
+		}
+		// An integer too large for int64 already exceeds the configured limit.
+		if seconds, err := strconv.ParseInt(requestedSeconds, 10, 64); err == nil && seconds <= int64(waitTimeout/time.Second) {
+			waitTimeout = time.Duration(seconds) * time.Second
+		}
+	}
+	waitContext, cancelWait := context.WithTimeout(request.Context(), waitTimeout)
 	defer cancelWait()
 	result, err := h.client.WaitForHistoryEvent(
 		waitContext,

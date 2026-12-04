@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	dexweb "github.com/superdurable/dex/web"
 )
 
 const (
@@ -51,6 +53,7 @@ var flagOrder = []string{
 	"durability",
 	"engine",
 	"flow-rendering-dir",
+	"history-wait-timeout",
 	"inject-result-loss-seed",
 	"inject-rpc-result-loss",
 	"inject-step-result-loss",
@@ -104,6 +107,8 @@ type Config struct {
 	AttributeStoreConfigPath string
 	// FlowRenderingDirectory defaults empty and supplies Flow Definition Graph JSON files to Dex Web.
 	FlowRenderingDirectory string
+	// HistoryWaitTimeout limits how long Dex Web waits for new Flow history events.
+	HistoryWaitTimeout time.Duration
 	// ConnectorConfigDirectory defaults to $HOME/.dex/connectors and stores local connector credentials.
 	ConnectorConfigDirectory string
 	// ConnectorReleaseOverrides maps Connector IDs to local release artifact directories.
@@ -218,6 +223,7 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 		"open Dex Web after startup; when omitted, only if stdout is a terminal and CI is unset or empty",
 	)
 	flags.IntVar(&cfg.WebPort, "web-port", cfg.WebPort, "Dex Web port")
+	flags.DurationVar(&cfg.HistoryWaitTimeout, "history-wait-timeout", dexweb.DefaultHistoryWaitTimeout, "maximum wait for new Flow history events")
 	flags.StringVar(
 		&cfg.LogDirectory,
 		"server-log-folder",
@@ -240,6 +246,9 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 	}
 	if flags.NArg() != 0 {
 		return nil, fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
+	}
+	if err := dexweb.ValidateHistoryWaitTimeout(cfg.HistoryWaitTimeout); err != nil {
+		return nil, err
 	}
 	cfg.ConnectorReleaseOverrides = connectorReleaseOverrides.values
 	cfg.ConnectorsMCP.Connections = connectorsMCPConnections.values

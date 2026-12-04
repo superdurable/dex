@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/superdurable/dex/sdk-go/dex/ptr"
 )
@@ -41,6 +42,20 @@ func TestFlowRenderingDirectoryFlag(t *testing.T) {
 	}
 	if cfg.FlowRenderingDirectory != directory {
 		t.Fatalf("unexpected Flow rendering directory: %q", cfg.FlowRenderingDirectory)
+	}
+}
+
+func TestHistoryWaitTimeoutFlag(t *testing.T) {
+	t.Setenv("DEX_SERVER_ZD_BINARY", writeFakeExecutable(t, t.TempDir(), "dex-server-zd"))
+	cfg, err := parseConfig([]string{"--history-wait-timeout=5m"}, &bytes.Buffer{})
+	if err != nil || cfg.HistoryWaitTimeout != 5*time.Minute {
+		t.Fatalf("flag config: %+v, %v", cfg, err)
+	}
+	for _, value := range []string{"0s", "-1s", "5m1ns"} {
+		_, err := parseConfig([]string{"--history-wait-timeout=" + value}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be greater than 0 and at most 5m") {
+			t.Fatalf("history-wait-timeout=%s: %v", value, err)
+		}
 	}
 }
 
