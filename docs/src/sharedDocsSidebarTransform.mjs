@@ -1,21 +1,24 @@
-/*
- * Copyright (c) 2026 Super Durable, Inc.
- *
- * Licensed under the Super Durable Source License 1.0.
- * You may not use this file except in compliance with the License.
- * See the LICENSE file in the repository root.
- *
- * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
- */
+// Copyright (c) 2026 Super Durable, Inc.
+//
+// Licensed under the Super Durable Source License 1.0.
+// You may not use this file except in compliance with the License.
+// See the LICENSE file in the repository root.
+//
+// SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
 
-// Only type imports, so tests/shared-docs-sidebar.test.mjs can load this file with Node's type stripping.
-import type {PropSidebar, PropSidebarItem, PropSidebarItemLink} from '@docusaurus/plugin-content-docs';
+// Plain JavaScript, so tests/shared-docs-sidebar.test.mjs loads it on any supported Node.
 
-export type ReferenceSidebars = Record<string, Record<string, PropSidebar>>;
+/** @typedef {import('@docusaurus/plugin-content-docs').PropSidebar} PropSidebar */
+/** @typedef {import('@docusaurus/plugin-content-docs').PropSidebarItem} PropSidebarItem */
+/** @typedef {Record<string, Record<string, PropSidebar>>} ReferenceSidebars */
 
 const referencePluginPrefix = 'reference-';
 
-function versionSelectorItem(component: string): PropSidebarItem {
+/**
+ * @param {string} component
+ * @returns {PropSidebarItem}
+ */
+function versionSelectorItem(component) {
   return {
     type: 'html',
     value: '',
@@ -25,23 +28,39 @@ function versionSelectorItem(component: string): PropSidebarItem {
   };
 }
 
-function isLinkTo(item: PropSidebarItem, href: string): item is PropSidebarItemLink {
+/**
+ * @param {PropSidebarItem} item
+ * @param {string} href
+ * @returns {boolean}
+ */
+function isLinkTo(item, href) {
   return item.type === 'link' && item.href === href;
 }
 
 /**
  * Returns the items with the page at href first, labeled as the overview, and listed once. An existing link to
  * that page is moved and relabeled, so it keeps its doc metadata; otherwise a plain link is added.
+ *
+ * @param {PropSidebar} items
+ * @param {string} href
+ * @param {string} overviewLabel
+ * @returns {PropSidebar}
  */
-function putOverviewFirst(items: PropSidebar, href: string, overviewLabel: string): PropSidebar {
+function putOverviewFirst(items, href, overviewLabel) {
   const existing = items.find((child) => isLinkTo(child, href));
-  const overview: PropSidebarItem = existing ? {...existing, label: overviewLabel} : {type: 'link', label: overviewLabel, href};
+  /** @type {PropSidebarItem} */
+  const overview = existing ? {...existing, label: overviewLabel} : {type: 'link', label: overviewLabel, href};
   return [overview, ...items.filter((child) => !isLinkTo(child, href))];
 }
 
 // Group headers only expand and collapse: a header that opens a page becomes that page's Overview item.
-function moveReferenceHeaderLinks(items: PropSidebar, overviewLabel: string): PropSidebar {
-  return items.map((item): PropSidebarItem => {
+/**
+ * @param {PropSidebar} items
+ * @param {string} overviewLabel
+ * @returns {PropSidebar}
+ */
+function moveReferenceHeaderLinks(items, overviewLabel) {
+  return items.map((item) => {
     if (item.type !== 'category') {
       return item;
     }
@@ -58,15 +77,16 @@ function moveReferenceHeaderLinks(items: PropSidebar, overviewLabel: string): Pr
  * Returns the main sidebar with each Developer Reference component entry expanded into a group: the version
  * selector, then the component's index page as its Overview item, then that version's other pages. The active
  * component shows its active version; the others show their current version.
+ *
+ * @param {PropSidebar} items The main docs sidebar.
+ * @param {ReferenceSidebars} references Each component's sidebar, by version name.
+ * @param {string | undefined} activeComponent The component of the current page, if it is a reference page.
+ * @param {string | undefined} activeVersionName The version of the current reference page.
+ * @param {string} overviewLabel The locale's Overview label.
+ * @returns {PropSidebar} The sidebar to render.
  */
-export function expandReferenceEntries(
-  items: PropSidebar,
-  references: ReferenceSidebars,
-  activeComponent: string | undefined,
-  activeVersionName: string | undefined,
-  overviewLabel: string,
-): PropSidebar {
-  return items.map((item): PropSidebarItem => {
+export function expandReferenceEntries(items, references, activeComponent, activeVersionName, overviewLabel) {
+  return items.map((item) => {
     if (item.type === 'category') {
       return {
         ...item,

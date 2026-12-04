@@ -916,11 +916,11 @@ for (const localeRoot of ['', 'zh-Hans/']) {
 }
 // Each section that moved off the old Dex vs. Temporal page lands on a page and anchor that exist.
 {
-  const movedSource = await readFile(join(docsRoot, 'src/clientModules/movedSectionAnchors.ts'), 'utf8');
+  const movedSource = await readFile(join(docsRoot, 'src/movedSectionAnchors.mjs'), 'utf8');
   const movedEntries = (block) => [...movedSource.split(`const ${block}`)[1].split('};')[0]
     .matchAll(/'([\w-]+)':\s*\{\s*page: '([\w/-]+)'(?:,\s*anchor: '([\w-]+)')?,?\s*\}/g)];
   const movedTargets = movedEntries('movedSections');
-  assert.ok(movedTargets.length >= 3, 'movedSectionAnchors.ts must list the moved sections');
+  assert.ok(movedTargets.length >= 3, 'movedSectionAnchors.mjs must list the moved sections');
   for (const localeRoot of ['', 'zh-Hans/']) {
     const overview = await readFile(join(root, localeRoot, 'intro', 'compared-to-temporal', 'index.html'), 'utf8');
     for (const [, oldId, page, anchor] of movedTargets) {
@@ -932,7 +932,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   // Sections that left the database and Install pages land on a same-locale page and anchor that exist.
   for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install']]) {
     const targets = movedEntries(block);
-    assert.ok(targets.length >= 1, `movedSectionAnchors.ts must list the sections of ${oldPage}`);
+    assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
       const oldHtml = await readFile(join(root, localeRoot, ...oldPage.split('/'), 'index.html'), 'utf8');
       for (const [, oldId, page, anchor] of targets) {
@@ -945,7 +945,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
 }
 // The route callback sends each published old fragment to its exact destination and leaves others alone.
 {
-  const {onRouteDidUpdate} = await import(new URL('../src/clientModules/movedSectionAnchors.ts', import.meta.url));
+  const {onRouteDidUpdate} = await import(new URL('../src/movedSectionAnchors.mjs', import.meta.url));
   const routeDestination = (pathname, hash, existingIds = []) => {
     let replacedWith;
     const saved = {document: globalThis.document, window: globalThis.window};
