@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/embedded"
@@ -514,6 +515,52 @@ func TestHandlerOptionsStayWithTheirHandler(t *testing.T) {
 	}
 }
 
+type historyWaitClient struct {
+	dexpb.FlowServiceClient
+	deadline time.Time
+}
+
+func (client *historyWaitClient) WaitForHistoryEvent(ctx context.Context, _ *dexpb.WaitForHistoryEventRequest, _ ...grpc.CallOption) (*dexpb.WaitForHistoryEventResponse, error) {
+	client.deadline, _ = ctx.Deadline()
+	return nil, status.Error(codes.DeadlineExceeded, "history wait timed out")
+}
+
+func TestEmbeddedHistoryWaitTimeout(t *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		configured time.Duration
+		want       time.Duration
+	}{
+		{name: "default", want: 50 * time.Second},
+		{name: "minimum", configured: time.Second, want: time.Second},
+		{name: "maximum", configured: 5 * time.Minute, want: 5 * time.Minute},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			client := &historyWaitClient{}
+			handler, err := embedded.NewDexWebHandler(&embedded.Config{
+				ResolveTarget: func(*http.Request) (embedded.Target, error) {
+					return embedded.Target{FlowServiceClient: client, BasePath: "/dex-web/server-a"}, nil
+				},
+				HistoryWaitTimeout: scenario.configured,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodGet, "/dex-web/server-a/api/flows/wait?flowId=flow&runId=run&nextInternalEventId=1", nil)
+			response := httptest.NewRecorder()
+			start := time.Now()
+			handler.ServeHTTP(response, request)
+			end := time.Now()
+			if response.Code != http.StatusRequestTimeout {
+				t.Fatalf("status = %d, want 408: %s", response.Code, response.Body)
+			}
+			if client.deadline.Before(start.Add(scenario.want)) || client.deadline.After(end.Add(scenario.want)) {
+				t.Fatalf("deadline = %s, want a timeout of %s", client.deadline, scenario.want)
+			}
+		})
+	}
+}
+
 func TestNewDexWebHandlerValidatesConfig(t *testing.T) {
 	if _, err := embedded.NewDexWebHandler(&embedded.Config{}); err == nil {
 		t.Fatal("missing resolver was accepted")
@@ -521,6 +568,12 @@ func TestNewDexWebHandlerValidatesConfig(t *testing.T) {
 	resolve := func(*http.Request) (embedded.Target, error) { return embedded.Target{}, embedded.ErrTargetNotFound }
 	if _, err := embedded.NewDexWebHandler(&embedded.Config{ResolveTarget: resolve, FrameAncestors: []string{"*"}}); err == nil {
 		t.Fatal("wildcard frame ancestor was accepted")
+	}
+	for _, timeout := range []time.Duration{-time.Second, 999 * time.Millisecond, 5*time.Minute + time.Nanosecond} {
+		_, err := embedded.NewDexWebHandler(&embedded.Config{ResolveTarget: resolve, HistoryWaitTimeout: timeout})
+		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be at least 1s and at most 5m") {
+			t.Fatalf("HistoryWaitTimeout=%s: %v", timeout, err)
+		}
 	}
 }
 

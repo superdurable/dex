@@ -59,11 +59,13 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web"
 	"github.com/superdurable/dex/web/api"
 	"github.com/superdurable/dex/web/assets"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 )
 
 // ErrTargetNotFound tells the handler that the request names no Dex Server. The handler answers HTTP 404.
@@ -142,13 +144,16 @@ type Config struct {
 	// errors, so no page may frame Dex Web. Each entry is a CSP source that may frame it: 'self' or an explicit host
 	// source such as https://host.example. A non-empty list replaces the CSP sources and removes X-Frame-Options, even
 	// one that host middleware set before the handler ran, except that the list 'self' alone sends
-	// "X-Frame-Options: SAMEORIGIN". The handler leaves every header unchanged when WriteResolveError writes the
+	// "X-Frame-Options: SAMEORIGIN". The handler leaves framing headers unchanged when WriteResolveError writes the
 	// response, so the host's error page owns its Content-Security-Policy and X-Frame-Options.
 	FrameAncestors []string
 	// AllowedHosts defaults empty, which accepts every Host header because the host server owns Host checks.
 	// When it has an entry, /api requests must name a loopback name, an IP address, or one of these hosts in their
 	// Host header; an entry may carry a port, which is ignored. Other Hosts get HTTP 403, which stops DNS rebinding.
 	AllowedHosts []string
+	// HistoryWaitTimeout limits how long Dex Web waits for new Flow history events. Zero uses 50s.
+	// Nonzero values must be between 1s and 5m, inclusive. Since 1.45.22.
+	HistoryWaitTimeout time.Duration
 }
 
 // dexWebHandler copies every Config field at construction, so later changes to the Config never reach it.
@@ -161,11 +166,15 @@ type dexWebHandler struct {
 // NewDexWebHandler returns an http.Handler that serves Dex Web for the Dex Server each request resolves to.
 //
 // Mount it at a path pattern that covers every Target.BasePath, such as "/dex-web/{serverID}/". The handler
-// serves the pages, assets, /api routes, /healthz, and /readyz under each base path. /readyz checks only the
-// resolved Dex Server. The handler panics when cfg is nil.
-// It returns an error when ResolveTarget is nil or FrameAncestors has an invalid entry.
+// serves the pages, assets, /api routes, /healthz, and /readyz under each base path. /readyz reports only the
+// resolved Dex Server. The handler panics when cfg is nil. It returns an error when ResolveTarget is nil or
+// FrameAncestors has an invalid entry. It also returns an error when HistoryWaitTimeout is outside its range.
 //
 // Since 1.43.0.
+//
+// Changed in 1.45.22: Eligible responses, including output from Config.WriteResolveError, are gzipped
+// when the client accepts gzip. Negotiated responses include Vary: Accept-Encoding, and compressed
+// responses use weak ETags when present. Hosts should avoid adding gzip middleware in front of this handler.
 func NewDexWebHandler(cfg *Config) (http.Handler, error) {
 	if cfg == nil {
 		panic("embedded Dex Web config must not be nil")
@@ -174,14 +183,16 @@ func NewDexWebHandler(cfg *Config) (http.Handler, error) {
 		return nil, errors.New("embedded Dex Web config requires ResolveTarget")
 	}
 	site, err := web.NewEmbeddedSite(&web.EmbeddedSiteConfig{
-		FrameAncestors: slices.Clone(cfg.FrameAncestors),
-		AllowedHosts:   slices.Clone(cfg.AllowedHosts),
-		WebVersion:     dexWebModuleVersion(),
+		FrameAncestors:     slices.Clone(cfg.FrameAncestors),
+		AllowedHosts:       slices.Clone(cfg.AllowedHosts),
+		WebVersion:         dexWebModuleVersion(),
+		HistoryWaitTimeout: cfg.HistoryWaitTimeout,
 	}, assets.Files)
 	if err != nil {
 		return nil, err
 	}
-	return &dexWebHandler{resolveTarget: cfg.ResolveTarget, hostResolveErrorWriter: cfg.WriteResolveError, site: site}, nil
+	handler := &dexWebHandler{resolveTarget: cfg.ResolveTarget, hostResolveErrorWriter: cfg.WriteResolveError, site: site}
+	return gzipresponse.Wrap(handler), nil
 }
 
 // dexWebModuleVersion returns "dex-web <version>" from the host binary's module list, or "" for a local build.

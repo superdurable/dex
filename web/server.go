@@ -22,16 +22,24 @@ import (
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/api"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 const DefaultPort = 8802
+
+// DefaultHistoryWaitTimeout limits the wait for new Flow history events.
+const DefaultHistoryWaitTimeout = api.DefaultHistoryWaitTimeout
+
+const maxHistoryWaitTimeout = 5 * time.Minute
 
 type Config struct {
 	// BindAddress defaults to 127.0.0.1 and controls the HTTP bind IP.
 	BindAddress string
 	// Port defaults to 8802 and controls the HTTP bind port.
 	Port int
+	// HistoryWaitTimeout limits GET /api/flows/wait. Zero uses DefaultHistoryWaitTimeout.
+	HistoryWaitTimeout time.Duration
 	// FlowRenderingDirectory defaults empty and supplies Flow Definition Graph JSON files to Dex Web.
 	FlowRenderingDirectory string
 	// ConnectorSetupEnabled defaults false and enables Connector configuration APIs.
@@ -108,6 +116,11 @@ func NewFlowRenderingServer(cfg *Config, graph []byte, assets fs.FS) (*Server, e
 }
 
 func newServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS, flowDefinitions flowDefinitionLookup) (*Server, error) {
+	if cfg.HistoryWaitTimeout != 0 {
+		if err := ValidateHistoryWaitTimeout(cfg.HistoryWaitTimeout); err != nil {
+			return nil, err
+		}
+	}
 	basePath, err := ValidateBasePath(cfg.BasePath)
 	if err != nil {
 		return nil, err
@@ -122,14 +135,14 @@ func newServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS, flowDe
 	}
 	routes := pages.newTargetRouteMux(targetRoutes{
 		client: client, flowDefinitions: flowDefinitions, connectorSetup: connectorSetup, basePath: basePath,
-		webVersion: cfg.WebVersion, localCodecServer: cfg.LocalCodecServer,
+		webVersion: cfg.WebVersion, localCodecServer: cfg.LocalCodecServer, historyWaitTimeout: cfg.HistoryWaitTimeout,
 	})
 	protectedRoutes := newAPIRequestProtection(newRequestHostPolicy(cfg)).wrap(routes)
 	requestBaseContext, cancelRequestContexts := context.WithCancel(context.Background())
 	return &Server{
 		cfg: cfg,
 		httpServer: &http.Server{
-			Handler:           newStandaloneBasePathHandler(basePath, pages.framePolicy, protectedRoutes),
+			Handler:           gzipresponse.Wrap(newStandaloneBasePathHandler(basePath, pages.framePolicy, protectedRoutes)),
 			ReadTimeout:       30 * time.Second,
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       90 * time.Second,
@@ -137,6 +150,14 @@ func newServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS, flowDe
 		},
 		cancelRequestContexts: cancelRequestContexts,
 	}, nil
+}
+
+// ValidateHistoryWaitTimeout checks an explicitly configured history wait timeout.
+func ValidateHistoryWaitTimeout(timeout time.Duration) error {
+	if timeout < time.Second || timeout > maxHistoryWaitTimeout {
+		return fmt.Errorf("history-wait-timeout must be at least 1s and at most 5m: %s", timeout)
+	}
+	return nil
 }
 
 // newStandaloneBasePathHandler serves next under basePath and keeps the probes at the root for orchestrators.
@@ -165,7 +186,8 @@ type targetRoutes struct {
 	// webVersion is empty when the Dex Web build is unknown.
 	webVersion string
 	// localCodecServer has an empty Endpoint when no local codec server is configured.
-	localCodecServer api.LocalCodecServerSettings
+	localCodecServer   api.LocalCodecServerSettings
+	historyWaitTimeout time.Duration
 }
 
 // newTargetRouteMux registers the API, probe, and page routes; paths are relative to the base path.
@@ -174,6 +196,7 @@ func (pages *sitePages) newTargetRouteMux(routes targetRoutes) *http.ServeMux {
 	if routes.client != nil {
 		api.RegisterHandlersWithConfig(mux, routes.client, api.HandlerConfig{
 			WebVersion: routes.webVersion, LocalCodecServer: routes.localCodecServer,
+			HistoryWaitTimeout: routes.historyWaitTimeout,
 		})
 		api.RegisterDynamicV2Handlers(mux, routes.client, api.V2DefinitionLoader(func(ctx context.Context) (api.V2DefinitionSnapshot, error) {
 			snapshot, loadErr := routes.flowDefinitions.Load(ctx)

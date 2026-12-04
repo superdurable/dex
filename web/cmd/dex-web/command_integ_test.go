@@ -241,6 +241,30 @@ func TestStandaloneCommandBasePathAndFrameAncestors(t *testing.T) {
 	}
 }
 
+func TestStandaloneHistoryWaitTimeoutFlag(t *testing.T) {
+	defaults, err := parseCommandConfig(nil, io.Discard)
+	if err != nil || defaults.web.HistoryWaitTimeout != 50*time.Second {
+		t.Fatalf("default config: %+v, %v", defaults, err)
+	}
+	t.Setenv("DEX_WEB_HISTORY_WAIT_TIMEOUT", "12s")
+	fromEnvironment, err := parseCommandConfig(nil, io.Discard)
+	if err != nil || fromEnvironment.web.HistoryWaitTimeout != 12*time.Second {
+		t.Fatalf("environment config: %+v, %v", fromEnvironment, err)
+	}
+	for _, timeout := range []time.Duration{time.Second, 5 * time.Minute} {
+		fromFlags, err := parseCommandConfig([]string{"--history-wait-timeout=" + timeout.String()}, io.Discard)
+		if err != nil || fromFlags.web.HistoryWaitTimeout != timeout {
+			t.Fatalf("flag config: %+v, %v", fromFlags, err)
+		}
+	}
+	for _, value := range []string{"0s", "-1s", "999ms", "5m1ns"} {
+		_, err := parseCommandConfig([]string{"--history-wait-timeout=" + value}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be at least 1s and at most 5m") {
+			t.Fatalf("history-wait-timeout=%s: %v", value, err)
+		}
+	}
+}
+
 func TestStandaloneCommandEnvironmentFlagsAndShutdown(t *testing.T) {
 	t.Setenv("DEX_WEB_PORT", "tcp://10.0.0.1:8802")
 	t.Setenv("DEX_WEB_SERVICE_HOST", "10.0.0.1")

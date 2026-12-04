@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/superdurable/dex/web/api"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 )
 
 // maxRequestedFlowTypeBytes bounds the Flow type a browser may ask for; Dex Servers allow far less.
@@ -89,6 +90,7 @@ func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 		setSnapshotETag(response, revision)
 		response.Header().Set("Cache-Control", "no-cache")
 		if requestMatchesETag(request, revision) {
+			gzipresponse.AddVary(response.Header())
 			response.WriteHeader(http.StatusNotModified)
 			return
 		}

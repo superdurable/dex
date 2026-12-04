@@ -13,9 +13,11 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/api"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 )
 
 // EmbeddedSiteConfig configures Dex Web pages that a host HTTP server serves for many Dex Servers.
@@ -29,6 +31,8 @@ type EmbeddedSiteConfig struct {
 	AllowedHosts []string
 	// WebVersion defaults empty and has the same meaning as Config.WebVersion for every target.
 	WebVersion string
+	// HistoryWaitTimeout limits GET /api/flows/wait for every target. Zero uses DefaultHistoryWaitTimeout.
+	HistoryWaitTimeout time.Duration
 }
 
 // EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no client after the request.
@@ -54,23 +58,30 @@ type EmbeddedSite struct {
 	pages                       *sitePages
 	protection                  apiRequestProtection
 	webVersion                  string
+	historyWaitTimeout          time.Duration
 	checkedRenderingDirectories sync.Map
 }
 
 // NewEmbeddedSite builds the shared pages from assets, whose "dist" directory holds the built SPA.
-// It returns an error when cfg.FrameAncestors is invalid.
+// It returns an error when cfg.FrameAncestors or cfg.HistoryWaitTimeout is invalid.
 func NewEmbeddedSite(cfg *EmbeddedSiteConfig, assets fs.FS) (*EmbeddedSite, error) {
 	if cfg == nil {
 		panic("embedded Web config must not be nil")
+	}
+	if cfg.HistoryWaitTimeout != 0 {
+		if err := ValidateHistoryWaitTimeout(cfg.HistoryWaitTimeout); err != nil {
+			return nil, err
+		}
 	}
 	pages, err := newSitePages(assets, cfg.FrameAncestors)
 	if err != nil {
 		return nil, err
 	}
 	return &EmbeddedSite{
-		pages:      pages,
-		protection: newAPIRequestProtection(newAllowedHostsPolicy(cfg.AllowedHosts)),
-		webVersion: cfg.WebVersion,
+		pages:              pages,
+		protection:         newAPIRequestProtection(newAllowedHostsPolicy(cfg.AllowedHosts)),
+		webVersion:         cfg.WebVersion,
+		historyWaitTimeout: cfg.HistoryWaitTimeout,
 	}, nil
 }
 
@@ -85,7 +96,22 @@ func (site *EmbeddedSite) SetFramingHeaders(header http.Header) {
 // ServeTarget serves one request against target. Routes, caches, and readiness state live only for this request.
 // The probes /healthz and /readyz are served under target.BasePath and report only this target. Every response
 // carries the framing headers.
+//
+// Changed in 1.45.22: Eligible responses are gzipped when the client accepts gzip. Negotiated
+// responses include Vary: Accept-Encoding, and compressed responses use weak ETags when present.
+// The embedded handler also compresses eligible WriteResolveError output. Hosts should avoid adding
+// gzip middleware in front of ServeTarget.
 func (site *EmbeddedSite) ServeTarget(response http.ResponseWriter, request *http.Request, target EmbeddedSiteTarget) {
+	gzipresponse.Serve(response, request, http.HandlerFunc((&embeddedTargetRequest{site: site, target: target}).serve))
+}
+
+type embeddedTargetRequest struct {
+	site   *EmbeddedSite
+	target EmbeddedSiteTarget
+}
+
+func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, request *http.Request) {
+	site, target := targetRequest.site, targetRequest.target
 	site.SetFramingHeaders(response.Header())
 	if target.FlowServiceClient == nil {
 		slog.Error("Dex Web target has no FlowService client")
@@ -106,7 +132,7 @@ func (site *EmbeddedSite) ServeTarget(response http.ResponseWriter, request *htt
 	}
 	routes := site.pages.newTargetRouteMux(targetRoutes{
 		client: target.FlowServiceClient, flowDefinitions: flowDefinitions, basePath: basePath, hasHostNavigation: target.HasHostNavigation,
-		webVersion: site.webVersion,
+		webVersion: site.webVersion, historyWaitTimeout: site.historyWaitTimeout,
 	})
 	targetHandler := site.protection.wrap(refuseWorkerHealthProbes(routes))
 	serveUnderBasePath(response, request, basePath, http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {

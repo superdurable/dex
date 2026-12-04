@@ -10,6 +10,7 @@ package web
 
 import (
 	"bytes"
+	"embed"
 	"fmt"
 	"html"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/superdurable/dex/web/api"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 )
 
 // basePathMetaName names the index.html meta tag that tells the SPA its base path.
@@ -29,8 +31,9 @@ const (
 
 // sitePages serves the embedded SPA; it is immutable after construction, so many targets may share it.
 type sitePages struct {
-	assets fs.FS
-	files  http.Handler
+	assets     fs.FS
+	files      http.Handler
+	gzipAssets *embeddedGzipAssets
 	// indexTemplate is the built index.html, whose asset URLs are relative ("./assets/...").
 	indexTemplate string
 	// framePolicy is applied at the handler entry, so every response carries it, not only pages.
@@ -57,10 +60,14 @@ func newSitePages(assets fs.FS, frameAncestors []string) (*sitePages, error) {
 	if !strings.Contains(string(index), "</head>") {
 		panic("embedded Web index has no </head>")
 	}
-	return &sitePages{
+	pages := &sitePages{
 		assets: assetRoot, files: http.FileServer(http.FS(assetRoot)),
 		indexTemplate: string(index), framePolicy: framePolicy,
-	}, nil
+	}
+	if embeddedAssets, ok := assets.(embed.FS); ok {
+		pages.gzipAssets = gzipAssetsFor(embeddedAssets, assetRoot)
+	}
+	return pages, nil
 }
 
 // spaHandler serves assets, and index.html for every other page path so the SPA router can resolve it.
@@ -81,10 +88,15 @@ func (pages *sitePages) spaHandler(basePath string, hasConnectorSetup bool, hasH
 		}
 		file, err := pages.assets.Open(requestPath)
 		if err == nil {
+			if pages.gzipAssets != nil && pages.gzipAssets.serve(response, request, requestPath, file) {
+				_ = file.Close()
+				return
+			}
 			if closeErr := file.Close(); closeErr != nil {
 				http.Error(response, closeErr.Error(), http.StatusInternalServerError)
 				return
 			}
+			gzipresponse.AddVary(response.Header())
 			pages.files.ServeHTTP(response, request)
 			return
 		}
@@ -98,6 +110,7 @@ func (pages *sitePages) spaHandler(basePath string, hasConnectorSetup bool, hasH
 
 func (pages *sitePages) serveIndex(response http.ResponseWriter, request *http.Request, basePath string, hasHostNavigation bool) {
 	response.Header().Set("Cache-Control", "no-store")
+	gzipresponse.AddVary(response.Header())
 	index := renderIndexForBasePath(pages.indexTemplate, basePath, hasHostNavigation)
 	http.ServeContent(response, request, "index.html", time.Time{}, bytes.NewReader(index))
 }
