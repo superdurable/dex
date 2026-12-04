@@ -227,18 +227,38 @@ const sidebarOf = (html) => html.match(/<nav aria-label="[^"]*" class="menu [^"]
 // The sidebar's links and group header buttons of a page, in order, as [label, href, attributes].
 const sidebarLinks = (html) => [...sidebarOf(html).matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/g)]
   .map(([, , attributes, body]) => [htmlText(body).trim(), attributeValue(`<a ${attributes}>`, 'href'), attributes]);
+// Each rendered sidebar group as {label, header, links}: its header tag and its direct list's links [text, href].
+function sidebarGroups(sidebarHtml) {
+  const groups = [];
+  // The body stops at the header's own closing tag, so a collapsed group never swallows the next header.
+  const headerPattern = /(<(?:a|button)\b[^>]*menu__link--sublist[^>]*>)((?:(?!<\/?(?:a|button)\b)[\s\S])*)<\/(?:a|button)><\/div><ul class="menu__list">/g;
+  for (const [match, header, body] of sidebarHtml.matchAll(headerPattern)) {
+    const links = [];
+    let depth = 0;
+    const listHtml = sidebarHtml.slice(sidebarHtml.indexOf(match) + match.length);
+    for (const [token, anchorTag, anchorBody] of listHtml.matchAll(/<ul\b[^>]*>|<\/ul>|(<a\b[^>]*>)([\s\S]*?)<\/a>/g)) {
+      if (token.startsWith('</ul')) {
+        if (depth === 0) break;
+        depth -= 1;
+      } else if (token.startsWith('<ul')) {
+        depth += 1;
+      } else if (depth === 0) {
+        links.push([htmlText(anchorBody).trim(), attributeValue(anchorTag, 'href')]);
+      }
+    }
+    groups.push({label: htmlText(body).trim(), header, links});
+  }
+  return groups;
+}
 const cronSidebar = sidebarOf(cron);
 assert.ok(cronSidebar, 'a docs page has a sidebar menu');
 assert.doesNotMatch(cronSidebar, /href="\/get-started\/"/);
 // A group header only expands and collapses, even before hydration: it is a button with no href. Developer
-// Reference component entries are the exception; their headers open the component's reference index.
-const componentEntryLabels = new Set(['Server (server-zd)', 'CLI (dexcli)', 'Web (Dex Web)', 'Go SDK', 'Python SDK',
-  'Java SDK', 'TypeScript SDK', 'Rust SDK', 'Agents packages', 'Dex app']);
+// Reference components are groups too; each one's index page is its Overview item.
 for (const page of [cron, zhCron, quickStart, zhQuickStart]) {
   const headers = sidebarLinks(page).filter(([, , attributes]) => /menu__link--sublist/.test(attributes));
-  const groupHeaders = headers.filter(([label]) => !componentEntryLabels.has(label));
-  assert.ok(groupHeaders.length >= 8, 'the sidebar must render its group headers');
-  for (const [label, href, attributes] of groupHeaders) {
+  assert.ok(headers.length >= 8, 'the sidebar must render its group headers');
+  for (const [label, href, attributes] of headers) {
     assert.equal(href, undefined, `the sidebar group header ${label} navigates to ${href}`);
     assert.match(attributes, /type="button"/, `the sidebar group header ${label} must be a button`);
     assert.match(attributes, /menu__link--sublist-caret/, `the sidebar group header ${label} needs its caret`);
@@ -460,9 +480,16 @@ assert.match(dexConnectorContributor, /Update <code>connector.yaml<\/code> befor
 assert.match(dexConnectorContributor, /not ready for production until the Connector is released/);
 assert.match(dexConnectorContributor, /needs a Go implementation/);
 assert.match(dexConnectorContributor, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/blob\/main\/AGENTS\.md/);
-assert.match(zhDexSkills, /<h1>Agent Skills<\/h1>/);
+assert.match(zhDexSkills, /<h1>Agent skills<\/h1>/);
 assert.match(zhDexSkills, /主 Skill/);
 assert.match(zhDexSkills, /agent-guide\.md/);
+// The overview points to App Builder's workspace prerequisites and its Connector-gap handling.
+for (const [page, prefix] of [[dexSkills, ''], [zhDexSkills, '/zh-Hans']]) {
+  for (const anchor of ['before-implementation', 'how-connector-gaps-are-handled']) {
+    assert.ok(page.includes(`href="${prefix}/build-with-ai/agent-skills/dex-app-builder/#${anchor}"`),
+      `${prefix}/build-with-ai/agent-skills/ must link App Builder #${anchor}`);
+  }
+}
 assert.match(zhDexAppBuilder, /写入 repository 或项目目录/);
 assert.ok(zhDexSkills.indexOf('dex-app-builder') < zhDexSkills.indexOf('dex-sdk'));
 assert.match(zhDexAppBuilder, /主要 Skill/);
@@ -536,6 +563,37 @@ for (const [route, successor] of Object.entries(retiredPages)) {
       `${locale}${route} must redirect to ${locale}${successor}`);
   }
 }
+// The Install page keeps its renamed sections' old anchors and lazy-loads its three walkthrough GIFs.
+for (const locale of ['', 'zh-Hans']) {
+  const installPage = await readFile(join(root, locale, 'install', 'index.html'), 'utf8');
+  for (const id of ['start-dex', 'check-that-dex-starts', 'run-an-example-from-the-playground', 'run-all-the-examples']) {
+    assert.match(installPage, new RegExp(`id="${id}"`), `${locale}/install/ lacks #${id}`);
+  }
+  for (const gif of ['playground-customer-refund', 'dex-web-open-run-graph', 'dex-web-timeline-event']) {
+    // Each GIF links to its full-size file and scales with the shared walkthrough image class.
+    const image = installPage.match(new RegExp(`<a href="/img/install/${gif}\\.gif"><img\\b[^>]*>`))?.[0];
+    assert.ok(image, `${locale}/install/ must link ${gif}.gif to its full-size file`);
+    for (const attribute of ['class="docs-walkthrough-image"', 'loading="lazy"', 'width="1400"', 'alt="']) {
+      assert.ok(image.includes(attribute), `${locale}/install/ ${gif}.gif lacks ${attribute}`);
+    }
+  }
+  assert.match(installPage, /href="https:\/\/github\.com\/superdurable\/dex\/tree\/main\/examples\/playground"/);
+}
+// Developer Reference groups, including a current and an archived SDK sub-group, start with their Overview link,
+// and an archived sub-group without an overview page starts with its first page.
+for (const [page, group, firstLink] of [
+  ['reference', 'Developer Reference', ['Overview', '/reference/']],
+  ['zh-Hans/reference', '开发者参考', ['概览', '/zh-Hans/reference/']],
+  ['reference/go/step', 'Step methods', ['Overview', '/reference/go/step/']],
+  ['reference/go/1.43.x/step', 'Step', ['Overview', '/reference/go/1.43.x/step/']],
+  ['reference/go/1.43.x/rpc', 'Primitives', ['Attribute', '/reference/go/1.43.x/attribute/']],
+]) {
+  const groups = sidebarGroups(sidebarOf(await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8')));
+  const found = groups.find(({label}) => label === group);
+  assert.ok(found, `/${page}/ lacks the expanded ${group} group`);
+  assert.match(found.header, /^<button\b[^>]*type="button"/, `/${page}/: ${group} header must be a button`);
+  assert.deepEqual(found.links[0], firstLink, `/${page}/: ${group} must start with ${firstLink.join(' ')}`);
+}
 // Installed skills and prompts name the old skills Markdown; each old file names its successor.
 for (const locale of ['', 'zh-Hans']) {
   for (const page of ['', '/dex-app-builder', '/dex-sdk', '/dex-connector-contributor']) {
@@ -599,15 +657,25 @@ for (const filePath of htmlIndexFiles) {
     const [, component, version] = referenceMatch;
     const sidebarHtml = html.match(/<nav aria-label="[^"]*" class="menu thin-scrollbar[\s\S]*?<\/nav>/)?.[0] ?? '';
     assert.match(sidebarHtml, route.startsWith("/zh-Hans/") ? />设计模式</ : />Design Patterns</, `${route} must show the main docs sidebar`);
-    // The component header opens its overview, so no item under it opens that page again.
+    // Each group header is a button; the component's index is the first page link of its group, labeled Overview.
+    const overviewLabel = route.startsWith('/zh-Hans/') ? '概览' : 'Overview';
     const componentRoot = `/${route.startsWith('/zh-Hans/') ? 'zh-Hans/' : ''}reference/${component}/${version ? `${version}/` : ''}`;
-    const rootLinks = [...sidebarHtml.matchAll(/<a\b[^>]*>/g)].map(([tag]) => tag)
-      .filter((tag) => attributeValue(tag, 'href') === componentRoot);
-    assert.equal(rootLinks.length, 1, `${route}: the sidebar must open ${componentRoot} once, from the component header`);
-    assert.match(attributeValue(rootLinks[0], 'class') ?? '', /menu__link--sublist/,
-      `${route}: ${componentRoot} must be the component header's link, not an item under it`);
-    assert.match(sidebarHtml, /menu__link--active[^>]*aria-current="page"|aria-current="page"[^>]*menu__link--active/,
-      `${route} must highlight its page in the sidebar`);
+    const groups = sidebarGroups(sidebarHtml);
+    for (const {label, header, links} of groups) {
+      assert.match(header, /^<button\b[^>]*type="button"/, `${route}: the sidebar group header ${label} must be a button`);
+      const overviewAt = links.findIndex(([text]) => text === overviewLabel);
+      assert.ok(overviewAt <= 0, `${route}: ${label} lists ${overviewLabel} after another page`);
+      assert.equal(links.filter(([text]) => text === overviewLabel).length, overviewAt === 0 ? 1 : 0,
+        `${route}: ${label} lists ${overviewLabel} more than once`);
+    }
+    const componentGroups = groups.filter(({links}) => links.some(([, href]) => href === componentRoot));
+    assert.equal(componentGroups.length, 1, `${route}: one sidebar group must list ${componentRoot}`);
+    assert.deepEqual(componentGroups[0].links[0], [overviewLabel, componentRoot],
+      `${route}: ${componentRoot} must be the first page link of ${componentGroups[0].label}, labeled ${overviewLabel}`);
+    assert.equal((sidebarHtml.match(new RegExp(`href="${componentRoot}"`, 'g')) ?? []).length, 1,
+      `${route}: the sidebar must link ${componentRoot} once`);
+    const currentLinks = [...sidebarHtml.matchAll(/<a\b[^>]*aria-current="page"[^>]*>/g)].map(([tag]) => attributeValue(tag, 'href'));
+    assert.deepEqual(currentLinks, [route], `${route} must highlight exactly its own page in the sidebar`);
     const select = html.match(/<select\b[^>]*>[\s\S]*?<\/select>/)?.[0];
     assert.ok(select, `${route} needs a native version select`);
     const versionNames = [...select.matchAll(/<option[^>]*value="([^"]+)"/g)].map((match) => match[1]);

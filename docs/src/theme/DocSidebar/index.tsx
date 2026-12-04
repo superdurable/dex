@@ -8,21 +8,13 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
-import React, {type ReactNode, useEffect, useLayoutEffect, useMemo} from 'react';
+import React, {type ReactNode, useEffect, useLayoutEffect} from 'react';
 import DocSidebar from '@theme-original/DocSidebar';
-import {usePluginData} from '@docusaurus/useGlobalData';
 import ExecutionEnvironment from '@docusaurus/ExecutionEnvironment';
-import {useActiveDocContext, useActivePlugin} from '@docusaurus/plugin-content-docs/client';
 import {useWindowSize} from '@docusaurus/theme-common';
-import type {PropSidebar, PropSidebarItem} from '@docusaurus/plugin-content-docs';
 import type {Props} from '@theme/DocSidebar';
+import {useSharedDocsSidebar} from '@site/src/components/sharedDocsSidebar';
 
-type SharedDocsSidebarData = {
-  mainSidebar: PropSidebar;
-  references: Record<string, Record<string, PropSidebar>>;
-};
-
-const referencePluginPrefix = 'reference-';
 const desktopSidebarScrollerSelector = '.theme-doc-sidebar-container nav.menu';
 
 // Survives the remount that happens when a link crosses into another docs instance.
@@ -31,70 +23,6 @@ let desktopSidebarScrollTop = 0;
 let hasDesktopSidebarMounted = false;
 
 const useIsomorphicLayoutEffect = ExecutionEnvironment.canUseDOM ? useLayoutEffect : useEffect;
-
-function versionSelectorItem(component: string): PropSidebarItem {
-  return {
-    type: 'html',
-    value: '',
-    className: 'reference-version-selector-item',
-    defaultStyle: false,
-    customProps: {referencePluginId: `${referencePluginPrefix}${component}`},
-  };
-}
-
-function expandReferenceEntries(
-  items: PropSidebar,
-  references: SharedDocsSidebarData['references'],
-  activeComponent: string | undefined,
-  activeVersionName: string | undefined,
-): PropSidebar {
-  return items.map((item): PropSidebarItem => {
-    if (item.type === 'category') {
-      return {
-        ...item,
-        items: expandReferenceEntries(item.items, references, activeComponent, activeVersionName),
-      };
-    }
-    const component = item.customProps?.referenceComponent;
-    if (item.type !== 'link' || typeof component !== 'string') {
-      return item;
-    }
-    const isActiveComponent = component === activeComponent;
-    const versionName = isActiveComponent && activeVersionName ? activeVersionName : 'current';
-    const versions = references[component];
-    if (!versions) {
-      return item;
-    }
-    const versionItems = versions[versionName] ?? versions.current ?? [];
-    // The header opens the component's overview, so the overview is not listed again under it.
-    // Older snapshots still list it; their header opens that version's overview.
-    const overview = versionItems.find((child) => child.type === 'link' && child.docId === 'index');
-    const referenceItems = versionItems.filter((child) => child !== overview);
-    return {
-      type: 'category',
-      label: item.label,
-      href: overview?.type === 'link' ? overview.href : item.href,
-      collapsible: true,
-      collapsed: true,
-      customProps: item.customProps,
-      items: [versionSelectorItem(component), ...referenceItems],
-    };
-  });
-}
-
-function useSharedDocsSidebar(): PropSidebar {
-  const {mainSidebar, references} = usePluginData('shared-docs-sidebar') as SharedDocsSidebarData;
-  const {pluginId} = useActivePlugin({failfast: true})!;
-  const {activeVersion} = useActiveDocContext(pluginId);
-  const activeComponent = pluginId.startsWith(referencePluginPrefix)
-    ? pluginId.slice(referencePluginPrefix.length)
-    : undefined;
-  const activeVersionName = activeComponent ? activeVersion?.name : undefined;
-  return useMemo(
-    () => expandReferenceEntries(mainSidebar, references, activeComponent, activeVersionName),
-    [mainSidebar, references, activeComponent, activeVersionName],
-  );
-}
 
 // On the first page of a visit, bring the current page's link into view.
 function revealActiveSidebarLink(scroller: HTMLElement): void {
