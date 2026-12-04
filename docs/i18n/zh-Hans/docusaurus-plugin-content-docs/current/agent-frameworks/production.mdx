@@ -41,7 +41,7 @@ Agent Session 和其他所有 Flow 运行在同一个 Dex Server 上，所以先
 
 应用通过 RPC 与 Session 通信，例如 `send_user_message` 和 `resolve_interrupt`。每个 RPC 在 Worker 上运行，没有 Worker 及时接手时以 **Unavailable** 失败，见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。在停掉所有 Worker 的部署期间，这些调用会一直失败，直到新的 Worker 连上。Session 已保存的内容都不会丢失。
 
-- 没有可用的 Worker 时**退避**。没有 Worker 接手的 RPC 什么都没有改变，但响应丢失的调用也可能以 **Unavailable** 结束，所以要把这种调用的结果当作未知。
+- 等待 Worker 恢复时**退避**。没有 Worker 接手的 RPC 什么都没有改变，但响应丢失的调用也可能以 **Unavailable** 结束，所以要把这种调用的结果当作未知。
 - **resolve_interrupt** 可以通过 SDK Client 或 Dex Web 重复调用，它们会带上它的锁；见[在应用中审批](/agent-frameworks/tool-calls#approve-from-your-application)。
 - **send_user_message** 是事务性 RPC。在 Dex 保留 request ID 期间，用同一个 request ID 重复调用会得到记录下来的回复；见 [Reply target](/reference/agents/connector-triggers#reply-target)（英文）。不带 request ID 的调用每次都会得到新的 ID，Python `AgentSessionClient` 的每次调用就是这样，所以它的重试可能排队第二条消息。
 
