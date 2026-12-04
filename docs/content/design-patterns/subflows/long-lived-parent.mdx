@@ -6,13 +6,15 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # Advanced: Long-lived Parent
 
-Keep a fixed pool of worker Steps running while the Flow accepts more requests.
+Keep a fixed pool of worker Steps running while the Flow accepts more requests. Use it when one parent admits requests over time and should run at most N children at once.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-The Init Step publishes the initial requests to `RequestChannel` and starts N HandleRequest Step executions. Each worker takes the oldest message and moves to the HandleSubFlow Step. That Step starts `ExampleSubFlow` and waits for it. When the child completes, the Step loops back to the HandleRequest Step. If the **Stop** RPC has set **Stopped** to true, it completes gracefully instead. **Stopped** has no value until the **Stop** RPC sets it, and only that RPC writes it. A Stop that arrives before Init finishes is therefore kept.
+## How it works
 
-`SendRequest` checks the Channel size before it publishes. When the Channel reaches the buffer threshold, it returns false. The caller can then back off and retry, and the parent is not overloaded.
+The Init Step publishes the initial requests to `RequestChannel` and starts N HandleRequest Step executions. Each worker takes the oldest message and moves to the HandleSubFlow Step, which starts `ExampleSubFlow` and waits for it. When the child completes, the worker loops back to HandleRequest. If the **Stop** RPC has set **Stopped** to true, it completes gracefully instead. Only the **Stop** RPC writes **Stopped**, so a Stop that arrives before Init finishes is kept.
+
+`SendRequest` returns false when the Channel has reached the buffer limit. The caller can then back off and retry, and the parent is not overloaded.
 
 ## Core implementation
 
@@ -589,23 +591,20 @@ impl Step for LongLiveHandleSubFlow {
 
 ## Close the intake {#close-the-intake}
 
-The runnable examples above show the basic variant: a later Step starts each child, and a **Stop** RPC ends the workers after their children finish. They have no closable intake, shared admission lock, or returned-request reply. A parent that closes its intake for good also ends its idle workers and hands back its queued requests:
+The runnable examples show the basic variant. They have no closable intake, shared admission lock, or returned-request reply. A parent that closes its intake for good also ends its idle workers and hands back its queued requests. Its extra Steps, such as `CloseIntake`, are not in the graph above.
 
-- A close RPC marks the intake closed and publishes a close message. From then on, the admission RPC rejects new requests, so callers can resubmit to a new parent run.
-- Both RPCs and the worker's `Execute` in `HandleRequest` declare the same `intakeClosed` lock.
-- Each worker owns the request it consumed. Under that lock it only commits its next move: to `HandleChild`, which holds no lock and starts the child, or, after the close, to `ReturnRequest`, which holds no lock and sends the returned request back through an idempotent path keyed by the request, such as a reply to its submitter, then takes the next request. The RPCs take the lock, so no worker calls another system or Flow while holding it. A queued request is never dropped or handed back twice.
-- A close Step waits for the close message and completes gracefully.
-- Channel conditions still win over the graceful completion condition, so after the close, workers keep taking and returning queued requests. Once the queue is empty, idle workers wake through the graceful completion condition and end their branch. Workers with a running child finish it first.
-- The admission RPC checks the Channel size for its limit. Every RPC receives Channel sizes, so the parent keeps no separate waiting counter. The waiting list in one Channel must fit the server's [per-Channel message limit](/reference/server/configuration#limits). When the waiting list can be longer, split it across Channels. This does not depend on server configuration.
-- The graceful completion condition needs SDK and server support; see [Graceful completion requests](/reference/go/waits#graceful-completion-requests). Without it, the close Step publishes one wake message per worker, and each worker also waits for that wake Channel, declared after the request Channel.
+1. `sendRequest` holds the `intakeClosed` lock. While the intake is open and the queue is below the limit, it queues the request in the `Requests` Channel. After the close, it rejects new requests, so callers can resubmit to a new parent run.
+2. Each worker in `HandleRequest` waits for a queued request or a graceful completion request.
+3. A worker that took a request owns it. Its `Execute` holds the `intakeClosed` lock and only commits the next move: to `HandleChild`, which starts the child without the lock, or, after the close, to `ReturnRequest`. `ReturnRequest` holds no lock. It sends the request back through an idempotent path keyed by the request, such as a reply to its submitter, then takes the next request.
+4. A worker woken by the graceful completion request, with no request consumed, ends its branch.
+5. `closeIntake` holds the `intakeClosed` lock, marks the intake closed, and publishes a close message. The `CloseIntake` Step waits for that message and completes the Flow gracefully.
 
-These steps describe the closable-intake variant. Its extra Steps, such as `CloseIntake`, are not in the graph above.
+Rules for this variant:
 
-1. `sendRequest` holds the `intakeClosed` lock. It accepts a request while the intake is open and the current queue length is below the limit. It queues the request in the `Requests` Channel.
-2. Each worker in `HandleRequest` waits for a queued request or for a graceful completion request.
-3. A worker that took a request holds the `intakeClosed` lock and commits its move to `HandleChild`, which starts the child without the lock. After the close, it moves to `ReturnRequest` instead, which sends the returned request without the lock and then waits for the next one.
-4. A worker whose wait ended through the graceful completion request, with no request consumed, ends its branch.
-5. `closeIntake` holds the `intakeClosed` lock, marks the intake closed, and publishes a close message. `CloseIntake` receives it and completes the Flow gracefully.
+- Both RPCs and the worker's `Execute` take the same lock, so no worker calls another system or Flow while holding it. A queued request is never dropped or handed back twice.
+- Channel conditions still win over the graceful completion condition. After the close, workers keep taking and returning queued requests. Once the queue is empty, idle workers end their branch. Workers with a running child finish it first.
+- The admission RPC checks the Channel size for its limit. Every RPC receives Channel sizes, so the parent keeps no separate waiting counter. The waiting list in one Channel must fit the server's [per-Channel message limit](/reference/server/configuration#limits); split a longer list across Channels. This does not depend on server configuration.
+- Where the graceful completion condition is unavailable ([Graceful completion requests](/reference/go/waits#graceful-completion-requests)), the close Step publishes one wake message per worker. Each worker also waits for that wake Channel, declared after the request Channel.
 
 ## Next
 
