@@ -66,6 +66,9 @@ from dex_examples.patterns.hash_partitioned_attribute_map.customer_directory_flo
 from dex_examples.patterns.intervention.manual_recovery_flow import (
     ManualRecoveryFlow,
 )
+from dex_examples.patterns.locked_decision_rounds.claim_decision_flow import (
+    ClaimDecisionFlow,
+)
 from dex_examples.patterns.parallel.await_parallel_steps_flow import (
     AwaitParallelStepsFlow,
 )
@@ -262,6 +265,7 @@ class ExampleApp:
         self.workflow_patterns = WorkflowPatternFlows(client_provider)
         self.offer_response = OfferResponseFlow()
         self.contract_edit = ContractEditFlow()
+        self.claim_decision = ClaimDecisionFlow()
         self.credit_check = CreditCheckFlow()
         self.loan_application = LoanApplicationFlow(
             client_provider, self.credit_check
@@ -343,6 +347,7 @@ class ExampleApp:
             *self.workflow_patterns.all_flows(),
             self.offer_response,
             self.contract_edit,
+            self.claim_decision,
             self.credit_check,
             self.loan_application,
             self.shipment,

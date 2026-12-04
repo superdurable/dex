@@ -1,0 +1,330 @@
+# Copyright (c) 2022-2026 Super Durable, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Locked decision rounds rank every event admitted before the round closes."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from dex import (
+    AsyncClient,
+    AsyncWorker,
+    BlobCacheConfig,
+    ClientOptions,
+    DexServiceError,
+    FlowResult,
+    Registry,
+    RpcLockConflictError,
+    StartFlowOptions,
+    StepExecutionId,
+    TimerId,
+    WaitForStepCompletionOptions,
+    WorkerOptions,
+    open_blob_cache,
+)
+
+from dex_examples.app import ExampleApp
+from dex_examples.patterns.locked_decision_rounds.claim_decision_flow import (
+    ANSWER_CHOSEN,
+    ANSWER_NOT_CHOSEN,
+    ANSWER_ROUND_FAILED,
+    DECISION_ARBITRATION_FAILED,
+    DECISION_DEADLINE,
+    EVENT_APPROVAL,
+    EVENT_DENIAL,
+    EVENT_WITHDRAWAL,
+    SUBMISSION_RECEIVED,
+    SUBMISSION_ROUND_CLOSED,
+    CandidateAnswer,
+    CandidateKey,
+    ClaimReview,
+    ClaimWithdrawal,
+    ReviewerDecision,
+    RoundOutcome,
+    round_id_of,
+    round_invoke_options,
+)
+from dex_examples.shared.worker_options import (
+    PULL_REGISTRATION_TIMEOUT_SECONDS,
+    new_example_pull_worker_options,
+)
+from tests.integ.claim_decision_probe_flow import (
+    HELD_WITHDRAWAL,
+    ClaimDecisionProbeFlow,
+    ProbeClaimEvent,
+)
+from tests.integ.conftest import WAIT_TIMEOUT, server_address, wait_until
+from tests.integ.test_control_structure_patterns import wait_for_completed_flow
+from tests.integ.test_offer_response_window import is_execute_waiting_for_locks
+
+pytestmark = pytest.mark.integ
+
+FIRST_ROUND = round_id_of(1)
+
+
+@dataclass(frozen=True)
+class ClaimDecisionProbe:
+    flow: ClaimDecisionProbeFlow
+    client: AsyncClient
+
+
+@pytest_asyncio.fixture(scope="module", loop_scope="session")
+async def probe(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> AsyncIterator[ClaimDecisionProbe]:
+    """Serves the test-only probe Flow from its own Worker."""
+    flow = ClaimDecisionProbeFlow()
+    # The held withdrawal RPC is async, so it does not block the Worker's event loop.
+    registry = Registry((flow,), allow_async_handlers=True)
+    cache_dir = tmp_path_factory.mktemp("claim-decision-probe-cache")
+    cache = open_blob_cache(BlobCacheConfig(str(cache_dir), 64 << 20))
+    worker = AsyncWorker(
+        registry,
+        cache,
+        WorkerOptions(server_address=server_address(), pull=new_example_pull_worker_options()),
+    )
+    probe_client = AsyncClient(registry, cache, ClientOptions(server_address=server_address()))
+    worker_task = asyncio.create_task(worker.start())
+    try:
+        await worker.wait_pull_registered(timeout=PULL_REGISTRATION_TIMEOUT_SECONDS)
+        yield ClaimDecisionProbe(flow, probe_client)
+    finally:
+        await probe_client.close()
+        await worker.close()
+        await worker_task
+        cache.close()
+
+
+async def submit_to_round(
+    client: AsyncClient, rpc_method: Any, flow_id: str, round_id: str, submission: object
+) -> Any:
+    """Calls a submission RPC with the round's locks and retries lock conflicts."""
+    while True:
+        try:
+            return await client.invoke_rpc(
+                rpc_method, flow_id, submission, options=round_invoke_options(round_id)
+            )
+        except RpcLockConflictError:
+            await asyncio.sleep(0.05)
+
+
+async def wait_for_open_round(client: AsyncClient, flow_id: str, round_number: int) -> None:
+    await client.wait_for_step_completion(
+        flow_id,
+        StepExecutionId("OpenDecisionRound", round_number),
+        WaitForStepCompletionOptions(request_timeout=WAIT_TIMEOUT),
+    )
+
+
+async def skip_round_deadline(client: AsyncClient, flow_id: str, round_number: int) -> None:
+    """Retries until the deadline Timer of one ArbitrateDecisionRound execution is registered."""
+
+    async def is_timer_skipped() -> bool:
+        try:
+            await client.skip_timer(
+                flow_id,
+                StepExecutionId("ArbitrateDecisionRound", round_number),
+                TimerId(condition_index=0),
+            )
+        except DexServiceError:
+            return False
+        return True
+
+    await wait_until("the round deadline Timer to be skipped", is_timer_skipped)
+
+
+async def claim_outcome(client: AsyncClient, flow_id: str, step_type: str) -> RoundOutcome:
+    """Waits for the Flow and returns the outcome of its only completion Step."""
+    result: FlowResult = await wait_for_completed_flow(client, flow_id)
+    assert [completion.step_type for completion in result.completions] == [step_type]
+    return result.completions[0].decode(RoundOutcome)
+
+
+def answer(event_type: str, event_id: str, text: str) -> CandidateAnswer:
+    return CandidateAnswer(
+        key=CandidateKey(round_id=FIRST_ROUND, event_type=event_type, event_id=event_id),
+        answer=text,
+    )
+
+
+async def start_probe(probe: ClaimDecisionProbe, flow_id: str, claim_id: str) -> str:
+    await probe.client.start_flow(probe.flow, flow_id, ClaimReview(claim_id=claim_id), StartFlowOptions())
+    await wait_for_open_round(probe.client, flow_id, 1)
+    return flow_id
+
+
+async def test_locked_decision_rounds_approves_the_admitted_decision(
+    app: ExampleApp, client: AsyncClient, new_flow_id: Callable[[str], str]
+) -> None:
+    flow = app.claim_decision
+    flow_id = new_flow_id("pattern-locked-rounds-approve")
+    await client.start_flow(flow, flow_id, ClaimReview(claim_id="claim-1"), StartFlowOptions())
+    await wait_for_open_round(client, flow_id, 1)
+    round_id = await client.invoke_rpc(flow.get_current_round_id, flow_id)
+    assert round_id == FIRST_ROUND
+
+    outcome = await submit_to_round(
+        client,
+        flow.submit_reviewer_decision,
+        flow_id,
+        round_id,
+        ReviewerDecision(round_id=round_id, event_id="review-1", approved=True),
+    )
+    assert outcome == SUBMISSION_RECEIVED
+
+    claim = await claim_outcome(client, flow_id, "PayClaim")
+    assert claim.decision == EVENT_APPROVAL
+    assert claim.answers == [answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)]
+
+
+async def test_locked_decision_rounds_withdrawal_outranks_decisions(
+    probe: ClaimDecisionProbe, new_flow_id: Callable[[str], str]
+) -> None:
+    flow, client = probe.flow, probe.client
+    flow_id = await start_probe(probe, new_flow_id("pattern-locked-rounds-rank"), "claim-2")
+    approval = ReviewerDecision(round_id=FIRST_ROUND, event_id="review-1", approved=True)
+    outcomes = await submit_to_round(
+        client,
+        flow.submit_probe_claim_events,
+        flow_id,
+        FIRST_ROUND,
+        [
+            ProbeClaimEvent(decision=approval),
+            ProbeClaimEvent(decision=approval),
+            ProbeClaimEvent(decision=ReviewerDecision(round_id=FIRST_ROUND, event_id="review-2")),
+            ProbeClaimEvent(withdrawal=ClaimWithdrawal(round_id=FIRST_ROUND, event_id="withdraw-1")),
+        ],
+    )
+    assert outcomes == [SUBMISSION_RECEIVED] * 4
+
+    claim = await claim_outcome(client, flow_id, "CloseClaim")
+    assert claim.decision == EVENT_WITHDRAWAL
+    # The retried approval added no second candidate.
+    assert claim.answers == [
+        answer(EVENT_APPROVAL, "review-1", ANSWER_NOT_CHOSEN),
+        answer(EVENT_DENIAL, "review-2", ANSWER_NOT_CHOSEN),
+        answer(EVENT_WITHDRAWAL, "withdraw-1", ANSWER_CHOSEN),
+    ]
+
+
+async def test_locked_decision_rounds_admission_order_breaks_a_tie(
+    probe: ClaimDecisionProbe, new_flow_id: Callable[[str], str]
+) -> None:
+    flow, client = probe.flow, probe.client
+    flow_id = await start_probe(probe, new_flow_id("pattern-locked-rounds-tie"), "claim-3")
+    outcomes = await submit_to_round(
+        client,
+        flow.submit_probe_claim_events,
+        flow_id,
+        FIRST_ROUND,
+        [
+            ProbeClaimEvent(decision=ReviewerDecision(round_id=FIRST_ROUND, event_id="review-1")),
+            ProbeClaimEvent(
+                decision=ReviewerDecision(round_id=FIRST_ROUND, event_id="review-2", approved=True)
+            ),
+        ],
+    )
+    assert outcomes == [SUBMISSION_RECEIVED] * 2
+
+    claim = await claim_outcome(client, flow_id, "CloseClaim")
+    assert claim.decision == EVENT_DENIAL
+    assert claim.answers == [
+        answer(EVENT_DENIAL, "review-1", ANSWER_CHOSEN),
+        answer(EVENT_APPROVAL, "review-2", ANSWER_NOT_CHOSEN),
+    ]
+
+
+async def test_locked_decision_rounds_closed_round_rejects_late_submissions(
+    app: ExampleApp, client: AsyncClient, new_flow_id: Callable[[str], str]
+) -> None:
+    flow = app.claim_decision
+    flow_id = new_flow_id("pattern-locked-rounds-deadline")
+    await client.start_flow(flow, flow_id, ClaimReview(claim_id="claim-4"), StartFlowOptions())
+    await wait_for_open_round(client, flow_id, 1)
+    await skip_round_deadline(client, flow_id, 1)
+    await wait_for_open_round(client, flow_id, 2)
+    assert await client.invoke_rpc(flow.get_current_round_id, flow_id) == round_id_of(2)
+
+    # A late submission for the first round never reaches the second.
+    late = await submit_to_round(
+        client,
+        flow.submit_claim_withdrawal,
+        flow_id,
+        FIRST_ROUND,
+        ClaimWithdrawal(round_id=FIRST_ROUND, event_id="withdraw-late"),
+    )
+    assert late == SUBMISSION_ROUND_CLOSED
+
+    await skip_round_deadline(client, flow_id, 2)
+    claim = await claim_outcome(client, flow_id, "EscalateClaim")
+    assert (claim.decision, claim.round_number, claim.answers) == (DECISION_DEADLINE, 2, [])
+
+
+async def test_locked_decision_rounds_candidate_admitted_after_the_timer_fired_is_eligible(
+    probe: ClaimDecisionProbe, new_flow_id: Callable[[str], str]
+) -> None:
+    flow, client = probe.flow, probe.client
+    flow_id = await start_probe(probe, new_flow_id("pattern-locked-rounds-late"), "claim-5")
+    held = asyncio.create_task(
+        submit_to_round(
+            client,
+            flow.submit_claim_withdrawal_when_released,
+            flow_id,
+            FIRST_ROUND,
+            ClaimWithdrawal(round_id=FIRST_ROUND, event_id="withdraw-1"),
+        )
+    )
+    try:
+        await asyncio.wait_for(HELD_WITHDRAWAL.entered.wait(), WAIT_TIMEOUT.total_seconds())
+        # The Timer wins while the RPC holds the round's locks, so Execute waits for the RPC.
+        await skip_round_deadline(client, flow_id, 1)
+        await wait_until(
+            "ArbitrateDecisionRound execute to wait for the round's locks",
+            lambda: is_execute_waiting_for_locks(client, flow_id, "ArbitrateDecisionRound"),
+        )
+    finally:
+        HELD_WITHDRAWAL.released.set()
+    assert await held == SUBMISSION_RECEIVED
+
+    claim = await claim_outcome(client, flow_id, "CloseClaim")
+    assert (claim.decision, claim.round_number) == (EVENT_WITHDRAWAL, 1)
+
+
+async def test_locked_decision_rounds_failure_route_closes_the_round(
+    app: ExampleApp, client: AsyncClient, new_flow_id: Callable[[str], str]
+) -> None:
+    flow = app.claim_decision
+    flow_id = new_flow_id("pattern-locked-rounds-failure")
+    await client.start_flow(
+        flow, flow_id, ClaimReview(claim_id="claim-6", fail_arbitration=True), StartFlowOptions()
+    )
+    await wait_for_open_round(client, flow_id, 1)
+    outcome = await submit_to_round(
+        client,
+        flow.submit_reviewer_decision,
+        flow_id,
+        FIRST_ROUND,
+        ReviewerDecision(round_id=FIRST_ROUND, event_id="review-1", approved=True),
+    )
+    assert outcome == SUBMISSION_RECEIVED
+
+    claim = await claim_outcome(client, flow_id, "EscalateClaim")
+    assert claim.decision == DECISION_ARBITRATION_FAILED
+    assert claim.answers == [answer(EVENT_APPROVAL, "review-1", ANSWER_ROUND_FAILED)]
