@@ -105,14 +105,16 @@ impl FlowDefinitions {
     /// Returns one page of the Flow types that have a stored definition, from a key listing.
     ///
     /// Each revision reuses the metadata of the logical object listing; no document content is
-    /// read. A page also ends before its entries plus room for the longest page token would
-    /// exceed `max_response_bytes`.
+    /// read. A page also ends before its entries plus room for the page token of any key this
+    /// server writes would exceed `max_response_bytes`. The page token always names the last
+    /// returned Flow type.
     ///
-    /// Skips keys under the prefix that this server did not write. Returns `InvalidArgument` for
-    /// a negative page size or a malformed page token, `ResourceExhausted` with
-    /// `FLOW_DEFINITION_RESPONSE_TOO_LARGE` when `max_response_bytes` cannot hold the first listed
-    /// entry and that room, or a foreign key's token overflows the page, and `Unavailable` when
-    /// object storage fails.
+    /// Skips keys under the prefix that this server did not write; a page with no Flow type yet
+    /// keeps reading listing pages until it gets one or the listing ends. Returns
+    /// `InvalidArgument` for a negative page size or a malformed page token, `ResourceExhausted`
+    /// with `FLOW_DEFINITION_RESPONSE_TOO_LARGE` when the first Flow type of the page plus that
+    /// room exceeds `max_response_bytes`, and `Unavailable` when object storage fails or its
+    /// listing does not advance.
     pub async fn list_flow_definitions(
         &self,
         tenant_id: TenantId,
@@ -139,55 +141,69 @@ impl FlowDefinitions {
             })?;
             format!("{prefix}{segment}")
         };
-        let listing = self
-            .object_store
-            .list(&prefix, Some(&start_after), page_size)
-            .await
-            .map_err(|error| object_store_unavailable("list", &prefix, &error))?;
         let mut response = ListFlowDefinitionsResponse::default();
         let reserved_token_bytes = reserved_page_token_encoded_len();
         let mut page_bytes = 0;
-        let mut last_processed_key = None;
-        let mut is_page_full = false;
-        for object in &listing.objects {
-            let segment = stored_key_segment(&prefix, &object.key)?;
-            let listed =
-                decode_canonical_key_segment(segment).map(|flow_type| FlowDefinitionRevision {
+        let mut last_returned_key = None;
+        let mut scan_after = start_after;
+        // Tokens name only returned Flow types, so a page without one keeps scanning storage.
+        let resume_after_key = loop {
+            let listing = self
+                .object_store
+                .list(&prefix, Some(&scan_after), page_size)
+                .await
+                .map_err(|error| object_store_unavailable("list", &prefix, &error))?;
+            let mut is_page_full = false;
+            for object in listing.objects {
+                let segment = stored_key_segment(&prefix, &object.key)?;
+                let Some(flow_type) = decode_canonical_key_segment(segment) else {
+                    tracing::debug!(
+                        key = %object.key,
+                        "skipping an object key that is not a Flow definition record"
+                    );
+                    continue;
+                };
+                let listed = FlowDefinitionRevision {
                     revision: flow_definition_revision_from_etag(&object.etag),
                     flow_type,
+                };
+                let listed_bytes = listed_flow_definition_encoded_len(&listed);
+                if page_bytes + listed_bytes + reserved_token_bytes > self.config.max_response_bytes
+                {
+                    if last_returned_key.is_none() {
+                        return Err(self.list_page_too_large());
+                    }
+                    is_page_full = true;
+                    break;
+                }
+                page_bytes += listed_bytes;
+                response.flow_types.push(listed.flow_type.clone());
+                response.revisions.push(listed);
+                last_returned_key = Some(object.key);
+            }
+            if is_page_full {
+                break last_returned_key;
+            }
+            let Some(next_start_after) = listing.next_start_after else {
+                break None;
+            };
+            if last_returned_key.is_some() {
+                break last_returned_key;
+            }
+            // A continuation that does not advance would rescan the same keys forever.
+            if next_start_after <= scan_after {
+                return Err(FlowOperationError::Unavailable {
+                    detail: format!(
+                        "listing Flow definitions under {prefix} did not advance past {scan_after}"
+                    ),
                 });
-            let listed_bytes = listed
-                .as_ref()
-                .map_or(0, listed_flow_definition_encoded_len);
-            if page_bytes + listed_bytes + reserved_token_bytes > self.config.max_response_bytes {
-                if last_processed_key.is_none() {
-                    return Err(self.list_page_too_large());
-                }
-                is_page_full = true;
-                break;
             }
-            page_bytes += listed_bytes;
-            last_processed_key = Some(object.key.as_str());
-            match listed {
-                Some(listed) => {
-                    response.flow_types.push(listed.flow_type.clone());
-                    response.revisions.push(listed);
-                }
-                None => tracing::debug!(
-                    key = %object.key,
-                    "skipping an object key that is not a Flow definition record"
-                ),
-            }
-        }
-        let resume_after_key = if is_page_full {
-            last_processed_key
-        } else {
-            listing.next_start_after.as_deref()
+            scan_after = next_start_after;
         };
         if let Some(key) = resume_after_key {
-            response.next_page_token = next_page_token(&prefix, key)?;
+            response.next_page_token = next_page_token(&prefix, &key)?;
         }
-        // Only a foreign key longer than the reserved token room can overflow a page here.
+        // Only a non-Dex key that still decodes as a Flow type can outgrow the reserved room.
         if response.encoded_len() > self.config.max_response_bytes {
             return Err(self.list_page_too_large());
         }
@@ -256,7 +272,8 @@ impl FlowDefinitions {
             Code::ResourceExhausted,
             ErrorSubStatus::FlowDefinitionResponseTooLarge,
             format!(
-                "api.grpcMaxMessageBytes ({} bytes) is too small to list Flow definitions; raise it",
+                "a listed Flow type plus the {}-byte page token room exceeds api.grpcMaxMessageBytes ({} bytes); raise it",
+                reserved_page_token_encoded_len(),
                 self.config.max_response_bytes
             ),
         )

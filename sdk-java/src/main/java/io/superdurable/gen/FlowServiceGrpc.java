@@ -1230,16 +1230,19 @@ public final class FlowServiceGrpc {
      * without content; call GetFlowDefinitions for content and metadata. Pages
      * follow the order of the stored object keys, which is stable but is not
      * exactly the order of Flow types. A page holds at most page_size Flow types
-     * and ends earlier so that its response, with room for the longest page
-     * token, fits the server's gRPC message limit. A Flow type first stored during a listing may or may not appear. On
+     * and ends earlier so that its response fits the server's gRPC message limit
+     * with 1,369 bytes kept for the page token of any key Dex writes. The page
+     * token always resumes after the last returned Flow type, so a page that has
+     * a next page holds at least one Flow type; the last page can be empty.
+     * A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
      * never proves that a definition was removed; the server still checks the
      * current version of each Flow type that the listing finds. Fails with
      * InvalidArgument for a negative page_size or an invalid page token, with
-     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the server's
-     * gRPC message limit is too small to list Flow definitions, and with
-     * Unavailable when object storage fails.
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
+     * Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
+     * message limit, and with Unavailable when object storage fails.
      * </pre>
      */
     default void listFlowDefinitions(io.superdurable.gen.ListFlowDefinitionsRequest request,
@@ -1555,16 +1558,19 @@ public final class FlowServiceGrpc {
      * without content; call GetFlowDefinitions for content and metadata. Pages
      * follow the order of the stored object keys, which is stable but is not
      * exactly the order of Flow types. A page holds at most page_size Flow types
-     * and ends earlier so that its response, with room for the longest page
-     * token, fits the server's gRPC message limit. A Flow type first stored during a listing may or may not appear. On
+     * and ends earlier so that its response fits the server's gRPC message limit
+     * with 1,369 bytes kept for the page token of any key Dex writes. The page
+     * token always resumes after the last returned Flow type, so a page that has
+     * a next page holds at least one Flow type; the last page can be empty.
+     * A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
      * never proves that a definition was removed; the server still checks the
      * current version of each Flow type that the listing finds. Fails with
      * InvalidArgument for a negative page_size or an invalid page token, with
-     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the server's
-     * gRPC message limit is too small to list Flow definitions, and with
-     * Unavailable when object storage fails.
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
+     * Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
+     * message limit, and with Unavailable when object storage fails.
      * </pre>
      */
     public void listFlowDefinitions(io.superdurable.gen.ListFlowDefinitionsRequest request,
@@ -1840,16 +1846,19 @@ public final class FlowServiceGrpc {
      * without content; call GetFlowDefinitions for content and metadata. Pages
      * follow the order of the stored object keys, which is stable but is not
      * exactly the order of Flow types. A page holds at most page_size Flow types
-     * and ends earlier so that its response, with room for the longest page
-     * token, fits the server's gRPC message limit. A Flow type first stored during a listing may or may not appear. On
+     * and ends earlier so that its response fits the server's gRPC message limit
+     * with 1,369 bytes kept for the page token of any key Dex writes. The page
+     * token always resumes after the last returned Flow type, so a page that has
+     * a next page holds at least one Flow type; the last page can be empty.
+     * A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
      * never proves that a definition was removed; the server still checks the
      * current version of each Flow type that the listing finds. Fails with
      * InvalidArgument for a negative page_size or an invalid page token, with
-     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the server's
-     * gRPC message limit is too small to list Flow definitions, and with
-     * Unavailable when object storage fails.
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
+     * Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
+     * message limit, and with Unavailable when object storage fails.
      * </pre>
      */
     public io.superdurable.gen.ListFlowDefinitionsResponse listFlowDefinitions(io.superdurable.gen.ListFlowDefinitionsRequest request) {
@@ -2151,16 +2160,19 @@ public final class FlowServiceGrpc {
      * without content; call GetFlowDefinitions for content and metadata. Pages
      * follow the order of the stored object keys, which is stable but is not
      * exactly the order of Flow types. A page holds at most page_size Flow types
-     * and ends earlier so that its response, with room for the longest page
-     * token, fits the server's gRPC message limit. A Flow type first stored during a listing may or may not appear. On
+     * and ends earlier so that its response fits the server's gRPC message limit
+     * with 1,369 bytes kept for the page token of any key Dex writes. The page
+     * token always resumes after the last returned Flow type, so a page that has
+     * a next page holds at least one Flow type; the last page can be empty.
+     * A Flow type first stored during a listing may or may not appear. On
      * object stores whose listings are eventually consistent, such as Tencent
      * COS, a listing can also miss Flow types that are stored, so one listing
      * never proves that a definition was removed; the server still checks the
      * current version of each Flow type that the listing finds. Fails with
      * InvalidArgument for a negative page_size or an invalid page token, with
-     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the server's
-     * gRPC message limit is too small to list Flow definitions, and with
-     * Unavailable when object storage fails.
+     * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the first
+     * Flow type of a page plus those 1,369 bytes exceeds the server's gRPC
+     * message limit, and with Unavailable when object storage fails.
      * </pre>
      */
     public com.google.common.util.concurrent.ListenableFuture<io.superdurable.gen.ListFlowDefinitionsResponse> listFlowDefinitions(

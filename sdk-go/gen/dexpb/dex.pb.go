@@ -1469,8 +1469,8 @@ const (
 	ErrorSubStatus_ERROR_SUB_STATUS_FLOW_DEFINITION_INVALID ErrorSubStatus = 11
 	// The Flow definitions that GetFlowDefinitions requested would not fit in
 	// one response message. Since server-zd 0.1.39, ListFlowDefinitions also
-	// returns it when the server's gRPC message limit is too small to list Flow
-	// definitions.
+	// returns it when the first Flow type of a page plus 1,369 bytes kept for
+	// the page token exceeds the server's gRPC message limit.
 	ErrorSubStatus_ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE ErrorSubStatus = 12
 )
 

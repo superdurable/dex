@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use dexzd_api::{FlowDefinitions, FlowDefinitionsConfig};
+use dexzd_api::{FlowDefinitions, FlowDefinitionsConfig, FlowOperationError};
 use dexzd_clock::WallClock;
 use dexzd_keyspace::TenantId;
 use dexzd_object_store::{
@@ -21,8 +21,8 @@ use dexzd_object_store::{
 };
 use dexzd_protocol::dex::{
     ErrorSubStatus, FlowDefinitionRevision, FlowDefinitionUpload, FlowDefinitionUploadOutcome,
-    GetFlowDefinitionsRequest, ListFlowDefinitionsRequest, ServiceErrorResponse,
-    UploadFlowDefinitionsRequest,
+    GetFlowDefinitionsRequest, ListFlowDefinitionsRequest, ListFlowDefinitionsResponse,
+    ServiceErrorResponse, UploadFlowDefinitionsRequest,
 };
 use dexzd_protocol::dexzd::v1::FlowDefinitionRecord;
 use prost::Message;
@@ -580,6 +580,130 @@ async fn a_folder_marker_at_the_list_prefix_does_not_end_the_listing() {
     assert_eq!(listed.into_keys().collect::<Vec<_>>(), ["Alpha"]);
 }
 
+#[tokio::test]
+async fn a_long_foreign_key_between_flow_types_never_becomes_a_page_token() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let uploader = flow_definitions(store.clone());
+    uploader
+        .upload_flow_definitions(
+            TenantId::DEFAULT,
+            request(vec![upload("Alpha", 1, 1), upload("Zulu", 1, 1)]),
+        )
+        .await
+        .unwrap();
+    // 1,061 bytes in 531 characters, as an Azure blob name may be; sorts between the two.
+    let long_foreign_key = format!("{TYPES_PREFIX}B{}", "é".repeat(530));
+    store
+        .put(
+            &long_foreign_key,
+            Bytes::from_static(b"foreign"),
+            WriteCondition::Unconditional,
+        )
+        .await
+        .unwrap();
+    let unbounded = listed_revisions(&uploader).await;
+    assert_eq!(unbounded.len(), 2);
+    let one_short_bytes = listed_entry_bytes(&unbounded) + RESERVED_PAGE_TOKEN_BYTES - 1;
+    let bounded = flow_definitions_with_config(
+        store,
+        &config_with(|config| config.max_response_bytes = one_short_bytes),
+    );
+    for page_size in [1, 2, 3, 0] {
+        let (paged, pages) = listed_revisions_within(&bounded, page_size, one_short_bytes).await;
+        assert_eq!(paged, unbounded, "page size {page_size}");
+        assert_eq!(pages, 2, "page size {page_size}");
+    }
+}
+
+#[tokio::test]
+async fn a_last_page_of_only_foreign_keys_is_empty_without_a_token() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let uploader = flow_definitions(store.clone());
+    assert_eq!(
+        upload_outcome(&uploader, upload("Alpha", 1, 1)).await,
+        FlowDefinitionUploadOutcome::Created
+    );
+    store
+        .put(
+            &format!("{TYPES_PREFIX}Z/foreign"),
+            Bytes::from_static(b"foreign"),
+            WriteCondition::Unconditional,
+        )
+        .await
+        .unwrap();
+    let unbounded = listed_revisions(&uploader).await;
+    let exact_bytes = listed_entry_bytes(&unbounded) + RESERVED_PAGE_TOKEN_BYTES;
+    let bounded = flow_definitions_with_config(
+        store.clone(),
+        &config_with(|config| config.max_response_bytes = exact_bytes),
+    );
+    let first_page = list_page(&bounded, 1, String::new()).await.unwrap();
+    assert_eq!(first_page.flow_types, ["Alpha"]);
+    assert!(!first_page.next_page_token.is_empty());
+    let last_page = list_page(&bounded, 1, first_page.next_page_token)
+        .await
+        .unwrap();
+    assert_eq!(last_page, ListFlowDefinitionsResponse::default());
+
+    // A limit below the token room still lists a prefix that holds no Flow definition.
+    let foreign_only = Arc::new(InMemoryObjectStore::new());
+    foreign_only
+        .put(
+            &format!("{TYPES_PREFIX}Z/foreign"),
+            Bytes::from_static(b"foreign"),
+            WriteCondition::Unconditional,
+        )
+        .await
+        .unwrap();
+    let tiny = flow_definitions_with_config(
+        foreign_only,
+        &config_with(|config| config.max_response_bytes = 800),
+    );
+    for page_size in [0, 1] {
+        assert_eq!(
+            list_page(&tiny, page_size, String::new()).await.unwrap(),
+            ListFlowDefinitionsResponse::default()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_listing_that_does_not_advance_past_foreign_keys_fails_as_unavailable() {
+    let store = Arc::new(InMemoryObjectStore::with_stale_listings());
+    for name in ["x/one", "x/two"] {
+        store
+            .put(
+                &format!("{TYPES_PREFIX}{name}"),
+                Bytes::from_static(b"foreign"),
+                WriteCondition::Unconditional,
+            )
+            .await
+            .unwrap();
+    }
+    // The stale listing repeats its first page, so the scan cannot move past "x/one".
+    let status = list_page(&flow_definitions(store), 1, String::new())
+        .await
+        .unwrap_err()
+        .into_status();
+    assert_eq!(status.code(), Code::Unavailable);
+}
+
+async fn list_page(
+    definitions: &FlowDefinitions,
+    page_size: i32,
+    next_page_token: String,
+) -> Result<ListFlowDefinitionsResponse, FlowOperationError> {
+    definitions
+        .list_flow_definitions(
+            TenantId::DEFAULT,
+            ListFlowDefinitionsRequest {
+                page_size,
+                next_page_token,
+            },
+        )
+        .await
+}
+
 /// Returns the bytes that the listed Flow types and their revisions add to one page.
 fn listed_entry_bytes(revisions: &BTreeMap<String, String>) -> usize {
     revisions
@@ -1024,7 +1148,7 @@ async fn list_pages_past_a_foreign_key_longer_than_any_flow_definition_key() {
         )
         .await
         .unwrap();
-    // "long/..." sorts between "Alpha" and "zeta", so it ends the second one-key page.
+    // "long/..." sorts between "Alpha" and "zeta"; the second page scans past it to "zeta".
     let long_foreign_key = format!("{TYPES_PREFIX}long/{}", "x".repeat(2_000));
     store
         .put(
@@ -1056,7 +1180,7 @@ async fn list_pages_past_a_foreign_key_longer_than_any_flow_definition_key() {
         next_page_token = page.next_page_token;
     }
     assert_eq!(listed, vec!["Alpha".to_owned(), "zeta".to_owned()]);
-    assert!(pages >= 3, "the long foreign key ended a page");
+    assert_eq!(pages, 2, "the long foreign key never ends a page");
 }
 
 #[tokio::test]

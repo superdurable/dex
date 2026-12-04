@@ -240,6 +240,8 @@ fn corrupt_record(key: &str, detail: impl std::fmt::Display) -> FlowOperationErr
 
 #[cfg(test)]
 mod tests {
+    use dexzd_protocol::dex::ListFlowDefinitionsResponse;
+
     use super::*;
 
     #[test]
@@ -331,10 +333,13 @@ mod tests {
     fn the_reserved_token_room_holds_the_token_of_the_longest_written_key() {
         // A 1024-byte segment is 1366 Base64 bytes, plus a 1-byte tag and a 2-byte length.
         assert_eq!(reserved_page_token_encoded_len(), 1369);
-        let longest_segment = "%FF".repeat(MAX_OBJECT_KEY_BYTES / 3);
-        assert!(
-            prost::encoding::string::encoded_len(2, &encode_page_token(&longest_segment))
-                <= reserved_page_token_encoded_len()
+        let token_only_page = ListFlowDefinitionsResponse {
+            next_page_token: encode_page_token(&"a".repeat(MAX_OBJECT_KEY_BYTES)),
+            ..ListFlowDefinitionsResponse::default()
+        };
+        assert_eq!(
+            token_only_page.encoded_len(),
+            reserved_page_token_encoded_len()
         );
     }
 }

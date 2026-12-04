@@ -708,18 +708,19 @@ The whole request must also fit in **api.grpcMaxMessageBytes**.
 **ListFlowDefinitions** returns the Flow types that have a stored document, one
 page at a time, without their content. A page holds at most **page_size** Flow
 types; 0 and values above 1000 mean 1000. Since 0.1.39, a page also ends
-earlier so that its response, with room for the longest page token, fits
-**api.grpcMaxMessageBytes**. Pass the returned page token to read the next
-page; an empty token means the last page.
-Tokens are opaque. Pages follow the order of the stored object keys, which is
-stable but not exactly the order of Flow types. Objects under the prefix that
-the server did not write are skipped, so a page can hold fewer Flow types than
-**page_size**, even none, and still have a next page; the last page can also
-be empty. When **api.grpcMaxMessageBytes** is too small to list Flow
-definitions, the call fails with **RESOURCE_EXHAUSTED** and the
-**FLOW_DEFINITION_RESPONSE_TOO_LARGE** sub-status; raise the limit. Every page
-keeps 1,369 bytes for its page token, so the limit must hold that room plus
-one listed Flow type. Changed in 0.1.39: an object stored at exactly
+earlier so that its response fits **api.grpcMaxMessageBytes** with 1,369 bytes
+kept for the page token. That room holds the token of any object key the
+server writes. Pass the returned page token to read the next page; an empty
+token means the last page. Tokens are opaque. Pages follow the order of the
+stored object keys, which is stable but not exactly the order of Flow types.
+Objects under the prefix that the server did not write are skipped, so a page
+can hold fewer Flow types than **page_size** and still have a next page. Since
+0.1.39, the page token always resumes after the last returned Flow type: a page
+with a next page holds at least one Flow type, and only the last page can be
+empty. When the first Flow type of a page plus the 1,369 bytes exceeds
+**api.grpcMaxMessageBytes**, the call fails with **RESOURCE_EXHAUSTED** and
+the **FLOW_DEFINITION_RESPONSE_TOO_LARGE** sub-status; raise the limit.
+Changed in 0.1.39: an object stored at exactly
 the prefix, such as a folder marker, is skipped like the other objects the
 server did not write; before, it could end the listing early.
 
