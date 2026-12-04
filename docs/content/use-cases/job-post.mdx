@@ -14,6 +14,8 @@ Store one job posting, make it searchable, and deliver every accepted update to 
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
+The graph and this description cover the Python, Go, Java, and TypeScript examples. The Go example names the first Step `Init`. The Rust example differs in a few names; see [Rust example](#rust-example).
+
 ## Product requirements
 
 Each Flow is one job posting for its whole life. It must:
@@ -27,7 +29,7 @@ Each Flow is one job posting for its whole life. It must:
 
 ## Flow design
 
-`InitStep` runs once and starts one consumer Step per job board. Each consumer waits for one message on its own Channel, sends that update, and moves back to itself.
+The successful `InitStep` starts one consumer Step per job board. Each consumer waits for one message on its own Channel, sends that update, and moves back to itself.
 
 The `update` RPC declares a lock on `UpdatePostingLock`, an Attribute that holds no value. So Dex runs one update at a time. Each update increments `UpdateVersion`, saves the posting, and publishes the same `PostingUpdate` to `LinkedInPostingUpdates` and `IndeedPostingUpdates`. Versions follow the order in which Dex accepts updates, not the order callers sent them.
 
@@ -40,7 +42,7 @@ Four choices carry the design:
 
 Each job board has one consumer, and its Channel keeps the order. So the consumer Steps need no lock.
 
-Each message carries the idempotency key `<Flow ID>:<version>`. A job-board call can succeed while its response is lost, and the retry sends the same update again. The job board, or your adapter in front of it, must drop the repeat by that key. The example only writes the key into the text it sends to its stub service.
+Each message carries the idempotency key `<Flow ID>:<version>`. A job-board call can succeed while its response is lost, and the retry sends the same update again. The job board, or your adapter in front of it, must drop the repeat by that key. The example's stub service only prints the message, key included. No example sends a keyed request to a real job board.
 
 Each consumer retries on its own, so a slow job board delays only its own updates. If one board's retries run out, the Flow fails, because the consumers have no failure route.
 
@@ -60,44 +62,15 @@ Notice the locked `update` RPC that publishes one update to both Channels, and t
   }}>
 <SdkSnippet lang="python">
 
-```python
+```python fold="38-57,87-106"
 UPDATE_VERSION = Attribute("UpdateVersion", int)
 UPDATE_POSTING_LOCK = Attribute("UpdatePostingLock", type(None))
 LINKEDIN_POSTING_UPDATES = Channel("LinkedInPostingUpdates", PostingUpdate)
 INDEED_POSTING_UPDATES = Channel("IndeedPostingUpdates", PostingUpdate)
 
-class JobPostingFlow(Flow[None]):
-    update_version = UPDATE_VERSION
-    update_posting_lock = UPDATE_POSTING_LOCK
-    linkedin_posting_updates = LINKEDIN_POSTING_UPDATES
-    indeed_posting_updates = INDEED_POSTING_UPDATES
 
-    def __init__(self, service: MyDependencyService) -> None:
-        self.init = InitStep()
-        self.update_linkedin_posting = UpdateLinkedInPosting(service)
-        self.update_indeed_posting = UpdateIndeedPosting(service)
-
-    def get_steps(self) -> StepList[None]:
-        return StepList.start_step(self.init).other_steps(
-            self.update_linkedin_posting,
-            self.update_indeed_posting,
-        )
-
-    @rpc(lock_attributes=(update_posting_lock.lock(),))
-    def update(self, context: Context, input: JobInfo) -> RPCResult[int]:
-        version = self.update_version.get(context) + 1
-        self.title.set(context, input.title or "")
-        self.job_description.set(context, input.description or "")
-        self.update_version.set(context, version)
-        update = PostingUpdate(
-            version,
-            f"{context.flow_id}:{version}",
-            input,
-        )
-        self.linkedin_posting_updates.publish(context, update)
-        self.indeed_posting_updates.publish(context, update)
-        return RPCResult(version)
-
+# dex:group group-id:setup group-label:"Setup"
+# dex:explanation text:"Start one posting update consumer for each job board."
 class InitStep(Step[None]):
     def execute(self, context: Context, input: None) -> StepDecision:
         return go_to_many(
@@ -105,7 +78,16 @@ class InitStep(Step[None]):
             StepMovement.of(UpdateIndeedPosting, None),
         )
 
+
+# dex:group group-id:linkedin group-label:"LinkedIn"
+# dex:explanation text:"Apply each queued posting update to LinkedIn in order."
 class UpdateLinkedInPosting(Step[None]):
+    def __init__(self, service: MyDependencyService) -> None:
+        self.service = service
+
+    def get_step_options(self) -> StepOptions:
+        return StepOptions(execute_retry=JOB_BOARD_UPDATE_RETRY)
+
     def wait_for(self, context: Context, input: None) -> Wait:
         return Wait.until(LINKEDIN_POSTING_UPDATES.for_one())
 
@@ -116,15 +98,107 @@ class UpdateLinkedInPosting(Step[None]):
             f"[{update.idempotency_key}]: {update.posting.title}"
         )
         return go_to(UpdateLinkedInPosting, None)
+
+
+# dex:group group-id:indeed group-label:"Indeed"
+# dex:explanation text:"Apply each queued posting update to Indeed in order."
+class UpdateIndeedPosting(Step[None]):
+    def __init__(self, service: MyDependencyService) -> None:
+        self.service = service
+
+    def get_step_options(self) -> StepOptions:
+        return StepOptions(execute_retry=JOB_BOARD_UPDATE_RETRY)
+
+    def wait_for(self, context: Context, input: None) -> Wait:
+        return Wait.until(INDEED_POSTING_UPDATES.for_one())
+
+    def execute(self, context: Context, input: None) -> StepDecision:
+        update = INDEED_POSTING_UPDATES.results(context)[0]
+        self.service.update_external_system(
+            f"update Indeed job posting v{update.version} "
+            f"[{update.idempotency_key}]: {update.posting.title}"
+        )
+        return go_to(UpdateIndeedPosting, None)
+
+
+class JobPostingFlow(Flow[None]):
+    # dex:indexed-attribute attribute-key:Title index-key:text1 index-type:fulltext value-type:string description:"Job posting title"
+    title = Attribute("Title", str, AttributeIndex(IndexType.FULL_TEXT, "text1"))
+    job_description = Attribute("JobDescription", str)
+    # dex:indexed-attribute attribute-key:LastUpdateTimeMillis index-key:int1 index-type:int value-type:int64 description:"Last update time in milliseconds"
+    last_update_time_millis = Attribute(
+        "LastUpdateTimeMillis",
+        int,
+        AttributeIndex(IndexType.INT, "int1"),
+    )
+    notes = Attribute("Notes", str)
+    update_version = UPDATE_VERSION
+    update_posting_lock = UPDATE_POSTING_LOCK
+    linkedin_posting_updates = LINKEDIN_POSTING_UPDATES
+    indeed_posting_updates = INDEED_POSTING_UPDATES
+
+    def __init__(self, service: MyDependencyService) -> None:
+        self.service = service
+        self.init = InitStep()
+        self.update_linkedin_posting = UpdateLinkedInPosting(service)
+        self.update_indeed_posting = UpdateIndeedPosting(service)
+
+    def get_steps(self) -> StepList[None]:
+        return StepList.start_step(self.init).other_steps(
+            self.update_linkedin_posting,
+            self.update_indeed_posting,
+        )
+
+    def get_persistence_schema(self) -> PersistenceSchema:
+        return PersistenceSchema.of(
+            self.title,
+            self.job_description,
+            self.last_update_time_millis,
+            self.notes,
+            self.update_version,
+            self.update_posting_lock,
+            self.linkedin_posting_updates,
+            self.indeed_posting_updates,
+        )
+
+    @rpc
+    def get(self, context: Context) -> RPCResult[JobInfo]:
+        return RPCResult(self.read_job_info(context))
+
+    @rpc
+    def get_with_strong_consistency(self, context: Context) -> RPCResult[JobInfo]:
+        return self.get(context)
+
+    @rpc(lock_attributes=(update_posting_lock.lock(),))
+    def update(self, context: Context, input: JobInfo) -> RPCResult[int]:
+        version = self.update_version.get(context) + 1
+        self.title.set(context, input.title or "")
+        self.job_description.set(context, input.description or "")
+        self.last_update_time_millis.set(context, int(time.time() * 1000))
+        if input.notes is not None:
+            self.notes.set(context, input.notes)
+        self.update_version.set(context, version)
+        update = PostingUpdate(
+            version,
+            f"{context.flow_id}:{version}",
+            input,
+        )
+        self.linkedin_posting_updates.publish(context, update)
+        self.indeed_posting_updates.publish(context, update)
+        return RPCResult(version)
 ```
 
 </SdkSnippet>
 <SdkSnippet lang="go">
 
-```go
+```go fold="6-9,28-63,104-123,147-150"
 type JobPostingFlow struct {
 	dex.FlowDefaults
 	service service.MyService
+}
+
+func NewJobPostingFlow(applicationService service.MyService) *JobPostingFlow {
+	return &JobPostingFlow{service: applicationService}
 }
 
 func (flow *JobPostingFlow) GetSteps() []dex.StepDef {
@@ -145,6 +219,42 @@ func (flow *JobPostingFlow) GetRPCs() []dex.RPCDef {
 	}
 }
 
+func (*JobPostingFlow) GetPersistenceSchema() dex.PersistenceSchema {
+	return dex.PersistenceSchema{
+		Attributes: []dex.AttributeDef{
+			Title,
+			JobDescription,
+			LastUpdateTimeMillis,
+			Notes,
+			UpdateVersion,
+			UpdatePostingLock,
+		},
+		Channels: []dex.ChannelDef{LinkedInPostingUpdates, IndeedPostingUpdates},
+	}
+}
+
+func (*JobPostingFlow) Get(
+	ctx dex.Context,
+	_ dex.None,
+) (*dex.RPCResult[JobInfo], error) {
+	info, err := readJobInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &dex.RPCResult[JobInfo]{Output: info}, nil
+}
+
+func (*JobPostingFlow) GetWithStrongConsistency(
+	ctx dex.Context,
+	_ dex.None,
+) (*dex.RPCResult[JobInfo], error) {
+	info, err := readJobInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &dex.RPCResult[JobInfo]{Output: info}, nil
+}
+
 func (*JobPostingFlow) Update(
 	ctx dex.Context,
 	input JobInfo,
@@ -156,6 +266,17 @@ func (*JobPostingFlow) Update(
 	version++
 	if err := Title.Set(ctx, input.Title); err != nil {
 		return nil, err
+	}
+	if err := JobDescription.Set(ctx, input.Description); err != nil {
+		return nil, err
+	}
+	if err := LastUpdateTimeMillis.Set(ctx, time.Now().UnixMilli()); err != nil {
+		return nil, err
+	}
+	if input.Notes != "" {
+		if err := Notes.Set(ctx, input.Notes); err != nil {
+			return nil, err
+		}
 	}
 	if err := UpdateVersion.Set(ctx, version); err != nil {
 		return nil, err
@@ -174,6 +295,30 @@ func (*JobPostingFlow) Update(
 	return &dex.RPCResult[int]{Output: version}, nil
 }
 
+func readJobInfo(ctx dex.Context) (JobInfo, error) {
+	title, err := Title.Get(ctx)
+	if err != nil {
+		return JobInfo{}, err
+	}
+	description, err := JobDescription.Get(ctx)
+	if err != nil {
+		return JobInfo{}, err
+	}
+	notes, err := Notes.Get(ctx)
+	if err != nil {
+		var notFound *dex.AttributeNotFoundError
+		if !errors.As(err, &notFound) {
+			return JobInfo{}, err
+		}
+		notes = ""
+	}
+	return JobInfo{Title: title, Description: description, Notes: notes}, nil
+}
+
+type Init struct {
+	dex.StepDefaultsNoWaitFor[dex.None]
+}
+
 func (Init) Execute(
 	_ dex.Context,
 	_ dex.None,
@@ -182,6 +327,19 @@ func (Init) Execute(
 		dex.MovementOf(UpdateLinkedInPosting{}, nil),
 		dex.MovementOf(UpdateIndeedPosting{}, nil),
 	), nil
+}
+
+type UpdateLinkedInPosting struct {
+	dex.StepDefaults
+	service service.MyService
+}
+
+func (UpdateLinkedInPosting) GetStepOptions() *dex.StepOptions {
+	return jobBoardUpdateStepOptions()
+}
+
+func (UpdateLinkedInPosting) GetStepType() string {
+	return UpdateLinkedInPostingStepType
 }
 
 func (UpdateLinkedInPosting) WaitFor(
@@ -212,9 +370,19 @@ func (step UpdateLinkedInPosting) Execute(
 </SdkSnippet>
 <SdkSnippet lang="java">
 
-```java
+```java fold="36-57,78-95,98-102,114-123,142-171"
 @Component
 public class JobPostingFlow implements Flow<Void> {
+    public final Attribute<String> title = Attribute.define(
+            "Title",
+            String.class,
+            new AttributeIndex(AttributeIndex.Type.FULL_TEXT, "text1"));
+    public final Attribute<String> jobDescription = Attribute.define("JobDescription", String.class);
+    public final Attribute<Long> lastUpdateTimeMillis = Attribute.define(
+            "LastUpdateTimeMillis",
+            Long.class,
+            new AttributeIndex(AttributeIndex.Type.INT, "int1"));
+    public final Attribute<String> notes = Attribute.define("Notes", String.class);
     public final Attribute<Integer> updateVersion = Attribute.define("UpdateVersion", Integer.class);
     public final Attribute<Void> updatePostingLock =
             Attribute.define("UpdatePostingLock", Void.class);
@@ -223,10 +391,42 @@ public class JobPostingFlow implements Flow<Void> {
     public final Channel<PostingUpdate> indeedPostingUpdates =
             Channel.define("IndeedPostingUpdates", PostingUpdate.class);
 
+    private final MyDependencyService service;
+    private final InitStep init = new InitStep();
+    private final UpdateLinkedInPosting updateLinkedInPosting = new UpdateLinkedInPosting();
+    private final UpdateIndeedPosting updateIndeedPosting = new UpdateIndeedPosting();
+
+    public JobPostingFlow(final MyDependencyService service) {
+        this.service = service;
+    }
+
     @Override
     public StepList<Void> getSteps() {
         return StepList.startStep(init)
                 .otherSteps(updateLinkedInPosting, updateIndeedPosting);
+    }
+
+    @Override
+    public PersistenceSchema getPersistenceSchema() {
+        return PersistenceSchema.of(
+                title,
+                jobDescription,
+                lastUpdateTimeMillis,
+                notes,
+                updateVersion,
+                updatePostingLock,
+                linkedInPostingUpdates,
+                indeedPostingUpdates);
+    }
+
+    @RPC
+    public RPCResult<JobInfo> get(final Context context) {
+        return RPCResult.of(readJobInfo(context));
+    }
+
+    @RPC
+    public RPCResult<JobInfo> getWithStrongConsistency(final Context context) {
+        return get(context);
     }
 
     @RPC(lockAttributes = {"UpdatePostingLock"})
@@ -234,6 +434,10 @@ public class JobPostingFlow implements Flow<Void> {
         final int version = updateVersion.get(context) + 1;
         title.set(context, input.title);
         jobDescription.set(context, input.description);
+        lastUpdateTimeMillis.set(context, System.currentTimeMillis());
+        if (input.notes != null) {
+            notes.set(context, input.notes);
+        }
         updateVersion.set(context, version);
         final PostingUpdate update = new PostingUpdate(
                 version,
@@ -244,7 +448,31 @@ public class JobPostingFlow implements Flow<Void> {
         return RPCResult.of(version);
     }
 
+    private JobInfo readJobInfo(final Context context) {
+        return new JobInfo(
+                title.get(context),
+                jobDescription.get(context),
+                notes.get(context));
+    }
+
+    private StepOptions jobBoardUpdateOptions() {
+        return StepOptions.newBuilder()
+                .executeRetry(RetryPolicy.newBuilder()
+                        .backoffCoefficient(2.0)
+                        .maximumAttempts(100)
+                        .totalDuration(Duration.ofHours(1))
+                        .initialInterval(Duration.ofSeconds(3))
+                        .maximumInterval(Duration.ofSeconds(60))
+                        .build())
+                .build();
+    }
+
     final class InitStep implements Step<Void> {
+        @Override
+        public Class<Void> getInputType() {
+            return Void.class;
+        }
+
         @Override
         public StepDecision execute(final Context context, final Void input) {
             return StepDecision.goToMany(
@@ -254,6 +482,18 @@ public class JobPostingFlow implements Flow<Void> {
     }
 
     final class UpdateLinkedInPosting implements Step<Void> {
+        private final StepOptions options = jobBoardUpdateOptions();
+
+        @Override
+        public Class<Void> getInputType() {
+            return Void.class;
+        }
+
+        @Override
+        public StepOptions getStepOptions() {
+            return options;
+        }
+
         @Override
         public Wait waitFor(final Context context, final Void input) {
             return Wait.until(linkedInPostingUpdates.forOne());
@@ -271,24 +511,104 @@ public class JobPostingFlow implements Flow<Void> {
             return StepDecision.goTo(UpdateLinkedInPosting.class, null);
         }
     }
+
+    final class UpdateIndeedPosting implements Step<Void> {
+        private final StepOptions options = jobBoardUpdateOptions();
+
+        @Override
+        public Class<Void> getInputType() {
+            return Void.class;
+        }
+
+        @Override
+        public StepOptions getStepOptions() {
+            return options;
+        }
+
+        @Override
+        public Wait waitFor(final Context context, final Void input) {
+            return Wait.until(indeedPostingUpdates.forOne());
+        }
+
+        @Override
+        public StepDecision execute(final Context context, final Void input) {
+            final List<PostingUpdate> updates = indeedPostingUpdates.getConditionResults(context);
+            final PostingUpdate update = updates.get(0);
+            service.updateExternalSystem(String.format(
+                    "update Indeed job posting v%d [%s]: %s",
+                    update.version,
+                    update.idempotencyKey,
+                    update.posting.title));
+            return StepDecision.goTo(UpdateIndeedPosting.class, null);
+        }
+    }
 }
 ```
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
 
-```typescript
+```typescript fold="28-31,39-62,89-95,99-104,116-119"
+const title = new Attribute("Title", stringCodec, {
+  type: IndexType.FULL_TEXT,
+  indexKey: "text1",
+});
+const updatePostingLock = new Attribute("UpdatePostingLock", voidCodec);
+const linkedInPostingUpdates = new Channel("LinkedInPostingUpdates", postingUpdateCodec);
+const indeedPostingUpdates = new Channel("IndeedPostingUpdates", postingUpdateCodec);
+
 export class JobPostingFlow implements Flow {
+  public readonly title = title;
+  public readonly jobDescription = new Attribute("JobDescription", stringCodec);
+  public readonly lastUpdateTimeMillis = new Attribute("LastUpdateTimeMillis", int64Codec, {
+    type: IndexType.INT,
+    indexKey: "int1",
+  });
+  public readonly notes = new Attribute("Notes", optionalStringCodec);
   public readonly updateVersion = new Attribute("UpdateVersion", doubleCodec);
   public readonly updatePostingLock = updatePostingLock;
   public readonly linkedInPostingUpdates = linkedInPostingUpdates;
   public readonly indeedPostingUpdates = indeedPostingUpdates;
+
+  public readonly init = new InitStep();
+  public readonly updateLinkedInPosting = new UpdateLinkedInPosting(this);
+  public readonly updateIndeedPosting = new UpdateIndeedPosting(this);
+
+  public constructor(public readonly service: MyDependencyService = myDependencyService) {}
+
+  public getFlowType(): string {
+    return "JobPostingFlow";
+  }
 
   public getSteps() {
     return StepList.startStep(this.init).otherSteps(
       this.updateLinkedInPosting,
       this.updateIndeedPosting,
     );
+  }
+
+  public getPersistenceSchema(): PersistenceSchema {
+    return {
+      attributes: [
+        this.title,
+        this.jobDescription,
+        this.lastUpdateTimeMillis,
+        this.notes,
+        this.updateVersion,
+        this.updatePostingLock,
+      ],
+      channels: [this.linkedInPostingUpdates, this.indeedPostingUpdates],
+    };
+  }
+
+  @rpc()
+  public get(context: Context): RPCResult<JobInfo> {
+    return { output: this.readJobInfo(context) };
+  }
+
+  @rpc({ name: "getWithStrongConsistency" })
+  public getWithStrongConsistency(context: Context): RPCResult<JobInfo> {
+    return this.get(context);
   }
 
   @rpc({
@@ -300,6 +620,10 @@ export class JobPostingFlow implements Flow {
     const version = this.updateVersion.get(context) + 1;
     this.title.set(context, input.title);
     this.jobDescription.set(context, input.description);
+    this.lastUpdateTimeMillis.set(context, BigInt(Date.now()));
+    if (input.notes !== undefined && input.notes.length > 0) {
+      this.notes.set(context, input.notes);
+    }
     this.updateVersion.set(context, version);
     const update = {
       version,
@@ -312,9 +636,23 @@ export class JobPostingFlow implements Flow {
       output: version,
     };
   }
+
+  private readJobInfo(context: Context): JobInfo {
+    return {
+      title: this.title.get(context),
+      description: this.jobDescription.get(context),
+      notes: this.notes.get(context) ?? "",
+    };
+  }
 }
 
 class InitStep implements Step<void> {
+  public readonly inputCodec = voidCodec;
+
+  public getStepType(): string {
+    return "InitStep";
+  }
+
   public execute(_context: Context, _input: void): StepDecision {
     return goToMany(
       StepMovement.of(UpdateLinkedInPosting, undefined),
@@ -324,6 +662,16 @@ class InitStep implements Step<void> {
 }
 
 class UpdateLinkedInPosting implements Step<void> {
+  public constructor(private readonly flow: JobPostingFlow) {}
+
+  public getStepType(): string {
+    return "UpdateLinkedInPosting";
+  }
+
+  public getStepOptions(): StepOptions {
+    return jobBoardUpdateOptions();
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.until(this.flow.linkedInPostingUpdates.forOne());
   }
@@ -343,9 +691,7 @@ class UpdateLinkedInPosting implements Step<void> {
 </SdkSnippet>
 <SdkSnippet lang="rust">
 
-```rust
-pub const UPDATE_JOB_POST: Rpc<JobPost, i32> = Rpc::new("UpdateJobPost");
-
+```rust fold="9-12,56-66"
 #[derive(Default)]
 pub struct JobPostingFlow {
     init: Init,
@@ -354,11 +700,21 @@ pub struct JobPostingFlow {
 }
 
 impl JobPostingFlow {
+    fn get_job_post(&self, context: &mut Context) -> HandlerResult<RpcResult<JobPost>> {
+        Ok(RpcResult::new(POST.get_required(context)?))
+    }
+
     fn update_job_post(
         &self,
         context: &mut Context,
         replacement: JobPost,
     ) -> HandlerResult<RpcResult<i32>> {
+        if POST.get_required(context)?.deleted {
+            return Err(HandlerError::new(
+                JOB_POST_DELETED,
+                "the job post is deleted and cannot be updated",
+            ));
+        }
         let version = UPDATE_VERSION.get_required(context)? + 1;
         POST.set(context, replacement.clone())?;
         TITLE.set(context, replacement.title.clone())?;
@@ -373,6 +729,13 @@ impl JobPostingFlow {
         INDEED_POSTING_UPDATES.publish(context, update)?;
         Ok(RpcResult::new(version))
     }
+
+    fn delete_job_post(&self, context: &mut Context, notes: String) -> HandlerResult<()> {
+        let mut current = POST.get_required(context)?;
+        current.deleted = true;
+        current.notes = notes;
+        POST.set(context, current)
+    }
 }
 
 impl Flow for JobPostingFlow {
@@ -384,26 +747,52 @@ impl Flow for JobPostingFlow {
             .and(&self.update_indeed_posting)
     }
 
+    fn persistence(&self) -> PersistenceSchema {
+        PersistenceSchema::new()
+            .attribute(&POST)
+            .attribute(&TITLE)
+            .attribute(&DESCRIPTION)
+            .attribute(&UPDATE_VERSION)
+            .attribute(&UPDATE_POSTING_LOCK)
+            .channel(&LINKEDIN_POSTING_UPDATES)
+            .channel(&INDEED_POSTING_UPDATES)
+    }
+
     fn rpcs(&self) -> RpcList<Self> {
         RpcList::new()
+            .function_without_input(GET_JOB_POST, Self::get_job_post)
             .function(
                 UPDATE_JOB_POST.lock(UPDATE_POSTING_LOCK.lock()),
                 Self::update_job_post,
             )
+            .procedure(
+                DELETE_JOB_POST.lock(UPDATE_POSTING_LOCK.lock()),
+                Self::delete_job_post,
+            )
     }
 }
+
+#[derive(Default)]
+pub struct Init;
 
 impl Step for Init {
     type Input = JobPost;
 
     fn execute(&self, context: &mut Context, input: Self::Input) -> HandlerResult<StepDecision> {
         POST.set(context, input.clone())?;
+        TITLE.set(context, input.title)?;
+        DESCRIPTION.set(context, input.description)?;
         UPDATE_VERSION.set(context, 0)?;
         Ok(StepDecision::go_to_many([
             StepMovement::to(&UpdateLinkedInPosting::default(), ()),
             StepMovement::to(&UpdateIndeedPosting::default(), ()),
         ]))
     }
+}
+
+#[derive(Default)]
+pub struct UpdateLinkedInPosting {
+    service: MyDependencyService,
 }
 
 impl Step for UpdateLinkedInPosting {
@@ -427,17 +816,25 @@ impl Step for UpdateLinkedInPosting {
         ));
         Ok(StepDecision::go_to(&UpdateLinkedInPosting::default(), ()))
     }
+
+    fn options(&self) -> StepOptions<Self::Input> {
+        job_board_update_options()
+    }
 }
 ```
 
 </SdkSnippet>
 </SdkTabs>
 
+## Rust example {#rust-example}
+
+The Rust example names the first Step `Init`. `Init` saves the start input as the posting. The whole posting lives in the `job-post` Attribute, and the title in `job-post-title`, indexed as `text1`. Rust also registers a `DeleteJobPost` RPC that marks the posting deleted and keeps the Flow running; later updates fail. The playground calls below work the same for Rust.
+
 ## Run it
 
 <a id="demo"></a>
 
-Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Job posting**. **Create** starts a posting. Run **Update** twice. **Read** returns the latest posting, and **Search** finds it by title. **Delete / stop** stops the Flow. The example also serves `/products/job-post/wait-for-update`, which waits until `UpdateVersion` passes a given `lastRevision`.
+Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Job posting**. **Create** starts a posting and returns its Flow ID; use it as `workflowId` in the other calls. Run **Update** twice. **Read** returns the latest posting. **Search** with the query `text1 = 'Staff'` finds postings whose title contains that word. Wait until Dex Web shows two completed executions per job board, then run **Delete / stop** to stop the Flow. The example also serves `/products/job-post/wait-for-update`, which waits until `UpdateVersion` passes a given `lastRevision`.
 
 In Dex Web, open **Events**. **Timeline** shows the two updates in order. **Graph** shows two executions per job board, then the waiting consumers that were canceled when the run stopped.
 
@@ -447,6 +844,7 @@ In Dex Web, open **Events**. **Timeline** shows the two updates in order. **Grap
 
 ## Next
 
+- [Customer Refund](/use-cases/customer-refund)
 - [Entity Flow](/design-patterns/data-storage/entity-flow)
 - [Static Parallel Steps](/design-patterns/parallel/static)
 - [Channels](/concepts/primitives/channel)
