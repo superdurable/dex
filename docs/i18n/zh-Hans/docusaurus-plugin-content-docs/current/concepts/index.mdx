@@ -17,7 +17,7 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 
 <a id="它们如何配合"></a>
 
-<FlowModelDiagram markdownDescription="你的应用通过 Client 启动一个 Flow。在 Flow 内部，一个 Step 先运行，接着两个 Step 并行运行，其中一个等待 Channel 消息或 Timer。一个 Step 写入 Attribute，Client 读取它；Stream 的更新实时到达 Client。" />
+<FlowModelDiagram markdownDescription="你的应用通过 Client 启动一个 Flow。在 Flow 内部，一个 Step 先运行，接着两个 Step 并行运行，其中一个等待 Channel 消息或 Timer。这个 Step 写入 Attribute，Client 读取它。然后 Stream 的更新实时到达 Client。" />
 
 ## Dex 保证什么 {#guarantees}
 

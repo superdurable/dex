@@ -12,7 +12,7 @@ import StepDecisionMovementsDiagram from '@site/src/components/primitives/step/S
 
 **Step** 是 [Flow](/concepts/flow) 里的一个工作单元。它等到某个条件就绪，完成自己的工作，再选择下一步运行什么。Dex 在你的 Worker 上运行 Step，并保存每个结果。
 
-<StepLifecycleDiagram markdownDescription="一个 Step（Charge-2）在默认的 SYNC durability 下的一生：它的 WaitFor 返回一个 Wait，一条审批消息让 Wait 就绪后，Dex 运行 Execute。Execute 的第 1 次 attempt 用 key order-1042/Charge-2 向支付服务扣款，随后 Worker 停止，Dex 什么也没保存，所以第 2 次 attempt 发送同一个 key，支付服务丢弃这次重复请求。Execute 返回 GoTo(Ship)，Dex 把结果和转到 Ship 的移动一起保存，然后 Ship 才开始。" />
+<StepLifecycleDiagram markdownDescription="一个 Step（Charge-2）在默认的 SYNC durability 下的一生：它的 WaitFor 返回一个 Wait，Dex 保存它。一条审批消息到达，让 Wait 就绪，于是 Dex 运行 Execute。Execute 的第 1 次 attempt 用 key order-1042/Charge-2 向支付服务扣款，随后 Worker 停止，Dex 什么也没保存，所以第 2 次 attempt 发送同一个 key，支付服务丢弃这次重复请求。Execute 返回 GoTo(Ship)，Dex 把结果和转到 Ship 的移动一起保存，然后 Ship 才开始。" />
 
 <a id="step-input"></a>
 

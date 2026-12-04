@@ -15,7 +15,7 @@ Flow run is one instance of it, such as order 42. Dex keeps each run's state
 and moves it forward across crashes and restarts, without a database or job
 queue of your own.
 
-<FlowOwnershipDiagram markdownDescription="One Flow, identified by its Flow ID, owns its Steps and their transitions, its Attributes, Channels, Streams, and Timers, and its RPC handlers. From outside, your application's Client starts the Flow by its Flow ID, calls its RPCs, reads its Attributes, and follows its Streams. Inside, Steps run in sequence and in parallel, write Attributes, and wait on Channel messages or Timers. A Step can start a SubFlow as a child Flow, and a Connector Step calls an external provider. The Flow closes with its result." />
+<FlowOwnershipDiagram markdownDescription="One Flow, identified by its Flow ID, owns its Steps and their transitions, its Attributes, Channels, Streams, and Timers, and its RPC handlers. One run goes like this. Your application's Client starts the Flow by its Flow ID, and the start Step runs. Steps run in sequence and in parallel. A Step writes an Attribute. A Step waits on a Channel message or a Timer. The Client calls an RPC, which publishes a message. A Step starts a SubFlow as a child Flow. A Connector Step calls an external provider. The Client reads Attributes and follows a Stream. The Flow closes with its result." />
 
 ## When to use a Flow {#when-to-use}
 

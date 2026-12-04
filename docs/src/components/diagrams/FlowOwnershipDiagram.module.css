@@ -100,7 +100,7 @@ div.mark {
   border-radius: 12px;
 }
 
-.on {
+.mark.on {
   box-shadow: 0 0 0 2px var(--cd-accent);
   transform: scale(1.04);
 }
@@ -109,47 +109,6 @@ div.mark {
 .outItem > .mark.on {
   box-shadow: none;
   transform: none;
-}
-
-.caption {
-  display: flex;
-  min-height: 2.6rem;
-  margin-top: 0.75rem;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.dots {
-  display: flex;
-  flex: none;
-  gap: 0.25rem;
-}
-
-.dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--cd-subtle) 30%, transparent);
-  transition: background 0.35s ease;
-}
-
-.dotDone {
-  background: var(--cd-accent);
-}
-
-.captionText {
-  color: var(--cd-ink);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.stageList {
-  display: none;
-  margin: 0.75rem 0 0;
-  padding-left: 1.4rem;
-  columns: 2;
-  color: var(--cd-text);
-  font-size: 0.8rem;
 }
 
 @container (min-width: 38rem) {
@@ -170,23 +129,8 @@ div.mark {
   }
 }
 
-/* Without motion, the whole picture shows at once and the stages become a numbered list. */
 @media (prefers-reduced-motion: reduce) {
-  .mark,
-  .dot {
+  .mark {
     transition: none;
-  }
-
-  .on {
-    box-shadow: none;
-    transform: none;
-  }
-
-  .caption {
-    display: none;
-  }
-
-  .stageList {
-    display: block;
   }
 }

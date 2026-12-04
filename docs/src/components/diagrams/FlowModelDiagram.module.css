@@ -56,7 +56,8 @@ div.layout .flow {
   transition: opacity 0.35s ease;
 }
 
-.dim {
+.part.dim,
+.next.dim {
   opacity: 0.4;
 }
 
@@ -78,7 +79,7 @@ div.layout .flow {
   gap: 0.3rem;
 }
 
-/* The stage number ties each part to its line in the list below. */
+/* The stage number ties each part to its line in the stage list. */
 .number {
   display: inline-grid;
   width: 1.05rem;
@@ -93,34 +94,9 @@ div.layout .flow {
   line-height: 1;
 }
 
-.stages {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.3rem 0.9rem;
-  margin: 0.85rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.stage {
-  display: flex;
-  align-items: center;
-  margin: 0;
-  color: var(--cd-subtle);
-  font-size: 0.78rem;
-  line-height: 1.35;
-  transition: color 0.35s ease;
-}
-
-.stage.stageActive {
-  color: var(--cd-accent);
-  font-weight: 650;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .part,
-  .next,
-  .stage {
+  .next {
     transition: none;
   }
 }
@@ -143,9 +119,5 @@ div.layout .flow {
 
   .layout .calls > .narrow {
     display: none;
-  }
-
-  .stages {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

@@ -11,7 +11,7 @@ import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDia
 
 **Flow** 是 Dex 里的一个持久业务流程，比如订单、订阅或审批。一个 Flow type 描述一类流程，一个 Flow run 是它的一个实例，比如 42 号订单。Dex 保存每个 run 的状态，并在崩溃和重启之后继续推进它，你不需要自己的数据库或任务队列。
 
-<FlowOwnershipDiagram markdownDescription="一个 Flow 由它的 Flow ID 标识，拥有自己的 Step 及其转移，拥有 Attribute、Channel、Stream 和 Timer，以及 RPC handler。在外部，你的应用通过 Client 按 Flow ID 启动 Flow、调用它的 RPC、读取它的 Attribute、跟随它的 Stream。在内部，Step 依次和并行运行，写入 Attribute，等待 Channel 消息或 Timer。Step 可以启动一个 SubFlow 作为子 Flow，Connector Step 调用外部服务。Flow 最后带着结果关闭。" />
+<FlowOwnershipDiagram markdownDescription="一个 Flow 由它的 Flow ID 标识，拥有自己的 Step 及其转移，拥有 Attribute、Channel、Stream 和 Timer，以及 RPC handler。一次运行是这样的：你的应用通过 Client 按 Flow ID 启动 Flow，start Step 运行。Step 依次运行，也并行运行。一个 Step 写入 Attribute。一个 Step 等待 Channel 消息或 Timer。Client 调用 RPC，RPC 发布一条消息。一个 Step 启动 SubFlow 作为子 Flow。Connector Step 调用外部服务。Client 读取 Attribute，跟随 Stream。Flow 最后带着结果关闭。" />
 
 ## 什么时候用 Flow {#when-to-use}
 

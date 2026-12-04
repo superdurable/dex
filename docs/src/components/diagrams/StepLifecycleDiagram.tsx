@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import type {LucideIcon} from 'lucide-react';
@@ -18,19 +18,20 @@ import {
   Hourglass,
   Landmark,
   MessagesSquare,
-  Pause,
   Play,
   Save,
   Workflow,
   Zap,
 } from 'lucide-react';
 
-import {ConceptDiagramFrame, DiagramIcon} from '../conceptDiagram/ConceptDiagram';
+import {Arrow, DiagramIcon} from '../conceptDiagram/ConceptDiagram';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './StepLifecycleDiagram.module.css';
 
 type Lane = 'dex' | 'worker' | 'service';
-type CellTone = 'accent' | 'neutral' | 'external' | 'crash';
-type Cell = {icon: LucideIcon; title: string; detail?: string; tone: CellTone};
+type CellTone = 'accent' | 'neutral' | 'external' | 'stop';
+type Cell = {icon: LucideIcon; title: string; detail?: ReactNode; tone: CellTone};
 /** One moment of the Step's life. The arrow joins two neighboring lanes. */
 type Moment = {
   cells: Partial<Record<Lane, Cell>>;
@@ -39,14 +40,15 @@ type Moment = {
 type Copy = {
   lanes: Record<Lane, string>;
   moments: Moment[];
-  pause: string;
-  play: string;
+  stages: string[];
 };
 
-const STEP_MS = 1400;
-const HOLD_STEPS = 2;
+/** One duration per moment; moments with a call or a save hold a little longer. */
+const STAGE_DURATIONS_MS = [1600, 1400, 1600, 1400, 1700, 1700, 1400];
 const laneOrder: Lane[] = ['dex', 'worker', 'service'];
 const laneIcons: Record<Lane, LucideIcon> = {dex: Workflow, worker: Cpu, service: Landmark};
+/** The key breaks after its slash, never inside a word. */
+const idempotencyKey = <>order-1042/<wbr />Charge-2</>;
 
 function buildCopy(text: {
   lanes: Record<Lane, string>;
@@ -56,7 +58,7 @@ function buildCopy(text: {
   readyDetail: string;
   attempt: (n: number) => string;
   charged: string;
-  keyDetail: string;
+  keyLabel: string;
   stops: string;
   nothingSaved: string;
   dropped: string;
@@ -68,13 +70,11 @@ function buildCopy(text: {
   nextDetail: string;
   call: string;
   decision: string;
-  pause: string;
-  play: string;
+  stages: string[];
 }): Copy {
   return {
     lanes: text.lanes,
-    pause: text.pause,
-    play: text.play,
+    stages: text.stages,
     moments: [
       {
         cells: {
@@ -89,12 +89,12 @@ function buildCopy(text: {
       {
         cells: {
           worker: {icon: Play, title: 'Execute', detail: text.attempt(1), tone: 'neutral'},
-          service: {icon: Landmark, title: text.charged, detail: text.keyDetail, tone: 'external'},
+          service: {icon: Landmark, title: text.charged, detail: <>{text.keyLabel} {idempotencyKey}</>, tone: 'external'},
         },
         arrow: {from: 'worker', to: 'service', label: text.call},
       },
       {
-        cells: {worker: {icon: Zap, title: text.stops, detail: text.nothingSaved, tone: 'crash'}},
+        cells: {worker: {icon: Zap, title: text.stops, detail: text.nothingSaved, tone: 'stop'}},
       },
       {
         cells: {
@@ -124,8 +124,8 @@ const EN = buildCopy({
   ready: 'Message arrives',
   readyDetail: 'Wait ready · run Execute',
   attempt: (n) => `Charge-2 · attempt ${n}`,
-  charged: 'Charge applied',
-  keyDetail: 'key order-1042/Charge-2',
+  charged: 'Charged',
+  keyLabel: 'key',
   stops: 'Worker stops',
   nothingSaved: 'Dex saves nothing',
   dropped: 'Repeat dropped',
@@ -137,21 +137,28 @@ const EN = buildCopy({
   nextDetail: 'only after the save',
   call: 'charge',
   decision: 'decision',
-  pause: 'Pause',
-  play: 'Play',
+  stages: [
+    'WaitFor returns a Wait. Dex saves it.',
+    'A message arrives. The Wait is ready.',
+    'Execute attempt 1 charges with a key.',
+    'The Worker stops. Dex saves nothing.',
+    'Attempt 2 sends the same key. The repeat is dropped.',
+    'Execute returns. Dex saves the result and the move.',
+    'Ship starts only after the save.',
+  ],
 });
 
 const ZH = buildCopy({
   lanes: {dex: 'Dex', worker: 'Worker · 你的 Step', service: '支付服务'},
   waitSaved: 'Wait 已保存',
-  waitDetail: 'Channel、Timer 或其他条件',
+  waitDetail: 'Channel、Timer 等条件',
   ready: '消息到达',
-  readyDetail: 'Wait 就绪 · 运行 Execute',
-  attempt: (n) => `Charge-2 · 第 ${n} 次尝试`,
+  readyDetail: '就绪，运行 Execute',
+  attempt: (n) => `Charge-2 · 第 ${n} 次`,
   charged: '已扣款',
-  keyDetail: 'key order-1042/Charge-2',
+  keyLabel: 'key',
   stops: 'Worker 停止',
-  nothingSaved: 'Dex 什么也没保存',
+  nothingSaved: 'Dex 没有保存',
   dropped: '丢弃重复请求',
   sameKey: '同一个 key',
   returns: 'Execute 返回',
@@ -161,51 +168,16 @@ const ZH = buildCopy({
   nextDetail: '保存之后才开始',
   call: '扣款',
   decision: '决定',
-  pause: '暂停',
-  play: '播放',
+  stages: [
+    'WaitFor 返回 Wait，Dex 保存它。',
+    '消息到达，Wait 就绪。',
+    'Execute 第 1 次尝试带 key 扣款。',
+    'Worker 停止，Dex 没有保存。',
+    '第 2 次尝试发送同一个 key，重复请求被丢弃。',
+    'Execute 返回，Dex 保存结果和移动。',
+    '保存之后，Ship 才开始。',
+  ],
 });
-
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/**
- * Index of the active moment, or the moment count when the whole picture shows.
- * It advances only while the figure is on screen, playing, and motion is allowed.
- */
-function useActiveMoment(total: number, isRunning: boolean): [number, React.RefObject<HTMLElement>] {
-  const ref = useRef<HTMLElement>(null);
-  const [active, setActive] = useState(total);
-  const [isVisible, setIsVisible] = useState(false);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !ref.current) return undefined;
-    const observer = new IntersectionObserver((entries) => {
-      setIsVisible(entries.some((entry) => entry.isIntersecting));
-    }, {threshold: 0.3});
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (!isRunning) {
-      setActive(total);
-      return undefined;
-    }
-    if (!isVisible) return undefined;
-    const timer = window.setInterval(() => {
-      setActive((index) => (index >= total + HOLD_STEPS - 1 ? 0 : index + 1));
-    }, STEP_MS);
-    return () => window.clearInterval(timer);
-  }, [isRunning, isVisible, total]);
-  return [Math.min(active, total), ref];
-}
 
 function LaneCell({cell, isActive}: {cell?: Cell; isActive: boolean}): ReactNode {
   if (!cell) return <span className={styles.lifeline} aria-hidden="true" />;
@@ -222,17 +194,20 @@ function LaneCell({cell, isActive}: {cell?: Cell; isActive: boolean}): ReactNode
   );
 }
 
-function Gutter({moment, left, isActive}: {moment: Moment; left: Lane; isActive: boolean}): ReactNode {
+function Gutter({moment, left, isActive, isMoving}: {moment: Moment; left: Lane; isActive: boolean; isMoving: boolean}): ReactNode {
   const {arrow} = moment;
   const right = laneOrder[laneOrder.indexOf(left) + 1];
   if (!arrow || !([arrow.from, arrow.to].includes(left) && [arrow.from, arrow.to].includes(right))) {
     return <span />;
   }
-  const pointsRight = arrow.to === right;
   return (
-    <span className={clsx(styles.arrow, pointsRight ? styles.arrowRight : styles.arrowLeft, isActive && styles.arrowActive)}>
-      <span className={styles.arrowLabel}>{arrow.label}</span>
-      <span className={styles.arrowLine} />
+    <span className={styles.gutter}>
+      <Arrow
+        direction={arrow.to === right ? 'right' : 'left'}
+        tone={isActive && arrow.to === 'dex' ? 'accent' : 'neutral'}
+        isFlowing={isActive && isMoving}
+        label={arrow.label}
+      />
     </span>
   );
 }
@@ -240,60 +215,44 @@ function Gutter({moment, left, isActive}: {moment: Moment; left: Lane; isActive:
 /**
  * The life of one Step drawn as a sequence over three lanes: it waits, runs, is cut off once,
  * runs again with the same idempotency key, and Dex saves the result before the next Step starts.
- * Each moment lights up in turn; with reduced motion, or when paused, every moment shows at once.
+ * Each moment lights up in turn; with reduced motion, or before it scrolls into view, every moment shows at once.
  */
 export default function StepLifecycleDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
-  const isReduced = usePrefersReducedMotion();
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => setIsMounted(true), []);
-  const isRunning = isMounted && isPlaying && !isReduced;
-  const [active, ref] = useActiveMoment(copy.moments.length, isRunning);
+  const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: copy.moments.length - 1});
+  const active = player.isStill ? null : player.stage;
   return (
-    <figure ref={ref} className={styles.figure}>
-      <ConceptDiagramFrame label={markdownDescription}>
-        <div className={styles.sequence}>
-          <div className={styles.row}>
-            {laneOrder.map((lane, index) => (
-              <React.Fragment key={lane}>
-                <span className={clsx(styles.laneHead, styles[`lane_${lane}`])}>
-                  <DiagramIcon icon={laneIcons[lane]} size={13} />
-                  {copy.lanes[lane]}
-                </span>
-                {index < laneOrder.length - 1 ? <span /> : null}
-              </React.Fragment>
-            ))}
-          </div>
-          {copy.moments.map((moment, momentIndex) => {
-            const isActive = momentIndex === active;
-            const state = momentIndex < active ? styles.past : isActive ? styles.current : styles.upcoming;
-            return (
-              <div key={momentIndex} className={clsx(styles.row, styles.moment, state)}>
-                {laneOrder.map((lane, laneIndex) => (
-                  <React.Fragment key={lane}>
-                    <LaneCell cell={moment.cells[lane]} isActive={isActive} />
-                    {laneIndex < laneOrder.length - 1 ? <Gutter moment={moment} left={lane} isActive={isActive} /> : null}
-                  </React.Fragment>
-                ))}
-              </div>
-            );
-          })}
+    <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages}>
+      <div className={styles.sequence}>
+        <div className={styles.row}>
+          {laneOrder.map((lane, index) => (
+            <React.Fragment key={lane}>
+              <span className={clsx(styles.laneHead, styles[`lane_${lane}`])}>
+                <DiagramIcon icon={laneIcons[lane]} size={13} />
+                {copy.lanes[lane]}
+              </span>
+              {index < laneOrder.length - 1 ? <span /> : null}
+            </React.Fragment>
+          ))}
         </div>
-      </ConceptDiagramFrame>
-      <div className={styles.controls}>
-        {isMounted && !isReduced ? (
-          <button
-            type="button"
-            className={styles.control}
-            aria-pressed={!isPlaying}
-            onClick={() => setIsPlaying((playing) => !playing)}>
-            <DiagramIcon icon={isPlaying ? Pause : Play} size={13} />
-            {isPlaying ? copy.pause : copy.play}
-          </button>
-        ) : null}
+        {copy.moments.map((moment, momentIndex) => {
+          const isActive = momentIndex === active;
+          const isUpcoming = active !== null && momentIndex > active;
+          return (
+            <div key={momentIndex} className={clsx(styles.row, styles.moment, isUpcoming && styles.upcoming)}>
+              {laneOrder.map((lane, laneIndex) => (
+                <React.Fragment key={lane}>
+                  <LaneCell cell={moment.cells[lane]} isActive={isActive} />
+                  {laneIndex < laneOrder.length - 1 ? (
+                    <Gutter moment={moment} left={lane} isActive={isActive} isMoving={!player.isPaused} />
+                  ) : null}
+                </React.Fragment>
+              ))}
+            </div>
+          );
+        })}
       </div>
-    </figure>
+    </AnimatedConceptFigure>
   );
 }

@@ -14,7 +14,7 @@ A **Step** is one unit of work in a [Flow](/concepts/flow). It waits until a
 condition is ready, does its work, and chooses what runs next. Dex runs Steps
 on your Workers and saves each result.
 
-<StepLifecycleDiagram markdownDescription="The life of one Step, Charge-2, with the default SYNC durability: its WaitFor returns a Wait, and Dex runs Execute once an approval message makes the Wait ready. Execute attempt 1 charges a payment service with the key order-1042/Charge-2, then the Worker stops before Dex saves anything, so attempt 2 sends the same key and the service drops the repeat. Execute returns GoTo(Ship), and Dex saves the result together with the move to Ship before Ship starts." />
+<StepLifecycleDiagram markdownDescription="The life of one Step, Charge-2, with the default SYNC durability: its WaitFor returns a Wait, and Dex saves it. An approval message arrives and makes the Wait ready, so Dex runs Execute. Execute attempt 1 charges a payment service with the key order-1042/Charge-2, then the Worker stops before Dex saves anything, so attempt 2 sends the same key and the service drops the repeat. Execute returns GoTo(Ship), and Dex saves the result together with the move to Ship before Ship starts." />
 
 <a id="step-input"></a>
 
