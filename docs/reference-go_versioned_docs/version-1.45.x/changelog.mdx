@@ -31,7 +31,7 @@ This page lists user-visible changes to the Go SDK, newest first. Each section c
 - **Client.DescribeFlowRun** and **Client.GetFlowRunAttributes** read one exact run of a Flow ID, even when a newer run exists. A closed run returns its final status and Attribute values.
 - **WaitForFlowOptions.RunID**, **StopOptions.RunID**, and **RPCInvokeOptions.RunID** target one exact run. A wait on a closed run returns its result at once. A stop with a run ID never affects a newer run and returns **FlowNotActiveOrNotFoundError** when that run has already closed.
 - **WritesRequireLock** and **WritesRequireAttributeLock** declare the lock every write of an Attribute or AttributeMap must hold. **PublishesRequireAttributeLock** does the same for publishes; pass it to the new **DefineChannelWithOptions** or **DefineChannelMapWithOptions**.
-- A WaitFor, Execute, or RPC handler that writes or publishes without registering the required lock fails with **MissingAttributeLockError**. Only **StepOptions** and **RPCOptions** locks count. [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements).
+- A WaitFor, Execute, or RPC handler that writes or publishes without registering the required lock fails with **MissingAttributeLockError**. Only **StepOptions** and **RPCOptions** locks count. [Declared lock requirements](/reference/server/data-primitive-semantics#declared-lock-requirements).
 
 **Changed**
 
@@ -84,7 +84,7 @@ No user-visible changes.
 
 **Added**
 
-- **Client.CloneForkFlow** copies run state into a new Flow, leaving the source running. **CloneForkFlowOptions** takes **TimeTravelToCurrent** and the call returns **CloneForkFlowResult**. Requires Server protocol 6 (server-zd 0.1.33+). [Reference](/reference/server/runtime-client#clone-fork).
+- **Client.CloneForkFlow** copies run state into a new Flow, leaving the source running. **CloneForkFlowOptions** takes **TimeTravelToCurrent** and the call returns **CloneForkFlowResult**. Requires Server protocol 6 (server-zd 0.1.33+). [Reference](/reference/server/client-apis#clone-fork).
 - **Client.TimeTravel** returns to the point after one history event with **TimeTravelByEventID** and **TimeTravelOptions.EventID**, and takes a **SubFlowResetPolicy** that decides what happens to the SubFlow conditions of restored Steps.
 - **FlowErrorSubFlowAbandoned** marks a failed SubFlow result whose parent Flow stopped waiting for the child, because a Time Travel's SubFlow reset policy failed the restored SubFlow condition. **Execute** reads it from **SubFlowResult** like any other failed child.
 
@@ -102,7 +102,7 @@ No user-visible changes.
 
 **Added**
 
-- Reuse **RPCInvokeOptions.RequestID** with **Client.InvokeRPCWithOptions** for at-most-once Flow changes. Retries of transactional or locking RPCs return the recorded reply, and nil keeps the generated ID. [Reference](/reference/server/runtime-data#rpc-request-ids).
+- Reuse **RPCInvokeOptions.RequestID** with **Client.InvokeRPCWithOptions** for at-most-once Flow changes. Retries of transactional or locking RPCs return the recorded reply, and nil keeps the generated ID. [Reference](/reference/server/data-primitive-semantics#rpc-request-ids).
 
 ### 1.45.2 (2026-11-14) {#v1-45-2}
 
@@ -148,8 +148,8 @@ No user-visible changes.
 **Breaking**
 
 - Removed **Client.TriggerContinueAsNew**, **FlowContinuedAsNew**, **FlowConfig.ContinueAsNewThreshold**, **FlowConfig.ContinueAsNewPageSizeBytes**, **SearchFlowsOptions**, **Client.SearchFlowsWithOptions**, and **IncludeContinuedAsNew**. Use **Client.SearchFlows** for run searches. [Reference](/reference/go/1.45.x/flow#flow-config).
-- Removed **WaitForStepCompletionOptions.InternalHandlerTimeout** and **WaitForAttributeOptions.InternalHandlerTimeout**. **RequestID** remains accepted but the server does not read it for these waits. [Reference](/reference/server/runtime-client#wait-timeouts-and-limits).
-- Generated bindings rename **FlowExecutionID** to **FlowRunID** and **FlowExecutionId** to **FlowRunId** on response and history messages. ProtoJSON uses **flowRunId**. [Reference](/reference/server/runtime-client#describe-a-flow).
+- Removed **WaitForStepCompletionOptions.InternalHandlerTimeout** and **WaitForAttributeOptions.InternalHandlerTimeout**. **RequestID** remains accepted but the server does not read it for these waits. [Reference](/reference/server/client-apis#wait-timeouts-and-limits).
+- Generated bindings rename **FlowExecutionID** to **FlowRunID** and **FlowExecutionId** to **FlowRunId** on response and history messages. ProtoJSON uses **flowRunId**. [Reference](/reference/server/client-apis#describe-a-flow).
 
 **Added**
 

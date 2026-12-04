@@ -20,9 +20,9 @@ This page lists user-visible changes to the Java SDK, newest first. Each section
 
 **Added**
 
-- **Client.cloneForkFlow** copies run state to a new Flow without stopping the source. **CloneForkFlowOptions** selects the point and **CloneForkFlowResult** identifies it. Requires server-zd 0.1.33+ or throws **IllegalStateException**. [Reference](/reference/server/runtime-client#clone-fork).
-- **TimeTravelType.EVENT_ID** with **TimeTravelOptions.Builder.eventId** targets the post-event state. **TimeTravelOptions.Builder.subFlowResetPolicy** governs restored SubFlow waits. **TimeTravelType.CURRENT** is for **cloneForkFlow** only. [Reference](/reference/server/runtime-client#time-travel).
-- **FlowErrorType.SUB_FLOW_ABANDONED** replaces a **null** error type in failed child results when Time Travel’s SubFlow reset policy fails a restored wait. Handle it in exhaustive **FlowErrorType** matches. [Reference](/reference/server/runtime-client#sub-flows-across-a-time-travel).
+- **Client.cloneForkFlow** copies run state to a new Flow without stopping the source. **CloneForkFlowOptions** selects the point and **CloneForkFlowResult** identifies it. Requires server-zd 0.1.33+ or throws **IllegalStateException**. [Reference](/reference/server/client-apis#clone-fork).
+- **TimeTravelType.EVENT_ID** with **TimeTravelOptions.Builder.eventId** targets the post-event state. **TimeTravelOptions.Builder.subFlowResetPolicy** governs restored SubFlow waits. **TimeTravelType.CURRENT** is for **cloneForkFlow** only. [Reference](/reference/server/client-apis#time-travel).
+- **FlowErrorType.SUB_FLOW_ABANDONED** replaces a **null** error type in failed child results when Time Travel’s SubFlow reset policy fails a restored wait. Handle it in exhaustive **FlowErrorType** matches. [Reference](/reference/server/client-apis#sub-flows-across-a-time-travel).
 
 **Fixed**
 
@@ -73,8 +73,8 @@ This page lists user-visible changes to the Java SDK, newest first. Each section
 **Breaking**
 
 - Removed **Client.triggerContinueAsNew**, **FlowStatus.CONTINUED_AS_NEW**, **FlowConfig.Builder.continueAsNewThreshold**, **FlowConfig.Builder.continueAsNewPageSizeBytes**, **SearchFlowsOptions**, and the four-argument **Client.searchFlows** overload. Use the three-argument search method. [Reference](/reference/java/1.45.x/flow#flow-config).
-- Removed **WaitForStepCompletionOptions.Builder.internalHandlerTimeout** and **WaitForAttributeOptions.Builder.internalHandlerTimeout**. Request IDs remain accepted but the server does not read them for these waits. [Reference](/reference/server/runtime-client#wait-timeouts-and-limits).
-- Generated bindings rename **FlowExecutionID** to **FlowRunID** and **getFlowExecutionId** to **getFlowRunId**. ProtoJSON uses **flowRunId**. [Reference](/reference/server/runtime-client#describe-a-flow).
+- Removed **WaitForStepCompletionOptions.Builder.internalHandlerTimeout** and **WaitForAttributeOptions.Builder.internalHandlerTimeout**. Request IDs remain accepted but the server does not read them for these waits. [Reference](/reference/server/client-apis#wait-timeouts-and-limits).
+- Generated bindings rename **FlowExecutionID** to **FlowRunID** and **getFlowExecutionId** to **getFlowRunId**. ProtoJSON uses **flowRunId**. [Reference](/reference/server/client-apis#describe-a-flow).
 
 ## 1.41 {#v1-41}
 

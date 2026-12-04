@@ -77,7 +77,7 @@ A **StepDecision** can cancel other active Steps.
   parent Step execution.
 
 An RPC can also cancel Steps by type. See
-[Cancel running Steps](/reference/server/runtime-data#cancel-running-steps). For how a
+[Cancel running Steps](/reference/server/data-primitive-semantics#cancel-running-steps). For how a
 running attempt observes cancellation, see [Cancellation](./step-options.mdx#cancellation).
 
 When Dex cancels a Step before its **Execute** commits, it returns the Channel
@@ -85,7 +85,7 @@ messages that the Step's wait consumed. They go back to the front of their
 Channels, in their original order. A Step that the decision cancels also never
 receives the messages that the same decision publishes. Neither applies when
 the decision also closes the Flow with **ForceComplete** or **ForceFail**. See
-[Canceled Steps return consumed messages](/reference/server/runtime-data#canceled-step-messages).
+[Canceled Steps return consumed messages](/reference/server/data-primitive-semantics#canceled-step-messages).
 
 ```java
 return StepDecision.goTo(RecordQuote.class, quote)
@@ -105,7 +105,7 @@ so its Channel is non-empty too.
 
 Use it to complete a Flow once its Channels are drained, so the Flow stays
 short. See
-[Drain External Channel](/design-patterns/draining-channel-for-external-publishing)
+[Drain External Channel](/design-patterns/drain-external-channels)
 for the full example.
 
 ```java

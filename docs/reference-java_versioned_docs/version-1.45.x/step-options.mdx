@@ -199,9 +199,9 @@ receives the cancellation without having to return, fail, or send a heartbeat.
 
 The SDK cannot stop running code. A long-running method must check for
 cancellation and return, as the heartbeat example above does.
-See [Make the Step stop](/reference/server/runtime-data#cancel-honour) for the
+See [Make the Step stop](/reference/server/data-primitive-semantics#cancel-honour) for the
 check in each language, and
-[Cancel running Steps](/reference/server/runtime-data#cancel-running-steps) for
+[Cancel running Steps](/reference/server/data-primitive-semantics#cancel-running-steps) for
 how Dex ends a canceled attempt.
 
 Because the SDK cannot stop running code, a canceled attempt may still be
@@ -254,6 +254,6 @@ Attribute. To prevent races, have each of them lock that Attribute. Dex Server
 then lets only one Step method or RPC hold the lock at a time. Set the locks in
 **StepOptions**. **WaitFor** and **Execute** have separate lock sets.
 
-See [Attribute locks](/reference/server/runtime-data#attribute-locks) for when
+See [Attribute locks](/reference/server/data-primitive-semantics#attribute-locks) for when
 a Step attempt takes and holds its locks, with **WaitFor** and **Execute**
 examples. See [Locks](/concepts/primitives/attribute#locking) for the lock model.

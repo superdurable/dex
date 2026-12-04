@@ -14,13 +14,13 @@ them in the [Python SDK API reference](./index.mdx#api-reference).
 
 | Task | Python API | Dex behavior |
 | --- | --- | --- |
-| Define a Stream and its byte capacity | **Stream**, with **stream_capacity_bytes** | [Capacity and trimming](/reference/server/runtime-data#stream-capacity) |
+| Define a Stream and its byte capacity | **Stream**, with **stream_capacity_bytes** | [Capacity and trimming](/reference/server/data-primitive-semantics#stream-capacity) |
 | Declare it in the Flow | **PersistenceSchema.of**, returned from **get_persistence_schema** | [Flow definition](./flow.mdx#flow-definition) |
-| Write a message from a Step | **Stream.write** | [Write semantics](/reference/server/runtime-data#stream-write-semantics) |
-| Write text chunks in batches from a Step | **Stream.buffered_text** | [Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) |
-| Write a message from a Client | **Client.write_stream** | [Write semantics](/reference/server/runtime-data#stream-write-semantics) |
-| Read the next message | **Client.read_stream**, with the **resume_token** of the last message | [Resumable reads](/reference/server/runtime-data#stream-resumable-reads) |
-| List retained messages, newest first | **Client.list_stream_messages** | [List messages](/reference/server/runtime-data#stream-listing) |
+| Write a message from a Step | **Stream.write** | [Write semantics](/reference/server/data-primitive-semantics#stream-write-semantics) |
+| Write text chunks in batches from a Step | **Stream.buffered_text** | [Buffer text chunks](/reference/server/data-primitive-semantics#stream-buffered-text) |
+| Write a message from a Client | **Client.write_stream** | [Write semantics](/reference/server/data-primitive-semantics#stream-write-semantics) |
+| Read the next message | **Client.read_stream**, with the **resume_token** of the last message | [Resumable reads](/reference/server/data-primitive-semantics#stream-resumable-reads) |
+| List retained messages, newest first | **Client.list_stream_messages** | [List messages](/reference/server/data-primitive-semantics#stream-listing) |
 
 **Stream.write** works in **wait_for**, **execute**, and the Flow timeout
 handler. An RPC handler cannot write a Stream. In a synchronous handler,

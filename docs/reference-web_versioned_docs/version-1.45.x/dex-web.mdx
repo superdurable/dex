@@ -292,7 +292,7 @@ Changed in 1.45.4: the Run page puts the run in the bar, so the selected tab sta
 - The run tabs follow. See [Run tabs](#run-tabs).
 - **Live** shows that the page follows a running run's new events. It sits beside the event range on **Events**, and in the bar beside the action button on other tabs. Click it to pause updates; it then reads **Updates paused · Resume**, and resuming reads the run again. Pausing stops only this page from updating; **Stop** ends the run. **Refresh** and **Copy link** are gone: resume **Live**, or use the address bar.
 - One action button follows the run's state. It is **Stop** while the run runs, with **Time travel…** in its menu. On a failed run it names the failed event, such as **Time travel from #6**, and opens the dialog set to that event, with **Time travel…** in its menu. On another ended run it is **Time travel**. Each opens the same dialogs as before. Since 1.45.7, the menu also holds **Clone fork…**, which opens the [Clone fork](#clone-fork) dialog on the run's current state, or on its beginning when the run has ended.
-- **Stop** opens a dialog with a stop type and one line on what it does: **Cancel** (the default), **Terminate**, **Fail**, **Graceful complete**, or **Force complete**. Terminate and Fail need a reason. The two complete types close the Flow as completed, as described in [Stop a Flow](/reference/server/runtime-client#stop-a-flow). They take an optional JSON **Output** that becomes a Flow result; the dialog checks it is valid JSON. **Flow closed** lists that result with **Step** shown as **None (added by a stop request)**. Since 1.45.10; the complete types need server-zd 0.1.34 or later.
+- **Stop** opens a dialog with a stop type and one line on what it does: **Cancel** (the default), **Terminate**, **Fail**, **Graceful complete**, or **Force complete**. Terminate and Fail need a reason. The two complete types close the Flow as completed, as described in [Stop a Flow](/reference/server/client-apis#stop-a-flow). They take an optional JSON **Output** that becomes a Flow result; the dialog checks it is valid JSON. **Flow closed** lists that result with **Step** shown as **None (added by a stop request)**. Since 1.45.10; the complete types need server-zd 0.1.34 or later.
 - A run that failed states its error under the bar, and opens with the failed Step event selected. The line's button selects it again, or **FlowClosed** when no Step failed.
 - Any other run has no line for its state. On **Timeline**, the lane's newest end says what the run does now, such as **Now · waiting · fires in 2d 6h**, or **Ended**. Click it to select that event; hover it for the event number. Changed in 1.45.12: only an open run has this note, and a closed run's lane uses that room for events. When an open run's newest end is out of view, **Now** in the row above the lane goes back to the newest event and follows new ones. The line under the bar still holds the run's relations and the **Run attempt** selector.
 - **Input** beside the event range on **Events** selects **Flow started**, which shows the run's start Step and input. On an ended run, **Result** selects **Flow closed**, which shows how the run ended and its output.
@@ -662,7 +662,7 @@ Python and TypeScript sessions get the full tab. A Go session has no questions, 
 
 ## Agent inbox {#agent-inbox}
 
-Since 1.39.0, Work Queue has an agent mode for [Dex Agents](/agent-frameworks) sessions. Choose **Agents** at the top of the Work Queue list. The switch appears when at least one Flow type is a session Flow, by the rule in [Compatibility](#agent-session-compatibility), and declares the **resolve_interrupt** Action. Changed in 1.41.0: the mode's URL is **/v1/work-queue?view=agents**, and **Work Queue** is in the **Experimental** menu. The former **/v2/work-queue** URL redirects.
+Since 1.39.0, Work Queue has an agent mode for [Dex Agents](/build-ai-agents) sessions. Choose **Agents** at the top of the Work Queue list. The switch appears when at least one Flow type is a session Flow, by the rule in [Compatibility](#agent-session-compatibility), and declares the **resolve_interrupt** Action. Changed in 1.41.0: the mode's URL is **/v1/work-queue?view=agents**, and **Work Queue** is in the **Experimental** menu. The former **/v2/work-queue** URL redirects.
 
 <img
   src="/img/production/dex-web-agent-inbox.png"
@@ -748,7 +748,7 @@ one.
 Since 1.45.7, the time travel dialog adds **Event ID** to its points and a
 **SubFlow reset policy** choice. The policy decides what happens to a SubFlow
 that a restored Step still waits on; see
-[SubFlows across a time travel](/reference/server/runtime-client#sub-flows-across-a-time-travel).
+[SubFlows across a time travel](/reference/server/client-apis#sub-flows-across-a-time-travel).
 It defaults to **Attach, else restart**. **POST /api/flows/time-travel**
 accepts **eventId** with **timeTravelType** 6, and **subFlowResetPolicy**, a
 **SubFlowResetPolicy** number. An event ID point without a positive
@@ -802,7 +802,7 @@ server-zd release accepts it, so it needs no protocol check.
 
 Since 1.45.7. **Clone fork** starts a new Flow from a copy of a run's state at
 one point. Dex only reads the source run, so it never changes. The call is
-[CloneForkFlow](/reference/server/runtime-client#clone-fork) and needs a server
+[CloneForkFlow](/reference/server/client-apis#clone-fork) and needs a server
 with protocol version 6.
 
 Changed in 1.45.8: Dex Web shows the Clone fork actions when the connected
@@ -826,7 +826,7 @@ The dialog has these fields:
 | **New Flow ID** | The source Flow ID with **-fork-** and the UTC time to the second, such as **order-1-fork-20261115-080910** | Required. It must differ from the source Flow ID. |
 | **Task queue** (Advanced) | The source run's task queue when available; otherwise empty | An unchanged or empty value inherits the source's task queue. **dex.default** selects the default task queue. Set a task queue of its own when Workers pick their Flows by task queue. |
 | **ID reuse policy** (Advanced) | **Server default (disallow reuse)** | Decides whether the new Flow ID may already have a run, as for a start. |
-| **SubFlow reset policy** (Advanced) | **Attach, else restart** | Decides what happens to a SubFlow that a copied Step waits on; see [SubFlows across a clone fork](/reference/server/runtime-client#sub-flows-across-a-clone-fork). |
+| **SubFlow reset policy** (Advanced) | **Attach, else restart** | Decides what happens to a SubFlow that a copied Step waits on; see [SubFlows across a clone fork](/reference/server/client-apis#sub-flows-across-a-clone-fork). |
 | **Reason** | Empty | Required. Recorded with the new run's start. |
 
 Changed in 1.45.18: **Task queue**, **ID reuse policy**, and **SubFlow reset

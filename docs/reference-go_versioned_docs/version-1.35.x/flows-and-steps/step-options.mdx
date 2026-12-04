@@ -107,7 +107,7 @@ The recovery Step receives the failed Step's durable input unchanged.
 **getRecoveryError()** has the error type and detail from the final failed
 **Execute** attempt, and its [attempt progress](./failure-and-redelivery.mdx#unknown-outcome). See the
 [Failure Handling](/design-patterns#failure-handling) pattern and the
-[money-transfer](/use-cases/money-transfer) use case.
+[money-transfer](/examples/money-transfer) use case.
 
 ### Last failure info {#last-failure-info}
 
@@ -292,9 +292,9 @@ fail, or record a heartbeat to receive cancellation.
 
 Cancellation is cooperative. The SDK cannot stop running code. A long handler
 must check for cancellation and return, as the heartbeat example above does.
-See [Make the Step stop](/reference/server/runtime-data#cancel-honour) for the
+See [Make the Step stop](/reference/server/data-primitive-semantics#cancel-honour) for the
 check in each language, and
-[Cancel running Steps](/reference/server/runtime-data#cancel-running-steps) for
+[Cancel running Steps](/reference/server/data-primitive-semantics#cancel-running-steps) for
 how Dex ends a canceled attempt.
 
 Because cancellation is cooperative, an interrupted execution may still run
@@ -345,6 +345,6 @@ avoid races, use Attribute locks. Dex Server ensures only one Step execution or
 RPC handling can acquire the lock at a time. **WaitFor** and **Execute** have
 separate lock sets. Set them by returning **StepOptions**.
 
-See [Attribute locks](/reference/server/runtime-data#attribute-locks) for when
+See [Attribute locks](/reference/server/data-primitive-semantics#attribute-locks) for when
 a Step attempt takes and holds its locks, with **WaitFor** and **Execute**
 examples. See [Locks](/concepts/primitives/attribute#locking) for the lock model.

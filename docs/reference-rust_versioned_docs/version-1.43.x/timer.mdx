@@ -14,11 +14,11 @@ them in the [Rust SDK API reference](./index.mdx#api-reference).
 
 | Task | Rust API | Dex behavior |
 | --- | --- | --- |
-| Wait for a duration | **Timer::by_duration** in **wait_for** | [Firing time](/reference/server/runtime-data#timer-firing-time) |
+| Wait for a duration | **Timer::by_duration** in **wait_for** | [Firing time](/reference/server/data-primitive-semantics#timer-firing-time) |
 | Give the Timer a stable ID | **Condition::with_id** on the Timer condition | [AnyCombinationOf](./waits.mdx#anycombinationof) |
 | Combine a Timer with other conditions | **Wait::any_of**, **Wait::all_of**, and **Wait::any_combination_of** | [Waits](./waits.mdx) |
 | Check whether a Timer fired | **Context::has_timer_fired** and **Context::has_any_timer_fired** in **execute** | [Condition results](./waits.mdx#condition-results) |
-| Make a waiting Timer ready now | **Client::skip_timer**, with **StepExecutionId** and **TimerId** | [Skip a Timer](/reference/server/runtime-client#skip-a-timer) |
+| Make a waiting Timer ready now | **Client::skip_timer**, with **StepExecutionId** and **TimerId** | [Skip a Timer](/reference/server/client-apis#skip-a-timer) |
 
 ## Example {#example}
 

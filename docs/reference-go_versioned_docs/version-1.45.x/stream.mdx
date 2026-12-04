@@ -15,13 +15,13 @@ them in the [Go SDK API reference](./index.mdx#api-reference).
 
 | Task | Go API | Dex behavior |
 | --- | --- | --- |
-| Define a Stream and its byte capacity | **DefineStream**, with its **streamCapacityBytes** argument | [Capacity and trimming](/reference/server/runtime-data#stream-capacity) |
+| Define a Stream and its byte capacity | **DefineStream**, with its **streamCapacityBytes** argument | [Capacity and trimming](/reference/server/data-primitive-semantics#stream-capacity) |
 | Declare it in the Flow | **Streams** of **PersistenceSchema**, returned from **GetPersistenceSchema** | [Flow definition](./flow.mdx#flow-definition) |
-| Write a message from a Step | **Stream.Write** | [Write semantics](/reference/server/runtime-data#stream-write-semantics) |
-| Write text chunks in batches from a Step | **NewBufferedTextStream**, which returns a **BufferedTextStream** | [Buffer text chunks](/reference/server/runtime-data#stream-buffered-text) |
-| Write a message from a Client | **Client.WriteStream** | [Write semantics](/reference/server/runtime-data#stream-write-semantics) |
-| Read the next message | **Client.ReadStream**, with the **ResumeToken** of the last **StreamMessage** | [Resumable reads](/reference/server/runtime-data#stream-resumable-reads) |
-| List retained messages, newest first | **Client.ListStreamMessages**, into a **StreamMessagesPage** | [List messages](/reference/server/runtime-data#stream-listing) |
+| Write a message from a Step | **Stream.Write** | [Write semantics](/reference/server/data-primitive-semantics#stream-write-semantics) |
+| Write text chunks in batches from a Step | **NewBufferedTextStream**, which returns a **BufferedTextStream** | [Buffer text chunks](/reference/server/data-primitive-semantics#stream-buffered-text) |
+| Write a message from a Client | **Client.WriteStream** | [Write semantics](/reference/server/data-primitive-semantics#stream-write-semantics) |
+| Read the next message | **Client.ReadStream**, with the **ResumeToken** of the last **StreamMessage** | [Resumable reads](/reference/server/data-primitive-semantics#stream-resumable-reads) |
+| List retained messages, newest first | **Client.ListStreamMessages**, into a **StreamMessagesPage** | [List messages](/reference/server/data-primitive-semantics#stream-listing) |
 
 **Stream.Write** works in **WaitFor**, **Execute**, and the Flow timeout
 handler. An RPC handler cannot write a Stream. **Stream.Write** sends the

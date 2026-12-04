@@ -40,7 +40,7 @@ stops every server process, interrupts the calls that are running:
   records `outcome_unknown`. See [Graceful stop](/reference/agents/0.6.x/workers#graceful-stop).
 - A server stop fails every attempt that a Worker had received. A
   single-attempt tool among them records `outcome_unknown`. See
-  [Agent tools and server upgrades](/concepts/failover-and-deploys).
+  [Agent tools and server upgrades](/production-operations/server-failover).
 - While no Worker runs, session RPCs such as `send_user_message` fail; see
   [RPCs during a deploy](/agent-frameworks/production#rpcs-during-a-deploy).
 
@@ -49,7 +49,7 @@ with a drain timeout above your usual tool call time, and check the sessions
 that record `outcome_unknown` afterwards; see
 [Reconcile outcome_unknown](/reference/agents/failures#reconcile-outcome-unknown).
 
-See [Versioning Flow code](/concepts/change-flow-code#versioning-flow-code)
+See [Versioning Flow code](/production-operations/deploy-code-changes#versioning-flow-code)
 for the general rules.
 
 ## Release notes {#release-notes}

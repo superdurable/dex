@@ -88,7 +88,7 @@ sessions. Plan sessions to stay well below 64 MiB.
 The Flow history keeps about the newest 50,000 events of a session, or 5,000
 with **dev** and **local**. Read the conversation with **get_agent_snapshot**
 or **list_agent_messages**, not from Flow history.
-[Time travel](/reference/server/runtime-client#time-travel) can target only a
+[Time travel](/reference/server/client-apis#time-travel) can target only a
 point inside the [history window](/reference/server/configuration#history-window),
 or the beginning of the run. Operators can tune **history.windowEvents** and
 the per-run history window.

@@ -33,7 +33,7 @@ Check these items in order:
 
 After fixing availability, let an active retry continue when its retry budget
 is still valid. For a terminal Flow, verify the fix with a new run first, then
-use [Time Travel](/reference/server/runtime-client#time-travel) from a safe Step
+use [Time Travel](/reference/server/client-apis#time-travel) from a safe Step
 boundary when that is the intended recovery. Do not restart or time travel a
 Flow merely to test connectivity.
 
@@ -136,7 +136,7 @@ contents.
 
 ### 5. Ask the Dex SDK skill for an investigation
 
-The [Dex SDK skill](/build-with-ai/agent-skills#dex-app-builder)
+The [Dex SDK skill](/agent-skills#dex-app-builder)
 can guide a repository-aware investigation. Give it the identifiers and
 require a read-only first pass. Use the invocation syntax for the selected
 Plugin or standalone installation, followed by this request:
