@@ -1,17 +1,23 @@
 ---
 title: Reminder
-description: "ReminderFlow sends a reminder every interval until the recipient opts out. Its Step waits for either the interval Timer or the OptOut Channel."
+description: "A reminder Flow sends a message at a fixed interval until the recipient opts out."
 ---
 
 import flowDefinition from '@site/src/data/flow-definitions/design-patterns/reminder.json';
 
 # Reminder
 
-`ReminderFlow` sends a reminder every interval until the recipient opts out. `ReminderStep` waits for either the interval Timer or the `OptOut` Channel. When the timer fires, it sends a reminder and moves to itself. When `OptOut` arrives first, the Step completes the Flow.
+A reminder Flow sends a message at a fixed interval until the recipient opts out. Use it to nudge someone about an open request without a scheduler outside Dex.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## Core Step
+## How it works
+
+`ReminderStep` waits for the interval Timer or an `OptOut` message, whichever comes first. If the Timer fired, it sends a reminder and moves to itself, which starts a new Timer. If `OptOut` arrived first, it completes the Flow.
+
+## Code
+
+Notice how `Execute` uses `HasTimerFired` to tell which Condition won.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/reminders/reminder_flow.py', go: 'examples/go/patterns/reminders/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/reminders/ReminderFlow.java', typescript: 'examples/typescript/src/patterns/reminders/reminder-flow.ts', rust: 'examples/rust/src/patterns/reminders/flow.rs'}}>
 
@@ -151,13 +157,16 @@ impl Step for ReminderStep {
 
 </SdkTabs>
 
-## Production notes {#production-notes}
+## Rules {#rules}
 
-The example shows a single consumer of `OptOut` and a relative Timer. Its send call has no idempotency key. Production reminders need to handle retries and opt-out:
+<a id="production-notes"></a>
 
-- Key each send by a stable occurrence ID, such as the Flow ID and the occurrence number. When `Execute` is retried, the receiver uses the key to avoid duplicate delivery.
-- When the Timer wins, check `OptOut` in `Execute`. A queued opt-out stops this reminder. An opt-out that arrives while this reminder is being sent may not stop it; the next wait includes `OptOut`, so it stops the following one.
-- When the opt-out must stop a reminder up to the decision commit, the opt-out RPC and the deciding Step share a lock, and an unlocked Step sends after the commit.
+A production reminder follows these rules:
+
+- Keep `ReminderStep` the only consumer of `OptOut`.
+- Key each send by a stable occurrence ID, such as the Flow ID and the occurrence number. A retried `Execute` sends again, and the receiver uses the key to drop the duplicate. The example omits this key.
+- When the Timer wins, check `OptOut` in `Execute`. A queued opt-out stops this reminder. An opt-out that arrives during the send may not stop it; the next wait includes `OptOut`, so it stops the following one.
+- If an opt-out must stop a reminder up to the decision commit, give the opt-out RPC and the deciding Step a shared lock. Send from an unlocked Step after the commit.
 
 ## Next
 

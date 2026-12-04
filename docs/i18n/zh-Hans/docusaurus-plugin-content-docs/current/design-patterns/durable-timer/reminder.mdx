@@ -7,11 +7,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/remi
 
 # 提醒
 
-`ReminderFlow` 按固定间隔发送提醒，直到接收者退订。`ReminderStep` 等待间隔 Timer 或 `OptOut` Channel。Timer 先触发时，Step 发送提醒并转回自身。`OptOut` 先到达时，Step 完成 Flow。
+提醒 Flow 按固定间隔发送消息，直到接收者退订。用它就一个未完成的请求反复提醒对方，不需要 Dex 之外的调度器。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 核心 Step
+## 工作方式 {#how-it-works}
+
+`ReminderStep` 等待间隔 Timer 或 `OptOut` 消息，哪个先到用哪个。如果 Timer 触发，它发送一条提醒并转回自身，从而开始一个新的 Timer。如果 `OptOut` 先到，它完成 Flow。
+
+## 代码 {#code}
+
+注意 `Execute` 用 `HasTimerFired` 判断是哪个 Condition 胜出。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/reminders/reminder_flow.py', go: 'examples/go/patterns/reminders/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/reminders/ReminderFlow.java', typescript: 'examples/typescript/src/patterns/reminders/reminder-flow.ts', rust: 'examples/rust/src/patterns/reminders/flow.rs'}}>
 
@@ -151,13 +157,16 @@ impl Step for ReminderStep {
 
 </SdkTabs>
 
-## 生产环境说明 {#production-notes}
+## 规则 {#rules}
 
-示例只有一个 `OptOut` 消费者，并使用相对 Timer。它的发送调用没有幂等键。生产环境的提醒需要处理重试和退订：
+<a id="production-notes"></a>
 
-- 用稳定的 occurrence ID（例如 Flow ID 加上第几次提醒）作为每次发送的键。`Execute` 重试时，接收方用这个键避免重复送达。
-- Timer 胜出时，在 `Execute` 里检查 `OptOut`。已排队的退订会阻止这条提醒。在这条提醒发送期间才到达的退订可能阻止不了它；下一次等待包含 `OptOut`，所以会阻止之后的提醒。
-- 如果退订必须在决定提交之前都能阻止提醒，退订 RPC 和做决定的 Step 共享一把 lock，提交之后由不持有 lock 的 Step 发送。
+生产环境的提醒遵守这些规则：
+
+- 让 `ReminderStep` 成为 `OptOut` 唯一的消费者。
+- 用稳定的 occurrence ID（例如 Flow ID 加上第几次提醒）作为每次发送的键。`Execute` 重试时会再发一次，接收方用这个键丢弃重复。示例省略了这个键。
+- Timer 胜出时，在 `Execute` 里检查 `OptOut`。已排队的退订会阻止这条提醒。发送期间才到达的退订可能阻止不了它；下一次等待包含 `OptOut`，所以会阻止之后的提醒。
+- 如果退订必须在决定提交之前都能阻止提醒，让退订 RPC 和做决定的 Step 共享一把 lock。提交之后由不持有 lock 的 Step 发送。
 
 ## 下一步
 
