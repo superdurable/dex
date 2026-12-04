@@ -6,6 +6,18 @@ Before building a workaround, check whether a Dex primitive covers the need, suc
 
 Skeletons in the pattern files are language-neutral pseudocode. `A.waitFor` and `A.execute` are the two methods of Step `A`.
 
+## Suggestions
+
+Defaults a design may leave when the business differs.
+
+- **Provider writes run in Execute**, where retries and failure routes apply; Dex Web shows WaitFor as the wait.
+- **One domain-named Step type per kind of work**, such as `ReserveStock`. A per-execution option override, such as a per-provider timeout, needs no extra Step type.
+- **The Flow owns decisions and status.** Callers pass business facts; Steps compute decisions and status. See [client.md](client.md#the-flow-owns-decisions-and-status).
+- **Flow boundaries.** Keep parts that call each other on every operation in one Flow; split for a different owner or lifecycle. See [flow.md](flow.md).
+- **"Not ready yet" loops with GoTo**, not a retry.
+- **Inject the Client and services through the Flow constructor**, not a module global set later.
+- **Pass cancellation into each call**, or give it its own timeout; a call that ignores it keeps its Worker slot after Dex ends the attempt.
+
 ## Runnable examples
 
 Most patterns have a runnable example in each SDK; a section says when its example is partial, simplified, or missing:

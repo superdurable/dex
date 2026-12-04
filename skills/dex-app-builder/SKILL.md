@@ -99,17 +99,7 @@ Before designing, find the business need in the [pattern index](references/core/
 - Child jobs with their own number: [Top-level child Flows](references/core/flow.md#child-jobs-with-their-own-identity)
 - At most N jobs per owner, with a bounded queue: [Long-lived parent](references/core/patterns/parallel.md#long-lived-parent), [Back pressure](references/core/patterns/parallel.md#back-pressure)
 
-### Suggestions
-
-Defaults a design may leave when the business differs.
-
-- **Provider writes run in Execute**, where retries and failure routes apply; Dex Web shows WaitFor as the wait.
-- **One domain-named Step type per kind of work**, such as `ReserveStock`. A per-execution option override, such as a per-provider timeout, needs no extra Step type.
-- **The Flow owns decisions and status.** Callers pass business facts; Steps compute decisions and status. See [client.md](references/core/client.md#the-flow-owns-decisions-and-status).
-- **Flow boundaries.** Keep parts that call each other on every operation in one Flow; split for a different owner or lifecycle. See [flow.md](references/core/flow.md).
-- **"Not ready yet" loops with GoTo**, not a retry.
-- **Inject the Client and services through the Flow constructor**, not a module global set later.
-- **Pass cancellation into each call**, or give it its own timeout; a call that ignores it keeps its Worker slot after Dex ends the attempt.
+Design defaults: [suggestions](references/core/patterns.md#suggestions).
 
 ## Find the right reference version
 

@@ -17,7 +17,7 @@ Use Polling whenever a Flow waits for an external system to become ready or fini
 
 Failover effects on a waiting or running round are in the [high availability reference](https://docs.superdurable.io/reference/server/high-availability#lease).
 
-"Not ready yet" is a normal loop branch, not a retry ([suggestion](../../../SKILL.md#suggestions)). A retry reuses the first attempt's snapshot, so it does not see a status that an RPC or another Step wrote into Dex.
+"Not ready yet" is a normal loop branch, not a retry ([suggestion](../patterns.md#suggestions)). A retry reuses the first attempt's snapshot, so it does not see a status that an RPC or another Step wrote into Dex.
 
 ### Polling with WaitFor Timer
 
@@ -124,7 +124,7 @@ RecordJobWaitFailure.execute(context)
 - Keep the longest gap between heartbeats and Stream writes, including the slowest healthy call and the interval, below the Step's [heartbeat timeout](../step.md#workers-attempts-and-time-bounds) with a margin. Keep the default timeout when the loop fits it; raise it only when a healthy call is silent longer.
 - A business deadline shorter than the whole wait, or one the Step options cannot hold because the Step re-enters itself to commit each status change, uses the [deadline watchdog](#deadline-watchdog).
 - Never use a large attempt count as a time bound; the total duration is the bound. It is checked after a failed attempt, so a scheduled retry can still wait in the queue and run a full method timeout: the wait lasts about total duration plus one method timeout, longer with queueing. When that is acceptable, compute no deadline in code, checkpoint, or input; otherwise use the deadline watchdog.
-- Use the language's plain sleep. Pass the cancellation signal to provider calls that accept it ([suggestion](../../../SKILL.md#suggestions)); the loop exits at the next boundary that reports it. See [Make the Step stop](https://docs.superdurable.io/reference/server/runtime-data#cancel-honour).
+- Use the language's plain sleep. Pass the cancellation signal to provider calls that accept it ([suggestion](../patterns.md#suggestions)); the loop exits at the next boundary that reports it. See [Make the Step stop](https://docs.superdurable.io/reference/server/runtime-data#cancel-honour).
 - The checkpoint is only resume state, such as the last reported status. It can be lost, so consumers tolerate duplicate and missing frames. See [Heartbeat](https://docs.superdurable.io/reference/go/step-options#heartbeat).
 - A condition that is not a fixed duration, such as an external lease expiring, is checked inside the loop.
 - Write Stream frames only on status changes. Consumers recover from Attributes or a read-only RPC.
@@ -194,7 +194,7 @@ Track.execute -> if the Timer fired: goTo(ProcessInactivity)
 rpc recordActivity -> Activity.publish()
 ```
 
-Usually keep the deadline in the Flow where the activity happens: a separate Flow needs a cross-Flow call on every operation, which repeats when the calling method retries and adds durable work to the target ([Flow boundaries suggestion](../../../SKILL.md#suggestions)).
+Usually keep the deadline in the Flow where the activity happens: a separate Flow needs a cross-Flow call on every operation, which repeats when the calling method retries and adds durable work to the target ([Flow boundaries suggestion](../patterns.md#suggestions)).
 
 ### Idle Timer with Resolution
 
