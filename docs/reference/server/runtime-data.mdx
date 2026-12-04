@@ -2042,6 +2042,10 @@ while the server is busy or failing over. Until the Timer fires, another
 condition can still satisfy the wait. So in an **AnyOf**, a Channel message
 that commits after the Timer's deadline can still win.
 
+A fired or skipped Timer makes only its own condition ready. Dex then checks
+the whole Wait again, and **Execute** runs once the Wait is satisfied and a
+Worker takes the Step.
+
 An application can compute a Timer's duration from a stored business deadline,
 as [Anchor a deadline to a business time](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)
 shows. The wake-up then drifts from that deadline. Rounding the remaining time

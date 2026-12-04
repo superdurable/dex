@@ -26,14 +26,11 @@ fired.
 
 ## Guarantees
 
-The server stores a committed Timer with the Flow. It survives Worker restarts
-and server failover. It fires at its deadline or later, never earlier, unless a
-Client skips it. [Firing time](/reference/server/runtime-data#timer-firing-time)
-covers how late it can be.
-
-A fired or skipped Timer makes its condition ready. Dex then evaluates the
-whole wait again. `Execute` runs once the wait is satisfied and a Worker takes
-the Step.
+- **A committed Timer survives Worker restarts and failover.** The server
+  stores it with the Flow.
+- **A Timer fires at its deadline or later.** Only a Client that skips it makes
+  it ready sooner; [Firing time](/reference/server/runtime-data#timer-firing-time)
+  covers how late it can be.
 
 ## How to use {#wait-for-a-timer}
 
