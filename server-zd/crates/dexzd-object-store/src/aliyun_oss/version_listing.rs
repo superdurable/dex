@@ -34,7 +34,7 @@ const PHYSICAL_PAGE_KEYS: u32 = 1000;
 /// without request bursts.
 const MAX_CONCURRENT_NEWEST_VERSION_READS: usize = 16;
 
-/// Keys whose listed newest version a process remembers; 4096 entries take about 2 MiB.
+/// Keys whose listed newest version a process remembers; 4096 entries take about 3 MiB.
 const MAX_REMEMBERED_LISTED_VERSIONS: usize = 4096;
 
 /// One logical key found in a physical listing.
@@ -266,7 +266,11 @@ async fn read_listed_newest_version(
     listed_version_object: &ObjectMetadata,
 ) -> ObjectStoreResult<Option<ObjectMetadata>> {
     if let Some(shown) = listed_versions.shown_version(logical_key, listed_version_object) {
-        return Ok(shown.into_visible());
+        // A recreated identical body keeps the header but has its own write time.
+        return Ok(shown.into_visible().map(|mut metadata| {
+            metadata.last_modified_unix_micros = listed_version_object.last_modified_unix_micros;
+            metadata
+        }));
     }
     let Some((read_version_object, newest)) = read_newest_listed_version_object(
         inner,
