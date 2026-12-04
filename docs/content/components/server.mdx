@@ -22,10 +22,7 @@ ships as one binary, **dex-server-zd**; its releases and the
 
 In place of object storage, Dex Server can store its state in db9, a
 PostgreSQL-compatible database: its command logs, lease, snapshots, and
-values. Stock PostgreSQL is not supported as a production store, although the
-db9 provider's tests also run against PostgreSQL 16.
-The database must give durable transactions, row locks, and strongly
-consistent reads, so a read replica does not qualify. See
+values. Stock PostgreSQL is not supported. See
 [db9 provider](/reference/server/object-storage#db9).
 
 ## How it works {#how-it-works}
@@ -77,14 +74,23 @@ throughput and latency for one node.
 - Dex Server can write selected Attributes to PostgreSQL. See
   [Keep data after the Flow](/concepts/primitives/attribute#attribute-store-projection).
 
-## Run it
+<a id="run-it"></a>
+
+## Self-host Dex Server {#self-host}
+
+<a id="failover"></a>
 
 For local development, run **dexcli dev**. It starts Dex Server with embedded
-object storage, together with Dex Web.
+object storage, together with Dex Web. See [Run Locally](/components/run-locally).
 
-In production, run **dex-server-zd serve** with one YAML configuration file. The
-release publishes binaries and a container image. On Kubernetes, run it as a
-StatefulSet.
+In production, you run **dex-server-zd** next to your Workers and configure
+authentication, TLS, retention, and monitoring yourself. The
+[Sustainable Use License](/intro/limits#license) lets you run Dex for your own
+business.
+
+Run **dex-server-zd serve** with one YAML configuration file. The release
+publishes [binaries and a container image](/reference/server/configuration#install-and-start).
+On Kubernetes, run it as a [StatefulSet](/reference/server/kubernetes).
 
 ```bash
 dex-server-zd serve --config /etc/dex-server-zd/config.yaml
@@ -94,6 +100,11 @@ To run one production node on local disk without external object storage, run
 **dex-server-zd local**. It keeps an embedded object store in its data
 directory and has no standby.
 
+The [production checklist](/components/production#minimal-configuration) has a
+minimal configuration with authentication on. For fast failover, add a hot
+standby; [Lease, hot standby, and step down](/reference/server/high-availability)
+gives the timings.
+
 ## Reference
 
 The [Server reference](/reference/server/) covers configuration, Kubernetes,
@@ -102,4 +113,5 @@ Attribute Store sync, metrics, and upgrades.
 
 ## Next
 
-[Production checklist](/components/production): what to set up before launch.
+- [CLI (dexcli)](/components/cli): what each `dexcli` command does.
+- [Production checklist](/components/production): what to set up before launch.

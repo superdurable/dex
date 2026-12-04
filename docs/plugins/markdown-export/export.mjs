@@ -143,6 +143,7 @@ export const movedMarkdownPages = [
   {from: '/reference/running-dex-in-depth/', to: '/components/'},
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
   {from: '/components/testing/', to: '/components/run-locally/#run-a-server-for-tests'},
+  {from: '/components/self-host/', to: '/components/server/#self-host'},
   ...['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     ({from: `/build-with-ai/dex-developer-skill/${page}`, to: `/build-with-ai/agent-skills/${page}`})),
   ...['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update', 'drain-channels',

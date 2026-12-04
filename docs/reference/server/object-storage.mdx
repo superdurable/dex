@@ -237,6 +237,11 @@ The database must commit transactions atomically and durably, support row
 locks, and read consistently. The database's transaction limits apply to a
 large object.
 
+Stock PostgreSQL is not supported as a production store, although the
+db9 provider's tests also run against PostgreSQL 16.
+The database must give durable transactions, row locks, and strongly
+consistent reads, so a read replica does not qualify.
+
 Hard-delete Attribute values use the same provider, unless
 **objectStore.hardDeleteStore** selects another destination.
 

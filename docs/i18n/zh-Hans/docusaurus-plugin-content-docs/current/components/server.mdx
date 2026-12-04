@@ -33,7 +33,7 @@ server-zd 先把每次写入提交到对象存储，再确认这次写入。它�
 | PostgreSQL Attribute Store | 否 | 把选定的 Attribute 复制到你自己的表里。见 [在 Flow 之后保留数据](/concepts/primitives/attribute#attribute-store-projection)。 |
 | metrics 监听端口 | 否 | Prometheus 指标。见英文的 [Metrics](/reference/server/metrics)。 |
 
-Dex Server 可以把状态保存在 db9（一个兼容 PostgreSQL 的数据库）中，代替对象存储：命令日志、lease、快照和值。普通 PostgreSQL 不是受支持的生产存储，虽然 db9 provider 的测试也会在 PostgreSQL 16 上运行。这个数据库必须提供持久的事务、行锁和强一致读，所以只读副本不行。见英文的 [db9 provider](/reference/server/object-storage#db9)。
+Dex Server 可以把状态保存在 db9（一个兼容 PostgreSQL 的数据库）中，代替对象存储：命令日志、lease、快照和值。普通 PostgreSQL 不受支持。见英文的 [db9 provider](/reference/server/object-storage#db9)。
 
 ## 依赖出故障时 {#dependency-failures}
 
@@ -45,11 +45,18 @@ Dex Server 可以把状态保存在 db9（一个兼容 PostgreSQL 的数据库�
 
 英文的 [Lease, hot standby, and step down](/reference/server/high-availability) 给出具体时间，[故障转移和部署](/concepts/failover-and-deploys) 说明哪些会重新运行。
 
-## 运行
+<a id="运行"></a>
+<a id="run-it"></a>
 
-本地开发时运行 **dexcli dev**。它启动使用内嵌对象存储的 server-zd，同时启动 Dex Web。
+## 自托管 Dex Server {#self-host}
 
-生产环境用一个 YAML 配置文件运行 **dex-server-zd serve**。每个版本都发布二进制文件和容器镜像。在 Kubernetes 上，把它作为 StatefulSet 运行。
+<a id="failover"></a>
+
+本地开发时运行 **dexcli dev**。它启动使用内嵌对象存储的 server-zd，同时启动 Dex Web。见[本地运行](/components/run-locally)。
+
+生产环境中，你在 Worker 旁边运行 **dex-server-zd**，认证、TLS、保留期和监控由你自己配置。[Sustainable Use License](/intro/limits#license) 允许你为自己的业务运行 Dex。
+
+用一个 YAML 配置文件运行 **dex-server-zd serve**。发布版本提供[二进制文件和容器镜像](/reference/server/configuration#install-and-start)（英文）。在 Kubernetes 上，把它作为 [StatefulSet](/reference/server/kubernetes)（英文）运行。
 
 ```bash
 dex-server-zd serve --config /etc/dex-server-zd/config.yaml
@@ -57,10 +64,13 @@ dex-server-zd serve --config /etc/dex-server-zd/config.yaml
 
 要在本地磁盘上运行一个不依赖外部对象存储的生产节点，运行 **dex-server-zd local**。它把内嵌的对象存储放在数据目录中，没有 standby。
 
+[生产环境检查清单](/components/production#minimal-configuration)里有一份开启身份验证的最小配置。需要快速故障转移时，加一个 hot standby；英文的 [Lease, hot standby, and step down](/reference/server/high-availability) 给出具体时间。
+
 ## 参考
 
 英文的 [Server 参考](/reference/server/) 介绍配置、Kubernetes、高可用、对象存储、身份验证、Worker 分发、搜索、Attribute Store 同步、指标和升级。
 
 ## 下一步
 
-[生产环境检查清单](/components/production)：上线前要准备的事项。
+- [CLI (dexcli)](/components/cli)：每个 `dexcli` 命令做什么。
+- [生产环境检查清单](/components/production)：上线前要准备的事项。
