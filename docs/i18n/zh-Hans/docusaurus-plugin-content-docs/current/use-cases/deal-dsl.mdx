@@ -8,56 +8,39 @@ import flowDefinition from '@site/src/data/flow-definitions/deal-dsl.json';
 
 把每笔交易描述成数据，再由同一个 Flow 运行任意交易、处理任意可销售的商品。
 
+**SDK：** Python · Go · TypeScript · Java · Rust
+
 **展示：**[工作流 DSL](/design-patterns/workflow-dsl)和[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## 产品需求
+## 产品需求 {#product-requirements}
 
-这个流程表示一位买家针对一件商品发起的一次交易。商品可以是数据集、实体商品、订阅、服务或其他可销售内容。流程必须：
+每个 Flow 是一位买家针对一件商品的一笔交易，商品可以是数据集、实体商品、订阅或服务。卖家的定义列出交易的各个状态、每个状态运行的动作、要等待的条件，以及状态转换。
 
-1. 接收一份定义，其中包含流程 ID、商品 ID 和名称、初始状态、初始状态数据、状态、动作、等待条件和状态转换。
-2. 在执行前校验定义。所有被引用的状态和动作都必须存在，标识符必须有效，每个条件名称只能属于一个等待。
-3. 只运行一次 `InitializeDeal`，保存定义的快照（之后修改定义也不会影响它）、买家和商品、初始状态数据，以及第一个要进入的状态。
-4. 在进入状态前运行 `WaitForDealCondition`。如果状态声明了前置条件，Step 会等待该条件对应的键控 Channel 消息；否则立即继续。
-5. 把条件消息合并进 `DealStateData`，再按声明顺序执行状态动作。每个动作都有独立的 `ExecuteDealAction` execution 和持久化检查点。
-6. 动作结束后运行 `EvaluateDealTransition`。它可以再等待一个外部条件，然后拿状态数据中的一个值依次与各分支比较，选择第一个相等分支的状态，或者兜底状态。
-7. 重复解释器循环，直到进入没有后续转换的状态。Flow 最终用累计的状态数据完成。
-8. 已经在运行的交易保留启动时的定义。Go 应用把可编辑定义保存在 PostgreSQL 中，并在启动新 Flow 时传入快照。
+- 交易开始前先校验定义。所有被引用的状态和动作都必须存在，每个条件名称只属于一个等待。
+- 运行中的交易保留启动时的定义。修改只影响之后开始的交易。
+- 一个状态可以在动作之前等待一条条件消息，在状态转换之前再等待一条。等待没有恰好收到一条消息时，Step 失败，不合并有歧义的输入。
+- 状态转换拿状态数据中的一个值依次与各分支比较，第一个相等的分支决定下一个状态。没有相等的分支或缺少这个值时，进入兜底状态。
+- 进入一个不带状态转换的状态时，交易结束。Flow 用累计的状态数据完成。
+- 定义里可能有无出口的循环，Dex 会一直运行这样的 Flow。用校验或 Flow 超时来阻止非预期的循环。
 
-Flow 只会等待前置条件消息、状态转换消息，以及 Step 重试前的间隔。
+## Flow 设计 {#flow-design}
 
-需要处理的故障：
+这个 Flow 是一个小型解释器。定义决定业务路径，图中的四种 Step 一直运行它，直到交易结束。
 
-- 定义缺少商品、引用不存在的初始或目标状态、重复使用条件名称、标识符无效或动作未注册时，校验会拒绝定义。
-- 条件消息可能格式错误、指向不存在或已经停止的 Flow，或者使用定义中未暴露的条件名称。
-- 每个键控等待必须恰好收到一条消息。否则 Step 会失败，不会合并有歧义的输入。
-- 支付、退款、样品交付或商品交付可能超时或报错。Dex 只重试失败的 Step，不会重跑之前已经完成的动作。
-- 服务方可能已完成一次付款、退款或交付，但响应丢失。重复的请求不能重复扣款、退款或交付。
-- 状态数据可能缺少判断字段。此时状态转换会走显式兜底分支。
-- 如果没有外部决定来结束循环，定义可能无限循环。Dex 会一直运行这样的 Flow。请在产品中用校验或超时来阻止非预期的循环。
+- **有限状态机**：当前状态和每一次转换都是显式的。当前状态是一个可以读取的 Attribute。
+- **每次 Step execution 只运行一个动作**：每个动作单独提交。失败的付款单独重试，之前已完成的动作不会再运行。
+- **键控 Channel**：每个条件名称是同一个 `ChannelMap` 的一个 key，所以定义增加条件不需要改代码。
+- **共享状态 map**：条件消息和动作结果把键值更新合并进同一个 `DealStateData` Attribute，状态转换读取它。
 
-## Flow 设计
+被中断的 Step 可能再次运行，所以每个动作都传入一个[幂等键](/concepts/step#idempotency-keys)，供服务方去重。幂等键由 Flow ID 加 `StepExecutionID` 组成。同一个动作重试时它不变；循环再次运行同一个动作时它会变化。
 
-这个 Flow 是一个小型解释器。定义决定业务路径，由上图中的四种 Step 来运行。
+Go 示例另外加入了每个状态的前置动作和后置动作、保存可编辑定义的 PostgreSQL 目录，以及浏览器 UI。它的条件 RPC 会拒绝定义中没有的条件名称。[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) 让每笔交易的流程、商品、买家、当前状态和等待中的条件可以搜索。
 
-它用到以下模式：
+## 核心实现 {#core-implementation}
 
-- **有限状态机**：当前状态和每一次转换都是显式的，可以随时查看。
-- **键控 Channel**：每个命名条件是同一个 Channel 上的一个 key，不必为每个条件单独定义 Channel。
-- **共享状态 map**：条件消息和动作各自把小的键值更新写入同一个 `DealStateData` map。
-- [**带 Attribute 同步的实体 Flow**](/design-patterns/data-storage/entity-flow-attribute-sync) 为每个 Go Flow run 提供稳定的 Flow ID，并把流程、商品、买家、当前状态和等待条件保存成可搜索 Attribute。
-
-各个 SDK 的示例都为每个状态使用一个动作列表。Go 示例另外加入了分开的前置动作和后置动作、PostgreSQL 定义目录、搜索 API 和浏览器 UI。
-
-Go 示例按声明顺序把六个 Keyword Attribute 映射到 `keyword1` 至 `keyword6`。namespace 中的所有 Flow 类型共用这些槽位，所以它的 raw search 总是先按 `FlowType` 过滤。
-
-给每个外部调用传入[幂等键](/concepts/step#idempotency-keys)，这样重试的 Step 不会重复产生效果。
-同一动作可能随定义中的循环再次执行，因此用 Flow ID 和 `StepExecutionID` 组成幂等键，让每次执行都有自己的键。
-
-## 核心实现
-
-每个标签页展示链接的可运行示例中的 Flow，包括全部四个解释器 Step。
+每个标签页展示可运行示例中的 Flow 及其四个 Step。
 
 <SdkTabs
   examples={{
@@ -776,17 +759,23 @@ impl Step for EvaluateDealTransition {
 </SdkSnippet>
 </SdkTabs>
 
-## 演示 {#demo}
+## 运行演示 {#demo}
 
-这次完成的 Go 运行协商了交易、向买家收款并交付了商品。**Timeline** 按顺序显示事件，包括条件消息和已完成的 Step。
+[Go 示例](https://github.com/superdurable/dex/tree/main/examples/go/products/deal-dsl)有自己的服务和 UI，不在示例 playground 上。在 `examples/go` 目录下，这个脚本启动 PostgreSQL、Dex 和 Deal DSL 服务，再让三位买家按同一份定义完成交易：
+
+```bash
+KEEP_DEAL_DSL_DEMO=1 make dealDSLDemo
+```
+
+在脚本打印的地址打开 Dex Web。这次完成的运行协商了交易、向买家收款并交付了商品。**Timeline** 按顺序列出它的事件。
 
 [![已完成的 Deal DSL 运行的时间线](/img/use-cases/deal-dsl-timeline.png)](/img/use-cases/deal-dsl-timeline.png)
 
-**Graph** 显示 Step execution 及其转换。此视图折叠了重复的轮次，最后一轮包含交付动作。
+**Graph** 折叠了重复的轮次。最后一轮包含交付动作。
 
 [![已完成的 Deal DSL 运行的执行图](/img/use-cases/deal-dsl-graph.png)](/img/use-cases/deal-dsl-graph.png)
 
-## 下一步
+## 下一步 {#next}
 
 - [设计模式](/design-patterns)
 - [概念](/concepts)

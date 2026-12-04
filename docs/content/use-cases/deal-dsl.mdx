@@ -16,50 +16,31 @@ Describe each deal as data. One Flow then runs any deal, for any sellable item.
 
 ## Product requirements
 
-The process represents one buyer's deal for one item. The item can be a dataset, a physical product, a subscription, a service, or another sellable good. It must:
+Each Flow is one buyer's deal for one item, such as a dataset, a physical product, a subscription, or a service. The seller's definition lists the deal's states, the actions each state runs, the conditions it waits for, and its transitions.
 
-1. Accept a definition containing a process ID, item ID and name, initial state, initial state data, states, actions, waits, and transitions.
-2. Validate the definition before execution. Every referenced state and action must exist, identifiers must be valid, and each condition name must belong to exactly one wait.
-3. Run `InitializeDeal` once. It stores a snapshot of the definition that later edits cannot change, the buyer and item, the initial state data, and the first state to enter.
-4. Run `WaitForDealCondition` before entering a state. If the state declares a precondition, the Step waits for one message on that condition's keyed Channel. Otherwise it proceeds immediately.
-5. Merge the condition message into `DealStateData`, then execute the state's actions in their declared order. Each action gets its own `ExecuteDealAction` execution and durable checkpoint.
-6. Run `EvaluateDealTransition` after the actions. It can wait for another external condition. It then compares one state-data value with a list of cases, in order, and selects the state of the first equal case or the fallback state.
-7. Repeat the interpreter loop until it reaches a state without a transition. The Flow then completes with the accumulated state data.
-8. Running deals keep the definition they started with. The Go application stores editable definitions in PostgreSQL and passes a snapshot into each new Flow.
-
-The Flow waits only for precondition messages, transition messages, and the delay before a Step retry.
-
-Failures to handle:
-
-- Definition validation can reject a missing item, an unknown initial or destination state, a duplicate condition name, an invalid identifier, or an unregistered action.
-- A condition message can be malformed, target an unknown or stopped Flow, or arrive for a condition that the definition does not expose.
-- Each keyed wait must receive exactly one message. Otherwise the Step fails instead of merging ambiguous input.
-- Payment, refund, sample delivery, or item delivery can time out or return an error. Dex retries the failed Step without rerunning earlier completed actions.
-- A provider can complete a payment, refund, or delivery whose response is lost. A repeat must not charge, refund, or deliver twice.
-- State data can omit a decision key. The transition then follows its explicit fallback state.
-- A definition can loop forever if no external decision ever ends the loop. Dex keeps running such a Flow. Use validation or a timeout in your product to stop unwanted loops.
+- A definition is validated before a deal starts. Every referenced state and action must exist, and each condition name belongs to exactly one wait.
+- A running deal keeps the definition it started with. Edits apply to deals that start later.
+- A state can wait for one condition message before its actions, and another before its transition. The Step fails unless the wait gets exactly one message, instead of merging ambiguous input.
+- A transition compares one state-data value with its cases, in order. The first equal case picks the next state. Otherwise, or when the value is missing, the fallback state is next.
+- A state without a transition ends the deal. The Flow completes with the accumulated state data.
+- A definition can loop with no exit, and Dex keeps such a Flow running. Stop unwanted loops with validation or a Flow timeout.
 
 ## Flow design
 
-The Flow is a small interpreter. The definition chooses the business path, and the four Step types in the graph above run it.
+The Flow is a small interpreter. The definition picks the business path, and the four Step types in the graph run it until the deal ends.
 
-It uses these patterns:
+- **Finite-state machine**: the current state and every transition are explicit. The current state is an Attribute you can read.
+- **One action per Step execution**: each action commits on its own. A failed payment retries alone, and earlier completed actions do not run again.
+- **Keyed Channel**: each condition name is a key of one `ChannelMap`, so a definition adds conditions without code changes.
+- **Shared state map**: condition messages and action results merge key-value updates into one `DealStateData` Attribute, which transitions read.
 
-- **Finite-state machine**: the current state and every transition are explicit, so you can inspect them.
-- **Keyed Channel**: each named condition is a key on one Channel. You do not define a Channel for each condition.
-- **Shared state map**: condition messages and actions each add small key-value updates to one `DealStateData` map.
-- [**Entity Flow with Attribute Sync**](/design-patterns/data-storage/entity-flow-attribute-sync) gives each Go Flow run a stable Flow ID and searchable process, item, buyer, current-state, and pending-condition Attributes.
+A Step that was cut off can run again, so each action passes an [idempotency key](/concepts/step#idempotency-keys) for the provider to deduplicate. The key is the Flow ID plus the `StepExecutionID`. It stays the same across retries of one action and changes when a loop runs the same action again.
 
-The examples in every SDK use one action list per state. The Go example adds separate pre-actions and post-actions, a PostgreSQL definition catalog, search endpoints, and a browser UI.
-
-The Go example maps its six Keyword Attributes to `keyword1` through `keyword6`, in the order it declares them. Every Flow type in the namespace shares these slots. Its raw searches therefore always filter on `FlowType` first.
-
-Give each external call an [idempotency key](/concepts/step#idempotency-keys), so that a retried Step does not repeat its effect.
-Since a definition can loop back to the same action, combine the Flow ID with the `StepExecutionID` to give each execution its own key.
+The Go example adds pre-actions and post-actions per state, a PostgreSQL catalog of editable definitions, and a browser UI. Its condition RPC rejects a condition name the definition does not define. [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) makes each deal's process, item, buyer, current state, and pending condition searchable.
 
 ## Core implementation
 
-Each tab shows the Flow from the linked runnable example, including all four interpreter Steps.
+Each tab shows the Flow and its four Steps from the runnable example.
 
 <SdkTabs
   examples={{
@@ -778,13 +759,19 @@ impl Step for EvaluateDealTransition {
 </SdkSnippet>
 </SdkTabs>
 
-## Demo
+## Run the demo {#demo}
 
-This completed Go run negotiated a deal, charged the buyer, and delivered the item. The **Timeline** shows the events in order, including condition messages and completed Steps.
+The [Go example](https://github.com/superdurable/dex/tree/main/examples/go/products/deal-dsl) has its own server and UI; it is not on the examples playground. From the `examples/go` folder, this script starts PostgreSQL, Dex, and the Deal DSL server, then drives three buyers through one definition:
+
+```bash
+KEEP_DEAL_DSL_DEMO=1 make dealDSLDemo
+```
+
+Open Dex Web at the URL the script prints. This completed run negotiated a deal, charged the buyer, and delivered the item. The **Timeline** lists its events in order.
 
 [![Timeline of a completed Deal DSL run](/img/use-cases/deal-dsl-timeline.png)](/img/use-cases/deal-dsl-timeline.png)
 
-The **Graph** shows the Step executions and their transitions. In this view, repeated rounds are folded, and the final round contains the delivery actions.
+The **Graph** folds repeated rounds. The final round holds the delivery actions.
 
 [![Execution graph of a completed Deal DSL run](/img/use-cases/deal-dsl-graph.png)](/img/use-cases/deal-dsl-graph.png)
 
