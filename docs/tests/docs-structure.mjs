@@ -148,7 +148,7 @@ const docTitles = (root) => docFields(root, 'title');
 // without an overview: its first item is an ordinary page under its own label. A new group must be listed here.
 const groupOverviews = new Map([
   ['Start here', 'index'],
-  ['Build workflows', 'concepts/index'],
+  ['Concepts', 'concepts/index'],
   ['Build AI Agents', 'agent-frameworks'],
   ['Design Patterns', 'design-patterns/index'],
   ['Parallel Steps', null],

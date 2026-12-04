@@ -30,7 +30,7 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
-      label: 'Build workflows',
+      label: 'Concepts',
       customProps: {section: 'concepts'},
       items: [
         'concepts/index',

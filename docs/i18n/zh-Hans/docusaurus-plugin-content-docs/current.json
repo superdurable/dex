@@ -3,9 +3,9 @@
     "message": "从这里开始",
     "description": "The label for category Start here in sidebar docs"
   },
-  "sidebar.docs.category.Build workflows": {
-    "message": "构建工作流",
-    "description": "The label for category Build workflows in sidebar docs"
+  "sidebar.docs.category.Concepts": {
+    "message": "概念",
+    "description": "The label for category Concepts in sidebar docs"
   },
   "sidebar.docs.category.Build AI Agents": {
     "message": "构建 AI Agent",

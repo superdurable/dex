@@ -245,7 +245,7 @@ for (const page of [cron, zhCron, quickStart, zhQuickStart]) {
   }
 }
 // An overview page's search path names its group, never its own Overview item.
-for (const [page, searchPath] of [['concepts', 'Build workflows'], ['zh-Hans/concepts', '构建工作流'],
+for (const [page, searchPath] of [['concepts', 'Concepts'], ['zh-Hans/concepts', '概念'],
   ['design-patterns/durable-timer/cron', 'Design Patterns › Durable Timer'], ['zh-Hans/design-patterns/durable-timer/cron', '设计模式 › 持久化定时器']]) {
   const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
   const actual = html.match(/data-search-path="">([^<]*)</)?.[1];
@@ -276,15 +276,15 @@ assert.deepEqual(
 const topLevelSidebarLabels = (html) => [...sidebarOf(html).matchAll(
   /<li class="[^"]*theme-doc-sidebar-item-(?:category|link)-level-1[^"]*"[^>]*>(?:<div[^>]*>)?<(a|button)\b[^>]*>([\s\S]*?)<\/\1>/g,
 )].map(([, , body]) => htmlText(body).trim());
-assert.deepEqual(topLevelSidebarLabels(cron), ['Start here', 'Build workflows', 'Build AI Agents', 'Design Patterns',
+assert.deepEqual(topLevelSidebarLabels(cron), ['Start here', 'Concepts', 'Build AI Agents', 'Design Patterns',
   'Examples', 'Production operations', 'Evaluate Dex', 'Developer Reference', 'Glossary']);
-assert.deepEqual(topLevelSidebarLabels(zhCron), ['从这里开始', '构建工作流', '构建 AI Agent', '设计模式', '示例', '生产运维',
+assert.deepEqual(topLevelSidebarLabels(zhCron), ['从这里开始', '概念', '构建 AI Agent', '设计模式', '示例', '生产运维',
   '评估 Dex', '开发者参考', '术语表']);
 for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Examples', 'Intro and Quick Start', 'Durable Agents',
-  'Run Dex', 'Concepts', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth', 'Help']) {
+  'Run Dex', 'Build workflows', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth', 'Help']) {
   assert.ok(!cronSidebar.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
-for (const retiredLabel of ['运行 Dex', '持久化 Agent', '帮助']) {
+for (const retiredLabel of ['运行 Dex', '持久化 Agent', '帮助', '构建工作流']) {
   assert.ok(!sidebarOf(zhCron).includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
 // The renamed overview pages carry their group's name as their title.
