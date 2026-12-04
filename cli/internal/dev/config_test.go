@@ -47,13 +47,15 @@ func TestFlowRenderingDirectoryFlag(t *testing.T) {
 
 func TestHistoryWaitTimeoutFlag(t *testing.T) {
 	t.Setenv("DEX_SERVER_ZD_BINARY", writeFakeExecutable(t, t.TempDir(), "dex-server-zd"))
-	cfg, err := parseConfig([]string{"--history-wait-timeout=5m"}, &bytes.Buffer{})
-	if err != nil || cfg.HistoryWaitTimeout != 5*time.Minute {
-		t.Fatalf("flag config: %+v, %v", cfg, err)
+	for _, timeout := range []time.Duration{time.Second, 5 * time.Minute} {
+		cfg, err := parseConfig([]string{"--history-wait-timeout=" + timeout.String()}, &bytes.Buffer{})
+		if err != nil || cfg.HistoryWaitTimeout != timeout {
+			t.Fatalf("flag config: %+v, %v", cfg, err)
+		}
 	}
-	for _, value := range []string{"0s", "-1s", "5m1ns"} {
+	for _, value := range []string{"0s", "-1s", "999ms", "5m1ns"} {
 		_, err := parseConfig([]string{"--history-wait-timeout=" + value}, &bytes.Buffer{})
-		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be greater than 0 and at most 5m") {
+		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be at least 1s and at most 5m") {
 			t.Fatalf("history-wait-timeout=%s: %v", value, err)
 		}
 	}

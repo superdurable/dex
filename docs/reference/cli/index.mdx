@@ -31,7 +31,7 @@ dexcli dev --open=false --zd-data-dir ./dex-state
 | **--bind-address** | **127.0.0.1**; bind IP for local services. |
 | **--dex-port** | **8801**; Dex gRPC port. |
 | **--web-port** | **8802**; embedded Dex Web port. |
-| `--history-wait-timeout` | `50s`. See [History wait timeout](/reference/web/dex-web#history-wait-timeout). |
+| **--history-wait-timeout** | **50s**. Since 1.48.3. See [History wait timeout](/reference/web/dex-web#history-wait-timeout). |
 | **--open** | **true**; opens Dex Web in the browser when stdout is a terminal and **CI** is unset or empty. Without the flag, a script, a test, or CI keeps the browser closed. **--open=true** always opens it, and **--open=false** always keeps it closed. Changed in 1.47.10: without the flag, dexcli dev no longer opens the browser when stdout is not a terminal or **CI** is non-empty. |
 | **--inject-step-result-loss** | **0**; for tests only. The fraction, from 0 to 1, of Worker WaitFor and Execute results that server-zd drops, as if the Worker crashed after the method ran. The Step retries while its retry budget lasts, then its failure policy runs. All three flags need server-zd 0.1.38 or later, including a server from **--zd-binary** or **DEX_SERVER_ZD_BINARY**. Since 1.48.1. See [Worker result loss injection](/reference/server/configuration#dev-worker-result-loss). |
 | **--inject-rpc-result-loss** | **0**; for tests only. The fraction, from 0 to 1, of Worker RPC results that server-zd drops. The RPC caller gets **UNAVAILABLE**. Since 1.48.1. |

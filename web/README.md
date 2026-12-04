@@ -79,7 +79,7 @@ browser-storage key that holds Dex Server data, such as recent searches, with
 headers on every response.
 
 `--history-wait-timeout` also works with `dexcli web` and `dexcli dev`.
-Set it to a duration greater than zero and at most `5m`. Behind a reverse
+Set it to a duration from `1s` to `5m`, inclusive. Behind a reverse
 proxy, set it below the proxy's request timeout.
 
 `GET /api/flows/wait` uses the configured duration by default. The optional

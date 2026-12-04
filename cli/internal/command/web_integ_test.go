@@ -140,16 +140,16 @@ func TestWebRejectsUnexpectedArguments(t *testing.T) {
 
 func TestWebRejectsInvalidHistoryWaitTimeout(t *testing.T) {
 	app := NewApp(bytes.NewReader(nil), io.Discard, io.Discard)
-	for _, value := range []string{"0s", "-1s", "5m1ns"} {
+	for _, value := range []string{"0s", "-1s", "999ms", "5m1ns"} {
 		err := app.Execute(context.Background(), []string{"web", "--history-wait-timeout=" + value})
-		require.ErrorContains(t, err, "history-wait-timeout must be greater than 0 and at most 5m")
+		require.ErrorContains(t, err, "history-wait-timeout must be at least 1s and at most 5m")
 		require.Equal(t, 2, ExitCode(err))
 	}
 }
 
 func TestWebAppliesHistoryWaitTimeout(t *testing.T) {
 	_, serverAddress := startTestFlowService(t)
-	webCommand := startTestWebCommand(t, "--server", serverAddress, "web", "--web-port", "0", "--history-wait-timeout=500ms")
+	webCommand := startTestWebCommand(t, "--server", serverAddress, "web", "--web-port", "0", "--history-wait-timeout=1s")
 	client := &http.Client{Timeout: 5 * time.Second}
 	response, err := client.Get(webCommand.webURL + "/api/flows/wait?flowId=flow&runId=run&nextInternalEventId=1")
 	require.NoError(t, err)

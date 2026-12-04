@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -45,9 +46,13 @@ func TestHistoryWaitTimeout(t *testing.T) {
 		want       time.Duration
 	}{
 		{name: "default", want: 50 * time.Second},
+		{name: "negative configuration uses default", configured: -time.Second, want: 50 * time.Second},
 		{name: "configured", configured: configuredTimeout, want: configuredTimeout},
 		{name: "shorter", configured: configuredTimeout, query: "&timeoutSeconds=1", want: time.Second},
 		{name: "leading zeros", configured: configuredTimeout, query: "&timeoutSeconds=0001", want: time.Second},
+		{name: "leading plus", configured: configuredTimeout, query: "&timeoutSeconds=%2B1", want: time.Second},
+		{name: "unencoded semicolon in unrelated parameter", configured: configuredTimeout, query: "&other=a;b&timeoutSeconds=1", want: time.Second},
+		{name: "bad escape in unrelated parameter", configured: configuredTimeout, query: "&other=%zz&timeoutSeconds=1", want: time.Second},
 		{name: "capped", configured: configuredTimeout, query: "&timeoutSeconds=2", want: configuredTimeout},
 		{name: "large", configured: configuredTimeout, query: "&timeoutSeconds=9223372036854775808", want: configuredTimeout},
 	} {
@@ -71,11 +76,11 @@ func TestHistoryWaitTimeout(t *testing.T) {
 }
 
 func TestHistoryWaitRejectsInvalidTimeoutSeconds(t *testing.T) {
-	for _, value := range []string{"", "0", "-1", "abc", "1.5", "2s", "9223372036854775808s"} {
+	for _, value := range []string{"", "0", "-1", " 1", "1 ", "abc", "1.5", "2s", "9223372036854775808s"} {
 		client := &historyWaitClient{}
 		mux := http.NewServeMux()
 		RegisterHandlers(mux, client)
-		request := httptest.NewRequest(http.MethodGet, "/api/flows/wait?flowId=flow&runId=run&nextInternalEventId=1&timeoutSeconds="+value, nil)
+		request := httptest.NewRequest(http.MethodGet, "/api/flows/wait?flowId=flow&runId=run&nextInternalEventId=1&timeoutSeconds="+url.QueryEscape(value), nil)
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, request)
 		if response.Code != http.StatusBadRequest {

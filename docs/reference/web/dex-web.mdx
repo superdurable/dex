@@ -42,7 +42,7 @@ Kubernetes service-link variables such as **DEX_WEB_PORT**.
 | --- | --- | --- |
 | **--bind-address** | **DEX_WEB_BIND_ADDRESS** | **127.0.0.1**; the image sets **0.0.0.0**. Pass **0.0.0.0** when remote clients must connect. |
 | **--port** | **DEX_WEB_HTTP_PORT_NUMBER** | **8802**; the HTTP port. |
-| `--history-wait-timeout` | `DEX_WEB_HISTORY_WAIT_TIMEOUT` | `50s`. See [History wait timeout](#history-wait-timeout). |
+| **--history-wait-timeout** | **DEX_WEB_HISTORY_WAIT_TIMEOUT** | **50s**. Since 1.45.22. See [History wait timeout](#history-wait-timeout). |
 | **--flow-service-address** | **DEX_WEB_FLOW_SERVICE_ADDRESS** | **127.0.0.1:8801**; the FlowService gRPC address. |
 | **--flow-rendering-dir** | **DEX_WEB_FLOW_RENDERING_DIRECTORY** | Empty; a Flow Definition Graph JSON directory. **Actions**, **Conversation**, **Designs**, and **Work Queue** read their definitions from it and, since 1.45, from the definitions uploaded to the Dex Server. A Flow type in the directory wins. See [Definition sources](/reference/web/flow-visualization#definition-sources). |
 | **--tls** | **DEX_WEB_TLS** | **false**; encrypts and verifies the FlowService connection. |
@@ -253,15 +253,22 @@ tunnel stays the only way in.
 
 ## History wait timeout {#history-wait-timeout}
 
-Set `--history-wait-timeout` on `dex-web`, `dexcli web`, or `dexcli dev` to
-limit how long Dex Web waits for new Flow history events. It defaults to
-`50s` and accepts a duration greater than zero and at most `5m`. Behind a
-reverse proxy, set it below the proxy's request timeout.
+Since 1.45.22, `dex-web` accepts `--history-wait-timeout` to limit how long
+Dex Web waits for new Flow history events. Since 1.48.3, `dexcli web` and
+`dexcli dev` accept the same flag. It defaults to `50s` and accepts durations
+from `1s` to `5m`, inclusive. Behind a reverse proxy, set it below the proxy's
+request timeout.
+
+Go hosts can set `embedded.Config.HistoryWaitTimeout` when they
+[embed Dex Web](/reference/web/embed-dex-web).
 
 `GET /api/flows/wait` uses that duration by default. To shorten one request,
 set `timeoutSeconds` to a positive integer. Dex Web uses the smaller of that
 value and the configured duration. Invalid values return HTTP 400. When the
 wait expires, Dex Web returns HTTP 408, and the Run page polls again.
+A shorter wait makes the Run page send more requests. The Dex Server also
+ends the wait at its own long-poll limit, so raising the value above that
+limit has no effect on how long the request waits.
 
 ## v1 Flows and Run pages {#v1-pages}
 

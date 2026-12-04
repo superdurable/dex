@@ -251,13 +251,15 @@ func TestStandaloneHistoryWaitTimeoutFlag(t *testing.T) {
 	if err != nil || fromEnvironment.web.HistoryWaitTimeout != 12*time.Second {
 		t.Fatalf("environment config: %+v, %v", fromEnvironment, err)
 	}
-	fromFlags, err := parseCommandConfig([]string{"--history-wait-timeout=5m"}, io.Discard)
-	if err != nil || fromFlags.web.HistoryWaitTimeout != 5*time.Minute {
-		t.Fatalf("flag config: %+v, %v", fromFlags, err)
+	for _, timeout := range []time.Duration{time.Second, 5 * time.Minute} {
+		fromFlags, err := parseCommandConfig([]string{"--history-wait-timeout=" + timeout.String()}, io.Discard)
+		if err != nil || fromFlags.web.HistoryWaitTimeout != timeout {
+			t.Fatalf("flag config: %+v, %v", fromFlags, err)
+		}
 	}
-	for _, value := range []string{"0s", "-1s", "5m1ns"} {
+	for _, value := range []string{"0s", "-1s", "999ms", "5m1ns"} {
 		_, err := parseCommandConfig([]string{"--history-wait-timeout=" + value}, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be greater than 0 and at most 5m") {
+		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be at least 1s and at most 5m") {
 			t.Fatalf("history-wait-timeout=%s: %v", value, err)
 		}
 	}

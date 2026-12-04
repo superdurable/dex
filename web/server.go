@@ -152,8 +152,8 @@ func newServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS, flowDe
 
 // ValidateHistoryWaitTimeout checks an explicitly configured history wait timeout.
 func ValidateHistoryWaitTimeout(timeout time.Duration) error {
-	if timeout <= 0 || timeout > maxHistoryWaitTimeout {
-		return fmt.Errorf("history-wait-timeout must be greater than 0 and at most 5m: %s", timeout)
+	if timeout < time.Second || timeout > maxHistoryWaitTimeout {
+		return fmt.Errorf("history-wait-timeout must be at least 1s and at most 5m: %s", timeout)
 	}
 	return nil
 }

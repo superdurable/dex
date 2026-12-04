@@ -18,7 +18,6 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,7 +54,7 @@ type HandlerConfig struct {
 	WebVersion string
 	// LocalCodecServer defaults empty. GET /api/codec-server reports it.
 	LocalCodecServer LocalCodecServerSettings
-	// HistoryWaitTimeout limits GET /api/flows/wait. Zero uses DefaultHistoryWaitTimeout.
+	// HistoryWaitTimeout limits GET /api/flows/wait. Nonpositive values use DefaultHistoryWaitTimeout.
 	HistoryWaitTimeout time.Duration
 }
 
@@ -101,7 +100,7 @@ func RegisterHandlersWithConfig(mux *http.ServeMux, client dexpb.FlowServiceClie
 	if client == nil {
 		panic("Dex FlowService client must not be nil")
 	}
-	if config.HistoryWaitTimeout == 0 {
+	if config.HistoryWaitTimeout <= 0 {
 		config.HistoryWaitTimeout = DefaultHistoryWaitTimeout
 	}
 	handler := &handler{
@@ -482,12 +481,7 @@ func (h *handler) waitForHistoryEvent(response http.ResponseWriter, request *htt
 		return
 	}
 	waitTimeout := h.historyWaitTimeout
-	query, err := url.ParseQuery(request.URL.RawQuery)
-	if err != nil {
-		WriteError(response, http.StatusBadRequest, "invalid query string", nil)
-		return
-	}
-	if timeoutSeconds := query["timeoutSeconds"]; len(timeoutSeconds) > 0 {
+	if timeoutSeconds := request.URL.Query()["timeoutSeconds"]; len(timeoutSeconds) > 0 {
 		requestedSeconds := strings.TrimLeft(strings.TrimPrefix(timeoutSeconds[0], "+"), "0")
 		if requestedSeconds == "" || strings.Trim(requestedSeconds, "0123456789") != "" {
 			WriteError(response, http.StatusBadRequest, "timeoutSeconds must be a positive integer", nil)

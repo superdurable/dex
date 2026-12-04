@@ -235,6 +235,7 @@ must exist and be reachable before startup.
 --dex-port int                     Dex gRPC port (default 8801)
 --engine string                    compatibility option; server-zd is the only engine (default zd)
 --flow-rendering-dir string        directory containing Flow Definition Graph JSON files (optional)
+--history-wait-timeout duration    maximum wait for new Flow history events (default 50s)
 --open                             open Dex Web after readiness (default true)
 --server-log-folder string         keep server logs in this folder as dex-server-zd.log (default /tmp/dexcli/dev-<dex-port>.log)
 --server-log-level string          least severe server log level shown in the terminal (default warn)
@@ -464,7 +465,8 @@ dexcli --server 127.0.0.1:8801 web
 
 Then browse http://127.0.0.1:8802. Flags: `--bind-address` (default
 `127.0.0.1`), `--web-port` (default `8802`; `0` picks a free port),
-`--flow-rendering-dir`, and `--open` (default true; `--open=false` skips the
+`--flow-rendering-dir`, `--history-wait-timeout` (default `50s`, range `1s`
+to `5m` inclusive), and `--open` (default true; `--open=false` skips the
 browser). A running `dexcli dev` also uses ports 8801 and 8802; to run both,
 pick another local tunnel port and Web port:
 
