@@ -2,34 +2,40 @@
 title: SubFlow
 sidebar_label: SubFlow
 slug: /concepts/primitives/subflow
+description: "SubFlow 是父 Flow 从它的某个 Step 启动的 Flow run。子 Flow 是一个普通的 Flow，有自己的 Flow ID、Step、Attribute 和 Channel。父 Flow 的这个 Step 像等待 WaitFor 中的其他 condition 一样等待它。"
 ---
+
+import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecycleDiagram';
 
 # SubFlow
 
-**SubFlow** 是父 Flow 从它的某个 Step 启动的 Flow run。子 Flow 是一个普通的 Flow，有自己的 Step、Attribute 和 Channel。父 Flow 像等待 `WaitFor` 中的其他 condition 一样等待它。
+**SubFlow** 是父 Flow 从它的某个 Step 启动的 Flow run。子 Flow 是一个普通的 Flow，有自己的 Flow ID、Step、Attribute 和 Channel。父 Flow 的这个 Step 像等待 `WaitFor` 中的其他 condition 一样等待它。
 
-## 什么时候用 SubFlow
+<SubFlowLifecycleDiagram markdownDescription="父 Flow batch42 的一个 Step 在 WaitFor 中启动两个子 Flow。每个子 Flow 有自己的 Flow ID（比如 SubFlow:batch42-FanOut-1-0）、自己的 Step 和自己的历史。用 allOf 时，父 Step 等两个子 Flow 都结束，Execute 读取两个结果，父 Flow 继续。用 anyOf 时，第一个子 Flow 结束后父 Flow 就继续；另一个子 Flow 继续运行，父 Flow 关闭后也不停，直到它自己的 Flow timeout 到期或被 Client 停止。" />
 
-SubFlow 主要有两种用途：
+<a id="什么时候用-subflow"></a>
 
-1. 把复杂逻辑拆到更小的 Flow 中。这让业务逻辑更容易维护。
-2. 扇出工作。一个 Flow run 的吞吐量有限。把工作扇出到 SubFlow，让它们并行运行。
+## 什么时候用 SubFlow {#when-to-use-a-subflow}
 
-共享同一个生命周期的工作，首选一个 Flow 内的并行 Step。子任务需要自己的生命周期、历史或重试，或者一次扇出非常大时，使用 SubFlow。要定义子 Flow 的输入、输出、取消和失败处理。
+共享同一个生命周期的工作，首选一个 Flow 内的并行 Step。一项工作需要自己的生命周期、历史或重试时，使用 SubFlow。一个 Flow run 的吞吐量有限。所以把很大的工作扇出到 SubFlow。要定义子 Flow 的输入、输出、取消和失败处理。
 
-## 保证
+有自己业务身份的子任务，比如人们按编号查找它，应该做成顶层 Flow。父 Flow 的 Step 通过 Client 启动它；见[有自己身份的子 Flow](/concepts/flow#child-flows)。
 
-父 Flow 关闭时，子 Flow 会继续运行。你需要自己停止它，或者给子 Flow 设置 Flow timeout，让它到时自行结束。
+[SubFlow 设计模式](/design-patterns#subflows)介绍扇出、并发上限和背压。
 
-Dex Server 根据父 Flow ID、Step execution 和 condition 序号计算 SubFlow ID。因此重试或重复启动会找到同一个子 Flow，而不是再启动一个。默认情况下，父 Flow 继续等待运行中的子 Flow，使用已完成子 Flow 的结果，并重启异常结束的子 Flow。
+<a id="保证"></a>
 
-需要自己业务身份的子任务，比如人们按编号查找或停止它，是父 Flow 的 Step 通过 Client 启动的顶层 Flow。见[有自己身份的子 Flow](/concepts/flow#child-flows)。
+## 保证 {#guarantees}
 
-启动 SubFlow 的 Step 类型里不能有短横线（-），同一父 Flow ID 之后的 run 可能复用之前那次 run 的子 Flow；见[启动 SubFlow 的 Step 类型](/reference/server/runtime-data#subflow-step-types)和[之后的父 run](/reference/server/runtime-data#subflow-parent-lifecycle)（英文）。
+父 Step 被取消或父 Flow 关闭时，子 Flow 继续运行。要结束它，通过 Client 停止它，或者给它设置 Flow timeout。
 
-## 启动并等待 SubFlow
+Dex 根据父 Flow ID、父 Step 和 condition 生成每个 SubFlow ID。所以重试启动会找到同一个子 Flow，而不是再启动一个。
 
-目标 Flow 必须注册在 Worker 上。它的 start Step 必须接受传给 **SubFlow** 的输入。`WaitFor` 启动子 Flow。子 Flow 完成后，`Execute` 读取它的结果。
+<a id="启动并等待-subflow"></a>
+
+## 启动并等待 SubFlow {#start-and-wait-for-a-subflow}
+
+把子 Flow 注册到 Worker 上。它的 start Step 接受父 Flow 传入的输入。`WaitFor` 启动子 Flow。子 Flow 结束后，`Execute` 读取它的结果。示例还给子 Flow 设置了一小时的 Flow timeout，所以没人停止它时它也会结束。
 
 <SdkTabs
 examples={{
@@ -191,21 +197,29 @@ impl Step for SubFlowParent {
 </SdkTabs>
 
 <a id="与其他-condition-一起使用-subflow"></a>
+<a id="use-subflows-with-other-conditions"></a>
+<a id="等待多个-subflow"></a>
 
-## 等待多个 SubFlow
+## 等待多个 SubFlow {#wait-for-several-subflows}
 
-用 `allOf` 让父 Flow 等待所有 SubFlow 完成。
-
-父 Flow 不需要等待全部 SubFlow 时，用 `anyOf`。`WaitFor` 停止等待后，SubFlow 仍会继续运行。`Execute` 仍然可以拿到 SubFlow ID 来停止它，或者把 ID 传给另一个 Step 决定如何处理。SubFlow 与其他 condition 的组合见 [SubFlow results](/reference/python/waits#subflow-results)。
+用 `allOf` 等到所有 SubFlow 都结束。用 `anyOf` 在第一个结束时就继续。其余的继续运行。`Execute` 可以读取它们的 Flow ID 来停止它们，或者把 ID 传给另一个 Step。
 
 <a id="subflowoptions-和-subflowreusepolicy"></a>
+<a id="subflowoptions-and-subflowreusepolicy"></a>
+<a id="参考"></a>
 
-## 参考
+## 参考 {#reference}
+
+下面的链接打开 Python 参考（英文）。[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust) 参考里有同名页面。
 
 每个 SDK 参考的 [SubFlow](/reference/python/subflow) 页列出该语言的 API 名称。
 
-`SubFlowOptions` 接受与 Client 启动 Flow 相同的选项，另加一个 reuse policy。选项和面对已有子 Flow 各种状态时的 reuse policy，见 [SubFlowOptions](/reference/server/runtime-data#subflow-options) 和 [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy)。
+- [SubFlowOptions](/reference/server/runtime-data#subflow-options) 和 [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy) 介绍启动选项，以及重复启动时如何处理已有的子 Flow。
+- [启动 SubFlow 的 Step 类型](/reference/server/runtime-data#subflow-step-types)和[之后的父 run](/reference/server/runtime-data#subflow-parent-lifecycle) 介绍 Step 类型的命名，以及之后的父 run 如何复用子 Flow。
+- [Waits](/reference/python/waits) 介绍 SubFlow 如何与 Timer 和 Channel 组合。
 
-## 下一步
+<a id="下一步"></a>
+
+## 下一步 {#next}
 
 [Client](/concepts/client)：你的应用在 Worker 之外通过 Client 与 Dex 交互。

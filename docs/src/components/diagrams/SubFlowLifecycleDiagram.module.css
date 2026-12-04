@@ -1,0 +1,300 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* Every element stays in place across stages; only color and opacity change, so the box never shifts. */
+
+.diagram {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.links {
+  display: flex;
+  justify-content: space-around;
+  gap: 1rem;
+}
+
+.children {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+@container (min-width: 34rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 5.5rem) minmax(0, 1.25fr);
+    align-items: center;
+  }
+
+  .links {
+    flex-direction: column;
+    gap: 1.4rem;
+  }
+
+  .children {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+div.parent,
+div.child {
+  gap: 0.5rem;
+  transition: opacity 300ms;
+}
+
+div.parent.closed {
+  background: var(--cd-group);
+}
+
+div.child.idle {
+  opacity: 0.35;
+}
+
+div.child.timedOut {
+  opacity: 0.6;
+}
+
+/* ---------- Status pills ---------- */
+
+.status {
+  padding: 0.08rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-subtle) 11%, transparent);
+  color: var(--cd-subtle);
+  font-size: 0.7rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background 300ms, color 300ms;
+}
+
+/* Modifiers repeat their base class so the minifier cannot merge them ahead of it. */
+.status.statusRunning {
+  background: color-mix(in srgb, var(--cd-accent) 16%, transparent);
+  color: var(--cd-accent);
+}
+
+.status.statusCompleted {
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+}
+
+.status.statusEnded {
+  background: color-mix(in srgb, var(--cd-subtle) 18%, transparent);
+  color: var(--cd-ink);
+}
+
+/* ---------- Steps ---------- */
+
+.parentSteps {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: 0.35rem;
+  list-style: none;
+}
+
+.parentStep,
+.childStep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-subtle) 11%, transparent);
+  color: var(--cd-ink);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.35;
+  transition: background 300ms, color 300ms, box-shadow 300ms;
+}
+
+.parentStep {
+  padding: 0.22rem 0.3rem 0.22rem 0.65rem;
+}
+
+.childStep {
+  padding: 0.16rem 0.55rem;
+}
+
+.stepName {
+  font-family: var(--ifm-font-family-monospace);
+}
+
+.childStep {
+  font-family: var(--ifm-font-family-monospace);
+}
+
+.parentStep.stepDone,
+.childStep.stepDone {
+  background: color-mix(in srgb, var(--cd-accent) 16%, transparent);
+  color: var(--cd-accent);
+}
+
+.parentStep.stepActive,
+.childStep.stepActive {
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-accent) 20%, transparent);
+}
+
+.parentStep.stepActive.stepWaiting {
+  background: var(--cd-wait);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-wait) 20%, transparent);
+}
+
+.phase {
+  padding: 0.02rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-surface-on, #ffffff) 22%, transparent);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.parentStep:not(.stepActive) .phase {
+  background: transparent;
+}
+
+/* ---------- History ---------- */
+
+.history {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.historyLabel {
+  margin-right: 0.15rem;
+  color: var(--cd-subtle);
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+
+.event {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--cd-subtle) 22%, transparent);
+  transition: background 300ms;
+}
+
+.event.eventRecorded {
+  background: var(--cd-accent);
+}
+
+/* ---------- Controls and stage list ---------- */
+
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--cd-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cd-text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.button.buttonSelected {
+  border-color: var(--cd-accent);
+  background: color-mix(in srgb, var(--cd-accent) 14%, transparent);
+  color: var(--cd-accent);
+  font-weight: 650;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--cd-accent);
+  outline-offset: 2px;
+}
+
+/* Both stage lists share one grid cell, so switching scenarios keeps the height. */
+.captionStack {
+  display: grid;
+}
+
+.captions {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: 0.25rem;
+  list-style: none;
+}
+
+.captions.captionsHidden {
+  visibility: hidden;
+}
+
+.caption {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(0, 1fr);
+  gap: 0.4rem;
+  color: var(--cd-subtle);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  transition: color 300ms;
+}
+
+.caption.captionCurrent,
+.captionsStatic .caption {
+  color: var(--cd-ink);
+}
+
+.caption.captionCurrent span {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  div.parent,
+  div.child,
+  .status,
+  .parentStep,
+  .childStep,
+  .event,
+  .caption {
+    transition: none;
+  }
+}
