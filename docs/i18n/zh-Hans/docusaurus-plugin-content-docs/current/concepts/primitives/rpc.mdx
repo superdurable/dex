@@ -41,7 +41,7 @@ RPC handler 读取的是 Flow 的一个快照。Dex 保存 RPC 的修改之前�
 
 RPC 需要这个 Flow type 有一个已连接的 Worker。如果没有 Worker 及时接收，调用就会失败。Step 则会在持久化队列里等待。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。每次 handler 调用都受 [timeout](/reference/server/runtime-data#rpc-timeout) 限制。
 
-## 定义和调用 RPC {#define-and-invoke-an-rpc}
+## 如何使用 {#define-and-invoke-an-rpc}
 
 <a id="定义和调用-rpc"></a>
 

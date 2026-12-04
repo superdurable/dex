@@ -35,7 +35,7 @@ Dex 根据父 Flow ID、Step execution ID 和 condition 序号生成每个 SubFl
 
 <a id="启动并等待-subflow"></a>
 
-## 启动并等待 SubFlow {#start-and-wait-for-a-subflow}
+## 如何使用 {#start-and-wait-for-a-subflow}
 
 把子 Flow 注册到 Worker 上。它的 start Step 接受父 Flow 传入的输入。`WaitFor` 声明子 Flow。Dex 接受返回的 Wait 之后，启动子 Flow 或挂接到已有的子 Flow。Dex 判定这个 Wait 无效而拒绝它时，不会启动这个 Wait 里的任何子 Flow，并把这次 `WaitFor` 的结果当作失败。
 
