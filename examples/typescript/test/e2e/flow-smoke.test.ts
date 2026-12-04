@@ -718,7 +718,7 @@ class RefundRpcTestFlow extends CustomerRefundFlow {
   public readonly lockAcquired = createRefundLockGate();
   public readonly releaseLock = createRefundLockGate();
 
-  // Outlasts the decide RPC's lock wait: half its default 60-second timeout.
+  // Keep the holder alive through the decide RPC's default lock wait of up to 30 seconds.
   @rpc({ lockAttributes: [caseStatus.lock()], timeoutMs: 90_000 })
   public async holdRefundStatusLock(_context: Context): Promise<void> {
     this.lockAcquired.signal();
