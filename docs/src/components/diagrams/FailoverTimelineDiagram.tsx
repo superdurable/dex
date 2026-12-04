@@ -150,7 +150,7 @@ const ZH = buildFailoverTimeline({
   charged: '已扣款',
   stops: 'Worker A 停止',
   resultNotSaved: '在 Dex 保存第 1 次尝试的结果之前',
-  attemptFails: '第 1 次尝试失败',
+  attemptFails: '第 1 次尝试​失败',
   failDetail: '断开连接或超时 · 按重试策略重试',
   sameSnapshot: '同一个快照',
   dropped: '丢弃重复请求',
