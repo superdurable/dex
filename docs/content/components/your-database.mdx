@@ -44,14 +44,8 @@ A handler often writes its own row and starts a Flow for the same request.
 Because a Dex start is safe to repeat, the handler can retry the whole request;
 no transactional outbox is needed.
 
-Start the Flow so that a retry finds the same run:
-
-- Use the **order ID as the Flow ID**. Dex keeps one Flow for each ID.
-- Send the same **request ID** on every retry, such as **start-** plus the
-  order ID.
-- Set the **already-started option**, so a retry returns the existing run
-  instead of an error.
-
+Start the Flow so that a retry finds the same run: the order ID as the Flow ID,
+the same request ID on every retry, and the already-started option.
 [A minimal service](/components/application#minimal-service) shows this handler
 in every SDK, and [Start options and configuration](/concepts/flow#start-options)
 names each option.
@@ -103,5 +97,5 @@ their key, so a rerun of Charge changes nothing.
 
 ## Next
 
-- [Dex Server](/components/server): what the server depends on, how it stores Flows, and what it does when a dependency fails.
-- [Production operations](/components): the components a Dex application runs on, and where to run Dex Server.
+- [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
+- [Where to run Dex Server](/components#where-to-run): compare Dex Cloud with a self-hosted server.

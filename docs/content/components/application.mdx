@@ -101,13 +101,10 @@ A Worker and a Client each take two more objects: a Registry and a blob cache.
 
 A Registry holds your Flows. The Worker runs the Steps and RPCs of the Flows
 in it. The Client uses the same definitions to encode a Flow's start input and
-its RPC arguments, and to decode results. So a Client builds the Flow objects
-too, even though it never runs a Step. Pass stand-ins for the Flow's services
-in a process that only starts Flows, because the Client never calls them;
+its RPC arguments, and to decode results.
 [Start Flows from an API service](/concepts/client#start-from-an-api-service)
-explains this. A service in another language either has the Flow code in its
-own language, or calls the FlowService `StartFlow` request over gRPC with the
-Flow type and an input that the Flow can decode, as `dexcli flow start` does.
+explains why a process that only starts Flows can pass stand-ins for the
+Flow's services, and how a service in another language starts a Flow.
 
 ### An API-only process {#api-only-process}
 
@@ -478,29 +475,18 @@ A Worker and a Client fit a stateless container:
   running tasks before the container is killed. See
   [Capacity and shutdown](#capacity-and-shutdown).
 
-## Operate it in production
-
-The [production checklist](/components/production) lists what to set up before
-launch. When a Flow does not advance or fails, follow
-[Operate and Debug](/components/operate-and-debug).
-
-## Versioning Flow code {#versioning-flow-code}
-
-Open Flows keep running while you deploy new code.
-[Deploy Code Changes](/concepts/change-flow-code) explains how to keep them working,
-with a [worked example](/concepts/change-flow-code#versioning-example).
-
+<a id="operate-it-in-production"></a>
+<a id="versioning-flow-code"></a>
 <a id="versioning-example"></a>
 <a id="lock-business-behavior-at-flow-start"></a>
 <a id="evolve-data-and-contracts-additively"></a>
 <a id="keep-old-definitions-until-old-flows-finish"></a>
-
-## Recover a Flow with Time Travel {#time-travel}
-
-Time Travel reruns a Flow from an earlier point after you deploy a fix.
-[Recover a Flow with Time Travel](/components/operate-and-debug#time-travel) explains it.
+<a id="time-travel"></a>
 
 ## Next
 
 - [Write to Your Database](/components/your-database): write from a Step so that a retry is safe.
 - [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a Flow against a real Dex Server started with **dexcli dev**.
+- [Production checklist](/components/production): what to set up before launch.
+- [Deploy Code Changes](/concepts/change-flow-code): keep open Flows working while you deploy new code, with a [worked example](/concepts/change-flow-code#versioning-example).
+- [Operate and Debug](/components/operate-and-debug): fix a Flow that does not advance or fails, and recover it with Time Travel.
