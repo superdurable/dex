@@ -28,10 +28,10 @@ import styles from './AgentStackDiagram.module.css';
 
 const copy = {
   en: {
-    app: 'YOUR APP',
+    app: 'Your app',
     web: 'Web app or API',
     hosting: 'Dex Cloud / self-hosted',
-    worker: 'YOUR AGENT WORKER',
+    worker: 'Your agent Worker',
     builtIn: 'Built-in loop',
     adapter: 'Dex Agents adapter',
     calls: 'sessions',

@@ -137,7 +137,7 @@ function StepTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
     <Tile className={styles.tile}>
       <span className={styles.tileHead}>
         <IconBadge icon={Footprints} isSmall />
-        <Eyebrow name="RenderPreview">STEP</Eyebrow>
+        <Eyebrow name="RenderPreview">Step</Eyebrow>
       </span>
       <TileTitle>{isDone ? copy.stepDone : copy.stepRunning}</TileTitle>
       <span className={styles.chipSlot}>
@@ -155,7 +155,7 @@ function StreamTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
     <Tile tone="accent" className={styles.tile}>
       <span className={styles.tileHead}>
         <IconBadge icon={Waves} tone="accent" isSmall />
-        <Eyebrow name="Progress">STREAM</Eyebrow>
+        <Eyebrow name="Progress">Stream</Eyebrow>
       </span>
       <TileTitle>{copy.stream}</TileTitle>
       <span className={styles.slots}>
@@ -184,7 +184,7 @@ function ReaderTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
     <Tile className={clsx(styles.tile, isOffline && styles.dimmed)}>
       <span className={styles.tileHead}>
         <IconBadge icon={isOffline ? WifiOff : Monitor} isSmall />
-        <Eyebrow name={copy.reader}>CLIENT</Eyebrow>
+        <Eyebrow name={copy.reader}>Client</Eyebrow>
       </span>
       <TileTitle>{title}</TileTitle>
       <span className={styles.progress} aria-hidden="true">

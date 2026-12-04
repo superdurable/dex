@@ -28,8 +28,8 @@ import styles from './FlowModelDiagram.module.css';
 
 const copy = {
   en: {
-    app: 'YOUR APPLICATION',
-    flow: 'ONE FLOW · ONE FLOW ID',
+    app: 'Your application',
+    flow: 'A Flow and its Flow ID',
     start: 'Start / call RPC',
     read: 'Read Attributes / wait',
     stream: 'Stream (live)',
@@ -45,7 +45,7 @@ const copy = {
   },
   'zh-Hans': {
     app: '你的应用',
-    flow: '一个 Flow · 一个 Flow ID',
+    flow: 'Flow 和它的 Flow ID',
     start: '启动 / 调用 RPC',
     read: '读取 Attribute / 等待',
     stream: 'Stream（实时）',

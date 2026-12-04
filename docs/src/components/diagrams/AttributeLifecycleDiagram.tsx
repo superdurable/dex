@@ -23,9 +23,9 @@ const FINAL_STAGE = STAGE_DURATIONS_MS.length - 1;
 
 const copy = {
   en: {
-    flow: 'ONE FLOW RUN',
-    attribute: 'ATTRIBUTE',
-    app: 'YOUR APPLICATION',
+    flow: 'A Flow run',
+    attribute: 'Attribute',
+    app: 'Your application',
     step: 'Step',
     nextStep: 'Next Step',
     sets: 'Sets status to paid',
@@ -51,7 +51,7 @@ const copy = {
     ],
   },
   'zh-Hans': {
-    flow: '一个 Flow run',
+    flow: 'Flow run',
     attribute: 'Attribute',
     app: '你的应用',
     step: 'Step',

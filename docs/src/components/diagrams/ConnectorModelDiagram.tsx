@@ -24,8 +24,8 @@ const PHASE_DURATIONS_MS = [2000, 2300, 2100, 2200, 2300];
 
 const copy = {
   en: {
-    app: 'YOUR APPLICATION',
-    flow: 'FLOW',
+    app: 'Your application',
+    flow: 'Flow',
     step: 'Step',
     connectorStep: 'Send email',
     connectorStepNote: 'Connector Step · "mail"',
@@ -50,7 +50,7 @@ const copy = {
   },
   'zh-Hans': {
     app: '你的应用',
-    flow: 'FLOW',
+    flow: 'Flow',
     step: 'Step',
     connectorStep: '发送邮件',
     connectorStepNote: 'Connector Step · "mail"',
