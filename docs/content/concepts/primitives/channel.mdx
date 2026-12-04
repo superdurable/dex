@@ -48,8 +48,10 @@ In this example, the start Step waits for one message on the
 `ApprovalMessages` Channel, or for a Timer. The
 `publishApprovalMessage` RPC publishes the approval.
 
-A Step can also read a Channel without waiting on it: its `StepOptions` load
-the Channel's pending messages for `Execute`. In this example the Step reads
+A Step can also read a Channel without waiting on it. Pending messages are
+[not loaded by default](/reference/python/step-options#selective-state-loading),
+so the Step's `StepOptions` select the Channel to load for `Execute`. In this
+example the Step reads
 `QueuedMessages` that way, and `Execute` deletes the message it uses by ID, so
 it is not read again. For a plain wait, you need only the first Channel and the
 RPC.
@@ -111,6 +113,12 @@ var (
 	PrioritizedMessages = dex.DefineChannel[string]("PrioritizedMessages")
 )
 
+func (channelWait) GetStepOptions() *dex.StepOptions {
+	return &dex.StepOptions{
+		ExecuteLoadChannels: []dex.ChannelDef{QueuedMessages},
+	}
+}
+
 func (channelWait) WaitFor(_ dex.Context, input int) (*dex.Wait, error) {
 	return dex.AnyOf(
 		ApprovalMessages.ForOne(),
@@ -155,6 +163,13 @@ public final Channel<String> approvalMessages =
         Channel.define("ApprovalMessages", String.class);
 
 @Override
+public StepOptions getStepOptions() {
+    return StepOptions.newBuilder()
+            .addExecuteLoadChannel(queuedMessages)
+            .build();
+}
+
+@Override
 public Wait waitFor(final Context context, final Integer input) {
     return Wait.anyOf(
             approvalMessages.forOne(),
@@ -189,6 +204,10 @@ public void publishApprovalMessage(final Context context) {
 ```typescript
 const approvalMessages = new Channel("ApprovalMessages", stringCodec);
 
+public getStepOptions(): StepOptions {
+  return { executeLoadChannels: [queuedMessages] };
+}
+
 public waitFor(_context: Context, input: number): Wait {
   return Wait.anyOf(
     approvalMessages.forOne(),
@@ -221,6 +240,10 @@ public publishApprovalMessage(context: Context): void {
 ```rust
 static APPROVAL_MESSAGES: LazyLock<Channel<String>> =
     LazyLock::new(|| Channel::new("ApprovalMessages"));
+
+fn options(&self) -> StepOptions<Self::Input> {
+    StepOptions::new().execute_load_channel(&QUEUED_MESSAGES)
+}
 
 fn wait_for(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<Wait> {
     Ok(Wait::any_of([
