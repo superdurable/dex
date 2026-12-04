@@ -15,7 +15,7 @@ them in the [Java SDK API reference](./index.mdx#api-reference).
 
 | Task | Java API | Dex behavior |
 | --- | --- | --- |
-| Create a Client | **Client**, from a **Registry** and a **BlobCache**, with **ClientOptions** | [Client requests](/reference/server/runtime-client) |
+| Create a Client | **Client**, from a **Registry** and a **BlobCache**, with **ClientOptions** | [Client APIs](/reference/server/runtime-client) |
 | Start a Flow | **startFlow**, with **StartFlowOptions** | [Start a Flow](/reference/server/runtime-client#start-a-flow) |
 | Invoke an RPC | **invokeRPC**, on a stub from **newRpcStub** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
 | Read Attributes | **getAttributes** | [Read Attributes](/reference/server/runtime-client#read-attributes) |
@@ -31,7 +31,7 @@ them in the [Java SDK API reference](./index.mdx#api-reference).
 | Write and read a Stream | **writeStream**, **readStream**, and **listStreamMessages** | [Stream](./stream.mdx) |
 | Upload Flow definitions | **uploadFlowDefinitions**, with **FlowDefinitionDocument**; returns **FlowDefinitionUploadResult** values. Since 1.45.0 | [Flow definitions](/reference/server/runtime-client#flow-definitions) |
 | Time travel a Flow | **timeTravel**, with **TimeTravelOptions** | [Time travel](/reference/server/runtime-client#time-travel) |
-| Handle a failed request | **DexServiceException**, with **ErrorSubStatus** | [Client requests](/reference/server/runtime-client) |
+| Handle a failed request | **DexServiceException**, with **ErrorSubStatus** | [Client APIs](/reference/server/runtime-client) |
 
 Every network method of **Client** blocks the calling thread until the request
 completes. Create one **Client** and reuse it across calls. **Client** is

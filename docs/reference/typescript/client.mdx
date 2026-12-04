@@ -15,7 +15,7 @@ them in the [TypeScript SDK API reference](./index.mdx#api-reference).
 
 | Task | TypeScript API | Dex behavior |
 | --- | --- | --- |
-| Create a Client | **Client**, with **ClientOptions** | [Client requests](/reference/server/runtime-client) |
+| Create a Client | **Client**, with **ClientOptions** | [Client APIs](/reference/server/runtime-client) |
 | Start a Flow | **startFlow**, with **StartFlowOptions** | [Start a Flow](/reference/server/runtime-client#start-a-flow) |
 | Invoke an RPC | **invokeRPC**, or **invokeRPCWithOptions** with **RPCInvokeOptions** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
 | Read Attributes | **getAttributes** | [Read Attributes](/reference/server/runtime-client#read-attributes) |
@@ -32,7 +32,7 @@ them in the [TypeScript SDK API reference](./index.mdx#api-reference).
 | Write and read a Stream | **writeStream**, **readStream**, and **listStreamMessages** | [Stream](./stream.mdx) |
 | Time travel a Flow | **timeTravel**, with **TimeTravelOptions** | [Time travel](/reference/server/runtime-client#time-travel) |
 | Upload Flow definitions | **uploadFlowDefinitions**, with **FlowDefinitionDocument**. Since 1.45.0 | [Flow definitions](./workers.mdx#flow-definitions) |
-| Handle a failed request | **DexServiceError**, with **ErrorSubStatus** | [Client requests](/reference/server/runtime-client) |
+| Handle a failed request | **DexServiceError**, with **ErrorSubStatus** | [Client APIs](/reference/server/runtime-client) |
 
 Every **Client** request method is asynchronous and returns a Promise. Call
 **close** when the application shuts down.

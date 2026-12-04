@@ -15,7 +15,7 @@ them in the [Python SDK API reference](./index.mdx#api-reference).
 
 | Task | Python API | Dex behavior |
 | --- | --- | --- |
-| Create a Client | **Client** for blocking calls, or **AsyncClient** for asyncio, with **ClientOptions** | [Client requests](/reference/server/runtime-client) |
+| Create a Client | **Client** for blocking calls, or **AsyncClient** for asyncio, with **ClientOptions** | [Client APIs](/reference/server/runtime-client) |
 | Start a Flow | **start_flow**, with **StartFlowOptions** | [Start a Flow](/reference/server/runtime-client#start-a-flow) |
 | Invoke an RPC | **invoke_rpc** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
 | Read Attributes | **get_attributes** | [Read Attributes](/reference/server/runtime-client#read-attributes) |
@@ -32,7 +32,7 @@ them in the [Python SDK API reference](./index.mdx#api-reference).
 | Write and read a Stream | **write_stream**, **read_stream**, and **list_stream_messages** | [Stream](./stream.mdx) |
 | Time travel a Flow | **time_travel**, with **TimeTravelOptions** | [Time travel](/reference/server/runtime-client#time-travel) |
 | Upload Flow definitions | **upload_flow_definitions**, with **FlowDefinitionDocument**. Since 1.45.0 | [Flow definitions](./workers.mdx#flow-definitions) |
-| Handle a failed request | **DexServiceError**, with **ErrorSubStatus** | [Client requests](/reference/server/runtime-client) |
+| Handle a failed request | **DexServiceError**, with **ErrorSubStatus** | [Client APIs](/reference/server/runtime-client) |
 
 **AsyncClient** has the same methods as **Client**. Each one is a coroutine.
 

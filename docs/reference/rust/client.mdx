@@ -15,7 +15,7 @@ them in the [Rust SDK API reference](./index.mdx#api-reference).
 
 | Task | Rust API | Dex behavior |
 | --- | --- | --- |
-| Create a Client | **Client::try_new** or **Client::new**, with **Registry**, **BlobCache**, and **ClientOptions** | [Client requests](/reference/server/runtime-client) |
+| Create a Client | **Client::try_new** or **Client::new**, with **Registry**, **BlobCache**, and **ClientOptions** | [Client APIs](/reference/server/runtime-client) |
 | Start a Flow | **start_flow**, or **start_flow_with_options** with **StartFlowOptions** | [Start a Flow](/reference/server/runtime-client#start-a-flow) |
 | Invoke an RPC | **invoke_rpc** and **invoke_rpc_without_input** | [Invoke an RPC](/reference/server/runtime-client#invoke-an-rpc) |
 | Read Attributes | **get_attributes** | [Read Attributes](/reference/server/runtime-client#read-attributes) |
@@ -31,7 +31,7 @@ them in the [Rust SDK API reference](./index.mdx#api-reference).
 | Write and read a Stream | **write_stream**, **read_stream**, and **list_stream_messages** | [Stream](./stream.mdx) |
 | Upload Flow definitions | **upload_flow_definitions**, with **FlowDefinitionDocument**; returns **FlowDefinitionUploadResult** values. Since 1.45.0 | [Flow definitions](/reference/server/runtime-client#flow-definitions) |
 | Time travel a Flow | **time_travel**, with **TimeTravelOptions** | [Time travel](/reference/server/runtime-client#time-travel) |
-| Handle a failed request | **SdkError**, with **ServiceError** and **ErrorSubStatus** | [Client requests](/reference/server/runtime-client) |
+| Handle a failed request | **SdkError**, with **ServiceError** and **ErrorSubStatus** | [Client APIs](/reference/server/runtime-client) |
 
 Every **Client** method blocks the calling thread. An internal Tokio runtime
 performs the requests.
