@@ -58,6 +58,10 @@ dex-agents-openai-sdk --resume SESSION_ID
 
 ## 在 Dex Web 中查看 {#see-it-in-dex-web}
 
+这段录屏在 Dex Web 里跟随同一个 Session；它显示的内容见 [Show sessions in Dex Web](/reference/agents/dex-web)（英文）。
+
+<img src="/img/agent-frameworks/dex-agents-cli-dex-web.gif" alt="Dex Web：Flows 列表里的 Session，它的 Conversation 标签页显示各轮对话和 tool call，Events 标签页显示 Run Model、Call Tool 和 Await Tool Approval 这些 Step，在 Dex Web 里批准写入 notes.md，--resume 之后同一个 Session 里的第三轮" width="1800" height="1080" loading="lazy" className="docs-walkthrough-image" />
+
 对本地的 `dexcli dev`，在 [http://127.0.0.1:8802](http://127.0.0.1:8802) 打开 Dex Web，或者用命令打印的 **Dex Web** 链接。Session 的 **Conversation** 标签页显示每条消息、tool call 和审批。要在那里发送消息和回答审批，在 **Working as** 里选择权限 `dex-agents-cli.operate`。这些操作只在有命令打开这个 Session 时有效。详情见 [Sessions in Dex Web](/reference/agents/cli#dex-web)（英文）。
 
 ## 下一步 {#next}
