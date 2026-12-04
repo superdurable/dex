@@ -12,8 +12,8 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
 
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -23,8 +23,8 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
       getFlowTypesList();
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -33,8 +33,8 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
   int getFlowTypesCount();
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -44,8 +44,8 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
   java.lang.String getFlowTypes(int index);
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -80,7 +80,9 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -90,7 +92,9 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -99,7 +103,9 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -108,7 +114,9 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -118,7 +126,9 @@ public interface ListFlowDefinitionsResponseOrBuilder extends
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>

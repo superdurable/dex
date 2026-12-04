@@ -342,7 +342,6 @@ async fn revisions_change_only_when_a_definition_is_replaced() {
         first.keys().map(String::as_str).collect::<Vec<_>>(),
         ["Alpha", "Beta"]
     );
-    assert_ne!(first["Alpha"], first["Beta"]);
     assert_eq!(read_revision(&definitions, "Alpha").await, first["Alpha"]);
     assert_eq!(read_revision(&definitions, "Beta").await, first["Beta"]);
     let object_reads = || {
@@ -404,31 +403,119 @@ async fn revisions_change_only_when_a_definition_is_replaced() {
         read_revision(&definitions, "Alpha").await,
         rolled_back["Alpha"]
     );
+
+    store
+        .delete(&format!("{TYPES_PREFIX}Alpha"))
+        .await
+        .expect("the delete succeeds");
+    assert!(!listed_revisions(&definitions).await.contains_key("Alpha"));
+    assert_eq!(
+        upload_outcome(&definitions, upload("Alpha", 1, 100)).await,
+        FlowDefinitionUploadOutcome::Created
+    );
+    let recreated = listed_revisions(&definitions).await;
+    for earlier in [&first, &replaced, &rolled_back] {
+        assert_ne!(recreated["Alpha"], earlier["Alpha"]);
+    }
+    assert_eq!(
+        read_revision(&definitions, "Alpha").await,
+        recreated["Alpha"]
+    );
+
+    let restarted = flow_definitions(store.clone());
+    assert_eq!(listed_revisions(&restarted).await, recreated);
+    assert_eq!(read_revision(&restarted, "Beta").await, recreated["Beta"]);
 }
 
-/// Lists every Flow type and checks that `revisions` follows `flow_types` on each page.
+#[tokio::test]
+async fn list_pages_end_before_the_response_exceeds_the_message_limit() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let uploader = flow_definitions(store.clone());
+    let flow_types: Vec<String> = (0..60)
+        .map(|index| format!("Flow-{index:03}-{}", "x".repeat(40)))
+        .collect();
+    uploader
+        .upload_flow_definitions(
+            TenantId::DEFAULT,
+            request(
+                flow_types
+                    .iter()
+                    .map(|flow_type| upload(flow_type, 1, 1))
+                    .collect(),
+            ),
+        )
+        .await
+        .unwrap();
+    store
+        .put(
+            &format!("{TYPES_PREFIX}Flow-030/foreign"),
+            Bytes::from_static(b"foreign"),
+            WriteCondition::Unconditional,
+        )
+        .await
+        .unwrap();
+    let unbounded = listed_revisions(&uploader).await;
+    assert_eq!(unbounded.len(), flow_types.len());
+
+    let max_response_bytes = 400;
+    let bounded = flow_definitions_with_config(
+        store,
+        &config_with(|config| config.max_response_bytes = max_response_bytes),
+    );
+    for page_size in [0, 2, 1000] {
+        let (paged, pages) = listed_revisions_within(&bounded, page_size, max_response_bytes).await;
+        assert_eq!(paged, unbounded, "page size {page_size}");
+        assert!(pages >= 20, "page size {page_size} took {pages} pages");
+    }
+}
+
+/// Lists every Flow type in pages of up to 1000, checking each page; see
+/// [`listed_revisions_within`].
 async fn listed_revisions(definitions: &FlowDefinitions) -> BTreeMap<String, String> {
+    let max_response_bytes = FlowDefinitionsConfig::default().max_response_bytes;
+    listed_revisions_within(definitions, 0, max_response_bytes)
+        .await
+        .0
+}
+
+/// Lists every Flow type and returns the revisions and the page count.
+///
+/// Checks that each page fits `max_response_bytes`, that `revisions` follows `flow_types`, and
+/// that no Flow type is listed twice.
+async fn listed_revisions_within(
+    definitions: &FlowDefinitions,
+    page_size: i32,
+    max_response_bytes: usize,
+) -> (BTreeMap<String, String>, usize) {
     let mut revisions = BTreeMap::new();
     let mut next_page_token = String::new();
+    let mut pages = 0;
     loop {
         let page = definitions
             .list_flow_definitions(
                 TenantId::DEFAULT,
                 ListFlowDefinitionsRequest {
-                    page_size: 0,
+                    page_size,
                     next_page_token,
                 },
             )
             .await
             .expect("the listing succeeds");
+        pages += 1;
+        assert!(page.encoded_len() <= max_response_bytes, "page {pages}");
         assert_eq!(page.revisions.len(), page.flow_types.len());
         for (flow_type, listed) in page.flow_types.iter().zip(page.revisions) {
             assert_eq!(&listed.flow_type, flow_type);
             assert!(!listed.revision.is_empty(), "{flow_type} has a revision");
-            revisions.insert(listed.flow_type, listed.revision);
+            assert!(
+                revisions
+                    .insert(listed.flow_type, listed.revision)
+                    .is_none(),
+                "{flow_type} is listed once"
+            );
         }
         if page.next_page_token.is_empty() {
-            return revisions;
+            return (revisions, pages);
         }
         next_page_token = page.next_page_token;
     }

@@ -281,10 +281,13 @@ private static final long serialVersionUID = 0L;
   private volatile java.lang.Object revision_ = "";
   /**
    * <pre>
-   * Opaque revision of the stored document that this response returned. See
-   * FlowDefinitionRevision.revision for its rules. Store the content under this
-   * revision, not under one from ListFlowDefinitions, because a listing can lag
-   * behind a replacement. Empty from servers older than server-zd 0.1.39.
+   * Opaque revision of the stored document that this response returned, with
+   * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+   * the content under the Dex cluster, the tenant, the Flow type, and this
+   * revision. Do not cache it under a revision from ListFlowDefinitions: a
+   * replacement between the two calls makes them differ. Empty from servers
+   * older than server-zd 0.1.39, and when the server has no reliable revision
+   * for the document; do not cache the content then.
    * </pre>
    *
    * <code>string revision = 6;</code>
@@ -305,10 +308,13 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * Opaque revision of the stored document that this response returned. See
-   * FlowDefinitionRevision.revision for its rules. Store the content under this
-   * revision, not under one from ListFlowDefinitions, because a listing can lag
-   * behind a replacement. Empty from servers older than server-zd 0.1.39.
+   * Opaque revision of the stored document that this response returned, with
+   * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+   * the content under the Dex cluster, the tenant, the Flow type, and this
+   * revision. Do not cache it under a revision from ListFlowDefinitions: a
+   * replacement between the two calls makes them differ. Empty from servers
+   * older than server-zd 0.1.39, and when the server has no reliable revision
+   * for the document; do not cache the content then.
    * </pre>
    *
    * <code>string revision = 6;</code>
@@ -1384,10 +1390,13 @@ private static final long serialVersionUID = 0L;
     private java.lang.Object revision_ = "";
     /**
      * <pre>
-     * Opaque revision of the stored document that this response returned. See
-     * FlowDefinitionRevision.revision for its rules. Store the content under this
-     * revision, not under one from ListFlowDefinitions, because a listing can lag
-     * behind a replacement. Empty from servers older than server-zd 0.1.39.
+     * Opaque revision of the stored document that this response returned, with
+     * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+     * the content under the Dex cluster, the tenant, the Flow type, and this
+     * revision. Do not cache it under a revision from ListFlowDefinitions: a
+     * replacement between the two calls makes them differ. Empty from servers
+     * older than server-zd 0.1.39, and when the server has no reliable revision
+     * for the document; do not cache the content then.
      * </pre>
      *
      * <code>string revision = 6;</code>
@@ -1407,10 +1416,13 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Opaque revision of the stored document that this response returned. See
-     * FlowDefinitionRevision.revision for its rules. Store the content under this
-     * revision, not under one from ListFlowDefinitions, because a listing can lag
-     * behind a replacement. Empty from servers older than server-zd 0.1.39.
+     * Opaque revision of the stored document that this response returned, with
+     * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+     * the content under the Dex cluster, the tenant, the Flow type, and this
+     * revision. Do not cache it under a revision from ListFlowDefinitions: a
+     * replacement between the two calls makes them differ. Empty from servers
+     * older than server-zd 0.1.39, and when the server has no reliable revision
+     * for the document; do not cache the content then.
      * </pre>
      *
      * <code>string revision = 6;</code>
@@ -1431,10 +1443,13 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Opaque revision of the stored document that this response returned. See
-     * FlowDefinitionRevision.revision for its rules. Store the content under this
-     * revision, not under one from ListFlowDefinitions, because a listing can lag
-     * behind a replacement. Empty from servers older than server-zd 0.1.39.
+     * Opaque revision of the stored document that this response returned, with
+     * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+     * the content under the Dex cluster, the tenant, the Flow type, and this
+     * revision. Do not cache it under a revision from ListFlowDefinitions: a
+     * replacement between the two calls makes them differ. Empty from servers
+     * older than server-zd 0.1.39, and when the server has no reliable revision
+     * for the document; do not cache the content then.
      * </pre>
      *
      * <code>string revision = 6;</code>
@@ -1451,10 +1466,13 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Opaque revision of the stored document that this response returned. See
-     * FlowDefinitionRevision.revision for its rules. Store the content under this
-     * revision, not under one from ListFlowDefinitions, because a listing can lag
-     * behind a replacement. Empty from servers older than server-zd 0.1.39.
+     * Opaque revision of the stored document that this response returned, with
+     * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+     * the content under the Dex cluster, the tenant, the Flow type, and this
+     * revision. Do not cache it under a revision from ListFlowDefinitions: a
+     * replacement between the two calls makes them differ. Empty from servers
+     * older than server-zd 0.1.39, and when the server has no reliable revision
+     * for the document; do not cache the content then.
      * </pre>
      *
      * <code>string revision = 6;</code>
@@ -1468,10 +1486,13 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Opaque revision of the stored document that this response returned. See
-     * FlowDefinitionRevision.revision for its rules. Store the content under this
-     * revision, not under one from ListFlowDefinitions, because a listing can lag
-     * behind a replacement. Empty from servers older than server-zd 0.1.39.
+     * Opaque revision of the stored document that this response returned, with
+     * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+     * the content under the Dex cluster, the tenant, the Flow type, and this
+     * revision. Do not cache it under a revision from ListFlowDefinitions: a
+     * replacement between the two calls makes them differ. Empty from servers
+     * older than server-zd 0.1.39, and when the server has no reliable revision
+     * for the document; do not cache the content then.
      * </pre>
      *
      * <code>string revision = 6;</code>

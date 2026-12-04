@@ -13794,10 +13794,13 @@ type FlowDefinitionInfo struct {
 	UploadedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=uploaded_at,json=uploadedAt,proto3" json:"uploaded_at,omitempty"`
 	// uploader of the request that stored this document.
 	Uploader string `protobuf:"bytes,5,opt,name=uploader,proto3" json:"uploader,omitempty"`
-	// Opaque revision of the stored document that this response returned. See
-	// FlowDefinitionRevision.revision for its rules. Store the content under this
-	// revision, not under one from ListFlowDefinitions, because a listing can lag
-	// behind a replacement. Empty from servers older than server-zd 0.1.39.
+	// Opaque revision of the stored document that this response returned, with
+	// the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+	// the content under the Dex cluster, the tenant, the Flow type, and this
+	// revision. Do not cache it under a revision from ListFlowDefinitions: a
+	// replacement between the two calls makes them differ. Empty from servers
+	// older than server-zd 0.1.39, and when the server has no reliable revision
+	// for the document; do not cache the content then.
 	Revision      string `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -13878,7 +13881,8 @@ func (x *FlowDefinitionInfo) GetRevision() string {
 // Requests one page of the Flow types that have a stored definition.
 type ListFlowDefinitionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Most Flow types in the page. 0 and values above 1000 mean 1000.
+	// Most Flow types in the page. 0 and values above 1000 mean 1000. A page can
+	// hold fewer so that its response fits the server's gRPC message limit.
 	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// next_page_token of the previous page, or empty for the first page.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
@@ -13937,12 +13941,12 @@ type FlowDefinitionRevision struct {
 	FlowType string `protobuf:"bytes,1,opt,name=flow_type,json=flowType,proto3" json:"flow_type,omitempty"`
 	// Opaque revision of the stored definition of flow_type. Compare revisions
 	// of one Flow type only for equality; they have no order. The revision
-	// changes whenever the stored definition is replaced. Equal revisions mean
-	// the same stored document. A revision can also change while the content
-	// stays equal, such as after a rollback to earlier content. It is not derived
-	// from FlowDefinitionInfo.digest. On object stores whose listings are
-	// eventually consistent, a listed revision can be older than the stored one
-	// for a few seconds.
+	// changes whenever the stored definition is replaced. Equal non-empty
+	// revisions mean the same stored document. A replacement whose content
+	// equals an earlier version's content can still get a new revision. It is
+	// not derived from FlowDefinitionInfo.digest. Empty when the server has no
+	// reliable revision for the definition: treat it as not cacheable and always
+	// read it with GetFlowDefinitions.
 	Revision      string `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -13995,14 +13999,16 @@ func (x *FlowDefinitionRevision) GetRevision() string {
 // One page of the Flow types that have a stored definition.
 type ListFlowDefinitionsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Flow types in object key order. Kept for older clients; it always matches
-	// revisions in length and order.
+	// Flow types in object key order. Kept for older clients. When the server
+	// returns revisions, they match flow_types in length and order.
 	FlowTypes []string `protobuf:"bytes,1,rep,name=flow_types,json=flowTypes,proto3" json:"flow_types,omitempty"`
 	// Pass as ListFlowDefinitionsRequest.next_page_token to read the next page.
 	// Empty when this is the last page.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	// The Flow types of flow_types, in the same order, each with the revision of
-	// its stored definition. Empty from servers older than server-zd 0.1.39.
+	// its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+	// also during a rolling upgrade; read the Flow types of flow_types with
+	// GetFlowDefinitions then.
 	Revisions     []*FlowDefinitionRevision `protobuf:"bytes,3,rep,name=revisions,proto3" json:"revisions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

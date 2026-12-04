@@ -34,12 +34,12 @@ public interface FlowDefinitionRevisionOrBuilder extends
    * <pre>
    * Opaque revision of the stored definition of flow_type. Compare revisions
    * of one Flow type only for equality; they have no order. The revision
-   * changes whenever the stored definition is replaced. Equal revisions mean
-   * the same stored document. A revision can also change while the content
-   * stays equal, such as after a rollback to earlier content. It is not derived
-   * from FlowDefinitionInfo.digest. On object stores whose listings are
-   * eventually consistent, a listed revision can be older than the stored one
-   * for a few seconds.
+   * changes whenever the stored definition is replaced. Equal non-empty
+   * revisions mean the same stored document. A replacement whose content
+   * equals an earlier version's content can still get a new revision. It is
+   * not derived from FlowDefinitionInfo.digest. Empty when the server has no
+   * reliable revision for the definition: treat it as not cacheable and always
+   * read it with GetFlowDefinitions.
    * </pre>
    *
    * <code>string revision = 2;</code>
@@ -50,12 +50,12 @@ public interface FlowDefinitionRevisionOrBuilder extends
    * <pre>
    * Opaque revision of the stored definition of flow_type. Compare revisions
    * of one Flow type only for equality; they have no order. The revision
-   * changes whenever the stored definition is replaced. Equal revisions mean
-   * the same stored document. A revision can also change while the content
-   * stays equal, such as after a rollback to earlier content. It is not derived
-   * from FlowDefinitionInfo.digest. On object stores whose listings are
-   * eventually consistent, a listed revision can be older than the stored one
-   * for a few seconds.
+   * changes whenever the stored definition is replaced. Equal non-empty
+   * revisions mean the same stored document. A replacement whose content
+   * equals an earlier version's content can still get a new revision. It is
+   * not derived from FlowDefinitionInfo.digest. Empty when the server has no
+   * reliable revision for the definition: treat it as not cacheable and always
+   * read it with GetFlowDefinitions.
    * </pre>
    *
    * <code>string revision = 2;</code>

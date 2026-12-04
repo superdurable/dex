@@ -2530,17 +2530,23 @@ export interface FlowDefinitionInfo {
   /** uploader of the request that stored this document. */
   uploader: string;
   /**
-   * Opaque revision of the stored document that this response returned. See
-   * FlowDefinitionRevision.revision for its rules. Store the content under this
-   * revision, not under one from ListFlowDefinitions, because a listing can lag
-   * behind a replacement. Empty from servers older than server-zd 0.1.39.
+   * Opaque revision of the stored document that this response returned, with
+   * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+   * the content under the Dex cluster, the tenant, the Flow type, and this
+   * revision. Do not cache it under a revision from ListFlowDefinitions: a
+   * replacement between the two calls makes them differ. Empty from servers
+   * older than server-zd 0.1.39, and when the server has no reliable revision
+   * for the document; do not cache the content then.
    */
   revision: string;
 }
 
 /** Requests one page of the Flow types that have a stored definition. */
 export interface ListFlowDefinitionsRequest {
-  /** Most Flow types in the page. 0 and values above 1000 mean 1000. */
+  /**
+   * Most Flow types in the page. 0 and values above 1000 mean 1000. A page can
+   * hold fewer so that its response fits the server's gRPC message limit.
+   */
   pageSize: number;
   /** next_page_token of the previous page, or empty for the first page. */
   nextPageToken: string;
@@ -2553,12 +2559,12 @@ export interface FlowDefinitionRevision {
   /**
    * Opaque revision of the stored definition of flow_type. Compare revisions
    * of one Flow type only for equality; they have no order. The revision
-   * changes whenever the stored definition is replaced. Equal revisions mean
-   * the same stored document. A revision can also change while the content
-   * stays equal, such as after a rollback to earlier content. It is not derived
-   * from FlowDefinitionInfo.digest. On object stores whose listings are
-   * eventually consistent, a listed revision can be older than the stored one
-   * for a few seconds.
+   * changes whenever the stored definition is replaced. Equal non-empty
+   * revisions mean the same stored document. A replacement whose content
+   * equals an earlier version's content can still get a new revision. It is
+   * not derived from FlowDefinitionInfo.digest. Empty when the server has no
+   * reliable revision for the definition: treat it as not cacheable and always
+   * read it with GetFlowDefinitions.
    */
   revision: string;
 }
@@ -2566,8 +2572,8 @@ export interface FlowDefinitionRevision {
 /** One page of the Flow types that have a stored definition. */
 export interface ListFlowDefinitionsResponse {
   /**
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    */
   flowTypes: string[];
   /**
@@ -2577,7 +2583,9 @@ export interface ListFlowDefinitionsResponse {
   nextPageToken: string;
   /**
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    */
   revisions: FlowDefinitionRevision[];
 }
@@ -18479,14 +18487,17 @@ export const FlowServiceService = {
   /**
    * Lists the Flow types that have a stored definition, one page at a time.
    *
-   * It returns each Flow type with the revision of its stored definition, without
-   * content; call GetFlowDefinitions for content and metadata. A client that
-   * caches definitions reads again only the Flow types whose revision changed.
-   * Pages follow the order of the stored object keys, which is stable but is
-   * not exactly the order of Flow types. A Flow type first stored during a
-   * listing may or may not appear. Fails with InvalidArgument for a negative
-   * page_size or an invalid page token, and with Unavailable when object
-   * storage fails.
+   * Each page lists Flow types and the revision of each stored definition,
+   * without content; call GetFlowDefinitions for content and metadata. Pages
+   * follow the order of the stored object keys, which is stable but is not
+   * exactly the order of Flow types. A page holds at most page_size Flow types
+   * and ends earlier when its response would exceed the server's gRPC message
+   * limit. A Flow type first stored during a listing may or may not appear. On
+   * object stores whose listings are eventually consistent, such as Tencent
+   * COS, a listing can also miss Flow types that are stored, so one listing
+   * never proves that a definition was removed. Fails with InvalidArgument for
+   * a negative page_size or an invalid page token, and with Unavailable when
+   * object storage fails.
    */
   listFlowDefinitions: {
     path: "/dex.FlowService/ListFlowDefinitions" as const,
@@ -18583,14 +18594,17 @@ export interface FlowServiceServer extends UntypedServiceImplementation {
   /**
    * Lists the Flow types that have a stored definition, one page at a time.
    *
-   * It returns each Flow type with the revision of its stored definition, without
-   * content; call GetFlowDefinitions for content and metadata. A client that
-   * caches definitions reads again only the Flow types whose revision changed.
-   * Pages follow the order of the stored object keys, which is stable but is
-   * not exactly the order of Flow types. A Flow type first stored during a
-   * listing may or may not appear. Fails with InvalidArgument for a negative
-   * page_size or an invalid page token, and with Unavailable when object
-   * storage fails.
+   * Each page lists Flow types and the revision of each stored definition,
+   * without content; call GetFlowDefinitions for content and metadata. Pages
+   * follow the order of the stored object keys, which is stable but is not
+   * exactly the order of Flow types. A page holds at most page_size Flow types
+   * and ends earlier when its response would exceed the server's gRPC message
+   * limit. A Flow type first stored during a listing may or may not appear. On
+   * object stores whose listings are eventually consistent, such as Tencent
+   * COS, a listing can also miss Flow types that are stored, so one listing
+   * never proves that a definition was removed. Fails with InvalidArgument for
+   * a negative page_size or an invalid page token, and with Unavailable when
+   * object storage fails.
    */
   listFlowDefinitions: handleUnaryCall<ListFlowDefinitionsRequest, ListFlowDefinitionsResponse>;
   /**
@@ -19050,14 +19064,17 @@ export interface FlowServiceClient extends Client {
   /**
    * Lists the Flow types that have a stored definition, one page at a time.
    *
-   * It returns each Flow type with the revision of its stored definition, without
-   * content; call GetFlowDefinitions for content and metadata. A client that
-   * caches definitions reads again only the Flow types whose revision changed.
-   * Pages follow the order of the stored object keys, which is stable but is
-   * not exactly the order of Flow types. A Flow type first stored during a
-   * listing may or may not appear. Fails with InvalidArgument for a negative
-   * page_size or an invalid page token, and with Unavailable when object
-   * storage fails.
+   * Each page lists Flow types and the revision of each stored definition,
+   * without content; call GetFlowDefinitions for content and metadata. Pages
+   * follow the order of the stored object keys, which is stable but is not
+   * exactly the order of Flow types. A page holds at most page_size Flow types
+   * and ends earlier when its response would exceed the server's gRPC message
+   * limit. A Flow type first stored during a listing may or may not appear. On
+   * object stores whose listings are eventually consistent, such as Tencent
+   * COS, a listing can also miss Flow types that are stored, so one listing
+   * never proves that a definition was removed. Fails with InvalidArgument for
+   * a negative page_size or an invalid page token, and with Unavailable when
+   * object storage fails.
    */
   listFlowDefinitions(
     request: ListFlowDefinitionsRequest,

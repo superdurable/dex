@@ -57,7 +57,8 @@ private static final long serialVersionUID = 0L;
   private int pageSize_ = 0;
   /**
    * <pre>
-   * Most Flow types in the page. 0 and values above 1000 mean 1000.
+   * Most Flow types in the page. 0 and values above 1000 mean 1000. A page can
+   * hold fewer so that its response fits the server's gRPC message limit.
    * </pre>
    *
    * <code>int32 page_size = 1;</code>
@@ -443,7 +444,8 @@ private static final long serialVersionUID = 0L;
     private int pageSize_ ;
     /**
      * <pre>
-     * Most Flow types in the page. 0 and values above 1000 mean 1000.
+     * Most Flow types in the page. 0 and values above 1000 mean 1000. A page can
+     * hold fewer so that its response fits the server's gRPC message limit.
      * </pre>
      *
      * <code>int32 page_size = 1;</code>
@@ -455,7 +457,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Most Flow types in the page. 0 and values above 1000 mean 1000.
+     * Most Flow types in the page. 0 and values above 1000 mean 1000. A page can
+     * hold fewer so that its response fits the server's gRPC message limit.
      * </pre>
      *
      * <code>int32 page_size = 1;</code>
@@ -471,7 +474,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Most Flow types in the page. 0 and values above 1000 mean 1000.
+     * Most Flow types in the page. 0 and values above 1000 mean 1000. A page can
+     * hold fewer so that its response fits the server's gRPC message limit.
      * </pre>
      *
      * <code>int32 page_size = 1;</code>

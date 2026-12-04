@@ -489,14 +489,17 @@ class FlowServiceServicer:
     def ListFlowDefinitions(self, request, context):
         """Lists the Flow types that have a stored definition, one page at a time.
 
-        It returns each Flow type with the revision of its stored definition, without
-        content; call GetFlowDefinitions for content and metadata. A client that
-        caches definitions reads again only the Flow types whose revision changed.
-        Pages follow the order of the stored object keys, which is stable but is
-        not exactly the order of Flow types. A Flow type first stored during a
-        listing may or may not appear. Fails with InvalidArgument for a negative
-        page_size or an invalid page token, and with Unavailable when object
-        storage fails.
+        Each page lists Flow types and the revision of each stored definition,
+        without content; call GetFlowDefinitions for content and metadata. Pages
+        follow the order of the stored object keys, which is stable but is not
+        exactly the order of Flow types. A page holds at most page_size Flow types
+        and ends earlier when its response would exceed the server's gRPC message
+        limit. A Flow type first stored during a listing may or may not appear. On
+        object stores whose listings are eventually consistent, such as Tencent
+        COS, a listing can also miss Flow types that are stored, so one listing
+        never proves that a definition was removed. Fails with InvalidArgument for
+        a negative page_size or an invalid page token, and with Unavailable when
+        object storage fails.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

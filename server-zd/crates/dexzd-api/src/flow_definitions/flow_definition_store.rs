@@ -186,12 +186,25 @@ pub(super) async fn read_flow_definition(
 
 /// Returns the opaque Flow definition revision of a stored object from its ETag.
 ///
-/// A listing and a read may quote the same ETag differently, so both lose their quotes.
+/// Returns the strong ETag without one pair of surrounding quotes, because a listing and a
+/// read may quote the same ETag differently. An unquoted opaque token, such as db9's, is
+/// returned as is. Returns an empty revision, which clients treat as not cacheable, for a
+/// weak, empty, or malformed ETag.
 pub(super) fn flow_definition_revision_from_etag(etag: &str) -> String {
-    etag.strip_prefix("W/")
-        .unwrap_or(etag)
-        .trim_matches('"')
-        .to_owned()
+    let opaque_tag = etag
+        .strip_prefix('"')
+        .and_then(|quoted| quoted.strip_suffix('"'))
+        .unwrap_or(etag);
+    let is_strong_opaque_tag = !opaque_tag.is_empty()
+        && !opaque_tag.starts_with("W/")
+        && opaque_tag
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && byte != b'"');
+    if is_strong_opaque_tag {
+        opaque_tag.to_owned()
+    } else {
+        String::new()
+    }
 }
 
 /// Maps an object storage failure on `key` to `Unavailable`.
@@ -239,14 +252,39 @@ mod tests {
     }
 
     #[test]
-    fn revisions_drop_the_etag_quotes_that_listings_and_reads_may_differ_in() {
-        assert_eq!(flow_definition_revision_from_etag("\"abc-2\""), "abc-2");
-        assert_eq!(flow_definition_revision_from_etag("abc-2"), "abc-2");
-        assert_eq!(flow_definition_revision_from_etag("W/\"abc\""), "abc");
-        assert_eq!(
-            flow_definition_revision_from_etag("\"g3-0000000000000000000000000000000a\""),
-            "g3-0000000000000000000000000000000a"
-        );
+    fn strong_etags_lose_one_pair_of_quotes_and_other_etags_are_not_cacheable() {
+        for (etag, revision) in [
+            ("\"abc-2\"", "abc-2"),
+            ("abc-2", "abc-2"),
+            (
+                "\"g3-0000000000000000000000000000000a\"",
+                "g3-0000000000000000000000000000000a",
+            ),
+            (
+                "0b6c7d1e-5f3a-4c2b-9d8e-7a6b5c4d3e2f",
+                "0b6c7d1e-5f3a-4c2b-9d8e-7a6b5c4d3e2f",
+            ),
+        ] {
+            assert_eq!(flow_definition_revision_from_etag(etag), revision, "{etag}");
+        }
+        for not_cacheable in [
+            "W/\"abc\"",
+            "W/abc",
+            "\"W/abc\"",
+            "",
+            "\"\"",
+            "\"\"abc\"\"",
+            "\"abc",
+            "abc\"",
+            "a b",
+            "\"é\"",
+        ] {
+            assert_eq!(
+                flow_definition_revision_from_etag(not_cacheable),
+                "",
+                "{not_cacheable}"
+            );
+        }
     }
 
     #[test]

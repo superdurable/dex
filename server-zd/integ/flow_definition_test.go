@@ -99,8 +99,8 @@ func listAllFlowDefinitionTypes(
 	}
 }
 
-// listAllFlowDefinitionRevisions returns each listed Flow type's revision and checks every page's revisions
-// against its flow_types.
+// listAllFlowDefinitionRevisions returns each listed Flow type's revision, checking each page against its
+// flow_types and rejecting repeats.
 func listAllFlowDefinitionRevisions(
 	t *testing.T,
 	ctx context.Context,
@@ -120,6 +120,7 @@ func listAllFlowDefinitionRevisions(
 		for index, listed := range response.GetRevisions() {
 			require.Equal(t, response.GetFlowTypes()[index], listed.GetFlowType())
 			require.NotEmpty(t, listed.GetRevision(), "Flow type %q has a revision", listed.GetFlowType())
+			require.NotContains(t, revisions, listed.GetFlowType(), "each Flow type is listed once")
 			revisions[listed.GetFlowType()] = listed.GetRevision()
 		}
 		if response.GetNextPageToken() == "" {
@@ -390,11 +391,19 @@ func TestFlowDefinitionsPersistAcrossRestart(t *testing.T) {
 	generatedAt := time.Now().Add(-time.Minute).UTC().Truncate(time.Microsecond)
 	upload := flowDefinitionUpload("DurableFlow", 1, generatedAt)
 	uploadFlowDefinitions(t, ctx, firstRuntime.FlowClient, false, upload)
+	revisionBeforeRestart := getFlowDefinition(t, ctx, firstRuntime.FlowClient, "DurableFlow").GetInfo().GetRevision()
+	require.NotEmpty(t, revisionBeforeRestart)
 	firstProcess.stop(t)
 
 	secondRuntime, _ := startBinaryDexServiceInDirectory(t, serverZDTestConfig{}, dataDirectory)
 	require.Equal(t, []string{"DurableFlow"}, listAllFlowDefinitionTypes(t, ctx, secondRuntime.FlowClient, 10))
+	require.Equal(t,
+		map[string]string{"DurableFlow": revisionBeforeRestart},
+		listAllFlowDefinitionRevisions(t, ctx, secondRuntime.FlowClient, 10),
+		"a restart keeps the revision",
+	)
 	stored := getFlowDefinition(t, ctx, secondRuntime.FlowClient, "DurableFlow")
+	require.Equal(t, revisionBeforeRestart, stored.GetInfo().GetRevision())
 	require.Equal(t, upload.GetContent(), stored.GetContent())
 	require.True(t, stored.GetInfo().GetGeneratedAt().AsTime().Equal(generatedAt))
 	results := uploadFlowDefinitions(t, ctx, secondRuntime.FlowClient, false, upload)

@@ -62,8 +62,8 @@ private static final long serialVersionUID = 0L;
       com.google.protobuf.LazyStringArrayList.emptyList();
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -75,8 +75,8 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -87,8 +87,8 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -100,8 +100,8 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * Flow types in object key order. Kept for older clients; it always matches
-   * revisions in length and order.
+   * Flow types in object key order. Kept for older clients. When the server
+   * returns revisions, they match flow_types in length and order.
    * </pre>
    *
    * <code>repeated string flow_types = 1;</code>
@@ -168,7 +168,9 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -180,7 +182,9 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -193,7 +197,9 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -205,7 +211,9 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -217,7 +225,9 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * The Flow types of flow_types, in the same order, each with the revision of
-   * its stored definition. Empty from servers older than server-zd 0.1.39.
+   * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+   * also during a rolling upgrade; read the Flow types of flow_types with
+   * GetFlowDefinitions then.
    * </pre>
    *
    * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -655,8 +665,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -669,8 +679,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -681,8 +691,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -694,8 +704,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -708,8 +718,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -728,8 +738,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -747,8 +757,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -766,8 +776,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -782,8 +792,8 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * Flow types in object key order. Kept for older clients; it always matches
-     * revisions in length and order.
+     * Flow types in object key order. Kept for older clients. When the server
+     * returns revisions, they match flow_types in length and order.
      * </pre>
      *
      * <code>repeated string flow_types = 1;</code>
@@ -913,7 +923,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -928,7 +940,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -943,7 +957,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -958,7 +974,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -980,7 +998,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -999,7 +1019,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1020,7 +1042,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1042,7 +1066,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1061,7 +1087,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1080,7 +1108,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1100,7 +1130,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1118,7 +1150,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1136,7 +1170,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1148,7 +1184,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1163,7 +1201,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1179,7 +1219,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1191,7 +1233,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
@@ -1204,7 +1248,9 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * The Flow types of flow_types, in the same order, each with the revision of
-     * its stored definition. Empty from servers older than server-zd 0.1.39.
+     * its stored definition. Servers older than server-zd 0.1.39 leave it empty,
+     * also during a rolling upgrade; read the Flow types of flow_types with
+     * GetFlowDefinitions then.
      * </pre>
      *
      * <code>repeated .dex.FlowDefinitionRevision revisions = 3;</code>
