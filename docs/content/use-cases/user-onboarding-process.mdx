@@ -24,6 +24,8 @@ A new user signs up, verifies the email address, and then finishes two setup tas
 
 ## Flow design
 
+**Submit** stores the form, sends the verification email, and moves to `VerifyEmail`. Then `VerifyEmail`, `AccomplishTask1`, and `AccomplishTask2` each wait for the user.
+
 Each waiting Step races a 24-second Timer against its own Channel with `AnyOf`. When the Channel message arrives first, `Execute` moves to the next stage. When the Timer fires first, `Execute` sends a reminder and moves back to the same Step, which starts a new Timer.
 
 Two choices shape the Flow:
@@ -31,11 +33,11 @@ Two choices shape the Flow:
 - **One Channel per stage.** `VerifyEmail`, `Task1Completed`, and `Task2Completed` are separate, so a user action wakes only the Step that waits for it.
 - **The stage lives in the `Status` Attribute.** Each `WaitFor` sets it, and the value is saved with the `WaitFor` result. The RPCs read it to reject an action that arrives at the wrong stage.
 
-A real email call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The example passes none: its email sender only prints.
+A real email call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off can run again. The examples pass none. In Python, Go, Java, and TypeScript the email sender is a stub, and the Rust example records events instead.
 
 ## Core implementation
 
-The first snippet declares the Flow. The second shows the `AccomplishTask1` Step. The Rust example records events instead of sending emails. Each linked example also has the RPCs, the HTTP controller, and an integration test.
+The first snippet declares the Flow. The second shows the `AccomplishTask1` Step; the Python tab also shows the RPC that publishes to its Channel. The Rust example takes only the email as input and records events instead of sending emails. Each linked example also has the RPCs, the HTTP controller, and an integration test.
 
 <SdkTabs
   examples={{
@@ -89,8 +91,20 @@ class UserOnboardingFlow(Flow[SignupForm]):
         )
 ```
 
-```python
+```python fold="2-12"
 class AccomplishTask1(Step[None]):
+    def __init__(
+        self,
+        service: MyDependencyService,
+        form: Attribute[SignupForm],
+        status: Attribute[str],
+        task_1_completed: Channel[None],
+    ) -> None:
+        self.service = service
+        self.form = form
+        self.status = status
+        self.task_1_completed = task_1_completed
+
     def wait_for(self, context: Context, input: None) -> Wait:
         self.status.set(context, "waiting_for_task_1")
         return Wait.any_of(
@@ -113,14 +127,15 @@ class AccomplishTask1(Step[None]):
             "please complete onboarding task 1",
         )
         return go_to(AccomplishTask1, None)
+```
 
-class UserOnboardingFlow(Flow[SignupForm]):
-    @rpc
-    def accomplish_task_1(self, context: Context) -> RPCResult[str]:
-        if self.status.get(context) != "waiting_for_task_1":
-            return RPCResult("task 1 is not waiting")
-        self.task_1_completed.publish(context, None)
-        return RPCResult("task 1 accomplished")
+```python
+@rpc
+def accomplish_task_1(self, context: Context) -> RPCResult[str]:
+    if self.status.get(context) != "waiting_for_task_1":
+        return RPCResult("task 1 is not waiting")
+    self.task_1_completed.publish(context, None)
+    return RPCResult("task 1 accomplished")
 ```
 
 </SdkSnippet>
@@ -142,6 +157,14 @@ func (flow *UserOnboardingFlow) GetSteps() []dex.StepDef {
 		dex.DefineStep(verifyEmail{service: flow.service}),
 		dex.DefineStep(accomplishTask1Step{service: flow.service}),
 		dex.DefineStep(accomplishTask2Step{service: flow.service}),
+	}
+}
+
+func (flow *UserOnboardingFlow) GetRPCs() []dex.RPCDef {
+	return []dex.RPCDef{
+		dex.DefineRPC(flow.Verify, nil),
+		dex.DefineRPC(flow.AccomplishTask1, nil),
+		dex.DefineRPC(flow.AccomplishTask2, nil),
 	}
 }
 
@@ -185,9 +208,14 @@ func (step accomplishTask1Step) Execute(
 </SdkSnippet>
 <SdkSnippet lang="java">
 
-```java
+```java fold="3-7"
 @Component
 public class UserOnboardingFlow implements Flow<SignupForm> {
+    public static final String WAITING_FOR_VERIFICATION = "waiting_for_verification";
+    public static final String WAITING_FOR_TASK_1 = "waiting_for_task_1";
+    public static final String WAITING_FOR_TASK_2 = "waiting_for_task_2";
+    public static final String COMPLETED = "completed";
+
     public final Attribute<SignupForm> form = Attribute.define("Form", SignupForm.class);
     public final Attribute<String> status = Attribute.define("Status", String.class);
     public final Channel<Void> verifyEmail = Channel.define("VerifyEmail", Void.class);
@@ -216,11 +244,15 @@ public class UserOnboardingFlow implements Flow<SignupForm> {
     public PersistenceSchema getPersistenceSchema() {
         return PersistenceSchema.of(form, status, verifyEmail, task1Completed, task2Completed);
     }
-}
 ```
 
-```java
+```java fold="2-6"
 final class AccomplishTask1 implements Step<Void> {
+    @Override
+    public Class<Void> getInputType() {
+        return Void.class;
+    }
+
     @Override
     public Wait waitFor(final Context context, final Void input) {
         status.set(context, WAITING_FOR_TASK_1);
@@ -275,11 +307,16 @@ export class UserOnboardingFlow implements Flow<SignupForm> {
       channels: [verifyEmail, task1Completed, task2Completed],
     };
   }
-}
 ```
 
-```typescript
+```typescript fold="2-6"
 class AccomplishTask1 implements Step<void> {
+  public constructor(private readonly flow: UserOnboardingFlow) {}
+
+  public getStepType(): string {
+    return "AccomplishTask1";
+  }
+
   public waitFor(context: Context, _input: void): Wait {
     this.flow.status.set(context, "waiting_for_task_1");
     return Wait.anyOf(Timer.byDuration(VERIFY_TIMER_MS), task1Completed.forOne());
@@ -308,13 +345,39 @@ class AccomplishTask1 implements Step<void> {
 </SdkSnippet>
 <SdkSnippet lang="rust">
 
-```rust
+```rust fold="9-33"
 #[derive(Default)]
 pub struct UserOnboardingFlow {
     submit: Submit,
     verify_email: VerifyEmail,
     accomplish_task_1: AccomplishTask1,
     accomplish_task_2: AccomplishTask2,
+}
+
+impl UserOnboardingFlow {
+    fn verify(&self, context: &mut Context) -> HandlerResult<RpcResult<String>> {
+        if ONBOARDING_STATUS.get(context)?.as_deref() != Some(WAITING_FOR_VERIFICATION) {
+            return Ok(RpcResult::new("already verified".to_string()));
+        }
+        VERIFY_EMAIL.publish(context, ())?;
+        Ok(RpcResult::new("verified".to_string()))
+    }
+
+    fn accomplish_task_1(&self, context: &mut Context) -> HandlerResult<RpcResult<String>> {
+        if ONBOARDING_STATUS.get(context)?.as_deref() != Some(WAITING_FOR_TASK_1) {
+            return Ok(RpcResult::new("task 1 is not waiting".to_string()));
+        }
+        TASK_1_COMPLETED.publish(context, ())?;
+        Ok(RpcResult::new("task 1 accomplished".to_string()))
+    }
+
+    fn accomplish_task_2(&self, context: &mut Context) -> HandlerResult<RpcResult<String>> {
+        if ONBOARDING_STATUS.get(context)?.as_deref() != Some(WAITING_FOR_TASK_2) {
+            return Ok(RpcResult::new("task 2 is not waiting".to_string()));
+        }
+        TASK_2_COMPLETED.publish(context, ())?;
+        Ok(RpcResult::new("task 2 accomplished".to_string()))
+    }
 }
 
 impl Flow for UserOnboardingFlow {
@@ -374,7 +437,11 @@ impl Step for AccomplishTask1 {
 
 <a id="demo"></a>
 
-Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **User onboarding process**. Call Submit, Verify, Accomplish task 1, and Accomplish task 2 in that order with the same `username`. The Rust example also offers Start (Rust), which generates the Flow ID.
+Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **User onboarding process**. Call **Submit** with a `username`, which becomes the Flow ID. Then call **Verify**, **Accomplish task 1**, and **Accomplish task 2** in that order with the same `username`.
+
+Before each call, wait until the `Status` Attribute in Dex Web shows the stage that call needs: `waiting_for_verification`, `waiting_for_task_1`, or `waiting_for_task_2`. A call that arrives too early changes nothing and replies, for example, `task 1 is not waiting`. Wait for the status to change, then call again.
+
+The Rust example also offers **Start (Rust)**. It generates a Flow ID when you leave `workflowId` empty; pass that ID as the `username` of the later calls.
 
 In Dex Web, open the Flow's **Events**. **Timeline** shows when each user action arrived. **Graph** shows each completed Step and the Timer and Channel it waited on.
 

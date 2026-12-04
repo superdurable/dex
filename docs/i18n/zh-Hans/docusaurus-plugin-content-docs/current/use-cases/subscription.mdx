@@ -10,9 +10,11 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 
 **SDK：** Python · Go · TypeScript · Java · Rust
 
-**展示：**[Cron 定时调度](/design-patterns/durable-timer/cron)、[静态并行 Step](/design-patterns/parallel/static)。
+**展示：**[循环 Timer](/concepts/primitives/timer)、[静态并行 Step](/design-patterns/parallel/static)。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
+
+图和下面的说明对应 Python、Go、Java 和 TypeScript 示例。[Rust 示例](#rust-example)有所不同。
 
 ## 产品需求 {#product-requirements}
 
@@ -22,7 +24,7 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 
 1. 发送欢迎邮件，试用期结束前不扣费。
 2. 每个计费周期扣费一次。最后一个周期结束后，通知客户并结束。
-3. 随时接受新的扣费金额，下一次扣费使用它。
+3. 随时接受新的扣费金额。Flow 应用它之后开始的扣费使用新金额。
 4. 随时接受取消：通知客户并结束订阅。
 5. 通过 `describe` RPC 返回订阅计划。
 
@@ -34,18 +36,18 @@ import flowDefinition from '@site/src/data/flow-definitions/subscription.json';
 
 这个设计有两个关键选择：
 
-- 每个分支都从 Attribute 读取客户和计划，所以扣费时用的是最近一次更新写入的金额。
+- 每个分支都从 Attribute 读取客户和计划。更新金额的 RPC 只把新金额放进队列，由 **UpdateChargeAmount** 写入。在这个 Step 提交之后才开始的计费 Execute 会读到新金额。已经在运行的扣费仍用旧金额，重试时也一样。
 - 强制完成 Flow 时，其他分支的等待也随之结束，不需要哪个分支去停止其他分支。
 
 取消可能在一次扣费进行中到达。**Cancel** 会结束 Flow，但已经发给支付提供方的扣费仍可能完成。这种情况由你的退款和权益策略决定。
 
-真实的支付调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。合适的键是 Flow ID 加计费周期数。WaitFor 在 Execute 扣费之前提交这个周期数，所以同一次扣费的每次重试都发送相同的键，提供方可以丢弃重复的请求。
+真实的支付调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 可能再次运行。示例没有传。合适的键是 Flow ID 加计费周期数。WaitFor 在 Execute 扣费之前提交这个周期数，所以同一次扣费的每次重试都发送相同的键，提供方可以丢弃重复的请求。欢迎、结束和取消邮件也各需要自己的键，例如 Flow ID 加邮件用途。
 
 ## 核心实现 {#core-implementation}
 
 <a id="核心实现"></a>
 
-每个标签页展示可运行示例中的 Flow 类。上面的图来自 Python 的 Flow；Go、TypeScript 和 Java 的 Step 相同。Rust 示例更小：没有试用期，按固定的一天 Timer 计费，由一个 **Control** Step 从同一个 Channel 接收价格调整和取消。
+每个标签页展示可运行示例中的 Flow 类。上面的图来自 Python 的 Flow；Go、TypeScript 和 Java 的 Step 相同。
 
 <SdkTabs
   examples={{
@@ -213,7 +215,6 @@ public class SubscriptionFlow implements Flow<Customer> {
     public RPCResult<Subscription> describe(final Context context) {
         return RPCResult.of(customerDetails.get(context).subscription);
     }
-}
 ```
 
 </SdkSnippet>
@@ -256,7 +257,6 @@ export class SubscriptionFlow implements Flow<Customer> {
   public describe(context: Context): RPCResult<Subscription> {
     return { output: this.customerDetails.get(context).subscription };
   }
-}
 ```
 
 </SdkSnippet>
@@ -311,6 +311,12 @@ impl Flow for SubscriptionFlow {
 </SdkSnippet>
 </SdkTabs>
 
+## Rust 示例 {#rust-example}
+
+Rust 示例更小，不调用任何服务。**Welcome** 保存订阅状态并记录一条欢迎事件，没有试用期。然后它启动两个分支。**Billing** 等待一天的 Timer，然后把已扣费周期数加一。**Control** 每次从一个命令 Channel 取一条消息，更新金额和取消的 RPC 都发布到这个 Channel。它把新金额或取消写进状态，取消时强制完成 Flow。最后一个周期之后，**Billing** 请求优雅完成，而优雅完成要等 **Control** 结束，所以这次运行只会因取消而结束。两个 Step 都在不加锁的情况下读写整个状态，所以一方可能覆盖另一方的改动。
+
+在 playground 中，**Start** 创建一个三个周期、每期 1000 cents 的计划。调用 **Update charge amount**，然后用返回的 Flow ID 反复调用 **Describe**，直到它显示新金额。**Describe** 返回金额、已扣费周期数和取消标志。**Cancel** 结束这次运行。
+
 ## 运行 {#run-it}
 
 <a id="demo"></a>
@@ -318,9 +324,9 @@ impl Flow for SubscriptionFlow {
 
 按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。然后在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中打开 **Subscription**：
 
-1. **Start** 返回新的 Flow ID。除 Rust 外，它启动 20 秒的试用期和十个 10 秒的计费周期，每期扣费 100。
-2. 用这个 Flow ID 调用 **Update charge amount**，设置下一次扣费金额。
-3. **Cancel** 结束订阅。**Describe** 返回订阅计划。
+1. **Start** 返回新的 Flow ID。它启动 20 秒的试用期和十个 10 秒的计费周期，每期扣费 100。
+2. 用这个 Flow ID 调用 **Update charge amount**，新金额进入队列。反复调用 **Describe**，直到它显示新金额；此后开始的扣费使用它。
+3. **Cancel** 把取消放进队列，随后 **Cancel** Step 结束订阅。
 
 在 Dex Web 中打开这次运行的 **Events**。**Timeline** 显示价格更新和取消。**Graph** 显示取消结束 Flow 时，哪些 Step 已完成、哪些仍在等待。
 
