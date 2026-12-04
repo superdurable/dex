@@ -15,7 +15,7 @@ Agent Session 和其他所有 Flow 运行在同一个 Dex Server 上。把 Sessi
 | --- | --- | --- |
 | 认证 | Public API 认证默认关闭。在 server 能被其他机器访问之前打开它。 | [Authentication](/reference/server/authentication)（英文） |
 | Credential | 把模型 API key 和 tool credential 放在 Worker 的环境或 secret store 中，永远不要放进 Session input 或 message。 | [Credentials](/reference/agents/credentials)（英文） |
-| Dex Server | Dex Server 运行在 Dex Cloud 上，或者运行在你自己带对象存储的基础设施上。一个集群由一个活动节点提供服务。 | [在哪里运行 Dex Server](/components#where-to-run)、[在生产环境运行 Dex](/components/production) |
+| Dex Server | Dex Server 运行在 Dex Cloud 上，或者运行在你自己带对象存储的基础设施上。一个集群由一个活动节点提供服务。 | [在哪里运行 Dex Server](/components#where-to-run)、[生产环境检查清单](/components/production) |
 | 保留期 | 已停止的 Session 默认在 7 天内仍可读取，之后 server 可能删除它。每个 run 保留它启动时的值；新值只作用于重启之后启动的 run。需要保存更久的对话记录，请放在你自己的存储中。 | [Retention](/reference/server/configuration#retention)（英文） |
 | 未知结果 | 被崩溃打断的写操作会记录为 `outcome_unknown`，并且不会再次运行。决定由谁来核对它。 | [核对 outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) |
 | 升级 | 部署在下一次模型调用或 Tool Call 时生效。对标记为不兼容的版本，启动新 Worker 之前，先优雅地停掉所有旧 Worker。强制停止会让正在运行的单次尝试 tool 变成 `outcome_unknown`。 | [Upgrades](/reference/agents/upgrades#in-flight-calls)（英文） |
