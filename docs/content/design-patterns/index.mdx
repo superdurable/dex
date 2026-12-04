@@ -30,10 +30,10 @@ When operators, customers, or other systems define workflows as data, such as JS
 
 | When you need to | Use |
 |---|---|
-| Run a fixed set of distinct Step types at the same time | [Static Parallel Steps](/design-patterns/parallel/static) |
-| Run the same Step type once per item when the count is known only at runtime | [Dynamic Parallel Steps](/design-patterns/parallel/dynamic) |
-| Continue only after every parallel branch has finished | [Await Parallel Steps](/design-patterns/parallel/await) |
-| Keep the first result and cancel the rest | [First-Win Parallel Steps](/design-patterns/parallel/first-win) |
+| Run a fixed set of distinct Step types at the same time | [Static Parallel Steps](/design-patterns/parallel/static-parallel-steps) |
+| Run the same Step type once per item when the count is known only at runtime | [Dynamic Parallel Steps](/design-patterns/parallel/dynamic-parallel-steps) |
+| Continue only after every parallel branch has finished | [Await Parallel Steps](/design-patterns/parallel/await-parallel-steps) |
+| Keep the first result and cancel the rest | [First-Win Parallel Steps](/design-patterns/parallel/first-win-parallel-steps) |
 | Let parallel branches take turns on a sequence of Steps | [Critical Section](/design-patterns/parallel/critical-section) |
 
 ## SubFlows {#subflows}
@@ -42,13 +42,13 @@ Use SubFlows when each piece of work needs its own history, retries, and lifecyc
 
 | When you need to | Use |
 |---|---|
-| Start one SubFlow per input and wait for every one to complete | [Basic Parent Flow](/design-patterns/subflows/basic) |
+| Start one SubFlow per input and wait for every one to complete | [Basic Parent Flow](/design-patterns/subflows/basic-parent-flow) |
 | Continue after half of the children finish, and stop the rest | [Wait for Half](/design-patterns/subflows/wait-for-half) |
 | Run at most N children at once while the parent accepts more requests | [Advanced: Long-lived Parent](/design-patterns/subflows/long-lived-parent) |
 | Drain queued requests, then complete without losing a late one | [Advanced: Short-lived Parent](/design-patterns/subflows/short-lived-parent) |
-| Run more SubFlows at once than one parent allows | [Advanced: Multiple Parents with Partitioning](/design-patterns/subflows/partitioning) |
-| Submit requests to a parent that may reject them when overloaded | [Advanced: Back Pressure for High Availability](/design-patterns/subflows/back-pressure) |
-| Stop the child Flows when their parent Flow is canceled | [Cancel a Case with Its Child Flows](/design-patterns/subflows/cancel-case) |
+| Run more SubFlows at once than one parent allows | [Advanced: Multiple Parents with Partitioning](/design-patterns/subflows/multiple-parents-with-partitioning) |
+| Submit requests to a parent that may reject them when overloaded | [Advanced: Back Pressure for High Availability](/design-patterns/subflows/back-pressure-for-high-availability) |
+| Stop the child Flows when their parent Flow is canceled | [Cancel a Case with Its Child Flows](/design-patterns/subflows/cancel-case-with-child-flows) |
 | Give each child job its own business number and learn how each ended | [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity) |
 
 Partitioning and back pressure build on the parent Flow shapes. The [SubFlow](/concepts/primitives/subflow) page explains the primitive.
@@ -57,7 +57,7 @@ Partitioning and back pressure build on the parent Flow shapes. The [SubFlow](/c
 
 | When you need to | Use |
 |---|---|
-| Run the same work at a fixed interval, a set number of times | [Cron schedule](/design-patterns/durable-timer/cron) |
+| Run the same work at a fixed interval, a set number of times | [Cron schedule](/design-patterns/durable-timer/cron-schedule) |
 | Send a message every interval until the recipient opts out | [Reminder](/design-patterns/durable-timer/reminder) |
 | Wait for an external system with one Step execution per check | [Polling with WaitFor Timer](/design-patterns/durable-timer/polling-with-wait-for-timer) |
 | Wait for an external system inside one Step execution | [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) |
@@ -81,23 +81,23 @@ A caller waits only until the point it needs, while the Flow runs the rest of th
 
 | When you need to | Use |
 |---|---|
-| Answer once one Step execution of a running Flow has completed | [Wait for Step Completion](/design-patterns/responsive-update/step-completion) |
-| Refresh once an Attribute matches a comparison, such as a newer revision | [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match) |
-| Show a series of updates, such as progress, and resume after the last one read | [Wait and Stream](/design-patterns/responsive-update/stream) |
+| Answer once one Step execution of a running Flow has completed | [Wait for Step Completion](/design-patterns/responsive-update/wait-for-step-completion) |
+| Refresh once an Attribute matches a comparison, such as a newer revision | [Wait for Attribute Match](/design-patterns/responsive-update/wait-for-attribute-match) |
+| Show a series of updates, such as progress, and resume after the last one read | [Wait and Stream](/design-patterns/responsive-update/wait-and-stream) |
 
 ## Drain Channels {#drain-channels}
 
 | When you need to | Use |
 |---|---|
 | Finish after one branch handles every message another branch of the same Flow published | [Drain Internal Channels](/design-patterns/drain-internal-channels) |
-| Handle messages that clients publish, and complete as soon as the Channel is empty | [Drain External Channels](/design-patterns/draining-channel-for-external-publishing) |
+| Handle messages that clients publish, and complete as soon as the Channel is empty | [Drain External Channels](/design-patterns/drain-external-channels) |
 
 ## Data Storage {#data-storage}
 
 | When you need to | Use |
 |---|---|
 | Keep one long-lived Flow per business entity, such as a customer account, whose state several callers change | [Entity Flow](/design-patterns/data-storage/entity-flow) |
-| Query the latest state of many entities, such as users or orders, with SQL | [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) |
+| Query the latest state of many entities, such as users or orders, with SQL | [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-with-attribute-sync) |
 | Split append-only data that keeps its order into bounded chunks | [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map) |
 | Spread keyed records across a fixed number of map instances by a hash of their key | [Hash-Partitioned AttributeMap](/design-patterns/data-storage/hash-partitioned-attribute-map) |
 

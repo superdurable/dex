@@ -52,7 +52,7 @@ Each round of `CheckJobStatus` runs these steps:
 
 Use a deadline watchdog when a deadline shorter than the Flow must fire while the polling loop or its retries still run. The interval Timer has already fired when `Execute` begins, so neither it nor a next Timer computed from a stored deadline acts while `Execute` retries.
 
-1. The Step that starts the job forks one round of a [Join](/design-patterns/parallel/await#how-the-join-works): the first polling Step as the only branch, and a join Step.
+1. The Step that starts the job forks one round of a [Join](/design-patterns/parallel/await-parallel-steps#how-the-join-works): the first polling Step as the only branch, and a join Step.
 2. Each polling Step passes the round token to the next round. When it sees a finished job, it reports the result with `EndBranch`. Its failure route goes to a Step that reports a failed result the same way.
 3. The join Step waits on `AnyOf` with `ForFirstBranch` and a deadline Timer. It is the only decider and needs no lock.
 4. If the Timer fired, the join Step records the job as overdue, completes, and cancels the polling and failure Step types with `CancelSteps` in the same decision. Otherwise it reads the result with `BranchResults`, records it, and completes.
@@ -370,7 +370,7 @@ Both polling patterns wait for the same kind of system. They differ in these way
 | Dex Server failover | A Timer wait continues and uses no retry; a `WaitFor` or `Execute` attempt a Worker had received follows the [lease rules](/reference/server/high-availability#lease) | The running attempt follows the [lease rules](/reference/server/high-availability#lease) |
 | Interval | Whole seconds | Any interval |
 
-Choose this pattern for long intervals, to see each round, or to Time Travel to a round. [Time Travel](/components/operate-and-debug#time-travel) reaches only rounds in the run's recent history window. Choose the heartbeat pattern for short intervals or the lightest loop. [Lease](/reference/server/high-availability#lease) gives the exact failover rules.
+Choose this pattern for long intervals, to see each round, or to Time Travel to a round. [Time Travel](/production-operations/operate-and-debug#time-travel) reaches only rounds in the run's recent history window. Choose the heartbeat pattern for short intervals or the lightest loop. [Lease](/reference/server/high-availability#lease) gives the exact failover rules.
 
 ## Next
 

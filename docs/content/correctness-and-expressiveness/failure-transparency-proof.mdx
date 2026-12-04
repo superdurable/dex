@@ -1,7 +1,7 @@
 ---
 title: Failure transparency proof
 sidebar_label: Failure transparency proof
-slug: /correctness-and-expressiveness/failure-transparency-proof
+slug: /evaluate-dex/correctness-and-expressiveness/failure-transparency-proof
 description: "Dex has a computer-checked proof that failures add only one thing you can observe: repeated external effects. The proof holds under the conditions in What the proof assumes."
 ---
 
@@ -45,9 +45,9 @@ in three parts.
 Each repeated effect is an exact copy of an earlier effect of the same Step
 method.
 
-[Correctness and Expressiveness](/correctness-and-expressiveness) states
+[Correctness and Expressiveness](/evaluate-dex/correctness-and-expressiveness) states
 what this proof and the
-[Expressiveness proof](/correctness-and-expressiveness/expressiveness-proof)
+[Expressiveness proof](/evaluate-dex/correctness-and-expressiveness/expressiveness-proof)
 show together.
 
 ## What this means for your code {#what-it-means-for-you}
@@ -166,7 +166,7 @@ in real time.
   It then checks that every acknowledged write survives and that no read sees
   uncommitted or stale state. It also covers most of what the failure proof
   leaves out: RPCs, including
-  [transactional RPCs](/reference/server/runtime-data#transactional-reads-and-writes),
+  [transactional RPCs](/reference/server/data-primitive-semantics#transactional-reads-and-writes),
   Attribute locks, child Flows started as SubFlows, StopFlow, and hard-delete
   Attributes. Failure policies and recovery Steps run in its apply-level
   stage, which tests the state machine that applies each command, without the
@@ -190,6 +190,6 @@ in real time.
 
 ## Next
 
-- [Correctness and expressiveness](/correctness-and-expressiveness)
-- [Expressiveness proof](/correctness-and-expressiveness/expressiveness-proof)
+- [Correctness and expressiveness](/evaluate-dex/correctness-and-expressiveness)
+- [Expressiveness proof](/evaluate-dex/correctness-and-expressiveness/expressiveness-proof)
 - [Step guarantees](/concepts/step#guarantees)

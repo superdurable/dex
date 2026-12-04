@@ -1,7 +1,7 @@
 ---
 title: Production checklist
 sidebar_label: Production checklist
-slug: /components/production
+slug: /production-operations/production-checklist
 description: A checklist for running Dex in production, with a link to the page that covers each item, from the server topology and capacity to backup, upgrades, and monitoring.
 ---
 
@@ -24,12 +24,12 @@ code-change, and database items still apply.
 | Payload encryption | Turn it on when the server and its storage must not read your values. | [Payload encryption](#payload-encryption) |
 | Topology | Run one active node; add a hot standby for fast failover. | [Self-host Dex Server](/reference/server/configuration#install-and-start), [Lease, hot standby, and step down](/reference/server/high-availability) |
 | Storage and backup | Version or replicate the bucket prefix, and practice a restore. | [Backup and restore](/reference/server/object-storage#backup-and-restore) |
-| Retention | Keep closed runs longer than your longest client retry; copy data you need longer to your own database. | [Retention](/reference/server/configuration#retention), [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync) |
+| Retention | Keep closed runs longer than your longest client retry; copy data you need longer to your own database. | [Retention](/reference/server/configuration#retention), [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-with-attribute-sync) |
 | Monitoring | Serve metrics; alert on a node that is not serving and on failed lease renewals. | [Metrics and alerts](/reference/server/metrics#alerts) |
 | Workers | Size task slots, and stop Workers gracefully in a deploy. | [Size Worker slots](#worker-slots) |
-| Step retries | Step retries end after a time limit, and then the Step's failure policy applies; by default the Flow fails. Set a retry policy or a failure route. | [Limits](/intro/limits) |
+| Step retries | Step retries end after a time limit, and then the Step's failure policy applies; by default the Flow fails. Set a retry policy or a failure route. | [Limits](/evaluate-dex/limits) |
 | Upgrades | Read each release's notes before you upgrade. | [Upgrades](/reference/server/upgrades), [Agent release notes](/reference/agents/upgrades#release-notes) |
-| Code changes | Keep old Step types and RPCs while active runs or approved Time Travel can reach them. | [Deploy Code Changes](/concepts/change-flow-code) |
+| Code changes | Keep old Step types and RPCs while active runs or approved Time Travel can reach them. | [Deploy Code Changes](/production-operations/deploy-code-changes) |
 | Your database | Make writes from Steps safe to repeat: upsert by Flow ID. | [Idempotency keys](/concepts/step#idempotency-keys) |
 | Search backend | Use PostgreSQL or ParadeDB for heavy search. | [Search backends](/reference/server/search) |
 | Kubernetes | Run the server as a StatefulSet with graceful shutdown. | [Kubernetes deployment](/reference/server/kubernetes) |
@@ -139,10 +139,10 @@ Agent sessions run on the same Dex Server as every other Flow, so the items abov
 An agent app runs three kinds of process:
 
 - **Web app replicas** hold a Client. They start sessions, send messages, and stream replies. They register the session Flow's definition to encode calls, but never run a Step.
-- **Worker processes** run the session Flow: every model call, tool call, and approval wait. A small deployment can run the Worker in its web app process, as the [web app example](/reference/agents/frameworks#web-handler) does.
+- **Worker processes** run the session Flow: every model call, tool call, and approval wait. A small deployment can run the Worker in its web app process, as the [web app example](/reference/agents/agent-sdk-adapters#web-handler) does.
 - **Dex Server** keeps every session. Workers connect out to it, so they need no inbound port.
 
 ## Next
 
-- [Deploy Code Changes](/concepts/change-flow-code): change Flow code while runs are still open.
-- [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it.
+- [Deploy Code Changes](/production-operations/deploy-code-changes): change Flow code while runs are still open.
+- [Operate and Debug](/production-operations/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it.

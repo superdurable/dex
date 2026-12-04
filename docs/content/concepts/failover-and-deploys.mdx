@@ -2,7 +2,7 @@
 id: failover-and-deploys
 title: Server Failover
 sidebar_label: Server Failover
-slug: /concepts/failover-and-deploys
+slug: /production-operations/server-failover
 description: What runs again when a Dex Server node fails over or loses an ASYNC Step's start or result, and what you do about it.
 ---
 
@@ -52,11 +52,11 @@ node crashes before the start is saved, the same attempt number runs again,
 uses no retry, and can read a different state snapshot. If it crashes before
 the result is saved, later work up to the next SYNC Step can run again too.
 Keep ASYNC methods idempotent.
-[SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async)
+[SYNC and ASYNC Steps](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async)
 explains why the repeat stops there.
 
 ## Next
 
-- [Deploy Code Changes](/concepts/change-flow-code): what a deploy changes, and what runs again when a Worker stops.
+- [Deploy Code Changes](/production-operations/deploy-code-changes): what a deploy changes, and what runs again when a Worker stops.
 - [Step guarantees](/concepts/step#guarantees)
-- [Limits](/intro/limits)
+- [Limits](/evaluate-dex/limits)

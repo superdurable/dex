@@ -1,7 +1,7 @@
 ---
 title: Performance
 sidebar_label: Performance
-slug: /intro/compared-to-temporal/performance
+slug: /evaluate-dex/dex-vs-temporal/performance
 description: A Temporal Worker caches Workflow state in memory, while a Dex Worker reads saved state from Dex Server and caches large values on disk. A measured Worker memory benchmark with both engines, and the write and read path of each server.
 ---
 
@@ -56,9 +56,9 @@ At the 512 MiB limit, the Temporal Worker was killed with the default cache and 
 **Temporal.** The [History service](https://docs.temporal.io/temporal-service/temporal-server) persists Workflow state and events in the [database](https://docs.temporal.io/temporal-service/persistence), Cassandra, MySQL, or PostgreSQL, and keeps in-memory caches.
 
 
-**Dex.** [Dex Server](/reference/server) writes each change to a log in object storage, then applies it to a local store. A started Flow or a SYNC Step result is in object storage before Dex reports it. Reads of current state come from local disk. The writes of many Flows share one log write: a busy node made about 15 to 112 log PUTs per second in the [benchmark](/intro/performance). History moves to object storage by default ([History offload](/reference/server/configuration#history-offload)). A [hot standby](/reference/server/high-availability#hot-standby) follows the log and takes over after the lease ends, 10 seconds by default.
+**Dex.** [Dex Server](/reference/server) writes each change to a log in object storage, then applies it to a local store. A started Flow or a SYNC Step result is in object storage before Dex reports it. Reads of current state come from local disk. The writes of many Flows share one log write: a busy node made about 15 to 112 log PUTs per second in the [benchmark](/evaluate-dex/performance). History moves to object storage by default ([History offload](/reference/server/configuration#history-offload)). A [hot standby](/reference/server/high-availability#hot-standby) follows the log and takes over after the lease ends, 10 seconds by default.
 
-The table gives the peak throughput of one Dex Server node on AWS, with its log in S3 Standard. [Performance](/intro/performance) gives the conditions and the latency.
+The table gives the peak throughput of one Dex Server node on AWS, with its log in S3 Standard. [Performance](/evaluate-dex/performance) gives the conditions and the latency.
 
 | Operation | c7gd.large (2 vCPU) | c7gd.4xlarge (16 vCPU) |
 | --- | ---: | ---: |
@@ -75,5 +75,5 @@ Temporal Cloud limits a Namespace to 500 actions per second by default ([Tempora
 
 ## Next
 
-- [Operations](/intro/compared-to-temporal/operations): what you deploy, size, and code around on each side.
-- [Performance](/intro/performance): how the Dex Server benchmark ran, its latency, and what it costs to run.
+- [Operations](/evaluate-dex/dex-vs-temporal/operations): what you deploy, size, and code around on each side.
+- [Performance](/evaluate-dex/performance): how the Dex Server benchmark ran, its latency, and what it costs to run.

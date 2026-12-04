@@ -1,5 +1,6 @@
 ---
 title: Wait and Stream
+slug: /design-patterns/responsive-update/wait-and-stream
 ---
 
 # Wait and Stream
@@ -137,7 +138,7 @@ async fn read(
 
 ## Rules and pitfalls
 
-- **Wait for durable conditions another way.** Stream messages are best effort and are not the Flow result. When the caller needs one durable condition before it proceeds, use [Wait for Step Completion](/design-patterns/responsive-update/step-completion) or [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match).
+- **Wait for durable conditions another way.** Stream messages are best effort and are not the Flow result. When the caller needs one durable condition before it proceeds, use [Wait for Step Completion](/design-patterns/responsive-update/wait-for-step-completion) or [Wait for Attribute Match](/design-patterns/responsive-update/wait-for-attribute-match).
 
 The [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) pattern reports job progress on a Stream that clients read the same way.
 

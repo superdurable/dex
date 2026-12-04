@@ -573,9 +573,9 @@ Rules for this variant:
 
 - The Steps that change the child count lock the admission Attribute.
 - The buffer limit is a soft limit. Concurrent RPCs can read the same size, and the Channel size counts only queued requests, not work already taken. A hard limit needs atomic admission, such as a locked reservation. Check the start batch against the limit where the Flow is started.
-- When the caller must confirm each request was handled, the consuming Step records the request's business ID in the same commit, and the caller reads that record; see [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled).
+- When the caller must confirm each request was handled, the consuming Step records the request's business ID in the same commit, and the caller reads that record; see [Confirm that a message was handled](/reference/server/client-apis#confirm-message-handled).
 
 ## Next
 
-- [Multiple parents with partitioning](/design-patterns/subflows/partitioning)
+- [Multiple parents with partitioning](/design-patterns/subflows/multiple-parents-with-partitioning)
 - [Step decision](/reference/python/step-decisions#forcecompleteifchannelsempty)

@@ -81,7 +81,7 @@ maps each provider event to a typed input, and chooses whether the event
 starts a Flow or calls an [RPC](/concepts/primitives/rpc) on an existing Flow.
 A provider can deliver an event more than once, so the target must handle
 repeats; see
-[RPC request IDs](/reference/server/runtime-data#trigger-event-request-ids).
+[RPC request IDs](/reference/server/data-primitive-semantics#trigger-event-request-ids).
 Use a runner that persists matched events before acknowledging them. After a
 process restart, it sends its stored pending events again; see
 [Durable delivery](/reference/agents/connector-triggers#durable-delivery).

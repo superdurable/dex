@@ -36,7 +36,7 @@ To wait for an external system, use [Polling with WaitFor Timer](/design-pattern
 
 To take commands from a Channel, the loop waits on the Timer and the Channel together with `AnyOf`. `AnyOf` consumes messages only for the Channel branch that wins. `Execute` checks which branch won: it handles the consumed commands when the Channel won, and processes the next batch when the Timer won. Commands that arrive later stay queued for a later iteration.
 
-When every accepted command must be handled before the loop stops, drain the Channel before the Flow closes. When outside callers can publish at the same time, close with an atomic complete-if-empty decision, as in [Drain External Channels](/design-patterns/draining-channel-for-external-publishing).
+When every accepted command must be handled before the loop stops, drain the Channel before the Flow closes. When outside callers can publish at the same time, close with an atomic complete-if-empty decision, as in [Drain External Channels](/design-patterns/drain-external-channels).
 
 ## Choose how to stop {#choose-how-to-stop}
 
@@ -54,7 +54,7 @@ The example below keeps its stop request in a control Attribute, next to its oth
 
 ### Stop the whole run with StopFlow {#stopflow}
 
-A client calls `StopFlow` to cancel, fail, or terminate the run. No later Step decision, failure route, or cleanup runs. A running handler that ignores its cancellation signal keeps running, and its calls to external systems still take effect. See [Stop a Flow](/reference/server/runtime-client#stop-a-flow) for every stop type.
+A client calls `StopFlow` to cancel, fail, or terminate the run. No later Step decision, failure route, or cleanup runs. A running handler that ignores its cancellation signal keeps running, and its calls to external systems still take effect. See [Stop a Flow](/reference/server/client-apis#stop-a-flow) for every stop type.
 
 ### Ask the Flow to complete gracefully {#graceful-completion}
 

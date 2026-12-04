@@ -13,7 +13,7 @@ Spread keyed records across a fixed number of AttributeMap instances by a hash o
 
 The example stores customer profiles by email address. `CustomerDirectoryFlow` is an RPC-only Flow, started once with no Flow timeout. Its `CustomerProfilesByEmailPartition` AttributeMap has up to 1,000 instances, and each instance exists only once it is written. Each instance holds a dictionary from canonical email to profile.
 
-Every SDK canonicalizes the email, hashes it with 32-bit FNV-1a, and takes **hash modulo 1000** as the partition ([exact steps](/reference/server/runtime-data#hash-partition-algorithm)). A hash collision only puts several emails in one partition. The dictionary still keys each record by its complete canonical email.
+Every SDK canonicalizes the email, hashes it with 32-bit FNV-1a, and takes **hash modulo 1000** as the partition ([exact steps](/reference/server/data-primitive-semantics#hash-partition-algorithm)). A hash collision only puts several emails in one partition. The dictionary still keys each record by its complete canonical email.
 
 The controller computes the partition and calls `UpsertCustomerProfile`. The call asks Dex to load and lock only that partition instance. The handler computes the partition again, updates one profile in the dictionary, and writes it back. Writes to one partition run one at a time. Writes to different partitions run concurrently.
 
@@ -127,7 +127,7 @@ client.invoke_rpc_with_options(
 ## Rules and pitfalls
 
 - **Lock every write.** Every writer locks the partition instance it writes. A lock holds back only writers that take the same lock, so a writer that skips it can overwrite their changes.
-- **Retry a lock conflict.** Concurrent writes to one partition can return a lock conflict. The upsert is idempotent, so retry it. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts). For a rule across the whole map, use [whole-map coordination](/reference/server/runtime-data#whole-map-coordination).
+- **Retry a lock conflict.** Concurrent writes to one partition can return a lock conflict. The upsert is idempotent, so retry it. See [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts). For a rule across the whole map, use [whole-map coordination](/reference/server/data-primitive-semantics#whole-map-coordination).
 - **Fix the partition count.** The partition count and the hash are part of the stored layout. Changing them moves most keys, so it needs a complete rehash or a new Flow version. Define the count as one named constant with a comment that says so.
 - **Add other access paths yourself.** The example covers upsert and exact lookup. Deletion, listing the whole directory, search by another field, and resizing need their own design.
 
@@ -142,4 +142,4 @@ GET  /patterns/hash-partitioned-attribute-map/customer-profile?emailAddress=alic
 ## Next
 
 - [Failure Handling](/design-patterns#failure-handling)
-- [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync): Keep one Flow for each entity, such as a user.
+- [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-with-attribute-sync): Keep one Flow for each entity, such as a user.

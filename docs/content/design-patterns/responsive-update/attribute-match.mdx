@@ -1,5 +1,6 @@
 ---
 title: Wait for Attribute Match
+slug: /design-patterns/responsive-update/wait-for-attribute-match
 ---
 
 # Wait for Attribute Match
@@ -12,7 +13,7 @@ The application owns the Attribute and decides what it means. The wait checks on
 
 1. **Keep a revision.** A common choice is an integer revision Attribute that starts at zero.
 2. **Advance it with every change.** Every Step and RPC that changes the business state declares the same lock. While it holds the lock, it reads the revision, adds one, writes the business state, and then writes the new revision.
-3. **Wait, then refresh.** The caller waits until the revision is greater than the last value it saw. The wait returns the current revision. The caller then fetches the new state with its read RPC, or reads the Attributes with [GetAttributes](/reference/server/runtime-client#read-attributes).
+3. **Wait, then refresh.** The caller waits until the revision is greater than the last value it saw. The wait returns the current revision. The caller then fetches the new state with its read RPC, or reads the Attributes with [GetAttributes](/reference/server/client-apis#read-attributes).
 
 ## Advance revision under a lock
 
@@ -267,9 +268,9 @@ let job_info: JobPost = client.invoke_rpc_without_input(&flow_id, GET_JOB_POST)?
 ## Rules and pitfalls
 
 - **Treat the revision as a watermark.** A wait returns the current value, which may skip values in between. If state moves from 0 to 1 to 2 to 3 quickly, one wait for a value greater than 0 may return 3.
-- **Set a request timeout behind a deadline.** When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. See [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
+- **Set a request timeout behind a deadline.** When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. See [Wait timeouts and limits](/reference/server/client-apis#wait-timeouts-and-limits).
 
-Supported operators, rejected comparison types, and the active-Flow rule are in [Wait for an Attribute match](/reference/server/runtime-client#wait-for-an-attribute-match). The full example is the [Job Posting](/use-cases/job-post) use case.
+Supported operators, rejected comparison types, and the active-Flow rule are in [Wait for an Attribute match](/reference/server/client-apis#wait-for-an-attribute-match). The full example is the [Job Posting](/examples/job-posting) use case.
 
 ## Next
 

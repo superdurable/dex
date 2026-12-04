@@ -3,12 +3,12 @@ id: index
 title: Examples
 sidebar_label: Overview
 pagination_label: Examples
-slug: /use-cases
+slug: /examples
 ---
 
 # Examples
 
-Each example is a complete application built with Dex. A design pattern shows one technique; an example combines several. The [Quick Start](/quick-start) runs [Customer Refund](/use-cases/customer-refund). Then read [Order Processing](/use-cases/order-processing). For agents, start with the [Order Support Agent](/use-cases/order-support-agent).
+Each example is a complete application built with Dex. A design pattern shows one technique; an example combines several. The [Quick Start](/quick-start) runs [Customer Refund](/examples/customer-refund). Then read [Order Processing](/examples/order-processing). For agents, start with the [Order Support Agent](/examples/order-support-agent).
 
 ## Examples
 
@@ -16,25 +16,25 @@ Each example is a complete application built with Dex. A design pattern shows on
 
 | Example | What it does | Shows | SDKs |
 | --- | --- | --- | --- |
-| [Sign-up Review Agent](/use-cases/signup-review-agent) | Reviews each new sign-up with admins in Slack, applies their decision, and sends the welcome email after approval and a `send` reply | Agent sessions, Connectors as Tools, a Connector Trigger, a wait of days for a person, Time Travel | TypeScript, Go, own repository |
-| [Release Watch Agent](/use-cases/release-watch-agent) | Posts a digest of your dependencies' new releases to Slack on weekdays, and files GitHub issues for the releases your team chooses to track | Cron schedule, Decision with Deadline, agent sessions, a Connector Trigger, an outbox in an Attribute | TypeScript, own repository |
-| [Order Support Agent](/use-cases/order-support-agent) | Looks up and cancels orders, built once for each agent framework; every cancellation waits for approval | Tool calls, Approvals, Sessions, Connectors as Tools | Python, TypeScript, Go |
+| [Sign-up Review Agent](/examples/sign-up-review-agent) | Reviews each new sign-up with admins in Slack, applies their decision, and sends the welcome email after approval and a `send` reply | Agent sessions, Connectors as Tools, a Connector Trigger, a wait of days for a person, Time Travel | TypeScript, Go, own repository |
+| [Release Watch Agent](/examples/release-watch-agent) | Posts a digest of your dependencies' new releases to Slack on weekdays, and files GitHub issues for the releases your team chooses to track | Cron schedule, Decision with Deadline, agent sessions, a Connector Trigger, an outbox in an Attribute | TypeScript, own repository |
+| [Order Support Agent](/examples/order-support-agent) | Looks up and cancels orders, built once for each agent framework; every cancellation waits for approval | Tool calls, Approvals, Sessions, Connectors as Tools | Python, TypeScript, Go |
 
 ### Workflows {#workflows}
 
 | Example | What it does | Shows | SDKs |
 | --- | --- | --- | --- |
-| [Order Processing](/use-cases/order-processing) | Charges a buyer, waits for the seller to approve the shipment, then ships, or refunds when shipping keeps failing | Reminder, Execute Failure Recovery, Wait for Step Completion | All five |
-| [Subscription and Billing Lifecycle](/use-cases/subscription) | Runs a subscription through its trial, billing periods, price changes, and cancellation | Recurring Timer loop, Static Parallel Steps | All five |
-| [User Onboarding Process](/use-cases/user-onboarding-process) | Verifies a new user's email, then waits for two setup tasks in order and sends reminders | Reminder | All five |
-| [Money Transfer](/use-cases/money-transfer) | Moves money between two accounts, and attempts compensation when an operation still fails after its retries | Execute Failure Recovery | All five |
-| [Job Seeker Engagement](/use-cases/job-seeker-engagement) | Keeps an employer and a job seeker aligned while the job seeker decides on an opportunity | Static Parallel Steps, Reminder, Decision with Deadline, Wait for Attribute Match | All five |
-| [Deal DSL](/use-cases/deal-dsl) | Describes each deal as data and runs any deal in one Flow | Workflow DSL | All five |
-| [Microservice Orchestration](/use-cases/microservice-orchestration) | Calls up to four APIs, two in parallel, one after a callback or a 24-hour timeout | Static Parallel Steps, Decision with Deadline | All five |
-| [Job Posting](/use-cases/job-post) | Stores a searchable job posting and delivers every update to LinkedIn and Indeed in order | Entity Flow, Wait for Attribute Match | All five |
-| [Customer Refund](/use-cases/customer-refund) | Checks a refund request, waits for a manager on large amounts, issues the refund, and emails the customer | A manager approval through a Channel and RPCs, Dex Web Actions, idempotency keys, Time Travel | All five; two more Flows in Go only |
+| [Order Processing](/examples/order-processing) | Charges a buyer, waits for the seller to approve the shipment, then ships, or refunds when shipping keeps failing | Reminder, Execute Failure Recovery, Wait for Step Completion | All five |
+| [Subscription and Billing Lifecycle](/examples/subscription-and-billing-lifecycle) | Runs a subscription through its trial, billing periods, price changes, and cancellation | Recurring Timer loop, Static Parallel Steps | All five |
+| [User Onboarding Process](/examples/user-onboarding-process) | Verifies a new user's email, then waits for two setup tasks in order and sends reminders | Reminder | All five |
+| [Money Transfer](/examples/money-transfer) | Moves money between two accounts, and attempts compensation when an operation still fails after its retries | Execute Failure Recovery | All five |
+| [Job Seeker Engagement](/examples/job-seeker-engagement) | Keeps an employer and a job seeker aligned while the job seeker decides on an opportunity | Static Parallel Steps, Reminder, Decision with Deadline, Wait for Attribute Match | All five |
+| [Deal DSL](/examples/deal-dsl) | Describes each deal as data and runs any deal in one Flow | Workflow DSL | All five |
+| [Microservice Orchestration](/examples/microservice-orchestration) | Calls up to four APIs, two in parallel, one after a callback or a 24-hour timeout | Static Parallel Steps, Decision with Deadline | All five |
+| [Job Posting](/examples/job-posting) | Stores a searchable job posting and delivers every update to LinkedIn and Indeed in order | Entity Flow, Wait for Attribute Match | All five |
+| [Customer Refund](/examples/customer-refund) | Checks a refund request, waits for a manager on large amounts, issues the refund, and emails the customer | A manager approval through a Channel and RPCs, Dex Web Actions, idempotency keys, Time Travel | All five; two more Flows in Go only |
 
-"All five" means Python, Go, TypeScript, Java, and Rust. Build AI Agents has one more example: the [AI Agent](/agent-frameworks/dex-agent-framework#the-example) (Python, TypeScript), a general agent on the Dex Agent Framework.
+"All five" means Python, Go, TypeScript, Java, and Rust. Build AI Agents has one more example: the [AI Agent](/build-ai-agents/dex-agent-framework#the-example) (Python, TypeScript), a general agent on the Dex Agent Framework.
 
 ## Run any example {#run-any-example}
 

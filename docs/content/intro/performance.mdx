@@ -2,7 +2,7 @@
 id: performance
 title: Performance
 sidebar_label: Performance
-slug: /intro/performance
+slug: /evaluate-dex/performance
 description: Measured throughput and latency of one Dex Server node on AWS with S3, what SYNC and ASYNC Steps cost, what it costs to run, and how to repeat a result.
 ---
 
@@ -23,11 +23,11 @@ Each row is one operation at its peak, on a 2-vCPU and a 16-vCPU node. The two p
 - **A SYNC Step waits for S3.** A SYNC Step waits for two log commits: its attempt start and its result. Each commit is one S3 PUT, and one commit can carry the commands of many Flows. In the SYNC peak runs, a commit took 42 to 98 milliseconds on average. Under load, a SYNC Step also waits for its batch, so it needs many concurrent Flows to reach peak throughput.
 - **What a Flow adds.** At the half-peak load on c7gd.large (96 concurrent clients), a SYNC Step took 105 milliseconds at p50. At that load, five SYNC Steps in a row therefore take about half a second, plus the time of your own code. Agent sessions use SYNC Steps for model calls and tool calls, so each call in a turn waits for its Step's commits.
 - **At low load.** The benchmark did not measure SYNC Steps at low load. A lightly loaded SYNC Step still waits for its two commits, the start and the result, so a handler that waits for `Charge` sees about two object-storage writes in a row, plus your own code. Those writes averaged 42 to 98 milliseconds in the SYNC peak runs; at low load, expect your object store's single-write latency. This is an estimate, not a measurement.
-- **An ASYNC Step moves on at once.** The Flow moves on before the commit, so a Step took 1.3 to 1.6 milliseconds at p50 at the half-peak points. [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async) explains the trade-off.
+- **An ASYNC Step moves on at once.** The Flow moves on before the commit, so a Step took 1.3 to 1.6 milliseconds at p50 at the half-peak points. [SYNC and ASYNC Steps](/evaluate-dex/correctness-and-expressiveness/advanced-step-guarantees#sync-and-async) explains the trade-off.
 - **S3 requests follow batches, not Steps.** Dex Server groups writes into log batches. In every run at the peak and half-peak points that write the log, a busy node made about 15 to 112 log PUTs per second, on either node size. Points that only read made only the lease renewals of an idle node. [What it costs to run](#what-it-costs-to-run) prices them.
 - **CPU at the peaks.** In each peak run, the 2-vCPU node used 92 to 99% of its CPU on average. The 16-vCPU node used 66 to 88% in most peak runs, and 60% in the one SYNC run whose S3 commits averaged 98 milliseconds. Reads of large Attributes on the 16-vCPU node moved about 14.8 Gbps, close to its 15 Gbps network bandwidth.
 - **Reads need no Worker.** An RPC runs on a Worker. A direct Attribute read goes only to Dex Server.
-- **One node's peaks are one cluster's peaks.** One active node serves a cluster. [Limits](/intro/limits#capacity-and-availability) covers that capacity, failover, and upgrades.
+- **One node's peaks are one cluster's peaks.** One active node serves a cluster. [Limits](/evaluate-dex/limits#capacity-and-availability) covers that capacity, failover, and upgrades.
 
 ## Latency below the peak
 
@@ -55,7 +55,7 @@ A worked example for a light load: 1 million orders a month, each a Flow with fi
 
 - instances: the active node, plus a standby if you run one, at your provider's hourly price;
 - PUTs: the estimate above, or the table's rows for a node that stays busy;
-- stored bytes: the runs kept in the retention window, at your provider's price. The benchmark did not measure stored bytes per Flow. Closed runs are deleted after [retention](/components/production#before-you-launch), so storage follows the number of runs in that window.
+- stored bytes: the runs kept in the retention window, at your provider's price. The benchmark did not measure stored bytes per Flow. Closed runs are deleted after [retention](/production-operations/production-checklist#before-you-launch), so storage follows the number of runs in that window.
 
 ## How the benchmark ran
 
@@ -104,4 +104,4 @@ benchmark/aws/teardown.sh
 
 ## Next
 
-- [Limits](/intro/limits): capacity, requests that can repeat, release status, and the license.
+- [Limits](/evaluate-dex/limits): capacity, requests that can repeat, release status, and the license.

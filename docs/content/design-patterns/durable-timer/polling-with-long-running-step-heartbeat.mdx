@@ -23,7 +23,7 @@ Polling with a long-running Step heartbeat waits for an external system inside o
 
 Treat "not ready yet" as a normal branch of the loop. An error mixes "not ready" with real failures and spends the retry budget.
 
-Use the language's plain sleep. Pass the cancellation signal to external calls that accept it, and give other blocking calls their own timeout, because a stuck call keeps its Worker slot until it returns. The heartbeat or method timeout still ends the attempt on the server, and Dex schedules later attempts by the retry policy. The loop exits at the next point that observes cancellation; see [Make the Step stop](/reference/server/runtime-data#cancel-honour).
+Use the language's plain sleep. Pass the cancellation signal to external calls that accept it, and give other blocking calls their own timeout, because a stuck call keeps its Worker slot until it returns. The heartbeat or method timeout still ends the attempt on the server, and Dex schedules later attempts by the retry policy. The loop exits at the next point that observes cancellation; see [Make the Step stop](/reference/server/data-primitive-semantics#cancel-honour).
 
 ## Rules and pitfalls {#rules}
 

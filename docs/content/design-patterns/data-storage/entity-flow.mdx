@@ -345,7 +345,7 @@ fn require_open_account(context: &Context) -> HandlerResult<()> {
 
 ### Read state with the Client
 
-The Client's Attribute read returns committed values and runs no Worker. When the read needs Flow code, such as authorization or a derived view, use a [read-only RPC](/reference/server/runtime-data#read-only-rpcs-and-terminal-flows) instead.
+The Client's Attribute read returns committed values and runs no Worker. When the read needs Flow code, such as authorization or a derived view, use a [read-only RPC](/reference/server/data-primitive-semantics#read-only-rpcs-and-terminal-flows) instead.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/entity-flow/controller.py', go: 'examples/go/patterns/entity-flow/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/entityflow/EntityFlowController.java', typescript: 'examples/typescript/src/patterns/entity-flow/controller.ts', rust: 'examples/rust/src/data_storage/entity_flow/controller.rs'}}>
 <SdkSnippet lang="python">
@@ -550,8 +550,8 @@ fn execute(&self, context: &mut Context, _input: ()) -> HandlerResult<StepDecisi
 
 ## Rules and pitfalls
 
-- **Retry only lock conflicts.** A call waits for the lock for a bounded time. If the wait runs out or too many calls are waiting, it returns a lock conflict. Retry that error with backoff, or answer "try again". Pass every other error to the caller. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts).
-- **Use a Channel when callers cannot retry.** If callers can take neither a retry nor a refusal, or a change cannot stay short, publish requests to a Channel and let one Step apply them. Callers handle a refused publish. A successful publish confirms admission only, so a caller that needs the decision reads or waits for it. Close the Flow only when the Channel is empty, as in [Drain External Channels](/design-patterns/draining-channel-for-external-publishing).
+- **Retry only lock conflicts.** A call waits for the lock for a bounded time. If the wait runs out or too many calls are waiting, it returns a lock conflict. Retry that error with backoff, or answer "try again". Pass every other error to the caller. See [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts).
+- **Use a Channel when callers cannot retry.** If callers can take neither a retry nor a refusal, or a change cannot stay short, publish requests to a Channel and let one Step apply them. Callers handle a refused publish. A successful publish confirms admission only, so a caller that needs the decision reads or waits for it. Close the Flow only when the Channel is empty, as in [Drain External Channels](/design-patterns/drain-external-channels).
 - **Make the archive safe to repeat.** A Step that was cut off can run again, for example after it archived the account but before Dex saved its result. The example archive uses the Flow ID as a unique key, so a repeated attempt finds the record. A real archive service does the same with a unique insert or an idempotent upsert.
 - **Read a closed account from its Attributes.** Dex rejects locked RPCs to a closing or closed Flow. A caller that repeats a request handles that error and reads the retained Attributes with the Client, until Dex purges the Flow.
 - **Wake a long wait to close.** If the entity Flow has a Step with a long wait, such as on a Channel of commands, add the graceful completion condition to that wait. Without that support, have the retire RPC publish a close message to the Channel, and end the Step when it reads it. Support is listed in [Wait for a completion request](/reference/server/step-and-flow-close#graceful-completion-condition) and in your SDK's Waits reference: [Python](/reference/python/waits#graceful-completion-requests), [Go](/reference/go/waits#graceful-completion-requests), [Java](/reference/java/waits#graceful-completion-requests), [TypeScript](/reference/typescript/waits#graceful-completion-requests), or [Rust](/reference/rust/waits#graceful-completion-requests).
@@ -569,7 +569,7 @@ The [examples playground](https://github.com/superdurable/dex/tree/main/examples
 
 ## Next
 
-- [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync): also query the latest state of many entities with SQL.
+- [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-with-attribute-sync): also query the latest state of many entities with SQL.
 - [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map)
 - [Attribute](/concepts/primitives/attribute)
 - [RPC](/concepts/primitives/rpc)

@@ -1,5 +1,6 @@
 ---
 title: Wait for Step Completion
+slug: /design-patterns/responsive-update/wait-for-step-completion
 ---
 
 # Wait for Step Completion
@@ -195,7 +196,7 @@ async fn start(
 
 - **Wait for the Step that saved the state.** Choose a Step that completes only after it has saved the state the response needs.
 - **Read the result separately.** The wait confirms completion and returns no Step output. Read the state through an RPC or a Client Attribute read.
-- **Set a request timeout behind a deadline.** When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. The runnable controllers leave it unset; the Go controller bounds the call with a five-minute context. See [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
+- **Set a request timeout behind a deadline.** When the wait runs behind an HTTP endpoint or another entry point with its own deadline, set `RequestTimeout`. The runnable controllers leave it unset; the Go controller bounds the call with a five-minute context. See [Wait timeouts and limits](/reference/server/client-apis#wait-timeouts-and-limits).
 
 ## Next
 

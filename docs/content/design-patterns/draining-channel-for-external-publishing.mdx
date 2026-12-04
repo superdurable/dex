@@ -1,5 +1,6 @@
 ---
 title: Drain External Channels
+slug: /design-patterns/drain-external-channels
 ---
 
 import flowDefinition from '@site/src/data/flow-definitions/design-patterns/draining-external-channel.json';
@@ -397,7 +398,7 @@ Each entity has one stable Flow ID and at most one active run. The run handles m
 
 The controller first starts a run with the entity's Flow ID and the message as its start input. The start allows reuse of a closed Flow ID, uses a request ID fixed per message, and ignores the already-started error for that request ID. When a different start request owns the active run, the controller calls the publishing RPC on that run, with a request ID derived from the message ID where the SDK offers one. If that run closed before the publish, the controller starts again. After a few attempts, it returns HTTP 409 with the message ID: the outcome is unknown, and the caller sends the message again with the same ID. It returns any other error to its caller. [What Dex Server does](/reference/go/start-flow-options#start-request-server-behavior) explains how a retried start resolves.
 
-A success response means the run accepted the message, not that a Step handled it. When the caller must confirm each message was handled, the consuming Step records the message's business ID in the same commit, and the caller reads that record; see [Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled).
+A success response means the run accepted the message, not that a Step handled it. When the caller must confirm each message was handled, the consuming Step records the message's business ID in the same commit, and the caller reads that record; see [Confirm that a message was handled](/reference/server/client-apis#confirm-message-handled).
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/drain-channels/external_publishing/controller.py', go: 'examples/go/patterns/drain-channels/external-publishing/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/drainchannels/DrainChannelsController.java', typescript: 'examples/typescript/src/patterns/drain-channels/external-publishing/controller.ts', rust: 'examples/rust/src/patterns/drain_channels/controller.rs'}}>
 <SdkSnippet lang="python">

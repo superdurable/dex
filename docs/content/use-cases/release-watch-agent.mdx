@@ -1,7 +1,7 @@
 ---
 title: Release Watch Agent
 sidebar_label: Release Watch Agent
-slug: /use-cases/release-watch-agent
+slug: /examples/release-watch-agent
 ---
 
 # Release Watch Agent
@@ -10,7 +10,7 @@ Release Watch reads the new releases of the libraries your application depends o
 
 **SDKs:** TypeScript, in its own repository: [superdurable-apps/release-watch-example](https://github.com/superdurable-apps/release-watch-example)
 
-**Shows:** [Cron schedule](/design-patterns/durable-timer/cron), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [agent sessions](/agent-frameworks/agent-sdks#how-it-works), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), and an outbox in an [Attribute](/concepts/primitives/attribute).
+**Shows:** [Cron schedule](/design-patterns/durable-timer/cron-schedule), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [agent sessions](/build-ai-agents/use-dex-with-agent-sdks#how-it-works), a [Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions), and an outbox in an [Attribute](/concepts/primitives/attribute).
 
 ## Product requirements
 
@@ -44,7 +44,7 @@ The app is four Flows:
 | `ReleaseAnalystAgentFlow` | `<digestId>-analyst` | The analyst agent. Submits one report. |
 | `ReleaseTriageAgentFlow` | `release-triage-<channel>-<thread>` | The triage agent. One session per digest thread. |
 
-Both agents run on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework).
+Both agents run on the [Dex Agent Framework](/build-ai-agents/dex-agent-framework).
 
 The digest reads one source per [Connector](/concepts/connector) Step. A failed source goes to `RecordSourceFailure`, which lists the failure in the digest. Then the digest reads the next source.
 
@@ -68,12 +68,12 @@ If GitHub refuses an issue, or its outcome is unknown, the release is marked `fa
 
 ## Run it {#run-it}
 
-The agent runs from its own repository, outside the playground that [Run an example from the playground](/install#run-an-example-from-the-playground) starts. You need Node.js 22.19 or later, `dexcli`, a Slack app with Socket Mode, and an OpenAI-compatible or Anthropic model. The [repository](https://github.com/superdurable-apps/release-watch-example) gives the five connections, the settings, and the steps to run the app locally or on [Dex Cloud](/components/dex-cloud).
+The agent runs from its own repository, outside the playground that [Run an example from the playground](/install#run-an-example-from-the-playground) starts. You need Node.js 22.19 or later, `dexcli`, a Slack app with Socket Mode, and an OpenAI-compatible or Anthropic model. The [repository](https://github.com/superdurable-apps/release-watch-example) gives the five connections, the settings, and the steps to run the app locally or on [Dex Cloud](/production-operations/use-dex-cloud).
 
 List the libraries you depend on in `src/watchlist.ts`, and a few facts about your application in `src/team-profile.ts`. Then start a digest with `POST /api/digests`, reply in its Slack thread, and watch `release-digest-<date>-run-1` in Dex Web.
 
 ## Next
 
-- [Order Support Agent](/use-cases/order-support-agent): one agent built in each agent framework.
-- [Build AI Agents](/agent-frameworks): what Dex adds to an agent, and how to build one.
-- [Give each tool a policy](/agent-frameworks/agent-sdks#give-each-tool-a-policy): how Dex runs each tool call.
+- [Order Support Agent](/examples/order-support-agent): one agent built in each agent framework.
+- [Build AI Agents](/build-ai-agents): what Dex adds to an agent, and how to build one.
+- [Give each tool a policy](/build-ai-agents/use-dex-with-agent-sdks#give-each-tool-a-policy): how Dex runs each tool call.

@@ -1,7 +1,7 @@
 ---
 title: Features Only in Dex
 sidebar_label: Features Only in Dex
-slug: /intro/compared-to-temporal/features
+slug: /evaluate-dex/dex-vs-temporal/features-only-in-dex
 description: Ten Dex features and the workaround in Temporal for each. Dex draws the Flow design from source, generates Dex Web forms from it, branches runs with Clone fork, ships Connectors, and answers Attribute reads in the server.
 ---
 
@@ -54,7 +54,7 @@ Clone fork gives the new Flow its own Flow ID and copies Attributes, pending Cha
   width="440"
 />
 
-See [Branch a Flow with Clone Fork](/components/operate-and-debug#clone-fork).
+See [Branch a Flow with Clone Fork](/production-operations/operate-and-debug#clone-fork).
 
 ## Connectors {#connectors}
 
@@ -77,19 +77,19 @@ See [Skip a Timer](/concepts/primitives/timer#skip-a-timer).
 
 `WaitForStepCompletion` returns when one Step execution of a Flow completes. Later Steps keep running after the caller has its answer. A typical caller starts a Flow, waits for the Step that saves a record, and then answers its HTTP request. Python and Rust name it `wait_for_step_completion`, and Java and TypeScript name it `waitForStepCompletion`.
 
-See [Wait for Step Completion](/design-patterns/responsive-update/step-completion).
+See [Wait for Step Completion](/design-patterns/responsive-update/wait-for-step-completion).
 
 ## Wait for an Attribute match {#wait-for-attribute}
 
 `WaitForAttributeMatch` returns when an Attribute satisfies a typed comparison, and returns the matched value. A common choice is a revision Attribute that every state change increments. The caller waits until the revision is greater than the last value it saw, then reads the new state.
 
-See [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match).
+See [Wait for Attribute Match](/design-patterns/responsive-update/wait-for-attribute-match).
 
 ## Server-side Attribute reads {#read-without-worker}
 
 `GetAttributes` reads any mix of Attributes and AttributeMap instances in one request. All values come from the same committed state. The read dispatches nothing to a Worker and uses no Worker capacity.
 
-See [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow).
+See [Read Attributes from outside a Flow](/reference/server/data-primitive-semantics#read-attributes-from-outside-a-flow).
 
 ## Attribute Store sync {#attribute-store-sync}
 
@@ -101,9 +101,9 @@ See [Attribute Store sync](/reference/server/attribute-store-sync).
 
 Dex stores every value of a hard-delete Attribute only in object storage, and Flow history keeps a reference. Deleting the Attribute, or setting it to null, deletes the stored value permanently. After that, neither Dex APIs nor Flow history can recover it. Use it for values such as an API key.
 
-See [Hard-delete Attributes](/reference/server/runtime-data#hard-delete-attributes).
+See [Hard-delete Attributes](/reference/server/data-primitive-semantics#hard-delete-attributes).
 
 ## Next
 
-- [Features Both Have](/intro/compared-to-temporal/shared-features): Time Travel and Reset, SubFlow and Child Workflow, RPC, Channel, and Stream.
-- [Dex vs. Temporal](/intro/compared-to-temporal): the overview and the terms map.
+- [Features Both Have](/evaluate-dex/dex-vs-temporal/features-both-have): Time Travel and Reset, SubFlow and Child Workflow, RPC, Channel, and Stream.
+- [Dex vs. Temporal](/evaluate-dex/dex-vs-temporal): the overview and the terms map.

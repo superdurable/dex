@@ -72,11 +72,11 @@ row, because writing a row and then starting a Flow is not atomic.
 - **An Attribute read returns saved values from one moment.**
 - **A wait reads the Flow's saved state.** It can also end before its
   condition holds; see
-  [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
+  [Wait timeouts and limits](/reference/server/client-apis#wait-timeouts-and-limits).
 - **A cancel, fail, or terminate stop closes the run.** Once the stop commits,
   Dex starts no new Steps or cleanup for that run.
 
-[Client APIs](/reference/server/runtime-client) describes each call, with a
+[Client APIs](/reference/server/client-apis) describes each call, with a
 runnable example.
 
 ## Blob cache {#blob-cache}

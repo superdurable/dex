@@ -115,11 +115,11 @@ client.invoke_rpc_with_options(
 - **Bound the total.** Storage keeps growing unless you cap it by chunk count or age. Each value and each Flow have a [size limit](/reference/server/configuration#limits). In one commit, archive the full chunk, delete the chunks past the limit by key, and record the oldest retained token. When the business must keep old records, copy those chunks outside the Flow before you delete them.
 - **Answer the oldest page.** At the oldest retained chunk, return no older token. A request for a pruned token returns page not found.
 - **Treat archived chunks as fixed.** A page read again, such as on a retry, returns the same records while its chunk is retained. To update older records, use a different pattern or a separate index.
-- **Retry a lock conflict.** Concurrent appends contend on **current** and can return a lock conflict. Retry that invocation. See [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) and, for a rule across the whole map, [whole-map coordination](/reference/server/runtime-data#whole-map-coordination).
+- **Retry a lock conflict.** Concurrent appends contend on **current** and can return a lock conflict. Retry that invocation. See [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts) and, for a rule across the whole map, [whole-map coordination](/reference/server/data-primitive-semantics#whole-map-coordination).
 - **Route busy appends through a Channel.** When appends would conflict often, have an RPC publish each record to a Channel. One writing Step consumes it and appends, as in the [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution).
 - **Handle chunk-size changes.** The chunk size is part of the stored layout. A later version can use a new size for new archives. Its page-token logic must then read both layouts.
 
-A page token is **current** or the 20-digit name of an archived chunk. The validation rules are in [Chunk page tokens](/reference/server/runtime-data#chunk-page-tokens).
+A page token is **current** or the 20-digit name of an archived chunk. The validation rules are in [Chunk page tokens](/reference/server/data-primitive-semantics#chunk-page-tokens).
 
 ## HTTP API
 

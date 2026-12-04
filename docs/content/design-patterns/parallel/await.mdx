@@ -1,5 +1,6 @@
 ---
 title: Await Parallel Steps
+slug: /design-patterns/parallel/await-parallel-steps
 ---
 
 import flowDefinition from '@site/src/data/flow-definitions/design-patterns/parallel-await.json';
@@ -330,25 +331,25 @@ static COMPLETE: LazyLock<Join<usize>> = LazyLock::new(|| Join::new("parallel-co
 
 ## Rules and pitfalls {#rules}
 
-- Start the join Step in the same fork as the branches. With the implicit round key, fork a Join at most once in one Step method. Explicit round keys and RPC forks are in the [Join reference](/reference/server/runtime-data#join).
+- Start the join Step in the same fork as the branches. With the implicit round key, fork a Join at most once in one Step method. Explicit round keys and RPC forks are in the [Join reference](/reference/server/data-primitive-semantics#join).
 - Each branch reports exactly one result per round, on every exit path that leaves the Flow open. That includes the Step that a failure route goes to. A branch that never reports leaves the join waiting forever. A branch that reports twice counts twice.
 - A branch of several Steps passes the round token to its last Step, and only that Step reports.
 - Only the join Step waits for its round; branches move on.
 - A canceled branch stays silent, so cancel the join together with the branches it waits for, or wait for the join and a Timer with `AnyOf`.
 - Read a round's pending results through the Join's ChannelMap, for example in an RPC. Never publish to it directly.
-- A join Step canceled after its wait consumed results follows [the canceled Step rule](/reference/server/runtime-data#canceled-step-messages) for those results.
+- A join Step canceled after its wait consumed results follows [the canceled Step rule](/reference/server/data-primitive-semantics#canceled-step-messages) for those results.
 
 ## Wait for some branches
 
 The join Step can also wait for the first branch or for n branches. Then it either cancels the other branches or lets them run on.
 
-To cancel them, the join Step returns a decision that cancels its sibling Steps. Fork starts the branches and the join together, so the siblings are the Steps that fork started. They do not include later Steps of a multi-Step branch, and an RPC fork needs a cancel by Step type; see the [Join reference](/reference/server/runtime-data#join). Each branch handles its Step's cancellation signal as in [First-Win Parallel Steps](/design-patterns/parallel/first-win). A cancelling join's round is never reset, because its canceled branches never report. In a loop, the next round forks a new round directly.
+To cancel them, the join Step returns a decision that cancels its sibling Steps. Fork starts the branches and the join together, so the siblings are the Steps that fork started. They do not include later Steps of a multi-Step branch, and an RPC fork needs a cancel by Step type; see the [Join reference](/reference/server/data-primitive-semantics#join). Each branch handles its Step's cancellation signal as in [First-Win Parallel Steps](/design-patterns/parallel/first-win-parallel-steps). A cancelling join's round is never reset, because its canceled branches never report. In a loop, the next round forks a new round directly.
 
 When the other branches run on, their results arrive later. In a loop, the next round's split Step resets the previous round first: its `WaitFor` waits for the remaining results, and its `Execute` can read them. Then it forks the next round. Without a reset, late results stay pending until the Flow closes.
 
-The [Join reference](/reference/server/runtime-data#join) has the edge cases. The [Workflow Patterns evaluation](/correctness-and-expressiveness/workflow-patterns#wcp-30) links runnable examples of both shapes.
+The [Join reference](/reference/server/data-primitive-semantics#join) has the edge cases. The [Workflow Patterns evaluation](/evaluate-dex/correctness-and-expressiveness/workflow-patterns-evaluation#wcp-30) links runnable examples of both shapes.
 
 ## Next
 
-- [First-Win Parallel Steps](/design-patterns/parallel/first-win)
+- [First-Win Parallel Steps](/design-patterns/parallel/first-win-parallel-steps)
 - [Parallel Steps](/design-patterns#parallel)

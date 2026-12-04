@@ -1,7 +1,7 @@
 ---
 title: Use Dex with Agent SDKs
 sidebar_label: Use Dex with Agent SDKs
-slug: /agent-frameworks/agent-sdks
+slug: /build-ai-agents/use-dex-with-agent-sdks
 description: The Dex adapter wraps the agent you built with your agent SDK in a durable Dex agent session, which runs each turn as Steps and keeps each committed Step result.
 ---
 
@@ -13,7 +13,7 @@ The Dex adapter wraps the agent you built with your agent SDK in a durable Dex a
 
 <AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps, with a payment service that stores each refund's idempotency key and returns the existing result on a repeat. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker retries the same call in the same CallTool Step with the same key, and the payment service finds the key and applies nothing new; Dex reuses the saved RunModel result. Dex saves the tool result. The model writes the reply, and Dex saves it. The coordinating ResumeTurn Step is left out." />
 
-<CodingAgentBox prompt="Follow https://docs.superdurable.io/agent-frameworks/agent-sdks.md to make the agent in this repository durable with Dex. Ask me which agent SDK it uses if you cannot tell, and ask me about any tool you cannot classify." />
+<CodingAgentBox prompt="Follow https://docs.superdurable.io/build-ai-agents/use-dex-with-agent-sdks.md to make the agent in this repository durable with Dex. Ask me which agent SDK it uses if you cannot tell, and ask me about any tool you cannot classify." />
 
 This recording runs the [example](#run-the-example) with the OpenAI Agents SDK, stops it while `cancel_order` waits for approval, and starts it again.
 
@@ -28,7 +28,7 @@ A session is one Flow run, and the session ID is the Flow ID. Dex saves each Ste
 
 A session remembers one conversation: its messages, tool calls, and results. A new session starts empty, so keep long-term memory in a store you own and give the agent tools that read and write it.
 
-[Your agent SDK's terms in Dex](/reference/agents/frameworks#term-map) maps threads, turns, and checkpointers to Dex, and [Features by harness](/reference/agents/frameworks#features-by-harness) lists the tools each agent SDK runs inside `RunModel`. [What runs again](/reference/agents/failures#what-runs-again) and [Latency and cost](/reference/agents/frameworks#latency-and-cost) give the details.
+[Your agent SDK's terms in Dex](/reference/agents/agent-sdk-adapters#term-map) maps threads, turns, and checkpointers to Dex, and [Features by harness](/reference/agents/agent-sdk-adapters#features-by-harness) lists the tools each agent SDK runs inside `RunModel`. [What runs again](/reference/agents/failures#what-runs-again) and [Latency and cost](/reference/agents/agent-sdk-adapters#latency-and-cost) give the details.
 
 ## Install the adapter {#install-the-adapter}
 
@@ -716,7 +716,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 </FrameworkTab>
 </FrameworkTabs>
 
-[The complete files](/reference/agents/frameworks#complete-files) lists each file with every import. Tools that your agent SDK runs itself, such as MCP servers and hosted tools, need the changes in its [Limits](/reference/agents/frameworks#limits) tab.
+[The complete files](/reference/agents/agent-sdk-adapters#complete-files) lists each file with every import. Tools that your agent SDK runs itself, such as MCP servers and hosted tools, need the changes in its [Limits](/reference/agents/agent-sdk-adapters#limits) tab.
 
 ## Give each tool a policy {#give-each-tool-a-policy}
 
@@ -742,7 +742,7 @@ Every attempt of one call carries the same idempotency key. A new tool call from
 <a id="wire-it-into-your-app"></a>
 <a id="what-changes-in-your-app"></a>
 
-Your request handler sends the user's message to the session and returns. The reply arrives on the session's event stream or in its snapshot. Your app also runs a Worker, which runs the session's Steps, and Dex Server, which stores them, in Dex Cloud or on your own infrastructure ([Where to run Dex Server](/components#where-to-run)).
+Your request handler sends the user's message to the session and returns. The reply arrives on the session's event stream or in its snapshot. Your app also runs a Worker, which runs the session's Steps, and Dex Server, which stores them, in Dex Cloud or on your own infrastructure ([Where to run Dex Server](/production-operations#where-to-run)).
 
 The smallest host registers the session Flow that your durable wrap returns, starts a Worker and a Client in one process, and waits until the Worker is registered. This excerpt of it then starts a session, sends one message, and reads the snapshot until the turn ends:
 
@@ -823,7 +823,7 @@ The smallest host registers the session Flow that your durable wrap returns, sta
 </SdkSnippet>
 </SdkTabs>
 
-A turn that waits for an approval ends only after your app answers it with `resolve_interrupt` ([Approve from your application](/reference/agents/approvals#approve-from-your-application)). The full host files are under [The complete files](/reference/agents/frameworks#complete-files). Polling suits scripts and tests. A chat UI reads the [AgentEvents Stream](/reference/agents/event-stream#read-the-stream) instead. [Serve sessions from a web app](/reference/agents/frameworks#web-handler) has a complete web app with a route for each step, and the [Order Support Agent](/use-cases/order-support-agent) example serves those routes for every agent SDK.
+A turn that waits for an approval ends only after your app answers it with `resolve_interrupt` ([Approve from your application](/reference/agents/approvals#approve-from-your-application)). The full host files are under [The complete files](/reference/agents/agent-sdk-adapters#complete-files). Polling suits scripts and tests. A chat UI reads the [AgentEvents Stream](/reference/agents/event-stream#read-the-stream) instead. [Serve sessions from a web app](/reference/agents/agent-sdk-adapters#web-handler) has a complete web app with a route for each step, and the [Order Support Agent](/examples/order-support-agent) example serves those routes for every agent SDK.
 
 ## Run the example {#run-the-example}
 
@@ -916,7 +916,7 @@ python agent.py "Cancel order 1002, it was a mistake"
 
 ## Next
 
-- [Dex Agents CLI](/agent-frameworks/dex-agents-cli): chat with a durable agent in your terminal, without writing code.
-- [Connectors as Tools](/agent-frameworks/connectors-as-tools): give your agent official Connector operations as tools.
-- [Agent SDK adapters](/reference/agents/frameworks): what your agent SDK supports, and its limits.
-- [Production checklist](/components/production#agents): what to set up before launch.
+- [Dex Agents CLI](/build-ai-agents/dex-agents-cli): chat with a durable agent in your terminal, without writing code.
+- [Connectors as Tools](/build-ai-agents/connectors-as-tools): give your agent official Connector operations as tools.
+- [Agent SDK adapters](/reference/agents/agent-sdk-adapters): what your agent SDK supports, and its limits.
+- [Production checklist](/production-operations/production-checklist#agents): what to set up before launch.

@@ -1,7 +1,7 @@
 ---
 title: Operate and Debug
 sidebar_label: Operate and Debug
-slug: /components/operate-and-debug
+slug: /production-operations/operate-and-debug
 description: Find and read a Flow in Dex Web or with dexcli, fix a Flow that is stuck or failed, stop it or skip a Timer, recover it with Time Travel, and branch it with Clone Fork.
 ---
 
@@ -9,7 +9,7 @@ description: Find and read a Flow in Dex Web or with dexcli, fix a Flow that is 
 
 Dex Web shows a Flow run in application terms. `dexcli` prints the same data as JSON, for scripts and incident records.
 
-<CodingAgentBox prompt="Follow https://docs.superdurable.io/components/operate-and-debug.md to find out with dexcli why my Dex Flow is stuck or failed. Read only: do not stop, skip, time travel, rerun, or change anything; tell me what you found and what you would run to fix it." />
+<CodingAgentBox prompt="Follow https://docs.superdurable.io/production-operations/operate-and-debug.md to find out with dexcli why my Dex Flow is stuck or failed. Read only: do not stop, skip, time travel, rerun, or change anything; tell me what you found and what you would run to fix it." />
 
 ## Find and read a Flow {#find-a-flow}
 
@@ -39,8 +39,8 @@ A ready Step needs a compatible Worker to run its method. A waiting Step needs i
 | --- | --- | --- |
 | A Step stays active, or its retry count grows. | Worker logs, its server connection, and the Flow, Step, and RPC names it registers. | Fix the Worker. While the Step can still retry, a connected compatible Worker takes it. |
 | The Flow failed: a Step ran out of retries, or the Flow timeout fired, under the configured failure policy. | The failed event's **Failure** panel in Dex Web. | Deploy a fix, verify it with a new run, then [Time Travel](#time-travel). |
-| The Flow must not continue. | The run page in Dex Web. | [Stop it](/reference/server/runtime-client#stop-a-flow) from Dex Web, a Client, or `dexcli flow stop`. |
-| A Timer should fire now, as in a test. | The waiting Step under **State**. | [Skip the Timer](/reference/server/runtime-client#skip-a-timer) from a Client or `dexcli flow skip-timer`. `Execute` starts once the rest of the Wait is met. |
+| The Flow must not continue. | The run page in Dex Web. | [Stop it](/reference/server/client-apis#stop-a-flow) from Dex Web, a Client, or `dexcli flow stop`. |
+| A Timer should fire now, as in a test. | The waiting Step under **State**. | [Skip the Timer](/reference/server/client-apis#skip-a-timer) from a Client or `dexcli flow skip-timer`. `Execute` starts once the rest of the Wait is met. |
 
 A ready retry can go to any available compatible Worker while it remains eligible, so do not restart or time travel a Flow only to test connectivity. [Troubleshoot a Flow run](/reference/web/debugging) has the full checklist and the read-only workflow.
 
@@ -54,9 +54,9 @@ Time Travel restores the run's state at that point: Attributes, Channel messages
 
 The point must be inside the run's recent history window. The beginning of the run is always available.
 
-After a deploy, Time Travel to a waiting Step's `WaitFor` applies the new `WaitFor` code to that Step. See [Update waiting Steps with Time Travel](/concepts/change-flow-code#apply-new-waitfor-code).
+After a deploy, Time Travel to a waiting Step's `WaitFor` applies the new `WaitFor` code to that Step. See [Update waiting Steps with Time Travel](/production-operations/deploy-code-changes#apply-new-waitfor-code).
 
-Start Time Travel from Dex Web, a Client, or `dexcli flow time-travel` ([CLI flags](/reference/cli#time-travel-and-clone-fork)). [Time travel](/reference/server/runtime-client#time-travel) in the server reference covers the request, the history window, the memory budget of write reapply, and the other limits.
+Start Time Travel from Dex Web, a Client, or `dexcli flow time-travel` ([CLI flags](/reference/cli#time-travel-and-clone-fork)). [Time travel](/reference/server/client-apis#time-travel) in the server reference covers the request, the history window, the memory budget of write reapply, and the other limits.
 
 ## Branch a Flow with Clone Fork {#clone-fork}
 
@@ -73,12 +73,12 @@ Use Clone Fork to branch an agent session while the original continues, or to tr
 
 Steps that were running at the point run again in the new Flow, with their external calls, so each call needs an [idempotency key](/concepts/step#idempotency-keys). Give the new Flow its own task queue when Workers pick Flows by task queue, as they do for an agent session. Otherwise the source's Workers also run the new Flow.
 
-Start Clone Fork from Dex Web, a Client, or `dexcli flow clone-fork` ([CLI flags](/reference/cli#time-travel-and-clone-fork)). [Clone fork](/reference/server/runtime-client#clone-fork) in the server reference covers the request, the point types, what the new run copies, SubFlows, and the limits.
+Start Clone Fork from Dex Web, a Client, or `dexcli flow clone-fork` ([CLI flags](/reference/cli#time-travel-and-clone-fork)). [Clone fork](/reference/server/client-apis#clone-fork) in the server reference covers the request, the point types, what the new run copies, SubFlows, and the limits.
 
 <a id="what-runs-again"></a>
 
 ## Next
 
-- [Server Failover](/concepts/failover-and-deploys): what runs again when a Dex Server node fails over.
-- [Deploy Code Changes](/concepts/change-flow-code): change Flow code while runs are still open.
+- [Server Failover](/production-operations/server-failover): what runs again when a Dex Server node fails over.
+- [Deploy Code Changes](/production-operations/deploy-code-changes): change Flow code while runs are still open.
 - [Troubleshoot a Flow run](/reference/web/debugging): the full debugging workflow.

@@ -1,13 +1,13 @@
 ---
 title: Dex Agent Framework
 sidebar_label: Dex Agent Framework
-slug: /agent-frameworks/dex-agent-framework
+slug: /build-ai-agents/dex-agent-framework
 description: The Dex Agent Framework runs a durable agent without another agent SDK, with questions, durable waits, plans, steering, compaction, and MCP tools in every session.
 ---
 
 # Dex Agent Framework
 
-The Dex Agent Framework runs a durable agent without another agent SDK. Use it for a new agent: every session gets questions, durable waits, plans, steering, compaction, and MCP tools. If your agent already uses an agent SDK, see [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks).
+The Dex Agent Framework runs a durable agent without another agent SDK. Use it for a new agent: every session gets questions, durable waits, plans, steering, compaction, and MCP tools. If your agent already uses an agent SDK, see [Use Dex with Agent SDKs](/build-ai-agents/use-dex-with-agent-sdks).
 
 <a id="when-to-use-it"></a>
 
@@ -170,7 +170,7 @@ const aiAgentFlow = createAiAgentFlow(aiAgentConfig, slack);
 - **Questions and durable waits.** The `ask_user` tool waits for the user's answer, and `durable_wait` waits on a Timer, with no Worker held ([Questions and durable waits](/reference/agents/dex-agent-framework#questions-and-durable-waits)).
 - **Durable plans.** **Plan mode** drafts a plan in the `AgentPlan` Attribute, and the user runs it with **Execute plan** ([Plans](/reference/agents/dex-agent-framework#durable-plans)).
 - **MCP tools and approvals.** Trusted MCP servers from Worker configuration offer tools, and each call runs in its own Step under a tool policy ([MCP tools and approvals](/reference/agents/dex-agent-framework#mcp-tools-and-approvals)).
-- **Connector tools.** Official Connector operations become tools, as for any agent SDK ([Connectors as Tools](/agent-frameworks/connectors-as-tools?framework=built-in-agent-loop#connect-connectors)).
+- **Connector tools.** Official Connector operations become tools, as for any agent SDK ([Connectors as Tools](/build-ai-agents/connectors-as-tools?framework=built-in-agent-loop#connect-connectors)).
 - **Live events.** Text, reasoning summaries, tool activity, approvals, and plan updates arrive on the session's `AgentEvents` Stream ([Read the stream](/reference/agents/event-stream#read-the-stream)).
 
 ## Run it locally {#run-the-example}
@@ -212,6 +212,6 @@ The default demo model needs no credential, so you can try every feature without
 
 ## Next
 
-- [Production checklist](/components/production#agents): what to set up before you run sessions for real users.
+- [Production checklist](/production-operations/production-checklist#agents): what to set up before you run sessions for real users.
 - [Dex Agent Framework reference](/reference/agents/dex-agent-framework): the Step graph, the session rules, and the limits.
 - [Agents reference](/reference/agents/)

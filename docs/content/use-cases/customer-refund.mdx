@@ -1,5 +1,6 @@
 ---
 title: Customer Refund
+slug: /examples/customer-refund
 ---
 
 import readableFlow from '@site/src/data/flow-definitions/customer-refund-python.json';
@@ -12,7 +13,7 @@ The Flow checks a customer's refund request against the order and the refund pol
 
 **SDKs:** Python · Go · TypeScript · Java · Rust
 
-**Shows:** a manager approval through a [Channel](/concepts/primitives/channel) and [RPCs](/concepts/primitives/rpc), Dex Web [Actions](/reference/web/dex-web#actions), [idempotency keys](/concepts/step#idempotency-keys), and [Time Travel](/components/operate-and-debug#time-travel).
+**Shows:** a manager approval through a [Channel](/concepts/primitives/channel) and [RPCs](/concepts/primitives/rpc), Dex Web [Actions](/reference/web/dex-web#actions), [idempotency keys](/concepts/step#idempotency-keys), and [Time Travel](/production-operations/operate-and-debug#time-travel).
 
 <DocsFlowDefinitionGraph graph={readableFlow} />
 
@@ -339,4 +340,4 @@ To start a refund over HTTP, start the examples of one language as in [Run an ex
 
 ## Next
 
-[Production operations](/components): a Dex application runs on four components: your application, the server, the CLI, and Web.
+[Production operations](/production-operations): a Dex application runs on four components: your application, the server, the CLI, and Web.
