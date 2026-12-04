@@ -416,7 +416,8 @@ export enum ErrorSubStatus {
   /**
    * ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE - The Flow definitions that GetFlowDefinitions requested would not fit in
    * one response message. Since server-zd 0.1.39, ListFlowDefinitions also
-   * returns it when one listed Flow type and its page token alone would not fit.
+   * returns it when the server's gRPC message limit is too small to list Flow
+   * definitions.
    */
   ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE = 12,
   UNRECOGNIZED = -1,
@@ -18495,16 +18496,16 @@ export const FlowServiceService = {
    * without content; call GetFlowDefinitions for content and metadata. Pages
    * follow the order of the stored object keys, which is stable but is not
    * exactly the order of Flow types. A page holds at most page_size Flow types
-   * and ends earlier when its response would exceed the server's gRPC message
-   * limit. A Flow type first stored during a listing may or may not appear. On
+   * and ends earlier so that its response, with room for the longest page
+   * token, fits the server's gRPC message limit. A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
    * never proves that a definition was removed; the server still checks the
    * current version of each Flow type that the listing finds. Fails with
    * InvalidArgument for a negative page_size or an invalid page token, with
-   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
-   * Flow type and its page token alone exceed the server's gRPC message limit,
-   * and with Unavailable when object storage fails.
+   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the server's
+   * gRPC message limit is too small to list Flow definitions, and with
+   * Unavailable when object storage fails.
    */
   listFlowDefinitions: {
     path: "/dex.FlowService/ListFlowDefinitions" as const,
@@ -18605,16 +18606,16 @@ export interface FlowServiceServer extends UntypedServiceImplementation {
    * without content; call GetFlowDefinitions for content and metadata. Pages
    * follow the order of the stored object keys, which is stable but is not
    * exactly the order of Flow types. A page holds at most page_size Flow types
-   * and ends earlier when its response would exceed the server's gRPC message
-   * limit. A Flow type first stored during a listing may or may not appear. On
+   * and ends earlier so that its response, with room for the longest page
+   * token, fits the server's gRPC message limit. A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
    * never proves that a definition was removed; the server still checks the
    * current version of each Flow type that the listing finds. Fails with
    * InvalidArgument for a negative page_size or an invalid page token, with
-   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
-   * Flow type and its page token alone exceed the server's gRPC message limit,
-   * and with Unavailable when object storage fails.
+   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the server's
+   * gRPC message limit is too small to list Flow definitions, and with
+   * Unavailable when object storage fails.
    */
   listFlowDefinitions: handleUnaryCall<ListFlowDefinitionsRequest, ListFlowDefinitionsResponse>;
   /**
@@ -19078,16 +19079,16 @@ export interface FlowServiceClient extends Client {
    * without content; call GetFlowDefinitions for content and metadata. Pages
    * follow the order of the stored object keys, which is stable but is not
    * exactly the order of Flow types. A page holds at most page_size Flow types
-   * and ends earlier when its response would exceed the server's gRPC message
-   * limit. A Flow type first stored during a listing may or may not appear. On
+   * and ends earlier so that its response, with room for the longest page
+   * token, fits the server's gRPC message limit. A Flow type first stored during a listing may or may not appear. On
    * object stores whose listings are eventually consistent, such as Tencent
    * COS, a listing can also miss Flow types that are stored, so one listing
    * never proves that a definition was removed; the server still checks the
    * current version of each Flow type that the listing finds. Fails with
    * InvalidArgument for a negative page_size or an invalid page token, with
-   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when one listed
-   * Flow type and its page token alone exceed the server's gRPC message limit,
-   * and with Unavailable when object storage fails.
+   * ResourceExhausted and FLOW_DEFINITION_RESPONSE_TOO_LARGE when the server's
+   * gRPC message limit is too small to list Flow definitions, and with
+   * Unavailable when object storage fails.
    */
   listFlowDefinitions(
     request: ListFlowDefinitionsRequest,

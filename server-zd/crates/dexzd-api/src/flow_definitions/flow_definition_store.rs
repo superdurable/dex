@@ -84,6 +84,14 @@ pub(super) fn encode_page_token(start_after_segment: &str) -> String {
     URL_SAFE_NO_PAD.encode(start_after_segment)
 }
 
+/// Returns the encoded size of a `next_page_token` field for a key of [`MAX_OBJECT_KEY_BYTES`].
+///
+/// Every listing page keeps this room, so the token of any key this server writes fits.
+pub(super) fn reserved_page_token_encoded_len() -> usize {
+    let longest_token = encode_page_token(&"x".repeat(MAX_OBJECT_KEY_BYTES));
+    prost::encoding::string::encoded_len(2, &longest_token)
+}
+
 /// Decodes an untrusted page token; `None` unless this server could have returned it.
 pub(super) fn decode_page_token(token: &str) -> Option<String> {
     if token.len() > MAX_PAGE_TOKEN_SEGMENT_BYTES.div_ceil(3) * 4 {
@@ -317,5 +325,16 @@ mod tests {
         assert_eq!(decode_page_token(&encode_page_token(&too_long)), None);
         assert_eq!(decode_page_token("not base64!"), None);
         assert_eq!(decode_page_token(&URL_SAFE_NO_PAD.encode([0xFF])), None);
+    }
+
+    #[test]
+    fn the_reserved_token_room_holds_the_token_of_the_longest_written_key() {
+        // A 1024-byte segment is 1366 Base64 bytes, plus a 1-byte tag and a 2-byte length.
+        assert_eq!(reserved_page_token_encoded_len(), 1369);
+        let longest_segment = "%FF".repeat(MAX_OBJECT_KEY_BYTES / 3);
+        assert!(
+            prost::encoding::string::encoded_len(2, &encode_page_token(&longest_segment))
+                <= reserved_page_token_encoded_len()
+        );
     }
 }

@@ -35,7 +35,7 @@ use self::flow_definition_store::{
     FlowDefinitionRead, MAX_PAGE_TOKEN_SEGMENT_BYTES, StoredFlowDefinition,
     decode_canonical_key_segment, decode_page_token, encode_page_token, flow_definition_key,
     flow_definition_revision_from_etag, flow_definition_types_prefix, object_store_unavailable,
-    read_flow_definition,
+    read_flow_definition, reserved_page_token_encoded_len,
 };
 use self::upload_validation::{
     ValidatedUpload, unix_micros_timestamp, validate_requested_flow_types, validate_upload_request,
@@ -105,12 +105,14 @@ impl FlowDefinitions {
     /// Returns one page of the Flow types that have a stored definition, from a key listing.
     ///
     /// Each revision reuses the metadata of the logical object listing; no document content is
-    /// read. A page also ends before its encoded response would exceed `max_response_bytes`.
+    /// read. A page also ends before its entries plus room for the longest page token would
+    /// exceed `max_response_bytes`.
     ///
     /// Skips keys under the prefix that this server did not write. Returns `InvalidArgument` for
     /// a negative page size or a malformed page token, `ResourceExhausted` with
-    /// `FLOW_DEFINITION_RESPONSE_TOO_LARGE` when one listed key and its page token alone exceed
-    /// `max_response_bytes`, and `Unavailable` when object storage fails.
+    /// `FLOW_DEFINITION_RESPONSE_TOO_LARGE` when `max_response_bytes` cannot hold the first listed
+    /// entry and that room, or a foreign key's token overflows the page, and `Unavailable` when
+    /// object storage fails.
     pub async fn list_flow_definitions(
         &self,
         tenant_id: TenantId,
@@ -143,6 +145,7 @@ impl FlowDefinitions {
             .await
             .map_err(|error| object_store_unavailable("list", &prefix, &error))?;
         let mut response = ListFlowDefinitionsResponse::default();
+        let reserved_token_bytes = reserved_page_token_encoded_len();
         let mut page_bytes = 0;
         let mut last_processed_key = None;
         let mut is_page_full = false;
@@ -156,12 +159,10 @@ impl FlowDefinitions {
             let listed_bytes = listed
                 .as_ref()
                 .map_or(0, listed_flow_definition_encoded_len);
-            let resume_token_bytes =
-                prost::encoding::string::encoded_len(2, &encode_page_token(segment));
-            // The first key always counts, so every page makes progress.
-            if last_processed_key.is_some()
-                && page_bytes + listed_bytes + resume_token_bytes > self.config.max_response_bytes
-            {
+            if page_bytes + listed_bytes + reserved_token_bytes > self.config.max_response_bytes {
+                if last_processed_key.is_none() {
+                    return Err(self.list_page_too_large());
+                }
                 is_page_full = true;
                 break;
             }
@@ -186,7 +187,7 @@ impl FlowDefinitions {
         if let Some(key) = resume_after_key {
             response.next_page_token = next_page_token(&prefix, key)?;
         }
-        // Only a first key whose entry and page token alone exceed the limit gets here.
+        // Only a foreign key longer than the reserved token room can overflow a page here.
         if response.encoded_len() > self.config.max_response_bytes {
             return Err(self.list_page_too_large());
         }
@@ -255,7 +256,7 @@ impl FlowDefinitions {
             Code::ResourceExhausted,
             ErrorSubStatus::FlowDefinitionResponseTooLarge,
             format!(
-                "one listed Flow type and its page token exceed the {}-byte response limit; raise api.grpcMaxMessageBytes",
+                "api.grpcMaxMessageBytes ({} bytes) is too small to list Flow definitions; raise it",
                 self.config.max_response_bytes
             ),
         )

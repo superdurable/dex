@@ -20,8 +20,9 @@ use dexzd_object_store::{
     WriteCondition,
 };
 use dexzd_protocol::dex::{
-    ErrorSubStatus, FlowDefinitionUpload, FlowDefinitionUploadOutcome, GetFlowDefinitionsRequest,
-    ListFlowDefinitionsRequest, ServiceErrorResponse, UploadFlowDefinitionsRequest,
+    ErrorSubStatus, FlowDefinitionRevision, FlowDefinitionUpload, FlowDefinitionUploadOutcome,
+    GetFlowDefinitionsRequest, ListFlowDefinitionsRequest, ServiceErrorResponse,
+    UploadFlowDefinitionsRequest,
 };
 use dexzd_protocol::dexzd::v1::FlowDefinitionRecord;
 use prost::Message;
@@ -29,6 +30,8 @@ use tonic::Code;
 
 const NOW_UNIX_MICROS: i64 = 1_800_000_000_000_000;
 const TYPES_PREFIX: &str = "registry/flow-definitions/0/types/";
+/// Room every list page keeps for the page token of a 1024-byte object key.
+const RESERVED_PAGE_TOKEN_BYTES: usize = 1369;
 
 struct FixedWallClock(AtomicI64);
 
@@ -457,7 +460,7 @@ async fn list_pages_end_before_the_response_exceeds_the_message_limit() {
     let unbounded = listed_revisions(&uploader).await;
     assert_eq!(unbounded.len(), flow_types.len());
 
-    let max_response_bytes = 400;
+    let max_response_bytes = RESERVED_PAGE_TOKEN_BYTES + 400;
     let bounded = flow_definitions_with_config(
         store,
         &config_with(|config| config.max_response_bytes = max_response_bytes),
@@ -470,64 +473,83 @@ async fn list_pages_end_before_the_response_exceeds_the_message_limit() {
 }
 
 #[tokio::test]
-async fn a_list_page_that_cannot_hold_one_entry_and_its_token_is_resource_exhausted() {
+async fn a_limit_below_one_entry_and_the_reserved_token_room_is_resource_exhausted() {
     let store = Arc::new(InMemoryObjectStore::new());
     let uploader = flow_definitions(store.clone());
-    let flow_types = ["A".repeat(200), "B".repeat(200)];
-    uploader
-        .upload_flow_definitions(
-            TenantId::DEFAULT,
-            request(
-                flow_types
-                    .iter()
-                    .map(|flow_type| upload(flow_type, 1, 1))
-                    .collect(),
-            ),
-        )
-        .await
-        .unwrap();
-    let first_page = uploader
-        .list_flow_definitions(
-            TenantId::DEFAULT,
-            ListFlowDefinitionsRequest {
-                page_size: 1,
-                next_page_token: String::new(),
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(first_page.flow_types, flow_types[..1]);
-    assert!(!first_page.next_page_token.is_empty());
-    let one_entry_page_bytes = first_page.encoded_len();
+    let longest_flow_type = "A".repeat(FlowDefinitionsConfig::default().max_flow_type_length);
+    assert_eq!(
+        upload_outcome(&uploader, upload(&longest_flow_type, 1, 1)).await,
+        FlowDefinitionUploadOutcome::Created
+    );
+    let entry_bytes = listed_entry_bytes(&listed_revisions(&uploader).await);
 
+    let fitting_bytes = entry_bytes + RESERVED_PAGE_TOKEN_BYTES;
     let fitting = flow_definitions_with_config(
         store.clone(),
-        &config_with(|config| config.max_response_bytes = one_entry_page_bytes),
+        &config_with(|config| config.max_response_bytes = fitting_bytes),
     );
-    let (paged, pages) = listed_revisions_within(&fitting, 0, one_entry_page_bytes).await;
-    assert_eq!(paged.into_keys().collect::<Vec<_>>(), flow_types.to_vec());
-    assert_eq!(pages, 2);
+    let (paged, pages) = listed_revisions_within(&fitting, 0, fitting_bytes).await;
+    assert_eq!(paged.into_keys().collect::<Vec<_>>(), [longest_flow_type]);
+    assert_eq!(pages, 1);
 
     let too_small = flow_definitions_with_config(
         store,
-        &config_with(|config| config.max_response_bytes = one_entry_page_bytes - 1),
+        &config_with(|config| config.max_response_bytes = fitting_bytes - 1),
     );
-    let status = too_small
-        .list_flow_definitions(
+    for page_size in [0, 1] {
+        let status = too_small
+            .list_flow_definitions(
+                TenantId::DEFAULT,
+                ListFlowDefinitionsRequest {
+                    page_size,
+                    next_page_token: String::new(),
+                },
+            )
+            .await
+            .unwrap_err()
+            .into_status();
+        assert_eq!(status.code(), Code::ResourceExhausted);
+        assert_eq!(
+            sub_status(&status),
+            ErrorSubStatus::FlowDefinitionResponseTooLarge
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_long_first_flow_type_and_a_short_last_one_share_a_page_that_fits_both() {
+    let store = Arc::new(InMemoryObjectStore::new());
+    let uploader = flow_definitions(store.clone());
+    let long_flow_type = "A".repeat(FlowDefinitionsConfig::default().max_flow_type_length);
+    uploader
+        .upload_flow_definitions(
             TenantId::DEFAULT,
-            ListFlowDefinitionsRequest {
-                page_size: 0,
-                next_page_token: String::new(),
-            },
+            request(vec![upload(&long_flow_type, 1, 1), upload("B", 1, 1)]),
         )
         .await
-        .unwrap_err()
-        .into_status();
-    assert_eq!(status.code(), Code::ResourceExhausted);
-    assert_eq!(
-        sub_status(&status),
-        ErrorSubStatus::FlowDefinitionResponseTooLarge
+        .unwrap();
+    let unbounded = listed_revisions(&uploader).await;
+    let both_bytes = listed_entry_bytes(&unbounded) + RESERVED_PAGE_TOKEN_BYTES;
+
+    let fitting = flow_definitions_with_config(
+        store.clone(),
+        &config_with(|config| config.max_response_bytes = both_bytes),
     );
+    for page_size in [0, 2] {
+        let (paged, pages) = listed_revisions_within(&fitting, page_size, both_bytes).await;
+        assert_eq!(paged, unbounded, "page size {page_size}");
+        assert_eq!(pages, 1, "page size {page_size}");
+    }
+
+    let one_short = flow_definitions_with_config(
+        store,
+        &config_with(|config| config.max_response_bytes = both_bytes - 1),
+    );
+    for page_size in [0, 2] {
+        let (paged, pages) = listed_revisions_within(&one_short, page_size, both_bytes - 1).await;
+        assert_eq!(paged, unbounded, "page size {page_size}");
+        assert_eq!(pages, 2, "page size {page_size}");
+    }
 }
 
 #[tokio::test]
@@ -556,6 +578,21 @@ async fn a_folder_marker_at_the_list_prefix_does_not_end_the_listing() {
     let max_response_bytes = FlowDefinitionsConfig::default().max_response_bytes;
     let (listed, _) = listed_revisions_within(&definitions, 1, max_response_bytes).await;
     assert_eq!(listed.into_keys().collect::<Vec<_>>(), ["Alpha"]);
+}
+
+/// Returns the bytes that the listed Flow types and their revisions add to one page.
+fn listed_entry_bytes(revisions: &BTreeMap<String, String>) -> usize {
+    revisions
+        .iter()
+        .map(|(flow_type, revision)| {
+            let listed = FlowDefinitionRevision {
+                flow_type: flow_type.clone(),
+                revision: revision.clone(),
+            };
+            prost::encoding::string::encoded_len(1, flow_type)
+                + prost::encoding::message::encoded_len(3, &listed)
+        })
+        .sum()
 }
 
 /// Lists every Flow type in pages of up to 1000, checking each page; see
