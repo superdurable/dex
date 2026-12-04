@@ -38,9 +38,6 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 - **读取 Attribute 返回同一时刻已保存的值。**
 - **等待读取的是 Flow 已保存的状态。** 条件满足、Flow 关闭或请求超时到期时，它就返回。
 - **取消、失败或终止类的停止会关闭 run。** 停止一提交，Dex 就不再为这个 run 启动新的 Step 或清理工作。
-
-正在运行的 handler 如果忽略取消信号，可以继续运行；见 [Stop a Flow](/reference/server/runtime-client#stop-a-flow)（英文）。
-
 <a id="示例"></a>
 
 ## 示例 {#example}
