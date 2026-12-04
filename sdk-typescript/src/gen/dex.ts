@@ -2538,7 +2538,13 @@ export interface FlowDefinitionInfo {
    * revision. Do not cache it under a revision from ListFlowDefinitions: a
    * replacement between the two calls may make them differ. Empty from servers
    * older than server-zd 0.1.39, and when the server has no reliable revision
-   * for the document; do not cache the content then.
+   * for the document; do not cache the content then. On Amazon S3 and
+   * S3-compatible storage the revision comes from the object's ETag, which for
+   * ordinary uploads is an MD5 digest of the stored record. Two different
+   * stored documents with the same MD5 would share a revision, so a client
+   * would keep showing the earlier one until the next change. Accidental
+   * collisions are negligible; a deliberate one requires permission to upload
+   * Flow definitions.
    */
   revision: string;
 }
@@ -2568,7 +2574,12 @@ export interface FlowDefinitionRevision {
    * only when its cached revision and this revision are equal and not empty.
    * At most 256 bytes. Empty when the server has no reliable revision for the
    * definition: treat it as not cacheable and always read it with
-   * GetFlowDefinitions.
+   * GetFlowDefinitions. On Amazon S3 and S3-compatible storage the revision
+   * comes from the object's ETag, which for ordinary uploads is an MD5 digest
+   * of the stored record. Two different stored documents with the same MD5
+   * would share a revision, so a client would keep showing the earlier one
+   * until the next change. Accidental collisions are negligible; a deliberate
+   * one requires permission to upload Flow definitions.
    */
   revision: string;
 }

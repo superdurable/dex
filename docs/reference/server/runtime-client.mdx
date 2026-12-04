@@ -759,6 +759,13 @@ A client that caches documents works like this:
   keeps a cached Flow type that one listing misses, and lists again or reads
   it with **GetFlowDefinitions**, instead of concluding that it was removed.
 
+On Amazon S3 and S3-compatible storage, the revision comes from the object's
+ETag. For ordinary uploads, the ETag is an MD5 digest of the stored record.
+Two different stored documents with the same MD5 would share a revision, so a
+client would keep showing the earlier one until the next change. Accidental
+collisions are negligible. A deliberate one requires permission to upload Flow
+definitions.
+
 **GetFlowDefinitions** returns the stored documents of up to 256 Flow types,
 with the digest, **generated_at**, upload time, and uploader of each. Since
 0.1.39, it also returns the **revision** of the document it read. The
