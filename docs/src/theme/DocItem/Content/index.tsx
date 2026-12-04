@@ -9,15 +9,14 @@
 import React, {type ReactNode} from 'react';
 import {ThemeClassNames} from '@docusaurus/theme-common';
 import {useActivePlugin, useDoc, useSidebarBreadcrumbs} from '@docusaurus/plugin-content-docs/client';
-import type {PropSidebar} from '@docusaurus/plugin-content-docs';
 import useBaseUrl from '@docusaurus/useBaseUrl';
-import {usePluginData} from '@docusaurus/useGlobalData';
 import DocSidebarMobile from '@theme/DocSidebar/Mobile';
 import Heading from '@theme/Heading';
 import MDXContent from '@theme/MDXContent';
 import type {Props} from '@theme/DocItem/Content';
 import DocMarkdownLink, {DocMarkdownLinkScope} from '@site/src/components/DocMarkdownLink';
 import {useCurrentDocsSection} from '@site/src/components/docsSections';
+import {useSharedDocsSidebar} from '@site/src/components/sharedDocsSidebar';
 import styles from './styles.module.css';
 
 const referenceComponentLabels: Record<string, string> = {
@@ -30,7 +29,7 @@ const referenceComponentLabels: Record<string, string> = {
   typescript: 'TypeScript SDK reference',
   rust: 'Rust SDK reference',
   agents: 'Agents reference',
-  'dex-app': 'Dex app reference',
+  'dex-app': 'Managed Dex App reference',
 };
 
 /**
@@ -57,14 +56,14 @@ export default function DocItemContent({children}: Props): ReactNode {
   const syntheticTitle = !frontMatter.hide_title && !hasContentTitle ? metadata.title : null;
   const section = useCurrentDocsSection();
   const searchPath = useSearchPath(metadata.permalink);
-  const {mainSidebar} = usePluginData('shared-docs-sidebar') as {mainSidebar: PropSidebar};
+  const sharedSidebar = useSharedDocsSidebar();
   const homePath = useBaseUrl('/');
   // The sidebar-less home page still needs the drawer's docs menu on phones.
   const needsMobileDocsMenu = metadata.permalink === homePath && frontMatter.displayed_sidebar === null;
   return (
     <div className={styles.content} data-docs-section={section}>
       {needsMobileDocsMenu ? (
-        <DocSidebarMobile sidebar={mainSidebar} path={metadata.permalink} onCollapse={() => {}} isHidden={false} />
+        <DocSidebarMobile sidebar={sharedSidebar}path={metadata.permalink} onCollapse={() => {}} isHidden={false} />
       ) : null}
       {searchPath ? (
         <span className="navbar__link--active" hidden aria-hidden="true" data-search-path="">

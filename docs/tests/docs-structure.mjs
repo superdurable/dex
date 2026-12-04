@@ -279,11 +279,13 @@ for (const name of readdirSync(join(docsRoot, 'reference/sidebars')).filter((fil
     }
   };
   for (const [sidebarName, items] of Object.entries(componentSidebars)) {
-    // The component's index page stays first so it keeps a sidebar; the shared sidebar hides it, because the
-    // Developer Reference header already opens it (site-smoke checks the rendered sidebar).
+    // The component's index page stays first; the shared sidebar shows it as the component's Overview item and
+    // turns each header link below into an Overview item too (site-smoke checks the rendered sidebar).
     const indexAt = items.findIndex((item) => docId(item) === 'index');
-    if (indexAt > 1 || (indexAt === 1 && !(items[0]?.type === 'link'))) {
-      failures.push(`${where}: index must be the first page, right after the back link, so the shared sidebar can hide it.`);
+    if (indexAt < 0) {
+      failures.push(`${where}: the component has no index page. List index first, right after the back link; the shared sidebar shows it as Overview.`);
+    } else if (indexAt > 1 || (indexAt === 1 && !(items[0]?.type === 'link'))) {
+      failures.push(`${where}: index must be the first page, right after the back link.`);
     }
     check(items, [component, sidebarName]);
   }
