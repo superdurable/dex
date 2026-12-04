@@ -1,7 +1,7 @@
 ---
 title: Dex Server
 sidebar_label: Dex Server
-description: "Dex Server 保存每个 Flow 的状态，并把 Step 和 RPC 交给 Worker。对象存储（例如 Amazon S3）是它唯一必需的依赖。搜索后端、Attribute Store 和 metrics 都是可选的。"
+description: "Dex Server 保存每个 Flow 的状态，并把 Step 和 RPC 交给 Worker。它唯一必需的依赖是一个权威存储：对象存储（例如 Amazon S3）或 db9。搜索后端、Attribute Store 和 metrics 都是可选的。"
 ---
 
 # Dex Server
@@ -23,11 +23,11 @@ Dex Server 可以把状态保存在 [db9](/reference/server/object-storage#db9)�
 
 <a id="工作方式"></a>
 
-对象存储是记录。Dex Server 在本地保存一份 store，只作为缓存。重启之后，节点从对象存储重建这份缓存。
+配置的权威存储是记录：**serve** 用外部对象存储或 db9，**local** 用数据目录里的嵌入式对象存储。Dex Server 在本地保存一份 store，只作为缓存。重启之后，节点从权威存储重建这份缓存。
 
-Dex 报告某件事已经发生时，例如 Flow 已启动或 SYNC Step 有了结果，它已经把这件事写入对象存储。ASYNC Step 是例外：Dex 先让 Flow 继续往下走，再保存这个 Step 的开始和结果。如果节点在保存之前出故障，这次 attempt 会再运行一次，所以 ASYNC 方法要保持幂等。见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)；批量写入的时间窗口见英文的 [Performance tuning](/reference/server/configuration#performance-tuning)。
+Dex 报告某件事已经发生时，例如 Flow 已启动或 SYNC Step 有了结果，它已经在这个存储里持久保存了这件事。ASYNC Step 是例外：Dex 先让 Flow 继续往下走，再保存这个 Step 的开始和结果。如果节点在保存之前崩溃，这次 attempt 或之后的工作可能再运行一次，所以 ASYNC 方法要保持幂等。见 [SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async)；批量写入的时间窗口见英文的 [Performance tuning](/reference/server/configuration#performance-tuning)。
 
-一个集群由一个 active 进程服务。它在对象存储中持有一个 lease，因此第二个进程不能同时写入。你可以运行 standby 进程，在 active 进程停止时接管。
+一个集群由一个 active 进程服务。它在权威存储中持有一个 lease，因此第二个进程不能同时写入。你可以运行 standby 进程，在 active 进程停止时接管。
 
 active 节点的容量就是整个集群的上限。见[限制](/intro/limits)和[性能](/intro/performance)。
 
@@ -35,9 +35,9 @@ active 节点的容量就是整个集群的上限。见[限制](/intro/limits)�
 
 | 什么出了故障 | Dex Server 怎么做 | Client 和 Worker 看到什么 |
 | --- | --- | --- |
-| 对象存储返回错误或变慢 | 重试 lease 续约；日志写入或续约超过期限时，节点停止。 | 调用失败，Client 重试，直到 standby 接管或节点重启。 |
-| lease 被另一个进程拿走，或者存储报告永久错误 | 节点立即停止。 | 新的 active 节点提供服务；Worker 已经领取的 attempt 失败并重新运行，每次消耗一次重试。 |
-| 节点的本地磁盘丢失 | 重启时，从对象存储重建本地 store。 | 已经写入对象存储的数据都会保留；重启更慢。 |
+| 权威存储返回错误或变慢 | 重试 lease 续约；日志写入或续约超过期限时，节点停止。 | 调用失败，Client 重试，直到 standby 接管或节点重启。 |
+| lease 被另一个进程拿走，或者存储报告永久错误 | 节点立即停止。 | 如果有替代节点启动，它恢复已持久保存的状态；哪些 attempt 会重新运行，见[故障转移和部署](/concepts/failover-and-deploys#a-dex-server-node-fails-over)。 |
+| 节点的本地磁盘丢失 | 使用外部存储时，重启时重建本地 store。使用 **local** 时，这块磁盘就保存着存储，要从备份恢复。 | 使用外部存储时，已持久保存的数据都会保留；重启更慢。 |
 
 英文的 [Lease, hot standby, and step down](/reference/server/high-availability) 给出具体时间，[故障转移和部署](/concepts/failover-and-deploys)说明哪些会重新运行。
 

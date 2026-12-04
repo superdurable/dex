@@ -1,7 +1,7 @@
 ---
 title: Dex Server
 sidebar_label: Dex Server
-description: "Dex Server stores every Flow's state and hands Steps and RPCs to Workers. Object storage, such as Amazon S3, is its only required dependency. Search backends, an Attribute Store, and metrics are optional."
+description: "Dex Server stores every Flow's state and hands Steps and RPCs to Workers. Its only required dependency is an authoritative store: object storage, such as Amazon S3, or db9. Search backends, an Attribute Store, and metrics are optional."
 ---
 
 # Dex Server
@@ -25,18 +25,20 @@ Stock PostgreSQL is not supported.
 
 ## How it works {#how-it-works}
 
-Object storage is the record. Dex Server keeps a local store only as a cache,
-and a node rebuilds that cache from object storage after a restart.
+The configured authoritative store is the record: external object storage or
+db9 with **serve**, and an embedded object store in the data directory with
+**local**. Dex Server keeps a local store only as a cache, and a node rebuilds
+that cache from the authoritative store after a restart.
 
 When Dex reports that something happened, such as a started Flow or a SYNC
-Step result, it has already written it to object storage. An ASYNC Step is the
+Step result, it has already made it durable in that store. An ASYNC Step is the
 exception: Dex moves the Flow on before it stores the Step's start and result.
-If the node fails first, the attempt runs again, so keep ASYNC methods
-idempotent. See [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async);
+If the node crashes first, the attempt or later work can run again, so keep
+ASYNC methods idempotent. See [SYNC and ASYNC Steps](/correctness-and-expressiveness/step-guarantees#sync-and-async);
 [Performance tuning](/reference/server/configuration#performance-tuning) gives
 the batch window.
 
-One active process serves a cluster. It holds a lease in object storage, so a
+One active process serves a cluster. It holds a lease in the authoritative store, so a
 second process cannot write at the same time. You can run standby processes
 that take over when the active process stops.
 
@@ -47,9 +49,9 @@ and [Performance](/intro/performance).
 
 | What fails | What Dex Server does | What clients and Workers see |
 | --- | --- | --- |
-| Object storage returns errors or slows down | It retries lease renewals; a log write or renewal that misses its deadline stops the node. | Calls fail and clients retry until a standby takes over or the node restarts. |
-| Another process takes the lease, or storage reports a permanent error | The node stops at once. | The new active node serves; attempts that Workers had received fail and run again, each using a retry. |
-| The node's local disk is lost | On restart, it rebuilds the local store from object storage. | Writes in object storage are kept; the restart takes longer. |
+| The authoritative store returns errors or slows down | It retries lease renewals; a log write or renewal that misses its deadline stops the node. | Calls fail and clients retry until a standby takes over or the node restarts. |
+| Another process takes the lease, or storage reports a permanent error | The node stops at once. | If a replacement starts, it recovers the durable state; [Failover and Deploys](/concepts/failover-and-deploys#a-dex-server-node-fails-over) says which attempts run again. |
+| The node's local disk is lost | With external storage, it rebuilds the local store on restart. With **local**, that disk holds the store, so restore it from a backup. | With external storage, durable writes are kept; the restart takes longer. |
 
 [Lease, hot standby, and step down](/reference/server/high-availability) gives the timings, and [Failover and Deploys](/concepts/failover-and-deploys) says what runs again.
 
