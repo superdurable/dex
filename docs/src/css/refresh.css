@@ -577,7 +577,7 @@ main:has(.docs-path-cards) > .container {
   padding-top: 2.5rem;
 }
 
-/* Eight Core guides cards: two full rows of four on a laptop, two columns on a tablet. */
+/* Four Core guides cards: one row of four on a laptop, two columns on a tablet. */
 main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
   grid-template-columns: 1fr;
 }
