@@ -480,9 +480,16 @@ assert.match(dexConnectorContributor, /Update <code>connector.yaml<\/code> befor
 assert.match(dexConnectorContributor, /not ready for production until the Connector is released/);
 assert.match(dexConnectorContributor, /needs a Go implementation/);
 assert.match(dexConnectorContributor, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/blob\/main\/AGENTS\.md/);
-assert.match(zhDexSkills, /<h1>Agent Skills<\/h1>/);
+assert.match(zhDexSkills, /<h1>Agent skills<\/h1>/);
 assert.match(zhDexSkills, /主 Skill/);
 assert.match(zhDexSkills, /agent-guide\.md/);
+// The overview points to App Builder's workspace prerequisites and its Connector-gap handling.
+for (const [page, prefix] of [[dexSkills, ''], [zhDexSkills, '/zh-Hans']]) {
+  for (const anchor of ['before-implementation', 'how-connector-gaps-are-handled']) {
+    assert.ok(page.includes(`href="${prefix}/build-with-ai/agent-skills/dex-app-builder/#${anchor}"`),
+      `${prefix}/build-with-ai/agent-skills/ must link App Builder #${anchor}`);
+  }
+}
 assert.match(zhDexAppBuilder, /写入 repository 或项目目录/);
 assert.ok(zhDexSkills.indexOf('dex-app-builder') < zhDexSkills.indexOf('dex-sdk'));
 assert.match(zhDexAppBuilder, /主要 Skill/);
@@ -559,9 +566,14 @@ for (const locale of ['', 'zh-Hans']) {
     assert.match(installPage, new RegExp(`id="${id}"`), `${locale}/install/ lacks #${id}`);
   }
   for (const gif of ['playground-customer-refund', 'dex-web-open-run-graph', 'dex-web-timeline-event']) {
-    assert.match(installPage, new RegExp(`<img[^>]*src="/img/install/${gif}\\.gif"[^>]*loading="lazy"|<img[^>]*loading="lazy"[^>]*src="/img/install/${gif}\\.gif"`),
-      `${locale}/install/ must lazy-load ${gif}.gif`);
+    // Each GIF links to its full-size file and scales with the shared walkthrough image class.
+    const image = installPage.match(new RegExp(`<a href="/img/install/${gif}\\.gif"><img\\b[^>]*>`))?.[0];
+    assert.ok(image, `${locale}/install/ must link ${gif}.gif to its full-size file`);
+    for (const attribute of ['class="docs-walkthrough-image"', 'loading="lazy"', 'width="1400"', 'alt="']) {
+      assert.ok(image.includes(attribute), `${locale}/install/ ${gif}.gif lacks ${attribute}`);
+    }
   }
+  assert.match(installPage, /href="https:\/\/github\.com\/superdurable\/dex\/tree\/main\/examples\/playground"/);
 }
 // Developer Reference groups, including a current and an archived SDK sub-group, start with their Overview link,
 // and an archived sub-group without an overview page starts with its first page.
