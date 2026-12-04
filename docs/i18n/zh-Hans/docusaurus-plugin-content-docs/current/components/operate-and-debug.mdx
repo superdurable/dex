@@ -27,7 +27,7 @@ Dex Web 用应用的语言展示一次 Flow run。`dexcli` 把同样的数据输
 4. 读取所有事件，包括每个失败 Step 的错误、尝试次数和 Worker：`dexcli flow history FLOW_ID --run-id RUN_ID --all`。
 5. 检查这些事件里的 Worker：它的日志，以及它注册的 Flow、Step 和 RPC 名称。Worker 日志不在 `dexcli` 里。
 
-`dexcli flow stop`、`skip-timer`、`time-travel` 和 `clone-fork` 会改变 Flow，并且需要 `--yes`。[CLI 参考](/reference/cli)（英文）列出它们的 flags。
+每个会改变 Flow 的 `dexcli flow` 命令都需要 `--yes`，例如 `stop`、`skip-timer` 和 `time-travel`。启动新 Flow 的 `clone-fork` 也需要。[CLI 参考](/reference/cli)（英文）列出它们的 flags。
 
 ## 修复停住或失败的 Flow {#flow-does-not-advance}
 
