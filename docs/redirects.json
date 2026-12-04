@@ -1,5 +1,37 @@
 [
   {
+    "from": "/build-with-ai/dex-developer-skill",
+    "to": "/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill",
+    "to": "/zh-Hans/build-with-ai/agent-skills"
+  },
+  {
+    "from": "/build-with-ai/dex-developer-skill/dex-app-builder",
+    "to": "/build-with-ai/agent-skills/dex-app-builder"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-app-builder",
+    "to": "/zh-Hans/build-with-ai/agent-skills/dex-app-builder"
+  },
+  {
+    "from": "/build-with-ai/dex-developer-skill/dex-sdk",
+    "to": "/build-with-ai/agent-skills/dex-sdk"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-sdk",
+    "to": "/zh-Hans/build-with-ai/agent-skills/dex-sdk"
+  },
+  {
+    "from": "/build-with-ai/dex-developer-skill/dex-connector-contributor",
+    "to": "/build-with-ai/agent-skills/dex-connector-contributor"
+  },
+  {
+    "from": "/zh-Hans/build-with-ai/dex-developer-skill/dex-connector-contributor",
+    "to": "/zh-Hans/build-with-ai/agent-skills/dex-connector-contributor"
+  },
+  {
     "from": "/design-patterns/responsive-update/attribute-equal",
     "to": "/design-patterns/responsive-update/attribute-match"
   },

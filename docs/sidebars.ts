@@ -25,7 +25,7 @@ const sidebars: SidebarsConfig = {
         'index',
         'install',
         'quick-start/index',
-        'build-with-ai/dex-developer-skill',
+        'build-with-ai/agent-skills',
       ],
     },
     {
@@ -250,9 +250,9 @@ const sidebars: SidebarsConfig = {
           label: 'Dex skills',
           items: [
             'reference/dex-skills',
-            'build-with-ai/dex-developer-skill/dex-app-builder',
-            'build-with-ai/dex-developer-skill/dex-sdk',
-            'build-with-ai/dex-developer-skill/dex-connector-contributor',
+            'build-with-ai/agent-skills/dex-app-builder',
+            'build-with-ai/agent-skills/dex-sdk',
+            'build-with-ai/agent-skills/dex-connector-contributor',
           ],
         },
       ],

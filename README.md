@@ -31,7 +31,7 @@ brew install superdurable/tap/dexcli   # macOS or Linux
 dexcli dev                             # starts a local Dex Server and Dex Web, its web UI
 ```
 
-Then follow the [Quick Start](https://docs.superdurable.io/quick-start), or let a coding agent build your first Flow with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill).
+Then follow the [Quick Start](https://docs.superdurable.io/quick-start), or let a coding agent build your first Flow with [Dex Skills](https://docs.superdurable.io/build-with-ai/agent-skills).
 
 ## Durable agents
 
@@ -51,7 +51,7 @@ Dex runs *any* long-running agent or workflow to completion:
   - It is fast: in our [benchmark](benchmark/), one 16-vCPU node peaked at about 8.4K SYNC Steps/s (the default, committed before the Flow moves on), 10.1K ASYNC Steps/s (committed just after), and 67K read RPCs/s.
 - **[Data native](https://docs.superdurable.io/concepts/primitives/attribute)**: No real process runs without data, so Dex has explicit primitives for it: Attributes and Streams. An agent can keep its whole LLM context, or thousands of messages, in Attributes as a key-value store. And use streams to deliver live output for long running steps. 
 - **[Connectors](https://github.com/superdurable/dex-connectors-library)**: Call products such as Stripe and Gmail through a growing library of more than 400 connectors, as ready-made Steps, Triggers, or agent tools.
-- **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: See any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/dex-developer-skill) as a graph: a JSON file describing it is uploaded to the server, and Dex Web draws it.
+- **[Visualizable](https://docs.superdurable.io/reference/web/flow-visualization)**: See any Go, Python, or TypeScript Flow written with [Dex Skills](https://docs.superdurable.io/build-with-ai/agent-skills) as a graph: a JSON file describing it is uploaded to the server, and Dex Web draws it.
 
 Dex is created by [Quanzheng Long](https://superdurable.io/about/), core contributor to Uber Cadence (forked as Temporal), and the original creator of [iWF](https://github.com/indeedeng/iwf).
 

@@ -2,7 +2,7 @@
 id: dex-app-builder
 title: Dex App Builder
 sidebar_label: Dex App Builder
-slug: /build-with-ai/dex-developer-skill/dex-app-builder
+slug: /build-with-ai/agent-skills/dex-app-builder
 description: "Dex App Builder is the primary skill for creating a Dex application or process product, and for SDK work on an existing application. It covers the whole path: working out the business process, building the backend in Go, Python, TypeScript, Java, or Rust, testing locally, and handing off the result. Your own UI, Dex Web, and released Connectors are optional."
 ---
 
@@ -18,14 +18,14 @@ adding a Step.
 
 ## Install and use
 
-[Install Dex Skills](/build-with-ai/dex-developer-skill#install-and-use-dex-skills) once; it installs all three Skills. Then call this Skill in your coding agent, for example in Codex and in Claude Code with the Plugin:
+[Install Dex Skills](/build-with-ai/agent-skills#install-and-use-dex-skills) once; it installs all three Skills. Then call this Skill in your coding agent, for example in Codex and in Claude Code with the Plugin:
 
-```text
+```console
 $dex-app-builder Design and build an event-registration application.
 /superdurable-dex:dex-app-builder Design and build an event-registration application.
 ```
 
-[Install and use Dex Skills](/build-with-ai/dex-developer-skill#install-and-use-dex-skills) has the invocation for every host.
+[Install and use Dex Skills](/build-with-ai/agent-skills#install-and-use-dex-skills) has the invocation for every host.
 
 ## When to use it
 
@@ -49,7 +49,7 @@ invoke [Dex Connector Contributor](./dex-connector-contributor.mdx) instead.
 
 App Builder also helps you learn Dex and set it up. Ask it, for example:
 
-```text
+```console
 $dex-app-builder Help me understand and set up Dex.
 ```
 
@@ -165,7 +165,7 @@ For focused technical work on an existing application, App Builder skips
 discovery and the UI and Connector questions and goes straight to the Flow and SDK rules. It
 supports Python, Go, Java, TypeScript, and Rust. Ask it, for example:
 
-```text
+```console
 $dex-app-builder Add a reminder Step to this approval Flow.
 ```
 
@@ -232,5 +232,5 @@ When App Builder finishes, you have:
 
 ## Next
 
-- [Build with AI](/build-with-ai/dex-developer-skill): install Dex Skills and choose a skill.
-- [Dex Connector Contributor](/build-with-ai/dex-developer-skill/dex-connector-contributor): the skill for official Connector contributions.
+- [Agent skills](/build-with-ai/agent-skills): install Dex Skills and choose a skill.
+- [Dex Connector Contributor](/build-with-ai/agent-skills/dex-connector-contributor): the skill for official Connector contributions.

@@ -57,7 +57,7 @@ The Quick Start then runs a first Flow. Walk the person through it and let them 
 
 ## 4. Write code
 
-When the person wants to write Dex code, install the `dex-app-builder` skill first and use it for the work. Build with AI gives installation instructions for supported coding agents. https://docs.superdurable.io/build-with-ai/dex-developer-skill.md
+When the person wants to write Dex code, install the `dex-app-builder` skill first and use it for the work. Agent skills gives installation instructions for supported coding agents. https://docs.superdurable.io/build-with-ai/agent-skills.md
 
 ## Rules for you
 

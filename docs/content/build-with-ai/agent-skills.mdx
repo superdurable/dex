@@ -1,0 +1,61 @@
+---
+id: agent-skills
+title: Agent skills
+sidebar_label: Agent skills
+slug: /build-with-ai/agent-skills
+description: "Install Dex Skills to teach a coding agent, such as Claude Code, Codex, or Cursor, to design, build, and test Dex applications, and find the docs written for coding agents."
+---
+
+# Agent skills
+
+Dex Skills teaches a coding agent, such as Claude Code, Codex, or Cursor, to
+design, build, and test Dex applications. Install it once per agent.
+
+## Install Dex Skills {#install-and-use-dex-skills}
+
+<DexSkillHostTabs skill="all" />
+
+<a id="copy-a-prompt"></a>
+
+After the install, the coding-agent box on a page starts your agent on that
+page. Start with the [Quick Start](/quick-start).
+
+## What is included {#whats-included}
+
+Dex Skills is one plugin. Describe the task, and your agent loads the skill
+that fits.
+
+| Skill | Role | Covers |
+| --- | --- | --- |
+| [Dex App Builder](./agent-skills/dex-app-builder.mdx) | Main skill | Applications, from process design to tested code, and SDK work such as debugging a Flow or adding a Step, in Python, Go, Java, TypeScript, or Rust |
+| [Dex Connector Contributor](./agent-skills/dex-connector-contributor.mdx) | Sub-skill | A new or fixed official Connector, operation, Trigger, or configuration UI unit |
+| [Dex SDK](./agent-skills/dex-sdk.mdx) | Former name | Now part of Dex App Builder. Invoking `dex-sdk` still loads it. |
+
+<a id="what-app-builder-does"></a>
+<a id="before-implementation"></a>
+<a id="choose-a-skill"></a>
+
+## Docs for coding agents {#docs-for-coding-agents}
+
+- Every page has a Markdown version. Add `.md` to its URL, for example
+  `https://docs.superdurable.io/quick-start.md`.
+- `https://docs.superdurable.io/llms.txt` lists every page. `llms-full.txt`
+  holds the full docs, and `llms-full.<language>.txt` holds them for one SDK
+  language: `python`, `go`, `typescript`, `java`, or `rust`.
+- `https://docs.superdurable.io/agent-guide.md` is the guide an agent reads to
+  help you understand and set up Dex.
+
+## Trust and permissions {#trust-and-permissions}
+
+The source and releases of Dex Skills are in
+[superdurable/dex-skills](https://github.com/superdurable/dex-skills). Dex
+Skills adds no MCP server, asks for no credentials, and contains no application
+runtime code. Its optional hook compares the installed version with the public
+GitHub release metadata and tells you when a newer release exists; it installs
+nothing. The agent still needs your permission to create a GitHub fork, push a
+branch, open a pull request, or change a running Flow.
+
+## Next
+
+- [Quick Start](/quick-start): run a Flow with your coding agent.
+- [Agent Quick Start](/agent-frameworks/quick-start): run a durable agent.

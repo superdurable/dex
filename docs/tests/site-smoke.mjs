@@ -79,29 +79,29 @@ const zhPullWorkersTransition = await readFile(
   join(root, 'zh-Hans', 'production', 'pull-workers', 'index.html'),
   'utf8',
 );
-const dexSkills = await readFile(join(root, 'build-with-ai', 'dex-developer-skill', 'index.html'), 'utf8');
+const dexSkills = await readFile(join(root, 'build-with-ai', 'agent-skills', 'index.html'), 'utf8');
 const dexAppBuilder = await readFile(
-  join(root, 'build-with-ai', 'dex-developer-skill', 'dex-app-builder', 'index.html'),
+  join(root, 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html'),
   'utf8',
 );
-const dexSdk = await readFile(join(root, 'build-with-ai', 'dex-developer-skill', 'dex-sdk', 'index.html'), 'utf8');
+const dexSdk = await readFile(join(root, 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html'), 'utf8');
 const dexConnectorContributor = await readFile(
-  join(root, 'build-with-ai', 'dex-developer-skill', 'dex-connector-contributor', 'index.html'),
+  join(root, 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html'),
   'utf8',
 );
 const connector = await readFile(join(root, 'concepts', 'connector', 'index.html'), 'utf8');
 const zhCron = await readFile(join(root, 'zh-Hans', 'design-patterns', 'durable-timer', 'cron', 'index.html'), 'utf8');
-const zhDexSkills = await readFile(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'index.html'), 'utf8');
+const zhDexSkills = await readFile(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'index.html'), 'utf8');
 const zhDexAppBuilder = await readFile(
-  join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-app-builder', 'index.html'),
+  join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html'),
   'utf8',
 );
 const zhDexSdk = await readFile(
-  join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-sdk', 'index.html'),
+  join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html'),
   'utf8',
 );
 const zhDexConnectorContributor = await readFile(
-  join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-connector-contributor', 'index.html'),
+  join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html'),
   'utf8',
 );
 const zhConnector = await readFile(join(root, 'zh-Hans', 'concepts', 'connector', 'index.html'), 'utf8');
@@ -110,10 +110,10 @@ const zhSubflow = await readFile(join(root, 'zh-Hans', 'concepts', 'primitives',
 const dexSkillHostTabsSource = await readFile(join(docsRoot, 'src', 'components', 'DexSkillHostTabs.tsx'), 'utf8');
 const dexSkillHostData = JSON.parse(await readFile(join(docsRoot, 'src', 'data', 'dex-skill-hosts.json'), 'utf8'));
 const dexSkillSourcePaths = [
-  join(docsRoot, 'content', 'build-with-ai', 'dex-developer-skill.mdx'),
-  join(docsRoot, 'content', 'build-with-ai', 'dex-developer-skill', 'dex-app-builder.mdx'),
-  join(docsRoot, 'content', 'build-with-ai', 'dex-developer-skill', 'dex-sdk.mdx'),
-  join(docsRoot, 'content', 'build-with-ai', 'dex-developer-skill', 'dex-connector-contributor.mdx'),
+  join(docsRoot, 'content', 'build-with-ai', 'agent-skills.mdx'),
+  join(docsRoot, 'content', 'build-with-ai', 'agent-skills', 'dex-app-builder.mdx'),
+  join(docsRoot, 'content', 'build-with-ai', 'agent-skills', 'dex-sdk.mdx'),
+  join(docsRoot, 'content', 'build-with-ai', 'agent-skills', 'dex-connector-contributor.mdx'),
   join(
     docsRoot,
     'i18n',
@@ -121,7 +121,7 @@ const dexSkillSourcePaths = [
     'docusaurus-plugin-content-docs',
     'current',
     'build-with-ai',
-    'dex-developer-skill.mdx',
+    'agent-skills.mdx',
   ),
   join(
     docsRoot,
@@ -130,7 +130,7 @@ const dexSkillSourcePaths = [
     'docusaurus-plugin-content-docs',
     'current',
     'build-with-ai',
-    'dex-developer-skill',
+    'agent-skills',
     'dex-app-builder.mdx',
   ),
   join(
@@ -140,7 +140,7 @@ const dexSkillSourcePaths = [
     'docusaurus-plugin-content-docs',
     'current',
     'build-with-ai',
-    'dex-developer-skill',
+    'agent-skills',
     'dex-sdk.mdx',
   ),
   join(
@@ -150,7 +150,7 @@ const dexSkillSourcePaths = [
     'docusaurus-plugin-content-docs',
     'current',
     'build-with-ai',
-    'dex-developer-skill',
+    'agent-skills',
     'dex-connector-contributor.mdx',
   ),
 ];
@@ -268,8 +268,8 @@ for (const [page, group, [label, href]] of groupFirstItems) {
 }
 assert.deepEqual(
   sidebarLinks(quickStart).slice(1, 5).map(([text, href]) => [text, href]),
-  [['Overview', '/'], ['Install', '/install/'], ['Quick Start', '/quick-start/'], ['Build with AI', '/build-with-ai/dex-developer-skill/']],
-  'Start here lists the home page, Install, the Quick Start, and Build with AI',
+  [['Overview', '/'], ['Install', '/install/'], ['Quick Start', '/quick-start/'], ['Agent skills', '/build-with-ai/agent-skills/']],
+  'Start here lists the home page, Install, the Quick Start, and Agent skills',
 );
 
 // The top-level sidebar items, in order, in both locales. Only level-1 entries count.
@@ -281,10 +281,10 @@ assert.deepEqual(topLevelSidebarLabels(cron), ['Start here', 'Concepts', 'Build 
 assert.deepEqual(topLevelSidebarLabels(zhCron), ['从这里开始', '概念', '构建 AI Agent', '设计模式', '示例', '生产运维',
   '评估 Dex', '开发者参考', '术语表']);
 for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Examples', 'Intro and Quick Start', 'Durable Agents',
-  'Run Dex', 'Build workflows', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth', 'Help']) {
+  'Run Dex', 'Build workflows', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth', 'Help', 'Build with AI']) {
   assert.ok(!cronSidebar.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
-for (const retiredLabel of ['运行 Dex', '持久化 Agent', '帮助', '构建工作流']) {
+for (const retiredLabel of ['运行 Dex', '持久化 Agent', '帮助', '构建工作流', '使用 AI 构建']) {
   assert.ok(!sidebarOf(zhCron).includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
 // The renamed overview pages carry their group's name as their title.
@@ -378,24 +378,29 @@ for (const [route, ids] of Object.entries(movedPrimitiveAnchors)) {
 assert.match(serverTransition, /href="\/reference\/server\/configuration\/#history-window"/);
 assert.match(zhPullWorkersTransition, /id="readiness"/);
 assert.match(zhPullWorkersTransition, /id="enable-pull-mode"/);
-assert.match(dexSkills, /Build with AI/);
+assert.match(dexSkills, /<h1>Agent skills<\/h1>/);
 assert.match(dexSkills, /superdurable\/dex-skills/);
 assert.match(dexSkills, /dex-sdk/);
 assert.match(dexSkills, /dex-app-builder/);
 assert.match(dexSkills, /dex-connector-contributor/);
 assert.match(dexSkills, /main skill/i);
-assert.match(dexSkills, /dex-app-builder\/#before-implementation/);
+assert.match(dexSkills, /https:\/\/docs\.superdurable\.io\/agent-guide\.md/);
+// Agent prompts and pasted install inputs render as dark terminal blocks without prompt markers.
+for (const page of [dexSkills, zhDexSkills, dexAppBuilder, dexSdk, dexConnectorContributor]) {
+  assert.match(page, /language-console/);
+  assert.doesNotMatch(page, /language-text/);
+}
 assert.match(dexAppBuilder, /writable\s+repository or project, file-editing tools, and command execution/);
 assert.match(dexSkills, /https:\/\/github\.com\/superdurable\/dex-skills/);
 
-// The full install lives once, on the Build with AI overview. Each skill page links to it and shows its own invocation.
+// The full install lives once, on the Agent skills overview. Each skill page links to it and shows its own invocation.
 assertDexSkillHostTabs(dexSkills, 'Other clients', false);
 assertDexSkillHostTabs(zhDexSkills, '其他客户端', true);
 for (const [page, skill] of [[dexAppBuilder, 'dex-app-builder'], [dexSdk, 'dex-sdk'],
   [dexConnectorContributor, 'dex-connector-contributor'], [zhDexAppBuilder, 'dex-app-builder'], [zhDexSdk, 'dex-sdk'],
   [zhDexConnectorContributor, 'dex-connector-contributor']]) {
   assert.equal((page.match(/role="tab"/g) ?? []).length, 0, `${skill} page repeats the install tabs`);
-  assert.match(page, /href="\/(?:zh-Hans\/)?build-with-ai\/dex-developer-skill\/#install-and-use-dex-skills"/);
+  assert.match(page, /href="\/(?:zh-Hans\/)?build-with-ai\/agent-skills\/#install-and-use-dex-skills"/);
   assert.match(htmlText(page), new RegExp(`\\$${skill} `));
   assert.match(htmlText(page), new RegExp(`/superdurable-dex:${skill} `));
 }
@@ -410,7 +415,7 @@ for (const {hosts} of Object.values(dexSkillHostData.locales)) {
 assert.doesNotMatch(dexSkillHostTabsSource, /\blazy(?:=|\s)/);
 for (const source of dexSkillSources) {
   // Only the overview carries the install tabs; skill pages link to it.
-  if (/^id: dex-developer-skill$/m.test(source)) assert.match(source, /<DexSkillHostTabs skill="all" \/>/);
+  if (/^id: agent-skills$/m.test(source)) assert.match(source, /<DexSkillHostTabs skill="all" \/>/);
   else assert.doesNotMatch(source, /<DexSkillHostTabs/);
   assert.doesNotMatch(source, /^## (?:Install for|安装到) (?:Codex|Claude|Cursor)$/m);
   assert.doesNotMatch(source, /\[(?:installation overview|安装总览)\]/i);
@@ -439,9 +444,9 @@ for (const page of [dexConnectorContributor, zhDexConnectorContributor]) {
   assertSkillInvocationExamples(page, 'dex-connector-contributor', 'Add <XYZ> to Dex official connector library');
 }
 assert.ok(dexSkills.indexOf('dex-app-builder') < dexSkills.indexOf('dex-sdk'));
-assert.match(dexSkills, /dex-developer-skill\/dex-app-builder/);
-assert.match(dexSkills, /dex-developer-skill\/dex-sdk/);
-assert.match(dexSkills, /dex-developer-skill\/dex-connector-contributor/);
+assert.match(dexSkills, /agent-skills\/dex-app-builder/);
+assert.match(dexSkills, /agent-skills\/dex-sdk/);
+assert.match(dexSkills, /agent-skills\/dex-connector-contributor/);
 assert.match(dexAppBuilder, /primary skill/i);
 assert.match(dexAppBuilder, /Your UI and Connectors are optional/);
 assert.match(dexAppBuilder, /call external providers only from <code>Execute<\/code>/);
@@ -455,9 +460,9 @@ assert.match(dexConnectorContributor, /Update <code>connector.yaml<\/code> befor
 assert.match(dexConnectorContributor, /not ready for production until the Connector is released/);
 assert.match(dexConnectorContributor, /needs a Go implementation/);
 assert.match(dexConnectorContributor, /https:\/\/github\.com\/superdurable\/dex-connectors-library\/blob\/main\/AGENTS\.md/);
-assert.match(zhDexSkills, /使用 AI 构建/);
+assert.match(zhDexSkills, /<h1>Agent Skills<\/h1>/);
 assert.match(zhDexSkills, /主 Skill/);
-assert.match(zhDexSkills, /开始实现前/);
+assert.match(zhDexSkills, /agent-guide\.md/);
 assert.match(zhDexAppBuilder, /写入 repository 或项目目录/);
 assert.ok(zhDexSkills.indexOf('dex-app-builder') < zhDexSkills.indexOf('dex-sdk'));
 assert.match(zhDexAppBuilder, /主要 Skill/);
@@ -492,18 +497,18 @@ await Promise.all([
   access(join(root, 'reference', 'agents', 'workers', 'index.html')),
   access(join(root, 'zh-Hans', 'components', 'application', 'index.html')),
   access(join(root, 'zh-Hans', 'reference', 'rust', 'index.html')),
-  access(join(root, 'build-with-ai', 'dex-developer-skill', 'index.html')),
-  access(join(root, 'build-with-ai', 'dex-developer-skill', 'dex-app-builder', 'index.html')),
-  access(join(root, 'build-with-ai', 'dex-developer-skill', 'dex-sdk', 'index.html')),
-  access(join(root, 'build-with-ai', 'dex-developer-skill', 'dex-connector-contributor', 'index.html')),
+  access(join(root, 'build-with-ai', 'agent-skills', 'index.html')),
+  access(join(root, 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html')),
+  access(join(root, 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html')),
+  access(join(root, 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html')),
   access(join(root, 'zh-Hans', 'install', 'index.html')),
   access(join(root, 'zh-Hans', 'install.md')),
   access(join(root, 'zh-Hans', 'quick-start', 'index.html')),
   access(join(root, 'zh-Hans', 'primitives', 'connector', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-app-builder', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-sdk', 'index.html')),
-  access(join(root, 'zh-Hans', 'build-with-ai', 'dex-developer-skill', 'dex-connector-contributor', 'index.html')),
+  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'index.html')),
+  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-app-builder', 'index.html')),
+  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-sdk', 'index.html')),
+  access(join(root, 'zh-Hans', 'build-with-ai', 'agent-skills', 'dex-connector-contributor', 'index.html')),
 ]);
 
 // Retired pages redirect straight to their successor in both locales.
@@ -516,6 +521,8 @@ const retiredPages = {
   '/reference/running-dex-in-depth/': '/components/',
   '/reference/agents-in-depth/': '/agent-frameworks/',
   '/components/testing/': '/components/run-locally/#run-a-server-for-tests',
+  ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
+    [`/build-with-ai/dex-developer-skill/${page}`, `/build-with-ai/agent-skills/${page}`])),
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
     'drain-channels', 'data-storage', 'failure-handling'].map((group) => [`/design-patterns/${group}/`, `/design-patterns#${group}`])),
 };
@@ -523,6 +530,16 @@ for (const [route, successor] of Object.entries(retiredPages)) {
   for (const locale of ['', '/zh-Hans']) {
     assert.equal(expectedRedirects.get(`${locale}${route}`), redirectTargetWithTrailingSlash(`${locale}${successor}`),
       `${locale}${route} must redirect to ${locale}${successor}`);
+  }
+}
+// Installed skills and prompts name the old skills Markdown; each old file names its successor.
+for (const locale of ['', 'zh-Hans']) {
+  for (const page of ['', '/dex-app-builder', '/dex-sdk', '/dex-connector-contributor']) {
+    for (const suffix of ['.md', '.go.md']) {
+      const moved = await readFile(join(root, locale, 'build-with-ai', `dex-developer-skill${page}${suffix}`), 'utf8');
+      assert.ok(moved.includes(`${locale ? '/zh-Hans' : ''}/build-with-ai/agent-skills${page}.md)`),
+        `${locale}/build-with-ai/dex-developer-skill${page}${suffix} must name its successor`);
+    }
   }
 }
 // A redirect that names a section lands on a page that has that section.
