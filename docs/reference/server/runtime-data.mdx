@@ -2025,7 +2025,8 @@ The Stream Store keeps messages in the memory of the active server process.
 **streamStore.backend** defaults to **memory** for both **dexcli dev** and a
 production server. The messages disappear when the server process restarts or a
 standby takes over. Trimming or a full Stream can also remove or reject
-messages. An operator can set the backend to **disabled**. Client Stream writes
+messages. After a loss or a reconnect, a reader rebuilds its view from
+Attributes, an RPC, or the Flow result. An operator can set the backend to **disabled**. Client Stream writes
 and reads then fail with **FAILED_PRECONDITION**, and Dex drops Step writes
 without failing the Step.
 
