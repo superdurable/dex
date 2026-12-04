@@ -713,6 +713,8 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
 
+第一个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -744,6 +746,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -766,6 +770,8 @@ ANTHROPIC_API_KEY=... npm start
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -810,6 +816,8 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 
 Go 的包不提供 Session 图，所以直接运行 **dexcli dev** 即可。Dex Web 显示 Session 的 Step；请通过路由审批。
 
+第一个终端：
+
 <SdkTabs
   examples={{
     go: 'examples/go/agent-harnesses',
@@ -822,6 +830,8 @@ dexcli dev
 
 </SdkSnippet>
 </SdkTabs>
+
+第二个终端：
 
 <SdkTabs
   examples={{
@@ -836,6 +846,8 @@ GOWORK=off go run ./cmd/order-support
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -863,6 +875,8 @@ curl -s -X POST "$base/interrupts/resolve" -H 'Content-Type: application/json' \
 </FrameworkTab>
 <FrameworkTab framework="google-adk">
 
+第一个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -881,6 +895,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -894,6 +910,8 @@ uv run --frozen python -m agent_harness_examples
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -921,6 +939,8 @@ curl -s -X POST "$base/interrupts/resolve" -H 'Content-Type: application/json' \
 </FrameworkTab>
 <FrameworkTab framework="langchain-langgraph">
 
+第一个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -939,6 +959,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -952,6 +974,8 @@ uv run --frozen python -m agent_harness_examples
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -979,6 +1003,8 @@ curl -s -X POST "$base/interrupts/resolve" -H 'Content-Type: application/json' \
 </FrameworkTab>
 <FrameworkTab framework="mastra">
 
+第一个终端：
+
 <SdkTabs
   examples={{
     typescript: 'examples/typescript/src/products/agent-harnesses',
@@ -997,6 +1023,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     typescript: 'examples/typescript/src/products/agent-harnesses',
@@ -1010,6 +1038,8 @@ OPENAI_API_KEY=... MASTRA_TELEMETRY_DISABLED=1 npm start
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -1033,6 +1063,8 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 
 </FrameworkTab>
 <FrameworkTab framework="openai-agents-sdk">
+
+第一个终端：
 
 <SdkTabs
   examples={{
@@ -1065,6 +1097,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -1087,6 +1121,8 @@ OPENAI_API_KEY=... npm start
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -1129,6 +1165,8 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 </FrameworkTab>
 <FrameworkTab framework="pi">
 
+第一个终端：
+
 <SdkTabs
   examples={{
     typescript: 'examples/typescript/src/products/agent-harnesses',
@@ -1147,6 +1185,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     typescript: 'examples/typescript/src/products/agent-harnesses',
@@ -1160,6 +1200,8 @@ OPENAI_API_KEY=... npm start
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -1184,6 +1226,8 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 </FrameworkTab>
 <FrameworkTab framework="pydantic-ai">
 
+第一个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -1202,6 +1246,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     python: 'examples/python/agent-harnesses',
@@ -1215,6 +1261,8 @@ uv run --frozen python -m agent_harness_examples
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
@@ -1242,6 +1290,8 @@ curl -s -X POST "$base/interrupts/resolve" -H 'Content-Type: application/json' \
 </FrameworkTab>
 <FrameworkTab framework="vercel-ai-sdk">
 
+第一个终端：
+
 <SdkTabs
   examples={{
     typescript: 'examples/typescript/src/products/agent-harnesses',
@@ -1260,6 +1310,8 @@ dexcli dev --flow-rendering-dir ./definitions
 </SdkSnippet>
 </SdkTabs>
 
+第二个终端：
+
 <SdkTabs
   examples={{
     typescript: 'examples/typescript/src/products/agent-harnesses',
@@ -1273,6 +1325,8 @@ OPENAI_API_KEY=... npm start
 
 </SdkSnippet>
 </SdkTabs>
+
+第三个终端：
 
 <SdkTabs
   examples={{
