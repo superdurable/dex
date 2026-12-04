@@ -7,6 +7,7 @@ description: "An Application is the service you build with the Dex SDK. Its Work
 
 import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsDiagram';
+import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram';
 
 # Application
 
@@ -28,6 +29,12 @@ them to encode start input and RPC arguments and to decode results.
 A **Worker** runs the Steps and RPC handlers of the Flows in its Registry. It
 connects out to Dex Server and pulls its work. So it needs no inbound port,
 and there is no Worker address to configure.
+
+<WorkerTasksDiagram markdownDescription="A Worker gets its work over task streams that it opens to Dex Server, in six stages. Two idle streams wait for a task. Dex Server sends a Step down one of them, and the Worker runs it. When a task takes the last idle stream, the Worker opens more streams, up to its concurrent task limit, here four. With every stream busy, a new Step waits in the Step task queue in Dex. A Step finishes, its result returns on the same stream, and that stream is idle again. The waiting Step then goes to that stream." />
+
+Each open stream runs one task at a time, up to the Worker's concurrent task
+limit. [Workers and the task queue](/reference/server/workers#capacity-and-shutdown)
+has the settings.
 
 Each Worker serves one task queue. Any Worker of a Flow's task queue can run
 its next Step. So keep state that a later Step needs in Dex, not in Worker

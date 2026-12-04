@@ -7,6 +7,7 @@ description: "应用是你用 Dex SDK 构建的服务。它的 Worker 运行你�
 
 import DexSystemDiagram from '@site/src/components/intro/DexSystemDiagram';
 import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsDiagram';
+import WorkerTasksDiagram from '@site/src/components/diagrams/WorkerTasksDiagram';
 
 # 应用
 
@@ -26,6 +27,10 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 ## Worker {#enable-pull-mode}
 
 **Worker** 运行它的 Registry 里那些 Flow 的 Step 和 RPC handler。它主动向外连接 Dex Server，领取自己的工作。所以它不需要入站端口，也不需要配置 Worker 地址。
+
+<WorkerTasksDiagram markdownDescription="Worker 通过它向 Dex Server 打开的 task stream 获取工作，分六个阶段。两条空闲 stream 等待任务。Dex Server 把一个 Step 发到其中一条，Worker 运行它。一个任务占用最后一条空闲 stream 时，Worker 打开更多 stream，直到它的并发任务上限，这里是四条。所有 stream 都忙时，新的 Step 在 Dex 的 Step task queue 里等待。一个 Step 完成，结果从同一条 stream 返回，这条 stream 重新空闲。等待的 Step 随后交给这条 stream。" />
+
+每条打开的 stream 一次运行一个任务，总数不超过 Worker 的并发任务上限。[Workers and the task queue](/reference/server/workers#capacity-and-shutdown)（英文）给出相关设置。
 
 每个 Worker 服务一个 task queue。Flow 所在 task queue 上的任何一个 Worker 都可能运行它的下一个 Step。所以后面的 Step 要用的状态放在 Dex 里，不放在 Worker 的内存里。
 

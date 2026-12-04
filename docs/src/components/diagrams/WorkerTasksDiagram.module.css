@@ -1,0 +1,262 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* Two lanes (Worker, Dex Server); each row is one task stream, then the Step task queue. */
+
+.figure {
+  overflow-x: auto;
+}
+
+.grid {
+  display: grid;
+  min-width: 30rem;
+  grid-template-columns: 1.6rem minmax(0, 1.2fr) minmax(3rem, 0.7fr) minmax(0, 1fr);
+  grid-auto-rows: minmax(2.4rem, auto);
+  align-items: stretch;
+  row-gap: 0.3rem;
+}
+
+/* ---------- Lane headers ---------- */
+
+.lane {
+  display: flex;
+  margin-bottom: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 12px;
+  background: var(--cd-tile);
+  box-shadow: var(--cd-raise);
+}
+
+.laneAccent {
+  background: var(--cd-accent-tint);
+  box-shadow: none;
+}
+
+.laneText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.laneTitle {
+  color: var(--cd-ink);
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.laneAccent .laneTitle {
+  color: var(--cd-accent);
+}
+
+.laneRole {
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* ---------- Stream rows ---------- */
+
+.cell {
+  display: flex;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--cd-text);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  transition: opacity 0.35s ease, background-color 0.35s ease;
+}
+
+.number {
+  justify-content: center;
+  padding: 0;
+  border-radius: 10px 0 0 10px;
+  color: var(--cd-subtle);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.serverCell {
+  border-radius: 0 10px 10px 0;
+  color: var(--cd-ink);
+  font-weight: 600;
+}
+
+.linkCell {
+  padding: 0;
+}
+
+.muted {
+  color: var(--cd-subtle);
+}
+
+.busyText {
+  color: var(--cd-ink);
+  font-weight: 650;
+}
+
+.cell.active {
+  background: color-mix(in srgb, var(--cd-accent) 9%, transparent);
+}
+
+.cell.active.number {
+  color: var(--cd-accent);
+}
+
+.cell.closed {
+  opacity: 0.5;
+}
+
+/* A slot marker: hollow when the stream is idle, filled while it runs a task. */
+.slot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px dashed var(--cd-line);
+  border-radius: 3px;
+}
+
+.slotIdle {
+  border-style: solid;
+  border-color: var(--cd-accent);
+}
+
+.slotBusy {
+  border-style: solid;
+  border-color: var(--cd-ink);
+  background: var(--cd-ink);
+}
+
+/* ---------- Step task queue ---------- */
+
+.queueGap {
+  min-width: 0;
+}
+
+.queue {
+  margin-top: 0.2rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  border: 1px dashed var(--cd-line);
+  border-radius: 10px;
+  color: var(--cd-subtle);
+}
+
+.queueLabel {
+  color: var(--cd-ink);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.queueWaiting {
+  border-style: solid;
+  border-color: var(--cd-accent);
+  background: color-mix(in srgb, var(--cd-accent) 9%, transparent);
+  color: var(--cd-accent);
+  font-weight: 650;
+}
+
+/* ---------- Streams between the lanes ---------- */
+
+.link {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 10px;
+}
+
+.line {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  left: 3px;
+  height: 2px;
+  background: var(--cd-line);
+}
+
+.linkDrawn::before,
+.linkDrawn::after {
+  position: absolute;
+  top: 0;
+  width: 7px;
+  height: 10px;
+  background: var(--cd-line);
+  content: none;
+}
+
+.headRight::after {
+  right: 0;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  content: '';
+}
+
+.headLeft::before {
+  left: 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 50%);
+  content: '';
+}
+
+.cell.active .line,
+.cell.active .linkDrawn::before,
+.cell.active .linkDrawn::after {
+  background: var(--cd-accent);
+}
+
+.dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--cd-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-accent) 22%, transparent);
+  opacity: 0;
+  animation-duration: 0.7s;
+  animation-delay: 0.2s;
+  animation-timing-function: ease-in-out;
+  animation-fill-mode: both;
+}
+
+.dotRight {
+  animation-name: wtd-travel-right;
+}
+
+.dotLeft {
+  animation-name: wtd-travel-left;
+}
+
+@keyframes wtd-travel-right {
+  0% { left: 0; opacity: 1; }
+  90% { opacity: 1; }
+  100% { left: calc(100% - 10px); opacity: 0; }
+}
+
+@keyframes wtd-travel-left {
+  0% { left: calc(100% - 10px); opacity: 1; }
+  90% { opacity: 1; }
+  100% { left: 0; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell {
+    transition: none;
+  }
+
+  .dot {
+    display: none;
+  }
+}
