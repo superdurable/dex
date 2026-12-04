@@ -34,8 +34,8 @@ import ClientRequestsDiagram from '@site/src/components/diagrams/ClientRequestsD
 
 ## 保证 {#guarantees}
 
-- **`StartFlow` 返回时，Dex 已经保存了这个 Flow。** 即使你的进程退出，它也会继续运行。
-- **`GetAttributes` 返回同一时刻已保存的值。**
+- **启动的 Flow 在调用返回前就已保存。** 即使你的进程退出，它也会继续运行。
+- **读取 Attribute 返回同一时刻已保存的值。**
 - **等待读取的是 Flow 已保存的状态。** 条件满足、Flow 关闭或请求超时到期时，它就返回。
 - **取消、失败或终止类的停止会关闭 run。** 停止一提交，Dex 就不再为这个 run 启动新的 Step 或清理工作。
 
