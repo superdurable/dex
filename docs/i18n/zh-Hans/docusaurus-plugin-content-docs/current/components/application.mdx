@@ -397,7 +397,7 @@ Worker 和 Client 适合运行在无状态容器中：
 - **凭据。** 服务器要求认证时，把 token 作为文件挂载，并通过 `credential` 选项传入。见[从 Worker 和 Client 发送凭据](/reference/server/authentication#sdk-credentials)（英文）。
 - **Blob cache。** 每个进程一个临时目录（例如容器的临时磁盘）就够用。新容器从空的 [blob cache](#blob-cache) 开始。
 - **状态放在 Dex 里。** 之后的 Step 或 RPC 要读的状态，放在 Dex 里，或放在每个 Worker 都能访问的存储里。下一个 handler 可能在另一个 Worker 上运行。
-- **相同的 Flow 定义。** 用注册同一组 Flow 的代码构建每个 Worker 和 Client 镜像，这样 Client 编码输入的方式和 Worker 解码的方式一致。滚动部署期间，缺少某个 Step 类型的旧 Worker 会把这次调用交给新 Worker（[故障转移和部署](/concepts/failover-and-deploys)）。
+- **相同的 Flow 定义。** 用注册同一组 Flow 的代码构建每个 Worker 和 Client 镜像，这样 Client 编码输入的方式和 Worker 解码的方式一致。滚动部署期间，缺少某个 Step 类型的旧 Worker 会把这次调用交给新 Worker（[部署会改变什么](/concepts/change-flow-code#what-a-deploy-changes)）。
 - **优雅停止。** 收到停止信号后、容器被强制终止前，给进程留出时间完成正在运行的任务。
 
 <a id="在生产环境中运维"></a>
