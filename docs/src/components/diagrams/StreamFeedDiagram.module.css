@@ -1,0 +1,231 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* Wide: Step, Stream, and reader in one row. Narrow: the same tiles stacked. Fixed tile heights avoid layout shift. */
+
+.scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.6rem minmax(0, 1.35fr) 3.6rem minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.tile {
+  min-height: 10.5rem;
+}
+
+.tileHead {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.dimmed {
+  opacity: 0.55;
+  transition: opacity 0.3s ease;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.3rem;
+}
+
+.link .linkNarrow {
+  display: none;
+}
+
+.broken {
+  opacity: 0.35;
+}
+
+.broken :global(*) {
+  animation: none !important;
+}
+
+/* ---------- Stream slots ---------- */
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin: 0.15rem 0;
+}
+
+.slot {
+  display: grid;
+  min-width: 0;
+  height: 1.7rem;
+  place-items: center;
+  border-radius: 8px;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.slot_absent {
+  border: 1.5px dashed color-mix(in srgb, var(--cd-subtle) 40%, transparent);
+}
+
+.slot_stored {
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+  animation: stream-slot-in 0.45s ease-out;
+}
+
+.slot_trimmed {
+  border: 1.5px dashed var(--cd-wait);
+  color: var(--cd-wait);
+  text-decoration: line-through;
+  animation: stream-slot-out 0.6s ease-out;
+}
+
+.warn {
+  color: var(--cd-wait);
+  font-weight: 650;
+}
+
+@keyframes stream-slot-in {
+  from { opacity: 0; transform: translateX(-0.6rem) scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes stream-slot-out {
+  from { background: var(--cd-accent); color: var(--cd-on-solid); }
+  to { background: transparent; }
+}
+
+/* ---------- Reader progress ---------- */
+
+.progress {
+  display: block;
+  height: 0.45rem;
+  margin: 0.2rem 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-subtle) 16%, transparent);
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cd-subtle);
+  transition: width 0.5s ease-out;
+}
+
+/* ---------- Stage list and control ---------- */
+
+.footer {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.stages {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage {
+  display: flex;
+  width: 100%;
+  padding: 0.2rem 0.45rem;
+  align-items: baseline;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cd-subtle);
+  font: inherit;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stage:hover {
+  color: var(--cd-ink);
+}
+
+.stage.stageActive {
+  background: var(--cd-accent-tint);
+  box-shadow: inset 2px 0 0 var(--cd-accent);
+  /* Same weight as the other stages, so the active one never rewraps and shifts the layout. */
+  color: var(--cd-ink);
+}
+
+.stageNumber {
+  flex: none;
+  color: var(--cd-accent);
+  font-family: var(--ifm-font-family-monospace);
+  font-weight: 700;
+}
+
+.toggle {
+  display: inline-flex;
+  flex: none;
+  padding: 0.2rem 0.6rem;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--cd-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cd-text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot_stored,
+  .slot_trimmed {
+    animation: none;
+  }
+
+  .dimmed,
+  .progressFill {
+    transition: none;
+  }
+}
+
+@container (max-width: 38rem) {
+  .scene {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tile {
+    min-height: 0;
+  }
+
+  .link {
+    padding: 0.3rem 0;
+  }
+
+  .link .linkWide {
+    display: none;
+  }
+
+  .link .linkNarrow {
+    display: flex;
+  }
+
+  .footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
