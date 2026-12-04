@@ -969,6 +969,11 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
         [`/components/your-database${slash}`, '#dropped-entries', `${locale}/reference/server/attribute-store-sync/#repair-dropped-entry`],
         [`/install${slash}`, '#install-the-sdk', `${locale}/components/application/#add-to-a-service`],
+        // The old Sessions page redirects here with its fragment; the English-only reference drops the locale.
+        [`/agent-frameworks/how-it-works${slash}`, '#send-a-message-once', `${locale}/agent-frameworks/production/#send-a-message-once`],
+        [`/agent-frameworks/how-it-works${slash}`, '#connector-triggers', '/reference/agents/connector-triggers/#start-and-feed-sessions'],
+        [`/agent-frameworks/quick-start${slash}`, '#web-handler', `${locale}/agent-frameworks/add-to-your-agent/#web-handler`],
+        [`/agent-frameworks/connectors-as-tools${slash}`, '#connector-tools-crashes', '/reference/agents/connector-tools/#crashes'],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);

@@ -49,15 +49,70 @@ const agentSessionsMovedSections = {
   'features-by-harness': {page: '/reference/agents/frameworks/', anchor: 'features-by-harness'},
   'how-each-framework-runs-a-turn': {page: '/reference/agents/frameworks/', anchor: 'how-each-framework-runs-a-turn'},
   limits: {page: '/reference/agents/frameworks/', anchor: 'limits'},
+  'in-depth': {page: '/agent-frameworks/', anchor: 'pages'},
+  sessions: {page: '/agent-frameworks/how-it-works/', anchor: 'a-durable-agent-session'},
+  'tool-calls': {page: '/agent-frameworks/tool-calls/'},
+  approvals: {page: '/agent-frameworks/tool-calls/', anchor: 'approvals'},
+  connectors: {page: '/agent-frameworks/connectors-as-tools/'},
 };
+
+// Agent Quick Start sections that moved to Add Dex to Your Agent.
+/** @type {Record<string, MovedSection>} */
+const agentQuickStartMovedSections = {
+  'use-it-in-your-own-agent': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'use-it-in-your-own-agent'},
+  'complete-files': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'complete-files'},
+  'wire-it-into-your-app': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'wire-it-into-your-app'},
+  'web-handler': {page: '/agent-frameworks/add-to-your-agent/', anchor: 'web-handler'},
+};
+
+// Connectors as Tools sections whose detail moved to the Connector tools reference.
+/** @type {Record<string, MovedSection>} */
+const connectorToolsMovedSections = {
+  'connector-tools-offered': {page: '/reference/agents/connector-tools/', anchor: 'connector-tools-offered'},
+  'connector-tools-crashes': {page: '/reference/agents/connector-tools/', anchor: 'crashes'},
+  'slack-connector-tool': {page: '/reference/agents/connector-tools/', anchor: 'slack-example'},
+  'connector-tool-calls': {page: '/reference/agents/connector-tools/', anchor: 'framework-adapters'},
+  'configure-connector-connection': {page: '/reference/agents/connector-tools/', anchor: 'connector-tools-connection'},
+};
+
+// Built-in Agent Loop sections that now live on Tool Calls and Approvals.
+/** @type {Record<string, MovedSection>} */
+const builtInAgentLoopMovedSections = {
+  'approve-in-dex-web': {page: '/agent-frameworks/tool-calls/', anchor: 'approve-in-dex-web'},
+};
+
+/**
+ * Builds a moved section's path for an agent page, keeping the Chinese prefix except for the English-only reference.
+ *
+ * @param {RegExpExecArray} match
+ * @param {MovedSection} moved
+ * @returns {string} The destination path without its fragment.
+ */
+function agentPageDestinationPath(match, moved) {
+  return `${moved.page.startsWith('/reference/') ? '' : match[1] ?? ''}${moved.page}`;
+}
 
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/agent-frameworks\/how-it-works\/?$/,
     sections: agentSessionsMovedSections,
-    // The Developer reference is English only, so only group pages keep the locale.
-    destinationPath: (match, moved) => `${moved.page.startsWith('/reference/') ? '' : match[1] ?? ''}${moved.page}`,
+    destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^(\/zh-Hans)?\/agent-frameworks\/quick-start\/?$/,
+    sections: agentQuickStartMovedSections,
+    destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^(\/zh-Hans)?\/agent-frameworks\/connectors-as-tools\/?$/,
+    sections: connectorToolsMovedSections,
+    destinationPath: agentPageDestinationPath,
+  },
+  {
+    path: /^(\/zh-Hans)?\/agent-frameworks\/built-in-agent-loop\/?$/,
+    sections: builtInAgentLoopMovedSections,
+    destinationPath: agentPageDestinationPath,
   },
   {
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
