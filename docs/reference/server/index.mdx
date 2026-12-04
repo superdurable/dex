@@ -12,6 +12,13 @@ writes every change to object storage before it acknowledges the change. The
 local disk is only a cache: a node rebuilds it from the latest snapshot and the
 command log in object storage.
 
+[db9](/reference/server/object-storage#db9) can take the place of object
+storage. Every other dependency is optional: a
+[search backend](/reference/server/search), an
+[Attribute Store](/reference/server/attribute-store-sync), and a
+[metrics](/reference/server/metrics) listener. One active node is the ceiling
+of a cluster; see [Limits](/intro/limits).
+
 server-zd serves the **FlowService**, **WorkerTaskService**, and **AdminService**
 APIs. It supports only [pull Workers](/reference/server/workers). It does not
 serve [Dex Web](/reference/web/dex-web); run Dex Web as a separate process. For
@@ -19,7 +26,7 @@ local development, run **dexcli dev**, which starts both server-zd and Dex Web.
 To run one production node on local disk without external object storage, see
 [Single node on local disk](/reference/server/configuration#single-node-local).
 
-This reference covers server-zd 0.1. See [Server](/components/server) for how
+This reference covers server-zd 0.1. See [Components](/components/dex-components#dex-server) for how
 server-zd fits with the other components.
 
 ## Pages

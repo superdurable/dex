@@ -1,12 +1,15 @@
 ---
-title: Your Application
-sidebar_label: Your Application
-description: "Your Dex application is the code you deploy."
+title: Application
+sidebar_label: Application
+slug: /concepts/application
+description: "An Application is your service: its processes register Flows in a Registry, run Workers, and use a Client, and they connect to Dex Server."
 ---
 
-# Your Application
+# Application
 
-Your Dex application is the code you deploy. It has two parts:
+An Application is your service. Its processes register Flows in a Registry,
+run Workers that take Steps and RPCs from Dex Server, and use a Client to
+start and call Flows. It has two parts:
 
 - A **Worker** hosts Flow definitions. It runs `WaitFor`, `Execute`, and RPC
   handlers when Dex hands it work.
@@ -22,7 +25,7 @@ outbound task streams to the server and never listens for calls. So a Worker
 needs no inbound port or load balancer and can run behind NAT or a firewall.
 
 Dex sends every Flow, SubFlow, Step, and RPC call to your Workers, including
-Flows that [Dex Web](/components/web) or `dexcli` starts. There is no Worker
+Flows that [Dex Web](/components/dex-components#dex-web) or `dexcli` starts. There is no Worker
 address to configure.
 
 A Worker can publish the Flow Definition Graphs of its Flows when it starts.
@@ -361,7 +364,9 @@ Three start options make a retried request safe:
 - The **request ID**, **start-** plus the order ID, is the same on every retry.
 - The **already-started option** returns the existing run when the request ID matches. A different request ID for the same order still gets an already-started error, which the service answers with 409.
 
-So, under the default ID reuse policy, a repeated request starts no second Flow while Dex retains the latest run ([How long these protections last](/components/your-database#how-long-protections-last)). [Start options and configuration](/concepts/flow#start-options) lists the options. [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) adds a write to your own table.
+So, under the default ID reuse policy, a repeated request starts no second Flow while Dex retains the latest run ([Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication)). [Start options and configuration](/concepts/flow#start-options) lists the options.
+
+Let the Flow write your tables. The handler only starts the Flow or calls its RPC, and a Step upserts the row keyed by the Flow ID, so a retry sets the same row again. A handler that writes a row and starts a Flow does two things that are not atomic, so leave the write to the Step. When the caller must see the row before the response, [wait for that Step](/design-patterns/responsive-update/step-completion). To keep a queryable SQL copy of Flow state without writing it yourself, see [Entity Flow with Attribute Sync](/design-patterns/data-storage/entity-flow-attribute-sync).
 
 Start the service from your language's Quick Start example folder, such as `examples/python/quick-start`. It listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
 
@@ -465,6 +470,25 @@ A Worker and a Client fit a stateless container:
 - **Graceful stop.** Give the process time to finish running tasks after the
   stop signal, before the container is killed.
 
+## Test it {#test-it}
+
+Tests run against a real Dex Server, because the SDKs have no in-memory server. Start one for each test run with [`dexcli dev`](/reference/cli/#start-locally), on its own ports and a temporary state directory:
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+```
+
+Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`.
+
+- **Give every test its own Flow ID.**
+- **Run a crash test on its own task queue or server.** Workers on one task queue that register the same Flow type share its tasks. A crash and a graceful drain test different recovery paths.
+- **Keep business durations** and [skip the Timer](/concepts/primitives/timer#skip-a-timer) instead.
+- **Test a recovery Step directly**, rather than spending the real retry budget.
+
+To find Steps that are not safe to run again, add `-inject-step-result-loss 0.3 -inject-result-loss-seed 7`. The server then drops that share of Step results, so those Steps run again. Check the same final result, one external effect each, and correct state in each rerun Step. These flags need a server that supports them; see the [CLI reference](/reference/cli/#start-locally).
+
 <a id="operate-it-in-production"></a>
 <a id="versioning-flow-code"></a>
 <a id="versioning-example"></a>
@@ -475,8 +499,8 @@ A Worker and a Client fit a stateless container:
 
 ## Next {#next}
 
-- [Write to Your Database](/components/your-database): write your own rows from a Step or a handler so that a retry is safe.
-- [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a Flow against a real Dex Server.
+- [Client](/concepts/client): start Flows, call RPCs, and read Flow state from your service.
+- [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
 - [Production checklist](/components/production): what to set up before launch.
 - [Deploy Code Changes](/concepts/change-flow-code): keep open Flows working while you deploy new code.
 - [Operate and Debug](/components/operate-and-debug): fix a Flow that does not advance or fails, and recover it with Time Travel.

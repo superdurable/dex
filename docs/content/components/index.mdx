@@ -16,18 +16,13 @@ These pages take your Dex application from your laptop to production and help yo
 
 <DexSystemDiagram withOperatorTools markdownDescription="Your application holds a Client and a Worker, both built with the Dex SDK. The Client calls Dex Server with startFlow and invokeRPC; the Worker connects to Dex Server and takes Steps and RPCs over that connection, and Dex Server persists every Flow. dexcli and Dex Web also connect to Dex Server, to run Dex locally and to inspect and operate Flows." />
 
-## Build your service {#build-your-service}
-
+<a id="build-your-service"></a>
 <a id="local-and-production"></a>
 <a id="pages"></a>
 
-Read these after the [Quick Start](/quick-start), in order:
-
-- [Run Locally](/components/run-locally): run Dex Server and Dex Web on your machine with **dexcli dev**, and start a server for tests.
-- [Your Application](/components/application): the Worker and Client you deploy, and how to add them to your service.
-- [Write to Your Database](/components/your-database): when a Step writes to your database, or a request writes a row and starts a Flow.
-
 ## Run in production {#run-in-production}
+
+Read these after [Application](/concepts/application), which shows how to build and test your service, in order:
 
 - [Run on Dex Cloud](/components/dex-cloud): connect your Workers to a server that Super Durable runs.
 - [Managed Dex App](/components/managed-dex-app): let Dex Cloud build and run your whole application from a GitHub repository.
@@ -46,7 +41,7 @@ Dex Server runs in Dex Cloud or on your own infrastructure. In both cases your W
 | | Dex Cloud | Self-hosted |
 | --- | --- | --- |
 | Who operates Dex Server | Super Durable: storage, upgrades, capacity, and monitoring | You |
-| Where Flow state is stored | In Dex Server's storage, which Super Durable operates | In the [storage you configure](/components/server#dependencies) |
+| Where Flow state is stored | In Dex Server's storage, which Super Durable operates | In the [storage you configure](/reference/server/object-storage) |
 | How Workers connect | Over TLS, with the server's API key | Through the authentication and TLS you configure |
 
 ## Components {#components}
@@ -56,8 +51,6 @@ Dex Server runs in Dex Cloud or on your own infrastructure. In both cases your W
 <a id="dexcli"></a>
 <a id="dex-web"></a>
 
-- [Dex Server](/components/server): stores every Flow's state and hands Steps and RPCs to Workers; what it depends on and how to self-host it.
-- [CLI (dexcli)](/components/cli): the Dex command-line tool, with JSON output for scripts and agents.
-- [Web (Dex Web)](/components/web): the operator UI to find Flows, follow a run, and act on it.
+- [Components](/components/dex-components): what your Application, Dex Server, the Dex CLI, and Dex Web each do, and how to run Dex Server yourself.
 
 The [Developer Reference](/reference) has the configuration, limits, and version details of each component.

@@ -33,7 +33,7 @@ Dex 和 Temporal 都能让流程在崩溃、重启和长时间等待之后继续
 
 ## 架构 {#architecture}
 
-Temporal 的 Worker [在内存里缓存 Workflow 状态](https://docs.temporal.io/sticky-execution)。Dex 的 Worker 通过磁盘上的 [blob cache](/components/application#blob-cache) 读取大的值。
+Temporal 的 Worker [在内存里缓存 Workflow 状态](https://docs.temporal.io/sticky-execution)。Dex 的 Worker 通过磁盘上的 [blob cache](/concepts/application#blob-cache) 读取大的值。
 
 <TemporalArchitectureDiagram markdownDescription="Temporal：你的 Worker 在内存里缓存 Workflow 状态，并连接 Temporal Service。Temporal Service 由 Frontend、History、Matching 和 Worker 四个服务组成，运行在数据库（Cassandra、MySQL 或 PostgreSQL）上。Dex：你的 Worker 在磁盘上保留 blob cache，并连接一个 Dex Server 二进制。Dex Server 把当前状态存在本地磁盘，并写入对象存储。" />
 
@@ -80,7 +80,7 @@ Worker 停止之后，两个引擎用不同的方式继续一次运行。
 | Patching、Worker Versioning | 不需要 | 见[改代码](/intro/compared-to-temporal/programming-model#change-code)。 |
 | Schedule | 在 Timer 上循环的 Flow | 见 [Cron 定时](/design-patterns/durable-timer/cron)。 |
 | Nexus | 没有直接对应 | 其他团队的服务通过 FlowService API 启动 Flow 或调用 RPC。 |
-| Temporal Web UI | [Dex Web](/components/web) | |
+| Temporal Web UI | [Dex Web](/components/dex-components#dex-web) | |
 
 Dex 由 iWF 演进而来。iWF 的 State 对应 Dex 的 Step，`WaitUntil` 对应 `WaitFor`。
 

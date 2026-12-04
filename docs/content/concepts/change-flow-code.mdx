@@ -123,7 +123,7 @@ Test a new Worker build against open Flows:
 2. **Confirm the new build registers every Step type and RPC those Flows can
    reach.** If no Worker has one, a Step waits in the queue and an RPC fails.
 3. **Test the new build against Flows started by the old one.** Use a
-   [server for tests](/components/run-locally#run-a-server-for-tests). The
+   [server for tests](/concepts/application#test-it). The
    Quick Start's restart test has the shape to copy:
    1. Start a Worker from the old build. Start Flows and wait until each
       reaches the Step you care about: wait for an earlier Step to complete,
@@ -187,6 +187,6 @@ full duration.
 
 - [Operate and Debug](/components/operate-and-debug): find a Flow, fix one that is stuck or failed, and recover it with Time Travel.
 - [Failover and Deploys](/concepts/failover-and-deploys): what runs again during a deploy and a failover.
-- [Run a server for tests](/components/run-locally#run-a-server-for-tests): test a new build against Flows started by the old one.
+- [Run a server for tests](/concepts/application#test-it): test a new build against Flows started by the old one.
 - [Time travel](/reference/server/runtime-client#time-travel) in the server reference: the point types and how to [read open Step executions](/reference/server/runtime-client#read-open-step-executions).
 - [Step guarantees](/concepts/step#guarantees)

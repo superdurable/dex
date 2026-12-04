@@ -42,6 +42,7 @@ const sidebars: SidebarsConfig = {
         'concepts/primitives/stream',
         'concepts/primitives/timer',
         'concepts/primitives/subflow',
+        'concepts/application',
         'concepts/client',
         'concepts/connector',
       ],
@@ -180,29 +181,14 @@ const sidebars: SidebarsConfig = {
       customProps: {section: 'components'},
       items: [
         'components/index',
-        {
-          type: 'category',
-          label: 'Build your service',
-          items: ['components/run-locally', 'components/application', 'components/your-database'],
-        },
-        {
-          type: 'category',
-          label: 'Run in production',
-          // Dex Cloud and Managed Dex App each end with Next to the following page, so keep this order.
-          items: [
-            'components/dex-cloud',
-            'components/managed-dex-app',
-            'components/production',
-            'concepts/change-flow-code',
-            'components/operate-and-debug',
-            'concepts/failover-and-deploys',
-          ],
-        },
-        {
-          type: 'category',
-          label: 'Components',
-          items: ['components/server', 'components/cli', 'components/web'],
-        },
+        // Dex Cloud and Managed Dex App each end with Next to the following page, so keep this order.
+        'components/dex-cloud',
+        'components/managed-dex-app',
+        'components/production',
+        'concepts/change-flow-code',
+        'components/operate-and-debug',
+        'concepts/failover-and-deploys',
+        'components/dex-components',
       ],
     },
     {

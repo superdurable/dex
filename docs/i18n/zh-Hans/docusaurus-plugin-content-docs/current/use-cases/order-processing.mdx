@@ -36,7 +36,7 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 
 每个 Step 的 Execute 有 3 秒的重试预算，让演示很快结束；代码注释建议生产环境用一小时。Ship 的失败路由转到 Refund，Refund 有自己的短重试。
 
-Flow 通过 constructor 拿到服务（[把服务传给 Flow](/components/application#pass-services-to-the-flow)）。**order-status** 建了索引，所以可以按状态搜索 Flow。`dex:group` 和 `dex:explanation` 注释标注上图中的各个 Step。
+Flow 通过 constructor 拿到服务（[把服务传给 Flow](/concepts/application#pass-services-to-the-flow)）。**order-status** 建了索引，所以可以按状态搜索 Flow。`dex:group` 和 `dex:explanation` 注释标注上图中的各个 Step。
 
 <SdkTabs
   examples={{
@@ -1230,5 +1230,5 @@ curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID
 
 - [订阅与计费生命周期](/use-cases/subscription)：下一个示例。
 - [概念](/concepts)：这个示例用到的 Flow、Step、Channel 和 Timer。
-- [你的应用](/components/application)：在你自己的服务里加入 Worker 和 Client。
+- [应用](/concepts/application)：在你自己的服务里加入 Worker 和 Client。
 - [示例](/use-cases)：更多示例。

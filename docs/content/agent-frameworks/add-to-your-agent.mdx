@@ -924,7 +924,7 @@ Pass it the session Flow that `build_durable_agent`, `buildDurableAgent`, or `Ne
 
 A web app splits the same pieces across routes:
 
-1. The Registry, Worker, and Client, as in the function above. The Worker connects out to Dex, so it needs no open port. Both use a [blob cache](/components/application#blob-cache), a local cache for large values.
+1. The Registry, Worker, and Client, as in the function above. The Worker connects out to Dex, so it needs no open port. Both use a [blob cache](/concepts/application#blob-cache), a local cache for large values.
 2. A route that starts a session. The session ID is the Flow ID.
 3. A route that sends a user message, and one that reads the session snapshot with the agent's reply or streams it, as [the next section](#web-handler) shows.
 4. A route that approves or rejects a waiting tool call. [Approve from your application](/agent-frameworks/tool-calls#approve-from-your-application) covers it.

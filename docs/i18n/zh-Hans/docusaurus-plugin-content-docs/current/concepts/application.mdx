@@ -1,12 +1,13 @@
 ---
-title: 你的应用
-sidebar_label: 你的应用
-description: "Dex 应用就是你部署的代码。"
+title: 应用
+sidebar_label: 应用
+slug: /concepts/application
+description: "应用就是你的服务：它的进程在 Registry 里注册 Flow，运行 Worker，并使用 Client，它们都连接 Dex Server。"
 ---
 
-# 你的应用
+# 应用
 
-Dex 应用就是你部署的代码。它包含两部分：
+应用就是你的服务。它的进程在 Registry 里注册 Flow，运行从 Dex Server 领取 Step 和 RPC 的 Worker，并用 Client 启动和调用 Flow。它包含两部分：
 
 - **Worker** 承载 Flow 定义。Dex 分配工作时，它运行 `WaitFor`、`Execute` 和 RPC handler。
 - **Client** 启动 Flow、调用 RPC、读取 Attribute 和搜索 Flow。见 [Client](/concepts/client)。
@@ -19,7 +20,7 @@ Dex 应用就是你部署的代码。它包含两部分：
 
 Worker 和 Client 连接 Dex Server。每个 Worker 都主动拉取：它向 server 建立出站任务流，从不监听调用。因此 Worker 不需要入站端口或负载均衡器，可以运行在 NAT 或防火墙后面。
 
-Dex 把所有 Flow、SubFlow、Step 和 RPC 调用都发给你的 Worker，包括 [Dex Web](/components/web) 或 `dexcli` 启动的 Flow。不需要配置 Worker 地址。
+Dex 把所有 Flow、SubFlow、Step 和 RPC 调用都发给你的 Worker，包括 [Dex Web](/components/dex-components#dex-web) 或 `dexcli` 启动的 Flow。不需要配置 Worker 地址。
 
 Worker 启动时可以发布它的 Flow 的 Flow Definition Graph。Dex Web 用它们画出每个 Flow。
 
@@ -320,7 +321,9 @@ pub fn start_order(client: &Client, order_flow: &OrderFlow, order_id: &str) -> S
 - **request ID** 是 **start-** 加上订单 ID，每次重试都相同。
 - **already-started 选项**在 request ID 匹配时返回已有的 run。同一个订单如果用了不同的 request ID，仍然会收到 already-started 错误，服务用 409 回应。
 
-所以在默认的 ID 复用策略下，只要 Dex 还保留着最新的 run，重复的请求就不会启动第二个 Flow（[这些保护持续多久](/components/your-database#how-long-protections-last)）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。[写入你的数据库](/components/your-database#write-your-row-and-start-the-flow) 在此基础上加入对你自己的表的写入。
+所以在默认的 ID 复用策略下，只要 Dex 还保留着最新的 run，重复的请求就不会启动第二个 Flow（[Retention and start deduplication](/reference/server/configuration#retention-and-start-deduplication)，英文）。[启动选项和配置](/concepts/flow#start-options) 列出了这些选项。
+
+让 Flow 来写你的表。handler 只启动 Flow 或调用它的 RPC，由一个 Step 按 Flow ID 作键 upsert 这一行，所以重试会再次设置同一行。在一个 handler 里写入一行又启动 Flow，这两件事不是原子的，所以把写入交给 Step。调用方必须在响应之前看到这一行时，[等待那个 Step 完成](/design-patterns/responsive-update/step-completion)。要在 SQL 里保留一份可查询的 Flow 状态副本、又不用自己写入，见[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync)。
 
 在你所用语言的快速开始示例文件夹（例如 `examples/python/quick-start`）里启动服务。它监听 8080 端口；设置 `QUICK_START_HTTP_PORT` 可以修改端口。Java 先用 **./gradlew installDist** 构建这些命令。
 
@@ -401,6 +404,25 @@ Worker 和 Client 适合运行在无状态容器中：
 - **优雅停止。** 收到停止信号后、容器被强制终止前，给进程留出时间完成正在运行的任务。
 
 <a id="在生产环境中运维"></a>
+## 测试 {#test-it}
+
+测试要对着真实的 Dex Server 运行，因为 SDK 没有内存版的 server。每次测试运行都用 [`dexcli dev`](/reference/cli/#start-locally)（英文）启动一个，用自己的端口和临时状态目录：
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+```
+
+等它打印出 **Dex development environment is ready**，再用 `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802` 运行测试。
+
+- **每个测试用自己的 Flow ID。**
+- **崩溃测试用自己的 task queue 或 server。** 同一个 task queue 上注册同一个 Flow 类型的 Worker 会共享它的任务。崩溃和优雅排空测试的是不同的恢复路径。
+- **保留业务上的时长**，改为[跳过 Timer](/concepts/primitives/timer#skip-a-timer)。
+- **直接测试恢复用的 Step**，不要真的耗尽重试预算。
+
+要检查每个 Step 能否安全地再次运行，加上 `-inject-step-result-loss 0.3 -inject-result-loss-seed 7`。server 会丢弃大约这个比例的 Step 结果，这些 Step 会再运行一次。检查最终结果不变、每个外部效果只发生一次、每个重跑的 Step 看到的状态正确。这些 flag 需要支持它们的 server；见英文的 [CLI 参考](/reference/cli/#start-locally)。
+
 <a id="operate-it-in-production"></a>
 <a id="在-flow-启动时锁定业务行为"></a>
 <a id="以增量方式演进数据与契约"></a>
@@ -414,8 +436,8 @@ Worker 和 Client 适合运行在无状态容器中：
 
 ## 下一步 {#next}
 
-- [写入你的数据库](/components/your-database)：从 Step 或 handler 写入你自己的行，让重试是安全的。
-- [为测试运行一个 server](/components/run-locally#run-a-server-for-tests)：对着真实的 Dex Server 测试 Flow。
+- [Client](/concepts/client)：从你的服务启动 Flow、调用 RPC、读取 Flow 状态。
+- [在 Dex Cloud 上运行](/components/dex-cloud)：把 Worker 连接到由 Super Durable 运行的 server。
 - [生产环境检查清单](/components/production)：上线前要准备的事项。
 - [部署代码变更](/concepts/change-flow-code)：部署新代码时让未结束的 Flow 继续正常工作。
 - [运维和排错](/components/operate-and-debug)：修复不再推进或失败的 Flow，并用 Time Travel 恢复它。

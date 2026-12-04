@@ -28,16 +28,13 @@ const movedSections = {
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
 };
 
-// Attribute Store sync details moved from the database page to the server reference.
-/** @type {Record<string, MovedSection>} */
-const yourDatabaseMovedSections = {
-  'dropped-entries': {page: '/reference/server/attribute-store-sync/', anchor: 'repair-dropped-entry'},
-};
-
-// The Install page dropped its SDK section; Your Application has the install commands.
+// The Install page dropped its SDK section; Application has the install commands.
+// Run Locally redirects here with its hash, so its testing sections continue to Application.
 /** @type {Record<string, MovedSection>} */
 const installMovedSections = {
-  'install-the-sdk': {page: '/components/application/', anchor: 'add-to-a-service'},
+  'install-the-sdk': {page: '/concepts/application/', anchor: 'add-to-a-service'},
+  'run-a-server-for-tests': {page: '/concepts/application/', anchor: 'test-it'},
+  'reference': {page: '/concepts/application/', anchor: 'test-it'},
 };
 
 // The Quick Start dropped its stop-inside-a-Step exercise; Failover and Deploys owns that behavior.
@@ -137,11 +134,6 @@ const pagesWithMovedSections = [
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
     sections: movedSections,
     destinationPath: (match, moved) => `${match[1]}${moved.page}/`,
-  },
-  {
-    path: /^(\/zh-Hans)?\/components\/your-database\/?$/,
-    sections: yourDatabaseMovedSections,
-    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
   {
     path: /^(\/zh-Hans)?\/install\/?$/,

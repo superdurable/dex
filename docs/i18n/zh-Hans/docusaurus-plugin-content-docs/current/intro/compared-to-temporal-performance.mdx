@@ -33,7 +33,7 @@ Temporal 的 Worker 把 Workflow 状态缓存在内存里，Dex 的 Worker 从 D
 
 **Temporal。** 在 [Sticky Execution](https://docs.temporal.io/sticky-execution) 下，Worker 把 Workflow 状态缓存在内存里。每个 SDK 都按 Workflow Execution 的个数限制这个缓存。默认值是 Go 和 .NET 10,000、Java 600、Python 1,000，TypeScript 按堆大小推算（[Worker tuning reference](https://docs.temporal.io/develop/worker-tuning-reference)）。没有一个 SDK 能按字节限制缓存，或把缓存放到磁盘上。被逐出的 Workflow Execution 在下一个任务时按 Event History 重放。
 
-**Dex。** Dex 随每个 Step 保存 Attribute，所以 Worker 继续一个 Flow 时不需要 history 缓存。大的值以引用的形式发给 Worker，SDK 通过 [blob cache](/components/application#blob-cache) 读取它。blob cache 是一个有字节上限的本地目录。[Sticky 路由](/reference/server/workers#routing-and-availability)（英文）把 Flow 的下一个任务先交给上次服务它的 Worker，最多等 5 秒。
+**Dex。** Dex 随每个 Step 保存 Attribute，所以 Worker 继续一个 Flow 时不需要 history 缓存。大的值以引用的形式发给 Worker，SDK 通过 [blob cache](/concepts/application#blob-cache) 读取它。blob cache 是一个有字节上限的本地目录。[Sticky 路由](/reference/server/workers#routing-and-availability)（英文）把 Flow 的下一个任务先交给上次服务它的 Worker，最多等 5 秒。
 
 <TemporalWorkerMemoryChart markdownDescription="客户开始回来之后各秒的 Worker 工作集（MiB），容器内存上限 512 MiB。使用默认缓存的 Temporal 在大约 90 秒内升到上限并一直停在那里，第 330 秒因内存不足被杀掉；重启之后又升回上限。Dex 的峰值是 85.5 MiB，3,000 条追问全部得到回复。" />
 
@@ -57,7 +57,7 @@ Temporal 的 Worker 把 Workflow 状态缓存在内存里，Dex 的 Worker 从 D
 
 **Temporal。** [History 服务](https://docs.temporal.io/temporal-service/temporal-server)把 Workflow 的状态和事件持久化到[数据库](https://docs.temporal.io/temporal-service/persistence)（Cassandra、MySQL 或 PostgreSQL），并带有内存缓存。
 
-**Dex。** [Dex Server](/components/server#how-it-works) 把每个变更写进对象存储里的日志，然后把它应用到本地存储。Dex 报告一个 Flow 已启动或一个 SYNC Step 有了结果时，它已经在对象存储里了。当前状态的读取来自本地磁盘。许多 Flow 的写入共用一次日志写入：[基准测试](/intro/performance)里，一个繁忙的节点每秒发出约 15 到 112 次日志 PUT。history 默认转存到对象存储（[History offload](/reference/server/configuration#history-offload)，英文）。[热备节点](/reference/server/high-availability#hot-standby)（英文）跟随日志，在 lease 到期后接管，lease 默认 10 秒。
+**Dex。** [Dex Server](/components/dex-components#dex-server) 把每个变更写进对象存储里的日志，然后把它应用到本地存储。Dex 报告一个 Flow 已启动或一个 SYNC Step 有了结果时，它已经在对象存储里了。当前状态的读取来自本地磁盘。许多 Flow 的写入共用一次日志写入：[基准测试](/intro/performance)里，一个繁忙的节点每秒发出约 15 到 112 次日志 PUT。history 默认转存到对象存储（[History offload](/reference/server/configuration#history-offload)，英文）。[热备节点](/reference/server/high-availability#hot-standby)（英文）跟随日志，在 lease 到期后接管，lease 默认 10 秒。
 
 下表是单个 Dex Server 节点在 AWS 上的峰值吞吐，日志写在 S3 Standard。测试条件和延迟见[性能](/intro/performance)。
 

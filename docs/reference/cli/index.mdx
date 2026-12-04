@@ -55,8 +55,11 @@ settings menu.
 
 If a default port is in use, Dex picks the next free port and prints its
 addresses. If a port you pass explicitly is in use, the command fails. The
-default state directory uses the Dex port that was picked. Ctrl+C stops Dex Web
-and the server-zd child process.
+default state directory uses the Dex port that was picked. So a second
+**dexcli dev** on the same machine gets its own ports and state directory;
+pass its Dex address to other commands with **--server**. To start clean,
+stop **dexcli dev** and delete its state directory, which loses every Flow in
+it. Ctrl+C stops Dex Web and the server-zd child process.
 server-zd supports pull Workers. See [Server reference](/reference/server/)
 for storage, durability, and Attribute Store configuration.
 

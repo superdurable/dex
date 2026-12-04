@@ -43,6 +43,10 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 | [Timer](/concepts/primitives/timer) | 一个等到某个时间点的持久化等待。 | 设置截止时间、提醒和计划任务。 |
 | [SubFlow](/concepts/primitives/subflow) | 由另一个 Flow 作为子 Flow 启动的 Flow。 | 让子工作有自己的生命周期，或者大规模扇出。 |
 
+## 应用 {#application}
+
+[应用](/concepts/application)就是你的服务：它注册 Flow，运行 Worker，并使用 Client。
+
 <a id="client"></a>
 
 <a id="connector"></a>
@@ -64,4 +68,5 @@ Flow 是一个持久化程序。Step 推动它前进。原语（Primitive）保�
 - [设计模式](/design-patterns)说明怎样组合这些概念来解决常见问题。
 - <a id="change-flow-code"></a>[部署代码变更](/concepts/change-flow-code)：部署后未结束的 Flow 怎样继续工作。
 - <a id="component"></a><a id="components"></a>[生产运维](/components)：运行这个模型的进程。
+- [测试](/concepts/application#test-it)：对着真实的 Dex Server 测试 Flow。
 - [开发者参考](/reference)：参数、默认值和限制。

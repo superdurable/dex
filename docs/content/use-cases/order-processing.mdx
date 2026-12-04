@@ -35,7 +35,7 @@ The charge, shipment, and refund calls carry an idempotency key built from the o
 
 Each Step's Execute has a 3-second retry budget to keep the demo short; the code comments suggest one hour in production. Ship's failure route moves to Refund, which has its own short retry.
 
-The Flow receives its services in its constructor ([Pass services to the Flow](/components/application#pass-services-to-the-flow)). **order-status** is indexed, so you can search Flows by status. The `dex:group` and `dex:explanation` comments label the Steps in the graph above.
+The Flow receives its services in its constructor ([Pass services to the Flow](/concepts/application#pass-services-to-the-flow)). **order-status** is indexed, so you can search Flows by status. The `dex:group` and `dex:explanation` comments label the Steps in the graph above.
 
 <SdkTabs
   examples={{
@@ -1222,5 +1222,5 @@ Open an approved run and select **Events**. **Timeline** shows the charge, appro
 
 - [Subscription and Billing Lifecycle](/use-cases/subscription): the next example.
 - [Concepts](/concepts): the Flow, Step, Channel, and Timer this example uses.
-- [Your Application](/components/application): add a Worker and a Client to your own service.
+- [Application](/concepts/application): add a Worker and a Client to your own service.
 - [Examples](/use-cases): more examples.

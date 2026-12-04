@@ -41,7 +41,7 @@
   },
   {
     "from": "/production/versioning",
-    "to": "/components/application"
+    "to": "/concepts/application"
   },
   {
     "from": "/use-cases/ai-agent-email",
@@ -701,19 +701,19 @@
   },
   {
     "from": "/primitives/components/application",
-    "to": "/components/application"
+    "to": "/concepts/application"
   },
   {
     "from": "/primitives/components/server",
-    "to": "/components/server"
+    "to": "/components/dex-components"
   },
   {
     "from": "/primitives/components/cli",
-    "to": "/components/cli"
+    "to": "/components/dex-components"
   },
   {
     "from": "/primitives/components/web",
-    "to": "/components/web"
+    "to": "/components/dex-components"
   },
   {
     "from": "/primitives/components/connector",
@@ -725,19 +725,19 @@
   },
   {
     "from": "/zh-Hans/primitives/components/application",
-    "to": "/zh-Hans/components/application"
+    "to": "/zh-Hans/concepts/application"
   },
   {
     "from": "/zh-Hans/primitives/components/server",
-    "to": "/zh-Hans/components/server"
+    "to": "/zh-Hans/components/dex-components"
   },
   {
     "from": "/zh-Hans/primitives/components/cli",
-    "to": "/zh-Hans/components/cli"
+    "to": "/zh-Hans/components/dex-components"
   },
   {
     "from": "/zh-Hans/primitives/components/web",
-    "to": "/zh-Hans/components/web"
+    "to": "/zh-Hans/components/dex-components"
   },
   {
     "from": "/zh-Hans/primitives/components/connector",
@@ -3509,11 +3509,11 @@
   },
   {
     "from": "/intro/port-your-process",
-    "to": "/components/application#add-to-a-service"
+    "to": "/concepts/application#add-to-a-service"
   },
   {
     "from": "/zh-Hans/intro/port-your-process",
-    "to": "/zh-Hans/components/application#add-to-a-service"
+    "to": "/zh-Hans/concepts/application#add-to-a-service"
   },
   {
     "from": "/agent-frameworks/in-your-app",
@@ -4261,11 +4261,11 @@
   },
   {
     "from": "/intro/add-to-existing-code",
-    "to": "/components/application#add-to-a-service"
+    "to": "/concepts/application#add-to-a-service"
   },
   {
     "from": "/zh-Hans/intro/add-to-existing-code",
-    "to": "/zh-Hans/components/application#add-to-a-service"
+    "to": "/zh-Hans/concepts/application#add-to-a-service"
   },
   {
     "from": "/concepts/primitives",
@@ -4285,19 +4285,67 @@
   },
   {
     "from": "/components/testing",
-    "to": "/components/run-locally#run-a-server-for-tests"
+    "to": "/concepts/application#test-it"
   },
   {
     "from": "/zh-Hans/components/testing",
-    "to": "/zh-Hans/components/run-locally#run-a-server-for-tests"
+    "to": "/zh-Hans/concepts/application#test-it"
   },
   {
     "from": "/components/self-host",
-    "to": "/components/server#self-host"
+    "to": "/components/dex-components#self-host"
   },
   {
     "from": "/zh-Hans/components/self-host",
-    "to": "/zh-Hans/components/server#self-host"
+    "to": "/zh-Hans/components/dex-components#self-host"
+  },
+  {
+    "from": "/components/server",
+    "to": "/components/dex-components"
+  },
+  {
+    "from": "/zh-Hans/components/server",
+    "to": "/zh-Hans/components/dex-components"
+  },
+  {
+    "from": "/components/cli",
+    "to": "/components/dex-components"
+  },
+  {
+    "from": "/zh-Hans/components/cli",
+    "to": "/zh-Hans/components/dex-components"
+  },
+  {
+    "from": "/components/web",
+    "to": "/components/dex-components"
+  },
+  {
+    "from": "/zh-Hans/components/web",
+    "to": "/zh-Hans/components/dex-components"
+  },
+  {
+    "from": "/components/run-locally",
+    "to": "/install"
+  },
+  {
+    "from": "/zh-Hans/components/run-locally",
+    "to": "/zh-Hans/install"
+  },
+  {
+    "from": "/components/application",
+    "to": "/concepts/application"
+  },
+  {
+    "from": "/zh-Hans/components/application",
+    "to": "/zh-Hans/concepts/application"
+  },
+  {
+    "from": "/components/your-database",
+    "to": "/concepts/step#idempotency-keys"
+  },
+  {
+    "from": "/zh-Hans/components/your-database",
+    "to": "/zh-Hans/concepts/step#idempotency-keys"
   },
   {
     "from": "/reference/agents-in-depth",
