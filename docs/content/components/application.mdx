@@ -409,7 +409,8 @@ curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
 curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
 ```
 
-Both requests return the same Flow, and the Worker prints **Charged** once.
+Both requests return the same Flow, so no second Flow runs Charge. A retry of
+Charge itself can still repeat its call, which its idempotency key covers.
 
 ## Send commands and read state through RPCs {#send-commands-through-rpcs}
 

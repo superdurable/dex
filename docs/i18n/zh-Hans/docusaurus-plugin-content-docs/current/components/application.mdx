@@ -369,7 +369,7 @@ curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
 curl -X POST localhost:8080/orders -d '{"orderId": "order-1"}'
 ```
 
-两次请求返回同一个 Flow，Worker 只打印一次 **Charged**。
+两次请求返回同一个 Flow，所以不会有第二个 Flow 运行 Charge。Charge 自己的重试仍可能重复它的调用，由它的幂等键处理。
 
 ## 通过 RPC 发命令、读状态 {#send-commands-through-rpcs}
 
