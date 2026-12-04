@@ -2,20 +2,26 @@
 title: Flow
 sidebar_label: Flow
 slug: /concepts/flow
-description: "Flow 是 Dex 中最顶层的工作单元。一个 Flow type 描述一类业务流程，比如订单、订阅或审批。一个 Flow run 是它的一个实例，比如 42 号订单。"
+description: "Flow 是 Dex 里的一个持久业务流程，比如订单、订阅或审批。一个 Flow type 描述一类流程，一个 Flow run 是它的一个实例，比如 42 号订单。"
 ---
+
+import FlowOwnershipDiagram from '@site/src/components/diagrams/FlowOwnershipDiagram';
 
 # Flow
 
-**Flow** 是 Dex 中最顶层的工作单元。一个 Flow type 描述一类业务流程，比如订单、订阅或审批。一个 Flow run 是它的一个实例，比如 42 号订单。
+**Flow** 是 Dex 里的一个持久业务流程，比如订单、订阅或审批。一个 Flow type 描述一类流程，一个 Flow run 是它的一个实例，比如 42 号订单。Dex 保存每个 run 的状态，并在崩溃和重启之后继续推进它，你不需要自己的数据库或任务队列。
 
-Dex 负责 Flow 的生命周期和状态。你的代码不需要数据库或任务队列，就能让流程在崩溃和重启之后继续运行。
+<FlowOwnershipDiagram markdownDescription="一个 Flow 由它的 Flow ID 标识，拥有自己的 Step 及其转移，拥有 Attribute、Channel、Stream 和 Timer，以及 RPC handler。在外部，你的应用通过 Client 按 Flow ID 启动 Flow、调用它的 RPC、读取它的 Attribute、跟随它的 Stream。在内部，Step 依次和并行运行，写入 Attribute，等待 Channel 消息或 Timer。Step 可以启动一个 SubFlow 作为子 Flow，Connector Step 调用外部服务。Flow 最后带着结果关闭。" />
 
 ## 什么时候用 Flow {#when-to-use}
 
-每个需要由 Dex 管理流程的业务身份，用一个 Flow。共享这个身份和生命周期的工作，放进同一个 Flow 的 [Step](/concepts/step)。一个 Flow 里的 Step 可以并行运行。
+每个需要由 Dex 管理流程的业务身份，用一个 Flow，比如一个订单。共享这个身份和生命周期的工作，放进同一个 Flow 的 [Step](/concepts/step)。
 
 工作有自己的 owner 和生命周期时，启动另一个 Flow。两个 Flow 之间通过调用对方的 RPC 协作。父 Step 要等待子 Flow 时，用 [SubFlow](/concepts/primitives/subflow)，例如把复杂逻辑拆成更小的 Flow，或者 fan out 工作。
+
+### 有自己身份的子 Flow {#child-flows}
+
+有自己业务编号的子任务，建模为独立的顶层 Flow。人们或别的系统按这个编号查找、重试、停止或启动它。SubFlow 不适合这里，因为 Dex 从父 Flow 推导 SubFlow 的 ID。父 Flow 的一个 Step 通过 Client 启动子 Flow，用这个编号作为 Flow ID，并带上稳定的 request ID。父 Flow 从子 Flow run 的状态得知它怎样结束，因为被停止的子 Flow 可能永远不会报告。[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity) 给出规则和可运行的代码。
 
 ## 保证 {#guarantees}
 
@@ -23,13 +29,13 @@ Dex 负责 Flow 的生命周期和状态。你的代码不需要数据库或任�
 
 ## Flow 包含什么 {#implement-a-flow}
 
-在你的语言里实现 **Flow** interface，就定义了一个 Flow。它声明三样东西：
+Flow 实现你所用 SDK 的 `Flow` interface。它声明：
 
-- <a id="steps"></a>**Steps**：start Step，以及 Flow 能到达的其他所有 Step。[Step](/concepts/step) 执行后台工作。
-- <a id="persistence-schema"></a>**Persistence schema**：保存 Flow 持久化状态的 [Attribute](/concepts/primitives/attribute) 和 [Channel](/concepts/primitives/channel)。读写未声明的名称会被 Dex 拒绝。
-- <a id="rpc-handlers"></a>**RPC handlers**：client 在运行中的 Flow 上调用的方法。见 [RPC](/concepts/primitives/rpc)。
+- <a id="steps"></a>**Steps**：start Step，以及 Flow 能到达的其他所有 Step。
+- <a id="persistence-schema"></a>**Persistence schema**：Flow 使用的 [Attribute](/concepts/primitives/attribute)、[Channel](/concepts/primitives/channel) 和 [Stream](/concepts/primitives/stream)。
+- <a id="rpc-handlers"></a>**RPC handlers**：Client 在运行中的 Flow 上调用的方法。见 [RPC](/concepts/primitives/rpc)。
 
-start Step 的 input type 也是 Flow 的 start input type。下面这个 Flow 有两个 Step、一个 Attribute、一个 Channel 和一个 RPC。
+下面这个 Flow 声明了两个 Step、一个 Attribute、一个 Channel 和一个 RPC。
 
 <SdkTabs
 examples={{
@@ -170,53 +176,32 @@ impl Flow for ExampleFlow {
 
 ## 生命周期 {#lifecycle}
 
-[Client](/concepts/client) 用一个 Flow ID 和 start input 启动 Flow。Dex 随后在 Worker 上运行 start Step。每个 Step 返回一个决定：进入下一个或多个 Step，或者关闭 Flow。同一时间可以有多个 Step 处于 active。
+[Client](/concepts/client) 用一个 Flow ID 和 start Step 的 input 启动 Flow。Dex 随后在 Worker 上运行 start Step。每个 Step 返回一个决定：进入下一个或多个 Step，或者关闭 Flow。同一时间可以有多个 Step 处于 active。Flow 运行期间，Client 读取它的 Attribute，调用它的 RPC。
 
 Flow 在以下情况下关闭：
 
 - 某个 Step 完成 Flow，或让它失败；
-- 它的 timeout 让它失败或取消它；
-- client 停止它；
-- 用同一个 Flow ID 的新启动终止它；见[新启动关闭 Flow](/reference/server/runtime-data#flow-close-by-new-start)。
+- 它的 Flow timeout 让它失败或取消它，或者运行一个 timeout handler 来决定结果；
+- Client 停止它；
+- 用同一个 Flow ID、并使用 terminate-if-running ID 复用策略的新启动替换它。
 
-timeout 也可以不让 Flow 失败或取消，而是运行一个 handler，由它决定结果。handler 提交之前，活跃的 Step 继续运行。handler 提交 force-complete 或 force-fail 决策时，Dex 开始关闭 Flow 并取消这些 Step，所以它们不需要自己检查截止时间。Flow 运行期间，client 通过它的 RPC 读取和修改它。
-
-## 有自己身份的子 Flow {#child-flows}
-
-有些子任务需要自己的业务身份。人们按它自己的编号查找、重试或停止它，或者由别的系统启动它。把这样的任务建模为独立的顶层 Flow。父 Flow 的一个 Step 通过 Client 启动它，使用稳定的 Flow ID 和 request ID。SubFlow 不适合这里，因为 Dex 从父 Flow 推导 SubFlow 的 ID。
-
-父 Flow 持久地接收每个子 Flow 的结果：
-
-- 子 Flow 在一个 Step 里把结果提交到 Attribute，下一个 Step 再通过 RPC 向父 Flow 报告，这个 RPC 发布到一个 Channel。报告 Step 不能在结果提交之前运行，所以这两个 Step 保持默认的 SYNC durability；见 [Durability](/reference/python/step-options#durability)（英文）。报告带一个稳定的 request ID。也可以让父 Flow 的一个轮询 Step 等待子 Flow 的终态。
-- 父 Flow 为每个子 Flow 保留一条记录，以子 Flow ID 为键，结果和终态是分开的字段。报告或读取补上缺的字段，重复的报告不改变任何东西。
-- 业务编号就是子 Flow ID。同一个启动请求重发时保留它的 request ID。有意重开是一次新的启动请求，使用新的 request ID。它使用允许所需的前次关闭状态、同时拒绝正在运行的 run 的 ID 复用策略；见 [ID 复用策略](/reference/go/start-flow-options#flow-id-request-id-and-already-started)（英文）。复用策略只看最新 run 是怎样关闭的，不看它保存了什么。记录了业务失败、然后正常完成的子 Flow，关闭状态是已完成。要在这种失败之后重开，就用 force-fail 决策关闭它，或者允许复用已完成的 run。父 Flow 是否把读取、报告和停止对应到自己认领的 run ID，是一项业务决定。当业务可能在父 Flow 仍在等待时用同一个编号重开子 Flow，而父 Flow 不能混用不同的 run 时，父 Flow 这样对应。一个子 Flow 编号只有一个 run 时，Flow ID 就够了。这样对应的父 Flow 只接受带有被认领 run ID 的报告。它按 run ID 读取、等待和停止被认领的 run。带 run ID 的 client 调用作用于那个 run，即使已经有更新的 run；已关闭的 run 保留它的终态和 Attribute 值。更新的 run 是另一次尝试，父 Flow 按业务策略处理。
-- 同一个逻辑请求的每次启动都推导出相同的 Flow ID 和 request ID。另一个逻辑请求仍可能用同一个 Flow ID 启动 run，即使来自同一个入口或同一个父 run。这时启动会报告 Flow 已经启动。要处理这个结果：读取那个 run，只有保存的业务身份匹配时才跟踪它。不匹配时，那个 run 不是这个父 Flow 的子 Flow，所以父 Flow 从不等待、计数或停止它。父 Flow 怎样记录这次拒绝，以及是继续处理其余子 Flow，还是停掉它们并失败，由业务决定。只有当业务身份到子 Flow ID 的映射保证只有同一逻辑请求的重放会再次启动它时，才可以跳过身份核验。有人按子 Flow 自己的编号重试或启动它时，这个保证就不成立。
-- 子 Flow 必须在启动时已知的期限内结束时，每个启动者都设置它的 Flow timeout，因为它是启动选项，之后不能修改。会变化的期限需要 Timer。需要报告超时的子 Flow 用会报告的 timeout handler。父 Flow 关闭时，子 Flow 继续运行。
-- client 以取消、失败或终止的方式停止子 Flow 后，子 Flow 不会再启动新的 handler，所以它可能永远不会报告。带被认领 run ID 的 client 停止只停止那个 run，从不影响更新的 run。被认领的 run 已经关闭时，停止会报告找不到 Flow，表示它已经停止。不带 run ID 的停止作用于这个 Flow ID 正在运行的 run。正在运行的 handler 可以忽略取消，所以已经发出的报告仍可能到达。
-- 被停止的子 Flow 怎样结束与父 Flow 无关时，父 Flow 停止子 Flow 后直接往下走。只需要达到所需数量的父 Flow，也这样停止剩下的子 Flow。
-- 父 Flow 的结果或后续动作取决于被停止的子 Flow 怎样结束时，例如要统计它的结果、撤销它的副作用或展示它的结局，父 Flow 根据子 Flow 存储的状态对它对账。下面的步骤适用于跟踪被认领 run 的父 Flow。按 Flow ID 跟踪的父 Flow 则对账该 Flow ID 的最新 run。停止成功、停止被拒绝，或用于检查未报告子 Flow 的定时器触发后，父 Flow 先按 run ID describe 被认领的 run。找不到被认领的 run 时，例如它的数据在保留期后已被删除，按业务策略记录，比如 "unavailable"。被认领的 run 仍在运行时，稍后再读。被认领的 run 已关闭时，记录终态和那个 run 里存储的结果。其他错误直接返回，让 Step 重试。停止之后仍然到达的报告补进同一条记录。在达到所需数量之后、或在父 Flow 停止其余子 Flow 期间结束的子 Flow，按业务规则决定是否计入父 Flow 的结果。
-
-[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity) 模式用可运行的代码展示这些规则的一种变体。它的报告 RPC 在锁内直接写父 Flow 的记录，而不是发布到 Channel。启动时发现单号已经被启动，它记录为 `rejected`，而不是读取那个 run 再比对身份。
+细节见 [Timeout 和 TimeoutPolicy](/reference/python/start-flow-options#timeout-and-timeout-policy)（英文）和[新启动关闭 Flow](/reference/server/runtime-data#flow-close-by-new-start)（英文）。
 
 ## 标识符 {#identifiers}
 
-"Flow" 这个词可以指 Flow 定义，也可以指一次 Flow run。下面这些标识符把它们区分开。
-
 | 标识符 | 谁设置 | 含义 |
 |--------|--------|------|
-| `FlowType` | 应用（Flow 实现） | Dex 路由 Worker 调用和搜索结果使用的稳定类型名。 |
-| **Flow ID** | 应用在 start 时 | 一次 Flow run 的业务身份。ID reuse policy 控制能否用同一个 Flow ID 再启动一个 run。 |
-| **Run ID** | Dex Server | 这个 Flow ID 的一次 run 的身份。Time Travel 保留它，并创建一个新的 run 尝试。请用 Flow ID 定位 Flow。只有要定位某一个确切的 run 时才加上 Run ID，比如被认领的子 Flow run。 |
-| `StepType` | 应用（Step 实现） | Flow 内一个 Step 定义的稳定名称。 |
-| `StepExecutionID` | Dex Server | 某个 Step 类型的一次执行，格式为 **StepType-Number**。 |
+| `FlowType` | 你的 Flow 实现 | Flow 定义的稳定名称。Dex 按它路由 Worker 调用和搜索结果。 |
+| **Flow ID** | 你的 Client，在启动时 | 一次 run 的业务身份，比如订单号。 |
+| **Run ID** | Dex Server | 这个 Flow ID 的一次 run。 |
 
-大多数 SDK 默认用语言里的类型名作为 `FlowType`，你也可以显式覆盖。还有 Flow run 在运行时，不要改这些名称。
+调用按 Flow ID 定位 Flow。Run ID 把调用限定到某一个确切的 run，比如被认领的子 Flow run。
 
-每个 Flow 类型和 Step 类型都按业务领域命名。一个 `StepType` 对多个输入做同一种工作。不同种类的工作，比如调用不同的服务，用各自的 Step 类型，这样图上能看出它们，每种也能有自己的选项。
+每个 Flow 类型和 Step 类型都按业务领域命名，比如 `ApprovalFlow`。每种工作用自己的 Step 类型，这样图上能看出它，它也有自己的选项。还有 run 在运行时，保持这些名称不变，因为运行中的 run 按这些名称找到自己的代码。
 
-## Start options 和配置 {#start-options}
+## 启动 Flow {#start-options}
 
-用稳定的业务 Flow ID 启动；要让重试安全，设置 request ID 和 already-started 选项。[StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)给出安全重试的做法，[StartFlowOptions](/reference/python/start-flow-options) 列出所有启动选项（Python 参考；每个 SDK 的参考都有同名页面）。`FlowConfig` 保存运行时设置，Flow 运行期间可以更新。
+用稳定的业务 Flow ID 启动每个 Flow。要安全地重试启动，每次重试都发送相同的 request ID 和 input，禁止 ID 复用，并设置 ignore-already-started 选项。[StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)（英文）给出完整做法。ID 复用策略决定能否在已经有 run 的 Flow ID 下启动新的 run。启动选项在启动之后不能修改。`FlowConfig` 保存 Flow 运行期间可以更新的设置。
 
 <a id="参考"></a>
 
@@ -224,13 +209,10 @@ timeout 也可以不让 Flow 失败或取消，而是运行一个 handler，由�
 
 下面的链接打开英文的 Python 参考。[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust) 参考里有同名页面。
 
-SDK 参考包含：
-
-- [Flow](/reference/python/flow) 定义；
-- [StartFlowOptions](/reference/python/start-flow-options)，以及 [Flow timeout 和 timeout handler](/reference/python/start-flow-options#timeout-and-timeout-policy)；
-- [Flow ID、RequestID 和 already-started 处理](/reference/python/start-flow-options#flow-id-request-id-and-already-started)；
-- [StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)；
-- [FlowConfig](/reference/python/flow#flow-config) 以及如何更新它。
+- [Flow](/reference/python/flow)：Flow 定义和 `FlowConfig`。
+- [StartFlowOptions](/reference/python/start-flow-options)：Flow timeout、timeout handler、ID 复用策略和 request ID。
+- [StartFlow 最佳实践](/reference/python/start-flow-options#start-flow-best-practices)。
+- [Client 请求](/reference/server/runtime-client)：停止 Flow，或[定位某一个 run](/reference/server/runtime-client#target-one-run)。
 
 ## 下一步 {#next}
 

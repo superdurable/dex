@@ -1349,6 +1349,8 @@ impl Step for ReportShipmentOutcome {
 
 订单在 `shipmentRecords` AttributeMap 里为每个发货单保存一条记录，以发货单号为键，状态、被认领的 run ID 和结果是三个独立字段。认领之前，记录的状态是 `starting`，报告 RPC 把每个 run 的第一份报告存进 `pendingShipmentReports`，留给 `ClaimShipment` 合并。认领之后，RPC 只接受被认领 run 的报告，而且只在记录还没有结果时接受；其他报告都不改变什么。
 
+报告 RPC 也可以改为发布到一个由父 Flow 的 Step 消费的 Channel；这个示例在锁内直接写记录。
+
 <SdkTabs
   examples={{
     python: 'examples/python/dex_examples/patterns/child-flows-business-identity/order_fulfillment_flow.py',
@@ -1629,6 +1631,8 @@ fn rpcs(&self) -> RpcList<Self> {
 - **读被认领的 run，而不是最新的 run。** 示例的 `reconcileShipment` 按发货单号读取，看到的是最新的 run。所以它读完结果后再描述一次发货单，另一个 run 取代了被认领的 run 时，丢弃这个结果。按被认领的 run ID 读取（[Target one run](/reference/server/runtime-client#target-one-run)，英文）就不需要第二次读取。其他读取错误让 `AwaitShipment` 失败，Dex 会重试它；重试期间不持有锁，所以报告仍能到达。
 - **把找不到的 run 记为 `unavailable`。** 找不到发货单，或者同一单号的另一个 run 取代了被认领的 run 时，订单记录 `unavailable`。这是业务策略。
 - **只跟踪这个订单启动的 run。** 一个发货单号只属于一个订单。另一个请求已经用过这个单号时，启动会返回带类型的 already-started 错误。订单把它记录为 `rejected`（一个独立的状态），并忽略发给它的报告。订单从不等待、计数或停止这个发货单，因为那个 run 属于另一个请求。
+- **或者认领业务身份匹配的 run。** 父 Flow 也可以不记录 `rejected`，而是读取已经占用这个单号的 run，只有它保存的业务身份与请求匹配时才认领它。不匹配时，那个 run 不是这个父 Flow 的子 Flow。父 Flow 怎样记录这次拒绝，以及是继续处理其余子 Flow，还是停掉它们并失败，由业务决定。只有当业务身份到子 Flow ID 的映射保证只有同一逻辑请求的重放会再次启动子 Flow 时，才可以跳过这次身份核验。有人按子 Flow 自己的编号重试或启动它时，这个保证就不成立。
+- **每次启动都设置 Flow timeout。** Flow timeout 是启动选项，之后不能修改，所以每个启动这个发货单号的地方都要设置它。会变化的期限需要子 Flow 里的 Timer。
 - **拒绝同一订单里的重复单号。** 两个发货单单号相同时，`StartShipments` 在启动任何发货单之前就让订单失败，因为它们会共用一个 Flow ID。
 - **对启动请求做摘要。** 启动的 request ID 是完整启动请求的摘要，所以只要原来的 run 仍是最新的 run，重试的 `StartShipment` 重复的就是同一次启动。如果其他调用方在认领之前重开了这个单号，重试会收到 already-started 错误，订单记录 `rejected`。
 - **用新的 request ID 重开。** 有意重开一个发货单号是一次新的启动请求，使用新的 request ID，以及拒绝正在运行的 run 的 ID 复用策略，所以任何启动都不会终止或替换正在运行的发货单。使用最新 run 启动时的 request ID，只会重放那次启动，而不是重开。见[有自己身份的子 Flow](/concepts/flow#child-flows) 和 [ID 复用策略](/reference/go/start-flow-options#flow-id-request-id-and-already-started)（英文）。

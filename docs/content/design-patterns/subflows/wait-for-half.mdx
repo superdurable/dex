@@ -625,7 +625,7 @@ A child can finish just as its stop message arrives. A Channel condition wins ov
 
 Record every child, finished or stopped, in one record keyed by its SubFlow ID. When only the quorum matters, stop the rest and skip the read. The example is simplified: it does not read the child's terminal state after a successful stop.
 
-When each child needs its own business identity, start it as a [top-level Flow](/concepts/flow#child-flows) instead. The quorum Step stops each child that has not reported and, when the parent needs its outcome, reconciles it by the rules on that page. Normal reports and reconciled outcomes go into one record, keyed by the child Flow ID.
+When each child needs its own business identity, start it as a [top-level Flow](/concepts/flow#child-flows) instead. The quorum Step stops each child that has not reported and, when the parent needs its outcome, reconciles it by the [Child Flows with Business Identity](/design-patterns/subflows/child-flows-with-business-identity#production-checklist) rules. Normal reports and reconciled outcomes go into one record, keyed by the child Flow ID.
 
 ## Next
 

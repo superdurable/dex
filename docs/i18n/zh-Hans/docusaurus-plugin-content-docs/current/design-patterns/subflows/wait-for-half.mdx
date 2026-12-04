@@ -625,7 +625,7 @@ impl Step for WaitSubFlows {
 
 每个子 Flow，无论是完成的还是被停止的，都记进同一份以 SubFlow ID 为键的记录。只需要达到所需数量时，停止剩下的子 Flow，不做这次读取。示例做了简化：停止成功后它不读取子 Flow 的终态。
 
-如果每个子 Flow 都需要自己的业务身份，就把它作为[顶层 Flow](/concepts/flow#child-flows) 启动。等待所需数量的 Step 停止每个还没报告的子 Flow；父 Flow 需要它的结局时，按那一页的规则对账。正常报告和对账得到的结果写进同一份记录，以子 Flow ID 为键。
+如果每个子 Flow 都需要自己的业务身份，就把它作为[顶层 Flow](/concepts/flow#child-flows) 启动。等待所需数量的 Step 停止每个还没报告的子 Flow；父 Flow 需要它的结局时，按[有业务标识的子 Flow](/design-patterns/subflows/child-flows-with-business-identity#production-checklist)的规则对账。正常报告和对账得到的结果写进同一份记录，以子 Flow ID 为键。
 
 ## 下一步
 

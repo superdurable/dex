@@ -1,0 +1,192 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+
+/* Narrow: the parts stack. Wide: outside, calls in, the Flow, calls out, what it starts. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.65rem 0.65rem;
+  border-radius: 16px;
+  background: var(--cd-group);
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.calls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 0.5rem;
+}
+
+.below {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.outItem {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+div.layout .flow {
+  gap: 0.75rem;
+}
+
+.graph {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.graph > *,
+.branches > * {
+  flex: none;
+}
+
+.branches {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.owned {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.next {
+  color: var(--cd-accent);
+  font-weight: 600;
+}
+
+/* A highlighted part gets a ring; transforms and shadows never move the layout. */
+.mark {
+  display: inline-flex;
+  min-width: 0;
+  border-radius: 999px;
+  transition: box-shadow 0.35s ease, transform 0.35s ease;
+}
+
+div.mark {
+  display: block;
+  border-radius: 12px;
+}
+
+.on {
+  box-shadow: 0 0 0 2px var(--cd-accent);
+  transform: scale(1.04);
+}
+
+.calls > .mark.on,
+.outItem > .mark.on {
+  box-shadow: none;
+  transform: none;
+}
+
+.caption {
+  display: flex;
+  min-height: 2.6rem;
+  margin-top: 0.75rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dots {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+}
+
+.dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-subtle) 30%, transparent);
+  transition: background 0.35s ease;
+}
+
+.dotDone {
+  background: var(--cd-accent);
+}
+
+.captionText {
+  color: var(--cd-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.stageList {
+  display: none;
+  margin: 0.75rem 0 0;
+  padding-left: 1.4rem;
+  columns: 2;
+  color: var(--cd-text);
+  font-size: 0.8rem;
+}
+
+@container (min-width: 38rem) {
+  .layout {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 6.5rem) minmax(0, 2.2fr);
+    gap: 0.5rem 0.6rem;
+    align-items: center;
+  }
+
+  .below {
+    grid-column: 3;
+  }
+
+  .calls {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0.9rem;
+  }
+}
+
+/* Without motion, the whole picture shows at once and the stages become a numbered list. */
+@media (prefers-reduced-motion: reduce) {
+  .mark,
+  .dot {
+    transition: none;
+  }
+
+  .on {
+    box-shadow: none;
+    transform: none;
+  }
+
+  .caption {
+    display: none;
+  }
+
+  .stageList {
+    display: block;
+  }
+}
