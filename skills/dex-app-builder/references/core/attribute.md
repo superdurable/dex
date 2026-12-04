@@ -25,6 +25,7 @@ An Attribute is typed durable state inside one Flow run. Use Attributes for curr
 
 ## Attributes, loading, and secrets
 
+- Ordinary Attributes and Channel sizes load automatically. AttributeMap values and pending messages load only when the handler's options select them; reading one that is not loaded fails. A lock loads nothing. A pending-message read shows the snapshot, not the handler's own staged publishes and deletes.
 - Ordinary Attribute values stay in retained history after an overwrite or delete. A short-lived secret the Flow must hold goes in a hard-delete Attribute, deleted after use: after a committed delete or null it is gone for good. Long-lived credentials, including Connector credentials, stay outside Flow state.
 - Payload encryption does not cover indexed or plaintext-declared Attributes, names, or IDs; never put secrets there.
 - Never write secrets to logs or Streams.

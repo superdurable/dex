@@ -65,17 +65,13 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 - Only Conditions wake a waiting Step: an Attribute write does not. A change that must interrupt a wait publishes to a Channel that the Wait includes.
 - An inactivity window that each event restarts re-declares the full-duration Timer on every loop and ends on HasTimerFired; the stored-deadline rule is only for a deadline fixed to a business time.
 - A deadline that spans a polling loop or retries is its own Timer, such as the [deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog), not a clock check inside the polling Execute.
-- Dex never closes a Flow because no Step is active; it runs until a timeout, a stop, a failure, or a closing decision.
 - ForceCompleteIfChannelsEmpty checks the named Channels atomically at commit, counting returned messages and messages consumed by an unfinished Execute. If all are empty, the Flow completes; otherwise it starts the fallback Steps.
 - A decision's writes commit even when it falls back: carry the closing intent into the fallback Steps, and write a final status only once the close is certain.
 - Once a close is decided, RPCs that admit work check it under the same lock and refuse; otherwise accepted messages are dropped at close.
-- Ordinary Attributes and Channel sizes load automatically. AttributeMap values and pending messages load only when the handler's options select them; reading one that is not loaded fails. A lock loads nothing. A pending-message read shows the snapshot, not the handler's own staged publishes and deletes.
 - Select only the AttributeMap instances a method needs; loading the whole map defeats chunking. Keep the chunk being written under a fixed instance key, such as `current`, so a Step's options can select it; select a key known only at run time in the RPC invocation options or the movement's StepOptions. Page by a stable token, not a page number counted from the newest item.
-- A Worker process can restart or be replaced at any time, and a later Step or RPC may run on another Worker. Only what Dex stores (Attributes, Channel messages, Timers, the Flow timeout) and external durable stores survive; Worker memory, a local sleep, and an in-process scheduler do not.
 - Dex does not replay handler code. Each method start runs the code deployed now, found by Flow type, Step type, and RPC name, and reads state by Attribute and Channel name; a Step that already waits keeps the Conditions its WaitFor returned. After a rename, old-type Steps wait for a Worker that registers them, old RPC names fail, and renamed state reads empty. A run is not pinned to a Worker build; a run that must keep earlier business behavior stores a behavior version, and the code defines what an absent version means.
 - Decide what already happened from Attributes, never from Flow history: record a side effect's progress in an Attribute when it happens. History is pruned and is for diagnosis.
 - By default a failing method retries with backoff for up to 4 hours in total.
-- A returned error is retried until the retry budget runs out, even a confirmed permanent one; no error type stops retrying. A result the Server rejects for a limit fails the attempt without retry.
 
 ## Must
 
@@ -95,31 +91,15 @@ Current defaults and option names: [Server configuration](https://docs.superdura
 
 ## Patterns
 
-| Business need | Pattern | Shape |
-| --- | --- | --- |
-| A decision with a deadline or escalation | [Decision with Deadline](references/core/patterns/control-structures.md#decision-with-deadline) | One Step: AnyOf decision Channels and a Timer; Execute routes on which fired. |
-| A caller must learn whether its reply made the deadline | [Close a reply window](references/core/patterns/control-structures.md#close-a-reply-window-with-an-attribute-lock) (tricky, must read) | Reply RPCs and the deciding Execute share one lock and close the same window. |
-| One event outranks another | [Arbitrate by business priority](references/core/patterns/control-structures.md#arbitrate-by-business-priority) | Execute applies the priority rule; do not rely on AnyOf order. |
-| Act after inactivity, or take replies until a resolution or idle | [Idle Timer](references/core/patterns/polling-and-timers.md#idle-timer), [with Resolution](references/core/patterns/polling-and-timers.md#idle-timer-with-resolution) | AnyOf activity Channel and idle Timer; activity loops back for a fresh Timer. |
-| Bursts of events per entity, handled in order | [Drain an external Channel](references/core/patterns/channels-and-updates.md#drain-an-external-channel) (tricky, must read) | One Flow ID per entity, Allow if no running; RPCs publish; close with ForceCompleteIfChannelsEmpty. |
-| A collection with no small bound | [Sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap) (tricky, must read) | Append to the current chunk; read one page; delete old chunks. |
-| Keyed records with direct lookup, or a hot counter | [Hash-partitioned AttributeMap](references/core/patterns/flow-shapes-and-state.md#hash-partitioned-attributemap) | A stable key hash picks one of a fixed number of instances; lock and load only it. |
-| Wait for an external system to become ready | [Polling](references/core/patterns/polling-and-timers.md#polling) (tricky, must read) | WaitFor Timer loop with one provider call per Execute, or one long-running Execute with heartbeats. A time limit on the whole poll is a separate deadline watchdog, never a poll count or a clock check in the loop. |
-| Work at a deadline that spans retrying work | [Deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog) (tricky, must read) | The work is a Join branch; a join Step waits on its result or the deadline Timer. |
-| Recurring work, or reminders until opt-out | [Cron schedule](references/core/patterns/polling-and-timers.md#cron-schedule), [Reminder](references/core/patterns/polling-and-timers.md#reminder) | Timer loop; Reminder races the Timer with the opt-out Channel, then rearms. |
-| A failure a person must resolve | [Manual recovery](references/core/patterns/failure-handling.md#manual-recovery) | Failure route to a Step waiting on retry and skip Channels. |
-| Undo earlier Steps after a failure | [Execute failure recovery](references/core/patterns/failure-handling.md#execute-failure-recovery) | Failure route compensates each attempted effect by its original reference. |
-| Keep retrying a call for up to a time | [Time bounds](references/core/step.md#time-bounds) | Retry total duration plus an Execute failure route. |
-| A fixed deadline for the whole process | [Graceful timeout](references/core/patterns/failure-handling.md#graceful-timeout) | Flow timeout; Handler only to record an outcome or clean up. |
-| Independent branches, then a join | [Parallel Steps](references/core/patterns/parallel.md#parallel-steps) | GoToMany; a Join waits for all, the first, or n. |
-| Branches take turns on shared multi-Step work | [Critical section](references/core/patterns/control-structures.md#critical-section) | A handoff Step takes the only token; every exit returns it. |
-| A multi-step mutation started from an API | [Own downstream starts durably](references/core/flow.md#own-downstream-starts-durably) | The API starts one Flow; its Steps start the rest with stable IDs. |
-| Child jobs with their own number | [Top-level child Flows](references/core/flow.md#child-jobs-with-their-own-identity) (tricky, must read) | A Step starts each child with a stable Flow ID and Request ID; the parent reads the run status. |
-| At most N jobs per owner, with a bounded queue | [Long-lived parent](references/core/patterns/parallel.md#long-lived-parent), [Back pressure](references/core/patterns/parallel.md#back-pressure) (tricky, must read) | One Flow per owner; N worker Steps take requests from a shared Channel. |
-| Pause, stop, or resize running work | [Control Long-Running Work](references/core/patterns/channels-and-updates.md#control-long-running-work) | RPCs write control Attributes each new Execute reads; publish to interrupt a wait. |
-| Interrupt one turn of a conversation or job | [Stop a turn](references/core/patterns/ai-agents.md#stop-a-turn-with-canceling-steps) | A stop RPC records the stop, cancels the turn's Step, and starts a reconcile Step. |
+Before designing, find the business need in the [pattern index](references/core/patterns.md#choose-a-pattern), which gives each pattern's shape. These are tricky; read the pattern when the design has the need:
 
-More patterns: [pattern index](references/core/patterns.md).
+- A caller must learn whether its reply made the deadline: [Close a reply window](references/core/patterns/control-structures.md#close-a-reply-window-with-an-attribute-lock)
+- Bursts of events per entity, handled in order: [Drain an external Channel](references/core/patterns/channels-and-updates.md#drain-an-external-channel)
+- A collection with no small bound: [Sequentially chunked AttributeMap](references/core/patterns/flow-shapes-and-state.md#sequentially-chunked-attributemap)
+- Wait for an external system to become ready: [Polling](references/core/patterns/polling-and-timers.md#polling)
+- Work at a deadline that spans retrying work: [Deadline watchdog](references/core/patterns/polling-and-timers.md#deadline-watchdog)
+- Child jobs with their own number: [Top-level child Flows](references/core/flow.md#child-jobs-with-their-own-identity)
+- At most N jobs per owner, with a bounded queue: [Long-lived parent](references/core/patterns/parallel.md#long-lived-parent), [Back pressure](references/core/patterns/parallel.md#back-pressure)
 
 ### Suggestions
 

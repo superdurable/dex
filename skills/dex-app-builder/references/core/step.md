@@ -88,6 +88,8 @@ Usually choose:
 
 ## Workers, attempts, and time bounds
 
+- A returned error is retried until the retry budget runs out, even a confirmed permanent one; no error type stops retrying. A result the Server rejects for a limit fails the attempt without retry.
+- A Worker process can restart or be replaced at any time, and a later Step or RPC may run on another Worker. Only what Dex stores (Attributes, Channel messages, Timers, the Flow timeout) and external durable stores survive; Worker memory, a local sleep, and an in-process scheduler do not.
 - Within one task queue, a Flow type name means one Flow definition.
 - A Worker crash or disconnect, or a Server failover, during an attempt fails it and uses a retry.
 - A Step that no Worker takes waits in the task queue without failing or using a retry, until the Flow closes or the Step is canceled.

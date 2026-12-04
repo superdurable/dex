@@ -123,6 +123,7 @@ ChildJobFlow:
 
 ## Flow timeout, completion, and cancellation
 
+- Dex never closes a Flow because no Step is active; it runs until a timeout, a stop, a failure, or a closing decision.
 - A Flow timeout of 0 means none; a positive one defaults to Fail, or to Handler when the Flow has a timeout handler.
 - The Flow timeout and its policy are fixed at start. The timeout is a Timer, so it can fire late. Fail or Cancel (no retry) closes the run without a Worker: Dex stops scheduling Steps and runs no more application code, and external calls already under way are not stopped, so they are reconciled outside the Flow.
 - Handler runs the timeout handler with Execute semantics, once per run. Other Steps keep running and can start successors until it commits a closing decision. Its GracefulComplete waits for them; its GoTo or DeadEnd leaves the Flow running with no timeout. The timeout handler receives no input; it reads keys from Attributes.
