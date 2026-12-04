@@ -22,9 +22,8 @@ import {compatibilityMatrixTable, serverCompatibilityTable} from '../../src/serv
 // Matches the tab order of SdkTabs.tsx.
 export const sdkOrder = ['python', 'go', 'java', 'typescript', 'rust'];
 const sdkLabels = {python: 'Python', go: 'Go', java: 'Java', typescript: 'TypeScript', rust: 'Rust'};
-const diagrams = new Set(['DexSystemDiagram', 'StepWaitExecuteDiagram',
-  'StepLifecycleDiagram',
-  'StepDecisionMovementsDiagram', 'RpcRequestDiagram', 'ChannelScopeDiagram',
+const diagrams = new Set(['DexSystemDiagram',
+  'StepLifecycleDiagram', 'StepDecisionMovementsDiagram',
   'FlowModelDiagram', 'AgentDeploymentDiagram', 'AgentStackDiagram', 'SessionTurnDiagram', 'RecoveryModelDiagram', 'AgentTermMapDiagram',
   'FlowOwnershipDiagram', 'AttributeLifecycleDiagram', 'RpcCallDiagram', 'ChannelQueueDiagram',
   'StreamFeedDiagram', 'TimerWaitDiagram', 'SubFlowLifecycleDiagram', 'ClientRequestsDiagram',
