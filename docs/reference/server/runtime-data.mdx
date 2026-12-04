@@ -2072,6 +2072,10 @@ and never below zero.
 
 ## SubFlows {#subflows}
 
+When Dex rejects a Wait as invalid, it starts none of the children in that
+Wait, and the `WaitFor` result fails. Only a completed child has outputs, so
+check the child's status before you decode an output.
+
 ### SubFlowOptions {#subflow-options}
 
 **SubFlowOptions** are the SubFlow version of the **StartFlowOptions** of

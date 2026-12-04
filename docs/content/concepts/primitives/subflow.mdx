@@ -42,16 +42,9 @@ To end a child, stop it through a Client or give it a Flow timeout; see
 
 ## How to use {#start-and-wait-for-a-subflow}
 
-Register the child Flow on a Worker. Its start Step takes the input that the
-parent passes. `WaitFor` declares the child. Dex starts or attaches to the
-child after it accepts the returned Wait. If Dex rejects the Wait as
-invalid, it starts none of the children in that Wait and treats the `WaitFor`
-result as failed.
-
-`Execute` reads the child's status, and the outputs of a completed child. A
-child that ends another way has no output. This example assumes the child
-completes. Check the status before you decode an output. The example also
-gives the child a one-hour Flow timeout, so it ends even when no one stops it.
+Register the child Flow on a Worker. `WaitFor` declares the child, and Dex
+starts it or attaches to it. `Execute` reads the child's status and, when it
+completed, its outputs.
 
 <SdkTabs
 examples={{
@@ -229,6 +222,8 @@ The links below open the Python reference. Each page has the same name in the [G
 The [SubFlow](/reference/python/subflow) page of each SDK reference lists the
 API names in that language.
 
+- [SubFlows](/reference/server/runtime-data#subflows) covers an invalid Wait
+  and when a child has outputs.
 - [SubFlowOptions](/reference/server/runtime-data#subflow-options) and
   [SubFlowReusePolicy](/reference/server/runtime-data#subflow-reuse-policy)
   cover the start options and what a repeated start does with an existing
