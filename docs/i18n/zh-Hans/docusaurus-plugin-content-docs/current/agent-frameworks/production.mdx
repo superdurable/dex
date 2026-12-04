@@ -42,7 +42,7 @@ Agent Session 和其他所有 Flow 运行在同一个 Dex Server 上，所以先
 应用通过 RPC 与 Session 通信，例如 `send_user_message` 和 `resolve_interrupt`。每个 RPC 在 Worker 上运行，没有 Worker 及时接手时以 **Unavailable** 失败，见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。在停掉所有 Worker 的部署期间，这些调用会一直失败，直到新的 Worker 连上。Session 本身不会丢失任何东西。
 
 - **遇到 Unavailable 时用 backoff 重试**，直到 Worker 恢复。没有 Worker 接手的 RPC 什么都没有改变，但响应丢失的调用也可能以 **Unavailable** 结束。
-- **resolve_interrupt 可以安全重试。** 已经生效的审批第二次会返回 **False**，什么都不会再次运行。
+- **resolve_interrupt 可以安全重试**，见[在应用中审批](/agent-frameworks/tool-calls#approve-from-your-application)。
 - **send_user_message 可能把消息排队两次。** 每次调用都发送新的 request ID，所以响应丢失后的重试是第二条消息。用下面的辅助函数发送。
 
 其他可能重复的请求，参见 [限制](/intro/limits#requests-that-can-repeat)。

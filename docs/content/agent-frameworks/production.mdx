@@ -54,8 +54,8 @@ connects. The session itself loses nothing.
 - **Retry on Unavailable** with backoff until a Worker is back. An RPC that no
   Worker took changed nothing, but a call whose response was lost can also end
   in **Unavailable**.
-- **resolve_interrupt is safe to retry.** An approval that already went through
-  returns **False** the second time, and nothing runs again.
+- **resolve_interrupt is safe to retry**; see
+  [Approve from your application](/agent-frameworks/tool-calls#approve-from-your-application).
 - **send_user_message can queue a message twice.** Each call sends a new
   request ID, so a retry after a lost response is a second message. Send it
   with the helper below.
