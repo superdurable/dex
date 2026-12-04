@@ -284,6 +284,15 @@ for (const retiredLabel of ['Agent Skills', 'Agent Frameworks', 'Product Example
   'Run Dex', 'Concepts', 'Primitives', 'Running Dex in Depth', 'Agents in Depth', 'Dex Skills in Depth', 'Help']) {
   assert.ok(!cronSidebar.includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
 }
+for (const retiredLabel of ['运行 Dex', '持久化 Agent', '帮助']) {
+  assert.ok(!sidebarOf(zhCron).includes(`>${retiredLabel}<`), `Retired sidebar label still present: ${retiredLabel}`);
+}
+// The renamed overview pages carry their group's name as their title.
+for (const [page, title] of [['components', 'Production operations'], ['zh-Hans/components', '生产运维'],
+  ['agent-frameworks', 'Build AI Agents'], ['zh-Hans/agent-frameworks', '构建 AI Agent']]) {
+  const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
+  assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`), `${page} must be titled ${title}`);
+}
 
 const zhHome = await readFile(join(root, 'zh-Hans', 'index.html'), 'utf8');
 for (const page of [home, zhHome, cron, zhCron]) {

@@ -81,7 +81,7 @@
   },
   "shell.tabs.agents": {
     "message": "AI Agents",
-    "description": "The header tab for Durable Agents"
+    "description": "The header tab for Build AI Agents"
   },
   "shell.tabs.examples": {
     "message": "示例",
