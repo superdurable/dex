@@ -145,6 +145,7 @@ export const movedMarkdownPages = [
   {from: '/intro/compared-to-other-engines/', to: '/intro/compared-to-temporal/'},
   {from: '/intro/add-to-existing-code/', to: '/concepts/application/#add-to-a-service'},
   {from: '/concepts/primitives/', to: '/concepts/'},
+  {from: '/concepts/client/', to: '/concepts/application/#client'},
   {from: '/reference/running-dex-in-depth/', to: '/components/'},
   {from: '/reference/agents-in-depth/', to: '/agent-frameworks/'},
   {from: '/agent-frameworks/sessions/', to: '/agent-frameworks/how-it-works/'},

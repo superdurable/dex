@@ -522,6 +522,14 @@ for (const [page, group, firstLink] of [
   assert.match(found.header, /^<button\b[^>]*type="button"/, `/${page}/: ${group} header must be a button`);
   assert.deepEqual(found.links[0], firstLink, `/${page}/: ${group} must start with ${firstLink.join(' ')}`);
 }
+// The retired Client page's Markdown names its section on Application, in both locales and language files.
+for (const locale of ['', 'zh-Hans']) {
+  for (const suffix of ['.md', '.go.md']) {
+    const moved = await readFile(join(root, locale, 'concepts', `client${suffix}`), 'utf8');
+    assert.ok(moved.includes(`${locale ? '/zh-Hans' : ''}/concepts/application`) && moved.includes('#client)'),
+      `${locale}/concepts/client${suffix} must name Application #client`);
+  }
+}
 // Installed skills and prompts name the old skills Markdown; each old file names the merged Agent skills page.
 for (const locale of ['', 'zh-Hans']) {
   const oldSkillsMarkdown = [
