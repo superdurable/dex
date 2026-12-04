@@ -16,6 +16,8 @@ Step 的重试策略耗尽后仍然失败时，自动恢复。当 Flow 无需人
 
 恢复 Step 收到失败 Step 的输入。它可以完成 Flow，也可以让 Flow 失败。
 
+选中图中的 Step（例如 `ChargeForItems`）后，图才会显示它的失败路由。
+
 ## 代码 {#code}
 
 `ChargeForItems` 同时设置自己的重试策略和失败路由。`VoidPaymentRecovery` 执行补偿，然后转到下一个恢复 Step。Rust 示例更小：只有一个 Step 和一个恢复 Step。

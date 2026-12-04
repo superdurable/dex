@@ -14,6 +14,8 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/manu
 
 `ManualRecoveryFlow` 从 `DoWork` 开始。`DoWork` 以指数退避重试三次。最后一次尝试失败时，它的 `ExecuteFailure` 路由把 Flow 转到 `Manual`。`Manual` 等待 **Retry** Channel 或 **Skip** Channel。操作人员解决问题后，一条 **Retry** 消息让 Flow 回到 `DoWork`。一条 **Skip** 消息让 Flow 失败，并带上明确的原因。
 
+选中图中的 Step（例如 `DoWork`）后，图才会显示它的失败路由。
+
 ## 代码 {#code}
 
 `DoWork` 设置自己的重试策略和转到 `Manual` 的失败路由。`Manual` 等待操作人员的消息，并据此决定下一步。
