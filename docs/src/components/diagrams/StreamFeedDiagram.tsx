@@ -6,19 +6,19 @@
 //
 // SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import {Footprints, KeyRound, Monitor, Pause, Play, Waves, WifiOff} from 'lucide-react';
+import {Footprints, KeyRound, Monitor, Waves, WifiOff} from 'lucide-react';
 
-import {Arrow, Code, Detail, Eyebrow, IconBadge, Tile, TileTitle} from '../conceptDiagram/ConceptDiagram';
-import conceptStyles from '../conceptDiagram/ConceptDiagram.module.css';
+import {Arrow, Chip, Code, Detail, Eyebrow, IconBadge, Tile, TileTitle} from '../conceptDiagram/ConceptDiagram';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './StreamFeedDiagram.module.css';
 
-const STAGE_MS = 1700;
-const STAGE_COUNT = 7;
+const STAGE_DURATIONS_MS = [1700, 1700, 1700, 1700, 1700, 1700, 1700];
 // Shown when motion is reduced: trimming, the kept token, and the resumed read are all visible.
-const STATIC_STAGE = 4;
+const STILL_STAGE = 4;
 const MESSAGE_VALUES = ['25%', '50%', '75%', '100%'];
 
 type MessageState = 'absent' | 'stored' | 'trimmed';
@@ -27,6 +27,8 @@ type Copy = {
   stages: string[];
   stepRunning: string;
   stepDone: string;
+  writeValue: string;
+  complete: string;
   noWait: string;
   resultSaved: string;
   stream: string;
@@ -41,9 +43,6 @@ type Copy = {
   rebuild: string;
   write: string;
   read: string;
-  pause: string;
-  play: string;
-  stagesLabel: string;
 };
 
 const EN: Copy = {
@@ -58,6 +57,8 @@ const EN: Copy = {
   ],
   stepRunning: 'Execute',
   stepDone: 'Completed',
+  writeValue: 'Write',
+  complete: 'Complete the Step',
   noWait: 'does not wait for readers',
   resultSaved: 'result saved',
   stream: 'Retained messages',
@@ -65,16 +66,13 @@ const EN: Copy = {
   trimmed: 'oldest trimmed',
   restarted: 'empty after restart',
   reader: 'UI',
-  reading: 'ReadStream',
+  reading: 'Read the Stream',
   waiting: 'waits for the next',
   offline: 'Offline',
   fromResult: 'Flow result',
   rebuild: 'rebuilds from the result',
   write: 'write',
   read: 'read',
-  pause: 'Pause',
-  play: 'Play',
-  stagesLabel: 'Stages of the Stream diagram',
 };
 
 const ZH: Copy = {
@@ -89,6 +87,8 @@ const ZH: Copy = {
   ],
   stepRunning: 'Execute',
   stepDone: '已完成',
+  writeValue: '写入',
+  complete: '完成 Step',
   noWait: '不等读取方',
   resultSaved: '结果已保存',
   stream: '保留的消息',
@@ -96,16 +96,19 @@ const ZH: Copy = {
   trimmed: '最旧的被删除',
   restarted: '重启后为空',
   reader: 'UI',
-  reading: 'ReadStream',
+  reading: '读取 Stream',
   waiting: '等待下一条',
   offline: '离线',
   fromResult: 'Flow 结果',
   rebuild: '从结果重建',
   write: '写入',
   read: '读取',
-  pause: '暂停',
-  play: '播放',
-  stagesLabel: 'Stream 图示的各个阶段',
+};
+
+const slotStateClass: Record<MessageState, string> = {
+  absent: styles.slotAbsent,
+  stored: styles.slotStored,
+  trimmed: styles.slotTrimmed,
 };
 
 function messageStates(stage: number): MessageState[] {
@@ -123,43 +126,20 @@ function lastRead(stage: number): number {
   return 3;
 }
 
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-function useIsVisible(ref: React.RefObject<HTMLElement>): boolean {
-  const [isVisible, setIsVisible] = useState(true);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !ref.current) return undefined;
-    const observer = new IntersectionObserver((entries) => {
-      setIsVisible(entries.some((entry) => entry.isIntersecting));
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return isVisible;
-}
-
 function StepTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
   const isDone = stage >= 5;
-  const write = isDone ? 'GracefulComplete' : `write("${MESSAGE_VALUES[Math.min(stage, 3)]}")`;
-  const detail = isDone ? copy.resultSaved : stage === 2 || stage === 3 ? copy.noWait : ' ';
+  const action = isDone ? copy.complete : `${copy.writeValue} ${MESSAGE_VALUES[Math.min(stage, 3)]}`;
+  const detail = isDone ? copy.resultSaved : stage === 2 || stage === 3 ? copy.noWait : ' ';
   return (
     <Tile className={styles.tile}>
       <span className={styles.tileHead}>
-        <IconBadge icon={Footprints} tone={isDone ? 'neutral' : 'accent'} isSolid={!isDone} isSmall />
+        <IconBadge icon={Footprints} isSmall />
         <Eyebrow name="RenderPreview">STEP</Eyebrow>
       </span>
-      <TileTitle tone={isDone ? 'neutral' : 'accent'}>{isDone ? copy.stepDone : copy.stepRunning}</TileTitle>
-      <Code tone={isDone ? 'neutral' : 'accent'}>{write}</Code>
+      <TileTitle>{isDone ? copy.stepDone : copy.stepRunning}</TileTitle>
+      <span className={styles.chipSlot}>
+        <Chip>{action}</Chip>
+      </span>
       <Detail>{detail}</Detail>
     </Tile>
   );
@@ -180,14 +160,12 @@ function StreamTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
           <span
             // A new key per state restarts the entry animation when a message arrives or leaves.
             key={`${index}-${states[index]}`}
-            className={clsx(styles.slot, styles[`slot_${states[index]}`])}>
-            {states[index] === 'absent' ? ' ' : value}
+            className={clsx(styles.slot, slotStateClass[states[index]])}>
+            {states[index] === 'absent' ? ' ' : value}
           </span>
         ))}
       </span>
-      <Detail>
-        <span className={clsx(stage >= 3 && stage < 6 && styles.warn)}>{detail}</span>
-      </Detail>
+      <Detail>{detail}</Detail>
     </Tile>
   );
 }
@@ -196,9 +174,9 @@ function ReaderTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
   const isOffline = stage === 2 || stage === 3;
   const isRebuilt = stage === 6;
   const readIndex = lastRead(stage);
-  const progress = isRebuilt ? 100 : ((readIndex + 1) / MESSAGE_VALUES.length) * 100;
+  const progressPercent = isRebuilt ? 100 : ((readIndex + 1) / MESSAGE_VALUES.length) * 100;
   const title = isOffline ? copy.offline : isRebuilt ? copy.fromResult : copy.reading;
-  const detail = isRebuilt ? copy.rebuild : stage === 5 ? copy.waiting : ' ';
+  const detail = isRebuilt ? copy.rebuild : stage === 5 ? copy.waiting : ' ';
   return (
     <Tile className={clsx(styles.tile, isOffline && styles.dimmed)}>
       <span className={styles.tileHead}>
@@ -207,7 +185,7 @@ function ReaderTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
       </span>
       <TileTitle>{title}</TileTitle>
       <span className={styles.progress} aria-hidden="true">
-        <span className={styles.progressFill} style={{width: `${progress}%`}} />
+        <span className={styles.progressFill} style={{width: `${progressPercent}%`}} />
       </span>
       <Code icon={KeyRound}>{`token → ${MESSAGE_VALUES[readIndex]}`}</Code>
       <Detail>{detail}</Detail>
@@ -215,11 +193,12 @@ function ReaderTile({stage, copy}: {stage: number; copy: Copy}): ReactNode {
   );
 }
 
-function Link({label, isActive, isBroken}: {label: string; isActive: boolean; isBroken?: boolean}): ReactNode {
+function Link({label, isActive, isFlowing, isBroken}: {label: string; isActive: boolean; isFlowing: boolean; isBroken?: boolean}): ReactNode {
+  const tone = isActive ? 'accent' : 'neutral';
   return (
     <div className={clsx(styles.link, isBroken && styles.broken)}>
-      <Arrow direction="right" tone={isActive ? 'accent' : 'neutral'} isFlowing={isActive} label={label} className={styles.linkWide} />
-      <Arrow direction="down" tone={isActive ? 'accent' : 'neutral'} isFlowing={isActive} label={label} className={styles.linkNarrow} />
+      <Arrow direction="right" tone={tone} isFlowing={isFlowing} label={label} className={styles.linkWide} />
+      <Arrow direction="down" tone={tone} isFlowing={isFlowing} label={label} className={styles.linkNarrow} />
     </div>
   );
 }
@@ -231,72 +210,21 @@ function Link({label, isActive, isBroken}: {label: string; isActive: boolean; is
 export default function StreamFeedDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
-  const ref = useRef<HTMLDivElement>(null);
-  const isReduced = usePrefersReducedMotion();
-  const isVisible = useIsVisible(ref);
-  const [isPaused, setIsPaused] = useState(false);
-  const [hasStarted, setHasStarted] = useState(false);
-  const [stage, setStage] = useState(STATIC_STAGE);
-
-  useEffect(() => {
-    if (isReduced) {
-      setStage(STATIC_STAGE);
-      return;
-    }
-    if (!hasStarted) {
-      setHasStarted(true);
-      setStage(0);
-    }
-  }, [isReduced, hasStarted]);
-
-  const isPlaying = hasStarted && !isReduced && !isPaused && isVisible;
-  useEffect(() => {
-    if (!isPlaying) return undefined;
-    const timer = window.setInterval(() => setStage((current) => (current + 1) % STAGE_COUNT), STAGE_MS);
-    return () => window.clearInterval(timer);
-  }, [isPlaying]);
-
-  const writing = stage <= 3;
-  const reading = stage <= 1 || stage === 4;
+  const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: STILL_STAGE});
+  const stage = player.isStill ? STILL_STAGE : player.stage;
+  const isWriting = player.isStill || stage <= 3;
+  const isReading = player.isStill || stage <= 1 || stage === 4;
   const isOffline = stage === 2 || stage === 3;
-  const showsActive = !isReduced || isPaused;
 
   return (
-    <div className="exec-diagram" ref={ref}>
-      <div className={conceptStyles.root}>
-        <div className={styles.scene} role="img" aria-label={markdownDescription}>
-          <StepTile stage={stage} copy={copy} />
-          <Link label={copy.write} isActive={writing} />
-          <StreamTile stage={stage} copy={copy} />
-          <Link label={copy.read} isActive={reading} isBroken={isOffline} />
-          <ReaderTile stage={stage} copy={copy} />
-        </div>
-        <div className={styles.footer}>
-          <ol className={styles.stages} aria-label={copy.stagesLabel}>
-            {copy.stages.map((text, index) => (
-              <li key={text}>
-                <button
-                  type="button"
-                  className={clsx(styles.stage, showsActive && index === stage && styles.stageActive)}
-                  aria-current={showsActive && index === stage ? 'step' : undefined}
-                  onClick={() => {
-                    setIsPaused(true);
-                    setStage(index);
-                  }}>
-                  <span className={styles.stageNumber}>{index + 1}</span>
-                  <span>{text}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          {isReduced ? null : (
-            <button type="button" className={styles.toggle} onClick={() => setIsPaused((paused) => !paused)}>
-              {isPaused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-              {isPaused ? copy.play : copy.pause}
-            </button>
-          )}
-        </div>
+    <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages}>
+      <div className={styles.scene}>
+        <StepTile stage={stage} copy={copy} />
+        <Link label={copy.write} isActive={isWriting} isFlowing={!player.isStill && isWriting} />
+        <StreamTile stage={stage} copy={copy} />
+        <Link label={copy.read} isActive={isReading} isFlowing={!player.isStill && isReading} isBroken={isOffline} />
+        <ReaderTile stage={stage} copy={copy} />
       </div>
-    </div>
+    </AnimatedConceptFigure>
   );
 }

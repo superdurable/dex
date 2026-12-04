@@ -11,7 +11,7 @@ import StreamFeedDiagram from '@site/src/components/diagrams/StreamFeedDiagram';
 
 **Stream** 把实时消息从 Flow 传给读取方，例如 UI 中显示的进度。Step 或 Client 写入消息，Client 按顺序读取，并从上次停下的地方继续。Dex 只以 best-effort 方式保存 Stream 消息。
 
-<StreamFeedDiagram markdownDescription="Step 运行时把进度消息写入 Stream，不等任何读取方。UI 用 ReadStream 读取并保存 resume token；断开后从这个 token 继续读。Stream 满时 Dex 删除最旧的消息；server 重启会丢失消息，但 Step 结果仍在。" />
+<StreamFeedDiagram markdownDescription="一个 Stream，分七步。Step 向 Stream 写入 25%，UI 读到。Step 写入 50%，UI 留下 resume token。UI 断开，Step 继续写，不等任何读取方。Stream 满了，Dex 删除最旧的消息。UI 用 token 接着读。Step 完成，Dex 保存它的结果。server 重启：消息丢失，结果仍在，UI 从 Flow 结果重建。" />
 
 ## 什么时候用 Stream {#when-to-use-a-stream}
 

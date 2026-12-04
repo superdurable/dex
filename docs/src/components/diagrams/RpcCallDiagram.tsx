@@ -8,11 +8,12 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 
-import {ConceptDiagramFrame} from '../conceptDiagram/ConceptDiagram';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './RpcCallDiagram.module.css';
 
 type Copy = {
@@ -43,7 +44,7 @@ const EN: Copy = {
   clientWaiting: 'waits for reply',
   clientReplied: 'got the reply',
   rpcRunning: 'running',
-  rpcDone: 'done',
+  rpcDone: 'saved',
   channelMessage: '1 message',
   channelEmpty: 'empty',
   stepWaiting: 'waiting',
@@ -70,7 +71,7 @@ const ZH: Copy = {
   clientWaiting: '等待回复',
   clientReplied: '已收到回复',
   rpcRunning: '运行中',
-  rpcDone: '完成',
+  rpcDone: '已保存',
   channelMessage: '1 条消息',
   channelEmpty: '空',
   stepWaiting: '等待中',
@@ -89,55 +90,22 @@ const ZH: Copy = {
   ],
 };
 
-/** Stage 0 is the clear start; stages 1 to 6 follow the call; ALL_DONE is the complete still picture. */
+/** Player stage n draws arrow n + 1; ALL_DONE is the complete still picture after the last arrow. */
 const ALL_DONE = 7;
-const STAGE_MS = [1200, 1400, 1400, 1400, 1400, 1400, 1400, 1800];
-
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/** Loops through the stages while the figure is on screen; shows the complete picture otherwise. */
-function useLoopingStage(isReduced: boolean): [number, React.RefObject<HTMLDivElement>] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [stage, setStage] = useState(ALL_DONE);
-  const [isVisible, setIsVisible] = useState(false);
-  useEffect(() => {
-    if (isReduced || typeof IntersectionObserver === 'undefined' || !ref.current) return undefined;
-    const observer = new IntersectionObserver((entries) => setIsVisible(entries.some((entry) => entry.isIntersecting)), {
-      threshold: 0.3,
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [isReduced]);
-  useEffect(() => {
-    if (isReduced || !isVisible) return undefined;
-    const timer = window.setTimeout(() => setStage((current) => (current + 1) % (ALL_DONE + 1)), STAGE_MS[stage]);
-    return () => window.clearTimeout(timer);
-  }, [stage, isVisible, isReduced]);
-  useEffect(() => {
-    if (isReduced) setStage(ALL_DONE);
-    else if (isVisible) setStage(0);
-  }, [isReduced, isVisible]);
-  return [stage, ref];
-}
+const STAGE_DURATIONS_MS = [1500, 1500, 1500, 1800, 1800, 1800];
 
 type Point = {x: number; y: number};
+type ArrowTone = 'accent' | 'external';
+type NoteTone = 'accent' | 'wait' | 'strong';
 
 function arrowState(number: number, stage: number): string {
+  if (stage === ALL_DONE) return styles.complete;
   if (stage === number) return styles.active;
   if (stage > number) return styles.done;
   return styles.pending;
 }
 
+/** A 2px line whose head matches the shared 10x7 arrowhead. */
 function CallArrow({
   number,
   stage,
@@ -145,6 +113,7 @@ function CallArrow({
   to,
   label,
   labelAt,
+  tone = 'accent',
 }: {
   number: number;
   stage: number;
@@ -152,20 +121,23 @@ function CallArrow({
   to: Point;
   label: string;
   labelAt: Point;
+  tone?: ArrowTone;
 }): ReactNode {
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const head = [0, 0.45, -0.45]
-    .map((spread, index) => {
-      const length = index === 0 ? 0 : 8;
-      return `${to.x - length * Math.cos(angle + spread)},${to.y - length * Math.sin(angle + spread)}`;
-    })
-    .join(' ');
+  const along = {x: Math.cos(angle), y: Math.sin(angle)};
+  const across = {x: -along.y, y: along.x};
+  const base = {x: to.x - 7 * along.x, y: to.y - 7 * along.y};
+  const head = [
+    `${to.x},${to.y}`,
+    `${base.x + 5 * across.x},${base.y + 5 * across.y}`,
+    `${base.x - 5 * across.x},${base.y - 5 * across.y}`,
+  ].join(' ');
   return (
-    <g className={clsx(styles.arrow, arrowState(number, stage))}>
-      <line x1={from.x} y1={from.y} x2={to.x - 4 * Math.cos(angle)} y2={to.y - 4 * Math.sin(angle)} />
+    <g className={clsx(styles.arrow, tone === 'external' && styles.arrowExternal, arrowState(number, stage))}>
+      <line x1={from.x} y1={from.y} x2={to.x - 6 * along.x} y2={to.y - 6 * along.y} />
       <polygon points={head} />
-      <circle className={styles.badge} cx={labelAt.x} cy={labelAt.y} r={8} />
-      <text className={styles.badgeText} x={labelAt.x} y={labelAt.y + 4} textAnchor="middle">
+      <circle className={styles.arrowBadge} cx={labelAt.x} cy={labelAt.y} r={8} />
+      <text className={styles.arrowBadgeText} x={labelAt.x} y={labelAt.y + 4} textAnchor="middle">
         {number}
       </text>
       <text className={styles.arrowLabel} x={labelAt.x + 12} y={labelAt.y + 4}>
@@ -195,21 +167,29 @@ function Tile({
   kind: string;
   name: string;
   note: string;
-  noteTone?: 'accent' | 'wait';
+  noteTone?: NoteTone;
   isFocused: boolean;
   tone?: 'external';
   children?: ReactNode;
 }): ReactNode {
   return (
     <g className={clsx(styles.tile, isFocused && styles.tileFocused, tone === 'external' && styles.tileExternal)}>
-      <rect x={x} y={y} width={width} height={76} rx={12} />
+      <rect className={styles.tileFrame} x={x} y={y} width={width} height={76} rx={12} />
       <text className={styles.kind} x={x + 12} y={y + 22}>
         {kind}
       </text>
-      <text className={tone === 'external' || !isCodeName ? styles.title : styles.name} x={x + 12} y={y + 44}>
+      <text className={clsx(tone === 'external' || !isCodeName ? styles.title : styles.name)} x={x + 12} y={y + 44}>
         {name}
       </text>
-      <text className={clsx(styles.note, noteTone === 'accent' && styles.noteAccent, noteTone === 'wait' && styles.noteWait)} x={x + 12} y={y + 64}>
+      <text
+        className={clsx(
+          styles.note,
+          noteTone === 'accent' && styles.noteAccent,
+          noteTone === 'wait' && styles.noteWait,
+          noteTone === 'strong' && styles.noteStrong,
+        )}
+        x={x + 12}
+        y={y + 64}>
         {note}
       </text>
       {children}
@@ -224,108 +204,103 @@ function Tile({
 export default function RpcCallDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
-  const isReduced = usePrefersReducedMotion();
-  const [stage, ref] = useLoopingStage(isReduced);
+  const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: STAGE_DURATIONS_MS.length - 1});
+  const stage = player.isStill ? ALL_DONE : player.stage + 1;
   const hasMessage = stage >= 3 && stage < 5;
   return (
-    <ConceptDiagramFrame label={markdownDescription}>
-      <div ref={ref} className={styles.layout}>
-        <svg className={styles.canvas} viewBox="0 0 720 290" aria-hidden="true" focusable="false">
-          <rect className={styles.groupApp} x={0} y={0} width={148} height={290} rx={16} />
-          <rect className={styles.groupFlow} x={164} y={0} width={388} height={290} rx={16} />
-          <rect className={styles.groupExternal} x={568} y={0} width={152} height={290} rx={16} />
-          <text className={styles.groupLabel} x={16} y={28}>
-            {copy.application}
-          </text>
-          <text className={clsx(styles.groupLabel, styles.groupLabelFlow)} x={180} y={28}>
-            {copy.flow}
-          </text>
-          <text className={clsx(styles.groupLabel, styles.groupLabelExternal)} x={584} y={28}>
-            {copy.external}
-          </text>
+    <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages}>
+      <svg className={styles.canvas} viewBox="0 0 720 290" aria-hidden="true" focusable="false">
+        <rect className={styles.groupApp} x={0} y={0} width={148} height={290} rx={16} />
+        <rect className={styles.groupFlow} x={164} y={0} width={388} height={290} rx={16} />
+        <rect className={styles.groupExternal} x={568} y={0} width={152} height={290} rx={16} />
+        <text className={styles.groupLabel} x={16} y={28}>
+          {copy.application}
+        </text>
+        <text className={clsx(styles.groupLabel, styles.groupLabelFlow)} x={180} y={28}>
+          {copy.flow}
+        </text>
+        <text className={clsx(styles.groupLabel, styles.groupLabelExternal)} x={584} y={28}>
+          {copy.external}
+        </text>
 
-          <Tile
-            x={16}
-            y={60}
-            width={116}
-            kind={copy.yourCode}
-            name="Client"
-            isCodeName={false}
-            note={stage >= 4 ? copy.clientReplied : stage >= 1 ? copy.clientWaiting : ''}
-            noteTone={stage >= 4 ? 'accent' : 'wait'}
-            isFocused={stage === 1 || stage === 4}
-          />
-          <Tile
-            x={184}
-            y={60}
-            width={140}
-            kind="RPC"
-            name="approveOrder"
-            note={stage >= 4 ? copy.rpcDone : stage >= 1 ? copy.rpcRunning : ''}
-            noteTone="accent"
-            isFocused={stage >= 1 && stage <= 3}
-          />
-          <Tile
-            x={392}
-            y={60}
-            width={140}
-            kind="Attribute"
-            name="status"
-            note={stage >= 2 ? '= approved' : '= pending'}
-            noteTone={stage >= 2 ? 'accent' : undefined}
-            isFocused={stage === 2}
-          />
-          <Tile
-            x={184}
-            y={196}
-            width={140}
-            kind="Channel"
-            name="approvals"
-            note={hasMessage ? copy.channelMessage : copy.channelEmpty}
-            noteTone={hasMessage ? 'accent' : undefined}
-            isFocused={stage === 3}>
-            <rect className={clsx(styles.message, hasMessage && styles.messageShown)} x={298} y={212} width={16} height={12} rx={3} />
-          </Tile>
-          <Tile
-            x={392}
-            y={196}
-            width={140}
-            kind="Step"
-            name="FulfillOrder"
-            note={stage >= 5 ? copy.stepRunning : copy.stepWaiting}
-            noteTone={stage >= 5 ? 'accent' : 'wait'}
-            isFocused={stage === 5}
-          />
-          <Tile
-            x={584}
-            y={196}
-            width={120}
-            kind={copy.provider}
-            name={copy.providerName}
-            note={copy.providerNote}
-            tone="external"
-            isFocused={stage === 6}
-          />
+        <Tile
+          x={16}
+          y={60}
+          width={116}
+          kind={copy.yourCode}
+          name="Client"
+          isCodeName={false}
+          note={stage >= 4 ? copy.clientReplied : copy.clientWaiting}
+          noteTone={stage >= 4 ? 'strong' : 'wait'}
+          isFocused={stage === 1 || stage === 4}
+        />
+        <Tile
+          x={184}
+          y={60}
+          width={140}
+          kind="RPC"
+          name="approveOrder"
+          note={stage >= 4 ? copy.rpcDone : copy.rpcRunning}
+          noteTone={stage >= 4 ? 'accent' : 'strong'}
+          isFocused={stage >= 1 && stage <= 3}
+        />
+        <Tile
+          x={392}
+          y={60}
+          width={140}
+          kind="Attribute"
+          name="status"
+          note={stage >= 2 ? '= approved' : '= pending'}
+          noteTone={stage >= 2 ? 'accent' : undefined}
+          isFocused={stage === 2}
+        />
+        <Tile
+          x={184}
+          y={196}
+          width={140}
+          kind="Channel"
+          name="approvals"
+          note={hasMessage ? copy.channelMessage : copy.channelEmpty}
+          noteTone={hasMessage ? 'accent' : undefined}
+          isFocused={stage === 3}>
+          <rect className={clsx(styles.message, hasMessage && styles.messageShown)} x={298} y={212} width={16} height={12} rx={3} />
+        </Tile>
+        <Tile
+          x={392}
+          y={196}
+          width={140}
+          kind="Step"
+          name="FulfillOrder"
+          note={stage >= 5 ? copy.stepRunning : copy.stepWaiting}
+          noteTone={stage >= 5 ? 'strong' : 'wait'}
+          isFocused={stage === 5}
+        />
+        <Tile
+          x={584}
+          y={196}
+          width={120}
+          kind={copy.provider}
+          name={copy.providerName}
+          note={copy.providerNote}
+          tone="external"
+          isFocused={stage === 6}
+        />
 
-          <CallArrow number={1} stage={stage} from={{x: 132, y: 84}} to={{x: 184, y: 84}} label={copy.arrows[0]} labelAt={{x: 144, y: 70}} />
-          <CallArrow number={2} stage={stage} from={{x: 324, y: 98}} to={{x: 392, y: 98}} label={copy.arrows[1]} labelAt={{x: 336, y: 84}} />
-          <CallArrow number={3} stage={stage} from={{x: 254, y: 136}} to={{x: 254, y: 196}} label={copy.arrows[2]} labelAt={{x: 270, y: 166}} />
-          <CallArrow number={4} stage={stage} from={{x: 184, y: 116}} to={{x: 132, y: 116}} label={copy.arrows[3]} labelAt={{x: 144, y: 132}} />
-          <CallArrow number={5} stage={stage} from={{x: 324, y: 234}} to={{x: 392, y: 234}} label={copy.arrows[4]} labelAt={{x: 336, y: 220}} />
-          <CallArrow number={6} stage={stage} from={{x: 532, y: 234}} to={{x: 584, y: 234}} label={copy.arrows[5]} labelAt={{x: 542, y: 220}} />
-        </svg>
-        <ol className={styles.stages}>
-          {copy.stages.map((text, index) => {
-            const number = index + 1;
-            return (
-              <li key={number} className={arrowState(number, stage)}>
-                <span className={styles.stageNumber}>{number}</span>
-                <span>{text}</span>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-    </ConceptDiagramFrame>
+        <CallArrow number={1} stage={stage} from={{x: 132, y: 84}} to={{x: 184, y: 84}} label={copy.arrows[0]} labelAt={{x: 144, y: 70}} />
+        <CallArrow number={2} stage={stage} from={{x: 324, y: 98}} to={{x: 392, y: 98}} label={copy.arrows[1]} labelAt={{x: 336, y: 84}} />
+        <CallArrow number={3} stage={stage} from={{x: 254, y: 136}} to={{x: 254, y: 196}} label={copy.arrows[2]} labelAt={{x: 270, y: 166}} />
+        <CallArrow number={4} stage={stage} from={{x: 184, y: 116}} to={{x: 132, y: 116}} label={copy.arrows[3]} labelAt={{x: 144, y: 132}} />
+        <CallArrow number={5} stage={stage} from={{x: 324, y: 234}} to={{x: 392, y: 234}} label={copy.arrows[4]} labelAt={{x: 336, y: 220}} />
+        <CallArrow
+          number={6}
+          stage={stage}
+          from={{x: 532, y: 234}}
+          to={{x: 584, y: 234}}
+          label={copy.arrows[5]}
+          labelAt={{x: 542, y: 220}}
+          tone="external"
+        />
+      </svg>
+    </AnimatedConceptFigure>
   );
 }

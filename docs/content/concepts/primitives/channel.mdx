@@ -12,7 +12,7 @@ A **Channel** is a durable first-in, first-out (FIFO) queue inside one Flow
 run. Steps and RPCs publish typed messages to it. A Step consumes messages
 by waiting on the Channel in `WaitFor`.
 
-<ChannelQueueDiagram markdownDescription="A Client calls an RPC that publishes message m1 to a Channel, and a Step publishes m2; both stay queued while no Step waits. Then a Step whose WaitFor waits for one message on the Channel consumes m1, the oldest, and its Execute receives it. Its next wait consumes m2." />
+<ChannelQueueDiagram markdownDescription="A Channel in one Flow run, in six stages. The Channel starts empty. An RPC called by a Client publishes message m1. A Step publishes m2; no Step waits, so both stay queued. A Step whose WaitFor waits for one message with ForOne becomes ready. It consumes m1, the oldest, and its Execute receives it. It waits again and consumes m2." />
 
 ## When to use a Channel
 

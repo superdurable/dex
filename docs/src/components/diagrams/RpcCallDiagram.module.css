@@ -8,12 +8,6 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
-.layout {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
 /* The viewBox fixes the aspect ratio, so the stages never shift the layout. */
 .canvas {
   display: block;
@@ -23,35 +17,35 @@
   font-family: var(--ifm-font-family-base);
 }
 
-.groupApp {
+.canvas .groupApp {
   fill: var(--cd-group);
 }
 
-.groupFlow {
+.canvas .groupFlow {
   fill: var(--cd-accent-tint);
 }
 
-.groupExternal {
+.canvas .groupExternal {
   fill: var(--cd-external-tint);
 }
 
-.groupLabel {
+.canvas .groupLabel {
   fill: var(--cd-subtle);
   font-size: 12.5px;
   font-weight: 650;
 }
 
-.groupLabelFlow {
+.canvas .groupLabel.groupLabelFlow {
   fill: var(--cd-accent);
 }
 
-.groupLabelExternal {
+.canvas .groupLabel.groupLabelExternal {
   fill: var(--cd-external);
 }
 
 /* ---------- Tiles ---------- */
 
-.tile rect:first-of-type {
+.tile .tileFrame {
   fill: var(--cd-tile);
   stroke: transparent;
   stroke-width: 2;
@@ -59,67 +53,76 @@
   transition: stroke 0.3s ease;
 }
 
-.tileFocused rect:first-of-type {
+.tile.tileFocused .tileFrame {
   stroke: var(--cd-accent);
 }
 
-.tileExternal.tileFocused rect:first-of-type {
+.tile.tileExternal.tileFocused .tileFrame {
   stroke: var(--cd-external);
 }
 
-.kind {
+.tile .kind {
   fill: var(--cd-subtle);
   font-size: 11.5px;
   font-weight: 650;
 }
 
-.name {
+.tile .name {
   fill: var(--cd-ink);
   font-family: var(--ifm-font-family-monospace);
   font-size: 13px;
   font-weight: 650;
 }
 
-.title {
+.tile .title {
   fill: var(--cd-ink);
   font-size: 14px;
   font-weight: 700;
 }
 
-.tileExternal .title {
+.tile.tileExternal .title {
   fill: var(--cd-external);
 }
 
-.note {
+.tile .note {
   fill: var(--cd-subtle);
   font-size: 11.5px;
 }
 
-.noteAccent {
+.tile .note.noteAccent {
   fill: var(--cd-accent);
   font-weight: 650;
 }
 
-.noteWait {
+.tile .note.noteWait {
   fill: var(--cd-wait);
   font-weight: 650;
 }
 
-.message {
+.tile .note.noteStrong {
+  fill: var(--cd-ink);
+  font-weight: 650;
+}
+
+.tile .message {
   fill: var(--cd-accent);
   opacity: 0;
   transition: opacity 0.3s ease;
 }
 
-.messageShown {
+.tile .message.messageShown {
   opacity: 1;
 }
 
-/* ---------- Arrows: pending is faint, active flows, done stays solid ---------- */
+/* ---------- Arrows: pending is faint, active flows, done stays solid, complete is the still picture ---------- */
 
-.arrow {
+.canvas .arrow {
   color: var(--cd-accent);
   transition: opacity 0.3s ease;
+}
+
+.canvas .arrow.arrowExternal {
+  color: var(--cd-external);
 }
 
 .arrow line {
@@ -131,34 +134,37 @@
   fill: currentColor;
 }
 
-.badge {
+.arrow .arrowBadge {
   fill: currentColor;
 }
 
-.badgeText {
+.arrow .arrowBadgeText {
   fill: var(--cd-on-solid);
   font-size: 10.5px;
   font-weight: 700;
 }
 
-.arrowLabel {
+.arrow .arrowLabel {
   fill: var(--cd-ink);
   font-size: 12px;
   font-weight: 600;
 }
 
-.arrow.pending {
+.canvas .arrow.pending {
   opacity: 0.22;
 }
 
-.arrow.active line {
-  stroke-width: 2.5;
+.canvas .arrow.active line {
   stroke-dasharray: 6 4;
   animation: rpc-call-flow 0.6s linear infinite;
 }
 
-.arrow.done {
+.canvas .arrow.done {
   opacity: 0.75;
+}
+
+.canvas .arrow.complete {
+  opacity: 1;
 }
 
 @keyframes rpc-call-flow {
@@ -166,71 +172,14 @@
   to { stroke-dashoffset: 0; }
 }
 
-/* ---------- Stage list ---------- */
-
-.stages {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.35rem 0.9rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.78rem;
-  line-height: 1.35;
-}
-
-@media (max-width: 620px) {
-  .stages {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.stages li {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.4rem;
-  margin: 0;
-  color: var(--cd-text);
-  transition: opacity 0.3s ease, color 0.3s ease;
-}
-
-.stages li.pending {
-  opacity: 0.45;
-}
-
-.stages li.active {
-  color: var(--cd-ink);
-  font-weight: 650;
-}
-
-.stages code {
-  padding: 0 0.25rem;
-  font-size: 0.72rem;
-}
-
-.stageNumber {
-  display: inline-flex;
-  width: 1.1rem;
-  height: 1.1rem;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: var(--cd-accent);
-  color: var(--cd-on-solid);
-  font-size: 0.66rem;
-  font-weight: 700;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .arrow.active line {
+  .canvas .arrow.active line {
     animation: none;
   }
 
-  .tile rect:first-of-type,
-  .message,
-  .arrow,
-  .stages li {
+  .tile .tileFrame,
+  .tile .message,
+  .canvas .arrow {
     transition: none;
   }
 }

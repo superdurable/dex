@@ -20,15 +20,15 @@
   min-width: 0;
   flex-direction: column;
   gap: 0.55rem;
-  padding: 0.75rem 0.7rem 0.75rem;
+  padding: 0.75rem 0.7rem;
   border-radius: 16px;
 }
 
-.flow {
+.band.flow {
   background: var(--cd-accent-tint);
 }
 
-.app {
+.band.app {
   background: var(--cd-group);
 }
 
@@ -42,18 +42,21 @@
 .next {
   display: none;
   align-self: center;
-  color: var(--cd-accent);
+  color: var(--cd-line);
   font-weight: 700;
+  transition: color 0.3s ease;
 }
 
-.card {
+.next.nextActive {
+  color: var(--cd-accent);
+}
+
+.card,
+.call {
   display: flex;
   min-width: 0;
-  min-height: 6.4rem;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.35rem;
-  padding: 0.6rem 0.7rem;
   border-radius: 12px;
   background: var(--cd-tile);
   box-shadow: var(--cd-raise);
@@ -62,8 +65,33 @@
   transition: outline-color 0.3s ease;
 }
 
+.card {
+  min-height: 6.4rem;
+  gap: 0.35rem;
+  padding: 0.6rem 0.7rem;
+}
+
 .card code {
   overflow-wrap: anywhere;
+}
+
+.call {
+  min-height: 3.9rem;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.callName {
+  color: var(--cd-ink);
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.card.active,
+.call.active {
+  outline-color: var(--cd-accent);
 }
 
 .value {
@@ -107,78 +135,6 @@
   gap: 0.5rem;
 }
 
-.call {
-  display: flex;
-  min-width: 0;
-  min-height: 3.9rem;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 0.3rem;
-  padding: 0.45rem 0.55rem;
-  border-radius: 10px;
-  background: var(--cd-tile);
-  outline: 2px solid transparent;
-  outline-offset: 1px;
-  transition: outline-color 0.3s ease;
-}
-
-.call code {
-  overflow-wrap: anywhere;
-}
-
-.layout .active {
-  outline-color: var(--cd-accent);
-}
-
-.stages {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.3rem 0.8rem;
-  margin: 0.8rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.stage {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  color: var(--cd-text);
-  font-size: 0.78rem;
-  font-weight: 550;
-  line-height: 1.35;
-  transition: color 0.3s ease, opacity 0.3s ease;
-}
-
-.stageNumber {
-  display: inline-grid;
-  width: 1.25rem;
-  height: 1.25rem;
-  flex: none;
-  place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--cd-subtle) 14%, transparent);
-  color: var(--cd-ink);
-  font-size: 0.7rem;
-  font-weight: 700;
-  transition: background-color 0.3s ease, color 0.3s ease;
-}
-
-.stage.stageCurrent {
-  color: var(--cd-accent);
-}
-
-.stage.stageCurrent .stageNumber {
-  background: var(--cd-accent);
-  color: var(--cd-on-solid);
-}
-
-.stage.stageLater {
-  opacity: 0.55;
-}
-
 @container (min-width: 28rem) {
   .flowRow {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
@@ -192,19 +148,14 @@
   .calls {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-
-  .stages {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .card,
   .call,
+  .next,
   .value,
-  .up,
-  .stage,
-  .stageNumber {
+  .up {
     transition: none;
   }
 }

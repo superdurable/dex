@@ -11,7 +11,7 @@ import RpcCallDiagram from '@site/src/components/diagrams/RpcCallDiagram';
 
 **RPC**（Remote Procedure Call）是从你的应用对正在运行的 Flow 的一次同步调用。web handler、另一个服务或运维工具通过 [Client](/concepts/client) 调用它，并立刻拿到回复。
 
-<RpcCallDiagram markdownDescription="你的应用通过 Client 调用 RPC approveOrder。这个 RPC 写入 Attribute status，向 Channel approvals 发布一条消息，调用方立刻拿到回复。一直在等 approvals 的 Step FulfillOrder 随后收到消息、开始运行，并调用外部服务。" />
+<RpcCallDiagram markdownDescription="一次 RPC 调用，分六步。你的应用通过 Client 调用 RPC approveOrder。这个 RPC 写入 Attribute status。它向 Channel approvals 发布一条消息。Dex 保存，调用方立刻拿到回复。一直在等 approvals 的 Step FulfillOrder 收到消息并运行。这个 Step 调用外部服务。" />
 
 ## 什么时候用 RPC {#when-to-use-an-rpc}
 

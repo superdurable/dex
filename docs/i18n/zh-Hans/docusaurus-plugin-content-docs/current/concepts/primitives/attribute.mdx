@@ -11,7 +11,7 @@ import AttributeLifecycleDiagram from '@site/src/components/diagrams/AttributeLi
 
 **Attribute** 是属于一个 Flow run 的持久化数据。Step 和 RPC 读写它。Dex 把它和 Flow 存在一起，所以中间状态不需要另外的数据库。
 
-<AttributeLifecycleDiagram markdownDescription="一个 Flow run 和它的 status Attribute，分五步。Step 把 status 设为 paid，只有这个 Step 成功、Dex 保存之后，写入才生效。随后 Client 的 GetAttributes 读到 paid，它的 WaitForAttributeMatch 调用返回，SearchFlows 按索引值找到这个 Flow，下一个 Step 读到 paid。" />
+<AttributeLifecycleDiagram markdownDescription="一个 Flow run 和它的 status Attribute，分五步。Step 把 status 设为 paid。Step 成功，Dex 保存这次写入。Client 读到 paid，它的等待匹配返回。按 status 搜索找到这个 Flow。下一个 Step 读到 paid。" />
 
 Attribute 的生命周期和它的 Flow 相同。过了[保留期](/components/production#before-you-launch)，Dex 删除 Flow 时一并删除它。要更长时间保留数据，[把它同步到你自己的表](#attribute-store-projection)。
 

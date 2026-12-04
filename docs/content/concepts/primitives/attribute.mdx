@@ -13,7 +13,7 @@ An **Attribute** is durable data that belongs to one Flow run. Steps and
 RPCs read and write it. Dex stores it with the Flow, so intermediate state
 needs no database of its own.
 
-<AttributeLifecycleDiagram markdownDescription="One Flow run and its status Attribute, in five stages. A Step sets status to paid, and the write takes effect only when that Step succeeds and Dex saves it. Then the Client's GetAttributes call reads paid, its WaitForAttributeMatch call returns, SearchFlows finds the Flow by the indexed value, and the next Step reads paid." />
+<AttributeLifecycleDiagram markdownDescription="One Flow run and its status Attribute, in five stages. A Step sets status to paid. The Step succeeds, and Dex saves the write. The Client reads paid, and its wait for a match returns. A search by status finds the Flow. The next Step reads paid." />
 
 An Attribute lives as long as its Flow. Dex deletes it with the Flow after the
 [retention period](/components/production#before-you-launch). To keep data

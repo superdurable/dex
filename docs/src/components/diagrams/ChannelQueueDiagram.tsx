@@ -6,21 +6,14 @@
 //
 // SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import {Footprints, Mail, MessagesSquare, Pause, Play, Plug, Workflow} from 'lucide-react';
+import {Footprints, Mail, MessagesSquare, Plug, Workflow} from 'lucide-react';
 
-import {
-  Arrow,
-  Code,
-  ConceptDiagramFrame,
-  DiagramIcon,
-  Eyebrow,
-  IconBadge,
-  Tile,
-  TileTitle,
-} from '../conceptDiagram/ConceptDiagram';
+import {Arrow, Code, DiagramIcon, Eyebrow, IconBadge, Tile, TileTitle} from '../conceptDiagram/ConceptDiagram';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './ChannelQueueDiagram.module.css';
 
 type Copy = {
@@ -34,8 +27,6 @@ type Copy = {
   noResult: string;
   status: string[];
   stages: string[];
-  pause: string;
-  play: string;
 };
 
 const EN: Copy = {
@@ -56,8 +47,6 @@ const EN: Copy = {
     'Consumes m1, the oldest',
     'Waits again · consumes m2',
   ],
-  pause: 'Pause',
-  play: 'Play',
 };
 
 const ZH: Copy = {
@@ -78,12 +67,9 @@ const ZH: Copy = {
     '消费最早的 m1',
     '再次等待 · 消费 m2',
   ],
-  pause: '暂停',
-  play: '播放',
 };
 
-const STAGE_MS = 1600;
-const STAGE_COUNT = 6;
+const STAGE_DURATIONS_MS = [1600, 1600, 1600, 1600, 1600, 1600];
 /** The stage drawn without motion: both messages queued and the waiting Step ready. */
 const STILL_STAGE = 3;
 
@@ -112,39 +98,16 @@ const MESSAGE_STATES: Record<'m1' | 'm2', MessageState[]> = {
 
 const EXECUTE_RESULT: (string | null)[] = [null, null, null, null, 'm1', 'm2'];
 
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/** True while the element is on screen, so the loop does not run off-screen. */
-function useIsVisible(ref: React.RefObject<HTMLElement>): boolean {
-  const [isVisible, setIsVisible] = useState(false);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !ref.current) {
-      setIsVisible(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      setIsVisible(entries.some((entry) => entry.isIntersecting));
-    }, {threshold: 0.25});
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return isVisible;
-}
+const messagePlaceClass: Record<MessagePlace, string> = {
+  unpublished: styles.messageUnpublished,
+  queued: styles.messageQueued,
+  consumed: styles.messageConsumed,
+};
 
 function QueuedMessage({name, state}: {name: string; state: MessageState}): ReactNode {
   return (
     <span
-      className={clsx(styles.message, styles[`message_${state.place}`])}
+      className={clsx(styles.message, messagePlaceClass[state.place])}
       style={{'--position': state.position} as React.CSSProperties}>
       <DiagramIcon icon={Mail} size={13} />
       {name}
@@ -159,148 +122,105 @@ function QueuedMessage({name, state}: {name: string; state: MessageState}): Reac
 export default function ChannelQueueDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
-  const isReduced = usePrefersReducedMotion();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const isVisible = useIsVisible(rootRef);
-  const [isPaused, setIsPaused] = useState(false);
-  const [isStarted, setIsStarted] = useState(false);
-  const [stage, setStage] = useState(STILL_STAGE);
-
-  useEffect(() => {
-    if (isReduced) {
-      setStage(STILL_STAGE);
-      return;
-    }
-    if (!isStarted) {
-      setIsStarted(true);
-      setStage(0);
-    }
-  }, [isReduced, isStarted]);
-
-  useEffect(() => {
-    if (isReduced || !isStarted || !isVisible || isPaused) return undefined;
-    const timer = window.setInterval(() => setStage((current) => (current + 1) % STAGE_COUNT), STAGE_MS);
-    return () => window.clearInterval(timer);
-  }, [isReduced, isStarted, isVisible, isPaused]);
-
-  const isAnimated = isStarted && !isReduced;
+  const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: STILL_STAGE});
+  const stage = player.isStill ? STILL_STAGE : player.stage;
+  const isMoving = !player.isStill;
   const result = EXECUTE_RESULT[stage];
   return (
-    <div ref={rootRef} className={styles.wrapper}>
-      <ConceptDiagramFrame label={markdownDescription}>
-        <div className={clsx(styles.scope, stage === 0 && styles.resetting)}>
-          <span className={styles.scopeLabel}>
-            <DiagramIcon icon={Workflow} size={15} />
-            {copy.flowRun}
-          </span>
-          <div className={styles.layout}>
-            <div className={styles.publishers}>
-              <Tile className={clsx(styles.node, stage === 1 && styles.active)}>
-                <span className={styles.nodeHeading}>
-                  <IconBadge icon={Plug} isSmall />
-                  <span className={styles.nodeText}>
-                    <Eyebrow>RPC</Eyebrow>
-                    <TileTitle>AddWorkItem</TileTitle>
-                  </span>
-                </span>
-                <span className={styles.note}>{copy.calledByClient}</span>
-              </Tile>
-              <Tile className={clsx(styles.node, stage === 2 && styles.active)}>
-                <span className={styles.nodeHeading}>
-                  <IconBadge icon={Footprints} isSmall />
-                  <span className={styles.nodeText}>
-                    <Eyebrow>STEP</Eyebrow>
-                    <TileTitle>PlanStep</TileTitle>
-                  </span>
-                </span>
-              </Tile>
-            </div>
-            <div className={styles.publishArrows}>
-              {[1, 2].map((publishStage) => (
-                <Arrow
-                  key={publishStage}
-                  direction="down"
-                  tone={stage === publishStage ? 'accent' : 'neutral'}
-                  isFlowing={stage === publishStage}
-                  label={copy.publish}
-                  className={styles.link}
-                />
-              ))}
-            </div>
-            <Tile tone="accent" className={styles.channel}>
+    <AnimatedConceptFigure label={markdownDescription} player={player} stages={copy.stages}>
+      <div className={clsx(styles.scope, stage === 0 && styles.resetting)}>
+        <span className={styles.scopeLabel}>
+          <DiagramIcon icon={Workflow} size={15} />
+          {copy.flowRun}
+        </span>
+        <div className={styles.layout}>
+          <div className={styles.publishers}>
+            <Tile className={clsx(styles.node, isMoving && stage === 1 && styles.active)}>
               <span className={styles.nodeHeading}>
-                <IconBadge icon={MessagesSquare} tone="accent" isSolid isSmall />
+                <IconBadge icon={Plug} isSmall />
                 <span className={styles.nodeText}>
-                  <Eyebrow>CHANNEL</Eyebrow>
-                  <TileTitle tone="accent">WorkItems</TileTitle>
+                  <Eyebrow>RPC</Eyebrow>
+                  <TileTitle>AddWorkItem</TileTitle>
                 </span>
               </span>
-              <span className={styles.lane} aria-hidden="true">
-                <span className={styles.slot} style={{'--position': 1} as React.CSSProperties} />
-                <span className={styles.slot} style={{'--position': 0} as React.CSSProperties} />
-                <QueuedMessage name="m1" state={MESSAGE_STATES.m1[stage]} />
-                <QueuedMessage name="m2" state={MESSAGE_STATES.m2[stage]} />
-              </span>
-              <span className={styles.laneEnds} aria-hidden="true">
-                <span>{copy.newest}</span>
-                <span>{copy.oldest}</span>
-              </span>
-              <span className={styles.facts}>{copy.facts}</span>
+              <span className={styles.note}>{copy.calledByClient}</span>
             </Tile>
-            <Arrow
-              direction="down"
-              tone={stage >= 4 ? 'accent' : 'neutral'}
-              isFlowing={stage >= 4}
-              label={copy.consume}
-              className={styles.link}
-            />
-            <Tile className={clsx(styles.node, styles.consumer, stage >= 3 && styles.active)}>
+            <Tile className={clsx(styles.node, isMoving && stage === 2 && styles.active)}>
               <span className={styles.nodeHeading}>
                 <IconBadge icon={Footprints} isSmall />
                 <span className={styles.nodeText}>
                   <Eyebrow>STEP</Eyebrow>
-                  <TileTitle>WorkStep</TileTitle>
+                  <TileTitle>PlanStep</TileTitle>
                 </span>
-              </span>
-              <span className={styles.method}>
-                <span className={styles.methodName}>WaitFor</span>
-                <Code tone="wait">WorkItems.ForOne()</Code>
-                <span className={clsx(styles.status, stage >= 3 && styles.statusReady)}>{copy.status[stage]}</span>
-              </span>
-              <span className={styles.method}>
-                <span className={styles.methodName}>Execute</span>
-                {result ? (
-                  <span key={result} className={clsx(styles.message, styles.received)}>
-                    <DiagramIcon icon={Mail} size={13} />
-                    {result}
-                  </span>
-                ) : (
-                  <span className={styles.empty}>{copy.noResult}</span>
-                )}
               </span>
             </Tile>
           </div>
+          <div className={styles.publishArrows}>
+            {[1, 2].map((publishStage) => (
+              <Arrow
+                key={publishStage}
+                direction="down"
+                tone={stage === publishStage ? 'accent' : 'neutral'}
+                isFlowing={isMoving && stage === publishStage}
+                label={copy.publish}
+                className={styles.link}
+              />
+            ))}
+          </div>
+          <Tile tone="accent" className={styles.channel}>
+            <span className={styles.nodeHeading}>
+              <IconBadge icon={MessagesSquare} tone="accent" isSolid isSmall />
+              <span className={styles.nodeText}>
+                <Eyebrow>CHANNEL</Eyebrow>
+                <TileTitle tone="accent">WorkItems</TileTitle>
+              </span>
+            </span>
+            <span className={styles.lane} aria-hidden="true">
+              <span className={styles.slot} style={{'--position': 1} as React.CSSProperties} />
+              <span className={styles.slot} style={{'--position': 0} as React.CSSProperties} />
+              <QueuedMessage name="m1" state={MESSAGE_STATES.m1[stage]} />
+              <QueuedMessage name="m2" state={MESSAGE_STATES.m2[stage]} />
+            </span>
+            <span className={styles.laneEnds} aria-hidden="true">
+              <span>{copy.newest}</span>
+              <span>{copy.oldest}</span>
+            </span>
+            <span className={styles.facts}>{copy.facts}</span>
+          </Tile>
+          <Arrow
+            direction="down"
+            tone={stage >= 4 ? 'accent' : 'neutral'}
+            isFlowing={isMoving && stage >= 4}
+            label={copy.consume}
+            className={styles.link}
+          />
+          <Tile className={clsx(styles.node, isMoving && stage >= 3 && styles.active)}>
+            <span className={styles.nodeHeading}>
+              <IconBadge icon={Footprints} isSmall />
+              <span className={styles.nodeText}>
+                <Eyebrow>STEP</Eyebrow>
+                <TileTitle>WorkStep</TileTitle>
+              </span>
+            </span>
+            <span className={styles.method}>
+              <span className={styles.methodName}>WaitFor</span>
+              <Code tone={stage === 3 ? 'wait' : 'neutral'}>WorkItems.ForOne()</Code>
+              <span className={clsx(styles.status, stage >= 3 && styles.statusReady)}>{copy.status[stage]}</span>
+            </span>
+            <span className={styles.method}>
+              <span className={styles.methodName}>Execute</span>
+              {result ? (
+                <span key={result} className={clsx(styles.message, styles.received)}>
+                  <DiagramIcon icon={Mail} size={13} />
+                  {result}
+                </span>
+              ) : (
+                <span className={styles.empty}>{copy.noResult}</span>
+              )}
+            </span>
+          </Tile>
         </div>
-      </ConceptDiagramFrame>
-      <div className={styles.timeline}>
-        <ol className={styles.stages}>
-          {copy.stages.map((text, index) => (
-            <li
-              key={text}
-              className={clsx(isAnimated && index === stage && styles.current, isAnimated && index < stage && styles.past)}
-              aria-current={isAnimated && index === stage ? 'step' : undefined}>
-              <span className={styles.stageNumber}>{index + 1}</span>
-              {text}
-            </li>
-          ))}
-        </ol>
-        {isAnimated ? (
-          <button type="button" className={styles.toggle} onClick={() => setIsPaused((paused) => !paused)}>
-            <DiagramIcon icon={isPaused ? Play : Pause} size={14} />
-            {isPaused ? copy.play : copy.pause}
-          </button>
-        ) : null}
       </div>
-    </div>
+    </AnimatedConceptFigure>
   );
 }

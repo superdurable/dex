@@ -12,7 +12,7 @@ An **RPC** (Remote Procedure Call) is a synchronous call from your application
 into a running Flow. A web handler, another service, or an operator tool calls
 it through a [Client](/concepts/client) and gets the reply at once.
 
-<RpcCallDiagram markdownDescription="Your application calls the RPC approveOrder through a Client. The RPC writes the Attribute status and publishes a message to the Channel approvals, and the caller gets the reply at once. The Step FulfillOrder, which waits on approvals, then receives the message, runs, and calls the external provider." />
+<RpcCallDiagram markdownDescription="One RPC call in six stages. Your application calls the RPC approveOrder through a Client. The RPC writes the Attribute status. It publishes a message to the Channel approvals. Dex saves, and the caller gets the reply at once. The Step FulfillOrder, which waits on approvals, receives the message and runs. The Step calls the external provider." />
 
 ## When to use an RPC
 
