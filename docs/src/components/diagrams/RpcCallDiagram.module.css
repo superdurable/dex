@@ -1,0 +1,236 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* The viewBox fixes the aspect ratio, so the stages never shift the layout. */
+.canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-family: var(--ifm-font-family-base);
+}
+
+.groupApp {
+  fill: var(--cd-group);
+}
+
+.groupFlow {
+  fill: var(--cd-accent-tint);
+}
+
+.groupExternal {
+  fill: var(--cd-external-tint);
+}
+
+.groupLabel {
+  fill: var(--cd-subtle);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.groupLabelFlow {
+  fill: var(--cd-accent);
+}
+
+.groupLabelExternal {
+  fill: var(--cd-external);
+}
+
+/* ---------- Tiles ---------- */
+
+.tile rect:first-of-type {
+  fill: var(--cd-tile);
+  stroke: transparent;
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.08));
+  transition: stroke 0.3s ease;
+}
+
+.tileFocused rect:first-of-type {
+  stroke: var(--cd-accent);
+}
+
+.tileExternal.tileFocused rect:first-of-type {
+  stroke: var(--cd-external);
+}
+
+.kind {
+  fill: var(--cd-subtle);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.name {
+  fill: var(--cd-ink);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.title {
+  fill: var(--cd-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tileExternal .title {
+  fill: var(--cd-external);
+}
+
+.note {
+  fill: var(--cd-subtle);
+  font-size: 11.5px;
+}
+
+.noteAccent {
+  fill: var(--cd-accent);
+  font-weight: 650;
+}
+
+.noteWait {
+  fill: var(--cd-wait);
+  font-weight: 650;
+}
+
+.message {
+  fill: var(--cd-accent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.messageShown {
+  opacity: 1;
+}
+
+/* ---------- Arrows: pending is faint, active flows, done stays solid ---------- */
+
+.arrow {
+  color: var(--cd-accent);
+  transition: opacity 0.3s ease;
+}
+
+.arrow line {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.arrow polygon {
+  fill: currentColor;
+}
+
+.badge {
+  fill: currentColor;
+}
+
+.badgeText {
+  fill: var(--cd-on-solid);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.arrowLabel {
+  fill: var(--cd-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.arrow.pending {
+  opacity: 0.22;
+}
+
+.arrow.active line {
+  stroke-width: 2.5;
+  stroke-dasharray: 6 4;
+  animation: rpc-call-flow 0.6s linear infinite;
+}
+
+.arrow.done {
+  opacity: 0.75;
+}
+
+@keyframes rpc-call-flow {
+  from { stroke-dashoffset: 10; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* ---------- Stage list ---------- */
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+@media (max-width: 620px) {
+  .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stages li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--cd-text);
+  transition: opacity 0.3s ease, color 0.3s ease;
+}
+
+.stages li.pending {
+  opacity: 0.45;
+}
+
+.stages li.active {
+  color: var(--cd-ink);
+  font-weight: 650;
+}
+
+.stages code {
+  padding: 0 0.25rem;
+  font-size: 0.72rem;
+}
+
+.stageNumber {
+  display: inline-flex;
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow.active line {
+    animation: none;
+  }
+
+  .tile rect:first-of-type,
+  .message,
+  .arrow,
+  .stages li {
+    transition: none;
+  }
+}
