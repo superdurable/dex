@@ -122,10 +122,6 @@
   transition: opacity 0.3s ease;
 }
 
-.arrowExternal {
-  color: var(--cd-external);
-}
-
 .arrow line {
   stroke: currentColor;
   stroke-width: 2;
@@ -224,10 +220,6 @@
   color: var(--cd-on-solid);
   font-size: 0.66rem;
   font-weight: 700;
-}
-
-.stages li:last-child .stageNumber {
-  background: var(--cd-external);
 }
 
 @media (prefers-reduced-motion: reduce) {

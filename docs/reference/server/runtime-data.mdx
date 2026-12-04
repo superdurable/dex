@@ -1603,8 +1603,8 @@ output to a repeat. For example, a handler that marks an event processed
 returns a different output once the mark exists. Use a transactional RPC when
 callers need the exact recorded reply.
 
-The recorded reply includes a refusal that the handler returned, such as
-`false`. A business retry after a refusal, such as offering again later, is a
+For a transactional or locking RPC, the recorded reply includes a refusal that
+the handler returned, such as `false`. A business retry after a refusal, such as offering again later, is a
 new logical call. Give it a new request ID.
 
 These rules also apply:

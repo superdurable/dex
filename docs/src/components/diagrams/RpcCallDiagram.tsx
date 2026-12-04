@@ -145,7 +145,6 @@ function CallArrow({
   to,
   label,
   labelAt,
-  isExternal,
 }: {
   number: number;
   stage: number;
@@ -153,7 +152,6 @@ function CallArrow({
   to: Point;
   label: string;
   labelAt: Point;
-  isExternal?: boolean;
 }): ReactNode {
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
   const head = [0, 0.45, -0.45]
@@ -163,7 +161,7 @@ function CallArrow({
     })
     .join(' ');
   return (
-    <g className={clsx(styles.arrow, arrowState(number, stage), isExternal && styles.arrowExternal)}>
+    <g className={clsx(styles.arrow, arrowState(number, stage))}>
       <line x1={from.x} y1={from.y} x2={to.x - 4 * Math.cos(angle)} y2={to.y - 4 * Math.sin(angle)} />
       <polygon points={head} />
       <circle className={styles.badge} cx={labelAt.x} cy={labelAt.y} r={8} />
@@ -314,15 +312,7 @@ export default function RpcCallDiagram({markdownDescription}: {markdownDescripti
           <CallArrow number={3} stage={stage} from={{x: 254, y: 136}} to={{x: 254, y: 196}} label={copy.arrows[2]} labelAt={{x: 270, y: 166}} />
           <CallArrow number={4} stage={stage} from={{x: 184, y: 116}} to={{x: 132, y: 116}} label={copy.arrows[3]} labelAt={{x: 144, y: 132}} />
           <CallArrow number={5} stage={stage} from={{x: 324, y: 234}} to={{x: 392, y: 234}} label={copy.arrows[4]} labelAt={{x: 336, y: 220}} />
-          <CallArrow
-            number={6}
-            stage={stage}
-            from={{x: 532, y: 234}}
-            to={{x: 584, y: 234}}
-            label={copy.arrows[5]}
-            labelAt={{x: 542, y: 220}}
-            isExternal
-          />
+          <CallArrow number={6} stage={stage} from={{x: 532, y: 234}} to={{x: 584, y: 234}} label={copy.arrows[5]} labelAt={{x: 542, y: 220}} />
         </svg>
         <ol className={styles.stages}>
           {copy.stages.map((text, index) => {
