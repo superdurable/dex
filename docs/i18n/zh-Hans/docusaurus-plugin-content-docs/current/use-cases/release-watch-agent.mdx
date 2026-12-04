@@ -56,7 +56,7 @@ Release Watch 追踪你的应用依赖的库。每个工作日，它读取这些
 
 ## 每个 issue 都由人决定 {#a-person-files-every-issue}
 
-每个 issue 都始于一个人的回复。Slack Connector 的 `threadReplyCreated` [Trigger](/agent-frameworks/sessions#connector-triggers) 把每条回复投递给这个 thread 的分拣 Session。它只保留你为这个 Trigger 选定的成员的回复。
+每个 issue 都始于一个人的回复。Slack Connector 的 `threadReplyCreated` [Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文） 把每条回复投递给这个 thread 的分拣 Session。它只保留你为这个 Trigger 选定的成员的回复。
 
 Agent 的 `track_releases` tool 只记录请求。`trackReleases` RPC 把版本标记为 `tracking`，并在摘要的 outbox 中加入一条记录；outbox 是保存在一个 [Attribute](/concepts/primitives/attribute) 中的列表。然后 `ProcessOutbox` 一次取出一条：创建 issue、关闭 issue、修改标签、添加评论，或在 thread 中发布一条备注。每次 GitHub 写操作都是一个独立的 Connector Step。C 等级的版本会被拒绝，除非这个人在之后的回复中确认。
 
@@ -79,4 +79,4 @@ outbox 是持久化的状态。如果 Worker 在处理中途停下，下一个 W
 
 - [订单客服 Agent](/use-cases/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。
 - [构建 AI Agent](/agent-frameworks)：Dex 为 Agent 带来什么，以及如何构建一个 Agent。
-- [Tool Call](/agent-frameworks/tool-calls)
+- [Tool Call 与审批](/agent-frameworks/tool-calls)

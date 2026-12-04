@@ -1,13 +1,31 @@
 ---
-title: How Each Framework Runs on Dex
-sidebar_label: How Each Framework Runs on Dex
-slug: /agent-frameworks/framework-details
-description: How each agent framework adapter runs a turn as Steps, which session features it has, and the limits that change how you write an agent.
+title: Framework adapters
+sidebar_label: Framework adapters
+description: "Which agent frameworks Dex supports, in which languages, which session features each adapter has, how each one runs a turn as Steps, and the limits that change how you write an agent."
 ---
 
-# How Each Framework Runs on Dex
+# Framework adapters
 
-Every agent framework runs on the same session Flow through its own adapter. Pick your framework to see how its turn maps onto Steps, which session features it has, and its limits. [Framework Support](/agent-frameworks/framework-support) has the summary grid.
+Dex runs agents built with nine frameworks, plus its own built-in agent loop. Every one of them runs on the same session Flow through its own adapter. This page lists the session features of each adapter, how it runs a turn as Steps, and its limits. [How Durable Agents Work](/agent-frameworks/how-it-works) explains the session Flow that they share.
+
+## Features by harness {#features-by-harness}
+
+Every harness gets a durable session, tool policies, approvals, Connectors as tools, queued messages, and live events on the AgentEvents Stream. Every one that runs in Python or TypeScript also gets **Steer**, `cancel_turn`, and `delete_queued_message`. Eino runs on the Go core, which has none of them.
+
+| Framework | Languages | Each tool call in its own Step | Context compaction by Dex | Questions and plans |
+| --- | --- | --- | --- | --- |
+| Claude Agent SDK | Python, TypeScript | Writes and Connector calls. Reads run inside the model call's Step. | No. Claude Code compacts its own transcript. | No |
+| Eino | Go | Yes. The tools of an agent tool's sub-agent run inside that tool's Step. | No. The Go core has no compaction. | No |
+| Google ADK | Python | Yes | Yes | No |
+| LangChain and LangGraph | Python | Yes. Provider-run tools run at the provider. | Yes | No |
+| Mastra | TypeScript | Yes, except tools that Mastra runs itself | Yes | No |
+| OpenAI Agents SDK | Python, TypeScript | Function tools. Hosted tools run at the provider. | Yes | No |
+| Pi | TypeScript | Yes | Yes | Yes |
+| Pydantic AI | Python | Yes. Provider-run tools run at the provider. | Yes | No |
+| Vercel AI SDK | TypeScript | Yes. Provider-executed tools run at the provider. | Yes | No |
+| Built-in agent loop | Python, TypeScript | Yes | Yes | Yes |
+
+A tool call in its own Step runs once for a write, and Dex can retry it for a read. A tool that runs inside the model call's Step, or at the provider, runs again when that Step retries.
 
 ## How your framework runs a turn {#how-each-framework-runs-a-turn}
 
@@ -175,20 +193,9 @@ Each tool call runs the tool's original **execute** in its own Step. The next `R
 </FrameworkTab>
 </FrameworkTabs>
 
-## Features by harness {#features-by-harness}
-
-Some session features depend on the harness:
-
-| Feature | Python and TypeScript adapters | Python and TypeScript built-in loop, and Pi | Eino |
-| --- | --- | --- | --- |
-| Queued messages, `delete_queued_message`, **Steer**, and `cancel_turn` | Yes | Yes | Queued messages only |
-| Context compaction by Dex | Yes, except the Claude Agent SDK | Yes | No |
-| Questions to the user (`ask_user`) | No | Yes | No |
-| Plans (plan mode and `execute_plan`) | No | Yes | No |
-
 ## Limits {#limits}
 
-Each tab lists the limits of one adapter that change how you write an agent, with what to do instead.
+Each tab lists the limits of one adapter that change how you write an agent, with what to do instead. The built-in agent loop has its own [limits](/agent-frameworks/built-in-agent-loop#limits).
 
 <FrameworkTabs>
 <FrameworkTab framework="claude-agent-sdk">
@@ -241,7 +248,7 @@ Each tab lists the limits of one adapter that change how you write an agent, wit
 <FrameworkTab framework="mastra">
 
 - Tools Mastra runs itself, such as sub-agents, workflows, and Memory tools, cannot run in a Step. The adapter offers one only when `toolPolicies` names it as a read without approval. It then runs inside `RunModel` and repeats when that Step reruns.
-- The session stores every message and gives the agent the history, in place of Mastra Memory. Leave the Memory thread unset in the agent's defaults and scopes. For memory across sessions, give the agent a tool over a store you own, as [What a session remembers](/agent-frameworks/sessions#what-a-session-remembers) describes.
+- The session stores every message and gives the agent the history, in place of Mastra Memory. Leave the Memory thread unset in the agent's defaults and scopes. For memory across sessions, give the agent a tool over a store you own, as [What a session remembers](/agent-frameworks/how-it-works#what-a-session-remembers) describes.
 - `beforeToolCall` and `afterToolCall` hooks run only for tools Mastra runs itself.
 - A tool result reaches the model as text. `toModelOutput` is not applied.
 - A tool that calls `suspend()` fails. Use the session's approval instead.
@@ -317,9 +324,3 @@ Each tab lists the limits of one adapter that change how you write an agent, wit
 </FrameworkTabs>
 
 [Limits for long sessions](/reference/agents/session-limits) has the server limits.
-
-
-## Next
-
-- [Built-in Agent Loop](/agent-frameworks/built-in-agent-loop): the harness with every session feature.
-- [Run Agents in Production](/agent-frameworks/production): the checklist before you run sessions for real users.

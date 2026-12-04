@@ -168,6 +168,60 @@ Worker runs a second one. Set **max_sends** (**maxSends**) to 1 for a tool
 that must stay at one send while Workers before 0.6.12 may still run the Flow
 type.
 
+## Framework adapters {#framework-adapters}
+
+Each Connector tool call runs in its own tool Step. Each framework hands the call to that Step this way:
+
+<FrameworkTabs>
+<FrameworkTab framework="claude-agent-sdk">
+
+In the Claude Agent SDK, a Connector tool call never runs inside the CLI, not even a read. Every call ends the segment and runs in its own tool Step, because the Connector needs that Step for its Call ID. The resumed CLI then gets the recorded result. The CLI sees the tool as `mcp__tools__slack_post_thread_reply`; tool policies, approvals, and records use `slack_post_thread_reply`.
+
+One call of a model response at a time leaves the turn to run in its tool Step. The adapter refuses a later write of that response inside the turn, so it never runs and leaves no record; the model reads the earlier write's result and then decides whether to call the later write again. Keep Connector tools out of `allowed_tools` (`allowedTools`): their calls must leave the CLI, so such an entry fails the `RunModel` attempt.
+
+</FrameworkTab>
+<FrameworkTab framework="eino">
+
+`dexeino.WithToolSources` offers the Connector tools after the agent's own tools, with the input schemas as the source wrote them. The adapter's Handler stops the run at their calls like any other. A call runs in its tool Step through the source, outside Eino's tool node, tool middlewares, and Handler tool wrappers, so an Eino retry or error handler never sends a write again; only the Connector's bounded resends can. The source decides approval. In Go, a call that waits for approval carries no approval display, so an approval UI shows its arguments.
+
+</FrameworkTab>
+<FrameworkTab framework="google-adk">
+
+The adapter adds one `SourceToolset` to the tools of every `LlmAgent` in the agent tree. It offers the Connector tools only inside the runner's `RunModel`. Elsewhere, the agents run unchanged. The agent's `before_tool_callback` chain still sees each call first.
+
+</FrameworkTab>
+<FrameworkTab framework="langchain-langgraph">
+
+`DurableToolCallMiddleware` adds the Connector tools to every model request of a `create_agent` agent, after the agent's own tools. A custom graph binds `get_current_tool_source_tools()` next to its own tools in its model node, and `durable_tool_node` defers their calls like any other. The tool bodies never run inside the graph.
+
+</FrameworkTab>
+<FrameworkTab framework="mastra">
+
+The adapter passes the Connector tools to Mastra as client tools without **execute**. A call never runs inside the model call. Mastra approval settings do not apply to it; the source decides approval. With tool sources, a `toolPolicies` entry never makes a tool one that Mastra runs itself; only `mastraRunToolNames` does.
+
+</FrameworkTab>
+<FrameworkTab framework="openai-agents-sdk">
+
+Every agent of the graph offers the Connector tools after its own tools. In Python, the adapter builds a function tool for each tool in the source's cached listing, its `cached_tools()`; `ConnectorToolSource` caches its whole listing. In TypeScript, they are non-strict function tools, and a tool's `needsApproval` and input guardrails do not apply to them. A call never runs inside the SDK; the source decides approval.
+
+</FrameworkTab>
+<FrameworkTab framework="pi">
+
+Dex runs the loop, so a Connector tool is a tool of the built-in agent loop, next to the Pi tools. A call never runs inside the model call; it runs in its tool Step, and the source decides approval.
+
+</FrameworkTab>
+<FrameworkTab framework="pydantic-ai">
+
+The adapter passes the Connector tools to each run as an `ExternalToolset`. Pydantic AI never runs an external tool, so a Connector tool call ends the run, and the call runs in its tool Step.
+
+</FrameworkTab>
+<FrameworkTab framework="vercel-ai-sdk">
+
+The adapter offers the Connector tools after the agent's tools, as AI SDK tools without **execute**. A call never runs inside the model call. AI SDK `needsApproval` does not apply to it; the source decides approval.
+
+</FrameworkTab>
+</FrameworkTabs>
+
 ## Result size {#connector-tools-result-size}
 
 A result reaches the model as compact JSON with sorted keys. A result larger

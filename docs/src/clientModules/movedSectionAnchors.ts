@@ -35,7 +35,22 @@ const installMovedSections: Record<string, MovedSection> = {
   'install-the-sdk': {page: '/components/application/', anchor: 'add-to-a-service'},
 };
 
+// The Sessions page redirects to How Durable Agents Work; these sections moved elsewhere.
+const agentSessionsMovedSections: Record<string, MovedSection> = {
+  'send-a-message-once': {page: '/agent-frameworks/production/', anchor: 'send-a-message-once'},
+  'connector-triggers': {page: '/reference/agents/connector-triggers/', anchor: 'start-and-feed-sessions'},
+  'framework-support': {page: '/reference/agents/frameworks/', anchor: 'features-by-harness'},
+  'features-by-harness': {page: '/reference/agents/frameworks/', anchor: 'features-by-harness'},
+  'how-each-framework-runs-a-turn': {page: '/reference/agents/frameworks/', anchor: 'how-each-framework-runs-a-turn'},
+  limits: {page: '/reference/agents/frameworks/', anchor: 'limits'},
+};
+
 const pagesWithMovedSections: PageWithMovedSections[] = [
+  {
+    path: /^(\/zh-Hans)?\/agent-frameworks\/how-it-works\/?$/,
+    sections: agentSessionsMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
   {
     path: /^(.*\/intro\/)compared-to-temporal\/?$/,
     sections: movedSections,

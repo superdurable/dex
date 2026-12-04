@@ -56,7 +56,7 @@ An accepted report is published to the `analyst-report-submitted` [Channel](/con
 
 ## A person files every issue {#a-person-files-every-issue}
 
-Every issue starts with a reply from a person. The Slack Connector's `threadReplyCreated` [Trigger](/agent-frameworks/sessions#connector-triggers) delivers each reply to the thread's triage session. It keeps only replies from the members you choose for the Trigger.
+Every issue starts with a reply from a person. The Slack Connector's `threadReplyCreated` [Trigger](/reference/agents/connector-triggers#start-and-feed-sessions) delivers each reply to the thread's triage session. It keeps only replies from the members you choose for the Trigger.
 
 The agent's `track_releases` tool only records the request. The `trackReleases` RPC marks the release `tracking` and adds an entry to the digest's outbox, a list kept in an [Attribute](/concepts/primitives/attribute). `ProcessOutbox` then takes one entry at a time: it files an issue, closes one, relabels one, comments on one, or posts a note in the thread. Each GitHub write is its own Connector Step. A release in the C tier is refused unless the person confirms it in a later reply.
 
@@ -79,4 +79,4 @@ The repository lists the connection names, the Slack app's scopes, every setting
 
 - [Order Support Agent](/use-cases/order-support-agent): one agent built in each agent framework.
 - [Build AI Agents](/agent-frameworks): what Dex adds to an agent, and how to build one.
-- [Tool Calls](/agent-frameworks/tool-calls)
+- [Tool Calls and Approvals](/agent-frameworks/tool-calls)

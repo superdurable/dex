@@ -1,12 +1,12 @@
 ---
-title: Tool Calls
-sidebar_label: Tool Calls
+title: Tool Calls and Approvals
+sidebar_label: Tool Calls and Approvals
 slug: /agent-frameworks/tool-calls
 ---
 
-# Tool Calls
+# Tool Calls and Approvals
 
-Every tool gets a policy, whatever framework runs the agent. The policy's effect class decides whether Dex may run a call again after a failure. So a read can retry, and a non-idempotent write runs at most once.
+Every tool gets a policy, whatever framework runs the agent. The policy's effect class decides whether Dex may run a call again after a failure, and whether the call waits for a person to approve it. So a read can retry, and a non-idempotent write runs at most once and, by default, waits for approval.
 
 ## Tool policies {#tool-policies-and-approvals}
 
@@ -36,9 +36,85 @@ A policy has two fields: the effect class, and `requires_approval` (`requiresApp
 
 Set `requires_approval` to true to ask a person before any call, such as a refund with an idempotency key. Set it to false to let a non-idempotent write run without approval. The call still runs at most once. A policy wins over framework metadata, such as an MCP read-only hint, and over the session's default effect.
 
-In the [Agent Quick Start](/agent-frameworks/quick-start), `cancel_order` has the `non_idempotent_write` effect and no `requires_approval`, so each call waits for approval. [Approvals](/agent-frameworks/approvals) explains the wait and how to answer it.
+In the [Agent Quick Start](/agent-frameworks/quick-start), `cancel_order` has the `non_idempotent_write` effect and no `requires_approval`, so each call waits for approval. [Approvals](#approvals) explains the wait and how to answer it.
 
 A recorded tool call keeps the effect class and approval rule that applied when the model asked for it. A changed policy applies to later calls.
+
+## Approvals {#approvals}
+
+A tool call that needs approval waits in its own `AwaitToolApproval` Step until someone answers, for minutes or for days. The wait holds no Worker slot, and it survives Worker restarts and deploys. A person approves or rejects the call [from your application](#approve-from-your-application) or [in Dex Web](#approve-in-dex-web). The model sees a rejection and can react to it.
+
+Approval is separate from retry: a refund with an idempotency key is still a real refund.
+
+While an approval waits, the turn waits with it, and new user messages queue until the turn ends. If an approval must not wait forever, set an approval deadline. Dex rejects a call that is still pending at the deadline. See [Approval deadlines](/reference/agents/approvals#approval-deadlines).
+
+### Approve from your application {#approve-from-your-application}
+
+Your application answers a pending call with the session Flow's `resolve_interrupt` RPC. It passes the interrupt ID, whether the call is approved, and an optional message for the model. In Python, `AgentSessionClient` wraps the RPC as `resolve_interrupt`. The snapshot from `get_agent_snapshot` lists pending calls under `pending_interrupts`.
+
+The example apps expose this RPC as an HTTP route. These are excerpts: the request helpers, such as `session_request`, are in each tab's linked file. The [complete quick start app](/agent-frameworks/add-to-your-agent#web-handler) shows the same route with nothing left out.
+
+<SdkTabs
+  examples={{
+    python: 'examples/python/agent-harnesses/agent_harness_examples/http_routes.py',
+    typescript: 'examples/typescript/src/products/agent-harnesses/order-support/order-support-routes.ts',
+  }}>
+<SdkSnippet lang="python">
+
+```python
+    @blueprint.post("/interrupts/resolve")
+    async def resolve_interrupt() -> Response:
+        body, session_id = await session_request()
+        interrupt_id = _required_string(body, "interrupt_id")
+        if not isinstance(approved := body.get("approved"), bool):
+            raise BadRequest("approved must be a boolean")
+        rejection_message = body.get("rejection_message")
+        if rejection_message is not None and not isinstance(rejection_message, str):
+            raise BadRequest("rejection_message must be a string")
+        accepted = await sessions.resolve_interrupt(
+            session_id, interrupt_id, approved=approved, rejection_message=rejection_message
+        )
+        return jsonify(accepted=accepted)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+  router.post("/sessions/:id/interrupts/:interruptId/approve", async (request, response) => {
+    const sessionId = sessionIdOf(request);
+    const approval = { interruptId: String(request.params.interruptId), approved: true, rejectionMessage: null };
+    sendAccepted(response, await client.invokeRPC(flow.resolveInterrupt, sessionId, approval));
+  });
+  router.post("/sessions/:id/interrupts/:interruptId/reject", async (request, response) => {
+    const sessionId = sessionIdOf(request);
+    const rejectionMessage = optionalString(requireBody(request), "reason");
+    const rejection = { interruptId: String(request.params.interruptId), approved: false, rejectionMessage };
+    sendAccepted(response, await client.invokeRPC(flow.resolveInterrupt, sessionId, rejection));
+  });
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+Check who may approve before you call the RPC. The example routes accept only a caller that holds the session's signed token. `resolve_interrupt` is safe to retry: a second call for the same interrupt returns **False** and changes nothing. [RPCs during a deploy](/agent-frameworks/production#rpcs-during-a-deploy) covers what a caller sees while Workers restart.
+
+### Approve in Dex Web {#approve-in-dex-web}
+
+You can also approve a call in Dex Web. Dex Web shows the **Conversation** tab for a Flow type whose session graph the server holds.
+
+The [Agent Quick Start](/agent-frameworks/quick-start) program uploads that graph itself, in Python and in TypeScript: its Worker passes the graph in its Worker options (`flow_definitions` in Python, `flowDefinitions` in TypeScript) when it starts. So with plain **dexcli dev**, Dex Web already shows the tab. The upload needs recent Dex Agents and Dex Server releases; [Upload the session graph from the Worker](/reference/agents/dex-web#upload-the-graph) has the details.
+
+Then approve the call:
+
+1. Open the session's run. Its Flow ID is the session ID.
+2. Select the **Conversation** tab, where a session's run opens.
+3. Set **Working as** to `agent-quick-start.operate`, the permission in the graph.
+4. Select **Approve** or **Reject** on the `cancel_order` card. Dex Web calls `resolve_interrupt` for you.
+
+Approve the calls of a session on Go Workers, such as the Eino quick start, [from your application](#approve-from-your-application). The Go packages upload no session graph, so Dex Web shows that session's Steps without the **Conversation** tab.
+
+[Show sessions in Dex Web](/reference/agents/dex-web) covers both paths for production.
 
 ## Tool call outcomes {#tool-call-outcomes}
 
@@ -142,6 +218,6 @@ The function reads the history first and skips a call whose key a user message a
 
 ## Next
 
-- [Approvals](/agent-frameworks/approvals)
 - [Connectors as Tools](/agent-frameworks/connectors-as-tools)
+- [Approvals reference](/reference/agents/approvals)
 - [Failures reference](/reference/agents/failures)

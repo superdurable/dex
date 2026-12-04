@@ -37,7 +37,7 @@ The application is the agent's prompt and nine tools. Each tool's [effect class]
 
 The Slack and Gmail tools are [Connector tools](/agent-frameworks/connectors-as-tools) of the official Slack and Gmail Connectors. The app writes no Slack or Gmail client code. The effect class comes from each operation's manifest. These Slack and Gmail operations allow up to three sends for one call. [Effect classes](/agent-frameworks/connectors-as-tools#connector-tools-effects) explains bounded resends.
 
-The same prompt and tools run on two harnesses: Pi, the built-in agent loop with pi-ai, and the Claude Agent SDK. With the Claude Agent SDK, one `RunModel` Step runs a turn segment, with the model calls and the reads inside it. Each write runs in its own Step. [Framework details](/agent-frameworks/framework-details) covers both.
+The same prompt and tools run on two harnesses: Pi, the built-in agent loop with pi-ai, and the Claude Agent SDK. With the Claude Agent SDK, one `RunModel` Step runs a turn segment, with the model calls and the reads inside it. Each write runs in its own Step. [Framework adapters](/reference/agents/frameworks) covers both.
 
 ## Wait for a reviewer {#wait-for-a-reviewer}
 
@@ -71,4 +71,4 @@ The repository lists every setting and the Slack app's scopes. It also runs the 
 - [Order Support Agent](/use-cases/order-support-agent): one agent built in each agent framework.
 - [Build AI Agents](/agent-frameworks): what Dex adds to an agent, and how to build one.
 - [Connectors as Tools](/agent-frameworks/connectors-as-tools)
-- [Tool Calls](/agent-frameworks/tool-calls)
+- [Tool Calls and Approvals](/agent-frameworks/tool-calls)

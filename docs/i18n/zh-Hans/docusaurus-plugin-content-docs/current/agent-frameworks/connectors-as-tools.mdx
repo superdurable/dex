@@ -33,7 +33,7 @@ Manifest 决定一次调用能否再次运行，从而决定由哪个 Step 运�
 
 可安全重试的意思是：用同一个 Call ID 重复执行，不会产生第二次效果。尝试次数用完的调用，Query 记录为 **failed**，Mutation 记录为 `outcome_unknown`。
 
-有限次重发适合偶尔重复也能接受的写操作，例如聊天消息或电子邮件。一次发送的结果未知时（例如超时之后），如果 operation 支持回读，Connector 先回读这次写操作。无法确认写入时才再次发送，而且一次调用最多发送 **maxSends** 次。明确的失败绝不会重发。达到上限时，仍找不到的写操作记录为 `outcome_unknown`。[Bounded resends](/reference/agents/connector-tools#bounded-resends)（英文）介绍细节。
+有限次重发适合偶尔重复也能接受的写操作，例如聊天消息或电子邮件。Connector 什么时候再次发送、发送上限怎样起作用，见 [Bounded resends](/reference/agents/connector-tools#bounded-resends)（英文）。
 
 Session 对 Connector tool 设置的 tool policy 只改变它的审批方式，以及有限次重发的发送上限。Effect class 始终来自 manifest。
 
@@ -55,7 +55,7 @@ Operation 以它的某个分支结束，由分支决定 Tool Call 的记录：**
 
 ### 崩溃 {#connector-tools-crashes}
 
-Connector 写操作期间 Worker 崩溃，这个写操作最多只发送一次；有限次重发例外，它可能在发送上限内再次发送。可安全重试的写操作会用同一个幂等键重试，或者先在 provider 那里查找之前的写入；单次尝试写操作记录为 `outcome_unknown`。有限次重发在 operation 支持时先查找之前的写入，只在低于发送上限时才再次发送。[Crashes](/reference/agents/connector-tools#crashes)（英文）逐一列出了每种情况。
+Connector 写操作期间 Worker 崩溃，这个写操作最多只发送一次；有限次重发例外，它可能在发送上限内再次发送。[Crashes](/reference/agents/connector-tools#crashes)（英文）逐一列出了每种情况。
 
 ## 连接 Connector {#connect-connectors}
 
@@ -622,57 +622,7 @@ Agent 把 Slack tool source 和 MCP tool source 放在一起：
 
 ### 调用如何运行 {#connector-tool-calls}
 
-如 [Slack tool](#slack-connector-tool) 所述，每次调用 `slack_post_thread_reply` 都要先经人批准，然后在自己的 `CallSingleAttemptTool` Step 中运行：在 Python 和 TypeScript 示例中只运行一次，在 Go 示例中采用有限次重发。各框架这样把调用交给这个 Step：
-
-<FrameworkTabs>
-<FrameworkTab framework="claude-agent-sdk">
-
-在 Claude Agent SDK 中，Connector Tool Call 一律不在 CLI 内部运行，读操作也一样。每次调用都会结束当前 segment，并在自己的 tool Step 中运行，因为 Connector 需要这个 Step 来提供 Call ID。之后恢复运行的 CLI 会拿到记录下来的结果。CLI 看到的 tool 名称是 `mcp__tools__slack_post_thread_reply`；tool policy、审批和记录使用 `slack_post_thread_reply`。
-
-同一个模型响应中的调用，每次只有一个离开 turn，到它的 tool Step 中运行。适配器会在 turn 内拒绝该响应中后面的写操作，因此它不会运行，也不留下记录；模型读取前一个写操作的结果后，再决定是否重新调用后面的写操作。不要把 Connector tool 放进 `allowed_tools`（`allowedTools`）：它们的调用必须离开 CLI，所以这样的条目会让 `RunModel` 这次尝试失败。
-
-</FrameworkTab>
-<FrameworkTab framework="eino">
-
-`dexeino.WithToolSources` 把 Connector tool 放在 Agent 自己的 tool 之后提供，input schema 保持 source 写的样子。适配器的 Handler 像对待其他调用一样，在这些调用处停下这次运行。调用在它的 tool Step 中通过 source 运行，不经过 Eino 的 tool node、tool middleware 和 Handler 的 tool wrapper，所以 Eino 的重试或错误处理不会再次发送写入；只有 Connector 的有限次重发会再次发送。审批由 source 决定。在 Go 中，等待审批的调用没有审批展示，所以审批界面显示它的参数。
-
-</FrameworkTab>
-<FrameworkTab framework="google-adk">
-
-适配器会给 Agent tree 中每个 `LlmAgent` 的 tool 加上一个 `SourceToolset`。它只在 runner 的 `RunModel` 中提供 Connector tool。在其他地方，这些 Agent 照常运行。Agent 的 `before_tool_callback` 链仍然会最先看到每次调用。
-
-</FrameworkTab>
-<FrameworkTab framework="langchain-langgraph">
-
-`DurableToolCallMiddleware` 把 Connector tool 加到 `create_agent` Agent 的每次模型请求中，放在 Agent 自己的 tool 之后。自定义 graph 在它的 model node 中把 `get_current_tool_source_tools()` 和自己的 tool 一起绑定，`durable_tool_node` 像对待其他调用一样推迟这些调用。Tool 的函数体永远不会在 graph 内部运行。
-
-</FrameworkTab>
-<FrameworkTab framework="mastra">
-
-适配器把 Connector tool 作为没有 **execute** 的 client tool 交给 Mastra。调用永远不会在模型调用内部运行。Mastra 的审批设置对它无效；审批由 source 决定。使用 tool source 时，`toolPolicies` 条目永远不会让某个 tool 变成由 Mastra 自己运行的 tool；只有 `mastraRunToolNames` 才能做到。
-
-</FrameworkTab>
-<FrameworkTab framework="openai-agents-sdk">
-
-Graph 中的每个 Agent 都在自己的 tool 之后提供 Connector tool。在 Python 中，适配器为 source 缓存列表（即它的 `cached_tools()`）中的每个 tool 构建一个 function tool；`ConnectorToolSource` 会缓存它的完整列表。在 TypeScript 中，它们是 non-strict function tool，tool 的 `needsApproval` 和 input guardrail 对它们无效。调用永远不会在 SDK 内部运行；审批由 source 决定。
-
-</FrameworkTab>
-<FrameworkTab framework="pi">
-
-运行 Agent Loop 的是 Dex，所以 Connector tool 和 Pi tool 一样，都是内置 Agent Loop 的 tool。调用永远不会在模型调用内部运行；它在自己的 tool Step 中运行，审批由 source 决定。
-
-</FrameworkTab>
-<FrameworkTab framework="pydantic-ai">
-
-适配器把 Connector tool 作为 `ExternalToolset` 传给每次 run。Pydantic AI 从不运行 external tool，所以 Connector Tool Call 会结束这次 run，调用在它的 tool Step 中运行。
-
-</FrameworkTab>
-<FrameworkTab framework="vercel-ai-sdk">
-
-适配器在 Agent 的 tool 之后提供 Connector tool，形式是没有 **execute** 的 AI SDK tool。调用永远不会在模型调用内部运行。AI SDK 的 `needsApproval` 对它无效；审批由 source 决定。
-
-</FrameworkTab>
-</FrameworkTabs>
+如 [Slack tool](#slack-connector-tool) 所述，每次调用 `slack_post_thread_reply` 都要先经人批准，然后在自己的 `CallSingleAttemptTool` Step 中运行：在 Python 和 TypeScript 示例中只运行一次，在 Go 示例中采用有限次重发。各框架怎样把调用交给它的 tool Step，见 [Framework adapters](/reference/agents/connector-tools#framework-adapters)（英文）。
 
 ### 配置 connection {#configure-connector-connection}
 
@@ -688,5 +638,7 @@ Worker 从哪里找到 connection **support-slack**、Slack app 需要什么，�
 
 ## 下一步 {#next}
 
+- [内置 Agent Loop](/agent-frameworks/built-in-agent-loop)：不用框架的 Agent。
 - [Connector tools reference](/reference/agents/connector-tools)（英文）
+- [Connector Triggers](/reference/agents/connector-triggers)（英文）：从 Connector 事件启动 Session 并给它发送消息。
 

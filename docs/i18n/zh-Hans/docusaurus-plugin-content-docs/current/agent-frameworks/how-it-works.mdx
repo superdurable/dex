@@ -30,21 +30,37 @@ import AgentTermMapDiagram from '@site/src/components/diagrams/AgentTermMapDiagr
 | 流式回调 | AgentEvents Stream | 它是尽力而为的。`get_agent_snapshot`（TypeScript 中是 `getAgentSnapshot`）读取记录下来的对话。 |
 | MCP server、tool 集成 | Tool source。官方 Connector 通过 `ConnectorToolSource` 接入。 | 每次 Connector 调用都带上它的凭据和一个幂等键。 |
 
-有些 tool 在 `RunModel` 里或在模型提供方运行，所以那个 Step 重试时它们会再运行一次。[框架支持](/agent-frameworks/framework-support#features-by-harness)按框架列出这些 tool。
+有些 tool 在 `RunModel` 里或在模型提供方运行，所以那个 Step 重试时它们会再运行一次。[Framework adapters](/reference/agents/frameworks#features-by-harness)（英文）按框架列出这些 tool。
 
-## 深入了解 {#in-depth}
+## 持久化 Agent Session {#a-durable-agent-session}
 
+一次 Flow run 就是一个 Agent Session，Flow ID 就是 Session ID。Session Flow 由 Dex Agents 构建：Python 中是 **dex-agents** package，TypeScript 中是 `@superdurable/dex-agents`。框架适配器在其上接入一个 Agent 框架。
+
+Session 把对话保存在 Attribute 中。Session 等待下一条用户消息时不占用 Worker 的 task slot。
+
+## 延迟与成本 {#latency-and-cost}
+
+每个 Session Step 都是 SYNC 的：Dex 在 Worker 拿到 Step 之前提交它的开始，在 Session 继续之前提交它的结果，两者都写入对象存储。如果模型在一个 turn 中请求三个 tool 然后作答，这个 turn 需要六个 Step：两个 `RunModel`、三个 tool Step 和一个 `ResumeTurn`。[性能](/intro/performance#latency-below-the-peak) 测得，在一台 2 vCPU 的 server 上、负载为峰值一半时，一个 SYNC Step 的 p50 约为 105 ms。三个 tool Step 并行运行，所以这个 turn 依次等待四个 Step。按这个 p50 计算，它们在模型和 tool 本身的时间之外，给这个 turn 增加约 0.4 秒。
+
+`RunModel` Step 在 30 分钟内最多尝试三次。每次重试都会把模型调用再发给 provider 一次，因此要再付一次 token 费用。对于昂贵的调用，可以用 Python 中的 `run_model_limit` 或 TypeScript 中的 `runModelLimit` 减少尝试次数。默认值见 [Step timeouts](/reference/agents/workers#timeouts)（英文）。
+
+有些 harness 会把更多工作放进一个 `RunModel` Step，例如 Claude Agent SDK 的一个 turn segment，重试时会把这些工作全部重复。每个框架怎样运行一个 turn，见 [Framework adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn)（英文）。
+
+## Session 记住什么 {#what-a-session-remembers}
+
+一个 Session 保存一段对话：它的 message、Tool Call 以及 Tool Call 的结果。新的 Session 从空白开始。Dex Agents 没有在不同 Session 之间共享的 memory。
+
+长期 memory，例如用户的偏好或过往订单，请保存在你自己掌控的存储中。它可以是你的数据库，也可以是你为每个用户保留的一个 Flow。给 Agent 一个读取它的 tool，以及一个使用合适 [policy](/agent-frameworks/tool-calls#tool-policies-and-approvals) 写入它的 tool。
+
+已停止的 Session 默认在 7 天内仍可读取，之后 server 可能删除它。怎样修改见 [Retention](/reference/server/configuration#retention)（英文）。
+
+<a id="in-depth"></a>
 <a id="sessions"></a>
 <a id="tool-calls"></a>
 <a id="approvals"></a>
 <a id="connectors"></a>
 
-- [Session](/agent-frameworks/sessions)：Session 保存什么，以及延迟、成本和记忆。
-- [Tool Call](/agent-frameworks/tool-calls)：tool policy、幂等键、每种结果，以及怎样核对未知结果。
-- [审批](/agent-frameworks/approvals)：哪些调用会等待审批，以及 RPC、Dex Web 和审批期限。
-- [Connector 作为 tool](/agent-frameworks/connectors-as-tools)：把 Connector 操作当作 tool，以及每个框架的接入方式。
-
 ## 下一步 {#next}
 
+- [Tool Call 与审批](/agent-frameworks/tool-calls)：tool policy、每种调用结果，以及人怎样回答审批。
 - [在生产环境运行 Agent](/agent-frameworks/production)：为真实用户运行 Session 之前的检查清单。
-- [内置 Agent Loop](/agent-frameworks/built-in-agent-loop)：支持提问、计划和持久等待的 harness。

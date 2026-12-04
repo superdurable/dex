@@ -16,7 +16,7 @@ Move the example agent of the [Agent Quick Start](/agent-frameworks/quick-start)
 - **Your agent definition stays.** You wrap it and give each tool a policy.
 - **Your request handler changes shape.** It sends the user's message to the session and returns. The reply arrives on the session's event stream, or in its snapshot.
 - **You run two more things.** A Worker process runs the session Steps, and Dex Server stores them. Dex Server runs in Dex Cloud or on your own infrastructure; [Where to run Dex Server](/components#where-to-run) compares the two.
-- **Each turn waits on Dex commits.** A turn with three parallel tool calls adds about 0.4 seconds; [Latency and cost](/agent-frameworks/sessions#latency-and-cost) shows the math.
+- **Each turn waits on Dex commits.** A turn with three parallel tool calls adds about 0.4 seconds; [Latency and cost](/agent-frameworks/how-it-works#latency-and-cost) shows the math.
 
 [Run Agents in Production](/agent-frameworks/production) lists what to set up. [Performance](/intro/performance) gives the numbers, and [Limits](/intro/limits) gives the release status and the license.
 
@@ -71,7 +71,7 @@ go get github.com/cloudwego/eino-ext/components/model/openai
 </SdkSnippet>
 </SdkTabs>
 
-The adapter needs Go 1.26 or later and Eino v0.9.23 or later: `go get` raises an older Eino to v0.9.23 and keeps a newer one. It brings in the Go core, `github.com/superdurable/dex/agents/go/core`, at the same version. The second line installs the eino-ext model client the example uses; install the one your agent uses. [Install the packages](/reference/agents/install#go) has the versions.
+The adapter brings in the Go core, `github.com/superdurable/dex/agents/go/core`, at the same version. The second line installs the eino-ext model client the example uses; install the one your agent uses. [Install the packages](/reference/agents/install#go) has the Go and Eino versions it needs.
 
 </FrameworkTab>
 <FrameworkTab framework="google-adk">
@@ -715,7 +715,7 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 </FrameworkTab>
 </FrameworkTabs>
 
-Tools the framework runs itself, such as MCP servers and hosted tools, need the changes in your framework's [Limits](/agent-frameworks/framework-details#limits). The session runs in a Worker and is driven by a Client. [Wire the session into your app](#wire-it-into-your-app) shows the host code.
+Tools the framework runs itself, such as MCP servers and hosted tools, need the changes in your framework's [Limits](/reference/agents/frameworks#limits). The session runs in a Worker and is driven by a Client. [Wire the session into your app](#wire-it-into-your-app) shows the host code.
 
 ### Give each tool a policy {#tool-policy}
 
@@ -938,14 +938,14 @@ func AskAgent(
 </SdkSnippet>
 </SdkTabs>
 
-It takes the session Flow that your module's `build_durable_agent`, `buildDurableAgent`, or `NewDurableEinoAgent` returns. A turn that needs an approval waits until your app resolves it; [Approve from your application](/agent-frameworks/approvals#approve-from-your-application) shows how.
+It takes the session Flow that your module's `build_durable_agent`, `buildDurableAgent`, or `NewDurableEinoAgent` returns. A turn that needs an approval waits until your app resolves it; [Approve from your application](/agent-frameworks/tool-calls#approve-from-your-application) shows how.
 
 A web app splits the same pieces across routes:
 
 1. A **Registry** with your session Flow, a **Worker** that runs its Steps, and a **Client** that calls it, as in the function above. The Worker connects out to Dex, so it needs no open port. Both open a blob cache, a local cache for large values; [Registry and blob cache](/components/application#blob-cache) explains it.
 2. A route that starts a session. The session ID is the Flow ID.
 3. A route that sends a user message, and one that reads the session snapshot with the agent's reply. To stream the reply as it is written, read the AgentEvents Stream, as [the next section](#web-handler) shows.
-4. A route that approves or rejects a waiting tool call. [Approve from your application](/agent-frameworks/approvals#approve-from-your-application) covers it.
+4. A route that approves or rejects a waiting tool call. [Approve from your application](/agent-frameworks/tool-calls#approve-from-your-application) covers it.
 
 The [Order Support Agent](/use-cases/order-support-agent) example has these routes over HTTP, for every framework.
 
@@ -1096,7 +1096,7 @@ def create_web_app(
     return web
 ```
 
-`send_user_message_once` keeps a retried send from queuing the message twice; [Send a message once](/agent-frameworks/sessions#send-a-message-once) has the module.
+`send_user_message_once` keeps a retried send from queuing the message twice; [Send a message once](/agent-frameworks/production#send-a-message-once) has the module.
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
@@ -1166,5 +1166,5 @@ func (routes *SessionRoutes) sendUserMessage(response http.ResponseWriter, reque
 
 ## Next
 
-- [Framework Support](/agent-frameworks/framework-support): what your framework supports, and its limits.
 - [How Durable Agents Work](/agent-frameworks/how-it-works): your framework's terms mapped to Dex.
+- [Framework adapters](/reference/agents/frameworks): what your framework supports, and its limits.

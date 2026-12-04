@@ -29,7 +29,7 @@ Dex 把 AI Agent 作为持久化的 Agent Session 运行。你可以用 Dex Agen
 
 <a id="coming-from-a-framework"></a>
 
-Harness（运行框架）负责运行 Agent Loop：内置 Agent Loop 或某个框架。选择你的框架，打开它的 Agent 快速开始；[框架支持](/agent-frameworks/framework-support)汇总每个框架，[各框架如何在 Dex 上运行](/agent-frameworks/framework-details)给出细节。
+Harness（运行框架）负责运行 Agent Loop：内置 Agent Loop 或某个框架。选择你的框架，打开它的 Agent 快速开始；[Framework adapters](/reference/agents/frameworks)（英文）列出每个框架的功能和限制。
 
 <div className="docs-home-sections docs-harness-cards">
   <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/agent-frameworks/quick-start/?framework=claude-agent-sdk" title="Claude Agent SDK">
@@ -68,18 +68,11 @@ Harness（运行框架）负责运行 Agent Loop：内置 Agent Loop 或某个�
 
 - [Agent 快速开始](/agent-frameworks/quick-start)：在 Dex 上运行你的 Agent，停掉它的 Worker，看 Session 继续运行。
 - [把 Dex 加入你的 Agent](/agent-frameworks/add-to-your-agent)：你的应用和代码会有哪些变化、每个框架的安装命令，以及怎样把 Session 接入 Web 应用。
-- [框架支持](/agent-frameworks/framework-support)：Dex 支持的框架和语言、它们的 Session 功能和限制。
-- [持久化 Agent 如何工作](/agent-frameworks/how-it-works)：把你的框架术语对应到 Dex 的 Session Flow 和 Step。
+- [持久化 Agent 如何工作](/agent-frameworks/how-it-works)：把你的框架术语对应到 Dex 的 Session Flow，以及一个 turn 的开销和 Session 记住什么。
+- [Tool Call 与审批](/agent-frameworks/tool-calls)：tool policy、每种调用结果、怎样核对未知结果，以及人怎样回答审批。
+- [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)：把官方 Connector 操作作为 tool 提供。
+- [内置 Agent Loop](/agent-frameworks/built-in-agent-loop)：支持持久上下文、Steer、提问、计划和实时事件的 harness。
 - [在生产环境运行 Agent](/agent-frameworks/production)：在生产环境运行 Session 之前的检查清单。
 - 示例：基于内置 Agent Loop 的 [AI Agent](/agent-frameworks/built-in-agent-loop#the-example)，以及在每个框架上实现的[订单客服 Agent](/use-cases/order-support-agent)。
 
-下面几页是[持久化 Agent 如何工作](/agent-frameworks/how-it-works)和[框架支持](/agent-frameworks/framework-support)背后的完整内容：
-
-- [Session](/agent-frameworks/sessions)：Session 保存什么、一个 turn 的开销，以及 Session 记住什么。
-- [Tool Call](/agent-frameworks/tool-calls)：tool policy、每种调用结果，以及怎样核对未知结果。
-- [审批](/agent-frameworks/approvals)：从你的应用或在 Dex Web 中回答审批。
-- [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)：为每个框架把官方 Connector 操作作为 tool 提供。
-- [内置 Agent Loop](/agent-frameworks/built-in-agent-loop)：支持持久上下文、Steer、提问、计划和实时事件的 harness。
-- [各框架如何在 Dex 上运行](/agent-frameworks/framework-details)：每个适配器怎样把一个 turn 作为 Step 运行，以及它的全部限制。
-
-[Agents 参考](/reference/agents/)（英文）中有 [Tracing](/reference/agents/tracing)、[Upgrades](/reference/agents/upgrades)、[Session limits](/reference/agents/session-limits)、[Spend limits](/reference/agents/spend-limits) 和 [CLI commands](/reference/agents/cli)。
+[Agents 参考](/reference/agents/)（英文）中有 [Framework adapters](/reference/agents/frameworks)、[Tracing](/reference/agents/tracing)、[Upgrades](/reference/agents/upgrades)、[Session limits](/reference/agents/session-limits)、[Spend limits](/reference/agents/spend-limits) 和 [CLI commands](/reference/agents/cli)。

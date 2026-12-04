@@ -205,7 +205,7 @@ Turn on **Plan mode** for a message to ask the agent for a plan. A planning turn
 
 The Worker loads trusted stdio or Streamable HTTP MCP servers from local configuration. The agent takes the `McpToolSource` of Dex Agents as a tool source, so the model sees every server's tools. The Worker refuses configuration keys it does not know, including the per-tool settings of earlier versions of the example. Each MCP call runs in its own tool Step. A server that cannot be listed is left out of that model call and tried again on the next one, so the agent keeps answering when every server is down.
 
-A tool's effect decides how it runs, as [Tool Calls](/agent-frameworks/tool-calls) describes. When a server's annotations are trusted, a read-only tool runs at once. Every other tool waits in `AwaitToolApproval` until the user approves it. Each MCP call carries an idempotency key so the server can drop a duplicate.
+A tool's effect decides how it runs, as [Tool Calls and Approvals](/agent-frameworks/tool-calls) describes. When a server's annotations are trusted, a read-only tool runs at once. Every other tool waits in `AwaitToolApproval` until the user approves it. Each MCP call carries an idempotency key so the server can drop a duplicate.
 
 With `resource_and_prompt_tools_enabled`, the tool source also offers three read tools that list and read a server's resources and prompts.
 
@@ -397,7 +397,7 @@ The example page has its own approval buttons. To approve from Dex Web instead, 
 
 ### Approve in Dex Web {#approve-in-dex-web}
 
-To approve a built-in loop call in Dex Web, use the Flow type **AIAgentSession** and the permission `ai-agent.operate`. Dex Web approves it the same way as any other session; [Approve in Dex Web](/agent-frameworks/approvals#approve-in-dex-web) shows how.
+To approve a built-in loop call in Dex Web, use the Flow type **AIAgentSession** and the permission `ai-agent.operate`. Dex Web approves it the same way as any other session; [Approve in Dex Web](/agent-frameworks/tool-calls#approve-in-dex-web) shows how.
 
 ## Connect Connectors {#connect-connectors}
 
@@ -416,7 +416,7 @@ The agent can call [Connector](/concepts/connector) operations as tools. [Connec
 
 ## Next
 
-- [Build AI Agents](/agent-frameworks)
+- [Run Agents in Production](/agent-frameworks/production): the checklist before you run sessions for real users.
 - [Agents reference](/reference/agents/)
 - [Attribute](/concepts/primitives/attribute)
 - [Channel](/concepts/primitives/channel)

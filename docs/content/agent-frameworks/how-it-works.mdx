@@ -30,21 +30,37 @@ Each term you know from your agent framework has a counterpart in the Dex sessio
 | Streaming callbacks | The AgentEvents Stream | It is best effort. `get_agent_snapshot` (`getAgentSnapshot` in TypeScript) reads the recorded conversation. |
 | MCP servers, tool integrations | Tool sources. Official Connectors come in through `ConnectorToolSource`. | Each Connector call gets its credentials and an idempotency key. |
 
-Some tools run inside `RunModel` or at the model provider, so they run again when that Step retries. [Framework Support](/agent-frameworks/framework-support#features-by-harness) lists them for each framework.
+Some tools run inside `RunModel` or at the model provider, so they run again when that Step retries. [Framework adapters](/reference/agents/frameworks#features-by-harness) lists them for each framework.
 
-## In depth {#in-depth}
+## A durable agent session {#a-durable-agent-session}
 
+One Flow run is one agent session. The Flow ID is the session ID. Dex Agents builds the session Flow: the **dex-agents** package in Python and `@superdurable/dex-agents` in TypeScript. A framework adapter adds one agent framework to it.
+
+The session stores the conversation in Attributes. A session waits for the next user message without using a Worker task slot.
+
+## Latency and cost {#latency-and-cost}
+
+Every session Step is SYNC: Dex commits the Step's start before the Worker gets it, and its result before the session moves on, each to object storage. A turn in which the model asks for three tools and then answers takes six Steps: two `RunModel`, three tool Steps, and one `ResumeTurn`. [Performance](/intro/performance#latency-below-the-peak) measured a p50 of about 105 ms for a SYNC Step on a 2-vCPU server at half of its peak load. The three tool Steps run in parallel, so the turn waits on four Steps in a row. At that p50, they add about 0.4 seconds to the turn, on top of the model and tool time.
+
+A `RunModel` Step retries up to three attempts within 30 minutes. A retry sends the model call to the provider again, so you pay for its tokens again. `run_model_limit` in Python, or `runModelLimit` in TypeScript, lowers the attempts for an expensive call. [Step timeouts](/reference/agents/workers#timeouts) lists the defaults.
+
+Some harnesses group more work into one `RunModel` Step, such as a Claude Agent SDK turn segment, and a retry repeats all of it. [Framework adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn) shows how each framework runs a turn.
+
+## What a session remembers {#what-a-session-remembers}
+
+A session keeps one conversation: its messages, its tool calls, and their results. A new session starts empty. Dex Agents has no memory that one session shares with the next.
+
+Keep long-term memory, such as a user's preferences or past orders, in a store that you own. That store can be your database or a Flow that you keep for each user. Give the agent a tool that reads it, and a tool that writes it with the right [policy](/agent-frameworks/tool-calls#tool-policies-and-approvals).
+
+A stopped session stays readable for 7 days by default; then the server may delete it. [Retention](/reference/server/configuration#retention) shows how to change it.
+
+<a id="in-depth"></a>
 <a id="sessions"></a>
 <a id="tool-calls"></a>
 <a id="approvals"></a>
 <a id="connectors"></a>
 
-- [Sessions](/agent-frameworks/sessions): what a session holds, latency, cost, and memory.
-- [Tool Calls](/agent-frameworks/tool-calls): tool policies, idempotency keys, each outcome, and how to reconcile an unknown one.
-- [Approvals](/agent-frameworks/approvals): which calls wait, the RPC, Dex Web, and approval deadlines.
-- [Connectors as Tools](/agent-frameworks/connectors-as-tools): Connector operations as tools, and the wiring for each framework.
-
 ## Next
 
+- [Tool Calls and Approvals](/agent-frameworks/tool-calls): tool policies, each call outcome, and how a person answers an approval.
 - [Run Agents in Production](/agent-frameworks/production): the checklist before you run sessions for real users.
-- [Built-in Agent Loop](/agent-frameworks/built-in-agent-loop): the harness with questions, plans, and durable waits.

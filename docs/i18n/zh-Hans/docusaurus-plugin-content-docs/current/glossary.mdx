@@ -13,11 +13,11 @@ Dex 术语的简短定义。Dex 由 iWF 演进而来，iWF 把 Flow 叫作 Workf
 
 Agent Session 在两次持久化等待之间连续运行的一组 Step。Session 收到一条用户消息或一个审批答复时开始，Session 再次进入等待时结束。Tracing 为每个 activation 生成一条 trace。
 
-#### [Agent session](/agent-frameworks/sessions)（Agent Session） {#agent-session}
+#### [Agent session](/agent-frameworks/how-it-works#a-durable-agent-session)（Agent Session） {#agent-session}
 
 与一个持久化 Agent 的一次对话。它是一次 Flow run，Session ID 就是它的 Flow ID。对话内容和 Tool Call 都保存在 Attribute 里。
 
-#### [Agent 的 Step 名称](/agent-frameworks/sessions) {#agent-step-names}
+#### [Agent 的 Step 名称](/agent-frameworks/how-it-works#term-map) {#agent-step-names}
 
 持久化 Agent Session 中的各个 Step，例如 `RunModel`、`CallTool`、`AwaitToolApproval` 和 `ResumeTurn`。Session 页面逐一介绍了它们。
 
@@ -117,7 +117,7 @@ Step 的一个方法。WaitFor 的条件满足后运行；Step 没有 WaitFor �
 
 带编号的搜索键，例如 `keyword1` 或 `int2`，供建了索引的 Attribute 使用。槽位有类型，由一个 namespace 中的所有 Flow type 共用，数量有限。
 
-#### [Interrupt](/agent-frameworks/approvals)（中断） {#interrupt}
+#### [Interrupt](/agent-frameworks/tool-calls#approvals)（中断） {#interrupt}
 
 Agent turn 中等待人来处理的点。审批就是一种 interrupt：Session 快照把它列在 `pending_interrupts` 下，由 `resolve_interrupt` 来答复。另一种是向用户提问。
 
@@ -201,7 +201,7 @@ Dex 把一条 Flow 的下一个 Step 或 RPC 优先发给之前服务过这条 F
 
 一种 RPC，只有当它要删除的每条 Channel 消息仍处于待处理状态时，Dex 才保存它的修改。持有锁的 RPC 总是 transactional 的。
 
-#### [Turn segment](/agent-frameworks/framework-details#how-each-framework-runs-a-turn)（Turn 分段） {#turn-segment}
+#### [Turn segment](/reference/agents/frameworks#how-each-framework-runs-a-turn)（Turn 分段） {#turn-segment}
 
 在 Claude Agent SDK harness 中，一次 turn 里由一次 CLI 运行处理的部分，对应一个 `RunModel` Step。写入类 Tool Call 会结束一个 segment。
 

@@ -29,7 +29,7 @@ To see it, run the [Agent Quick Start](/agent-frameworks/quick-start). The [Glos
 
 <a id="coming-from-a-framework"></a>
 
-A harness runs the agent loop: the built-in loop or a framework. Pick yours to open its Agent Quick Start; [Framework Support](/agent-frameworks/framework-support) summarizes each framework, and [How Each Framework Runs on Dex](/agent-frameworks/framework-details) has the details.
+A harness runs the agent loop: the built-in loop or a framework. Pick yours to open its Agent Quick Start; [Framework adapters](/reference/agents/frameworks) lists each framework's features and limits.
 
 <div className="docs-home-sections docs-harness-cards">
   <DocsSection section="agent-frameworks" logo="claude-agent-sdk" to="/agent-frameworks/quick-start/?framework=claude-agent-sdk" title="Claude Agent SDK">
@@ -68,18 +68,11 @@ A harness runs the agent loop: the built-in loop or a framework. Pick yours to o
 
 - [Agent Quick Start](/agent-frameworks/quick-start): run your agent on Dex, stop its Worker, and watch the session continue.
 - [Add Dex to Your Agent](/agent-frameworks/add-to-your-agent): what changes in your app and your code, the install line for each framework, and how to wire a session into a web app.
-- [Framework Support](/agent-frameworks/framework-support): the frameworks and languages Dex supports, their session features, and their limits.
-- [How Durable Agents Work](/agent-frameworks/how-it-works): your framework's terms mapped to the Dex session Flow and its Steps.
+- [How Durable Agents Work](/agent-frameworks/how-it-works): your framework's terms mapped to the Dex session Flow, what a turn costs, and what a session remembers.
+- [Tool Calls and Approvals](/agent-frameworks/tool-calls): tool policies, each call outcome, how to reconcile an unknown one, and how a person answers an approval.
+- [Connectors as Tools](/agent-frameworks/connectors-as-tools): offer official Connector operations as tools.
+- [Built-in Agent Loop](/agent-frameworks/built-in-agent-loop): the harness with durable context, Steer, questions, plans, and live events.
 - [Run Agents in Production](/agent-frameworks/production): the checklist before you run sessions in production.
 - Examples: [AI Agent](/agent-frameworks/built-in-agent-loop#the-example) on the built-in loop, and [Order Support Agent](/use-cases/order-support-agent) on each framework.
 
-These pages hold the full detail behind [How Durable Agents Work](/agent-frameworks/how-it-works) and [Framework Support](/agent-frameworks/framework-support):
-
-- [Sessions](/agent-frameworks/sessions): what a session keeps, what a turn costs, and what a session remembers.
-- [Tool Calls](/agent-frameworks/tool-calls): tool policies, each call outcome, and how to reconcile an unknown one.
-- [Approvals](/agent-frameworks/approvals): answer an approval from your application or in Dex Web.
-- [Connectors as Tools](/agent-frameworks/connectors-as-tools): offer official Connector operations as tools, for each framework.
-- [Built-in Agent Loop](/agent-frameworks/built-in-agent-loop): the harness with durable context, Steer, questions, plans, and live events.
-- [How Each Framework Runs on Dex](/agent-frameworks/framework-details): how each adapter runs a turn as Steps, and its full limits.
-
-The [Agents reference](/reference/agents/) has [Tracing](/reference/agents/tracing), [Upgrades](/reference/agents/upgrades), [Session limits](/reference/agents/session-limits), [Spend limits](/reference/agents/spend-limits), and [CLI commands](/reference/agents/cli).
+The [Agents reference](/reference/agents/) has [Framework adapters](/reference/agents/frameworks), [Tracing](/reference/agents/tracing), [Upgrades](/reference/agents/upgrades), [Session limits](/reference/agents/session-limits), [Spend limits](/reference/agents/spend-limits), and [CLI commands](/reference/agents/cli).

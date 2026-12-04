@@ -521,6 +521,10 @@ const retiredPages = {
   '/reference/running-dex-in-depth/': '/components/',
   '/reference/agents-in-depth/': '/agent-frameworks/',
   '/components/testing/': '/components/run-locally/#run-a-server-for-tests',
+  '/agent-frameworks/sessions/': '/agent-frameworks/how-it-works/',
+  '/agent-frameworks/approvals/': '/agent-frameworks/tool-calls/',
+  '/agent-frameworks/framework-support/': '/reference/agents/frameworks/',
+  '/agent-frameworks/framework-details/': '/reference/agents/frameworks/',
   ...Object.fromEntries(['', 'dex-app-builder/', 'dex-sdk/', 'dex-connector-contributor/'].map((page) =>
     [`/build-with-ai/dex-developer-skill/${page}`, `/build-with-ai/agent-skills/${page}`])),
   ...Object.fromEntries(['parallel', 'subflows', 'durable-timer', 'external-interaction', 'responsive-update',
