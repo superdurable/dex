@@ -8,10 +8,9 @@
 
 import { useEffect, useState } from 'react';
 import { Inbox, ListTree, PencilRuler, Plug, type LucideIcon } from 'lucide-react';
-import { readResponseJSON } from '@/lib/http';
-import { webURL } from '@/lib/basePath';
 import type { FlowDefinitionTypeList } from '@/lib/types';
 import { isWorkQueueApplicable } from '../../catalog/applicability';
+import { readFlowDefinitionTypes } from '../../catalog/definitionListReads';
 import { useWebCatalog } from '../../catalog/WebCatalogProvider';
 import { CONNECTORS_PATH, DESIGNS_PATH, FLOWS_PATH, isPathOrChild, WORK_QUEUE_PATH } from '../../routes';
 import { readLastFlowsSearch, rememberFlowsSearch } from './lastFlowsSearch';
@@ -60,8 +59,7 @@ function useFlowDefinitionTypes(pathname: string): FlowDefinitionTypeList | null
   const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    fetch(webURL('/api/flow-definition-types'), { signal: controller.signal })
-      .then((response) => readResponseJSON<FlowDefinitionTypeList>(response))
+    readFlowDefinitionTypes({ signal: controller.signal })
       .then(setFlowTypes)
       // A failed read keeps the last known answer; the next navigation retries.
       .catch(() => undefined);

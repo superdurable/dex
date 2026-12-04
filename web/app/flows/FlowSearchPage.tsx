@@ -19,7 +19,8 @@ import {
   type QueryOperator,
 } from '@/lib/query';
 import { readResponseJSON } from '@/lib/http';
-import type { FlowDefinitionTypeList, FlowExecution, SearchFlowsResult } from '@/lib/types';
+import type { FlowExecution, SearchFlowsResult } from '@/lib/types';
+import { readFlowDefinitionTypes } from '../catalog/definitionListReads';
 import { DESIGNS_PATH } from '../routes';
 import {
   ArrowDown,
@@ -231,8 +232,7 @@ function useDesignedFlowTypes(isGrouped: boolean): Set<string> {
   useEffect(() => {
     if (!isGrouped) return undefined;
     const controller = new AbortController();
-    fetch(webURL('/api/flow-definition-types'), { signal: controller.signal })
-      .then((response) => readResponseJSON<FlowDefinitionTypeList>(response))
+    readFlowDefinitionTypes({ signal: controller.signal })
       .then((list) => setFlowTypes(new Set(list.configured ? list.flowTypes.map((item) => item.flowType) : [])))
       // Without the list, groups simply offer no Design link.
       .catch(() => undefined);

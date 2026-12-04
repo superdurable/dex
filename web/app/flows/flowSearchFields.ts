@@ -7,9 +7,8 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { useEffect, useRef, useState } from 'react';
-import { readResponseJSON } from '@/lib/http';
-import { webURL } from '@/lib/basePath';
 import type { FlowExecution, V2Catalog } from '@/lib/types';
+import { readV2Catalog } from '../catalog/definitionListReads';
 
 /** The documentation of the search query syntax; absolute, so it also opens from embedded Dex Web. */
 export const SEARCH_QUERY_SYNTAX_URL = 'https://docs.superdurable.io/reference/server/search#query-syntax';
@@ -139,8 +138,7 @@ export function useSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogS
     const controller = new AbortController();
     controllerRef.current = controller;
     setState({ status: 'loading', catalog: null, error: '' });
-    fetch(webURL('/api/v2/catalog'), { cache: 'no-store', signal: controller.signal })
-      .then((response) => readResponseJSON<V2Catalog>(response))
+    readV2Catalog({ signal: controller.signal })
       .then((catalog) => setState({ status: 'ready', catalog, error: '' }))
       .catch((loadError: unknown) => {
         if (controller.signal.aborted) return;

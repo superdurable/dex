@@ -36,5 +36,6 @@ export default defineConfig({
   test: {
     // Vitest blanks CSS imports; tests must read the stylesheet Dex Web sends to Studio frames.
     css: { include: [/\/connectorStudio\.css\?raw$/] },
+    setupFiles: ['./vitest.setup.ts'],
   },
 });

@@ -6,8 +6,9 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { webURL } from '@/lib/basePath';
+import { shareInFlightRead } from '@/lib/inFlightReads';
 
 export type ServerReachability = 'checking' | 'reachable' | 'unreachable';
 
@@ -33,33 +34,43 @@ async function probeErrorOf(response: Response): Promise<string> {
   return `HTTP ${response.status}`;
 }
 
-/** Asks the readiness probe whether Dex Web reaches the Dex Server, now and every 30 s. */
+/** One readiness probe's answer; a failed probe carries its error instead of rejecting. */
+type ReadinessAnswer = { isReady: true } | { isReady: false; error: string };
+
+async function probeReadiness(): Promise<ReadinessAnswer> {
+  try {
+    const response = await fetch(webURL('/readyz'), { cache: 'no-store' });
+    if (response.ok) return { isReady: true };
+    return { isReady: false, error: await probeErrorOf(response) };
+  } catch (probeError) {
+    return { isReady: false, error: probeError instanceof Error ? probeError.message : 'The readiness probe failed' };
+  }
+}
+
+/** Asks the readiness probe whether Dex Web reaches the Dex Server, now, every 30 s, and after each route change. */
 export function useServerReachability(pathname: string): ServerReachabilityStatus {
   const [status, setStatus] = useState<ServerReachabilityStatus>({ state: 'checking' });
+  const isMounted = useRef(false);
+  const check = useCallback(() => {
+    // Checks that overlap, such as a route change during the timer's probe, share one probe.
+    void shareInFlightRead('/readyz', probeReadiness).then((answer) => {
+      if (!isMounted.current) return;
+      if (answer.isReady) {
+        setStatus({ state: 'reachable', lastReachableAt: Date.now() });
+        return;
+      }
+      setStatus((current) => ({ state: 'unreachable', lastError: answer.error, lastReachableAt: current.lastReachableAt }));
+    });
+  }, []);
   useEffect(() => {
-    let isActive = true;
-    const markUnreachable = (lastError: string) => {
-      if (isActive) setStatus((current) => ({ state: 'unreachable', lastError, lastReachableAt: current.lastReachableAt }));
-    };
-    const check = () => {
-      fetch(webURL('/readyz'), { cache: 'no-store' })
-        .then(async (response) => {
-          if (response.ok) {
-            if (isActive) setStatus({ state: 'reachable', lastReachableAt: Date.now() });
-            return;
-          }
-          markUnreachable(await probeErrorOf(response));
-        })
-        .catch((probeError: unknown) => {
-          markUnreachable(probeError instanceof Error ? probeError.message : 'The readiness probe failed');
-        });
-    };
-    check();
+    isMounted.current = true;
     const timer = window.setInterval(check, RECHECK_MILLISECONDS);
     return () => {
-      isActive = false;
+      isMounted.current = false;
       window.clearInterval(timer);
     };
-  }, [pathname]);
+  }, [check]);
+  // A route change checks again at once, so the dot recovers on navigation without waiting for the timer.
+  useEffect(check, [check, pathname]);
   return status;
 }

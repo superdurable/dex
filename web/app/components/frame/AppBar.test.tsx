@@ -166,7 +166,8 @@ describe('Dex Web rail', () => {
   });
 
   it('recovers after a failed read on the next navigation', async () => {
-    const dex = stubDexWeb(['fail', 'fail', 2]);
+    // The app root and the rail share the first read, so the navigation makes the second.
+    const dex = stubDexWeb(['fail', 2]);
     renderBar('/v1/flows');
     await waitFor(() => expect(dex.readCount()).toBeGreaterThanOrEqual(1));
     expect(railSections()).toHaveLength(1);
@@ -180,9 +181,10 @@ describe('Dex Web rail', () => {
     await waitFor(() => expect(railSections()).toHaveLength(4));
     fireEvent.click(screen.getByText('Open run a'));
     fireEvent.click(screen.getByText('Open run b'));
+    // The two quick navigations share one in-flight read of the Flow type list.
     await waitFor(() => expect(
       vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length,
-    ).toBeGreaterThanOrEqual(3));
+    ).toBeGreaterThanOrEqual(2));
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/v2/connector-connections')).toHaveLength(1);
   });
 

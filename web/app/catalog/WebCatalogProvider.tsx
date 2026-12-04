@@ -20,6 +20,7 @@ import { DexAPIError, readResponseJSON } from '@/lib/http';
 import type { FlowDefinitionTypeList, FlowTypeDefinitions, V2Catalog } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
 import { fetchServerProtocolVersion } from '@/lib/serverInfo';
+import { readFlowDefinitionTypes, readV2Catalog } from './definitionListReads';
 import { fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
 
 /** One Flow type's definitions as a page reads them. */
@@ -96,11 +97,10 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** Reads the Flow type list; only the newest read sets the list or the error, and an aborted read sets neither. */
-  const loadFlowTypes = useCallback(async (signal?: AbortSignal) => {
+  const loadFlowTypes = useCallback(async (signal?: AbortSignal, fresh = false) => {
     const isLatest = startLoad('flow-types');
     try {
-      const response = await fetch(webURL('/api/flow-definition-types'), { cache: 'no-store', signal });
-      const value = await readResponseJSON<FlowDefinitionTypeList>(response);
+      const value = await readFlowDefinitionTypes({ signal, fresh });
       if (!isLatest() || signal?.aborted) return;
       setFlowTypes(value);
       setError('');
@@ -110,11 +110,10 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     }
   }, [startLoad]);
 
-  const loadCatalog = useCallback(async () => {
+  const loadCatalog = useCallback(async (fresh = false) => {
     const isLatest = startLoad('catalog');
     try {
-      const response = await fetch(webURL('/api/v2/catalog'), { cache: 'no-store' });
-      const value = await readResponseJSON<V2Catalog>(response);
+      const value = await readV2Catalog({ fresh });
       if (!isLatest()) return;
       setCatalog(value);
       setCatalogError('');
@@ -214,8 +213,9 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     }
     setNotice('Flow Definition updated. Review the refreshed definition and confirm the operation again.');
     setDefinitionUpdateKey((current) => current + 1);
-    void loadFlowTypes();
-    if (isCatalogRequested.current) void loadCatalog();
+    // A read that started before the change may answer with the old definition, so these never join one.
+    void loadFlowTypes(undefined, true);
+    if (isCatalogRequested.current) void loadCatalog(true);
     for (const flowType of requestedFlowTypes.current) void loadFlowTypeDefinitions(flowType);
     return true;
   }, [loadCatalog, loadFlowTypeDefinitions, loadFlowTypes]);
