@@ -33,22 +33,14 @@ for data that must not be lost.
 
 ## Guarantees
 
-Best-effort means:
+- **A Step write goes out at once.** A later Step failure does not roll it
+  back.
+- **A reader sees messages in the order Dex stored them.**
 
-- A Step write goes out at once, while the Step still runs. A later Step failure
-  does not roll it back.
-- The SDK can confirm only local queuing. In a Python synchronous Step, yield
-  the write result to send it. A later server-side drop or rejection does not
-  fail the Step.
-- A reader sees messages in the order Dex stored them.
-- All runs of a Flow type share an approximate byte capacity for each Stream
-  name. Dex trims the oldest messages in the background and can reject writes
-  when the Stream is full. A slow reader can miss trimmed messages.
-- Dex keeps messages in server memory. A server restart or a standby takeover
-  loses them.
-
-After a loss or a reconnect, a reader rebuilds its view from Attributes, an RPC,
-or the Flow result.
+Streams are best effort: trimming, a full Stream, a server restart, or a
+standby takeover can lose messages, so a reader rebuilds its view from
+Attributes, an RPC, or the Flow result; see
+[Best-effort storage](/reference/server/runtime-data#stream-storage).
 
 <a id="define-and-register-a-stream"></a>
 

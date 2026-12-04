@@ -35,15 +35,10 @@ Stream 适合能改善用户体验、但不属于关键业务的数据：
 
 ## 保证 {#guarantees}
 
-best-effort 的含义：
+- **Step 的写入立即发出。** 之后 Step 失败也不会撤回它。
+- **读取方按 Dex 保存的顺序看到消息。**
 
-- Step 的写入立即发出，此时 Step 仍在运行。之后 Step 失败也不会撤回它。
-- SDK 只能确认写入已在本地排队。在 Python 同步 Step 中，要 yield 写入结果才会发送。之后 server 丢弃或拒绝这条消息时，Step 不会失败。
-- 读取方按 Dex 保存的顺序看到消息。
-- 同一个 Flow type 的所有 run 为每个 Stream 名字共享一个近似的字节容量。Dex 在后台删除最旧的消息，Stream 满时可能拒绝写入。读得慢的一方可能错过被删除的消息。
-- Dex 把消息保存在 server 内存中。server 重启或 standby 接管时，消息会丢失。
-
-丢失消息或重新连接后，读取方从 Attribute、RPC 或 Flow 结果重建它的视图。
+Stream 是 best effort 的：裁剪、Stream 已满、server 重启或 standby 接管都可能丢失消息，所以读取方从 Attribute、RPC 或 Flow 结果重建它的视图；见 [Best-effort storage](/reference/server/runtime-data#stream-storage)（英文）。
 
 <a id="定义并注册-stream"></a>
 <a id="define-and-register-a-stream"></a>
