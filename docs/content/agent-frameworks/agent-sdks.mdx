@@ -827,7 +827,6 @@ Polling suits scripts and tests. A chat UI reads the [AgentEvents Stream](/refer
 <a id="before-you-start"></a>
 <a id="what-you-will-build"></a>
 <a id="run-it"></a>
-<a id="start-in-an-empty-folder"></a>
 
 In one terminal, run `dexcli dev` ([Install](/install)). In a second terminal, download the example for your language and ask the agent about an order. Python needs 3.11 or later with uv, TypeScript needs Node.js 22 (22.19 or later) or 24, and Go needs 1.26 or later.
 
@@ -868,7 +867,14 @@ go run ./cmd/agent-quick-start eino "Look up order 1001"
 </SdkSnippet>
 </SdkTabs>
 
-The program prints the session ID and the agent's reply. Replace `openai-agents` with your agent SDK's run argument:
+The program prints the session ID and the agent's reply:
+
+```text
+Session openai-agents-quick-start-3980a512
+Agent: Local demo response: Order 1001: 2 notebooks, shipped.
+```
+
+Replace `openai-agents` with your agent SDK's run argument:
 
 | Agent SDK | Language | Run argument | API key |
 | --- | --- | --- | --- |
@@ -885,11 +891,24 @@ The program prints the session ID and the agent's reply. Replace `openai-agents`
 
 <a id="approve-a-write"></a>
 <a id="stop-the-worker"></a>
-<a id="stop-while-a-tool-runs"></a>
 
 Ask it to cancel order 1002, and it waits for your approval at the prompt. Stop the program while it waits, then run the same command with `--session-id SESSION_ID` in place of the message. The session carries on from where it stopped, and the model calls from before the restart stay done.
 
-Each example folder ([Python](https://github.com/superdurable/dex/tree/main/examples/python/agent-harnesses), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/agent-harnesses), [Go](https://github.com/superdurable/dex/tree/main/examples/go/agent-harnesses)) walks through approving a write, stopping while the agent waits, and killing the program while a tool runs. The [one-file starter](https://github.com/superdurable/dex/tree/main/examples/python/agent-starter) holds the same agent with its Worker and Client in one Python file.
+<a id="stop-while-a-tool-runs"></a>
+
+To kill the program while a tool runs and see the tool call retried in the session history, follow the steps for your language: [Python](https://github.com/superdurable/dex/tree/main/examples/python/agent-harnesses#stop-it-while-a-tool-runs), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/agent-harnesses#stop-it-while-a-tool-runs), or [Go](https://github.com/superdurable/dex/tree/main/examples/go/agent-harnesses#stop-it-while-a-tool-runs).
+
+<a id="start-in-an-empty-folder"></a>
+
+To start in an empty folder with published packages only, use the Python [one-file starter](https://github.com/superdurable/dex/tree/main/examples/python/agent-starter): the OpenAI Agents SDK agent with its Worker and Client. It calls a real model, so set `OPENAI_API_KEY` first:
+
+```bash
+mkdir order-agent && cd order-agent
+python3 -m venv .venv && source .venv/bin/activate
+pip install dex-agents-openai-agents==0.5.0 dex-python-sdk==1.45.0
+curl -fsSLO https://raw.githubusercontent.com/superdurable/dex/main/examples/python/agent-starter/agent.py
+python agent.py "Cancel order 1002, it was a mistake"
+```
 
 ## Next
 

@@ -827,7 +827,6 @@ export function buildDurableAgent(orderDesk: OrderDesk, model: LanguageModel): A
 <a id="before-you-start"></a>
 <a id="what-you-will-build"></a>
 <a id="run-it"></a>
-<a id="start-in-an-empty-folder"></a>
 
 在一个终端中运行 `dexcli dev`（[安装](/install)）。在第二个终端中下载你所用语言的示例，并向 Agent 询问一个订单。Python 需要 3.11 或更高版本以及 uv，TypeScript 需要 Node.js 22（22.19 或更高）或 24，Go 需要 1.26 或更高版本。
 
@@ -868,7 +867,14 @@ go run ./cmd/agent-quick-start eino "Look up order 1001"
 </SdkSnippet>
 </SdkTabs>
 
-程序会打印 Session ID 和 Agent 的回复。把 `openai-agents` 换成你的 agent SDK 的运行参数：
+程序会打印 Session ID 和 Agent 的回复：
+
+```text
+Session openai-agents-quick-start-3980a512
+Agent: Local demo response: Order 1001: 2 notebooks, shipped.
+```
+
+把 `openai-agents` 换成你的 agent SDK 的运行参数：
 
 | Agent SDK | 语言 | 运行参数 | API key |
 | --- | --- | --- | --- |
@@ -885,11 +891,24 @@ go run ./cmd/agent-quick-start eino "Look up order 1001"
 
 <a id="approve-a-write"></a>
 <a id="stop-the-worker"></a>
-<a id="stop-while-a-tool-runs"></a>
 
 让它取消订单 1002，它会在提示处等待你的批准。程序等待时停止它，然后用 `--session-id SESSION_ID` 代替 message，再运行同一条命令。Session 从停下的地方继续，重启之前的模型调用仍是已完成状态。
 
-每个示例文件夹（[Python](https://github.com/superdurable/dex/tree/main/examples/python/agent-harnesses)、[TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/agent-harnesses)、[Go](https://github.com/superdurable/dex/tree/main/examples/go/agent-harnesses)）都演示了批准一次写操作、在 Agent 等待时停止程序，以及在 tool 运行时杀掉程序。[单文件 starter](https://github.com/superdurable/dex/tree/main/examples/python/agent-starter) 把同一个 Agent 连同它的 Worker 和 Client 放在一个 Python 文件里。
+<a id="stop-while-a-tool-runs"></a>
+
+要在 tool 运行时杀掉程序，并在 Session 历史中看到这次 Tool Call 被重试，按你所用语言的步骤操作：[Python](https://github.com/superdurable/dex/tree/main/examples/python/agent-harnesses#stop-it-while-a-tool-runs)、[TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/agent-harnesses#stop-it-while-a-tool-runs) 或 [Go](https://github.com/superdurable/dex/tree/main/examples/go/agent-harnesses#stop-it-while-a-tool-runs)。
+
+<a id="start-in-an-empty-folder"></a>
+
+要在空文件夹中只用已发布的包开始，使用 Python 的[单文件 starter](https://github.com/superdurable/dex/tree/main/examples/python/agent-starter)：OpenAI Agents SDK 的 Agent，连同它的 Worker 和 Client。它调用真实模型，所以先设置 `OPENAI_API_KEY`：
+
+```bash
+mkdir order-agent && cd order-agent
+python3 -m venv .venv && source .venv/bin/activate
+pip install dex-agents-openai-agents==0.5.0 dex-python-sdk==1.45.0
+curl -fsSLO https://raw.githubusercontent.com/superdurable/dex/main/examples/python/agent-starter/agent.py
+python agent.py "Cancel order 1002, it was a mistake"
+```
 
 ## 下一步 {#next}
 
