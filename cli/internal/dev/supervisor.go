@@ -134,6 +134,7 @@ func (s *supervisor) Run(ctx context.Context) (runErr error) {
 		&dexweb.Config{
 			BindAddress:               s.cfg.BindAddress,
 			Port:                      s.cfg.WebPort,
+			HistoryWaitTimeout:        s.cfg.HistoryWaitTimeout,
 			FlowRenderingDirectory:    s.cfg.FlowRenderingDirectory,
 			ConnectorSetupEnabled:     true,
 			ConnectorConfigDirectory:  s.cfg.ConnectorConfigDirectory,
