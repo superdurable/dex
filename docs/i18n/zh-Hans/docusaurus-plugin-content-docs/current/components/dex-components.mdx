@@ -34,7 +34,8 @@ Dex Server 保存每个 Flow 的状态，并把 Step 和 RPC 交给 Worker。它
 
 Dex 报告某件事已经发生时，例如 Flow 已启动或 SYNC Step 有了结果，这个变更已经持久保存。ASYNC Step 是例外：Dex 先让 Flow 继续往下走，再保存这个 Step 的开始和结果，所以崩溃之后，这次 attempt 或之后的工作可能再运行一次。ASYNC 方法要保持幂等；详情见[故障转移和部署](/concepts/failover-and-deploys)。
 
-<a id="self-host"></a>
+### 自己运行 Dex Server {#self-host}
+
 <a id="run-it"></a>
 <a id="运行"></a>
 <a id="failover"></a>
