@@ -12,7 +12,9 @@ Release Watch reads the new releases of the libraries your application depends o
 
 **Shows:** [Cron schedule](/design-patterns/durable-timer/cron), [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline), [agent sessions](/agent-frameworks/sessions) fed by a [Connector Trigger](/agent-frameworks/sessions#connector-triggers), and an outbox kept in an [Attribute](/concepts/primitives/attribute).
 
-## What the agent does {#what-the-agent-does}
+## Product requirements
+
+<a id="what-the-agent-does"></a>
 
 1. At 08:00 Los Angeles time each weekday, the app reads GitHub releases, Hacker News searches, and web feeds.
 2. The analyst agent puts each new release in a tier and writes what it means for your application.
@@ -29,7 +31,9 @@ Every release gets one of three tiers:
 | B · recommend | Still works; the release adds a feature worth adopting | yes |
 | C · no-change | Still works; nothing to do | only if confirmed |
 
-## How it maps to Dex {#how-it-maps-to-dex}
+## Flow design
+
+<a id="how-it-maps-to-dex"></a>
 
 The app is four Flows:
 

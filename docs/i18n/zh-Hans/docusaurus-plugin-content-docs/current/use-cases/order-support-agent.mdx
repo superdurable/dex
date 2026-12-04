@@ -12,7 +12,9 @@ slug: /use-cases/order-support-agent
 
 **展示：**[Tool Call](/agent-frameworks/tool-calls)、[审批](/agent-frameworks/approvals)、[Session](/agent-frameworks/sessions)和[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)。
 
-## Agent 做什么 {#what-it-does}
+## 产品需求 {#product-requirements}
+
+<a id="what-it-does"></a>
 
 Agent 有两个 tool，作用于一个内存中的 order desk。订单 1001 已发货，订单 1002 仍在处理中。
 
@@ -23,7 +25,9 @@ Agent 有两个 tool，作用于一个内存中的 order desk。订单 1001 已�
 
 `cancel_order` 只在订单仍处于处理中时才能取消它。有名为 `support-slack` 的 Slack connection 时，每个 Agent 还会多一个在 Slack 线程里回复的 tool，它同样要等审批。
 
-## Agent 和它的 tool {#define-the-agent}
+## 核心实现 {#core-implementation}
+
+<a id="define-the-agent"></a>
 
 每个框架用自己的方式定义同样的两个 tool。Dex 把 Agent 作为 Session Flow 运行，tool policy 给每个 tool 设定 effect。选择一个框架，页面上所有框架标签页都会跟着切换。
 
@@ -706,7 +710,9 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 
 [把 Session 接入你的应用](/agent-frameworks/add-to-your-agent#wire-it-into-your-app)列出了这些路由背后的 Registry、Worker 和 Client。
 
-## 在本地运行 {#run-it-locally}
+## 运行 {#run-it}
+
+<a id="run-it-locally"></a>
 
 每个标签页有三步。先带着 Session 图启动 Dex，这样 Dex Web 能显示 Session 和它的审批控件。再在第二个终端里启动示例。最后启动一个 Session，让 Agent 取消订单 1002，然后批准这次调用。
 

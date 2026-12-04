@@ -16,7 +16,9 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## Flow 如何运行 {#how-the-flow-works}
+## Flow 设计 {#flow-design}
+
+<a id="how-the-flow-works"></a>
 
 - **Charge** 向买家扣款，并把 **order-status** Attribute 设为 `charged`。
 - **Ship** 等待 **seller-ok** Channel 上的卖家批准，或一个 24 小时的 Timer。Timer 先触发时，Ship 发一封提醒，然后再等一轮。批准之后，它发货并以 `shipped` 完成 Flow。
@@ -24,7 +26,10 @@ import flowDefinition from '@site/src/data/flow-definitions/intro/order-processi
 
 **approve** RPC 把批准消息发到 **seller-ok**。**describe** RPC 返回 **order-status**。
 
-## Flow 代码 {#the-flow}
+## 核心实现 {#core-implementation}
+
+<a id="the-flow"></a>
+<a id="2-flow-steps-and-rpcs"></a>
 
 每次外部调用都带上用订单 ID 构造的幂等键，订单 ID 也就是 Flow ID。被中断的 Step 会带着同一个键再次运行，所以支付和发货服务可以丢弃重复的调用。见 [幂等键](/concepts/step#idempotency-keys)。
 
@@ -824,6 +829,9 @@ static SELLER_OK: LazyLock<Channel<String>> = LazyLock::new(|| Channel::new("sel
 
 ## HTTP handler {#http-handlers}
 
+<a id="3-worker-and-client"></a>
+<a id="4-controller"></a>
+
 示例应用在同一个进程里运行 Worker 和这些 handler。**start** 启动 Flow，用 Client 的 wait-for-Step-completion API 等 Charge 完成后才返回。**approve** 和 **describe** 调用同名的 RPC。
 
 <SdkTabs
@@ -1165,7 +1173,10 @@ async fn describe(
 </SdkSnippet>
 </SdkTabs>
 
-## 运行示例 {#run-it}
+## 运行 {#run-it}
+
+<a id="1-start-dex"></a>
+<a id="5-run"></a>
 
 按 [从 playground 运行示例](/install) 启动 Dex 和你所用语言的示例应用。然后下一个订单：
 
@@ -1198,6 +1209,8 @@ curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID
 状态是 **refunded**。在 Dex Web 的 **Events** 下，**Graph** 显示 Charge、Ship，然后是 Refund。
 
 ## 在 Dex Web 中查看运行 {#dex-web}
+
+<a id="6-dex-web"></a>
 
 打开一次已批准的运行，选择 **Events**。**Timeline** 按顺序显示扣款、批准和发货；选中一个事件可以读取它的输入和输出。**Graph** 显示各 Step 如何衔接。
 

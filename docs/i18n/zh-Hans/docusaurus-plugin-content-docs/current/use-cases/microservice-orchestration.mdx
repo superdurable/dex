@@ -38,7 +38,7 @@ API 2、API 3 和 API 4 使用各自运行时的当前值。
 
 示例调用的是本地 stub。真实的 API 调用需要[幂等键](/concepts/step#idempotency-keys)，因为被中断的 Step 会再次运行。
 
-## 实现 {#core-implementation}
+## 核心实现 {#core-implementation}
 
 每个标签页先展示带 **Swap** RPC 的 Flow，再展示 `CallAPI1` 和 `CallAPI3`。
 
@@ -430,7 +430,9 @@ impl Step for CallApiThree {
 </SdkSnippet>
 </SdkTabs>
 
-## 运行 {#demo}
+## 运行 {#run-it}
+
+<a id="demo"></a>
 
 按[从 playground 运行示例](/install)启动 samples 应用。在 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中选择 **Microservices**，依次调用 **Start**、**Swap data (RPC)** 和 **Signal ready**。
 
@@ -442,7 +444,7 @@ impl Step for CallApiThree {
 
 [![Dex Web Graph 展示编排运行中的 Swap 和 Signal Ready 调用](/img/use-cases/microservice-orchestration-graph.png)](/img/use-cases/microservice-orchestration-graph.png)
 
-## 下一步
+## 下一步 {#next}
 
 - [静态并行 Step](/design-patterns/parallel/static)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)

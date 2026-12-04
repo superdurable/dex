@@ -38,7 +38,7 @@ The **Swap** RPC locks **Data**, writes the new value, and returns the old one. 
 
 The example calls local stubs. A real API call needs an [idempotency key](/concepts/step#idempotency-keys), because a Step that was cut off runs again.
 
-## Implementation {#core-implementation}
+## Core implementation
 
 Each tab shows the Flow with the **Swap** RPC, then `CallAPI1` and `CallAPI3`.
 
@@ -430,7 +430,9 @@ impl Step for CallApiThree {
 </SdkSnippet>
 </SdkTabs>
 
-## Run it {#demo}
+## Run it
+
+<a id="demo"></a>
 
 Start the samples app as in [Run an example from the playground](/install). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Microservices**. Call **Start**, then **Swap data (RPC)**, then **Signal ready**.
 

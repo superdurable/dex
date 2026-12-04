@@ -8,11 +8,13 @@ slug: /use-cases/signup-review-agent
 
 这个 Agent 与 Slack 中的管理员一起审核每个新的 Dex Cloud 注册，然后对账号做出决定，并给申请人发送欢迎邮件。
 
-**SDK：** TypeScript · **代码：** [superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
+**SDK：** TypeScript，代码在独立仓库：[superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
 
 **展示：** 每个注册一个 [Agent Session](/agent-frameworks)、Slack 和 Gmail 的 [Connector tool](/agent-frameworks/connectors-as-tools)、投递回复的 Connector [Trigger](/concepts/connector)、等人几天的等待，以及用 [Time Travel](/components/operate-and-debug#time-travel) 重新发送。
 
-## Agent 做什么 {#what-the-agent-does}
+## 产品需求 {#product-requirements}
+
+<a id="what-the-agent-does"></a>
 
 1. 它在 GitHub 上以及申请人的个人主页或网站上查找这个人。
 2. 它在一个 Slack channel 中发布审核：批准或拒绝、理由，以及一份欢迎邮件草稿。
@@ -21,7 +23,9 @@ slug: /use-cases/signup-review-agent
 5. 批准之后，审核人回复 `send`。Agent 用团队的 Gmail 发送最新草稿。
 6. Agent 在 thread 中发布一条总结，然后结束审核。
 
-## 怎样对应到 Dex {#how-it-maps-to-dex}
+## Flow 设计 {#flow-design}
+
+<a id="how-it-maps-to-dex"></a>
 
 每个注册对应一个 Agent Session，也就是 Flow ID 为 `signup-review-<accountId>` 的 Flow。Worker 中的一个循环每 30 秒列出待审核的注册，为每个新注册启动一个 Session，第一条消息是注册数据。启动时拒绝已用过的 Flow ID，所以每个账号只审核一次。
 
@@ -53,7 +57,7 @@ Slack 和 Gmail 的 tool 来自官方 Slack 和 Gmail Connector，所以应用�
 
 检查过已发送邮件并修复原因之后（比如过期的 Gmail connection），用 Time Travel 再发送一次。把 Session 退回到发送之前。Session 的记录也随之退回，然后发送在同一次 run 中作为一次新的尝试重新运行。
 
-## 运行它 {#run-it}
+## 运行 {#run-it}
 
 你需要 Node.js 22.19 或更新版本、`dexcli`、一个 Slack app，以及一个用来发信的 Gmail 账号。
 
@@ -65,7 +69,7 @@ Slack 和 Gmail 的 tool 来自官方 Slack 和 Gmail Connector，所以应用�
 
 仓库列出了所有设置、Slack app 需要的 scope，以及如何在 Dex Cloud 上运行这个 Agent。
 
-## 下一步
+## 下一步 {#next}
 
 - [版本发布追踪 Agent](/use-cases/release-watch-agent)：一份定时摘要，由两个 Agent 和你的团队一起评估和分拣。
 - [订单客服 Agent](/use-cases/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。

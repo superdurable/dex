@@ -8,15 +8,13 @@ import agenticFlow from '@site/src/data/flow-definitions/customer-refund-agentic
 
 # Customer Refund
 
-A customer asks for a refund. The Flow checks the order and the refund policy, waits for a manager when the amount is large, issues the refund, and emails the customer.
+A customer asks for a refund. The Flow checks the order and the refund policy, waits for a manager when the amount is large, issues the refund, and emails the customer. Go also has two larger refund Flows: [deterministic policy](#deterministic-policy) and [agentic review](#agentic-review).
 
-**SDKs:** Python · Go · TypeScript · Java · Rust. Go also has two larger refund Flows: [deterministic policy](#deterministic-policy) and [agentic review](#agentic-review).
+**SDKs:** Python · Go · TypeScript · Java · Rust
 
 **Shows:** a manager approval through a [Channel](/concepts/primitives/channel) and [RPCs](/concepts/primitives/rpc), Dex Web [Actions](/reference/web/dex-web#actions), [idempotency keys](/concepts/step#idempotency-keys), and recovery with [Time Travel](/components/operate-and-debug#time-travel).
 
 <DocsFlowDefinitionGraph graph={readableFlow} />
-
-To run it and approve a refund in Dex Web or from the command line, follow the [Quick Start](/quick-start).
 
 ## Refund with manager approval {#refund-with-manager-approval}
 
@@ -331,7 +329,9 @@ Its Summary shows the charge reference, requested amount, and recommendation. It
 
 Each human gate the Flow opens gets a new gate key. The `ApproveRefund` Action is a direct button with no input. The other Actions carry the gate key in a hidden input, which Dex Web fills from the Attribute values it read when the page opened. The RPC compares it with the current gate before it publishes; if the gate has changed, it returns an error and the operator refreshes the page. Each RPC also checks the case status, because an Action's visibility condition only decides whether a button appears and authorizes no one. Source: [`agentic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/agentic/workflow.go).
 
-## Run the examples {#run-the-examples}
+## Run it
+
+<a id="run-the-examples"></a>
 
 The [Quick Start](/quick-start) runs the manager approval Flow end to end. The example folders for [Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/products/customer_refund), [Go](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund), [TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/customer-refund), [Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/products/customerrefund), and [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/products/customer_refund) have the commands for the other scenarios: a small refund with no manager, a denial, a refund that fails and then succeeds, and a missing billing call that Time Travel fixes. The Go folder also starts the deterministic and agentic Flows.
 

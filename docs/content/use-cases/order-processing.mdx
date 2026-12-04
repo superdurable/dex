@@ -16,7 +16,9 @@ Charge a buyer, wait for the seller to approve the shipment, then ship. If shipp
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-## How the Flow works {#how-the-flow-works}
+## Flow design
+
+<a id="how-the-flow-works"></a>
 
 - **Charge** charges the buyer and sets the **order-status** Attribute to `charged`.
 - **Ship** waits for the seller's approval on the **seller-ok** Channel or for a 24-hour Timer. When the Timer fires first, Ship sends a reminder and waits again. After approval, it ships the item and completes the Flow with `shipped`.
@@ -24,7 +26,10 @@ Charge a buyer, wait for the seller to approve the shipment, then ship. If shipp
 
 The **approve** RPC publishes the approval to **seller-ok**. The **describe** RPC returns **order-status**.
 
-## The Flow {#the-flow}
+## Core implementation
+
+<a id="the-flow"></a>
+<a id="2-flow-steps-and-rpcs"></a>
 
 Every external call carries an idempotency key built from the order ID, which is also the Flow ID. A Step that is cut off runs again with the same key, so the payment and shipping services can drop the repeat. See [Idempotency keys](/concepts/step#idempotency-keys).
 
@@ -824,6 +829,9 @@ static SELLER_OK: LazyLock<Channel<String>> = LazyLock::new(|| Channel::new("sel
 
 ## The HTTP handlers {#http-handlers}
 
+<a id="3-worker-and-client"></a>
+<a id="4-controller"></a>
+
 The examples application runs the Worker and these handlers in one process. **start** starts the Flow and returns once Charge completes, using the Client's wait-for-Step-completion API. **approve** and **describe** call the RPCs of the same names.
 
 <SdkTabs
@@ -1167,6 +1175,9 @@ async fn describe(
 
 ## Run it {#run-it}
 
+<a id="1-start-dex"></a>
+<a id="5-run"></a>
+
 Start Dex and the examples application of your language as in [Run an example from the playground](/install). Then start an order:
 
 ```bash
@@ -1198,6 +1209,8 @@ curl -s "http://127.0.0.1:8080/products/order-processing/describe?flowId=FLOW_ID
 The status is **refunded**. In Dex Web, **Events** → **Graph** shows Charge, Ship, and then Refund.
 
 ## See the run in Dex Web {#dex-web}
+
+<a id="6-dex-web"></a>
 
 Open an approved run and select **Events**. **Timeline** shows the charge, approval, and shipment in order; select an event to read its input and output. **Graph** shows how the Steps connect.
 

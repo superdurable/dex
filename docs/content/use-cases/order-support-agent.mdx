@@ -12,7 +12,9 @@ An order support agent that looks up orders and cancels them, built once for eac
 
 **Shows:** [Tool calls](/agent-frameworks/tool-calls), [Approvals](/agent-frameworks/approvals), [Sessions](/agent-frameworks/sessions), and [Connectors as Tools](/agent-frameworks/connectors-as-tools).
 
-## What the agent does {#what-it-does}
+## Product requirements
+
+<a id="what-it-does"></a>
 
 The agent has two tools on an in-memory order desk. Order 1001 has shipped, and order 1002 is still processing.
 
@@ -23,7 +25,9 @@ The agent has two tools on an in-memory order desk. Order 1001 has shipped, and 
 
 `cancel_order` cancels an order only while it is still processing. With a Slack connection named `support-slack`, each agent also gets a Slack thread reply tool, which waits for approval too.
 
-## The agent and its tools {#define-the-agent}
+## Core implementation
+
+<a id="define-the-agent"></a>
 
 Each framework defines the same two tools in its own way. Dex runs the agent as a session Flow, and the tool policies give each tool its effect. Pick a framework, and every framework tab on the page follows.
 
@@ -706,7 +710,9 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 
 [Wire the session into your app](/agent-frameworks/add-to-your-agent#wire-it-into-your-app) lists the Registry, Worker, and Client pieces behind these routes.
 
-## Run it locally {#run-it-locally}
+## Run it
+
+<a id="run-it-locally"></a>
 
 Each tab has three steps. Start Dex with the session graph, so Dex Web shows the session and its approval controls. Start the example in a second terminal. Then start a session, ask the agent to cancel order 1002, and approve the call.
 

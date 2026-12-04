@@ -8,11 +8,13 @@ slug: /use-cases/signup-review-agent
 
 This agent reviews each new Dex Cloud sign-up with admins in Slack. It then decides the account and sends the applicant a welcome email.
 
-**SDK:** TypeScript · **Code:** [superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
+**SDKs:** TypeScript, in its own repository: [superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
 
 **Shows:** one [agent session](/agent-frameworks) per sign-up, [Connector tools](/agent-frameworks/connectors-as-tools) for Slack and Gmail, a Connector [Trigger](/concepts/connector) that delivers replies, a wait of days for a person, and a resend with [Time Travel](/components/operate-and-debug#time-travel).
 
-## What the agent does {#what-the-agent-does}
+## Product requirements
+
+<a id="what-the-agent-does"></a>
 
 1. It looks the applicant up on GitHub and on their profile page or website.
 2. It posts a review in a Slack channel: approve or reject, its reasons, and a draft welcome email.
@@ -21,7 +23,9 @@ This agent reviews each new Dex Cloud sign-up with admins in Slack. It then deci
 5. After the approval, a reviewer replies `send`. The agent sends the latest draft from the team's Gmail.
 6. The agent posts a summary in the thread and ends the review.
 
-## How it maps to Dex {#how-it-maps-to-dex}
+## Flow design
+
+<a id="how-it-maps-to-dex"></a>
 
 Each sign-up gets one agent session, a Flow with the ID `signup-review-<accountId>`. A loop in the Worker lists pending sign-ups every 30 seconds and starts a session for each new one, with the sign-up data as the first message. The start rejects a used Flow ID, so each account gets one review.
 

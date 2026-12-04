@@ -12,7 +12,9 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 **展示：** [Cron schedule](/design-patterns/durable-timer/cron)、[Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)、由 [Connector Trigger](/agent-frameworks/sessions#connector-triggers) 驱动的 [Agent Session](/agent-frameworks/sessions)，以及保存在 [Attribute](/concepts/primitives/attribute) 中的 outbox。
 
-## Agent 做什么 {#what-the-agent-does}
+## 产品需求 {#product-requirements}
+
+<a id="what-the-agent-does"></a>
 
 1. 每个工作日洛杉矶时间 08:00，应用读取 GitHub release、Hacker News 搜索和 Web feed。
 2. 分析 Agent 给每个新版本定一个等级，并写明它对你的应用意味着什么。
@@ -29,7 +31,9 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 | B · recommend | 照常工作；这个版本带来值得采用的新功能 | 是 |
 | C · no-change | 照常工作；无需操作 | 仅在确认后 |
 
-## 怎样对应到 Dex {#how-it-maps-to-dex}
+## Flow 设计 {#flow-design}
+
+<a id="how-it-maps-to-dex"></a>
 
 这个应用由四个 Flow 组成：
 
@@ -62,13 +66,13 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 如果 GitHub 拒绝创建 issue，或结果未知，这个版本会被标记为 `failed`，thread 中也会说明。结果未知时，备注会请团队先检查仓库，再重新追踪这个版本。如果关闭、修改标签或评论失败，版本保持原状态，thread 中会说明哪一步失败。`untrack 1` 会把已创建的 issue 以 not planned 关闭。
 
-## 运行它 {#run-it}
+## 运行 {#run-it}
 
 你需要 Node.js 22.19 或更新版本、`dexcli`、一个开启 Socket Mode 的 Slack app，以及一个兼容 OpenAI 的模型或 Anthropic 模型。[仓库](https://github.com/superdurable-apps/release-watch-example)给出了五个 connection、所有设置，以及在本地或 [Dex Cloud](/components/dex-cloud) 上运行这个应用的步骤。
 
 在 `src/watchlist.ts` 中列出你依赖的库，在 `src/team-profile.ts` 中写几条关于你的应用的事实。然后用 `POST /api/digests` 启动一份摘要，在它的 Slack thread 中回复，并在 Dex Web 中查看 `release-digest-<date>-run-1`。
 
-## 下一步
+## 下一步 {#next}
 
 - [订单客服 Agent](/use-cases/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。
 - [构建 AI Agent](/agent-frameworks)：Dex 为 Agent 带来什么，以及如何构建一个 Agent。

@@ -8,15 +8,13 @@ import agenticFlow from '@site/src/data/flow-definitions/customer-refund-agentic
 
 # 客户退款
 
-客户申请退款。Flow 检查订单和退款政策，金额较大时等待经理审批，然后退款并给客户发邮件。
+客户申请退款。Flow 检查订单和退款政策，金额较大时等待经理审批，然后退款并给客户发邮件。Go 还有两个更大的退款 Flow：[确定性策略](#deterministic-policy)和 [agentic 审核](#agentic-review)。
 
-**SDK：** Python · Go · TypeScript · Java · Rust。Go 还有两个更大的退款 Flow：[确定性策略](#deterministic-policy)和 [agentic 审核](#agentic-review)。
+**SDK：** Python · Go · TypeScript · Java · Rust
 
 **展示：** 通过 [Channel](/concepts/primitives/channel) 和 [RPC](/concepts/primitives/rpc) 完成经理审批、Dex Web [Action](/reference/web/dex-web#actions)、[幂等 key](/concepts/step#idempotency-keys)，以及用 [Time Travel](/components/operate-and-debug#time-travel) 恢复。
 
 <DocsFlowDefinitionGraph graph={readableFlow} />
-
-要运行它，并在 Dex Web 或命令行中批准退款，请按 [Quick Start](/quick-start) 操作。
 
 ## 经理审批的退款 {#refund-with-manager-approval}
 
@@ -331,7 +329,9 @@ Go 中的 `AgenticCustomerRefundFlow` 在一个由 Step 组成的循环里收集
 
 Flow 每打开一道人工 gate，都会生成新的 gate key。`ApproveRefund` Action 直接显示为按钮，不需要输入。其他 Action 把 gate key 放在隐藏输入里，由 Dex Web 从页面打开时读到的 Attribute 值填入。RPC 发布之前会把它与当前 gate 比较；如果 gate 已经变了，RPC 返回错误，操作员刷新页面。每个 RPC 还会检查 case 状态，因为 Action 的可见性条件只决定按钮是否出现，不做任何授权。源码：[`agentic/workflow.go`](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund/agentic/workflow.go)。
 
-## 运行示例 {#run-the-examples}
+## 运行 {#run-it}
+
+<a id="run-the-examples"></a>
 
 [Quick Start](/quick-start) 完整运行经理审批 Flow。[Python](https://github.com/superdurable/dex/tree/main/examples/python/dex_examples/products/customer_refund)、[Go](https://github.com/superdurable/dex/tree/main/examples/go/products/customer-refund)、[TypeScript](https://github.com/superdurable/dex/tree/main/examples/typescript/src/products/customer-refund)、[Java](https://github.com/superdurable/dex/tree/main/examples/java/src/main/java/io/superdurable/dex/products/customerrefund) 和 [Rust](https://github.com/superdurable/dex/tree/main/examples/rust/src/products/customer_refund) 的示例文件夹列出了其他场景的命令：不需要经理的小额退款、拒绝、先失败后成功的退款，以及用 Time Travel 修复缺失的 billing 调用。Go 文件夹还能启动确定性和 agentic Flow。
 
