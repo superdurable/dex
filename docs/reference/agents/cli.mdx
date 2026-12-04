@@ -6,8 +6,8 @@ sidebar_label: CLI commands
 # Agents CLI commands {#agents-cli}
 
 Since 0.5.0. The Dex Agents CLI commands run an agent in your terminal as a
-durable Dex agent session. Each command runs one harness: the built-in agent
-loop or one agent framework. You chat with the agent, approve its tool calls,
+durable Dex agent session. Each command runs one harness: the Dex Agent
+Framework or one agent SDK. You chat with the agent, approve its tool calls,
 and resume the session later. You write no application code.
 
 Every command shares one CLI core. The CLI core reads the configuration file,
@@ -24,7 +24,7 @@ Python commands need Python 3.11 or later. Each package installs one command.
 
 | Command | Package | Harness | Default model | Model ID |
 | --- | --- | --- | --- | --- |
-| **dex-agents-builtin** | **dex-agents-builtin-cli** | Built-in agent loop, model calls through LiteLLM | **openai/gpt-5.2** | LiteLLM name, **provider/model**, such as **anthropic/claude-opus-5-5** |
+| **dex-agents-builtin** | **dex-agents-builtin-cli** | Dex Agent Framework, model calls through LiteLLM | **openai/gpt-5.2** | LiteLLM name, **provider/model**, such as **anthropic/claude-opus-5-5** |
 | **dex-agents-claude-sdk** | **dex-agents-claude-sdk-cli** | Claude Agent SDK | **claude-opus-5-5** | Claude model name |
 | **dex-agents-openai-sdk** | **dex-agents-openai-sdk-cli** | OpenAI Agents SDK | **gpt-5.2** | OpenAI Responses API model name |
 | **dex-agents-pydantic-ai** | **dex-agents-pydantic-ai-cli** | Pydantic AI | **openai:gpt-5.2** | Pydantic AI name, **provider:model**, such as **anthropic:claude-opus-5-5** |
@@ -36,12 +36,12 @@ TypeScript commands need Node.js 22 or 24. **dex-agents-pi** needs Node.js
 
 | Command | Package | Harness | Default model | Model ID |
 | --- | --- | --- | --- | --- |
-| **dex-agents-builtin** | **@superdurable/dex-agents-builtin-cli** | Built-in agent loop, model calls through the AI SDK | **openai/gpt-5.2** | **openai/model** or **anthropic/model** only |
+| **dex-agents-builtin** | **@superdurable/dex-agents-builtin-cli** | Dex Agent Framework, model calls through the AI SDK | **openai/gpt-5.2** | **openai/model** or **anthropic/model** only |
 | **dex-agents-claude-sdk** | **@superdurable/dex-agents-claude-sdk-cli** | Claude Agent SDK | **claude-opus-5-5** | Claude model name |
 | **dex-agents-openai-sdk** | **@superdurable/dex-agents-openai-sdk-cli** | OpenAI Agents SDK | **gpt-5.2** | OpenAI model name; an **openai/** prefix is dropped |
 | **dex-agents-vercel-ai** | **@superdurable/dex-agents-vercel-ai-cli** | Vercel AI SDK | **openai/gpt-5.2** | **openai/model** or **anthropic/model** only |
 | **dex-agents-mastra** | **@superdurable/dex-agents-mastra-cli** | Mastra | **openai/gpt-5.2** | Any **provider/model** that Mastra's model router knows |
-| **dex-agents-pi** | **@superdurable/dex-agents-pi-cli** | Pi coding agent on the built-in agent loop | **anthropic/claude-opus-5-5** | pi-ai name, **provider/model**, such as **openrouter/anthropic/claude-sonnet-5** |
+| **dex-agents-pi** | **@superdurable/dex-agents-pi-cli** | Pi coding agent on the Dex Agent Framework | **anthropic/claude-opus-5-5** | pi-ai name, **provider/model**, such as **openrouter/anthropic/claude-sonnet-5** |
 
 The Python and TypeScript commands share the configuration format, the chat,
 and the session rules. This page notes the differences where they apply.
