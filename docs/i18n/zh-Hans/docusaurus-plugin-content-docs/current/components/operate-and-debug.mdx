@@ -2,18 +2,18 @@
 title: 运维和排错
 sidebar_label: 运维和排错
 slug: /components/operate-and-debug
-description: 在 Dex Web 中或用 dexcli 找到并查看 Flow，修复停住或失败的 Flow，用 Time Travel 恢复它，用 Clone Fork 分出新的 Flow，并了解崩溃之后哪些会重新运行。
+description: 在 Dex Web 中或用 dexcli 找到并查看 Flow，修复停住或失败的 Flow，停止它或跳过 Timer，用 Time Travel 恢复它，用 Clone Fork 分出新的 Flow。
 ---
 
 # 运维和排错
 
-Dex Web 和 `dexcli` 通过和 Worker 相同的 Dex Server API 读取 Flow。Dex Web 用应用的语言展示一次 run。`dexcli` 把同样的数据输出为 JSON，供脚本和事故记录使用。
+Dex Web 用应用的语言展示一次 Flow run。`dexcli` 把同样的数据输出为 JSON，供脚本和事故记录使用。
 
 ## 找到并查看 Flow {#find-a-flow}
 
-在 Dex Web 中打开 **Flows**，查找 Flow 并查看其状态。打开一次运行后，选择 **State** 查看活动中的 Step、Attribute 和 Channel。打开 **Events**，选择 **Timeline** 按顺序查看事件，或选择 **Graph** 追踪 Step 执行。
+在 Dex Web 中打开 **Flows**，查找 Flow 并查看其状态。在一次 run 里，**State** 显示活动中的 Step、Attribute 和 Channel。**Events** 在 **Timeline** 上按顺序显示事件，或在 **Graph** 上显示 Step 执行。
 
-在终端里，用 Flow ID 和 Run ID 读取同一次 run。这些命令只读，输出 JSON：
+在终端里，用 Flow ID 和 Run ID 读取同一次 run。这些命令只读：
 
 ```bash
 dexcli flow inspect FLOW_ID --run-id RUN_ID
@@ -21,58 +21,58 @@ dexcli flow inspect FLOW_ID --run-id RUN_ID
 dexcli flow history FLOW_ID --run-id RUN_ID --all
 ```
 
-**dexcli flow inspect** 返回当前的摘要和状态。**dexcli flow history** 返回这次 run 的事件。[CLI reference](/reference/cli/)（英文）列出所有命令。
+**dexcli flow inspect** 输出摘要和当前状态。**dexcli flow history** 输出这次 run 的事件。
 
-## Flow 停住了 {#flow-does-not-advance}
+## 修复停住或失败的 Flow {#flow-does-not-advance}
 
-只有 Worker 接手下一个 Step，Flow 才会推进。某个 Step 一直处于活动状态，或者它的重试次数不断增加时，先检查 Worker：它的日志、它到 Dex Server 的连接，以及它注册的 Flow、Step 和 RPC 名称。英文的 [Worker API availability](/reference/web/debugging#worker-api-availability) 有完整的检查清单。
+<a id="flow-failed"></a>
 
-修复 Worker 之后，进行中的重试会自己继续。不要只为了测试连通性而重启 Flow 或对它运行 Time Travel。
+只有 Worker 接手下一个 Step，Flow 才会推进，所以先检查 Worker。
 
-## Flow 失败了 {#flow-failed}
+| 现象 | 看哪里 | 处理 |
+| --- | --- | --- |
+| 某个 Step 一直处于活动状态，或它的重试次数不断增加。 | Worker 日志、它到 server 的连接，以及它注册的 Flow、Step 和 RPC 名称。 | 修复 Worker。进行中的重试会自己继续。 |
+| Flow 失败了：某个 Step 用完了重试，或 Flow 超时让它失败。 | Dex Web 中失败事件的 **Failure** 面板。 | 部署修复，用一个新的 run 验证，然后用 [Time Travel](#time-travel) 恢复。 |
+| Flow 不能再继续。 | Dex Web 中的 run 页面。 | 从 Dex Web、Client 或 `dexcli flow stop` [停止它](/reference/server/runtime-client#stop-a-flow)（英文）。 |
+| 某个 Timer 应该现在触发，例如在测试中。 | **State** 下正在等待的 Step。 | 从 Client 或 `dexcli flow skip-timer` [跳过这个 Timer](/reference/server/runtime-client#skip-a-timer)（英文）。 |
 
-Step handler 失败且重试用完，或者 Flow 的超时被设置为让它失败，Flow 就会失败。默认情况下，Step 的重试在 4 小时后停止。在 Dex Web 中，失败事件的 **Failure** 面板显示尝试次数、错误、gRPC 状态和调用栈。
-
-[Troubleshoot a Flow run](/reference/web/debugging)（英文）有完整的只读排查流程和截图。
+修复后的 Worker 会接上进行中的重试，所以不要只为了测试连通性而重启 Flow 或对它运行 Time Travel。英文的 [Troubleshoot a Flow run](/reference/web/debugging) 有完整的检查清单和只读排查流程。
 
 ## 用 Time Travel 恢复 Flow {#time-travel}
 
-Time Travel 把一次 run 退回到它历史中较早的一个点，并从那里重新运行。在为失败的 Step 部署修复之后使用它。先用一个新的 run 验证修复。这次 run 保留原来的 Run ID，并开始一次新的尝试。
+Time Travel 把一次 run 退回到它历史中较早的一个点，并从那里重新运行。在为失败的 Step 部署修复、并用一个新的 run 证明修复有效之后使用它。这次 run 保留原来的 Run ID，并开始一次新的尝试。
 
 那个点之后的每个 Step 都会重新运行，包括它的外部调用，所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。
 
-Time Travel 把 run 的状态恢复成那个点时的样子：它的 Attribute、它的 Channel 消息，以及当时正在等待或已就绪的 Step。在那个点之后从 run 外部进来的输入，之后可以再应用一次：RPC 调用、Channel 发布和 Attribute 写入。这叫做 **write reapply**。每次 time travel 都可以选择是否应用它。跳过 write reapply 时，等待外部输入的 Step（例如人工审批）会重新等待新的输入。Dex Web、[CLI](/reference/cli#time-travel-and-clone-fork)（英文）和 Client 各有自己的默认值；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）。
+Time Travel 把 run 的状态恢复成那个点时的样子：Attribute、Channel 消息，以及当时正在等待或已就绪的 Step。**write reapply** 再把那个点之后从外部进入 run 的输入应用一次：RPC 调用、Channel 发布和 Attribute 写入。每次 time travel 都可以选择是否这样做。不做时，等待外部输入的 Step（例如人工审批）会重新等待新的输入。Dex Web、[CLI](/reference/cli#time-travel-and-clone-fork)（英文）和 Client 各有自己的默认值；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）。
 
-在值较大的长 run 上，write reapply 可能超出一次 time travel 的内存预算；这时调用会失败，并且什么都不改变。如果那些输入不应该再算一次，跳过 write reapply 后重试；要提高预算，见 [Time travel](/reference/server/runtime-client#time-travel)（英文）。
+目标点必须在 run 最近的历史窗口内。run 的开头始终可用。
 
-目标点必须在 run 最近的历史窗口内。Time Travel 到 run 的开头始终可用。
+部署之后，Time Travel 到正在等待的 Step 的 `WaitFor`，会让这个 Step 使用新的 `WaitFor` 代码。见[用 Time Travel 更新正在等待的 Step](/concepts/change-flow-code#apply-new-waitfor-code)。
 
-部署之后，Time Travel 到正在等待的 Step 的 `WaitFor`，也能让这个 Step 使用新的 `WaitFor` 代码。见[用 Time Travel 更新正在等待的 Step](/concepts/change-flow-code#apply-new-waitfor-code)。
-
-可以从 Dex Web、Client 或 `dexcli flow time-travel` 启动 Time Travel；[CLI 参考](/reference/cli)（英文）列出它的参数。server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）介绍请求、历史窗口和限制。
+可以从 Dex Web、Client 或 `dexcli flow time-travel` 启动 Time Travel。server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）介绍请求、历史窗口、write reapply 的内存预算和其他限制。
 
 ## 用 Clone Fork 分出新的 Flow {#clone-fork}
 
-Clone Fork 从另一个 run 在某个点的状态创建一个新的 Flow。这个点可以是当前状态，也可以是更早的状态。新 Flow 有自己的 Flow ID。Time Travel 让同一个 Flow 退回去，Clone Fork 不动原来的 Flow。
+Clone Fork 从另一个 run 在某个点的状态创建一个新的 Flow，它有自己的 Flow ID。这个点可以是当前状态，也可以是更早的状态。
 
-用 Clone Fork 分出一个新的 agent session，原来的 session 继续运行。也可以从过去的某个点尝试另一条路径，同时保留原来的 run。要让同一个 Flow 退回去，用 Time Travel。
+用 Clone Fork 分出一个新的 agent session，原来的 session 继续运行；或者从过去的某个点尝试另一条路径。要让同一个 Flow 退回去，用 Time Travel。
 
 | 行为 | Time Travel | Clone Fork |
 | --- | --- | --- |
-| Flow 身份 | 同一个 Flow，Flow ID 和 Run ID 不变。 | 一个新的 Flow，有新的 Flow ID。 |
-| 源 run | 退回到那个点。 | 只被读取；如果仍在运行，就会继续运行。 |
-| 历史 | 它的历史，并开始一次新的尝试。 | 不带源 run 的历史，新 run 开始自己的历史。 |
-
-Clone Fork 复制该点的状态：Attribute、待处理的 Channel 消息、Step 和等待。那个点之后进入源 run 的输入不会被应用。英文的 [What the new run copies](/reference/server/runtime-client#clone-fork-copies) 列出例外，[SubFlows across a clone fork](/reference/server/runtime-client#sub-flows-across-a-clone-fork) 说明子 Flow 会怎样。
+| Flow 身份 | Flow ID 和 Run ID 不变。 | 新的 Flow ID。 |
+| 源 run | 退回到那个点。 | 只被读取；仍在运行的源 run 继续运行。 |
+| 历史 | 它的历史，并开始一次新的尝试。 | 新 run 自己的历史。 |
+| 那个点之后的外部输入 | 用 write reapply 再应用一次。 | 不带过去。 |
 
 那个点上正在运行的 Step 会在新 Flow 里重新运行，包括它们的外部调用，所以每个调用都需要[幂等键](/concepts/step#idempotency-keys)。当 Worker 按 task queue 选择 Flow 时，比如 agent session，给新 Flow 单独的 task queue。否则源的 Worker 也会运行新 Flow。
 
-可以从 Dex Web、Client 或 `dexcli flow clone-fork` 启动 Clone Fork；[CLI 参考](/reference/cli)（英文）列出它的参数。server 参考中的 [Clone fork](/reference/server/runtime-client#clone-fork)（英文）介绍请求、各种点类型、SubFlow 策略和限制。
+可以从 Dex Web、Client 或 `dexcli flow clone-fork` 启动 Clone Fork。server 参考中的 [Clone fork](/reference/server/runtime-client#clone-fork)（英文）介绍请求、各种点类型、新 run 复制什么、SubFlow 和限制。
 
 <a id="what-runs-again"></a>
 
 ## 下一步 {#next}
 
-- [故障转移和部署](/concepts/failover-and-deploys)：从 Worker 崩溃到 Time Travel，每种事件下哪些会重新运行。
+- [故障转移和部署](/concepts/failover-and-deploys)：从 Worker 崩溃到 Time Travel，每种事件之后哪些会重新运行。
 - [部署代码变更](/concepts/change-flow-code)：在 run 还未结束时修改 Flow 代码。
 - [Troubleshoot a Flow run](/reference/web/debugging)（英文）：完整的排查流程。
