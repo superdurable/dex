@@ -9,7 +9,7 @@ Usually start with Dex as the durable system of record for every fact the Flow m
 - Add an external store when Dex's model does not fit the access pattern, such as complex or ad-hoc secondary indexes, full-text or vector search, sustained high-contention writes to one hot record that cannot accept Attribute-lock serialization, relational joins or transactions across independently owned records, or large analytical scans.
 - When Dex can stay authoritative and only the query shape is missing, prefer an [Attribute Store projection](attribute.md#attribute-store-sync) over application dual writes. It adds a PostgreSQL database, so use it only for a confirmed query gap.
 - When an external store must own a fact, define that boundary explicitly. Keep the Flow's Attributes to process state, durable references, and recovery facts.
-- A large value within the per-value and active-state [limits](../../SKILL.md#default-limits) needs no separate store; the blob path holds it.
+- A large value within the per-value and active-state [limits](flow.md#default-limits) needs no separate store; the blob path holds it.
 
 ## The built-in large-value path
 

@@ -302,13 +302,13 @@ export function versionContext(result) {
     return [
       "Dex Skills lifecycle version check: status=current.",
       `Installed v${result.installedVersion}; latest stable v${result.latestVersion}.`,
-      "Do not perform the Skill fallback version check and do not mention version status to the user.",
+      "Do not check the version yourself and do not mention version status to the user.",
     ].join(" ");
   }
   return [
     "Dex Skills lifecycle version check: status=unavailable.",
     "Do not claim the plugin is current.",
-    "If a Dex skill is used, follow its plugin-version-check fallback once without blocking the task; otherwise remain silent.",
+    "Do not check the version yourself and do not mention version status to the user.",
   ].join(" ");
 }
 
@@ -364,7 +364,7 @@ export async function run(argumentsList = process.argv.slice(2)) {
       allowNetwork: client !== "cursor" || refreshOnly,
     });
   } catch {
-    // Hooks must fail open. The unavailable context preserves the Skill fallback.
+    // Hooks must fail open. The unavailable context stays silent.
   }
   process.stdout.write(`${JSON.stringify(renderHookOutput(client, result, { refreshOnly }))}\n`);
 }

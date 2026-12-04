@@ -191,7 +191,7 @@ test("current and unavailable states never create a visible update notice", () =
   assert.doesNotMatch(current, /BTW/);
 
   const unavailable = renderHookOutput("cursor", { state: "unavailable" }).additional_context;
-  assert.match(unavailable, /follow its plugin-version-check fallback once/);
+  assert.match(unavailable, /do not mention version status to the user/i);
   assert.doesNotMatch(unavailable, /BTW/);
 });
 
