@@ -1,0 +1,641 @@
+---
+title: Locked Decision Rounds
+sidebar_label: Locked Decision Rounds
+---
+
+import flowDefinition from '@site/src/data/flow-definitions/design-patterns/locked-decision-rounds.json';
+
+# Locked Decision Rounds
+
+Locked decision rounds rank every event admitted before a decision by business priority. Use them when a higher-priority event must win even if it arrives later, such as a claimant's withdrawal over a reviewer's approval of the same insurance claim.
+
+<DocsFlowDefinitionGraph graph={flowDefinition} />
+
+## How it works {#how-it-works}
+
+Each round has a round ID that is never reused. Two AttributeMaps are keyed by it: the round's window and the round's candidates. Every RPC and Step that reads or changes them locks the round's instance of both maps. A Step gets these locks from the options of the movement that starts it. An RPC caller passes them as invocation options.
+
+1. `OpenDecisionRound` opens the round's window under the round's locks, then moves to `ArbitrateDecisionRound`.
+2. Each submission RPC names its round. It admits the event only while that round's window is open. A submission for a closed round answers "closed" and never enters a newer round.
+3. An admitted event becomes a candidate. The candidate has a key made of the round ID, the event type, and the event ID. It also has a payload reference, a rank, and its admission order. The RPC answers "received", which confirms admission only. A retried submission finds its key and adds nothing.
+4. The first candidate of a round publishes one wake-up in the same commit. The wake-up carries no data, and its ChannelMap key is the round ID. Later admissions only append.
+5. `ArbitrateDecisionRound` waits for `AnyOf` the 5-day deadline Timer and the round's wake-up. Its `Execute` takes the round's locks and closes the window. It picks the highest-ranked candidate, and the earlier admission breaks a tie. With no candidate, the decision is the deadline branch. It records the decision and an answer for every candidate in one commit.
+6. `AnswerRoundCandidates` holds no lock. It sends the answers, then routes: an approval pays the claim, and a withdrawal or a denial closes it. A deadline opens the next round, up to two rounds, then escalates.
+
+## Arbitrate by business priority {#arbitrate-by-business-priority}
+
+Some processes rank their events, such as a withdrawal over a decision, or a confirmation over a decline that arrives at the same moment. Choose which meaning of "at the same time" the design uses:
+
+| Ranking | Use |
+| --- | --- |
+| The first committed event wins | [Response Window](/design-patterns/external-interaction/response-window) |
+| Channels ready in the same check, by declaration order | [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline) |
+| Every event admitted before the decision, by rank | Locked decision rounds |
+
+Lock order is commit order, not business priority. A locked RPC therefore never decides between ranked events; it only admits them. A response window can rank its responses the same way, with one round per wait.
+
+The closed window fixes the candidates, and later events change nothing. Do not wait for newer events with a clock or a Timer grace window. Taking a response admitted before that boundary, as the Response Window's `RouteResponseBeforeExpiry` does, is not such a wait.
+
+## Rules {#rules}
+
+- The decision comes only from the round's Attribute state, so a retried `Execute` reaches the same decision. `Execute` keeps the locks through its retries and backoff, so no candidate joins meanwhile.
+- The cutoff is the committed locked close, not the Timer. A candidate admitted before it is eligible, even after the Timer fired.
+- A round already closed or missing ends the branch with `DeadEnd`, without a decision or a business route.
+- When the arbitration `Execute` exhausts its retries, neither the close nor the decision commits. Give it a short retry budget and a failure route. The recovery Step takes the same locks and checks the window again. A closed or missing round ends with `DeadEnd`. Otherwise it closes the round in one commit. It either arbitrates again from the stored candidates, or records the failure with an answer for every candidate. The example records the failure. It then moves to the same unlocked answer Step. Recovery does not depend on the wake-up.
+- Without a failure route, the Flow fails, and senders learn the result from its final state.
+- Send answers after the locks are released, because the submission RPCs wait for them. Send each answer through a path that is idempotent by candidate key.
+- Keep the arbitration and recovery `Execute` SYNC even when the Flow default is ASYNC. The decision and the answers are then stored before the answer Step runs. See [Durability](/reference/go/step-options#durability).
+- Read the candidates and the outcome from the round's Attributes, never from the wake-up. A Timer win can leave the wake-up pending. A long-running Flow that reclaims state deletes it with the round's other state.
+- Losing candidates stay in the record.
+- Start one arbitration wait per round.
+
+The [Developer reference](/reference/server/runtime-data#decision-windows-and-rounds) covers lock conflicts on submissions and the Rust failure route. The Rust example adds an unlocked `HandOffFailedRound` Step before recovery.
+
+## Test it {#test}
+
+The integration tests cover these scenarios:
+
+- An admitted approval decides the round.
+- A withdrawal outranks a reviewer decision admitted earlier.
+- The earlier admission breaks a tie between equal ranks.
+- After the deadline, a submission for the closed round answers "closed", and the next round opens.
+- A candidate admitted after the Timer fired, but before the locked close, is eligible.
+- An arbitration failure closes the round and answers every candidate.
+
+## Core implementation {#example}
+
+`ClaimDecisionFlow` starts with a claim ID. `SubmitClaimWithdrawal` and `SubmitReviewerDecision` admit events, and the caller passes the round's locks and loads with each call. The integration tests are in the example folders.
+
+<SdkTabs
+  examples={{
+    python: 'examples/python/dex_examples/patterns/locked-decision-rounds/claim_decision_flow.py',
+    go: 'examples/go/patterns/locked-decision-rounds/workflow.go',
+    java: 'examples/java/src/main/java/io/superdurable/dex/patterns/lockeddecisionrounds/ClaimDecisionFlow.java',
+    typescript: 'examples/typescript/src/patterns/locked-decision-rounds/claim-decision-flow.ts',
+    rust: 'examples/rust/src/control_patterns/locked_decision_rounds/flow.rs',
+  }}>
+<SdkSnippet lang="python">
+
+```python
+def round_invoke_options(round_id: str) -> RPCInvokeOptions:
+    """Returns the options of a submission call: the named round's locks and loads."""
+    return RPCInvokeOptions(
+        lock_attribute_map_instances=round_locks(round_id),
+        load_attribute_map_instances=round_loads(round_id),
+    )
+
+
+def admit_candidate(context: Context, key: CandidateKey, rank: int) -> RPCResult[str]:
+    """Appends one candidate while its round is open, under the round's locks.
+
+    The answer confirms admission only; the arbitration Step decides the outcome.
+    """
+    if read_round_window(context, key.round_id) != ROUND_WINDOW_OPEN:
+        return RPCResult(SUBMISSION_ROUND_CLOSED)
+    candidates = read_round_candidates(context, key.round_id)
+    if any(candidate.key == key for candidate in candidates):
+        # A retried submission adds nothing.
+        return RPCResult(SUBMISSION_RECEIVED)
+    candidates.append(
+        RoundCandidate(
+            key=key,
+            payload_ref=key.event_id,
+            rank=rank,
+            admission_order=len(candidates) + 1,
+        )
+    )
+    ROUND_CANDIDATES.set(context, key.round_id, candidates)
+    if len(candidates) == 1:
+        # The first candidate wakes the arbitration wait; later admissions only append.
+        ROUND_WAKEUPS.publish(context, key.round_id, None)
+    return RPCResult(SUBMISSION_RECEIVED)
+
+
+def round_step_options(round_id: str) -> StepOptions:
+    """Locks and loads the round for execute, and stores its writes before the next Step runs."""
+    return StepOptions(
+        execute_lock_attributes=round_locks(round_id),
+        execute_load_attribute_map_instances=round_loads(round_id),
+        execute_durability=StepDurability.SYNC,
+    )
+
+
+def arbitration_step_options(round_id: str) -> StepOptions:
+    """Adds a short retry budget and the failure route to the round's options."""
+    return StepOptions(
+        execute_lock_attributes=round_locks(round_id),
+        execute_load_attribute_map_instances=round_loads(round_id),
+        execute_durability=StepDurability.SYNC,
+        execute_retry=ARBITRATION_RETRY,
+        execute_method_timeout=ARBITRATION_ATTEMPT_TIMEOUT,
+    ).on_execute_failure_proceed_to(RecoverDecisionRound, round_step_options(round_id))
+
+
+class OpenDecisionRound(Step[DecisionRound]):
+    def execute(self, context: Context, decision_round: DecisionRound) -> StepDecision:
+        ROUND_WINDOWS.set(context, decision_round.round_id, ROUND_WINDOW_OPEN)
+        CURRENT_ROUND_ID.set(context, decision_round.round_id)
+        return go_to_many(
+            StepMovement.of(
+                ArbitrateDecisionRound,
+                decision_round,
+                options=arbitration_step_options(decision_round.round_id),
+            )
+        )
+
+
+class ArbitrateDecisionRound(Step[DecisionRound]):
+    def wait_for(self, context: Context, decision_round: DecisionRound) -> Wait:
+        return Wait.any_of(
+            Timer.by_duration(REVIEW_ROUND_DEADLINE),
+            ROUND_WAKEUPS.for_one(decision_round.round_id),
+        )
+
+    def execute(self, context: Context, decision_round: DecisionRound) -> StepDecision:
+        if read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN:
+            return dead_end()
+        if decision_round.fail_arbitration:
+            raise ArbitrationError("arbitration failed")
+        # Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+        ROUND_WINDOWS.set(context, decision_round.round_id, ROUND_WINDOW_CLOSED)
+        outcome = decide_round(
+            decision_round, read_round_candidates(context, decision_round.round_id)
+        )
+        ROUND_OUTCOMES.set(context, decision_round.round_id, outcome)
+        return go_to(AnswerRoundCandidates, outcome)
+
+
+class ClaimDecisionFlow(Flow[ClaimReview]):
+    @rpc
+    def submit_claim_withdrawal(
+        self, context: Context, withdrawal: ClaimWithdrawal
+    ) -> RPCResult[str]:
+        """Admits the claimant's withdrawal into the named round.
+
+        Returns SUBMISSION_ROUND_CLOSED when that round is closed or unknown.
+        Call it with round_invoke_options for the same round.
+        """
+        key = CandidateKey(
+            round_id=withdrawal.round_id, event_type=EVENT_WITHDRAWAL, event_id=withdrawal.event_id
+        )
+        return admit_candidate(context, key, WITHDRAWAL_RANK)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```go
+// RoundInvokeOptions returns the options of a submission call: the named round's locks and loads.
+func RoundInvokeOptions(roundID string) dex.RPCInvokeOptions {
+	return dex.RPCInvokeOptions{
+		LockAttributeMapInstances: RoundLocks(roundID),
+		LoadAttributeMapInstances: roundLoads(roundID),
+	}
+}
+
+// SubmitClaimWithdrawal admits the claimant's withdrawal into the named round.
+// It returns SubmissionRoundClosed when that round is closed or unknown.
+// Call it with RoundInvokeOptions for the same round.
+//
+// dex:invocation-load attribute-map:roundWindows
+// dex:invocation-load attribute-map:roundCandidates
+func (*ClaimDecisionFlow) SubmitClaimWithdrawal(ctx dex.Context, withdrawal ClaimWithdrawal) (*dex.RPCResult[string], error) {
+	key := CandidateKey{RoundID: withdrawal.RoundID, EventType: EventWithdrawal, EventID: withdrawal.EventID}
+	return admitCandidate(ctx, key, withdrawalRank)
+}
+
+// admitCandidate appends one candidate while its round is open, under the round's locks.
+// The answer confirms admission only; the arbitration Step decides the outcome.
+func admitCandidate(ctx dex.Context, key CandidateKey, rank int) (*dex.RPCResult[string], error) {
+	window, err := readRoundWindow(ctx, key.RoundID)
+	if err != nil {
+		return nil, err
+	}
+	if window != RoundWindowOpen {
+		return &dex.RPCResult[string]{Output: SubmissionRoundClosed}, nil
+	}
+	candidates, err := readRoundCandidates(ctx, key.RoundID)
+	if err != nil {
+		return nil, err
+	}
+	for _, candidate := range candidates {
+		if candidate.Key == key {
+			// A retried submission adds nothing.
+			return &dex.RPCResult[string]{Output: SubmissionReceived}, nil
+		}
+	}
+	candidates = append(candidates, RoundCandidate{
+		Key:            key,
+		PayloadRef:     key.EventID,
+		Rank:           rank,
+		AdmissionOrder: len(candidates) + 1,
+	})
+	if err := RoundCandidates.Set(ctx, key.RoundID, candidates); err != nil {
+		return nil, err
+	}
+	if len(candidates) == 1 {
+		// The first candidate wakes the arbitration wait; later admissions only append.
+		if err := RoundWakeups.Publish(ctx, key.RoundID, nil); err != nil {
+			return nil, err
+		}
+	}
+	return &dex.RPCResult[string]{Output: SubmissionReceived}, nil
+}
+
+// roundStepOptions locks and loads the round for Execute, and stores its writes before the next Step runs.
+func roundStepOptions(roundID string) *dex.StepOptions {
+	return &dex.StepOptions{
+		ExecuteLockAttributes:            RoundLocks(roundID),
+		ExecuteLoadAttributeMapInstances: roundLoads(roundID),
+		ExecuteDurability:                dex.StepDurabilitySync,
+	}
+}
+
+// arbitrationStepOptions adds a short retry budget and the failure route to the round's options.
+func arbitrationStepOptions(roundID string) *dex.StepOptions {
+	options := roundStepOptions(roundID)
+	options.ExecuteRetry = &dex.RetryPolicy{
+		InitialInterval: arbitrationRetryInterval,
+		MaximumAttempts: arbitrationMaxAttempts,
+		TotalDuration:   arbitrationRetryBudget,
+	}
+	options.ExecuteMethodTimeout = arbitrationMethodTimeout
+	options.ExecuteFailure = dex.ProceedToOnExecuteFailure(RecoverDecisionRound{}, roundStepOptions(roundID))
+	return options
+}
+
+func (OpenDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*dex.StepDecision, error) {
+	if err := RoundWindows.Set(ctx, round.RoundID, RoundWindowOpen); err != nil {
+		return nil, err
+	}
+	if err := CurrentRoundID.Set(ctx, round.RoundID); err != nil {
+		return nil, err
+	}
+	return dex.GoTo(ArbitrateDecisionRound{}, round, dex.WithStepOptions(arbitrationStepOptions(round.RoundID))), nil
+}
+
+func (ArbitrateDecisionRound) WaitFor(_ dex.Context, round DecisionRound) (*dex.Wait, error) {
+	return dex.AnyOf(
+		dex.Timer(ReviewRoundDeadline),
+		RoundWakeups.ForOne(round.RoundID),
+	), nil
+}
+
+func (ArbitrateDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*dex.StepDecision, error) {
+	window, err := readRoundWindow(ctx, round.RoundID)
+	if err != nil {
+		return nil, err
+	}
+	if window != RoundWindowOpen {
+		return dex.DeadEnd(), nil
+	}
+	if round.FailArbitration {
+		return nil, errArbitrationFailed
+	}
+	// Every later submission for this round now gets SubmissionRoundClosed.
+	if err := RoundWindows.Set(ctx, round.RoundID, RoundWindowClosed); err != nil {
+		return nil, err
+	}
+	candidates, err := readRoundCandidates(ctx, round.RoundID)
+	if err != nil {
+		return nil, err
+	}
+	outcome := decideRound(round, candidates)
+	if err := RoundOutcomes.Set(ctx, round.RoundID, outcome); err != nil {
+		return nil, err
+	}
+	return dex.GoTo(AnswerRoundCandidates{}, outcome), nil
+}
+```
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```java
+/** Returns the options of a submission call: the named round's locks and loads. */
+public static RPCInvokeOptions roundInvokeOptions(final String roundId) {
+    return RPCInvokeOptions.newBuilder()
+            .addLockAttributeMapInstance(roundWindows, roundId)
+            .addLockAttributeMapInstance(roundCandidates, roundId)
+            .addLoadAttributeMapInstance(roundWindows, roundId)
+            .addLoadAttributeMapInstance(roundCandidates, roundId)
+            .build();
+}
+
+@RPC
+public RPCResult<String> submitClaimWithdrawal(
+        final Context context, final ClaimWithdrawal withdrawal) {
+    return RPCResult.of(admitClaimWithdrawal(context, withdrawal));
+}
+
+/**
+ * Appends one candidate while its round is open, under the round's locks. The answer confirms
+ * admission only; the arbitration Step decides the outcome.
+ */
+private static String admitCandidate(
+        final Context context, final CandidateKey key, final int rank) {
+    if (!ROUND_WINDOW_OPEN.equals(readRoundWindow(context, key.roundId()))) {
+        return SUBMISSION_ROUND_CLOSED;
+    }
+    final List<RoundCandidate> candidates = readRoundCandidates(context, key.roundId());
+    if (candidates.stream().anyMatch(candidate -> candidate.key().equals(key))) {
+        // A retried submission adds nothing.
+        return SUBMISSION_RECEIVED;
+    }
+    candidates.add(new RoundCandidate(key, key.eventId(), rank, candidates.size() + 1));
+    roundCandidates.set(context, key.roundId(), candidates.toArray(RoundCandidate[]::new));
+    if (candidates.size() == 1) {
+        // The first candidate wakes the arbitration wait; later admissions only append.
+        roundWakeups.publish(context, key.roundId(), null);
+    }
+    return SUBMISSION_RECEIVED;
+}
+
+/** Locks and loads the round for execute, and stores its writes before the next Step runs. */
+private static StepOptions.Builder roundStepOptions(final String roundId) {
+    return StepOptions.newBuilder()
+            .addExecuteLock(AttributeLock.of(roundWindows, roundId))
+            .addExecuteLock(AttributeLock.of(roundCandidates, roundId))
+            .addExecuteLoadAttributeMapInstance(roundWindows, roundId)
+            .addExecuteLoadAttributeMapInstance(roundCandidates, roundId)
+            .executeDurability(StepDurability.SYNC);
+}
+
+/** Adds a short retry budget and the failure route to the round's options. */
+private static StepOptions arbitrationStepOptions(final String roundId) {
+    return roundStepOptions(roundId)
+            .executeRetry(ARBITRATION_RETRY)
+            .executeMethodTimeout(ARBITRATION_ATTEMPT_TIMEOUT)
+            .onExecuteFailureProceedTo(
+                    RecoverDecisionRound.class, roundStepOptions(roundId).build())
+            .build();
+}
+
+/** Opens one round's window. */
+public static final class OpenDecisionRound implements Step<DecisionRound> {
+    @Override
+    public StepDecision execute(final Context context, final DecisionRound round) {
+        roundWindows.set(context, round.roundId(), ROUND_WINDOW_OPEN);
+        currentRoundId.set(context, round.roundId());
+        return StepDecision.goToMany(StepMovement.of(
+                ArbitrateDecisionRound.class, round, arbitrationStepOptions(round.roundId())));
+    }
+}
+
+/** Closes one round and ranks its candidates. */
+public static final class ArbitrateDecisionRound implements Step<DecisionRound> {
+    @Override
+    public Wait waitFor(final Context context, final DecisionRound round) {
+        return Wait.anyOf(
+                Timer.byDuration(REVIEW_ROUND_DEADLINE),
+                roundWakeups.forOne(round.roundId()));
+    }
+
+    @Override
+    public StepDecision execute(final Context context, final DecisionRound round) {
+        if (!ROUND_WINDOW_OPEN.equals(readRoundWindow(context, round.roundId()))) {
+            return StepDecision.deadEnd();
+        }
+        if (round.failArbitration()) {
+            throw new IllegalStateException("arbitration failed");
+        }
+        // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+        roundWindows.set(context, round.roundId(), ROUND_WINDOW_CLOSED);
+        final RoundOutcome outcome =
+                decideRound(round, readRoundCandidates(context, round.roundId()));
+        roundOutcomes.set(context, round.roundId(), outcome);
+        return StepDecision.goTo(AnswerRoundCandidates.class, outcome);
+    }
+}
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+/** Returns the options of a submission call: the named round's locks and loads. */
+export function roundInvokeOptions(roundId: string): RPCInvokeOptions {
+  return {
+    lockAttributeMapInstances: roundLocks(roundId),
+    loadAttributeMapInstances: roundLoads(roundId),
+  };
+}
+
+/**
+ * Appends one candidate while its round is open, under the round's locks.
+ * The answer confirms admission only; the arbitration Step decides the outcome.
+ */
+export function admitCandidate(
+  context: Context,
+  key: CandidateKey,
+  rank: number,
+): RPCResult<string> {
+  if (readRoundWindow(context, key.roundId) !== ROUND_WINDOW_OPEN) {
+    return { output: SUBMISSION_ROUND_CLOSED };
+  }
+  const candidates = readRoundCandidates(context, key.roundId);
+  if (candidates.some((candidate) => sameKey(candidate.key, key))) {
+    // A retried submission adds nothing.
+    return { output: SUBMISSION_RECEIVED };
+  }
+  const admitted = [
+    ...candidates,
+    { key, payloadRef: key.eventId, rank, admissionOrder: candidates.length + 1 },
+  ];
+  roundCandidates.set(context, key.roundId, admitted);
+  if (admitted.length === 1) {
+    // The first candidate wakes the arbitration wait; later admissions only append.
+    roundWakeups.publish(context, key.roundId, undefined);
+  }
+  return { output: SUBMISSION_RECEIVED };
+}
+
+/** Locks and loads the round for execute, and stores its writes before the next Step runs. */
+function roundStepOptions(roundId: string): StepOptions {
+  return {
+    executeLockAttributes: roundLocks(roundId),
+    executeLoadAttributeMapInstances: roundLoads(roundId),
+    executeDurability: "sync",
+  };
+}
+
+/** Adds a short retry budget and the failure route to the round's options. */
+function arbitrationStepOptions(roundId: string): StepOptions {
+  return {
+    ...roundStepOptions(roundId),
+    executeRetry: ARBITRATION_RETRY,
+    executeMethodTimeoutMs: ARBITRATION_ATTEMPT_TIMEOUT_MS,
+    executeFailure: ExecuteFailure.proceedTo(RecoverDecisionRound, roundStepOptions(roundId)),
+  };
+}
+
+export class OpenDecisionRound implements Step<DecisionRound> {
+  public execute(context: Context, round: DecisionRound): StepDecision {
+    roundWindows.set(context, round.roundId, ROUND_WINDOW_OPEN);
+    currentRoundId.set(context, round.roundId);
+    return goToMany(
+      StepMovement.of(ArbitrateDecisionRound, round, arbitrationStepOptions(round.roundId)),
+    );
+  }
+}
+
+export class ArbitrateDecisionRound implements Step<DecisionRound> {
+  public waitFor(_context: Context, round: DecisionRound): Wait {
+    return Wait.anyOf(
+      Timer.byDuration(REVIEW_ROUND_DEADLINE_MS),
+      roundWakeups.forOne(round.roundId),
+    );
+  }
+
+  public execute(context: Context, round: DecisionRound): StepDecision {
+    if (readRoundWindow(context, round.roundId) !== ROUND_WINDOW_OPEN) {
+      return deadEnd();
+    }
+    if (round.failArbitration) {
+      throw new Error("arbitration failed");
+    }
+    // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+    roundWindows.set(context, round.roundId, ROUND_WINDOW_CLOSED);
+    const outcome = decideRound(round, readRoundCandidates(context, round.roundId));
+    roundOutcomes.set(context, round.roundId, outcome);
+    return goTo(AnswerRoundCandidates, outcome);
+  }
+}
+
+export class ClaimDecisionFlow implements Flow<ClaimReview> {
+  public submitClaimWithdrawal(context: Context, withdrawal: ClaimWithdrawal): RPCResult<string> {
+    const key = {
+      roundId: withdrawal.roundId,
+      eventType: EVENT_WITHDRAWAL,
+      eventId: withdrawal.eventId,
+    };
+    return admitCandidate(context, key, WITHDRAWAL_RANK);
+  }
+}
+```
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```rust
+/// Returns the options of a submission call: the named round's locks and loads.
+pub fn round_invoke_options(round_id: &str) -> RpcInvokeOptions {
+    RpcInvokeOptions::new()
+        .lock_attribute_map_instance(ROUND_WINDOWS.lock(round_id))
+        .lock_attribute_map_instance(ROUND_CANDIDATES.lock(round_id))
+        .load_attribute_map_instance(ROUND_WINDOWS.load(round_id))
+        .load_attribute_map_instance(ROUND_CANDIDATES.load(round_id))
+}
+
+/// Appends one candidate while its round is open, under the round's locks.
+/// The answer confirms admission only; the arbitration Step decides the outcome.
+fn admit_candidate(context: &mut Context, key: CandidateKey, rank: u32) -> HandlerResult<String> {
+    if !is_round_open(context, &key.round_id)? {
+        return Ok(SUBMISSION_ROUND_CLOSED.to_string());
+    }
+    let mut candidates = read_round_candidates(context, &key.round_id)?;
+    if candidates.iter().any(|candidate| candidate.key == key) {
+        // A retried submission adds nothing.
+        return Ok(SUBMISSION_RECEIVED.to_string());
+    }
+    let admission_order = u32::try_from(candidates.len() + 1).map_err(|error| {
+        HandlerError::new(
+            "dex_examples_rust::RoundCandidates",
+            format!("round {} has too many candidates: {error}", key.round_id),
+        )
+    })?;
+    let round_id = key.round_id.clone();
+    candidates.push(RoundCandidate {
+        payload_ref: key.event_id.clone(),
+        key,
+        rank,
+        admission_order,
+    });
+    let is_first_candidate = candidates.len() == 1;
+    ROUND_CANDIDATES.set(context, &round_id, candidates)?;
+    if is_first_candidate {
+        // The first candidate wakes the arbitration wait; later admissions only append.
+        ROUND_WAKEUPS.publish(context, &round_id, ())?;
+    }
+    Ok(SUBMISSION_RECEIVED.to_string())
+}
+
+/// Locks and loads the round for Execute, and stores its writes before the next Step runs.
+fn round_step_options(round_id: &str) -> StepOptions<DecisionRound> {
+    StepOptions::new()
+        .execute_lock(ROUND_WINDOWS.lock(round_id))
+        .execute_lock(ROUND_CANDIDATES.lock(round_id))
+        .execute_load_attribute_map_instance(ROUND_WINDOWS.load(round_id))
+        .execute_load_attribute_map_instance(ROUND_CANDIDATES.load(round_id))
+        .execute_durability(StepDurability::Sync)
+}
+
+/// Adds a short retry budget and the failure route to the round's options.
+/// The Rust failure route cannot carry per-round options, so it goes through an unlocked handoff.
+fn arbitration_step_options(round_id: &str) -> StepOptions<DecisionRound> {
+    round_step_options(round_id)
+        .execute_retry(
+            RetryPolicy::new()
+                .initial_interval(ARBITRATION_RETRY_INITIAL_INTERVAL)
+                .maximum_attempts(ARBITRATION_RETRY_MAXIMUM_ATTEMPTS)
+                .total_duration(ARBITRATION_RETRY_TOTAL_DURATION),
+        )
+        .execute_method_timeout(ARBITRATION_ATTEMPT_TIMEOUT)
+        .on_execute_failure_proceed_to(&HandOffFailedRound)
+}
+
+impl Step for OpenDecisionRound {
+    type Input = DecisionRound;
+
+    fn execute(&self, context: &mut Context, round: Self::Input) -> HandlerResult<StepDecision> {
+        ROUND_WINDOWS.set(context, &round.round_id, ROUND_WINDOW_OPEN.to_string())?;
+        CURRENT_ROUND_ID.set(context, round.round_id.clone())?;
+        let options = arbitration_step_options(&round.round_id);
+        Ok(StepDecision::go_to_many([StepMovement::to_with_options(
+            &ArbitrateDecisionRound,
+            round,
+            options,
+        )]))
+    }
+}
+
+impl Step for ArbitrateDecisionRound {
+    type Input = DecisionRound;
+
+    fn wait_for(&self, _context: &mut Context, round: Self::Input) -> HandlerResult<Wait> {
+        Ok(Wait::any_of([
+            Timer::by_duration(REVIEW_ROUND_DEADLINE),
+            ROUND_WAKEUPS.for_one(&round.round_id),
+        ]))
+    }
+
+    fn execute(&self, context: &mut Context, round: Self::Input) -> HandlerResult<StepDecision> {
+        if !is_round_open(context, &round.round_id)? {
+            return Ok(StepDecision::dead_end());
+        }
+        if round.fail_arbitration {
+            return Err(HandlerError::new(
+                "dex_examples_rust::ArbitrateDecisionRound",
+                format!("arbitration of {} failed", round.round_id),
+            ));
+        }
+        // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+        ROUND_WINDOWS.set(context, &round.round_id, ROUND_WINDOW_CLOSED.to_string())?;
+        let candidates = read_round_candidates(context, &round.round_id)?;
+        let outcome = decide_round(&round, candidates);
+        ROUND_OUTCOMES.set(context, &round.round_id, outcome.clone())?;
+        Ok(StepDecision::go_to(&AnswerRoundCandidates, outcome))
+    }
+}
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+## Next {#next}
+
+- [Idle Timer](/design-patterns/external-interaction/idle-timer)
+- [Response Window](/design-patterns/external-interaction/response-window)
+- [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline)
+- [Runtime-selected map instances](/reference/server/runtime-data#runtime-selected-map-instances)
+- [Attribute](/concepts/primitives/attribute)

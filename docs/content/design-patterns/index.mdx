@@ -67,6 +67,8 @@ Partitioning and back pressure build on the parent Flow shapes. The [SubFlow](/c
 | When you need to | Use |
 |---|---|
 | Wait for one of several outside decisions, or a deadline | [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline) |
+| Tell each caller whether its response decides | [Response Window](/design-patterns/external-interaction/response-window) |
+| Rank every event admitted before the decision | [Locked Decision Rounds](/design-patterns/external-interaction/locked-decision-rounds) |
 | Act only after a period without activity | [Idle Timer](/design-patterns/external-interaction/idle-timer) |
 | Record incoming messages until someone resolves the conversation or it goes quiet | [Idle Timer with Resolution](/design-patterns/external-interaction/idle-timer-with-resolution) |
 | Change or stop a long-running loop while it runs | [Control Long-Running Work](/design-patterns/external-interaction/control-long-running-work) |

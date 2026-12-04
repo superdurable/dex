@@ -10,7 +10,7 @@ The Flow shows five uses of durable time, one lesson each:
 
 | Lesson | Usage | Where |
 | --- | --- | --- |
-| 1 | **Decision with a deadline.** The manager has 1 hour to approve or reject. Without a decision the refund is rejected and the customer is notified. | `AwaitManagerDecision`: `Wait.any_of(Timer, Channel)`, with its `execute` holding the `case-status` lock, as in the [Decision with Deadline pattern](https://docs.superdurable.io/design-patterns/external-interaction/decision-with-deadline#close-the-response-window). |
+| 1 | **Decision with a deadline.** The manager has 1 hour to approve or reject. Without a decision the refund is rejected and the customer is notified. | `AwaitManagerDecision`: `Wait.any_of(Timer, Channel)`, with its `execute` holding the `case-status` lock, as in the [Response Window pattern](https://docs.superdurable.io/design-patterns/external-interaction/response-window). |
 | 2 | **Idle timer.** Close the case after 3 days without a customer message. | `CollectSupportingDocuments`: every message goes to the same Step, and its new wait starts a new 3-day Timer. |
 | 3 | **Durable backoff and Retry-After.** Retry the payment provider with backoff, and honor its Retry-After. | `IssueRefund`: a `RetryPolicy` with explicit values, and `retry_after(seconds, cause)` for a rate limit. |
 | 4a | **Polling with a WaitFor Timer.** Wait 6 hours, check once, repeat up to 12 checks. | `PollSettlementWithTimer`. Suits long intervals: no Worker is busy between checks. |

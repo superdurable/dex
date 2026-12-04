@@ -756,6 +756,31 @@ priority over waiting Steps. A continuous queue of RPCs can therefore delay
 a Step indefinitely. A Step retry that already holds the lock can finish
 and release it. Keep locked RPCs short.
 
+#### Decision windows and rounds {#decision-windows-and-rounds}
+
+These details apply to the
+[Response Window](/design-patterns/external-interaction/response-window) and
+[Locked Decision Rounds](/design-patterns/external-interaction/locked-decision-rounds)
+patterns.
+
+- A response RPC can wait while the deciding **Execute** holds the window
+  lock. The Response Window example's HTTP route retries a lock conflict a few
+  times with a short backoff. A retry after the window closed answers
+  "window closed", and the route returns `409`.
+- The wait for a lock before the first attempt does not count against the
+  retry budget of the locked **Execute**. Its total duration, maximum attempt
+  count, and per-attempt timeout bound only the time after it starts.
+- A round's locks are chosen per call: the RPC invocation options and the
+  options of the Step movement. The
+  [declared lock requirement](#declared-lock-requirements) check ignores them,
+  so do not declare **WritesRequireLock** on the round maps.
+- The arbitration failure route needs the round's locks. Go, Python, Java,
+  and TypeScript pass Step options with the failure route. In Rust,
+  **on_execute_failure_proceed_to** takes no options, so the recovery Step
+  would run with its registered options. The Rust example routes the failure
+  to an unlocked `HandOffFailedRound` Step. That Step moves to
+  `RecoverDecisionRound` with the round's locks.
+
 #### Stop a decided action {#stop-a-decided-action}
 
 The [Attribute](/concepts/primitives/attribute#locking) page lists the two
