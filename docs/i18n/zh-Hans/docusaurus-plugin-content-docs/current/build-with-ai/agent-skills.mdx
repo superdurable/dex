@@ -1,12 +1,12 @@
 ---
 id: agent-skills
-title: Agent Skills
-sidebar_label: Agent Skills
+title: Agent skills
+sidebar_label: Agent skills
 slug: /build-with-ai/agent-skills
 description: "安装 Dex Skills，教 Claude Code、Codex、Cursor 等 coding agent 设计、构建和测试 Dex 应用，并找到写给 coding agent 的文档。"
 ---
 
-# Agent Skills
+# Agent skills
 
 Dex Skills 教 Claude Code、Codex、Cursor 等 coding agent 设计、构建和测试 Dex 应用。每个 Agent 只需安装一次。
 
@@ -27,6 +27,8 @@ Dex Skills 是一个插件。描述你的任务，Agent 会加载合适的 Skill
 | [Dex App Builder](./agent-skills/dex-app-builder.mdx) | 主 Skill | 应用，从流程设计到经过测试的代码；以及 SDK 工作，例如调试一个 Flow 或添加一个 Step，支持 Python、Go、Java、TypeScript 和 Rust |
 | [Dex Connector Contributor](./agent-skills/dex-connector-contributor.mdx) | 子 Skill | 新增或修复官方 Connector、operation、Trigger 或配置界面单元 |
 | [Dex SDK](./agent-skills/dex-sdk.mdx) | 旧名称 | 现在是 Dex App Builder 的一部分。调用 `dex-sdk` 仍会加载它。 |
+
+Dex App Builder 写代码之前需要你的工作区提供什么，见[开始实现前](./agent-skills/dex-app-builder.mdx#before-implementation)；缺少 Connector 时怎么办，见[如何处理 Connector 缺口](./agent-skills/dex-app-builder.mdx#how-connector-gaps-are-handled)。
 
 <a id="what-app-builder-does"></a>
 <a id="before-implementation"></a>
