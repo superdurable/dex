@@ -22,7 +22,7 @@ Dex 保存每个已完成的 Step，所以崩溃或部署只会重复正在进�
 | [ASYNC Step 的结果丢失](#an-async-steps-start-or-result-is-lost) | 这个 Step，以及直到第一个 SYNC Step 的后续工作 | ASYNC 方法要保持幂等。 |
 | [你部署新代码](#you-deploy-new-code) | 已经完成的都不会 | 让未结束的 Flow 继续正常工作：[Flow 代码的版本管理](/concepts/change-flow-code#versioning-flow-code)。 |
 | 你修改 `WaitFor` 代码 | 都不会；正在等待的 Step 保留旧的条件 | 要应用新代码，把[每个 Step time travel](/concepts/change-flow-code#apply-new-waitfor-code) 到它的 `WaitFor`。 |
-| 你运行 Time Travel | 所选点之后的每个 Step | 给外部调用加键。见 [Time Travel](/components/operate-and-debug#time-travel)。 |
+| 你运行 Time Travel | 所选点之后的每个 Step | 给外部调用加幂等键。见 [Time Travel](/components/operate-and-debug#time-travel)。 |
 
 ## Worker 崩溃或停止 {#a-worker-crashes-or-stops}
 

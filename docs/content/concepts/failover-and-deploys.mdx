@@ -24,7 +24,7 @@ about it.
 | [An ASYNC Step's result is lost](#an-async-steps-start-or-result-is-lost) | That Step and later work up to the first SYNC Step | Keep ASYNC methods idempotent. |
 | [You deploy new code](#you-deploy-new-code) | Nothing that already finished | Keep open Flows working: [Versioning Flow code](/concepts/change-flow-code#versioning-flow-code). |
 | You change `WaitFor` code | Nothing; waiting Steps keep their old conditions | To apply it, [time travel each Step](/concepts/change-flow-code#apply-new-waitfor-code) to its `WaitFor`. |
-| You run Time Travel | Every Step after the chosen point | Key external calls. See [Time Travel](/components/operate-and-debug#time-travel). |
+| You run Time Travel | Every Step after the chosen point | Give external calls idempotency keys. See [Time Travel](/components/operate-and-debug#time-travel). |
 
 ## A Worker crashes or stops {#a-worker-crashes-or-stops}
 
