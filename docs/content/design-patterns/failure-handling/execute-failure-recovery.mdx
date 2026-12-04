@@ -171,9 +171,9 @@ Step can write again. An upsert that sets fixed values is safe to repeat only
 when all of these hold:
 
 - every attempt writes the same values to the same row;
-- the write has no secondary effects, such as an increment, a trigger, or a
+- the write has only its own effect, with no increment, trigger, or
   notification;
-- an older attempt cannot overwrite a newer update.
+- a newer update always wins over an older attempt.
 
 Otherwise, give each logical write a stable operation ID. It is the same on
 every retry and differs between writes, also across runs that reuse a Flow
