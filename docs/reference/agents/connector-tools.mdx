@@ -278,7 +278,7 @@ Changed in 0.6.15: Dex classifies a call from its branch alone and ignores the C
 
 Changed in 0.6.12: a send that an earlier attempt's fence record counts, or a claim the current attempt never read, keeps a later branch `outcome_unknown`, and so do arguments a later Worker refuses after such a send. The TypeScript core also reads the send count that a fence with a send cap writes; with a Connector SDK newer than its declared range, the TypeScript core in 0.6.11 did not treat such a claim as a possible send.
 
-Reconcile `outcome_unknown` as for any tool; see [Reconcile outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown).
+Reconcile `outcome_unknown` as for any tool; see [Reconcile outcome_unknown](/reference/agents/failures#reconcile-outcome-unknown).
 
 ## Crashes {#crashes}
 

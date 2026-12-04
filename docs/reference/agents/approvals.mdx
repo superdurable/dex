@@ -1,14 +1,111 @@
 ---
-description: "Options and limits for tool calls that wait for approval: deadlines, RPC locks, resolver names, approval modes and rules, and how to find sessions that need a person."
-title: Approval deadlines and waiting sessions
-sidebar_label: Approval deadlines
+description: "Tool calls that wait for approval: how your application or Dex Web answers them, deadlines, RPC locks, resolver names, approval modes and rules, and how to find sessions that need a person."
+title: Approvals
+sidebar_label: Approvals
 ---
 
-# Approval deadlines and waiting sessions {#approvals}
+# Approvals {#approvals}
 
-[Tool policies and approvals](/agent-frameworks/tool-calls#tool-policies-and-approvals)
-explains when a tool call waits for approval. This page covers the options and
-limits.
+A tool call that needs approval waits in its own `AwaitToolApproval` Step until
+someone answers, for minutes or for days. The wait holds no Worker slot and
+survives Worker restarts and deploys. The model sees a rejection and can react
+to it. [Give each tool a policy](/agent-frameworks/agent-sdks#give-each-tool-a-policy)
+says which calls wait. This page covers how to answer them, and the options
+and limits.
+
+## Require approval {#require-approval}
+
+For an ordinary tool, two `ToolPolicy` fields decide its attempts and its
+approval: the effect class, and `requires_approval` (`requiresApproval` in
+TypeScript). A **read** and an `idempotent_write` run without approval by
+default. A `non_idempotent_write` and an **unclassified** tool wait for
+approval by default. Connector tools add a send cap; see
+[Connector tools](/reference/agents/connector-tools).
+
+Set `requires_approval` to true to ask a person before every call, such as a
+refund with an idempotency key. Set it to false to let a non-idempotent write
+run without approval. A policy wins over framework metadata, such as an MCP
+read-only hint, and over the session's default effect.
+
+## Approve from your application {#approve-from-your-application}
+
+Your application answers a pending call with the session Flow's
+`resolve_interrupt` RPC. It passes the interrupt ID, whether the call is
+approved, and an optional message for the model. `get_agent_snapshot` lists
+pending calls under `pending_interrupts`.
+
+The example apps expose the RPC as an HTTP route. These are excerpts; the
+linked source files include the authorization and the request checks.
+
+<SdkTabs
+  examples={{
+    python: 'examples/python/agent-harnesses/agent_harness_examples/http_routes.py',
+    typescript: 'examples/typescript/src/products/agent-harnesses/order-support/order-support-routes.ts',
+  }}>
+<SdkSnippet lang="python">
+
+```python
+    @blueprint.post("/interrupts/resolve")
+    async def resolve_interrupt() -> Response:
+        body, session_id = await session_request()
+        interrupt_id = _required_string(body, "interrupt_id")
+        if not isinstance(approved := body.get("approved"), bool):
+            raise BadRequest("approved must be a boolean")
+        rejection_message = body.get("rejection_message")
+        if rejection_message is not None and not isinstance(rejection_message, str):
+            raise BadRequest("rejection_message must be a string")
+        accepted = await sessions.resolve_interrupt(
+            session_id, interrupt_id, approved=approved, rejection_message=rejection_message
+        )
+        return jsonify(accepted=accepted)
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```typescript
+  router.post("/sessions/:id/interrupts/:interruptId/approve", async (request, response) => {
+    const sessionId = sessionIdOf(request);
+    const approval = { interruptId: String(request.params.interruptId), approved: true, rejectionMessage: null };
+    sendAccepted(response, await client.invokeRPC(flow.resolveInterrupt, sessionId, approval));
+  });
+  router.post("/sessions/:id/interrupts/:interruptId/reject", async (request, response) => {
+    const sessionId = sessionIdOf(request);
+    const rejectionMessage = optionalString(requireBody(request), "reason");
+    const rejection = { interruptId: String(request.params.interruptId), approved: false, rejectionMessage };
+    sendAccepted(response, await client.invokeRPC(flow.resolveInterrupt, sessionId, rejection));
+  });
+```
+
+</SdkSnippet>
+</SdkTabs>
+
+Check who may approve before you call the RPC. The example routes accept only
+a caller that holds the session's signed token. Call `resolve_interrupt`
+through an SDK Client or Dex Web, which send the RPC's locks. Then a later call
+for an interrupt that is already resolved returns **False** and changes
+nothing, and a lock conflict is safe to retry with backoff.
+[RPC locks](#rpc-locks) says what a raw call without locks can do.
+
+## Approve in Dex Web {#approve-in-dex-web}
+
+Dex Web shows a **Conversation** tab for a Flow type whose session graph the
+server holds. The quick start example's Worker uploads that graph when it
+starts, in Python and in TypeScript, so plain **dexcli dev** shows the tab.
+[Upload the session graph](/reference/agents/dex-web#upload-the-graph) lists
+what the upload needs.
+
+1. Open the session's run. Its Flow ID is the session ID.
+2. Select the **Conversation** tab.
+3. Set **Working as** to `agent-quick-start.operate`, the permission in the
+   graph. For the [Dex Agent Framework](/agent-frameworks/dex-agent-framework)
+   example, use the Flow type **AIAgentSession** and the permission
+   `ai-agent.operate`.
+4. Select **Approve** or **Reject** on the `cancel_order` card. Dex Web calls
+   `resolve_interrupt` for you.
+
+The Go packages upload no session graph, so approve the calls of a Go session,
+such as the Eino quick start, [from your application](#approve-from-your-application).
 
 ## Approval deadlines {#approval-deadlines}
 

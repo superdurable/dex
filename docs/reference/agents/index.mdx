@@ -19,7 +19,11 @@ setup.
 - [Install the packages](/reference/agents/install): the Python, TypeScript,
   and Go packages, their runtimes, and how they are versioned.
 - [Framework adapters](/reference/agents/frameworks): the session features of
-  each framework adapter, how it runs a turn as Steps, and its limits.
+  each agent SDK adapter, how it runs a turn as Steps, its limits, what a turn
+  costs, and the example files for a web app.
+- [Dex Agent Framework](/reference/agents/dex-agent-framework): the Step graph,
+  context, plans, MCP tools, session access, and limits of the Dex Agent
+  Framework.
 - [AgentEvents Stream](/reference/agents/event-stream): reading the live Stream in a UI, the Stream backend, and
   how to size the live event Stream.
 - [Tracing](/reference/agents/tracing): OpenTelemetry GenAI spans for each
@@ -28,20 +32,21 @@ setup.
   timeouts, long model calls, separate Worker pools, and graceful stop.
 - [Limits for long sessions](/reference/agents/session-limits): the server
   limits a session grows into, what happens at the limit, and compaction.
-- [Approval deadlines and waiting sessions](/reference/agents/approvals): approval
-  deadlines, RPC locks, how to find sessions that wait for a person, and how
-  to list sessions with their titles.
+- [Approvals](/reference/agents/approvals): how your application or Dex Web
+  answers an approval, approval deadlines, RPC locks, how to find sessions that
+  wait for a person, and how to list sessions with their titles.
 - [Connector tools](/reference/agents/connector-tools): packages, tool names,
   result size, and Connector connections.
 - [Connector Triggers](/reference/agents/connector-triggers): start a session
   and send it user messages from Connector Trigger events, each event once while Dex Server keeps its request ID.
-- [Crashes and tool call outcomes](/reference/agents/failures): what each
+- [Crashes and tool call outcomes](/reference/agents/failures): what runs
+  again, each tool call outcome, how to reconcile `outcome_unknown`, what each
   failure repeats, its tests, and how a tool Step's failure picks the call's
   record.
 - [Spend limits](/reference/agents/spend-limits): the **ModelSpendLimit**
   interface and its limits.
 - [Upgrades](/reference/agents/upgrades): deploy agent code while sessions
-  wait, and roll out session settings.
+  wait, call session RPCs during a deploy, and roll out session settings.
 - [Agent design notes](/reference/agents/agent-design-notes): model, tool, and
   UI guidance for an application that builds its own agent loop on the Dex SDK.
 - [Credentials](/reference/agents/credentials): where model keys and tool
