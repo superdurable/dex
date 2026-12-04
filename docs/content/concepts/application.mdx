@@ -61,17 +61,18 @@ them. The Flow writes its own state, and a Client changes it through RPCs. A
 handler only starts the Flow or calls an RPC, and a Step writes your database
 row, because writing a row and then starting a Flow is not atomic.
 
-<ClientRequestsDiagram markdownDescription="An API service calls Dex Server through its Client, one call at a time, in six stages. Starting a Flow sends the request, and the server saves the Flow. After the save, the reply to the Client and a Worker running the start Step are independent and come in no fixed order. Invoking an RPC goes through the server to a Worker, which runs the RPC handler. The server answers a read of Attributes from saved state alone. A wait for a Step returns when the Worker completes it, or ends when the Flow closes or the wait times out. Following a Stream relays the Worker's progress to the Client." />
+<ClientRequestsDiagram markdownDescription="An API service calls Dex Server through its Client, one call at a time, in six stages. Starting a Flow sends the request, and the server saves the Flow. After the save, the reply to the Client and a Worker running the start Step are independent and come in no fixed order. A new RPC request goes through the server to a Worker, which runs the RPC handler. The server answers a read of Attributes from saved state alone. A wait for a Step returns when the Worker completes it, or ends earlier, for example when the Flow closes or the wait times out. Following a Stream relays the Worker's progress to the Client." />
 
 <a id="guarantees"></a>
 
 ### Guarantees {#client-guarantees}
 
-- **A started Flow is stored before the call returns.** It runs even if your
-  process exits.
+- **A successful start returns only after Dex stores it.** The run continues
+  even if your process exits.
 - **An Attribute read returns saved values from one moment.**
-- **A wait reads the Flow's saved state.** It returns when its condition holds,
-  the Flow closes, or its request timeout expires.
+- **A wait reads the Flow's saved state.** It can also end before its
+  condition holds; see
+  [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits).
 - **A cancel, fail, or terminate stop closes the run.** Once the stop commits,
   Dex starts no new Steps or cleanup for that run.
 

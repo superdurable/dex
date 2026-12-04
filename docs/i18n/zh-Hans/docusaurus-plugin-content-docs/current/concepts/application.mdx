@@ -51,16 +51,16 @@ Worker 可以运行在你的服务进程里；Step 需要和 API 不同的扩容
 
 你的 handler 用 **Client** 启动 Flow、调用它们的 RPC、读取 Attribute、等待进展，以及停止 Flow。Client 用 Flow 已注册的定义编码，所以只启动 Flow 的服务也要注册这些 Flow。Flow 自己写它的状态，Client 通过 RPC 修改它。handler 只启动 Flow 或调用 RPC，数据库的行由 Step 写，因为先写一行再启动 Flow 不具备原子性。
 
-<ClientRequestsDiagram markdownDescription="API 服务通过 Client 一次一个地调用 Dex Server，分六个阶段。启动 Flow 时发出请求，server 保存 Flow。保存之后，返回给 Client 的回复和 Worker 运行启动 Step 互不依赖，先后不定。调用 RPC 经 server 转给 Worker，由 Worker 运行 RPC handler。读取 Attribute 由 server 只根据已保存的状态回答。等待 Step 在 Worker 完成它时返回，也会在 Flow 关闭或等待超时时结束。跟随 Stream 时，server 把 Worker 的进度转发给 Client。" />
+<ClientRequestsDiagram markdownDescription="API 服务通过 Client 一次一个地调用 Dex Server，分六个阶段。启动 Flow 时发出请求，server 保存 Flow。保存之后，返回给 Client 的回复和 Worker 运行启动 Step 互不依赖，先后不定。新的 RPC 请求经 server 转给 Worker，由 Worker 运行 RPC handler。读取 Attribute 由 server 只根据已保存的状态回答。等待 Step 在 Worker 完成它时返回，也可能更早结束，例如 Flow 关闭或等待超时。跟随 Stream 时，server 把 Worker 的进度转发给 Client。" />
 
 <a id="guarantees"></a>
 <a id="保证"></a>
 
 ### 保证 {#client-guarantees}
 
-- **启动的 Flow 在调用返回前就已保存。** 即使你的进程退出，它也会继续运行。
+- **成功的启动只在 Dex 保存它之后才返回。** 即使你的进程退出，run 也会继续。
 - **读取 Attribute 返回同一时刻已保存的值。**
-- **等待读取的是 Flow 已保存的状态。** 条件满足、Flow 关闭或请求超时到期时，它就返回。
+- **等待读取的是 Flow 已保存的状态。** 它也可能在条件满足之前结束；见 [Wait timeouts and limits](/reference/server/runtime-client#wait-timeouts-and-limits)（英文）。
 - **取消、失败或终止类的停止会关闭 run。** 停止一提交，Dex 就不再为这个 run 启动新的 Step 或清理工作。
 
 [Client APIs](/reference/server/runtime-client)（英文）说明每个调用，并给出可运行的示例。
