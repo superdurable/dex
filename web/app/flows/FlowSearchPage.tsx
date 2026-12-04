@@ -269,6 +269,7 @@ export function FlowSearchPage() {
   const [isGroupedByType, setIsGroupedByType] = useState(storedIsGroupedByType);
   const flowGroups = useMemo(() => (isGroupedByType ? flowsByType(flows) : null), [flows, isGroupedByType]);
   const designedFlowTypes = useDesignedFlowTypes();
+  const refreshFlowTypes = useOptionalWebCatalog()?.refreshFlowTypes;
   const [savedOpen, setSavedOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
@@ -773,6 +774,8 @@ export function FlowSearchPage() {
               aria-pressed={isGroupedByType}
               className="button quiet flow-group-toggle"
               onClick={() => {
+                // An upload made while the list was flat shows its Design link once grouped.
+                if (!isGroupedByType) refreshFlowTypes?.();
                 persistIsGroupedByType(!isGroupedByType);
                 setIsGroupedByType(!isGroupedByType);
               }}

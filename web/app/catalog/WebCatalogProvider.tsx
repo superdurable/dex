@@ -45,7 +45,7 @@ interface WebCatalogValue {
   canUseV2: boolean;
   /** Every Flow type with a definition; reading it reads no definition. A failed read keeps the last list. */
   flowTypes: FlowDefinitionTypeList | null;
-  /** Reads the Flow type list again, such as after a navigation, so a new upload or a failed read recovers. */
+  /** Requests a refresh of the Flow type list. */
   refreshFlowTypes: () => void;
   /** Every v2 contract, loaded only after a page calls useV2Catalog. */
   catalog: V2Catalog | null;
@@ -56,6 +56,7 @@ interface WebCatalogValue {
   requestFlowTypeDefinitions: (flowType: string) => void;
   /** The X-Dex-Flow-Definition-Revision value for a request about these Flow types. */
   revisionFor: (flowTypes: readonly string[]) => string;
+  /** Why the Flow type list failed; set only while no read of it has succeeded. */
   error: string;
   definitionUpdateKey: number;
   handleDefinitionError: (error: unknown) => boolean;
@@ -73,8 +74,9 @@ const WebCatalogContext = createContext<WebCatalogValue | null>(null);
 /**
  * Loads Flow definitions only when a page needs them.
  *
- * The app reads the Flow type list on load and again on each refreshFlowTypes call. A run page reads its own Flow type, and only pages that list
- * every v2 contract, such as Work Queue, read the whole catalog.
+ * The app reads the Flow type list on load. A refreshFlowTypes call reads it again; calls made while a read is
+ * in flight merge into one read after it. A run page reads its own Flow type, and only pages that list every
+ * v2 contract, such as Work Queue, read the whole catalog.
  */
 export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
@@ -135,13 +137,16 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   }, [startLoad]);
 
   useEffect(() => {
+    let hasLoadedList = false;
     const reader = new FlowTypeListReader((result) => {
       if ('list' in result) {
+        hasLoadedList = true;
         setFlowTypes(result.list);
         setError('');
-      } else {
+      } else if (!hasLoadedList) {
         setError(result.error instanceof Error ? result.error.message : 'Dex Web catalog failed to load');
       }
+      // A failed refresh keeps the last list and shows no error, so pages keep their content.
       setReady(true);
     });
     flowTypeListReader.current = reader;

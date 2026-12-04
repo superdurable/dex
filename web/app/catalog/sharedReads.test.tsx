@@ -20,6 +20,7 @@ import { AppFrame } from '../components/frame/AppBar';
 import { AppBarSlotsProvider } from '../components/frame/AppBarSlots';
 import { FlowSearchPage } from '../flows/FlowSearchPage';
 import { DESIGNS_PATH } from '../routes';
+import { WorkQueueWorkspace } from '../work-queue/WorkQueueWorkspace';
 import { readV2Catalog } from './definitionListReads';
 import { useV2Catalog, useWebCatalog, WebCatalogProvider } from './WebCatalogProvider';
 
@@ -238,6 +239,55 @@ describe('shared definition reads', () => {
     await dex.releaseOldest('/api/flow-definition-types', flowTypeList('UploadedFlow'));
     await waitFor(() => expect(designsLink()).not.toBeNull());
     expect(screen.getByRole('link', { name: 'Design ›' })).toBeTruthy();
+  });
+
+  it('reads the Flow type list again when the reader turns grouping on', async () => {
+    const dex = stubHeldFetch([uploadedRun]);
+    renderFrameWithFlowSearch();
+    await screen.findByText('UploadedFlow', { selector: '.flow-group-name' });
+    fireEvent.click(screen.getByRole('button', { name: 'Group by type' }));
+    await dex.releaseOldest('/api/flow-definition-types', emptyFlowTypeList());
+    expect(dex.callsTo('/api/flow-definition-types')).toBe(1);
+
+    // The upload lands while the list is flat.
+    fireEvent.click(screen.getByRole('button', { name: 'Group by type' }));
+    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
+    await dex.releaseOldest('/api/flow-definition-types', flowTypeList('UploadedFlow'));
+    expect(await screen.findByRole('link', { name: 'Design ›' })).toBeTruthy();
+  });
+
+  it('keeps Work Queue content when a navigation refresh of the Flow type list fails', async () => {
+    const dex = stubHeldFetch();
+    render(
+      <MemoryRouter initialEntries={['/v1/flows']}>
+        <PreferencesProvider>
+          <ThemeProvider>
+            <WebCatalogProvider>
+              <AppBarSlotsProvider>
+                <AppFrame>
+                  <Routes>
+                    <Route path="/v1/flows" element={<Link to="/v1/work-queue">Go to Work Queue</Link>} />
+                    <Route path="/v1/work-queue" element={<WorkQueueWorkspace />} />
+                  </Routes>
+                </AppFrame>
+              </AppBarSlotsProvider>
+            </WebCatalogProvider>
+          </ThemeProvider>
+        </PreferencesProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(dex.callsTo('/api/flow-definition-types')).toBe(1));
+    await dex.releaseOldest('/api/flow-definition-types', flowTypeList('OrderFlow'));
+    fireEvent.click(screen.getByText('Go to Work Queue'));
+    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
+    await waitFor(() => expect(dex.callsTo('/api/v2/catalog')).toBe(1));
+    await dex.releaseOldest('/api/v2/catalog', catalogAt('r1'));
+    const emptyText = 'Load a valid Flow Definition Graph 2.0 file to use Work Queue.';
+    expect(await screen.findByText(emptyText)).toBeTruthy();
+
+    await dex.releaseOldest('/api/flow-definition-types', json({ error: 'definitions unavailable' }, 503));
+    expect(screen.getByText(emptyText)).toBeTruthy();
+    expect(screen.queryByText('definitions unavailable')).toBeNull();
   });
 
   it('recovers the Flow type list on the next navigation after a failed read', async () => {
