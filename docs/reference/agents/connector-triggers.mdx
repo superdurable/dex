@@ -18,7 +18,7 @@ uses everything on this page.
 
 ## Start and feed sessions {#start-and-feed-sessions}
 
-A [Connector Trigger](/concepts/connector#triggers-start-or-update-flows) can drive a session. In the example, a new Slack thread starts a session. Each reply in that thread becomes the session's next user message. An event that the Trigger delivers again reaches the session once, while Dex Server still keeps the event's request ID for the session run. [Reply target](#reply-target) says how many request IDs a run keeps.
+A [Connector Trigger](/concepts/connector) can drive a session. In the example, a new Slack thread starts a session. Each reply in that thread becomes the session's next user message. An event that the Trigger delivers again reaches the session once, while Dex Server still keeps the event's request ID for the session run. [Reply target](#reply-target) says how many request IDs a run keeps.
 
 The application wires one Trigger target for each kind of event:
 
