@@ -7,13 +7,15 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 高级：短生命周期父 Flow
 
-处理完排队的请求后完成父 Flow，不会丢掉最后时刻到达的请求。
+处理完排队的请求后完成父 Flow，不会丢掉最后时刻到达的请求。父 Flow 处理一批请求、运行期间继续接收新请求、没有剩余工作时就应完成，使用这种形状。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-Init Step 向 `RequestChannel` 写入请求，初始化 `CurrSubFlowNum`，并启动 N 个 worker。`CurrSubFlowNum` 记录正在运行的 SubFlow 数量。HandleRequest Step 的 Execute 持有它的 Attribute lock 并加一；HandleSubFlow Step 的 Execute 持有同一把 lock 并减一。
+## 工作原理 {#how-it-works}
 
-最后一个 active worker 返回 `ForceCompleteIfChannelsEmpty`。Dex 检查 `RequestChannel`，只有为空才完成 Flow。如果 RPC 已先发布新请求，Dex 改为再调度一个 HandleRequest Step。检查和完成一起发生，中间不会插进新请求。在应用代码里先查 size 再完成做不到这一点。
+Init Step 向 `RequestChannel` 写入请求，把 `CurrSubFlowNum` 设为 0，并启动 N 个 worker。`CurrSubFlowNum` 记录正在运行的 SubFlow 数量。HandleRequest 加一，HandleSubFlow 减一，两者都在持有这个 Attribute lock 的 Execute 中进行。
+
+把计数减到 0 的 worker 返回 `ForceCompleteIfChannelsEmpty`。只有 `RequestChannel` 为空时，Dex 才完成 Flow。如果 RPC 已先发布新请求，Dex 改为再调度一个 HandleRequest Step。检查和完成一起发生，中间不会插进新请求。在应用代码里先查 size 再完成做不到这一点。
 
 ## 核心实现
 
@@ -562,18 +564,17 @@ impl Step for ShortLiveHandleSubFlow {
 
 ## 空批次和提前到达的请求 {#early-requests}
 
-示例做了简化：Flow 一启动，它的 RPC 就能发布请求，而且即使批次为空也启动 worker。父 Flow 如果要处理空批次，就加一个接收开关：
+示例做了简化：Flow 一启动，它的 RPC 就能发布请求，而且即使批次为空也启动 worker。父 Flow 如果要处理空批次，就加一个接收开关。它额外的 Step `AdmitBatch` 不在上面的图中。
 
-- 只有第一个 Step 把启动批次排进队列后，接收才开放。RPC 读取这个开关，在那之前拒绝请求。于是空的启动批次可以直接完成，因为不可能有请求在等待。
-- 修改子 Flow 计数的 Step 锁住开关所在的 Attribute。RPC 不加 lock。
+1. `AdmitBatch` 持有准入 Attribute 的 lock，接收启动批次。批次为空时返回 `GracefulComplete`，因为接收从未开放。
+2. 否则 `AdmitBatch` 在同一次提交中把每个请求排进 `Requests` Channel、开放接收、把运行中子 Flow 计数设为 0，并在 `HandleRequest` 中启动 worker。
+3. `sendRequest` 不加 lock 地读取准入 Attribute。只有在接收开放且队列低于上限时，它才接受请求。
+
+这个变体的规则：
+
+- 修改子 Flow 计数的 Step 锁住准入 Attribute。
 - 缓冲上限是软上限。并发的 RPC 可能读到同一个大小，而且 Channel 大小只计算排队中的请求，不包括已经领取的工作。需要硬上限时，用原子的准入，比如加锁的预留。在启动 Flow 的地方用上限检查启动批次。
 - 调用方必须确认每个请求都已处理时，消费的 Step 在同一次提交里记录请求的业务 ID，调用方读取这份记录；见 [确认消息已处理](/reference/server/runtime-client#confirm-message-handled)（英文）。
-
-以下步骤描述带接收开关的变体。它额外的 Step `AdmitBatch` 不在上面的图中。
-
-1. `AdmitBatch` 持有接收开关 Attribute 的 lock，接收启动批次。批次为空时返回 `GracefulComplete`，因为接收从未开放。
-2. 否则 `AdmitBatch` 在同一次提交中把每个请求排进 `Requests` Channel、开放接收、把运行中子 Flow 计数设为 0，并在 `HandleRequest` 中启动 worker。
-3. `sendRequest` 不加 lock 地读取接收开关 Attribute。只有在接收开放且当前队列长度低于上限时，它才接受请求，并把它排进同一个 Channel。
 
 ## 下一步
 
