@@ -26,8 +26,7 @@ use crate::{
 /// Keys read per inner listing request.
 const PHYSICAL_PAGE_KEYS: u32 = 1000;
 
-/// Newest-version reads one listing keeps in flight: tens of keys take a few round trips,
-/// without request bursts.
+/// Newest-version reads one listing keeps in flight, so tens of keys take a few round trips.
 const MAX_CONCURRENT_NEWEST_VERSION_READS: usize = 16;
 
 /// One logical key found in a physical listing.
