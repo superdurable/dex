@@ -11,20 +11,22 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/lock
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
+图中展示主路径。它省略了从 `ArbitrateDecisionRound` 到 `RecoverDecisionRound` 的失败路由，也省略了提交 RPC 对候选 map 的写入和唤醒消息的发布。
+
 ## 工作方式 {#how-it-works}
 
-每一轮有一个永不复用的轮次 ID。两个 AttributeMap 以它为键：这一轮的窗口和这一轮的候选。读取或修改它们的每个 RPC 和 Step，都锁住这两个 map 中这一轮的实例。Step 从启动它的 movement 的选项拿到这些锁。RPC 调用方把它们作为调用选项传入。
+每一轮有一个轮次 ID，它在同一个 Flow run 内唯一，所以发往复用 Flow ID 的迟到提交可能进入新 run 的同名轮次。两个 AttributeMap 以它为键：这一轮的窗口和它的候选。读取或修改它们的每个 RPC 和 Step，都锁住这两个 map 中这一轮的实例。Step 从它的 movement 选项拿到这些锁。类型化的提交入口从输入取出轮次 ID，传入两把锁和两项加载。只通过这个入口调用原始 RPC。
 
 1. `OpenDecisionRound` 在这一轮的锁下打开这一轮的窗口，然后进入 `ArbitrateDecisionRound`。
-2. 每个提交 RPC 指明自己的轮次。只有这一轮的窗口打开时，它才接纳事件。针对已关闭轮次的提交得到“closed”，不会进入更新的轮次。
-3. 被接纳的事件成为候选。候选的键由轮次 ID、事件类型和事件 ID 组成。它还有 payload 引用、优先级和接纳顺序。RPC 回答“received”，这只确认已接纳。重试的提交发现自己的键已在集合里，就不再追加。
+2. 每个提交指明自己的轮次。只有这一轮的窗口打开时，它才接纳事件。Flow 仍活跃时，针对已关闭或未知轮次的提交得到“closed”，不会进入更新的轮次。
+3. 被接纳的事件成为候选。它的键是轮次 ID、事件类型和事件 ID。它还带有 payload 引用、优先级和接纳顺序。RPC 回答“received”，这只确认已接纳。重试的提交发现自己的键已在集合里，就不再追加。
 4. 一轮的第一个候选在同一次提交里发布一条唤醒消息。唤醒消息不带数据，它的 ChannelMap 键就是轮次 ID。之后的接纳只追加。
 5. `ArbitrateDecisionRound` 用 `AnyOf` 等待 5 天的截止 Timer 和这一轮的唤醒消息。它的 `Execute` 拿这一轮的锁并关闭窗口。它选出优先级最高的候选，优先级相同时先接纳的胜出。没有候选时，决定就是截止分支。它在一次提交里记录决定和给每个候选的答复。
-6. `AnswerRoundCandidates` 不持有锁。它发送答复，然后路由：批准就支付理赔，撤回或拒绝就关闭理赔。截止时打开下一轮，最多两轮，之后升级处理。
+6. `AnswerRoundCandidates` 不持有锁。示例记录答复，然后路由：批准进入批准分支，撤回或拒绝就关闭理赔。截止时打开下一轮，最多两轮，之后升级处理。
 
 ## 按业务优先级仲裁 {#arbitrate-by-business-priority}
 
-有些流程会给事件排优先级，例如撤回优先于决定，或者同时到达时确认优先于拒绝。选定设计采用哪一种“同时”的含义：
+选定设计采用哪一种“同时”的含义：
 
 | 排序方式 | 使用 |
 | --- | --- |
@@ -32,39 +34,39 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/lock
 | 同一次检查时一起就绪的 Channel，按声明顺序 | [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline) |
 | 决定之前已接纳的所有事件，按优先级 | 加锁决定轮次 |
 
-锁的顺序是提交顺序，不是业务优先级。所以加锁的 RPC 从不在有优先级的事件之间做决定，它只负责接纳。回应窗口也可以这样给回应排序，每次等待一轮。
+锁的顺序是提交顺序，不是业务优先级。所以加锁的 RPC 从不在有优先级的事件之间做决定，它只负责接纳。
 
-关闭的窗口确定了候选，之后的事件不再改变任何东西。不要用时钟或 Timer 宽限窗口等待新的事件。像回应窗口的 `RouteResponseBeforeExpiry` 那样取走在这个边界之前已接纳的回应，不属于这种等待。
+关闭的窗口确定了候选，之后的事件不再改变任何东西。不要用时钟或 Timer 宽限窗口等待新的事件。
 
 ## 规则 {#rules}
 
 - 决定只由这一轮的 Attribute 状态得出，所以重试的 `Execute` 会得到同样的决定。`Execute` 在重试和退避期间一直持有锁，所以这期间不会有新的候选加入。
 - 截止点是成功提交的加锁关窗，不是 Timer。在它之前接纳的候选都有资格，即使 Timer 已经触发。
 - 这一轮已关闭或不存在时，用 `DeadEnd` 结束当前分支，不做决定，也不走业务路由。
-- 仲裁 `Execute` 用完重试时，关窗和决定都不会提交。给它设一个短的重试预算和一个失败路由。恢复 Step 拿同一组锁，并再次核对窗口。轮次已关闭或不存在时，用 `DeadEnd` 结束。否则它在一次提交里关闭这一轮：要么根据已存的候选重新仲裁，要么记录失败，同时记录给每个候选的答复。示例记录失败。然后它进入同一个不持有锁的答复 Step。恢复不依赖唤醒消息。
-- 没有失败路由时，Flow 失败，发送方从它的终态得知结果。
-- 在释放锁之后发送答复，因为提交 RPC 在等这些锁。每条答复都通过以候选键为准的幂等路径发送。
+- 仲裁 `Execute` 用完重试时，关窗和决定都不会提交。给它设一个短的重试预算和一个失败路由。恢复 Step 拿同一组锁，再次核对窗口，然后在一次提交里关闭这一轮。它根据已存的候选重新仲裁，或者像示例那样给每个候选记录失败。然后它进入同一个不持有锁的答复 Step。
+- 在释放锁之后发送答复，因为提交 RPC 在等这些锁。每条通知以业务理赔、轮次和候选键为键。接收方负责去重，因为 Step 重试可能再次发送。
+- 提交时带一个稳定的 request ID。用同一个 ID 重试会得到已记录的结果；Flow 关闭之后，新的提交会得到错误。
 - 即使 Flow 默认是 ASYNC，仲裁和恢复的 `Execute` 也保持 SYNC。这样决定和答复在答复 Step 运行之前就已持久化。参见 [Durability](/reference/go/step-options#durability)（英文）。
-- 从这一轮的 Attribute 读取候选和结果，永远不要从唤醒消息读取。Timer 胜出时，可能留下一条等待中的唤醒消息。需要回收状态的长期运行 Flow，把它和这一轮的其他状态一起删除。
+- 从这一轮的 Attribute 读取候选和结果，永远不要从唤醒消息读取。Timer 胜出时，可能留下一条等待中的唤醒消息。
 - 落选的候选留在记录里。
 - 每一轮只启动一个仲裁等待。
 
-[Developer reference](/reference/server/runtime-data#decision-windows-and-rounds)（英文）说明提交时的锁冲突和 Rust 的失败路由。Rust 示例在恢复之前多了一个不持有锁的 `HandOffFailedRound` Step。
+[Developer reference](/reference/server/runtime-data#decision-windows-and-rounds)（英文）说明锁冲突、request ID 的保留、唤醒消息的清理和 Rust 的失败路由。
 
 ## 测试 {#test}
 
 集成测试覆盖这些场景：
 
 - 被接纳的批准决定这一轮。
-- 撤回优先于更早接纳的审核决定。
-- 优先级相同时，先接纳的胜出。
-- 截止之后，针对已关闭轮次的提交得到“closed”，下一轮打开。
+- 撤回优先于更早的审核决定；优先级相同时，先接纳的胜出。
+- 针对已关闭或未知轮次的提交得到“closed”。
+- Flow 关闭之后，用同一个 ID 重试得到已记录的结果；新的提交得到错误。
 - 在 Timer 触发之后、加锁关窗之前接纳的候选有资格。
-- 仲裁失败时关闭这一轮，并答复每个候选。
+- 仲裁失败时，它暂存的写入都不保留；恢复关闭这一轮，并答复每个候选。
 
 ## 核心实现 {#example}
 
-`ClaimDecisionFlow` 以理赔 ID 启动。`SubmitClaimWithdrawal` 和 `SubmitReviewerDecision` 接纳事件，调用方在每次调用时传入这一轮的锁和加载。集成测试在示例目录里。
+`ClaimDecisionFlow` 以理赔 ID 启动。调用方通过 `SubmitClaimWithdrawalWithRoundLocks` 和 `SubmitReviewerDecisionWithRoundLocks` 提交。集成测试在示例目录里。
 
 <SdkTabs
   examples={{
@@ -77,11 +79,12 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/lock
 <SdkSnippet lang="python">
 
 ```python
-def round_invoke_options(round_id: str) -> RPCInvokeOptions:
+def round_invoke_options(round_id: str, request_id: str | None = None) -> RPCInvokeOptions:
     """Returns the options of a submission call: the named round's locks and loads."""
     return RPCInvokeOptions(
         lock_attribute_map_instances=round_locks(round_id),
         load_attribute_map_instances=round_loads(round_id),
+        request_id=request_id,
     )
 
 
@@ -154,14 +157,15 @@ class ArbitrateDecisionRound(Step[DecisionRound]):
     def execute(self, context: Context, decision_round: DecisionRound) -> StepDecision:
         if read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN:
             return dead_end()
-        if decision_round.fail_arbitration:
-            raise ArbitrationError("arbitration failed")
         # Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
         ROUND_WINDOWS.set(context, decision_round.round_id, ROUND_WINDOW_CLOSED)
         outcome = decide_round(
             decision_round, read_round_candidates(context, decision_round.round_id)
         )
         ROUND_OUTCOMES.set(context, decision_round.round_id, outcome)
+        # Failing after the staged writes shows that a failed attempt commits none of them.
+        if decision_round.fail_arbitration:
+            raise ArbitrationError("arbitration failed")
         return go_to(AnswerRoundCandidates, outcome)
 
 
@@ -173,12 +177,33 @@ class ClaimDecisionFlow(Flow[ClaimReview]):
         """Admits the claimant's withdrawal into the named round.
 
         Returns SUBMISSION_ROUND_CLOSED when that round is closed or unknown.
-        Call it with round_invoke_options for the same round.
+        Call it only through submit_claim_withdrawal_with_round_locks, which takes the round's locks.
         """
         key = CandidateKey(
             round_id=withdrawal.round_id, event_type=EVENT_WITHDRAWAL, event_id=withdrawal.event_id
         )
         return admit_candidate(context, key, WITHDRAWAL_RANK)
+
+
+async def submit_claim_withdrawal_with_round_locks(
+    client: AsyncClient,
+    flow: ClaimDecisionFlow,
+    flow_id: str,
+    request_id: str,
+    withdrawal: ClaimWithdrawal,
+) -> str:
+    """Submits a withdrawal under the locks and loads of the round it names.
+
+    Returns SUBMISSION_RECEIVED, or SUBMISSION_ROUND_CLOSED for a closed or unknown round of an
+    active Flow. A retry with the same request ID returns the recorded result while Dex retains
+    the run. A new request to a closed Flow, and an exhausted lock wait, raise the client error.
+    """
+    return await client.invoke_rpc(
+        flow.submit_claim_withdrawal,
+        flow_id,
+        withdrawal,
+        options=round_invoke_options(withdrawal.round_id, request_id),
+    )
 ```
 
 </SdkSnippet>
@@ -193,9 +218,29 @@ func RoundInvokeOptions(roundID string) dex.RPCInvokeOptions {
 	}
 }
 
+// SubmitClaimWithdrawalWithRoundLocks submits a withdrawal under the locks and loads of the round it names.
+// It returns SubmissionReceived, or SubmissionRoundClosed for a closed or unknown round of an active Flow.
+// A retry with the same requestID returns the recorded result while Dex retains the run.
+// A new request to a closed Flow, and an exhausted lock wait, return the client error.
+func SubmitClaimWithdrawalWithRoundLocks(
+	ctx context.Context, client *dex.Client, flowID string, requestID string, withdrawal ClaimWithdrawal,
+) (string, error) {
+	return submitWithRoundLocks(ctx, client, flowID, requestID, NewClaimDecisionFlow().SubmitClaimWithdrawal, withdrawal.RoundID, withdrawal)
+}
+
+func submitWithRoundLocks(
+	ctx context.Context, client *dex.Client, flowID string, requestID string, rpc any, roundID string, submission any,
+) (string, error) {
+	options := RoundInvokeOptions(roundID)
+	options.RequestID = &requestID
+	var outcome string
+	err := client.InvokeRPCWithOptions(ctx, flowID, rpc, submission, &outcome, options)
+	return outcome, err
+}
+
 // SubmitClaimWithdrawal admits the claimant's withdrawal into the named round.
 // It returns SubmissionRoundClosed when that round is closed or unknown.
-// Call it with RoundInvokeOptions for the same round.
+// Call it only through SubmitClaimWithdrawalWithRoundLocks, which takes the round's locks.
 //
 // dex:invocation-load attribute-map:roundWindows
 // dex:invocation-load attribute-map:roundCandidates
@@ -289,9 +334,6 @@ func (ArbitrateDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*de
 	if window != RoundWindowOpen {
 		return dex.DeadEnd(), nil
 	}
-	if round.FailArbitration {
-		return nil, errArbitrationFailed
-	}
 	// Every later submission for this round now gets SubmissionRoundClosed.
 	if err := RoundWindows.Set(ctx, round.RoundID, RoundWindowClosed); err != nil {
 		return nil, err
@@ -303,6 +345,10 @@ func (ArbitrateDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*de
 	outcome := decideRound(round, candidates)
 	if err := RoundOutcomes.Set(ctx, round.RoundID, outcome); err != nil {
 		return nil, err
+	}
+	// Failing after the staged writes shows that a failed attempt commits none of them.
+	if round.FailArbitration {
+		return nil, errArbitrationFailed
 	}
 	return dex.GoTo(AnswerRoundCandidates{}, outcome), nil
 }
@@ -320,6 +366,13 @@ public static RPCInvokeOptions roundInvokeOptions(final String roundId) {
             .addLoadAttributeMapInstance(roundWindows, roundId)
             .addLoadAttributeMapInstance(roundCandidates, roundId)
             .build();
+}
+
+public static String submitClaimWithdrawalWithRoundLocks(
+        final Client client, final String flowId, final ClaimWithdrawal withdrawal) {
+    final ClaimDecisionFlow stub = client.newRpcStub(ClaimDecisionFlow.class, flowId);
+    return client.invokeRPC(
+            stub::submitClaimWithdrawal, withdrawal, roundInvokeOptions(withdrawal.roundId()));
 }
 
 @RPC
@@ -396,14 +449,15 @@ public static final class ArbitrateDecisionRound implements Step<DecisionRound> 
         if (!ROUND_WINDOW_OPEN.equals(readRoundWindow(context, round.roundId()))) {
             return StepDecision.deadEnd();
         }
-        if (round.failArbitration()) {
-            throw new IllegalStateException("arbitration failed");
-        }
         // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
         roundWindows.set(context, round.roundId(), ROUND_WINDOW_CLOSED);
         final RoundOutcome outcome =
                 decideRound(round, readRoundCandidates(context, round.roundId()));
         roundOutcomes.set(context, round.roundId(), outcome);
+        // Failing after the staged writes shows that a failed attempt commits none of them.
+        if (round.failArbitration()) {
+            throw new IllegalStateException("arbitration failed");
+        }
         return StepDecision.goTo(AnswerRoundCandidates.class, outcome);
     }
 }
@@ -414,11 +468,32 @@ public static final class ArbitrateDecisionRound implements Step<DecisionRound> 
 
 ```typescript
 /** Returns the options of a submission call: the named round's locks and loads. */
-export function roundInvokeOptions(roundId: string): RPCInvokeOptions {
+export function roundInvokeOptions(roundId: string, requestId?: string): RPCInvokeOptions {
   return {
     lockAttributeMapInstances: roundLocks(roundId),
     loadAttributeMapInstances: roundLoads(roundId),
+    ...(requestId === undefined ? {} : { requestId }),
   };
+}
+
+/**
+ * Submits a withdrawal under the locks and loads of the round it names.
+ * Resolves to SUBMISSION_RECEIVED, or SUBMISSION_ROUND_CLOSED for a closed or unknown round of an active Flow.
+ * A retry with the same request ID resolves to the recorded result while Dex retains the run.
+ * A new request to a closed Flow, and an exhausted lock wait, reject with the client error.
+ */
+export function submitClaimWithdrawalWithRoundLocks(
+  client: Client,
+  flowId: string,
+  requestId: string,
+  withdrawal: ClaimWithdrawal,
+): Promise<string> {
+  return client.invokeRPCWithOptions(
+    claimDecisionFlow.submitClaimWithdrawal,
+    flowId,
+    withdrawal,
+    roundInvokeOptions(withdrawal.roundId, requestId),
+  );
 }
 
 /**
@@ -491,13 +566,14 @@ export class ArbitrateDecisionRound implements Step<DecisionRound> {
     if (readRoundWindow(context, round.roundId) !== ROUND_WINDOW_OPEN) {
       return deadEnd();
     }
-    if (round.failArbitration) {
-      throw new Error("arbitration failed");
-    }
     // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
     roundWindows.set(context, round.roundId, ROUND_WINDOW_CLOSED);
     const outcome = decideRound(round, readRoundCandidates(context, round.roundId));
     roundOutcomes.set(context, round.roundId, outcome);
+    // Failing after the staged writes shows that a failed attempt commits none of them.
+    if (round.failArbitration) {
+      throw new Error("arbitration failed");
+    }
     return goTo(AnswerRoundCandidates, outcome);
   }
 }
@@ -525,6 +601,22 @@ pub fn round_invoke_options(round_id: &str) -> RpcInvokeOptions {
         .lock_attribute_map_instance(ROUND_CANDIDATES.lock(round_id))
         .load_attribute_map_instance(ROUND_WINDOWS.load(round_id))
         .load_attribute_map_instance(ROUND_CANDIDATES.load(round_id))
+}
+
+/// Submits a withdrawal under the locks and loads of the round it names.
+///
+/// Returns `SUBMISSION_RECEIVED`, or `SUBMISSION_ROUND_CLOSED` for a closed or
+/// unknown round of an active Flow. A retry with the same `request_id` returns
+/// the recorded result while Dex retains the run. A new request to a closed
+/// Flow, and an exhausted lock wait, return the client error.
+pub fn submit_claim_withdrawal_with_round_locks(
+    client: &Client,
+    flow_id: &str,
+    request_id: &str,
+    withdrawal: ClaimWithdrawal,
+) -> SdkResult<String> {
+    let options = round_invoke_options(&withdrawal.round_id).request_id(request_id);
+    client.invoke_rpc_with_options(flow_id, SUBMIT_CLAIM_WITHDRAWAL, withdrawal, options)
 }
 
 /// Appends one candidate while its round is open, under the round's locks.
@@ -613,17 +705,18 @@ impl Step for ArbitrateDecisionRound {
         if !is_round_open(context, &round.round_id)? {
             return Ok(StepDecision::dead_end());
         }
+        // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+        ROUND_WINDOWS.set(context, &round.round_id, ROUND_WINDOW_CLOSED.to_string())?;
+        let candidates = read_round_candidates(context, &round.round_id)?;
+        let outcome = decide_round(&round, candidates);
+        ROUND_OUTCOMES.set(context, &round.round_id, outcome.clone())?;
+        // Failing after the staged writes shows that a failed attempt commits none of them.
         if round.fail_arbitration {
             return Err(HandlerError::new(
                 "dex_examples_rust::ArbitrateDecisionRound",
                 format!("arbitration of {} failed", round.round_id),
             ));
         }
-        // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
-        ROUND_WINDOWS.set(context, &round.round_id, ROUND_WINDOW_CLOSED.to_string())?;
-        let candidates = read_round_candidates(context, &round.round_id)?;
-        let outcome = decide_round(&round, candidates);
-        ROUND_OUTCOMES.set(context, &round.round_id, outcome.clone())?;
         Ok(StepDecision::go_to(&AnswerRoundCandidates, outcome))
     }
 }
@@ -637,5 +730,5 @@ impl Step for ArbitrateDecisionRound {
 - [空闲定时器](/design-patterns/external-interaction/idle-timer)
 - [回应窗口](/design-patterns/external-interaction/response-window)
 - [带截止时间的决定](/design-patterns/external-interaction/decision-with-deadline)
-- [Runtime-selected map instances](/reference/server/runtime-data#runtime-selected-map-instances)（英文）
+- [执行时选择映射实例](/reference/server/runtime-data#runtime-selected-map-instances)（英文）
 - [Attribute](/concepts/primitives/attribute)

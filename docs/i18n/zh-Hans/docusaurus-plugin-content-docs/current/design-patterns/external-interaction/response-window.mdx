@@ -18,7 +18,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 - 回应在 Timer 胜出之后、`Execute` 运行之前提交。它的 RPC 返回成功，随后 `Execute` 让报价过期，忽略了这个回应。
 - 接受和拒绝都在等待取走其中一个之前提交。两个 RPC 都返回成功，但等待只消费其中一个。
 
-只在 `Execute` 里读取 Channel 大小会留下这些缺口，因为读取之后仍可能有回应提交。`ForceCompleteIfChannelsEmpty` 只保护 Flow 的关闭，同样留下这些缺口。
+只在 `Execute` 里读取 Channel 大小会留下这些缺口，因为读取之后仍可能有回应提交。`ForceCompleteIfChannelsEmpty` 可以在关闭 Flow 之前路由一条排队中的回应。只能接纳一个回应时，使用回应窗口。
 
 示例用 Attribute 锁堵住这些缺口：
 
@@ -27,22 +27,22 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/defe
 3. `AwaitOfferResponse` 的 `Execute` 锁住同一个 Attribute，并在每个分支上关闭窗口。Dex 先拿到锁，再把 `Execute` 交给 Worker，之后才读取状态。
 4. Timer 胜出时，在拿锁之前提交的回应已经在它的 Channel 里。`Execute` 通过 Channel 大小看到它，进入 `RouteResponseBeforeExpiry`，这个 Step 的等待会立刻取走这条回应。
 
-这是一个软截止。截止点是加锁的 `Execute` 拿到锁的那一刻，而不是 Timer 触发的那一刻。在这之间提交的第一个回应会被接受，并决定这份报价。这个 `Execute` 提交后，窗口保持关闭。之后的回应先等锁，拿到锁时窗口已经关闭。每个调用方都得到真实的答复。
+这是一个软截止。截止点是加锁的 `Execute` 拿到锁的那一刻，而不是 Timer 触发的那一刻。在这之间提交的第一个回应会被接受，并决定这份报价。这个 `Execute` 提交后，窗口保持关闭。之后的回应先等锁，拿到锁时窗口已经关闭。调用方得到的每个业务结果都是真实的。
 
 ### 严格截止 {#hard-cutoff}
 
-如果业务要求严格截止，就在等待开始之前把截止时间保存在 Flow 中。每个回应 RPC 在窗口锁下比较业务时间戳和这个截止时间，过了截止时间就返回“窗口已关闭”。这样即使 Timer 触发晚了，截止也仍然成立。Channel 大小检查仍会取走截止之前接纳的每个回应。
+如果业务要求严格截止，就在等待开始之前把截止时间保存在 Flow 中。在窗口锁下，当[可信的收件时间](/reference/server/runtime-data#decision-windows-and-rounds)（英文）达到或超过截止时间时，回应 RPC 返回“窗口已关闭”。如果 Timer 胜出，Channel 大小检查仍会取走已经接纳到 Channel 里的那一个回应。
 
 ## 规则 {#rules}
 
-- 每个写回应 Channel 的 RPC 都声明同一把锁。锁是协作式的：不声明锁的 RPC 会绕过窗口。每个回应 Channel 最好只有一个入口 RPC。
-- 每个能做出决定的 RPC，例如确认、拒绝或取消，都检查并关闭同一个窗口。
+- 每个写回应 Channel 的 RPC 都声明同一把锁。不声明锁的 RPC 会绕过窗口。每个回应 Channel 最好只有一个入口 RPC。
+- 每个能做出决定的 RPC 都检查并关闭同一个窗口。
 - 只锁 `Execute`。`WaitFor` 不加锁。
 - 加锁的 `Execute` 设置窗口、检查胜出者和 Channel 大小，然后路由。外部调用（例如过期通知）放到下一个 Step，因为回应 RPC 在等这把锁。
-- 给加锁的 `Execute` 设一个短的重试预算：总时长、最大尝试次数和每次尝试的超时。失败的 `Execute` 在重试期间一直持有锁，等待中的回应可能因此达到等锁上限。参见 [Lock holding](/reference/server/runtime-data#lock-holding)（英文）。
-- 调用方遇到锁冲突时，用有上限的退避重试。让每个回应都是幂等的，例如使用业务回应 ID。参见 [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds)（英文）。
+- 给加锁的 `Execute` 设一个短的重试预算。失败的 `Execute` 在重试期间一直持有锁，等待中的回应可能因此达到等锁上限。参见 [Lock holding](/reference/server/runtime-data#lock-holding)（英文）。
+- 调用方遇到锁冲突时，用有上限的退避重试，重试用完时得到错误。让每个回应都是幂等的，例如使用业务回应 ID。参见 [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds)（英文）。
 - 回应 RPC 也可以在锁下把被接纳的回应记录为结果。`Execute` 仍然检查是哪个 Condition 触发了，并且只从 Timer 结果得知 Timer 是否触发。
-- 每个回应都会得到明确的答复。Flow 关闭后，Dex 在 handler 运行之前就拒绝这个 RPC，所以示例的 HTTP 路由会读取已关闭的 Flow，返回“窗口已关闭”。从未存在的 Flow 返回 `404`。
+- 得到业务结果的调用方，得到的是明确的结果。Flow 关闭后，Dex 在 handler 运行之前就拒绝这个 RPC，所以示例的 HTTP 路由会读取已关闭的 Flow，返回“窗口已关闭”。从未存在的 Flow 返回 `404`。
 - 要再次等待时，在开始下一轮等待的 `Execute` 里，在同一把锁下重新打开窗口。
 - 窗口关闭后仍在排队的回应会留在它的 Channel 里，下一次等待这个 Channel 时会消费它。再次等待之前，删除它，或者按轮次给回应设键。
 

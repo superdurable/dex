@@ -18,31 +18,31 @@ When the business accepts that a response arriving just after the deadline is ig
 - A response commits after the Timer won but before `Execute` runs. Its RPC returns success, then `Execute` expires the offer and ignores the response.
 - An acceptance and a rejection both commit before the wait takes one. Both RPCs return success, but the wait consumes only one.
 
-A Channel size read in `Execute` alone leaves these gaps open, because a response can still commit after it. `ForceCompleteIfChannelsEmpty` guards only the Flow close, so it leaves them open too.
+A Channel size read in `Execute` alone leaves these gaps open, because a response can still commit after it. `ForceCompleteIfChannelsEmpty` can route a queued response before closing the Flow. Use a response window when only one response may be admitted.
 
 The example closes the gaps with an Attribute lock:
 
 1. The `offerResponseWindow` Attribute starts open: an unset value reads as open.
-2. Both response RPCs lock `offerResponseWindow`. A locked RPC is transactional, so its check, its publish, and its window write commit together. The first response publishes, closes the window, and returns "recorded". Every later response publishes nothing and returns "window closed". At most one response is ever queued.
+2. Both response RPCs lock `offerResponseWindow`. A locked RPC is transactional, so its check, its publish, and its window write commit together. The first response publishes, closes the window, and returns "recorded". A later response publishes nothing and returns "window closed". At most one response is ever queued.
 3. The `Execute` of `AwaitOfferResponse` locks the same Attribute and closes the window on every branch. Dex takes the lock before it hands `Execute` to a Worker, and reads the state after that.
 4. When the Timer won, a response that committed before the lock is already in its Channel. `Execute` sees it through the Channel size and moves to `RouteResponseBeforeExpiry`, whose wait takes that response at once.
 
-This is a soft cutoff. The deadline is the moment the locked `Execute` takes the lock, not the instant the Timer fires. A first response that commits in between is accepted and decides the offer. Once that `Execute` commits, the window stays closed. A later response waits for the lock, then finds the window closed. Every caller gets a truthful answer.
+This is a soft cutoff. The deadline is the moment the locked `Execute` takes the lock, not the instant the Timer fires. A first response that commits in between is accepted and decides the offer. Once that `Execute` commits, the window stays closed. A later response waits for the lock, then finds the window closed. Every business result a caller gets is truthful.
 
 ### Hard cutoff {#hard-cutoff}
 
-For a hard business cutoff, store the deadline in the Flow before the wait starts. Each response RPC compares the business timestamp with that deadline under the window lock, and answers "window closed" when it is past. The cutoff then holds even when the Timer fires late. The size check still takes every response admitted before the deadline.
+For a hard business cutoff, store the deadline in the Flow before the wait starts. Under the window lock, the response RPC answers "window closed" when the [trusted receive time](/reference/server/runtime-data#decision-windows-and-rounds) is at or past it. If the Timer wins, the size check still picks up the single response already admitted to the Channel.
 
 ## Rules {#rules}
 
-- Every RPC that writes a response Channel declares the same lock. Locks are cooperative: an RPC without the lock bypasses the window. Prefer one entry RPC per response Channel.
-- Every RPC that can decide, such as a confirmation, a decline, or a cancel, checks and closes the same window.
+- Every RPC that writes a response Channel declares the same lock. An RPC without the lock bypasses the window. Prefer one entry RPC per response Channel.
+- Every RPC that can decide checks and closes the same window.
 - Lock `Execute` only. `WaitFor` stays unlocked.
 - The locked `Execute` sets the window, checks the winner and the size, and routes. External calls, such as an expiry notice, go in the next Step, because the response RPCs wait for this lock.
-- Give the locked `Execute` a short retry budget: a total duration, a maximum attempt count, and a per-attempt timeout. A failing `Execute` keeps the lock through its retries, so waiting responses can reach their lock wait limit. See [Lock holding](/reference/server/runtime-data#lock-holding).
-- Callers retry a lock conflict with a bounded backoff. Make each response idempotent, such as with a business reply ID. See [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds).
+- Give the locked `Execute` a short retry budget. A failing `Execute` keeps the lock through its retries, so waiting responses can reach their lock wait limit. See [Lock holding](/reference/server/runtime-data#lock-holding).
+- Callers retry a lock conflict with a bounded backoff, and get an error when it runs out. Make each response idempotent, such as with a business reply ID. See [Decision windows and rounds](/reference/server/runtime-data#decision-windows-and-rounds).
 - The response RPC may also record the admitted response as the outcome under the lock. `Execute` still checks which Condition fired, and learns about the Timer only from the Timer result.
-- Every response gets a clear answer. After the Flow closes, Dex rejects the RPC before its handler runs, so the example's HTTP route reads the closed Flow and answers "window closed". A Flow that never existed gets `404`.
+- A caller that gets a business result gets a clear one. After the Flow closes, Dex rejects the RPC before its handler runs, so the example's HTTP route reads the closed Flow and answers "window closed". A Flow that never existed gets `404`.
 - To wait again, reopen the window under the same lock, in the `Execute` that starts the next wait.
 - A response left pending after the window closed stays in its Channel, and the next wait on that Channel consumes it. Delete it, or key responses by round, before you wait again.
 

@@ -15,7 +15,7 @@ Decision with Deadline waits for one of several outside decisions, or a deadline
 
 One Step waits for every event at once. Its `WaitFor` returns `AnyOf` with one Condition per event: a Channel Condition for each customer response, and a Timer for the deadline. When the first Condition is satisfied, `Execute` checks which one won and moves to the matching branch.
 
-1. The customer accepts or rejects through an RPC. The first response publishes the customer's note to its own Channel and closes the response window. Every later response gets "window closed".
+1. The customer accepts or rejects through an RPC. The first response publishes the customer's note to its own Channel and closes the response window. A later response gets "window closed".
 2. `AwaitOfferResponse` waits for an acceptance, a rejection, or the 3-day deadline, whichever comes first.
 3. Its `Execute` closes the response window, if no response closed it yet.
 4. When the acceptance Channel won, it moves to `FulfillOffer`. When the rejection Channel won, it moves to `CloseRejectedOffer`.
@@ -38,7 +38,7 @@ Only one Condition wins, so only one branch ever starts. This pattern is also kn
 
 Two patterns build on this decision:
 
-- A [Response Window](/design-patterns/external-interaction/response-window) tells every caller whether its response decides. The example uses one, so responses that arrive while `Execute` decides get a truthful answer.
+- A [Response Window](/design-patterns/external-interaction/response-window) tells each caller that gets a business result whether its response decides. The example uses one.
 - [Locked Decision Rounds](/design-patterns/external-interaction/locked-decision-rounds) rank every event admitted before the decision by business priority, such as a withdrawal over a reviewer's approval.
 
 ## Related shapes
