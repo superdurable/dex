@@ -10,8 +10,6 @@ build it with the Dex SDK.
 
 ## Session start and routing
 
-When a user reads the reply, run the [Dex Skills version check](references/core/plugin-version-check.md) once per session, unless the session context already says `Dex Skills lifecycle version check` with `status=current`; it never blocks the task. Skip it in a non-interactive or scripted run.
-
 Pick the route first:
 
 | Request | Route |

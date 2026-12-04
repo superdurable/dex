@@ -8,12 +8,6 @@ description: For creating or changing official Dex connectors in superdurable/de
 Route SDK work and applications that only consume released connectors to the
 [Dex App Builder skill](../dex-app-builder/SKILL.md).
 
-When a user reads the reply, run the
-[Dex Skills version check](../dex-app-builder/references/core/plugin-version-check.md)
-once per session, unless the session context already says
-`Dex Skills lifecycle version check` with `status=current`; it never blocks the
-task. Skip it in a non-interactive or scripted run.
-
 ## Resolve the checkout
 
 Never infer the repository from the directory or folder name. Verify by Git
