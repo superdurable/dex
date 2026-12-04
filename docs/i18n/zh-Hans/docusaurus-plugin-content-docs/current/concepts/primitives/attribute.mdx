@@ -351,7 +351,7 @@ RPC 要停止一个由 Step 决定的动作时，按业务的承诺选择：
 - 如果停止之后这个动作还可以发生一次，就不加 lock。RPC 发布停止请求并回答“已收到”。做决定的 Step 检查停止请求，动作带着稳定的 occurrence ID，由接收方去重。
 - 如果停止 RPC 返回之后不允许再决定任何动作，停止 RPC 和做决定的 Step 共享一把 lock。决定保存之后，由不持有 lock 的 Step 执行动作。
 
-[提醒](/design-patterns/durable-timer/reminder#production-notes)模式展示了第一种设计。并行分支的情况见 [Stop a decided action](/reference/server/runtime-data#stop-a-decided-action)（英文）。
+[提醒](/design-patterns/durable-timer/reminder#rules)模式展示了第一种设计。并行分支的情况见 [Stop a decided action](/reference/server/runtime-data#stop-a-decided-action)（英文）。
 
 这个 Step 在 `Execute` 运行期间锁住一个 singleton Attribute 和一个 AttributeMap instance：
 
