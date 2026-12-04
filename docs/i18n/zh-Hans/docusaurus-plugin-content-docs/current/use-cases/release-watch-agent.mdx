@@ -68,7 +68,7 @@ Release Watch 读取你的应用所依赖的库的新版本，每个工作日把
 
 ## 运行 {#run-it}
 
-你需要 Node.js 22.19 或更新版本、`dexcli`、一个开启 Socket Mode 的 Slack app，以及一个兼容 OpenAI 的模型或 Anthropic 模型。[仓库](https://github.com/superdurable-apps/release-watch-example)给出了五个 connection、所有设置，以及在本地或 [Dex Cloud](/components/dex-cloud) 上运行这个应用的步骤。
+这个 Agent 在自己的仓库中运行，不在[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动的 playground 里。你需要 Node.js 22.19 或更新版本、`dexcli`、一个开启 Socket Mode 的 Slack app，以及一个兼容 OpenAI 的模型或 Anthropic 模型。[仓库](https://github.com/superdurable-apps/release-watch-example)给出了五个 connection、所有设置，以及在本地或 [Dex Cloud](/components/dex-cloud) 上运行这个应用的步骤。
 
 在 `src/watchlist.ts` 中列出你依赖的库，在 `src/team-profile.ts` 中写几条关于你的应用的事实。然后用 `POST /api/digests` 启动一份摘要，在它的 Slack thread 中回复，并在 Dex Web 中查看 `release-digest-<date>-run-1`。
 

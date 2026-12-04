@@ -68,7 +68,7 @@ If GitHub refuses an issue, or its outcome is unknown, the release is marked `fa
 
 ## Run it {#run-it}
 
-You need Node.js 22.19 or later, `dexcli`, a Slack app with Socket Mode, and an OpenAI-compatible or Anthropic model. The [repository](https://github.com/superdurable-apps/release-watch-example) gives the five connections, the settings, and the steps to run the app locally or on [Dex Cloud](/components/dex-cloud).
+The agent runs from its own repository, outside the playground that [Run an example from the playground](/install#run-an-example-from-the-playground) starts. You need Node.js 22.19 or later, `dexcli`, a Slack app with Socket Mode, and an OpenAI-compatible or Anthropic model. The [repository](https://github.com/superdurable-apps/release-watch-example) gives the five connections, the settings, and the steps to run the app locally or on [Dex Cloud](/components/dex-cloud).
 
 List the libraries you depend on in `src/watchlist.ts`, and a few facts about your application in `src/team-profile.ts`. Then start a digest with `POST /api/digests`, reply in its Slack thread, and watch `release-digest-<date>-run-1` in Dex Web.
 
