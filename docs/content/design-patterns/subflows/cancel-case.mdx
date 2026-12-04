@@ -7,62 +7,23 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/canc
 
 # Cancel a Case with Its Child Flows
 
-Use this pattern when canceling a Flow must also stop the child Flows it started.
-
-An example is a loan application that runs its credit check as a child Flow. When the applicant withdraws, the application closes. The credit check must stop too.
-
-A SubFlow keeps running when its parent completes, fails, times out, or is stopped. The parent must stop each child before it closes.
+Use this pattern when canceling a Flow must also stop the child Flows it started. A SubFlow keeps running when its parent completes, fails, times out, or is stopped, so the parent must stop each child before it closes.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## How it works
 
-- A cancel RPC publishes the reason to a cancel Channel.
-- The Step that starts the SubFlow waits with `AnyOf` for the SubFlow or the cancel Channel.
-- When the child completes first, `Execute` reads its result and moves on. Any other end of the child, such as a failure or a timeout, fails the parent with `ForceFail`.
-- When the cancel message wins, `Execute` reads the child Flow ID with `SubFlowID`. It stops the child with the Client `StopFlow` and closes the parent with `ForceFail`.
-- Every later Step that waits also waits for the cancel Channel. A cancel that arrives after the child finished still closes the case.
-- A pending cancel wins over a normal completion in every wait. In the wait on the SubFlow, a ready Channel always wins over a ready SubFlow. In a wait on two Channels, the first declared Channel wins, so declare the cancel Channel before the decision Channel.
-- A fallback or deadline Timer can win, and a withdrawal can still commit after it, before the Timer branch runs. Make the Timer branch handle a withdrawal that may still be queued, for example by waiting on the cancel Channel in its next Step. Or close a reply window with an Attribute lock, as in [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline#close-the-response-window).
-- A cancel that arrives after the last Step consumed its decision message, or after the Flow closed, cannot change the outcome.
-- Once the decision is final, close the Flow without consuming the cancel Channel. A close that drains the cancel Channel and falls back to a cancel path would let a late cancel override the decision.
+The example is a loan application that runs its credit check as a child Flow. When the applicant withdraws, the application closes and the credit check stops.
 
-In the example:
-
-1. The applicant withdraws through the `cancelApplication` RPC. It publishes the reason to the `ApplicationCanceled` Channel.
-2. `RunCreditCheck` starts the credit check as a child Flow with a 7-day timeout. It waits for a withdrawal or for the credit check to finish.
-3. When the applicant withdraws first, `RunCreditCheck` stops the credit check and fails the application with the reason.
-4. When the credit check completes first, the application moves to `AwaitUnderwriterDecision` with the report. When the credit check fails or times out, the application fails.
-5. `AwaitUnderwriterDecision` waits for a withdrawal or the underwriter's decision. It declares the withdrawal Channel first, so a withdrawal that is ready together with a decision wins. A withdrawal fails the application. A decision completes it.
-
-## Stopping the child
-
-- `Execute` can be retried, and the child can finish at the same moment. Treat "not found", "not active", and "closing" from `StopFlow` as already stopped.
-- The Worker needs a Client to call `StopFlow`. Pass a Client provider to the Flow constructor.
-- Record the stopped child Flow ID in an Attribute when operators or tests need to find it.
-
-## Limits
-
-This pattern stops children only when the cancellation arrives through the cancel Channel. Other ways the parent closes leave the children running:
-
-- a Client `StopFlow` on the parent;
-- the parent's Flow timeout;
-- a `ForceFail` or `ForceComplete` from another Step of the parent.
-
-When a child must end by a limit known at start, set its Flow timeout, so a child that is never stopped still ends. A child keeps running when its parent closes. The example gives the credit check a 7-day timeout. Clients that cancel a case call the cancel RPC, not `StopFlow`.
-
-## Several children
-
-One cancel message satisfies one wait. When several Steps each hold a child at the same time, each Step needs its own cancel message.
-
-- Use a ChannelMap with one key per Step. The cancel RPC publishes to every key, and each Step waits on its own key.
-- Or have the cancel RPC publish one message per waiting Step to a single Channel.
-
-Every Step that holds a child must stop its own child before anything closes the Flow. Closing the Flow from the first Step that sees a cancel message would break this: its `ForceFail` cancels the other Steps before they stop their children.
+1. A cancel RPC publishes the reason to a cancel Channel. Here `cancelApplication` publishes to `ApplicationCanceled`.
+2. The Step that starts the SubFlow waits with `AnyOf` for the SubFlow or the cancel Channel. `RunCreditCheck` starts the credit check with a 7-day Flow timeout.
+3. When the child completes first, `Execute` reads its result and moves on to `AwaitUnderwriterDecision`. Any other end of the child, such as a failure or a timeout, fails the parent with `ForceFail`.
+4. When the cancel message wins, `Execute` reads the child Flow ID with `SubFlowID`. It stops the child with the Client `StopFlow` and closes the parent with `ForceFail`.
+5. Every later Step that waits also waits for the cancel Channel. So a cancel that arrives after the child finished still closes the case. `AwaitUnderwriterDecision` fails the application on a cancel and completes it on the underwriter's decision.
 
 ## Example
 
-`LoanApplicationFlow` starts with the applicant ID. `RunCreditCheck` starts `CreditCheckFlow` with a 7-day Flow timeout and waits for it or the `cancelApplication` RPC. `AwaitUnderwriterDecision` waits for the `decideApplication` RPC or a later cancellation. When a cancellation stops the credit check, the Flow stores the child Flow ID in the `stoppedCreditCheckFlowId` Attribute.
+In `RunCreditCheck`, notice that the cancel condition comes first and that `stopCreditCheck` treats a child that is already gone as stopped.
 
 <SdkTabs
   examples={{
@@ -549,6 +510,37 @@ impl Step for AwaitUnderwriterDecision {
 
 </SdkSnippet>
 </SdkTabs>
+
+## Late and competing cancels
+
+- A pending cancel wins over a normal completion in every wait. Declare the cancel Channel before the decision Channel, because among ready Channels the first declared one wins. A ready Channel already wins over a ready SubFlow; see [AnyOf selection order](/reference/python/waits#anyof-selection-order).
+- A fallback or deadline Timer can win, and a cancel can still commit after it, before the Timer branch runs. Make the Timer branch handle a cancel that may still be queued, for example by waiting on the cancel Channel in its next Step. Or close a reply window with an Attribute lock, as in [Decision with Deadline](/design-patterns/external-interaction/decision-with-deadline#close-the-response-window).
+- Once the decision is final, close the Flow without consuming the cancel Channel. A cancel that arrives after the last Step consumed its decision message, or after the Flow closed, cannot change the outcome. A close that drains the cancel Channel and falls back to a cancel path would let a late cancel override the decision.
+
+## Stopping the child
+
+- `Execute` can be retried, and the child can finish at the same moment. Treat "not found", "not active", and "closing" from `StopFlow` as already stopped.
+- The Worker needs a Client to call `StopFlow`. Pass a Client provider to the Flow constructor.
+- Record the stopped child Flow ID in an Attribute when operators or tests need to find it. The example uses `stoppedCreditCheckFlowId`.
+
+## Several children
+
+One cancel message satisfies one wait. When several Steps each hold a child at the same time, each Step needs its own cancel message.
+
+- Use a ChannelMap with one key per Step. The cancel RPC publishes to every key, and each Step waits on its own key.
+- Or have the cancel RPC publish one message per waiting Step to a single Channel.
+
+Every Step that holds a child must stop its own child before anything closes the Flow. If the first Step that sees a cancel message closes the Flow, its `ForceFail` cancels the other Steps before they stop their children.
+
+## Limits
+
+This pattern stops children only when the cancellation arrives through the cancel Channel. Other ways the parent closes leave the children running:
+
+- a Client `StopFlow` on the parent;
+- the parent's Flow timeout;
+- a `ForceFail` or `ForceComplete` from another Step of the parent.
+
+So clients cancel a case through the cancel RPC, not `StopFlow`. When a child must end by a limit known at start, set its Flow timeout, so a child that is never stopped still ends.
 
 ## Next
 
