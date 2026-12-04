@@ -33,6 +33,13 @@ that fits.
 
 Dex App Builder lists what it needs from your workspace in [Before implementation](./agent-skills/dex-app-builder.mdx#before-implementation) and what it does about a missing Connector in [How Connector gaps are handled](./agent-skills/dex-app-builder.mdx#how-connector-gaps-are-handled).
 
+The source and releases of Dex Skills are in
+[superdurable/dex-skills](https://github.com/superdurable/dex-skills). Its
+optional hook, or a fallback check in the skill when the hook does not run,
+compares the installed version with the public GitHub release metadata and
+tells you when a newer release exists; it installs nothing.
+
+<a id="trust-and-permissions"></a>
 <a id="what-app-builder-does"></a>
 <a id="before-implementation"></a>
 <a id="choose-a-skill"></a>
@@ -46,16 +53,6 @@ Dex App Builder lists what it needs from your workspace in [Before implementatio
   language: `python`, `go`, `typescript`, `java`, or `rust`.
 - `https://docs.superdurable.io/agent-guide.md` is the guide an agent reads to
   help you understand and set up Dex.
-
-## Trust and permissions {#trust-and-permissions}
-
-The source and releases of Dex Skills are in
-[superdurable/dex-skills](https://github.com/superdurable/dex-skills). Dex
-Skills adds no MCP server, asks for no credentials, and contains no application
-runtime code. Its optional hook compares the installed version with the public
-GitHub release metadata and tells you when a newer release exists; it installs
-nothing. The agent still needs your permission to create a GitHub fork, push a
-branch, open a pull request, or change a running Flow.
 
 ## Next
 

@@ -30,6 +30,9 @@ Dex Skills 是一个插件。描述你的任务，Agent 会加载合适的 Skill
 
 Dex App Builder 写代码之前需要你的工作区提供什么，见[开始实现前](./agent-skills/dex-app-builder.mdx#before-implementation)；缺少 Connector 时怎么办，见[如何处理 Connector 缺口](./agent-skills/dex-app-builder.mdx#how-connector-gaps-are-handled)。
 
+Dex Skills 的源码和发布版本在 [superdurable/dex-skills](https://github.com/superdurable/dex-skills)。可选的 hook（hook 不运行时则由 skill 里的后备检查）会比较已安装的版本和 GitHub 上公开的发布版本信息，有新版本时告诉你；它不安装任何东西。
+
+<a id="trust-and-permissions"></a>
 <a id="what-app-builder-does"></a>
 <a id="before-implementation"></a>
 <a id="choose-a-skill"></a>
@@ -39,10 +42,6 @@ Dex App Builder 写代码之前需要你的工作区提供什么，见[开始实
 - 每个页面都有 Markdown 版本。在 URL 后面加上 `.md`，例如 `https://docs.superdurable.io/quick-start.md`。
 - `https://docs.superdurable.io/llms.txt` 列出所有页面。`llms-full.txt` 包含完整文档，`llms-full.<language>.txt` 包含一种 SDK 语言的文档：`python`、`go`、`typescript`、`java` 或 `rust`。
 - `https://docs.superdurable.io/agent-guide.md` 是 Agent 读的指南，用来帮你了解和设置 Dex。
-
-## 信任与权限 {#trust-and-permissions}
-
-Dex Skills 的源码和发布版本在 [superdurable/dex-skills](https://github.com/superdurable/dex-skills)。Dex Skills 不添加 MCP server，不需要任何凭据，也不包含应用运行时代码。可选的 hook 会比较已安装的版本和 GitHub 上公开的发布版本信息，有新版本时告诉你；它不安装任何东西。Agent 创建 GitHub fork、推送 branch、打开 pull request 或修改运行中的 Flow 之前，仍然需要你的授权。
 
 ## 下一步 {#next}
 
