@@ -85,12 +85,16 @@ These rules add to `.cursor/rules/docs-writing.mdc`,
   including reference, lives in the docs; a README keeps developer notes and
   links to the docs. Link an example's folder, not its README. In the main
   docs sidebar, a group header only expands and collapses; it has no link.
-  A group's overview page is its first item, with `sidebar_label: Overview`
-  (`概览` in Chinese), and keeps its own title and URL. No other item is
-  labelled Overview. A group without its own overview page, such as each
-  Design Patterns subgroup, starts with an ordinary page under its own label.
-  Each Developer reference component is such a group too: its reference
-  index is its Overview item. A group
+  A group's overview page is its first page link, labelled Overview (`概览`
+  in Chinese), and keeps its own title and URL. No other item is labelled
+  Overview. A group without its own overview page, such as each Design
+  Patterns subgroup, starts with an ordinary page under its own label.
+  Main-sidebar groups mark their overview with `sidebar_label: Overview` in
+  its front matter. Each Developer reference component is a group too: its
+  version selector comes first, then its reference index as the first page
+  link. Versioned reference sidebars get their Overview items from the shared
+  sidebar transform instead; their source category links stay for
+  breadcrumbs. A group
   overview is a wayfinder: it links to
   child pages and sections and does not repeat their caveats, limits, API
   names, or term definitions; terms go in the Glossary. Headings are
