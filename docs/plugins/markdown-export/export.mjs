@@ -577,6 +577,7 @@ async function expandJsx(node, context) {
   if (name === 'ServerZdCompatibilityMatrix') return expandServerZdCompatibilityMatrix(context);
   if (name === 'ServerZdCompatibility') return expandServerZdCompatibility(node, context);
   if (name === 'YouTubeVideo') return expandYouTubeVideo(node, context);
+  if (serverPerformanceFigures.has(name)) return expandServerPerformance(name, node, context);
   if (name === 'img') {
     const image = {type: 'image', ...imageProperties(node, context)};
     return node.type === 'mdxJsxTextElement' ? [image] : [{type: 'paragraph', children: [image]}];
@@ -638,6 +639,41 @@ function expandYouTubeVideo(node, context) {
   return [{type: 'paragraph', children: [
     {type: 'link', url, children: [text(context.copy.watchOnYouTube)]},
     text(`${context.copy.separator}${title.trim()}`)]}];
+}
+
+// Mirrors ServerPerformance.tsx: the tiles as a list, each chart as its title, caption, and full table.
+const serverPerformanceFigures = new Set(['ServerPerformanceHighlights', 'ServerPeakThroughputChart', 'ServerLatencyChart']);
+async function expandServerPerformance(name, node, context) {
+  const data = JSON.parse(await readFile(join(context.siteDir, 'src/data/server-performance.json'), 'utf8'));
+  const copy = data.copy[context.locale] ?? data.copy.en;
+  const fillValueTemplate = (template, value) => template.replace('{value}', value);
+  const isChinese = context.locale.startsWith('zh');
+  const sentence = value => (isChinese ? `${value}。` : `${value}. `);
+  if (name === 'ServerPerformanceHighlights') {
+    const items = data.highlights.map(highlight => {
+      const item = copy.highlights.items[highlight.id];
+      const value = item.suffix ? `${highlight.value} ${item.suffix}` : highlight.value;
+      return [{type: 'strong', children: [text(value)]},
+        text(` ${sentence(item.unit)}${item.meaning}${isChinese ? '' : ' '}${sentence(item.condition)}`.trimEnd())];
+    });
+    return [list(items), paragraph(copy.highlights.caption)];
+  }
+  const instances = ['large', 'xlarge'];
+  if (name === 'ServerPeakThroughputChart') {
+    const chart = copy.peakThroughput;
+    const rowLabel = rowCopy => (rowCopy.note ? `${rowCopy.label} · ${rowCopy.note}` : rowCopy.label);
+    const rows = data.peakThroughput.groups.flatMap(group => group.rows).map(row => [rowLabel(chart.rows[row.id]),
+      ...instances.map(instance => fillValueTemplate(chart.rows[row.id].format, row[instance][1]))]);
+    return diagramTable({header: chart.tableHeader, rows}, `${sentence(chart.title)}${chart.caption}`, context, node);
+  }
+  const chart = copy.latency;
+  const instanceText = row => (row.clients
+    ? `${data.instances[row.instance].name} · ${fillValueTemplate(chart.clients, row.clients)}`
+    : data.instances[row.instance].name);
+  const rows = data.latency.groups.flatMap(group => group.rows).map(row => [chart.rows[row.id],
+    instanceText(row), fillValueTemplate(chart.throughputByRow?.[row.id] ?? chart.throughput, row.throughput),
+    row.p50[1], row.p99[1]]);
+  return diagramTable({header: chart.tableHeader, rows}, `${sentence(chart.title)}${chart.caption}`, context, node);
 }
 
 async function readServerZdCompatibility(context) {

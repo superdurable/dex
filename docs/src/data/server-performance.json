@@ -1,0 +1,157 @@
+{
+  "instances": {
+    "large": {"name": "c7gd.large", "vcpus": 2},
+    "xlarge": {"name": "c7gd.4xlarge", "vcpus": 16}
+  },
+  "highlights": [
+    {"id": "syncSteps", "value": "8,403", "instance": "xlarge"},
+    {"id": "asyncSteps", "value": "10.1k", "instance": "xlarge"},
+    {"id": "rpcReads", "value": "67.3k", "instance": "xlarge"},
+    {"id": "asyncLatency", "value": "1.3", "instance": "large"}
+  ],
+  "peakThroughput": {
+    "groups": [
+      {
+        "id": "steps",
+        "axisMax": 12000,
+        "ticks": [0, 3000, 6000, 9000, 12000],
+        "rows": [
+          {"id": "syncSteps", "large": [1772, "1,772"], "xlarge": [8403, "8,403"]},
+          {"id": "asyncSteps", "large": [2105, "2,105"], "xlarge": [10100, "10.1k"]},
+          {"id": "flows", "large": [1111, "1,111"], "xlarge": [5626, "5,626"]},
+          {"id": "channelWakes", "large": [460, "460"], "xlarge": [2278, "2,278"]}
+        ]
+      },
+      {
+        "id": "reads",
+        "axisMax": 80000,
+        "ticks": [0, 20000, 40000, 60000, 80000],
+        "rows": [
+          {"id": "rpcReads", "large": [15392, "15,392"], "xlarge": [67300, "67.3k"]},
+          {"id": "rpcLocks", "large": [2165, "2,165"], "xlarge": [13800, "13.8k"]},
+          {"id": "directReads", "large": [5941, "5,941"], "xlarge": [11300, "11.3k"]}
+        ]
+      }
+    ]
+  },
+  "latency": {
+    "groups": [
+      {
+        "id": "slow",
+        "axisMax": 500,
+        "ticks": [0, 100, 200, 300, 400, 500],
+        "rows": [
+          {"id": "syncSteps", "instance": "large", "throughput": "846", "clients": "96", "p50": [105, "105"], "p99": [285, "285"]},
+          {"id": "syncSteps", "instance": "xlarge", "throughput": "4,527", "clients": "1,024", "p50": [218, "218"], "p99": [382, "382"]},
+          {"id": "channelWakes", "instance": "xlarge", "throughput": "1,400", "p50": [139, "139"], "p99": [308, "308"]}
+        ]
+      },
+      {
+        "id": "fast",
+        "axisMax": 6,
+        "ticks": [0, 1, 2, 3, 4, 5, 6],
+        "rows": [
+          {"id": "asyncSteps", "instance": "large", "throughput": "1,224", "p50": [1.3, "1.3"], "p99": [4.9, "4.9"]},
+          {"id": "asyncSteps", "instance": "xlarge", "throughput": "4,766", "p50": [1.6, "1.6"], "p99": [3.3, "3.3"]},
+          {"id": "rpcReads", "instance": "large", "throughput": "7,501", "p50": [0.5, "0.5"], "p99": [0.9, "0.9"]},
+          {"id": "rpcReads", "instance": "xlarge", "throughput": "35.0k", "p50": [0.6, "0.6"], "p99": [2.1, "2.1"]}
+        ]
+      }
+    ]
+  },
+  "copy": {
+    "en": {
+      "highlights": {
+        "label": "Headline numbers of one Dex Server node",
+        "items": {
+          "syncSteps": {"unit": "SYNC Steps per second", "meaning": "Each one waits for its S3 commits.", "condition": "Peak on one c7gd.4xlarge node"},
+          "asyncSteps": {"unit": "ASYNC Steps per second", "meaning": "The Flow moves on before the commit.", "condition": "Peak on one c7gd.4xlarge node"},
+          "rpcReads": {"unit": "RPCs per second", "meaning": "Each RPC reads one Attribute.", "condition": "Peak on one c7gd.4xlarge node"},
+          "asyncLatency": {"suffix": "ms", "unit": "ASYNC Step latency at p50", "meaning": "Measured at 1,224 Steps per second.", "condition": "58% of peak on one c7gd.large node"}
+        },
+        "caption": "AWS us-west-2, log in S3 Standard, measured on 2026-11-09."
+      },
+      "peakThroughput": {
+        "title": "Peak per second on one node: 10.1k ASYNC Steps and 67.3k RPCs",
+        "axis": "Per second",
+        "tableLabel": "Show the numbers as a table",
+        "tableHeader": ["Operation", "c7gd.large", "c7gd.4xlarge"],
+        "groups": {"steps": "Steps, Flows, and Channel wakes", "reads": "RPCs and Attribute reads"},
+        "rows": {
+          "syncSteps": {"label": "SYNC Steps", "format": "{value} per second"},
+          "asyncSteps": {"label": "ASYNC Steps", "format": "{value} per second"},
+          "flows": {"label": "Flows started and completed, one Step each", "short": "Flows, one Step each", "format": "{value} per second"},
+          "channelWakes": {"label": "Channel messages that wake a waiting Step", "short": "Channel wakes", "note": "Includes untimed setup", "format": "{value} per second"},
+          "rpcReads": {"label": "RPCs that read one Attribute", "format": "{value} per second"},
+          "rpcLocks": {"label": "RPCs that lock and update one Attribute", "note": "c7gd.4xlarge: 16,384 RPC limit, 32 connections", "format": "{value} per second"},
+          "directReads": {"label": "Reads of ten 16 KiB Attributes, without a Worker", "short": "Reads of ten 16 KiB Attributes, no Worker", "format": "{value} per second"}
+        },
+        "caption": "One Dex Server node, log in S3 Standard, AWS us-west-2, 2026-11-09. Most values are the median throughput of three runs; Flow starts ran once. The 13.8k locking RPC peak ran with a 16,384 RPC limit and 32 connections."
+      },
+      "latency": {
+        "title": "A SYNC Step waits for S3; an ASYNC Step moves on at once",
+        "axis": "Milliseconds",
+        "unit": "ms",
+        "tableLabel": "Show the numbers as a table",
+        "tableHeader": ["Operation", "Instance", "Throughput", "p50 (ms)", "p99 (ms)"],
+        "groups": {"slow": "SYNC Steps and Channel wakes, 0 to 500 ms", "fast": "ASYNC Steps and RPC reads, 0 to 6 ms"},
+        "rows": {
+          "syncSteps": "SYNC Step",
+          "asyncSteps": "ASYNC Step",
+          "rpcReads": "RPC that reads one Attribute",
+          "channelWakes": "Channel wake"
+        },
+        "throughput": "{value} per second",
+        "clients": "{value} clients",
+        "caption": "About half of peak throughput. Latency is in milliseconds, from the run with the median throughput. The client count differs by row, and latency grows with it."
+      }
+    },
+    "zh-Hans": {
+      "highlights": {
+        "label": "单个 Dex Server 节点的关键数据",
+        "items": {
+          "syncSteps": {"unit": "每秒 SYNC Step 数", "meaning": "每个都要等它的 S3 提交。", "condition": "单个 c7gd.4xlarge 节点的峰值"},
+          "asyncSteps": {"unit": "每秒 ASYNC Step 数", "meaning": "Flow 在提交之前就继续往下走。", "condition": "单个 c7gd.4xlarge 节点的峰值"},
+          "rpcReads": {"unit": "每秒 RPC 数", "meaning": "每个 RPC 读取一个 Attribute。", "condition": "单个 c7gd.4xlarge 节点的峰值"},
+          "asyncLatency": {"suffix": "毫秒", "unit": "ASYNC Step 的 p50 延迟", "meaning": "在每秒 1,224 个 Step 时测得。", "condition": "单个 c7gd.large 节点，峰值的 58%"}
+        },
+        "caption": "AWS us-west-2，日志写入 S3 Standard，2026-11-09 测得。"
+      },
+      "peakThroughput": {
+        "title": "单个节点每秒峰值：10.1k 个 ASYNC Step、67.3k 个 RPC",
+        "axis": "每秒",
+        "tableLabel": "以表格显示数据",
+        "tableHeader": ["操作", "c7gd.large", "c7gd.4xlarge"],
+        "groups": {"steps": "Step、Flow 和 Channel 唤醒", "reads": "RPC 和 Attribute 读取"},
+        "rows": {
+          "syncSteps": {"label": "SYNC Step", "format": "每秒 {value} 个"},
+          "asyncSteps": {"label": "ASYNC Step", "format": "每秒 {value} 个"},
+          "flows": {"label": "启动并完成的 Flow，每个一个 Step", "short": "Flow，每个一个 Step", "format": "每秒 {value} 个"},
+          "channelWakes": {"label": "唤醒等待中 Step 的 Channel 消息", "short": "Channel 唤醒", "note": "含不计时的准备工作", "format": "每秒 {value} 条"},
+          "rpcReads": {"label": "读取一个 Attribute 的 RPC", "format": "每秒 {value} 个"},
+          "rpcLocks": {"label": "加锁并更新一个 Attribute 的 RPC", "note": "c7gd.4xlarge：RPC 上限 16,384，32 个连接", "format": "每秒 {value} 个"},
+          "directReads": {"label": "读取十个 16 KiB 的 Attribute，不经过 Worker", "format": "每秒 {value} 次"}
+        },
+        "caption": "单个 Dex Server 节点，日志写入 S3 Standard，AWS us-west-2，2026-11-09。大多数数值是三次运行的吞吐中位数；Flow 启动只运行一次。13.8k 的加锁 RPC 峰值在 RPC 上限 16,384、32 个连接下测得。"
+      },
+      "latency": {
+        "title": "SYNC Step 要等 S3；ASYNC Step 立即继续",
+        "axis": "毫秒",
+        "unit": "毫秒",
+        "tableLabel": "以表格显示数据",
+        "tableHeader": ["操作", "实例", "吞吐", "p50（毫秒）", "p99（毫秒）"],
+        "groups": {"slow": "SYNC Step 和 Channel 唤醒，0 到 500 毫秒", "fast": "ASYNC Step 和 RPC 读取，0 到 6 毫秒"},
+        "rows": {
+          "syncSteps": "SYNC Step",
+          "asyncSteps": "ASYNC Step",
+          "rpcReads": "读取一个 Attribute 的 RPC",
+          "channelWakes": "Channel 唤醒"
+        },
+        "throughput": "每秒 {value} 个",
+        "throughputByRow": {"channelWakes": "每秒 {value} 次"},
+        "clients": "{value} 个 client",
+        "caption": "约一半峰值吞吐。延迟单位是毫秒，取自吞吐为中位数的那一次运行。每行的 client 数不同，延迟随它增长。"
+      }
+    }
+  }
+}
