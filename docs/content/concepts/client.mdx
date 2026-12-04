@@ -14,10 +14,10 @@ API handler, a background job, or a script uses it to start Flows, call RPCs,
 read Attributes, and wait for progress. Workers run the Flow code; a Client
 never runs a Step.
 
-<ClientRequestsDiagram markdownDescription="An API service calls Dex Server through its Client, one call at a time, in six stages. Starting a Flow returns once the server saves the Flow, and a Worker then runs its first Step. Invoking an RPC goes through the server to a Worker, which runs the RPC handler. The server answers a read of Attributes from saved state alone, and answers a wait for a Step when the Worker completes it. Following a Stream relays the Worker's progress to the Client." />
+<ClientRequestsDiagram markdownDescription="An API service calls Dex Server through its Client, one call at a time, in six stages. Starting a Flow sends the request, and the server saves the Flow. After the save, the reply to the Client and a Worker running the start Step are independent and come in no fixed order. Invoking an RPC goes through the server to a Worker, which runs the RPC handler. The server answers a read of Attributes from saved state alone. A wait for a Step returns when the Worker completes it, or ends when the Flow closes or the wait times out. Following a Stream relays the Worker's progress to the Client." />
 
-Watch which calls reach a Worker. Only an RPC does; Dex Server answers the
-others itself.
+Watch which calls reach a Worker. Of these calls, only an RPC runs its handler
+on a Worker; Dex Server answers the others itself.
 
 ## When to use a Client {#when-to-use-a-client}
 
@@ -45,8 +45,9 @@ Use a Client where your application meets its Flows:
 - A wait reads the Flow's saved state. It returns when its condition holds,
   the Flow closes, or its request timeout expires. So a finished wait is a
   checkpoint. Read the Flow result or the business state to see what happened.
-- A stop closes the Flow as soon as Dex saves it, and starts no more of its
-  code. A running handler that ignores the cancellation can keep going. See
+- A cancel, fail, or terminate stop closes the Flow when Dex saves it, and
+  starts no more of its code. A running handler that ignores the cancellation
+  can keep going. A graceful or force complete stop follows the rules in
   [Stop a Flow](/reference/server/runtime-client#stop-a-flow).
 
 ## Example {#example}
@@ -123,7 +124,7 @@ stand-ins, as in the [Quick Start](/quick-start). [Your
 Application](/components/application#registry) covers the Registry, the blob
 cache, and starting a Flow from another language.
 
-## Send a command at most once {#inbound-commands}
+## Deduplicate command effects {#inbound-commands}
 
 <a id="deliver-without-a-worker"></a>
 
@@ -135,16 +136,21 @@ request. A waiting Step handles it when a Worker runs again.
 
 Calling an RPC again with a new request ID runs it again. A repeated
 `PublishToChannel` stores the message again. So give each command an ID from
-your caller, and send it with the RPC arguments or the Channel message. Record
-handled IDs in an Attribute or an AttributeMap. The RPC or Step that handles a
-command checks that record first and skips an ID it already handled. If several
-Steps or RPCs handle commands at the same time,
-[lock](/concepts/primitives/attribute#locking) the record. An external call
-that the handler makes still needs the command ID as its idempotency key.
+your caller, and send it with the RPC arguments or the Channel message. The RPC
+or Step that handles a command skips an ID it already handled. It records the
+ID in an Attribute or an AttributeMap, so the record commits with the command's
+Flow changes. If several Steps or RPCs handle commands at the same time,
+[lock](/concepts/primitives/attribute#locking) the record.
+[Confirm that a message was handled](/reference/server/runtime-client#confirm-message-handled)
+covers records that must outlast a run. An external call uses the command ID as
+its idempotency key, or follows [Keyless API calls](/concepts/step#keyless-api-calls)
+when the API takes none.
 
 ## The Flow owns decisions {#flow-owns-decisions}
 
-The Flow writes its own state; a Client changes it through RPCs. Let the Flow
+The Flow writes its own state; a Client changes it through RPCs. The low-level
+FlowService `SetAttributes` request is a separate API; normal application
+writes use RPCs. Let the Flow
 own its decisions and status too. Pass business facts as start input or
 initial Attributes. The
 Flow's Steps and RPC handlers apply the business rules and write the resulting

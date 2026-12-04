@@ -46,8 +46,8 @@ function rows(text: {
   wait: string;
   follow: string;
   saves: string;
-  returned: string;
-  dispatches: string;
+  getsReply: string;
+  repliesAndDispatches: string;
   runsStep: string;
   routes: string;
   runsRpc: string;
@@ -61,14 +61,15 @@ function rows(text: {
   return [
     {
       call: text.start,
-      clientToServer: [{direction: 'right', delayMs: 0}, {direction: 'left', delayMs: 700}],
+      clientToServer: [{direction: 'right', delayMs: 0}],
       server: text.saves,
       serverToWorker: [],
     },
     {
-      client: text.returned,
-      clientToServer: [],
-      server: text.dispatches,
+      // Same delay on both links: the reply and the start Step are not ordered.
+      client: text.getsReply,
+      clientToServer: [{direction: 'left', delayMs: 200}],
+      server: text.repliesAndDispatches,
       serverToWorker: [{direction: 'right', delayMs: 200}],
       worker: text.runsStep,
     },
@@ -114,24 +115,24 @@ const EN: Copy = {
     wait: 'Wait for a Step',
     follow: 'Follow a Stream',
     saves: 'Saves the Flow',
-    returned: 'Already returned',
-    dispatches: 'Dispatches a Step',
-    runsStep: 'Runs the Step',
+    getsReply: 'Gets the reply',
+    repliesAndDispatches: 'Replies and dispatches a Step',
+    runsStep: 'Runs the start Step',
     routes: 'Routes the call',
     runsRpc: 'Runs the RPC handler',
     reads: 'Reads saved values',
     notNeeded: 'Not needed',
-    answers: 'Answers when the Step completes',
+    answers: 'Answers on completion, close, or timeout',
     completes: 'Completes the Step',
     relays: 'Relays updates',
     writes: 'Writes progress',
   }),
   stages: [
-    'Start a Flow: the server saves it and returns.',
-    'A Worker runs the first Step.',
+    'Start a Flow: the server saves it.',
+    'The reply and the start Step follow, in no fixed order.',
     'Invoke an RPC: a Worker runs its handler.',
     'Read Attributes: the server answers alone.',
-    'Wait for a Step: the answer comes when it completes.',
+    'Wait for a Step: it returns on completion, close, or timeout.',
     'Follow a Stream: the server relays progress.',
   ],
 };
@@ -146,24 +147,24 @@ const ZH: Copy = {
     wait: '等待 Step',
     follow: '跟随 Stream',
     saves: '保存 Flow',
-    returned: '已经返回',
-    dispatches: '派发 Step',
-    runsStep: '运行 Step',
+    getsReply: '收到回复',
+    repliesAndDispatches: '回复并派发 Step',
+    runsStep: '运行启动 Step',
     routes: '转交调用',
     runsRpc: '运行 RPC handler',
     reads: '读取已保存的值',
     notNeeded: '不需要',
-    answers: 'Step 完成时返回',
+    answers: '完成、关闭或超时时返回',
     completes: '完成 Step',
     relays: '转发更新',
     writes: '写入进度',
   }),
   stages: [
-    '启动 Flow：server 保存后返回。',
-    'Worker 运行第一个 Step。',
+    '启动 Flow：server 保存它。',
+    '之后的回复和启动 Step 互不依赖，先后不定。',
     '调用 RPC：Worker 运行它的 handler。',
     '读取 Attribute：server 自己回答。',
-    '等待 Step：Step 完成时返回。',
+    '等待 Step：Step 完成、Flow 关闭或超时时返回。',
     '跟随 Stream：server 转发进度。',
   ],
 };
@@ -227,7 +228,7 @@ export default function ClientRequestsDiagram({markdownDescription}: {markdownDe
           return (
             <React.Fragment key={index}>
               <span className={clsx(rowClass, styles.number)}>{index + 1}</span>
-              <span className={clsx(rowClass, styles.clientCell)}>
+              <span className={rowClass}>
                 {row.call ? <b className={styles.call}>{row.call}</b> : <span className={styles.muted}>{row.client}</span>}
               </span>
               <span className={clsx(rowClass, styles.linkCell)}>

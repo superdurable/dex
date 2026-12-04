@@ -15,7 +15,7 @@ provider, and Triggers that turn provider events into Flow starts or RPC calls.
 Before you write provider integration code yourself,
 [find a Connector](#find-a-connector) for that provider.
 
-<ConnectorModelDiagram markdownDescription="Inside your application, a Flow runs a Step, then a Connector Step that sends an email through the provider with an idempotency key. The application uses the credentials of the connection the Step names, which stay out of Flow data. The provider's result and receipt pick the next Step. When the provider has an event, such as a reply, a Connector Trigger outside the Flow receives it at least once and starts a Flow or calls an RPC of a running Flow." />
+<ConnectorModelDiagram markdownDescription="Inside your application, a Flow runs a Step, then a Connector Step that sends an email through the provider with an idempotency key. The application uses the credentials of the connection the Step names, which stay out of Flow data. The Connector result selects a branch, and the Flow's wiring picks the Step for that branch. When the provider has an event, such as a reply, a Connector Trigger outside the Flow receives it. In this example, the Trigger's runner records the event in a durable inbox, so a restart delivers it again. The Trigger then starts a Flow or calls an RPC of a running Flow." />
 
 ## Capabilities {#capabilities}
 
@@ -84,6 +84,8 @@ Each operation has an effect class that says what a repeated call does:
 | Non-idempotent write | Every other Mutation | Can make a second effect. |
 
 A Mutation sends the same idempotency key every time Dex retries its Step.
+A bounded resend keeps a Mutation's effect class: a resend of a
+non-idempotent write can repeat the provider effect.
 
 When a Mutation's outcome is unknown, a Connector operation that declares a
 resend limit may send it again within that limit. It reads the write back
@@ -96,14 +98,15 @@ details.
 ## Triggers start or update Flows {#triggers-start-or-update-flows}
 
 A Connector Trigger is a long-running event source outside the Flow. It keeps
-the provider event ID and occurrence time, and delivers each event at least
-once to a target that your application owns.
+the provider event ID and occurrence time, and delivers each event to a target
+that your application owns.
 
 Your application supplies the final filter, resolves the Flow ID, and maps the
 provider event to a typed input. It chooses whether the event starts a Flow or
-calls a typed [RPC](/concepts/primitives/rpc) on an existing Flow. A Flow start
-uses the provider event ID as its request ID, so a repeated event does not
-start a second Flow. An RPC target must handle repeats too. Where the
+calls a typed [RPC](/concepts/primitives/rpc) on an existing Flow. A start
+target that resolves each event to a stable Flow ID, uses the event ID as the
+request ID, and disallows Flow ID reuse starts one Flow per event. That holds
+while Dex Server still keeps the Flow ID. An RPC target must handle repeats too. Where the
 Connector SDK sends a stable request ID, a transactional RPC applies each
 event's Flow changes at most once while Dex Server keeps that request ID.
 Otherwise the RPC target handles duplicates in its own bounded state.
@@ -111,8 +114,10 @@ Otherwise the RPC target handles duplicates in its own bounded state.
 details.
 
 A durable inbox records a matched event before the provider is acknowledged.
-After a restart, it delivers the events that were still pending. Use the
-Trigger runner path that provides it.
+After a restart, it delivers the events that were still pending. Use a Trigger
+runner that provides it; a runner without one can lose an event in a crash.
+[Durable delivery](/reference/agents/connector-triggers#durable-delivery)
+compares the runners.
 
 ## Connections {#connections-and-configuration}
 
@@ -137,6 +142,6 @@ version control.
 [Local Connector setup](/reference/web/local-connector-setup) describes each
 step and its settings.
 
-## Next
+## Next {#next}
 
 [Design Patterns](/design-patterns)
