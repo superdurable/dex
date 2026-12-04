@@ -16,8 +16,7 @@ Ask the person which description fits best, then follow that route in order. Rea
    3. https://docs.superdurable.io/quick-start.md
 2. **Building an agent.** They want sessions, tool calls, and approvals to survive crashes and deploys.
    1. https://docs.superdurable.io/agent-frameworks.md
-   2. https://docs.superdurable.io/agent-frameworks/quick-start.md
-   3. https://docs.superdurable.io/agent-frameworks/add-to-your-agent.md
+   2. https://docs.superdurable.io/agent-frameworks/agent-sdks.md
 3. **Building a workflow.** They want ordinary code that Dex keeps running.
    1. https://docs.superdurable.io/quick-start.md
    2. https://docs.superdurable.io/concepts.md

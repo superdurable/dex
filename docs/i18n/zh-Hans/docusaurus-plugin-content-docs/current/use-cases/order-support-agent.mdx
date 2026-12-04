@@ -10,7 +10,7 @@ slug: /use-cases/order-support-agent
 
 **SDK：** Python · TypeScript · Go
 
-**展示：**[Tool Call](/agent-frameworks/tool-calls)、[审批](/agent-frameworks/tool-calls#approvals)、[Session](/agent-frameworks/how-it-works#a-durable-agent-session) 和[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)。
+**展示：**[Tool Call](/agent-frameworks/agent-sdks#give-each-tool-a-policy)、[审批](/reference/agents/approvals)、[Session](/agent-frameworks/agent-sdks#how-it-works) 和[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)。
 
 ## 产品需求 {#product-requirements}
 
@@ -23,7 +23,7 @@ Agent 有两个 tool，作用于一个内存中的 order desk。订单 1001 已�
 | `look_up_order` | 读 | 无需审批即可运行，失败时重试。 |
 | `cancel_order` | 非幂等写 | 在 `AwaitToolApproval` 中等待。批准后的调用在单次尝试的 tool Step 里运行。 |
 
-`cancel_order` 只在订单仍处于处理中时才能取消它。针对同一订单的新 tool call 仍可能重复这次写入，见[最多一次有一个例外](/agent-frameworks/tool-calls#tool-runs-twice)。这个演示的内存取消操作不接收 key。真实的取消要传一个稳定的 key，由订单服务去重。有名为 `support-slack` 的 Slack connection 时，每个 Agent 还会多一个在 Slack 线程里回复的 tool，它同样要等审批。
+`cancel_order` 只在订单仍处于处理中时才能取消它。针对同一订单的新 tool call 仍可能重复这次写入，见[New calls can repeat an effect](/reference/agents/failures#tool-runs-twice)（英文）。这个演示的内存取消操作不接收 key。真实的取消要传一个稳定的 key，由订单服务去重。有名为 `support-slack` 的 Slack connection 时，每个 Agent 还会多一个在 Slack 线程里回复的 tool，它同样要等审批。
 
 ## 核心实现 {#core-implementation}
 
@@ -426,7 +426,7 @@ export function createOpenAIAgentsOrderSupportFlow(
 </FrameworkTab>
 <FrameworkTab framework="pi">
 
-Pi 运行在[内置 Agent Loop](/agent-frameworks/built-in-agent-loop) 上。`replay: "never"` 让 `cancel_order` 成为非幂等写。
+Pi 运行在[Dex Agent Framework](/agent-frameworks/dex-agent-framework) 上。`replay: "never"` 让 `cancel_order` 成为非幂等写。
 
 <SdkTabs
   examples={{
@@ -712,7 +712,7 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 </SdkSnippet>
 </SdkTabs>
 
-[把 Session 接入你的应用](/agent-frameworks/add-to-your-agent#wire-it-into-your-app)列出了这些路由背后的 Registry、Worker 和 Client。
+[在你的应用中提供服务](/agent-frameworks/agent-sdks#serve-it-from-your-app)列出了这些路由背后的 Registry、Worker 和 Client。
 
 ## 运行 {#run-it}
 
@@ -1384,6 +1384,6 @@ curl -s -X POST "$base/sessions/$id/interrupts/$interrupt/approve" -H "X-Agent-S
 ## 下一步 {#next}
 
 - [订单处理](/use-cases/order-processing)
-- [Agent 快速开始](/agent-frameworks/quick-start)
-- [Tool Call 与审批](/agent-frameworks/tool-calls#approvals)
+- [在 Agent SDK 中使用 Dex](/agent-frameworks/agent-sdks)
+- [审批](/reference/agents/approvals)
 - [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)

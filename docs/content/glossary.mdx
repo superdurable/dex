@@ -13,11 +13,11 @@ Short definitions of Dex terms. Dex evolved from iWF, which called a Flow a Work
 
 The burst of agent session Steps between two durable waits. It starts when the session takes a user message or an approval answer, and ends when the session waits again. Tracing emits one trace per activation.
 
-#### [Agent session](/agent-frameworks/how-it-works#a-durable-agent-session)
+#### [Agent session](/agent-frameworks/agent-sdks#how-it-works)
 
 One conversation with a durable agent. It is one Flow run, and the session ID is its Flow ID. It keeps the conversation and tool calls in Attributes.
 
-#### [Agent Step names](/agent-frameworks/how-it-works#term-map)
+#### [Agent Step names](/reference/agents/frameworks#term-map)
 
 The Steps of a durable agent session, such as `RunModel`, `CallTool`, `AwaitToolApproval`, and `ResumeTurn`. Sessions explains each one.
 
@@ -107,7 +107,7 @@ An Attribute for a credential. Deleting it erases the stored value permanently. 
 
 #### [Harness](/agent-frameworks#choose-a-harness)
 
-The code that runs an agent loop on Dex: the built-in agent loop of Dex Agents, or an adapter for an agent framework.
+The code that runs an agent loop on Dex: the Dex Agent Framework, or an adapter for an agent framework.
 
 #### [Idempotency key](/concepts/step#idempotency-keys)
 
@@ -117,7 +117,7 @@ A value you send with a call to another system so that system can recognize a re
 
 A numbered search key, such as `keyword1` or `int2`, that an indexed Attribute uses. Slots are typed, shared by every Flow type in a namespace, and limited in number.
 
-#### [Interrupt](/agent-frameworks/tool-calls#approvals)
+#### [Interrupt](/reference/agents/approvals)
 
 A point where an agent turn waits for a person. An approval is an interrupt: the session snapshot lists it under `pending_interrupts`, and `resolve_interrupt` answers it. A question to the user is the other kind.
 

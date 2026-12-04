@@ -13,11 +13,11 @@ Dex 术语的简短定义。Dex 由 iWF 演进而来，iWF 把 Flow 叫作 Workf
 
 Agent Session 在两次持久化等待之间连续运行的一组 Step。Session 收到一条用户消息或一个审批答复时开始，Session 再次进入等待时结束。Tracing 为每个 activation 生成一条 trace。
 
-#### [Agent session](/agent-frameworks/how-it-works#a-durable-agent-session)（Agent Session） {#agent-session}
+#### [Agent session](/agent-frameworks/agent-sdks#how-it-works)（Agent Session） {#agent-session}
 
 与一个持久化 Agent 的一次对话。它是一次 Flow run，Session ID 就是它的 Flow ID。对话内容和 Tool Call 都保存在 Attribute 里。
 
-#### [Agent 的 Step 名称](/agent-frameworks/how-it-works#term-map) {#agent-step-names}
+#### [Agent 的 Step 名称](/reference/agents/frameworks#term-map) {#agent-step-names}
 
 持久化 Agent Session 中的各个 Step，例如 `RunModel`、`CallTool`、`AwaitToolApproval` 和 `ResumeTurn`。Session 页面逐一介绍了它们。
 
@@ -107,7 +107,7 @@ Step 的一个方法。WaitFor 的条件满足后运行；Step 没有 WaitFor �
 
 #### [Harness](/agent-frameworks#choose-a-harness)（运行框架） {#harness}
 
-在 Dex 上运行 Agent Loop 的代码：可以是 Dex Agents 的内置 Agent Loop，也可以是某个 Agent 框架的适配器。
+在 Dex 上运行 Agent Loop 的代码：可以是 Dex Agent Framework，也可以是某个 Agent 框架的适配器。
 
 #### [幂等键](/concepts/step#idempotency-keys) {#idempotency-key}
 
@@ -117,7 +117,7 @@ Step 的一个方法。WaitFor 的条件满足后运行；Step 没有 WaitFor �
 
 带编号的搜索键，例如 `keyword1` 或 `int2`，供建了索引的 Attribute 使用。槽位有类型，由一个 namespace 中的所有 Flow type 共用，数量有限。
 
-#### [Interrupt](/agent-frameworks/tool-calls#approvals)（中断） {#interrupt}
+#### [Interrupt](/reference/agents/approvals)（中断） {#interrupt}
 
 Agent turn 中等待人来处理的点。审批就是一种 interrupt：Session 快照把它列在 `pending_interrupts` 下，由 `resolve_interrupt` 来答复。另一种是向用户提问。
 

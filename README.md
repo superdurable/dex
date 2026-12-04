@@ -87,7 +87,7 @@ Then follow the [Quick Start](https://docs.superdurable.io/quick-start), or let 
 
 Dex makes AI agents durable: model calls and tool calls are saved as Steps, and durable timers and retries carry a session through crashes and outages. Dex Web shows every Step's input and output, and time travel reruns a session from an earlier point.
 
-Keep your agent framework (Claude Agent SDK, OpenAI Agents SDK, LangGraph, and more) and start with the **[Agent Quick Start](https://docs.superdurable.io/agent-frameworks/quick-start)**.
+Keep your agent SDK (Claude Agent SDK, OpenAI Agents SDK, LangGraph, and more) and start with **[Use Dex with Agent SDKs](https://docs.superdurable.io/agent-frameworks/agent-sdks)**.
 
 ### More of Dex
 

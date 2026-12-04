@@ -10,7 +10,7 @@ An order support agent that looks up orders and cancels them, built once for eac
 
 **SDKs:** Python · TypeScript · Go
 
-**Shows:** [Tool calls](/agent-frameworks/tool-calls), [Approvals](/agent-frameworks/tool-calls#approvals), [Sessions](/agent-frameworks/how-it-works#a-durable-agent-session), and [Connectors as Tools](/agent-frameworks/connectors-as-tools).
+**Shows:** [Tool calls](/agent-frameworks/agent-sdks#give-each-tool-a-policy), [Approvals](/reference/agents/approvals), [Sessions](/agent-frameworks/agent-sdks#how-it-works), and [Connectors as Tools](/agent-frameworks/connectors-as-tools).
 
 ## Product requirements
 
@@ -23,7 +23,7 @@ The agent has two tools on an in-memory order desk. Order 1001 has shipped, and 
 | `look_up_order` | read | Runs without approval and retries on failure. |
 | `cancel_order` | non-idempotent write | Waits in `AwaitToolApproval`. An approved call runs in a single-attempt tool Step. |
 
-`cancel_order` cancels an order only while it is still processing. A new tool call for the same order can still repeat the write; see [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice). This demo's in-memory cancel takes no key. A real cancellation passes a stable key that the order service deduplicates. With a Slack connection named `support-slack`, each agent also gets a Slack thread reply tool, which waits for approval too.
+`cancel_order` cancels an order only while it is still processing. A new tool call for the same order can still repeat the write; see [New calls can repeat an effect](/reference/agents/failures#tool-runs-twice). This demo's in-memory cancel takes no key. A real cancellation passes a stable key that the order service deduplicates. With a Slack connection named `support-slack`, each agent also gets a Slack thread reply tool, which waits for approval too.
 
 ## Core implementation
 
@@ -426,7 +426,7 @@ export function createOpenAIAgentsOrderSupportFlow(
 </FrameworkTab>
 <FrameworkTab framework="pi">
 
-Pi runs on the [built-in agent loop](/agent-frameworks/built-in-agent-loop). `replay: "never"` makes `cancel_order` a non-idempotent write.
+Pi runs on the [Dex Agent Framework](/agent-frameworks/dex-agent-framework). `replay: "never"` makes `cancel_order` a non-idempotent write.
 
 <SdkTabs
   examples={{
@@ -712,7 +712,7 @@ func (routes *SessionRoutes) resolveInterrupt(response http.ResponseWriter, requ
 </SdkSnippet>
 </SdkTabs>
 
-[Wire the session into your app](/agent-frameworks/add-to-your-agent#wire-it-into-your-app) lists the Registry, Worker, and Client pieces behind these routes.
+[Serve it from your app](/agent-frameworks/agent-sdks#serve-it-from-your-app) lists the Registry, Worker, and Client pieces behind these routes.
 
 ## Run it
 
@@ -1384,6 +1384,6 @@ The source is in [examples/python/agent-harnesses](https://github.com/superdurab
 ## Next
 
 - [Order Processing](/use-cases/order-processing)
-- [Agent Quick Start](/agent-frameworks/quick-start)
-- [Tool Calls and Approvals](/agent-frameworks/tool-calls#approvals)
+- [Use Dex with Agent SDKs](/agent-frameworks/agent-sdks)
+- [Approvals](/reference/agents/approvals)
 - [Connectors as Tools](/agent-frameworks/connectors-as-tools)

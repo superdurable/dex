@@ -10,7 +10,7 @@ slug: /use-cases/signup-review-agent
 
 **SDK：** TypeScript 和 Go，代码在独立仓库：[superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
 
-**展示：** [Agent Session](/agent-frameworks/how-it-works#a-durable-agent-session)、[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)、[Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文）、等人几天的等待，以及 [Time Travel](/components/operate-and-debug#time-travel)。
+**展示：** [Agent Session](/agent-frameworks/agent-sdks#how-it-works)、[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)、[Connector Trigger](/reference/agents/connector-triggers#start-and-feed-sessions)（英文）、等人几天的等待，以及 [Time Travel](/components/operate-and-debug#time-travel)。
 
 ## 产品需求 {#product-requirements}
 
@@ -29,7 +29,7 @@ slug: /use-cases/signup-review-agent
 
 每个注册对应一个 Agent Session，也就是 Flow ID 为 `signup-review-<accountId>` 的 Flow。Worker 中的一个循环列出配置的起始时间之后注册、仍待审核的注册，默认每 30 秒一次。它为每个注册启动一个 Session，第一条消息是注册数据。启动使用固定的 Flow ID 并禁止复用，已经启动的审核视为已完成，所以每个账号只审核一次。
 
-这个应用就是 Agent 的 prompt 和九个 tool。每个 tool 的 [effect class](/agent-frameworks/tool-calls#effect-classes) 决定 Dex 怎样运行它：
+这个应用就是 Agent 的 prompt 和九个 tool。每个 tool 的 [effect class](/agent-frameworks/agent-sdks#give-each-tool-a-policy) 决定 Dex 怎样运行它：
 
 | Tool | 做什么 | Effect class | 运行在 |
 | --- | --- | --- | --- |
@@ -79,4 +79,4 @@ Slack 和 Gmail 的 tool 来自官方 Slack 和 Gmail Connector，所以应用�
 - [订单客服 Agent](/use-cases/order-support-agent)：同一个 Agent 在每个 Agent 框架中各实现一份。
 - [构建 AI Agent](/agent-frameworks)：Dex 为 Agent 带来什么，以及如何构建一个 Agent。
 - [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)
-- [Tool Call 与审批](/agent-frameworks/tool-calls)
+- [为每个 tool 设定策略](/agent-frameworks/agent-sdks#give-each-tool-a-policy)
