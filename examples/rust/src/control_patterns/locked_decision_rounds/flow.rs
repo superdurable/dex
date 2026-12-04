@@ -16,9 +16,9 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use dex_sdk::{
-    Attribute, AttributeMap, ChannelMap, Context, Flow, HandlerError, HandlerResult,
-    PersistenceSchema, RetryPolicy, Rpc, RpcInvokeOptions, RpcList, RpcResult, Step, StepDecision,
-    StepDurability, StepList, StepMovement, StepOptions, Timer, Wait,
+    Attribute, AttributeMap, ChannelMap, Client, Context, Flow, HandlerError, HandlerResult,
+    PersistenceSchema, RetryPolicy, Rpc, RpcInvokeOptions, RpcList, RpcResult, SdkResult, Step,
+    StepDecision, StepDurability, StepList, StepMovement, StepOptions, Timer, Wait,
 };
 use serde::{Deserialize, Serialize};
 
@@ -69,7 +69,7 @@ pub struct ClaimReview {
     pub fail_arbitration: bool,
 }
 
-/// Identifies one round. A round ID is never reused.
+/// Identifies one round. A round ID is unique within one Flow run.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionRound {
@@ -98,7 +98,7 @@ pub struct ReviewerDecision {
     pub approved: bool,
 }
 
-/// Identifies one admitted event. It deduplicates retries and keys the answers.
+/// Identifies one admitted event within a Flow run. It deduplicates retried submissions.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CandidateKey {
@@ -170,6 +170,35 @@ pub fn round_invoke_options(round_id: &str) -> RpcInvokeOptions {
         .load_attribute_map_instance(ROUND_CANDIDATES.load(round_id))
 }
 
+/// Submits a withdrawal under the locks and loads of the round it names.
+///
+/// Returns `SUBMISSION_RECEIVED`, or `SUBMISSION_ROUND_CLOSED` for a closed or
+/// unknown round of an active Flow. A retry with the same `request_id` returns
+/// the recorded result while Dex retains the run. A new request to a closed
+/// Flow, and an exhausted lock wait, return the client error.
+pub fn submit_claim_withdrawal_with_round_locks(
+    client: &Client,
+    flow_id: &str,
+    request_id: &str,
+    withdrawal: ClaimWithdrawal,
+) -> SdkResult<String> {
+    let options = round_invoke_options(&withdrawal.round_id).request_id(request_id);
+    client.invoke_rpc_with_options(flow_id, SUBMIT_CLAIM_WITHDRAWAL, withdrawal, options)
+}
+
+/// Submits a reviewer decision under the locks and loads of the round it names.
+///
+/// Returns what `submit_claim_withdrawal_with_round_locks` returns.
+pub fn submit_reviewer_decision_with_round_locks(
+    client: &Client,
+    flow_id: &str,
+    request_id: &str,
+    decision: ReviewerDecision,
+) -> SdkResult<String> {
+    let options = round_invoke_options(&decision.round_id).request_id(request_id);
+    client.invoke_rpc_with_options(flow_id, SUBMIT_REVIEWER_DECISION, decision, options)
+}
+
 /// Decides an insurance claim in review rounds. Within a round, a claimant's
 /// withdrawal outranks a reviewer's decision, and the earlier admission breaks a tie.
 #[derive(Default)]
@@ -188,7 +217,7 @@ pub struct ClaimDecisionFlow {
 impl ClaimDecisionFlow {
     /// Admits the claimant's withdrawal into the named round.
     /// Returns `SUBMISSION_ROUND_CLOSED` when that round is closed or unknown.
-    /// Call it with `round_invoke_options` for the same round.
+    /// Call it only through `submit_claim_withdrawal_with_round_locks`, which takes the round's locks.
     pub fn submit_claim_withdrawal(
         &self,
         context: &mut Context,
@@ -199,7 +228,7 @@ impl ClaimDecisionFlow {
 
     /// Admits a reviewer's approval or denial into the named round.
     /// Returns `SUBMISSION_ROUND_CLOSED` when that round is closed or unknown.
-    /// Call it with `round_invoke_options` for the same round.
+    /// Call it only through `submit_reviewer_decision_with_round_locks`, which takes the round's locks.
     pub fn submit_reviewer_decision(
         &self,
         context: &mut Context,
@@ -409,17 +438,18 @@ impl Step for ArbitrateDecisionRound {
         if !is_round_open(context, &round.round_id)? {
             return Ok(StepDecision::dead_end());
         }
+        // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
+        ROUND_WINDOWS.set(context, &round.round_id, ROUND_WINDOW_CLOSED.to_string())?;
+        let candidates = read_round_candidates(context, &round.round_id)?;
+        let outcome = decide_round(&round, candidates);
+        ROUND_OUTCOMES.set(context, &round.round_id, outcome.clone())?;
+        // Failing after the staged writes shows that a failed attempt commits none of them.
         if round.fail_arbitration {
             return Err(HandlerError::new(
                 "dex_examples_rust::ArbitrateDecisionRound",
                 format!("arbitration of {} failed", round.round_id),
             ));
         }
-        // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
-        ROUND_WINDOWS.set(context, &round.round_id, ROUND_WINDOW_CLOSED.to_string())?;
-        let candidates = read_round_candidates(context, &round.round_id)?;
-        let outcome = decide_round(&round, candidates);
-        ROUND_OUTCOMES.set(context, &round.round_id, outcome.clone())?;
         Ok(StepDecision::go_to(&AnswerRoundCandidates, outcome))
     }
 }
@@ -544,8 +574,8 @@ impl Step for AnswerRoundCandidates {
     }
 }
 
-/// Stands in for a notification service. A real sender passes the candidate key
-/// as its idempotency key, because a retried Execute sends the same answer again.
+/// Logs in place of a notification. Key a real one by claim ID plus candidate key.
+/// A Step retry can send again, so the receiver deduplicates.
 fn send_candidate_answer(answer: &CandidateAnswer) {
     println!(
         "answer claim event: round {}, {} {}: {}",

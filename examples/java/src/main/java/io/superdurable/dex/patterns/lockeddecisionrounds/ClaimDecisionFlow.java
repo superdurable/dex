@@ -20,6 +20,7 @@ import io.superdurable.dex.Attribute;
 import io.superdurable.dex.AttributeLock;
 import io.superdurable.dex.AttributeMap;
 import io.superdurable.dex.ChannelMap;
+import io.superdurable.dex.Client;
 import io.superdurable.dex.Context;
 import io.superdurable.dex.Flow;
 import io.superdurable.dex.PersistenceSchema;
@@ -99,7 +100,7 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
     public record ClaimReview(String claimId, boolean failArbitration) {
     }
 
-    /** Identifies one round. A round ID is never reused. */
+    /** Identifies one round. A round ID is unique within one Flow run. */
     public record DecisionRound(
             String claimId, int roundNumber, String roundId, boolean failArbitration) {
     }
@@ -112,7 +113,7 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
     public record ReviewerDecision(String roundId, String eventId, boolean approved) {
     }
 
-    /** Identifies one admitted event. It deduplicates retries and keys the answers. */
+    /** Identifies one admitted event within a Flow run. It deduplicates retried submissions. */
     public record CandidateKey(String roundId, String eventType, String eventId) {
     }
 
@@ -163,8 +164,8 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
     }
 
     /**
-     * Admits the claimant's withdrawal into the named round. Call it with
-     * {@link #roundInvokeOptions(String)} for the same round.
+     * Admits the claimant's withdrawal into the named round. Call it only through
+     * {@link #submitClaimWithdrawalWithRoundLocks}, which takes the round's locks.
      *
      * @return {@link #SUBMISSION_ROUND_CLOSED} when that round is closed or unknown
      */
@@ -183,8 +184,8 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
     }
 
     /**
-     * Admits a reviewer's approval or denial into the named round. Call it with
-     * {@link #roundInvokeOptions(String)} for the same round.
+     * Admits a reviewer's approval or denial into the named round. Call it only through
+     * {@link #submitReviewerDecisionWithRoundLocks}, which takes the round's locks.
      *
      * @return {@link #SUBMISSION_ROUND_CLOSED} when that round is closed or unknown
      */
@@ -208,6 +209,34 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
     public RPCResult<String> getCurrentRoundId(final Context context) {
         final String roundId = currentRoundId.get(context);
         return RPCResult.of(roundId == null ? "" : roundId);
+    }
+
+    /**
+     * Submits a withdrawal under the locks and loads of the round it names.
+     *
+     * <p>A new request to a closed Flow, and an exhausted lock wait, throw the client exception.
+     * This Java SDK release cannot pass a request ID, so each call is a new request.
+     *
+     * @return {@link #SUBMISSION_RECEIVED}, or {@link #SUBMISSION_ROUND_CLOSED} for a closed or
+     *     unknown round of an active Flow
+     */
+    public static String submitClaimWithdrawalWithRoundLocks(
+            final Client client, final String flowId, final ClaimWithdrawal withdrawal) {
+        final ClaimDecisionFlow stub = client.newRpcStub(ClaimDecisionFlow.class, flowId);
+        return client.invokeRPC(
+                stub::submitClaimWithdrawal, withdrawal, roundInvokeOptions(withdrawal.roundId()));
+    }
+
+    /**
+     * Submits a reviewer decision under the locks and loads of the round it names.
+     *
+     * @return the outcomes of {@link #submitClaimWithdrawalWithRoundLocks}
+     */
+    public static String submitReviewerDecisionWithRoundLocks(
+            final Client client, final String flowId, final ReviewerDecision decision) {
+        final ClaimDecisionFlow stub = client.newRpcStub(ClaimDecisionFlow.class, flowId);
+        return client.invokeRPC(
+                stub::submitReviewerDecision, decision, roundInvokeOptions(decision.roundId()));
     }
 
     /** Returns the round ID of a round number. */
@@ -340,14 +369,15 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
             if (!ROUND_WINDOW_OPEN.equals(readRoundWindow(context, round.roundId()))) {
                 return StepDecision.deadEnd();
             }
-            if (round.failArbitration()) {
-                throw new IllegalStateException("arbitration failed");
-            }
             // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
             roundWindows.set(context, round.roundId(), ROUND_WINDOW_CLOSED);
             final RoundOutcome outcome =
                     decideRound(round, readRoundCandidates(context, round.roundId()));
             roundOutcomes.set(context, round.roundId(), outcome);
+            // Failing after the staged writes shows that a failed attempt commits none of them.
+            if (round.failArbitration()) {
+                throw new IllegalStateException("arbitration failed");
+            }
             return StepDecision.goTo(AnswerRoundCandidates.class, outcome);
         }
     }
@@ -438,8 +468,8 @@ public class ClaimDecisionFlow implements Flow<ClaimDecisionFlow.ClaimReview> {
     }
 
     /**
-     * Stands in for a notification service. A real sender passes the candidate key as its
-     * idempotency key, because a retried execute sends the same answer again.
+     * Logs in place of a notification. Key a real one by claim ID plus candidate key. A Step retry
+     * can send again, so the receiver deduplicates.
      */
     private static void sendCandidateAnswer(final CandidateAnswer answer) {
         LOGGER.info(

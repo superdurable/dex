@@ -16,6 +16,8 @@
 
 package io.superdurable.dex.integ;
 
+import io.superdurable.dex.AttributeMapInstance;
+import io.superdurable.dex.AttributeValues;
 import io.superdurable.dex.Client;
 import io.superdurable.dex.Context;
 import io.superdurable.dex.Flow;
@@ -52,9 +54,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow.ANSWER_CHOSEN;
 import static io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow.ANSWER_NOT_CHOSEN;
@@ -65,6 +69,7 @@ import static io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlo
 import static io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow.SUBMISSION_RECEIVED;
 import static io.superdurable.dex.patterns.lockeddecisionrounds.ClaimDecisionFlow.SUBMISSION_ROUND_CLOSED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -96,14 +101,43 @@ public class LockedDecisionRoundsIntegTest {
         final String roundId = client().invokeRPC(stub::getCurrentRoundId);
         assertEquals(FIRST_ROUND, roundId);
 
-        assertEquals(SUBMISSION_RECEIVED, submitToRound(
-                stub::submitReviewerDecision,
-                roundId,
-                new ReviewerDecision(roundId, "review-1", true)));
+        assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
+                flowId, new ReviewerDecision(roundId, "review-1", true)));
 
         final RoundOutcome claim = claimOutcome(flowId, "PayClaim");
         assertEquals(EVENT_APPROVAL, claim.decision());
         assertEquals(List.of(answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)), claim.answers());
+    }
+
+    @Test
+    void unknownRoundSubmissionIsClosed() {
+        final String flowId = startClaimReview(
+                environment().workflowPatternFlow(ClaimDecisionFlow.class),
+                "unknown",
+                new ClaimReview("claim-7", false));
+        // A submission that names a round other than the open one is never received.
+        assertEquals(SUBMISSION_ROUND_CLOSED, submitClaimWithdrawal(
+                flowId, new ClaimWithdrawal(ClaimDecisionFlow.roundIdOf(9), "withdraw-wrong")));
+
+        assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
+                flowId, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
+        final RoundOutcome claim = claimOutcome(flowId, "PayClaim");
+        assertEquals(List.of(answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)), claim.answers());
+    }
+
+    @Test
+    void newSubmissionAfterTheFlowClosedFails() {
+        final String flowId = startClaimReview(
+                environment().workflowPatternFlow(ClaimDecisionFlow.class),
+                "closed-flow",
+                new ClaimReview("claim-9", false));
+        assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
+                flowId, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
+        claimOutcome(flowId, "PayClaim");
+
+        // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
+        assertThrows(DexServiceException.class, () -> ClaimDecisionFlow.submitClaimWithdrawalWithRoundLocks(
+                client(), flowId, new ClaimWithdrawal(FIRST_ROUND, "withdraw-late")));
     }
 
     @Test
@@ -158,10 +192,8 @@ public class LockedDecisionRoundsIntegTest {
         assertEquals(ClaimDecisionFlow.roundIdOf(2), client().invokeRPC(stub::getCurrentRoundId));
 
         // A late submission for the first round never reaches the second.
-        assertEquals(SUBMISSION_ROUND_CLOSED, submitToRound(
-                stub::submitClaimWithdrawal,
-                FIRST_ROUND,
-                new ClaimWithdrawal(FIRST_ROUND, "withdraw-late")));
+        assertEquals(SUBMISSION_ROUND_CLOSED, submitClaimWithdrawal(
+                flowId, new ClaimWithdrawal(FIRST_ROUND, "withdraw-late")));
 
         skipRoundDeadline(flowId, 2);
         final RoundOutcome claim = claimOutcome(flowId, "EscalateClaim");
@@ -204,15 +236,19 @@ public class LockedDecisionRoundsIntegTest {
                 environment().workflowPatternFlow(ClaimDecisionFlow.class),
                 "failure",
                 new ClaimReview("claim-6", true));
-        final ClaimDecisionFlow stub = client().newRpcStub(ClaimDecisionFlow.class, flowId);
-        assertEquals(SUBMISSION_RECEIVED, submitToRound(
-                stub::submitReviewerDecision,
-                FIRST_ROUND,
-                new ReviewerDecision(FIRST_ROUND, "review-1", true)));
+        assertEquals(SUBMISSION_RECEIVED, submitReviewerDecision(
+                flowId, new ReviewerDecision(FIRST_ROUND, "review-1", true)));
 
         final RoundOutcome claim = claimOutcome(flowId, "EscalateClaim");
         assertEquals(ClaimDecisionFlow.DECISION_ARBITRATION_FAILED, claim.decision());
         assertEquals(List.of(answer(EVENT_APPROVAL, "review-1", ANSWER_ROUND_FAILED)), claim.answers());
+        // The failed attempts staged a closed window and an approval; recovery found the window open.
+        final AttributeMapInstance<String> window = ClaimDecisionFlow.roundWindows.instance(FIRST_ROUND);
+        final AttributeMapInstance<RoundOutcome> recorded =
+                ClaimDecisionFlow.roundOutcomes.instance(FIRST_ROUND);
+        final AttributeValues values = client().getAttributes(flowId, window, recorded);
+        assertEquals(Optional.of(ClaimDecisionFlow.ROUND_WINDOW_CLOSED), values.get(window));
+        assertEquals(Optional.of(claim), values.get(recorded));
     }
 
     private static IntegEnvironment environment() {
@@ -248,13 +284,33 @@ public class LockedDecisionRoundsIntegTest {
                 WaitForStepCompletionOptions.newBuilder().requestTimeout(WAIT_TIMEOUT).build());
     }
 
-    /** Calls a submission RPC with the round's locks and retries lock conflicts. */
+    /** Calls a probe submission RPC with the round's locks and retries lock conflicts. */
     private static <I, O> O submitToRound(
             final RpcDefinitions.RpcFunc1<I, O> rpc, final String roundId, final I input) {
+        return retryLockConflicts(
+                roundId, () -> client().invokeRPC(rpc, input, ClaimDecisionFlow.roundInvokeOptions(roundId)));
+    }
+
+    private static String submitReviewerDecision(final String flowId, final ReviewerDecision decision) {
+        return retryLockConflicts(flowId + " " + decision.roundId(),
+                () -> ClaimDecisionFlow.submitReviewerDecisionWithRoundLocks(client(), flowId, decision));
+    }
+
+    private static String submitClaimWithdrawal(final String flowId, final ClaimWithdrawal withdrawal) {
+        return retryLockConflicts(flowId + " " + withdrawal.roundId(),
+                () -> ClaimDecisionFlow.submitClaimWithdrawalWithRoundLocks(client(), flowId, withdrawal));
+    }
+
+    /** Retries lock conflicts until WAIT_TIMEOUT, then fails with the last conflict. */
+    private static <O> O retryLockConflicts(final String target, final Supplier<O> call) {
+        final long deadline = System.nanoTime() + WAIT_TIMEOUT.toNanos();
         while (true) {
             try {
-                return client().invokeRPC(rpc, input, ClaimDecisionFlow.roundInvokeOptions(roundId));
+                return call.get();
             } catch (final RpcLockConflictException busy) {
+                if (System.nanoTime() >= deadline) {
+                    throw new AssertionError(target + ": lock conflict did not clear", busy);
+                }
                 try {
                     Thread.sleep(50);
                 } catch (final InterruptedException interrupted) {

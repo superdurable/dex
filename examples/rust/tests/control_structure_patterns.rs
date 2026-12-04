@@ -64,9 +64,9 @@ use dex_examples_rust::control_patterns::locked_decision_rounds::{
     ANSWER_CHOSEN, ANSWER_NOT_CHOSEN, ANSWER_ROUND_FAILED, ArbitrateDecisionRound, CandidateAnswer,
     CandidateKey, ClaimDecisionFlow, ClaimReview, ClaimWithdrawal, DECISION_ARBITRATION_FAILED,
     DECISION_DEADLINE, EVENT_APPROVAL, EVENT_DENIAL, EVENT_WITHDRAWAL, GET_CURRENT_ROUND_ID,
-    OpenDecisionRound, ReviewerDecision, RoundOutcome, SUBMISSION_RECEIVED,
-    SUBMISSION_ROUND_CLOSED, SUBMIT_CLAIM_WITHDRAWAL, SUBMIT_REVIEWER_DECISION, round_id_of,
-    round_invoke_options,
+    OpenDecisionRound, ROUND_OUTCOMES, ROUND_WINDOW_CLOSED, ROUND_WINDOWS, ReviewerDecision,
+    RoundOutcome, SUBMISSION_RECEIVED, SUBMISSION_ROUND_CLOSED, round_id_of, round_invoke_options,
+    submit_claim_withdrawal_with_round_locks, submit_reviewer_decision_with_round_locks,
 };
 use dex_examples_rust::data_storage::entity_flow::FakeAccountArchive;
 use dex_examples_rust::patterns::control_long_running_work::{
@@ -561,6 +561,59 @@ fn submit_to_round<Input: Value + Clone, Output: Value>(
     }
 }
 
+/// Calls a round-lock submit entry and retries lock conflicts until `WAIT_TIMEOUT`.
+fn submit_through_round_entry(flow_id: &str, submit: impl Fn() -> SdkResult<String>) -> String {
+    let deadline = Instant::now() + WAIT_TIMEOUT;
+    loop {
+        match submit() {
+            Ok(outcome) => return outcome,
+            Err(SdkError::RpcLockConflict { .. }) if Instant::now() < deadline => {
+                thread::sleep(POLL_INTERVAL);
+            }
+            Err(error) => panic!("submit to {flow_id}: {error}"),
+        }
+    }
+}
+
+fn submit_reviewer_decision(
+    client: &Client,
+    flow_id: &str,
+    request_id: &str,
+    decision: ReviewerDecision,
+) -> String {
+    submit_through_round_entry(flow_id, || {
+        submit_reviewer_decision_with_round_locks(client, flow_id, request_id, decision.clone())
+    })
+}
+
+fn submit_claim_withdrawal(
+    client: &Client,
+    flow_id: &str,
+    request_id: &str,
+    withdrawal: ClaimWithdrawal,
+) -> String {
+    submit_through_round_entry(flow_id, || {
+        submit_claim_withdrawal_with_round_locks(client, flow_id, request_id, withdrawal.clone())
+    })
+}
+
+/// Reads one round's window and outcome directly from the Flow.
+fn read_round_record(
+    client: &Client,
+    flow_id: &str,
+    round_id: &str,
+) -> (Option<String>, Option<RoundOutcome>) {
+    client
+        .get_attributes(
+            flow_id,
+            (
+                &ROUND_WINDOWS.instance(round_id),
+                &ROUND_OUTCOMES.instance(round_id),
+            ),
+        )
+        .unwrap_or_else(|error| panic!("read {round_id} of {flow_id}: {error}"))
+}
+
 /// Retries until the deadline Timer of one `ArbitrateDecisionRound` execution is registered.
 fn skip_round_deadline(environment: &ControlPatternsEnvironment, flow_id: &str, round_number: u32) {
     let deadline = Instant::now() + WAIT_TIMEOUT;
@@ -652,11 +705,10 @@ fn locked_decision_rounds_approve_the_admitted_decision() {
         .unwrap_or_else(|error| panic!("read the current round of {flow_id}: {error}"));
     assert_eq!(round_id, round_id_of(1));
 
-    let outcome = submit_to_round(
+    let outcome = submit_reviewer_decision(
         &environment.client,
         &flow_id,
-        SUBMIT_REVIEWER_DECISION,
-        &round_id,
+        "review-1-submit",
         reviewer_decision("review-1", true),
     );
     assert_eq!(outcome, SUBMISSION_RECEIVED);
@@ -765,11 +817,10 @@ fn locked_decision_rounds_reject_a_late_submission_for_a_closed_round() {
     assert_eq!(current_round, round_id_of(2));
 
     // A late submission for the first round never reaches the second.
-    let late = submit_to_round(
+    let late = submit_claim_withdrawal(
         &environment.client,
         &flow_id,
-        SUBMIT_CLAIM_WITHDRAWAL,
-        &round_id_of(1),
+        "withdraw-late-submit",
         claim_withdrawal(&round_id_of(1), "withdraw-late"),
     );
     assert_eq!(late, SUBMISSION_ROUND_CLOSED);
@@ -847,11 +898,10 @@ fn locked_decision_rounds_close_the_round_on_the_failure_route() {
         "locked-rounds-failure",
         claim_review("claim-6", true),
     );
-    let outcome = submit_to_round(
+    let outcome = submit_reviewer_decision(
         &environment.client,
         &flow_id,
-        SUBMIT_REVIEWER_DECISION,
-        &round_id_of(1),
+        "review-1-submit",
         reviewer_decision("review-1", true),
     );
     assert_eq!(outcome, SUBMISSION_RECEIVED);
@@ -866,6 +916,106 @@ fn locked_decision_rounds_close_the_round_on_the_failure_route() {
             ANSWER_ROUND_FAILED
         )]
     );
+    // The failed attempts staged a closed window and an approval; recovery found the window open.
+    let (window, recorded) = read_round_record(&environment.client, &flow_id, &round_id_of(1));
+    assert_eq!(window.as_deref(), Some(ROUND_WINDOW_CLOSED));
+    assert_eq!(recorded, Some(claim));
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_answer_closed_for_an_unknown_round() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-unknown",
+        claim_review("claim-7", false),
+    );
+    // A submission that names a round other than the open one is never received.
+    let wrong = submit_claim_withdrawal(
+        &environment.client,
+        &flow_id,
+        "withdraw-wrong-submit",
+        claim_withdrawal(&round_id_of(9), "withdraw-wrong"),
+    );
+    assert_eq!(wrong, SUBMISSION_ROUND_CLOSED);
+
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        reviewer_decision("review-1", true),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+    let claim = claim_outcome(&environment, &flow_id, "PayClaim");
+    assert_eq!(
+        claim.answers,
+        [first_round_answer(
+            EVENT_APPROVAL,
+            "review-1",
+            ANSWER_CHOSEN
+        )]
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_return_the_recorded_result_to_a_same_id_retry() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-retry",
+        claim_review("claim-8", false),
+    );
+    let approval = reviewer_decision("review-1", true);
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        approval.clone(),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+    let claim = claim_outcome(&environment, &flow_id, "PayClaim");
+
+    // The round is closed now, yet the retry returns the recorded result and adds nothing.
+    let retried =
+        submit_reviewer_decision(&environment.client, &flow_id, "review-1-submit", approval);
+    assert_eq!(retried, SUBMISSION_RECEIVED);
+    let (window, recorded) = read_round_record(&environment.client, &flow_id, &round_id_of(1));
+    assert_eq!(window.as_deref(), Some(ROUND_WINDOW_CLOSED));
+    assert_eq!(claim.answers.len(), 1);
+    assert_eq!(recorded, Some(claim));
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
+fn locked_decision_rounds_reject_a_new_submission_after_the_flow_closed() {
+    let environment = ControlPatternsEnvironment::start();
+    let flow_id = start_claim_review(
+        &environment,
+        &ClaimDecisionFlow::default(),
+        "locked-rounds-closed-flow",
+        claim_review("claim-9", false),
+    );
+    let outcome = submit_reviewer_decision(
+        &environment.client,
+        &flow_id,
+        "review-1-submit",
+        reviewer_decision("review-1", true),
+    );
+    assert_eq!(outcome, SUBMISSION_RECEIVED);
+    claim_outcome(&environment, &flow_id, "PayClaim");
+
+    // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
+    let late = submit_claim_withdrawal_with_round_locks(
+        &environment.client,
+        &flow_id,
+        "withdraw-late-submit",
+        claim_withdrawal(&round_id_of(1), "withdraw-late"),
+    );
+    assert!(late.is_err(), "{flow_id}: {late:?}");
 }
 
 /// At the default batch size the backfill needs 100 seconds, longer than the wait timeout.
