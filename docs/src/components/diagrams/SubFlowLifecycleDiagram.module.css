@@ -1,0 +1,163 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* Every element stays in place across stages; only color changes, so the box never shifts. */
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.links {
+  display: flex;
+  justify-content: space-around;
+  gap: 1rem;
+}
+
+.children {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+@container (min-width: 34rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 5.5rem) minmax(0, 1.25fr);
+    align-items: center;
+  }
+
+  .links {
+    flex-direction: column;
+    gap: 1.4rem;
+  }
+
+  .children {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The status chip changes its words; keeping the header on one line keeps the tile height. */
+.tileHeader {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+div.parent,
+div.child {
+  gap: 0.5rem;
+}
+
+/* ---------- Steps ---------- */
+
+.parentSteps {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: 0.35rem;
+  list-style: none;
+}
+
+.parentStep,
+.childStep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cd-subtle) 11%, transparent);
+  color: var(--cd-ink);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.35;
+  transition: background 300ms, color 300ms, box-shadow 300ms;
+}
+
+.parentStep {
+  padding: 0.22rem 0.3rem 0.22rem 0.65rem;
+}
+
+.childStep {
+  padding: 0.16rem 0.52rem;
+}
+
+.parentStep.stepDone,
+.childStep.stepDone {
+  background: color-mix(in srgb, var(--cd-accent) 14%, transparent);
+  color: var(--cd-accent);
+}
+
+.parentStep.stepActive,
+.childStep.stepActive {
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-accent) 20%, transparent);
+}
+
+/* Waiting matches the shared wait chip: an amber tint with amber text. */
+.parentStep.stepWaiting {
+  background: color-mix(in srgb, var(--cd-wait) 14%, transparent);
+  color: var(--cd-wait);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-wait) 12%, transparent);
+}
+
+.phase {
+  padding: 0.02rem 0.45rem;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.parentStep.stepActive .phase,
+.parentStep.stepWaiting .phase {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+/* ---------- History ---------- */
+
+.history {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.historyLabel {
+  margin-right: 0.15rem;
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.event {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--cd-subtle) 22%, transparent);
+  transition: background 300ms;
+}
+
+.event.eventRecorded {
+  background: var(--cd-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .parentStep,
+  .childStep,
+  .event {
+    transition: none;
+  }
+}

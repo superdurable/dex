@@ -30,7 +30,7 @@ decision, failure route, or cleanup runs. Running Steps get a cancellation
 signal. A handler that ignores it can keep running and make more external
 calls, and Dex discards its uncommitted result. A Flow that
 waits for the stopped one reads its terminal state instead of waiting for a
-report.
+report. Make that Flow accept a report that arrived before the stop only once.
 
 StopFlow can also complete a Flow, with an optional output that becomes a Flow
 result. Since 0.1.34.
@@ -62,6 +62,16 @@ returns its result. A query-only RPC can also read a closed Flow run that the
 server still retains. An RPC that commits effects needs an active Flow run.
 To retry an RPC without applying it twice, reuse its request ID, as described
 in [RPC request IDs](/reference/server/runtime-data#rpc-request-ids).
+
+## Publish to a Channel {#publish-to-a-channel}
+
+**PublishToChannel** is a FlowService request that stores Channel messages for
+a Flow on the server. It needs no connected Worker. The publication can satisfy
+a matching wait in the same commit. A Worker runs the resulting **Execute**
+when one is available. The SDK Clients do not expose this
+request. Call it through gRPC, or with `dexcli api call PublishToChannel`. A
+closing Flow rejects it, as
+[Requests during Flow close](#requests-during-flow-close) describes.
 
 ## Requests during Flow close {#requests-during-flow-close}
 

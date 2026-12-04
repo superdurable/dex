@@ -9,7 +9,7 @@
  */
 
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {AppWindow, Flag, GitBranch, Laptop, Plug, Workflow} from 'lucide-react';
@@ -17,16 +17,15 @@ import {AppWindow, Flag, GitBranch, Laptop, Plug, Workflow} from 'lucide-react';
 import {
   Arrow,
   Chip,
-  ConceptDiagramFrame,
   Detail,
   Eyebrow,
   IconBadge,
   Tile,
   TileTitle,
 } from '../conceptDiagram/ConceptDiagram';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './FlowOwnershipDiagram.module.css';
-
-const STAGE_MS = 1100;
 
 type Part =
   | 'client'
@@ -64,6 +63,9 @@ const stages: Part[][] = [
   ['result', 'flowHead'],
 ];
 
+const STAGE_DURATIONS_MS = stages.map(() => 1100);
+const WAIT_STAGE = 4;
+
 const copy = {
   en: {
     app: 'YOUR APPLICATION',
@@ -88,11 +90,11 @@ const copy = {
       'Steps run in sequence and in parallel.',
       'A Step writes an Attribute.',
       'A Step waits on a Channel message or a Timer.',
-      'An RPC calls in and publishes a message.',
-      'A Step starts a SubFlow as a child.',
+      'The Client calls an RPC, which publishes a message.',
+      'A Step starts a SubFlow as a child Flow.',
       'A Connector Step calls a provider.',
       'The Client reads Attributes and follows a Stream.',
-      'The Flow closes with its result.',
+      'The Flow completes and returns its output.',
     ],
   },
   'zh-Hans': {
@@ -118,72 +120,41 @@ const copy = {
       'Step 依次运行，也并行运行。',
       '一个 Step 写入 Attribute。',
       '一个 Step 等待 Channel 消息或 Timer。',
-      'RPC 从外部调用进来，发布一条消息。',
-      '一个 Step 启动子 Flow：SubFlow。',
+      'Client 调用 RPC，RPC 发布一条消息。',
+      '一个 Step 启动 SubFlow 作为子 Flow。',
       'Connector Step 调用外部服务。',
       'Client 读取 Attribute，跟随 Stream。',
-      'Flow 带着结果关闭。',
+      'Flow 完成，并返回它的输出。',
     ],
   },
 };
 
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/** Index of the current stage. It advances only while the diagram is on screen and motion is allowed. */
-function useLoopingStage(stageCount: number, isReduced: boolean): [number, React.RefObject<HTMLDivElement>] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [stage, setStage] = useState(0);
-  const [isVisible, setIsVisible] = useState(false);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !ref.current) {
-      setIsVisible(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      setIsVisible(entries.some((entry) => entry.isIntersecting));
-    }, {threshold: 0.2});
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (isReduced || !isVisible) return undefined;
-    const timer = window.setInterval(() => setStage((current) => (current + 1) % stageCount), STAGE_MS);
-    return () => window.clearInterval(timer);
-  }, [isReduced, isVisible, stageCount]);
-  return [stage, ref];
-}
-
 /**
  * Shows what one Flow owns and what reaches it from outside, then plays one run of it:
  * a Client starts it, Steps run and wait, an RPC calls in, a SubFlow starts, and the Flow closes.
- * With reduced motion, every part stays highlighted and the stage list is shown instead.
+ * With reduced motion, or before it scrolls into view, the whole picture shows without highlights.
  */
 export default function FlowOwnershipDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const text = i18n.currentLocale === 'zh-Hans' ? copy['zh-Hans'] : copy.en;
-  const isReduced = usePrefersReducedMotion();
-  const [stage, ref] = useLoopingStage(stages.length, isReduced);
-  const active = new Set<Part>(isReduced ? stages.flat() : stages[stage]);
+  const player = useStagePlayer({stageDurationsMs: STAGE_DURATIONS_MS, stillStage: stages.length - 1});
+  const active = new Set<Part>(player.isStill ? [] : stages[player.stage]);
+  const isWaiting = !player.isStill && player.stage === WAIT_STAGE;
   const mark = (part: Part): string => clsx(styles.mark, active.has(part) && styles.on);
   const arrow = (part: Part, direction: 'left' | 'right' | 'down', label: string): ReactNode => (
     <div className={mark(part)}>
-      <Arrow direction={direction} tone={active.has(part) ? 'accent' : 'neutral'} isFlowing={active.has(part)} label={label} />
+      <Arrow
+        direction={direction}
+        tone={active.has(part) ? 'accent' : 'neutral'}
+        isFlowing={active.has(part) && !player.isPaused}
+        label={label}
+      />
     </div>
   );
 
   return (
-    <ConceptDiagramFrame label={markdownDescription}>
-      <div ref={ref} className={styles.layout}>
+    <AnimatedConceptFigure label={markdownDescription} player={player} stages={text.stages}>
+      <div className={styles.layout}>
         <div className={styles.side}>
           <Eyebrow icon={AppWindow}>{text.app}</Eyebrow>
           <div className={mark('client')}>
@@ -212,17 +183,17 @@ export default function FlowOwnershipDiagram({markdownDescription}: {markdownDes
             <span className={styles.next} aria-hidden="true">→</span>
             <span className={styles.branches}>
               <span className={mark('stepA')}><Chip tone="accent" isSolid>Step</Chip></span>
-              <span className={mark('stepB')}><Chip tone="accent" isSolid>Step</Chip></span>
-              <span className={mark('stepConnector')}><Chip tone="external" icon={Plug}>{text.connectorStep}</Chip></span>
+              <span className={mark('stepB')}><Chip tone={isWaiting ? 'wait' : 'accent'} isSolid>Step</Chip></span>
+              <span className={mark('stepConnector')}><Chip tone="accent" icon={Plug}>{text.connectorStep}</Chip></span>
             </span>
             <span className={styles.next} aria-hidden="true">→</span>
             <span className={mark('result')}><Chip tone="accent" icon={Flag}>{text.result}</Chip></span>
           </div>
           <div className={styles.owned}>
             <span className={mark('attributes')}><Chip>Attributes</Chip></span>
-            <span className={mark('channels')}><Chip>Channels</Chip></span>
+            <span className={mark('channels')}><Chip tone={isWaiting ? 'wait' : 'neutral'}>Channels</Chip></span>
             <span className={mark('streams')}><Chip>Streams</Chip></span>
-            <span className={mark('timers')}><Chip tone="wait">Timers</Chip></span>
+            <span className={mark('timers')}><Chip tone={isWaiting ? 'wait' : 'neutral'}>Timers</Chip></span>
             <span className={mark('rpcs')}><Chip>{text.rpcs}</Chip></span>
           </div>
         </Tile>
@@ -254,22 +225,6 @@ export default function FlowOwnershipDiagram({markdownDescription}: {markdownDes
           </div>
         </div>
       </div>
-
-      <div className={styles.caption} aria-hidden="true">
-        <span className={styles.dots}>
-          {stages.map((_, index) => (
-            <span key={index} className={clsx(styles.dot, index <= stage && styles.dotDone)} />
-          ))}
-        </span>
-        <span className={styles.captionText}>
-          {stage + 1}/{stages.length} · {text.stages[stage]}
-        </span>
-      </div>
-      <ol className={styles.stageList} aria-hidden="true">
-        {text.stages.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ol>
-    </ConceptDiagramFrame>
+    </AnimatedConceptFigure>
   );
 }

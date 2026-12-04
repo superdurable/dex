@@ -15,7 +15,7 @@ Flow run is one instance of it, such as order 42. Dex keeps each run's state
 and moves it forward across crashes and restarts, without a database or job
 queue of your own.
 
-<FlowOwnershipDiagram markdownDescription="One Flow, identified by its Flow ID, owns its Steps and their transitions, its Attributes, Channels, Streams, and Timers, and its RPC handlers. From outside, your application's Client starts the Flow by its Flow ID, calls its RPCs, reads its Attributes, and follows its Streams. Inside, Steps run in sequence and in parallel, write Attributes, and wait on Channel messages or Timers. A Step can start a SubFlow as a child Flow, and a Connector Step calls an external provider. The Flow closes with its result." />
+<FlowOwnershipDiagram markdownDescription="One Flow, identified by its Flow ID, owns its Steps and their transitions, its Attributes, Channels, Streams, and Timers, and its RPC handlers. One run goes like this. Your application's Client starts the Flow by its Flow ID, and the start Step runs. Steps run in sequence and in parallel. A Step writes an Attribute. A Step waits on a Channel message or a Timer. The Client calls an RPC, which publishes a message. A Step starts a SubFlow as a child Flow. A Connector Step calls an external provider. The Client reads Attributes and follows a Stream. The Flow completes and returns its output." />
 
 ## When to use a Flow {#when-to-use}
 
@@ -25,8 +25,7 @@ one order. Put work that shares that identity and lifecycle into
 
 Start a separate Flow when the work has its own owner and lifecycle. Two Flows
 coordinate by calling each other's RPCs. Use a [SubFlow](/concepts/primitives/subflow)
-when a parent Step waits for a child Flow, for example to split complex logic
-into smaller Flows or to fan out work.
+when a parent Step starts a child Flow and waits for it.
 
 ### Child Flows with their own identity {#child-flows}
 
@@ -49,11 +48,12 @@ it can run again, is covered in [Step guarantees](/concepts/step#guarantees).
 
 A Flow implements the `Flow` interface of your SDK. It declares:
 
-- <a id="steps"></a>**Steps**: the start Step and every other Step the Flow can reach.
+- <a id="steps"></a>**Steps**: every Step the Flow can reach, usually with a
+  start Step. A Flow without a start Step lets its RPCs start its Steps.
 - <a id="persistence-schema"></a>**Persistence schema**: the [Attributes](/concepts/primitives/attribute),
   [Channels](/concepts/primitives/channel), and [Streams](/concepts/primitives/stream)
-  the Flow uses.
-- <a id="rpc-handlers"></a>**RPC handlers**: methods that a Client calls on a running Flow. See
+  the Flow uses, including AttributeMaps and ChannelMaps.
+- <a id="rpc-handlers"></a>**RPC handlers**: methods that a Client calls on the Flow. See
   [RPC](/concepts/primitives/rpc).
 
 This Flow declares two Steps, one Attribute, one Channel, and one RPC.
@@ -195,8 +195,9 @@ impl Flow for ExampleFlow {
 
 ## Lifecycle {#lifecycle}
 
-A [Client](/concepts/client) starts a Flow with a Flow ID and the start Step's
-input. Dex then runs the start Step on a Worker. Each Step returns a decision
+A [Client](/concepts/client) starts a Flow with a Flow ID. If the Flow has a
+start Step, Dex runs it on a Worker with the start input. Each Step returns a
+decision
 that moves to the next Steps or closes the Flow. Several Steps can be active
 at the same time. While the Flow runs, Clients read its Attributes and call its
 RPCs.
@@ -226,14 +227,14 @@ Calls address a Flow by its Flow ID. A Run ID narrows a call to one exact run,
 such as a claimed child run.
 
 Name each Flow type and Step type after its domain, such as `ApprovalFlow`.
-Give each kind of work its own Step type, so the graph shows it and it gets its
-own options. Keep these names stable while runs are open, because an open run
-finds its code by them.
+Keep these names stable while runs are open, because an open run finds its
+code by them.
 
 ## Start a Flow {#start-options}
 
 Start each Flow with a stable business Flow ID. To retry a start safely, send
-the same request ID and input on every retry, disallow ID reuse, and set the
+the same Flow ID, request ID, input, and start options on every retry,
+disallow ID reuse, and set the
 ignore-already-started option.
 [StartFlow best practices](/reference/python/start-flow-options#start-flow-best-practices)
 has the recipe. The ID reuse policy decides whether a new run may start under a

@@ -1,0 +1,216 @@
+/*
+ * Copyright (c) 2026 Super Durable, Inc.
+ *
+ * Licensed under the Super Durable Source License 1.0.
+ * You may not use this file except in compliance with the License.
+ * See the LICENSE file in the repository root.
+ *
+ * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
+ */
+
+/* A time axis with lanes. Green is Dex, grey is your code, red is the stopped Worker. */
+
+/* ---------- Lanes ---------- */
+
+.chart {
+  --tw-label: 5.6rem;
+  --tw-gap: 0.75rem;
+  --tw-lane: 2.35rem;
+  --tw-move: 0.6s ease;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.lane,
+.axis {
+  display: grid;
+  grid-template-columns: var(--tw-label) 1fr;
+  gap: var(--tw-gap);
+  align-items: center;
+}
+
+.laneLabel {
+  color: var(--cd-ink);
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.laneLabel.laneLabelDex {
+  color: var(--cd-accent);
+}
+
+.track {
+  position: relative;
+  height: var(--tw-lane);
+  border-radius: 6px;
+  background: var(--cd-group);
+}
+
+.block,
+.timerFill,
+.event,
+.call {
+  position: absolute;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  overflow: hidden;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  white-space: nowrap;
+  opacity: 0.22;
+  transition: opacity 0.3s ease;
+}
+
+.block.isOn,
+.event.isOn,
+.call.isOn {
+  opacity: 1;
+}
+
+.block.blockCode {
+  background: var(--cd-tile);
+  color: var(--cd-ink);
+  font-family: var(--ifm-font-family-monospace);
+  box-shadow: var(--cd-raise);
+}
+
+.block.blockWorker {
+  border: 1px solid var(--cd-line);
+  color: var(--cd-subtle);
+}
+
+.block.blockStopped {
+  border: 1px dashed var(--cd-stop);
+  background: var(--cd-stop-tint);
+  color: var(--cd-stop);
+}
+
+/* ---------- The Timer that Dex Server keeps ---------- */
+
+.timerTrack {
+  position: absolute;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  border: 1px dashed color-mix(in srgb, var(--cd-accent) 55%, transparent);
+  border-radius: 6px;
+}
+
+.timerFill.timerFill {
+  justify-content: flex-start;
+  padding-left: 0.45rem;
+  background: var(--cd-accent-tint);
+  color: var(--cd-accent);
+  opacity: 1;
+  transition: width var(--tw-move), background 0.3s ease;
+}
+
+.timerFill.timerDone {
+  background: color-mix(in srgb, var(--cd-accent) 24%, var(--surface-solid));
+}
+
+.deadline {
+  position: absolute;
+  top: -0.2rem;
+  bottom: -0.2rem;
+  width: 0;
+  border-left: 2px solid var(--cd-accent);
+}
+
+.deadline.deadlineSkipped {
+  border-left: 2px dashed var(--cd-subtle);
+}
+
+.deadlineLabel {
+  position: absolute;
+  top: 50%;
+  left: 0.4rem;
+  transform: translateY(-50%);
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.event {
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  transform: translateX(-50%) scale(0.85);
+  background: var(--cd-accent);
+  color: var(--cd-on-solid);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.event.isOn {
+  transform: translateX(-50%) scale(1);
+}
+
+.call {
+  padding: 0 0.55rem;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: var(--cd-tile);
+  color: var(--cd-ink);
+  box-shadow: var(--cd-raise);
+}
+
+/* ---------- Axis and time cursor ---------- */
+
+.axisLine {
+  position: relative;
+  height: 1rem;
+  border-top: 2px solid var(--cd-line);
+  color: var(--cd-subtle);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: right;
+}
+
+.axisLine::after {
+  position: absolute;
+  top: -6px;
+  right: -2px;
+  width: 7px;
+  height: 10px;
+  content: '';
+  background: var(--cd-line);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.playhead {
+  position: absolute;
+  top: -0.25rem;
+  bottom: 1.1rem;
+  left: calc(var(--tw-label) + var(--tw-gap) + (100% - var(--tw-label) - var(--tw-gap)) * var(--progress));
+  width: 2px;
+  border-radius: 2px;
+  background: var(--cd-ink);
+  opacity: 0.55;
+  pointer-events: none;
+  transition: left var(--tw-move);
+}
+
+/* The loop jumps back to the start instead of sweeping backwards. */
+.chart.chartRewinding .playhead,
+.chart.chartRewinding .timerFill {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .block,
+  .timerFill.timerFill,
+  .event,
+  .call,
+  .playhead {
+    transition: none;
+  }
+}

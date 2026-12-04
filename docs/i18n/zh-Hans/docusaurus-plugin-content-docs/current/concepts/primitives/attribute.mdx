@@ -5,11 +5,15 @@ slug: /concepts/primitives/attribute
 description: "Attribute 是属于一个 Flow run 的持久化数据。Step 和 RPC 读写它。Dex 把它和 Flow 存在一起，所以中间状态不需要另外的数据库。"
 ---
 
+import AttributeLifecycleDiagram from '@site/src/components/diagrams/AttributeLifecycleDiagram';
+
 # Attribute
 
-**Attribute** 是属于一个 Flow run 的持久化数据。Step 和 RPC 读写它。Dex 把它和 Flow 存在一起，所以中间状态不需要另外的 database。
+**Attribute** 是属于一个 Flow run 的持久化数据。Step 和 RPC 读写它。Dex 把它和 Flow 存在一起，所以中间状态不需要另外的数据库。
 
-Attribute 的生命周期和它的 Flow 相同。Flow 关闭后过了[保留期](/components/production#before-you-launch)，Dex 删除 Flow，也一并删除 Attribute。要更长时间保留数据，见[在 Flow 之后保留数据](#attribute-store-projection)。
+<AttributeLifecycleDiagram markdownDescription="一个 Flow run 和它已建 index 的 status Attribute，分四步。Step 把 status 设为 paid。Step 成功，Dex 保存这次写入。之后 Client 和下一个 Step 各自读到 paid，Client 的等待匹配返回，两者互不等待。搜索 index 跟上之后，按 status 搜索能找到这个 Flow。" />
+
+Attribute 的生命周期和它的 Flow 相同。过了[保留期](/components/production#before-you-launch)，Dex 删除 Flow 时一并删除它。要更长时间保留数据，[把它同步到你自己的表](#attribute-store-projection)。
 
 <a id="什么时候用-attribute"></a>
 
@@ -19,9 +23,11 @@ Attribute 适合存放 Flow 据以做决定的状态：订单状态、计数器�
 
 ## 使用 Attribute {#define-an-attribute}
 
-在 Flow 的 persistence schema 里声明每个 Attribute。之后 Step 或 RPC 就可以读写它。schema 没有声明的 Attribute，Worker 会拒绝。把 Attribute 设为 null 会删除它。
+在 Flow 的 persistence schema 里声明每个 Attribute。schema 没有声明的 Attribute，Worker 会拒绝。把 Attribute 设为 null 会删除它。
 
 只有 Step 方法或 RPC 成功时，它的 Attribute 写入才会生效。见 [Step 的保证](/concepts/step#guarantees)。
+
+这个 Step 在 `WaitFor` 里设置带 index 的 status Attribute，在 `Execute` 里再设置一次：
 
 <SdkTabs
   examples={{
@@ -249,11 +255,13 @@ impl Step for AttributeStep {
 </SdkSnippet>
 </SdkTabs>
 
-完整示例还声明了下面用到的 AttributeMap 和其他 Attribute。
+完整示例还声明了下面用到的 Attribute。
 
 ## AttributeMap {#attributemap}
 
-**AttributeMap** 是一组 key 在运行时才确定的 Attribute。它适合随数据增长的值，例如订单里每笔 payment 的状态。Dex 分别存储每个 key，所以一次写入不会重写整个集合。
+**AttributeMap** 是一组 key 在运行时才确定的 Attribute。它适合随数据增长的值，例如订单里每笔 payment 的状态。Dex 分别存储每个 key，所以一次写入只改它自己的 key。
+
+每次写入都指定 key：
 
 <SdkTabs examples={{ python: 'examples/python/dex_examples/primitives/attribute/attribute_flow.py', go: 'examples/go/primitives/attribute/workflow.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/attribute/AttributeFlow.java', typescript: 'examples/typescript/src/primitives/attribute/attribute-flow.ts', rust: 'examples/rust/src/primitives/attribute/flow.rs' }}>
 <SdkSnippet lang="python">
@@ -312,9 +320,9 @@ self.progress
 </SdkSnippet>
 </SdkTabs>
 
-### 拆分持续增长的集合 {#attributemap-partitioning}
+<a id="attributemap-partitioning"></a>
 
-持续增长的集合应该拆到多个有大小上限的 AttributeMap instance 里。[数据存储](/design-patterns#data-storage)对比了两种模式：只追加、有顺序的数据用顺序 chunk，按稳定 key 查找用 hash 分区。
+持续增长的集合，拆到多个有大小上限的 AttributeMap instance 里。[数据存储](/design-patterns#data-storage)对比了两种做法：只追加、有顺序的数据用顺序 chunk，按稳定 key 查找用 hash 分区。
 
 <a id="initial-attribute-values"></a>
 <a id="read-from-outside-a-flow"></a>
@@ -324,31 +332,26 @@ self.progress
 
 <a id="读取和搜索-attribute"></a>
 
-Flow 外的代码通过 [Client](/concepts/client) 读取 Attribute。什么时候改用 RPC，见[什么时候读取需要 RPC](/concepts/client#related-primitives)。另见 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)（英文）。在 Flow 启动时设置初始值，见 [Initial values](/reference/server/runtime-data#initial-attribute-values)（英文）。
+你的应用通过 [Client](/concepts/client) 读取 Attribute。读到的只有已保存的值。Client 还可以等待某个 Attribute 匹配一个值。
 
-带 index 的 Attribute 可以用在 `SearchFlows` 查询里，查找 Flow run；上面的例子把 status Attribute 放在共享的搜索槽位 `keyword1` 里。槽位怎样在 Flow type 之间共用，见 [Indexes](/reference/server/runtime-data#attribute-indexes)（英文）；槽位限制见 [PostgreSQL search](/reference/server/search#postgresql-search)（英文）。
+给 Attribute 建 index，就能用 `SearchFlows` 按它的值查找 Flow run。搜索结果可能比保存晚一些。上面的例子把 status 放在共享槽位 `keyword1` 里。
+
+细节见 [Read Attributes from outside a Flow](/reference/server/runtime-data#read-attributes-from-outside-a-flow)、[初始值](/reference/server/runtime-data#initial-attribute-values)和 [Indexes](/reference/server/runtime-data#attribute-indexes)（均为英文）。读取需要 Flow 内的检查或 lock 时，改用 RPC，见[什么时候读取需要 RPC](/concepts/client#related-primitives)。
 
 ## Lock {#locking}
 
-两个 Step 或 RPC 可能同时写同一个 Attribute。没有 lock 时，两个先读后写这个 Attribute 的 Step 或 RPC 可能互相覆盖对方的更新，见 [Step 的保证](/concepts/step#guarantees)。用 **Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前获取 lock，结束后释放。Step 会等待所需的锁。加锁的 RPC 可以等其他调用释放锁。如果等待到期或队列已满，Dex 会在运行处理器之前返回锁冲突。
+两个 Step 或 RPC 可能同时写同一个 Attribute。如果两者都先读后写，一方可能覆盖另一方的更新。**Attribute lock** 让它们依次执行。Dex 在 Step method 或 RPC 开始前拿到 lock。Step 会等待它的 lock。RPC 只等有限的时间；等待超时或这把 lock 的队列已满时，RPC 在 handler 运行之前返回 lock conflict。
 
-两个并行 Step，或者一个 Step 和一个 RPC，如果都会先读后写同一个 Attribute，就给它加 lock。Dex 不会根据 Step 或 RPC 读写了什么去猜它缺了哪个 lock。使用 Go、Python、Java、Rust 和 TypeScript SDK 时，你可以在 Attribute 上声明规则：每次写入都必须持有 lock。这个 lock 是 Attribute 自己的 lock，或者一个共享的协调 Attribute 的 lock。之后，Step method 或 RPC 写这个 Attribute 时如果没有注册这个 lock，Worker 会让它失败，Dex 丢弃这次 method 的改动。只有 Step 或 RPC 注册时声明的 lock 才算数。Channel 也可以为发布声明同样的规则。具体规则见 [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)（英文）。测试 lock 的方法是同时运行两个写入方，再检查最终的值。
+两个并行 Step，或者一个 Step 和一个 RPC，如果都会先读后写同一个 Attribute，就给它加 lock。lock 只约束声明了它的 method。要让漏加 lock 变成错误，在 Attribute 上声明每次写入都必须持有这个 lock。之后不持有它就写入的 method 会被 Worker 判为失败。见 [Declared lock requirements](/reference/server/runtime-data#declared-lock-requirements)（英文）。
 
-lock 只对声明了它的 Step 和 RPC 起作用。没有声明这个 lock 的 Step 或 RPC 仍然可以写这个 Attribute，除非这个 Attribute 声明了写入必须持有这个 lock。
+加锁的 RPC 要短，因为空闲的 lock 先给等待中的 RPC，再给等待中的 Step（[Lock order](/reference/server/runtime-data#lock-order)）。Step 和某个 RPC 共用一把 lock 时，Step 在 lock 下只做决定并保存结果，由下一个不持有 lock 的 Step 调用外部系统。否则外部调用可能比 RPC 等这把锁的时限更长。加锁的 Step 在每次重试期间都持有 lock，直到 method 成功或重试策略结束（[Lock holding](/reference/server/runtime-data#lock-holding)）。
 
-加锁的 RPC 要短；RPC 可以抢在等待的 Step 之前拿走空闲的 lock（见 [Lock 顺序](/reference/server/runtime-data#lock-order)）。
+RPC 要停止一个由 Step 决定的动作时，按业务的承诺选择：
 
-Step 声明的 lock 也被某个 RPC 使用时，Step 持有 lock 期间不调用外部系统。它在 lock 下做决定并提交，由下一个不持有 lock 的 Step 调用外部系统。外部调用可能比 RPC 等待这把锁的时限更长。声明这种 lock 的 `WaitFor` 和 Flow timeout handler 也一样。启动或调用另一个 Flow 也算外部调用。
+- 如果停止之后这个动作还可以发生一次，就不加 lock。RPC 发布停止请求并回答“已收到”。做决定的 Step 检查停止请求，动作带着稳定的 occurrence ID，由接收方去重。
+- 如果停止 RPC 返回之后不允许再决定任何动作，停止 RPC 和做决定的 Step 共享一把 lock。决定保存之后，由不持有 lock 的 Step 执行动作。
 
-如果 RPC 能等到锁释放，短暂持锁时也可以执行外部调用。只有当这段时间没有 RPC 需要这把锁，或者调用方可以接受忙碌响应时，才适合长时间持锁。这段时间包括等待 Worker 接手重试的时间。
-
-只在 Step 之间共享的 lock 可以覆盖外部调用。这些 Step 会等待 lock，一个接一个运行。反复失败的加锁 Step 在每次重试期间都持有 lock，所以在它的 `StepOptions` 重试策略里设置较短的总时长，例如几分钟；见 [Lock holding](/reference/server/runtime-data#lock-holding)（英文）。
-
-RPC 要停止一个由 Step 决定的动作时，按业务的承诺选择设计。有些流程接受已经决定的动作可能还会发生一次，例如停止请求到达时，一条提醒正要发出。这样的流程不需要 lock。RPC 发布请求并回答“已收到”。做决定的 `Execute` 检查停止请求，Timer 先被选中的分支也一样。在已决定的动作执行期间才到达的停止请求，可能阻止不了它。之后每个可中断的等待仍要包含停止 Condition。
-
-一条消息只到达一个消费者，所以并行的消费者各自收到自己的停止消息，例如每个分支的 Channel 上一条。这条消息会唤醒正在等待的分支。持久的停止状态 Attribute 可以把停止记录为事实，但它不会唤醒正在等待的分支，因为 `WaitFor` 没有 Attribute Condition。业务接受等待不被立即打断时，分支可以在因其他事件继续时再读这个 Attribute。这时宽限按每个已决定的动作或分支计算。业务只允许全局发生一次这样的动作时，一次只决定一个动作。已决定的动作带着稳定的 occurrence ID，由接收方识别并去重。
-
-如果业务截止点就是决定提交的时刻，停止 RPC 和做决定的 Step 共享一把 lock，提交之后由不持有 lock 的 Step 发起调用。
+[提醒](/design-patterns/durable-timer/reminder#production-notes)模式展示了第一种设计。并行分支的情况见 [Stop a decided action](/reference/server/runtime-data#stop-a-decided-action)（英文）。
 
 这个 Step 在 `Execute` 运行期间锁住一个 singleton Attribute 和一个 AttributeMap instance：
 
@@ -423,7 +426,7 @@ StepOptions::new()
 <a id="lock-an-rpc"></a>
 <a id="rpc-lock-conflicts"></a>
 
-lock 的获取时机，以及 `WaitFor`、`Execute` 和 RPC 的 lock，见 [Locks](/reference/server/runtime-data#attribute-locks)（英文）。lock conflict 见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)（英文），锁住整张 AttributeMap 见 [whole-map coordination](/reference/server/runtime-data#whole-map-coordination)（英文）。
+`WaitFor` 和 RPC 的 lock 见 [Locks](/reference/server/runtime-data#attribute-locks)，lock conflict 见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)，锁住整张 AttributeMap 见 [whole-map coordination](/reference/server/runtime-data#whole-map-coordination)（均为英文）。
 
 ## 短期 secret {#hard-delete-attributes}
 
@@ -436,28 +439,15 @@ lock 的获取时机，以及 `WaitFor`、`Execute` 和 RPC 的 lock，见 [Lock
 
 ## 在 Flow 之后保留数据 {#attribute-store-projection}
 
-Attribute Store sync 把选中的 Attribute 复制到你自己的 PostgreSQL 表。每个目标称为一个 **Attribute Store**。Dex 删除 Flow 后，表里的数据仍然保留。你的应用和报表用 SQL 查询这些表，你也可以为自己的查询建 index。
+**Attribute Store sync** 把选中的 Attribute 复制到你自己的 PostgreSQL 表，这些表称为 **Attribute Store**。Dex 删除 Flow 后，表里的数据仍然保留，你的应用用 SQL 查询它们。Flow 仍是权威来源，所以根据 Flow 做 Flow 决策，不根据这些表。
 
-同步一个 Attribute 的步骤：
-
-1. 在 server 启动前建好表。Dex 不会创建、迁移或回填表。
-2. 在 server 配置里配置这个 store。
-3. 用 `syncToAttributeStore` 标记 Attribute 或 AttributeMap。
-4. 启动 Flow 时，在它的 `FlowConfig` 里列出 store 名称。
-
-Flow 仍是数据的权威来源。表里的一行保存最新值，不是历史记录，所以不要根据这张表做 Flow 决策。
-
-sync 的行为、配置、表的要求、row key、AttributeMap 表、重试、被丢弃的写入及其修复、指标和本地开发，见 [Attribute Store sync](/reference/server/attribute-store-sync) 参考页（英文）。完整示例见 [带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) 模式。
+配置和行为见 [Attribute Store sync](/reference/server/attribute-store-sync) 参考页（英文）。完整示例见[带 Attribute 同步的实体 Flow](/design-patterns/data-storage/entity-flow-attribute-sync) 模式。
 
 <a id="参考"></a>
 
 ## 参考 {#reference}
 
-下面的链接打开英文的 Python 参考。[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust) 参考里有同名页面。
-
-每个 SDK 参考的 [Attribute](/reference/python/attribute) 页列出该语言的 API 名称。
-
-[Data primitive semantics](/reference/server/runtime-data#attributes)（英文）详细说明初始值、Client 读取、index、hard-delete Attribute 和 lock。
+每个 SDK 参考都有一个 Attribute 页，列出该语言的 API 名称：[Python](/reference/python/attribute)、[Go](/reference/go/attribute)、[Java](/reference/java/attribute)、[TypeScript](/reference/typescript/attribute) 和 [Rust](/reference/rust/attribute)。详细规则见 [Data primitive semantics](/reference/server/runtime-data#attributes)（均为英文）。
 
 ## 下一步 {#next}
 

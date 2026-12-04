@@ -2,23 +2,38 @@
 title: Timer
 sidebar_label: Timer
 slug: /concepts/primitives/timer
+description: "Timer 是一个等到某个时间点的持久化等待。Step 在 WaitFor 中返回它，Dex Server 一直保存它，直到它触发或等待结束。wait 满足后，Worker 运行 Step 的 Execute。"
 ---
+
+import TimerWaitDiagram from '@site/src/components/diagrams/TimerWaitDiagram';
 
 # Timer
 
-**Timer** 是一个等到某个时间点的持久化等待，由 Dex Server 保存。Step 在 `WaitFor` 中返回它，Timer 触发后运行 `Execute`。Step 等待期间，没有 Worker 为它占用内存、线程或连接。
+**Timer** 是一个等到某个时间点的持久化等待。[Step](/concepts/step) 在 `WaitFor` 中返回它，Dex Server 一直保存它，直到它触发或等待结束。wait 满足后，Worker 运行 Step 的 `Execute`。
 
-## 什么时候用 Timer
+<TimerWaitDiagram markdownDescription="一条分两个场景的时间轴。到点触发：Step 的 WaitFor 返回一个只等一个 Timer 的 wait；Dex Server 保存这个 Timer；Worker 停止，Timer 照常等待；到达截止时间时或之后，Timer 就绪，即使没有 Worker；Worker 重新连上；wait 已满足，Worker 运行 Execute。跳过 Timer：WaitFor 返回一个只等一个 Timer 的 wait；Dex Server 保存这个 Timer；Client 跳过 Timer，它的 condition 立即就绪；wait 只有这个 Timer，所以 Worker 在原定截止时间之前运行 Execute。" />
 
-Timer 适合延迟、提醒或截止时间。把它和另一个 condition 组合，就能实现超时。例如，一个 Step 同时等待 [Channel](/concepts/primitives/channel) 消息和 Timer，哪个先到就继续。在 `Execute` 中，Step 检查它的 Timer 是否已触发。
+Step 等待期间，没有 Worker 为它占用内存、线程或连接。
 
-## 保证
+<a id="什么时候用-timer"></a>
 
-server 把 Timer 和 Flow 一起保存。Worker 重启和 server failover 都不会丢失它。
+## 什么时候用 Timer {#when-to-use-a-timer}
 
-## 等待 Timer
+Timer 适合延迟、提醒或截止时间。要实现超时，就同时等待一个 Timer 和另一个 condition。例如，一个 Step 同时等待 [Channel](/concepts/primitives/channel) 消息和 Timer，哪个 condition 先被满足就继续。在 `Execute` 中，Step 检查它的 Timer 是否已触发。
 
-这个 Step 等待输入中给出的秒数：
+<a id="保证"></a>
+
+## 保证 {#guarantees}
+
+server 把已提交的 Timer 和 Flow 一起保存。Worker 重启和 server failover 都不会丢失它。Timer 在截止时间或更晚触发，不会提前，除非 Client 跳过它。会晚多少，见 [Firing time](/reference/server/runtime-data#timer-firing-time)。
+
+触发或被跳过的 Timer 让它的 condition 就绪。Dex 随后重新判断整个 wait。wait 满足、且有 Worker 接手这个 Step 时，`Execute` 才运行。
+
+<a id="等待-timer"></a>
+
+## 等待 Timer {#wait-for-a-timer}
+
+这个 Step 等待输入中给出的秒数。然后 `Execute` 打印 Timer 是否已触发：
 
 <SdkTabs
   examples={{
@@ -131,23 +146,22 @@ impl Step for TimerExampleStep {
 
 ## 把截止时间锚定到业务时间 {#anchor-a-deadline-to-a-business-time}
 
-Timer 的截止时间是它的 `WaitFor` 结果被保存的时间，加上它的时长。`WaitFor` 再次运行时，会声明一个新的 Timer。这时固定的时长会让计时重新开始。对 `WaitFor` 做 [Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) 之后，以及部署之后新的 Step execution 中，`WaitFor` 都会再次运行。
+Timer 的截止时间是它的 `WaitFor` 结果被保存的时间，加上它的时长。`WaitFor` 再次运行时，会声明一个新的 Timer，所以固定的时长会让计时重新开始。对 `WaitFor` 做 [Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) 之后，以及部署之后新的 Step execution 中，`WaitFor` 都会再次运行。
 
-截止时间从业务开始时间算起时，把这个截止时间（或开始时间）放在重新运行时能读到的地方：放进 Step 的输入，或者存进一个在那个 Step execution 创建时已经提交的 Attribute。Flow 启动输入中的值只会交给第一个 Step，所以要把它作为 Step 输入往下传。在 `WaitFor` 中读取当前时钟。用保存的截止时间减去当前时间作为 Timer 的时长，向上取整到整秒，并且不小于零。
+所以要把业务截止时间存在重新运行时能读到的地方：放进 Step 的输入，或者存进一个在那个 Step execution 创建时已经提交的 Attribute。Flow 启动输入中的值只会交给第一个 Step，所以要把它作为 Step 输入往下传。在 `WaitFor` 中读取当前时钟，而不是 Step 的 first-attempt 时间。用保存的截止时间减去当前时间作为 Timer 的时长，向上取整到整秒，并且不小于零。
 
-只有保存下来的 `WaitFor` 结果定义等待，重试只是重新计算剩余时间。Dex 从成功的 `WaitFor` 结果的 server 时间戳开始安排 Timer。时钟一致时，向上取整和处理结果所用的时间会让唤醒晚于业务截止时间。Worker 和 server 之间的时钟偏差可能让它提前或推迟。繁忙的 server 还可能让 Timer 更晚触发。
-
-这里用当前时钟，而不是 Step context 中的 first-attempt 时间。Time Travel 会保留原来的 first-attempt 时间。
+唤醒时间会偏离这个截止时间多少，见 [Firing time](/reference/server/runtime-data#timer-firing-time)。
 
 <a id="如何跳过-timer"></a>
+<a id="how-to-skip-a-timer"></a>
 
 ## 跳过 Timer {#skip-a-timer}
 
 <a id="跳过-timer"></a>
 
-Client 可以用 `SkipTimer` 跳过一个 Timer。它按 Flow ID、Step execution ID，以及 Timer 的 condition ID 或它在 `WaitFor` 中的 condition 序号选择 Timer。被跳过的 Timer 等同于已经触发。在测试中可以用它；在生产中，也可以用它让等待中的 Step 提前运行。见 [Skip a Timer](/reference/server/runtime-client#skip-a-timer)。
+要提前结束一个 Timer，在你的 Client 中调用 `SkipTimer`。Dex 把被跳过的 Timer 当作已经触发。wait 的其余部分也满足时，Step 才继续。测试中用它，生产中也可以用它提前结束等待。按 Flow ID、Step execution ID，以及 Timer 的 condition ID 或它在 `WaitFor` 中的序号选择 Timer。
 
-在 order-processing 示例的这个测试里，**Ship** Step 等待一个 Timer，测试跳过了它：
+order-processing 示例的这个测试跳过了 `Ship` Step 等待的 Timer：
 
 <SdkTabs
   examples={{
@@ -217,15 +231,19 @@ match environment.client.skip_timer(
 </SdkSnippet>
 </SdkTabs>
 
-Step 如何在 `WaitFor` 中组合 condition，见 [Step](/concepts/step)。
+[Skip a Timer](/reference/server/runtime-client#skip-a-timer) 说明这个调用，包括怎样提前触发 Flow timeout。
 
-## 参考
+<a id="参考"></a>
 
-每个 SDK 参考的 [Timer](/reference/python/timer) 页列出该语言的 API 名称。
+## 参考 {#reference}
 
-- [Waits](/reference/python/waits) 和 [Condition results](/reference/python/waits#condition-results) 说明 Timer 如何与其他 condition 组合，以及 Step 如何读取哪个 condition 已经触发。
-- [Skip a Timer](/reference/server/runtime-client#skip-a-timer) 说明这个 Client 调用。
+下面的链接打开 Python 参考。[Go](/reference/go)、[Java](/reference/java)、[TypeScript](/reference/typescript) 和 [Rust](/reference/rust) 参考中有同名页面。
 
-## 下一步
+- [Timer](/reference/python/timer)：API 名称。
+- [Waits](/reference/python/waits) 和 [Condition results](/reference/python/waits#condition-results)：Timer 如何与其他 condition 组合，以及如何读取哪个 condition 已经触发。
+- [Firing time](/reference/server/runtime-data#timer-firing-time)：Timer 什么时候触发。
+- [Skip a Timer](/reference/server/runtime-client#skip-a-timer)：这个 Client 调用。
+
+## 下一步 {#next}
 
 [SubFlow](/concepts/primitives/subflow)：SubFlow 是父 Flow 从它的某个 Step 中启动的 Flow run。
