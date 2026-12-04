@@ -9,19 +9,25 @@ description: Find and read a Flow in Dex Web or with dexcli, fix a Flow that is 
 
 Dex Web shows a Flow run in application terms. `dexcli` prints the same data as JSON, for scripts and incident records.
 
+<CodingAgentBox prompt="Follow https://docs.superdurable.io/components/operate-and-debug.md to find out with dexcli why my Dex Flow is stuck or failed. Read only: do not stop, skip, time travel, rerun, or change anything; tell me what you found and what you would run to fix it." />
+
 ## Find and read a Flow {#find-a-flow}
 
 Open **Flows** in Dex Web to find a Flow and its status. In the run, **State** shows active Steps, Attributes, and Channels. **Events** shows the events in order on **Timeline**, or the Step executions on **Graph**.
 
+Here **Failed** narrows the list to failed runs. The run shows its error, the failed Step, its attempts, and the Attributes the Step read. After a fixed Worker is deployed, **Time travel #3** runs that Step again and the Flow completes:
+
+<img src="/img/operate-and-debug/debug-failed-flow-time-travel.gif" alt="Dex Web: Failed narrows Flows to the failed invoice runs; invoice-2054 shows the error payment provider rejected charge on its Charge Card Step, attempt 3 in the Failure panel, and amount-usd 1249.00 under Attributes read; Time travel #3 with a reason runs Charge Card again under the fixed Worker, and the run shows Completed on Attempt 2 of 2" width="2480" height="1520" loading="lazy" className="docs-walkthrough-image" />
+
 From a terminal, read the same run by Flow ID and Run ID. These commands only read:
 
-```bash
-dexcli flow inspect FLOW_ID --run-id RUN_ID
+1. Find the run: `dexcli flow search --query 'ExecutionStatus = "Failed"'`, or `"Running"` for a run that seems stuck. It prints each run's Flow ID and Run ID.
+2. Read the run: `dexcli flow inspect FLOW_ID --run-id RUN_ID` prints the summary, a page of history, and, for a running run, the current state.
+3. Read its Attributes and what each active Step waits for: `dexcli flow state FLOW_ID --run-id RUN_ID`.
+4. Read every event, with each failed Step's error, attempt, and Worker: `dexcli flow history FLOW_ID --run-id RUN_ID --all`.
+5. Check the Worker those events name: its logs, and the Flow, Step, and RPC names it registers. Worker logs are outside `dexcli`.
 
-dexcli flow history FLOW_ID --run-id RUN_ID --all
-```
-
-**dexcli flow inspect** prints the summary, a page of history, and, for a running run, the current state. **dexcli flow history** prints the run's events.
+Every `dexcli flow` command that changes a Flow, such as `stop`, `skip-timer`, and `time-travel`, requires `--yes`. So does `clone-fork`, which starts a new Flow. The [CLI reference](/reference/cli) lists their flags.
 
 ## Fix a stuck or failed Flow {#flow-does-not-advance}
 
