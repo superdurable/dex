@@ -4,13 +4,17 @@ title: Wait and Stream
 
 # Wait and Stream
 
-Use a Stream when the caller should receive a series of updates instead of waiting for one point. `ReadStream` waits for the next message after the supplied resume token. The response includes a new token; pass it to the next read to continue in order.
+A caller reads a Flow's Stream one message at a time and resumes from the token of the last one. Use it when the caller shows a series of updates, such as progress, instead of waiting for one point.
 
-The `StreamFlow` sample exposes a progress Stream. Its read endpoint long-polls for up to 20 seconds, returns one message, and gives the client the token to keep. A client can issue the next read immediately after handling that message. The [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) example reports job progress on a Stream that clients read the same way.
+## How it works
 
-Streams are best-effort ordered messages, not a final Flow result. Use `WaitForStepCompletion` or `WaitForAttributeMatch` when the caller needs one specific durable condition before it can proceed.
+The Flow writes messages to a Stream. `ReadStream` waits for the next message after the supplied resume token. The response includes a new token. Pass it to the next read to continue in order.
+
+In the example, `StreamFlow` writes to a progress Stream. Its read endpoint long-polls for up to 20 seconds, returns one message, and gives the client the token to keep. The client can issue the next read right after it handles that message.
 
 ## Core implementation
+
+The read endpoint takes the caller's token and returns the message with the next one.
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/primitives/stream/controller.py', go: 'examples/go/primitives/stream/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/primitives/stream/StreamController.java', typescript: 'examples/typescript/src/primitives/stream/controller.ts', rust: 'examples/rust/src/primitives/stream/controller.rs'}}>
 <SdkSnippet lang="go">
@@ -130,6 +134,12 @@ async fn read(
 
 </SdkSnippet>
 </SdkTabs>
+
+## Rules and pitfalls
+
+- **Wait for durable conditions another way.** Stream messages are best effort and are not the Flow result. When the caller needs one durable condition before it proceeds, use [Wait for Step Completion](/design-patterns/responsive-update/step-completion) or [Wait for Attribute Match](/design-patterns/responsive-update/attribute-match).
+
+The [Polling with Long-Running Step Heartbeat](/design-patterns/durable-timer/polling-with-long-running-step-heartbeat) pattern reports job progress on a Stream that clients read the same way.
 
 ## Next
 
