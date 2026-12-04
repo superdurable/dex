@@ -143,7 +143,7 @@ folds the earlier messages into a summary. The next model call receives the
 summary and the newest messages. When the earlier messages do not fit in the
 window, the runner leaves the oldest of them out of the summary call and tells
 the model so. With the built-in agent loop, a long turn with many tool calls compacts in the
-middle of the turn.
+middle of the turn. Compaction never separates a tool call from its result.
 
 A framework adapter compacts differently, because the framework builds the
 model input:
