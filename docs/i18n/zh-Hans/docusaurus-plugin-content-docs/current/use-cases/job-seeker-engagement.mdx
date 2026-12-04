@@ -432,7 +432,7 @@ impl Step for WaitForDecision {
 
 <a id="demo"></a>
 
-按[从 playground 运行示例](/install)启动一种语言的示例。在[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中打开 **Job seeker engagement**。调用 **Start**，再用返回的 Flow ID 依次调用 **Opt out of reminder**、**Decline** 和 **Accept**。**Describe** 显示状态和备注，**List / search** 按状态查找运行。
+按[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动一种语言的示例。在[示例 playground](https://github.com/superdurable/dex/tree/main/examples/playground) 中打开 **Job seeker engagement**。调用 **Start**，再用返回的 Flow ID 依次调用 **Opt out of reminder**、**Decline** 和 **Accept**。**Describe** 显示状态和备注，**List / search** 按状态查找运行。
 
 **Accept** 之后，这条消息唤醒 `ProcessTimeout`，Flow 以 **done** 完成。在 Dex Web 中打开 **Events**。**Timeline** 显示接受消息，**Graph** 显示各个 Step 的执行。截图来自 Go 示例。
 

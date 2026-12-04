@@ -437,7 +437,7 @@ impl Step for UpdateLinkedInPosting {
 
 <a id="demo"></a>
 
-Start the samples app for your language as in [Run an example from the playground](/install). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Job posting**. **Create** starts a posting. Run **Update** twice. **Read** returns the latest posting, and **Search** finds it by title. **Delete / stop** stops the Flow. The example also serves `/products/job-post/wait-for-update`, which waits until `UpdateVersion` passes a given `lastRevision`.
+Start the examples of one language as in [Run an example from the playground](/install#run-an-example-from-the-playground). In the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground), choose **Job posting**. **Create** starts a posting. Run **Update** twice. **Read** returns the latest posting, and **Search** finds it by title. **Delete / stop** stops the Flow. The example also serves `/products/job-post/wait-for-update`, which waits until `UpdateVersion` passes a given `lastRevision`.
 
 In Dex Web, open **Events**. **Timeline** shows the two updates in order. **Graph** shows two executions per job board, then the waiting consumers that were canceled when the run stopped.
 
