@@ -4,23 +4,21 @@ title: 顺序分块 AttributeMap
 
 # 顺序分块 AttributeMap
 
-这个模式适合需要保留写入顺序的 append-only 数据，例如 Agent messages、subscriber history 或 audit events。
+把保留写入顺序的 append-only 数据（例如 Agent messages、subscriber history 或 audit events）拆成大小有上限的 AttributeMap chunk。当集合没有较小的上限、会一直增长时，使用这个模式；放在单个 Attribute 里，它也会一直增长，每次 append 都要重写整个值。
 
-如果把这些数据放在单个 Attribute 里，它的 value 会越来越大，每次 append 都要读取并重写整个 value。顺序分块的 **AttributeMap** 把数据拆成多个 chunk，每次 append 只重写一个大小有上限的 chunk。示例的每个 instance 最多保存 100 个 subscriber。
+## 数据布局 {#data-layout}
 
-## 数据布局
-
-`ChunkedSubscriberFlow` 是 RPC-only Flow。它只需手动启动一次，不设置 Flow timeout。
+示例保存 subscriber。`ChunkedSubscriberFlow` 是 RPC-only Flow，只启动一次，不设置 Flow timeout。每个 chunk 最多保存 100 个 subscriber。
 
 - `SubscriberArchiveState` 保存下一个 sequence 和最新 archive chunk token。
 - `SubscriberChunks[current]` 是唯一可修改的 chunk。
 - Chunk 满后会写入不可变 instance，名称是第一条 sequence 的 20 位补零形式，例如 **00000000000000000101**。
 
-`RegisterSubscriber` 会锁定 state 和 **current** instance。大多数调用只重写 **current**。如果 **current** 已有 100 条记录，同一次 RPC 调用会写入 archive chunk、创建新的 **current**，并推进 state。这些写入一起生效。
+`RegisterSubscriber` 会锁定 state 和 **current** instance。大多数调用只重写 **current**。如果 **current** 已有 100 条记录，同一次调用会写入 archive chunk、创建新的 **current**，并推进 state。这些写入一起生效。
 
-并发 append 可能收到 lock-conflict 错误。收到后重试，见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)。要协调整张 map 的写入，见 [整张 map 的协调锁](/reference/server/runtime-data#whole-map-coordination)。
+`GetSubscriberPage` 默认从 **current** 开始，也可以接收 page token。每页的记录按从新到旧排列，并带上更旧一页的 token。
 
-`GetSubscriberPage` 默认从 **current** 开始，也可以接收 page token。HTTP controller 使用 **RPCInvokeOptions** 只加载目标 instance。每页的记录按从新到旧排列，并带上更旧一页的 token。
+Controller 只加载请求的那个 chunk。
 
 <SdkTabs
   examples={{
@@ -111,17 +109,20 @@ client.invoke_rpc_with_options(
 </SdkSnippet>
 </SdkTabs>
 
-## 分页规则
+<a id="pagination-rules"></a>
 
-页 token 是 **current**，或者某个 archive chunk 的 20 位名称；校验规则见 [Chunk page tokens](/reference/server/runtime-data#chunk-page-tokens)（英文）。
+## 规则和陷阱 {#rules-and-pitfalls}
 
-Archive chunk 不会再改变，所以只要该 chunk 仍被保留，同一页再读一次（例如重试时）得到的记录就相同。如果需要更新旧记录，请换用其他模式或增加独立索引。
+- **限制总量。** 不按 chunk 数量或时间设上限，存储就会一直增长。单个值和单个 Flow 都有[大小上限](/reference/server/configuration#limits)。在一次提交中归档已满的 chunk、按 key 删除超出上限的 chunk，并记录最早保留的 token。业务必须保留旧记录时，删除前先把这些 chunk 复制到 Flow 之外。
+- **处理最早的一页。** 读到最早保留的 chunk 时，不再返回更旧一页的 token。请求已清理的 token 时，返回页不存在。
+- **把 archive chunk 当作固定不变。** 只要该 chunk 仍被保留，同一页再读一次（例如重试时）得到的记录就相同。如果需要更新旧记录，换用其他模式或增加独立索引。
+- **遇到锁冲突就重试。** 并发 append 都会争用 **current**，可能返回锁冲突。重试那次调用。见 [RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts)；涉及整张 map 的规则，见[整张 map 的协调锁](/reference/server/runtime-data#whole-map-coordination)。
+- **频繁的 append 走 Channel。** 冲突频繁时，让 RPC 把每条记录发布到 Channel，由一个负责写入的 Step 消费并 append，做法见[带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution)。
+- **保持 chunk size。** Chunk size 是存储布局的一部分。新版本可以为之后的 archive 使用新的 size。这时它的 page token 逻辑必须能读取两种布局。
 
-对只追加的历史按有界 chunk 归档，每次只加载请求的页。还要限制总量，否则存储会一直增长。按 chunk 数量或时间选一个上限。在一次提交中归档已满的 chunk、按 key 删除超出上限的 chunk，并记录最早保留的 token。业务必须保留旧记录时，删除前先把这些 chunk 归档到 Flow 之外。单个值和单个 Flow 的大小上限见 [Server 配置参考](/reference/server/configuration#limits)。仍在保留期内的页内容不变。读到最早保留的 chunk 时，省略上一页 token。请求已清理的 token 时，返回页不存在。
+页 token 是 **current**，或者某个 archive chunk 的 20 位名称。校验规则见 [Chunk page tokens](/reference/server/runtime-data#chunk-page-tokens)（英文）。
 
-并发 append 都会争用 **current**。冲突频繁时，改为通过 RPC 把每条记录发布到 Channel，由一个负责写入的 Step 消费并 append，做法见 [带结论的空闲定时器](/design-patterns/external-interaction/idle-timer-with-resolution)。
-
-## HTTP API
+## HTTP API {#http-api}
 
 ```text
 POST /patterns/sequentially-chunked-attribute-map/start
@@ -129,8 +130,6 @@ POST /patterns/sequentially-chunked-attribute-map/register
 GET  /patterns/sequentially-chunked-attribute-map/subscribers?pageToken=current
 ```
 
-chunk size 是存储布局的一部分。应用的新版本可以为之后的 archive 使用新的 chunk size，但它的 page token 逻辑必须能读取两种布局。
-
-## 下一步
+## 下一步 {#next}
 
 [Hash 分区 AttributeMap](/design-patterns/data-storage/hash-partitioned-attribute-map)

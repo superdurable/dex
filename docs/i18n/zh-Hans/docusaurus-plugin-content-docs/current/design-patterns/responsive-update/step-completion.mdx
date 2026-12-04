@@ -4,13 +4,17 @@ title: 等待 Step 完成
 
 # 等待 Step 完成
 
-当 Flow 在后台工作结束前，会先到达一个客户端已经可以使用的持久化节点时，使用 `WaitForStepCompletion`。调用方启动 Flow、等待该 Step，然后读取需要的结果。调用方拿到响应后，后续 Step 继续运行。
+`WaitForStepCompletion` 在运行中的 Flow 的某个指定 Step 完成后返回。当 Flow 在后台工作结束前，会先到达一个调用方已经可以使用的持久化节点时，使用这个模式。
 
-`WaitForStepCompletionFlow` 示例会在 `PersistData` 中持久化记录，再启动 `BackgroundWork`。它的 controller 在查询已持久化记录前等待 `PersistData`。要等待的 Step 必须在保存好响应所需的状态之后才完成。
+## 工作方式 {#how-it-works}
 
-如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，请设置 `RequestTimeout`。下面的 runnable controller 没有设置它。见[等待超时与上限](/reference/server/runtime-client#wait-timeouts-and-limits)。
+调用方启动 Flow、等待该 Step，然后读取需要的结果。调用方拿到响应后，后续 Step 继续运行。
 
-## 核心实现
+在示例中，`PersistData` 保存一条记录，然后转到 `UpdateExternalSystem`。Controller 等待 `PersistData`，再通过 RPC 读取保存的记录。
+
+## 核心实现 {#core-implementation}
+
+Controller 启动 Flow，等待 `PersistData`，然后读取记录。
 
 <SdkTabs examples={{python: 'examples/python/dex_examples/patterns/wait-for-step-completion/controller.py', go: 'examples/go/patterns/wait-for-step-completion/controller.go', java: 'examples/java/src/main/java/io/superdurable/dex/patterns/waitforstepcompletion/WaitForStepCompletionController.java', typescript: 'examples/typescript/src/patterns/wait-for-step-completion/controller.ts', rust: 'examples/rust/src/patterns/wait_for_step_completion/controller.rs'}}>
 <SdkSnippet lang="go">
@@ -175,7 +179,13 @@ async fn start(
 </SdkSnippet>
 </SdkTabs>
 
-## 下一步
+## 规则和陷阱 {#rules-and-pitfalls}
+
+- **等待已保存状态的 Step。** 选一个在保存好响应所需的状态之后才完成的 Step。
+- **另外读取结果。** 等待只确认完成，不返回 Step 的输出。通过 RPC 或 Client 的 Attribute read 读取状态。
+- **有截止时间的入口要设请求超时。** 如果在 HTTP endpoint 或其他有自己截止时间的入口里执行等待，设置 `RequestTimeout`。可运行的 controller 没有设置它。见[等待超时与上限](/reference/server/runtime-client#wait-timeouts-and-limits)。
+
+## 下一步 {#next}
 
 - [Step](/concepts/step)
 - [Client](/concepts/client)
