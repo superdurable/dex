@@ -967,7 +967,8 @@ for (const localeRoot of ['', 'zh-Hans/']) {
   for (const [block, oldPage] of [['installMovedSections', 'install'],
     ['quickStartMovedSections', 'quick-start'],
     ['changeFlowCodeMovedSections', 'concepts/change-flow-code'],
-    ['failoverMovedSections', 'concepts/failover-and-deploys']]) {
+    ['failoverMovedSections', 'concepts/failover-and-deploys'],
+    ['timerMovedSections', 'concepts/primitives/timer']]) {
     const targets = movedEntries(block);
     assert.ok(targets.length >= 1, `movedSectionAnchors.mjs must list the sections of ${oldPage}`);
     for (const localeRoot of ['', 'zh-Hans/']) {
@@ -1025,6 +1026,7 @@ for (const localeRoot of ['', 'zh-Hans/']) {
         [`/concepts/change-flow-code${slash}`, '#time-travel', `${locale}/components/operate-and-debug/#time-travel`],
         [`/concepts/failover-and-deploys${slash}`, '#you-change-waitfor-code', `${locale}/concepts/change-flow-code/#apply-new-waitfor-code`],
         [`/concepts/failover-and-deploys${slash}`, '#you-run-time-travel', `${locale}/components/operate-and-debug/#time-travel`],
+        [`/concepts/primitives/timer${slash}`, '#anchor-a-deadline-to-a-business-time', `${locale}/reference/server/runtime-data/#timer-business-deadline`],
       ];
       for (const [path, hash, destination] of expected) {
         assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);

@@ -2047,15 +2047,28 @@ A fired or skipped Timer makes only its own condition ready. Dex then checks
 the whole Wait again, and **Execute** runs once the Wait is satisfied and a
 Worker takes the Step.
 
-An application can compute a Timer's duration from a stored business deadline,
-as [Anchor a deadline to a business time](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)
-shows. The wake-up then drifts from that deadline. Rounding the remaining time
+When a Timer's duration comes from a stored business deadline, as
+[Business deadlines](#timer-business-deadline) describes, the wake-up drifts
+from that deadline. Rounding the remaining time
 up to whole seconds, and the time to save the **WaitFor** result, make it
 later. Clock skew between the Worker and the server can make it earlier or
 later. Each **WaitFor** retry computes the remaining time again; only the saved
 result defines the wait. Compute the remaining time from the current clock,
 not the Step's first-attempt time: a Time Travel keeps the original
 first-attempt time.
+
+### Business deadlines {#timer-business-deadline}
+
+A Timer's deadline is the time its **WaitFor** result is saved plus its
+duration. When **WaitFor** runs again, after a
+[Time Travel](/concepts/change-flow-code#apply-new-waitfor-code) to it or in a
+new Step execution after a deploy, it declares a new Timer, so a fixed
+duration starts over. So keep the business deadline where the rerun can read
+it: in the Step input, or in an Attribute committed by the time that Step
+execution was created; a value from the Flow's start input reaches only the
+first Step, so pass it down as Step input. In **WaitFor**, use the stored
+deadline minus the current clock as the duration, rounded up to whole seconds
+and never below zero.
 
 ## SubFlows {#subflows}
 

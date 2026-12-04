@@ -92,7 +92,7 @@ Time Travel 恢复的是整个 run，而不是一个 Step。那个点之后的�
 
 决定之后的输入是否再应用一次。如果应该，显式开启 write reapply。Dex 在 `WaitFor` 运行之前应用符合条件的输入，所以要确认新的 Wait 仍然监听每个消息必须算数的 Channel。Dex Web、CLI 和 Client 的默认值不同；见 [Time travel dialog fields](/reference/web/dex-web#time-travel-dialog)（英文）和 [CLI 参考](/reference/cli#time-travel-and-clone-fork)（英文）。
 
-新的 `WaitFor` 会重新声明它的 Timer。所以从业务时间算起的截止时间必须来自保存的值，见[把截止时间锚定到业务时间](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)。在那个点仍未触发的 Flow timeout 会以完整的时长重新开始。
+新的 `WaitFor` 会重新声明它的 Timer。所以从业务时间算起的截止时间必须来自保存的值，见 [Business deadlines](/reference/server/runtime-data#timer-business-deadline)（英文）。在那个点仍未触发的 Flow timeout 会以完整的时长重新开始。
 
 ## 下一步 {#next}
 

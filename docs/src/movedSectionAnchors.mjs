@@ -125,6 +125,12 @@ const failoverMovedSections = {
   'you-run-time-travel': {page: '/components/operate-and-debug/', anchor: 'time-travel'},
 };
 
+// The Timer page's business-deadline rule moved to the server data reference.
+/** @type {Record<string, MovedSection>} */
+const timerMovedSections = {
+  'anchor-a-deadline-to-a-business-time': {page: '/reference/server/runtime-data/', anchor: 'timer-business-deadline'},
+};
+
 /** @type {PageWithMovedSections[]} */
 const pagesWithMovedSections = [
   {
@@ -175,6 +181,11 @@ const pagesWithMovedSections = [
   {
     path: /^(\/zh-Hans)?\/concepts\/failover-and-deploys\/?$/,
     sections: failoverMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/concepts\/primitives\/timer\/?$/,
+    sections: timerMovedSections,
     destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];
