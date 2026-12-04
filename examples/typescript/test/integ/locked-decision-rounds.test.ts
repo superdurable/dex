@@ -38,12 +38,19 @@ import {
   EVENT_DENIAL,
   EVENT_WITHDRAWAL,
   SUBMISSION_RECEIVED,
+  ROUND_WINDOW_CLOSED,
   SUBMISSION_ROUND_CLOSED,
   claimDecisionFlow,
   roundIdOf,
   roundInvokeOptions,
+  roundOutcomes,
+  roundWindows,
+  submitClaimWithdrawalWithRoundLocks,
+  submitReviewerDecisionWithRoundLocks,
   type CandidateAnswer,
   type ClaimReview,
+  type ClaimWithdrawal,
+  type ReviewerDecision,
   type RoundOutcome,
 } from "../../src/patterns/locked-decision-rounds/claim-decision-flow.js";
 import { claimDecisionProbeFlow, holdNextClaimWithdrawal } from "./claim-decision-probe-flow.js";
@@ -87,28 +94,64 @@ async function waitForOpenRound(flowId: string, roundNumber: number): Promise<vo
   );
 }
 
-/** Calls a submission RPC with the round's locks and retries lock conflicts. */
+/** Retries lock conflicts until WAIT_TIMEOUT_MS, then rethrows the last conflict. */
+async function retryLockConflicts<Output>(flowId: string, call: () => Promise<Output>): Promise<Output> {
+  const deadline = Date.now() + WAIT_TIMEOUT_MS;
+  for (;;) {
+    try {
+      return await call();
+    } catch (error) {
+      if (!(error instanceof RpcLockConflictError) || Date.now() >= deadline) {
+        throw error;
+      }
+      await delay(50);
+    }
+  }
+}
+
+/** Calls a probe submission RPC with the round's locks and retries lock conflicts. */
 async function submitToRound<Input, Output>(
   rpcMethod: (context: Context, input: Input) => RPCResult<Output> | Promise<RPCResult<Output>>,
   flowId: string,
   roundId: string,
   input: Input,
 ): Promise<Output> {
-  for (;;) {
-    try {
-      return await environment.client.invokeRPCWithOptions(
-        rpcMethod,
-        flowId,
-        input,
-        roundInvokeOptions(roundId),
-      );
-    } catch (error) {
-      if (!(error instanceof RpcLockConflictError)) {
-        throw error;
-      }
-      await delay(50);
-    }
-  }
+  return retryLockConflicts(flowId, () =>
+    environment.client.invokeRPCWithOptions(rpcMethod, flowId, input, roundInvokeOptions(roundId)),
+  );
+}
+
+function submitReviewerDecision(
+  flowId: string,
+  requestId: string,
+  decision: ReviewerDecision,
+): Promise<string> {
+  return retryLockConflicts(flowId, () =>
+    submitReviewerDecisionWithRoundLocks(environment.client, flowId, requestId, decision),
+  );
+}
+
+function submitClaimWithdrawal(
+  flowId: string,
+  requestId: string,
+  withdrawal: ClaimWithdrawal,
+): Promise<string> {
+  return retryLockConflicts(flowId, () =>
+    submitClaimWithdrawalWithRoundLocks(environment.client, flowId, requestId, withdrawal),
+  );
+}
+
+/** Reads one round's window and outcome directly from the Flow. */
+async function readRoundRecord(
+  flowId: string,
+  roundId: string,
+): Promise<[string | undefined, RoundOutcome | undefined]> {
+  const [window, outcome] = await environment.client.getAttributes(
+    flowId,
+    roundWindows.instance(roundId),
+    roundOutcomes.instance(roundId),
+  );
+  return [window, outcome];
 }
 
 /** Retries until the deadline Timer of one ArbitrateDecisionRound execution is registered. */
@@ -153,7 +196,7 @@ test("locked decision rounds approve the admitted decision", async () => {
   const roundId = await environment.client.invokeRPC(flow.getCurrentRoundId, flowId);
   assert.equal(roundId, FIRST_ROUND);
 
-  const outcome = await submitToRound(flow.submitReviewerDecision, flowId, roundId, {
+  const outcome = await submitReviewerDecision(flowId, "review-1-submit", {
     roundId,
     eventId: "review-1",
     approved: true,
@@ -163,6 +206,56 @@ test("locked decision rounds approve the admitted decision", async () => {
   const claim = await claimOutcome(flowId, "PayClaim");
   assert.equal(claim.decision, EVENT_APPROVAL);
   assert.deepEqual(claim.answers, [answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)]);
+});
+
+test("locked decision rounds answer closed for an unknown round", async () => {
+  const flowId = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-unknown", {
+    claimId: "claim-7",
+  });
+  // A submission that names a round other than the open one is never received.
+  const wrong = await submitClaimWithdrawal(flowId, "withdraw-wrong-submit", {
+    roundId: roundIdOf(9),
+    eventId: "withdraw-wrong",
+  });
+  assert.equal(wrong, SUBMISSION_ROUND_CLOSED);
+
+  const approval = { roundId: FIRST_ROUND, eventId: "review-1", approved: true };
+  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  const claim = await claimOutcome(flowId, "PayClaim");
+  assert.deepEqual(claim.answers, [answer(EVENT_APPROVAL, "review-1", ANSWER_CHOSEN)]);
+});
+
+test("locked decision rounds return the recorded result to a same-ID retry", async () => {
+  const flowId = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-retry", {
+    claimId: "claim-8",
+  });
+  const approval = { roundId: FIRST_ROUND, eventId: "review-1", approved: true };
+  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  const claim = await claimOutcome(flowId, "PayClaim");
+
+  // The round is closed now, yet the retry returns the recorded result and adds nothing.
+  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  const [window, recorded] = await readRoundRecord(flowId, FIRST_ROUND);
+  assert.equal(window, ROUND_WINDOW_CLOSED);
+  assert.deepEqual(recorded, claim);
+  assert.equal(claim.answers.length, 1);
+});
+
+test("locked decision rounds reject a new submission after the Flow closed", async () => {
+  const flowId = await startClaimReview(claimDecisionFlow, "pattern-locked-rounds-closed-flow", {
+    claimId: "claim-9",
+  });
+  const approval = { roundId: FIRST_ROUND, eventId: "review-1", approved: true };
+  assert.equal(await submitReviewerDecision(flowId, "review-1-submit", approval), SUBMISSION_RECEIVED);
+  await claimOutcome(flowId, "PayClaim");
+
+  // Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
+  await assert.rejects(
+    submitClaimWithdrawalWithRoundLocks(environment.client, flowId, "withdraw-late-submit", {
+      roundId: FIRST_ROUND,
+      eventId: "withdraw-late",
+    }),
+  );
 });
 
 test("locked decision rounds rank a withdrawal over decisions", async () => {
@@ -212,7 +305,7 @@ test("locked decision rounds reject a late submission for a closed round", async
   assert.equal(await environment.client.invokeRPC(flow.getCurrentRoundId, flowId), roundIdOf(2));
 
   // A late submission for the first round never reaches the second.
-  const late = await submitToRound(flow.submitClaimWithdrawal, flowId, FIRST_ROUND, {
+  const late = await submitClaimWithdrawal(flowId, "withdraw-late-submit", {
     roundId: FIRST_ROUND,
     eventId: "withdraw-late",
   });
@@ -275,7 +368,7 @@ test("locked decision rounds close the round on the failure route", async () => 
     claimId: "claim-6",
     failArbitration: true,
   });
-  const outcome = await submitToRound(flow.submitReviewerDecision, flowId, FIRST_ROUND, {
+  const outcome = await submitReviewerDecision(flowId, "review-1-submit", {
     roundId: FIRST_ROUND,
     eventId: "review-1",
     approved: true,
@@ -285,4 +378,8 @@ test("locked decision rounds close the round on the failure route", async () => 
   const claim = await claimOutcome(flowId, "EscalateClaim");
   assert.equal(claim.decision, DECISION_ARBITRATION_FAILED);
   assert.deepEqual(claim.answers, [answer(EVENT_APPROVAL, "review-1", ANSWER_ROUND_FAILED)]);
+  // The failed attempts staged a closed window and an approval; recovery found the window open.
+  const [window, recorded] = await readRoundRecord(flowId, FIRST_ROUND);
+  assert.equal(window, ROUND_WINDOW_CLOSED);
+  assert.deepEqual(recorded, claim);
 });

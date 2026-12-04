@@ -33,6 +33,7 @@ import {
   voidCodec,
   type AttributeLock,
   type AttributeMapLoad,
+  type Client,
   type Context,
   type Flow,
   type PersistenceSchema,
@@ -92,7 +93,7 @@ export interface ClaimReview {
   readonly failArbitration?: boolean;
 }
 
-/** Identifies one round. A round ID is never reused. */
+/** Identifies one round. A round ID is unique within one Flow run. */
 export interface DecisionRound {
   readonly claimId: string;
   readonly roundNumber: number;
@@ -113,7 +114,7 @@ export interface ReviewerDecision {
   readonly approved?: boolean;
 }
 
-/** Identifies one admitted event. It deduplicates retries and keys the answers. */
+/** Identifies one admitted event within a Flow run. It deduplicates retried submissions. */
 export interface CandidateKey {
   readonly roundId: string;
   readonly eventType: string;
@@ -173,10 +174,11 @@ function roundLoads(roundId: string): AttributeMapLoad[] {
 }
 
 /** Returns the options of a submission call: the named round's locks and loads. */
-export function roundInvokeOptions(roundId: string): RPCInvokeOptions {
+export function roundInvokeOptions(roundId: string, requestId?: string): RPCInvokeOptions {
   return {
     lockAttributeMapInstances: roundLocks(roundId),
     loadAttributeMapInstances: roundLoads(roundId),
+    ...(requestId === undefined ? {} : { requestId }),
   };
 }
 
@@ -306,13 +308,14 @@ export class ArbitrateDecisionRound implements Step<DecisionRound> {
     if (readRoundWindow(context, round.roundId) !== ROUND_WINDOW_OPEN) {
       return deadEnd();
     }
-    if (round.failArbitration) {
-      throw new Error("arbitration failed");
-    }
     // Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
     roundWindows.set(context, round.roundId, ROUND_WINDOW_CLOSED);
     const outcome = decideRound(round, readRoundCandidates(context, round.roundId));
     roundOutcomes.set(context, round.roundId, outcome);
+    // Failing after the staged writes shows that a failed attempt commits none of them.
+    if (round.failArbitration) {
+      throw new Error("arbitration failed");
+    }
     return goTo(AnswerRoundCandidates, outcome);
   }
 }
@@ -401,8 +404,8 @@ export class AnswerRoundCandidates implements Step<RoundOutcome> {
 }
 
 /**
- * Stands in for a notification service. A real sender passes the candidate key
- * as its idempotency key, because a retried execute sends the same answer again.
+ * Logs in place of a notification. Key a real one by claim ID plus candidate key.
+ * A Step retry can send again, so the receiver deduplicates.
  */
 function sendCandidateAnswer(answer: CandidateAnswer): void {
   const { roundId, eventType, eventId } = answer.key;
@@ -482,7 +485,7 @@ export class ClaimDecisionFlow implements Flow<ClaimReview> {
   /**
    * Admits the claimant's withdrawal into the named round.
    * Returns SUBMISSION_ROUND_CLOSED when that round is closed or unknown.
-   * Call it with roundInvokeOptions for the same round.
+   * Call it only through submitClaimWithdrawalWithRoundLocks, which takes the round's locks.
    */
   @rpc({
     inputCodec: jsonCodec<ClaimWithdrawal>({ typeName: "ClaimWithdrawal" }),
@@ -500,7 +503,7 @@ export class ClaimDecisionFlow implements Flow<ClaimReview> {
   /**
    * Admits a reviewer's approval or denial into the named round.
    * Returns SUBMISSION_ROUND_CLOSED when that round is closed or unknown.
-   * Call it with roundInvokeOptions for the same round.
+   * Call it only through submitReviewerDecisionWithRoundLocks, which takes the round's locks.
    */
   @rpc({
     inputCodec: jsonCodec<ReviewerDecision>({ typeName: "ReviewerDecision" }),
@@ -523,3 +526,41 @@ export class ClaimDecisionFlow implements Flow<ClaimReview> {
 }
 
 export const claimDecisionFlow = new ClaimDecisionFlow();
+
+/**
+ * Submits a withdrawal under the locks and loads of the round it names.
+ * Resolves to SUBMISSION_RECEIVED, or SUBMISSION_ROUND_CLOSED for a closed or unknown round of an active Flow.
+ * A retry with the same request ID resolves to the recorded result while Dex retains the run.
+ * A new request to a closed Flow, and an exhausted lock wait, reject with the client error.
+ */
+export function submitClaimWithdrawalWithRoundLocks(
+  client: Client,
+  flowId: string,
+  requestId: string,
+  withdrawal: ClaimWithdrawal,
+): Promise<string> {
+  return client.invokeRPCWithOptions(
+    claimDecisionFlow.submitClaimWithdrawal,
+    flowId,
+    withdrawal,
+    roundInvokeOptions(withdrawal.roundId, requestId),
+  );
+}
+
+/**
+ * Submits a reviewer decision under the locks and loads of the round it names.
+ * Resolves and rejects as submitClaimWithdrawalWithRoundLocks does.
+ */
+export function submitReviewerDecisionWithRoundLocks(
+  client: Client,
+  flowId: string,
+  requestId: string,
+  decision: ReviewerDecision,
+): Promise<string> {
+  return client.invokeRPCWithOptions(
+    claimDecisionFlow.submitReviewerDecision,
+    flowId,
+    decision,
+    roundInvokeOptions(decision.roundId, requestId),
+  );
+}

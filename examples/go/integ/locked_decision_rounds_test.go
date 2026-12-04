@@ -110,6 +110,46 @@ func submitToRound(t *testing.T, flowID string, roundID string, rpc any, input a
 	}
 }
 
+// submitThroughRoundEntry calls a submission entry and retries lock conflicts until the suite's wait timeout.
+func submitThroughRoundEntry(t *testing.T, flowID string, submit func(context.Context) (string, error)) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), workflowPatternWaitTimeout)
+	defer cancel()
+	for {
+		outcome, err := submit(ctx)
+		var lockConflict *dex.RPCLockConflictError
+		if !errors.As(err, &lockConflict) {
+			require.NoError(t, err, "Flow %s", flowID)
+			return outcome
+		}
+		select {
+		case <-ctx.Done():
+			require.NoError(t, err, "Flow %s: lock conflict did not clear", flowID)
+		case <-time.After(workflowPatternPollInterval):
+		}
+	}
+}
+
+// submitReviewerDecision submits a decision through the entry with the given request ID.
+func submitReviewerDecision(t *testing.T, flowID string, requestID string, decision lockeddecisionrounds.ReviewerDecision) string {
+	t.Helper()
+	return submitThroughRoundEntry(t, flowID, func(ctx context.Context) (string, error) {
+		return lockeddecisionrounds.SubmitReviewerDecisionWithRoundLocks(ctx, integClient, flowID, requestID, decision)
+	})
+}
+
+// readRoundRecord reads one round's window and outcome directly from the Flow.
+func readRoundRecord(t *testing.T, flowID string, roundID string) (string, lockeddecisionrounds.RoundOutcome) {
+	t.Helper()
+	var window string
+	var outcome lockeddecisionrounds.RoundOutcome
+	_, err := integClient.GetAttributes(integrationContext(t), flowID,
+		dex.ReadAttributeMapInstance(lockeddecisionrounds.RoundWindows, roundID, &window),
+		dex.ReadAttributeMapInstance(lockeddecisionrounds.RoundOutcomes, roundID, &outcome))
+	require.NoError(t, err)
+	return window, outcome
+}
+
 // waitForOpenRound waits until the given execution of OpenDecisionRound completes.
 func waitForOpenRound(t *testing.T, flowID string, roundNumber int32) {
 	t.Helper()
@@ -159,9 +199,8 @@ func TestLockedDecisionRoundsApprovesTheAdmittedDecision(t *testing.T) {
 	invokeWorkflowPatternRPC(t, flowID, flow.GetCurrentRoundID, nil, &roundID)
 	require.Equal(t, lockeddecisionrounds.RoundID(1), roundID)
 
-	var outcome string
-	submitToRound(t, flowID, roundID, flow.SubmitReviewerDecision,
-		lockeddecisionrounds.ReviewerDecision{RoundID: roundID, EventID: "review-1", Approved: true}, &outcome)
+	outcome := submitReviewerDecision(t, flowID, "review-1-submit",
+		lockeddecisionrounds.ReviewerDecision{RoundID: roundID, EventID: "review-1", Approved: true})
 	require.Equal(t, lockeddecisionrounds.SubmissionReceived, outcome)
 
 	claim := requireClaimOutcome(t, flowID, "PayClaim")
@@ -169,6 +208,61 @@ func TestLockedDecisionRoundsApprovesTheAdmittedDecision(t *testing.T) {
 	require.Equal(t, []lockeddecisionrounds.CandidateAnswer{
 		candidateAnswer(lockeddecisionrounds.EventApproval, "review-1", lockeddecisionrounds.AnswerChosen),
 	}, claim.Answers)
+}
+
+func TestLockedDecisionRoundsUnknownRoundSubmissionIsClosed(t *testing.T) {
+	flow := registry.ClaimDecision
+	flowID := startWorkflowPattern(t, flow, "pattern-locked-rounds-unknown", lockeddecisionrounds.ClaimReview{ClaimID: "claim-7"})
+	waitForOpenRound(t, flowID, 1)
+
+	// A submission that names a round other than the open one is never received.
+	outcome := submitThroughRoundEntry(t, flowID, func(ctx context.Context) (string, error) {
+		return lockeddecisionrounds.SubmitClaimWithdrawalWithRoundLocks(ctx, integClient, flowID, "withdraw-wrong-submit",
+			lockeddecisionrounds.ClaimWithdrawal{RoundID: lockeddecisionrounds.RoundID(9), EventID: "withdraw-wrong"})
+	})
+	require.Equal(t, lockeddecisionrounds.SubmissionRoundClosed, outcome)
+
+	roundID := lockeddecisionrounds.RoundID(1)
+	outcome = submitReviewerDecision(t, flowID, "review-1-submit",
+		lockeddecisionrounds.ReviewerDecision{RoundID: roundID, EventID: "review-1", Approved: true})
+	require.Equal(t, lockeddecisionrounds.SubmissionReceived, outcome)
+	claim := requireClaimOutcome(t, flowID, "PayClaim")
+	require.Equal(t, []lockeddecisionrounds.CandidateAnswer{
+		candidateAnswer(lockeddecisionrounds.EventApproval, "review-1", lockeddecisionrounds.AnswerChosen),
+	}, claim.Answers)
+}
+
+func TestLockedDecisionRoundsSameRequestIDRetryReturnsTheRecordedResult(t *testing.T) {
+	flow := registry.ClaimDecision
+	flowID := startWorkflowPattern(t, flow, "pattern-locked-rounds-retry", lockeddecisionrounds.ClaimReview{ClaimID: "claim-8"})
+	waitForOpenRound(t, flowID, 1)
+	roundID := lockeddecisionrounds.RoundID(1)
+	approval := lockeddecisionrounds.ReviewerDecision{RoundID: roundID, EventID: "review-1", Approved: true}
+	require.Equal(t, lockeddecisionrounds.SubmissionReceived, submitReviewerDecision(t, flowID, "review-1-submit", approval))
+	claim := requireClaimOutcome(t, flowID, "PayClaim")
+
+	// The round is closed now, yet the retry returns the recorded result and adds nothing.
+	require.Equal(t, lockeddecisionrounds.SubmissionReceived, submitReviewerDecision(t, flowID, "review-1-submit", approval))
+	window, recorded := readRoundRecord(t, flowID, roundID)
+	require.Equal(t, lockeddecisionrounds.RoundWindowClosed, window)
+	require.Equal(t, claim, recorded)
+	require.Len(t, recorded.Answers, 1)
+}
+
+func TestLockedDecisionRoundsNewSubmissionAfterTheFlowClosedFails(t *testing.T) {
+	flow := registry.ClaimDecision
+	flowID := startWorkflowPattern(t, flow, "pattern-locked-rounds-closed-flow", lockeddecisionrounds.ClaimReview{ClaimID: "claim-9"})
+	waitForOpenRound(t, flowID, 1)
+	roundID := lockeddecisionrounds.RoundID(1)
+	require.Equal(t, lockeddecisionrounds.SubmissionReceived, submitReviewerDecision(t, flowID, "review-1-submit",
+		lockeddecisionrounds.ReviewerDecision{RoundID: roundID, EventID: "review-1", Approved: true}))
+	requireClaimOutcome(t, flowID, "PayClaim")
+
+	// Dex rejects a new request before the handler runs, so the caller gets an error, not "closed".
+	outcome, err := lockeddecisionrounds.SubmitClaimWithdrawalWithRoundLocks(integrationContext(t), integClient, flowID,
+		"withdraw-late-submit", lockeddecisionrounds.ClaimWithdrawal{RoundID: roundID, EventID: "withdraw-late"})
+	require.Error(t, err)
+	require.Empty(t, outcome)
 }
 
 func TestLockedDecisionRoundsWithdrawalOutranksDecisions(t *testing.T) {
@@ -227,17 +321,18 @@ func TestLockedDecisionRoundsClosedRoundRejectsLateSubmissions(t *testing.T) {
 	require.Equal(t, lockeddecisionrounds.RoundID(2), roundID)
 
 	// A late submission for the first round never reaches the second.
-	var outcome string
 	firstRoundID := lockeddecisionrounds.RoundID(1)
-	submitToRound(t, flowID, firstRoundID, flow.SubmitClaimWithdrawal,
-		lockeddecisionrounds.ClaimWithdrawal{RoundID: firstRoundID, EventID: "withdraw-late"}, &outcome)
+	outcome := submitThroughRoundEntry(t, flowID, func(ctx context.Context) (string, error) {
+		return lockeddecisionrounds.SubmitClaimWithdrawalWithRoundLocks(ctx, integClient, flowID, "withdraw-late-submit",
+			lockeddecisionrounds.ClaimWithdrawal{RoundID: firstRoundID, EventID: "withdraw-late"})
+	})
 	require.Equal(t, lockeddecisionrounds.SubmissionRoundClosed, outcome)
 
 	skipRoundDeadline(t, flowID, 2)
 	claim := requireClaimOutcome(t, flowID, "EscalateClaim")
 	require.Equal(t, lockeddecisionrounds.DecisionDeadline, claim.Decision)
 	require.Equal(t, 2, claim.RoundNumber)
-	require.Empty(t, claim.Answers)
+	require.Equal(t, []lockeddecisionrounds.CandidateAnswer{}, claim.Answers)
 }
 
 func TestLockedDecisionRoundsCandidateAdmittedAfterTheTimerFiredIsEligible(t *testing.T) {
@@ -287,9 +382,8 @@ func TestLockedDecisionRoundsFailureRouteClosesTheRound(t *testing.T) {
 		lockeddecisionrounds.ClaimReview{ClaimID: "claim-6", FailArbitration: true})
 	waitForOpenRound(t, flowID, 1)
 	roundID := lockeddecisionrounds.RoundID(1)
-	var outcome string
-	submitToRound(t, flowID, roundID, flow.SubmitReviewerDecision,
-		lockeddecisionrounds.ReviewerDecision{RoundID: roundID, EventID: "review-1", Approved: true}, &outcome)
+	outcome := submitReviewerDecision(t, flowID, "review-1-submit",
+		lockeddecisionrounds.ReviewerDecision{RoundID: roundID, EventID: "review-1", Approved: true})
 	require.Equal(t, lockeddecisionrounds.SubmissionReceived, outcome)
 
 	claim := requireClaimOutcome(t, flowID, "EscalateClaim")
@@ -297,6 +391,10 @@ func TestLockedDecisionRoundsFailureRouteClosesTheRound(t *testing.T) {
 	require.Equal(t, []lockeddecisionrounds.CandidateAnswer{
 		candidateAnswer(lockeddecisionrounds.EventApproval, "review-1", lockeddecisionrounds.AnswerRoundFailed),
 	}, claim.Answers)
+	// The failed attempts staged a closed window and an approval; recovery found the window open.
+	window, recorded := readRoundRecord(t, flowID, roundID)
+	require.Equal(t, lockeddecisionrounds.RoundWindowClosed, window)
+	require.Equal(t, claim, recorded)
 }
 
 // requireArbitrationWaitingForLocks polls until ArbitrateDecisionRound Execute waits for the round's locks.

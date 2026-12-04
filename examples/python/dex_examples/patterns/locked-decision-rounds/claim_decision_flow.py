@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from dex import (
+    AsyncClient,
     Attribute,
     AttributeLock,
     AttributeMap,
@@ -100,7 +101,7 @@ class ClaimReview:
 
 @dataclass(frozen=True)
 class DecisionRound:
-    """Identifies one round. A round ID is never reused."""
+    """Identifies one round. A round ID is unique within one Flow run."""
 
     claim_id: str = field(metadata={"dex_json_name": "claimId"})
     round_number: int = field(metadata={"dex_json_name": "roundNumber"})
@@ -127,7 +128,7 @@ class ReviewerDecision:
 
 @dataclass(frozen=True)
 class CandidateKey:
-    """Identifies one admitted event. It deduplicates retries and keys the answers."""
+    """Identifies one admitted event within a Flow run. It deduplicates retried submissions."""
 
     round_id: str = field(metadata={"dex_json_name": "roundId"})
     event_type: str = field(metadata={"dex_json_name": "eventType"})
@@ -191,11 +192,12 @@ def round_loads(round_id: str) -> tuple[AttributeMapLoad, ...]:
     return (ROUND_WINDOWS.load(round_id), ROUND_CANDIDATES.load(round_id))
 
 
-def round_invoke_options(round_id: str) -> RPCInvokeOptions:
+def round_invoke_options(round_id: str, request_id: str | None = None) -> RPCInvokeOptions:
     """Returns the options of a submission call: the named round's locks and loads."""
     return RPCInvokeOptions(
         lock_attribute_map_instances=round_locks(round_id),
         load_attribute_map_instances=round_loads(round_id),
+        request_id=request_id,
     )
 
 
@@ -301,14 +303,15 @@ class ArbitrateDecisionRound(Step[DecisionRound]):
     def execute(self, context: Context, decision_round: DecisionRound) -> StepDecision:
         if read_round_window(context, decision_round.round_id) != ROUND_WINDOW_OPEN:
             return dead_end()
-        if decision_round.fail_arbitration:
-            raise ArbitrationError("arbitration failed")
         # Every later submission for this round now gets SUBMISSION_ROUND_CLOSED.
         ROUND_WINDOWS.set(context, decision_round.round_id, ROUND_WINDOW_CLOSED)
         outcome = decide_round(
             decision_round, read_round_candidates(context, decision_round.round_id)
         )
         ROUND_OUTCOMES.set(context, decision_round.round_id, outcome)
+        # Failing after the staged writes shows that a failed attempt commits none of them.
+        if decision_round.fail_arbitration:
+            raise ArbitrationError("arbitration failed")
         return go_to(AnswerRoundCandidates, outcome)
 
 
@@ -385,10 +388,9 @@ class AnswerRoundCandidates(Step[RoundOutcome]):
 
 
 def send_candidate_answer(answer: CandidateAnswer) -> None:
-    """Stands in for a notification service.
+    """Logs in place of a notification. Key a real one by claim ID plus candidate key.
 
-    A real sender passes the candidate key as its idempotency key, because a retried
-    execute sends the same answer again.
+    A Step retry can send again, so the receiver deduplicates.
     """
     LOGGER.info(
         "answer claim event: round %s, %s %s: %s",
@@ -460,7 +462,7 @@ class ClaimDecisionFlow(Flow[ClaimReview]):
         """Admits the claimant's withdrawal into the named round.
 
         Returns SUBMISSION_ROUND_CLOSED when that round is closed or unknown.
-        Call it with round_invoke_options for the same round.
+        Call it only through submit_claim_withdrawal_with_round_locks, which takes the round's locks.
         """
         key = CandidateKey(
             round_id=withdrawal.round_id, event_type=EVENT_WITHDRAWAL, event_id=withdrawal.event_id
@@ -474,7 +476,7 @@ class ClaimDecisionFlow(Flow[ClaimReview]):
         """Admits a reviewer's approval or denial into the named round.
 
         Returns SUBMISSION_ROUND_CLOSED when that round is closed or unknown.
-        Call it with round_invoke_options for the same round.
+        Call it only through submit_reviewer_decision_with_round_locks, which takes the round's locks.
         """
         key = CandidateKey(
             round_id=decision.round_id,
@@ -487,3 +489,43 @@ class ClaimDecisionFlow(Flow[ClaimReview]):
     def get_current_round_id(self, context: Context) -> RPCResult[str]:
         """Returns the ID of the latest round, or an empty string before the first opens."""
         return RPCResult(CURRENT_ROUND_ID.get(context) or "")
+
+
+async def submit_claim_withdrawal_with_round_locks(
+    client: AsyncClient,
+    flow: ClaimDecisionFlow,
+    flow_id: str,
+    request_id: str,
+    withdrawal: ClaimWithdrawal,
+) -> str:
+    """Submits a withdrawal under the locks and loads of the round it names.
+
+    Returns SUBMISSION_RECEIVED, or SUBMISSION_ROUND_CLOSED for a closed or unknown round of an
+    active Flow. A retry with the same request ID returns the recorded result while Dex retains
+    the run. A new request to a closed Flow, and an exhausted lock wait, raise the client error.
+    """
+    return await client.invoke_rpc(
+        flow.submit_claim_withdrawal,
+        flow_id,
+        withdrawal,
+        options=round_invoke_options(withdrawal.round_id, request_id),
+    )
+
+
+async def submit_reviewer_decision_with_round_locks(
+    client: AsyncClient,
+    flow: ClaimDecisionFlow,
+    flow_id: str,
+    request_id: str,
+    decision: ReviewerDecision,
+) -> str:
+    """Submits a reviewer decision under the locks and loads of the round it names.
+
+    Returns and raises as submit_claim_withdrawal_with_round_locks does.
+    """
+    return await client.invoke_rpc(
+        flow.submit_reviewer_decision,
+        flow_id,
+        decision,
+        options=round_invoke_options(decision.round_id, request_id),
+    )

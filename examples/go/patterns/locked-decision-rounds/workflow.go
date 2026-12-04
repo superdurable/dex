@@ -21,6 +21,7 @@
 package lockeddecisionrounds
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -89,7 +90,7 @@ type ClaimReview struct {
 	FailArbitration bool   `json:"failArbitration"`
 }
 
-// DecisionRound identifies one round. A round ID is never reused.
+// DecisionRound identifies one round. A round ID is unique within one Flow run.
 type DecisionRound struct {
 	ClaimID         string `json:"claimId"`
 	RoundNumber     int    `json:"roundNumber"`
@@ -110,7 +111,7 @@ type ReviewerDecision struct {
 	Approved bool   `json:"approved"`
 }
 
-// CandidateKey identifies one admitted event. It deduplicates retries and keys the answers.
+// CandidateKey identifies one admitted event within a Flow run. It deduplicates retried submissions.
 type CandidateKey struct {
 	RoundID   string `json:"roundId"`
 	EventType string `json:"eventType"`
@@ -224,9 +225,37 @@ func RoundInvokeOptions(roundID string) dex.RPCInvokeOptions {
 	}
 }
 
+// SubmitClaimWithdrawalWithRoundLocks submits a withdrawal under the locks and loads of the round it names.
+// It returns SubmissionReceived, or SubmissionRoundClosed for a closed or unknown round of an active Flow.
+// A retry with the same requestID returns the recorded result while Dex retains the run.
+// A new request to a closed Flow, and an exhausted lock wait, return the client error.
+func SubmitClaimWithdrawalWithRoundLocks(
+	ctx context.Context, client *dex.Client, flowID string, requestID string, withdrawal ClaimWithdrawal,
+) (string, error) {
+	return submitWithRoundLocks(ctx, client, flowID, requestID, NewClaimDecisionFlow().SubmitClaimWithdrawal, withdrawal.RoundID, withdrawal)
+}
+
+// SubmitReviewerDecisionWithRoundLocks submits a reviewer decision under the locks and loads of the round it names.
+// It returns the same results and errors as SubmitClaimWithdrawalWithRoundLocks.
+func SubmitReviewerDecisionWithRoundLocks(
+	ctx context.Context, client *dex.Client, flowID string, requestID string, decision ReviewerDecision,
+) (string, error) {
+	return submitWithRoundLocks(ctx, client, flowID, requestID, NewClaimDecisionFlow().SubmitReviewerDecision, decision.RoundID, decision)
+}
+
+func submitWithRoundLocks(
+	ctx context.Context, client *dex.Client, flowID string, requestID string, rpc any, roundID string, submission any,
+) (string, error) {
+	options := RoundInvokeOptions(roundID)
+	options.RequestID = &requestID
+	var outcome string
+	err := client.InvokeRPCWithOptions(ctx, flowID, rpc, submission, &outcome, options)
+	return outcome, err
+}
+
 // SubmitClaimWithdrawal admits the claimant's withdrawal into the named round.
 // It returns SubmissionRoundClosed when that round is closed or unknown.
-// Call it with RoundInvokeOptions for the same round.
+// Call it only through SubmitClaimWithdrawalWithRoundLocks, which takes the round's locks.
 //
 // dex:invocation-load attribute-map:roundWindows
 // dex:invocation-load attribute-map:roundCandidates
@@ -237,7 +266,7 @@ func (*ClaimDecisionFlow) SubmitClaimWithdrawal(ctx dex.Context, withdrawal Clai
 
 // SubmitReviewerDecision admits a reviewer's approval or denial into the named round.
 // It returns SubmissionRoundClosed when that round is closed or unknown.
-// Call it with RoundInvokeOptions for the same round.
+// Call it only through SubmitReviewerDecisionWithRoundLocks, which takes the round's locks.
 //
 // dex:invocation-load attribute-map:roundWindows
 // dex:invocation-load attribute-map:roundCandidates
@@ -394,9 +423,6 @@ func (ArbitrateDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*de
 	if window != RoundWindowOpen {
 		return dex.DeadEnd(), nil
 	}
-	if round.FailArbitration {
-		return nil, errArbitrationFailed
-	}
 	// Every later submission for this round now gets SubmissionRoundClosed.
 	if err := RoundWindows.Set(ctx, round.RoundID, RoundWindowClosed); err != nil {
 		return nil, err
@@ -409,13 +435,19 @@ func (ArbitrateDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*de
 	if err := RoundOutcomes.Set(ctx, round.RoundID, outcome); err != nil {
 		return nil, err
 	}
+	// Failing after the staged writes shows that a failed attempt commits none of them.
+	if round.FailArbitration {
+		return nil, errArbitrationFailed
+	}
 	return dex.GoTo(AnswerRoundCandidates{}, outcome), nil
 }
 
 // decideRound picks the lowest rank; the earlier admission breaks a tie.
 // With no candidate, the decision is the deadline branch.
 func decideRound(round DecisionRound, candidates []RoundCandidate) RoundOutcome {
-	outcome := RoundOutcome{ClaimID: round.ClaimID, RoundNumber: round.RoundNumber, Decision: DecisionDeadline}
+	outcome := RoundOutcome{
+		ClaimID: round.ClaimID, RoundNumber: round.RoundNumber, Decision: DecisionDeadline, Answers: []CandidateAnswer{},
+	}
 	if len(candidates) == 0 {
 		return outcome
 	}
@@ -459,7 +491,10 @@ func (RecoverDecisionRound) Execute(ctx dex.Context, round DecisionRound) (*dex.
 	if err != nil {
 		return nil, err
 	}
-	outcome := RoundOutcome{ClaimID: round.ClaimID, RoundNumber: round.RoundNumber, Decision: DecisionArbitrationFailed}
+	outcome := RoundOutcome{
+		ClaimID: round.ClaimID, RoundNumber: round.RoundNumber, Decision: DecisionArbitrationFailed,
+		Answers: make([]CandidateAnswer, 0, len(candidates)),
+	}
 	for _, candidate := range candidates {
 		outcome.Answers = append(outcome.Answers, CandidateAnswer{Key: candidate.Key, Answer: AnswerRoundFailed})
 	}
@@ -494,8 +529,8 @@ func (AnswerRoundCandidates) Execute(_ dex.Context, outcome RoundOutcome) (*dex.
 	return dex.GoTo(EscalateClaim{}, outcome), nil
 }
 
-// sendCandidateAnswer stands in for a notification service. A real sender passes the candidate
-// key as its idempotency key, because a retried Execute sends the same answer again.
+// sendCandidateAnswer logs in place of a notification. Key a real one by claim ID plus candidate key.
+// A Step retry can send again, so the receiver deduplicates.
 func sendCandidateAnswer(answer CandidateAnswer) {
 	slog.Info("answer claim event",
 		"roundId", answer.Key.RoundID,
