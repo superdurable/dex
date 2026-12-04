@@ -338,6 +338,17 @@ Split a collection that keeps growing across bounded AttributeMap instances.
 [Data Storage](/design-patterns#data-storage) compares sequential chunks for
 ordered, append-only data with hash partitions for lookup by a stable key.
 
+- [Attribute API](/reference/python/attribute): the AttributeMap API names, in
+  the Python reference and its Go, Java, TypeScript, and Rust counterparts.
+- [Indexed AttributeMap](/reference/server/runtime-data#indexed-attributemap):
+  why an indexed map needs an explicit index key, and what the index covers.
+- [AttributeMap partitioning examples](/reference/server/runtime-data#attributemap-partitioning-examples):
+  the stored layout rules the partitioning examples fix in every SDK.
+- [Coordinate writes across the whole AttributeMap](/reference/server/runtime-data#whole-map-coordination):
+  a lock key for an invariant that spans several instances.
+- [Sequentially Chunked AttributeMap](/design-patterns/data-storage/sequentially-chunked-attribute-map):
+  a runnable pattern that splits ordered data into bounded chunks.
+
 <a id="initial-attribute-values"></a>
 <a id="read-from-outside-a-flow"></a>
 <a id="indexed-attributes"></a>
