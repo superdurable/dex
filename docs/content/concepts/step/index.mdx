@@ -295,19 +295,9 @@ Leave out the attempt number, the time, and random values. They change on each
 retry. Use one key for one logical effect, also when a new run reuses the Flow
 ID.
 
-A Step that writes to your own database follows the same rule. Dex commits the
-Step's result separately from your database, so an interrupted Step can write
-again. An upsert that sets a fixed value can be repeated when every attempt
-writes the same value to the same row, the write has no secondary effects, and
-an older attempt cannot overwrite a newer update. Otherwise give each logical
-write a stable operation ID that is the same on every retry and differs
-between writes, including across runs that reuse a Flow ID. Build it like an
-idempotency key above. In one database transaction, insert a receipt under
-that ID and apply the write only if the insert succeeds. When the write
-updates a shared row, enforce the expected version or order in the same
-transaction. A retried Step can read different data from your database than
-its first attempt did. So an earlier Step saves a value that a decision depends
-on to an Attribute.
+A Step that writes to your own database follows the same rule. Use an upsert
+with a key that is the same on every attempt, so a repeated write sets the
+same row again.
 
 A [Time Travel](/components/operate-and-debug#time-travel) numbers new Step
 executions again from the restored point. So a `StepExecutionID` key fits
