@@ -15,7 +15,7 @@ Agent Session 和其他所有 Flow 运行在同一个 Dex Server 上，所以先
 | --- | --- | --- |
 | Credential | 把模型 API key 和 tool credential 放在 Worker 的环境或 secret store 中，永远不要放进 Session input 或 message。 | [Credentials](/reference/agents/credentials)（英文） |
 | 对话记录 | 停止的 Session 在保留期过后被删除。需要保留的对话记录，复制到你自己的存储中。 | [History and retention](/reference/agents/session-limits#history)（英文） |
-| 未知结果 | 被崩溃打断的写操作会记录为 `outcome_unknown`，并且不会再次运行。决定由谁来核对它。 | [核对 outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) |
+| 未知结果 | 被崩溃打断的非幂等写操作会记录为 `outcome_unknown`，Session 不会再次运行它。决定由谁来核对它。其他情况见[崩溃后什么会再运行](/agent-frameworks/how-it-works#what-runs-again)。 | [核对 outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) |
 | 升级 | 部署在下一次模型调用或 Tool Call 时生效。对标记为不兼容的版本，启动新 Worker 之前，先优雅地停掉所有旧 Worker。 | [Upgrades](/reference/agents/upgrades#in-flight-calls)（英文） |
 | 部署期间的调用 | Session 的 RPC 需要正在运行的 Worker，而重试的 `send_user_message` 可能把同一条消息排队两次。 | [部署期间的 RPC](#rpcs-during-a-deploy) |
 | Worker | 每个正在运行的模型调用、Tool Call 和 RPC 都占用一个 Worker task slot。按并行 Tool Call 的数量确定 Worker 规格。 | [Workers and timeouts](/reference/agents/workers)（英文） |

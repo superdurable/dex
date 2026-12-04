@@ -35,7 +35,7 @@ A Connector tool waits for approval when its manifest recommends it (**agent.app
 
 The operation's branch decides the tool call's record: **succeeded**, **failed**, or `outcome_unknown` when a write may have taken effect. [Outcomes](/reference/agents/connector-tools#outcomes) lists every branch. Reconcile `outcome_unknown` [as for any tool](/agent-frameworks/tool-calls#reconcile-outcome-unknown).
 
-A Worker crash sends a Connector write at most once, with two exceptions: bounded resends can send it again up to the send cap, and a [cancelled attempt](/agent-frameworks/tool-calls#tool-runs-twice) can overlap a new call. [Crashes](/reference/agents/connector-tools#crashes) shows each case.
+After a Worker crash, a Connector call runs again by the rules of [What runs again](/agent-frameworks/how-it-works#what-runs-again), and so does its exception for a [cancelled attempt](/agent-frameworks/tool-calls#tool-runs-twice). A Mutation with bounded resends is sent again up to the send cap. [Crashes](/reference/agents/connector-tools#crashes) shows each case.
 
 ### Write order {#connector-tools-write-order}
 

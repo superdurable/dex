@@ -15,7 +15,7 @@ Agent sessions run on the same Dex Server as every other Flow, so complete the [
 | --- | --- | --- |
 | Credentials | Keep model API keys and tool credentials in the Worker's environment or a secret store, never in session input or messages. | [Credentials](/reference/agents/credentials) |
 | Transcripts | A stopped session is deleted after the retention period. Copy transcripts you must keep to your own store. | [History and retention](/reference/agents/session-limits#history) |
-| Unknown outcomes | A write that a crash interrupted records `outcome_unknown` and does not run again. Decide who reconciles it. | [Reconcile outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) |
+| Unknown outcomes | A non-idempotent write that a crash interrupted records `outcome_unknown`, and the session does not run it again. Decide who reconciles it. [What runs again](/agent-frameworks/how-it-works#what-runs-again) lists the other cases. | [Reconcile outcome_unknown](/agent-frameworks/tool-calls#reconcile-outcome-unknown) |
 | Upgrades | A deploy takes effect at the next model or tool call. For releases marked incompatible, stop every older Worker gracefully before you start new ones. | [Upgrades](/reference/agents/upgrades#in-flight-calls) |
 | Calls during a deploy | Session RPCs need a running Worker, and a retried `send_user_message` can queue a message twice. | [RPCs during a deploy](#rpcs-during-a-deploy) |
 | Workers | Each running model call, tool call, and RPC holds one Worker task slot. Size Workers for parallel tool calls. | [Workers and timeouts](/reference/agents/workers) |

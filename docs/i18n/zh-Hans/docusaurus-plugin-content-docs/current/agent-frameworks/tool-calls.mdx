@@ -114,7 +114,7 @@ Go Session（例如 Eino 快速开始）的调用请 [在你的应用中](#appro
 
 被取消的尝试是例外。Dex 会取消一次仍在运行的尝试（例如到了超时），并记录失败。取消是协作式的，所以旧的 Worker 可能继续运行这个 tool。如果模型随后再次请求同一个 tool，新的调用可能在旧的调用还没结束时运行。于是同一个写操作可能运行两次，每次调用各一次。
 
-所以有外部效果的 tool 必须让重复执行无害；`CallTool` 也会按设计再次运行读操作或幂等写操作。把调用的幂等键传给 tool 写入的服务，并让服务丢弃重复的 key。重叠的新调用有自己的 Tool Call ID，因而有自己的 key：要让这种情况也无害，服务还必须按业务 key（例如订单 ID）去重。见 [Failure and redelivery](/reference/python/failure-and-retries#failure-and-redelivery)（英文）。
+所以有外部效果的 tool 必须让重复执行无害；`CallTool` 也会按设计再次运行读操作或幂等写操作，见[崩溃后什么会再运行](/agent-frameworks/how-it-works#what-runs-again)。把调用的幂等键传给 tool 写入的服务，并让服务丢弃重复的 key。重叠的新调用有自己的 Tool Call ID，因而有自己的 key：要让这种情况也无害，服务还必须按业务 key（例如订单 ID）去重。见 [Failure and redelivery](/reference/python/failure-and-retries#failure-and-redelivery)（英文）。
 
 ### 核对 outcome_unknown {#reconcile-outcome-unknown}
 

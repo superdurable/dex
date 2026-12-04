@@ -195,7 +195,7 @@ Turn 运行期间发送的 message 在持久化的 `QueuedUserMessages` queue �
 
 ## MCP tool 与审批 {#mcp-tools-and-approvals}
 
-Worker 从本地配置加载受信任的 stdio 或 Streamable HTTP MCP server，并通过 `McpToolSource` 提供它们的 tool。每次 MCP 调用都在自己的 tool Step 中运行，并带有幂等键，server 可以据此丢弃重复请求。
+Worker 从本地配置加载受信任的 stdio 或 Streamable HTTP MCP server，并通过 `McpToolSource` 提供它们的 tool。每次 MCP 调用都在自己的 tool Step 中运行，并带有幂等键，server 可以据此丢弃同一次调用的重复请求。被取消的尝试与新调用重叠的情况见[最多一次有一个例外](/agent-frameworks/tool-calls#tool-runs-twice)。
 
 Tool 的 effect 决定它是否等待审批，见 [Tool Call 与审批](/agent-frameworks/tool-calls)。Server 的 annotation 受信任时，read-only tool 立即运行。其他 tool 在 `AwaitToolApproval` 中等待。
 

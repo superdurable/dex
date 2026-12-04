@@ -114,7 +114,7 @@ A single-attempt tool runs in `CallSingleAttemptTool`. Dex hands each attempt to
 
 A cancelled attempt is the exception. Dex cancels an attempt that is still running, for example at its timeout, and records the failure. Cancellation is cooperative, so the old Worker may keep running the tool. If the model then asks for the same tool again, the new call can run while the old one is still finishing. So the same write can run twice, once from each call.
 
-So a tool with an external effect must make a repeat harmless; `CallTool` also runs a read or an idempotent write again by design. Pass the call's idempotency key to the service that the tool writes to, and have the service drop a repeated key. The overlapping new call has its own tool call ID, and so its own key: to make that case harmless too, the service must also deduplicate by a business key, such as the order ID. See [Failure and redelivery](/reference/python/failure-and-retries#failure-and-redelivery).
+So a tool with an external effect must make a repeat harmless; `CallTool` also runs a read or an idempotent write again by design, as [What runs again](/agent-frameworks/how-it-works#what-runs-again) lists. Pass the call's idempotency key to the service that the tool writes to, and have the service drop a repeated key. The overlapping new call has its own tool call ID, and so its own key: to make that case harmless too, the service must also deduplicate by a business key, such as the order ID. See [Failure and redelivery](/reference/python/failure-and-retries#failure-and-redelivery).
 
 ### Reconcile outcome_unknown {#reconcile-outcome-unknown}
 

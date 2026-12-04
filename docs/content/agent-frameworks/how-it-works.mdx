@@ -11,7 +11,7 @@ import AgentTurnRecoveryDiagram from '@site/src/components/diagrams/AgentTurnRec
 
 An agent session is one Flow run. Each model call and each tool call in it runs as a Step, and Dex saves the Step's result when it finishes. After a crash or a deploy, the session continues from the saved results.
 
-<AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker runs the same CallTool Step again with the same key, and the service drops the duplicate; the saved RunModel result is not run again. Dex saves the tool result. The model writes the reply, and Dex saves it." />
+<AgentTurnRecoveryDiagram markdownDescription="One agent turn as Steps. A user message arrives, and Dex saves it. The Worker runs the RunModel Step: the model asks for a refund tool, and Dex saves that result. The Worker runs a CallTool Step with the idempotency key session-42/turn-3/call-7, and the payment service applies the refund. The Worker stops before Dex saves the tool result. Another Worker runs the same CallTool Step again with the same key, and the service drops the repeat of that call; the saved RunModel result is not run again. Dex saves the tool result. The model writes the reply, and Dex saves it." />
 
 ## A durable agent session {#a-durable-agent-session}
 
@@ -40,9 +40,11 @@ The session ID is the Flow ID. The session keeps its conversation in Attributes.
 A finished Step's saved result is not run again. A Step that was cut off before Dex saved its result can run again:
 
 - **A model call** (`RunModel`) runs again, and you pay for its tokens again. Work that runs inside `RunModel` runs again with it, such as tools at the model provider. [Framework adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn) shows that work for each framework.
-- **A read or an idempotent write** (`CallTool`) runs again. Every attempt of a write gets the same idempotency key. Pass that key to the service the tool writes to, so the service drops the duplicate.
-- **Any other write** (`CallSingleAttemptTool`) runs at most once. When a crash leaves its result unknown, it records `outcome_unknown`, and the model sees that. A cancelled attempt that keeps running is the one exception: see [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice).
-- **A wait**, for an approval or for the next message, runs nothing again.
+- **A read or an idempotent write** (`CallTool`) runs again as the same call. Every attempt of that call gets the same idempotency key. Pass that key to the service the tool writes to, so the service drops the repeat.
+- **Any other write** (`CallSingleAttemptTool`) runs at most once. When a crash leaves its result unknown, it records `outcome_unknown`, and the model sees that. Connector tools with [bounded resends](/reference/agents/connector-tools#bounded-resends) are sent again up to a cap.
+- **A wait**, for an approval or for the next message, runs nothing again while it waits. If the handler that moves the turn on is cut off after the wait ends, that handler runs again. The approval or answer stays saved.
+
+A cancelled attempt that keeps running can overlap a new call that the model asks for. The new call has its own tool call ID, so its own idempotency key. So the service must also drop a repeat by a business key, such as the order ID. [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice) describes the case. Dex saves results, and the service you call decides whether a repeat has an effect.
 
 [Crash matrix](/reference/agents/failures#worker-failures) lists each Step and each moment of interruption.
 

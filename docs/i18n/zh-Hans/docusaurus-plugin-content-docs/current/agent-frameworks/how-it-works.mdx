@@ -11,7 +11,7 @@ import AgentTurnRecoveryDiagram from '@site/src/components/diagrams/AgentTurnRec
 
 一个 Agent Session 就是一次 Flow run。其中每次模型调用和每次 tool call 都作为一个 Step 运行，Step 完成时 Dex 保存它的结果。崩溃或部署之后，Session 从已保存的结果继续。
 
-<AgentTurnRecoveryDiagram markdownDescription="一个 Agent turn 由多个 Step 组成。一条用户消息到达，Dex 保存它。Worker 运行 RunModel Step：模型请求一个退款 tool，Dex 保存这个结果。Worker 运行 CallTool Step，带幂等键 session-42/turn-3/call-7，支付服务执行退款。Dex 保存 tool 结果之前，Worker 停止。另一个 Worker 用同一个 key 再次运行这个 CallTool Step，服务丢弃重复请求；已保存的 RunModel 结果不再运行。Dex 保存 tool 结果。模型写出回复，Dex 保存它。" />
+<AgentTurnRecoveryDiagram markdownDescription="一个 Agent turn 由多个 Step 组成。一条用户消息到达，Dex 保存它。Worker 运行 RunModel Step：模型请求一个退款 tool，Dex 保存这个结果。Worker 运行 CallTool Step，带幂等键 session-42/turn-3/call-7，支付服务执行退款。Dex 保存 tool 结果之前，Worker 停止。另一个 Worker 用同一个 key 再次运行这个 CallTool Step，服务丢弃这次调用的重复请求；已保存的 RunModel 结果不再运行。Dex 保存 tool 结果。模型写出回复，Dex 保存它。" />
 
 ## 持久化 Agent Session {#a-durable-agent-session}
 
@@ -40,9 +40,11 @@ Session ID 就是 Flow ID。Session 把对话保存在 Attribute 中。两个 tu
 已完成 Step 的保存结果不会再运行。在 Dex 保存结果之前被中断的 Step 可能再运行一次：
 
 - **模型调用**（`RunModel`）会再运行，你要再付一次 token 费用。在 `RunModel` 内部运行的工作会随它再运行，例如在模型提供方运行的 tool。每个框架有哪些这样的工作，见 [Framework adapters](/reference/agents/frameworks#how-each-framework-runs-a-turn)（英文）。
-- **读取或幂等写入**（`CallTool`）会再运行。一次写入的每次尝试都带同一个幂等键。把这个 key 传给 tool 写入的服务，由服务丢弃重复请求。
-- **其他写入**（`CallSingleAttemptTool`）最多运行一次。崩溃导致结果未知时，它记录 `outcome_unknown`，模型会看到。唯一的例外是被取消但仍在运行的尝试：见[最多一次有一个例外](/agent-frameworks/tool-calls#tool-runs-twice)。
-- **等待**，无论是等审批还是等下一条消息，都不会再运行任何东西。
+- **读取或幂等写入**（`CallTool`）作为同一次调用再运行。这次调用的每次尝试都带同一个幂等键。把这个 key 传给 tool 写入的服务，由服务丢弃重复的请求。
+- **其他写入**（`CallSingleAttemptTool`）最多运行一次。崩溃导致结果未知时，它记录 `outcome_unknown`，模型会看到。带[有限次重发](/reference/agents/connector-tools#bounded-resends)（英文）的 Connector tool 会重发，次数有上限。
+- **等待**，无论是等审批还是等下一条消息，在等待期间不会再运行任何东西。等待结束后，如果推进 turn 的 handler 被中断，这个 handler 会再运行一次。审批或回答仍然保存着。
+
+被取消但仍在运行的尝试，可能与模型新发起的调用重叠。新调用有自己的 tool call ID，所以幂等键也不同。因此服务还必须按业务 key（例如订单 ID）丢弃重复。[最多一次有一个例外](/agent-frameworks/tool-calls#tool-runs-twice)说明这种情况。Dex 保存结果，重复的请求是否产生效果由你调用的服务决定。
 
 [Crash matrix](/reference/agents/failures#worker-failures)（英文）列出每个 Step 在每个中断时刻的行为。
 

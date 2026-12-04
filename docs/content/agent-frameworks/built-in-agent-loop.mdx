@@ -195,7 +195,7 @@ Turn on **Plan mode** for a message to get a plan instead of actions. A planning
 
 ## MCP tools and approvals {#mcp-tools-and-approvals}
 
-The Worker loads trusted stdio or Streamable HTTP MCP servers from local configuration and offers their tools through `McpToolSource`. Each MCP call runs in its own tool Step and carries an idempotency key, so the server can drop a duplicate.
+The Worker loads trusted stdio or Streamable HTTP MCP servers from local configuration and offers their tools through `McpToolSource`. Each MCP call runs in its own tool Step and carries an idempotency key, so the server can drop a repeat of the same call. For a cancelled attempt that overlaps a new call, see [At-most-once has one exception](/agent-frameworks/tool-calls#tool-runs-twice).
 
 A tool's effect decides whether it waits for approval, as [Tool Calls and Approvals](/agent-frameworks/tool-calls) describes. When a server's annotations are trusted, a read-only tool runs at once. Every other tool waits in `AwaitToolApproval`.
 
