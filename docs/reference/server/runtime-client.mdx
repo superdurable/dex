@@ -97,6 +97,10 @@ are neither transactional nor locking. An RPC that commits during the close
 starts and cancels no Steps. An RPC whose result publishes to a Channel fails
 during the close, as [Pending close](#pending-close) describes.
 
+When the run closes before an RPC commits, Dex rejects the RPC's Flow changes.
+External calls that its handler already made stay done, so call external
+providers from a Step, not from an RPC handler.
+
 ### Pending close {#pending-close}
 
 A close decision can leave the run in a pending close before its terminal
