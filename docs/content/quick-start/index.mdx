@@ -14,15 +14,18 @@ Run a refund Flow that waits for a manager, approve the refund, and operate the 
 
 <YouTubeVideo videoId="UISiZEUqKnc" title="Agent approval with a deadline: Temporal vs Dex, and agent SDKs" poster="/img/videos/agent-approval-with-a-deadline.jpg" />
 
+<a id="optional-build-it-with-a-coding-agent"></a>
+
 <CodingAgentBox withInstall prompt="Follow https://docs.superdurable.io/quick-start.md to run the Dex Customer Refund example in this folder. Ask me which language to use first, and before installing anything else." />
 
 <a id="1-install-dex-and-get-the-code"></a>
 <a id="before-you-start"></a>
-<a id="optional-build-it-with-a-coding-agent"></a>
 
 ## Get the example {#get-the-example}
 
-This page starts where [Install](/install) ends: `dexcli` is installed and `dexcli dev` is running. In a second terminal, download your language's examples folder. The command downloads the repository archive and extracts only that folder:
+This page starts where [Install](/install) ends: `dexcli` is installed and `dexcli dev` is running. Keep `dexcli dev` running. If you started the shared examples application on the Install page, stop it before you start the refund Worker; it registers this Flow too.
+
+If you already downloaded your language's examples folder on the Install page, go to that folder. Otherwise, in a second terminal, download it. The command downloads the repository archive and extracts only that folder:
 
 <SdkTabs
   examples={{
@@ -92,19 +95,19 @@ You need Rust 1.97 or later.
 
 ## Start the Worker {#start-the-worker}
 
-The Worker runs the Flow's Steps. In Python, Go, and TypeScript, the first command writes the Flow's design, which the Worker uploads for Dex Web. Start the Worker in the second terminal:
+The Worker runs the Flow's Steps. In Python, Go, and TypeScript, the first command writes the Flow's design, which the Worker uploads for Dex Web. Start the Worker in the second terminal. The Worker ID and PID in its output change each time it starts:
 
 <SdkTabs>
 <SdkSnippet lang="python">
 
 ```bash
-dexcli visualize dex_examples/products/customer_refund/refund_flow.py --schema-version 2.0 --json --out build/customer-refund/customer-refund
+uv run --frozen dexcli visualize dex_examples/products/customer_refund/refund_flow.py --schema-version 2.0 --json --out build/customer-refund/customer-refund
 uv run --frozen python -m dex_examples.products.customer_refund.worker
 ```
 
 ```console
 Flow definition JSON: build/customer-refund/customer-refund.json
-Worker refund-worker-5d2c81 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
+Worker refund-worker-d55566 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
 ```
 
 </SdkSnippet>
@@ -118,7 +121,7 @@ go run ./products/customer-refund/managerapproval/cmd/worker
 ```console
 Flow definition JSON: build/customer-refund/customer-refund.json
 2026/12/03 17:13:05 INFO dex: uploaded Flow definition flowType=ManagerApprovalRefundFlow outcome=CREATED storedDigest=c01dd7c55afc07f857ac576e0755249ac195cac28aa27d75a3d53c5b80348f03
-2026/12/03 17:13:05 Worker refund-worker-5d2c81 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
+2026/12/03 17:13:05 Worker refund-worker-23c475 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
 ```
 
 The Go Flow type is `ManagerApprovalRefundFlow`. The other languages name it `CustomerRefundFlow`.
@@ -131,7 +134,7 @@ build/install/customer-refund/bin/customer-refund worker
 ```
 
 ```console
-Worker refund-worker-5d2c81 is ready (billing mode normal, pid 41231). Press Ctrl+C to stop it.
+Worker refund-worker-6edfb2 is ready (billing mode normal, pid 60431). Press Ctrl+C to stop it.
 ```
 
 </SdkSnippet>
@@ -145,7 +148,7 @@ node dist/src/products/customer-refund/worker.js
 ```console
 Flow definition JSON: build/customer-refund/customer-refund.json
 dex info: Flow definition created: flowType=CustomerRefundFlow origin=file "build/customer-refund/customer-refund.json" digest=ed9b03f95e992f3693ab630ce7fb8a57142b8c46115b0f3e04b26da17fba3e94
-Worker refund-worker-5d2c81 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
+Worker refund-worker-ec4d86 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
 ```
 
 </SdkSnippet>
@@ -214,7 +217,7 @@ cargo run --locked --bin customer-refund -- start refund1
 Started refund refund1 (normal).
 ```
 
-The Flow checks the order and the refund policy. The refund is 1,249.00 USD, over the 1,000 USD limit, so **Request manager approval** waits for a manager. After approval, the Flow issues the refund, writes the customer message, and emails it.
+The Flow checks the order and the refund policy. The refund is 1,249.00 USD, above the 1,000 USD threshold for manager approval, so **Request Manager Approval** waits for a manager. After approval, the Flow issues the refund, writes the customer message, and emails it.
 
 <DocsFlowDefinitionGraph graph={refundFlow} />
 
@@ -223,11 +226,11 @@ The Flow checks the order and the refund policy. The refund is 1,249.00 USD, ove
 
 ## See the run in Dex Web {#see-the-run-in-dex-web}
 
-Open [http://127.0.0.1:8802](http://127.0.0.1:8802) and select `refund1`. The **Timeline** shows the Steps that ran, and **Request Manager Approval** is marked **Now · waiting**:
+Open the **Dex Web** address that `dexcli dev` printed, normally [http://127.0.0.1:8802](http://127.0.0.1:8802), and select `refund1`. The **Timeline** shows the Steps that ran, and **Request Manager Approval** is marked **Now · waiting**:
 
 <a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web: the Flows list, then the refund1 Timeline with Request Manager Approval marked Now · waiting" width="1800" height="636" loading="lazy" style={{height: 'auto'}} /></a>
 
-Dex Server keeps this wait, so the run keeps waiting even while no Worker runs. In Python, Go, and TypeScript, the **Design** view draws the graph from the design the Worker uploaded.
+Dex Server keeps this wait, so the run keeps waiting even while no Worker runs. [A Worker crashes or stops](/concepts/failover-and-deploys#a-worker-crashes-or-stops) explains what happens when the Worker comes back. In Python, Go, and TypeScript, the **Design** view draws the graph from the design the Worker uploaded.
 
 ## Approve the refund {#approve-the-refund}
 
@@ -305,6 +308,8 @@ Refunded 1,249.00 USD as rf_1042
 Emailed billing@northstar.example: Hi Northstar Studio, we are sorry for the service interruption. We refunded 1,249.00 USD to your card.
 ```
 
+The `decide` command returns once the approval is recorded; the Worker then runs the remaining Steps. Wait until `refund1` shows **Completed** in Dex Web before you go on. From a terminal, run `dexcli flow summary refund1` until **flowStatus** reads `FLOW_STATUS_COMPLETED`.
+
 In Dex Web, the **Events** tab now lists every Step. Choose **Dense**, then select **IssueRefund** to see the `refund-id` it wrote:
 
 <a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web: the completed refund1 Timeline in Dense mode; IssueRefund is selected and its output shows refund-id rf_1042 and case-status refunded" width="1788" height="1640" loading="lazy" style={{height: 'auto'}} /></a>
@@ -313,14 +318,48 @@ In Dex Web, the **Events** tab now lists every Step. Choose **Dense**, then sele
 
 `dexcli` reads and changes runs from a terminal. The outputs below come from the Python example; in Go, the Flow type reads `ManagerApprovalRefundFlow`.
 
-Find the refund Flows:
+Find the refund Flows by their Flow type:
+
+<SdkTabs>
+<SdkSnippet lang="python">
 
 ```bash
 dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
 ```
 
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```bash
+dexcli flow search -query "FlowType = 'ManagerApprovalRefundFlow'"
+```
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```bash
+dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```bash
+dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
+```
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```bash
+dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
+```
+
+</SdkSnippet>
+</SdkTabs>
+
 ```console
-{"flows":[{"closeTime":"2026-12-04T01:07:40.283308Z","flowId":"refund1","flowStatus":"FLOW_STATUS_COMPLETED","flowStatusCode":2,"flowType":"CustomerRefundFlow","indexedAttributes":[{"key":"DexWorkQueuePermissions","value":["refund.manage"]},{"key":"FlowType","value":"CustomerRefundFlow"}],"runId":"01a23e92-3b61-777b-a9e4-4c8158a9684f","startTime":"2026-12-04T01:01:40.577276Z"}],"nextPageToken":""}
+{"flows":[{"closeTime":"2026-12-04T02:02:02.613074Z","flowId":"refund1","flowStatus":"FLOW_STATUS_COMPLETED","flowStatusCode":2,"flowType":"CustomerRefundFlow","indexedAttributes":[{"key":"DexWorkQueuePermissions","value":["refund.manage"]},{"key":"FlowType","value":"CustomerRefundFlow"}],"runId":"01a23ec9-7e7b-71de-8f0d-22f51583bdcd","startTime":"2026-12-04T02:02:02.235525Z"}],"nextPageToken":""}
 ```
 
 Take the run back to **IssueRefund** with Time Travel. Dex keeps the Steps before it and runs **IssueRefund** and the Steps after it again. Every command that changes a run requires `--yes`:
@@ -330,7 +369,7 @@ dexcli flow time-travel refund1 --type step-type --target IssueRefund --reason "
 ```
 
 ```console
-{"flowId":"refund1","previousRunId":"","runAttempt":2,"runId":"01a23e92-3b61-777b-a9e4-4c8158a9684f"}
+{"flowId":"refund1","previousRunId":"","runAttempt":2,"runId":"01a23ec9-7e7b-71de-8f0d-22f51583bdcd"}
 ```
 
 The Worker prints:
@@ -340,9 +379,9 @@ Refund rf_1042 already issued (key refund-refund1)
 Email to billing@northstar.example already sent (key email-refund1)
 ```
 
-The Steps ran again with the same idempotency keys. The fake billing and email services recognized the keys, so they issued no second refund and sent no second email. Your own Steps need the same keys; see [Idempotency keys](/concepts/step#idempotency-keys).
+The Steps ran again with the same idempotency keys. The fake billing and email services recognized the keys, so they issued no second refund and sent no second email. For each external write, pass a stable idempotency key that the receiving service can use to recognize the same operation. [Idempotency keys](/concepts/step#idempotency-keys) shows how.
 
-Read the run's summary. It is completed again, with a new close time:
+After Time Travel, wait until `refund1` shows **Completed** again. Then read its summary, which has a new close time:
 
 ```bash
 dexcli flow summary -output table refund1
@@ -350,15 +389,17 @@ dexcli flow summary -output table refund1
 
 ```console
 field           value
-closeTime       2026-12-04T01:12:24.567238Z
-firstRunId      01a23e92-3b61-777b-a9e4-4c8158a9684f
+closeTime       2026-12-04T02:02:08.948096Z
+firstRunId      01a23ec9-7e7b-71de-8f0d-22f51583bdcd
 flowId          refund1
 flowStatus      FLOW_STATUS_COMPLETED
 flowStatusCode  2
 flowType        CustomerRefundFlow
-requestId       06da85df-db52-414d-8abc-d583e558ec23
-runId           01a23e92-3b61-777b-a9e4-4c8158a9684f
-startTime       2026-12-04T01:01:40.577276Z
+maxStateBytes   67108864
+requestId       dbe65ce8-e65f-4deb-9553-624a820dda44
+runId           01a23ec9-7e7b-71de-8f0d-22f51583bdcd
+startTime       2026-12-04T02:02:02.235525Z
+stateBytes      2020
 ```
 
 <a id="if-nothing-happens"></a>
@@ -366,8 +407,7 @@ startTime       2026-12-04T01:01:40.577276Z
 ## Troubleshooting {#troubleshooting}
 
 - **Start fails with `Flow refund1 is already started`.** Each Flow ID names one Flow. Start the next refund with a new ID, such as `refund2`.
-- **Dex runs on another address.** Set `DEX_FLOW_SERVICE_ADDRESS`, such as `127.0.0.1:8801`, in the Worker's and the commands' terminals.
-- **Another program serves the refund.** The shared examples application from [Install](/install) registers this Flow too, so stop it before you start this Worker.
+- **Dex runs on another address.** Set `DEX_FLOW_SERVICE_ADDRESS` to the **Dex Server** address that `dexcli dev` printed. Set it in every terminal that runs the Worker, the example's commands, or `dexcli flow` commands.
 
 ## Next
 

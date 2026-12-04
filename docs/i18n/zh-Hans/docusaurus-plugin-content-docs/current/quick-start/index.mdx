@@ -14,15 +14,18 @@ import refundFlow from '@site/src/data/flow-definitions/customer-refund-python.j
 
 <YouTubeVideo videoId="UISiZEUqKnc" title="Agent approval with a deadline: Temporal vs Dex, and agent SDKs" poster="/img/videos/agent-approval-with-a-deadline.jpg" />
 
+<a id="optional-build-it-with-a-coding-agent"></a>
+
 <CodingAgentBox withInstall prompt="按照 https://docs.superdurable.io/zh-Hans/quick-start.md 在这个文件夹里运行 Dex 的 Customer Refund 示例。先问我用哪种语言；安装其他东西之前也先问我。" />
 
 <a id="1-install-dex-and-get-the-code"></a>
 <a id="before-you-start"></a>
-<a id="optional-build-it-with-a-coding-agent"></a>
 
 ## 获取示例 {#get-the-example}
 
-本页接着[安装](/install)往下做：`dexcli` 已经装好，`dexcli dev` 正在运行。在第二个终端里下载你所用语言的示例文件夹。这条命令下载仓库压缩包，只解压这一个文件夹：
+本页接着[安装](/install)往下做：`dexcli` 已经装好，`dexcli dev` 正在运行。让 `dexcli dev` 一直运行。如果你在安装页启动了共享示例应用，先停掉它，再启动退款 Worker；它也注册了这个 Flow。
+
+如果你已经在安装页下载过所用语言的示例文件夹，直接进入那个文件夹。否则在第二个终端里下载它。这条命令下载仓库压缩包，只解压这一个文件夹：
 
 <SdkTabs
   examples={{
@@ -92,19 +95,19 @@ cd rust
 
 ## 启动 Worker {#start-the-worker}
 
-Worker 运行 Flow 的 Step。在 Python、Go 和 TypeScript 中，第一条命令生成 Flow 的设计图，Worker 会把它上传给 Dex Web。在第二个终端里启动 Worker：
+Worker 运行 Flow 的 Step。在 Python、Go 和 TypeScript 中，第一条命令生成 Flow 的设计图，Worker 会把它上传给 Dex Web。在第二个终端里启动 Worker。输出里的 Worker ID 和 PID 每次启动都不同：
 
 <SdkTabs>
 <SdkSnippet lang="python">
 
 ```bash
-dexcli visualize dex_examples/products/customer_refund/refund_flow.py --schema-version 2.0 --json --out build/customer-refund/customer-refund
+uv run --frozen dexcli visualize dex_examples/products/customer_refund/refund_flow.py --schema-version 2.0 --json --out build/customer-refund/customer-refund
 uv run --frozen python -m dex_examples.products.customer_refund.worker
 ```
 
 ```console
 Flow definition JSON: build/customer-refund/customer-refund.json
-Worker refund-worker-5d2c81 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
+Worker refund-worker-d55566 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
 ```
 
 </SdkSnippet>
@@ -118,7 +121,7 @@ go run ./products/customer-refund/managerapproval/cmd/worker
 ```console
 Flow definition JSON: build/customer-refund/customer-refund.json
 2026/12/03 17:13:05 INFO dex: uploaded Flow definition flowType=ManagerApprovalRefundFlow outcome=CREATED storedDigest=c01dd7c55afc07f857ac576e0755249ac195cac28aa27d75a3d53c5b80348f03
-2026/12/03 17:13:05 Worker refund-worker-5d2c81 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
+2026/12/03 17:13:05 Worker refund-worker-23c475 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
 ```
 
 Go 的 Flow type 是 `ManagerApprovalRefundFlow`。其他语言叫 `CustomerRefundFlow`。
@@ -131,7 +134,7 @@ build/install/customer-refund/bin/customer-refund worker
 ```
 
 ```console
-Worker refund-worker-5d2c81 is ready (billing mode normal, pid 41231). Press Ctrl+C to stop it.
+Worker refund-worker-6edfb2 is ready (billing mode normal, pid 60431). Press Ctrl+C to stop it.
 ```
 
 </SdkSnippet>
@@ -145,7 +148,7 @@ node dist/src/products/customer-refund/worker.js
 ```console
 Flow definition JSON: build/customer-refund/customer-refund.json
 dex info: Flow definition created: flowType=CustomerRefundFlow origin=file "build/customer-refund/customer-refund.json" digest=ed9b03f95e992f3693ab630ce7fb8a57142b8c46115b0f3e04b26da17fba3e94
-Worker refund-worker-5d2c81 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
+Worker refund-worker-ec4d86 is ready (billing mode normal, encryption off). Press Ctrl+C to stop it.
 ```
 
 </SdkSnippet>
@@ -162,7 +165,7 @@ Worker is ready (billing mode normal). Press Ctrl+C to stop it.
 </SdkSnippet>
 </SdkTabs>
 
-让 Worker 一直运行。示例里的假账单服务和假邮件服务每退一笔款、每发一封邮件，Worker 都会打印出来。
+让 Worker 一直运行。示例里模拟的退款服务和邮件服务每退一笔款、每发一封邮件，Worker 都会打印出来。
 
 <a id="what-you-will-build"></a>
 <a id="2-read-the-flow"></a>
@@ -214,7 +217,7 @@ cargo run --locked --bin customer-refund -- start refund1
 Started refund refund1 (normal).
 ```
 
-Flow 先检查订单和退款政策。这笔退款是 1,249.00 USD，超过 1,000 USD 的上限，所以 **Request manager approval** 等待经理审批。批准之后，Flow 发起退款，写好给客户的消息，再用邮件发出去。
+Flow 先检查订单和退款政策。这笔退款是 1,249.00 USD，超过 1,000 USD 的经理审批门槛，所以 **Request Manager Approval** 等待经理审批。批准之后，Flow 发起退款，写好给客户的消息，再用邮件发出去。
 
 <DocsFlowDefinitionGraph graph={refundFlow} />
 
@@ -223,11 +226,11 @@ Flow 先检查订单和退款政策。这笔退款是 1,249.00 USD，超过 1,00
 
 ## 在 Dex Web 中查看这次 run {#see-the-run-in-dex-web}
 
-打开 [http://127.0.0.1:8802](http://127.0.0.1:8802)，选择 `refund1`。**Timeline** 显示已经运行的 Step，**Request Manager Approval** 标着 **Now · waiting**：
+打开 `dexcli dev` 打印的 **Dex Web** 地址，通常是 [http://127.0.0.1:8802](http://127.0.0.1:8802)，选择 `refund1`。**Timeline** 显示已经运行的 Step，**Request Manager Approval** 标着 **Now · waiting**：
 
 <a href="/img/quick-start/refund-waiting-for-manager.gif"><img src="/img/quick-start/refund-waiting-for-manager.gif" alt="Dex Web：Flows 列表，然后是 refund1 的 Timeline，Request Manager Approval 标着 Now · waiting" width="1800" height="636" loading="lazy" style={{height: 'auto'}} /></a>
 
-这个等待由 Dex Server 保存，所以即使没有 Worker 在运行，这次 run 也一直在等。在 Python、Go 和 TypeScript 中，**Design** 视图按 Worker 上传的设计图画出 Flow。
+这个等待由 Dex Server 保存，所以即使没有 Worker 在运行，这次 run 也一直在等。[Worker 崩溃或停止](/concepts/failover-and-deploys#a-worker-crashes-or-stops)说明 Worker 回来之后会发生什么。在 Python、Go 和 TypeScript 中，**Design** 视图按 Worker 上传的设计图画出 Flow。
 
 ## 批准退款 {#approve-the-refund}
 
@@ -305,6 +308,8 @@ Refunded 1,249.00 USD as rf_1042
 Emailed billing@northstar.example: Hi Northstar Studio, we are sorry for the service interruption. We refunded 1,249.00 USD to your card.
 ```
 
+`decide` 命令在审批记录下来后就返回，剩下的 Step 由 Worker 继续运行。等 `refund1` 在 Dex Web 中显示 **Completed** 之后再往下做。在终端里，可以反复运行 `dexcli flow summary refund1`，直到 **flowStatus** 为 `FLOW_STATUS_COMPLETED`。
+
 在 Dex Web 中，**Events** 标签页现在列出所有 Step。选择 **Dense**，再选中 **IssueRefund**，就能看到它写入的 `refund-id`：
 
 <a href="/img/quick-start/refund-history-issue-refund.gif"><img src="/img/quick-start/refund-history-issue-refund.gif" alt="Dex Web：已完成的 refund1 Timeline 处于 Dense 模式；选中 IssueRefund，它的输出显示 refund-id rf_1042 和 case-status refunded" width="1788" height="1640" loading="lazy" style={{height: 'auto'}} /></a>
@@ -313,14 +318,48 @@ Emailed billing@northstar.example: Hi Northstar Studio, we are sorry for the ser
 
 `dexcli` 在终端里读取和修改 run。下面的输出来自 Python 示例；在 Go 中，Flow type 显示为 `ManagerApprovalRefundFlow`。
 
-查找退款 Flow：
+按 Flow type 查找退款 Flow：
+
+<SdkTabs>
+<SdkSnippet lang="python">
 
 ```bash
 dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
 ```
 
+</SdkSnippet>
+<SdkSnippet lang="go">
+
+```bash
+dexcli flow search -query "FlowType = 'ManagerApprovalRefundFlow'"
+```
+
+</SdkSnippet>
+<SdkSnippet lang="java">
+
+```bash
+dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
+```
+
+</SdkSnippet>
+<SdkSnippet lang="typescript">
+
+```bash
+dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
+```
+
+</SdkSnippet>
+<SdkSnippet lang="rust">
+
+```bash
+dexcli flow search -query "FlowType = 'CustomerRefundFlow'"
+```
+
+</SdkSnippet>
+</SdkTabs>
+
 ```console
-{"flows":[{"closeTime":"2026-12-04T01:07:40.283308Z","flowId":"refund1","flowStatus":"FLOW_STATUS_COMPLETED","flowStatusCode":2,"flowType":"CustomerRefundFlow","indexedAttributes":[{"key":"DexWorkQueuePermissions","value":["refund.manage"]},{"key":"FlowType","value":"CustomerRefundFlow"}],"runId":"01a23e92-3b61-777b-a9e4-4c8158a9684f","startTime":"2026-12-04T01:01:40.577276Z"}],"nextPageToken":""}
+{"flows":[{"closeTime":"2026-12-04T02:02:02.613074Z","flowId":"refund1","flowStatus":"FLOW_STATUS_COMPLETED","flowStatusCode":2,"flowType":"CustomerRefundFlow","indexedAttributes":[{"key":"DexWorkQueuePermissions","value":["refund.manage"]},{"key":"FlowType","value":"CustomerRefundFlow"}],"runId":"01a23ec9-7e7b-71de-8f0d-22f51583bdcd","startTime":"2026-12-04T02:02:02.235525Z"}],"nextPageToken":""}
 ```
 
 用 Time Travel 把这次 run 带回 **IssueRefund**。Dex 保留它之前的 Step，重新运行 **IssueRefund** 和它之后的 Step。每条修改 run 的命令都要加 `--yes`：
@@ -330,7 +369,7 @@ dexcli flow time-travel refund1 --type step-type --target IssueRefund --reason "
 ```
 
 ```console
-{"flowId":"refund1","previousRunId":"","runAttempt":2,"runId":"01a23e92-3b61-777b-a9e4-4c8158a9684f"}
+{"flowId":"refund1","previousRunId":"","runAttempt":2,"runId":"01a23ec9-7e7b-71de-8f0d-22f51583bdcd"}
 ```
 
 Worker 打印：
@@ -340,9 +379,9 @@ Refund rf_1042 already issued (key refund-refund1)
 Email to billing@northstar.example already sent (key email-refund1)
 ```
 
-这些 Step 用同样的 idempotency key 再次运行。假账单服务和假邮件服务认出了这些 key，所以没有第二次退款，也没有第二封邮件。你自己的 Step 也需要这样的 key，见 [Idempotency key](/concepts/step#idempotency-keys)。
+这些 Step 用同样的幂等键再次运行。模拟的退款服务和邮件服务认出了这些键，所以没有第二次退款，也没有第二封邮件。向外部服务发起写操作时，为同一次操作传入稳定的幂等键，让服务识别重复请求。见[幂等键](/concepts/step#idempotency-keys)。
 
-读取这次 run 的概要。它再次完成，关闭时间是新的：
+Time Travel 之后，等 `refund1` 再次显示 **Completed**，然后查看概要中的新结束时间：
 
 ```bash
 dexcli flow summary -output table refund1
@@ -350,15 +389,17 @@ dexcli flow summary -output table refund1
 
 ```console
 field           value
-closeTime       2026-12-04T01:12:24.567238Z
-firstRunId      01a23e92-3b61-777b-a9e4-4c8158a9684f
+closeTime       2026-12-04T02:02:08.948096Z
+firstRunId      01a23ec9-7e7b-71de-8f0d-22f51583bdcd
 flowId          refund1
 flowStatus      FLOW_STATUS_COMPLETED
 flowStatusCode  2
 flowType        CustomerRefundFlow
-requestId       06da85df-db52-414d-8abc-d583e558ec23
-runId           01a23e92-3b61-777b-a9e4-4c8158a9684f
-startTime       2026-12-04T01:01:40.577276Z
+maxStateBytes   67108864
+requestId       dbe65ce8-e65f-4deb-9553-624a820dda44
+runId           01a23ec9-7e7b-71de-8f0d-22f51583bdcd
+startTime       2026-12-04T02:02:02.235525Z
+stateBytes      2020
 ```
 
 <a id="if-nothing-happens"></a>
@@ -366,8 +407,7 @@ startTime       2026-12-04T01:01:40.577276Z
 ## 排查问题 {#troubleshooting}
 
 - **启动时报 `Flow refund1 is already started`。** 每个 Flow ID 对应一个 Flow。下一笔退款换一个新 ID，例如 `refund2`。
-- **Dex 运行在别的地址。** 在 Worker 和各条命令的终端里设置 `DEX_FLOW_SERVICE_ADDRESS`，例如 `127.0.0.1:8801`。
-- **另一个程序处理了这笔退款。** [安装](/install)页的共享示例应用也注册了这个 Flow，所以启动这个 Worker 之前先停掉它。
+- **Dex 运行在别的地址。** 把 `DEX_FLOW_SERVICE_ADDRESS` 设为 `dexcli dev` 打印的 **Dex Server** 地址。每个运行 Worker、示例命令或 `dexcli flow` 命令的终端都要设置。
 
 ## 下一步 {#next}
 
