@@ -8,10 +8,7 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
-/*
- * A four-lane failover sequence: Dex, two Workers, and a third-party service.
- * State and tone rules use compound selectors, so the production minifier keeps them apart.
- */
+/* Compound selectors keep states distinct during minification. */
 
 .figure {
   position: relative;

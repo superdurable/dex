@@ -29,15 +29,15 @@ import styles from './FailoverTimelineDiagram.module.css';
 
 type Lane = 'dex' | 'workerA' | 'workerB' | 'service';
 type CellTone = 'accent' | 'neutral' | 'external' | 'crash';
-type Cell = {icon: LucideIcon; title: string; detail?: string; tone: CellTone};
+type TimelineCell = {icon: LucideIcon; title: string; detail?: string; tone: CellTone};
 /** One moment of the failover. The arrow may cross lanes that have no cell in this moment. */
-type Moment = {
-  cells: Partial<Record<Lane, Cell>>;
+type TimelineMoment = {
+  cells: Partial<Record<Lane, TimelineCell>>;
   arrow?: {from: Lane; to: Lane; label: string};
 };
-type Copy = {
+type FailoverTimeline = {
   lanes: Record<Lane, string>;
-  moments: Moment[];
+  moments: TimelineMoment[];
   pause: string;
   play: string;
 };
@@ -48,7 +48,7 @@ const laneOrder: Lane[] = ['dex', 'workerA', 'workerB', 'service'];
 const laneIcons: Record<Lane, LucideIcon> = {dex: Workflow, workerA: Cpu, workerB: Cpu, service: Landmark};
 const IDEMPOTENCY_KEY = 'key charge-order-1042';
 
-function buildCopy(text: {
+function buildFailoverTimeline(text: {
   lanes: Record<Lane, string>;
   returns: string;
   reserveSaved: string;
@@ -56,7 +56,7 @@ function buildCopy(text: {
   attempt: (n: number) => string;
   charged: string;
   stops: string;
-  nothingSaved: string;
+  resultNotSaved: string;
   attemptFails: string;
   failDetail: string;
   sameSnapshot: string;
@@ -70,7 +70,7 @@ function buildCopy(text: {
   result: string;
   pause: string;
   play: string;
-}): Copy {
+}): FailoverTimeline {
   return {
     lanes: text.lanes,
     pause: text.pause,
@@ -91,7 +91,7 @@ function buildCopy(text: {
         arrow: {from: 'workerA', to: 'service', label: text.call},
       },
       {
-        cells: {workerA: {icon: Zap, title: text.stops, detail: text.nothingSaved, tone: 'crash'}},
+        cells: {workerA: {icon: Zap, title: text.stops, detail: text.resultNotSaved, tone: 'crash'}},
       },
       {
         cells: {dex: {icon: CircleX, title: text.attemptFails, detail: text.failDetail, tone: 'accent'}},
@@ -117,7 +117,7 @@ function buildCopy(text: {
   };
 }
 
-const EN = buildCopy({
+const EN = buildFailoverTimeline({
   lanes: {dex: 'Dex', workerA: 'Worker A', workerB: 'Worker B', service: 'Payment service'},
   returns: 'Execute returns',
   reserveSaved: 'Reserve saved',
@@ -125,15 +125,15 @@ const EN = buildCopy({
   attempt: (n) => `attempt ${n}`,
   charged: 'Charge applied',
   stops: 'Worker A stops',
-  nothingSaved: 'Dex saves nothing for attempt 1',
+  resultNotSaved: 'before Dex saves the result of attempt 1',
   attemptFails: 'Attempt 1 fails',
-  failDetail: 'connection lost or heartbeat timeout · retry',
+  failDetail: 'disconnect or deadline · retry if the policy allows',
   sameSnapshot: 'same snapshot',
   dropped: 'Repeat dropped',
   sameKey: 'same key',
   resultSaved: 'Charge saved',
   withMove: 'result + move to Ship',
-  next: 'Ship starts',
+  next: 'Ship is ready',
   notAgain: 'Reserve does not run again',
   call: 'charge',
   result: 'result',
@@ -141,7 +141,7 @@ const EN = buildCopy({
   play: 'Play',
 });
 
-const ZH = buildCopy({
+const ZH = buildFailoverTimeline({
   lanes: {dex: 'Dex', workerA: 'Worker A', workerB: 'Worker B', service: '支付服务'},
   returns: 'Execute 返回',
   reserveSaved: 'Reserve 已保存',
@@ -149,15 +149,15 @@ const ZH = buildCopy({
   attempt: (n) => `第 ${n} 次尝试`,
   charged: '已扣款',
   stops: 'Worker A 停止',
-  nothingSaved: 'Dex 没有保存第 1 次尝试的任何内容',
+  resultNotSaved: '在 Dex 保存第 1 次尝试的结果之前',
   attemptFails: '第 1 次尝试失败',
-  failDetail: '连接断开或 heartbeat 超时 · 重试',
+  failDetail: '断开连接或超时 · 按重试策略重试',
   sameSnapshot: '同一个快照',
   dropped: '丢弃重复请求',
   sameKey: '同一个 key',
   resultSaved: 'Charge 已保存',
   withMove: '结果 + 移到 Ship',
-  next: 'Ship 开始',
+  next: 'Ship 就绪',
   notAgain: 'Reserve 不会再运行',
   call: '扣款',
   result: '结果',
@@ -208,7 +208,7 @@ function useActiveMoment(total: number, isRunning: boolean): [number, React.RefO
 }
 
 /** The lane indexes an arrow covers, lowest first, and whether it points right. */
-function arrowSpan(moment: Moment): {low: number; high: number; from: number; to: number} | undefined {
+function arrowSpan(moment: TimelineMoment): {low: number; high: number; from: number; to: number} | undefined {
   if (!moment.arrow) return undefined;
   const from = laneOrder.indexOf(moment.arrow.from);
   const to = laneOrder.indexOf(moment.arrow.to);
@@ -246,7 +246,7 @@ function LaneCell({
   isActive,
   isLaneStopped,
 }: {
-  moment: Moment;
+  moment: TimelineMoment;
   laneIndex: number;
   isActive: boolean;
   isLaneStopped: boolean;
@@ -273,7 +273,7 @@ function LaneCell({
 }
 
 /** The gap between lane leftIndex and the next lane: an arrow segment, or empty. */
-function Gutter({moment, leftIndex, isActive}: {moment: Moment; leftIndex: number; isActive: boolean}): ReactNode {
+function Gutter({moment, leftIndex, isActive}: {moment: TimelineMoment; leftIndex: number; isActive: boolean}): ReactNode {
   const span = arrowSpan(moment);
   if (!span || leftIndex < span.low || leftIndex + 1 > span.high) return <span />;
   const pointsRight = span.to > span.from;
@@ -289,11 +289,7 @@ function Gutter({moment, leftIndex, isActive}: {moment: Moment; leftIndex: numbe
   );
 }
 
-/**
- * A failover drawn as a sequence over four lanes: Worker A finishes one Step, starts the next, and stops.
- * Dex fails that attempt, Worker B runs it again with the same idempotency key, and Dex saves the result.
- * Each moment lights up in turn; with reduced motion, or when paused, every moment shows at once.
- */
+/** With reduced motion, or when paused, every moment shows at once. */
 export default function FailoverTimelineDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const copy = i18n.currentLocale === 'zh-Hans' ? ZH : EN;
@@ -353,7 +349,6 @@ export default function FailoverTimelineDiagram({markdownDescription}: {markdown
           <button
             type="button"
             className={styles.control}
-            aria-pressed={!isPlaying}
             onClick={() => setIsPlaying((playing) => !playing)}>
             <DiagramIcon icon={isPlaying ? Pause : Play} size={13} />
             {isPlaying ? copy.pause : copy.play}
