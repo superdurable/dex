@@ -21,11 +21,20 @@ import FrameworkTabs, {FrameworkTab} from '@site/src/components/FrameworkTabs';
 import CrashTimeline from '@site/src/components/crashTimeline/CrashTimeline';
 import {ServerZdCompatibility, ServerZdCompatibilityMatrix} from '@site/src/components/ServerZdCompatibility';
 import YouTubeVideo from '@site/src/components/YouTubeVideo';
+import DocsTableScroll from '@site/src/components/DocsTableScroll';
 import {
   ServerLatencyChart,
   ServerPeakThroughputChart,
   ServerPerformanceHighlights,
 } from '@site/src/components/serverPerformance/ServerPerformance';
+
+function DocsTable(props: ComponentProps<'table'>): ReactNode {
+  return (
+    <DocsTableScroll>
+      <table {...props} />
+    </DocsTableScroll>
+  );
+}
 
 function DocTitleHeading(props: ComponentProps<'h1'>): ReactNode {
   const isDocTitle = useContext(DocMarkdownLinkScope);
@@ -40,6 +49,7 @@ function DocTitleHeading(props: ComponentProps<'h1'>): ReactNode {
 export default {
   ...MDXComponents,
   h1: DocTitleHeading,
+  table: DocsTable,
   DexSkillHostTabs,
   SdkTabs,
   SdkSnippet,

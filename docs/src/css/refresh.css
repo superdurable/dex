@@ -297,8 +297,27 @@ button.menu__link {
   font-variant-numeric: tabular-nums;
 }
 
+/* The scroll box carries the frame, so it stays put while a wide table scrolls inside it. */
+.theme-doc-markdown .docs-table-scroll {
+  margin-bottom: var(--ifm-spacing-vertical);
+  overflow-x: auto;
+  border: 1px solid var(--docs-table-line-strong);
+  border-radius: 8px;
+}
+
+.theme-doc-markdown .docs-table-scroll:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+.theme-doc-markdown .docs-table-scroll > table {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
 @media (max-width: 720px) {
-  .theme-doc-markdown table {
+  .theme-doc-markdown :not(.docs-table-scroll) > table {
     display: block;
     overflow-x: auto;
   }
@@ -1025,6 +1044,11 @@ html[data-theme='dark'] .exec-node {
   .theme-doc-markdown table {
     width: max-content;
     max-width: 100%;
+  }
+
+  .theme-doc-markdown .docs-table-scroll > table {
+    min-width: 100%;
+    max-width: none;
   }
 
   .theme-doc-markdown table th,
