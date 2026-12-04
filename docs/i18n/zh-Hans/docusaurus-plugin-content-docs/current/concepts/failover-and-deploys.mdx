@@ -1,44 +1,26 @@
 ---
 id: failover-and-deploys
-title: 故障转移和部署
-sidebar_label: 故障转移和部署
+title: Server 故障转移
+sidebar_label: Server 故障转移
 slug: /concepts/failover-and-deploys
-description: Worker 崩溃、Dex Server 节点故障转移或部署新代码时，哪些会重新运行，以及你需要怎么做。
+description: Dex Server 节点故障转移，或者丢失 ASYNC Step 的开始记录或结果时，哪些会重新运行，以及你需要怎么做。
 ---
 
-import FailoverTimelineDiagram from '@site/src/components/diagrams/FailoverTimelineDiagram';
+# Server 故障转移
 
-# 故障转移和部署
-
-Dex 已经保存结果的 Step，在崩溃或部署之后仍然是已完成的。进行中的尝试可能再次运行；server 崩溃还可能撤销 Dex 尚未保存的 ASYNC 进度。这一页列出每种事件、哪些会重新运行，以及你要怎么做。
-
-<FailoverTimelineDiagram markdownDescription="一个 SYNC Step 运行时 Worker 崩溃，画在四条泳道上：Dex、Worker A、Worker B 和支付服务。Worker A 完成 Reserve，Dex 保存它的结果和移到 Charge 的决定。Worker A 开始 Charge 的第 1 次尝试，用 key charge-order-1042 调用支付服务，然后在 Dex 保存第 1 次尝试的结果之前停止。Dex 发现连接断开或某个超时到期后，让第 1 次尝试失败，重试策略允许再尝试一次。Worker B 在同一个快照上用同一个 key 运行 Charge 的第 2 次尝试，支付服务丢弃重复请求。Dex 保存 Charge 的结果和移到 Ship 的决定，Ship 就绪，Reserve 不会再运行。" />
+Dex 已经保存结果的 Step，在 Dex Server 故障转移之后仍然是已完成的。进行中的尝试会失败，并可能再次运行。Dex 尚未保存的 ASYNC 进度可能被撤销。
 
 | 事件 | 哪些会重新运行 | 你要做什么 |
 | --- | --- | --- |
-| [Worker 崩溃或停止](#a-worker-crashes-or-stops) | 它正在运行的尝试，前提是重试策略允许再尝试一次 | 给外部调用加[幂等键](/concepts/step#idempotency-keys)。 |
-| [Dex Server 节点故障转移](#a-dex-server-node-fails-over) | 已持久开始、仍在进行的尝试失败，并计入它的重试策略。策略允许时会再运行一次尝试。 | 同上。 |
+| [Dex Server 节点故障转移](#a-dex-server-node-fails-over) | 已持久开始、仍在进行的尝试失败，并计入它的重试策略。策略允许时会再运行一次尝试。 | 给外部调用加[幂等键](/concepts/step#idempotency-keys)。 |
 | [ASYNC Step 的开始记录丢失](#an-async-steps-start-or-result-is-lost) | 同一个尝试编号，可能在不同的快照上运行 | ASYNC 方法要保持幂等；Step 必须看到同一个快照时，用 SYNC。 |
 | [ASYNC Step 的结果丢失](#an-async-steps-start-or-result-is-lost) | 这个 Step，以及直到下一个 SYNC Step 的后续工作 | 让这个 Step 和下一个 SYNC Step 之前的工作可以安全地重复。 |
-| [你部署新代码](#you-deploy-new-code) | 已经完成的都不会 | 让未结束的 Flow 继续正常工作：[Flow 代码的版本管理](/concepts/change-flow-code#versioning-flow-code)。 |
-| 你修改 `WaitFor` 代码 | 都不会；正在等待的 Step 保留旧的条件 | 要应用新代码，[对每个 run 执行 Time Travel](/concepts/change-flow-code#apply-new-waitfor-code)，回到那个 Step 的 `WaitFor`。 |
-| 你运行 Time Travel | 所选点之后的工作，可能走不同的路径 | 给外部调用加幂等键。见 [Time Travel](/components/operate-and-debug#time-travel)。 |
-
-## Worker 崩溃或停止 {#a-worker-crashes-or-stops}
-
-如果 Worker 在 Step 中途停止，Dex 发现连接断开时让这次尝试失败。如果连接一直没有断开，heartbeat 超时或方法的期限会让它失败。如果重试策略允许再尝试一次，接手的 Worker 拿到的是第一次尝试的状态快照。已完成的 Step 不会再运行。正在等待的 Step 不占用 Worker，所以等待期间的崩溃不会重复任何工作。[Step 的保证](/concepts/step#guarantees) 有详细说明。
-
-Dex 会忽略来自过期尝试的迟到结果：它的 Attribute 写入、Channel 发布和决定。这次尝试已经发出的外部调用仍然存在，所以下一次尝试必须使用同样的[幂等键](/concepts/step#idempotency-keys)。
-
-优雅停止不再接新的工作，让正在运行的方法完成并发回结果，最长等到排空超时。然后它请求这些方法取消；这样被打断的尝试可能消耗一次重试。见 [Capacity and shutdown](/reference/server/workers#capacity-and-shutdown)（英文）。
-
-重新运行的 Step 从头开始，可能重复几个小时的工作。要让长时间运行的 Step 接着做，随着工作推进发送带 checkpoint 值的 heartbeat，例如最后完成的那一批。下一次尝试会收到最新保存的 checkpoint。checkpoint 可能丢失，所以它之后的工作必须可以安全地重复。见 SDK 参考中的 [Heartbeat](/reference/python/step-options#heartbeat)（英文）（每个 SDK 都有同样的章节）。
 
 ## Dex Server 节点故障转移 {#a-dex-server-node-fails-over}
 
-active 节点崩溃后，如果配置了 standby 并且它能访问存储，它会在 lease 到期之后接管。standby 接管后会恢复已持久保存的状态。已持久开始、仍在进行的尝试会失败，并计入它的重试策略，即使它的 Worker 一直在运行，因为新节点无法知道它是否已经完成。策略允许时会再运行一次尝试。开始记录丢失的 ASYNC 尝试会用同一个尝试编号再次分发，不消耗重试。优雅的 step down 会释放 lease，所以 standby 立即接管。[Lease](/reference/server/high-availability#lease)（英文）给出具体时间。
+active 节点崩溃后，如果配置了 standby 并且它能访问存储，它会在 lease 到期之后接管。standby 接管后会恢复已持久保存的状态。已持久开始、仍在进行的尝试会失败，并计入它的重试策略，即使它的 Worker 一直在运行，因为新节点无法知道它是否已经完成。策略允许时会再运行一次尝试。优雅的 step down 会释放 lease，所以 standby 立即接管。[Lease](/reference/server/high-availability#lease)（英文）给出具体时间。
 
-如果原来的 Worker 之后才完成，Dex 会忽略它的结果，和 Worker 崩溃时一样。
+如果原来的 Worker 之后才完成，Dex 会忽略它的结果，见 [Attempts and Worker failures](/reference/server/workers#attempts-and-worker-failures)（英文）。
 
 ### Agent 工具和 server 升级 {#agent-tools-and-server-upgrades}
 
@@ -50,13 +32,8 @@ active 节点崩溃后，如果配置了 standby 并且它能访问存储，它�
 
 Dex 先让 Flow 继续往下走，再保存 ASYNC Step 的开始和结果。如果节点在保存开始记录之前崩溃，同一个尝试编号会再运行一次，不消耗重试，而且可能读到不同的状态快照。如果在保存结果之前崩溃，直到下一个 SYNC Step 为止的后续工作也可能再运行。ASYNC 方法要保持幂等。[SYNC 和 ASYNC Step](/correctness-and-expressiveness/step-guarantees#sync-and-async) 解释了重复为什么停在那里。
 
-## 你部署新代码 {#you-deploy-new-code}
-
-每次 Step 尝试运行的是领取它的 Worker 上的代码，所以部署不会重复已经完成的工作。已经在等待的 Step 保留它的旧 `WaitFor` 返回的条件。[部署会改变什么](/concepts/change-flow-code#what-a-deploy-changes)解释这两点，以及滚动部署怎样转交调用。
-
 ## 下一步 {#next}
 
-- [Dex Server](/components/dex-components#dex-server)：server 依赖什么，怎样保存 Flow，以及怎样自托管。
+- [部署代码变更](/concepts/change-flow-code)：部署会改变什么，以及 Worker 停止时哪些会重新运行。
 - [Step 的保证](/concepts/step#guarantees)
 - [限制](/intro/limits)
-- [部署代码变更](/concepts/change-flow-code)：在 run 还未结束时修改 Flow 代码。

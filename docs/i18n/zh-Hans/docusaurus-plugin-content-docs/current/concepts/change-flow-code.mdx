@@ -6,9 +6,11 @@ slug: /concepts/change-flow-code
 description: 部署对未关闭的 Flow 有什么影响，在 Flow 仍未关闭时怎样部署修改后的 Flow 代码，附一个完整示例，以及怎样用 Time Travel 更新已经在等待的 Step。
 ---
 
+import FailoverTimelineDiagram from '@site/src/components/diagrams/FailoverTimelineDiagram';
+
 # 部署代码变更
 
-Flow 可能保持打开几天甚至几个月，所以新代码会遇到在旧代码下启动的 Flow。这一页介绍怎样安全地修改 Flow 代码，以及怎样更新已经在等待的 Step。
+Flow 可能保持打开几天甚至几个月，所以新代码会遇到在旧代码下启动的 Flow。这一页介绍怎样安全地修改 Flow 代码，Worker 停止时哪些会重新运行，以及怎样更新已经在等待的 Step。
 
 <CodingAgentBox prompt="按照 https://docs.superdurable.io/zh-Hans/concepts/change-flow-code.md 检查我对 Dex Flow 的修改对还没结束的 run 是否安全。只读：不要部署、停止或重新运行任何东西。" />
 
@@ -17,6 +19,14 @@ Flow 可能保持打开几天甚至几个月，所以新代码会遇到在旧代
 - **Step 运行接手它的那个 Worker 的代码。** Dex 不会再运行之前的 Step。已经在某个 Step 中等待的 Flow，条件满足时运行接手它的那个 Worker 的 `Execute`。
 - **滚动部署期间，旧 Worker 和新 Worker 都会接手调用。** Dex 按 Flow type 分发，所以旧 Worker 仍然用旧代码运行它注册的每个 Step 和 RPC。缺少某个 Step 类型或 RPC 的 Worker 会拒绝它，Dex 把调用交给另一个 Worker，这次尝试不会被用掉。见 [Routing and availability](/reference/server/workers#routing-and-availability)（英文）。
 - **已经在等待的 Step 保持旧的条件。** 新的 `WaitFor` 代码只适用于部署之后才开始的 Step execution。要满足现有的条件，向它的 Channel 发布消息或跳过它的 Timer。要换成新的条件，启动一个新的 Flow，或者[对这个 run 执行 Time Travel](#apply-new-waitfor-code)，回到这个 Step 的 `WaitFor`。
+
+<a id="you-deploy-new-code"></a>
+
+## Worker 停止时 {#a-worker-crashes-or-stops}
+
+部署会停止 Worker，Worker 也可能崩溃。它正在运行的尝试会失败；重试策略允许时，另一个 Worker 会再运行它。Dex 已经保存结果的 Step 仍然是已完成的，正在等待的 Step 不占用 Worker。所以给每个外部调用加[幂等键](/concepts/step#idempotency-keys)。[Attempts and Worker failures](/reference/server/workers#attempts-and-worker-failures)（英文）说明怎样发现失败、优雅停止和长时间运行的 Step。
+
+<FailoverTimelineDiagram markdownDescription="一个 SYNC Step 运行时 Worker 崩溃，画在四条泳道上：Dex、Worker A、Worker B 和支付服务。Worker A 完成 Reserve，Dex 保存它的结果和移到 Charge 的决定。Worker A 开始 Charge 的第 1 次尝试，用 key charge-order-1042 调用支付服务，然后在 Dex 保存第 1 次尝试的结果之前停止。Dex 发现连接断开或某个超时到期后，让第 1 次尝试失败，重试策略允许再尝试一次。Worker B 在同一个快照上用同一个 key 运行 Charge 的第 2 次尝试，支付服务丢弃重复请求。Dex 保存 Charge 的结果和移到 Ship 的决定，Ship 就绪，Reserve 不会再运行。" />
 
 ## Flow 代码的版本管理 {#versioning-flow-code}
 
@@ -97,7 +107,7 @@ Time Travel 恢复的是整个 run，而不是一个 Step。那个点之后的�
 ## 下一步 {#next}
 
 - [运维和排错](/components/operate-and-debug)：找到 Flow，修复停住或失败的 Flow，并用 Time Travel 恢复它。
-- [故障转移和部署](/concepts/failover-and-deploys)：部署和故障转移期间哪些会重新运行。
+- [Server 故障转移](/concepts/failover-and-deploys)：Dex Server 节点故障转移时哪些会重新运行。
 - [为测试运行 server](/reference/cli/#test-your-application)（英文）：用旧构建启动的 Flow 测试新构建。
 - server 参考中的 [Time travel](/reference/server/runtime-client#time-travel)（英文）：各种点的类型，以及怎样[读取未结束的 Step execution](/reference/server/runtime-client#read-open-step-executions)（英文）。
 - [Step 的保证](/concepts/step#guarantees)

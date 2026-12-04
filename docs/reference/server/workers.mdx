@@ -149,7 +149,23 @@ the type again after a Worker with that ID completes a Step.
 Once Dex hands a Step attempt to a Worker, Dex never hands the same attempt
 number to another Worker. When the Worker disconnects or crashes, the attempt
 fails and the retry policy runs. This holds for SYNC and ASYNC Steps alike, with
-or without output.
+or without output. If the connection stays open, the heartbeat timeout or the
+method deadline fails the attempt. A retry gets the first attempt's state
+snapshot. Finished Steps do not run again, and a waiting Step holds no Worker,
+so a crash during a wait repeats nothing.
+
+Dex ignores a late result from an attempt that is no longer current: its
+Attribute writes, Channel publications, and decision. External calls that the
+attempt made remain, so the next attempt must use the same idempotency keys. A
+graceful stop lets running methods finish first; see
+[Capacity and shutdown](#capacity-and-shutdown).
+
+A rerun Step starts from the beginning, which can repeat hours of work. To
+resume a long Step instead, send heartbeats with a checkpoint value, such as
+the last batch it finished. The next attempt receives the latest stored
+checkpoint. A checkpoint can be lost, so the work after it must be safe to
+repeat. See [Heartbeat](/reference/python/step-options#heartbeat) in the SDK
+reference (every SDK has the same section).
 
 There is one exception. A Dex Server node can crash before it writes an ASYNC
 attempt's start to object storage. Dex then rolls the start back and runs the

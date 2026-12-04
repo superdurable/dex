@@ -67,7 +67,7 @@ stops every server process, interrupts the calls that are running:
   records `outcome_unknown`. See [Graceful stop](/reference/agents/workers#graceful-stop).
 - A server stop fails every attempt that a Worker had received. A
   single-attempt tool among them records `outcome_unknown`. See
-  [Agent tools and server upgrades](/concepts/failover-and-deploys).
+  [Agent tools and server upgrades](/concepts/failover-and-deploys#agent-tools-and-server-upgrades).
 - While no Worker runs, session RPCs such as `send_user_message` fail; see
   [RPCs during a deploy](/agent-frameworks/production#rpcs-during-a-deploy).
 

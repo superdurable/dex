@@ -56,10 +56,10 @@ const applicationMovedSections = {
   'test-it': {page: '/reference/cli/', anchor: 'test-your-application'},
 };
 
-// The Quick Start dropped its stop-inside-a-Step exercise; Failover and Deploys owns that behavior.
+// The Quick Start dropped its stop-inside-a-Step exercise; Deploy Code Changes owns that behavior.
 /** @type {Record<string, MovedSection>} */
 const quickStartMovedSections = {
-  '6-stop-the-worker-inside-a-step': {page: '/concepts/failover-and-deploys/', anchor: 'a-worker-crashes-or-stops'},
+  '6-stop-the-worker-inside-a-step': {page: '/concepts/change-flow-code/', anchor: 'a-worker-crashes-or-stops'},
 };
 
 // The Sessions page redirects to How Durable Agents Work; these sections moved elsewhere.
@@ -123,6 +123,9 @@ const changeFlowCodeMovedSections = {
 // Failover and Deploys turned two link-only sections into table rows that link to the owning pages.
 /** @type {Record<string, MovedSection>} */
 const failoverMovedSections = {
+  // Server Failover kept the server events; Worker stops and deploys moved to Deploy Code Changes.
+  'a-worker-crashes-or-stops': {page: '/concepts/change-flow-code/', anchor: 'a-worker-crashes-or-stops'},
+  'you-deploy-new-code': {page: '/concepts/change-flow-code/', anchor: 'you-deploy-new-code'},
   'you-change-waitfor-code': {page: '/concepts/change-flow-code/', anchor: 'apply-new-waitfor-code'},
   'you-run-time-travel': {page: '/components/operate-and-debug/', anchor: 'time-travel'},
 };

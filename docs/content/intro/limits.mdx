@@ -41,7 +41,7 @@ The [production checklist](/components/production#before-you-launch) says how to
   flight fails and counts against its retry policy. Another attempt runs if
   the policy allows it. An ASYNC attempt whose start was lost is dispatched
   again under the same attempt number and uses no retry. See
-  [Failover and Deploys](/concepts/failover-and-deploys).
+  [Server Failover](/concepts/failover-and-deploys).
 - **The partition count is fixed at the first start.** See
   [Partition count](/reference/server/configuration#single-node-partition-count).
 - **Some upgrades stop the cluster.** Some server releases need every server
@@ -135,4 +135,4 @@ Dex Skills are under the MIT License. The docs and examples keep their own licen
 - [Correctness and Expressiveness](/correctness-and-expressiveness): computer-checked proofs of what a crash can change.
 - [Performance](/intro/performance)
 - [Production checklist](/components/production)
-- [Failover and Deploys](/concepts/failover-and-deploys)
+- [Server Failover](/concepts/failover-and-deploys)
