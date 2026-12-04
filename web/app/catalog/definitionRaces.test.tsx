@@ -110,7 +110,7 @@ describe('stale Flow type list answers', () => {
     );
   }
 
-  it('never let an older failure replace a newer list with an error', async () => {
+  it('rereads after a definition change, so a failure from before it gives way to the newer list', async () => {
     const pending: ((succeeds: boolean) => void)[] = [];
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
       pending.push((succeeds) => resolve(succeeds
@@ -120,9 +120,12 @@ describe('stale Flow type list answers', () => {
     render(<WebCatalogProvider><ErrorProbe /></WebCatalogProvider>);
     await waitFor(() => expect(pending).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
-    await waitFor(() => expect(pending).toHaveLength(2));
-    await act(async () => { pending[1](true); });
+    // Reads of the list never overlap, so no older answer can land after a newer one.
+    expect(pending).toHaveLength(1);
     await act(async () => { pending[0](false); });
+    expect(screen.getByLabelText('error').textContent).toBe('list unavailable');
+    expect(pending).toHaveLength(2);
+    await act(async () => { pending[1](true); });
     expect(screen.getByLabelText('error').textContent).toBe('');
   });
 });

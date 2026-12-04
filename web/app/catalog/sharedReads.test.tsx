@@ -10,7 +10,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { Link, MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DexAPIError } from '@/lib/http';
 import { shareInFlightRead } from '@/lib/inFlightReads';
@@ -20,7 +20,7 @@ import { AppFrame } from '../components/frame/AppBar';
 import { AppBarSlotsProvider } from '../components/frame/AppBarSlots';
 import { FlowSearchPage } from '../flows/FlowSearchPage';
 import { DESIGNS_PATH } from '../routes';
-import { readFlowDefinitionTypes } from './definitionListReads';
+import { readV2Catalog } from './definitionListReads';
 import { useV2Catalog, useWebCatalog, WebCatalogProvider } from './WebCatalogProvider';
 
 const HELD_PATHS = ['/api/flow-definition-types', '/api/v2/catalog', '/readyz'] as const;
@@ -36,16 +36,31 @@ const answers: Record<HeldPath, () => Response> = {
 
 const flowTypeList = (flowType: string) => json({ configured: true, operatorAPI: true, flowTypes: [{ flowType, source: 'directory' }] });
 
+const emptyFlowTypeList = () => json({ configured: true, operatorAPI: true, flowTypes: [] });
+
 const catalogAt = (definitionRevision: string) => json({ enabled: true, flows: [], definitionRevision });
 
+const designsLink = () => document.querySelector(`a[href="${DESIGNS_PATH}"]`);
+
+const uploadedRun = {
+  flowId: 'order-1',
+  runId: 'order-1-run',
+  flowType: 'UploadedFlow',
+  flowStatus: 'Running',
+  flowStatusCode: 1,
+  startTime: null,
+  closeTime: null,
+  indexedAttributes: [],
+};
+
 /** A fetch that holds the shared reads until the test releases them, and answers every other request at once. */
-function stubHeldFetch() {
+function stubHeldFetch(searchResults: unknown[] = []) {
   type Answer = (response: Response) => void;
   const held: Record<HeldPath, Answer[]> = { '/api/flow-definition-types': [], '/api/v2/catalog': [], '/readyz': [] };
   const fetchMock = vi.fn((input: string) => {
     const path = HELD_PATHS.find((candidate) => candidate === input);
     if (path) return new Promise<Response>((resolve) => { held[path].push(resolve); });
-    if (input === '/api/flows/search') return Promise.resolve(json({ flows: [], nextPageToken: '' }));
+    if (input === '/api/flows/search') return Promise.resolve(json({ flows: searchResults, nextPageToken: '' }));
     return Promise.resolve(json({ error: 'not found' }, 404));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -178,31 +193,75 @@ describe('shared definition reads', () => {
     expect(dex.callsTo('/readyz')).toBe(2);
   });
 
-  it('reads the Flow type list anew on a navigation instead of joining a read from before it', async () => {
+  it('keeps one Flow type list read in flight under rapid navigation, and the latest one gets the new list', async () => {
     const dex = stubHeldFetch();
     renderFrameWithFlowSearch();
     await waitFor(() => expect(dex.callsTo('/api/flow-definition-types')).toBe(1));
-    fireEvent.click(screen.getByText('Open run a'));
-    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
+    for (const run of ['Open run a', 'Open run b', 'Open run a', 'Open run b']) fireEvent.click(screen.getByText(run));
+    expect(dex.callsTo('/api/flow-definition-types')).toBe(1);
 
-    const designsLink = () => document.querySelector(`a[href="${DESIGNS_PATH}"]`);
-    await dex.releaseOldest('/api/flow-definition-types', json({ configured: true, operatorAPI: true, flowTypes: [] }));
+    // The read from before the navigations settles, then one reread starts for all of them.
+    await dex.releaseOldest('/api/flow-definition-types', emptyFlowTypeList());
     expect(designsLink()).toBeNull();
+    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
     await dex.releaseOldest('/api/flow-definition-types', flowTypeList('UploadedFlow'));
     await waitFor(() => expect(designsLink()).not.toBeNull());
     expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
   });
 
+  it('shows the Design link on Flows after Run Details, when an upload lands between them', async () => {
+    const dex = stubHeldFetch([uploadedRun]);
+    render(
+      <MemoryRouter initialEntries={['/v1/flows/order-1']}>
+        <PreferencesProvider>
+          <ThemeProvider>
+            <WebCatalogProvider>
+              <AppBarSlotsProvider>
+                <AppFrame>
+                  <Routes>
+                    <Route path="/v1/flows" element={<FlowSearchPage />} />
+                    <Route path="/v1/flows/:flowId" element={<Link to="/v1/flows">Back to Flows</Link>} />
+                  </Routes>
+                </AppFrame>
+              </AppBarSlotsProvider>
+            </WebCatalogProvider>
+          </ThemeProvider>
+        </PreferencesProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(dex.callsTo('/api/flow-definition-types')).toBe(1));
+    fireEvent.click(screen.getByText('Back to Flows'));
+    await screen.findByText('UploadedFlow', { selector: '.flow-group-name' });
+
+    await dex.releaseOldest('/api/flow-definition-types', emptyFlowTypeList());
+    expect(screen.queryByRole('link', { name: 'Design ›' })).toBeNull();
+    await dex.releaseOldest('/api/flow-definition-types', flowTypeList('UploadedFlow'));
+    await waitFor(() => expect(designsLink()).not.toBeNull());
+    expect(screen.getByRole('link', { name: 'Design ›' })).toBeTruthy();
+  });
+
+  it('recovers the Flow type list on the next navigation after a failed read', async () => {
+    const dex = stubHeldFetch();
+    renderFrameWithFlowSearch();
+    await waitFor(() => expect(dex.callsTo('/api/flow-definition-types')).toBe(1));
+    await dex.releaseOldest('/api/flow-definition-types', json({ error: 'definitions unavailable' }, 503));
+    expect(designsLink()).toBeNull();
+    fireEvent.click(screen.getByText('Open run a'));
+    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
+    await dex.releaseOldest('/api/flow-definition-types', flowTypeList('UploadedFlow'));
+    await waitFor(() => expect(designsLink()).not.toBeNull());
+  });
+
   it('keeps answering the other callers when one caller aborts', async () => {
     const dex = stubHeldFetch();
     const leaving = new AbortController();
-    const aborted = readFlowDefinitionTypes({ signal: leaving.signal });
-    const staying = readFlowDefinitionTypes();
+    const aborted = readV2Catalog({ signal: leaving.signal });
+    const staying = readV2Catalog();
     leaving.abort();
     await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
-    await dex.release('/api/flow-definition-types');
-    expect((await staying).flowTypes.map((item) => item.flowType)).toEqual(['OrderFlow']);
-    expect(dex.callsTo('/api/flow-definition-types')).toBe(1);
+    await dex.releaseOldest('/api/v2/catalog', catalogAt('r1'));
+    expect((await staying).definitionRevision).toBe('r1');
+    expect(dex.callsTo('/api/v2/catalog')).toBe(1);
   });
 
   it('reads again on an explicit reload instead of joining the read in flight', async () => {
@@ -210,33 +269,36 @@ describe('shared definition reads', () => {
     renderFrameWithFlowSearch();
     await waitFor(() => expect(dex.callsTo('/api/v2/catalog')).toBe(1));
     fireEvent.click(screen.getByRole('button', { name: 'Reload definitions' }));
-    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
     expect(dex.callsTo('/api/v2/catalog')).toBe(2);
-
-    // Settling the read from before the reload keeps the newer read for later callers.
+    // The Flow type list rereads once the read from before the reload settles.
+    expect(dex.callsTo('/api/flow-definition-types')).toBe(1);
     await dex.releaseOldest('/api/flow-definition-types', flowTypeList('OldFlow'));
-    const later = readFlowDefinitionTypes();
     expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
-    await dex.releaseOldest('/api/flow-definition-types', flowTypeList('NewFlow'));
-    expect((await later).flowTypes.map((item) => item.flowType)).toEqual(['NewFlow']);
-    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
-    await dex.release('/api/v2/catalog');
+
+    // Settling the catalog read from before the reload keeps the newer read for later callers.
+    await dex.releaseOldest('/api/v2/catalog', catalogAt('r1'));
+    const later = readV2Catalog();
+    expect(dex.callsTo('/api/v2/catalog')).toBe(2);
+    await dex.releaseOldest('/api/v2/catalog', catalogAt('r2'));
+    expect((await later).definitionRevision).toBe('r2');
+    expect(dex.callsTo('/api/v2/catalog')).toBe(2);
+    await dex.release('/api/flow-definition-types');
   });
 
   it('gives the original failure to the callers that stayed, and reads again on the next call', async () => {
     const dex = stubHeldFetch();
     const leaving = new AbortController();
-    const aborted = readFlowDefinitionTypes({ signal: leaving.signal });
-    const staying = readFlowDefinitionTypes();
+    const aborted = readV2Catalog({ signal: leaving.signal });
+    const staying = readV2Catalog();
     leaving.abort();
     await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
-    await dex.releaseOldest('/api/flow-definition-types', json({ error: 'definitions unavailable' }, 503));
-    await expect(staying).rejects.toMatchObject({ httpStatus: 503, message: 'definitions unavailable' });
+    await dex.releaseOldest('/api/v2/catalog', json({ error: 'catalog unavailable' }, 503));
+    await expect(staying).rejects.toMatchObject({ httpStatus: 503, message: 'catalog unavailable' });
 
-    const retry = readFlowDefinitionTypes();
-    expect(dex.callsTo('/api/flow-definition-types')).toBe(2);
-    await dex.releaseOldest('/api/flow-definition-types', flowTypeList('OrderFlow'));
-    expect((await retry).flowTypes.map((item) => item.flowType)).toEqual(['OrderFlow']);
+    const retry = readV2Catalog();
+    expect(dex.callsTo('/api/v2/catalog')).toBe(2);
+    await dex.releaseOldest('/api/v2/catalog', catalogAt('r2'));
+    expect((await retry).definitionRevision).toBe('r2');
   });
 
   it('rejects a caller whose signal the read itself aborts', async () => {

@@ -13,7 +13,7 @@ const inFlightReads = new Map<string, Promise<unknown>>();
 export interface SharedReadOptions {
   /** Stops this caller's wait only; the shared read keeps going for the other callers. */
   signal?: AbortSignal;
-  /** Starts a new read instead of joining one in flight, such as after a definition changed; later callers join it. */
+  /** Starts a fresh read that later callers can join. */
   fresh?: boolean;
 }
 
@@ -43,7 +43,10 @@ export function shareInFlightRead<T>(key: string, read: () => Promise<T>, option
   if (!signal) return shared;
   const sharedRead = shared;
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(abortReasonOf(signal));
+    const onAbort = () => {
+      signal.removeEventListener('abort', onAbort);
+      reject(abortReasonOf(signal));
+    };
     signal.addEventListener('abort', onAbort, { once: true });
     // read() may have aborted the signal synchronously, before the listener existed.
     if (signal.aborted) onAbort();

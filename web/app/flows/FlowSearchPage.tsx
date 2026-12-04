@@ -20,7 +20,7 @@ import {
 } from '@/lib/query';
 import { readResponseJSON } from '@/lib/http';
 import type { FlowExecution, SearchFlowsResult } from '@/lib/types';
-import { readFlowDefinitionTypes } from '../catalog/definitionListReads';
+import { useOptionalWebCatalog } from '../catalog/WebCatalogProvider';
 import { DESIGNS_PATH } from '../routes';
 import {
   ArrowDown,
@@ -226,19 +226,13 @@ export function flowGroupCountsLabel(flows: readonly FlowExecution[]): string {
   return [...counts].sort((left, right) => right[1] - left[1]).map(([status, count]) => `${count} ${status}`).join(' · ');
 }
 
-/** The Flow types with a loaded design, read only while the list is grouped. */
-function useDesignedFlowTypes(isGrouped: boolean): Set<string> {
-  const [flowTypes, setFlowTypes] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    if (!isGrouped) return undefined;
-    const controller = new AbortController();
-    readFlowDefinitionTypes({ signal: controller.signal })
-      .then((list) => setFlowTypes(new Set(list.configured ? list.flowTypes.map((item) => item.flowType) : [])))
-      // Without the list, groups simply offer no Design link.
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [isGrouped]);
-  return flowTypes;
+/** The Flow types with a loaded design, from the app's Flow type list; empty without a WebCatalogProvider. */
+function useDesignedFlowTypes(): Set<string> {
+  const list = useOptionalWebCatalog()?.flowTypes;
+  return useMemo(
+    () => new Set(list?.configured ? list.flowTypes.map((item) => item.flowType) : []),
+    [list],
+  );
 }
 
 export function FlowSearchPage() {
@@ -274,7 +268,7 @@ export function FlowSearchPage() {
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [isGroupedByType, setIsGroupedByType] = useState(storedIsGroupedByType);
   const flowGroups = useMemo(() => (isGroupedByType ? flowsByType(flows) : null), [flows, isGroupedByType]);
-  const designedFlowTypes = useDesignedFlowTypes(isGroupedByType);
+  const designedFlowTypes = useDesignedFlowTypes();
   const [savedOpen, setSavedOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 

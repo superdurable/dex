@@ -20,7 +20,8 @@ import { DexAPIError, readResponseJSON } from '@/lib/http';
 import type { FlowDefinitionTypeList, FlowTypeDefinitions, V2Catalog } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
 import { fetchServerProtocolVersion } from '@/lib/serverInfo';
-import { forgetV2CatalogRead, readFlowDefinitionTypes, readV2Catalog } from './definitionListReads';
+import { forgetV2CatalogRead, readV2Catalog } from './definitionListReads';
+import { FlowTypeListReader } from './flowTypeListReader';
 import { fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
 
 /** One Flow type's definitions as a page reads them. */
@@ -42,8 +43,10 @@ interface WebCatalogValue {
   /** Reads the server's protocol version again, such as right before a dialog that depends on it opens. */
   refreshServerProtocolVersion: () => Promise<ServerProtocolRead>;
   canUseV2: boolean;
-  /** Every Flow type with a definition; reading it reads no definition. */
+  /** Every Flow type with a definition; reading it reads no definition. A failed read keeps the last list. */
   flowTypes: FlowDefinitionTypeList | null;
+  /** Reads the Flow type list again, such as after a navigation, so a new upload or a failed read recovers. */
+  refreshFlowTypes: () => void;
   /** Every v2 contract, loaded only after a page calls useV2Catalog. */
   catalog: V2Catalog | null;
   catalogError: string;
@@ -70,7 +73,7 @@ const WebCatalogContext = createContext<WebCatalogValue | null>(null);
 /**
  * Loads Flow definitions only when a page needs them.
  *
- * The app reads the Flow type list once. A run page reads its own Flow type, and only pages that list
+ * The app reads the Flow type list on load and again on each refreshFlowTypes call. A run page reads its own Flow type, and only pages that list
  * every v2 contract, such as Work Queue, read the whole catalog.
  */
 export function WebCatalogProvider({ children }: { children: ReactNode }) {
@@ -96,19 +99,8 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     return () => latestLoads.current.get(kind) === load;
   }, []);
 
-  /** Reads the Flow type list; only the newest read sets the list or the error, and an aborted read sets neither. */
-  const loadFlowTypes = useCallback(async (signal?: AbortSignal, fresh = false) => {
-    const isLatest = startLoad('flow-types');
-    try {
-      const value = await readFlowDefinitionTypes({ signal, fresh });
-      if (!isLatest() || signal?.aborted) return;
-      setFlowTypes(value);
-      setError('');
-    } catch (loadError) {
-      if (!isLatest() || signal?.aborted) return;
-      setError(loadError instanceof Error ? loadError.message : 'Dex Web catalog failed to load');
-    }
-  }, [startLoad]);
+  const flowTypeListReader = useRef<FlowTypeListReader | null>(null);
+  const refreshFlowTypes = useCallback(() => flowTypeListReader.current?.requestRead(), []);
 
   const loadCatalog = useCallback(async (fresh = false) => {
     const isLatest = startLoad('catalog');
@@ -143,12 +135,22 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   }, [startLoad]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadFlowTypes(controller.signal).finally(() => {
-      if (!controller.signal.aborted) setReady(true);
+    const reader = new FlowTypeListReader((result) => {
+      if ('list' in result) {
+        setFlowTypes(result.list);
+        setError('');
+      } else {
+        setError(result.error instanceof Error ? result.error.message : 'Dex Web catalog failed to load');
+      }
+      setReady(true);
     });
-    return () => controller.abort();
-  }, [loadFlowTypes]);
+    flowTypeListReader.current = reader;
+    reader.requestRead();
+    return () => {
+      reader.stop();
+      if (flowTypeListReader.current === reader) flowTypeListReader.current = null;
+    };
+  }, []);
 
   // The listing exists only where Dex Web runs local Connector setup, which does not change while it runs, and
   // the listing reads every definition, so the app asks once instead of on every page.
@@ -214,13 +216,13 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     setNotice('Flow Definition updated. Review the refreshed definition and confirm the operation again.');
     setDefinitionUpdateKey((current) => current + 1);
     // A read that started before the change may answer with the old definition, so these never join one.
-    void loadFlowTypes(undefined, true);
+    refreshFlowTypes();
     if (isCatalogRequested.current) void loadCatalog(true);
     // A read another page started, such as the search fields, must not answer this provider's first request.
     else forgetV2CatalogRead();
     for (const flowType of requestedFlowTypes.current) void loadFlowTypeDefinitions(flowType);
     return true;
-  }, [loadCatalog, loadFlowTypeDefinitions, loadFlowTypes]);
+  }, [loadCatalog, loadFlowTypeDefinitions, refreshFlowTypes]);
 
   const value = useMemo<WebCatalogValue>(() => ({
     ready,
@@ -230,6 +232,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     refreshServerProtocolVersion,
     canUseV2: flowTypes?.operatorAPI === true && flowTypes.configured,
     flowTypes,
+    refreshFlowTypes,
     catalog,
     catalogError,
     requestCatalog,
@@ -249,6 +252,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     handleDefinitionError,
     hasConnectorSetup,
     ready,
+    refreshFlowTypes,
     requestCatalog,
     requestFlowTypeDefinitions,
     refreshServerProtocolVersion,

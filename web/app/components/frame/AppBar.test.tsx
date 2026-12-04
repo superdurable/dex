@@ -189,8 +189,10 @@ describe('Dex Web rail', () => {
     await waitFor(() => expect(railSections()).toHaveLength(4));
     fireEvent.click(screen.getByText('Open run a'));
     fireEvent.click(screen.getByText('Open run b'));
-    // The app root and the rail share the mount read; each navigation then reads the list anew.
-    expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types')).toHaveLength(3);
+    // The first navigation reads at once; the second rereads after that read settles.
+    const listReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types');
+    expect(listReads()).toHaveLength(2);
+    await waitFor(() => expect(listReads()).toHaveLength(3));
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/v2/connector-connections')).toHaveLength(1);
   });
 

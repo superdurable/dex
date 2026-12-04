@@ -8,7 +8,7 @@
 
 import { readResponseJSON } from '@/lib/http';
 import { forgetInFlightRead, shareInFlightRead, type SharedReadOptions } from '@/lib/inFlightReads';
-import type { FlowDefinitionTypeList, V2Catalog } from '@/lib/types';
+import type { V2Catalog } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
 
 const V2_CATALOG_PATH = '/api/v2/catalog';
@@ -16,15 +16,6 @@ const V2_CATALOG_PATH = '/api/v2/catalog';
 async function readJSON<T>(path: string): Promise<T> {
   const response = await fetch(webURL(path), { cache: 'no-store' });
   return readResponseJSON<T>(response);
-}
-
-/**
- * Reads GET /api/flow-definition-types, sharing a read already in flight.
- *
- * @returns The Flow type list, or a rejection when the read fails or the caller's signal aborts.
- */
-export function readFlowDefinitionTypes(options?: SharedReadOptions): Promise<FlowDefinitionTypeList> {
-  return shareInFlightRead('/api/flow-definition-types', () => readJSON<FlowDefinitionTypeList>('/api/flow-definition-types'), options);
 }
 
 /**

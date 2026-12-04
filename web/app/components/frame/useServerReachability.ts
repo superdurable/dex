@@ -66,7 +66,7 @@ async function probeReadiness(): Promise<ReadinessAnswer> {
   }
 }
 
-/** Asks the readiness probe whether Dex Web reaches the Dex Server, now, every 30 s, and after each route change. */
+/** Checks readiness on mount, on navigation, and every 30 seconds. */
 export function useServerReachability(pathname: string): ServerReachabilityStatus {
   const [status, setStatus] = useState<ServerReachabilityStatus>({ state: 'checking' });
   const isMounted = useRef(false);

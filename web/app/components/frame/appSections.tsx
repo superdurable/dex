@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Inbox, ListTree, PencilRuler, Plug, type LucideIcon } from 'lucide-react';
 import type { FlowDefinitionTypeList } from '@/lib/types';
 import { isWorkQueueApplicable } from '../../catalog/applicability';
-import { readFlowDefinitionTypes } from '../../catalog/definitionListReads';
 import { useWebCatalog } from '../../catalog/WebCatalogProvider';
 import { CONNECTORS_PATH, DESIGNS_PATH, FLOWS_PATH, isPathOrChild, WORK_QUEUE_PATH } from '../../routes';
 import { readLastFlowsSearch, rememberFlowsSearch } from './lastFlowsSearch';
@@ -56,19 +55,14 @@ export function hasLoadedFlowDefinitions(flowTypes: FlowDefinitionTypeList | nul
  * It rereads the list on every route change, so a failed read or a new definition recovers on the next navigation.
  */
 function useFlowDefinitionTypes(pathname: string): FlowDefinitionTypeList | null {
-  const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
-  const lastReadPathname = useRef<string | null>(null);
+  const { flowTypes, refreshFlowTypes } = useWebCatalog();
+  const lastPathname = useRef(pathname);
   useEffect(() => {
-    // A navigation may follow an upload, so it never joins a read started before it.
-    const fresh = lastReadPathname.current !== null && lastReadPathname.current !== pathname;
-    lastReadPathname.current = pathname;
-    const controller = new AbortController();
-    readFlowDefinitionTypes({ signal: controller.signal, fresh })
-      .then(setFlowTypes)
-      // A failed read keeps the last known answer; the next navigation retries.
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [pathname]);
+    // The provider reads the list on load, so only a navigation asks again.
+    if (lastPathname.current === pathname) return;
+    lastPathname.current = pathname;
+    refreshFlowTypes();
+  }, [pathname, refreshFlowTypes]);
   return flowTypes;
 }
 
