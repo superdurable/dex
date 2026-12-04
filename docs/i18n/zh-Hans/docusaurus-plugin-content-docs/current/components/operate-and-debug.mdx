@@ -9,19 +9,21 @@ description: 在 Dex Web 中或用 dexcli 找到并查看 Flow，修复停住或
 
 Dex Web 用应用的语言展示一次 Flow run。`dexcli` 把同样的数据输出为 JSON，供脚本和事故记录使用。
 
+<CodingAgentBox prompt="按照 https://docs.superdurable.io/zh-Hans/components/operate-and-debug.md 用 dexcli 查出我的 Dex Flow 为什么停住或失败。只读：不要停止、跳过、Time Travel、重新运行或修改任何东西；告诉我你发现了什么，以及你会运行什么命令来修复。" />
+
 ## 找到并查看 Flow {#find-a-flow}
 
 在 Dex Web 中打开 **Flows**，查找 Flow 并查看其状态。在一次 run 里，**State** 显示活动中的 Step、Attribute 和 Channel。**Events** 在 **Timeline** 上按顺序显示事件，或在 **Graph** 上显示 Step 执行。
 
 在终端里，用 Flow ID 和 Run ID 读取同一次 run。这些命令只读：
 
-```bash
-dexcli flow inspect FLOW_ID --run-id RUN_ID
+1. 找到 run：`dexcli flow search --query 'ExecutionStatus = "Failed"'`；看起来停住的 run 用 `"Running"`。它输出每个 run 的 Flow ID 和 Run ID。
+2. 读取 run：`dexcli flow inspect FLOW_ID --run-id RUN_ID` 输出摘要、一页历史，以及正在运行的 run 的当前状态。
+3. 读取它的 Attribute，以及每个活动中的 Step 在等什么：`dexcli flow state FLOW_ID --run-id RUN_ID`。
+4. 读取所有事件，包括每个失败 Step 的错误、尝试次数和 Worker：`dexcli flow history FLOW_ID --run-id RUN_ID --all`。
+5. 检查这些事件里的 Worker：它的日志，以及它注册的 Flow、Step 和 RPC 名称。Worker 日志不在 `dexcli` 里。
 
-dexcli flow history FLOW_ID --run-id RUN_ID --all
-```
-
-**dexcli flow inspect** 输出摘要、一页历史，以及正在运行的 run 的当前状态。**dexcli flow history** 输出这次 run 的事件。
+`dexcli flow stop`、`skip-timer`、`time-travel` 和 `clone-fork` 会改变 Flow，并且需要 `--yes`。[CLI 参考](/reference/cli)（英文）列出它们的 flags。
 
 ## 修复停住或失败的 Flow {#flow-does-not-advance}
 
