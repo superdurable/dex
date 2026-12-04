@@ -293,6 +293,11 @@ for (const [page, title] of [['components', 'Production operations'], ['zh-Hans/
   const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
   assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`), `${page} must be titled ${title}`);
 }
+// The production page is titled as a checklist in both locales.
+for (const [page, title] of [['components/production', 'Production checklist'], ['zh-Hans/components/production', '生产环境检查清单']]) {
+  const html = await readFile(join(root, ...page.split('/'), 'index.html'), 'utf8');
+  assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`), `${page} must be titled ${title}`);
+}
 
 const zhHome = await readFile(join(root, 'zh-Hans', 'index.html'), 'utf8');
 for (const page of [home, zhHome, cron, zhCron]) {
@@ -839,15 +844,52 @@ for (const localeRoot of ['', 'zh-Hans/']) {
       if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}intro/${page} must have #${anchor}`);
     }
   }
-  // Sync sections that left the database page land in the English-only server reference.
-  const databaseTargets = movedEntries('yourDatabaseMovedSections');
-  assert.ok(databaseTargets.length >= 1, 'movedSectionAnchors.ts must list the database page sections');
-  for (const localeRoot of ['', 'zh-Hans/']) {
-    const databasePage = await readFile(join(root, localeRoot, 'components', 'your-database', 'index.html'), 'utf8');
-    for (const [, oldId, page, anchor] of databaseTargets) {
-      assert.doesNotMatch(databasePage, new RegExp(`id="${oldId}"`), `${localeRoot}components/your-database keeps #${oldId}, so the move never runs`);
-      const target = await readFile(join(root, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
-      if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${page} must have #${anchor}`);
+  // Sections that left the database and Install pages land on a same-locale page and anchor that exist.
+  for (const [block, oldPage] of [['yourDatabaseMovedSections', 'components/your-database'], ['installMovedSections', 'install']]) {
+    const targets = movedEntries(block);
+    assert.ok(targets.length >= 1, `movedSectionAnchors.ts must list the sections of ${oldPage}`);
+    for (const localeRoot of ['', 'zh-Hans/']) {
+      const oldHtml = await readFile(join(root, localeRoot, ...oldPage.split('/'), 'index.html'), 'utf8');
+      for (const [, oldId, page, anchor] of targets) {
+        assert.doesNotMatch(oldHtml, new RegExp(`id="${oldId}"`), `${localeRoot}${oldPage} keeps #${oldId}, so the move never runs`);
+        const target = await readFile(join(root, localeRoot, ...page.split('/').filter(Boolean), 'index.html'), 'utf8');
+        if (anchor) assert.match(target, new RegExp(`id="${anchor}"`), `${localeRoot}${page} must have #${anchor}`);
+      }
+    }
+  }
+}
+// The route callback sends each published old fragment to its exact destination and leaves others alone.
+{
+  const {onRouteDidUpdate} = await import(new URL('../src/clientModules/movedSectionAnchors.ts', import.meta.url));
+  const routeDestination = (pathname, hash, existingIds = []) => {
+    let replacedWith;
+    const saved = {document: globalThis.document, window: globalThis.window};
+    globalThis.document = {getElementById: (id) => (existingIds.includes(id) ? {} : null)};
+    globalThis.window = {location: {replace: (url) => { replacedWith = url; }}};
+    try {
+      onRouteDidUpdate({location: {pathname, hash}});
+    } finally {
+      Object.assign(globalThis, saved);
+    }
+    return replacedWith;
+  };
+  for (const locale of ['', '/zh-Hans']) {
+    for (const slash of ['', '/']) {
+      const expected = [
+        [`/intro/compared-to-temporal${slash}`, '#run-the-server', `${locale}/intro/compared-to-temporal/operations/#run-the-server`],
+        [`/intro/compared-to-temporal${slash}`, '#the-same-process-in-both-models', `${locale}/intro/compared-to-temporal/programming-model/#complete-code`],
+        [`/components/your-database${slash}`, '#dropped-entries', `${locale}/reference/server/attribute-store-sync/#repair-dropped-entry`],
+        [`/install${slash}`, '#install-the-sdk', `${locale}/components/application/#add-to-a-service`],
+      ];
+      for (const [path, hash, destination] of expected) {
+        assert.equal(routeDestination(`${locale}${path}`, hash), destination, `${locale}${path}${hash}`);
+      }
+      assert.equal(routeDestination(`${locale}/components/your-database${slash}`, '#dropped-entries', ['dropped-entries']), undefined,
+        'a fragment that still exists on the page stays');
+      for (const hash of ['#step-writes', '#constructor', '#__proto__', '#%', '']) {
+        assert.equal(routeDestination(`${locale}/components/your-database${slash}`, hash), undefined, `unknown fragment ${hash} stays`);
+      }
+      assert.equal(routeDestination(`${locale}/components/server${slash}`, '#dropped-entries'), undefined, 'other pages stay');
     }
   }
 }

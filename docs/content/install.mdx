@@ -28,7 +28,7 @@ Start Dex Server and Dex Web:
 dexcli dev
 ```
 
-**dexcli dev** first prints server log lines. Wait for `Dex development environment is ready`; then Dex is ready. [Run Locally](/components/run-locally#start-dex) shows the ports and the full ready summary.
+**dexcli dev** first prints server log lines. Wait for `Dex development environment is ready`. [Run Locally](/components/run-locally#start-dex) shows the ports and the full ready summary.
 
 To keep the browser closed, add [`--open=false`](/reference/cli/#start-locally):
 
@@ -36,11 +36,11 @@ To keep the browser closed, add [`--open=false`](/reference/cli/#start-locally):
 dexcli dev --open=false
 ```
 
-Keep it running for the [Quick Start](/quick-start), or press Ctrl+C to stop it.
+Keep it running for the examples below or the [Quick Start](/quick-start), or press Ctrl+C to stop it.
 
 ## Run all the examples
 
-In a second terminal, download your language's examples and start them. The command downloads the repository archive and extracts only that language's examples folder:
+Choose one language and start its shared examples application in a second terminal. The command downloads the repository archive and extracts only that language's examples folder:
 
 <SdkTabs
   examples={{
@@ -59,7 +59,7 @@ uv sync --locked
 uv run --frozen python main.py
 ```
 
-You need Python 3.11 or later, with uv.
+You need Python 3.11 or later and uv 0.12.2.
 
 </SdkSnippet>
 <SdkSnippet lang="go">
@@ -82,7 +82,7 @@ cd java
 ./gradlew bootRun
 ```
 
-You need JDK 17 or later.
+You need JDK 17 or later to launch Gradle; Gradle downloads the Java toolchain it builds with.
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
@@ -110,7 +110,7 @@ You need Rust 1.97 or later.
 </SdkSnippet>
 </SdkTabs>
 
-The command starts one application: a Worker that hosts the language's example Flows, and an HTTP server on port 8080. [Examples](/use-cases) describes each example. Start Flows from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
+The shared application starts a Worker and listens on HTTP port 8080 by default. Samples with their own start command are described in the linked example folder. When **dexcli dev** prints a Dex Server address other than 127.0.0.1:8801, set it in `DEX_FLOW_SERVICE_ADDRESS`, or `DEX_SERVER_ADDRESS` for Rust. [Examples](/use-cases) describes each example. Start Flows from the [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground).
 
 ## Next
 

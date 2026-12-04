@@ -27,6 +27,8 @@
   --section-icon-fg: color-mix(in srgb, var(--sd-accent) 70%, var(--docs-subtle));
   /* Semantic, not a section colour: waits and warnings in diagrams. */
   --docs-warn: #92400e;
+  /* Current sidebar item text: 4.78:1 on its 14% accent background. */
+  --docs-sidebar-current-text: #00754a;
   --ifm-table-head-background: transparent;
   --ifm-table-stripe-background: transparent;
   --ifm-table-border-color: transparent;
@@ -40,6 +42,7 @@ html[data-theme='dark'] {
   --docs-tint: #16161a;
   --docs-code-bg: #141417;
   --docs-warn: #fbbf24;
+  --docs-sidebar-current-text: #70eea9;
 
 }
 
@@ -110,7 +113,7 @@ button.menu__link {
 .theme-doc-sidebar-menu .menu__link[aria-current='page'] {
   background: color-mix(in srgb, var(--section-accent, var(--sd-accent)) 14%, transparent);
   box-shadow: inset 3px 0 0 var(--section-accent, var(--sd-accent));
-  color: var(--section-accent, var(--sd-accent));
+  color: var(--docs-sidebar-current-text);
   font-weight: 650;
 }
 
@@ -488,7 +491,7 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   border: 1px solid var(--docs-hairline);
 }
 
-/* Home page entry cards: three in a row on a laptop, icon above a title and a few words. */
+/* Home page entry cards: icon above a title and a few words. */
 .docs-home-sections.docs-home-cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: 1rem;
@@ -508,7 +511,7 @@ html[data-theme='dark'] .docs-section-entry__icon--logo {
   border-color: var(--section-accent);
 }
 
-/* The home page has no sidebar or table of contents: a centered, wider column with three-up cards. */
+/* The home page has no sidebar or table of contents: a centered, wider column. */
 main:has(.docs-path-cards) > .container {
   max-width: 1100px;
 }

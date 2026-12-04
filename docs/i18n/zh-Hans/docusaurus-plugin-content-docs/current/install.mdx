@@ -28,7 +28,7 @@ brew install superdurable/tap/dexcli
 dexcli dev
 ```
 
-**dexcli dev** 先打印 server 日志。等它打印出 `Dex development environment is ready`，Dex 就准备好了。端口和完整的就绪摘要见[本地运行](/components/run-locally#start-dex)。
+**dexcli dev** 先打印 server 日志。等它打印出 `Dex development environment is ready`。端口和完整的就绪摘要见[本地运行](/components/run-locally#start-dex)。
 
 想让浏览器保持关闭，加上 [`--open=false`](/reference/cli/#start-locally)：
 
@@ -36,11 +36,11 @@ dexcli dev
 dexcli dev --open=false
 ```
 
-让它一直运行，接着做[快速开始](/quick-start)；或者按 Ctrl+C 停止它。
+让它一直运行，接着运行下面的示例或做[快速开始](/quick-start)；或者按 Ctrl+C 停止它。
 
 ## 运行全部示例 {#run-all-the-examples}
 
-在第二个终端里下载你所用语言的示例并启动。这条命令下载仓库归档，只解压该语言的示例目录：
+选择一种语言，在第二个终端里启动它的共享示例应用。这条命令下载仓库归档，只解压该语言的示例目录：
 
 <SdkTabs
   examples={{
@@ -59,7 +59,7 @@ uv sync --locked
 uv run --frozen python main.py
 ```
 
-你需要 Python 3.11 或更高版本，以及 uv。
+你需要 Python 3.11 或更高版本，以及 uv 0.12.2。
 
 </SdkSnippet>
 <SdkSnippet lang="go">
@@ -82,7 +82,7 @@ cd java
 ./gradlew bootRun
 ```
 
-你需要 JDK 17 或更高版本。
+你需要 JDK 17 或更高版本来启动 Gradle；Gradle 会下载它构建时用的 Java toolchain。
 
 </SdkSnippet>
 <SdkSnippet lang="typescript">
@@ -110,7 +110,7 @@ cargo run --locked --bin dex-examples-rust
 </SdkSnippet>
 </SdkTabs>
 
-这条命令启动一个应用：一个托管该语言示例 Flow 的 Worker，以及一个监听 8080 端口的 HTTP server。[示例](/use-cases)介绍每个示例。从 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 启动 Flow。
+共享示例应用会启动一个 Worker，默认监听 HTTP 端口 8080。有自己启动命令的示例，在链接的示例目录里有说明。**dexcli dev** 打印的 Dex Server 地址不是 127.0.0.1:8801 时，把它设到 `DEX_FLOW_SERVICE_ADDRESS`；Rust 用 `DEX_SERVER_ADDRESS`。[示例](/use-cases)介绍每个示例。从 [examples playground](https://github.com/superdurable/dex/tree/main/examples/playground) 启动 Flow。
 
 ## 下一步 {#next}
 

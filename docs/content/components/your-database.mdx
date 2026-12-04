@@ -9,8 +9,8 @@ description: How a Step writes to the database your service already has so that 
 
 Dex keeps the progress of each Flow. Your service usually keeps its own
 database too, such as an orders table that support tools and reports read.
-This page shows how a Step writes to that database, and how a handler writes
-its own row and starts a Flow, so that a retry or a crash leaves both correct.
+This page shows how to make Step writes safe to retry and how to recover when
+a handler writes a row but fails to start its Flow.
 
 ## A Step writes to your database {#step-writes}
 
@@ -82,13 +82,10 @@ same request ID, Dex saves the RPC's changes at most once. See
 
 ## Dex copies Attributes to your database {#attribute-store-sync}
 
-[Attribute Store sync](/concepts/primitives/attribute#attribute-store-projection)
-copies selected Attributes one way to PostgreSQL tables that you own, and the
-Flow stays the source of truth. Consider it when other code needs Flow data as
-rows: reports that query with SQL, support tools that list orders by status, or
-data that must stay after Dex deletes a closed Flow. The
-[Attribute Store sync](/reference/server/attribute-store-sync) reference covers
-how it behaves, how to configure it, and how to repair a dropped entry.
+Use [Attribute Store sync](/concepts/primitives/attribute#attribute-store-projection)
+when other code needs to query Flow data with SQL. See the
+[server reference](/reference/server/attribute-store-sync) for configuration
+and behavior.
 
 ## The order example {#order-example}
 

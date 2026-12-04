@@ -25,9 +25,14 @@ const movedSections: Record<string, {page: string; anchor?: string}> = {
   'the-same-process-in-both-models': {page: 'compared-to-temporal/programming-model', anchor: 'complete-code'},
 };
 
-// Attribute Store sync details moved to the English-only server reference, so every locale goes there.
+// Attribute Store sync details moved from the database page to the server reference.
 const yourDatabaseMovedSections: Record<string, MovedSection> = {
   'dropped-entries': {page: '/reference/server/attribute-store-sync/', anchor: 'repair-dropped-entry'},
+};
+
+// The Install page dropped its SDK section; Your Application has the install commands.
+const installMovedSections: Record<string, MovedSection> = {
+  'install-the-sdk': {page: '/components/application/', anchor: 'add-to-a-service'},
 };
 
 const pagesWithMovedSections: PageWithMovedSections[] = [
@@ -37,20 +42,43 @@ const pagesWithMovedSections: PageWithMovedSections[] = [
     destinationPath: (match, moved) => `${match[1]}${moved.page}/`,
   },
   {
-    path: /^(?:\/zh-Hans)?\/components\/your-database\/?$/,
+    path: /^(\/zh-Hans)?\/components\/your-database\/?$/,
     sections: yourDatabaseMovedSections,
-    destinationPath: (_match, moved) => moved.page,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
+  },
+  {
+    path: /^(\/zh-Hans)?\/install\/?$/,
+    sections: installMovedSections,
+    destinationPath: (match, moved) => `${match[1] ?? ''}${moved.page}`,
   },
 ];
 
-export function onRouteDidUpdate({location}: {location: {pathname: string; hash: string}}): void {
-  const id = decodeURIComponent(location.hash.slice(1));
+/**
+ * Returns where a link to a moved section should go.
+ *
+ * @returns The destination path with its fragment, or undefined when the route or fragment has no move.
+ */
+export function movedSectionDestination(pathname: string, hash: string): string | undefined {
   for (const page of pagesWithMovedSections) {
-    const match = page.path.exec(location.pathname);
-    const moved = match ? page.sections[id] : undefined;
-    // A section that still exists on this page keeps its own anchor.
-    if (!match || !moved || document.getElementById(id)) continue;
-    window.location.replace(`${page.destinationPath(match, moved)}${moved.anchor ? `#${moved.anchor}` : ''}`);
-    return;
+    const match = page.path.exec(pathname);
+    if (!match) continue;
+    let id: string;
+    try {
+      id = decodeURIComponent(hash.slice(1));
+    } catch (error) {
+      if (error instanceof URIError) return undefined;
+      throw error;
+    }
+    if (!Object.hasOwn(page.sections, id)) return undefined;
+    const moved = page.sections[id];
+    return `${page.destinationPath(match, moved)}${moved.anchor ? `#${moved.anchor}` : ''}`;
   }
+  return undefined;
+}
+
+export function onRouteDidUpdate({location}: {location: {pathname: string; hash: string}}): void {
+  const destination = movedSectionDestination(location.pathname, location.hash);
+  // A section that still exists on this page keeps its own anchor.
+  if (!destination || document.getElementById(decodeURIComponent(location.hash.slice(1)))) return;
+  window.location.replace(destination);
 }

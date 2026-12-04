@@ -367,7 +367,7 @@ Three start options make a retried request safe:
 - The **request ID** is **start-** plus the order ID. It is the same on every retry of this request.
 - The **already-started option** returns the existing run when its request ID matches. It is `ignore_already_started` in Python and Rust, `ignoreAlreadyStarted` in Java and TypeScript, and `AlreadyStarted.IgnoreError` in Go. A different request ID for the same order still gets an already-started error, which the service answers with 409.
 
-So when a client sends the request twice, the order is charged once. This holds only while the run exists; see [How long these protections last](/components/your-database#how-long-protections-last). [Start options and configuration](/concepts/flow#start-options) lists the options, and [Dex and your database](/components/your-database#write-your-row-and-start-the-flow) shows the handler that also writes your own table. Run the service, then send an order.
+So when a client sends the request twice, the order is charged once. This holds only while the run exists; see [How long these protections last](/components/your-database#how-long-protections-last). [Start options and configuration](/concepts/flow#start-options) lists the options, and [Write to Your Database](/components/your-database#write-your-row-and-start-the-flow) shows the handler that also writes your own table. Run the service, then send an order.
 
 Start the service from your language's Quick Start folder, such as `examples/python/quick-start`. It runs the Worker in the same process and listens on port 8080; set `QUICK_START_HTTP_PORT` to change it. Java builds the commands first with **./gradlew installDist**.
 
