@@ -45,7 +45,7 @@
 
 .nodeNote {
   color: var(--cd-subtle);
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -78,7 +78,7 @@ div.layout .provider {
   transition: box-shadow 0.3s ease, opacity 0.3s ease;
 }
 
-div.layout .connection {
+div.layout .connection.dim {
   opacity: 0.6;
 }
 
@@ -88,7 +88,6 @@ div.layout .trigger.lit {
 }
 
 div.layout .connection.lit {
-  opacity: 1;
   box-shadow: 0 0 0 2px var(--cd-line);
 }
 
@@ -96,77 +95,13 @@ div.layout .provider.lit {
   box-shadow: 0 0 0 2px var(--cd-external);
 }
 
-.still div.layout .flow.lit,
-.still div.layout .trigger.lit,
-.still div.layout .connection.lit,
-.still div.layout .provider.lit {
-  box-shadow: none;
-}
-
-/* ---------- Stage list ---------- */
-
-.phases {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  margin: 1rem 0 0;
-  padding: 0;
-  gap: 0.35rem;
-  list-style: none;
-}
-
-.phases li {
-  margin: 0;
-}
-
-.phase {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  padding: 0.35rem 0.5rem;
-  align-items: flex-start;
-  gap: 0.4rem;
-  border: 0;
-  border-radius: 8px;
-  background: var(--cd-group);
-  color: var(--cd-subtle);
-  font: inherit;
-  font-size: 0.74rem;
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.3s ease, color 0.3s ease;
-}
-
-.phase:disabled {
-  cursor: default;
-}
-
-.phase:focus-visible {
-  outline: 2px solid var(--cd-accent);
-  outline-offset: 2px;
-}
-
-.phaseNumber {
-  display: grid;
-  width: 1.15rem;
-  height: 1.15rem;
-  flex: none;
-  place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--cd-subtle) 16%, transparent);
-  color: var(--cd-ink);
-  font-size: 0.68rem;
-}
-
-.phase.phaseActive {
-  background: var(--cd-accent-tint);
-  color: var(--cd-ink);
-}
-
-.phase.phaseActive .phaseNumber {
-  background: var(--cd-accent);
-  color: var(--cd-on-solid);
+@media (prefers-reduced-motion: reduce) {
+  div.layout .flow,
+  div.layout .connection,
+  div.layout .trigger,
+  div.layout .provider {
+    transition: none;
+  }
 }
 
 @container (min-width: 34rem) {
@@ -230,9 +165,5 @@ div.layout .provider.lit {
     grid-column: 4;
     grid-row: 1 / 5;
     align-self: center;
-  }
-
-  .phases {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }

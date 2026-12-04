@@ -11,7 +11,7 @@ import TimerWaitDiagram from '@site/src/components/diagrams/TimerWaitDiagram';
 
 **Timer** 是一个等到某个时间点的持久化等待。[Step](/concepts/step) 在 `WaitFor` 中返回它，Dex Server 一直保存它，直到它触发。然后 Step 的 `Execute` 运行。
 
-<TimerWaitDiagram markdownDescription="一条分两幕的时间轴。第一幕：Step 的 WaitFor 返回一个 Timer，Dex Server 保存它；Worker 停止又重启，Timer 照常等待；Timer 到点触发，Step 的 Execute 运行。第二幕：等待期间 Client 调用 SkipTimer，Timer 立即就绪，Execute 在原定时间之前运行。" />
+<TimerWaitDiagram markdownDescription="一条分两个场景的时间轴。到点触发：Step 的 WaitFor 返回一个 Timer；Dex Server 保存这个 Timer；Worker 停止，Timer 照常等待；Worker 重新连上；Timer 到点触发；Step 的 Execute 运行。跳过 Timer：WaitFor 返回一个 Timer；Dex Server 保存这个 Timer；Client 跳过 Timer，Timer 立即就绪；Execute 在原定时间之前运行。" />
 
 Step 等待期间，没有 Worker 为它占用内存、线程或连接。
 

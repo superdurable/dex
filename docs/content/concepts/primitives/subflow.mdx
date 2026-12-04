@@ -12,7 +12,7 @@ A **SubFlow** is a Flow run that a parent Flow starts from one of its
 Steps. The child is a normal Flow with its own Flow ID, Steps, Attributes, and
 Channels. The parent Step waits for it like any other condition in `WaitFor`.
 
-<SubFlowLifecycleDiagram markdownDescription="A Step of parent Flow batch42 starts two child Flows in WaitFor. Each child has its own Flow ID, such as SubFlow:batch42-FanOut-1-0, its own Steps, and its own history. With allOf the parent Step waits until both children end, Execute reads both results, and the parent continues. With anyOf it continues after the first child ends; the other child keeps running, even after the parent Flow closes, until its own Flow timeout or a Client stops it." />
+<SubFlowLifecycleDiagram markdownDescription="Two scenarios. In both, the WaitFor of Step FanOut in parent Flow batch42 starts two child Flows, A and B. Each child has its own Flow ID, such as SubFlow:batch42-FanOut-1-0, runs its own Steps, and keeps its own history, while FanOut waits. With allOf: child A ends, its result returns, and FanOut keeps waiting for B; child B ends and Execute of FanOut reads both results; the parent Flow continues to Report. With anyOf: child A ends first and Execute of FanOut reads its result; the parent Flow continues to Report while child B keeps running; the parent Flow closes and child B still runs; child B ends at its own Flow timeout, or when a Client stops it." />
 
 ## When to use a SubFlow
 

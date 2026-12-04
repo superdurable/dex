@@ -12,7 +12,7 @@ A **Timer** is a durable wait until a point in time. A [Step](/concepts/step)
 returns it from `WaitFor`, and Dex Server keeps it until it fires. Then the
 Step's `Execute` runs.
 
-<TimerWaitDiagram markdownDescription="A timeline in two scenes. In the first, a Step's WaitFor returns a Timer, Dex Server keeps it, the Worker stops and restarts while the Timer keeps waiting, and the Timer fires at its time, so the Step's Execute runs. In the second, a Client calls SkipTimer during the wait, the Timer is ready at once, and Execute runs before the original time." />
+<TimerWaitDiagram markdownDescription="A timeline in two scenarios. Timer fires: a Step's WaitFor returns a Timer; Dex Server keeps the Timer; the Worker stops while the Timer keeps waiting; a Worker connects again; the Timer fires at its time; the Step's Execute runs. Skip the Timer: WaitFor returns a Timer; Dex Server keeps the Timer; a Client skips the Timer, so it is ready now; Execute runs before the original time." />
 
 While the Step waits, no Worker holds memory, a thread, or a connection for it.
 

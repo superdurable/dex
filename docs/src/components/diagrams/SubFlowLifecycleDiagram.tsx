@@ -8,50 +8,57 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode, useState} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import {GitFork, Pause, Play, Workflow} from 'lucide-react';
+import {GitFork, Workflow} from 'lucide-react';
 
-import {Arrow, Chip, ChipRow, Code, Eyebrow, Tile, TileTitle} from '../conceptDiagram/ConceptDiagram';
-import conceptStyles from '../conceptDiagram/ConceptDiagram.module.css';
+import {Arrow, Chip, ChipRow, Code, Eyebrow, Tile, type DiagramTone} from '../conceptDiagram/ConceptDiagram';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './SubFlowLifecycleDiagram.module.css';
 
 type ScenarioKey = 'allOf' | 'anyOf';
-type ChildStatus = 'idle' | 'running' | 'completed' | 'timedOut';
+type ChildStatus = 'running' | 'completed' | 'timedOut';
 type ParentPhase = 'waitFor' | 'waiting' | 'execute' | 'next' | 'closed';
 /** stepsDone counts finished child Steps; history counts the child's own history events. */
 type ChildView = {status: ChildStatus; stepsDone: number; history: number};
 type Stage = {phase: ParentPhase; children: [ChildView, ChildView]; isStarting?: boolean; isReturning?: boolean};
 
-const STAGE_MS = 1700;
 const HISTORY_SLOTS = 4;
 const PARENT_ID = 'batch42';
 const PARENT_STEPS = ['Load', 'FanOut', 'Report'];
 const CHILD_STEPS = ['Fetch', 'Save'];
 const CHILD_IDS = [`SubFlow:${PARENT_ID}-FanOut-1-0`, `SubFlow:${PARENT_ID}-FanOut-1-1`];
+const scenarioOrder: ScenarioKey[] = ['allOf', 'anyOf'];
 
 const started: ChildView = {status: 'running', stepsDone: 0, history: 1};
 const halfway: ChildView = {status: 'running', stepsDone: 1, history: 2};
 const finished: ChildView = {status: 'completed', stepsDone: 2, history: 4};
 const timedOut: ChildView = {status: 'timedOut', stepsDone: 1, history: 3};
 
-const scenarios: Record<ScenarioKey, Stage[]> = {
-  allOf: [
-    {phase: 'waitFor', children: [started, started], isStarting: true},
-    {phase: 'waiting', children: [halfway, halfway]},
-    {phase: 'waiting', children: [finished, halfway], isReturning: true},
-    {phase: 'execute', children: [finished, finished], isReturning: true},
-    {phase: 'next', children: [finished, finished]},
-  ],
-  anyOf: [
-    {phase: 'waitFor', children: [started, started], isStarting: true},
-    {phase: 'waiting', children: [halfway, started]},
-    {phase: 'execute', children: [finished, halfway], isReturning: true},
-    {phase: 'next', children: [finished, halfway]},
-    {phase: 'closed', children: [finished, halfway]},
-    {phase: 'closed', children: [finished, timedOut]},
-  ],
+const scenarios: Record<ScenarioKey, {stages: Stage[]; stageDurationsMs: number[]}> = {
+  allOf: {
+    stages: [
+      {phase: 'waitFor', children: [started, started], isStarting: true},
+      {phase: 'waiting', children: [halfway, halfway]},
+      {phase: 'waiting', children: [finished, halfway], isReturning: true},
+      {phase: 'execute', children: [finished, finished], isReturning: true},
+      {phase: 'next', children: [finished, finished]},
+    ],
+    stageDurationsMs: [2000, 1900, 2000, 2000, 1800],
+  },
+  anyOf: {
+    stages: [
+      {phase: 'waitFor', children: [started, started], isStarting: true},
+      {phase: 'waiting', children: [halfway, started]},
+      {phase: 'execute', children: [finished, halfway], isReturning: true},
+      {phase: 'next', children: [finished, halfway]},
+      {phase: 'closed', children: [finished, halfway]},
+      {phase: 'closed', children: [finished, timedOut]},
+    ],
+    stageDurationsMs: [2000, 1900, 2000, 1900, 1800, 2200],
+  },
 };
 
 type DiagramCopy = {
@@ -63,9 +70,6 @@ type DiagramCopy = {
   status: Record<ChildStatus | 'parentRunning' | 'parentClosed', string>;
   phase: Record<'waitFor' | 'execute' | 'waitingAll' | 'waitingAny' | 'done', string>;
   scenario: Record<ScenarioKey, string>;
-  pause: string;
-  play: string;
-  stagesLabel: string;
   captions: Record<ScenarioKey, string[]>;
 };
 
@@ -77,7 +81,6 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
     start: 'start',
     result: 'result',
     status: {
-      idle: 'Not started',
       running: 'Running',
       completed: 'Completed',
       timedOut: 'Timed out',
@@ -86,9 +89,6 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
     },
     phase: {waitFor: 'WaitFor', execute: 'Execute', waitingAll: 'waiting · allOf', waitingAny: 'waiting · anyOf', done: 'done'},
     scenario: {allOf: 'allOf: wait for all', anyOf: 'anyOf: wait for one'},
-    pause: 'Pause',
-    play: 'Play',
-    stagesLabel: 'Stages',
     captions: {
       allOf: [
         'WaitFor of FanOut returns allOf(A, B). Dex starts both child Flows.',
@@ -114,7 +114,6 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
     start: '启动',
     result: '结果',
     status: {
-      idle: '未启动',
       running: '运行中',
       completed: '已完成',
       timedOut: '已超时',
@@ -123,9 +122,6 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
     },
     phase: {waitFor: 'WaitFor', execute: 'Execute', waitingAll: '等待 · allOf', waitingAny: '等待 · anyOf', done: '完成'},
     scenario: {allOf: 'allOf：等全部', anyOf: 'anyOf：等一个'},
-    pause: '暂停',
-    play: '播放',
-    stagesLabel: '阶段',
     captions: {
       allOf: [
         'FanOut 的 WaitFor 返回 allOf(A, B)。Dex 启动两个子 Flow。',
@@ -146,53 +142,6 @@ const copy: Record<'en' | 'zh-Hans', DiagramCopy> = {
   },
 };
 
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/** True while the element is at least partly on screen; the loop pauses otherwise. */
-function useIsOnScreen(ref: React.RefObject<HTMLElement>): boolean {
-  const [isOnScreen, setIsOnScreen] = useState(true);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !ref.current) return undefined;
-    const observer = new IntersectionObserver((entries) => setIsOnScreen(entries.some((entry) => entry.isIntersecting)));
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return isOnScreen;
-}
-
-type Playback = {scenario: ScenarioKey; stage: number};
-
-/** Steps through one scenario, holds its last stage for one beat, then plays the other scenario. */
-function usePlayback(isRunning: boolean, isReduced: boolean): [Playback, (scenario: ScenarioKey) => void] {
-  const [playback, setPlayback] = useState<Playback>({scenario: 'allOf', stage: 0});
-  useEffect(() => {
-    if (isReduced) setPlayback({scenario: 'anyOf', stage: scenarios.anyOf.length - 1});
-  }, [isReduced]);
-  useEffect(() => {
-    if (!isRunning || isReduced) return undefined;
-    const timer = window.setInterval(() => {
-      setPlayback(({scenario, stage}) => {
-        if (stage + 1 < scenarios[scenario].length + 1) return {scenario, stage: stage + 1};
-        return {scenario: scenario === 'allOf' ? 'anyOf' : 'allOf', stage: 0};
-      });
-    }, STAGE_MS);
-    return () => window.clearInterval(timer);
-  }, [isRunning, isReduced]);
-  const selectScenario = (scenario: ScenarioKey): void =>
-    setPlayback({scenario, stage: isReduced ? scenarios[scenario].length - 1 : 0});
-  return [playback, selectScenario];
-}
-
 function ParentTile({stage, scenario, text}: {stage: Stage; scenario: ScenarioKey; text: DiagramCopy}): ReactNode {
   const isClosed = stage.phase === 'closed';
   const activeStep = stage.phase === 'next' ? 2 : isClosed ? 3 : 1;
@@ -204,14 +153,12 @@ function ParentTile({stage, scenario, text}: {stage: Stage; scenario: ScenarioKe
     closed: text.phase.done,
   }[stage.phase];
   return (
-    <Tile tone="accent" className={clsx(styles.parent, isClosed && styles.closed)}>
+    <Tile tone={isClosed ? 'neutral' : 'accent'} className={styles.parent}>
       <span className={styles.tileHeader}>
         <Eyebrow icon={Workflow} name={PARENT_ID}>
           {text.parent}
         </Eyebrow>
-        <span className={clsx(styles.status, isClosed ? styles.statusEnded : styles.statusRunning)}>
-          {isClosed ? text.status.parentClosed : text.status.parentRunning}
-        </span>
+        <Chip tone={isClosed ? 'neutral' : 'accent'}>{isClosed ? text.status.parentClosed : text.status.parentRunning}</Chip>
       </span>
       <ol className={styles.parentSteps}>
         {PARENT_STEPS.map((step, index) => {
@@ -221,7 +168,12 @@ function ParentTile({stage, scenario, text}: {stage: Stage; scenario: ScenarioKe
           return (
             <li
               key={step}
-              className={clsx(styles.parentStep, isDone && styles.stepDone, isActive && styles.stepActive, isWaiting && styles.stepWaiting)}>
+              className={clsx(
+                styles.parentStep,
+                isDone && styles.stepDone,
+                isActive && !isWaiting && styles.stepActive,
+                isWaiting && styles.stepWaiting,
+              )}>
               <span className={styles.stepName}>{step}</span>
               {index === 1 ? <span className={styles.phase}>{phaseLabel}</span> : null}
             </li>
@@ -232,22 +184,18 @@ function ParentTile({stage, scenario, text}: {stage: Stage; scenario: ScenarioKe
   );
 }
 
+const childStatusTone: Record<ChildStatus, DiagramTone> = {running: 'accent', completed: 'accent', timedOut: 'stop'};
+
 function ChildTile({view, index, text}: {view: ChildView; index: number; text: DiagramCopy}): ReactNode {
   return (
-    <Tile className={clsx(styles.child, view.status === 'idle' && styles.idle, view.status === 'timedOut' && styles.timedOut)}>
+    <Tile className={styles.child}>
       <span className={styles.tileHeader}>
         <Eyebrow icon={GitFork}>
           {text.child} {index === 0 ? 'A' : 'B'}
         </Eyebrow>
-        <span
-          className={clsx(
-            styles.status,
-            view.status === 'running' && styles.statusRunning,
-            view.status === 'completed' && styles.statusCompleted,
-            view.status === 'timedOut' && styles.statusEnded,
-          )}>
+        <Chip tone={childStatusTone[view.status]} isSolid={view.status === 'completed'}>
           {text.status[view.status]}
-        </span>
+        </Chip>
       </span>
       <Code>{CHILD_IDS[index]}</Code>
       <ChipRow>
@@ -273,73 +221,35 @@ function ChildTile({view, index, text}: {view: ChildView; index: number; text: D
 
 /**
  * A parent Flow's Step starts two child Flows and waits for all or one of them.
- * It loops through the allOf and the anyOf scenario; under reduced motion it shows the last anyOf stage.
+ * Each scenario loops on its own; the still picture is the selected scenario's last stage.
  */
 export default function SubFlowLifecycleDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const text = i18n.currentLocale === 'zh-Hans' ? copy['zh-Hans'] : copy.en;
-  const ref = useRef<HTMLDivElement>(null);
-  const isReduced = usePrefersReducedMotion();
-  const isOnScreen = useIsOnScreen(ref);
-  const [isPaused, setIsPaused] = useState(false);
-  const [{scenario, stage: rawStage}, selectScenario] = usePlayback(isOnScreen && !isPaused, isReduced);
-  const stages = scenarios[scenario];
-  const stageIndex = Math.min(rawStage, stages.length - 1);
-  const stage = stages[stageIndex];
+  const [scenario, setScenario] = useState<ScenarioKey>('allOf');
+  const {stages, stageDurationsMs} = scenarios[scenario];
+  const player = useStagePlayer({stageDurationsMs, stillStage: stages.length - 1, restartKey: scenario});
+  const stage = stages[Math.min(player.stage, stages.length - 1)];
   return (
-    <div ref={ref} className="exec-diagram">
-      <div className={clsx(conceptStyles.root, styles.diagram)}>
-        <div className={styles.picture} role="img" aria-label={markdownDescription}>
-          <div className={styles.layout} aria-hidden="true">
-            <ParentTile stage={stage} scenario={scenario} text={text} />
-            <div className={styles.links}>
-              <Arrow direction="right" tone={stage.isStarting ? 'accent' : 'neutral'} isFlowing={stage.isStarting} label={text.start} />
-              <Arrow direction="left" tone={stage.isReturning ? 'accent' : 'neutral'} isFlowing={stage.isReturning} label={text.result} />
-            </div>
-            <div className={styles.children}>
-              {stage.children.map((view, index) => (
-                <ChildTile key={CHILD_IDS[index]} view={view} index={index} text={text} />
-              ))}
-            </div>
-          </div>
+    <AnimatedConceptFigure
+      label={markdownDescription}
+      player={player}
+      stages={text.captions[scenario]}
+      scenarios={scenarioOrder.map((key) => ({key, label: text.scenario[key]}))}
+      selectedScenario={scenario}
+      onSelectScenario={(key) => setScenario(key as ScenarioKey)}>
+      <div className={styles.layout} aria-hidden="true">
+        <ParentTile stage={stage} scenario={scenario} text={text} />
+        <div className={styles.links}>
+          <Arrow direction="right" tone={stage.isStarting ? 'accent' : 'neutral'} isFlowing={stage.isStarting} label={text.start} />
+          <Arrow direction="left" tone={stage.isReturning ? 'accent' : 'neutral'} isFlowing={stage.isReturning} label={text.result} />
         </div>
-        <div className={styles.controls}>
-          <div className={styles.scenarios}>
-            {(['allOf', 'anyOf'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                className={clsx(styles.button, key === scenario && styles.buttonSelected)}
-                aria-pressed={key === scenario}
-                onClick={() => selectScenario(key)}>
-                {text.scenario[key]}
-              </button>
-            ))}
-          </div>
-          {!isReduced ? (
-            <button type="button" className={styles.button} onClick={() => setIsPaused((paused) => !paused)}>
-              {isPaused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
-              {isPaused ? text.play : text.pause}
-            </button>
-          ) : null}
-        </div>
-        <div className={styles.captionStack}>
-          {(['allOf', 'anyOf'] as const).map((key) => (
-            <ol
-              key={key}
-              aria-label={`${text.stagesLabel}: ${text.scenario[key]}`}
-              aria-hidden={key !== scenario}
-              className={clsx(styles.captions, key !== scenario && styles.captionsHidden, isReduced && styles.captionsStatic)}>
-              {text.captions[key].map((caption, index) => (
-                <li key={caption} className={clsx(styles.caption, key === scenario && index === stageIndex && styles.captionCurrent)}>
-                  <TileTitle tone={key === scenario && index === stageIndex ? 'accent' : 'neutral'}>{index + 1}</TileTitle>
-                  <span>{caption}</span>
-                </li>
-              ))}
-            </ol>
+        <div className={styles.children}>
+          {stage.children.map((view, index) => (
+            <ChildTile key={CHILD_IDS[index]} view={view} index={index} text={text} />
           ))}
         </div>
       </div>
-    </div>
+    </AnimatedConceptFigure>
   );
 }

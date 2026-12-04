@@ -8,19 +8,19 @@
  * SPDX-License-Identifier: LicenseRef-Super-Durable-1.0
  */
 
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
+import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {AppWindow, KeyRound, Mail, Plug, Radio, Workflow} from 'lucide-react';
 
 import {Arrow, Chip, Detail, Eyebrow, IconBadge, Tile, TileTitle} from '../conceptDiagram/ConceptDiagram';
-import conceptStyles from '../conceptDiagram/ConceptDiagram.module.css';
+import AnimatedConceptFigure from './AnimatedConceptFigure';
+import {useStagePlayer} from './useStagePlayer';
 import styles from './ConnectorModelDiagram.module.css';
-
-const PHASE_MS = 2200;
 
 type PhaseKey = 'step' | 'call' | 'result' | 'event' | 'deliver';
 const phaseOrder: PhaseKey[] = ['step', 'call', 'result', 'event', 'deliver'];
+const PHASE_DURATIONS_MS = [2000, 2300, 2100, 2200, 2300];
 
 const copy = {
   en: {
@@ -40,7 +40,6 @@ const copy = {
     result: 'result · receipt',
     event: 'reply received',
     deliver: 'start Flow / RPC',
-    phaseList: 'Stages',
     phases: {
       step: 'A Step runs',
       call: 'The Connector Step calls the provider',
@@ -66,7 +65,6 @@ const copy = {
     result: '结果 · 回执',
     event: '收到回复',
     deliver: '启动 Flow / RPC',
-    phaseList: '阶段',
     phases: {
       step: '一个 Step 运行',
       call: 'Connector Step 调用服务商',
@@ -77,130 +75,75 @@ const copy = {
   },
 };
 
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (): void => setIsReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/** Advances the stage while the figure is on screen; restartKey restarts the timer after a click. */
-function usePhaseCycle(isReduced: boolean): [number, (index: number) => void, React.RefObject<HTMLDivElement>] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [phase, setPhase] = useState(0);
-  const [isVisible, setIsVisible] = useState(false);
-  const [restartKey, setRestartKey] = useState(0);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !ref.current) {
-      setIsVisible(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver((entries) => setIsVisible(entries.some((entry) => entry.isIntersecting)));
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (isReduced || !isVisible) return undefined;
-    const timer = window.setInterval(() => setPhase((current) => (current + 1) % phaseOrder.length), PHASE_MS);
-    return () => window.clearInterval(timer);
-  }, [isReduced, isVisible, restartKey]);
-  const selectPhase = (index: number): void => {
-    setPhase(index);
-    setRestartKey((key) => key + 1);
-  };
-  return [phase, selectPhase, ref];
-}
-
 /**
  * Shows a Connector working in both directions: a Connector Step in the Flow calls the provider,
  * and a provider event reaches a Trigger that starts a Flow or calls its RPC.
+ * The still picture shows every part and path at once.
  */
 export default function ConnectorModelDiagram({markdownDescription}: {markdownDescription: string}): ReactNode {
   const {i18n} = useDocusaurusContext();
   const text = i18n.currentLocale === 'zh-Hans' ? copy['zh-Hans'] : copy.en;
-  const isReduced = usePrefersReducedMotion();
-  const [phase, selectPhase, ref] = usePhaseCycle(isReduced);
-  const current = isReduced ? undefined : phaseOrder[phase];
+  const player = useStagePlayer({stageDurationsMs: PHASE_DURATIONS_MS, stillStage: 0});
+  const current = player.isStill ? undefined : phaseOrder[player.stage];
   const isOn = (...keys: PhaseKey[]): boolean => current === undefined || keys.includes(current);
+  /** A ring marks the tiles of the current stage; the still picture has none. */
+  const isRinged = (...keys: PhaseKey[]): boolean => current !== undefined && keys.includes(current);
   const arrowTone = (...keys: PhaseKey[]): 'accent' | 'neutral' => (isOn(...keys) ? 'accent' : 'neutral');
-  const isFlowing = (...keys: PhaseKey[]): boolean => current !== undefined && keys.includes(current);
   return (
-    <div className="exec-diagram" ref={ref}>
-      <div className={clsx(conceptStyles.root, styles.frame, current === undefined && styles.still)}>
-        <div className={styles.layout} role="img" aria-label={markdownDescription}>
-          <div className={styles.appGroup} aria-hidden="true" />
-          <span className={styles.appLabel}>
-            <Eyebrow icon={AppWindow}>{text.app}</Eyebrow>
+    <AnimatedConceptFigure label={markdownDescription} player={player} stages={phaseOrder.map((key) => text.phases[key])}>
+      <div className={styles.layout} aria-hidden="true">
+        <div className={styles.appGroup} />
+        <span className={styles.appLabel}>
+          <Eyebrow icon={AppWindow}>{text.app}</Eyebrow>
+        </span>
+        <Tile tone="accent" className={clsx(styles.flow, isRinged('deliver') && styles.lit)}>
+          <Eyebrow icon={Workflow}>{text.flow}</Eyebrow>
+          <span className={styles.steps}>
+            <span className={styles.node}>
+              <Chip tone="accent" isSolid={isOn('step')}>{text.step}</Chip>
+            </span>
+            <span className={styles.next}>→</span>
+            <span className={styles.node}>
+              <Chip tone="accent" isSolid={isOn('call')} icon={Plug}>{text.connectorStep}</Chip>
+              <span className={styles.nodeNote}>{text.connectorStepNote}</span>
+            </span>
+            <span className={styles.next}>→</span>
+            <span className={styles.node}>
+              <Chip tone="accent" isSolid={isOn('result')}>{text.step}</Chip>
+            </span>
           </span>
-          <Tile tone="accent" className={clsx(styles.flow, isOn('deliver') && styles.lit)}>
-            <Eyebrow icon={Workflow}>{text.flow}</Eyebrow>
-            <span className={styles.steps}>
-              <span className={clsx(styles.node, isOn('step') && styles.lit)}>
-                <Chip tone="accent" isSolid={isOn('step')}>{text.step}</Chip>
-              </span>
-              <span className={styles.next} aria-hidden="true">→</span>
-              <span className={clsx(styles.node, isOn('call') && styles.lit)}>
-                <Chip tone="accent" isSolid={isOn('call')} icon={Plug}>{text.connectorStep}</Chip>
-                <span className={styles.nodeNote}>{text.connectorStepNote}</span>
-              </span>
-              <span className={styles.next} aria-hidden="true">→</span>
-              <span className={clsx(styles.node, isOn('result') && styles.lit)}>
-                <Chip tone="accent" isSolid={isOn('result')}>{text.step}</Chip>
-              </span>
-            </span>
-          </Tile>
-          <div className={styles.deliverArrow}>
-            <Arrow direction="up" tone={arrowTone('deliver')} isFlowing={isFlowing('deliver')} label={text.deliver} />
-          </div>
-          <Tile className={clsx(styles.connection, isOn('call') && styles.lit)}>
-            <span className={styles.heading}>
-              <IconBadge icon={KeyRound} isSmall />
-              <TileTitle>{text.connection}</TileTitle>
-            </span>
-            <Detail>{text.connectionDetail}</Detail>
-            <Detail>{text.connectionNote}</Detail>
-          </Tile>
-          <Tile tone="accent" className={clsx(styles.trigger, isOn('event', 'deliver') && styles.lit)}>
-            <span className={styles.heading}>
-              <IconBadge icon={Radio} tone="accent" isSmall isSolid={isOn('event', 'deliver')} />
-              <TileTitle tone="accent">{text.trigger}</TileTitle>
-            </span>
-            <Detail>{text.triggerDetail}</Detail>
-          </Tile>
-          <div className={styles.outbound}>
-            <Arrow direction="right" tone={arrowTone('call')} isFlowing={isFlowing('call')} label={text.call} />
-            <Arrow direction="left" tone={arrowTone('result')} isFlowing={isFlowing('result')} label={text.result} />
-          </div>
-          <div className={styles.inbound}>
-            <Arrow direction="left" tone={arrowTone('event')} isFlowing={isFlowing('event')} label={text.event} />
-          </div>
-          <Tile tone="external" className={clsx(styles.provider, isOn('call', 'result', 'event') && styles.lit)}>
-            <IconBadge icon={Mail} tone="external" />
-            <TileTitle tone="external">{text.provider}</TileTitle>
-            <Detail>{text.providerNote}</Detail>
-          </Tile>
+        </Tile>
+        <div className={styles.deliverArrow}>
+          <Arrow direction="up" tone={arrowTone('deliver')} isFlowing={isRinged('deliver')} label={text.deliver} />
         </div>
-        <ol className={styles.phases} aria-label={text.phaseList}>
-          {phaseOrder.map((key, index) => (
-            <li key={key}>
-              <button
-                type="button"
-                className={clsx(styles.phase, current === key && styles.phaseActive)}
-                aria-current={current === key ? 'step' : undefined}
-                onClick={() => selectPhase(index)}
-                disabled={isReduced}>
-                <span className={styles.phaseNumber}>{index + 1}</span>
-                <span>{text.phases[key]}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
+        <Tile className={clsx(styles.connection, !isOn('call') && styles.dim, isRinged('call') && styles.lit)}>
+          <span className={styles.heading}>
+            <IconBadge icon={KeyRound} isSmall />
+            <TileTitle>{text.connection}</TileTitle>
+          </span>
+          <Detail>{text.connectionDetail}</Detail>
+          <Detail>{text.connectionNote}</Detail>
+        </Tile>
+        <Tile tone="accent" className={clsx(styles.trigger, isRinged('event', 'deliver') && styles.lit)}>
+          <span className={styles.heading}>
+            <IconBadge icon={Radio} tone="accent" isSmall isSolid={isOn('event', 'deliver')} />
+            <TileTitle tone="accent">{text.trigger}</TileTitle>
+          </span>
+          <Detail>{text.triggerDetail}</Detail>
+        </Tile>
+        <div className={styles.outbound}>
+          <Arrow direction="right" tone={arrowTone('call')} isFlowing={isRinged('call')} label={text.call} />
+          <Arrow direction="left" tone={arrowTone('result')} isFlowing={isRinged('result')} label={text.result} />
+        </div>
+        <div className={styles.inbound}>
+          <Arrow direction="left" tone={arrowTone('event')} isFlowing={isRinged('event')} label={text.event} />
+        </div>
+        <Tile tone="external" className={clsx(styles.provider, isRinged('call', 'result', 'event') && styles.lit)}>
+          <IconBadge icon={Mail} tone="external" />
+          <TileTitle tone="external">{text.provider}</TileTitle>
+          <Detail>{text.providerNote}</Detail>
+        </Tile>
       </div>
-    </div>
+    </AnimatedConceptFigure>
   );
 }

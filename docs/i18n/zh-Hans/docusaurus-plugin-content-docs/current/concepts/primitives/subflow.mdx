@@ -11,7 +11,7 @@ import SubFlowLifecycleDiagram from '@site/src/components/diagrams/SubFlowLifecy
 
 **SubFlow** 是父 Flow 从它的某个 Step 启动的 Flow run。子 Flow 是一个普通的 Flow，有自己的 Flow ID、Step、Attribute 和 Channel。父 Flow 的这个 Step 像等待 `WaitFor` 中的其他 condition 一样等待它。
 
-<SubFlowLifecycleDiagram markdownDescription="父 Flow batch42 的一个 Step 在 WaitFor 中启动两个子 Flow。每个子 Flow 有自己的 Flow ID（比如 SubFlow:batch42-FanOut-1-0）、自己的 Step 和自己的历史。用 allOf 时，父 Step 等两个子 Flow 都结束，Execute 读取两个结果，父 Flow 继续。用 anyOf 时，第一个子 Flow 结束后父 Flow 就继续；另一个子 Flow 继续运行，父 Flow 关闭后也不停，直到它自己的 Flow timeout 到期或被 Client 停止。" />
+<SubFlowLifecycleDiagram markdownDescription="两个场景。两个场景里，父 Flow batch42 的 Step FanOut 的 WaitFor 都启动两个子 Flow：A 和 B。每个子 Flow 有自己的 Flow ID（比如 SubFlow:batch42-FanOut-1-0），运行自己的 Step，记录自己的历史，FanOut 在等待。用 allOf 时：子 Flow A 结束，结果返回，FanOut 继续等 B；子 Flow B 结束，FanOut 的 Execute 读取两个结果；父 Flow 继续执行 Report。用 anyOf 时：子 Flow A 先结束，FanOut 的 Execute 读取它的结果；父 Flow 继续执行 Report，子 Flow B 继续运行；父 Flow 关闭，子 Flow B 仍在运行；子 Flow B 到自己的 Flow timeout 时结束，或者被 Client 停止。" />
 
 <a id="什么时候用-subflow"></a>
 
