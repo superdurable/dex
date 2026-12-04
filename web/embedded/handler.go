@@ -167,6 +167,10 @@ type dexWebHandler struct {
 // FrameAncestors has an invalid entry.
 //
 // Since 1.43.0.
+//
+// Changed in 1.45.22: Eligible responses, including output from Config.WriteResolveError, are gzipped
+// when the client accepts gzip. Negotiated responses include Vary: Accept-Encoding, and compressed
+// responses use weak ETags when present. Hosts should avoid adding gzip middleware in front of this handler.
 func NewDexWebHandler(cfg *Config) (http.Handler, error) {
 	if cfg == nil {
 		panic("embedded Dex Web config must not be nil")

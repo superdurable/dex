@@ -6,11 +6,14 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+// Package gzipresponse negotiates gzip for Dex Web.
+// HEAD responses are uncompressed, so their headers can differ from GET.
 package gzipresponse
 
 import (
 	"bufio"
 	"compress/gzip"
+	"context"
 	"io"
 	"mime"
 	"net"
@@ -20,7 +23,7 @@ import (
 	"sync"
 )
 
-const MinimumSize = 1024
+const MinimumCompressedBodyBytes = 1024
 
 var (
 	dynamicGzipWriters = sync.Pool{New: newDynamicGzipWriter}
@@ -38,6 +41,8 @@ type responseWriter struct {
 	compressor  *gzip.Writer
 }
 
+type gzipResponseContextKey struct{}
+
 // Wrap applies gzip negotiation once, including when a handler delegates to another wrapped entry point.
 func Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
@@ -46,25 +51,19 @@ func Wrap(next http.Handler) http.Handler {
 }
 
 func Serve(response http.ResponseWriter, request *http.Request, next http.Handler) {
-	if _, wrapped := response.(*responseWriter); wrapped {
+	_, wrapped := response.(*responseWriter)
+	if wrapped || request.Context().Value(gzipResponseContextKey{}) != nil {
 		next.ServeHTTP(response, request)
 		return
 	}
 	writer := &responseWriter{ResponseWriter: response, gzipAllowed: AcceptsGzip(request)}
 	defer writer.releaseCompressor()
-	next.ServeHTTP(writer, request)
+	next.ServeHTTP(writer, request.WithContext(context.WithValue(request.Context(), gzipResponseContextKey{}, true)))
 	if !writer.hijacked && !writer.sent {
 		_ = writer.sendPending(false, nil)
 	}
 	if writer.compressor != nil {
 		_ = writer.compressor.Close()
-	}
-}
-
-// Disable sends subsequent writes immediately while retaining Vary handling.
-func Disable(response http.ResponseWriter) {
-	if writer, ok := response.(*responseWriter); ok {
-		writer.gzipAllowed = false
 	}
 }
 
@@ -79,15 +78,19 @@ func (writer *responseWriter) WriteHeader(status int) {
 	writer.status = status
 	header := writer.Header()
 	contentType := header.Get("Content-Type")
-	if IsCompressible(contentType) {
+	compressible := IsCompressible(contentType)
+	if contentType == "" || compressible {
 		AddVary(header)
+	}
+	if status == http.StatusNotModified && writer.gzipAllowed {
+		weakenETag(header)
 	}
 	contentLength, err := strconv.ParseInt(header.Get("Content-Length"), 10, 64)
 	if status < 200 || status == http.StatusNoContent || status == http.StatusResetContent ||
 		status == http.StatusNotModified || status == http.StatusPartialContent ||
 		header.Get("Content-Encoding") != "" || header.Get("Content-Range") != "" ||
-		header.Get("Trailer") != "" || (contentType != "" &&
-		(!writer.gzipAllowed || !IsCompressible(contentType) || (err == nil && contentLength < MinimumSize))) {
+		header.Get("Trailer") != "" || !writer.gzipAllowed || (contentType != "" && !compressible) ||
+		(err == nil && contentLength < MinimumCompressedBodyBytes) {
 		writer.ResponseWriter.WriteHeader(status)
 		writer.sent = true
 		return
@@ -97,14 +100,10 @@ func (writer *responseWriter) WriteHeader(status int) {
 
 func (writer *responseWriter) Write(body []byte) (int, error) {
 	if writer.status == 0 && !writer.sent {
-		header := writer.Header()
-		if _, declared := header["Content-Type"]; !declared && len(body) != 0 && header.Get("Content-Encoding") == "" {
-			header.Set("Content-Type", http.DetectContentType(body))
-		}
 		writer.WriteHeader(http.StatusOK)
 	}
 	if !writer.sent {
-		remaining := MinimumSize - len(writer.bodyPrefix)
+		remaining := MinimumCompressedBodyBytes - len(writer.bodyPrefix)
 		if writer.gzipAllowed && len(body) < remaining {
 			writer.bodyPrefix = append(writer.bodyPrefix, body...)
 			return len(body), nil
@@ -164,18 +163,20 @@ func (writer *responseWriter) sendPending(tryGzip bool, nextBody []byte) error {
 		}
 	}
 	header := writer.header
-	if _, declared := header["Content-Type"]; !declared {
-		var sniff [512]byte
-		length := copy(sniff[:], writer.bodyPrefix)
-		length += copy(sniff[length:], nextBody)
-		if length != 0 {
-			header.Set("Content-Type", http.DetectContentType(sniff[:length]))
-		}
-	}
 	destination := io.Writer(writer.ResponseWriter)
-	if IsCompressible(header.Get("Content-Type")) {
-		AddVary(header)
-		if tryGzip {
+	if tryGzip {
+		contentType := header.Get("Content-Type")
+		_, declared := header["Content-Type"]
+		if !declared {
+			var sniff [512]byte
+			length := copy(sniff[:], writer.bodyPrefix)
+			length += copy(sniff[length:], nextBody)
+			contentType = http.DetectContentType(sniff[:length])
+		}
+		if IsCompressible(contentType) {
+			if !declared {
+				header.Set("Content-Type", contentType)
+			}
 			SetGzipHeaders(header)
 			writer.compressor = dynamicGzipWriters.Get().(*gzip.Writer)
 			writer.compressor.Reset(destination)
@@ -237,7 +238,8 @@ func AcceptsGzip(request *http.Request) bool {
 
 func IsCompressible(contentType string) bool {
 	mediaType, _, err := mime.ParseMediaType(contentType)
-	if err != nil || mediaType == "text/event-stream" {
+	if err != nil || mediaType == "text/event-stream" ||
+		strings.HasPrefix(mediaType, "image/") || strings.HasPrefix(mediaType, "font/") {
 		return false
 	}
 	if strings.HasPrefix(mediaType, "text/") || strings.HasSuffix(mediaType, "+json") ||
@@ -246,7 +248,7 @@ func IsCompressible(contentType string) bool {
 	}
 	switch mediaType {
 	case "application/json", "application/javascript", "application/ecmascript", "application/xml",
-		"application/x-javascript", "application/wasm", "application/x-font-ttf", "font/ttf", "font/otf":
+		"application/x-javascript", "application/wasm":
 		return true
 	default:
 		return false
@@ -268,6 +270,10 @@ func SetGzipHeaders(header http.Header) {
 	// A nil value also suppresses net/http's automatic Content-Length.
 	header["Content-Length"] = nil
 	header.Set("Content-Encoding", "gzip")
+	weakenETag(header)
+}
+
+func weakenETag(header http.Header) {
 	if etag := header.Get("ETag"); strings.HasPrefix(etag, `"`) {
 		header.Set("ETag", "W/"+etag)
 	}

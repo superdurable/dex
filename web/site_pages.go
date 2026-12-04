@@ -96,6 +96,7 @@ func (pages *sitePages) spaHandler(basePath string, hasConnectorSetup bool, hasH
 				http.Error(response, closeErr.Error(), http.StatusInternalServerError)
 				return
 			}
+			gzipresponse.AddVary(response.Header())
 			pages.files.ServeHTTP(response, request)
 			return
 		}

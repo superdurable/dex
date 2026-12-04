@@ -219,13 +219,18 @@ func TestDexWebGzipFlowDefinitionValidator(t *testing.T) {
 		t.Fatalf("gzip response = %d %v", encoded.Code, encoded.Header())
 	}
 	for _, encoding := range []string{"", "gzip"} {
+		expectedETag := strings.TrimPrefix(etag, "W/")
+		if encoding == "gzip" {
+			expectedETag = etag
+		}
 		request := httptest.NewRequest(http.MethodGet, route, nil)
 		request.Header.Set("Accept-Encoding", encoding)
 		request.Header.Set("If-None-Match", etag)
 		cached := httptest.NewRecorder()
 		handler.ServeHTTP(cached, request)
 		if cached.Code != http.StatusNotModified || cached.Body.Len() != 0 ||
-			cached.Header().Get("Content-Encoding") != "" || cached.Header().Get("Vary") != "Accept-Encoding" {
+			cached.Header().Get("Content-Encoding") != "" || cached.Header().Get("Vary") != "Accept-Encoding" ||
+			cached.Header().Get("ETag") != expectedETag {
 			t.Fatalf("conditional response with %q = %d %v", encoding, cached.Code, cached.Header())
 		}
 	}

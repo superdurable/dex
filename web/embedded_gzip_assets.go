@@ -47,7 +47,10 @@ func (assets *embeddedGzipAssets) serve(response http.ResponseWriter, request *h
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	content := file.(io.ReadSeeker)
+	content, ok := file.(io.ReadSeeker)
+	if !ok {
+		return false
+	}
 	header := response.Header()
 	if _, declared := header["Content-Type"]; !declared {
 		contentType, err := embeddedAssetContentType(name, content)
@@ -56,13 +59,12 @@ func (assets *embeddedGzipAssets) serve(response http.ResponseWriter, request *h
 		}
 		header.Set("Content-Type", contentType)
 	}
-	if gzipresponse.IsCompressible(header.Get("Content-Type")) {
-		gzipresponse.AddVary(header)
-		if info.Size() >= gzipresponse.MinimumSize && gzipresponse.AcceptsGzip(request) && header.Get("Content-Encoding") == "" {
-			if encoded := assets.compressedBytes(name); encoded != nil {
-				gzipresponse.SetGzipHeaders(header)
-				content = bytes.NewReader(encoded)
-			}
+	gzipresponse.AddVary(header)
+	if gzipresponse.IsCompressible(header.Get("Content-Type")) && info.Size() >= gzipresponse.MinimumCompressedBodyBytes &&
+		gzipresponse.AcceptsGzip(request) && header.Get("Content-Encoding") == "" {
+		if encoded := assets.compressedBytes(name); encoded != nil {
+			gzipresponse.SetGzipHeaders(header)
+			content = bytes.NewReader(encoded)
 		}
 	}
 	http.ServeContent(response, request, name, info.ModTime(), content)

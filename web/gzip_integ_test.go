@@ -16,14 +16,17 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	dexweb "github.com/superdurable/dex/web"
 	"github.com/superdurable/dex/web/assets"
 	"github.com/superdurable/dex/web/embedded"
+	"github.com/superdurable/dex/web/internal/gzipresponse"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -47,6 +50,17 @@ type gzipHistoryClient struct {
 
 func (gzipHistoryClient) GetHistoryEvents(context.Context, *dexpb.GetHistoryEventsRequest, ...grpc.CallOption) (*dexpb.GetHistoryEventsResponse, error) {
 	return largeHistoryPage(), nil
+}
+
+type countingResponseWriter struct {
+	http.ResponseWriter
+	bodyBytes int
+}
+
+func (writer *countingResponseWriter) Write(body []byte) (int, error) {
+	length, err := writer.ResponseWriter.Write(body)
+	writer.bodyBytes += length
+	return length, err
 }
 
 func TestDexWebGzipEntryPoints(t *testing.T) {
@@ -98,17 +112,7 @@ func TestDexWebGzipEntryPoints(t *testing.T) {
 						t.Fatalf("%s: missing Vary in %v", route, response.Header)
 					}
 				}
-				reader, err := gzip.NewReader(bytes.NewReader(encodedBody))
-				if err != nil {
-					t.Fatal(err)
-				}
-				decoded, err := io.ReadAll(reader)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := reader.Close(); err != nil {
-					t.Fatal(err)
-				}
+				decoded := decodeGzipBody(t, encodedBody)
 				if !bytes.Equal(plainBody, decoded) || len(encodedBody) >= len(plainBody) {
 					t.Fatalf("%s: gzip size %d, decoded size %d, plain size %d", route, len(encodedBody), len(decoded), len(plainBody))
 				}
@@ -126,14 +130,54 @@ func TestDexWebGzipEntryPoints(t *testing.T) {
 			t.Fatalf("gzip asset ETag = %q", etag)
 		}
 		for _, encoding := range []string{"", "gzip"} {
+			expectedETag := `"bundle"`
+			if encoding == "gzip" {
+				expectedETag = etag
+			}
 			request.Header.Set("Accept-Encoding", encoding)
 			request.Header.Set("If-None-Match", etag)
 			cached := httptest.NewRecorder()
 			directSite.ServeHTTP(cached, request)
 			if cached.Code != http.StatusNotModified || cached.Body.Len() != 0 ||
-				cached.Header().Get("Content-Encoding") != "" || cached.Header().Get("Vary") != "Accept-Encoding" {
+				cached.Header().Get("Content-Encoding") != "" || cached.Header().Get("Vary") != "Accept-Encoding" ||
+				cached.Header().Get("ETag") != expectedETag {
 				t.Fatalf("conditional asset response with %q = %d %v", encoding, cached.Code, cached.Header())
 			}
+		}
+	})
+	t.Run("embedded asset range", func(t *testing.T) {
+		body, err := fs.ReadFile(assets.Files, "dist"+assetPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodGet, "/dex"+assetPath, nil)
+		request.Header.Set("Accept-Encoding", "gzip")
+		request.Header.Set("Range", "bytes=0-99")
+		partial := httptest.NewRecorder()
+		directSite.ServeHTTP(partial, request)
+		if partial.Code != http.StatusPartialContent || partial.Header().Get("Content-Encoding") != "" ||
+			!strings.HasPrefix(partial.Header().Get("Content-Range"), "bytes 0-99/") ||
+			!bytes.Equal(partial.Body.Bytes(), body[:100]) {
+			t.Fatalf("partial response = %d %v (%d body bytes)", partial.Code, partial.Header(), partial.Body.Len())
+		}
+	})
+	t.Run("nested wrappers", func(t *testing.T) {
+		path := "/dex/api/flows/history?flowId=demo&runId=run"
+		plain := httptest.NewRecorder()
+		directSite.ServeHTTP(plain, httptest.NewRequest(http.MethodGet, path, nil))
+		var forwardedBytes int
+		nestedSite := gzipresponse.Wrap(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+			thirdParty := &countingResponseWriter{ResponseWriter: response}
+			directSite.ServeHTTP(thirdParty, request)
+			forwardedBytes = thirdParty.bodyBytes
+		}))
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Accept-Encoding", "gzip")
+		encoded := httptest.NewRecorder()
+		nestedSite.ServeHTTP(encoded, request)
+		if plain.Code != http.StatusOK || encoded.Code != http.StatusOK || encoded.Header().Get("Content-Encoding") != "gzip" ||
+			forwardedBytes != plain.Body.Len() || !bytes.Equal(decodeGzipBody(t, encoded.Body.Bytes()), plain.Body.Bytes()) {
+			t.Fatalf("nested response = %d %v with %d bytes forwarded, want %d", encoded.Code, encoded.Header(), forwardedBytes, plain.Body.Len())
 		}
 	})
 }
@@ -149,7 +193,6 @@ func TestDexWebGzipSkipsIneligibleResponses(t *testing.T) {
 		{"gzip refused", http.MethodGet, mainJavaScriptAssetPath(t), "gzip;q=0, *;q=1", http.StatusOK},
 		{"head", http.MethodHead, mainJavaScriptAssetPath(t), "gzip", http.StatusOK},
 		{"small JSON", http.MethodGet, "/api/flows/history", "gzip", http.StatusBadRequest},
-		{"history wait", http.MethodGet, "/api/flows/wait?flowId=demo&runId=run&nextInternalEventId=1", "gzip", http.StatusRequestTimeout},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			response, body := getGzipTestResponse(t, client, scenario.method, server.URL+scenario.path, scenario.encoding)
@@ -160,8 +203,127 @@ func TestDexWebGzipSkipsIneligibleResponses(t *testing.T) {
 			if scenario.method == http.MethodHead && len(body) != 0 {
 				t.Fatalf("HEAD returned %d body bytes", len(body))
 			}
-			if scenario.name == "history wait" && len(body) < 1024 {
-				t.Fatalf("history wait fixture returned only %d bytes", len(body))
+		})
+	}
+}
+
+func TestDexWebGzipHistoryWait(t *testing.T) {
+	server := newHarness(t, gzipHistoryService{}).http
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	defer client.CloseIdleConnections()
+	const historyWaitPath = "/api/flows/wait?flowId=demo&runId=run&nextInternalEventId=1"
+	plain, plainBody := getGzipTestResponse(t, client, http.MethodGet, server.URL+historyWaitPath, "")
+	encoded, encodedBody := getGzipTestResponse(t, client, http.MethodGet, server.URL+historyWaitPath, "gzip")
+	if plain.StatusCode != http.StatusRequestTimeout || encoded.StatusCode != http.StatusRequestTimeout ||
+		encoded.Header.Get("Content-Encoding") != "gzip" || encoded.Header.Get("Vary") != "Accept-Encoding" ||
+		len(plainBody) < gzipresponse.MinimumCompressedBodyBytes || !bytes.Equal(decodeGzipBody(t, encodedBody), plainBody) {
+		t.Fatalf("history wait response = %d %v (%d encoded and %d plain bytes)", encoded.StatusCode, encoded.Header, len(encodedBody), len(plainBody))
+	}
+}
+
+func TestDexWebGzipAssetFileServerValidator(t *testing.T) {
+	site, err := dexweb.NewEmbeddedSite(&dexweb.EmbeddedSiteConfig{}, fstest.MapFS{
+		"dist/index.html": {Data: []byte("<html><head></head><body></body></html>")},
+		"dist/bundle.js":  {Data: bytes.Repeat([]byte("let bundle = true;\n"), 100)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, encoding := range []string{"", "gzip"} {
+		request := httptest.NewRequest(http.MethodGet, "/bundle.js", nil)
+		request.Header.Set("Accept-Encoding", encoding)
+		request.Header.Set("If-None-Match", `"bundle"`)
+		response := httptest.NewRecorder()
+		response.Header().Set("ETag", `"bundle"`)
+		site.ServeTarget(response, request, dexweb.EmbeddedSiteTarget{FlowServiceClient: gzipHistoryClient{}})
+		expectedETag := `"bundle"`
+		if encoding == "gzip" {
+			expectedETag = `W/"bundle"`
+		}
+		if response.Code != http.StatusNotModified || response.Body.Len() != 0 ||
+			response.Header().Get("ETag") != expectedETag || response.Header().Get("Vary") != "Accept-Encoding" {
+			t.Fatalf("conditional file server response with %q = %d %v", encoding, response.Code, response.Header())
+		}
+	}
+}
+
+func TestDexWebGzipResolveErrorSniffsHTML(t *testing.T) {
+	plainHandler := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		response.Header().Set("Date", "Thu, 03 Dec 2026 00:00:00 GMT")
+		if request.URL.Path == "/split-tag" {
+			_, _ = io.WriteString(response, "<")
+			_, _ = io.WriteString(response, "html>")
+		} else {
+			_, _ = io.WriteString(response, "<html>")
+		}
+		for range 100 {
+			_, _ = io.WriteString(response, "<p>Missing</p>")
+		}
+		_, _ = io.WriteString(response, "</html>")
+	})
+	handler, err := embedded.NewDexWebHandler(&embedded.Config{
+		ResolveTarget: func(*http.Request) (embedded.Target, error) {
+			return embedded.Target{}, embedded.ErrTargetNotFound
+		},
+		WriteResolveError: func(response http.ResponseWriter, request *http.Request, _ error) {
+			plainHandler.ServeHTTP(response, request)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unwrappedServer := httptest.NewServer(plainHandler)
+	defer unwrappedServer.Close()
+	wrappedServer := httptest.NewServer(handler)
+	defer wrappedServer.Close()
+	client := wrappedServer.Client()
+	client.Transport.(*http.Transport).DisableCompression = true
+	const htmlContentType = "text/html; charset=utf-8"
+	for _, path := range []string{"/", "/split-tag"} {
+		unwrapped, unwrappedBody := getGzipTestResponse(t, client, http.MethodGet, unwrappedServer.URL+path, "")
+		plain, plainBody := getGzipTestResponse(t, client, http.MethodGet, wrappedServer.URL+path, "")
+		if plain.Header.Get("Vary") != "Accept-Encoding" {
+			t.Fatalf("%s: plain Vary = %q", path, plain.Header.Get("Vary"))
+		}
+		plain.Header.Del("Vary")
+		if plain.StatusCode != unwrapped.StatusCode || plain.Header.Get("Content-Type") != htmlContentType ||
+			!reflect.DeepEqual(plain.Header, unwrapped.Header) || !bytes.Equal(plainBody, unwrappedBody) {
+			t.Fatalf("%s: plain response = %d %v, unwrapped = %d %v", path, plain.StatusCode, plain.Header, unwrapped.StatusCode, unwrapped.Header)
+		}
+		encoded, encodedBody := getGzipTestResponse(t, client, http.MethodGet, wrappedServer.URL+path, "gzip")
+		if encoded.StatusCode != unwrapped.StatusCode || encoded.Header.Get("Content-Type") != htmlContentType ||
+			encoded.Header.Get("Content-Encoding") != "gzip" || !bytes.Equal(decodeGzipBody(t, encodedBody), unwrappedBody) {
+			t.Fatalf("%s: compressed HTML response = %d %v", path, encoded.StatusCode, encoded.Header)
+		}
+	}
+}
+
+func TestDexWebGzipPassesThroughMediaAndContentEncoding(t *testing.T) {
+	for _, scenario := range []struct {
+		contentType, encoding string
+	}{
+		{"image/png", ""},
+		{"image/svg+xml", ""},
+		{"font/woff2", ""},
+		{"font/ttf", ""},
+		{"text/plain", "br"},
+	} {
+		t.Run(scenario.contentType, func(t *testing.T) {
+			body := strings.Repeat("response bytes", 100)
+			handler := gzipresponse.Wrap(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+				response.Header().Set("Content-Type", scenario.contentType)
+				if scenario.encoding != "" {
+					response.Header().Set("Content-Encoding", scenario.encoding)
+				}
+				_, _ = io.WriteString(response, body)
+			}))
+			request := httptest.NewRequest(http.MethodGet, "/", nil)
+			request.Header.Set("Accept-Encoding", "gzip")
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != http.StatusOK || response.Header().Get("Content-Encoding") != scenario.encoding ||
+				response.Body.String() != body {
+				t.Fatalf("passthrough response = %d %v (%d body bytes)", response.Code, response.Header(), response.Body.Len())
 			}
 		})
 	}
@@ -223,6 +385,20 @@ func TestDexWebGzipForwardsStreamingResponses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func decodeGzipBody(t *testing.T, body []byte) []byte {
+	t.Helper()
+	reader, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	decoded, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded
 }
 
 func getGzipTestResponse(t *testing.T, client *http.Client, method, url, encoding string) (*http.Response, []byte) {
