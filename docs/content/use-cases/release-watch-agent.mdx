@@ -6,7 +6,7 @@ slug: /use-cases/release-watch-agent
 
 # Release Watch Agent
 
-Release Watch reads the new releases of the libraries your application depends on and posts a digest to Slack each weekday. An analyst agent judges each release, and a triage agent turns your team's thread replies into GitHub issues.
+Release Watch reads the new releases of the libraries your application depends on and posts a digest to Slack each weekday. An analyst agent judges each release. A triage agent acts on your team's thread replies and files GitHub issues for the releases the team tracks.
 
 **SDKs:** TypeScript, in its own repository: [superdurable-apps/release-watch-example](https://github.com/superdurable-apps/release-watch-example)
 
@@ -16,7 +16,7 @@ Release Watch reads the new releases of the libraries your application depends o
 
 <a id="what-the-agent-does"></a>
 
-1. At 08:00 Los Angeles time each weekday, the app reads GitHub releases, Hacker News searches, and web feeds.
+1. By default at 08:00 Los Angeles time on weekdays, the app reads GitHub releases, Hacker News searches, and web feeds.
 2. The analyst agent puts each new release in a tier and writes what it means for your application.
 3. The app posts the digest in Slack: urgent releases first, the rest in the thread.
 4. A teammate replies in the thread, such as `track 1 P1`, `dismiss 2, we don't use that API`, or `move 3 to must-fix`.
@@ -39,7 +39,7 @@ The app is four Flows:
 
 | Flow | ID | What it does |
 | --- | --- | --- |
-| `ReleaseWatchScheduleFlow` | `release-watch` | Starts a digest each weekday, or on request. Keeps the watchlist and the releases already posted. |
+| `ReleaseWatchScheduleFlow` | `release-watch` | Starts a digest on its schedule, or on request. Keeps the watchlist and the releases already posted. |
 | `ReleaseDigestFlow` | `release-digest-<date>`, or `release-digest-<date>-run-<n>` for a manual run | Reads the sources, runs the analyst, posts the digest, and files the issues. |
 | `ReleaseAnalystAgentFlow` | `<digestId>-analyst` | The analyst agent. Submits one report. |
 | `ReleaseTriageAgentFlow` | `release-triage-<channel>-<thread>` | The triage agent. One session per digest thread. |
@@ -48,15 +48,15 @@ Both agents run on the [built-in agent loop](/agent-frameworks/built-in-agent-lo
 
 The digest reads one source per [Connector](/concepts/connector) Step. A failed source goes to `RecordSourceFailure`, which lists the failure in the digest. Then the digest reads the next source.
 
-The triage agent's tools change the digest only through its [RPCs](/concepts/primitives/rpc). Each call carries the tool call's idempotency key, and the digest skips a key it has already handled. So a retried `track_releases` call queues each issue once.
+The triage agent's tools change the digest only through its [RPCs](/concepts/primitives/rpc). Each call passes the tool call's idempotency key as its request key. The digest skips a request key among the last 500 it handled, so a retried `track_releases` call queues each issue once. The key covers the queueing only. The GitHub writes come later, from the outbox.
 
 ## Post the digest on time {#post-the-digest-on-time}
 
-The digest goes out each weekday whether the analyst finishes or not. `StartAnalystSession` starts the analyst with every candidate in its first message. The session ID is fixed per digest, so a retry of the Step does not start a second analyst.
+The analyst deadline lets the digest post without a report. `StartAnalystSession` starts the analyst with every candidate in its first message. The session ID is fixed per digest, so a retry of the Step does not start a second analyst.
 
 The analyst's one tool, `submit_report`, calls the digest's `submitAnalystReport` RPC. The RPC refuses a report that cites a candidate the brief did not contain. The agent gets the refusal as the tool's answer, fixes the report, and submits it again.
 
-An accepted report is published to the `analyst-report-submitted` [Channel](/concepts/primitives/channel). `AwaitAnalystReport` waits for the report or a 40-minute [Timer](/concepts/primitives/timer), whichever comes first. If the Timer fires first, the digest posts the candidates unranked, as no-change items, with a line saying the analyst ran out of time. The Step reads the Channel first, so a report that lands with the deadline is still used. A report that arrives after the digest posted is refused, and the refusal tells the analyst to stop.
+An accepted report is published to the `analyst-report-submitted` [Channel](/concepts/primitives/channel). `AwaitAnalystReport` waits for the report or a 40-minute [Timer](/concepts/primitives/timer), whichever comes first. If the report wins, the Step uses that report. If the Timer wins, the digest posts the candidates unranked, as no-change items, with a line saying the analyst ran out of time. Once the digest leaves the analyzing state, the RPC refuses more reports, and the refusal tells the analyst to stop.
 
 ## A person files every issue {#a-person-files-every-issue}
 
@@ -64,7 +64,7 @@ Every issue starts with a person's reply. The Slack Connector's `threadReplyCrea
 
 The `track_releases` tool only records the request. Its RPC marks the release `tracking` and adds an entry to the digest's outbox, a list kept in an Attribute. `ProcessOutbox` then handles one entry at a time: it files, closes, relabels, or comments on an issue, or posts a note in the thread. Each GitHub write is its own Connector Step. A C-tier release is refused until the person confirms it in a later reply.
 
-If GitHub refuses an issue, or its outcome is unknown, the release is marked `failed` and the thread says so. For an unknown outcome, the note asks the team to check the repository before tracking the release again. If a close, relabel, or comment fails, the release keeps its status and the thread names the failure. `untrack 1` closes a filed issue as not planned.
+If GitHub refuses an issue, or its outcome is unknown, the release is marked `failed` and the thread says so. An unknown outcome is not retried, because the issue may already exist. The note asks the team to check the repository before tracking the release again. If a close, relabel, or comment fails, the release keeps its status and the thread names the failure. `untrack 1` closes a filed issue as not planned.
 
 ## Run it {#run-it}
 

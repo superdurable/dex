@@ -16,18 +16,18 @@ slug: /use-cases
 
 | 示例 | 做什么 | 展示 | SDK |
 | --- | --- | --- | --- |
-| [注册审核 Agent](/use-cases/signup-review-agent) | 与 Slack 中的管理员一起审核每个新注册，然后对账号做出决定并发送欢迎邮件 | Agent Session、把 Connector 用作 tool、Connector Trigger、等人几天的等待、Time Travel | TypeScript，独立仓库 |
-| [版本发布追踪 Agent](/use-cases/release-watch-agent) | 每个工作日把依赖库新版本的摘要发到 Slack，并把团队的回复变成 GitHub issue | Cron schedule、Decision with Deadline、Agent Session、Connector Trigger、保存在 Attribute 中的 outbox | TypeScript，独立仓库 |
+| [注册审核 Agent](/use-cases/signup-review-agent) | 与 Slack 中的管理员一起审核每个新注册，执行他们的决定；批准且收到 `send` 回复后发送欢迎邮件 | Agent Session、把 Connector 用作 tool、Connector Trigger、等人几天的等待、Time Travel | TypeScript、Go，独立仓库 |
+| [版本发布追踪 Agent](/use-cases/release-watch-agent) | 每个工作日把依赖库新版本的摘要发到 Slack，并为团队选择追踪的版本创建 GitHub issue | Cron schedule、Decision with Deadline、Agent Session、Connector Trigger、保存在 Attribute 中的 outbox | TypeScript，独立仓库 |
 | [订单客服 Agent](/use-cases/order-support-agent) | 查询和取消订单，每个 Agent 框架各实现一次；每次取消都要等人批准 | Tool Call、审批、Session、把 Connector 用作 tool | Python、TypeScript、Go |
 | [订单处理](/use-cases/order-processing) | 向买家扣款，等卖家批准发货，然后发货；发货一直失败时退款 | 提醒、Execute 失败恢复、等待 Step 完成 | 全部五种 |
-| [订阅与计费生命周期](/use-cases/subscription) | 让订阅经历试用期、各个计费周期、价格调整和取消 | Cron 定时调度、静态并行 Step | 全部五种 |
+| [订阅与计费生命周期](/use-cases/subscription) | 让订阅经历试用期、各个计费周期、价格调整和取消 | 循环 Timer、静态并行 Step | 全部五种 |
 | [用户入驻流程](/use-cases/user-onboarding-process) | 验证新用户的邮箱，再按顺序等待两个设置任务，并发送提醒 | 提醒 | 全部五种 |
-| [转账](/use-cases/money-transfer) | 在两个账户之间转账，某个操作重试用完仍失败时撤销转账 | Execute 失败恢复 | 全部五种 |
+| [转账](/use-cases/money-transfer) | 在两个账户之间转账，某个操作重试用完仍失败时尝试补偿 | Execute 失败恢复 | 全部五种 |
 | [求职者沟通](/use-cases/job-seeker-engagement) | 在求职者决定是否接受机会期间，让雇主和求职者保持同步 | 静态并行 Step、提醒、带截止时间的决定、等待 Attribute 匹配 | 全部五种 |
 | [Deal DSL](/use-cases/deal-dsl) | 把每笔交易描述成数据，由同一个 Flow 运行任意交易 | 工作流 DSL | 全部五种 |
 | [微服务编排](/use-cases/microservice-orchestration) | 最多调用四个 API，两个并行，其中一个等待回调或 24 小时超时 | 静态并行 Step、带截止时间的决定 | 全部五种 |
 | [职位发布](/use-cases/job-post) | 保存一条可搜索的职位，并把每次更新按顺序发送到 LinkedIn 和 Indeed | 实体 Flow、等待 Attribute 匹配 | 全部五种 |
-| [客户退款](/use-cases/customer-refund) | 检查退款申请，金额较大时等待经理审批，然后退款并给客户发邮件 | 通过 Channel 和 RPC 完成经理审批、Dex Web Action、幂等 key、Time Travel | 全部五种 |
+| [客户退款](/use-cases/customer-refund) | 检查退款申请，金额较大时等待经理审批，然后退款并给客户发邮件 | 通过 Channel 和 RPC 完成经理审批、Dex Web Action、幂等 key、Time Travel | 全部五种；另有两个 Flow 仅 Go |
 
 “全部五种”指 Python、Go、TypeScript、Java 和 Rust。构建 AI Agent 部分还有一个示例：[AI Agent](/agent-frameworks/built-in-agent-loop#the-example)（Python、TypeScript），一个基于内置 Agent Loop 的通用 Agent。
 

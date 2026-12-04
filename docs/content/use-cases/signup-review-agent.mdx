@@ -6,9 +6,9 @@ slug: /use-cases/signup-review-agent
 
 # Sign-up Review Agent
 
-This agent reviews each new Dex Cloud sign-up with admins in Slack. It then decides the account and sends the applicant a welcome email.
+This agent reviews each new Dex Cloud sign-up with admins in Slack. It applies their decision on the account and sends the applicant a welcome email.
 
-**SDKs:** TypeScript, in its own repository: [superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
+**SDKs:** TypeScript and Go, in its own repository: [superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
 
 **Shows:** [agent sessions](/agent-frameworks/sessions), [Connectors as Tools](/agent-frameworks/connectors-as-tools), a [Connector Trigger](/agent-frameworks/sessions#connector-triggers), a wait of days for a person, and [Time Travel](/components/operate-and-debug#time-travel).
 
@@ -17,7 +17,7 @@ This agent reviews each new Dex Cloud sign-up with admins in Slack. It then deci
 <a id="what-the-agent-does"></a>
 
 1. It looks the applicant up on GitHub and on their profile page or website.
-2. It posts a review in a Slack channel: approve or reject, its reasons, and a draft welcome email.
+2. It posts a review in a Slack channel: a recommendation to approve or reject, its reasons, and a draft welcome email.
 3. It waits, for minutes or days, for a reviewer to reply in the review's thread.
 4. A reviewer replies `approve`, `reject <reason>`, or `hold`. Any other reply is feedback on the email, and the agent posts a new draft.
 5. After the approval, a reviewer replies `send`. The agent sends the latest draft from the team's Gmail.
@@ -27,7 +27,7 @@ This agent reviews each new Dex Cloud sign-up with admins in Slack. It then deci
 
 <a id="how-it-maps-to-dex"></a>
 
-Each sign-up gets one agent session, a Flow with the ID `signup-review-<accountId>`. A loop in the Worker lists pending sign-ups every 30 seconds and starts a session for each new one, with the sign-up data as the first message. The start rejects a used Flow ID, so each account gets one review.
+Each sign-up gets one agent session, a Flow with the ID `signup-review-<accountId>`. A loop in the Worker lists the pending sign-ups registered since a configured cutoff, every 30 seconds by default. It starts a session for each one, with the sign-up data as the first message. The start uses the fixed Flow ID, disallows its reuse, and treats an already started review as done, so each account gets one review.
 
 The application is the agent's prompt and nine tools. Each tool's [effect class](/agent-frameworks/tool-calls#effect-classes) decides how Dex runs it:
 
@@ -39,9 +39,9 @@ The application is the agent's prompt and nine tools. Each tool's [effect class]
 | `send_welcome_email` | Send the latest draft with Gmail | `non_idempotent_write` | `CallSingleAttemptTool`, with bounded resends |
 | `finish_review` | End the session once the account is decided | `idempotent_write` | `CallTool`, with retries |
 
-The Slack and Gmail tools come from the official Slack and Gmail Connectors, so the app has no Slack or Gmail client code. Each operation's manifest sets its effect class and allows up to three sends for one call.
+The Slack and Gmail tools come from the official Slack and Gmail Connectors, so the app has no Slack or Gmail client code. Each operation's manifest sets its effect class. The Slack and Gmail write operations used here allow at most three sends per call.
 
-The same prompt and tools run on two harnesses: Pi and the Claude Agent SDK. [Framework details](/agent-frameworks/framework-details) shows which Steps each one runs.
+The same prompt and tools run on three harnesses: Pi and the Claude Agent SDK in TypeScript, and Eino in Go. [Framework details](/agent-frameworks/framework-details) shows which Steps each one runs.
 
 ## Wait for a reviewer {#wait-for-a-reviewer}
 
@@ -53,13 +53,15 @@ The Slack Connector's `threadReplyCreated` Trigger delivers the replies. It keep
 
 The welcome email should go out once. When Gmail's answer is lost, the Gmail Connector searches Sent Mail and sends again only when it finds no copy, at most three times for the call. When Gmail rejects the message, nothing was sent and the call fails.
 
-If the outcome is still unknown, Dex records the call as `outcome_unknown` and does not run it again. The agent asks the admins in the thread to check Sent Mail. The tool also refuses a second send of that draft in the same review, so a new call cannot email the applicant again.
+If the outcome is still unknown, Dex records the call as `outcome_unknown` and does not run it again. The agent asks the admins in the thread to check Sent Mail. The tool also refuses another send of a draft that this review recorded as sent or unknown.
 
-To send it after you check Sent Mail and fix the cause, such as an expired Gmail connection, use Time Travel. Move the session back to right before the send. The session's records go back with it, and the send runs again in the same run as a new attempt.
+To send it, first confirm in Sent Mail that the email did not go out, and fix the cause, such as an expired Gmail connection. Then use Time Travel: move the session back to right before the send. The session's records go back with it, and the send runs again in the same run as a new attempt.
 
 ## Run it {#run-it}
 
 The agent runs from its own repository, outside the playground that [Run an example from the playground](/install#run-an-example-from-the-playground) starts. You need Node.js 22.19 or later, `dexcli`, a Slack app, and a Gmail account to send from.
+
+These steps run the TypeScript harnesses. For the Go Eino harness, run `make run-eino` from the repository root in step 4; it needs Go 1.26 or later.
 
 1. Start Dex with `dexcli dev`.
 2. In Dex Web, open **Connectors** and add two connections: `review-slack` for Slack and `welcome-gmail` for Gmail.

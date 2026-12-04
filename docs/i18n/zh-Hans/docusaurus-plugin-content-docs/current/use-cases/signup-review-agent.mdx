@@ -6,9 +6,9 @@ slug: /use-cases/signup-review-agent
 
 # 注册审核 Agent
 
-这个 Agent 与 Slack 中的管理员一起审核每个新的 Dex Cloud 注册，然后对账号做出决定，并给申请人发送欢迎邮件。
+这个 Agent 与 Slack 中的管理员一起审核每个新的 Dex Cloud 注册，然后执行他们对账号的决定，并给申请人发送欢迎邮件。
 
-**SDK：** TypeScript，代码在独立仓库：[superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
+**SDK：** TypeScript 和 Go，代码在独立仓库：[superdurable-apps/dex-signup-agent-demo](https://github.com/superdurable-apps/dex-signup-agent-demo)
 
 **展示：** [Agent Session](/agent-frameworks/sessions)、[把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)、[Connector Trigger](/agent-frameworks/sessions#connector-triggers)、等人几天的等待，以及 [Time Travel](/components/operate-and-debug#time-travel)。
 
@@ -17,7 +17,7 @@ slug: /use-cases/signup-review-agent
 <a id="what-the-agent-does"></a>
 
 1. 它在 GitHub 上以及申请人的个人主页或网站上查找这个人。
-2. 它在一个 Slack channel 中发布审核：批准或拒绝、理由，以及一份欢迎邮件草稿。
+2. 它在一个 Slack channel 中发布审核：批准或拒绝的建议、理由，以及一份欢迎邮件草稿。
 3. 它等待审核人在这条审核的 thread 中回复，可能几分钟，也可能几天。
 4. 审核人回复 `approve`、`reject <reason>` 或 `hold`。其他回复都是对邮件的反馈，Agent 会发布一份新草稿。
 5. 批准之后，审核人回复 `send`。Agent 用团队的 Gmail 发送最新草稿。
@@ -27,7 +27,7 @@ slug: /use-cases/signup-review-agent
 
 <a id="how-it-maps-to-dex"></a>
 
-每个注册对应一个 Agent Session，也就是 Flow ID 为 `signup-review-<accountId>` 的 Flow。Worker 中的一个循环每 30 秒列出待审核的注册，为每个新注册启动一个 Session，第一条消息是注册数据。启动时拒绝已用过的 Flow ID，所以每个账号只审核一次。
+每个注册对应一个 Agent Session，也就是 Flow ID 为 `signup-review-<accountId>` 的 Flow。Worker 中的一个循环列出配置的起始时间之后注册、仍待审核的注册，默认每 30 秒一次。它为每个注册启动一个 Session，第一条消息是注册数据。启动使用固定的 Flow ID 并禁止复用，已经启动的审核视为已完成，所以每个账号只审核一次。
 
 这个应用就是 Agent 的 prompt 和九个 tool。每个 tool 的 [effect class](/agent-frameworks/tool-calls#effect-classes) 决定 Dex 怎样运行它：
 
@@ -39,9 +39,9 @@ slug: /use-cases/signup-review-agent
 | `send_welcome_email` | 用 Gmail 发送最新草稿 | `non_idempotent_write` | `CallSingleAttemptTool`，带有限次重发 |
 | `finish_review` | 账号有了决定后结束 Session | `idempotent_write` | `CallTool`，带重试 |
 
-Slack 和 Gmail 的 tool 来自官方 Slack 和 Gmail Connector，所以应用里没有 Slack 或 Gmail 客户端代码。每个 operation 的 manifest 决定它的 effect class，并允许一次调用最多发送三次。
+Slack 和 Gmail 的 tool 来自官方 Slack 和 Gmail Connector，所以应用里没有 Slack 或 Gmail 客户端代码。每个 operation 的 manifest 决定它的 effect class。这里用到的 Slack 和 Gmail 写操作，一次调用最多发送三次。
 
-同一套 prompt 和 tool 运行在两个 harness 上：Pi 和 Claude Agent SDK。[框架细节](/agent-frameworks/framework-details) 说明了各自运行哪些 Step。
+同一套 prompt 和 tool 运行在三个 harness 上：TypeScript 的 Pi 和 Claude Agent SDK，以及 Go 的 Eino。[框架细节](/agent-frameworks/framework-details) 说明了各自运行哪些 Step。
 
 ## 等待审核人 {#wait-for-a-reviewer}
 
@@ -53,13 +53,15 @@ Slack 和 Gmail 的 tool 来自官方 Slack 和 Gmail Connector，所以应用�
 
 欢迎邮件应该只发一次。如果 Gmail 的应答丢失，Gmail Connector 先在已发送邮件中查找，只有找不到时才重新发送，一次调用最多发送三次。如果 Gmail 拒收这封邮件，说明什么都没发出，这次调用失败。
 
-如果结果仍然未知，Dex 把这次调用记为 `outcome_unknown`，之后不再运行它。Agent 在 thread 中请管理员检查已发送邮件。在同一次审核中，这个 tool 还会拒绝再次发送这份草稿，所以新的调用无法再次给申请人发邮件。
+如果结果仍然未知，Dex 把这次调用记为 `outcome_unknown`，之后不再运行它。Agent 在 thread 中请管理员检查已发送邮件。如果本次审核已把某份草稿记为已发送或结果未知，这个 tool 还会拒绝再次发送它。
 
-检查过已发送邮件并修复原因之后（比如过期的 Gmail connection），用 Time Travel 再发送一次。把 Session 退回到发送之前。Session 的记录也随之退回，然后发送在同一次 run 中作为一次新的尝试重新运行。
+要发送这封邮件，先在已发送邮件中确认它没有发出，并修复原因（比如过期的 Gmail connection）。然后用 Time Travel：把 Session 退回到发送之前。Session 的记录也随之退回，然后发送在同一次 run 中作为一次新的尝试重新运行。
 
 ## 运行 {#run-it}
 
 这个 Agent 在自己的仓库中运行，不在[在 playground 里运行一个示例](/install#run-an-example-from-the-playground)启动的 playground 里。你需要 Node.js 22.19 或更新版本、`dexcli`、一个 Slack app，以及一个用来发信的 Gmail 账号。
+
+下面的步骤运行 TypeScript 的 harness。要运行 Go 的 Eino harness，在第 4 步改为在仓库根目录运行 `make run-eino`，需要 Go 1.26 或更新版本。
 
 1. 用 `dexcli dev` 启动 Dex。
 2. 在 Dex Web 中打开 **Connectors**，添加两个 connection：Slack 的 `review-slack` 和 Gmail 的 `welcome-gmail`。
