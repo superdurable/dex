@@ -9,7 +9,7 @@ description: Dex Agents CLI 在终端里把 Agent 作为持久化的 Dex Session
 
 Dex Agents CLI 在终端里把 Agent 作为持久化的 Dex Session 运行。你和 Agent 对话，审批它的 tool call，停止命令之后还能继续同一个 Session。你不用写应用代码。
 
-<a href="/img/agent-frameworks/dex-agents-cli.gif"><img src="/img/agent-frameworks/dex-agents-cli.gif" alt="终端：dex-agents-openai-sdk 回答订单 1001 的问题，请求批准写入 notes.md，按 Ctrl-C 退出，再用 --resume 继续同一个 Session" width="1800" height="1080" loading="lazy" className="docs-walkthrough-image" /></a>
+<img src="/img/agent-frameworks/dex-agents-cli.gif" alt="终端：dex-agents-openai-sdk 回答订单 1001 的问题，请求批准写入 notes.md，按 Ctrl-C 退出，再用 --resume 继续同一个 Session" width="1800" height="1080" loading="lazy" className="docs-walkthrough-image" />
 
 录屏里先问一个订单，批准写入 `notes.md`，退出，再恢复 Session。恢复之后，Agent 仍然知道它写过什么。
 
@@ -62,6 +62,7 @@ dex-agents-openai-sdk --resume SESSION_ID
 
 ## 下一步 {#next}
 
+- [把 Connector 用作 tool](/agent-frameworks/connectors-as-tools)：把官方 Connector 操作作为 tool 提供给你的 Agent。
 - [在 Agent SDK 中使用 Dex](/agent-frameworks/agent-sdks)：让你自己的 Agent 变得持久。
 - [Dex Agent Framework](/agent-frameworks/dex-agent-framework)：不用其他 agent SDK，构建持久化的 Agent。
 - [Dex Agents CLI reference](/reference/agents/cli)（英文）：命令、配置、对话、工具、审批模式和载荷加密。
