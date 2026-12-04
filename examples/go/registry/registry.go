@@ -36,6 +36,7 @@ import (
 	inactivenesstrackertimer "github.com/superdurable/dex/examples/go/patterns/inactiveness-tracker-timer"
 	inboundeventloop "github.com/superdurable/dex/examples/go/patterns/inbound-event-loop"
 	"github.com/superdurable/dex/examples/go/patterns/intervention"
+	lockeddecisionrounds "github.com/superdurable/dex/examples/go/patterns/locked-decision-rounds"
 	"github.com/superdurable/dex/examples/go/patterns/parallel"
 	parallelsubflows "github.com/superdurable/dex/examples/go/patterns/parallel-subflows"
 	patternspolling "github.com/superdurable/dex/examples/go/patterns/polling"
@@ -133,6 +134,7 @@ var (
 	CustomerDirectory     *hashpartitionedattributemap.CustomerDirectoryFlow
 	OfferResponse         *deferredchoice.OfferResponseFlow
 	ContractEdit          *criticalsection.ContractEditFlow
+	ClaimDecision         *lockeddecisionrounds.ClaimDecisionFlow
 	CreditCheck           *cancelcase.CreditCheckFlow
 	LoanApplication       *cancelcase.LoanApplicationFlow
 	Shipment              *childflows.ShipmentFlow
@@ -226,6 +228,7 @@ func NewWithRefundLedgerDirectory(applicationSvc service.MyService, getClient Cl
 	CustomerDirectory = hashpartitionedattributemap.NewCustomerDirectoryFlow()
 	OfferResponse = deferredchoice.NewOfferResponseFlow()
 	ContractEdit = criticalsection.NewContractEditFlow()
+	ClaimDecision = lockeddecisionrounds.NewClaimDecisionFlow()
 	CreditCheck = cancelcase.NewCreditCheckFlow()
 	LoanApplication = cancelcase.NewLoanApplicationFlow(getClient, CreditCheck)
 	Shipment = childflows.NewShipmentFlow(getClient)
@@ -299,6 +302,7 @@ func Flows(additional ...dex.Flow) []dex.Flow {
 		CustomerDirectory,
 		OfferResponse,
 		ContractEdit,
+		ClaimDecision,
 		CreditCheck,
 		LoanApplication,
 		Shipment,

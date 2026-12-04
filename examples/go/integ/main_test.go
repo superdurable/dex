@@ -81,7 +81,7 @@ func newIntegrationEnvironment() (_ *integrationEnvironment, constructionErr err
 	}
 	flows := registry.NewWithRefundLedgerDirectory(service.NewMyService(), getClient, refundLedgerDir)
 	flows = append(flows, conditionOrderProbeFlows()...)
-	flows = append(flows, &OfferResponseWindowProbeFlow{}, &OfferResponseDoubleReplyProbeFlow{})
+	flows = append(flows, &OfferResponseWindowProbeFlow{}, &OfferResponseDoubleReplyProbeFlow{}, &ClaimDecisionProbeFlow{})
 	registry, err := dex.NewRegistry(flows)
 	if err != nil {
 		return nil, err
