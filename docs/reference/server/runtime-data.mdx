@@ -1998,6 +1998,16 @@ while the server is busy or failing over. Until the Timer fires, another
 condition can still satisfy the wait. So in an **AnyOf**, a Channel message
 that commits after the Timer's deadline can still win.
 
+An application can compute a Timer's duration from a stored business deadline,
+as [Anchor a deadline to a business time](/concepts/primitives/timer#anchor-a-deadline-to-a-business-time)
+shows. The wake-up then drifts from that deadline. Rounding the remaining time
+up to whole seconds, and the time to save the **WaitFor** result, make it
+later. Clock skew between the Worker and the server can make it earlier or
+later. Each **WaitFor** retry computes the remaining time again; only the saved
+result defines the wait. Compute the remaining time from the current clock,
+not the Step's first-attempt time: a Time Travel keeps the original
+first-attempt time.
+
 ## SubFlows {#subflows}
 
 ### SubFlowOptions {#subflow-options}
