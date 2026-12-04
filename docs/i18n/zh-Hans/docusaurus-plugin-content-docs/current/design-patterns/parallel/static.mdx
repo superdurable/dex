@@ -7,11 +7,11 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 静态并行 Step
 
-同时启动固定的一组不同类型的 Step。
+同时运行固定的一组不同类型的 Step。每个分支的职责和输入类型都已知时使用，例如为一个订单同时扣款和预留库存。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-**Init** 在同一个 decision 中为 `WorkAStep` 和 `WorkBStep` 各返回一个 movement。Dex 同时运行这两个 Step，它们各自完成。每个分支的职责和输入类型都已知时，使用这种形状。
+**Init** 在同一个 decision 中为 `WorkAStep` 和 `WorkBStep` 各返回一个 movement。Dex 同时运行这两个 Step，它们各自完成。只有后面的 Step 需要它们的结果时才加汇合，见[等待并行 Step](/design-patterns/parallel/await)。
 
 每种固定的工作最好都用自己按业务领域命名的 Step 类型，即使分支看起来相似。这样图上能看出每种工作，每种也能有自己的选项和失败路由。用一个 Step 类型加 kind 字段会把它们藏起来。
 
@@ -211,4 +211,5 @@ impl Step for WorkB {
 
 ## 下一步
 
+- [动态并行 Step](/design-patterns/parallel/dynamic)
 - [并行 Step](/design-patterns#parallel)
