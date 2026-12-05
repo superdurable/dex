@@ -17,10 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SelectedRunPanel } from './SelectedRunPanel';
 
 vi.mock('../catalog/WebCatalogProvider', () => ({
-  useWebCatalog: () => ({
-    revisionFor: () => '', definitionUpdateKey: 0, handleDefinitionError: () => false,
-    flowTypeDefinitions: {},
-  }),
+  useWebCatalog: () => ({ handleDefinitionError: () => false }),
 }));
 vi.mock('../payloadCodecContext', () => ({ usePayloadCodec: () => ({ codec: null }) }));
 
@@ -55,9 +52,8 @@ async function renderActions(isAgentSession: boolean, definition: FlowV2Definiti
           element={(
             <>
               <SelectedRunPanel
-                definition={definition}
+                entry={{ flowType: 'SupportAgent', definition }}
                 flowId="session-1"
-                flowType="SupportAgent"
                 isAgentSession={isAgentSession}
                 order="actions-first"
                 workQueuePermissions={[permission]}

@@ -6,10 +6,10 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FlowV2Definition } from '@superdurable/flow-definition-renderer';
 import { DexAPIError, definitionRevisionHeaders, readResponseJSON } from '@/lib/http';
-import type { V2Flow, V2SearchResult } from '@/lib/types';
+import type { V2CatalogEntry, V2Flow, V2SearchResult } from '@/lib/types';
 import { absorb, nothingHeld, readFailureReason, type Liveness } from '../work-queue/liveness';
 import { useWebCatalog } from '../catalog/WebCatalogProvider';
 import { filterValueType, parseFilterValues, type FilterRow } from './filters';
@@ -31,29 +31,32 @@ export interface FlowSearch {
   hasNextPage: boolean;
   /** True when the search after a definition refresh found the definition changed again; runSearch retries. */
   isDefinitionChangedAgain: boolean;
-  /** True while a searched Flow type's newer definition loads; the search runs once it is in place. */
-  isWaitingForDefinitions: boolean;
   runSearch: () => void;
   goToNextPage: () => void;
   goToPreviousPage: () => void;
 }
 
+/** A searched Flow type as the page renders it; the search names this definition revision. */
+export type SearchedContract = Pick<V2CatalogEntry, 'flowType' | 'definitionRevision'>;
+
 export function useFlowSearch(
   /** One search covers all of these. The Flow type of the page alone, unless the reader widened it. */
-  flowTypes: readonly string[],
+  searched: readonly SearchedContract[],
+  /** The rendered definition that the filters were written against. */
   definition: FlowV2Definition | undefined,
   /** Owned by whatever renders the search controls, so there is one source of scope. */
   filters: readonly FilterRow[],
   workQueuePermissions: readonly string[] = EMPTY_WORK_QUEUE_PERMISSIONS,
 ): FlowSearch {
-  const {
-    revisionFor, definitionUpdateKey, handleDefinitionError, isDefinitionRefreshPending, flowTypeDefinitions,
-  } = useWebCatalog();
-  const definitionRevision = revisionFor(flowTypes);
-  // A searched Flow type whose definition is loading would search with an out-of-date revision, so the search waits.
-  const isAnyDefinitionLoading = flowTypes.some((flowType) => (flowTypeDefinitions[flowType]?.status ?? 'loading') === 'loading');
-  const canSearch = flowTypes.length > 0 && definition !== undefined && !isAnyDefinitionLoading
-    && !isDefinitionRefreshPending;
+  const { definitionUpdateKey, handleDefinitionError, isDefinitionRefreshPending } = useWebCatalog();
+  const flowTypesKey = JSON.stringify(searched.map((contract) => contract.flowType));
+  // One array per set of Flow types, so callbacks that use it change only when the set does.
+  const flowTypes = useMemo(() => JSON.parse(flowTypesKey) as string[], [flowTypesKey]);
+  // The revisions of the rendered contracts; Dex Server answers FLOW_DEFINITION_CHANGED when any is out of date.
+  const definitionRevision = [...new Set(searched
+    .map((contract) => contract.definitionRevision ?? '')
+    .filter((revision) => revision !== ''))].join(',');
+  const canSearch = flowTypes.length > 0 && definition !== undefined && !isDefinitionRefreshPending;
   const hasQuery = flowTypes.length > 0 && definition !== undefined;
   const [held, setHeld] = useState(() => nothingHeld<V2Flow[]>());
   const [loading, setLoading] = useState(false);
@@ -65,7 +68,6 @@ export function useFlowSearch(
   const hasRecoveredFromConflictRef = useRef(false);
   const [isDefinitionChangedAgain, setIsDefinitionChangedAgain] = useState(false);
 
-  const flowTypesKey = JSON.stringify(flowTypes);
   const workQueuePermissionsKey = JSON.stringify(workQueuePermissions);
   const queryRef = useRef({ filters, flowTypesKey, workQueuePermissionsKey });
 
@@ -177,7 +179,6 @@ export function useFlowSearch(
     page,
     hasNextPage: nextPageToken !== '',
     isDefinitionChangedAgain,
-    isWaitingForDefinitions: hasQuery && (isAnyDefinitionLoading || isDefinitionRefreshPending),
     runSearch,
     goToNextPage,
     goToPreviousPage,

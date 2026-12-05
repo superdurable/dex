@@ -72,13 +72,15 @@ const contracts: Record<string, unknown> = {
 let revisionSuffixes: Record<string, string> = {};
 /** How many of the next list reads answer HTTP 503. */
 let failingListReads = 0;
-/** While set, SupportAgent definition reads wait for it. */
-let heldSupportAgentReads: Promise<void> | null = null;
+/** While set, definition reads of these Flow types wait for their promise. */
+let heldDefinitionReads = new Map<string, Promise<void>>();
 
 function stubServer(sessions: Record<string, Session>, actionReply: (body: Record<string, unknown>) => Response) {
   const searches: Record<string, unknown>[] = [];
   const searchedRevisions: string[] = [];
   const actions: Record<string, unknown>[] = [];
+  /** The definition revision header of every Action request, including those Dex Server refused. */
+  const actionRevisions: string[] = [];
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
   vi.stubGlobal('fetch', vi.fn(handle));
   async function handle(url: string, init?: RequestInit) {
@@ -98,7 +100,7 @@ function stubServer(sessions: Record<string, Session>, actionReply: (body: Recor
     }
     if (path.pathname === '/api/flow-definitions/by-type') {
       const flowType = path.searchParams.get('flowType') ?? '';
-      if (flowType === 'SupportAgent' && heldSupportAgentReads) await heldSupportAgentReads;
+      await heldDefinitionReads.get(flowType);
       const suffix = revisionSuffixes[flowType] ?? '';
       const definitionRevision = `r-${flowType}${suffix}`;
       return json({
@@ -138,12 +140,18 @@ function stubServer(sessions: Record<string, Session>, actionReply: (body: Recor
     }
     if (url === '/api/v2/actions') {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const revision = new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '';
+      actionRevisions.push(revision);
+      // As Dex Server does, an out-of-date definition revision runs nothing.
+      if (revision !== `r-${String(body.flowType)}${revisionSuffixes[String(body.flowType)] ?? ''}`) {
+        return json({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }, 409);
+      }
       actions.push(body);
       return actionReply(body);
     }
     return new Response('{}', { status: 404 });
   }
-  return { searches, searchedRevisions, actions };
+  return { searches, searchedRevisions, actions, actionRevisions };
 }
 
 function LocationProbe() {
@@ -208,7 +216,7 @@ afterEach(() => {
   cleanup();
   revisionSuffixes = {};
   failingListReads = 0;
-  heldSupportAgentReads = null;
+  heldDefinitionReads = new Map();
   clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
@@ -235,7 +243,7 @@ describe('Work Queue agent mode', () => {
     fireEvent.change(within(card).getByLabelText(SESSION_COPY.answerLabel), { target: { value: 'Use the savings account' } });
 
     let releaseSupportAgent = () => {};
-    heldSupportAgentReads = new Promise((resolve) => { releaseSupportAgent = resolve; });
+    heldDefinitionReads.set('SupportAgent', new Promise((resolve) => { releaseSupportAgent = resolve; }));
     revisionSuffixes = { SupportAgent: '-2' };
     fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('flowType=SupportAgent')
@@ -253,6 +261,43 @@ describe('Work Queue agent mode', () => {
     ]));
     const settledCard = screen.getByTestId('question-call-q');
     expect((within(settledCard).getByLabelText(SESSION_COPY.answerLabel) as HTMLTextAreaElement).value).toBe('Use the savings account');
+  });
+
+  it('keeps a typed answer through FLOW_DEFINITION_CHANGED while its own Flow type reloads, then sends it again', async () => {
+    const sessions = threeSessions();
+    const { actions, actionRevisions, searchedRevisions } = stubServer(sessions, () => {
+      answer(sessions['ses-question']);
+      return ok(true);
+    });
+    renderInbox('/v1/work-queue/FinanceAgent/ses-question?view=agents');
+    fireEvent.change(await screen.findByLabelText('Working as'), { target: { value: 'finance.operate' } });
+    const card = await screen.findByTestId('question-call-q');
+    const typed = 'Use the savings account';
+    fireEvent.change(within(card).getByLabelText(SESSION_COPY.answerLabel), { target: { value: typed } });
+
+    let releaseFinanceAgent = () => {};
+    heldDefinitionReads.set('FinanceAgent', new Promise((resolve) => { releaseFinanceAgent = resolve; }));
+    revisionSuffixes = { FinanceAgent: '-2' };
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('flowType=FinanceAgent')
+      && String(input).includes('revision=s-FinanceAgent-2'))).toBe(true));
+
+    // The card still shows the older schema, so the answer names its revision and Dex Server runs nothing.
+    fireEvent.click(within(card).getByRole('button', { name: SESSION_COPY.answer }));
+    expect(await within(card).findByText(SESSION_COPY.definitionChanged)).toBeTruthy();
+    expect(actionRevisions).toEqual(['r-FinanceAgent']);
+    expect(actions).toEqual([]);
+    expect((within(card).getByLabelText(SESSION_COPY.answerLabel) as HTMLTextAreaElement).value).toBe(typed);
+
+    await act(async () => { releaseFinanceAgent(); });
+    // The inbox searches again once the newer schema is in place.
+    await waitFor(() => expect(searchedRevisions[searchedRevisions.length - 1]).toBe('r-FinanceAgent-2,r-SupportAgent'));
+    const reloadedCard = screen.getByTestId('question-call-q');
+    expect((within(reloadedCard).getByLabelText(SESSION_COPY.answerLabel) as HTMLTextAreaElement).value).toBe(typed);
+    fireEvent.click(within(reloadedCard).getByRole('button', { name: SESSION_COPY.answer }));
+    await waitFor(() => expect(actions).toHaveLength(1));
+    expect(actionRevisions).toEqual(['r-FinanceAgent', 'r-FinanceAgent-2']);
+    expect(actions[0]).toMatchObject({ rpcName: 'answer_question', input: { interrupt_id: 'call-q', answer: typed } });
   });
 
   it('stays on agent mode and offers a retry when the first list read fails', async () => {

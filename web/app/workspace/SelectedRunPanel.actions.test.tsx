@@ -17,10 +17,7 @@ import { SelectedRunPanel } from './SelectedRunPanel';
 import { readStoredWorkingAs, useWorkingAs, writeStoredWorkingAs } from './useWorkingAs';
 
 vi.mock('../catalog/WebCatalogProvider', () => ({
-  useWebCatalog: () => ({
-    revisionFor: () => '', definitionUpdateKey: 0, handleDefinitionError: () => false,
-    flowTypeDefinitions: {},
-  }),
+  useWebCatalog: () => ({ handleDefinitionError: () => false }),
 }));
 vi.mock('../payloadCodecContext', () => ({ usePayloadCodec: () => ({ codec: null }) }));
 
@@ -80,9 +77,8 @@ async function renderRun() {
   const calls = stubRun();
   render(
     <SelectedRunPanel
-      definition={definition([approve, reject, pause, cancel, reassign, reopen])}
+      entry={{ flowType: 'CaseFlow', definition: definition([approve, reject, pause, cancel, reassign, reopen]) }}
       flowId="case-1"
-      flowType="CaseFlow"
       order="actions-first"
       workQueuePermissions={['case.review']}
     />,
@@ -199,9 +195,8 @@ function WorkingAsHost() {
       value={{ permission: workingAs.permission, options: workingAs.permissionOptions, choose: workingAs.setPermission }}
     >
       <SelectedRunPanel
-        definition={allActions}
+        entry={{ flowType: 'CaseFlow', definition: allActions }}
         flowId="case-1"
-        flowType="CaseFlow"
         order="actions-first"
         workQueuePermissions={workingAs.workQueuePermissions}
       />

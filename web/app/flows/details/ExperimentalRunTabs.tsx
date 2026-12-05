@@ -83,10 +83,9 @@ export function RunActionsTab({
         <WorkingAsBar entry={entry} workingAs={workingAs} />
       </header>
       <SelectedRunPanel
-        definition={entry.definition}
+        entry={entry}
         flowId={flowId}
         flowStatusCode={flowStatusCode}
-        flowType={entry.flowType}
         isAgentSession={entry.agentSession !== undefined}
         order="actions-first"
         reloadKey={reloadKey}

@@ -25,6 +25,12 @@ interface StartFlowResult {
   flowId: string;
 }
 
+const START_COPY = {
+  definitionChangedLoading: 'The Flow definition changed, so nothing started. Dex Web is loading the new one.',
+  definitionChangedCheckInput: 'The Flow definition changed. Check your input, then start the Flow again.',
+  definitionChangedInput: 'The start input changed in the new Flow definition. Fill it in again, then start the Flow.',
+};
+
 export function StartFlowDialog({
   definition,
   definitionRevision,
@@ -46,9 +52,28 @@ export function StartFlowDialog({
   const [errors, setErrors] = useState<StartInputError[]>([]);
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** Says why the reader must check the input again after the Flow definition changed. */
+  const [definitionNotice, setDefinitionNotice] = useState('');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const requestController = useRef<AbortController | null>(null);
   const { codec } = usePayloadCodec();
+  const draftSchemaKey = useRef(JSON.stringify(definition.input));
+  const draftRevision = useRef(definitionRevision);
+
+  // A new definition revision keeps the dialog. Input that still fits the new schema stays, and the reader confirms again.
+  useEffect(() => {
+    if (draftRevision.current === definitionRevision) return;
+    draftRevision.current = definitionRevision;
+    const schemaKey = JSON.stringify(definition.input);
+    if (schemaKey === draftSchemaKey.current) {
+      setDefinitionNotice(START_COPY.definitionChangedCheckInput);
+      return;
+    }
+    draftSchemaKey.current = schemaKey;
+    setDraft(createStartInputDraft(definition.input));
+    setErrors([]);
+    setDefinitionNotice(START_COPY.definitionChangedInput);
+  }, [definition.input, definitionRevision]);
 
   useEffect(() => {
     if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();
@@ -70,6 +95,7 @@ export function StartFlowDialog({
     nextErrors.push(...input.errors);
     setErrors(nextErrors);
     setSubmitError('');
+    setDefinitionNotice('');
     if (nextErrors.length > 0) {
       focusPath(dialogRef.current, nextErrors[0].path);
       return;
@@ -102,8 +128,9 @@ export function StartFlowDialog({
       if (!controller.signal.aborted) onStarted(result.flowId);
     } catch (error) {
       if (controller.signal.aborted) return;
+      // Nothing started. The dialog keeps the input until the new definition arrives to check it against.
       if (onDefinitionChanged(error)) {
-        onClose();
+        setDefinitionNotice(START_COPY.definitionChangedLoading);
         return;
       }
       setSubmitError(error instanceof DexAPIError || error instanceof Error ? error.message : 'Start Flow failed');
@@ -164,6 +191,7 @@ export function StartFlowDialog({
               onChange={updateDraft}
             />
           </fieldset>
+          {definitionNotice && <div className="sfd-notice" role="status">{definitionNotice}</div>}
           {submitError && <div className="error-banner" role="alert">{submitError}</div>}
         </div>
         <footer className="sfd-actions">

@@ -78,6 +78,8 @@ export interface AgentSessionSchema {
   hasQuestions: boolean;
   /** The RPCs the graph declares; sending and settings need theirs. */
   rpcNames: readonly string[];
+  /** The definition revision these Actions came from; every session request names it. */
+  definitionRevision: string;
 }
 
 /**
@@ -99,6 +101,7 @@ export function agentSessionSchema(entry: V2CatalogEntry | null | undefined): Ag
     setApprovalPolicy: action(SESSION_RPC.setApprovalPolicy),
     hasQuestions: session.hasQuestions,
     rpcNames: session.rpcNames,
+    definitionRevision: entry.definitionRevision ?? '',
   };
 }
 

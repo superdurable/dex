@@ -19,7 +19,7 @@ import { displayValue } from '@/lib/format';
 import { definitionRevisionHeaders, DexAPIError, readResponseJSON } from '@/lib/http';
 import { readableErrorMessage } from '@/lib/payloadCodec';
 import { usePayloadCodec } from '../payloadCodecContext';
-import type { V2Display } from '@/lib/types';
+import type { V2CatalogEntry, V2Display } from '@/lib/types';
 import { parseTypedValue, v2ActionUserFields, v2ActionUserInput, visibleV2Actions } from '../catalog/definitionContract';
 import { sessionActionsForGenericList } from '../agents/sessionSchema';
 import { ActingAsLine, useWorkingAsChoice, type WorkingAsChoice } from '../agents/WorkingAsChoice';
@@ -41,9 +41,8 @@ interface ActiveQRScanner {
 }
 
 export function SelectedRunPanel({
-  flowType,
+  entry,
   flowId,
-  definition,
   flowStatusCode,
   footer,
   reloadKey = 0,
@@ -55,9 +54,9 @@ export function SelectedRunPanel({
   workingAs,
   isAgentSession = false,
 }: {
-  flowType: string;
+  /** The contract the panel renders; every request names its definition revision, so input matches it. */
+  entry: Pick<V2CatalogEntry, 'flowType' | 'definition' | 'definitionRevision'>;
   flowId: string;
-  definition: FlowV2Definition;
   /** From the search row, so a dead worker can be told apart from a closed run. */
   flowStatusCode?: number;
   footer?: ReactNode;
@@ -80,12 +79,11 @@ export function SelectedRunPanel({
   /** A Dex Agents session Flow, whose Session tab owns some of its Actions. */
   isAgentSession?: boolean;
 }) {
-  const { revisionFor, definitionUpdateKey, handleDefinitionError, flowTypeDefinitions } = useWebCatalog();
+  const { flowType, definition } = entry;
+  const definitionRevision = entry.definitionRevision ?? '';
+  const { handleDefinitionError } = useWebCatalog();
   const { codec } = usePayloadCodec();
   const workingAsChoice = useWorkingAsChoice() ?? workingAs ?? null;
-  const definitionRevision = revisionFor([flowType]);
-  // The page keeps the older definition shown, but reads and writes wait for the newer one.
-  const isWaitingForDefinition = flowTypeDefinitions[flowType]?.status === 'loading';
   const [held, setHeld] = useState(() => nothingHeld<V2Display>());
   /** A write that failed is not a stale read, so it does not touch held. */
   const [actionError, setActionError] = useState('');
@@ -105,10 +103,8 @@ export function SelectedRunPanel({
       const display = await readResponseJSON<V2Display>(response);
       setHeld((prior) => absorb(prior, { state: 'ok', value: display }));
     } catch (loadError) {
-      if (handleDefinitionError(loadError, [flowType])) {
-        setHeld(nothingHeld<V2Display>());
-        return;
-      }
+      // The panel keeps what it shows, and its open form, until the newer definition reads the run again.
+      if (handleDefinitionError(loadError, [flowType])) return;
       // Only knowable once somebody opens the run: a search says nothing about its worker.
       const outcome = classifyReadFailure<V2Display>(loadError, flowStatusCode);
       if (outcome.state === 'stranded') onStranded?.(flowId);
@@ -122,17 +118,15 @@ export function SelectedRunPanel({
     setActionValues({});
     setActiveQRScanner(null);
     setEditingKey('');
-  }, [definitionUpdateKey, flowId, flowType]);
+  }, [flowId, flowType]);
 
-  useEffect(() => {
-    if (!isWaitingForDefinition) void loadDisplay();
-  }, [isWaitingForDefinition, loadDisplay, reloadKey]);
+  // A new definition revision reads the run again; an open Action form keeps its input for the reader to check.
+  useEffect(() => { void loadDisplay(); }, [loadDisplay, reloadKey]);
 
   const result = held.value;
   const isStranded = held.liveness === 'stranded';
 
   async function saveField(attributeKey: string, valueType: V2ValueType) {
-    if (isWaitingForDefinition) return;
     setBusyKey(attributeKey);
     setActionError('');
     setFieldErrors((current) => ({ ...current, [attributeKey]: '' }));
@@ -163,7 +157,6 @@ export function SelectedRunPanel({
   }
 
   async function invokeAction(action: FlowV2Action, asPermission = ''): Promise<boolean> {
-    if (isWaitingForDefinition) return false;
     setBusyKey(action.rpcName);
     setActionError('');
     try {
@@ -227,7 +220,7 @@ export function SelectedRunPanel({
                     <TypedInput field={field} value={editValue} onChange={setEditValue} />
                     <button
                       className="v2-primary"
-                      disabled={isWaitingForDefinition || busyKey === field.attributeKey}
+                      disabled={busyKey === field.attributeKey}
                       onClick={() => void saveField(field.attributeKey, field.valueType)}
                       type="button"
                     >
@@ -287,7 +280,6 @@ export function SelectedRunPanel({
             <RunActions
               actions={actions}
               busyRPCName={busyKey}
-              isWaitingForDefinition={isWaitingForDefinition}
               onInvoke={invokeAction}
               renderFields={(action) => v2ActionUserFields(action).map((field) => (
                 <label key={field.fieldName}>

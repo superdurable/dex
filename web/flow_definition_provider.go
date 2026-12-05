@@ -171,7 +171,7 @@ type flowDefinitionSources struct {
 // It coalesces listings through lists; nil gives these sources their own coalescer.
 func newFlowDefinitionSources(
 	directory string, client dexpb.FlowServiceClient, cache *flowDefinitionServerCache,
-	directoryIndexes *flowDefinitionDirectoryIndexes, lists *flowDefinitionListCoalescer,
+	directoryIndexes *flowDefinitionDirectoryIndexes, lists flowDefinitionListSharing,
 ) (flowDefinitionSources, error) {
 	sources := flowDefinitionSources{}
 	if client != nil {

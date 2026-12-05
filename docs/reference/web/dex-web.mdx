@@ -346,17 +346,24 @@ still read the current definition from the Dex Server to check its revision.
   is uploaded. A page shows the definitions it listed until its next list
   refresh, such as a navigation, or until an operation answers
   **FLOW_DEFINITION_CHANGED**. When the list names a newer revision, the page
-  stays on screen, and text you typed stays. Searches and operations of that
-  Flow type wait for the newer revision, and their buttons show that they are
-  working. A failed or missing answer for a listed Flow type is read again on
-  the next list refresh.
-- **Shared list.** A redirect, such as **/v1/work-queue** to a Flow type, reads
-  no list of its own. A navigation within a second of a list read that is still
-  running shares that read. Dex Web shares
-  one **ListFlowDefinitions** call between concurrent list requests, and a
-  successful list answers list requests for one second. A failed list is not
-  reused. An embedded target shares the list only with targets of the same
-  **FlowDefinitionCacheIdentity**.
+  stays on screen, and text you typed stays. Each search and operation names
+  the revision of the definition the page shows. If the server has a newer
+  one, the request answers **FLOW_DEFINITION_CHANGED** and runs nothing. Dex
+  Web then reads that Flow type again. An open form, such as **Start Flow**,
+  an Action, or an agent answer, keeps your input. Check it against the new
+  definition and send it again. A failed or missing answer for a listed Flow
+  type is read again on the next list refresh.
+- **Shared list.** A navigation reads the list again but reuses each
+  definition whose revision did not change. A redirect, such as
+  **/v1/work-queue** to a Flow type, reads no list of its own. A navigation
+  within a second of a list read that is still running shares that read. Dex
+  Web shares one **ListFlowDefinitions** call between concurrent list
+  requests, and a successful list answers list requests for one second from
+  when its call started. A failed list is not reused. An embedded target
+  shares the list only with targets of the same
+  **FlowDefinitionCacheIdentity**. When a complete list leaves out a Flow type
+  a page shows, the page keeps it until a list read more than a second later
+  agrees.
 - **Without a revision.** A directory definition and a definition from a Dex
   Server older than server-zd 0.1.39 have no revision. The browser reads such
   a Flow type once, when a page first uses it. It reads it again only after

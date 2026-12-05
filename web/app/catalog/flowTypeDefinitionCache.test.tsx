@@ -25,6 +25,7 @@ import {
   useFlowTypeDefinitions,
   useFlowTypesDefinitions,
   useFlowTypeV2Contracts,
+  useLastSettledV2Contracts,
   useWebCatalog,
   WebCatalogProvider,
 } from './WebCatalogProvider';
@@ -349,13 +350,19 @@ describe('Flow definition changed while a page searches', () => {
     };
   }
 
-  const ORDER_FLOW = ['OrderFlow'];
   const NO_FILTERS: never[] = [];
 
+  /** The rendered contracts of these Flow types, as a page passes them to useFlowSearch. */
+  function useRenderedContracts(flowTypes: readonly string[]) {
+    const { contracts } = useFlowTypeV2Contracts();
+    const flows = useLastSettledV2Contracts(contracts)?.flows ?? [];
+    return flows.filter((entry) => flowTypes.includes(entry.flowType));
+  }
+
   function SearchProbe() {
-    const { contracts, isDefinitionRefreshPending, handleDefinitionError } = useFlowTypeV2Contracts();
-    const definition = contracts.flows[0]?.definition;
-    const search = useFlowSearch(ORDER_FLOW, definition, NO_FILTERS);
+    const { isDefinitionRefreshPending, handleDefinitionError } = useFlowTypeV2Contracts();
+    const searched = useRenderedContracts(['OrderFlow']);
+    const search = useFlowSearch(searched, searched[0]?.definition, NO_FILTERS);
     return (
       <>
         <output aria-label="refresh">{isDefinitionRefreshPending ? 'pending' : 'idle'}</output>
@@ -416,8 +423,8 @@ describe('Flow definition changed while a page searches', () => {
       return json({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }, 409);
     }));
     function RetryProbe() {
-      const { contracts } = useFlowTypeV2Contracts();
-      const search = useFlowSearch(ORDER_FLOW, contracts.flows[0]?.definition, NO_FILTERS);
+      const searched = useRenderedContracts(['OrderFlow']);
+      const search = useFlowSearch(searched, searched[0]?.definition, NO_FILTERS);
       return search.isDefinitionChangedAgain
         ? <button onClick={search.runSearch} type="button">Search again</button>
         : <output aria-label="searching">searching</output>;
@@ -503,12 +510,11 @@ describe('Flow definition changed while a page searches', () => {
       const flowType = url.searchParams.get('flowType') ?? '';
       return json(definitionsAnswer(flowType, revisions[flowType]));
     }));
-    const BOTH = ['OrderFlow', 'PayFlow'];
     function CrossTypeSearch() {
       const { pathname, search } = useLocation();
       useAppSections(pathname, search);
-      const { contracts } = useFlowTypeV2Contracts();
-      useFlowSearch(BOTH, contracts.flows[0]?.definition, NO_FILTERS);
+      const searched = useRenderedContracts(['OrderFlow', 'PayFlow']);
+      useFlowSearch(searched, searched[0]?.definition, NO_FILTERS);
       return <Link to={pathname === '/a' ? '/b' : '/a'}>Navigate</Link>;
     }
     render(<MemoryRouter initialEntries={['/a']}><WebCatalogProvider><CrossTypeSearch /></WebCatalogProvider></MemoryRouter>);
@@ -625,19 +631,44 @@ describe('Flow definitions across a page session', () => {
     await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
     dex.state.omitsPayFlow = true;
     dex.state.isHoldingLists = true;
-    const releaseNextList = async () => {
-      await waitFor(() => expect(dex.state.heldLists).toHaveLength(1));
-      await act(async () => { dex.state.heldLists.shift()?.(); });
-    };
     fireEvent.click(screen.getByText('Navigate'));
-    await releaseNextList();
+    await releaseNextList(dex);
     expect((await screen.findByText(/verifying Flow types the list left out/)).textContent).toContain('PayFlow');
     expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1');
-    // The reread that verifies the omission agrees, so PayFlow goes.
-    await releaseNextList();
+    // The reread that verifies the omission, a second later, agrees, so PayFlow goes.
+    await releaseNextList(dex);
     await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1'));
     expect(screen.queryByText(/verifying Flow types/)).toBeNull();
   });
+
+  it('confirms an omission only with a list read after the reuse window, not with the same listing again', async () => {
+    const dex = stubReplacedDexWeb();
+    renderOrderFlow();
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
+    dex.state.omitsPayFlow = true;
+    dex.state.isHoldingLists = true;
+    fireEvent.click(screen.getByText('Navigate'));
+    await releaseNextList(dex);
+    expect((await screen.findByText(/verifying Flow types the list left out/)).textContent).toContain('PayFlow');
+
+    // A navigation within the second gets the server's reused listing, which still leaves PayFlow out.
+    fireEvent.click(screen.getByText('Navigate'));
+    await releaseNextList(dex);
+    await settle();
+    expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1');
+
+    // The confirming read after the window lists PayFlow again, so it stays.
+    dex.state.omitsPayFlow = false;
+    await releaseNextList(dex);
+    await waitFor(() => expect(screen.queryByText(/verifying Flow types/)).toBeNull());
+    expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1');
+  });
+
+  /** Releases the next held list read; the read that confirms an omission starts about a second later. */
+  async function releaseNextList(dex: ReturnType<typeof stubReplacedDexWeb>) {
+    await waitFor(() => expect(dex.state.heldLists).toHaveLength(1), { timeout: 3000 });
+    await act(async () => { dex.state.heldLists.shift()?.(); });
+  }
 
   function OrderFlowProbe() {
     const { pathname, search } = useLocation();

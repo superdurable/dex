@@ -15,9 +15,7 @@ import '../workspace/css/workspace.css';
 import '../workspace/css/experimental.css';
 import './workQueue.css';
 import { RUN_COPY } from '../workspace/runCopy';
-import {
-  useFlowTypesDefinitions, useFlowTypeV2Contracts, useLastSettledV2Contracts, useWebCatalog,
-} from '../catalog/WebCatalogProvider';
+import { useFlowTypesDefinitions, useFlowTypeV2Contracts, useLastSettledV2Contracts } from '../catalog/WebCatalogProvider';
 import { drawableDefinitions } from '../catalog/flowTypeDefinitionCache';
 import {
   DefinitionLoadError,
@@ -36,6 +34,7 @@ import {
   stepTypeOptions,
 } from '../workspace/runQuery';
 import type { FilterRow } from '../workspace/filters';
+import type { V2CatalogEntry } from '@/lib/types';
 import { SelectedRunPanel } from '../workspace/SelectedRunPanel';
 import { useFlowSearch } from '../workspace/useFlowSearch';
 import { useRunQuery } from '../workspace/useRunQuery';
@@ -67,12 +66,11 @@ function RunQueueWorkspace() {
   const { flowType = '', flowId = '' } = useParams();
   const navigate = useNavigate();
   const {
-    ready, canUseV2, contracts, error: listError, definitionUpdateKey, handleDefinitionError, revisionFor,
+    ready, canUseV2, contracts, error: listError, handleDefinitionError,
     refreshFlowTypes,
   } = useFlowTypeV2Contracts();
   // A Flow type that reloads keeps the page mounted with the last settled contracts.
   const catalog = useLastSettledV2Contracts(contracts);
-  const isStartWaitingForDefinition = useWebCatalog().flowTypeDefinitions[flowType]?.status === 'loading';
   // Without any v2 contract to show, a failed Flow type or source fails the page as the whole catalog used to.
   const error = listError || (catalog && catalog.flows.length === 0
     ? definitionLoadErrorText(catalog.failures, catalog.sourceErrors)
@@ -97,13 +95,16 @@ function RunQueueWorkspace() {
   const searchFlowTypes = chosenFlowTypes.filter(isAvailable);
   const leftOutFlowTypes = chosenFlowTypes.filter((candidate) => !isAvailable(candidate));
   const draftFlowTypes = searchedFlowTypes(runQuery.query.flowTypes, flowType).filter(isAvailable);
+  const searchedContracts = searchFlowTypes
+    .map((candidate) => catalog?.flows.find((contract) => contract.flowType === candidate))
+    .filter((contract): contract is V2CatalogEntry => contract !== undefined);
   const searchedDefinitions = (catalog?.flows ?? [])
     .filter((candidate) => searchFlowTypes.includes(candidate.flowType))
     .map((candidate) => candidate.definition);
   const workingAs = useWorkingAs(searchedDefinitions);
   const { workQueuePermissions } = workingAs;
   const search = useFlowSearch(
-    searchFlowTypes,
+    searchedContracts,
     entry?.definition,
     runQuery.appliedFilters,
     workQueuePermissions,
@@ -116,13 +117,8 @@ function RunQueueWorkspace() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const listPane = useCollapsibleColumn(WORK_QUEUE_LIST_WIDTH_KEY, WORK_QUEUE_LIST_WIDTH_DEFAULT);
 
-  useEffect(() => {
-    if (definitionUpdateKey > 0) {
-      setStartOpen(false);
-      navigate(workQueuePath(flowType || undefined), { replace: true });
-    }
-  }, [definitionUpdateKey, flowType, navigate]);
-  useEffect(() => { setStartOpen(false); setStartNotice(''); }, [flowType, entry?.definitionRevision]);
+  // A new definition revision keeps an open Start dialog and its input; the dialog checks them against it.
+  useEffect(() => { setStartOpen(false); setStartNotice(''); }, [flowType]);
 
   if (!ready) return <div className="page-loading">Loading Dex Web…</div>;
   // A failed list says nothing about v2, so the page keeps its path and offers a retry instead of leaving.
@@ -164,12 +160,7 @@ function RunQueueWorkspace() {
           headerAction={(
             <>
               {entry.definition.start && (
-                <button
-                  className="wq-start"
-                  disabled={isStartWaitingForDefinition}
-                  onClick={() => setStartOpen(true)}
-                  type="button"
-                >
+                <button className="wq-start" onClick={() => setStartOpen(true)} type="button">
                   <Plus aria-hidden="true" size={15} strokeWidth={2.4} />
                   Start Flow
                 </button>
@@ -184,7 +175,7 @@ function RunQueueWorkspace() {
           )}
           scope={(
             <RunSearch
-              busy={search.loading || search.isWaitingForDefinitions}
+              busy={search.loading}
               permissionControl={workingAs.permissionOptions.length > 0 ? (
                 <WorkingAsControl definitions={searchedDefinitions} workingAs={workingAs} />
               ) : undefined}
@@ -236,10 +227,9 @@ function RunQueueWorkspace() {
                 }}
               >
                 <SelectedRunPanel
-                  definition={entry.definition}
+                  entry={entry}
                   flowId={flowId}
                   flowStatusCode={selectedFlow?.flowStatusCode}
-                  flowType={entry.flowType}
                   isAgentSession={entry.agentSession !== undefined}
                   order="evidence-first"
                   onStranded={rememberStranded}
@@ -277,7 +267,7 @@ function RunQueueWorkspace() {
       {startOpen && entry.definition.start && (
         <StartFlowDialog
           definition={entry.definition.start}
-          definitionRevision={revisionFor([entry.flowType])}
+          definitionRevision={entry.definitionRevision ?? ''}
           flowType={entry.flowType}
           onClose={() => setStartOpen(false)}
           onDefinitionChanged={(startError) => handleDefinitionError(startError, [entry.flowType])}

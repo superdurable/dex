@@ -53,7 +53,7 @@ const serverProtocol = {
   },
 };
 vi.mock('../catalog/WebCatalogProvider', () => ({
-  useWebCatalog: () => ({ revisionFor: () => '', refreshServerProtocolVersion: () => serverProtocol.read() }),
+  useWebCatalog: () => ({ handleDefinitionError: () => true, refreshServerProtocolVersion: () => serverProtocol.read() }),
 }));
 
 afterEach(() => {
@@ -99,7 +99,9 @@ function sessionOf(view: Partial<SessionReadView>): LoadedAgentSession {
   };
 }
 
-const schema = { language: 'python', hasQuestions: true, rpcNames: ['send_user_message', 'update_session_settings'] };
+const schema = {
+  language: 'python', hasQuestions: true, rpcNames: ['send_user_message', 'update_session_settings'], definitionRevision: '',
+};
 
 describe('SessionView', () => {
   it('reads past calls as compact rows under one retention notice', () => {

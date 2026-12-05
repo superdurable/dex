@@ -69,14 +69,17 @@ export function AgentInboxWorkspace() {
     ? definitionLoadErrorText(catalog.failures, catalog.sourceErrors)
     : '');
   const schemas = useMemo(() => inboxSessionSchemas(catalog?.flows ?? []), [catalog]);
-  const agentFlowTypes = useMemo(() => [...schemas.keys()], [schemas]);
+  const agentContracts = useMemo(
+    () => [...schemas].map(([flowType, { schema }]) => ({ flowType, definitionRevision: schema.definitionRevision })),
+    [schemas],
+  );
   const agentDefinitions = useMemo(() => [...schemas.values()].map((entry) => entry.definition), [schemas]);
   const workingAs = useWorkingAs(agentDefinitions);
   const filters = useMemo<FilterRow[]>(() => [
     { ...newFilterRow(ACTIVE_STEP_TYPES_FIELD, 'in', AGENT_WAITING_STEP_TYPES.join(', ')), values: AGENT_WAITING_STEP_TYPES },
     newFilterRow('executionStatus', 'eq', flowStatusQueryValue(openFlowStatusLabel())),
   ], []);
-  const search = useFlowSearch(agentFlowTypes, agentDefinitions[0], filters, workingAs.workQueuePermissions);
+  const search = useFlowSearch(agentContracts, agentDefinitions[0], filters, workingAs.workQueuePermissions);
   const reads = useSessionReads(search.flows.map((flow) => flow.flowId));
   const nowMs = useClock();
 

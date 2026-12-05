@@ -168,7 +168,7 @@ func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, 
 		newFlowDefinitionServerCache(site.flowDefinitionCache, target.FlowDefinitionCacheIdentity),
 		site.flowDefinitionDirectoryIndexes,
 		// Without an identity, requests may differ in authorization, so each lists for itself.
-		site.flowDefinitionListCoalescers.coalescerFor(target.FlowDefinitionCacheIdentity),
+		site.flowDefinitionListCoalescers.listsFor(target.FlowDefinitionCacheIdentity),
 	)
 	if err != nil {
 		slog.Error("Dex Web target has an invalid Flow rendering directory", "error", err)

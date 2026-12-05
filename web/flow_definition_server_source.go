@@ -37,7 +37,7 @@ type serverFlowDefinitionSource struct {
 	// cache is nil when uploaded definitions are not cached on disk.
 	cache *flowDefinitionServerCache
 	// lists coalesces this source's listings; requests with the same cache identity may share it.
-	lists *flowDefinitionListCoalescer
+	lists flowDefinitionListSharing
 }
 
 // listedFlowDefinition is one listed Flow type with its storage revision, empty when not cacheable.
@@ -48,7 +48,7 @@ type listedFlowDefinition struct {
 
 // newServerFlowDefinitionSource coalesces listings through lists; nil gives the source its own coalescer.
 func newServerFlowDefinitionSource(
-	client dexpb.FlowServiceClient, cache *flowDefinitionServerCache, lists *flowDefinitionListCoalescer,
+	client dexpb.FlowServiceClient, cache *flowDefinitionServerCache, lists flowDefinitionListSharing,
 ) *serverFlowDefinitionSource {
 	if client == nil {
 		panic("Dex FlowService client must not be nil")

@@ -100,11 +100,33 @@ let heldDefinitionReads = new Map<string, Promise<void>>();
 let searchedRevisions: string[] = [];
 /** While set, list reads wait for it, as a list read over a slow store does. */
 let heldListReads: Promise<void> | null = null;
+/** Contracts that replace contracts[flowType] at a revision suffix, such as RefundFlow at '-2'. */
+let contractsAtRevision: Record<string, ReturnType<typeof contract>> = {};
+/** The definition revision header of each Action or Start request, with whether Dex Server ran it. */
+let writes: { path: string; revision: string; ran: boolean; body: Record<string, unknown> }[] = [];
+/** False makes Start run when its revision is current; true answers FLOW_DEFINITION_CHANGED always. */
+let isStartAlwaysChanged = true;
+
+const currentDefinitionRevision = (flowType: string) => `r-${flowType}${revisionSuffixes[flowType] ?? ''}`;
+const contractOf = (flowType: string) => contractsAtRevision[`${flowType}${revisionSuffixes[flowType] ?? ''}`]
+  ?? contracts[flowType];
+
+/** Answers as Dex Server does: a write that names an out-of-date definition revision runs nothing. */
+function writeAnswer(path: string, init: RequestInit | undefined, isChanged: boolean, ranAnswer: unknown) {
+  const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+  const revision = new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '';
+  const ran = !isChanged && revision === currentDefinitionRevision(String(body.flowType));
+  writes.push({ path, revision, ran, body });
+  return ran
+    ? new Response(JSON.stringify(ranAnswer), { status: 200 })
+    : new Response(JSON.stringify({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }), { status: 409 });
+}
 
 function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '') {
   const searches: SearchBody[] = [];
   definitionReads = [];
   actionPosts = [];
+  writes = [];
   searchedRevisions = [];
   failingFlowTypes = new Set();
   listAnswer = { flowTypes: Object.keys(graphs), sourceErrors: [] };
@@ -133,13 +155,13 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
         return new Response(JSON.stringify({ error: 'storage unavailable' }), { status: 503 });
       }
       const suffix = revisionSuffixes[flowType];
-      const definitionRevision = `r-${flowType}${suffix ?? ''}`;
+      const definitionRevision = currentDefinitionRevision(flowType);
       return json({
         flowType,
         definitionRevision,
         ...(suffix === undefined ? {} : { revision: `s-${flowType}${suffix}` }),
         definitions: [graphs[flowType]],
-        v2: { flowType, definition: contracts[flowType], definitionRevision },
+        v2: { flowType, definition: contractOf(flowType), definitionRevision },
       });
     }
     if (url.startsWith('/api/v2/display?')) {
@@ -155,12 +177,11 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
         eligibleActions: ['Approve'],
       });
     }
-    if (url === '/api/v2/start') {
-      return new Response(JSON.stringify({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }), { status: 409 });
-    }
+    if (url === '/api/v2/start') return writeAnswer(url, init, isStartAlwaysChanged, { flowId: 'refund-new' });
     if (url === '/api/v2/actions') {
-      actionPosts.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return json({});
+      const answer = writeAnswer(url, init, false, {});
+      if (answer.ok) actionPosts.push(writes[writes.length - 1].body);
+      return answer;
     }
     if (url === '/api/v2/search') {
       const body = JSON.parse(String(init?.body)) as SearchBody;
@@ -253,6 +274,8 @@ afterEach(() => {
   revisionSuffixes = {};
   heldDefinitionReads = new Map();
   heldListReads = null;
+  contractsAtRevision = {};
+  isStartAlwaysChanged = true;
   clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
@@ -478,30 +501,88 @@ describe('Work Queue search', () => {
     expect(searches).toHaveLength(1);
   });
 
-  it('keeps the page while its Flow type reloads; the search and Actions wait, then use the new definition revision', async () => {
+  it('sends the rendered revision, so an old Action never skips the confirmation a newer definition requires', async () => {
     revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    const refundContract = contracts.RefundFlow;
+    contractsAtRevision = {
+      'RefundFlow-2': { ...refundContract, actions: refundContract.actions.map((action) => ({ ...action, confirm: true })) },
+    };
     stubServer(() => [run('refund-1', 'RefundFlow', { 'case-title': 'Damaged item' })]);
     renderQueue();
     fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false));
+    await screen.findByRole('button', { name: 'Approve' });
     expect(searchedRevisions).toEqual(['r-RefundFlow']);
 
-    let releaseRefundFlow = () => {};
-    heldDefinitionReads.set('RefundFlow', new Promise((resolve) => { releaseRefundFlow = resolve; }));
-    revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
-    const refundReads = definitionReads.filter((flowType) => flowType === 'RefundFlow').length;
+    // Both Flow types change; RefundFlow's newer definition asks to confirm Approve.
+    const release = new Map<string, () => void>();
+    for (const flowType of ['RefundFlow', 'OrderFlow']) {
+      heldDefinitionReads.set(flowType, new Promise((resolve) => { release.set(flowType, resolve); }));
+    }
+    const reads = definitionReads.length;
+    revisionSuffixes = { ...revisionSuffixes, OrderFlow: '-2', RefundFlow: '-2' };
     fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
-    await waitFor(() => expect(definitionReads.filter((flowType) => flowType === 'RefundFlow')).toHaveLength(refundReads + 1));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await waitFor(() => expect(definitionReads.slice(reads)).toEqual(expect.arrayContaining(['OrderFlow', 'RefundFlow'])));
 
+    // The page still shows the older Approve, so its click names the older revision and runs nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({ path: '/api/v2/actions', revision: 'r-RefundFlow', ran: false });
     expect(screen.queryByText('Loading Dex Web…')).toBeNull();
-    expect(screen.getAllByText('Damaged item').length).toBeGreaterThan(0);
-    expect((screen.getByRole('button', { name: RUN_COPY.working }) as HTMLButtonElement).disabled).toBe(true);
-    expect(searchedRevisions).toEqual(['r-RefundFlow']);
 
-    await act(async () => { releaseRefundFlow(); });
-    await waitFor(() => expect(searchedRevisions).toEqual(['r-RefundFlow', 'r-RefundFlow-2']));
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false));
+    // RefundFlow loads before OrderFlow: its Approve now asks first.
+    await act(async () => { release.get('RefundFlow')?.(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-expanded')).toBe('false'));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    const confirmation = await screen.findByRole('region', { name: RUN_COPY.confirmAction('Approve') });
+    expect(writes).toHaveLength(1);
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toMatchObject({ revision: 'r-RefundFlow-2', ran: true });
+    await act(async () => { release.get('OrderFlow')?.(); });
+  });
+
+  it('keeps an open Start dialog and its input through FLOW_DEFINITION_CHANGED, then checks them against the new definition', async () => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) { this.open = true; },
+    });
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    isStartAlwaysChanged = false;
+    const refundContract = contracts.RefundFlow;
+    contracts.RefundFlow = { ...refundContract, start: { stepType: 'StartFlow', input: { kind: 'null' } } } as typeof refundContract;
+    try {
+      const searches = stubServer(() => []);
+      renderQueue();
+      await waitFor(() => expect(searches).toHaveLength(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Start Flow' }));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText('Flow ID'), { target: { value: 'refund-new' } });
+
+      let releaseRefundFlow = () => {};
+      heldDefinitionReads.set('RefundFlow', new Promise((resolve) => { releaseRefundFlow = resolve; }));
+      revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+      const reads = definitionReads.length;
+      fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+      await waitFor(() => expect(definitionReads.slice(reads)).toContain('RefundFlow'));
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Start Flow' }));
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]).toMatchObject({ path: '/api/v2/start', revision: 'r-RefundFlow', ran: false });
+      expect(await within(dialog).findByText(/nothing started/)).toBeTruthy();
+      expect((within(dialog).getByLabelText('Flow ID') as HTMLInputElement).value).toBe('refund-new');
+
+      await act(async () => { releaseRefundFlow(); });
+      expect(await within(dialog).findByText(/Check your input/)).toBeTruthy();
+      expect(screen.getByRole('dialog')).toBe(dialog);
+      expect((within(dialog).getByLabelText('Flow ID') as HTMLInputElement).value).toBe('refund-new');
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Start Flow' }));
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]).toMatchObject({ revision: 'r-RefundFlow-2', ran: true });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    } finally {
+      contracts.RefundFlow = refundContract;
+    }
   });
 
   it('reads the list once when the Work Queue section redirects to a Flow type', async () => {

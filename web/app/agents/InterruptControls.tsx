@@ -28,13 +28,17 @@ export type SessionActionInvoker = (
   input: Record<string, unknown>,
 ) => Promise<SessionActionOutcome>;
 
-/** Invokes one session Action of this session; a missing Action fails without a request. */
+/**
+ * Invokes one session Action of this session; a missing Action fails without a request.
+ * Each request names definitionRevision, the revision of the schema its Action came from.
+ */
 export function useSessionActionInvoker(
   flowType: string,
   flowId: string,
   workQueuePermissions: readonly string[],
+  definitionRevision: string,
 ): SessionActionInvoker {
-  const { revisionFor } = useWebCatalog();
+  const { handleDefinitionError } = useWebCatalog();
   const { codec } = usePayloadCodec();
   return (action, input) => {
     if (!action) return Promise.resolve<SessionActionOutcome>({ kind: 'failed', message: SESSION_COPY.closed });
@@ -44,8 +48,9 @@ export function useSessionActionInvoker(
       action,
       input,
       workQueuePermissions,
-      definitionRevision: revisionFor([flowType]),
+      definitionRevision,
       codec,
+      onDefinitionChanged: (error) => { handleDefinitionError(error, [flowType]); },
     });
   };
 }
@@ -78,7 +83,7 @@ export function InterruptControls({
   /** The session's AgentState lists approval modes, so "don't ask again" can add a rule. */
   offersApprovalModes?: boolean;
 }) {
-  const invoke = useSessionActionInvoker(flowType, flowId, controlContext.workQueuePermissions);
+  const invoke = useSessionActionInvoker(flowType, flowId, controlContext.workQueuePermissions, schema.definitionRevision);
   const interrupt = call.interrupt;
   if (!interrupt) {
     return isHandledElsewhere ? <p className="agc-note" role="status">{SESSION_COPY.alreadyHandled}</p> : null;

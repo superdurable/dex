@@ -83,8 +83,6 @@ interface WebCatalogValue {
   flowTypeDefinitions: Readonly<Record<string, FlowTypeDefinitionsState>>;
   /** Keeps these Flow types loaded until the returned function runs; the last leaver stops its read. */
   subscribeFlowTypeDefinitions: (flowTypes: readonly string[]) => () => void;
-  /** The X-Dex-Flow-Definition-Revision value for a request about these Flow types. */
-  revisionFor: (flowTypes: readonly string[]) => string;
   error: string;
   definitionUpdateKey: number;
   /** True from a FLOW_DEFINITION_CHANGED answer until the refreshed definitions are in place. */
@@ -126,6 +124,12 @@ const LOADING_FLOW_TYPE: FlowTypeDefinitionsState = { status: 'loading', value: 
 /** How long a list read in flight answers a navigation without another read. */
 const RECENT_LIST_READ_MS = 1000;
 
+/**
+ * How long after a list that left out a shown Flow type the confirming read may start. Dex Web's server answers list
+ * reads for a second with one listing, so a confirmation waits past that.
+ */
+const OMISSION_CONFIRMATION_DELAY_MS = 1100;
+
 const isSameReadTarget = (left: FlowTypeReadTarget, right: FlowTypeReadTarget) => (
   left.listedRevision === right.listedRevision && left.rereadCount === right.rereadCount
 );
@@ -162,14 +166,13 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   // Set by a refresh during a read, so one more read starts after it.
   const isListRereadPending = useRef(false);
   const listReadStartedAt = useRef(0);
-  // Shown Flow types that a complete list left out once; the next list read confirms the omission.
-  const unconfirmedOmissions = useRef(new Set<string>());
+  // Shown Flow types that a complete list left out, each with the time from which a list read may confirm it.
+  const unconfirmedOmissions = useRef(new Map<string, number>());
+  const omissionConfirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const subscriberCounts = useRef(new Map<string, number>());
   // Flow types no page shows, oldest first; past the cap, the oldest are forgotten.
   const unshownFlowTypes = useRef(new Set<string>());
   const rereadCounts = useRef(new Map<string, number>());
-  // The definition revision each Flow type last loaded with, named by requests while a newer one loads.
-  const lastDefinitionRevisions = useRef(new Map<string, string>());
   const flowTypeLoads = useRef(new Map<string, FlowTypeLoad>());
   const committedFlowTypes = useRef(new Map<string, CommittedFlowType>());
   const definitionRefresh = useRef<Promise<void> | null>(null);
@@ -201,8 +204,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       : { ...current, [flowType]: LOADING_FLOW_TYPE }));
     const commit = (state: FlowTypeDefinitionsState) => {
       committedFlowTypes.current.set(flowType, { ...target, listGeneration: generation, status: state.status });
-      const definitionRevision = state.value?.v2?.definitionRevision ?? '';
-      if (definitionRevision !== '') lastDefinitionRevisions.current.set(flowType, definitionRevision);
       setFlowTypeDefinitions((current) => ({ ...current, [flowType]: state }));
     };
     const promise = (async () => {
@@ -265,7 +266,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     for (const flowType of left) {
       committedFlowTypes.current.delete(flowType);
       rereadCounts.current.delete(flowType);
-      lastDefinitionRevisions.current.delete(flowType);
       unshownFlowTypes.current.delete(flowType);
     }
     setFlowTypeDefinitions((current) => {
@@ -281,6 +281,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
    * It resolves once the list and its generation are in place; the shown Flow types then sync on their own.
    */
   const startFlowTypeListRead = useCallback((): Promise<void> => {
+    const startedAt = Date.now();
     const read = (async () => {
       try {
         const answered = await fetchFlowDefinitionTypeList();
@@ -289,15 +290,19 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
         const answeredFlowTypes = new Set(answered.flowTypes.map((entry) => entry.flowType));
         const omitted = (listedFlowTypes.current?.flowTypes ?? [])
           .filter((entry) => !answeredFlowTypes.has(entry.flowType));
-        // A partial list keeps every omission. A complete one drops a shown Flow type only once a reread agrees.
+        // A partial list keeps every omission. A complete one drops a shown Flow type only once a later,
+        // independent read agrees; Dex Web's server may answer reads within a second with one listing.
+        const isConfirmed = (flowType: string) => startedAt >= (unconfirmedOmissions.current.get(flowType) ?? Infinity);
         const kept = isComplete
-          ? omitted.filter((entry) => subscriberCounts.current.has(entry.flowType)
-            && !unconfirmedOmissions.current.has(entry.flowType))
+          ? omitted.filter((entry) => subscriberCounts.current.has(entry.flowType) && !isConfirmed(entry.flowType))
           : omitted;
         const keptFlowTypes = kept.map((entry) => entry.flowType);
         if (isComplete) {
-          unconfirmedOmissions.current = new Set(keptFlowTypes);
-          if (kept.length > 0) isListRereadPending.current = true;
+          const confirmableAt = Date.now() + OMISSION_CONFIRMATION_DELAY_MS;
+          unconfirmedOmissions.current = new Map(keptFlowTypes.map((flowType) => [
+            flowType, unconfirmedOmissions.current.get(flowType) ?? confirmableAt,
+          ]));
+          scheduleOmissionConfirmation();
         }
         const list = kept.length === 0 ? answered : {
           ...answered,
@@ -328,7 +333,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       void syncShownFlowTypes();
     })();
     listRead.current = read;
-    listReadStartedAt.current = Date.now();
+    listReadStartedAt.current = startedAt;
     // Registered before any caller's handler, so a pending reread starts before those callers look for it.
     void read.then(() => {
       if (listRead.current !== read) return;
@@ -339,6 +344,20 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       }
     });
     return read;
+
+    /** Reads the list again once every unconfirmed omission may be confirmed. */
+    function scheduleOmissionConfirmation() {
+      if (omissionConfirmationTimer.current) clearTimeout(omissionConfirmationTimer.current);
+      omissionConfirmationTimer.current = null;
+      if (unconfirmedOmissions.current.size === 0) return;
+      const confirmableAt = Math.max(...unconfirmedOmissions.current.values());
+      omissionConfirmationTimer.current = setTimeout(() => {
+        omissionConfirmationTimer.current = null;
+        if (!isMounted.current) return;
+        if (listRead.current) isListRereadPending.current = true;
+        else void startFlowTypeListRead();
+      }, Math.max(0, confirmableAt - Date.now()));
+    }
   }, [forgetFlowTypes, syncShownFlowTypes]);
 
   /**
@@ -371,6 +390,8 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       isMounted.current = false;
       listRead.current = null;
       isListRereadPending.current = false;
+      if (omissionConfirmationTimer.current) clearTimeout(omissionConfirmationTimer.current);
+      omissionConfirmationTimer.current = null;
       for (const load of loads.values()) load.controller.abort();
       loads.clear();
     };
@@ -449,17 +470,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
 
   const refreshServerProtocolVersion = useCallback(() => loadServerProtocolVersion(), [loadServerProtocolVersion]);
 
-  const revisionFor = useCallback((requested: readonly string[]) => {
-    const revisions = new Set<string>();
-    for (const flowType of requested) {
-      // While a newer definition loads, a request still names the last known one, so Dex Server checks it.
-      const revision = flowTypeDefinitions[flowType]?.value?.v2?.definitionRevision
-        ?? lastDefinitionRevisions.current.get(flowType) ?? '';
-      if (revision !== '') revisions.add(revision);
-    }
-    return [...revisions].join(',');
-  }, [flowTypeDefinitions]);
-
   const handleDefinitionError = useCallback((failedRequest: unknown, flowTypesOfRequest?: readonly string[]) => {
     if (!(failedRequest instanceof DexAPIError) || failedRequest.code !== 'FLOW_DEFINITION_CHANGED') {
       return false;
@@ -509,7 +519,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     refreshFlowTypes,
     flowTypeDefinitions,
     subscribeFlowTypeDefinitions,
-    revisionFor,
     error,
     definitionUpdateKey,
     isDefinitionRefreshPending,
@@ -525,7 +534,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     ready,
     refreshFlowTypes,
     refreshServerProtocolVersion,
-    revisionFor,
     serverProtocolVersion,
     subscribeFlowTypeDefinitions,
   ]);
@@ -602,13 +610,32 @@ export function useFlowTypeV2Contracts() {
 }
 
 /**
- * The contracts as the page last saw them settled, so the page stays mounted while a Flow type reloads.
- * Searches and operations of the reloading Flow type still wait; useFlowSearch and SelectedRunPanel check its status.
+ * The contracts to render, so the page stays mounted while a Flow type reloads. Null until the contracts first settle.
+ *
+ * Each Flow type shows its newest loaded entry. A reloading Flow type keeps its last entry, and a failed or missing
+ * one leaves. Controls send the definitionRevision of the entry they render, so out-of-date input gets
+ * FLOW_DEFINITION_CHANGED.
  */
 export function useLastSettledV2Contracts(contracts: FlowTypeV2Contracts): FlowTypeV2Contracts | null {
-  const [lastSettled, setLastSettled] = useState<FlowTypeV2Contracts | null>(null);
-  if (contracts.isSettled && lastSettled !== contracts) setLastSettled(contracts);
-  return contracts.isSettled ? contracts : lastSettled;
+  const { flowTypeDefinitions } = useWebCatalog();
+  const [loadedEntries, setLoadedEntries] = useState<ReadonlyMap<string, V2CatalogEntry>>(new Map());
+  const [hasSettled, setHasSettled] = useState(false);
+  if (contracts.isSettled && !hasSettled) setHasSettled(true);
+  if (contracts.flows.some((entry) => loadedEntries.get(entry.flowType) !== entry)) {
+    const next = new Map(loadedEntries);
+    for (const entry of contracts.flows) next.set(entry.flowType, entry);
+    setLoadedEntries(next);
+  }
+  return useMemo(() => {
+    if (contracts.isSettled) return contracts;
+    if (!hasSettled) return null;
+    const shown = new Set(contracts.flows.map((entry) => entry.flowType));
+    const reloading = [...loadedEntries.values()].filter((entry) => !shown.has(entry.flowType)
+      && flowTypeDefinitions[entry.flowType]?.status === 'loading');
+    const flows = [...contracts.flows, ...reloading]
+      .sort((left, right) => (left.flowType < right.flowType ? -1 : left.flowType > right.flowType ? 1 : 0));
+    return { ...contracts, isSettled: true, flows };
+  }, [contracts, flowTypeDefinitions, hasSettled, loadedEntries]);
 }
 
 /** The v2 contracts among the listed Flow types' definitions. */

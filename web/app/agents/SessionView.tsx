@@ -78,10 +78,10 @@ export function SessionView({
   /** Opens a session that a fork created; without it, the view offers no fork. */
   onSessionForked?: (sessionId: string, runId: string) => void;
 }) {
-  const invoke = useSessionActionInvoker(flowType, flowId, workQueuePermissions);
+  const invoke = useSessionActionInvoker(flowType, flowId, workQueuePermissions, schema.definitionRevision);
   /** The point is pinned when a fork action is clicked; later reads never move it. */
   const [fork, setFork] = useState<PinnedSessionFork | null>(null);
-  const { revisionFor, refreshServerProtocolVersion } = useWebCatalog();
+  const { handleDefinitionError, refreshServerProtocolVersion } = useWebCatalog();
   /** Opens the fork dialog when the newest read of the server protocol still supports clone fork. */
   const openFork = (pinnedFork: PinnedSessionFork) => {
     void refreshServerProtocolVersion().then((read) => {
@@ -161,8 +161,9 @@ export function SessionView({
     flowType,
     flowId,
     workQueuePermissions,
-    definitionRevision: revisionFor([flowType]),
+    definitionRevision: schema.definitionRevision,
     codec,
+    onDefinitionChanged: (error) => { handleDefinitionError(error, [flowType]); },
   };
   const tellAgent = (call: ToolCallView) => {
     latestFillNumber.current += 1;
