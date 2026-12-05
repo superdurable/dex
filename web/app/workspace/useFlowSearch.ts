@@ -36,8 +36,11 @@ export interface FlowSearch {
   goToPreviousPage: () => void;
 }
 
-/** A searched Flow type as the page renders it; the search names this definition revision. */
-export type SearchedContract = Pick<V2CatalogEntry, 'flowType' | 'definitionRevision'>;
+/**
+ * A searched Flow type as the page renders it; the search names this definition revision. While
+ * definitionLoadError is set, the search keeps its rows and sends nothing.
+ */
+export type SearchedContract = Pick<V2CatalogEntry, 'flowType' | 'definitionRevision'> & { definitionLoadError?: string };
 
 export function useFlowSearch(
   /** One search covers all of these. The Flow type of the page alone, unless the reader widened it. */
@@ -56,7 +59,8 @@ export function useFlowSearch(
   const definitionRevision = [...new Set(searched
     .map((contract) => contract.definitionRevision ?? '')
     .filter((revision) => revision !== ''))].join(',');
-  const canSearch = flowTypes.length > 0 && definition !== undefined && !isDefinitionRefreshPending;
+  const canSearch = flowTypes.length > 0 && definition !== undefined && !isDefinitionRefreshPending
+    && searched.every((contract) => !contract.definitionLoadError);
   const hasQuery = flowTypes.length > 0 && definition !== undefined;
   const [held, setHeld] = useState(() => nothingHeld<V2Flow[]>());
   const [loading, setLoading] = useState(false);

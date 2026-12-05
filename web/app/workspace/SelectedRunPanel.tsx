@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pencil } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type {
@@ -19,8 +19,16 @@ import { displayValue } from '@/lib/format';
 import { definitionRevisionHeaders, DexAPIError, readResponseJSON } from '@/lib/http';
 import { readableErrorMessage } from '@/lib/payloadCodec';
 import { usePayloadCodec } from '../payloadCodecContext';
-import type { V2CatalogEntry, V2Display } from '@/lib/types';
-import { parseTypedValue, v2ActionUserFields, v2ActionUserInput, visibleV2Actions } from '../catalog/definitionContract';
+import type { V2Display } from '@/lib/types';
+import {
+  DEFINITION_CHANGED_REVIEW_FORM,
+  isSameContractPart,
+  parseTypedValue,
+  typedValueError,
+  v2ActionUserFields,
+  v2ActionUserInput,
+  visibleV2Actions,
+} from '../catalog/definitionContract';
 import { sessionActionsForGenericList } from '../agents/sessionSchema';
 import { ActingAsLine, useWorkingAsChoice, type WorkingAsChoice } from '../agents/WorkingAsChoice';
 import { WORK_QUEUE_COPY } from '../work-queue/copy';
@@ -28,11 +36,17 @@ import { absorb, classifyReadFailure, nothingHeld, readFailureReason } from '../
 import { RUN_COPY } from './runCopy';
 import { statusTone } from './statusTone';
 import { leadFields } from './uiSlots';
-import { useWebCatalog } from '../catalog/WebCatalogProvider';
+import { useWebCatalog, type RenderedV2CatalogEntry } from '../catalog/WebCatalogProvider';
 import { QRCodeScannerDialog } from './QRCodeScannerDialog';
 import { actionState, RunActions } from './RunActions';
 import { webURL } from '@/lib/basePath';
 import { sessionRunPath } from '../routes';
+
+/** A Display answer with the run and definition revision it was read for. */
+interface DisplayRead {
+  key: string;
+  display: V2Display;
+}
 
 interface ActiveQRScanner {
   actionRPCName: string;
@@ -55,7 +69,7 @@ export function SelectedRunPanel({
   isAgentSession = false,
 }: {
   /** The contract the panel renders; every request names its definition revision, so input matches it. */
-  entry: Pick<V2CatalogEntry, 'flowType' | 'definition' | 'definitionRevision'>;
+  entry: Pick<RenderedV2CatalogEntry, 'flowType' | 'definition' | 'definitionRevision' | 'definitionLoadError'>;
   flowId: string;
   /** From the search row, so a dead worker can be told apart from a closed run. */
   flowStatusCode?: number;
@@ -84,7 +98,10 @@ export function SelectedRunPanel({
   const { handleDefinitionError } = useWebCatalog();
   const { codec } = usePayloadCodec();
   const workingAsChoice = useWorkingAsChoice() ?? workingAs ?? null;
-  const [held, setHeld] = useState(() => nothingHeld<V2Display>());
+  const displayKey = JSON.stringify([flowId, flowType, definitionRevision]);
+  const currentDisplayKey = useRef(displayKey);
+  currentDisplayKey.current = displayKey;
+  const [held, setHeld] = useState(() => nothingHeld<DisplayRead>());
   /** A write that failed is not a stale read, so it does not touch held. */
   const [actionError, setActionError] = useState('');
   const [busyKey, setBusyKey] = useState('');
@@ -93,43 +110,78 @@ export function SelectedRunPanel({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [actionValues, setActionValues] = useState<Record<string, Record<string, string>>>({});
   const [activeQRScanner, setActiveQRScanner] = useState<ActiveQRScanner | null>(null);
+  // The definition the drafts were made for, and why they were reset when it changed.
+  const [draftedFor, setDraftedFor] = useState({ revision: definitionRevision, definition });
+  const [definitionNotice, setDefinitionNotice] = useState('');
+
+  // Reconciled before render: a draft stays only while the Action or field schema it was made for is the same.
+  let currentActionValues = actionValues;
+  let currentEditingKey = editingKey;
+  if (draftedFor.revision !== definitionRevision) {
+    const actionOf = (contract: FlowV2Definition, rpcName: string) => contract.actions
+      .find((action) => action.rpcName === rpcName);
+    const fieldOf = (contract: FlowV2Definition, attributeKey: string) => contract.display.fields
+      .find((field) => field.attributeKey === attributeKey);
+    currentActionValues = Object.fromEntries(Object.entries(actionValues).filter(([rpcName]) => isSameContractPart(
+      actionOf(draftedFor.definition, rpcName), actionOf(definition, rpcName),
+    )));
+    if (editingKey !== '' && !isSameContractPart(
+      fieldOf(draftedFor.definition, editingKey), fieldOf(definition, editingKey),
+    )) currentEditingKey = '';
+    const isDraftReset = currentEditingKey !== editingKey
+      || Object.keys(currentActionValues).length !== Object.keys(actionValues).length;
+    setDraftedFor({ revision: definitionRevision, definition });
+    setActionValues(currentActionValues);
+    setEditingKey(currentEditingKey);
+    setDefinitionNotice(isDraftReset ? DEFINITION_CHANGED_REVIEW_FORM : '');
+  }
 
   const loadDisplay = useCallback(async () => {
+    const requestedKey = displayKey;
     try {
       const query = new URLSearchParams({ flowType, flowId });
       const response = await fetch(webURL(`/api/v2/display?${query}`), {
         headers: definitionRevisionHeaders(definitionRevision),
       });
       const display = await readResponseJSON<V2Display>(response);
-      setHeld((prior) => absorb(prior, { state: 'ok', value: display }));
+      // A late answer for another run or revision never replaces the current one.
+      if (currentDisplayKey.current !== requestedKey) return;
+      setHeld((prior) => absorb(prior, { state: 'ok', value: { key: requestedKey, display } }));
     } catch (loadError) {
       // The panel keeps what it shows, and its open form, until the newer definition reads the run again.
       if (handleDefinitionError(loadError, [flowType])) return;
+      if (currentDisplayKey.current !== requestedKey) return;
       // Only knowable once somebody opens the run: a search says nothing about its worker.
-      const outcome = classifyReadFailure<V2Display>(loadError, flowStatusCode);
+      const outcome = classifyReadFailure<DisplayRead>(loadError, flowStatusCode);
       if (outcome.state === 'stranded') onStranded?.(flowId);
       setHeld((prior) => absorb(prior, outcome));
     }
-  }, [definitionRevision, flowId, flowStatusCode, flowType, handleDefinitionError, onStranded]);
+  }, [definitionRevision, displayKey, flowId, flowStatusCode, flowType, handleDefinitionError, onStranded]);
 
   // A new run must not inherit the previous run's values while its own read is in flight.
   useEffect(() => {
-    setHeld(nothingHeld<V2Display>());
+    setHeld(nothingHeld<DisplayRead>());
     setActionValues({});
     setActiveQRScanner(null);
     setEditingKey('');
+    setDefinitionNotice('');
   }, [flowId, flowType]);
 
-  // A new definition revision reads the run again; an open Action form keeps its input for the reader to check.
+  // A new definition revision reads the run again; drafts that still fit stay for the reader to check.
   useEffect(() => { void loadDisplay(); }, [loadDisplay, reloadKey]);
 
-  const result = held.value;
+  const result = held.value?.display ?? null;
+  // Actions use the Display's eligibility and Attribute snapshot, so they wait for the Display of this revision.
+  // A definition whose newest read failed sends nothing until it loads again.
+  const isDisplayCurrent = held.value?.key === displayKey && !entry.definitionLoadError;
   const isStranded = held.liveness === 'stranded';
 
   async function saveField(attributeKey: string, valueType: V2ValueType) {
+    const invalid = typedValueError(editValue, valueType);
+    setFieldErrors((current) => ({ ...current, [attributeKey]: invalid }));
+    if (invalid !== '') return;
     setBusyKey(attributeKey);
     setActionError('');
-    setFieldErrors((current) => ({ ...current, [attributeKey]: '' }));
     try {
       const response = await fetch(webURL('/api/v2/display'), {
         method: 'PATCH',
@@ -157,10 +209,19 @@ export function SelectedRunPanel({
   }
 
   async function invokeAction(action: FlowV2Action, asPermission = ''): Promise<boolean> {
+    if (!isDisplayCurrent) return false;
+    const values = actionValues[action.rpcName] ?? {};
+    const invalid = v2ActionUserFields(action)
+      .map((field) => typedValueError(values[field.fieldName] ?? '', field.valueType, !field.required))
+      .find((message) => message !== '');
+    if (invalid) {
+      setActionError(invalid);
+      return false;
+    }
     setBusyKey(action.rpcName);
     setActionError('');
     try {
-      const input = v2ActionUserInput(action, actionValues[action.rpcName] ?? {});
+      const input = v2ActionUserInput(action, values);
       const response = await fetch(webURL('/api/v2/actions'), {
         method: 'POST',
         headers: {
@@ -205,9 +266,10 @@ export function SelectedRunPanel({
       {held.liveness === 'stale' && <p className="sc-why">{held.reason}</p>}
       {held.liveness === 'loading' && <p className="sc-state">{WORK_QUEUE_COPY.loading}</p>}
       {actionError && <p className="v2-error">{actionError}</p>}
+      {definitionNotice && <p className="sc-state" role="status">{definitionNotice}</p>}
       {result && !isStranded && (() => {
         const fieldFact = (field: FlowV2Definition['display']['fields'][number]) => {
-          const isEditing = editingKey === field.attributeKey;
+          const isEditing = currentEditingKey === field.attributeKey && field.editable;
           const value = result.display[field.attributeKey];
           const text = displayValue(value);
           const kind = isStatusField(field) ? 'status' : text.length > 60 ? 'long' : 'short';
@@ -220,7 +282,7 @@ export function SelectedRunPanel({
                     <TypedInput field={field} value={editValue} onChange={setEditValue} />
                     <button
                       className="v2-primary"
-                      disabled={busyKey === field.attributeKey}
+                      disabled={busyKey === field.attributeKey || !isDisplayCurrent}
                       onClick={() => void saveField(field.attributeKey, field.valueType)}
                       type="button"
                     >
@@ -236,7 +298,7 @@ export function SelectedRunPanel({
                     {kind === 'status'
                       ? <span className="sc-chip" data-tone={statusTone(text)}>{text}</span>
                       : <span className="sc-ftext">{text}</span>}
-                    {field.editable && result.isActive && (
+                    {field.editable && result.isActive && isDisplayCurrent && (
                       <button
                         aria-label={`Edit ${field.description}`}
                         className="v2-ghost sc-edit"
@@ -286,7 +348,7 @@ export function SelectedRunPanel({
                   <span className="sc-fname">{field.description}</span>
                   <ActionInput
                     field={field}
-                    value={actionValues[action.rpcName]?.[field.fieldName] ?? ''}
+                    value={currentActionValues[action.rpcName]?.[field.fieldName] ?? ''}
                     onChange={(fieldValue) => setActionValues((current) => ({
                       ...current,
                       [action.rpcName]: {
@@ -302,7 +364,9 @@ export function SelectedRunPanel({
                   />
                 </label>
               ))}
-              stateOf={(action) => actionState(action, eligible, workQueuePermissions, result.isActive)}
+              stateOf={(action) => (isDisplayCurrent
+                ? actionState(action, eligible, workQueuePermissions, result.isActive)
+                : { kind: 'unavailable', note: entry.definitionLoadError ? RUN_COPY.definitionUnavailable : RUN_COPY.loadingForDefinition })}
               workingAs={workingAsChoice}
             />
           </section>

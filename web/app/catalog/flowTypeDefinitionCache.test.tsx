@@ -576,6 +576,7 @@ describe('Flow definitions across a page session', () => {
       partial: false,
       /** Leaves PayFlow out of a list that reports no source error. */
       omitsPayFlow: false,
+      payFlowRevision: 's1',
       /** How OrderFlow's by-type read answers 404, if it does. */
       orderFlowNotFound: '' as '' | 'generic' | 'coded',
       held: [] as (() => void)[],
@@ -593,7 +594,7 @@ describe('Flow definitions across a page session', () => {
         if (state.isHoldingLists) await new Promise<void>((resolve) => state.heldLists.push(resolve));
         if (state.listStatus !== 200) return json({ error: 'list unavailable' }, state.listStatus);
         const flowTypes = [{ flowType: 'OrderFlow', source: 'uploaded', revision: state.revision }];
-        if (!state.partial && !state.omitsPayFlow) flowTypes.push({ flowType: 'PayFlow', source: 'uploaded', revision: 's1' });
+        if (!state.partial && !state.omitsPayFlow) flowTypes.push({ flowType: 'PayFlow', source: 'uploaded', revision: state.payFlowRevision });
         return json({ configured: true, operatorAPI: false, flowTypes, sourceErrors: state.partial ? ['page 2 unavailable'] : [] });
       }
       state.definitionReads.push(url.searchParams.toString());
@@ -662,6 +663,42 @@ describe('Flow definitions across a page session', () => {
     await releaseNextList(dex);
     await waitFor(() => expect(screen.queryByText(/verifying Flow types/)).toBeNull());
     expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1');
+  });
+
+  it('forgets the rendered contract of a Flow type the list confirmed gone, so it never shows while it returns', async () => {
+    const dex = stubReplacedDexWeb();
+    function RenderedProbe() {
+      const { pathname, search } = useLocation();
+      useAppSections(pathname, search);
+      const rendered = useLastSettledV2Contracts(useFlowTypeV2Contracts().contracts)?.flows ?? [];
+      return (
+        <>
+          <Link to={pathname === '/a' ? '/b' : '/a'}>Navigate</Link>
+          <output aria-label="rendered">{rendered.map((entry) => entry.flowType).join(' ')}</output>
+        </>
+      );
+    }
+    render(<MemoryRouter initialEntries={['/a']}><WebCatalogProvider><RenderedProbe /></WebCatalogProvider></MemoryRouter>);
+    const renderedText = () => screen.getByLabelText('rendered').textContent;
+    await waitFor(() => expect(renderedText()).toBe('OrderFlow PayFlow'));
+
+    dex.state.omitsPayFlow = true;
+    // Reads of PayFlow without a revision wait, so only a kept contract could show it.
+    dex.holding.add('');
+    fireEvent.click(screen.getByText('Navigate'));
+    // The confirming read a second later agrees, so PayFlow leaves the page.
+    await waitFor(() => expect(renderedText()).toBe('OrderFlow'), { timeout: 3000 });
+
+    // PayFlow returns at a newer revision; its old contract does not stand in while that loads.
+    dex.state.omitsPayFlow = false;
+    dex.state.payFlowRevision = 's2';
+    dex.holding.add('s2');
+    const held = dex.state.held.length;
+    fireEvent.click(screen.getByText('Navigate'));
+    await waitFor(() => expect(dex.state.held.length).toBeGreaterThan(held));
+    expect(renderedText()).toBe('OrderFlow');
+    await act(async () => { dex.state.held.splice(0).forEach((release) => release()); });
+    await waitFor(() => expect(renderedText()).toBe('OrderFlow PayFlow'));
   });
 
   /** Releases the next held list read; the read that confirms an omission starts about a second later. */

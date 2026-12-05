@@ -114,7 +114,9 @@ const flowDefinitionListIdentityLimit = 256
 
 // flowDefinitionListCoalescers shares one coalescer per Flow definition cache identity across an embedded
 // site's requests. The identity is the authorization scope, so only equal identities share a listing.
-// A coalescer exists only while a listing of its identity runs or may still be reused.
+// A coalescer is created on an identity's first listing. Cleanup runs only on a later acquire: it drops idle
+// identities a reuse window after their last request ended, and past flowDefinitionListIdentityLimit the least
+// recently used idle one. Until then up to that many idle identities and their last listings stay in memory.
 type flowDefinitionListCoalescers struct {
 	mutex       sync.Mutex
 	byIdentity  map[string]*flowDefinitionListIdentity
@@ -183,7 +185,8 @@ func (coalescers *flowDefinitionListCoalescers) acquire(identity string) (*flowD
 	}
 }
 
-// dropExpiredIdentities drops idle identities whose last listing can no longer be reused.
+// dropExpiredIdentities drops identities idle for a reuse window since their last request ended. Their listing
+// started before that request, so it can no longer be reused.
 func (coalescers *flowDefinitionListCoalescers) dropExpiredIdentities(now time.Time) {
 	for identity, entry := range coalescers.byIdentity {
 		if entry.activeRequests == 0 && now.Sub(entry.lastUsedAt) >= flowDefinitionListReuseDuration {

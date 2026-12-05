@@ -37,11 +37,15 @@ export function useSessionActionInvoker(
   flowId: string,
   workQueuePermissions: readonly string[],
   definitionRevision: string,
+  definitionLoadError = '',
 ): SessionActionInvoker {
   const { handleDefinitionError } = useWebCatalog();
   const { codec } = usePayloadCodec();
   return (action, input) => {
     if (!action) return Promise.resolve<SessionActionOutcome>({ kind: 'failed', message: SESSION_COPY.closed });
+    if (definitionLoadError) {
+      return Promise.resolve<SessionActionOutcome>({ kind: 'failed', message: SESSION_COPY.definitionUnavailable });
+    }
     return invokeSessionAction({
       flowType,
       flowId,
@@ -83,7 +87,9 @@ export function InterruptControls({
   /** The session's AgentState lists approval modes, so "don't ask again" can add a rule. */
   offersApprovalModes?: boolean;
 }) {
-  const invoke = useSessionActionInvoker(flowType, flowId, controlContext.workQueuePermissions, schema.definitionRevision);
+  const invoke = useSessionActionInvoker(
+    flowType, flowId, controlContext.workQueuePermissions, schema.definitionRevision, schema.definitionLoadError,
+  );
   const interrupt = call.interrupt;
   if (!interrupt) {
     return isHandledElsewhere ? <p className="agc-note" role="status">{SESSION_COPY.alreadyHandled}</p> : null;

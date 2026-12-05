@@ -80,6 +80,8 @@ export interface AgentSessionSchema {
   rpcNames: readonly string[];
   /** The definition revision these Actions came from; every session request names it. */
   definitionRevision: string;
+  /** Set while the newest read of the definition failed; session requests send nothing until it loads. */
+  definitionLoadError: string;
 }
 
 /**
@@ -88,7 +90,9 @@ export interface AgentSessionSchema {
  * Dex Web's server reads the session parts from the graph with loadAgentSession in
  * web/flow_rendering_agent_session.go, which also guards the session routes, so both use one rule.
  */
-export function agentSessionSchema(entry: V2CatalogEntry | null | undefined): AgentSessionSchema | null {
+export function agentSessionSchema(
+  entry: (V2CatalogEntry & { definitionLoadError?: string }) | null | undefined,
+): AgentSessionSchema | null {
   const session = entry?.agentSession;
   if (!entry || !session) return null;
   const action = (rpcName: string) => entry.definition.actions.find((candidate) => candidate.rpcName === rpcName);
@@ -102,6 +106,7 @@ export function agentSessionSchema(entry: V2CatalogEntry | null | undefined): Ag
     hasQuestions: session.hasQuestions,
     rpcNames: session.rpcNames,
     definitionRevision: entry.definitionRevision ?? '',
+    definitionLoadError: entry.definitionLoadError ?? '',
   };
 }
 

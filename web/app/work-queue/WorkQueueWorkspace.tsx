@@ -81,8 +81,11 @@ function RunQueueWorkspace() {
   // A work queue opens on active work; the control widens it.
   // A chosen Flow type whose definitions failed would fail the whole search, so the form and search leave it out.
   const availableFlowTypes = useMemo(
-    () => (catalog === null ? null : new Set(catalog.flows.map((candidate) => candidate.flowType))),
-    [catalog],
+    // The page's own Flow type stays while its read failed, so its rows and selected run stay on screen.
+    () => (catalog === null ? null : new Set(catalog.flows
+      .filter((candidate) => !candidate.definitionLoadError || candidate.flowType === flowType)
+      .map((candidate) => candidate.flowType))),
+    [catalog, flowType],
   );
   const runQuery = useRunQuery(
     entry?.definition,
@@ -144,6 +147,9 @@ function RunQueueWorkspace() {
         leftOutFlowTypes={leftOutFlowTypes}
         sourceErrors={catalog.sourceErrors}
       />
+      {runQuery.droppedFilters.length > 0 && (
+        <div className="error-banner" role="status">{WORK_QUEUE_COPY.droppedFilters(runQuery.droppedFilters)}</div>
+      )}
       <div className="v2-run-body wq-body" data-selected={flowId !== '' ? 'true' : undefined} ref={bodyRef}>
         <RunList
           collapsed={listPane.isCollapsed}
@@ -181,7 +187,7 @@ function RunQueueWorkspace() {
               ) : undefined}
               definition={entry.definition}
               flowType={entry.flowType}
-              flowTypes={catalog.flows.map((candidate) => candidate.flowType)}
+              flowTypes={catalog.flows.map((candidate) => candidate.flowType).filter(isAvailable)}
               stepTypes={stepTypeOptions(
                 stepTypeDefinitions,
                 draftFlowTypes,
@@ -267,6 +273,7 @@ function RunQueueWorkspace() {
       {startOpen && entry.definition.start && (
         <StartFlowDialog
           definition={entry.definition.start}
+          definitionLoadError={entry.definitionLoadError}
           definitionRevision={entry.definitionRevision ?? ''}
           flowType={entry.flowType}
           onClose={() => setStartOpen(false)}

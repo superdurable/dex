@@ -101,6 +101,7 @@ function sessionOf(view: Partial<SessionReadView>): LoadedAgentSession {
 
 const schema = {
   language: 'python', hasQuestions: true, rpcNames: ['send_user_message', 'update_session_settings'], definitionRevision: '',
+  definitionLoadError: '',
 };
 
 describe('SessionView', () => {

@@ -15,6 +15,7 @@
 export const WORK_QUEUE_COPY = {
   appName: 'Work Queue',
   liveNote: 'live',
+  droppedFilters: (fields: readonly string[]) => `The Flow definition changed, so the search no longer filters by ${fields.join(', ')}.`,
 
   /** Derived from the live filter rows: the sentence must not outlive a filter the reader deleted. */
   permissionLabel: 'Working as',

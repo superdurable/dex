@@ -612,30 +612,47 @@ export function useFlowTypeV2Contracts() {
 /**
  * The contracts to render, so the page stays mounted while a Flow type reloads. Null until the contracts first settle.
  *
- * Each Flow type shows its newest loaded entry. A reloading Flow type keeps its last entry, and a failed or missing
- * one leaves. Controls send the definitionRevision of the entry they render, so out-of-date input gets
- * FLOW_DEFINITION_CHANGED.
+ * Each Flow type shows its newest loaded entry. A reloading Flow type keeps its last entry; so does one whose read
+ * failed, marked with definitionLoadError so its controls send nothing. A Flow type the list no longer names leaves.
+ * Controls send the definitionRevision of the entry they render, so out-of-date input gets FLOW_DEFINITION_CHANGED.
  */
-export function useLastSettledV2Contracts(contracts: FlowTypeV2Contracts): FlowTypeV2Contracts | null {
-  const { flowTypeDefinitions } = useWebCatalog();
+export function useLastSettledV2Contracts(
+  contracts: FlowTypeV2Contracts,
+): (Omit<FlowTypeV2Contracts, 'flows'> & { flows: RenderedV2CatalogEntry[] }) | null {
+  const { flowTypeDefinitions, flowTypes } = useWebCatalog();
   const [loadedEntries, setLoadedEntries] = useState<ReadonlyMap<string, V2CatalogEntry>>(new Map());
   const [hasSettled, setHasSettled] = useState(false);
   if (contracts.isSettled && !hasSettled) setHasSettled(true);
-  if (contracts.flows.some((entry) => loadedEntries.get(entry.flowType) !== entry)) {
+  const listed = flowTypes === null ? null : new Set(flowTypes.flowTypes.map((entry) => entry.flowType));
+  if (contracts.flows.some((entry) => loadedEntries.get(entry.flowType) !== entry)
+    || (listed !== null && [...loadedEntries.keys()].some((flowType) => !listed.has(flowType)))) {
     const next = new Map(loadedEntries);
     for (const entry of contracts.flows) next.set(entry.flowType, entry);
+    for (const flowType of next.keys()) if (listed !== null && !listed.has(flowType)) next.delete(flowType);
     setLoadedEntries(next);
   }
   return useMemo(() => {
-    if (contracts.isSettled) return contracts;
-    if (!hasSettled) return null;
+    if (!contracts.isSettled && !hasSettled) return null;
     const shown = new Set(contracts.flows.map((entry) => entry.flowType));
-    const reloading = [...loadedEntries.values()].filter((entry) => !shown.has(entry.flowType)
-      && flowTypeDefinitions[entry.flowType]?.status === 'loading');
-    const flows = [...contracts.flows, ...reloading]
+    const isListed = (flowType: string) => flowTypes === null
+      || flowTypes.flowTypes.some((entry) => entry.flowType === flowType);
+    const kept: RenderedV2CatalogEntry[] = [];
+    for (const entry of loadedEntries.values()) {
+      const state = flowTypeDefinitions[entry.flowType];
+      if (shown.has(entry.flowType) || !isListed(entry.flowType)) continue;
+      if (state?.status === 'loading') kept.push(entry);
+      if (state?.status === 'failed') kept.push({ ...entry, definitionLoadError: state.error });
+    }
+    if (contracts.isSettled && kept.length === 0) return contracts;
+    const flows = [...contracts.flows, ...kept]
       .sort((left, right) => (left.flowType < right.flowType ? -1 : left.flowType > right.flowType ? 1 : 0));
     return { ...contracts, isSettled: true, flows };
-  }, [contracts, flowTypeDefinitions, hasSettled, loadedEntries]);
+  }, [contracts, flowTypeDefinitions, flowTypes, hasSettled, loadedEntries]);
+}
+
+/** A rendered contract; definitionLoadError says its newest read failed, so it shows the last loaded one. */
+export interface RenderedV2CatalogEntry extends V2CatalogEntry {
+  definitionLoadError?: string;
 }
 
 /** The v2 contracts among the listed Flow types' definitions. */

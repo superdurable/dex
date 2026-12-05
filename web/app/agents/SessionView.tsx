@@ -78,7 +78,9 @@ export function SessionView({
   /** Opens a session that a fork created; without it, the view offers no fork. */
   onSessionForked?: (sessionId: string, runId: string) => void;
 }) {
-  const invoke = useSessionActionInvoker(flowType, flowId, workQueuePermissions, schema.definitionRevision);
+  const invoke = useSessionActionInvoker(
+    flowType, flowId, workQueuePermissions, schema.definitionRevision, schema.definitionLoadError,
+  );
   /** The point is pinned when a fork action is clicked; later reads never move it. */
   const [fork, setFork] = useState<PinnedSessionFork | null>(null);
   const { handleDefinitionError, refreshServerProtocolVersion } = useWebCatalog();
@@ -162,6 +164,7 @@ export function SessionView({
     flowId,
     workQueuePermissions,
     definitionRevision: schema.definitionRevision,
+    definitionLoadError: schema.definitionLoadError,
     codec,
     onDefinitionChanged: (error) => { handleDefinitionError(error, [flowType]); },
   };

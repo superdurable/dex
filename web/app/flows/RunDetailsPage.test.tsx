@@ -22,6 +22,7 @@ import {
 } from '@/lib/historyTestServer';
 import type { FlowHistoryEvent, FlowState, FlowSummary, HistoryPage } from '@/lib/types';
 import { sessionTaskQueue } from '../agents/sessionFork';
+import { RUN_COPY } from '../workspace/runCopy';
 import { RunDetailsPage } from './RunDetailsPage';
 
 // React Flow needs layout APIs that jsdom lacks, so the graph reports the events it receives.
@@ -433,7 +434,7 @@ describe('time travel on the run page', () => {
 });
 
 describe('Flow definition of the run', () => {
-  it('shows the error and drops the older definition when a newer revision fails to load', async () => {
+  it('shows the error and keeps the older definition, sending nothing, when a newer revision fails to load', async () => {
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
     const listed = { revision: 's1' };
     const lineage = [historyEvent(1, 1, 'FlowStartedOrContinued')];
@@ -484,8 +485,10 @@ describe('Flow definition of the run', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
     expect((await screen.findByRole('alert')).textContent)
       .toBe('The Flow definition of OrderFlow failed to load: storage unavailable');
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
-    expect(screen.getByText(/No Flow Definition Graph is loaded/)).toBeTruthy();
+    // The Actions tab stays, but its Approve sends nothing until the definition loads again.
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve.getAttribute('aria-disabled')).toBe('true');
+    expect(approve.getAttribute('title')).toBe(RUN_COPY.definitionUnavailable);
   });
 });
 

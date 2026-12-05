@@ -80,7 +80,12 @@ import { AgentSessionTab, RunActionsTab } from './details/ExperimentalRunTabs';
 import { FlowDesignGraph } from '../design/FlowDesignGraph';
 import { DesignCanvasErrorBoundary } from '../design/DesignCanvasErrorBoundary';
 import { FlowDefinitionDiagnostics } from '../rendering/FlowDefinitionDiagnostics';
-import { useFlowTypeDefinitions, useOptionalWebCatalog, type ServerProtocolRead } from '../catalog/WebCatalogProvider';
+import {
+  useFlowTypeDefinitions,
+  useOptionalWebCatalog,
+  type RenderedV2CatalogEntry,
+  type ServerProtocolRead,
+} from '../catalog/WebCatalogProvider';
 import { catalogEntryFor, designDefinitionFor, hasRunActions, sessionSchemaFor } from '../catalog/applicability';
 import { useWorkingAs } from '../workspace/useWorkingAs';
 import { FLOWS_PATH, RUN_VIEW_PARAM, runPath as currentRunPath } from '../routes';
@@ -286,9 +291,26 @@ export function RunDetailsPage({
   const webCatalog = useOptionalWebCatalog();
   // A run page reads only its own Flow type's definitions.
   const runDefinitions = useFlowTypeDefinitions(summary?.flowType);
-  const isCatalogReady = webCatalog === null || (webCatalog.ready && runDefinitions?.status !== 'loading');
-  const designDefinition = designDefinitionFor(runDefinitions?.value, summary?.flowType);
-  const catalogEntry = catalogEntryFor(runDefinitions?.value, webCatalog?.canUseV2 ?? false);
+  // As on Work Queue, a reloading or failed Flow type keeps its last loaded definitions, so open tabs stay mounted.
+  const [lastRunDefinitions, setLastRunDefinitions] = useState<
+    { flowType: string; value: NonNullable<typeof runDefinitions>['value'] } | null
+  >(null);
+  if (summary && runDefinitions?.value && lastRunDefinitions?.value !== runDefinitions.value) {
+    setLastRunDefinitions({ flowType: summary.flowType, value: runDefinitions.value });
+  }
+  const isKeepingLastRunDefinitions = !runDefinitions?.value && lastRunDefinitions?.flowType === summary?.flowType
+    && (runDefinitions?.status === 'loading' || runDefinitions?.status === 'failed');
+  const shownRunDefinitions = isKeepingLastRunDefinitions ? lastRunDefinitions?.value : runDefinitions?.value;
+  const isCatalogReady = webCatalog === null
+    || (webCatalog.ready && (runDefinitions?.status !== 'loading' || isKeepingLastRunDefinitions));
+  const designDefinition = designDefinitionFor(shownRunDefinitions, summary?.flowType);
+  const loadedCatalogEntry = catalogEntryFor(shownRunDefinitions, webCatalog?.canUseV2 ?? false);
+  const catalogEntry = useMemo<RenderedV2CatalogEntry | null>(
+    () => (loadedCatalogEntry && isKeepingLastRunDefinitions && runDefinitions?.status === 'failed'
+      ? { ...loadedCatalogEntry, definitionLoadError: runDefinitions.error }
+      : loadedCatalogEntry),
+    [isKeepingLastRunDefinitions, loadedCatalogEntry, runDefinitions?.error, runDefinitions?.status],
+  );
   const hasRunHistoryForks = supportsRunHistoryForks(webCatalog?.serverProtocolVersion ?? 0);
   const workingAsDefinitions = useMemo(
     () => (catalogEntry ? [catalogEntry.definition] : noOperatorDefinitions),

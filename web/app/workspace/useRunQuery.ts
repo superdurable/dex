@@ -50,6 +50,29 @@ export function useRunQuery(
   // The query the list was last searched with; chips change it without the Advanced draft.
   const [appliedQuery, setAppliedQuery] = useState<RunQuery>(initial);
 
+  // Reconciled before render: applied filters stay only while the new definition compiles them to the same field
+  // and operator; the others are dropped and named.
+  const [compiledFor, setCompiledFor] = useState(definition);
+  const [droppedFilters, setDroppedFilters] = useState<string[]>([]);
+  let currentApplied = applied;
+  if (compiledFor !== definition) {
+    setCompiledFor(definition);
+    if (applied !== null && compiledFor !== undefined && definition !== undefined) {
+      const recompiled = toFilterRows(scopeQuery(appliedQuery), definition, Date.now());
+      const isStillValid = (row: FilterRow) => recompiled
+        .some((candidate) => candidate.field === row.field && candidate.operator === row.operator);
+      const dropped = applied.filter((row) => !isStillValid(row));
+      if (dropped.length > 0) {
+        currentApplied = applied.filter(isStillValid);
+        setApplied(currentApplied);
+        if (dropped.some((row) => row.field === appliedQuery.attributeKey)) {
+          setAppliedQuery({ ...appliedQuery, attributeValue: '' });
+        }
+        setDroppedFilters(dropped.map((row) => row.field));
+      }
+    }
+  }
+
   // Opening a row stays inside the widening. Any other route change can leave it, and a widening
   // that outlives its page would keep dropping Attribute filters the page now offers.
   useEffect(() => {
@@ -65,6 +88,7 @@ export function useRunQuery(
     setQuery(next);
     setAppliedQuery(next);
     setApplied(toFilterRows(scopeQuery(next), definition, Date.now()));
+    setDroppedFilters([]);
   }, [definition, scopeQuery]);
 
   const applyChip = useCallback((chip: Pick<Partial<RunQuery>, 'status' | 'since'>) => {
@@ -73,6 +97,7 @@ export function useRunQuery(
     setQuery((current) => ({ ...current, ...chip }));
     setAppliedQuery(next);
     setApplied(toFilterRows(scopeQuery(next), definition, Date.now()));
+    setDroppedFilters([]);
   }, [appliedQuery, definition, scopeQuery]);
 
   /** Takes a change from the form, which sees the scoped query, and keeps the Flow types it hid. */
@@ -88,7 +113,9 @@ export function useRunQuery(
   return {
     query,
     setQuery: setDraftQuery,
-    appliedFilters: applied ?? initialRows ?? NO_FILTER_ROWS,
+    appliedFilters: currentApplied ?? initialRows ?? NO_FILTER_ROWS,
+    /** Fields of applied filters that the current definition no longer supports, so the search left them out. */
+    droppedFilters,
     appliedFlowTypes: appliedQuery.flowTypes,
     submit: useCallback(() => apply(rawQuery), [apply, rawQuery]),
     /** Searches the last applied query with one chip changed; the Advanced draft is not searched. */

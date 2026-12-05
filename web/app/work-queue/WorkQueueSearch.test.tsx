@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../providers';
 import { useWebCatalog, WebCatalogProvider } from '../catalog/WebCatalogProvider';
 import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
+import { DEFINITION_CHANGED_REVIEW_FORM } from '../catalog/definitionContract';
 import { useAppSections } from '../components/frame/appSections';
 import { RUN_COPY } from '../workspace/runCopy';
 import { SEARCH_COPY } from '../workspace/searchCopy';
@@ -106,6 +107,12 @@ let contractsAtRevision: Record<string, ReturnType<typeof contract>> = {};
 let writes: { path: string; revision: string; ran: boolean; body: Record<string, unknown> }[] = [];
 /** False makes Start run when its revision is current; true answers FLOW_DEFINITION_CHANGED always. */
 let isStartAlwaysChanged = true;
+/** What Display reads answer for display and attributeSnapshot. */
+let displayAnswer: { display: Record<string, unknown>; attributeSnapshot: Record<string, unknown> } = {
+  display: {}, attributeSnapshot: {},
+};
+/** While set, Display reads that name this definition revision wait for its promise. */
+let heldDisplayReads = new Map<string, Promise<void>>();
 
 const currentDefinitionRevision = (flowType: string) => `r-${flowType}${revisionSuffixes[flowType] ?? ''}`;
 const contractOf = (flowType: string) => contractsAtRevision[`${flowType}${revisionSuffixes[flowType] ?? ''}`]
@@ -166,17 +173,18 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
     }
     if (url.startsWith('/api/v2/display?')) {
       const params = new URL(url, 'http://dex.test').searchParams;
+      await heldDisplayReads.get(new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '');
       return json({
         flowId: params.get('flowId'),
         flowType: params.get('flowType'),
         flowStatus: 'Running',
         flowStatusCode: 1,
         isActive: true,
-        display: {},
-        attributeSnapshot: {},
+        ...displayAnswer,
         eligibleActions: ['Approve'],
       });
     }
+    if (url === '/api/v2/display') return writeAnswer(url, init, false, {});
     if (url === '/api/v2/start') return writeAnswer(url, init, isStartAlwaysChanged, { flowId: 'refund-new' });
     if (url === '/api/v2/actions') {
       const answer = writeAnswer(url, init, false, {});
@@ -276,6 +284,8 @@ afterEach(() => {
   heldListReads = null;
   contractsAtRevision = {};
   isStartAlwaysChanged = true;
+  displayAnswer = { display: {}, attributeSnapshot: {} };
+  heldDisplayReads = new Map();
   clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
@@ -541,7 +551,18 @@ describe('Work Queue search', () => {
     await act(async () => { release.get('OrderFlow')?.(); });
   });
 
-  it('keeps an open Start dialog and its input through FLOW_DEFINITION_CHANGED, then checks them against the new definition', async () => {
+  const reasonField = { name: 'reason', required: true, schema: { kind: 'integer', minimum: '1' } };
+  const startWith = (fields: unknown[]) => ({ stepType: 'StartFlow', input: { kind: 'object', fields } });
+
+  it.each([
+    { change: 'nothing in the start input', fields: [reasonField], isReset: false },
+    {
+      change: 'a new optional field',
+      fields: [reasonField, { name: 'reference', required: false, schema: { kind: 'string' } }],
+      isReset: true,
+    },
+    { change: 'a tighter constraint', fields: [{ ...reasonField, schema: { kind: 'integer', minimum: '10' } }], isReset: true },
+  ])('keeps an open Start dialog through FLOW_DEFINITION_CHANGED, and its input when the new definition changes $change', async ({ fields, isReset }) => {
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
       configurable: true,
       value(this: HTMLDialogElement) { this.open = true; },
@@ -549,14 +570,16 @@ describe('Work Queue search', () => {
     revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
     isStartAlwaysChanged = false;
     const refundContract = contracts.RefundFlow;
-    contracts.RefundFlow = { ...refundContract, start: { stepType: 'StartFlow', input: { kind: 'null' } } } as typeof refundContract;
+    contracts.RefundFlow = { ...refundContract, start: startWith([reasonField]) } as typeof refundContract;
     try {
       const searches = stubServer(() => []);
+      contractsAtRevision = { 'RefundFlow-2': { ...refundContract, start: startWith(fields) } as typeof refundContract };
       renderQueue();
       await waitFor(() => expect(searches).toHaveLength(1));
       fireEvent.click(screen.getByRole('button', { name: 'Start Flow' }));
       const dialog = await screen.findByRole('dialog');
       fireEvent.change(within(dialog).getByLabelText('Flow ID'), { target: { value: 'refund-new' } });
+      fireEvent.change(within(dialog).getByLabelText(/^reason/), { target: { value: '12' } });
 
       let releaseRefundFlow = () => {};
       heldDefinitionReads.set('RefundFlow', new Promise((resolve) => { releaseRefundFlow = resolve; }));
@@ -569,17 +592,176 @@ describe('Work Queue search', () => {
       await waitFor(() => expect(writes).toHaveLength(1));
       expect(writes[0]).toMatchObject({ path: '/api/v2/start', revision: 'r-RefundFlow', ran: false });
       expect(await within(dialog).findByText(/nothing started/)).toBeTruthy();
-      expect((within(dialog).getByLabelText('Flow ID') as HTMLInputElement).value).toBe('refund-new');
+      expect((within(dialog).getByLabelText(/^reason/) as HTMLInputElement).value).toBe('12');
 
       await act(async () => { releaseRefundFlow(); });
-      expect(await within(dialog).findByText(/Check your input/)).toBeTruthy();
+      // A changed start input resets the form to the new defaults; an unchanged one keeps what was typed.
+      expect(await within(dialog).findByText(isReset ? DEFINITION_CHANGED_REVIEW_FORM : /Check your input/)).toBeTruthy();
       expect(screen.getByRole('dialog')).toBe(dialog);
       expect((within(dialog).getByLabelText('Flow ID') as HTMLInputElement).value).toBe('refund-new');
+      expect((within(dialog).getByLabelText(/^reason/) as HTMLInputElement).value).toBe(isReset ? '' : '12');
 
+      fireEvent.change(within(dialog).getByLabelText(/^reason/), { target: { value: '12' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Start Flow' }));
       await waitFor(() => expect(writes).toHaveLength(2));
       expect(writes[1]).toMatchObject({ revision: 'r-RefundFlow-2', ran: true });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    } finally {
+      contracts.RefundFlow = refundContract;
+    }
+  });
+
+  it('drops an applied filter the new definition no longer supports, says so, and searches with the rest', async () => {
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    const refundContract = contracts.RefundFlow;
+    const withIndexType = (indexType: string) => ({
+      ...refundContract,
+      indexedAttributes: refundContract.indexedAttributes.map((attribute) => ({ ...attribute, indexType })),
+    }) as typeof refundContract;
+    contracts.RefundFlow = withIndexType('fulltext');
+    try {
+      const searches = stubServer(() => []);
+      contractsAtRevision = { 'RefundFlow-2': withIndexType('keyword') };
+      renderQueue();
+      const advanced = await openAdvanced();
+      fireEvent.change(within(advanced).getByLabelText(SEARCH_COPY.attributeLabel), { target: { value: 'case-title' } });
+      fireEvent.change(within(advanced).getByLabelText(SEARCH_COPY.attributeValueLabel), { target: { value: 'Damaged' } });
+      await submit();
+      await waitFor(() => expect(lastSearch(searches).filters).toContainEqual(
+        expect.objectContaining({ field: 'case-title', operator: 'contains' }),
+      ));
+      const statusFilter = lastSearch(searches).filters.find((filter) => filter.field === 'executionStatus');
+      expect(statusFilter).toBeDefined();
+
+      // A keyword Attribute has no contains, so the newer revision drops that filter and keeps the status one.
+      revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+      fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+      expect(await screen.findByText(WORK_QUEUE_COPY.droppedFilters(['case-title']))).toBeTruthy();
+      await waitFor(() => expect(searchedRevisions[searchedRevisions.length - 1]).toBe('r-RefundFlow-2'));
+      expect(lastSearch(searches).filters).toEqual([statusFilter]);
+    } finally {
+      contracts.RefundFlow = refundContract;
+    }
+  });
+
+  it('keeps the selected run and a typed Action input while its Flow type fails to load, and sends nothing', async () => {
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    const refundContract = contracts.RefundFlow;
+    const withNote = (valueType: string) => ({
+      ...refundContract,
+      actions: refundContract.actions.map((action) => ({
+        ...action,
+        input: { fields: [{ fieldName: 'note', description: 'Note', source: 'user', valueType, required: false }] },
+      })),
+    }) as typeof refundContract;
+    contracts.RefundFlow = withNote('string');
+    try {
+      stubServer(() => [run('refund-1', 'RefundFlow', { 'case-title': 'Damaged item' })]);
+      renderQueue();
+      fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+      fireEvent.change(await screen.findByLabelText('Note'), { target: { value: 'checked twice' } });
+
+      failingFlowTypes.add('RefundFlow');
+      revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+      fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+      expect(await screen.findByText(/RefundFlow definitions did not load: storage unavailable/)).toBeTruthy();
+      // The page keeps the run and the last definition, but its Approve sends nothing.
+      expect(screen.getAllByText('Damaged item').length).toBeGreaterThan(0);
+      expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('title')).toBe(RUN_COPY.definitionUnavailable);
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      expect(writes).toEqual([]);
+
+      // Recovered with the same Action schema, the typed input is still there and sends with the newer revision.
+      failingFlowTypes.delete('RefundFlow');
+      fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+      await waitFor(() => expect(screen.queryByText(/RefundFlow definitions did not load/)).toBeNull());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      expect((await screen.findByLabelText('Note') as HTMLInputElement).value).toBe('checked twice');
+    } finally {
+      contracts.RefundFlow = refundContract;
+    }
+  });
+
+  it('sends an Action of a new revision only with the Display read for that revision', async () => {
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    const refundContract = contracts.RefundFlow;
+    // The newer Approve reads an Attribute, so it needs the newer Display's Attribute snapshot.
+    const attributeField = { fieldName: 'note', source: 'attribute', attributeKey: 'case-title', valueType: 'string', required: false };
+    contractsAtRevision = {
+      'RefundFlow-2': {
+        ...refundContract,
+        actions: refundContract.actions.map((action) => ({ ...action, input: { fields: [attributeField] } })),
+      } as typeof refundContract,
+    };
+    stubServer(() => [run('refund-1', 'RefundFlow', { 'case-title': 'Damaged item' })]);
+    renderQueue();
+    fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
+
+    let releaseDisplay = () => {};
+    heldDisplayReads.set('r-RefundFlow-2', new Promise((resolve) => { releaseDisplay = resolve; }));
+    displayAnswer = { display: {}, attributeSnapshot: { 'case-title': 'Damaged item' } };
+    revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    // The newer definition is in place, but its Display is not, so Approve waits and sends nothing.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('title'))
+      .toBe(RUN_COPY.loadingForDefinition));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(writes).toEqual([]);
+
+    await act(async () => { releaseDisplay(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({ revision: 'r-RefundFlow-2', ran: true });
+    expect(writes[0].body.attributeSnapshot).toEqual({ 'case-title': 'Damaged item' });
+  });
+
+  it.each([
+    { change: 'its type to bool', field: { valueType: 'bool', editable: true }, hasEdit: true },
+    { change: 'it to read-only', field: { valueType: 'string', editable: false }, hasEdit: false },
+  ])('resets a Display edit when the new definition changes $change, and never sends the old text', async ({ field, hasEdit }) => {
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    const refundContract = contracts.RefundFlow;
+    const editableField = { ...refundContract.display.fields[0], editable: true };
+    const withField = (displayField: unknown) => ({
+      ...refundContract, display: { ...refundContract.display, fields: [displayField] },
+    }) as typeof refundContract;
+    contracts.RefundFlow = withField(editableField);
+    try {
+      contractsAtRevision = { 'RefundFlow-2': withField({ ...editableField, ...field }) };
+      stubServer(() => [run('refund-1', 'RefundFlow', { 'case-title': 'Damaged item' })]);
+      displayAnswer = { display: { 'case-title': 'Damaged item' }, attributeSnapshot: {} };
+      renderQueue();
+      fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit case-title' }));
+      fireEvent.change(screen.getByLabelText('case-title'), { target: { value: 'Broken box' } });
+
+      // The definition changes before Save, so Save gets FLOW_DEFINITION_CHANGED and writes nothing.
+      revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]).toMatchObject({ path: '/api/v2/display', revision: 'r-RefundFlow', ran: false });
+
+      expect(await screen.findByText(DEFINITION_CHANGED_REVIEW_FORM)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      if (!hasEdit) {
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit case-title' })).toBeNull());
+        return;
+      }
+      // The field is a bool now; its old text is no answer, so Save asks for one instead of sending false.
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit case-title' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Choose True or False.')).toBeTruthy();
+      expect(writes).toHaveLength(1);
+      fireEvent.change(screen.getByLabelText('case-title'), { target: { value: 'true' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]).toMatchObject({ revision: 'r-RefundFlow-2', ran: true });
+      expect(writes[1].body.value).toBe(true);
     } finally {
       contracts.RefundFlow = refundContract;
     }

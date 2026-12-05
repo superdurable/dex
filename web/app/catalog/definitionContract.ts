@@ -8,6 +8,17 @@
 
 import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
 
+/** Says that a draft was reset to the new Flow definition's defaults. */
+export const DEFINITION_CHANGED_REVIEW_FORM = 'The Flow definition changed. Review the form.';
+
+/**
+ * Reports whether the part of a contract a draft depends on is the same in two definitions. Both come from Dex
+ * Server's JSON, so equal parts serialize equally.
+ */
+export function isSameContractPart(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 export function visibleV2Actions(
   actions: FlowV2Action[],
   eligibleRPCNames: string[],
@@ -28,6 +39,16 @@ export function v2ActionUserInput(
     field.fieldName,
     parseTypedValue(values[field.fieldName] ?? '', field.valueType, !field.required),
   ]));
+}
+
+/** Returns why value cannot be sent as valueType, or '' when parseTypedValue encodes it faithfully. */
+export function typedValueError(value: string, valueType: string, optional = false): string {
+  if (value === '') return optional || valueType === 'string' ? '' : 'Enter a value.';
+  if (valueType === 'bool' && value !== 'true' && value !== 'false') return 'Choose True or False.';
+  if (valueType === 'int64' && !/^-?\d+$/.test(value.trim())) return 'Enter a whole number.';
+  if (valueType === 'double' && !Number.isFinite(Number(value))) return 'Enter a number.';
+  if (valueType === 'datetime' && Number.isNaN(new Date(value).getTime())) return 'Enter a date and time.';
+  return '';
 }
 
 export function parseTypedValue(value: string, valueType: string, optional = false): unknown {

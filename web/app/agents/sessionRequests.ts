@@ -32,6 +32,8 @@ export interface SessionRouteContext {
   workQueuePermissions: readonly string[];
   /** The revision of the session schema that the page rendered. */
   definitionRevision: string;
+  /** Set while the newest read of the definition failed; the routes then send nothing. */
+  definitionLoadError?: string;
   /** The codec endpoint that encrypts what the session routes send; null sends plaintext. */
   codec: CodecEndpoint | null;
   /** Called with the error when Dex Server says the definition changed, so the page reads the new one. */
@@ -86,6 +88,7 @@ async function postSessionRoute(
   refusedMessage: string,
   fetcher: typeof fetch,
 ): Promise<SessionActionOutcome> {
+  if (context.definitionLoadError) return { kind: 'failed', message: SESSION_COPY.definitionUnavailable };
   const payloadFlow = { flowId: context.flowId, flowType: context.flowType };
   let output: unknown;
   try {
