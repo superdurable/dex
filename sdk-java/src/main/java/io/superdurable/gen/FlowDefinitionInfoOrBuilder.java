@@ -140,7 +140,11 @@ public interface FlowDefinitionInfoOrBuilder extends
    * stored documents with the same MD5 would share a revision, so a client
    * would keep showing the earlier one until the next change. Accidental
    * collisions are negligible; a deliberate one requires permission to upload
-   * Flow definitions.
+   * Flow definitions. On Aliyun OSS and Tencent COS the revision is a version
+   * tag that server-zd writes, a generation and a random version ID, not a
+   * content hash: every write gets a new revision, even with identical
+   * content. An upload whose digest matches ends UNCHANGED and writes nothing,
+   * so the revision stays.
    * </pre>
    *
    * <code>string revision = 6;</code>
@@ -161,7 +165,11 @@ public interface FlowDefinitionInfoOrBuilder extends
    * stored documents with the same MD5 would share a revision, so a client
    * would keep showing the earlier one until the next change. Accidental
    * collisions are negligible; a deliberate one requires permission to upload
-   * Flow definitions.
+   * Flow definitions. On Aliyun OSS and Tencent COS the revision is a version
+   * tag that server-zd writes, a generation and a random version ID, not a
+   * content hash: every write gets a new revision, even with identical
+   * content. An upload whose digest matches ends UNCHANGED and writes nothing,
+   * so the revision stays.
    * </pre>
    *
    * <code>string revision = 6;</code>

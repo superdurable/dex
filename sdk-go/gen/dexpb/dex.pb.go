@@ -13808,7 +13808,11 @@ type FlowDefinitionInfo struct {
 	// stored documents with the same MD5 would share a revision, so a client
 	// would keep showing the earlier one until the next change. Accidental
 	// collisions are negligible; a deliberate one requires permission to upload
-	// Flow definitions.
+	// Flow definitions. On Aliyun OSS and Tencent COS the revision is a version
+	// tag that server-zd writes, a generation and a random version ID, not a
+	// content hash: every write gets a new revision, even with identical
+	// content. An upload whose digest matches ends UNCHANGED and writes nothing,
+	// so the revision stays.
 	Revision      string `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -13961,7 +13965,11 @@ type FlowDefinitionRevision struct {
 	// of the stored record. Two different stored documents with the same MD5
 	// would share a revision, so a client would keep showing the earlier one
 	// until the next change. Accidental collisions are negligible; a deliberate
-	// one requires permission to upload Flow definitions.
+	// one requires permission to upload Flow definitions. On Aliyun OSS and
+	// Tencent COS the revision is a version tag that server-zd writes, a
+	// generation and a random version ID, not a content hash: every write gets a
+	// new revision, even with identical content. An upload whose digest matches
+	// ends UNCHANGED and writes nothing, so the revision stays.
 	Revision      string `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
