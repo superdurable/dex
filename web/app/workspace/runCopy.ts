@@ -33,6 +33,7 @@ export const RUN_COPY = {
   actions: 'Actions',
   working: 'Working…',
   loadingForDefinition: 'Reading the run for the current Flow definition',
+  definitionLoading: 'Loading the current Flow definition',
   definitionUnavailable: 'The Flow definition could not be loaded; try again to send this',
   closeAction: 'Close',
   keepAction: 'Not now',

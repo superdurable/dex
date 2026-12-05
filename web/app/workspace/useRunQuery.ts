@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FlowV2Definition } from '@superdurable/flow-definition-renderer';
 import type { FilterRow } from './filters';
-import { EMPTY_RUN_QUERY, toFilterRows, type RunQuery } from './runQuery';
+import { attributeByKey, EMPTY_RUN_QUERY, toFilterRows, type RunQuery } from './runQuery';
+import { isSameContractPart } from '../catalog/definitionContract';
 
 const NO_FILTER_ROWS: FilterRow[] = [];
 
@@ -50,8 +51,8 @@ export function useRunQuery(
   // The query the list was last searched with; chips change it without the Advanced draft.
   const [appliedQuery, setAppliedQuery] = useState<RunQuery>(initial);
 
-  // Reconciled before render: applied filters stay only while the new definition compiles them to the same field
-  // and operator; the others are dropped and named.
+  // Reconciled before render: an applied filter stays only while its Attribute contract is the same and the new
+  // definition compiles it to the same field and operator; the others are dropped and named.
   const [compiledFor, setCompiledFor] = useState(definition);
   const [droppedFilters, setDroppedFilters] = useState<string[]>([]);
   let currentApplied = applied;
@@ -59,8 +60,10 @@ export function useRunQuery(
     setCompiledFor(definition);
     if (applied !== null && compiledFor !== undefined && definition !== undefined) {
       const recompiled = toFilterRows(scopeQuery(appliedQuery), definition, Date.now());
-      const isStillValid = (row: FilterRow) => recompiled
-        .some((candidate) => candidate.field === row.field && candidate.operator === row.operator);
+      const previous = compiledFor;
+      const isStillValid = (row: FilterRow) => isSameContractPart(
+        attributeByKey(previous, row.field), attributeByKey(definition, row.field),
+      ) && recompiled.some((candidate) => candidate.field === row.field && candidate.operator === row.operator);
       const dropped = applied.filter((row) => !isStillValid(row));
       if (dropped.length > 0) {
         currentApplied = applied.filter(isStillValid);

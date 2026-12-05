@@ -14,6 +14,7 @@ import { absorb, nothingHeld, readFailureReason, type Liveness } from '../work-q
 import { useWebCatalog } from '../catalog/WebCatalogProvider';
 import { filterValueType, parseFilterValues, type FilterRow } from './filters';
 import { webURL } from '@/lib/basePath';
+import { typedValueError } from '../catalog/definitionContract';
 
 const EMPTY_WORK_QUEUE_PERMISSIONS: readonly string[] = [];
 
@@ -81,6 +82,18 @@ export function useFlowSearch(
     // Only the newest search may write state, so an older reply never overwrites it.
     const searchSequence = ++latestSearchSequenceRef.current;
     const isNewestSearch = () => searchSequence === latestSearchSequenceRef.current;
+    // A typed value its field's type cannot encode is refused, never sent as another value.
+    const invalidFilter = filters.flatMap((filter) => (filter.values ? [] : filter.value.split(',')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => typedValueError(part, filterValueType(filter.field, definition)))
+      .filter((message) => message !== '')
+      .map((message) => `${filter.field}: ${message}`)))[0];
+    if (invalidFilter) {
+      setHeld((prior) => absorb(prior, { state: 'unreachable', reason: invalidFilter }));
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const response = await fetch(webURL('/api/v2/search'), {

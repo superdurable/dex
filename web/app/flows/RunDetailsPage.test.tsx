@@ -490,6 +490,108 @@ describe('Flow definition of the run', () => {
     expect(approve.getAttribute('aria-disabled')).toBe('true');
     expect(approve.getAttribute('title')).toBe(RUN_COPY.definitionUnavailable);
   });
+
+  /** A run page whose OrderFlow definition a test can hold, replace, or remove. */
+  function renderChangingRunPage() {
+    const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+    const dex = { revision: 's1', exists: true, isReading: false, release: () => {}, sent: [] as string[] };
+    const held = new Promise<void>((resolve) => { dex.release = resolve; });
+    const lineage = [historyEvent(1, 1, 'FlowStartedOrContinued')];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        return json({
+          configured: true,
+          operatorAPI: true,
+          flowTypes: dex.exists ? [{ flowType: 'OrderFlow', source: 'uploaded', revision: dex.revision }] : [],
+        });
+      }
+      if (url.pathname === '/api/flow-definitions/by-type') {
+        const revision = url.searchParams.get('revision') ?? '';
+        if (!dex.exists) return json({ error: 'Flow type is missing', code: 'FLOW_DEFINITION_NOT_FOUND' }, 404);
+        if (revision === 's2') {
+          dex.isReading = true;
+          await held;
+          return json({ error: 'storage unavailable' }, 503);
+        }
+        const definition = {
+          actions: [{ rpcName: 'Approve', label: 'Approve', requiredPermission: 'review.manage', input: { fields: [] } }],
+          display: { fields: [] },
+        };
+        return json({
+          flowType: 'OrderFlow', definitionRevision: 'd1', revision, definitions: [],
+          v2: { flowType: 'OrderFlow', definition, definitionRevision: 'd1' },
+        });
+      }
+      if (url.pathname === '/api/server-info') return json({ serverEngine: 'zd', currentProtocolVersion: 6 });
+      if (url.pathname === '/api/flows/summary') return json(summary(1));
+      if (url.pathname === '/api/flows/state') return json(emptyState);
+      if (url.pathname === '/api/flows/history') return json(lineagePage(lineage, url.searchParams));
+      if (isNewestEventProbe(url)) return json({ eventAvailable: true, availableInternalEventId: '1' });
+      if (url.pathname === '/api/flows/wait') {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }
+      if (url.pathname === '/api/v2/actions') {
+        dex.sent.push(new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '');
+        return json({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }, 409);
+      }
+      if (url.pathname.startsWith('/api/v2/')) {
+        return json({ isActive: true, flowId: 'order-1', flowType: 'OrderFlow', display: {}, attributeSnapshot: {}, eligibleActions: ['Approve'] });
+      }
+      throw new Error(`unexpected request ${input}`);
+    }));
+    function ListRefresh() {
+      const { refreshFlowTypes } = useWebCatalog();
+      return <button onClick={() => void refreshFlowTypes()} type="button">Reread the list</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/v1/flows/order-1/run-1?view=actions']}>
+        <PreferencesProvider>
+          <WebCatalogProvider>
+            <RunDetailsPage flowId="order-1" runId="run-1" runPath={(runID) => `/v1/flows/order-1/${runID}`} />
+            <ListRefresh />
+          </WebCatalogProvider>
+        </PreferencesProvider>
+      </MemoryRouter>,
+    );
+    return dex;
+  }
+
+  it('keeps the Actions on screen while a newer definition loads, and sends nothing until it does', async () => {
+    const dex = renderChangingRunPage();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    await waitFor(() => expect(approve.getAttribute('aria-disabled')).toBeNull());
+
+    dex.revision = 's2';
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await waitFor(() => expect(dex.isReading).toBe(true));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('title'))
+      .toBe(RUN_COPY.definitionLoading));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(dex.sent).toEqual([]);
+    await act(async () => { dex.release(); });
+  });
+
+  it('brings Actions of a Flow type confirmed gone back only from a newly loaded definition', async () => {
+    const dex = renderChangingRunPage();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    await waitFor(() => expect(approve.getAttribute('aria-disabled')).toBeNull());
+
+    dex.exists = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull(), { timeout: 3000 });
+
+    // The Flow type returns at a newer revision; while that loads, the old Actions do not come back.
+    dex.exists = true;
+    dex.revision = 's2';
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await waitFor(() => expect(dex.isReading).toBe(true));
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    await act(async () => { dex.release(); });
+  });
 });
 
 describe('clone fork on the run page', () => {

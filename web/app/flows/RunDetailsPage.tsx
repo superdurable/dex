@@ -298,7 +298,13 @@ export function RunDetailsPage({
   if (summary && runDefinitions?.value && lastRunDefinitions?.value !== runDefinitions.value) {
     setLastRunDefinitions({ flowType: summary.flowType, value: runDefinitions.value });
   }
-  const isKeepingLastRunDefinitions = !runDefinitions?.value && lastRunDefinitions?.flowType === summary?.flowType
+  // Once the list or the server confirms the Flow type gone, only a newly loaded definition brings controls back.
+  const isRunFlowTypeGone = runDefinitions?.status === 'missing' || (summary !== null && webCatalog?.flowTypes !== null
+    && webCatalog?.flowTypes !== undefined
+    && !webCatalog.flowTypes.flowTypes.some((listed) => listed.flowType === summary.flowType));
+  if (lastRunDefinitions !== null && isRunFlowTypeGone) setLastRunDefinitions(null);
+  const isKeepingLastRunDefinitions = !isRunFlowTypeGone && !runDefinitions?.value
+    && lastRunDefinitions?.flowType === summary?.flowType
     && (runDefinitions?.status === 'loading' || runDefinitions?.status === 'failed');
   const shownRunDefinitions = isKeepingLastRunDefinitions ? lastRunDefinitions?.value : runDefinitions?.value;
   const isCatalogReady = webCatalog === null
@@ -306,9 +312,15 @@ export function RunDetailsPage({
   const designDefinition = designDefinitionFor(shownRunDefinitions, summary?.flowType);
   const loadedCatalogEntry = catalogEntryFor(shownRunDefinitions, webCatalog?.canUseV2 ?? false);
   const catalogEntry = useMemo<RenderedV2CatalogEntry | null>(
-    () => (loadedCatalogEntry && isKeepingLastRunDefinitions && runDefinitions?.status === 'failed'
-      ? { ...loadedCatalogEntry, definitionLoadError: runDefinitions.error }
-      : loadedCatalogEntry),
+    // A kept definition stays on screen, but its controls send nothing until the newer read settles.
+    () => {
+      if (!loadedCatalogEntry) return null;
+      if (runDefinitions?.status === 'loading') return { ...loadedCatalogEntry, isDefinitionLoading: true };
+      if (isKeepingLastRunDefinitions && runDefinitions?.status === 'failed') {
+        return { ...loadedCatalogEntry, definitionLoadError: runDefinitions.error };
+      }
+      return loadedCatalogEntry;
+    },
     [isKeepingLastRunDefinitions, loadedCatalogEntry, runDefinitions?.error, runDefinitions?.status],
   );
   const hasRunHistoryForks = supportsRunHistoryForks(webCatalog?.serverProtocolVersion ?? 0);

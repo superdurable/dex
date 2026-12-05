@@ -48,7 +48,11 @@ interface DisplayRead {
   display: V2Display;
 }
 
+/** An open scanner, with the run and the Action definition it was opened for. */
 interface ActiveQRScanner {
+  flowId: string;
+  flowType: string;
+  action: FlowV2Action;
   actionRPCName: string;
   fieldName: string;
   fieldDescription: string;
@@ -69,7 +73,9 @@ export function SelectedRunPanel({
   isAgentSession = false,
 }: {
   /** The contract the panel renders; every request names its definition revision, so input matches it. */
-  entry: Pick<RenderedV2CatalogEntry, 'flowType' | 'definition' | 'definitionRevision' | 'definitionLoadError'>;
+  entry: Pick<
+    RenderedV2CatalogEntry, 'flowType' | 'definition' | 'definitionRevision' | 'definitionLoadError' | 'isDefinitionLoading'
+  >;
   flowId: string;
   /** From the search row, so a dead worker can be told apart from a closed run. */
   flowStatusCode?: number;
@@ -117,6 +123,12 @@ export function SelectedRunPanel({
   // Reconciled before render: a draft stays only while the Action or field schema it was made for is the same.
   let currentActionValues = actionValues;
   let currentEditingKey = editingKey;
+  let currentQRScanner = activeQRScanner;
+  // A scanner belongs to the run it was opened on.
+  if (currentQRScanner && (currentQRScanner.flowId !== flowId || currentQRScanner.flowType !== flowType)) {
+    currentQRScanner = null;
+    setActiveQRScanner(null);
+  }
   if (draftedFor.revision !== definitionRevision) {
     const actionOf = (contract: FlowV2Definition, rpcName: string) => contract.actions
       .find((action) => action.rpcName === rpcName);
@@ -128,13 +140,20 @@ export function SelectedRunPanel({
     if (editingKey !== '' && !isSameContractPart(
       fieldOf(draftedFor.definition, editingKey), fieldOf(definition, editingKey),
     )) currentEditingKey = '';
-    const isDraftReset = currentEditingKey !== editingKey
+    // An open scanner stays only while the Action it fills is the same.
+    if (currentQRScanner && !isSameContractPart(
+      currentQRScanner.action, actionOf(definition, currentQRScanner.actionRPCName),
+    )) currentQRScanner = null;
+    const isDraftReset = currentEditingKey !== editingKey || currentQRScanner !== activeQRScanner
       || Object.keys(currentActionValues).length !== Object.keys(actionValues).length;
     setDraftedFor({ revision: definitionRevision, definition });
     setActionValues(currentActionValues);
     setEditingKey(currentEditingKey);
+    setActiveQRScanner(currentQRScanner);
     setDefinitionNotice(isDraftReset ? DEFINITION_CHANGED_REVIEW_FORM : '');
   }
+  const openQRScanner = useRef(currentQRScanner);
+  openQRScanner.current = currentQRScanner;
 
   const loadDisplay = useCallback(async () => {
     const requestedKey = displayKey;
@@ -173,7 +192,7 @@ export function SelectedRunPanel({
   const result = held.value?.display ?? null;
   // Actions use the Display's eligibility and Attribute snapshot, so they wait for the Display of this revision.
   // A definition whose newest read failed sends nothing until it loads again.
-  const isDisplayCurrent = held.value?.key === displayKey && !entry.definitionLoadError;
+  const isDisplayCurrent = held.value?.key === displayKey && !entry.definitionLoadError && !entry.isDefinitionLoading;
   const isStranded = held.liveness === 'stranded';
 
   async function saveField(attributeKey: string, valueType: V2ValueType) {
@@ -357,6 +376,9 @@ export function SelectedRunPanel({
                       },
                     }))}
                     onScanRequested={() => setActiveQRScanner({
+                      flowId,
+                      flowType,
+                      action,
                       actionRPCName: action.rpcName,
                       fieldName: field.fieldName,
                       fieldDescription: field.description,
@@ -366,7 +388,12 @@ export function SelectedRunPanel({
               ))}
               stateOf={(action) => (isDisplayCurrent
                 ? actionState(action, eligible, workQueuePermissions, result.isActive)
-                : { kind: 'unavailable', note: entry.definitionLoadError ? RUN_COPY.definitionUnavailable : RUN_COPY.loadingForDefinition })}
+                : {
+                  kind: 'unavailable',
+                  note: entry.definitionLoadError
+                    ? RUN_COPY.definitionUnavailable
+                    : entry.isDefinitionLoading ? RUN_COPY.definitionLoading : RUN_COPY.loadingForDefinition,
+                })}
               workingAs={workingAsChoice}
             />
           </section>
@@ -383,22 +410,27 @@ export function SelectedRunPanel({
           ? <>{actionsBlock}{displayBlock}</>
           : <>{displayBlock}{actionsBlock}</>;
       })()}
-      {activeQRScanner && (
-        <QRCodeScannerDialog
-          fieldDescription={activeQRScanner.fieldDescription}
-          onCancel={() => setActiveQRScanner(null)}
-          onScan={(value) => {
-            setActionValues((current) => ({
-              ...current,
-              [activeQRScanner.actionRPCName]: {
-                ...current[activeQRScanner.actionRPCName],
-                [activeQRScanner.fieldName]: value,
-              },
-            }));
-            setActiveQRScanner(null);
-          }}
-        />
-      )}
+      {currentQRScanner && (() => {
+        const scanner = currentQRScanner;
+        return (
+          <QRCodeScannerDialog
+            fieldDescription={scanner.fieldDescription}
+            onCancel={() => setActiveQRScanner((current) => (current === scanner ? null : current))}
+            onScan={(value) => {
+              // A scan that answers after its scanner closed fills nothing.
+              if (openQRScanner.current !== scanner) return;
+              setActionValues((current) => ({
+                ...current,
+                [scanner.actionRPCName]: {
+                  ...current[scanner.actionRPCName],
+                  [scanner.fieldName]: value,
+                },
+              }));
+              setActiveQRScanner(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

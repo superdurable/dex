@@ -179,7 +179,8 @@ export const SESSION_COPY = {
   changeWorkingAs: 'Change Working as',
   busy: 'The session is busy. Try again.',
   definitionChanged: 'The Flow definition changed, so nothing was sent. Check your input against the new one and send it again.',
-  definitionUnavailable: 'The Flow definition could not be loaded, so nothing was sent. Try again once it loads.',
+  definitionUnavailable: 'The Flow definition is loading or could not be loaded, so nothing was sent. Try again once it loads.',
+  definitionLoading: 'The Flow definition is loading.',
   noWorker: 'No Worker is connected to run this. Try again when Workers are back.',
   goReduced:
     'This session runs on Go Workers, which have no questions, steering, or stopping. The view shows messages, tool calls, approvals, and usage.',

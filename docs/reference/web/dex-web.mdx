@@ -350,10 +350,12 @@ still read the current definition from the Dex Server to check its revision.
   the revision of the definition the page shows. If the server has a newer
   one, the request answers **FLOW_DEFINITION_CHANGED** and runs nothing. Dex
   Web then reads that Flow type again. An open form, such as **Start Flow**,
-  an Action, a Display edit, or an agent answer, keeps your input when the
-  part of the definition it uses is unchanged. Otherwise the form resets to
-  the new definition and says so. A search drops filters the new definition
-  no longer supports, names them, and searches again. Actions wait for the
+  an Action, a QR code scan, a Display edit, or an agent answer, keeps your
+  input when the part of the definition it uses is unchanged. Otherwise the
+  form resets to the new definition and says so. A search drops filters
+  whose Attribute changed in the new definition, names them, and searches
+  again. While the run page reads a newer definition, its forms send
+  nothing. Actions wait for the
   run's Display read with the new definition. When a Flow type fails to
   load, the page keeps its last definition and shows the error, and its
   forms send nothing until it loads. A failed or missing answer for a listed

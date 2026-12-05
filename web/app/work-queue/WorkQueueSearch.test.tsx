@@ -24,6 +24,15 @@ import { WorkQueueWorkspace } from './WorkQueueWorkspace';
 
 const view = (rpcName: string) => ({ rpcName, fields: [] });
 
+/** The scan callback of the newest scanner the page opened, so a test can answer it late. */
+let lastQRScan: (value: string) => void = () => {};
+vi.mock('../workspace/QRCodeScannerDialog', () => ({
+  QRCodeScannerDialog: ({ fieldDescription, onScan }: { fieldDescription: string; onScan: (value: string) => void }) => {
+    lastQRScan = onScan;
+    return <button onClick={() => onScan('OLD-123')} type="button">{`Finish scanning: ${fieldDescription}`}</button>;
+  },
+}));
+
 function contract(uiSlotAttribute: string, requiredPermission: string) {
   return {
     indexedAttributes: [{
@@ -644,6 +653,34 @@ describe('Work Queue search', () => {
     }
   });
 
+  it('drops a filter whose Attribute changes type even when its operator stays, and never sends its text as false', async () => {
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    const refundContract = contracts.RefundFlow;
+    contractsAtRevision = {
+      'RefundFlow-2': {
+        ...refundContract,
+        indexedAttributes: refundContract.indexedAttributes.map((attribute) => ({
+          ...attribute, valueType: 'bool', indexType: 'bool', indexKey: 'Bool01',
+        })),
+      },
+    };
+    const searches = stubServer(() => []);
+    renderQueue();
+    const advanced = await openAdvanced();
+    fireEvent.change(within(advanced).getByLabelText(SEARCH_COPY.attributeLabel), { target: { value: 'case-title' } });
+    fireEvent.change(within(advanced).getByLabelText(SEARCH_COPY.attributeValueLabel), { target: { value: 'Damaged' } });
+    await submit();
+    await waitFor(() => expect(lastSearch(searches).filters).toContainEqual(
+      { field: 'case-title', operator: 'eq', values: ['Damaged'] },
+    ));
+
+    revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    expect(await screen.findByText(WORK_QUEUE_COPY.droppedFilters(['case-title']))).toBeTruthy();
+    await waitFor(() => expect(searchedRevisions[searchedRevisions.length - 1]).toBe('r-RefundFlow-2'));
+    expect(lastSearch(searches).filters.some((filter) => filter.field === 'case-title')).toBe(false);
+  });
+
   it('keeps the selected run and a typed Action input while its Flow type fails to load, and sends nothing', async () => {
     revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
     const refundContract = contracts.RefundFlow;
@@ -679,6 +716,56 @@ describe('Work Queue search', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
       fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
       expect((await screen.findByLabelText('Note') as HTMLInputElement).value).toBe('checked twice');
+    } finally {
+      contracts.RefundFlow = refundContract;
+    }
+  });
+
+  it.each([
+    { change: 'the Action it fills', description: 'Replacement item barcode', isClosed: true },
+    { change: 'another part of the definition', description: 'Returned item barcode', isClosed: false },
+  ])('keeps an open QR scanner only while a new definition leaves its Action alone: $change changes', async ({ description, isClosed }) => {
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    const refundContract = contracts.RefundFlow;
+    const withCodeField = (fieldDescription: string) => ({
+      ...refundContract,
+      actions: refundContract.actions.map((action) => ({
+        ...action,
+        input: { fields: [{
+          fieldName: 'code', source: 'user', description: fieldDescription, capture: 'qr-code', valueType: 'string', required: true,
+        }] },
+      })),
+    }) as typeof refundContract;
+    contracts.RefundFlow = withCodeField('Returned item barcode');
+    try {
+      contractsAtRevision = { 'RefundFlow-2': { ...withCodeField(description), summary: view('GetNewDexSummary') } };
+      stubServer(() => [run('refund-1', 'RefundFlow', { 'case-title': 'Damaged item' })]);
+      renderQueue();
+      fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Scan QR code' }));
+      await screen.findByRole('button', { name: 'Finish scanning: Returned item barcode' });
+      const scanOfOpenedScanner = lastQRScan;
+
+      revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+      fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+      await waitFor(() => expect(searchedRevisions[searchedRevisions.length - 1]).toBe('r-RefundFlow-2'));
+      if (!isClosed) {
+        // The same Action: the scanner stays, and its scan fills the form.
+        fireEvent.click(screen.getByRole('button', { name: 'Finish scanning: Returned item barcode' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
+        if (!screen.queryByLabelText('Returned item barcode')) fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+        expect((await screen.findByLabelText('Returned item barcode') as HTMLInputElement).value).toBe('OLD-123');
+        return;
+      }
+      // A changed Action closes the scanner and says why; a scan that answers late fills nothing.
+      expect(await screen.findByText(DEFINITION_CHANGED_REVIEW_FORM)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Finish scanning/ })).toBeNull();
+      await act(async () => { scanOfOpenedScanner('OLD-123'); });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      expect((await screen.findByLabelText('Replacement item barcode') as HTMLInputElement).value).toBe('');
+      expect(writes).toEqual([]);
     } finally {
       contracts.RefundFlow = refundContract;
     }

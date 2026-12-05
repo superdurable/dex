@@ -8,6 +8,7 @@
 
 import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
 import type { V2CatalogEntry } from '@/lib/types';
+import { SESSION_COPY } from './copy';
 
 /** Names Dex Web reads by name; the Dex Web reference states the compatibility rule. */
 export const SESSION_ATTRIBUTE = {
@@ -80,7 +81,7 @@ export interface AgentSessionSchema {
   rpcNames: readonly string[];
   /** The definition revision these Actions came from; every session request names it. */
   definitionRevision: string;
-  /** Set while the newest read of the definition failed; session requests send nothing until it loads. */
+  /** Set while a newer read of the definition runs or failed; session requests send nothing until it loads. */
   definitionLoadError: string;
 }
 
@@ -91,7 +92,7 @@ export interface AgentSessionSchema {
  * web/flow_rendering_agent_session.go, which also guards the session routes, so both use one rule.
  */
 export function agentSessionSchema(
-  entry: (V2CatalogEntry & { definitionLoadError?: string }) | null | undefined,
+  entry: (V2CatalogEntry & { definitionLoadError?: string; isDefinitionLoading?: boolean }) | null | undefined,
 ): AgentSessionSchema | null {
   const session = entry?.agentSession;
   if (!entry || !session) return null;
@@ -106,7 +107,7 @@ export function agentSessionSchema(
     hasQuestions: session.hasQuestions,
     rpcNames: session.rpcNames,
     definitionRevision: entry.definitionRevision ?? '',
-    definitionLoadError: entry.definitionLoadError ?? '',
+    definitionLoadError: entry.definitionLoadError || (entry.isDefinitionLoading ? SESSION_COPY.definitionLoading : ''),
   };
 }
 

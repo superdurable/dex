@@ -653,6 +653,8 @@ export function useLastSettledV2Contracts(
 /** A rendered contract; definitionLoadError says its newest read failed, so it shows the last loaded one. */
 export interface RenderedV2CatalogEntry extends V2CatalogEntry {
   definitionLoadError?: string;
+  /** True while a newer read of the definition runs; controls that send wait for it. */
+  isDefinitionLoading?: boolean;
 }
 
 /** The v2 contracts among the listed Flow types' definitions. */
