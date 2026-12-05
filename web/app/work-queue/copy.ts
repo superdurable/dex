@@ -31,6 +31,8 @@ export const WORK_QUEUE_COPY = {
   unreachable: 'Cannot reach the process, so this list is not the whole picture.',
   stale: 'Showing the last answer — the process did not respond just now.',
   staleShort: 'stale',
+  definitionChangedAgain: 'The Flow definition changed again while this list reloaded.',
+  searchAgain: 'Search again',
 
   /** Actions are gated on live Attributes, so the list cannot promise one is available. */
   actionsProvenance: 'Which Actions are available is decided per run when you open it.',

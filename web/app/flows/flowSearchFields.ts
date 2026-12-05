@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FlowExecution, V2CatalogEntry } from '@/lib/types';
 import { fetchFlowDefinitionTypeList, fetchFlowTypeDefinitions } from '../catalog/flowTypeDefinitionCache';
 import {
@@ -132,10 +132,12 @@ export interface SearchFieldCatalogState {
   /** The definition sources the list could not read while others answered. */
   sourceErrors: string[];
   error: string;
+  /** Reads the Flow type list and the failed Flow types again. */
+  retry: () => void;
 }
 
 const idleSearchFieldCatalog: SearchFieldCatalogState = {
-  status: 'idle', flows: [], failures: [], sourceErrors: [], error: '',
+  status: 'idle', flows: [], failures: [], sourceErrors: [], error: '', retry: () => undefined,
 };
 
 /** Reads each Flow type's definitions once the panel first opens; a failure leaves the built-in and seen fields. */
@@ -149,14 +151,17 @@ export function useSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogS
   const listed = useOptionalListedFlowTypeDefinitions(hasBeenRequested);
   const standalone = useStandaloneSearchFieldCatalog(hasBeenRequested && catalog === null);
   const listError = catalog?.error ?? '';
+  const refreshFlowTypes = catalog?.refreshFlowTypes;
   return useMemo(() => {
-    if (listed === null) return standalone;
+    if (listed === null || !refreshFlowTypes) return standalone;
     if (!hasBeenRequested) return idleSearchFieldCatalog;
-    if (listError !== '') return { ...idleSearchFieldCatalog, status: 'failed', error: listError };
+    // The Provider reads failed Flow types again after each list read.
+    const retry = () => void refreshFlowTypes();
+    if (listError !== '') return { ...idleSearchFieldCatalog, status: 'failed', error: listError, retry };
     if (!listed.isSettled) return { ...idleSearchFieldCatalog, status: 'loading' };
     const contracts = v2ContractsOf(listed);
-    return searchFieldCatalogOf(contracts.flows, contracts.failures, contracts.sourceErrors);
-  }, [hasBeenRequested, listError, listed, standalone]);
+    return { ...searchFieldCatalogOf(contracts.flows, contracts.failures, contracts.sourceErrors), retry };
+  }, [hasBeenRequested, listError, listed, refreshFlowTypes, standalone]);
 }
 
 /** Fails only when no Flow type answered and something failed; otherwise it keeps each failure as a notice. */
@@ -169,16 +174,22 @@ function searchFieldCatalogOf(
     const error = [...failures.map((failure) => failure.error), ...sourceErrors].join('; ');
     return { ...idleSearchFieldCatalog, status: 'failed', error };
   }
-  return { status: 'ready', flows, failures, sourceErrors, error: '' };
+  return { ...idleSearchFieldCatalog, status: 'ready', flows, failures, sourceErrors };
 }
 
 /** The Fields panel catalog for a page rendered without a WebCatalogProvider, such as in a test. */
 function useStandaloneSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogState {
   const [state, setState] = useState<SearchFieldCatalogState>(idleSearchFieldCatalog);
+  const [attempt, setAttempt] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
   useEffect(() => () => {
     controllerRef.current?.abort();
     controllerRef.current = null;
+  }, []);
+  const retry = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setAttempt((current) => current + 1);
   }, []);
   useEffect(() => {
     if (!isRequested || controllerRef.current) return;
@@ -194,8 +205,8 @@ function useStandaloneSearchFieldCatalog(isRequested: boolean): SearchFieldCatal
         const message = loadError instanceof Error ? loadError.message : 'Flow definitions failed to load';
         setState({ ...idleSearchFieldCatalog, status: 'failed', error: message });
       });
-  }, [isRequested]);
-  return state;
+  }, [attempt, isRequested]);
+  return useMemo(() => ({ ...state, retry }), [retry, state]);
 }
 
 async function readSearchFieldCatalog(signal: AbortSignal): Promise<SearchFieldCatalogState> {

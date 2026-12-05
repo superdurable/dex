@@ -24,8 +24,15 @@ export function useRunQuery(
   definition: FlowV2Definition | undefined,
   pageFlowType: string,
   initial: RunQuery = EMPTY_RUN_QUERY,
+  /** The Flow types a search can cover; null while unknown. The draft and every search leave out the others. */
+  availableFlowTypes: ReadonlySet<string> | null = null,
 ) {
-  const [query, setQuery] = useState<RunQuery>(initial);
+  const [rawQuery, setQuery] = useState<RunQuery>(initial);
+  const scopeQuery = useCallback((next: RunQuery): RunQuery => {
+    if (availableFlowTypes === null || next.flowTypes.every((candidate) => availableFlowTypes.has(candidate))) return next;
+    return { ...next, flowTypes: next.flowTypes.filter((candidate) => availableFlowTypes.has(candidate)) };
+  }, [availableFlowTypes]);
+  const query = useMemo(() => scopeQuery(rawQuery), [rawQuery, scopeQuery]);
   // Null until the first definition arrives, so the first search already carries the initial filters.
   const [applied, setApplied] = useState<FilterRow[] | null>(
     () => (definition === undefined ? null : toFilterRows(initial, definition, Date.now())),
@@ -51,27 +58,39 @@ export function useRunQuery(
     setAppliedQuery((current) => (coversPage(current.flowTypes) ? current : { ...current, flowTypes: [] }));
   }, [pageFlowType]);
 
+  // The draft and applied query keep an unavailable Flow type, so its notice stays and it returns once it loads.
+  // Filters compile from the scoped query, as the form shows it.
   const apply = useCallback((next: RunQuery) => {
     if (definition === undefined) return;
     setQuery(next);
     setAppliedQuery(next);
-    setApplied(toFilterRows(next, definition, Date.now()));
-  }, [definition]);
+    setApplied(toFilterRows(scopeQuery(next), definition, Date.now()));
+  }, [definition, scopeQuery]);
 
   const applyChip = useCallback((chip: Pick<Partial<RunQuery>, 'status' | 'since'>) => {
     if (definition === undefined) return;
     const next = { ...appliedQuery, ...chip };
     setQuery((current) => ({ ...current, ...chip }));
     setAppliedQuery(next);
-    setApplied(toFilterRows(next, definition, Date.now()));
-  }, [appliedQuery, definition]);
+    setApplied(toFilterRows(scopeQuery(next), definition, Date.now()));
+  }, [appliedQuery, definition, scopeQuery]);
+
+  /** Takes a change from the form, which sees the scoped query, and keeps the Flow types it hid. */
+  const setDraftQuery = useCallback((next: RunQuery) => {
+    setQuery((current) => {
+      const hidden = availableFlowTypes === null
+        ? []
+        : current.flowTypes.filter((candidate) => !availableFlowTypes.has(candidate) && !next.flowTypes.includes(candidate));
+      return hidden.length === 0 ? next : { ...next, flowTypes: [...next.flowTypes, ...hidden] };
+    });
+  }, [availableFlowTypes]);
 
   return {
     query,
-    setQuery,
+    setQuery: setDraftQuery,
     appliedFilters: applied ?? initialRows ?? NO_FILTER_ROWS,
     appliedFlowTypes: appliedQuery.flowTypes,
-    submit: useCallback(() => apply(query), [apply, query]),
+    submit: useCallback(() => apply(rawQuery), [apply, rawQuery]),
     /** Searches the last applied query with one chip changed; the Advanced draft is not searched. */
     applyChip,
     clear: useCallback(() => apply(EMPTY_RUN_QUERY), [apply]),

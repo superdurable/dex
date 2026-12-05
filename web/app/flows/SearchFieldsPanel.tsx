@@ -74,6 +74,8 @@ export function SearchFieldsPanel({ catalogState, declaredFields, observedFields
         ) : catalogState.status === 'failed' ? (
           <p className="query-panel-notice is-error" role="alert">
             Flow definitions did not load: {catalogState.error}. Built-in fields and fields seen in results still work.
+            {' '}
+            <button className="text-button" onClick={catalogState.retry} type="button">Try again</button>
           </p>
         ) : declaredByFlowType.size === 0 ? (
           <QueryEmptyState

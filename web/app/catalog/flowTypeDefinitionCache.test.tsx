@@ -15,7 +15,12 @@ import { DexAPIError } from '@/lib/http';
 import { useAppSections } from '../components/frame/appSections';
 import { useFlowSearch } from '../workspace/useFlowSearch';
 import { clearFlowTypeDefinitionCache, fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
-import { useFlowTypesDefinitions, useFlowTypeV2Contracts, WebCatalogProvider } from './WebCatalogProvider';
+import {
+  useFlowTypeDefinitions,
+  useFlowTypesDefinitions,
+  useFlowTypeV2Contracts,
+  WebCatalogProvider,
+} from './WebCatalogProvider';
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 
@@ -159,6 +164,51 @@ describe('Flow definitions reused by storage revision', () => {
     // ShipFlow kept its revision, so it is not read; OrderFlow has none, so it is read once, conditionally.
     expect(dex.definitionReads().slice(3).sort()).toEqual(['flowType=OrderFlow', 'flowType=PayFlow&revision=s2']);
     expect(dex.deprecatedReads()).toEqual([]);
+  });
+
+  it('reads the newest list on a navigation while an earlier Flow type read is still slow', async () => {
+    let revision = 's1';
+    let listReads = 0;
+    const heldDefinitions: (() => void)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        listReads += 1;
+        return json({ configured: true, operatorAPI: false, flowTypes: [{ flowType: 'OrderFlow', source: 'uploaded', revision }] });
+      }
+      const requested = url.searchParams.get('revision') ?? '';
+      if (requested === 's2') await new Promise<void>((resolve) => heldDefinitions.push(resolve));
+      return json(definitionsAnswer('OrderFlow', requested));
+    }));
+    function RunPage() {
+      const { pathname, search } = useLocation();
+      useAppSections(pathname, search);
+      const state = useFlowTypeDefinitions('OrderFlow');
+      return (
+        <>
+          <Link to="/v1/runs/2">Open run 2</Link>
+          <Link to="/v1/runs/3">Open run 3</Link>
+          <output aria-label="shown">{state?.value?.definitionRevision ?? ''}</output>
+        </>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/v1/runs/1']}>
+        <WebCatalogProvider><RunPage /></WebCatalogProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByLabelText('shown').textContent).toBe('d-OrderFlow-s1'));
+
+    revision = 's2';
+    fireEvent.click(screen.getByText('Open run 2'));
+    await waitFor(() => expect(heldDefinitions).toHaveLength(1));
+    revision = 's3';
+    fireEvent.click(screen.getByText('Open run 3'));
+    await waitFor(() => expect(screen.getByLabelText('shown').textContent).toBe('d-OrderFlow-s3'));
+    await act(async () => { heldDefinitions.forEach((release) => release()); });
+    await settle();
+    expect(listReads).toBe(3);
+    expect(screen.getByLabelText('shown').textContent).toBe('d-OrderFlow-s3');
   });
 
   it('keeps the shown Flow types when a navigation reread of the list fails', async () => {
@@ -337,6 +387,44 @@ describe('Flow definition changed while a page searches', () => {
     // The list still names s1, so the definition is read again without the storage revision.
     expect(dex.definitionReads).toEqual(['flowType=OrderFlow&revision=s1', 'flowType=OrderFlow']);
     expect(dex.searchedRevisions).toEqual(['d1', 'd1', 'd2']);
+  });
+
+  it('recovers automatically once per query, then waits for the reader when the definition keeps changing', async () => {
+    const counts = { lists: 0, definitions: 0, searches: 0 };
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        counts.lists += 1;
+        return json({ configured: true, operatorAPI: false, flowTypes: [{ flowType: 'OrderFlow', source: 'uploaded', revision: 's1' }] });
+      }
+      if (url.pathname === '/api/flow-definitions/by-type') {
+        counts.definitions += 1;
+        return json({
+          flowType: 'OrderFlow', definitionRevision: 'd1', definitions: [], revision: 's1',
+          v2: { flowType: 'OrderFlow', definition: contract, definitionRevision: 'd1' },
+        });
+      }
+      counts.searches += 1;
+      // The server keeps rejecting the revision the list still names.
+      return json({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }, 409);
+    }));
+    function RetryProbe() {
+      const { contracts } = useFlowTypeV2Contracts();
+      const search = useFlowSearch(ORDER_FLOW, contracts.flows[0]?.definition, NO_FILTERS);
+      return search.isDefinitionChangedAgain
+        ? <button onClick={search.runSearch} type="button">Search again</button>
+        : <output aria-label="searching">searching</output>;
+    }
+    render(<WebCatalogProvider><RetryProbe /></WebCatalogProvider>);
+    await screen.findByRole('button', { name: 'Search again' });
+    await settle();
+    expect(counts).toEqual({ lists: 2, definitions: 2, searches: 2 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search again' }));
+    await waitFor(() => expect(counts.searches).toBe(4));
+    await screen.findByRole('button', { name: 'Search again' });
+    await settle();
+    expect(counts).toEqual({ lists: 3, definitions: 3, searches: 4 });
   });
 
   it('reads a Flow type without a storage revision once after the refresh, and searches once', async () => {

@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FlowV2Definition } from '@superdurable/flow-definition-renderer';
-import { definitionRevisionHeaders, readResponseJSON } from '@/lib/http';
+import { DexAPIError, definitionRevisionHeaders, readResponseJSON } from '@/lib/http';
 import type { V2Flow, V2SearchResult } from '@/lib/types';
 import { absorb, nothingHeld, readFailureReason, type Liveness } from '../work-queue/liveness';
 import { useWebCatalog } from '../catalog/WebCatalogProvider';
@@ -16,6 +16,10 @@ import { filterValueType, parseFilterValues, type FilterRow } from './filters';
 import { webURL } from '@/lib/basePath';
 
 const EMPTY_WORK_QUEUE_PERMISSIONS: readonly string[] = [];
+
+function isDefinitionChanged(failedRequest: unknown): boolean {
+  return failedRequest instanceof DexAPIError && failedRequest.code === 'FLOW_DEFINITION_CHANGED';
+}
 
 export interface FlowSearch {
   flows: V2Flow[];
@@ -25,6 +29,8 @@ export interface FlowSearch {
   liveness: Liveness;
   page: number;
   hasNextPage: boolean;
+  /** True when the search after a definition refresh found the definition changed again; runSearch retries. */
+  isDefinitionChangedAgain: boolean;
   runSearch: () => void;
   goToNextPage: () => void;
   goToPreviousPage: () => void;
@@ -46,9 +52,13 @@ export function useFlowSearch(
   const [pageTokens, setPageTokens] = useState<string[]>(['']);
   const [page, setPage] = useState(0);
   const latestSearchSequenceRef = useRef(0);
+  // One automatic recovery per query, so a definition that keeps changing cannot loop refresh and search.
+  const hasRecoveredFromConflictRef = useRef(false);
+  const [isDefinitionChangedAgain, setIsDefinitionChangedAgain] = useState(false);
 
   const flowTypesKey = JSON.stringify(flowTypes);
-  const workQueuePermissionsKey = workQueuePermissions.join('\n');
+  const workQueuePermissionsKey = JSON.stringify(workQueuePermissions);
+  const queryRef = useRef({ filters, flowTypesKey, workQueuePermissionsKey });
 
   const executeSearch = useCallback(async (token = '', nextPage = 0) => {
     if (flowTypes.length === 0 || !definition) return;
@@ -79,13 +89,20 @@ export function useFlowSearch(
       });
       const result = await readResponseJSON<V2SearchResult>(response);
       if (!isNewestSearch()) return;
+      hasRecoveredFromConflictRef.current = false;
       setHeld((prior) => absorb(prior, { state: 'ok', value: result.flows }));
       setNextPageToken(result.nextPageToken);
       setPage(nextPage);
     } catch (failedSearch) {
       if (!isNewestSearch()) return;
-      if (handleDefinitionError(failedSearch)) {
+      if (isDefinitionChanged(failedSearch)) {
         setHeld(nothingHeld<V2Flow[]>());
+        if (hasRecoveredFromConflictRef.current) {
+          setIsDefinitionChangedAgain(true);
+          return;
+        }
+        hasRecoveredFromConflictRef.current = true;
+        handleDefinitionError(failedSearch);
         return;
       }
       // Keep the rows that were true a moment ago; absorb marks them stale.
@@ -105,6 +122,13 @@ export function useFlowSearch(
   // A definition refresh after FLOW_DEFINITION_CHANGED searches once, when it finishes.
   useEffect(() => {
     if (flowTypes.length === 0 || !definition || isDefinitionRefreshPending) return;
+    const previous = queryRef.current;
+    if (previous.filters !== filters || previous.flowTypesKey !== flowTypesKey
+      || previous.workQueuePermissionsKey !== workQueuePermissionsKey) {
+      queryRef.current = { filters, flowTypesKey, workQueuePermissionsKey };
+      hasRecoveredFromConflictRef.current = false;
+    }
+    setIsDefinitionChangedAgain(false);
     setPageTokens(['']);
     setPage(0);
     setNextPageToken('');
@@ -112,6 +136,8 @@ export function useFlowSearch(
   }, [definition, definitionUpdateKey, filters, flowTypesKey, isDefinitionRefreshPending, workQueuePermissionsKey]);
 
   const runSearch = useCallback(() => {
+    hasRecoveredFromConflictRef.current = false;
+    setIsDefinitionChangedAgain(false);
     setPageTokens(['']);
     void executeSearch();
   }, [executeSearch]);
@@ -135,6 +161,7 @@ export function useFlowSearch(
     liveness: held.liveness,
     page,
     hasNextPage: nextPageToken !== '',
+    isDefinitionChangedAgain,
     runSearch,
     goToNextPage,
     goToPreviousPage,

@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, MousePointerClick, Plus, SearchX, X } from 'lucide-react';
 import { SplitHandle, useCollapsibleColumn } from '../workspace/SplitHandle';
@@ -77,14 +77,18 @@ function RunQueueWorkspace() {
   const catalog = contracts.isSettled ? contracts : null;
   const entry = catalog?.flows.find((candidate) => candidate.flowType === flowType);
   // A work queue opens on active work; the control widens it.
+  // A chosen Flow type whose definitions failed would fail the whole search, so the form and search leave it out.
+  const availableFlowTypes = useMemo(
+    () => (catalog === null ? null : new Set(catalog.flows.map((candidate) => candidate.flowType))),
+    [catalog],
+  );
   const runQuery = useRunQuery(
     entry?.definition,
     flowType,
     { ...EMPTY_RUN_QUERY, status: flowStatusQueryValue(openFlowStatusLabel()) },
+    availableFlowTypes,
   );
-  // A chosen Flow type whose definitions failed would fail the whole search, so the search leaves it out.
-  const availableFlowTypes = new Set((catalog?.flows ?? []).map((candidate) => candidate.flowType));
-  const isAvailable = (candidate: string) => catalog === null || availableFlowTypes.has(candidate);
+  const isAvailable = (candidate: string) => availableFlowTypes === null || availableFlowTypes.has(candidate);
   const chosenFlowTypes = searchedFlowTypes(runQuery.appliedFlowTypes, flowType);
   const searchFlowTypes = chosenFlowTypes.filter(isAvailable);
   const leftOutFlowTypes = chosenFlowTypes.filter((candidate) => !isAvailable(candidate));

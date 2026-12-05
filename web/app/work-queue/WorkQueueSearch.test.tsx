@@ -319,6 +319,16 @@ describe('Work Queue search', () => {
     expect(screen.getByText(/OrderFlow definitions did not load: storage unavailable/)).toBeTruthy();
     await waitFor(() => expect(lastSearch(searches).flowTypes).toEqual(['RefundFlow']));
     expect(within(advanced).queryByRole('checkbox', { name: 'OrderFlow' })).toBeNull();
+
+    // The form now covers RefundFlow alone, so its Attribute filter is offered and searched.
+    fireEvent.change(within(advanced).getByLabelText(SEARCH_COPY.attributeLabel), { target: { value: 'case-title' } });
+    fireEvent.change(within(advanced).getByLabelText(SEARCH_COPY.attributeValueLabel), { target: { value: 'Damaged' } });
+    await submit();
+    await waitFor(() => expect(lastSearch(searches).filters).toContainEqual(
+      expect.objectContaining({ field: 'case-title', values: ['Damaged'] }),
+    ));
+    expect(lastSearch(searches).flowTypes).toEqual(['RefundFlow']);
+    expect(screen.getByText(/Left out of this search/).textContent).toContain('OrderFlow');
   });
 
   it('fails the page with a retry when the list names no Flow type because a source failed', async () => {

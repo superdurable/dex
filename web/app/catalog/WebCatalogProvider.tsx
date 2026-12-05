@@ -136,8 +136,10 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const listedFlowTypes = useRef<FlowDefinitionTypeList | null>(null);
   // Zero until the first list read settles; each settled read adds one.
   const listGeneration = useRef(0);
+  // The list read in flight; it resolves once its list and generation are in place.
   const listRead = useRef<Promise<void> | null>(null);
-  const listReadCount = useRef(0);
+  // Set by a refresh during a read, so one more read starts after it.
+  const isListRereadPending = useRef(false);
   const subscriberCounts = useRef(new Map<string, number>());
   const flowTypeLoads = useRef(new Map<string, FlowTypeLoad>());
   const committedFlowTypes = useRef(new Map<string, CommittedFlowType>());
@@ -235,23 +237,19 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   ), [syncFlowType]);
 
   /**
-   * Reads the Flow type list; only the newest read sets the list or the error, and an aborted read sets neither.
-   * Concurrent callers share one read unless isFresh asks for a read that starts now.
+   * Reads the Flow type list once; a read that answers after the Provider unmounted sets nothing.
+   * It resolves once the list and its generation are in place; the shown Flow types then sync on their own.
    */
-  const readFlowTypeList = useCallback((isFresh: boolean): Promise<void> => {
-    if (listRead.current && !isFresh) return listRead.current;
-    listReadCount.current += 1;
-    const sequence = listReadCount.current;
-    const isLatest = () => isMounted.current && listReadCount.current === sequence;
+  const startFlowTypeListRead = useCallback((): Promise<void> => {
     const read = (async () => {
       try {
         const value = await fetchFlowDefinitionTypeList();
-        if (!isLatest()) return;
+        if (!isMounted.current) return;
         listedFlowTypes.current = value;
         setFlowTypes(value);
         setError('');
       } catch (loadError) {
-        if (!isLatest()) return;
+        if (!isMounted.current) return;
         // A failed reread keeps the last list, so a page that shows it stays usable.
         if (listedFlowTypes.current === null) {
           setError(loadError instanceof Error ? loadError.message : 'Dex Web catalog failed to load');
@@ -259,27 +257,45 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       }
       listGeneration.current += 1;
       setReady(true);
-      await syncShownFlowTypes(false);
-    })().finally(() => {
-      if (listRead.current === read) listRead.current = null;
-    });
+      void syncShownFlowTypes(false);
+    })();
     listRead.current = read;
+    // Registered before any caller's handler, so a pending reread starts before those callers look for it.
+    void read.then(() => {
+      if (listRead.current !== read) return;
+      listRead.current = null;
+      if (isListRereadPending.current) {
+        isListRereadPending.current = false;
+        startFlowTypeListRead();
+      }
+    });
     return read;
   }, [syncShownFlowTypes]);
 
-  const refreshFlowTypes = useCallback(() => readFlowTypeList(false), [readFlowTypeList]);
+  /**
+   * Resolves once a list read that started at or after this call is in place.
+   * Calls during a read share one reread after it, so navigations never queue more than one request.
+   */
+  const refreshFlowTypes = useCallback((): Promise<void> => {
+    const inFlight = listRead.current;
+    if (!inFlight) return startFlowTypeListRead();
+    isListRereadPending.current = true;
+    return inFlight.then(() => listRead.current ?? undefined);
+  }, [startFlowTypeListRead]);
 
   useEffect(() => {
     isMounted.current = true;
-    void readFlowTypeList(false);
+    // The rail's effect may have started the first read in this commit already.
+    if (!listRead.current) void startFlowTypeListRead();
     const loads = flowTypeLoads.current;
     return () => {
       isMounted.current = false;
       listRead.current = null;
+      isListRereadPending.current = false;
       for (const load of loads.values()) load.controller.abort();
       loads.clear();
     };
-  }, [readFlowTypeList]);
+  }, [startFlowTypeListRead]);
 
   const subscribeFlowTypeDefinitions = useCallback((requested: readonly string[]) => {
     const shown = [...new Set(requested)].filter((flowType) => flowType !== '');
@@ -367,7 +383,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     // One refresh answers every conflict that arrives while it runs.
     if (definitionRefresh.current) return true;
     setIsDefinitionRefreshPending(true);
-    const refresh = readFlowTypeList(true)
+    const refresh = refreshFlowTypes()
       .then(() => syncShownFlowTypes(true))
       .then(() => undefined, () => undefined)
       .finally(() => {
@@ -378,7 +394,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       });
     definitionRefresh.current = refresh;
     return true;
-  }, [readFlowTypeList, syncShownFlowTypes]);
+  }, [refreshFlowTypes, syncShownFlowTypes]);
 
   const value = useMemo<WebCatalogValue>(() => ({
     ready,

@@ -156,6 +156,8 @@ func (p *DirectoryFlowDefinitionProvider) listFlowTypes(ctx context.Context) (*f
 type flowDefinitionSources struct {
 	// directory is empty when no directory is configured.
 	directory string
+	// directoryIndex is shared by every copy of these sources; nil without a directory.
+	directoryIndex *flowDefinitionDirectoryIndex
 	// server is nil when Dex Web has no FlowService, as for a visualize server.
 	server *serverFlowDefinitionSource
 	// memory replaces the directory for a visualize server.
@@ -181,6 +183,7 @@ func newFlowDefinitionSources(
 		return flowDefinitionSources{}, fmt.Errorf("resolve Flow rendering directory: %w", err)
 	}
 	sources.directory = absoluteDirectory
+	sources.directoryIndex = newFlowDefinitionDirectoryIndex()
 	return sources, nil
 }
 
@@ -311,11 +314,11 @@ func (s flowDefinitionSources) readLocalDefinitions() ([]flowDefinition, error) 
 	if s.directory == "" {
 		return nil, nil
 	}
-	documents, err := readDirectoryDefinitionFiles(s.directory)
+	definitions, err := s.directoryIndex.readDefinitions(s.directory)
 	if err != nil {
 		return nil, classifyDefinitionReadError(err)
 	}
-	return buildFlowDefinitions(documents), nil
+	return definitions, nil
 }
 
 func (s flowDefinitionSources) buildSnapshot(definitions []flowDefinition, sourceErrors []string) (*FlowDefinitionSnapshot, error) {
@@ -357,49 +360,6 @@ func warnUnavailableFlowRenderingDirectory(directory string) {
 	case !info.IsDir():
 		slog.Warn("Dex Web Flow rendering path is not a directory", "directory", directory)
 	}
-}
-
-func readDirectoryDefinitionFiles(directory string) ([]flowDefinitionDocument, error) {
-	info, err := os.Stat(directory)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("Flow rendering path is not a directory: %s", directory)
-	}
-	documents := make([]flowDefinitionDocument, 0)
-	err = filepath.WalkDir(directory, func(filePath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".json") {
-			return nil
-		}
-		relativePath, relativeErr := filepath.Rel(directory, filePath)
-		if relativeErr != nil {
-			return relativeErr
-		}
-		document := flowDefinitionDocument{origin: flowDefinitionOriginDirectory, path: filepath.ToSlash(relativePath)}
-		info, infoErr := entry.Info()
-		if infoErr != nil {
-			return infoErr
-		}
-		if info.Size() > maxFlowDefinitionBytes {
-			document.readErr = fmt.Errorf("Flow Definition Graph is too large: it exceeds %d bytes: %s", maxFlowDefinitionBytes, document.path)
-			document.claimsNoFlowType = true
-			documents = append(documents, document)
-			return nil
-		}
-		data, readErr := os.ReadFile(filePath)
-		if readErr != nil {
-			return readErr
-		}
-		document.data = data
-		documents = append(documents, document)
-		return nil
-	})
-	sort.Slice(documents, func(left int, right int) bool { return documents[left].path < documents[right].path })
-	return documents, err
 }
 
 // buildFlowDefinitions validates each document on its own, so a bad document marks only itself invalid.

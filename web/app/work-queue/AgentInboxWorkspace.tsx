@@ -12,6 +12,7 @@ import { agentInboxPath, sessionRunPath } from '../routes';
 import '../workspace/css/workspace.css';
 import './workQueue.css';
 import { useFlowTypeV2Contracts } from '../catalog/WebCatalogProvider';
+import { DefinitionChangedAgainNotice } from '../workspace/DefinitionChangedAgainNotice';
 import {
   DefinitionLoadError,
   definitionLoadErrorText,
@@ -117,7 +118,9 @@ export function AgentInboxWorkspace() {
             <b>{AGENT_INBOX_COPY.heading}</b>
             <span>{AGENT_INBOX_COPY.waiting(waitingCount)}</span>
           </div>
-          {listState !== '' && <p className="sq-state" data-liveness={search.liveness}>{listState}</p>}
+          {search.isDefinitionChangedAgain
+            ? <DefinitionChangedAgainNotice className="sq-state" onSearchAgain={runSearch} />
+            : listState !== '' && <p className="sq-state" data-liveness={search.liveness}>{listState}</p>}
           {search.liveness === 'ok' && waitingCount === 0 && (
             <>
               <p className="sq-state">{AGENT_INBOX_COPY.empty}</p>
