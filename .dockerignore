@@ -46,6 +46,10 @@ sdk-python/coverage/
 sdk-go/coverage/
 script/licenseheaders/copyright/copyright
 web/dex-web
+web/scripts/oss-latency-sim/simproxy
+web/scripts/oss-latency-sim/startruns
+web/scripts/oss-latency-sim/cmd/simproxy/simproxy
+web/scripts/oss-latency-sim/cmd/startruns/startruns
 # Generated SDK API reference HTML and its downloaded tools.
 docs/.cache/
 # Lean build output of the formal development
