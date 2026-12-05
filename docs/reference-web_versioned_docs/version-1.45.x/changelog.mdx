@@ -12,6 +12,8 @@ This page lists user-visible changes to Dex Web, newest first. Each section cove
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.45.22](#v1-45-22) | 2026-12-04 | 9 added, 14 changed, 1 deprecated | [web/v1.45.22](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.22) |
+| [1.45.21](#v1-45-21) | 2026-12-01 | 2 added, 1 changed, 1 fixed | [web/v1.45.21](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.21) |
 | [1.45.20](#v1-45-20) | 2026-12-01 | 1 added, 1 fixed | [web/v1.45.20](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.20) |
 | [1.45.19](#v1-45-19) | 2026-11-29 | 1 added, 3 changed, 3 fixed | [web/v1.45.19](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.19) |
 | [1.45.18](#v1-45-18) | 2026-11-21 | 2 changed | [web/v1.45.18](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.18) |
@@ -33,6 +35,56 @@ This page lists user-visible changes to Dex Web, newest first. Each section cove
 | [1.45.2](#v1-45-2) | 2026-11-12 | 1 added | [web/v1.45.2](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.2) |
 | [1.45.1](#v1-45-1) | 2026-11-12 | 3 changed, 5 fixed | [web/v1.45.1](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.1) |
 | [1.45.0](#v1-45-0) | 2026-11-11 | 2 breaking, 5 added, 6 changed | [web/v1.45.0](https://github.com/superdurable/dex/releases/tag/web%2Fv1.45.0) |
+
+### 1.45.22 (2026-12-04) {#v1-45-22}
+
+**Added**
+
+- The **Conversation** tab switches a session's approval mode and removes its approval rules from **Approvals** above the message box, when the session offers modes. See [Approval modes and rules](/reference/web/1.45.x/dex-web#agent-approval-modes).
+- Approval cards add **Approve, and don't ask again** for the call's exact value or its tool, and an auto-approved call shows **Auto-approved ·** with the mode or rule.
+- A session's generic Actions list leaves **set_approval_policy** and **remember_rule_kind** to the **Conversation** tab.
+- On Linux and macOS, Dex Web caches uploaded Flow definitions on disk and reads only changed ones. Configure it with **--flow-definition-cache-dir** and **--flow-definition-cache-max-bytes** (default 64 MiB; 0 turns it off). [Reference](/reference/web/1.45.x/dex-web#flow-definition-cache).
+- Embedded hosts turn the cache on with **embedded.Config.FlowDefinitionCacheMaxBytes** and a per-target **embedded.Target.FlowDefinitionCacheIdentity**. [Reference](/reference/web/1.45.x/embed-dex-web#flow-definition-cache).
+- **GET /api/flow-definition-types** entries and **GET /api/flow-definitions/by-type** responses add **revision**, the storage revision of the uploaded definition. [Reference](/reference/web/1.45.x/dex-web#flow-definition-cache).
+- **GET /api/flow-definitions/by-type** accepts an optional **revision** query parameter; a cached copy of exactly that revision is served without calling the Dex Server. Its ETag now also covers **revision**. [Reference](/reference/web/1.45.x/dex-web#flow-definition-cache).
+- Compress eligible frontend assets and API responses with gzip when the client accepts it.
+- Configure the maximum wait for new Flow history events with **--history-wait-timeout** or **embedded.Config.HistoryWaitTimeout**. Requests to **GET /api/flows/wait** can shorten the wait with **timeoutSeconds**.
+
+**Changed**
+
+- A run's **Actions** show as one row of buttons. Clicking an Action with user input opens only its form below the row; **Close** or **Escape** folds it. An Action without user input runs on click. Blocked Actions stay in the row with their reason. See [Actions](/reference/web/1.45.x/dex-web#actions).
+- An Action marked **primary** in the Flow Definition Graph has a filled button, and an Action marked **confirm** asks inline before it runs.
+- Pages load faster with fewer requests. **Work Queue**, its agent mode, **Designs**, and **Fields** read only the Flow types they show, six at a time, and keep each definition until the list names a newer revision. [Reference](/reference/web/1.45.x/dex-web#flow-definition-cache).
+- Navigation reuses definitions whose revision did not change. A redirect such as **/v1/work-queue** reads the Flow type list once. Concurrent list requests share one **ListFlowDefinitions** call, and a successful list answers them for one second from when the call started.
+- When a Flow type gets a new definition, the page stays on screen. Requests name the definition the page shows, so an outdated one gets **FLOW_DEFINITION_CHANGED** and runs nothing. Open forms keep input while the part they use is unchanged, else reset with a notice.
+- A Flow type that fails to load shows its own error and keeps its last definition, which sends nothing until it loads. The others stay usable. A failed or partial Flow type list keeps the last known Flow types, with a notice and **Try again**.
+- With definitions in an object store such as Aliyun OSS, the full speedup needs server-zd 0.1.39 and Dex Web 1.45.22 together. With an older server-zd, Dex Web reads definitions as before.
+- For embedded hosts, the disk cache is off by default. Turn it on with **embedded.Config.FlowDefinitionCacheMaxBytes** and each target's **FlowDefinitionCacheIdentity**. Without them, definitions are cached only in the browser.
+- Dex Web parses a **--flow-rendering-dir** file again only when it changes, and no longer lists Connector connections on each page load. **GET /api/flow-definition-types** adds **directory** and **rejectedFiles**.
+- An Action locked only by **Working as**, with one permission that can run it, is now clickable. A small line under it names that permission, with **change**. The click sets **Working as** and runs the Action or opens its form. See [Actions](/reference/web/1.45.x/dex-web#actions).
+- **/readyz** checks only the Dex Server. It no longer reads the definition directory or uploaded definitions. **definitionRevision** and **definitionCount** always return an empty string and 0, and no **ETag** header is set. [Reference](/reference/web/1.45.x/dex-web).
+- Dex Web remembers the **Working as** choice, including **Anyone**, for each Dex Server, so a page load no longer resets it. See [Search several Flow types](/reference/web/1.45.x/dex-web#search-several-flow-types).
+- The **Work as** button on a locked Action is neutral, with a lock icon, instead of the orange that marks work waiting on a person.
+- A Dex Agents session's **Actions** list leaves out the Actions the **Conversation** tab sends, such as **resolve_interrupt**, and links to that tab when none is left. See [Session controls](/reference/web/1.45.x/dex-web#agent-session-controls).
+
+**Deprecated**
+
+- **GET /api/v2/catalog** and **GET /api/flow-definitions** are deprecated. They are still served. Read **GET /api/flow-definition-types** and then **GET /api/flow-definitions/by-type** for each Flow type instead. [Reference](/reference/web/1.45.x/dex-web#flow-definition-cache).
+
+### 1.45.21 (2026-12-01) {#v1-45-21}
+
+**Added**
+
+- Approve, Reject, answers, and Decline send **Your name** as the resolver name. A resolved call shows **Approved by Alice.**, **Rejected by Alice.**, or **Answered by Alice.** The name is self-declared. See [Agent session view](/reference/web/1.45.x/dex-web#agent-session-view).
+- The run's Configuration card shows **State size**, the run's active state against its state budget, such as 30 / 64 MB, with a bar that turns amber near the budget and red over it. It shows Unknown when the server does not report the size.
+
+**Changed**
+
+- The **Agent session** transcript shows a sender name without the **unverified** label and its tooltip. The **Your name** hint says the name also goes with approvals and answers.
+
+**Fixed**
+
+- When a Dex Web on a non-local origin cannot reach a codec endpoint on a loopback address, such as **127.0.0.1** or **localhost**, its message also says to allow the browser's local network access for the site. [Ref](/reference/server/payload-encryption#local-network-access).
 
 ### 1.45.20 (2026-12-01) {#v1-45-20}
 
