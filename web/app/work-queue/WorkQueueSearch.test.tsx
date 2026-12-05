@@ -14,7 +14,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../providers';
 import { useWebCatalog, WebCatalogProvider } from '../catalog/WebCatalogProvider';
 import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
+import { useAppSections } from '../components/frame/appSections';
 import { SEARCH_COPY } from '../workspace/searchCopy';
+import { AGENT_INBOX_COPY } from './agentCopy';
 import { WORK_QUEUE_COPY } from './copy';
 import { WorkQueueWorkspace } from './WorkQueueWorkspace';
 
@@ -351,6 +353,66 @@ describe('Work Queue search', () => {
     renderQueue();
     await waitFor(() => expect(searches).toHaveLength(1));
     expect(screen.getByText('Some Flow definitions could not be listed: Dex Server: unavailable')).toBeTruthy();
+  });
+
+  it('reads no definition again across Work Queue rows, Flows, and Agent Inbox on a server without revisions', async () => {
+    stubServer((body) => (body.flowTypes.includes('RefundFlow') ? [
+      run('refund-1', 'RefundFlow', { 'case-title': 'First case' }),
+      run('refund-2', 'RefundFlow', { 'case-title': 'Second case' }),
+    ] : []));
+    function Rail() {
+      const { pathname, search } = useLocation();
+      useAppSections(pathname, search);
+      const navigate = useNavigate();
+      return (
+        <>
+          <output aria-label="location">{pathname}</output>
+          <button onClick={() => navigate('/v1/flows')} type="button">Go to Flows</button>
+          <button onClick={() => navigate('/v1/work-queue?view=agents')} type="button">Go to Agent Inbox</button>
+          <button onClick={() => navigate('/v1/work-queue/RefundFlow')} type="button">Go to Work Queue</button>
+        </>
+      );
+    }
+    render(
+      <PreferencesProvider>
+        <MemoryRouter initialEntries={['/v1/work-queue/RefundFlow']}>
+          <WebCatalogProvider>
+            <Routes>
+              <Route path="/v1/flows" element={<p>Flows page</p>} />
+              <Route path="/v1/work-queue" element={<WorkQueueWorkspace />} />
+              <Route path="/v1/work-queue/:flowType" element={<WorkQueueWorkspace />} />
+              <Route path="/v1/work-queue/:flowType/:flowId" element={<WorkQueueWorkspace />} />
+            </Routes>
+            <Rail />
+          </WebCatalogProvider>
+        </MemoryRouter>
+      </PreferencesProvider>,
+    );
+    const requestPaths = () => vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+    const listReads = () => requestPaths().filter((path) => path === '/api/flow-definition-types').length;
+    const byTypeReads = () => requestPaths().filter((path) => path.startsWith('/api/flow-definitions/by-type?'));
+    fireEvent.click((await screen.findByText('First case')).closest('button') as HTMLElement);
+    await waitFor(() => expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue/RefundFlow/refund-1'));
+    const firstLoad = byTypeReads();
+    expect(firstLoad.map((path) => new URL(path, 'http://dex.test').searchParams.get('flowType')).sort())
+      .toEqual(['OrderFlow', 'PayFlow', 'RefundFlow']);
+
+    const step = async (action: () => void, expectedPath: string) => {
+      const reads = listReads();
+      action();
+      await waitFor(() => expect(screen.getByLabelText('location').textContent).toBe(expectedPath));
+      await waitFor(() => expect(listReads()).toBeGreaterThan(reads));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    };
+    await step(() => fireEvent.click(screen.getByText('Second case').closest('button') as HTMLElement), '/v1/work-queue/RefundFlow/refund-2');
+    await step(() => fireEvent.click(screen.getByText('Go to Flows')), '/v1/flows');
+    await step(() => fireEvent.click(screen.getByText('Go to Agent Inbox')), '/v1/work-queue');
+    expect(await screen.findByRole('complementary', { name: AGENT_INBOX_COPY.heading })).toBeTruthy();
+    expect(screen.queryByText('First case')).toBeNull();
+    await step(() => fireEvent.click(screen.getByText('Go to Work Queue')), '/v1/work-queue/RefundFlow');
+    await screen.findByText('First case');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(byTypeReads()).toEqual(firstLoad);
   });
 
   it('stays on the chosen Flow type when a partial list leaves it out', async () => {

@@ -12,7 +12,7 @@ import { act, cleanup, configure, within, fireEvent, getConfig, render, screen, 
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '@/app/providers';
-import { WebCatalogProvider } from '@/app/catalog/WebCatalogProvider';
+import { useWebCatalog, WebCatalogProvider } from '@/app/catalog/WebCatalogProvider';
 import {
   historyTestServer,
   historyTestServerResponse,
@@ -429,6 +429,63 @@ describe('time travel on the run page', () => {
     expect(timeTravelRequests).toEqual([{
       flowId: 'order-1', runId: 'run-1', timeTravelType: 1, reason: 'replay', skipWritesReapply: true,
     }]);
+  });
+});
+
+describe('Flow definition of the run', () => {
+  it('shows the error and drops the older definition when a newer revision fails to load', async () => {
+    const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+    const listed = { revision: 's1' };
+    const lineage = [historyEvent(1, 1, 'FlowStartedOrContinued')];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        return json({ configured: true, operatorAPI: true, flowTypes: [{ flowType: 'OrderFlow', source: 'uploaded', revision: listed.revision }] });
+      }
+      if (url.pathname === '/api/flow-definitions/by-type') {
+        const revision = url.searchParams.get('revision') ?? '';
+        if (revision === 's2') return json({ error: 'storage unavailable' }, 503);
+        const definition = { actions: [{ rpcName: 'Approve', label: 'Approve', input: { fields: [] } }], display: { fields: [] } };
+        return json({
+          flowType: 'OrderFlow', definitionRevision: 'd1', revision, definitions: [],
+          v2: { flowType: 'OrderFlow', definition, definitionRevision: 'd1' },
+        });
+      }
+      if (url.pathname === '/api/server-info') return json({ serverEngine: 'zd', currentProtocolVersion: 6 });
+      if (url.pathname === '/api/flows/summary') return json(summary(1));
+      if (url.pathname === '/api/flows/state') return json(emptyState);
+      if (url.pathname === '/api/flows/history') return json(lineagePage(lineage, url.searchParams));
+      if (isNewestEventProbe(url)) return json({ eventAvailable: true, availableInternalEventId: '1' });
+      if (url.pathname === '/api/flows/wait') {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }
+      if (url.pathname.startsWith('/api/v2/')) return json({ flowId: 'order-1', flowType: 'OrderFlow', display: {}, attributeSnapshot: {}, eligibleActions: ['Approve'] });
+      throw new Error(`unexpected request ${input}`);
+    }));
+    function ListRefresh() {
+      const { refreshFlowTypes } = useWebCatalog();
+      return <button onClick={() => void refreshFlowTypes()} type="button">Reread the list</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/v1/flows/order-1/run-1?view=actions']}>
+        <PreferencesProvider>
+          <WebCatalogProvider>
+            <RunDetailsPage flowId="order-1" runId="run-1" runPath={(runID) => `/v1/flows/order-1/${runID}`} />
+            <ListRefresh />
+          </WebCatalogProvider>
+        </PreferencesProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy();
+
+    listed.revision = 's2';
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe('The Flow definition of OrderFlow failed to load: storage unavailable');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getByText(/No Flow Definition Graph is loaded/)).toBeTruthy();
   });
 });
 
