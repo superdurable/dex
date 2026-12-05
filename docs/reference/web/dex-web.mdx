@@ -348,6 +348,16 @@ cache only for targets that name a cache identity.
 revision of the uploaded definition. It is empty for a directory definition and
 for an older Dex Server.
 
+Since 1.45.22, **GET /api/flow-definition-types** also carries **directory**
+and **rejectedFiles**. **directory** is the same value that
+**GET /api/flow-definitions** reports: the **--flow-rendering-dir** path, or the
+**dexcli visualize** source. It is omitted without one. **rejectedFiles** lists
+the directory files that Dex Web rejected before it could read a Flow type,
+such as a file over 8 MiB. Each entry has the fields of a
+**GET /api/flow-definitions** entry, with an empty **flowName**, **valid: false**,
+and the **error**. It is omitted when there are none. The list still reads no
+definition from the Dex Server.
+
 **GET /api/flow-definitions/by-type** accepts an optional **revision** query
 parameter, such as the **revision** from **GET /api/flow-definition-types**.
 When the cache holds a valid copy of exactly that revision of the Flow type,

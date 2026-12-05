@@ -168,7 +168,8 @@ describe('Dex Web rail', () => {
   });
 
   it('recovers after a failed read on the next navigation', async () => {
-    const dex = stubDexWeb(['fail', 'fail', 2]);
+    // The catalog owns the list, so the first page and the bar share one read.
+    const dex = stubDexWeb(['fail', 2]);
     renderBar('/v1/flows');
     await waitFor(() => expect(dex.readCount()).toBeGreaterThanOrEqual(1));
     expect(railSections()).toHaveLength(1);
@@ -180,11 +181,11 @@ describe('Dex Web rail', () => {
     stubOperatorDexWeb({ flows: 1, connectors: 1 });
     renderBar('/v1/flows');
     await waitFor(() => expect(railSections()).toHaveLength(4));
+    const listReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length;
     fireEvent.click(screen.getByText('Open run a'));
+    await waitFor(() => expect(listReads()).toBe(2));
     fireEvent.click(screen.getByText('Open run b'));
-    await waitFor(() => expect(
-      vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length,
-    ).toBeGreaterThanOrEqual(3));
+    await waitFor(() => expect(listReads()).toBe(3));
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/v2/connector-connections')).toHaveLength(1);
   });
 

@@ -220,6 +220,10 @@ export interface FlowDefinitionTypeList {
   operatorAPI: boolean;
   flowTypes: FlowDefinitionTypeListEntry[];
   sourceErrors?: string[];
+  /** The definition directory, or the visualize source; absent without one. */
+  directory?: string;
+  /** Directory files Dex Web rejected before reading a Flow type; no Flow type route reaches them. */
+  rejectedFiles?: FlowDefinitionSummary[];
 }
 
 /** One listed Flow type. */

@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../providers';
-import { WebCatalogProvider } from '../catalog/WebCatalogProvider';
+import { useWebCatalog, WebCatalogProvider } from '../catalog/WebCatalogProvider';
 import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
 import { SEARCH_COPY } from '../workspace/searchCopy';
 import { WORK_QUEUE_COPY } from './copy';
@@ -83,23 +83,33 @@ const contracts: Record<string, ReturnType<typeof contract>> = {
 /** The Flow types whose graphs the page read, one entry per read. */
 let definitionReads: string[] = [];
 let actionPosts: Record<string, unknown>[] = [];
+/** The Flow types whose definitions fail to load; a test changes it between list reads. */
+let failingFlowTypes = new Set<string>();
+/** What the next list reads answer; a test changes it between list reads. */
+let listAnswer: { flowTypes: string[]; sourceErrors: string[] } = { flowTypes: [], sourceErrors: [] };
 
 function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '') {
   const searches: SearchBody[] = [];
   definitionReads = [];
   actionPosts = [];
+  failingFlowTypes = new Set();
+  listAnswer = { flowTypes: Object.keys(graphs), sourceErrors: [] };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
     if (url === '/api/flow-definition-types') {
       return json({
         configured: true,
         operatorAPI: true,
-        flowTypes: Object.keys(graphs).map((flowType) => ({ flowType, source: 'directory' })),
+        flowTypes: listAnswer.flowTypes.map((flowType) => ({ flowType, source: 'directory' })),
+        sourceErrors: listAnswer.sourceErrors,
       });
     }
     if (url.startsWith('/api/flow-definitions/by-type?')) {
       const flowType = new URL(url, 'http://dex.test').searchParams.get('flowType') ?? '';
       definitionReads.push(flowType);
+      if (failingFlowTypes.has(flowType)) {
+        return new Response(JSON.stringify({ error: 'storage unavailable' }), { status: 503 });
+      }
       const definitionRevision = `r-${flowType}`;
       return json({
         flowType,
@@ -137,10 +147,12 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
 
 function LocationProbe() {
   const navigate = useNavigate();
+  const { refreshFlowTypes } = useWebCatalog();
   return (
     <>
       <output aria-label="location">{useLocation().pathname}</output>
       <button onClick={() => navigate(-1)} type="button">Back</button>
+      <button onClick={() => void refreshFlowTypes()} type="button">Reread the list</button>
     </>
   );
 }
@@ -290,6 +302,45 @@ describe('Work Queue search', () => {
     const pay = within(advanced).getByRole('checkbox', { name: 'PayFlow' }) as HTMLInputElement;
     expect([refund.checked, pay.checked]).toEqual([true, false]);
     expect(within(advanced).getByLabelText(SEARCH_COPY.attributeLabel)).toBeTruthy();
+  });
+
+  it('leaves a chosen Flow type whose definitions stopped loading out of the search, and says so', async () => {
+    const searches = stubServer(() => []);
+    renderQueue();
+    const advanced = await openAdvanced();
+    fireEvent.click(within(advanced).getByRole('checkbox', { name: 'OrderFlow' }));
+    await submit();
+    await waitFor(() => expect(lastSearch(searches).flowTypes).toEqual(['OrderFlow', 'RefundFlow']));
+
+    failingFlowTypes.add('OrderFlow');
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+
+    expect((await screen.findByText(/Left out of this search/)).textContent).toContain('OrderFlow');
+    expect(screen.getByText(/OrderFlow definitions did not load: storage unavailable/)).toBeTruthy();
+    await waitFor(() => expect(lastSearch(searches).flowTypes).toEqual(['RefundFlow']));
+    expect(within(advanced).queryByRole('checkbox', { name: 'OrderFlow' })).toBeNull();
+  });
+
+  it('fails the page with a retry when the list names no Flow type because a source failed', async () => {
+    const searches = stubServer(() => []);
+    listAnswer = { flowTypes: [], sourceErrors: ['Dex Server: unavailable'] };
+    renderQueue();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Some Flow definitions could not be listed: Dex Server: unavailable');
+    expect(searches).toEqual([]);
+
+    listAnswer = { flowTypes: Object.keys(graphs), sourceErrors: [] };
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(searches).toHaveLength(1));
+    expect(screen.queryByText(/could not be listed/)).toBeNull();
+  });
+
+  it('keeps the listed Flow types and says which source the list could not read', async () => {
+    const searches = stubServer(() => []);
+    listAnswer = { flowTypes: Object.keys(graphs), sourceErrors: ['Dex Server: unavailable'] };
+    renderQueue();
+    await waitFor(() => expect(searches).toHaveLength(1));
+    expect(screen.getByText('Some Flow definitions could not be listed: Dex Server: unavailable')).toBeTruthy();
   });
 
   it('resets Working as when the search no longer offers that permission', async () => {

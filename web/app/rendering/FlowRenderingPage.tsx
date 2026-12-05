@@ -8,16 +8,17 @@
 
 import { ExperimentalTag } from '../components/frame/appSections';
 import { useEffect, useMemo, useState } from 'react';
-import { readResponseJSON } from '@/lib/http';
+import type { FlowDefinitionGraph } from '@superdurable/flow-definition-renderer';
 import { formatDate } from '@/lib/format';
-import type { FlowDefinitionCatalog, FlowDefinitionEntry, FlowDefinitionSummary } from '@/lib/types';
+import type { FlowDefinitionEntry, FlowDefinitionSummary } from '@/lib/types';
 import { FlowDesignGraph } from '../design/FlowDesignGraph';
 import { DesignCanvasErrorBoundary, DesignUnavailable } from '../design/DesignCanvasErrorBoundary';
 import { flowDefinitionShapeProblem } from '../design/definitionLimits';
-import { drawableDefinitions, fetchFlowTypeDefinitions } from '../catalog/flowTypeDefinitionCache';
+import { drawableDefinitions } from '../catalog/flowTypeDefinitionCache';
+import { FlowTypeDefinitionFailures } from '../catalog/FlowTypeDefinitionFailures';
+import { useListedFlowTypeDefinitions } from '../catalog/WebCatalogProvider';
 import { useTimezonePreference } from '../providers';
 import { FlowDefinitionDiagnostics } from './FlowDefinitionDiagnostics';
-import { webURL } from '@/lib/basePath';
 
 /** Where the Dex Web reference explains how definitions reach Dex Web. */
 export const FLOW_DEFINITION_SOURCES_URL = 'https://docs.superdurable.io/reference/web/flow-visualization#definition-sources';
@@ -28,17 +29,26 @@ type SelectedGraph =
   | { state: 'ready'; definition: FlowDefinitionEntry }
   | { state: 'failed'; message: string };
 
-export function FlowRenderingPage() {
-  const [catalog, setCatalog] = useState<FlowDefinitionCatalog | null>(null);
-  const [selectedID, setSelectedID] = useState(() => new URLSearchParams(window.location.search).get('definition') ?? '');
-  const [selectedGraph, setSelectedGraph] = useState<SelectedGraph>({ state: 'loading' });
-  const [error, setError] = useState('');
+/** Every definition Designs lists: each listed Flow type's definitions, then the rejected directory files. */
+interface DesignsCatalog {
+  configured: boolean;
+  directory?: string;
+  sourceErrors?: string[];
+  definitions: (FlowDefinitionSummary & { graph?: FlowDefinitionGraph })[];
+}
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadCatalog(controller.signal, setCatalog, setError);
-    return () => controller.abort();
-  }, []);
+export function FlowRenderingPage() {
+  const { ready, flowTypes: list, error, listed } = useListedFlowTypeDefinitions();
+  const [selectedID, setSelectedID] = useState(() => new URLSearchParams(window.location.search).get('definition') ?? '');
+  const catalog = useMemo<DesignsCatalog | null>(() => {
+    if (!ready || error !== '' || !list || !listed.isSettled) return null;
+    return {
+      configured: list.configured,
+      directory: list.directory,
+      sourceErrors: list.sourceErrors,
+      definitions: [...listed.values.flatMap((value) => value.definitions), ...(list.rejectedFiles ?? [])],
+    };
+  }, [error, list, listed, ready]);
 
   useEffect(() => {
     if (!catalog || catalog.definitions.length === 0) return;
@@ -55,30 +65,17 @@ export function FlowRenderingPage() {
     [catalog, selectedID],
   );
 
-  useEffect(() => {
-    if (!selected || selected.error) return undefined;
-    const controller = new AbortController();
-    setSelectedGraph({ state: 'loading' });
-    fetchFlowTypeDefinitions(selected.flowName, { signal: controller.signal })
-      .then((value) => {
-        // A response that arrives after the reader chose another definition must not replace it.
-        if (controller.signal.aborted) return;
-        const found = value?.definitions.find((candidate) => candidate.id === selected.id);
-        const definition = drawableDefinitions(value).find((candidate) => candidate.id === selected.id);
-        if (definition) {
-          setSelectedGraph({ state: 'ready', definition });
-        } else if (found?.graph !== undefined) {
-          setSelectedGraph({ state: 'failed', message: flowDefinitionShapeProblem(found.graph) ?? 'The graph cannot be read.' });
-        } else {
-          setSelectedGraph({ state: 'failed', message: 'This definition changed or was removed. Refresh the page.' });
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (controller.signal.aborted) return;
-        setSelectedGraph({ state: 'failed', message: loadError instanceof Error ? loadError.message : 'The definition failed to load' });
-      });
-    return () => controller.abort();
-  }, [selected]);
+  // Each listed Flow type's read already carries its graphs, so the selection needs no further request.
+  const selectedGraph = useMemo<SelectedGraph>(() => {
+    if (!selected || selected.error) return { state: 'loading' };
+    const value = listed.values.find((candidate) => candidate.flowType === selected.flowName);
+    const definition = drawableDefinitions(value).find((candidate) => candidate.id === selected.id);
+    if (definition) return { state: 'ready', definition };
+    if (selected.graph !== undefined) {
+      return { state: 'failed', message: flowDefinitionShapeProblem(selected.graph) ?? 'The graph cannot be read.' };
+    }
+    return { state: 'failed', message: 'This definition changed or was removed. Refresh the page.' };
+  }, [listed, selected]);
 
   const subFlowLinks = useMemo(() => {
     const links: Record<string, string> = {};
@@ -113,6 +110,7 @@ export function FlowRenderingPage() {
       {catalog?.sourceErrors?.map((sourceError) => (
         <div className="error-banner" key={sourceError}>Some Flow definitions could not be read: {sourceError}</div>
       ))}
+      {catalog && <FlowTypeDefinitionFailures failures={listed.failures} />}
       {!catalog && !error && <div className="card empty-state"><h3>Loading Flow definitions…</h3></div>}
       {catalog && catalog.definitions.length === 0 && <NoFlowDefinitions catalog={catalog} />}
       {catalog?.configured && catalog.definitions.length > 0 && (
@@ -156,7 +154,7 @@ export function FlowRenderingPage() {
 }
 
 /** Explains how definitions reach Dex Web: uploaded when a Worker starts, or read from a directory. */
-function NoFlowDefinitions({ catalog }: { catalog: FlowDefinitionCatalog }) {
+function NoFlowDefinitions({ catalog }: { catalog: DesignsCatalog }) {
   return (
     <div className="card empty-state flow-rendering-empty">
       <h3>No Flow definitions found</h3>
@@ -247,18 +245,4 @@ function DefinitionCanvas({
       <FlowDefinitionDiagnostics definition={definition} />
     </>
   );
-}
-
-async function loadCatalog(
-  signal: AbortSignal,
-  setCatalog: (catalog: FlowDefinitionCatalog) => void,
-  setError: (message: string) => void,
-): Promise<void> {
-  try {
-    const response = await fetch(webURL('/api/flow-definitions'), { signal });
-    setCatalog(await readResponseJSON<FlowDefinitionCatalog>(response));
-  } catch (loadError) {
-    if (signal.aborted) return;
-    setError(loadError instanceof Error ? loadError.message : 'Flow definitions failed to load');
-  }
 }

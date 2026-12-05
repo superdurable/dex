@@ -59,6 +59,11 @@ export function SearchFieldsPanel({ catalogState, declaredFields, observedFields
       </section>
       <section className="query-library-section">
         <header className="query-panel-header"><h3>Indexed Attributes</h3></header>
+        {catalogState.sourceErrors.map((sourceError) => (
+          <p className="query-panel-notice is-error" key={sourceError} role="alert">
+            Some Flow definitions could not be listed: {sourceError}. Their indexed Attributes are not listed.
+          </p>
+        ))}
         {catalogState.failures.map((failure) => (
           <p className="query-panel-notice is-error" key={failure.flowType} role="alert">
             {failure.flowType} definitions did not load: {failure.error}. Its indexed Attributes are not listed.

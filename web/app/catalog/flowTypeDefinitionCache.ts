@@ -22,8 +22,18 @@ interface RevisionDefinitions {
 
 /** The newest answer for each Flow type that has a storage revision, reused while the revision holds. */
 const definitionsByRevision = new Map<string, RevisionDefinitions>();
+/** One read in flight; it stops when its last caller with a signal leaves. */
+interface SharedDefinitionsRead {
+  promise: Promise<FlowTypeDefinitions | null>;
+  controller: AbortController;
+  /** The key in inFlightRevisionReads; null for an empty revision, which is never shared. */
+  readKey: string | null;
+  /** Callers still waiting; a caller without a signal never leaves. */
+  callerCount: number;
+}
+
 /** The read in flight for each Flow type and storage revision, shared by every caller that asks for it. */
-const inFlightRevisionReads = new Map<string, Promise<FlowTypeDefinitions | null>>();
+const inFlightRevisionReads = new Map<string, SharedDefinitionsRead>();
 /** The last answer for each Flow type, revalidated by its revision so an unchanged graph is not sent again. */
 const cachedDefinitions = new Map<string, FlowTypeDefinitions>();
 /** The ETag of each cached answer; it also changes when only the storage revision changes. */
@@ -37,9 +47,23 @@ class FlowTypeDefinitionReadLimiter {
   private activeReads = 0;
   private readonly waitingReads: (() => void)[] = [];
 
-  async run<T>(read: () => Promise<T>): Promise<T> {
+  /** Runs read in a free slot; an abort while queued leaves the queue and rejects with the abort reason. */
+  async run<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    signal.throwIfAborted();
     if (this.activeReads >= MAX_CONCURRENT_FLOW_TYPE_DEFINITION_READS) {
-      await new Promise<void>((resolve) => { this.waitingReads.push(resolve); });
+      await new Promise<void>((resolve, reject) => {
+        const start = () => {
+          signal.removeEventListener('abort', leave);
+          resolve();
+        };
+        const leave = () => {
+          const index = this.waitingReads.indexOf(start);
+          if (index >= 0) this.waitingReads.splice(index, 1);
+          reject(signal.reason);
+        };
+        this.waitingReads.push(start);
+        signal.addEventListener('abort', leave, { once: true });
+      });
     } else {
       this.activeReads += 1;
     }
@@ -90,29 +114,60 @@ export function fetchFlowTypeDefinitions(
   options: FlowTypeDefinitionsReadOptions = {},
 ): Promise<FlowTypeDefinitions | null> {
   const { revision = '', signal } = options;
-  if (revision === '') return readLimiter.run(() => requestFlowTypeDefinitions(flowType, '', signal));
-  const held = definitionsByRevision.get(flowType);
-  if (held?.revision === revision) return Promise.resolve(held.value);
-  const readKey = `${flowType}\n${revision}`;
-  let read = inFlightRevisionReads.get(readKey);
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (revision !== '') {
+    const held = definitionsByRevision.get(flowType);
+    if (held?.revision === revision) return Promise.resolve(held.value);
+  }
+  // An empty revision is never shared, so each caller reaches Dex Web.
+  const readKey = revision === '' ? null : JSON.stringify([flowType, revision]);
+  let read = readKey === null ? undefined : inFlightRevisionReads.get(readKey);
   if (!read) {
-    read = readLimiter.run(() => requestFlowTypeDefinitions(flowType, revision, undefined));
+    read = startSharedRead(flowType, revision, readKey);
+  }
+  return waitForSharedRead(read, signal);
+}
+
+function startSharedRead(flowType: string, revision: string, readKey: string | null): SharedDefinitionsRead {
+  const controller = new AbortController();
+  const read: SharedDefinitionsRead = {
+    controller,
+    readKey,
+    callerCount: 0,
+    promise: readLimiter.run(() => requestFlowTypeDefinitions(flowType, revision, controller.signal), controller.signal),
+  };
+  if (readKey !== null) {
     inFlightRevisionReads.set(readKey, read);
     const forget = () => {
       if (inFlightRevisionReads.get(readKey) === read) inFlightRevisionReads.delete(readKey);
     };
-    read.then(forget, forget);
+    read.promise.then(forget, forget);
+  } else {
+    read.promise.catch(() => undefined);
   }
-  return signal ? stopWaitingOnAbort(read, signal) : read;
+  return read;
 }
 
-/** The shared read, or an AbortError for this caller alone once its signal aborts. */
-function stopWaitingOnAbort<T>(read: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener('abort', abort, { once: true });
-    read.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+/** The shared answer for one caller; once every caller with a signal aborted, the read itself stops. */
+function waitForSharedRead(
+  read: SharedDefinitionsRead,
+  signal: AbortSignal | undefined,
+): Promise<FlowTypeDefinitions | null> {
+  read.callerCount += 1;
+  if (!signal) return read.promise;
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      read.callerCount -= 1;
+      if (read.callerCount === 0) {
+        if (read.readKey !== null && inFlightRevisionReads.get(read.readKey) === read) {
+          inFlightRevisionReads.delete(read.readKey);
+        }
+        read.controller.abort(signal.reason);
+      }
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    read.promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
   });
 }
 
@@ -162,9 +217,10 @@ function holdRevision(flowType: string, value: FlowTypeDefinitions) {
   else definitionsByRevision.set(flowType, { revision, value });
 }
 
-/** Forgets every cached answer and queued read; tests call it so one test's server cannot answer another's. */
+/** Forgets every cached answer and aborts shared reads; tests call it so one test's server cannot answer another's. */
 export function clearFlowTypeDefinitionCache() {
   definitionsByRevision.clear();
+  for (const read of inFlightRevisionReads.values()) read.controller.abort();
   inFlightRevisionReads.clear();
   cachedDefinitions.clear();
   cachedETags.clear();

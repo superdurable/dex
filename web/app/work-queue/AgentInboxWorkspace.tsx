@@ -6,13 +6,17 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { agentInboxPath, sessionRunPath } from '../routes';
 import '../workspace/css/workspace.css';
 import './workQueue.css';
 import { useFlowTypeV2Contracts } from '../catalog/WebCatalogProvider';
-import { FlowTypeDefinitionFailures, flowTypeDefinitionFailuresText } from '../catalog/FlowTypeDefinitionFailures';
+import {
+  DefinitionLoadError,
+  definitionLoadErrorText,
+  FlowTypeDefinitionFailures,
+} from '../catalog/FlowTypeDefinitionFailures';
 import { ACTIVE_STEP_TYPES_FIELD, newFilterRow, type FilterRow } from '../workspace/filters';
 import { flowStatusQueryValue } from '../workspace/runQuery';
 import { useFlowSearch } from '../workspace/useFlowSearch';
@@ -56,10 +60,12 @@ interface HeldRead {
 export function AgentInboxWorkspace() {
   const { flowType = '', flowId = '' } = useParams();
   const navigate = useNavigate();
-  const { ready, canUseV2, contracts, error: listError } = useFlowTypeV2Contracts();
+  const { ready, canUseV2, contracts, error: listError, refreshFlowTypes } = useFlowTypeV2Contracts();
   const catalog = contracts.isSettled ? contracts : null;
   // Without any v2 contract to show, a failed Flow type fails the page as the whole catalog used to.
-  const error = listError || (catalog && catalog.flows.length === 0 ? flowTypeDefinitionFailuresText(catalog.failures) : '');
+  const error = listError || (catalog && catalog.flows.length === 0
+    ? definitionLoadErrorText(catalog.failures, catalog.sourceErrors)
+    : '');
   const schemas = useMemo(() => inboxSessionSchemas(catalog?.flows ?? []), [catalog]);
   const agentFlowTypes = useMemo(() => [...schemas.keys()], [schemas]);
   const agentDefinitions = useMemo(() => [...schemas.values()].map((entry) => entry.definition), [schemas]);
@@ -72,19 +78,12 @@ export function AgentInboxWorkspace() {
   const reads = useSessionReads(search.flows.map((flow) => flow.flowId));
   const nowMs = useClock();
 
+  // useFlowSearch searches again when Working as or the definitions change, and once after a definition refresh.
   const { runSearch } = search;
-  const isFirstPermission = useRef(true);
-  useEffect(() => {
-    if (isFirstPermission.current) {
-      isFirstPermission.current = false;
-      return;
-    }
-    runSearch();
-  }, [runSearch, workingAs.workQueuePermissions]);
 
   if (!ready) return <div className="page-loading">Loading Dex Web…</div>;
   if (!canUseV2) return <Navigate to="/v1/flows" replace />;
-  if (error) return <div className="page-shell"><div className="error-banner">{error}</div></div>;
+  if (error) return <DefinitionLoadError message={error} onRetry={() => void refreshFlowTypes()} />;
   if (!catalog) return <div className="page-loading">Loading Dex Web…</div>;
 
   const rows: AgentInboxRow[] = search.flows.map((flow) => ({
@@ -105,7 +104,7 @@ export function AgentInboxWorkspace() {
 
   return (
     <div className="v2-shell v2-run wq">
-      <FlowTypeDefinitionFailures failures={catalog.failures} />
+      <FlowTypeDefinitionFailures failures={catalog.failures} sourceErrors={catalog.sourceErrors} />
       <div className="ai-body" data-selected={flowId !== '' ? 'true' : undefined}>
         <aside className="rsw ai-list" aria-label={AGENT_INBOX_COPY.heading}>
           <div className="wq-head">

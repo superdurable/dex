@@ -8,14 +8,14 @@
 
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  clearFlowTypeDefinitionCache,
-  fetchFlowTypeDefinitions,
-  MAX_CONCURRENT_FLOW_TYPE_DEFINITION_READS,
-} from './flowTypeDefinitionCache';
-import { useFlowTypeV2Contracts, WebCatalogProvider } from './WebCatalogProvider';
+import { DexAPIError } from '@/lib/http';
+import { useAppSections } from '../components/frame/appSections';
+import { useFlowSearch } from '../workspace/useFlowSearch';
+import { clearFlowTypeDefinitionCache, fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
+import { useFlowTypesDefinitions, useFlowTypeV2Contracts, WebCatalogProvider } from './WebCatalogProvider';
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 
@@ -33,7 +33,7 @@ function definitionsAnswer(flowType: string, revision: string) {
 }
 
 /** A Dex Web whose Flow type list the test changes; it records every request URL. */
-function stubDexWeb(revisions: Record<string, string>) {
+function stubDexWeb(revisions: Record<string, string>, sourceErrors: string[] = []) {
   const requests: URL[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = new URL(input, 'http://dex.test');
@@ -43,6 +43,7 @@ function stubDexWeb(revisions: Record<string, string>) {
         configured: true,
         operatorAPI: true,
         flowTypes: Object.entries(revisions).map(([flowType, revision]) => ({ flowType, source: 'uploaded', revision })),
+        sourceErrors,
       });
     }
     if (url.pathname === '/api/flow-definitions/by-type') {
@@ -58,7 +59,8 @@ function stubDexWeb(revisions: Record<string, string>) {
     .map((url) => url.searchParams.toString());
   const deprecatedReads = () => requests
     .filter((url) => url.pathname === '/api/v2/catalog' || url.pathname === '/api/flow-definitions');
-  return { definitionReads, deprecatedReads };
+  const listReads = () => requests.filter((url) => url.pathname === '/api/flow-definition-types').length;
+  return { definitionReads, deprecatedReads, listReads };
 }
 
 function ContractsProbe() {
@@ -68,9 +70,25 @@ function ContractsProbe() {
     <>
       <output aria-label="contracts">{contracts.flows.map((entry) => entry.definitionRevision).join(' ')}</output>
       <output aria-label="failures">{contracts.failures.map((failure) => `${failure.flowType}: ${failure.error}`).join(' ')}</output>
+      <output aria-label="source errors">{contracts.sourceErrors.join(' ')}</output>
     </>
   );
 }
+
+/** The app frame in small: the rail rereads the list on each navigation, and Work Queue shows every contract. */
+function NavigationApp() {
+  const { pathname, search } = useLocation();
+  useAppSections(pathname, search);
+  return (
+    <>
+      <Link to="/v1/work-queue">Go to Work Queue</Link>
+      <Link to="/v1/flows">Go to Flows</Link>
+      {pathname === '/v1/work-queue' && <ContractsProbe />}
+    </>
+  );
+}
+
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 function renderContracts() {
   return render(<WebCatalogProvider><ContractsProbe /></WebCatalogProvider>);
@@ -114,6 +132,103 @@ describe('Flow definitions reused by storage revision', () => {
     expect(dex.definitionReads().slice(2)).toEqual(['flowType=PayFlow&revision=s2']);
   });
 
+  it('rereads the list on each navigation and reads only changed revisions and Flow types without one', async () => {
+    const revisions = { OrderFlow: '', PayFlow: 's1', ShipFlow: 's1' };
+    const dex = stubDexWeb(revisions);
+    render(
+      <MemoryRouter initialEntries={['/v1/work-queue']}>
+        <WebCatalogProvider><NavigationApp /></WebCatalogProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow- d-PayFlow-s1 d-ShipFlow-s1'));
+    expect(dex.listReads()).toBe(1);
+    expect(dex.definitionReads().sort()).toEqual([
+      'flowType=OrderFlow', 'flowType=PayFlow&revision=s1', 'flowType=ShipFlow&revision=s1',
+    ]);
+
+    fireEvent.click(screen.getByText('Go to Flows'));
+    await waitFor(() => expect(dex.listReads()).toBe(2));
+    await settle();
+    expect(dex.definitionReads()).toHaveLength(3);
+
+    revisions.PayFlow = 's2';
+    fireEvent.click(screen.getByText('Go to Work Queue'));
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow- d-PayFlow-s2 d-ShipFlow-s1'));
+    await settle();
+    expect(dex.listReads()).toBe(3);
+    // ShipFlow kept its revision, so it is not read; OrderFlow has none, so it is read once, conditionally.
+    expect(dex.definitionReads().slice(3).sort()).toEqual(['flowType=OrderFlow', 'flowType=PayFlow&revision=s2']);
+    expect(dex.deprecatedReads()).toEqual([]);
+  });
+
+  it('keeps the shown Flow types when a navigation reread of the list fails', async () => {
+    let listReads = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        listReads += 1;
+        if (listReads > 1) return json({ error: 'list unavailable' }, 503);
+        return json({ configured: true, operatorAPI: false, flowTypes: [{ flowType: 'OrderFlow', source: 'uploaded', revision: 's1' }] });
+      }
+      return json(definitionsAnswer(url.searchParams.get('flowType') ?? '', url.searchParams.get('revision') ?? ''));
+    }));
+    render(
+      <MemoryRouter initialEntries={['/v1/work-queue']}>
+        <WebCatalogProvider><NavigationApp /></WebCatalogProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1'));
+    fireEvent.click(screen.getByText('Go to Flows'));
+    fireEvent.click(screen.getByText('Go to Work Queue'));
+    await waitFor(() => expect(listReads).toBeGreaterThanOrEqual(2));
+    await settle();
+    expect(contractsText()).toBe('d-OrderFlow-s1');
+  });
+
+  it('loads a Flow type that a page starts showing while the list read waits for another', async () => {
+    const releases: Record<string, () => void> = {};
+    vi.stubGlobal('fetch', vi.fn((input: string) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        return Promise.resolve(json({
+          configured: true,
+          operatorAPI: false,
+          flowTypes: ['OrderFlow', 'PayFlow'].map((flowType) => ({ flowType, source: 'uploaded', revision: 's1' })),
+        }));
+      }
+      const flowType = url.searchParams.get('flowType') ?? '';
+      return new Promise<Response>((resolve) => {
+        releases[flowType] = () => resolve(json(definitionsAnswer(flowType, 's1')));
+      });
+    }));
+    function ShownProbe({ flowTypes }: { flowTypes: string[] }) {
+      const values = useFlowTypesDefinitions(flowTypes);
+      return <output aria-label="shown">{values.map((value) => value.definitionRevision).join(' ')}</output>;
+    }
+    const view = render(<WebCatalogProvider><ShownProbe flowTypes={['OrderFlow']} /></WebCatalogProvider>);
+    await waitFor(() => expect(releases.OrderFlow).toBeDefined());
+    view.rerender(<WebCatalogProvider><ShownProbe flowTypes={['OrderFlow', 'PayFlow']} /></WebCatalogProvider>);
+    await settle();
+    await act(async () => { releases.OrderFlow(); });
+    await waitFor(() => expect(releases.PayFlow).toBeDefined());
+    await act(async () => { releases.PayFlow(); });
+    await waitFor(() => expect(screen.getByLabelText('shown').textContent).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
+  });
+
+  it('keeps a Flow type whose name contains a line break apart from the others', async () => {
+    const dex = stubDexWeb({ 'Order\nFlow': 's1', OrderFlow: 's1' });
+    renderContracts();
+    await waitFor(() => expect(contractsText()).toBe('d-Order\nFlow-s1 d-OrderFlow-s1'));
+    expect(dex.definitionReads().sort()).toEqual(['flowType=Order%0AFlow&revision=s1', 'flowType=OrderFlow&revision=s1']);
+  });
+
+  it('keeps the listed Flow types and reports the sources the list could not read', async () => {
+    stubDexWeb({ OrderFlow: 's1' }, ['Dex Server: unavailable']);
+    renderContracts();
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1'));
+    expect(screen.getByLabelText('source errors').textContent).toBe('Dex Server: unavailable');
+  });
+
   it('shows the other Flow types when one fails, and names the one that failed', async () => {
     stubDexWeb({ BrokenFlow: 's1', OrderFlow: 's1' });
     renderContracts();
@@ -133,13 +248,115 @@ describe('Flow definitions reused by storage revision', () => {
   });
 });
 
+describe('Flow definition changed while a page searches', () => {
+  /**
+   * A Dex Web whose OrderFlow definition the test replaces. Lists after the first wait for the test.
+   * A search with an older definition revision answers FLOW_DEFINITION_CHANGED.
+   */
+  function stubChangingDexWeb(storageRevision: string) {
+    let currentDefinitionRevision = 'd1';
+    const heldLists: (() => void)[] = [];
+    const definitionReads: string[] = [];
+    const searchedRevisions: string[] = [];
+    let listReads = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        listReads += 1;
+        if (listReads > 1) await new Promise<void>((resolve) => heldLists.push(resolve));
+        return json({ configured: true, operatorAPI: false, flowTypes: [{ flowType: 'OrderFlow', source: 'uploaded', revision: storageRevision }] });
+      }
+      if (url.pathname === '/api/flow-definitions/by-type') {
+        definitionReads.push(url.searchParams.toString());
+        const definitionRevision = currentDefinitionRevision;
+        return json({
+          flowType: 'OrderFlow', definitionRevision, definitions: [], revision: storageRevision,
+          v2: { flowType: 'OrderFlow', definition: contract, definitionRevision },
+        });
+      }
+      if (url.pathname === '/api/v2/search') {
+        const revision = new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '';
+        searchedRevisions.push(revision);
+        return revision === currentDefinitionRevision
+          ? json({ flows: [], nextPageToken: '' })
+          : json({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }, 409);
+      }
+      throw new Error(`unexpected request ${url.pathname}`);
+    }));
+    return {
+      heldLists,
+      definitionReads,
+      searchedRevisions,
+      listReads: () => listReads,
+      changeDefinition: (revision: string) => { currentDefinitionRevision = revision; },
+    };
+  }
+
+  const ORDER_FLOW = ['OrderFlow'];
+  const NO_FILTERS: never[] = [];
+
+  function SearchProbe() {
+    const { contracts, isDefinitionRefreshPending, handleDefinitionError } = useFlowTypeV2Contracts();
+    const definition = contracts.flows[0]?.definition;
+    const search = useFlowSearch(ORDER_FLOW, definition, NO_FILTERS);
+    return (
+      <>
+        <output aria-label="refresh">{isDefinitionRefreshPending ? 'pending' : 'idle'}</output>
+        <button onClick={search.runSearch} type="button">Search</button>
+        <button
+          onClick={() => handleDefinitionError(new DexAPIError('changed', 409, undefined, 'FLOW_DEFINITION_CHANGED'))}
+          type="button"
+        >
+          Conflict
+        </button>
+      </>
+    );
+  }
+
+  async function conflictWhileTheListIsSlow(dex: ReturnType<typeof stubChangingDexWeb>) {
+    render(<WebCatalogProvider><SearchProbe /></WebCatalogProvider>);
+    await waitFor(() => expect(dex.searchedRevisions).toEqual(['d1']));
+    dex.changeDefinition('d2');
+    fireEvent.click(screen.getByText('Search'));
+    await waitFor(() => expect(screen.getByLabelText('refresh').textContent).toBe('pending'));
+    // More conflicts and searches while the list is slow join the one refresh and send nothing.
+    for (let conflict = 0; conflict < 3; conflict += 1) fireEvent.click(screen.getByText('Conflict'));
+    fireEvent.click(screen.getByText('Search'));
+    await settle();
+    expect(dex.listReads()).toBe(2);
+    expect(dex.searchedRevisions).toEqual(['d1', 'd1']);
+    await act(async () => { dex.heldLists.splice(0).forEach((release) => release()); });
+    await waitFor(() => expect(screen.getByLabelText('refresh').textContent).toBe('idle'));
+    await settle();
+  }
+
+  it('refreshes once per burst and searches once with the new definition when the storage revision held', async () => {
+    const dex = stubChangingDexWeb('s1');
+    await conflictWhileTheListIsSlow(dex);
+    expect(dex.listReads()).toBe(2);
+    // The list still names s1, so the definition is read again without the storage revision.
+    expect(dex.definitionReads).toEqual(['flowType=OrderFlow&revision=s1', 'flowType=OrderFlow']);
+    expect(dex.searchedRevisions).toEqual(['d1', 'd1', 'd2']);
+  });
+
+  it('reads a Flow type without a storage revision once after the refresh, and searches once', async () => {
+    const dex = stubChangingDexWeb('');
+    await conflictWhileTheListIsSlow(dex);
+    expect(dex.listReads()).toBe(2);
+    expect(dex.definitionReads).toEqual(['flowType=OrderFlow', 'flowType=OrderFlow']);
+    expect(dex.searchedRevisions).toEqual(['d1', 'd1', 'd2']);
+  });
+});
+
 describe('Flow definition reads in flight', () => {
   /** A fetch whose answers the test releases; it tracks how many requests are open at once. */
   function heldFetch() {
     const pending: (() => void)[] = [];
     let openRequests = 0;
     let mostOpenRequests = 0;
-    const fetchMock = vi.fn((input: string) => {
+    const signals: AbortSignal[] = [];
+    const fetchMock = vi.fn((input: string, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
       openRequests += 1;
       mostOpenRequests = Math.max(mostOpenRequests, openRequests);
       const url = new URL(input, 'http://dex.test');
@@ -153,21 +370,67 @@ describe('Flow definition reads in flight', () => {
       });
     });
     vi.stubGlobal('fetch', fetchMock);
-    return { pending, fetchMock, mostOpenRequests: () => mostOpenRequests };
+    return { pending, signals, fetchMock, mostOpenRequests: () => mostOpenRequests };
   }
 
-  it(`never has more than ${MAX_CONCURRENT_FLOW_TYPE_DEFINITION_READS} requests open across callers`, async () => {
+  it('never has more than six requests open across callers', async () => {
     const held = heldFetch();
     const reads = Array.from({ length: 20 }, (_, index) => fetchFlowTypeDefinitions(`Flow${index}`, { revision: 's1' }));
     reads.push(fetchFlowTypeDefinitions('Unrevisioned'));
-    await waitFor(() => expect(held.pending).toHaveLength(MAX_CONCURRENT_FLOW_TYPE_DEFINITION_READS));
+    await waitFor(() => expect(held.pending).toHaveLength(6));
     while (held.pending.length > 0) {
       held.pending.shift()!();
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     await Promise.all(reads);
     expect(held.fetchMock).toHaveBeenCalledTimes(21);
-    expect(held.mostOpenRequests()).toBe(MAX_CONCURRENT_FLOW_TYPE_DEFINITION_READS);
+    expect(held.mostOpenRequests()).toBe(6);
+  });
+
+  it('drops a queued read when its last caller leaves, and keeps it while another caller waits', async () => {
+    const held = heldFetch();
+    const blockers = Array.from({ length: 6 }, (_, index) => fetchFlowTypeDefinitions(`Flow${index}`, { revision: 's1' }));
+    await waitFor(() => expect(held.pending).toHaveLength(6));
+    const leaving = new AbortController();
+    const staying = new AbortController();
+    const dropped = fetchFlowTypeDefinitions('DroppedFlow', { revision: 's1', signal: leaving.signal });
+    const kept = fetchFlowTypeDefinitions('KeptFlow', { revision: 's1', signal: leaving.signal });
+    const keptForOther = fetchFlowTypeDefinitions('KeptFlow', { revision: 's1', signal: staying.signal });
+    leaving.abort();
+    await expect(dropped).rejects.toBeDefined();
+    await expect(kept).rejects.toBeDefined();
+
+    while (held.pending.length > 0) {
+      held.pending.shift()!();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all(blockers);
+    expect((await keptForOther)?.flowType).toBe('KeptFlow');
+    const requested = held.fetchMock.mock.calls.map(([input]) => input);
+    expect(requested).toContain('/api/flow-definitions/by-type?flowType=KeptFlow&revision=s1');
+    expect(requested).not.toContain('/api/flow-definitions/by-type?flowType=DroppedFlow&revision=s1');
+  });
+
+  it('aborts a started read once every caller left', async () => {
+    const held = heldFetch();
+    const first = new AbortController();
+    const second = new AbortController();
+    const reads = [
+      fetchFlowTypeDefinitions('OrderFlow', { revision: 's1', signal: first.signal }),
+      fetchFlowTypeDefinitions('OrderFlow', { revision: 's1', signal: second.signal }),
+    ];
+    await waitFor(() => expect(held.signals).toHaveLength(1));
+    first.abort();
+    await expect(reads[0]).rejects.toBeDefined();
+    expect(held.signals[0].aborted).toBe(false);
+    second.abort();
+    await expect(reads[1]).rejects.toBeDefined();
+    expect(held.signals[0].aborted).toBe(true);
+    // The next caller starts a new read instead of joining the stopped one.
+    const next = fetchFlowTypeDefinitions('OrderFlow', { revision: 's1' });
+    await waitFor(() => expect(held.fetchMock).toHaveBeenCalledTimes(2));
+    held.pending[1]();
+    expect((await next)?.revision).toBe('s1');
   });
 
   it('sends one request for callers that ask for the same revision at once', async () => {

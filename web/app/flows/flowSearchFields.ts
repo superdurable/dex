@@ -6,10 +6,15 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FlowExecution, V2CatalogEntry } from '@/lib/types';
 import { fetchFlowDefinitionTypeList, fetchFlowTypeDefinitions } from '../catalog/flowTypeDefinitionCache';
-import type { FlowTypeDefinitionsFailure } from '../catalog/WebCatalogProvider';
+import {
+  type FlowTypeDefinitionsFailure,
+  useOptionalListedFlowTypeDefinitions,
+  useOptionalWebCatalog,
+  v2ContractsOf,
+} from '../catalog/WebCatalogProvider';
 
 /** The documentation of the search query syntax; absolute, so it also opens from embedded Dex Web. */
 export const SEARCH_QUERY_SYNTAX_URL = 'https://docs.superdurable.io/reference/server/search#query-syntax';
@@ -124,13 +129,51 @@ export interface SearchFieldCatalogState {
   flows: V2CatalogEntry[];
   /** The Flow types whose definitions failed while others loaded. */
   failures: FlowTypeDefinitionsFailure[];
+  /** The definition sources the list could not read while others answered. */
+  sourceErrors: string[];
   error: string;
 }
 
-const idleSearchFieldCatalog: SearchFieldCatalogState = { status: 'idle', flows: [], failures: [], error: '' };
+const idleSearchFieldCatalog: SearchFieldCatalogState = {
+  status: 'idle', flows: [], failures: [], sourceErrors: [], error: '',
+};
 
 /** Reads each Flow type's definitions once the panel first opens; a failure leaves the built-in and seen fields. */
 export function useSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogState {
+  // One read per page: closing the panel keeps it going, and reopening reuses its answer.
+  const [hasBeenRequested, setHasBeenRequested] = useState(isRequested);
+  useEffect(() => {
+    if (isRequested) setHasBeenRequested(true);
+  }, [isRequested]);
+  const catalog = useOptionalWebCatalog();
+  const listed = useOptionalListedFlowTypeDefinitions(hasBeenRequested);
+  const standalone = useStandaloneSearchFieldCatalog(hasBeenRequested && catalog === null);
+  const listError = catalog?.error ?? '';
+  return useMemo(() => {
+    if (listed === null) return standalone;
+    if (!hasBeenRequested) return idleSearchFieldCatalog;
+    if (listError !== '') return { ...idleSearchFieldCatalog, status: 'failed', error: listError };
+    if (!listed.isSettled) return { ...idleSearchFieldCatalog, status: 'loading' };
+    const contracts = v2ContractsOf(listed);
+    return searchFieldCatalogOf(contracts.flows, contracts.failures, contracts.sourceErrors);
+  }, [hasBeenRequested, listError, listed, standalone]);
+}
+
+/** Fails only when no Flow type answered and something failed; otherwise it keeps each failure as a notice. */
+function searchFieldCatalogOf(
+  flows: V2CatalogEntry[],
+  failures: FlowTypeDefinitionsFailure[],
+  sourceErrors: string[],
+): SearchFieldCatalogState {
+  if (flows.length === 0 && (failures.length > 0 || sourceErrors.length > 0)) {
+    const error = [...failures.map((failure) => failure.error), ...sourceErrors].join('; ');
+    return { ...idleSearchFieldCatalog, status: 'failed', error };
+  }
+  return { status: 'ready', flows, failures, sourceErrors, error: '' };
+}
+
+/** The Fields panel catalog for a page rendered without a WebCatalogProvider, such as in a test. */
+function useStandaloneSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogState {
   const [state, setState] = useState<SearchFieldCatalogState>(idleSearchFieldCatalog);
   const controllerRef = useRef<AbortController | null>(null);
   useEffect(() => () => {
@@ -138,7 +181,6 @@ export function useSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogS
     controllerRef.current = null;
   }, []);
   useEffect(() => {
-    // One read per page: closing the panel keeps it going, and reopening reuses its answer.
     if (!isRequested || controllerRef.current) return;
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -171,8 +213,5 @@ async function readSearchFieldCatalog(signal: AbortSignal): Promise<SearchFieldC
     const error = read.reason instanceof Error ? read.reason.message : 'Flow definition failed to load';
     failures.push({ flowType: list.flowTypes[index].flowType, error });
   });
-  if (flows.length === 0 && failures.length > 0) {
-    return { ...idleSearchFieldCatalog, status: 'failed', error: failures.map((failure) => failure.error).join('; ') };
-  }
-  return { status: 'ready', flows, failures, error: '' };
+  return searchFieldCatalogOf(flows, failures, list.sourceErrors ?? []);
 }

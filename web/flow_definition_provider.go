@@ -79,6 +79,10 @@ type flowDefinitionTypeList struct {
 	OperatorAPI  bool                     `json:"operatorAPI"`
 	FlowTypes    []flowDefinitionTypeName `json:"flowTypes"`
 	SourceErrors []string                 `json:"sourceErrors,omitempty"`
+	// Directory is the configured definition directory, or the visualize source; empty without one.
+	Directory string `json:"directory,omitempty"`
+	// RejectedFiles are directory files Dex Web rejected before reading a Flow type, without graphs.
+	RejectedFiles []flowDefinition `json:"rejectedFiles,omitempty"`
 }
 
 type flowDefinitionTypeName struct {
@@ -261,10 +265,16 @@ func (s flowDefinitionSources) listFlowTypes(ctx context.Context) (*flowDefiniti
 	}
 	list := &flowDefinitionTypeList{
 		Configured: s.isConfigured(), OperatorAPI: s.server != nil, FlowTypes: []flowDefinitionTypeName{},
+		Directory: s.localLocation(),
 	}
 	seen := make(map[string]bool)
 	for _, definition := range local {
-		if definition.FlowName != "" && !seen[definition.FlowName] {
+		if definition.FlowName == "" {
+			// A file that names no Flow type is reachable only here, not through by-type.
+			list.RejectedFiles = append(list.RejectedFiles, definition.withoutGraph())
+			continue
+		}
+		if !seen[definition.FlowName] {
 			seen[definition.FlowName] = true
 			list.FlowTypes = append(list.FlowTypes, flowDefinitionTypeName{FlowType: definition.FlowName, Source: definition.Source})
 		}
@@ -309,13 +319,17 @@ func (s flowDefinitionSources) readLocalDefinitions() ([]flowDefinition, error) 
 }
 
 func (s flowDefinitionSources) buildSnapshot(definitions []flowDefinition, sourceErrors []string) (*FlowDefinitionSnapshot, error) {
-	location := s.directory
-	if s.memory != nil {
-		location = s.memoryLocation
-	}
 	return assembleFlowDefinitionSnapshot(definitions, flowDefinitionCatalogHeader{
-		configured: s.isConfigured(), source: s.catalogSource(), directory: location, sourceErrors: sourceErrors,
+		configured: s.isConfigured(), source: s.catalogSource(), directory: s.localLocation(), sourceErrors: sourceErrors,
 	})
+}
+
+// localLocation is the directory, or where in-memory documents came from; empty without either.
+func (s flowDefinitionSources) localLocation() string {
+	if s.memory != nil {
+		return s.memoryLocation
+	}
+	return s.directory
 }
 
 // catalogSource names the configured sources: memory, local, server, or local+server.
@@ -497,6 +511,13 @@ func markRepeatedV2FlowTypes(definitions []flowDefinition) {
 	}
 }
 
+// withoutGraph is the definition as GET /api/flow-definitions lists it: no graph and no v2 contract.
+func (definition flowDefinition) withoutGraph() flowDefinition {
+	definition.Graph = nil
+	definition.V2 = nil
+	return definition
+}
+
 type flowDefinitionCatalogHeader struct {
 	configured   bool
 	source       string
@@ -531,9 +552,7 @@ func assembleFlowDefinitionSnapshot(definitions []flowDefinition, header flowDef
 	metadataCatalog := catalog
 	metadataCatalog.Definitions = make([]flowDefinition, 0, len(definitions))
 	for _, definition := range definitions {
-		definition.Graph = nil
-		definition.V2 = nil
-		metadataCatalog.Definitions = append(metadataCatalog.Definitions, definition)
+		metadataCatalog.Definitions = append(metadataCatalog.Definitions, definition.withoutGraph())
 	}
 	metadataResponse, err := json.Marshal(metadataCatalog)
 	if err != nil {
