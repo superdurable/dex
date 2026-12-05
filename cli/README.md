@@ -234,6 +234,8 @@ must exist and be reachable before startup.
 --connectors-mcp-version string    Connectors MCP server release X.Y.Z (default newest compatible)
 --dex-port int                     Dex gRPC port (default 8801)
 --engine string                    compatibility option; server-zd is the only engine (default zd)
+--flow-definition-cache-dir string Dex Web disk cache of uploaded Flow definitions (default under the system temp directory)
+--flow-definition-cache-max-bytes int  size cap of that cache in bytes; 0 turns it off (default 67108864)
 --flow-rendering-dir string        directory containing Flow Definition Graph JSON files (optional)
 --history-wait-timeout duration    maximum wait for new Flow history events (default 50s)
 --open                             open Dex Web after readiness (default true)
@@ -471,7 +473,9 @@ dexcli --server 127.0.0.1:8801 web
 Then browse http://127.0.0.1:8802. Flags: `--bind-address` (default
 `127.0.0.1`), `--web-port` (default `8802`; `0` picks a free port),
 `--flow-rendering-dir`, `--history-wait-timeout` (default `50s`, range `1s`
-to `5m` inclusive), and `--open` (default true; `--open=false` skips the
+to `5m` inclusive), `--flow-definition-cache-dir` and
+`--flow-definition-cache-max-bytes` (default `67108864`; `0` turns the uploaded
+Flow definition disk cache off), and `--open` (default true; `--open=false` skips the
 browser). A running `dexcli dev` also uses ports 8801 and 8802; to run both,
 pick another local tunnel port and Web port:
 

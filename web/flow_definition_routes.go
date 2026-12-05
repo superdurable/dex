@@ -10,8 +10,10 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -22,12 +24,17 @@ import (
 // maxRequestedFlowTypeBytes bounds the Flow type a browser may ask for; Dex Servers allow far less.
 const maxRequestedFlowTypeBytes = 1024
 
+// maxFlowDefinitionStorageRevisionBytes matches the longest revision a Dex Server returns.
+const maxFlowDefinitionStorageRevisionBytes = 256
+
 // flowTypeDefinitionsResponse is every definition of one Flow type, with graphs.
 type flowTypeDefinitionsResponse struct {
 	FlowType           string              `json:"flowType"`
 	DefinitionRevision string              `json:"definitionRevision"`
 	Definitions        []flowDefinition    `json:"definitions"`
 	V2                 *api.V2CatalogEntry `json:"v2"`
+	// Revision is the Dex Server storage revision of the uploaded definition; empty when unknown.
+	Revision string `json:"revision"`
 }
 
 func newVisualizeFlowDefinitionSources(graph []byte) (flowDefinitionSources, error) {
@@ -65,6 +72,7 @@ func serveFlowDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 // serveFlowTypeDefinitions returns the definitions of one Flow type, so a run page reads only its own.
 // The Flow type is a query parameter because browsers rewrite a "." or ".." path segment.
 // It answers 304 when If-None-Match names the current revision.
+// An optional storage revision lets a cached copy of exactly that revision skip GetFlowDefinitions.
 func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		flowTypes := request.URL.Query()["flowType"]
@@ -77,7 +85,12 @@ func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 			api.WriteCodedError(response, http.StatusBadRequest, "FLOW_TYPE_INVALID", "Flow type is empty, too long, or not UTF-8")
 			return
 		}
-		snapshot, err := provider.loadFlowTypes(request.Context(), []string{flowType})
+		requestedStorageRevision, err := requestedFlowDefinitionStorageRevision(request.URL.RawQuery)
+		if err != nil {
+			api.WriteCodedError(response, http.StatusBadRequest, "FLOW_DEFINITION_REVISION_INVALID", err.Error())
+			return
+		}
+		snapshot, err := provider.loadFlowTypeAtRevision(request.Context(), flowType, requestedStorageRevision)
 		if err != nil {
 			writeFlowDefinitionSourceError(response, err)
 			return
@@ -87,18 +100,22 @@ func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 			api.WriteCodedError(response, http.StatusNotFound, "FLOW_DEFINITION_NOT_FOUND", "No Flow definition declares this Flow type")
 			return
 		}
-		setSnapshotETag(response, revision)
-		response.Header().Set("Cache-Control", "no-cache")
-		if requestMatchesETag(request, revision) {
-			gzipresponse.AddVary(response.Header())
-			response.WriteHeader(http.StatusNotModified)
-			return
-		}
 		body := flowTypeDefinitionsResponse{FlowType: flowType, DefinitionRevision: revision, Definitions: []flowDefinition{}}
 		for _, definition := range snapshot.definitions {
 			if definition.FlowName == flowType {
 				body.Definitions = append(body.Definitions, definition)
+				if definition.Source == flowDefinitionOriginUploaded {
+					body.Revision = definition.storageRevision
+				}
 			}
+		}
+		etag := flowTypeDefinitionsETag(revision, body.Revision)
+		setSnapshotETag(response, etag)
+		response.Header().Set("Cache-Control", "no-cache")
+		if requestMatchesETag(request, etag) {
+			gzipresponse.AddVary(response.Header())
+			response.WriteHeader(http.StatusNotModified)
+			return
 		}
 		if definition, ok := snapshot.V2Definitions[flowType]; ok {
 			entry := api.NewV2CatalogEntry(flowType, definition, revision)
@@ -106,6 +123,42 @@ func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 		}
 		writeWebJSON(response, http.StatusOK, body)
 	}
+}
+
+// flowTypeDefinitionsETag is the Dex Web revision alone without a storage revision, so older pages keep their 304s.
+func flowTypeDefinitionsETag(definitionRevision string, storageRevision string) string {
+	if storageRevision == "" {
+		return definitionRevision
+	}
+	return framedDigest([]string{"by-type", definitionRevision, storageRevision})
+}
+
+// requestedFlowDefinitionStorageRevision returns the optional revision query parameter, or an error for a
+// malformed, repeated, too long, or non-UTF-8 value.
+func requestedFlowDefinitionStorageRevision(rawQuery string) (string, error) {
+	values := make([]string, 0, 1)
+	for _, pair := range strings.Split(rawQuery, "&") {
+		rawKey, rawValue, _ := strings.Cut(pair, "=")
+		key, keyErr := url.QueryUnescape(rawKey)
+		if keyErr != nil || key != "revision" {
+			continue
+		}
+		value, valueErr := url.QueryUnescape(rawValue)
+		if valueErr != nil {
+			return "", errors.New("Revision is not a valid query value")
+		}
+		values = append(values, value)
+	}
+	if len(values) > 1 {
+		return "", errors.New("Send at most one revision query parameter")
+	}
+	if len(values) == 0 {
+		return "", nil
+	}
+	if len(values[0]) > maxFlowDefinitionStorageRevisionBytes || !utf8.ValidString(values[0]) {
+		return "", errors.New("Revision is too long or not UTF-8")
+	}
+	return values[0], nil
 }
 
 // serveFlowDefinitionTypes names every Flow type with a definition; it reads no uploaded content.

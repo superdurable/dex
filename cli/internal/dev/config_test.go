@@ -45,6 +45,22 @@ func TestFlowRenderingDirectoryFlag(t *testing.T) {
 	}
 }
 
+func TestFlowDefinitionCacheFlags(t *testing.T) {
+	t.Setenv("DEX_SERVER_ZD_BINARY", writeFakeExecutable(t, t.TempDir(), "dex-server-zd"))
+	defaults, err := parseConfig(nil, &bytes.Buffer{})
+	if err != nil || defaults.FlowDefinitionCacheMaxBytes != 64<<20 || defaults.FlowDefinitionCacheDirectory != "" {
+		t.Fatalf("default config: %+v, %v", defaults, err)
+	}
+	cfg, err := parseConfig([]string{"--flow-definition-cache-dir", "/tmp/dex-cache", "--flow-definition-cache-max-bytes", "0"}, &bytes.Buffer{})
+	if err != nil || cfg.FlowDefinitionCacheDirectory != "/tmp/dex-cache" || cfg.FlowDefinitionCacheMaxBytes != 0 {
+		t.Fatalf("flag config: %+v, %v", cfg, err)
+	}
+	if _, err := parseConfig([]string{"--flow-definition-cache-max-bytes=-1"}, &bytes.Buffer{}); err == nil ||
+		!strings.Contains(err.Error(), "flow-definition-cache-max-bytes must not be negative") {
+		t.Fatalf("negative size: %v", err)
+	}
+}
+
 func TestHistoryWaitTimeoutFlag(t *testing.T) {
 	t.Setenv("DEX_SERVER_ZD_BINARY", writeFakeExecutable(t, t.TempDir(), "dex-server-zd"))
 	for _, timeout := range []time.Duration{time.Second, 5 * time.Minute} {

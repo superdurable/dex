@@ -33,10 +33,18 @@ type EmbeddedSiteConfig struct {
 	WebVersion string
 	// HistoryWaitTimeout limits GET /api/flows/wait for every target. Zero uses DefaultHistoryWaitTimeout.
 	HistoryWaitTimeout time.Duration
+	// FlowDefinitionCacheMaxBytes caps the disk cache of uploaded Flow definitions that targets share. Zero, the
+	// default, turns the cache off. Only targets with a FlowDefinitionCacheIdentity use it. The cache runs on
+	// Linux and macOS; elsewhere a positive value logs one warning and the site runs without it. Since 1.45.22.
+	FlowDefinitionCacheMaxBytes int64
+	// FlowDefinitionCacheDirectory holds the disk cache. Empty uses DefaultFlowDefinitionCacheDirectory.
+	// Since 1.45.22.
+	FlowDefinitionCacheDirectory string
 }
 
 // EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no part of it after the request.
 // The only exception is the directory path in the once-per-directory warning record.
+// A target with a FlowDefinitionCacheIdentity also leaves its uploaded definitions in the disk cache.
 type EmbeddedSiteTarget struct {
 	// FlowServiceClient is required and already carries the credentials for the Dex Server.
 	FlowServiceClient dexpb.FlowServiceClient
@@ -52,6 +60,14 @@ type EmbeddedSiteTarget struct {
 	// HasHostNavigation defaults false, meaning Dex Web draws its own rail. True means the host draws the
 	// navigation around Dex Web, so Dex Web draws no rail.
 	HasHostNavigation bool
+	// FlowDefinitionCacheIdentity defaults empty, which keeps this target's uploaded definitions out of the disk
+	// cache. Otherwise it names the Dex Server and tenant that FlowServiceClient reaches. Targets with equal
+	// identities share cache entries, so give each Dex Server and tenant its own.
+	//
+	// The identity is also the authorization scope of the cache. A cached definition is served for an equal
+	// identity without contacting the Dex Server, so give requests whose Dex Server authorization differs
+	// different identities. A definition holds Flow structure only. Since 1.45.22.
+	FlowDefinitionCacheIdentity string
 }
 
 // EmbeddedSite serves Dex Web for a target chosen per request. It shares only immutable pages between targets.
@@ -62,10 +78,13 @@ type EmbeddedSite struct {
 	webVersion                  string
 	historyWaitTimeout          time.Duration
 	checkedRenderingDirectories sync.Map
+	// flowDefinitionCache is nil when the disk cache is off; it is shared by targets with a cache identity.
+	flowDefinitionCache *flowDefinitionDiskCache
 }
 
 // NewEmbeddedSite builds the shared pages from assets, whose "dist" directory holds the built SPA.
-// It returns an error when cfg.FrameAncestors or cfg.HistoryWaitTimeout is invalid.
+// It returns an error when cfg.FrameAncestors, cfg.HistoryWaitTimeout, or cfg.FlowDefinitionCacheMaxBytes is
+// invalid.
 func NewEmbeddedSite(cfg *EmbeddedSiteConfig, assets fs.FS) (*EmbeddedSite, error) {
 	if cfg == nil {
 		panic("embedded Web config must not be nil")
@@ -74,6 +93,9 @@ func NewEmbeddedSite(cfg *EmbeddedSiteConfig, assets fs.FS) (*EmbeddedSite, erro
 		if err := ValidateHistoryWaitTimeout(cfg.HistoryWaitTimeout); err != nil {
 			return nil, err
 		}
+	}
+	if err := ValidateFlowDefinitionCacheMaxBytes(cfg.FlowDefinitionCacheMaxBytes); err != nil {
+		return nil, err
 	}
 	pages, err := newSitePages(assets, cfg.FrameAncestors)
 	if err != nil {
@@ -84,6 +106,9 @@ func NewEmbeddedSite(cfg *EmbeddedSiteConfig, assets fs.FS) (*EmbeddedSite, erro
 		protection:         newAPIRequestProtection(newAllowedHostsPolicy(cfg.AllowedHosts)),
 		webVersion:         cfg.WebVersion,
 		historyWaitTimeout: cfg.HistoryWaitTimeout,
+		flowDefinitionCache: openFlowDefinitionDiskCache(
+			cfg.FlowDefinitionCacheDirectory, cfg.FlowDefinitionCacheMaxBytes, slog.Default(),
+		),
 	}, nil
 }
 
@@ -126,7 +151,10 @@ func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, 
 		api.WriteCodedError(response, http.StatusInternalServerError, "TARGET_INVALID", "Dex Web target is invalid")
 		return
 	}
-	flowDefinitions, err := newFlowDefinitionSources(target.FlowRenderingDirectory, target.FlowServiceClient)
+	flowDefinitions, err := newFlowDefinitionSources(
+		target.FlowRenderingDirectory, target.FlowServiceClient,
+		newFlowDefinitionServerCache(site.flowDefinitionCache, target.FlowDefinitionCacheIdentity),
+	)
 	if err != nil {
 		slog.Error("Dex Web target has an invalid Flow rendering directory", "error", err)
 		api.WriteCodedError(response, http.StatusInternalServerError, "TARGET_INVALID", "Dex Web target is invalid")

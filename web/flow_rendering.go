@@ -64,6 +64,8 @@ type flowDefinition struct {
 	UploadedAt  *time.Time `json:"uploadedAt,omitempty"`
 	// Error is set when Dex Web rejected this definition; it then has no graph.
 	Error string `json:"error,omitempty"`
+	// storageRevision stays out of the catalog JSON so its responses and ETags do not change.
+	storageRevision string
 }
 
 type flowDefinitionHeader struct {

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,11 @@ func parseCommandConfig(arguments []string, output io.Writer) (*commandConfig, e
 	flags.DurationVar(&cfg.web.HistoryWaitTimeout, "history-wait-timeout", web.DefaultHistoryWaitTimeout, "maximum wait for new Flow history events")
 	flags.StringVar(&cfg.flowServiceAddress, "flow-service-address", "127.0.0.1:8801", "FlowService gRPC target")
 	flags.StringVar(&cfg.web.FlowRenderingDirectory, "flow-rendering-dir", "", "Flow Definition Graph JSON directory")
+	flags.StringVar(&cfg.web.FlowDefinitionCacheDirectory, "flow-definition-cache-dir", "",
+		"directory of the uploaded Flow definition disk cache (default: a directory under the system temp directory); "+
+			"entries are keyed by --flow-service-credential-file's path, so keep that file on one principal or restart with another directory")
+	flags.Int64Var(&cfg.web.FlowDefinitionCacheMaxBytes, "flow-definition-cache-max-bytes", web.DefaultFlowDefinitionCacheMaxBytes,
+		"size cap of the uploaded Flow definition disk cache in bytes; 0 turns the cache off")
 	flags.Bool("start-flow-worker-target-headless", false, "deprecated: has no effect; Dex Web starts Flows on pull Workers")
 	flags.Bool("start-flow-worker-target-pull", false, "deprecated: has no effect; Dex Web starts Flows on pull Workers")
 	flags.BoolVar(&cfg.isTLSEnabled, "tls", false, "enable FlowService TLS")
@@ -107,7 +113,29 @@ func parseCommandConfig(arguments []string, output io.Writer) (*commandConfig, e
 	if !cfg.isTLSEnabled && (cfg.tlsCAFile != "" || cfg.tlsServerName != "") {
 		return nil, fmt.Errorf("TLS CA file and server name require --tls")
 	}
+	if err := web.ValidateFlowDefinitionCacheMaxBytes(cfg.web.FlowDefinitionCacheMaxBytes); err != nil {
+		return nil, err
+	}
+	if cfg.web.FlowDefinitionCacheMaxBytes > 0 {
+		cfg.web.FlowDefinitionCacheServerIdentity = cfg.flowDefinitionCacheServerIdentity()
+	}
 	return cfg, nil
+}
+
+// flowDefinitionCacheServerIdentity names the Dex Server and the credential that picks its tenant.
+// The credential file refreshes while running, so its path, not its token, names it.
+func (cfg *commandConfig) flowDefinitionCacheServerIdentity() string {
+	credentialFile := cfg.credentialFile
+	if absolute, err := filepath.Abs(credentialFile); err == nil && credentialFile != "" {
+		credentialFile = absolute
+	}
+	return strings.Join([]string{
+		"dex-web",
+		"flow-service-address=" + strings.TrimSpace(cfg.flowServiceAddress),
+		"tls=" + strconv.FormatBool(cfg.isTLSEnabled),
+		"tls-server-name=" + cfg.tlsServerName,
+		"flow-service-credential-file=" + credentialFile,
+	}, "\n")
 }
 
 func (defaults *commandEnvironmentDefaults) applyDefault(option *flag.Flag) {
@@ -120,6 +148,8 @@ func (defaults *commandEnvironmentDefaults) applyDefault(option *flag.Flag) {
 		"history-wait-timeout":              "DEX_WEB_HISTORY_WAIT_TIMEOUT",
 		"flow-service-address":              "DEX_WEB_FLOW_SERVICE_ADDRESS",
 		"flow-rendering-dir":                "DEX_WEB_FLOW_RENDERING_DIRECTORY",
+		"flow-definition-cache-dir":         "DEX_WEB_FLOW_DEFINITION_CACHE_DIR",
+		"flow-definition-cache-max-bytes":   "DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES",
 		"start-flow-worker-target-headless": "DEX_WEB_START_FLOW_WORKER_TARGET_HEADLESS",
 		"start-flow-worker-target-pull":     "DEX_WEB_START_FLOW_WORKER_TARGET_PULL",
 		"tls":                               "DEX_WEB_TLS",

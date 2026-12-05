@@ -17,6 +17,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -136,6 +138,64 @@ func TestWebRejectsUnexpectedArguments(t *testing.T) {
 
 	require.NoError(t, app.Execute(context.Background(), []string{"web", "--help"}))
 	require.Contains(t, stdout.String(), "Usage: dexcli [global flags] web [flags]")
+}
+
+func TestWebFlowDefinitionCacheFlagsAndIdentity(t *testing.T) {
+	app := NewApp(bytes.NewReader(nil), io.Discard, io.Discard)
+	err := app.Execute(context.Background(), []string{"web", "--flow-definition-cache-max-bytes=-1"})
+	require.ErrorContains(t, err, "flow-definition-cache-max-bytes must not be negative")
+	require.Equal(t, 2, ExitCode(err))
+
+	parse := func(t *testing.T, environment map[string]string, args ...string) options {
+		t.Helper()
+		parsed := defaultOptions(func(name string) (string, bool) {
+			value, found := environment[name]
+			return value, found
+		})
+		_, err := parseRootOptions(args, &parsed)
+		require.NoError(t, err)
+		return parsed
+	}
+	identity := func(t *testing.T, environment map[string]string, args ...string) string {
+		t.Helper()
+		return flowDefinitionCacheServerIdentity(parse(t, environment, args...))
+	}
+	base := identity(t, nil, "--server", "dex.example:8801")
+	require.Equal(t, base, identity(t, nil, "--server", "dex.example:8801"), "equal settings share a cache namespace")
+	require.Equal(t, base, identity(t, map[string]string{"DEX_FLOW_SERVICE_ADDRESS": "dex.example:8801"}),
+		"a flag and its environment variable name the same Dex Server")
+	others := []string{
+		identity(t, nil, "--server", "dex-b.example:8801"),
+		identity(t, nil, "--server", "dex.example:8801", "--credential-file", "tenant-b.token"),
+		identity(t, map[string]string{"DEX_CREDENTIAL": "secret-token-value"}, "--server", "dex.example:8801"),
+		identity(t, nil, "--server", "dex.example:8801", "--tls", "--tls-server-name", "dex.internal"),
+		identity(t, nil, "--server", "dex.example:8801", "--server-id", "server-7"),
+	}
+	seen := map[string]bool{base: true}
+	for _, other := range others {
+		require.False(t, seen[other], "settings that may reach another Dex Server or tenant share a namespace")
+		seen[other] = true
+	}
+	require.NotContains(t, others[2], "secret-token-value")
+
+	// An API key file at one path contributes the key it holds, read once.
+	apiKeyFile := filepath.Join(t.TempDir(), "api-key")
+	apiKeyIdentity := func(t *testing.T, apiKey string) string {
+		t.Helper()
+		require.NoError(t, os.WriteFile(apiKeyFile, []byte(apiKey+"\n"), 0o600))
+		parsed := parse(t, nil, "--server", "dex.example:8801", "--api-key-file", apiKeyFile,
+			"--token-url", "https://auth.example/token", "--server-id", "server-7")
+		resolved, err := parsed.withAPIKeyFileRead()
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(apiKeyFile, []byte("changed after the read"), 0o600))
+		return flowDefinitionCacheServerIdentity(resolved)
+	}
+	firstKeyIdentity := apiKeyIdentity(t, "first-api-key")
+	require.Equal(t, firstKeyIdentity, apiKeyIdentity(t, "first-api-key"))
+	secondKeyIdentity := apiKeyIdentity(t, "second-api-key")
+	require.NotEqual(t, firstKeyIdentity, secondKeyIdentity, "two keys at one path share a namespace")
+	require.NotContains(t, secondKeyIdentity, "second-api-key")
+	require.NotContains(t, secondKeyIdentity, apiKeyFile)
 }
 
 func TestWebRejectsInvalidHistoryWaitTimeout(t *testing.T) {

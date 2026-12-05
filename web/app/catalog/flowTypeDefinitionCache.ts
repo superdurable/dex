@@ -13,6 +13,8 @@ import { flowDefinitionShapeProblem } from '../design/definitionLimits';
 
 /** The last answer for each Flow type, revalidated by its revision so an unchanged graph is not sent again. */
 const cachedDefinitions = new Map<string, FlowTypeDefinitions>();
+/** The ETag of each cached answer; it also changes when only the storage revision changes. */
+const cachedETags = new Map<string, string>();
 /** The newest request for each Flow type; an older answer never replaces a newer one in the cache. */
 const latestRequests = new Map<string, number>();
 let requestCount = 0;
@@ -36,23 +38,32 @@ export async function fetchFlowTypeDefinitions(flowType: string, signal?: AbortS
   const cached = cachedDefinitions.get(url);
   const response = await fetch(url, {
     cache: 'no-store',
-    headers: cached ? { 'If-None-Match': JSON.stringify(cached.definitionRevision) } : {},
+    headers: cached ? { 'If-None-Match': cachedETags.get(url) ?? JSON.stringify(cached.definitionRevision) } : {},
     signal,
   });
   if (response.status === 304 && cached) return cached;
   const isLatest = latestRequests.get(url) === request;
   if (response.status === 404) {
-    if (isLatest) cachedDefinitions.delete(url);
+    if (isLatest) {
+      cachedDefinitions.delete(url);
+      cachedETags.delete(url);
+    }
     return null;
   }
+  const etag = response.headers.get('ETag');
   const value = await readResponseJSON<FlowTypeDefinitions>(response);
-  if (isLatest && latestRequests.get(url) === request) cachedDefinitions.set(url, value);
+  if (isLatest && latestRequests.get(url) === request) {
+    cachedDefinitions.set(url, value);
+    if (etag) cachedETags.set(url, etag);
+    else cachedETags.delete(url);
+  }
   return value;
 }
 
 /** Forgets every cached answer; tests call it so one test's server cannot answer another's. */
 export function clearFlowTypeDefinitionCache() {
   cachedDefinitions.clear();
+  cachedETags.clear();
   latestRequests.clear();
 }
 

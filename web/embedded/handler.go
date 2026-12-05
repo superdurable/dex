@@ -115,6 +115,18 @@ type Target struct {
 	//
 	// Since 1.45.4. Changed in 1.45.6: Dex Web posts the location message.
 	HasHostNavigation bool
+	// FlowDefinitionCacheIdentity defaults empty, which reads this Dex Server's uploaded Flow definitions with
+	// GetFlowDefinitions on every request and caches nothing. Set it, together with
+	// Config.FlowDefinitionCacheMaxBytes, to keep those definitions in the disk cache and read only the changed
+	// ones from the Dex Server. Dex Web cannot tell which Dex Server or tenant FlowServiceClient reaches, so the
+	// identity must name both, such as "cluster-a/tenant-7". Targets with equal identities share cache entries.
+	//
+	// The identity is also the authorization scope of the cache. A cached definition is served for an equal
+	// identity without contacting the Dex Server, so the Dex Server does not check that request's credential.
+	// Give requests whose Dex Server authorization differs, such as different credentials or roles, different
+	// identities. A definition holds Flow structure only: Flow, Step, and RPC names and their graph, never run
+	// data. Since 1.45.22.
+	FlowDefinitionCacheIdentity string
 }
 
 // TargetResolver returns the Dex Server that a request reaches.
@@ -155,6 +167,16 @@ type Config struct {
 	// HistoryWaitTimeout limits how long Dex Web waits for new Flow history events. Zero uses 50s.
 	// Nonzero values must be between 1s and 5m, inclusive. Since 1.45.22.
 	HistoryWaitTimeout time.Duration
+	// FlowDefinitionCacheMaxBytes caps the disk cache of uploaded Flow definitions, in bytes. Zero, the default,
+	// turns the cache off; web.DefaultFlowDefinitionCacheMaxBytes is 64 MiB. Negative values are invalid. Only
+	// targets with a Target.FlowDefinitionCacheIdentity use the cache. When the cache is full, Dex Web removes the
+	// least recently used definitions. When the directory cannot be created or written, or the system is not
+	// Linux or macOS, the handler logs one warning with log/slog and runs without the cache. Handlers in one
+	// process with the same directory share one cache, which keeps the first handler's cap. Since 1.45.22.
+	FlowDefinitionCacheMaxBytes int64
+	// FlowDefinitionCacheDirectory holds the disk cache. Empty uses web.DefaultFlowDefinitionCacheDirectory, a
+	// directory under os.TempDir. Several processes may share one directory. Since 1.45.22.
+	FlowDefinitionCacheDirectory string
 }
 
 // dexWebHandler copies every Config field at construction, so later changes to the Config never reach it.
@@ -169,7 +191,8 @@ type dexWebHandler struct {
 // Mount it at a path pattern that covers every Target.BasePath, such as "/dex-web/{serverID}/". The handler
 // serves the pages, assets, /api routes, /healthz, and /readyz under each base path. /readyz reports only the
 // resolved Dex Server. The handler panics when cfg is nil. It returns an error when ResolveTarget is nil or
-// FrameAncestors has an invalid entry. It also returns an error when HistoryWaitTimeout is outside its range.
+// FrameAncestors has an invalid entry. It also returns an error when HistoryWaitTimeout is outside its range or
+// FlowDefinitionCacheMaxBytes is negative.
 //
 // Since 1.43.0.
 //
@@ -188,6 +211,9 @@ func NewDexWebHandler(cfg *Config) (http.Handler, error) {
 		AllowedHosts:       slices.Clone(cfg.AllowedHosts),
 		WebVersion:         dexWebModuleVersion(),
 		HistoryWaitTimeout: cfg.HistoryWaitTimeout,
+
+		FlowDefinitionCacheMaxBytes:  cfg.FlowDefinitionCacheMaxBytes,
+		FlowDefinitionCacheDirectory: cfg.FlowDefinitionCacheDirectory,
 	}, assets.Files)
 	if err != nil {
 		return nil, err
@@ -234,6 +260,8 @@ func (handler *dexWebHandler) ServeHTTP(response http.ResponseWriter, request *h
 		BasePath:               target.BasePath,
 		FlowRenderingDirectory: target.FlowRenderingDirectory,
 		HasHostNavigation:      target.HasHostNavigation,
+
+		FlowDefinitionCacheIdentity: target.FlowDefinitionCacheIdentity,
 	})
 }
 

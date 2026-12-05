@@ -10,13 +10,17 @@ package command
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
@@ -36,6 +40,9 @@ type webOptions struct {
 	webPort                int
 	historyWaitTimeout     time.Duration
 	flowRenderingDirectory string
+	// flowDefinitionCacheDirectory defaults empty, a directory under the system temp directory.
+	flowDefinitionCacheDirectory string
+	flowDefinitionCacheMaxBytes  int64
 	// allowedHosts defaults empty; it is the comma-separated --allowed-hosts value.
 	allowedHosts      string
 	shouldOpenBrowser bool
@@ -58,6 +65,10 @@ func (a *App) executeWeb(ctx context.Context, args []string, options options) er
 		"",
 		"directory containing Flow Definition Graph JSON files",
 	)
+	flags.StringVar(&parsedWebOptions.flowDefinitionCacheDirectory, "flow-definition-cache-dir", "",
+		"directory of the uploaded Flow definition disk cache")
+	flags.Int64Var(&parsedWebOptions.flowDefinitionCacheMaxBytes, "flow-definition-cache-max-bytes", dexweb.DefaultFlowDefinitionCacheMaxBytes,
+		"size cap of the uploaded Flow definition disk cache in bytes; 0 turns the cache off")
 	flags.StringVar(&parsedWebOptions.allowedHosts, "allowed-hosts", "", "comma-separated extra host names that /api requests may use")
 	flags.BoolVar(&parsedWebOptions.shouldOpenBrowser, "open", parsedWebOptions.shouldOpenBrowser, "open Dex Web after startup")
 	if err := flags.Parse(args); err != nil {
@@ -79,11 +90,50 @@ func (a *App) executeWeb(ctx context.Context, args []string, options options) er
 	if err := dexweb.ValidateHistoryWaitTimeout(parsedWebOptions.historyWaitTimeout); err != nil {
 		return newUsageError(webOperation, err)
 	}
+	if err := dexweb.ValidateFlowDefinitionCacheMaxBytes(parsedWebOptions.flowDefinitionCacheMaxBytes); err != nil {
+		return newUsageError(webOperation, err)
+	}
 	return a.serveWeb(ctx, options, parsedWebOptions)
+}
+
+// flowDefinitionCacheServerIdentity names the Dex Server and the credential settings that pick its tenant.
+// A credential or API key given by value contributes only its SHA-256 digest. Pass options from
+// withAPIKeyFileRead, so an API key file contributes the digest of the key read, not its path. A credential
+// file refreshes while running, so it contributes its path; it must keep one principal for the process.
+func flowDefinitionCacheServerIdentity(options options) string {
+	absolutePath := func(path string) string {
+		if absolute, err := filepath.Abs(path); err == nil && path != "" {
+			return absolute
+		}
+		return path
+	}
+	valueDigest := func(value string) string {
+		if value == "" {
+			return ""
+		}
+		digest := sha256.Sum256([]byte(value))
+		return hex.EncodeToString(digest[:])
+	}
+	return strings.Join([]string{
+		"dexcli web",
+		"server=" + options.server,
+		"tls=" + strconv.FormatBool(options.isTLSEnabled),
+		"tls-server-name=" + options.tlsServerName,
+		"credential-file=" + absolutePath(options.credentialFile),
+		"credential-sha256=" + valueDigest(options.credential),
+		"api-key-file=" + absolutePath(options.apiKeyFile),
+		"api-key-sha256=" + valueDigest(options.apiKey),
+		"token-url=" + options.tokenURL,
+		"server-id=" + options.serverID,
+	}, "\n")
 }
 
 // serveWeb keeps the FlowService connection for the server lifetime; --timeout bounds only startup checks.
 func (a *App) serveWeb(ctx context.Context, options options, webOptions webOptions) (runErr error) {
+	options, err := options.withAPIKeyFileRead()
+	if err != nil {
+		return newOperationError("connect", err)
+	}
 	connection, err := newServerConnection(options, "FlowService")
 	if err != nil {
 		return newOperationError("connect", err)
@@ -110,9 +160,14 @@ func (a *App) serveWeb(ctx context.Context, options options, webOptions webOptio
 			Port:                   webOptions.webPort,
 			HistoryWaitTimeout:     webOptions.historyWaitTimeout,
 			FlowRenderingDirectory: webOptions.flowRenderingDirectory,
-			ConnectorSetupEnabled:  false,
-			AllowedHosts:           dexweb.SplitAllowedHosts(webOptions.allowedHosts),
-			WebVersion:             "dexcli " + a.artifactVersion,
+
+			FlowDefinitionCacheDirectory:      webOptions.flowDefinitionCacheDirectory,
+			FlowDefinitionCacheMaxBytes:       webOptions.flowDefinitionCacheMaxBytes,
+			FlowDefinitionCacheServerIdentity: flowDefinitionCacheServerIdentity(options),
+
+			ConnectorSetupEnabled: false,
+			AllowedHosts:          dexweb.SplitAllowedHosts(webOptions.allowedHosts),
+			WebVersion:            "dexcli " + a.artifactVersion,
 		},
 		client,
 		assets.Files,
@@ -215,12 +270,15 @@ func printWebUsage(output io.Writer) {
 	fmt.Fprintln(output, "Dex Web has no authentication; keep it on a loopback address.")
 	fmt.Fprintln(output)
 	fmt.Fprintln(output, "Flags:")
-	fmt.Fprintln(output, "  --bind-address address            Dex Web bind address (default 127.0.0.1)")
-	fmt.Fprintln(output, "  --web-port port                   Dex Web port (default 8802)")
-	fmt.Fprintln(output, "  --history-wait-timeout duration   maximum wait for new Flow history events (default 50s)")
-	fmt.Fprintln(output, "  --flow-rendering-dir path         directory containing Flow Definition Graph JSON files")
-	fmt.Fprintln(output, "  --allowed-hosts names             comma-separated extra host names that /api requests may use; enables the Host check")
-	fmt.Fprintln(output, "  --open                            open Dex Web in the default browser (default true; --open=false disables)")
+	fmt.Fprintln(output, "  --bind-address address                   Dex Web bind address (default 127.0.0.1)")
+	fmt.Fprintln(output, "  --web-port port                          Dex Web port (default 8802)")
+	fmt.Fprintln(output, "  --history-wait-timeout duration          maximum wait for new Flow history events (default 50s)")
+	fmt.Fprintln(output, "  --flow-rendering-dir path                directory containing Flow Definition Graph JSON files")
+	fmt.Fprintln(output, "  --flow-definition-cache-dir path         directory of the uploaded Flow definition disk cache (default under the system temp directory)")
+	fmt.Fprintln(output, "                                           entries follow --credential-file's path: keep it on one principal, or restart with another directory")
+	fmt.Fprintln(output, "  --flow-definition-cache-max-bytes bytes  size cap of that cache (default 67108864, 64 MiB; 0 turns it off)")
+	fmt.Fprintln(output, "  --allowed-hosts names                    comma-separated extra host names that /api requests may use; enables the Host check")
+	fmt.Fprintln(output, "  --open                                   open Dex Web in the default browser (default true; --open=false disables)")
 	fmt.Fprintln(output)
 	fmt.Fprintln(output, "--timeout bounds only the startup checks, not the running Dex Web.")
 	fmt.Fprintln(output, "A running dexcli dev also uses port 8802; pass another --web-port to run both.")

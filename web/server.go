@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -42,6 +43,21 @@ type Config struct {
 	HistoryWaitTimeout time.Duration
 	// FlowRenderingDirectory defaults empty and supplies Flow Definition Graph JSON files to Dex Web.
 	FlowRenderingDirectory string
+	// FlowDefinitionCacheMaxBytes caps the disk cache of uploaded Flow definitions. Zero, the default, turns
+	// the cache off. A positive value needs FlowDefinitionCacheServerIdentity. The cache runs on Linux and
+	// macOS; elsewhere a positive value logs one warning and the server runs without it. Since 1.45.22.
+	FlowDefinitionCacheMaxBytes int64
+	// FlowDefinitionCacheDirectory holds the disk cache. Empty uses DefaultFlowDefinitionCacheDirectory.
+	// Since 1.45.22.
+	FlowDefinitionCacheDirectory string
+	// FlowDefinitionCacheServerIdentity names the Dex Server and tenant that the cached definitions belong to,
+	// such as its address and credential file. Dex Web processes that share a cache directory share entries only
+	// under equal identities.
+	//
+	// The identity is also the authorization scope of the cache. A cached definition is served for an equal
+	// identity without contacting the Dex Server, so give clients whose Dex Server authorization differs
+	// different identities. A definition holds Flow structure only. Since 1.45.22.
+	FlowDefinitionCacheServerIdentity string
 	// ConnectorSetupEnabled defaults false and enables Connector configuration APIs.
 	ConnectorSetupEnabled bool
 	// ConnectorConfigDirectory defaults empty and stores local Connector configuration and verified UI artifacts.
@@ -92,7 +108,17 @@ func NewServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS) (*Serv
 	if assets == nil {
 		panic("Web assets must not be nil")
 	}
-	flowDefinitions, err := newFlowDefinitionSources(cfg.FlowRenderingDirectory, client)
+	if err := ValidateFlowDefinitionCacheMaxBytes(cfg.FlowDefinitionCacheMaxBytes); err != nil {
+		return nil, err
+	}
+	if cfg.FlowDefinitionCacheMaxBytes > 0 && strings.TrimSpace(cfg.FlowDefinitionCacheServerIdentity) == "" {
+		return nil, errors.New("FlowDefinitionCacheServerIdentity is required when FlowDefinitionCacheMaxBytes is positive")
+	}
+	cache := newFlowDefinitionServerCache(
+		openFlowDefinitionDiskCache(cfg.FlowDefinitionCacheDirectory, cfg.FlowDefinitionCacheMaxBytes, slog.Default()),
+		cfg.FlowDefinitionCacheServerIdentity,
+	)
+	flowDefinitions, err := newFlowDefinitionSources(cfg.FlowRenderingDirectory, client, cache)
 	if err != nil {
 		return nil, err
 	}
