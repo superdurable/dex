@@ -295,14 +295,22 @@ export function RunDetailsPage({
   const [lastRunDefinitions, setLastRunDefinitions] = useState<
     { flowType: string; value: NonNullable<typeof runDefinitions>['value'] } | null
   >(null);
-  if (summary && runDefinitions?.value && lastRunDefinitions?.value !== runDefinitions.value) {
-    setLastRunDefinitions({ flowType: summary.flowType, value: runDefinitions.value });
+  // Confirmed gone: Dex Web answered FLOW_DEFINITION_NOT_FOUND, or a complete list left it out. A complete list keeps
+  // an unconfirmed omission, and a partial list confirms nothing.
+  const listedFlowTypes = webCatalog?.flowTypes ?? null;
+  const isRunFlowTypeGone = runDefinitions?.status === 'missing' || (summary !== null && listedFlowTypes !== null
+    && (listedFlowTypes.sourceErrors ?? []).length === 0
+    && !listedFlowTypes.flowTypes.some((listed) => listed.flowType === summary.flowType));
+  // One update decides the retained copy, so saving and clearing never alternate.
+  const retainedRunDefinitions = isRunFlowTypeGone
+    ? null
+    : summary && runDefinitions?.value
+      ? { flowType: summary.flowType, value: runDefinitions.value }
+      : lastRunDefinitions;
+  if (retainedRunDefinitions?.value !== lastRunDefinitions?.value
+    || retainedRunDefinitions?.flowType !== lastRunDefinitions?.flowType) {
+    setLastRunDefinitions(retainedRunDefinitions);
   }
-  // Once the list or the server confirms the Flow type gone, only a newly loaded definition brings controls back.
-  const isRunFlowTypeGone = runDefinitions?.status === 'missing' || (summary !== null && webCatalog?.flowTypes !== null
-    && webCatalog?.flowTypes !== undefined
-    && !webCatalog.flowTypes.flowTypes.some((listed) => listed.flowType === summary.flowType));
-  if (lastRunDefinitions !== null && isRunFlowTypeGone) setLastRunDefinitions(null);
   const isKeepingLastRunDefinitions = !isRunFlowTypeGone && !runDefinitions?.value
     && lastRunDefinitions?.flowType === summary?.flowType
     && (runDefinitions?.status === 'loading' || runDefinitions?.status === 'failed');

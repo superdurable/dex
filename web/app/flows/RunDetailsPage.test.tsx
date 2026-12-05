@@ -491,15 +491,36 @@ describe('Flow definition of the run', () => {
     expect(approve.getAttribute('title')).toBe(RUN_COPY.definitionUnavailable);
   });
 
+  it('keeps a definition the server returns while a partial list leaves its Flow type out', async () => {
+    const dex = renderChangingRunPage();
+    dex.isListPartial = true;
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    await waitFor(() => expect(approve.getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('shows the run page when its first list is partial and its definition reads', async () => {
+    const dex = renderChangingRunPage({ isListPartial: true });
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    await waitFor(() => expect(approve.getAttribute('aria-disabled')).toBeNull());
+    expect(dex.sent).toEqual([]);
+  });
+
   /** A run page whose OrderFlow definition a test can hold, replace, or remove. */
-  function renderChangingRunPage() {
+  function renderChangingRunPage({ isListPartial = false } = {}) {
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
-    const dex = { revision: 's1', exists: true, isReading: false, release: () => {}, sent: [] as string[] };
+    const dex = { revision: 's1', exists: true, isListPartial, isReading: false, release: () => {}, sent: [] as string[] };
     const held = new Promise<void>((resolve) => { dex.release = resolve; });
     const lineage = [historyEvent(1, 1, 'FlowStartedOrContinued')];
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, 'http://dex.test');
       if (url.pathname === '/api/flow-definition-types') {
+        // A partial list, as when ListFlowDefinitions times out, names nothing and reports its source error.
+        if (dex.isListPartial) {
+          return json({ configured: true, operatorAPI: true, flowTypes: [], sourceErrors: ['list uploaded Flow definitions: deadline exceeded'] });
+        }
         return json({
           configured: true,
           operatorAPI: true,
