@@ -1,0 +1,85 @@
+---
+title: server-zd reference
+slug: /
+description: "server-zd stores durable Flow state in its configured authoritative store: external object storage or db9 in serve mode, and an embedded object store in the data directory in local mode."
+---
+
+# server-zd reference
+
+server-zd stores durable Flow state in its configured authoritative store. In
+**serve** mode that store is external object storage or
+[db9](/reference/server/0.1.39/object-storage#db9), and a node can rebuild its local
+cache from it. After a node loses its whole cache disk, it rebuilds the local
+store from that store when it starts; see
+[Local store volume](/reference/server/0.1.39/kubernetes#local-store-volume). In
+**local** mode the embedded object store is authoritative and lives in the
+data directory.
+
+Every other dependency is optional: a
+[search backend](/reference/server/0.1.39/search), an
+[Attribute Store](/reference/server/0.1.39/attribute-store-sync), and a
+[metrics](/reference/server/0.1.39/metrics) listener. One active node is the ceiling
+of a cluster; see [Limits](/evaluate-dex/limits).
+
+server-zd serves the **FlowService**, **WorkerTaskService**, and **AdminService**
+APIs. It supports only [pull Workers](/reference/server/0.1.39/workers). It does not
+serve [Dex Web](/reference/web/dex-web); run Dex Web as a separate process. For
+local development, run **dexcli dev**, which starts both server-zd and Dex Web.
+To run one production node on local disk without external object storage, see
+[Single node on local disk](/reference/server/0.1.39/configuration#single-node-local).
+
+This reference covers server-zd 0.1. See [Components](/production-operations#components) for how
+server-zd fits with the other components.
+
+## Pages
+
+- [Data primitive semantics](/reference/server/0.1.39/data-primitive-semantics): detailed rules
+  for Attributes, RPCs, Channels, Streams, and SubFlows, such as indexes,
+  hard-delete Attributes, locks, transactional RPCs, and Stream limits.
+- [Step and Flow close semantics](/reference/server/0.1.39/step-and-flow-close):
+  detailed rules for completion requests, Flow outputs, and Step cancellation.
+- [Client APIs](/reference/server/0.1.39/client-apis): how the server handles
+  each Client request, including Attribute reads, waits, and their limits.
+- [Install and configure](/reference/server/0.1.39/configuration): install, minimal
+  production configuration, a single node on local disk, retention, the history
+  window, limits, performance tuning, and Streams.
+- [Kubernetes deployment](/reference/server/0.1.39/kubernetes): the StatefulSet,
+  graceful shutdown, the local store volume, and health checks.
+- [High availability](/reference/server/0.1.39/high-availability): the lease, hot
+  standby, and step down.
+- [Object storage and backup](/reference/server/0.1.39/object-storage): credentials,
+  IAM policy, encryption, versioning, and restore.
+- [Authentication](/reference/server/0.1.39/authentication): API and admin
+  credentials.
+- [Payload encryption](/reference/server/0.1.39/payload-encryption): client-side
+  encryption of application values, what stays plaintext, codec servers for
+  Dex Web and dexcli, rollout, and key rotation.
+- [Workers and task queue](/reference/server/0.1.39/workers): the Worker protocol,
+  routing, named task queues, capacity, shutdown, dispatch settings, and the
+  Step task queue.
+- [Search backends](/reference/server/0.1.39/search): the external search projection
+  and PostgreSQL search.
+- [Attribute Store sync](/reference/server/0.1.39/attribute-store-sync): behavior,
+  configuration, fencing, retries, and table contracts.
+- [Metrics and alerts](/reference/server/0.1.39/metrics): the Prometheus endpoint and
+  alert rules.
+- [Upgrades and compatibility](/reference/server/0.1.39/upgrades): protocol versions,
+  upgrade order, and rollback.
+
+## Unsupported features
+
+server-zd rejects these options with **INVALID_ARGUMENT**:
+
+- A Flow start delay: **flow_start_delay_seconds** greater than zero. Wait on
+  a Timer in the first Step instead.
+- A Flow-level retry policy: **retry_policy** in the Flow start options. Set a
+  retry policy on each Step instead.
+
+The only Attribute Store is PostgreSQL.
+
+## Release notes
+
+The
+[server-zd releases](https://github.com/superdurable/dex/releases?q=server-zd&expanded=true)
+on GitHub list each release's breaking changes, features, fixes, and upgrade
+steps.
