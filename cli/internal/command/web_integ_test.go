@@ -144,18 +144,37 @@ func TestWebFlowDefinitionCacheFlagsAndIdentity(t *testing.T) {
 	require.ErrorContains(t, err, "flow-definition-cache-max-bytes must not be negative")
 	require.Equal(t, 2, ExitCode(err))
 
-	base := defaultOptions(func(string) (string, bool) { return "", false })
-	otherServer, otherCredentialFile, otherCredential := base, base, base
-	otherServer.server = "dex.example:443"
-	otherCredentialFile.credentialFile = "tenant-b.token"
-	otherCredential.credential = "secret-token-value"
-	identities := map[string]bool{}
-	for _, options := range []options{base, otherServer, otherCredentialFile, otherCredential} {
-		identities[flowDefinitionCacheServerIdentity(options)] = true
+	parse := func(t *testing.T, environment map[string]string, args ...string) options {
+		t.Helper()
+		parsed := defaultOptions(func(name string) (string, bool) {
+			value, found := environment[name]
+			return value, found
+		})
+		_, err := parseRootOptions(args, &parsed)
+		require.NoError(t, err)
+		return parsed
 	}
-	require.Len(t, identities, 4)
-	require.NotContains(t, flowDefinitionCacheServerIdentity(otherCredential), "secret-token-value")
-	require.Equal(t, flowDefinitionCacheServerIdentity(base), flowDefinitionCacheServerIdentity(base))
+	identity := func(t *testing.T, environment map[string]string, args ...string) string {
+		t.Helper()
+		return flowDefinitionCacheServerIdentity(parse(t, environment, args...))
+	}
+	base := identity(t, nil, "--server", "dex.example:8801")
+	require.Equal(t, base, identity(t, nil, "--server", "dex.example:8801"), "equal settings share a cache namespace")
+	require.Equal(t, base, identity(t, map[string]string{"DEX_FLOW_SERVICE_ADDRESS": "dex.example:8801"}),
+		"a flag and its environment variable name the same Dex Server")
+	others := []string{
+		identity(t, nil, "--server", "dex-b.example:8801"),
+		identity(t, nil, "--server", "dex.example:8801", "--credential-file", "tenant-b.token"),
+		identity(t, map[string]string{"DEX_CREDENTIAL": "secret-token-value"}, "--server", "dex.example:8801"),
+		identity(t, nil, "--server", "dex.example:8801", "--tls", "--tls-server-name", "dex.internal"),
+		identity(t, nil, "--server", "dex.example:8801", "--server-id", "server-7"),
+	}
+	seen := map[string]bool{base: true}
+	for _, other := range others {
+		require.False(t, seen[other], "settings that may reach another Dex Server or tenant share a namespace")
+		seen[other] = true
+	}
+	require.NotContains(t, others[2], "secret-token-value")
 }
 
 func TestWebRejectsInvalidHistoryWaitTimeout(t *testing.T) {

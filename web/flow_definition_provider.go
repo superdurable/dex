@@ -214,6 +214,10 @@ func (s flowDefinitionSources) loadFlowTypes(ctx context.Context, flowTypes []st
 func (s flowDefinitionSources) loadFlowTypeAtRevision(
 	ctx context.Context, flowType string, revision string,
 ) (*FlowDefinitionSnapshot, error) {
+	// A recent listing by this process keeps the Dex Server's authorization, and a changed cluster, in the path.
+	if s.server == nil || !s.server.cache.wasListed(flowType, revision) {
+		revision = ""
+	}
 	return s.loadSelectedFlowTypes(ctx, []listedFlowDefinition{{flowType: flowType, revision: revision}})
 }
 

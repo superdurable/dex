@@ -92,6 +92,16 @@ describe('stale definition answers', () => {
     pending[2].release();
     await third;
   });
+
+  it('revalidates with the ETag the server sent, which also covers the storage revision', async () => {
+    const fetchMock = vi.fn((_input: string, _init?: RequestInit) => Promise.resolve(
+      new Response(JSON.stringify(answer('r1')), { status: 200, headers: { ETag: 'W/"sha256:combined"' } }),
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchFlowTypeDefinitions('OrderFlow');
+    await fetchFlowTypeDefinitions('OrderFlow');
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('If-None-Match')).toBe('W/"sha256:combined"');
+  });
 });
 
 describe('stale Flow type list answers', () => {

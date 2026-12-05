@@ -103,13 +103,17 @@ Each load lists Flow types with their storage revisions, serves cached
 revisions from disk, and calls `GetFlowDefinitions` only for missing or changed
 ones. A document is stored under the revision that `GetFlowDefinitions`
 returned; an empty revision, an older Dex Server, and directory definitions are
-never cached. Files are named by a SHA-256 of the Dex Server identity, Flow
-type, and revision, written through a temp file and rename, and checked by
-length and digest on read; a bad file is removed. The cap evicts least recently
-used files by modification time. `dex-web`, `dexcli web`, and `dexcli dev`
+never cached. Files live in the `flow-definitions-v1` subdirectory, are named by
+a SHA-256 of the Dex Server identity, Flow type, and revision, written through a
+temp file and rename, and checked by length and digest on read; a bad file is
+removed. One mutex serializes a process's cache operations. Past the cap, the
+cache rescans the subdirectory and evicts by modification time, so processes
+sharing it keep an approximate cap. `dex-web`, `dexcli web`, and `dexcli dev`
 derive the identity from their Dex Server address and credential settings.
 `GET /api/flow-definitions/by-type?revision=` serves a cached copy of exactly
-that revision; without it, the route reads from the Dex Server and stores.
+that revision only when this process's newest listing (at most 5 minutes old)
+returned it; otherwise the route reads from the Dex Server and stores. Its ETag
+also covers the storage revision, and the browser sends that ETag back.
 Embedded targets use the cache only when the host sets
 `Target.FlowDefinitionCacheIdentity` and `Config.FlowDefinitionCacheMaxBytes`.
 `GET /api/v2/catalog` and `GET /api/flow-definitions` are deprecated; see the

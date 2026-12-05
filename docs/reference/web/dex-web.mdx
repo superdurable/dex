@@ -282,7 +282,10 @@ limit has no effect on how long the request waits.
 ## Flow definition disk cache {#flow-definition-cache}
 
 Since 1.45.22, Dex Web keeps the Flow definitions uploaded to the Dex Server in
-a disk cache. Since 1.48.3, **dexcli web** and **dexcli dev** use it too. Each
+a disk cache. Since 1.48.3, **dexcli web** and **dexcli dev** use it too, and
+take the same two flags. The **DEX_WEB_FLOW_DEFINITION_CACHE_DIR** and
+**DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES** environment variables apply to
+**dex-web** only. Each
 cached definition is stored under its storage revision. On every load, Dex Web
 lists the uploaded Flow types with their revisions. It reads a Flow type from
 disk when its revision is cached. It reads only new or changed Flow types from
@@ -291,18 +294,25 @@ Connector setup, then makes no definition reads when nothing changed.
 
 - **Directory.** **--flow-definition-cache-dir** sets it. The default is a
   directory under the system temp directory, named for the user. Dex Web
-  creates it with mode **0700**. It refuses a directory that another user owns,
-  a directory that other users can write, and a symbolic link. Several Dex Web
-  processes may share one directory.
+  writes only in its own subdirectory, **flow-definitions-v1**, and touches
+  only files whose names match its entry and temporary file names. It creates
+  both directories with mode **0700**. On Linux and macOS, it refuses a
+  directory that another user owns, that other users can write, or that is a
+  symbolic link; other systems get only the symbolic link check. Several Dex
+  Web processes may share one directory.
 - **Size.** **--flow-definition-cache-max-bytes** caps the cache. It defaults to
   64 MiB. **0** turns the cache off. Negative values are rejected. When the
-  cache is full, Dex Web removes the least recently used definitions.
-- **Startup.** Dex Web removes leftover temporary files and trims the cache to
-  its cap. When it cannot create or write the directory, it logs one warning
-  and reads every definition from the Dex Server.
-- **Safety.** Dex Web checks the length and digest of each cached file before
-  it uses it. A damaged file counts as a miss and is removed. Writes go to a
-  temporary file that is then renamed.
+  cache passes its cap, Dex Web scans the directory and removes the files used
+  least recently, by modification time, until it fits. A read updates the
+  modification time. Processes that share a directory have no common lock, so
+  their total can pass the cap briefly.
+- **Startup.** Dex Web removes temporary files older than 10 minutes and trims
+  the cache to its cap. When it cannot create, list, or write the directory, it
+  logs one warning and reads every definition from the Dex Server.
+- **Safety.** Dex Web reads only regular files and does not follow symbolic
+  links. It checks the length and digest of each cached file before it uses
+  it. A damaged file counts as a miss and is removed. Writes go to a temporary
+  file that is then renamed.
 - **Isolation.** Each entry is keyed by the Dex Server, the Flow type, and the
   revision. **dex-web** names the Dex Server by **--flow-service-address**,
   TLS settings, and **--flow-service-credential-file**. **dexcli web** uses its
@@ -323,12 +333,29 @@ for an older Dex Server.
 
 **GET /api/flow-definitions/by-type** accepts an optional **revision** query
 parameter, such as the **revision** from **GET /api/flow-definition-types**.
-When the cache holds exactly that revision of the Flow type, Dex Web serves it
-from disk without reading the Dex Server, and the response's **revision**
-equals it. Otherwise, including an unknown or older revision, Dex Web reads the
-Flow type from the Dex Server and stores the result. Send at most one
-**revision** of at most 256 bytes of UTF-8; anything else returns HTTP 400
-**FLOW_DEFINITION_REVISION_INVALID**. The ETag and 304 answers are unchanged.
+Dex Web serves the Flow type from disk, without reading the Dex Server, when
+both of these hold:
+
+- The cache holds exactly that revision of the Flow type.
+- This Dex Web process's newest listing of the Dex Server, made in the last 5
+  minutes, returned that revision. **GET /api/flow-definition-types** and every
+  load of all definitions make such a listing.
+
+The listing keeps the Dex Server's credential and authorization checks in the
+path. A revoked credential, or a Dex Server that no longer lists that revision,
+stops these hits. Otherwise, including an unknown or older revision, Dex Web
+reads the Flow type from the Dex Server and stores the result. That response
+carries the current document, so its **revision** can differ from the requested
+one or be empty. Send at most one **revision** of at most 256 bytes of UTF-8;
+anything else, including a malformed escape, returns HTTP 400
+**FLOW_DEFINITION_REVISION_INVALID**.
+
+Changed in 1.45.22: when the response's **revision** is not empty, the ETag of
+**GET /api/flow-definitions/by-type** covers both **definitionRevision** and
+**revision**, so a new storage revision with equal content returns 200. Send the
+ETag back in **If-None-Match** for a 304. Without a storage revision, the ETag
+is **definitionRevision**, as before. **definitionRevision** and the
+**X-Dex-Flow-Definition-Revision** header of the v2 routes are unchanged.
 
 The v2 routes for one Flow type have no storage revision in their requests, so
 they read that Flow type from the Dex Server and store the result.

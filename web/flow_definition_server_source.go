@@ -52,7 +52,14 @@ func newServerFlowDefinitionSource(client dexpb.FlowServiceClient, cache *flowDe
 }
 
 // listFlowTypes returns every Flow type with an uploaded definition. On an error it returns the names read so far.
+// The result, even a partial or empty one, replaces this Dex Server's listing in the cache.
 func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]listedFlowDefinition, error) {
+	listed, err := s.listFlowTypesFromServer(ctx)
+	s.cache.recordListing(listed)
+	return listed, err
+}
+
+func (s *serverFlowDefinitionSource) listFlowTypesFromServer(ctx context.Context) ([]listedFlowDefinition, error) {
 	listed := make([]listedFlowDefinition, 0)
 	pageToken := ""
 	for page := 0; page < flowDefinitionListMaxPages; page++ {

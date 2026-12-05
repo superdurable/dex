@@ -640,8 +640,8 @@ func TestEmbeddedFlowDefinitionCacheNeedsATargetIdentity(t *testing.T) {
 					t.Fatalf("status = %d: %s", response.Code, response.Body)
 				}
 			}
-			entries, err := os.ReadDir(cacheDirectory)
-			if err != nil {
+			entries, err := os.ReadDir(filepath.Join(cacheDirectory, "flow-definitions-v1"))
+			if err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)
 			}
 			if client.getCalls.Load() != scenario.wantGetCalls || len(entries) != scenario.wantFiles {

@@ -176,6 +176,10 @@ It stays off by default. Turn it on with two settings:
 
 The identity must name both the Dex Server and the tenant, because the handler
 sees only the client. Targets with equal identities share cache entries.
+**GET /api/flow-definitions/by-type** serves a cached copy only after a recent
+listing for the same identity returned its revision, so the Dex Server still
+checks each target's credential. Authorize each request in **ResolveTarget**,
+as for every other route.
 A target without an identity reads every definition from its Dex Server.
 
 ## Keep the page in the host URL {#host-location}

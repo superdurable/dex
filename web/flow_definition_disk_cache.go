@@ -10,7 +10,6 @@ package web
 
 import (
 	"bytes"
-	"container/list"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -22,6 +21,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,13 +33,23 @@ import (
 const DefaultFlowDefinitionCacheMaxBytes int64 = 64 << 20
 
 const (
-	flowDefinitionCacheFileSuffix = ".fdc"
-	flowDefinitionCacheTempPrefix = ".tmp-"
-	flowDefinitionCacheMagic      = "DEX-WEB-FLOW-DEFINITION-CACHE-1\n"
+	// flowDefinitionCacheSubdirectory is the only directory the cache writes in, inside the configured one.
+	flowDefinitionCacheSubdirectory = "flow-definitions-v1"
+	flowDefinitionCacheFileSuffix   = ".fdc"
+	flowDefinitionCacheTempPrefix   = ".tmp-"
+	flowDefinitionCacheMagic        = "DEX-WEB-FLOW-DEFINITION-CACHE-1\n"
 	// flowDefinitionCacheMaxHeaderBytes bounds the header; Flow types and revisions are far shorter.
 	flowDefinitionCacheMaxHeaderBytes = 64 << 10
 	// flowDefinitionCacheTempMaxAge keeps startup cleanup away from another process's write in progress.
 	flowDefinitionCacheTempMaxAge = 10 * time.Minute
+	// flowDefinitionListingMaxAge bounds how long a listed revision lets a by-type read skip the Dex Server.
+	flowDefinitionListingMaxAge = 5 * time.Minute
+)
+
+var (
+	flowDefinitionCacheEntryName = regexp.MustCompile(`^[0-9a-f]{64}\.fdc$`)
+	// os.CreateTemp replaces "*" with decimal digits.
+	flowDefinitionCacheTempName = regexp.MustCompile(`^\.tmp-(probe-)?[0-9]+$`)
 )
 
 // ValidateFlowDefinitionCacheMaxBytes checks a configured Flow definition cache size cap; 0 is valid.
@@ -61,22 +71,30 @@ func DefaultFlowDefinitionCacheDirectory() string {
 
 // flowDefinitionDiskCache keeps uploaded definitions on disk; renamed writes and checked reads let processes share it.
 type flowDefinitionDiskCache struct {
+	// directory is the cache's own versioned subdirectory.
 	directory string
 	maxBytes  int64
 	logger    *slog.Logger
 
+	// mu serializes every operation of this process, including its file reads and writes.
 	mu sync.Mutex
-	// recency holds *flowDefinitionCacheEntry values, most recently used first.
-	recency    *list.List
-	entries    map[string]*list.Element
-	totalBytes int64
+	// estimatedBytes counts the last scan plus this process's writes; exceeding maxBytes triggers a rescan.
+	estimatedBytes int64
 	// hasWarnedWriteFailure limits failed writes after startup to one warning.
 	hasWarnedWriteFailure bool
+	// listings holds the newest ListFlowDefinitions result of each Dex Server identity.
+	listings map[string]flowDefinitionListing
 }
 
-type flowDefinitionCacheEntry struct {
-	fileName string
-	size     int64
+type flowDefinitionListing struct {
+	listedAt  time.Time
+	revisions map[string]string
+}
+
+type flowDefinitionCacheFile struct {
+	name    string
+	size    int64
+	modTime time.Time
 }
 
 // flowDefinitionCacheKey names one stored document of one Flow type on one Dex Server.
@@ -100,7 +118,7 @@ type flowDefinitionCacheHeader struct {
 // openFlowDefinitionDiskCache prepares directory, removes stale temp files, and trims the cache to maxBytes.
 //
 // It returns the cache, or nil when maxBytes is 0. It also returns nil, after logging one warning, when the
-// directory cannot be created, is not safe to use, or cannot be written.
+// directory cannot be created, listed, or written, or is not safe to use.
 func openFlowDefinitionDiskCache(directory string, maxBytes int64, logger *slog.Logger) *flowDefinitionDiskCache {
 	if maxBytes <= 0 {
 		return nil
@@ -108,31 +126,52 @@ func openFlowDefinitionDiskCache(directory string, maxBytes int64, logger *slog.
 	if strings.TrimSpace(directory) == "" {
 		directory = DefaultFlowDefinitionCacheDirectory()
 	}
-	absoluteDirectory, err := filepath.Abs(directory)
-	if err == nil {
-		err = prepareFlowDefinitionCacheDirectory(absoluteDirectory)
-	}
+	cache, err := prepareFlowDefinitionDiskCache(directory, maxBytes, logger)
 	if err != nil {
 		logger.Warn("Flow definition disk cache is off; Dex Web reads every uploaded definition from the Dex Server",
 			"directory", directory, "error", err)
 		return nil
 	}
-	cache := &flowDefinitionDiskCache{
-		directory: absoluteDirectory, maxBytes: maxBytes, logger: logger,
-		recency: list.New(), entries: make(map[string]*list.Element),
-	}
-	cache.loadExistingEntries()
 	return cache
 }
 
-// prepareFlowDefinitionCacheDirectory creates the directory and proves this process can write in it.
-func prepareFlowDefinitionCacheDirectory(directory string) error {
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return fmt.Errorf("create cache directory: %w", err)
+func prepareFlowDefinitionDiskCache(directory string, maxBytes int64, logger *slog.Logger) (*flowDefinitionDiskCache, error) {
+	absoluteDirectory, err := filepath.Abs(directory)
+	if err != nil {
+		return nil, err
 	}
-	if err := checkFlowDefinitionCacheDirectoryOwnership(directory); err != nil {
-		return err
+	cacheDirectory := filepath.Join(absoluteDirectory, flowDefinitionCacheSubdirectory)
+	for _, path := range []string{absoluteDirectory, cacheDirectory} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			return nil, fmt.Errorf("create cache directory: %w", err)
+		}
+		if err := checkFlowDefinitionCacheDirectoryOwnership(path); err != nil {
+			return nil, err
+		}
 	}
+	if err := probeFlowDefinitionCacheWrite(cacheDirectory); err != nil {
+		return nil, err
+	}
+	cache := &flowDefinitionDiskCache{
+		directory: cacheDirectory, maxBytes: maxBytes, logger: logger, listings: make(map[string]flowDefinitionListing),
+	}
+	if err := cache.removeStaleTempFiles(); err != nil {
+		return nil, fmt.Errorf("list cache directory: %w", err)
+	}
+	files, err := cache.scanEntries()
+	if err != nil {
+		return nil, fmt.Errorf("list cache directory: %w", err)
+	}
+	for _, file := range files {
+		cache.estimatedBytes += file.size
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cache.evictLocked()
+	return cache, nil
+}
+
+func probeFlowDefinitionCacheWrite(directory string) error {
 	probe, err := os.CreateTemp(directory, flowDefinitionCacheTempPrefix+"probe-*")
 	if err != nil {
 		return fmt.Errorf("write in cache directory: %w", err)
@@ -146,54 +185,52 @@ func prepareFlowDefinitionCacheDirectory(directory string) error {
 	return nil
 }
 
-// loadExistingEntries indexes files that earlier processes wrote, oldest modification first, then trims the cache.
-func (c *flowDefinitionDiskCache) loadExistingEntries() {
+func (c *flowDefinitionDiskCache) removeStaleTempFiles() error {
 	directoryEntries, err := os.ReadDir(c.directory)
 	if err != nil {
-		c.logger.Warn("Flow definition disk cache cannot list its directory", "directory", c.directory, "error", err)
-		return
+		return err
 	}
-	type existingFile struct {
-		name    string
-		size    int64
-		modTime time.Time
-	}
-	existing := make([]existingFile, 0, len(directoryEntries))
 	now := time.Now()
 	for _, directoryEntry := range directoryEntries {
-		if !directoryEntry.Type().IsRegular() {
+		if !directoryEntry.Type().IsRegular() || !flowDefinitionCacheTempName.MatchString(directoryEntry.Name()) {
+			continue
+		}
+		info, infoErr := directoryEntry.Info()
+		if infoErr == nil && now.Sub(info.ModTime()) > flowDefinitionCacheTempMaxAge {
+			c.removeFile(directoryEntry.Name())
+		}
+	}
+	return nil
+}
+
+// scanEntries returns the regular files whose names match the cache entry pattern; it touches nothing else.
+func (c *flowDefinitionDiskCache) scanEntries() ([]flowDefinitionCacheFile, error) {
+	directoryEntries, err := os.ReadDir(c.directory)
+	if err != nil {
+		return nil, err
+	}
+	files := make([]flowDefinitionCacheFile, 0, len(directoryEntries))
+	for _, directoryEntry := range directoryEntries {
+		if !directoryEntry.Type().IsRegular() || !flowDefinitionCacheEntryName.MatchString(directoryEntry.Name()) {
 			continue
 		}
 		info, infoErr := directoryEntry.Info()
 		if infoErr != nil {
 			continue
 		}
-		name := directoryEntry.Name()
-		switch {
-		case strings.HasPrefix(name, flowDefinitionCacheTempPrefix):
-			if now.Sub(info.ModTime()) > flowDefinitionCacheTempMaxAge {
-				c.removeFile(name)
-			}
-		case strings.HasSuffix(name, flowDefinitionCacheFileSuffix):
-			existing = append(existing, existingFile{name: name, size: info.Size(), modTime: info.ModTime()})
-		}
+		files = append(files, flowDefinitionCacheFile{name: directoryEntry.Name(), size: info.Size(), modTime: info.ModTime()})
 	}
-	sort.Slice(existing, func(left int, right int) bool { return existing[left].modTime.Before(existing[right].modTime) })
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, file := range existing {
-		c.recordUseLocked(file.name, file.size)
-	}
-	c.evictLocked()
+	return files, nil
 }
 
 // read returns the cached document of key and true, or false on a miss; it removes an invalid file.
 func (c *flowDefinitionDiskCache) read(key flowDefinitionCacheKey) (flowDefinitionDocument, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	fileName := key.fileName()
 	filePath := filepath.Join(c.directory, fileName)
-	data, err := readFlowDefinitionCacheFile(filePath)
+	data, size, err := readFlowDefinitionCacheFile(filePath)
 	if errors.Is(err, fs.ErrNotExist) {
-		c.forget(fileName)
 		return flowDefinitionDocument{}, false
 	}
 	var document flowDefinitionDocument
@@ -202,33 +239,33 @@ func (c *flowDefinitionDiskCache) read(key flowDefinitionCacheKey) (flowDefiniti
 	}
 	if err != nil {
 		c.logger.Debug("Flow definition cache file is invalid; removing it", "flowType", key.flowType, "file", fileName, "error", err)
-		c.removeFile(fileName)
-		c.forget(fileName)
+		if c.removeFile(fileName) {
+			c.estimatedBytes = max(0, c.estimatedBytes-size)
+		}
 		return flowDefinitionDocument{}, false
 	}
 	now := time.Now()
 	// A newer modification time keeps this file from eviction in every process that shares the directory.
 	_ = os.Chtimes(filePath, now, now)
-	c.mu.Lock()
-	c.recordUseLocked(fileName, int64(len(data)))
-	c.evictLocked()
-	c.mu.Unlock()
 	return document, true
 }
 
-// write stores document under key with a temp file and a rename, then evicts least recently used files.
+// write stores document under key through a temp file and rename, then evicts when over the cap.
 func (c *flowDefinitionDiskCache) write(key flowDefinitionCacheKey, document flowDefinitionDocument) {
 	data, err := encodeFlowDefinitionCacheFile(key, document)
 	if err != nil || int64(len(data)) > c.maxBytes {
 		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	fileName := key.fileName()
+	previousSize := int64(0)
+	if info, statErr := os.Lstat(filepath.Join(c.directory, fileName)); statErr == nil && info.Mode().IsRegular() {
+		previousSize = info.Size()
+	}
 	if err := c.writeFile(fileName, data); err != nil {
-		c.mu.Lock()
-		isFirstFailure := !c.hasWarnedWriteFailure
-		c.hasWarnedWriteFailure = true
-		c.mu.Unlock()
-		if isFirstFailure {
+		if !c.hasWarnedWriteFailure {
+			c.hasWarnedWriteFailure = true
 			c.logger.Warn("Flow definition disk cache cannot write; later failures are logged at debug level",
 				"directory", c.directory, "error", err)
 		} else {
@@ -236,9 +273,7 @@ func (c *flowDefinitionDiskCache) write(key flowDefinitionCacheKey, document flo
 		}
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.recordUseLocked(fileName, int64(len(data)))
+	c.estimatedBytes += int64(len(data)) - previousSize
 	c.evictLocked()
 }
 
@@ -261,48 +296,74 @@ func (c *flowDefinitionDiskCache) writeFile(fileName string, data []byte) error 
 	return nil
 }
 
-// recordUseLocked marks fileName as the most recently used entry with size bytes.
-func (c *flowDefinitionDiskCache) recordUseLocked(fileName string, size int64) {
-	if element, exists := c.entries[fileName]; exists {
-		entry := element.Value.(*flowDefinitionCacheEntry)
-		c.totalBytes += size - entry.size
-		entry.size = size
-		c.recency.MoveToFront(element)
+// evictLocked rescans the directory when over the cap, so other processes' files and reads count too.
+// It then removes files with the oldest modification time until the cache fits maxBytes.
+func (c *flowDefinitionDiskCache) evictLocked() {
+	if c.estimatedBytes <= c.maxBytes {
 		return
 	}
-	c.entries[fileName] = c.recency.PushFront(&flowDefinitionCacheEntry{fileName: fileName, size: size})
-	c.totalBytes += size
-}
-
-// evictLocked removes least recently used files until the cache fits maxBytes.
-func (c *flowDefinitionDiskCache) evictLocked() {
-	for c.totalBytes > c.maxBytes {
-		oldest := c.recency.Back()
-		if oldest == nil {
-			return
-		}
-		entry := oldest.Value.(*flowDefinitionCacheEntry)
-		c.removeFile(entry.fileName)
-		c.recency.Remove(oldest)
-		delete(c.entries, entry.fileName)
-		c.totalBytes -= entry.size
+	files, err := c.scanEntries()
+	if err != nil {
+		c.logger.Debug("Flow definition disk cache cannot list its directory", "directory", c.directory, "error", err)
+		return
 	}
+	sort.Slice(files, func(left int, right int) bool {
+		if !files[left].modTime.Equal(files[right].modTime) {
+			return files[left].modTime.Before(files[right].modTime)
+		}
+		return files[left].name < files[right].name
+	})
+	total := int64(0)
+	for _, file := range files {
+		total += file.size
+	}
+	for _, file := range files {
+		if total <= c.maxBytes {
+			break
+		}
+		if c.removeFile(file.name) {
+			total -= file.size
+		}
+	}
+	c.estimatedBytes = total
 }
 
-func (c *flowDefinitionDiskCache) forget(fileName string) {
+// removeFile reports whether the file is gone, removed now or already absent.
+func (c *flowDefinitionDiskCache) removeFile(fileName string) bool {
+	err := os.Remove(filepath.Join(c.directory, fileName))
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	c.logger.Debug("Flow definition disk cache cannot remove a file", "file", fileName, "error", err)
+	return false
+}
+
+// recordListing replaces the listing of serverIdentity and drops listings of other identities that expired.
+func (c *flowDefinitionDiskCache) recordListing(serverIdentity string, listed []listedFlowDefinition) {
+	revisions := make(map[string]string, len(listed))
+	for _, entry := range listed {
+		if entry.revision != "" {
+			revisions[entry.flowType] = entry.revision
+		}
+	}
+	now := time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if element, exists := c.entries[fileName]; exists {
-		c.totalBytes -= element.Value.(*flowDefinitionCacheEntry).size
-		c.recency.Remove(element)
-		delete(c.entries, fileName)
+	for identity, listing := range c.listings {
+		if now.Sub(listing.listedAt) > flowDefinitionListingMaxAge {
+			delete(c.listings, identity)
+		}
 	}
+	c.listings[serverIdentity] = flowDefinitionListing{listedAt: now, revisions: revisions}
 }
 
-func (c *flowDefinitionDiskCache) removeFile(fileName string) {
-	if err := os.Remove(filepath.Join(c.directory, fileName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		c.logger.Debug("Flow definition disk cache cannot remove a file", "file", fileName, "error", err)
-	}
+// wasListed reports whether the newest recent listing of serverIdentity named this revision of flowType.
+func (c *flowDefinitionDiskCache) wasListed(serverIdentity string, flowType string, revision string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	listing, found := c.listings[serverIdentity]
+	return found && revision != "" && time.Since(listing.listedAt) <= flowDefinitionListingMaxAge &&
+		listing.revisions[flowType] == revision
 }
 
 // fileName hashes every key part, length-framed, so no Flow type or revision reaches the file system.
@@ -317,21 +378,39 @@ func (key flowDefinitionCacheKey) fileName() string {
 	return hex.EncodeToString(hash.Sum(nil)) + flowDefinitionCacheFileSuffix
 }
 
-func readFlowDefinitionCacheFile(filePath string) ([]byte, error) {
+// readFlowDefinitionCacheFile returns the bytes and size of a regular file, without following a symbolic link.
+func readFlowDefinitionCacheFile(filePath string) ([]byte, int64, error) {
+	info, err := os.Lstat(filePath)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, 0, errors.New("cache entry is not a regular file")
+	}
+	maxFileBytes := int64(len(flowDefinitionCacheMagic) + flowDefinitionCacheMaxHeaderBytes + maxFlowDefinitionBytes)
+	if info.Size() > maxFileBytes {
+		return nil, info.Size(), fmt.Errorf("cache file exceeds %d bytes", maxFileBytes)
+	}
 	file, err := os.Open(filePath)
 	if err != nil {
-		return nil, err
+		return nil, info.Size(), err
 	}
 	defer file.Close()
-	maxFileBytes := int64(len(flowDefinitionCacheMagic) + flowDefinitionCacheMaxHeaderBytes + maxFlowDefinitionBytes)
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return nil, info.Size(), err
+	}
+	if !os.SameFile(info, openedInfo) {
+		return nil, info.Size(), errors.New("cache entry changed while it was opened")
+	}
 	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, info.Size(), err
 	}
 	if int64(len(data)) > maxFileBytes {
-		return nil, fmt.Errorf("cache file exceeds %d bytes", maxFileBytes)
+		return nil, int64(len(data)), fmt.Errorf("cache file exceeds %d bytes", maxFileBytes)
 	}
-	return data, nil
+	return data, int64(len(data)), nil
 }
 
 func encodeFlowDefinitionCacheFile(key flowDefinitionCacheKey, document flowDefinitionDocument) ([]byte, error) {
@@ -416,6 +495,16 @@ func (c *flowDefinitionServerCache) store(document flowDefinitionDocument) {
 	c.disk.write(flowDefinitionCacheKey{
 		serverIdentity: c.serverIdentity, flowType: document.flowType, revision: document.storageRevision,
 	}, document)
+}
+
+func (c *flowDefinitionServerCache) recordListing(listed []listedFlowDefinition) {
+	if c != nil {
+		c.disk.recordListing(c.serverIdentity, listed)
+	}
+}
+
+func (c *flowDefinitionServerCache) wasListed(flowType string, revision string) bool {
+	return c != nil && c.disk.wasListed(c.serverIdentity, flowType, revision)
 }
 
 func (c *flowDefinitionServerCache) logMiss(flowType string, revision string) {
