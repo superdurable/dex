@@ -354,7 +354,9 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       omissionConfirmationTimer.current = setTimeout(() => {
         omissionConfirmationTimer.current = null;
         if (!isMounted.current) return;
-        if (listRead.current) isListRereadPending.current = true;
+        // Timers may fire a millisecond before Date.now() reaches the deadline; a read then would confirm nothing.
+        if (Date.now() < confirmableAt) scheduleOmissionConfirmation();
+        else if (listRead.current) isListRereadPending.current = true;
         else void startFlowTypeListRead();
       }, Math.max(0, confirmableAt - Date.now()));
     }

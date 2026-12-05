@@ -642,6 +642,27 @@ describe('Flow definitions across a page session', () => {
     expect(screen.queryByText(/verifying Flow types/)).toBeNull();
   });
 
+  it('confirms an omission with one reread even when its timer fires before Date.now() reaches the deadline', async () => {
+    const dex = stubReplacedDexWeb();
+    renderOrderFlow();
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
+    dex.state.omitsPayFlow = true;
+    dex.state.isHoldingLists = true;
+    fireEvent.click(screen.getByText('Navigate'));
+    await releaseNextList(dex);
+    await screen.findByText(/verifying Flow types the list left out/);
+    // Date.now() lags the timer clock by more than any timer delay here, so the timer always fires early.
+    const realNow = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() - 200);
+    try {
+      await releaseNextList(dex);
+      await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1'));
+      expect(dex.state.heldLists).toHaveLength(0);
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+  });
+
   it('confirms an omission only with a list read after the reuse window, not with the same listing again', async () => {
     const dex = stubReplacedDexWeb();
     renderOrderFlow();
