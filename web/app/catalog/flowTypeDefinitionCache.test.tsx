@@ -648,17 +648,29 @@ describe('Flow definitions across a page session', () => {
     await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
     dex.state.omitsPayFlow = true;
     dex.state.isHoldingLists = true;
-    fireEvent.click(screen.getByText('Navigate'));
-    await releaseNextList(dex);
-    await screen.findByText(/verifying Flow types the list left out/);
-    // Date.now() lags the timer clock by more than any timer delay here, so the timer always fires early.
-    const realNow = Date.now.bind(Date);
-    vi.spyOn(Date, 'now').mockImplementation(() => realNow() - 200);
+    // The timer clock and Date.now() move separately, so the timer can fire before Date.now() reaches its deadline.
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    // Timers still advance with real time, so Testing Library's own setTimeout calls settle.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     try {
+      fireEvent.click(screen.getByText('Navigate'));
+      await releaseNextList(dex);
+      await screen.findByText(/verifying Flow types the list left out/);
+      const listReads = dex.state.listReads;
+
+      now += 1099;
+      await act(async () => { vi.advanceTimersByTime(1100); });
+      expect(dex.state.listReads).toBe(listReads);
+
+      now += 1;
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(dex.state.listReads).toBe(listReads + 1);
       await releaseNextList(dex);
       await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1'));
-      expect(dex.state.heldLists).toHaveLength(0);
+      expect(dex.state.listReads).toBe(listReads + 1);
     } finally {
+      vi.useRealTimers();
       vi.mocked(Date.now).mockRestore();
     }
   });
