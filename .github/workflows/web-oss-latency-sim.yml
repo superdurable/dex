@@ -37,6 +37,8 @@ jobs:
       SIM: /tmp/dex-oss-sim
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install Rust
         run: rustup toolchain install 1.97.1 --profile minimal
       - name: Install libclang for RocksDB
@@ -87,6 +89,6 @@ jobs:
           name: web-oss-latency-sim-results
           path: |
             /tmp/dex-oss-sim/results/
-            /tmp/dex-oss-sim/logs/*.log
-            /tmp/dex-oss-sim/logs/*.png
+            /tmp/dex-oss-sim/logs/**/*.log
+            /tmp/dex-oss-sim/logs/**/*.png
           if-no-files-found: ignore

@@ -16,11 +16,18 @@ set -u
 SIM=${SIM:-/tmp/dex-oss-sim}
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$SIM" || exit 1
+mkdir -p "$SIM/logs"
 port=${PORT_BASE:-18820}
+# Each measure.py run stops its own stack; forward a signal so the current one can.
+child=""
+trap '[ -n "$child" ] && kill -TERM "$child" 2>/dev/null; [ -n "$child" ] && wait "$child"; exit 143' INT TERM
 run() {
   local label=$1; shift
   echo "=== $label $*"
-  python3 -u "$HERE/measure.py" --label "$label" --port "$port" "$@" > "$SIM/logs/run-$label.log" 2>&1 || echo "FAILED $label"
+  python3 -u "$HERE/measure.py" --label "$label" --port "$port" "$@" > "$SIM/logs/run-$label.log" 2>&1 &
+  child=$!
+  wait "$child" || echo "FAILED $label"
+  child=""
   tail -1 "$SIM/logs/run-$label.log"
   port=$((port + 10))
 }
@@ -29,5 +36,4 @@ for web in "$@"; do
   run "compat-$web-40ms" --server base --web "$web" --delay 40ms --scenarios a,b,c,d,d2,e,g,h,idle2
   run "$web-80ms" --server main --web "$web" --delay 80ms --scenarios a,b,d,e
 done
-"$HERE/stack.sh" stop-all
 echo "=== matrix done"

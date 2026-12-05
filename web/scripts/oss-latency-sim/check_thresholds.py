@@ -21,6 +21,8 @@ import sys
 RESULTS = os.path.join(os.environ.get("SIM", "/tmp/dex-oss-sim"), "results")
 LOAD_ALL_ENDPOINTS = ("GET /api/flow-definitions", "GET /api/v2/catalog")
 FLOW_DEFINITION_RPCS = ("GetFlowDefinitions", "ListFlowDefinitions")
+REQUIRED_SCENARIOS = [name for name in os.environ.get(
+    "OSS_SIM_REQUIRED_SCENARIOS", "a,b,c,d,d2,e,g,idle").split(",") if name]
 
 
 def limit(name, default):
@@ -79,21 +81,81 @@ def rpc(name):
     return lambda step: step.get("rpc", {}).get(name, 0)
 
 
-def run_checks(results):
+def expected_steps(scenario, repeats):
+    """Returns the (step name, kind) pairs that one scenario must record.
+
+    The kind is load, click, change (a click with no time limit), or idle.
+    """
+    steps = {
+        "a": [("a-cold", "load")],
+        "b": [("b-reload-%d" % index, "load") for index in range(1, repeats + 1)],
+        "c": [("c%d-%s" % (index, name), "click") for index in range(1, repeats + 1)
+              for name in ("flows", "wq-transit", "inbox", "wq")],
+        "d": [("d-change-reload", "load")],
+        "d2": [("d2-change-then-navigate", "change")],
+        "e": [("e-web-restart", "load")],
+        "g": [("g-designs", "click"), ("g-flows", "click"), ("g-fields", "click")],
+        "idle": [("idle-60s", "idle")],
+        "idle2": [("idle2-60s-after-30s", "idle")],
+    }
+    return steps.get(scenario, [])
+
+
+def missing_fields(step, kind):
+    if kind == "idle":
+        required = ("rpc", "storageFlowdefTotal", "web")
+    else:
+        required = ("ok", "wallReadyMs", "networkReadyMs", "rpc", "web")
+    missing = [field for field in required if step.get(field) is None]
+    if kind == "load" and step.get("networkReadyMs") == 0:
+        missing.append("networkReadyMs (no /api response before page-ready)")
+    return missing
+
+
+def check_coverage(checker, config):
+    """Requires every scenario of OSS_SIM_REQUIRED_SCENARIOS, each of its steps, and their fields."""
+    measured = config["scenarios"].split(",")
+    for scenario in REQUIRED_SCENARIOS:
+        if scenario not in measured:
+            checker.record("required scenario covered", scenario, "not covered", "in --scenarios", False)
+    by_name = {step["scenario"]: step for step in checker.results}
+    expected = []
+    for scenario in measured:
+        expected.extend(expected_steps(scenario, config.get("repeats", 3)))
+    for name, kind in expected:
+        step = by_name.get(name)
+        if step is None:
+            checker.record("step measured", name, "missing", "present", False)
+            continue
+        missing = missing_fields(step, kind)
+        checker.record("required fields recorded", name, ", ".join(missing) or "all", "all", not missing)
+    return expected
+
+
+def check_times(checker, expected):
+    by_name = {step["scenario"]: step for step in checker.results}
+    for name, kind in expected:
+        step = by_name.get(name)
+        if step is None or kind == "idle":
+            continue
+        checker.record("page became ready", name, step.get("ok"), True, step.get("ok") is True)
+        if kind == "load":
+            maximum = LIMITS["COLD_LOAD_MS"] if name == "a-cold" else LIMITS["RELOAD_MS"]
+            for field, label in (("networkReadyMs", "page-ready network time (ms)"),
+                                 ("wallReadyMs", "page-ready wall time (ms)")):
+                value = step.get(field)
+                passed = isinstance(value, (int, float)) and 0 < value <= maximum
+                checker.record(label, name, value, "<= %s" % maximum, passed)
+        elif kind == "click":
+            value = step.get("wallReadyMs")
+            passed = isinstance(value, (int, float)) and value <= LIMITS["CLICK_MS"]
+            checker.record("click to page-ready wall time (ms)", name, value, "<= %s" % LIMITS["CLICK_MS"], passed)
+
+
+def run_checks(results, config):
     checker = Checker(results)
-    for step in results:
-        if "ok" in step:
-            checker.record("page became ready", step["scenario"], step["ok"], True, step["ok"] is True)
-    checker.at_most("page-ready network time (ms)", "a-cold", lambda step: step.get("networkReadyMs"),
-                    LIMITS["COLD_LOAD_MS"])
-    for prefix in ("b-reload", "d-change-reload", "e-web-restart"):
-        checker.at_most("page-ready network time (ms)", prefix, lambda step: step.get("networkReadyMs"),
-                        LIMITS["RELOAD_MS"])
-    for prefix in ("c", "g-"):
-        steps = [step for step in checker.steps(prefix) if "wallReadyMs" in step]
-        for step in steps:
-            checker.record("click to page-ready wall time (ms)", step["scenario"], step["wallReadyMs"],
-                           "<= %s" % LIMITS["CLICK_MS"], step["wallReadyMs"] <= LIMITS["CLICK_MS"])
+    expected = check_coverage(checker, config)
+    check_times(checker, expected)
     checker.at_most("ListFlowDefinitions RPCs", "a-cold", rpc("ListFlowDefinitions"),
                     LIMITS["COLD_LIST_DEFINITIONS"])
     checker.at_most("GetFlowDefinitions RPCs", "a-cold", rpc("GetFlowDefinitions"), LIMITS["COLD_GET_DEFINITIONS"])
@@ -129,9 +191,9 @@ def main():
         return 1
     with open(path) as handle:
         loaded = json.load(handle)
-    checker = run_checks(loaded["results"])
-    failed = checker.failed()
     config = loaded["config"]
+    checker = run_checks(loaded["results"], config)
+    failed = checker.failed()
     print("## OSS latency simulation: %s\n" % ("FAILED" if failed else "passed"))
     print("Config: %s per storage request, Dex Web `%s`, server-zd `%s`, measured in %s s.\n" % (
         config["delay"], config["web"], config["server"], loaded.get("totalSeconds")))

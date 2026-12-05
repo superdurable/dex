@@ -14,9 +14,12 @@ SIM=${SIM:-/tmp/dex-oss-sim}
 HERE=$(cd "$(dirname "$0")" && pwd)
 LABEL=${LABEL:-ci-${DELAY:-40ms}}
 export SIM BUILD_PROFILE=${BUILD_PROFILE:-dev} BASE_SERVER_TAG=${BASE_SERVER_TAG-}
+"$HERE/stack.sh" check-sim || exit 1
 mkdir -p "$SIM/results"
 summary=$SIM/results/summary.md
-trap '"$HERE/stack.sh" stop-all' EXIT
+# measure.py stops its own stack; forward a signal so it can.
+child=""
+trap '[ -n "$child" ] && kill -TERM "$child" 2>/dev/null; [ -n "$child" ] && wait "$child"; exit 143' INT TERM
 
 started=$(date +%s)
 if ! "$HERE/build.sh" "current=${WEB_REF:-HEAD}"; then
@@ -27,7 +30,10 @@ echo "build finished in $(( $(date +%s) - started ))s"
 
 measure_status=0
 python3 -u "$HERE/measure.py" --server main --web current --delay "${DELAY:-40ms}" --port 18820 \
-  --label "$LABEL" --scenarios "${SCENARIOS:-a,b,c,d,d2,e,g,idle}" --repeats "${REPEATS:-3}" || measure_status=$?
+  --label "$LABEL" --scenarios "${SCENARIOS:-a,b,c,d,d2,e,g,idle}" --repeats "${REPEATS:-3}" &
+child=$!
+wait "$child" || measure_status=$?
+child=""
 
 check_status=0
 python3 "$HERE/check_thresholds.py" "$LABEL" > "$summary" || check_status=$?

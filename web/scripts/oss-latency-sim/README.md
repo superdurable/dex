@@ -63,8 +63,11 @@ SIM=/tmp/dex-oss-sim web/scripts/oss-latency-sim/ci.sh
 | `OSS_SIM_RELOAD_GET_DEFINITIONS` | 2 | (b), (e) `GetFlowDefinitions` RPCs with unchanged revisions |
 | `OSS_SIM_CHANGE_GET_DEFINITIONS` | 3 | (d) `GetFlowDefinitions` RPCs after one definition changed |
 
+`OSS_SIM_REQUIRED_SCENARIOS` (default `a,b,c,d,d2,e,g,idle`) lists the scenarios a run must cover.
 These checks have no override:
 
+- every required scenario was measured, and every step of each measured scenario recorded its fields;
+- every page load has an `/api` response before page-ready, so its network time is not 0;
 - every page becomes ready;
 - the changed Step shows in (d) and (d2), and `by-type` returns it;
 - after the Dex Web restart in (e), the newest change shows, not an older cached revision;
@@ -97,7 +100,7 @@ python3 web/scripts/oss-latency-sim/measure.py --server main --web main --delay 
 
 | Input | Meaning |
 | --- | --- |
-| `SIM` | Working directory. The default is `/tmp/dex-oss-sim`. |
+| `SIM` | Working directory. The default is `/tmp/dex-oss-sim`. A path inside the repository is rejected unless Git ignores it. |
 | `CARGO_TARGET_DIR` | Rust build output. The default is `$SIM/target`. |
 | `BUILD_PROFILE` | The Cargo profile of server-zd and s3local. The default is `release`; `ci.sh` uses `dev`. |
 | `BASE_SERVER_TAG` | The server-zd release used as `--server base`. The default is `server-zd/v0.1.38`. Empty skips the download. |
@@ -134,10 +137,20 @@ the last `/api` response that finished before then.
   - for scenario d, whether the change shows in the page's DOM text.
 
   The file also records `stepSeconds`, the wall time of each setup step and scenario.
-- `$SIM/logs/*-requests.jsonl`. One JSON line per request for each proxy.
-- `$SIM/logs/run-<label>.log`. A one-line summary per step.
-- `$SIM/logs/d2-<label>-*.png`. Screenshots of scenario d2.
+- `$SIM/logs/<run id>/`. The process logs, one `*-requests.jsonl` per proxy with one JSON line per
+  request, and the d2 screenshot.
+- `$SIM/logs/run-<label>.log`, from `matrix.sh`. A one-line summary per step.
 
-## Cleanup
+## Processes, ports, and cleanup
 
-`stack.sh stop-all` stops every process. Delete `$SIM` afterwards, including `$SIM/target`.
+Each `measure.py` run keeps its state, PID files, s3local data, and Dex Web disk cache in
+`$SIM/runs/<run id>/`. `stack.sh` runs only through `measure.py`.
+
+- A run refuses to start when one of its fixed ports is in use, so two runs cannot share a stack.
+- A run signals a process only while its PID still has the start time and command line recorded
+  when the run started it. A reused PID is never signaled.
+- When the run ends, fails, or receives SIGINT or SIGTERM, it stops its processes and deletes
+  `$SIM/runs/<run id>/`. `ci.sh` and `matrix.sh` forward SIGINT and SIGTERM to the current run.
+
+Every run keeps `$SIM/results/` and `$SIM/logs/`. The build output `$SIM/bin`, `$SIM/src`,
+`$SIM/data`, and `$SIM/target` stays for the next run. Delete `$SIM` when you are done.

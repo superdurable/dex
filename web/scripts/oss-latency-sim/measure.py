@@ -16,13 +16,16 @@ Usage:
 
 Every config starts from fresh storage, seeds $SIM/data/defs the same way, uses a
 fresh Dex Web disk cache, a new headless Chromium context, and a new browser origin
-(the web proxy port). Results go to $SIM/results/<label>.json. See README.md for the scenarios.
+(the web proxy port). Results go to $SIM/results/<label>.json and logs to $SIM/logs/<run id>/.
+The run's state lives in $SIM/runs/<run id>/; the stack stops and that directory is
+deleted when the run ends, fails, or receives SIGINT or SIGTERM. See README.md for the scenarios.
 Needs the Python `playwright` package and its Chromium.
 """
 import argparse
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -32,9 +35,17 @@ from playwright.sync_api import sync_playwright
 
 SIM = os.environ.get("SIM", "/tmp/dex-oss-sim")
 STACK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stack.sh")
-RUN = SIM + "/run"
-LOGS = SIM + "/logs"
+RUN = None
+LOGS = None
 DEXCLI = SIM + "/bin/dexcli"
+# Marks whether .page-loading appeared since the observer was installed.
+PAGE_LOADING_OBSERVER = """() => {
+  window.__simPageLoadingSeen = false;
+  const check = () => { if (document.querySelector('.page-loading')) window.__simPageLoadingSeen = true; };
+  check();
+  window.__simPageLoadingObserver = new MutationObserver(check);
+  window.__simPageLoadingObserver.observe(document.documentElement, {childList: true, subtree: true});
+}"""
 WQ_READY = ".wq-list, .wq-list-empty"
 FLOWS_READY = ".flow-table"
 INBOX_READY = ".ai-list"
@@ -112,10 +123,15 @@ def window_timing(t0, t1, kind):
     last_api_end = max((entry["endMs"] for entry in api), default=None)
     ready_api_end = max((entry["endMs"] for entry in api if entry["endMs"] <= t1), default=None)
     slowest = sorted(api, key=lambda entry: entry["startMs"] - entry["endMs"])[:4]
+    # A page load always waits for /api responses, so a load without one is a measurement failure.
+    if ready_api_end is not None:
+        network_ready = round(ready_api_end - start)
+    else:
+        network_ready = None if kind == "load" else 0
     return {
         "t0": t0,
         "t1": t1,
-        "networkReadyMs": round(ready_api_end - start) if ready_api_end else 0,
+        "networkReadyMs": network_ready,
         "apiSettledMs": round(last_api_end - start) if last_api_end else 0,
         "apiRequests": ["%s %s?%s %d-%dms" % (entry["method"], entry["path"], entry["query"][:70],
                                               entry["startMs"] - start, entry["endMs"] - start) for entry in api],
@@ -192,10 +208,30 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--headed", action="store_true", help="show the browser window")
     args = parser.parse_args()
+    global RUN, LOGS
+    sh(STACK, "check-sim")
+    run_id = "%s-%s-%d" % (args.label, time.strftime("%Y%m%d-%H%M%S"), os.getpid())
+    RUN = "%s/runs/%s" % (SIM, run_id)
+    LOGS = "%s/logs/%s" % (SIM, run_id)
+    os.makedirs(RUN)
+    os.makedirs(LOGS)
+    os.environ["SIM_RUN_DIR"] = RUN
+    os.environ["SIM_LOG_DIR"] = LOGS
+    # SIGTERM raises SystemExit, so the finally block below stops the stack as SIGINT does.
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    try:
+        return measure(args)
+    finally:
+        subprocess.run([STACK, "stop-all"])
+        shutil.rmtree(RUN, ignore_errors=True)
+        print("stopped the stack; logs are in %s" % LOGS)
+
+
+def measure(args):
     scenarios = args.scenarios.split(",")
     cache_dir = "%s/webcache-%s" % (RUN, args.label)
     base_url = "http://127.0.0.1:%d" % args.port
-    results = {"config": vars(args), "results": [], "stepSeconds": []}
+    results = {"config": vars(args), "runId": os.path.basename(RUN), "results": [], "stepSeconds": []}
     out_path = "%s/results/%s.json" % (SIM, args.label)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     started_at = time.time()
@@ -215,10 +251,9 @@ def main():
         with open(out_path, "w") as handle:
             json.dump(results, handle, indent=1)
 
-    print("config %s" % vars(args))
-    stack("stop-all")
-    shutil.rmtree(cache_dir, ignore_errors=True)
-    mark("stop previous stack")
+    # Replace any earlier result of this label at once, so a failed setup never leaves stale numbers.
+    save()
+    print("config %s run %s" % (vars(args), RUN))
     stack("start-storage", args.delay)
     mark("start s3local and OSS proxy")
     stack("start-server", args.server)
@@ -296,18 +331,18 @@ def run_scenarios(args, scenarios, page, base_url, cache_dir, results, save):
         wait_selector(page, FLOWS_READY)
         time.sleep(2)
         work_queue = nav_locator(page, "Work Queue")
+        page.evaluate(PAGE_LOADING_OBSERVER)
         reset()
         t0 = now_ms()
         work_queue.click()
-        flash, _ = wait_selector(page, ".page-loading", timeout_ms=3000)
-        flash_evidence = {}
-        if flash:
-            during_path = LOGS + "/d2-%s-during.png" % args.label
-            page.screenshot(path=during_path)
-            flash_evidence["screenshotDuring"] = during_path
-            flash_evidence["loadingText"] = page_text(page)[:300]
         ok, _ = wait_selector(page, WQ_READY)
         t1 = now_ms()
+        seen = page.evaluate("() => window.__simPageLoadingSeen")
+        flash_evidence = {}
+        if seen is None:
+            # The document was replaced, which is itself a full-page load.
+            flash_evidence["documentReplaced"] = True
+        flash = seen is not False
         time.sleep(4)
         after_path = LOGS + "/d2-%s-after.png" % args.label
         page.screenshot(path=after_path)

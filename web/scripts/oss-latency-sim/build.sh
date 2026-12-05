@@ -21,6 +21,7 @@ BASE_SERVER_TAG=${BASE_SERVER_TAG-server-zd/v0.1.38}
 # BUILD_PROFILE=dev reuses the debug build cache that CI jobs share.
 BUILD_PROFILE=${BUILD_PROFILE:-release}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$SIM/target}
+SIM=$SIM "$HERE/stack.sh" check-sim
 mkdir -p "$SIM/bin" "$SIM/logs" "$SIM/src"
 
 timed() {
