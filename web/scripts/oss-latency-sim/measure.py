@@ -17,15 +17,15 @@ Usage:
 Every config starts from fresh storage, seeds $SIM/data/defs the same way, uses a
 fresh Dex Web disk cache, a new headless Chromium context, and a new browser origin
 (the web proxy port). Results go to $SIM/results/<label>.json and logs to $SIM/logs/<run id>/.
-The run's state lives in $SIM/runs/<run id>/; the stack stops and that directory is
-deleted when the run ends, fails, or receives SIGINT or SIGTERM. See README.md for the scenarios.
+The run holds an exclusive lock on its fixed ports for its whole life, starts every service itself,
+and keeps its state in $SIM/runs/<run id>/. It stops every service and deletes that directory when it
+ends, fails, or receives SIGINT or SIGTERM. See README.md for the scenarios.
 Needs the Python `playwright` package and its Chromium.
 """
 import argparse
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -33,11 +33,13 @@ import time
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
-SIM = os.environ.get("SIM", "/tmp/dex-oss-sim")
-STACK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stack.sh")
+import sim_guard
+from simulation_stack import DeferredSignals, SimulationStack, acquire_port_lock
+
+SIM = sim_guard.sim_directory()
 RUN = None
 LOGS = None
-DEXCLI = SIM + "/bin/dexcli"
+SERVICES = None
 # Marks whether .page-loading appeared since the observer was installed.
 PAGE_LOADING_OBSERVER = """() => {
   window.__simPageLoadingSeen = false;
@@ -64,13 +66,6 @@ def sh(*args, check=True):
     return result.stdout
 
 
-def stack(*args):
-    out = sh(STACK, *args)
-    if out.strip():
-        print("  stack %s: %s" % (" ".join(args), out.strip()[:300]))
-    return out
-
-
 def now_ms():
     return time.time() * 1000
 
@@ -92,11 +87,11 @@ def wait_selector(page, selector, timeout_ms=120000):
 
 
 def stats():
-    return json.loads(sh(STACK, "stats-json"))
+    return SERVICES.stats()
 
 
 def reset():
-    sh(STACK, "reset")
+    SERVICES.reset()
 
 
 def read_jsonl(path, since_ms):
@@ -193,7 +188,7 @@ def page_text(page):
 
 
 def start_web(args, cache_dir):
-    stack("start-web", args.web, cache_dir)
+    SERVICES.start_web(args.web, cache_dir)
     time.sleep(1)
 
 
@@ -208,23 +203,29 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--headed", action="store_true", help="show the browser window")
     args = parser.parse_args()
-    global RUN, LOGS
-    sh(STACK, "check-sim")
+    global RUN, LOGS, SERVICES
+    reason = sim_guard.rejection_reason(SIM)
+    if reason:
+        print(reason, file=sys.stderr)
+        return 1
+    signals = DeferredSignals()
+    signals.install()
+    # Held until exit, before any write, so a second run fails here and leaves this one untouched.
+    port_lock = acquire_port_lock()
     run_id = "%s-%s-%d" % (args.label, time.strftime("%Y%m%d-%H%M%S"), os.getpid())
     RUN = "%s/runs/%s" % (SIM, run_id)
     LOGS = "%s/logs/%s" % (SIM, run_id)
-    os.makedirs(RUN)
-    os.makedirs(LOGS)
-    os.environ["SIM_RUN_DIR"] = RUN
-    os.environ["SIM_LOG_DIR"] = LOGS
-    # SIGTERM raises SystemExit, so the finally block below stops the stack as SIGINT does.
-    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    SERVICES = SimulationStack(SIM, RUN, LOGS, signals, os.environ.get("BUILD_PROFILE", "release"))
     try:
+        os.makedirs(RUN)
+        os.makedirs(LOGS)
         return measure(args)
     finally:
-        subprocess.run([STACK, "stop-all"])
-        shutil.rmtree(RUN, ignore_errors=True)
-        print("stopped the stack; logs are in %s" % LOGS)
+        with signals.critical():
+            SERVICES.stop()
+            shutil.rmtree(RUN, ignore_errors=True)
+            print("stopped every service; logs are in %s" % LOGS)
+            port_lock.close()
 
 
 def measure(args):
@@ -254,13 +255,14 @@ def measure(args):
     # Replace any earlier result of this label at once, so a failed setup never leaves stale numbers.
     save()
     print("config %s run %s" % (vars(args), RUN))
-    stack("start-storage", args.delay)
+    SERVICES.start_storage(args.delay)
     mark("start s3local and OSS proxy")
-    stack("start-server", args.server)
+    SERVICES.start_server(args.server)
     mark("start server-zd (until gRPC port opens)")
-    stack("seed")
+    seed = SERVICES.upload_definitions(SIM + "/data/defs", "seed.json", attempts=60)
+    print("  seed: %d definitions created" % seed.count('"outcome":"CREATED"'))
     mark("seed 50 Flow types (includes waiting for server readiness)")
-    stack("start-webproxy", str(args.port))
+    SERVICES.start_web_proxy(args.port)
     start_web(args, cache_dir)
     time.sleep(3)
     mark("start Dex Web and web proxy (includes 4 s fixed settle)")
@@ -308,7 +310,7 @@ def run_scenarios(args, scenarios, page, base_url, cache_dir, results, save):
         wait_selector(page, WQ_READY)
         time.sleep(3)
         before = CHANGED_MARKER in page_text(page)
-        change = sh(STACK, "change-one").strip()
+        change = SERVICES.upload_definitions(SIM + "/data/changed", "change-one.json").strip()
         result = timed(page, "d-change-reload", lambda: reload(page), WQ_READY, "load")
         time.sleep(2)
         api = sh("curl", "-s", "%s/api/flow-definitions/by-type?flowType=%s" % (base_url, CHANGED_FLOW_TYPE),
@@ -326,7 +328,7 @@ def run_scenarios(args, scenarios, page, base_url, cache_dir, results, save):
         goto(page, wq_url + "/" + CHANGED_FLOW_TYPE)
         wait_selector(page, WQ_READY)
         time.sleep(3)
-        sh(DEXCLI, "flow-definition", "upload", SIM + "/data/changed2", "--server", "127.0.0.1:18801", check=False)
+        SERVICES.upload_definitions(SIM + "/data/changed2", "change-two.json")
         nav_locator(page, "Flows").click()
         wait_selector(page, FLOWS_READY)
         time.sleep(2)
@@ -357,7 +359,7 @@ def run_scenarios(args, scenarios, page, base_url, cache_dir, results, save):
         results["results"].append(result)
         save()
     if "e" in scenarios:
-        stack("stop-web")
+        SERVICES.stop("web")
         start_web(args, cache_dir)
         time.sleep(2)
         goto(page, "about:blank")

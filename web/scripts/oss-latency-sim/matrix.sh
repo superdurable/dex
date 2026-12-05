@@ -15,6 +15,8 @@
 set -u
 SIM=${SIM:-/tmp/dex-oss-sim}
 HERE=$(cd "$(dirname "$0")" && pwd)
+export SIM
+python3 "$HERE/sim_guard.py" || exit 1
 cd "$SIM" || exit 1
 mkdir -p "$SIM/logs"
 port=${PORT_BASE:-18820}

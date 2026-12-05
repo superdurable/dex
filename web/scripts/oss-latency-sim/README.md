@@ -55,18 +55,18 @@ SIM=/tmp/dex-oss-sim web/scripts/oss-latency-sim/ci.sh
 
 | Variable | Default | Checks |
 | --- | --- | --- |
-| `OSS_SIM_COLD_LOAD_MS` | 6000 | (a) page-ready network time |
-| `OSS_SIM_RELOAD_MS` | 3000 | (b), (d), (e) page-ready network time |
-| `OSS_SIM_CLICK_MS` | 3000 | (c), (g) click to page-ready wall time |
+| `OSS_SIM_COLD_LOAD_MS` | 6000 | (a) page-ready network time and page-ready wall time, each |
+| `OSS_SIM_RELOAD_MS` | 3000 | (b), (d), (e) page-ready network time and page-ready wall time, each |
+| `OSS_SIM_CLICK_MS` | 3000 | (c), (g), (h) click to page-ready wall time |
 | `OSS_SIM_COLD_LIST_DEFINITIONS` | 1 | (a) `ListFlowDefinitions` RPCs |
 | `OSS_SIM_COLD_GET_DEFINITIONS` | 55 | (a) `GetFlowDefinitions` RPCs |
 | `OSS_SIM_RELOAD_GET_DEFINITIONS` | 2 | (b), (e) `GetFlowDefinitions` RPCs with unchanged revisions |
 | `OSS_SIM_CHANGE_GET_DEFINITIONS` | 3 | (d) `GetFlowDefinitions` RPCs after one definition changed |
 
 `OSS_SIM_REQUIRED_SCENARIOS` (default `a,b,c,d,d2,e,g,idle`) lists the scenarios a run must cover.
-These checks have no override:
+Only those scenarios are checked, and an unknown scenario name fails. These checks have no override:
 
-- every required scenario was measured, and every step of each measured scenario recorded its fields;
+- every required scenario was measured, and every step of it recorded its fields;
 - every page load has an `/api` response before page-ready, so its network time is not 0;
 - every page becomes ready;
 - the changed Step shows in (d) and (d2), and `by-type` returns it;
@@ -74,7 +74,8 @@ These checks have no override:
 - (d2) shows no full-page `.page-loading` state;
 - no scenario calls `GET /api/flow-definitions` or `GET /api/v2/catalog`, the routes that load every
   definition;
-- (idle) makes no Flow-definition RPC or storage request.
+- (h) makes no `by-type` request after the first load;
+- (idle) and (idle2) make no Flow-definition RPC or storage request.
 
 ## Compare versions
 
@@ -143,14 +144,23 @@ the last `/api` response that finished before then.
 
 ## Processes, ports, and cleanup
 
-Each `measure.py` run keeps its state, PID files, s3local data, and Dex Web disk cache in
-`$SIM/runs/<run id>/`. `stack.sh` runs only through `measure.py`.
+`measure.py` starts every service itself (`simulation_stack.py`) and keeps the process handles. Each
+run keeps its state, s3local data, and Dex Web disk cache in `$SIM/runs/<run id>/`. The fixed ports
+are listed in `simulation_stack.py`.
 
-- A run refuses to start when one of its fixed ports is in use, so two runs cannot share a stack.
-- A run signals a process only while its PID still has the start time and command line recorded
-  when the run started it. A reused PID is never signaled.
-- When the run ends, fails, or receives SIGINT or SIGTERM, it stops its processes and deletes
-  `$SIM/runs/<run id>/`. `ci.sh` and `matrix.sh` forward SIGINT and SIGTERM to the current run.
+- Before it writes anything, a run takes an exclusive lock on `/tmp/dex-oss-sim-ports.lock`
+  (`OSS_SIM_PORT_LOCK`). A second run fails at once and leaves the first one untouched.
+- A run also refuses to start a service when its port, including `[::1]:9100`, is in use.
+- A service is ready when its port opens while the started process is still running.
+- Every service runs in its own process group. The run stops a group through its process handle:
+  TERM, up to 10 s, then KILL. It never signals a process by PID file.
+- When the run ends, fails, or receives SIGINT or SIGTERM, it stops every service and deletes
+  `$SIM/runs/<run id>/`. A signal that arrives while a service is being spawned or stopped waits until
+  that step ends, so no started service is missed. `ci.sh` and `matrix.sh` forward SIGINT and SIGTERM
+  to the current run.
+- `build.sh`, `ci.sh`, `matrix.sh`, and `measure.py` run `sim_guard.py` before their first write. It
+  rejects a `SIM` that resolves, through symbolic links, to a path in the repository that Git does not
+  ignore.
 
 Every run keeps `$SIM/results/` and `$SIM/logs/`. The build output `$SIM/bin`, `$SIM/src`,
 `$SIM/data`, and `$SIM/target` stays for the next run. Delete `$SIM` when you are done.

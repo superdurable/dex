@@ -14,7 +14,7 @@ SIM=${SIM:-/tmp/dex-oss-sim}
 HERE=$(cd "$(dirname "$0")" && pwd)
 LABEL=${LABEL:-ci-${DELAY:-40ms}}
 export SIM BUILD_PROFILE=${BUILD_PROFILE:-dev} BASE_SERVER_TAG=${BASE_SERVER_TAG-}
-"$HERE/stack.sh" check-sim || exit 1
+python3 "$HERE/sim_guard.py" || exit 1
 mkdir -p "$SIM/results"
 summary=$SIM/results/summary.md
 # measure.py stops its own stack; forward a signal so it can.
