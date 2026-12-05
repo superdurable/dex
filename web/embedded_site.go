@@ -92,6 +92,12 @@ type EmbeddedSite struct {
 	flowDefinitionListCoalescers *flowDefinitionListCoalescers
 }
 
+// WrapEmbeddedHandlerWithGzip returns next with gzip negotiation for clients that accept gzip.
+// The embedded package calls it because a published module cannot import web/internal packages.
+func WrapEmbeddedHandlerWithGzip(next http.Handler) http.Handler {
+	return gzipresponse.Wrap(next)
+}
+
 // NewEmbeddedSite builds the shared pages from assets, whose "dist" directory holds the built SPA.
 // It returns an error when cfg.FrameAncestors, cfg.HistoryWaitTimeout, or cfg.FlowDefinitionCacheMaxBytes is
 // invalid.

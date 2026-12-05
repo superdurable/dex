@@ -66,7 +66,6 @@ import (
 	"github.com/superdurable/dex/web"
 	"github.com/superdurable/dex/web/api"
 	"github.com/superdurable/dex/web/assets"
-	"github.com/superdurable/dex/web/internal/gzipresponse"
 )
 
 // ErrTargetNotFound tells the handler that the request names no Dex Server. The handler answers HTTP 404.
@@ -223,7 +222,7 @@ func NewDexWebHandler(cfg *Config) (http.Handler, error) {
 		return nil, err
 	}
 	handler := &dexWebHandler{resolveTarget: cfg.ResolveTarget, hostResolveErrorWriter: cfg.WriteResolveError, site: site}
-	return gzipresponse.Wrap(handler), nil
+	return web.WrapEmbeddedHandlerWithGzip(handler), nil
 }
 
 // dexWebModuleVersion returns "dex-web <version>" from the host binary's module list, or "" for a local build.
