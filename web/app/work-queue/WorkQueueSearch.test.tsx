@@ -203,6 +203,8 @@ describe('Work Queue search', () => {
 
     expect(await screen.findByText('Nothing open on this page.')).toBeTruthy();
     expect(screen.queryByText(SEARCH_COPY.noActiveStepMatch)).toBeNull();
+    const paths = vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input), 'http://dex.test').pathname);
+    expect(paths.filter((path) => path === '/api/v2/catalog' || path === '/api/flow-definitions')).toEqual([]);
   });
 
   it('searches several Flow types in one request and offers all their Steps', async () => {

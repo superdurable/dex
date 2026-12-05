@@ -81,7 +81,8 @@ const WebCatalogContext = createContext<WebCatalogValue | null>(null);
 /**
  * Loads Flow definitions only when a page needs them.
  *
- * The app reads the Flow type list once. A page then reads only the Flow types it shows, one request per type.
+ * The app reads the Flow type list once. A run page reads its own Flow type, and only pages that list
+ * every v2 contract, such as Work Queue, read every Flow type, one request per Flow type.
  */
 export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
@@ -152,14 +153,16 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [loadFlowTypeDefinitions, loadFlowTypes]);
 
+  // The listing exists only where Dex Web runs local Connector setup, which does not change while it runs, and
+  // the listing reads every definition, so the app asks once instead of on every page.
   const isOperatorAPI = flowTypes?.operatorAPI === true;
   useEffect(() => {
     if (!isOperatorAPI) return undefined;
+    // A page Dex Web served says so in a meta tag; only the Vite dev server still asks the listing.
     if (isConnectorSetupDeclared()) {
       setHasConnectorSetup(readHasConnectorSetup());
       return undefined;
     }
-    // Only the Vite dev server lacks the meta tag. The listing reads every definition, so served pages never ask.
     const controller = new AbortController();
     fetch(webURL('/api/v2/connector-connections'), { signal: controller.signal })
       .then((response) => readResponseJSON<{ enabled: boolean }>(response))

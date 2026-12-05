@@ -212,6 +212,8 @@ describe('Work Queue agent mode', () => {
         { field: 'executionStatus', operator: 'eq', values: ['Running'] },
       ],
     });
+    const paths = vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input), 'http://dex.test').pathname);
+    expect(paths.filter((path) => path === '/api/v2/catalog' || path === '/api/flow-definitions')).toEqual([]);
   });
 
   it('asks for Working as before it offers an answer', async () => {

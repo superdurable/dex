@@ -24,7 +24,7 @@ interface RevisionDefinitions {
 const definitionsByRevision = new Map<string, RevisionDefinitions>();
 /** The read in flight for each Flow type and storage revision, shared by every caller that asks for it. */
 const inFlightRevisionReads = new Map<string, Promise<FlowTypeDefinitions | null>>();
-/** The last answer for each Flow type, revalidated by its ETag so an unchanged graph is not sent again. */
+/** The last answer for each Flow type, revalidated by its revision so an unchanged graph is not sent again. */
 const cachedDefinitions = new Map<string, FlowTypeDefinitions>();
 /** The ETag of each cached answer; it also changes when only the storage revision changes. */
 const cachedETags = new Map<string, string>();
@@ -78,8 +78,12 @@ export async function fetchFlowDefinitionTypeList(signal?: AbortSignal): Promise
 }
 
 /**
- * Returns every definition of one Flow type, or null when no definition declares it.
- * A held revision returns without a request; concurrent reads of one revision share a request.
+ * Reads every definition of one Flow type, or null when no definition declares it.
+ *
+ * A cached answer is sent back as If-None-Match, and the server answers 304 while the revision holds.
+ * When a newer request for the Flow type started meanwhile, this answer is returned but not cached.
+ *
+ * A held storage revision returns without a request; concurrent reads of one revision share one.
  */
 export function fetchFlowTypeDefinitions(
   flowType: string,

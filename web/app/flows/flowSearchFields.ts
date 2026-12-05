@@ -71,7 +71,7 @@ const catalogIndexTypes: Record<string, SearchFieldType> = {
   datetime: 'Datetime',
 };
 
-/** Lists the indexed Attributes each v2 contract declares, by Flow type and then index key. */
+/** Lists the indexed Attributes every Flow type in flows declares, by Flow type and then index key. */
 export function selectDeclaredSearchFields(flows: readonly V2CatalogEntry[]): DeclaredSearchField[] {
   return flows.flatMap((entry) => (entry.definition.indexedAttributes ?? []).map((attribute) => ({
     flowType: entry.flowType,
@@ -117,7 +117,7 @@ export function inferSearchFieldType(value: unknown): SearchFieldType {
   return 'Keyword';
 }
 
-/** The v2 contracts as the Fields panel reads them. */
+/** The catalog as the Fields panel reads it. */
 export interface SearchFieldCatalogState {
   status: 'idle' | 'loading' | 'ready' | 'failed';
   /** The Flow types with a valid v2 contract. */
@@ -129,7 +129,7 @@ export interface SearchFieldCatalogState {
 
 const idleSearchFieldCatalog: SearchFieldCatalogState = { status: 'idle', flows: [], failures: [], error: '' };
 
-/** Reads the Flow type list, then each Flow type, once the panel first opens; failures keep other fields. */
+/** Reads each Flow type's definitions once the panel first opens; a failure leaves the built-in and seen fields. */
 export function useSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogState {
   const [state, setState] = useState<SearchFieldCatalogState>(idleSearchFieldCatalog);
   const controllerRef = useRef<AbortController | null>(null);
