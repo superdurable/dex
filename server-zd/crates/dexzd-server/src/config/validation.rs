@@ -148,7 +148,7 @@ impl Config {
             self.object_store.provider,
             &self.object_store.azure_account,
         )?;
-        self.validate_version_discovery()?;
+        self.validate_versioned_store_settings()?;
         if let Some(hard_delete) = &self.object_store.hard_delete_store {
             let provider = hard_delete.effective_provider(self.object_store.provider);
             match provider {
@@ -284,10 +284,9 @@ impl Config {
 
     /// Accepts objectStore.versionDiscovery only where a store keeps versions, and only head
     /// where a store is tencentCOS.
-    fn validate_version_discovery(&self) -> Result<(), ConfigError> {
-        let Some(version_discovery) = self.object_store.version_discovery else {
-            return Ok(());
-        };
+    ///
+    /// Applies the same provider requirement to the listing read limit.
+    fn validate_versioned_store_settings(&self) -> Result<(), ConfigError> {
         let primary = self.object_store.provider;
         let hard_delete = self
             .object_store
@@ -295,24 +294,33 @@ impl Config {
             .as_ref()
             .map(|location| location.effective_provider(primary));
         let providers = [Some(primary), hard_delete];
-        let has_provider = |wanted: &[ObjectStoreProvider]| {
-            providers
-                .iter()
-                .flatten()
-                .any(|provider| wanted.contains(provider))
+        let has_tencent_cos = providers.contains(&Some(ObjectStoreProvider::TencentCos));
+        let has_versioned_store =
+            has_tencent_cos || providers.contains(&Some(ObjectStoreProvider::AliyunOss));
+        if let Some(limit) = self.object_store.max_concurrent_version_reads {
+            ensure(
+                has_versioned_store,
+                "objectStore.maxConcurrentVersionReads",
+                "must be unset unless objectStore.provider or objectStore.hardDeleteStore.provider \
+                 is aliyunOSS or tencentCOS, the providers that keep object versions",
+            )?;
+            ensure(
+                (1..=256).contains(&limit),
+                "objectStore.maxConcurrentVersionReads",
+                "must be between 1 and 256 when set",
+            )?;
+        }
+        let Some(version_discovery) = self.object_store.version_discovery else {
+            return Ok(());
         };
         ensure(
-            has_provider(&[
-                ObjectStoreProvider::AliyunOss,
-                ObjectStoreProvider::TencentCos,
-            ]),
+            has_versioned_store,
             "objectStore.versionDiscovery",
             "must be unset unless objectStore.provider or objectStore.hardDeleteStore.provider \
              is aliyunOSS or tencentCOS, the providers that keep object versions",
         )?;
         ensure(
-            version_discovery == ObjectStoreVersionDiscovery::Head
-                || !has_provider(&[ObjectStoreProvider::TencentCos]),
+            version_discovery == ObjectStoreVersionDiscovery::Head || !has_tencent_cos,
             "objectStore.versionDiscovery",
             "must be head with tencentCOS, because a Tencent COS listing can repeat an earlier \
              listing for seconds",

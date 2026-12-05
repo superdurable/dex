@@ -369,6 +369,18 @@ prefix.
 
 **dev** and **local** reject **aliyunOSS**.
 
+### Concurrent newest-version reads {#concurrent-version-reads}
+
+Since 0.1.39. **objectStore.maxConcurrentVersionReads** sets how many keys the
+server can read the newest version of at once during one listing. The default
+is 16. Set an integer from 1 to 256. At 1, the server reads one key at a time.
+A higher limit can speed up listings with many keys on high-latency storage.
+It also sends more requests at once, which can hit bucket rate limits.
+
+The server accepts this setting when the primary store or
+**objectStore.hardDeleteStore** uses **aliyunOSS** or **tencentCOS**. It applies
+to each store using either provider and works with both **list** and **head**.
+
 ## Tencent COS provider {#tencent-cos}
 
 Since 0.1.31, **serve** can keep its object storage in a Tencent COS bucket.
