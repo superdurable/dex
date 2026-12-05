@@ -106,13 +106,18 @@ returned; an empty revision, an older Dex Server, and directory definitions are
 never cached. Files live in the `flow-definitions-v1` subdirectory, are named by
 a SHA-256 of the Dex Server identity, Flow type, and revision, written through a
 temp file and rename, and checked by length and digest on read; a bad file is
-removed. One mutex serializes a process's cache operations. Past the cap, the
-cache rescans the subdirectory and evicts by modification time, so processes
-sharing it keep an approximate cap. `dex-web`, `dexcli web`, and `dexcli dev`
+removed. A process-level registry gives every server and embedded site that
+uses one absolute directory the same cache, so one mutex and byte count cover
+them. Past the cap, the cache rescans the subdirectory and evicts by
+modification time, so processes sharing it keep an approximate cap, enforced
+when one of them writes. `dex-web`, `dexcli web`, and `dexcli dev`
 derive the identity from their Dex Server address and credential settings.
-`GET /api/flow-definitions/by-type?revision=` serves a cached copy of exactly
-that revision only when this process's newest listing (at most 5 minutes old)
-returned it; otherwise the route reads from the Dex Server and stores. Its ETag
+`GET /api/flow-definitions/by-type?revision=` lists the Dex Server within the
+request, sharing one in-flight listing per identity and keeping none after it
+completes. It serves a cached copy only when that listing shows exactly the
+revision; a listing error fails the request, and anything else reads from the
+Dex Server and stores. Cache entries are opened with `O_NOFOLLOW|O_NONBLOCK`
+on Linux and macOS; an entry replaced while opening is a miss. Its ETag
 also covers the storage revision, and the browser sends that ETag back.
 Embedded targets use the cache only when the host sets
 `Target.FlowDefinitionCacheIdentity` and `Config.FlowDefinitionCacheMaxBytes`.

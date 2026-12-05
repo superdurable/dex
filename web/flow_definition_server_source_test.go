@@ -52,6 +52,8 @@ type fakeDefinitionFlowService struct {
 	revisions map[string]string
 	// readRevisions overrides the revision GetFlowDefinitions returns for a Flow type.
 	readRevisions map[string]string
+	// listGate, when not nil, holds every ListFlowDefinitions call until it is closed; set it before calls start.
+	listGate      chan struct{}
 	listCalls     int
 	readFlowTypes [][]string
 }
@@ -67,6 +69,9 @@ func newFakeDefinitionFlowService(definitions map[string]string) *fakeDefinition
 func (s *fakeDefinitionFlowService) ListFlowDefinitions(
 	_ context.Context, request *dexpb.ListFlowDefinitionsRequest, _ ...grpc.CallOption,
 ) (*dexpb.ListFlowDefinitionsResponse, error) {
+	if s.listGate != nil {
+		<-s.listGate
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.listCalls++

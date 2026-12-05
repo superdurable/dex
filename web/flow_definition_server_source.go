@@ -51,15 +51,27 @@ func newServerFlowDefinitionSource(client dexpb.FlowServiceClient, cache *flowDe
 	return &serverFlowDefinitionSource{client: client, cache: cache}
 }
 
-// listFlowTypes returns every Flow type with an uploaded definition. On an error it returns the names read so far.
-// The result, even a partial or empty one, replaces this Dex Server's listing in the cache.
-func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]listedFlowDefinition, error) {
-	listed, err := s.listFlowTypesFromServer(ctx)
-	s.cache.recordListing(listed)
-	return listed, err
+// isListedRevision lists the Dex Server and reports whether it shows exactly revision for flowType.
+// It lists nothing and returns false when nothing is cached or revision is empty. Concurrent calls for one
+// Dex Server identity share one listing; its result is not kept afterwards.
+func (s *serverFlowDefinitionSource) isListedRevision(ctx context.Context, flowType string, revision string) (bool, error) {
+	if s.cache == nil || revision == "" {
+		return false, nil
+	}
+	listed, err := s.cache.listShared(ctx, s.listFlowTypes)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range listed {
+		if entry.flowType == flowType {
+			return entry.revision == revision, nil
+		}
+	}
+	return false, nil
 }
 
-func (s *serverFlowDefinitionSource) listFlowTypesFromServer(ctx context.Context) ([]listedFlowDefinition, error) {
+// listFlowTypes returns every Flow type with an uploaded definition. On an error it returns the names read so far.
+func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]listedFlowDefinition, error) {
 	listed := make([]listedFlowDefinition, 0)
 	pageToken := ""
 	for page := 0; page < flowDefinitionListMaxPages; page++ {

@@ -210,15 +210,27 @@ func (s flowDefinitionSources) loadFlowTypes(ctx context.Context, flowTypes []st
 	return s.loadSelectedFlowTypes(ctx, unlisted)
 }
 
-// loadFlowTypeAtRevision serves a cached copy only when revision names exactly the cached storage revision.
+// loadFlowTypeAtRevision serves a cached copy only when a listing made for this call shows exactly revision.
+// A listing error fails the call; any other mismatch or cache miss reads the Dex Server.
 func (s flowDefinitionSources) loadFlowTypeAtRevision(
 	ctx context.Context, flowType string, revision string,
 ) (*FlowDefinitionSnapshot, error) {
-	// A recent listing by this process keeps the Dex Server's authorization, and a changed cluster, in the path.
-	if s.server == nil || !s.server.cache.wasListed(flowType, revision) {
-		revision = ""
+	local, err := s.readLocalDefinitions()
+	if err != nil {
+		return nil, err
 	}
-	return s.loadSelectedFlowTypes(ctx, []listedFlowDefinition{{flowType: flowType, revision: revision}})
+	selected := []listedFlowDefinition{{flowType: flowType}}
+	if s.server != nil && len(withoutLocalFlowTypes(selected, local)) == 1 {
+		// Listing within this request lets the Dex Server authorize the caller and report a replaced definition.
+		isListed, listErr := s.server.isListedRevision(ctx, flowType, revision)
+		if listErr != nil {
+			return nil, unavailableDefinitionSource(listErr)
+		}
+		if isListed {
+			selected[0].revision = revision
+		}
+	}
+	return s.loadSelectedFlowTypesFrom(ctx, local, selected)
 }
 
 func (s flowDefinitionSources) loadSelectedFlowTypes(ctx context.Context, selectedFlowTypes []listedFlowDefinition) (*FlowDefinitionSnapshot, error) {
@@ -226,6 +238,12 @@ func (s flowDefinitionSources) loadSelectedFlowTypes(ctx context.Context, select
 	if err != nil {
 		return nil, err
 	}
+	return s.loadSelectedFlowTypesFrom(ctx, local, selectedFlowTypes)
+}
+
+func (s flowDefinitionSources) loadSelectedFlowTypesFrom(
+	ctx context.Context, local []flowDefinition, selectedFlowTypes []listedFlowDefinition,
+) (*FlowDefinitionSnapshot, error) {
 	requested := make(map[string]bool, len(selectedFlowTypes))
 	for _, entry := range selectedFlowTypes {
 		requested[entry.flowType] = true

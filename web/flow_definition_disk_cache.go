@@ -10,6 +10,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -42,9 +43,10 @@ const (
 	flowDefinitionCacheMaxHeaderBytes = 64 << 10
 	// flowDefinitionCacheTempMaxAge keeps startup cleanup away from another process's write in progress.
 	flowDefinitionCacheTempMaxAge = 10 * time.Minute
-	// flowDefinitionListingMaxAge bounds how long a listed revision lets a by-type read skip the Dex Server.
-	flowDefinitionListingMaxAge = 5 * time.Minute
 )
+
+// errFlowDefinitionCacheEntryReplaced marks an entry replaced while it was opened; it is a miss, not a bad file.
+var errFlowDefinitionCacheEntryReplaced = errors.New("cache entry changed while it was opened")
 
 var (
 	flowDefinitionCacheEntryName = regexp.MustCompile(`^[0-9a-f]{64}\.fdc$`)
@@ -82,14 +84,16 @@ type flowDefinitionDiskCache struct {
 	estimatedBytes int64
 	// hasWarnedWriteFailure limits failed writes after startup to one warning.
 	hasWarnedWriteFailure bool
-	// listings holds the newest ListFlowDefinitions result of each Dex Server identity.
-	listings map[string]flowDefinitionListing
+	// listings lets concurrent by-type requests of one Dex Server identity share one listing.
+	listings flowDefinitionListingGroup
 }
 
-type flowDefinitionListing struct {
-	listedAt  time.Time
-	revisions map[string]string
-}
+// flowDefinitionDiskCaches gives every Server and EmbeddedSite of a process one cache per directory,
+// so they share its lock and byte count.
+var flowDefinitionDiskCaches = struct {
+	mu          sync.Mutex
+	byDirectory map[string]*flowDefinitionDiskCache
+}{byDirectory: make(map[string]*flowDefinitionDiskCache)}
 
 type flowDefinitionCacheFile struct {
 	name    string
@@ -115,10 +119,12 @@ type flowDefinitionCacheHeader struct {
 	ContentSHA256        string     `json:"contentSHA256"`
 }
 
-// openFlowDefinitionDiskCache prepares directory, removes stale temp files, and trims the cache to maxBytes.
+// openFlowDefinitionDiskCache returns this process's cache of directory, preparing it on first use.
+// Preparing removes stale temp files and trims the cache to maxBytes. A later call for the same absolute
+// directory returns the same cache and keeps its first maxBytes.
 //
-// It returns the cache, or nil when maxBytes is 0. It also returns nil, after logging one warning, when the
-// directory cannot be created, listed, or written, or is not safe to use.
+// It returns nil when maxBytes is 0. It also returns nil, after logging one warning, when the directory
+// cannot be created, listed, or written, or is not safe to use.
 func openFlowDefinitionDiskCache(directory string, maxBytes int64, logger *slog.Logger) *flowDefinitionDiskCache {
 	if maxBytes <= 0 {
 		return nil
@@ -126,6 +132,31 @@ func openFlowDefinitionDiskCache(directory string, maxBytes int64, logger *slog.
 	if strings.TrimSpace(directory) == "" {
 		directory = DefaultFlowDefinitionCacheDirectory()
 	}
+	absoluteDirectory, err := filepath.Abs(directory)
+	if err != nil {
+		logger.Warn("Flow definition disk cache is off; Dex Web reads every uploaded definition from the Dex Server",
+			"directory", directory, "error", err)
+		return nil
+	}
+	flowDefinitionDiskCaches.mu.Lock()
+	defer flowDefinitionDiskCaches.mu.Unlock()
+	if cache, isOpen := flowDefinitionDiskCaches.byDirectory[absoluteDirectory]; isOpen {
+		if cache.maxBytes != maxBytes {
+			logger.Debug("Flow definition disk cache is already open with another size cap; keeping it",
+				"directory", absoluteDirectory, "maxBytes", cache.maxBytes)
+		}
+		return cache
+	}
+	cache := openUnsharedFlowDefinitionDiskCache(absoluteDirectory, maxBytes, logger)
+	if cache != nil {
+		flowDefinitionDiskCaches.byDirectory[absoluteDirectory] = cache
+	}
+	return cache
+}
+
+// openUnsharedFlowDefinitionDiskCache opens a cache that no other caller in this process shares,
+// as a separate process would.
+func openUnsharedFlowDefinitionDiskCache(directory string, maxBytes int64, logger *slog.Logger) *flowDefinitionDiskCache {
 	cache, err := prepareFlowDefinitionDiskCache(directory, maxBytes, logger)
 	if err != nil {
 		logger.Warn("Flow definition disk cache is off; Dex Web reads every uploaded definition from the Dex Server",
@@ -152,9 +183,7 @@ func prepareFlowDefinitionDiskCache(directory string, maxBytes int64, logger *sl
 	if err := probeFlowDefinitionCacheWrite(cacheDirectory); err != nil {
 		return nil, err
 	}
-	cache := &flowDefinitionDiskCache{
-		directory: cacheDirectory, maxBytes: maxBytes, logger: logger, listings: make(map[string]flowDefinitionListing),
-	}
+	cache := &flowDefinitionDiskCache{directory: cacheDirectory, maxBytes: maxBytes, logger: logger}
 	if err := cache.removeStaleTempFiles(); err != nil {
 		return nil, fmt.Errorf("list cache directory: %w", err)
 	}
@@ -230,7 +259,7 @@ func (c *flowDefinitionDiskCache) read(key flowDefinitionCacheKey) (flowDefiniti
 	fileName := key.fileName()
 	filePath := filepath.Join(c.directory, fileName)
 	data, size, err := readFlowDefinitionCacheFile(filePath)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errFlowDefinitionCacheEntryReplaced) {
 		return flowDefinitionDocument{}, false
 	}
 	var document flowDefinitionDocument
@@ -246,6 +275,7 @@ func (c *flowDefinitionDiskCache) read(key flowDefinitionCacheKey) (flowDefiniti
 	}
 	now := time.Now()
 	// A newer modification time keeps this file from eviction in every process that shares the directory.
+	// Setting it by path can reach a file swapped in after the read; that changes only its eviction order.
 	_ = os.Chtimes(filePath, now, now)
 	return document, true
 }
@@ -338,32 +368,68 @@ func (c *flowDefinitionDiskCache) removeFile(fileName string) bool {
 	return false
 }
 
-// recordListing replaces the listing of serverIdentity and drops listings of other identities that expired.
-func (c *flowDefinitionDiskCache) recordListing(serverIdentity string, listed []listedFlowDefinition) {
-	revisions := make(map[string]string, len(listed))
-	for _, entry := range listed {
-		if entry.revision != "" {
-			revisions[entry.flowType] = entry.revision
-		}
-	}
-	now := time.Now()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for identity, listing := range c.listings {
-		if now.Sub(listing.listedAt) > flowDefinitionListingMaxAge {
-			delete(c.listings, identity)
-		}
-	}
-	c.listings[serverIdentity] = flowDefinitionListing{listedAt: now, revisions: revisions}
+// flowDefinitionListingGroup shares one in-flight listing per Dex Server identity; it keeps no finished result.
+type flowDefinitionListingGroup struct {
+	mu       sync.Mutex
+	inFlight map[string]*flowDefinitionListingCall
 }
 
-// wasListed reports whether the newest recent listing of serverIdentity named this revision of flowType.
-func (c *flowDefinitionDiskCache) wasListed(serverIdentity string, flowType string, revision string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	listing, found := c.listings[serverIdentity]
-	return found && revision != "" && time.Since(listing.listedAt) <= flowDefinitionListingMaxAge &&
-		listing.revisions[flowType] == revision
+type flowDefinitionListingCall struct {
+	done             chan struct{}
+	listed           []listedFlowDefinition
+	err              error
+	isRunnerCanceled bool
+	// waiters counts the callers that joined this listing, guarded by the group's mu.
+	waiters int
+}
+
+// list returns the result of a listing that started no earlier than this call or was in flight when it began.
+func (g *flowDefinitionListingGroup) list(
+	ctx context.Context, serverIdentity string, list func(context.Context) ([]listedFlowDefinition, error),
+) ([]listedFlowDefinition, error) {
+	for {
+		g.mu.Lock()
+		call, isShared := g.inFlight[serverIdentity]
+		if !isShared {
+			call = &flowDefinitionListingCall{done: make(chan struct{})}
+			if g.inFlight == nil {
+				g.inFlight = make(map[string]*flowDefinitionListingCall)
+			}
+			g.inFlight[serverIdentity] = call
+		} else {
+			call.waiters++
+		}
+		g.mu.Unlock()
+		if !isShared {
+			g.runListing(ctx, serverIdentity, call, list)
+			return call.listed, call.err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-call.done:
+		}
+		// When the caller that ran the listing was canceled, this caller lists for itself.
+		if !call.isRunnerCanceled || ctx.Err() != nil {
+			return call.listed, call.err
+		}
+	}
+}
+
+func (g *flowDefinitionListingGroup) runListing(
+	ctx context.Context, serverIdentity string, call *flowDefinitionListingCall,
+	list func(context.Context) ([]listedFlowDefinition, error),
+) {
+	defer func() {
+		call.isRunnerCanceled = call.isRunnerCanceled || ctx.Err() != nil
+		g.mu.Lock()
+		delete(g.inFlight, serverIdentity)
+		g.mu.Unlock()
+		close(call.done)
+	}()
+	// A panic in list leaves this error for the callers that wait.
+	call.err = errors.New("list uploaded Flow definitions: the listing stopped")
+	call.listed, call.err = list(ctx)
 }
 
 // fileName hashes every key part, length-framed, so no Flow type or revision reaches the file system.
@@ -391,21 +457,30 @@ func readFlowDefinitionCacheFile(filePath string) ([]byte, int64, error) {
 	if info.Size() > maxFileBytes {
 		return nil, info.Size(), fmt.Errorf("cache file exceeds %d bytes", maxFileBytes)
 	}
-	file, err := os.Open(filePath)
-	if err != nil {
+	file, err := openFlowDefinitionCacheEntry(filePath)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, info.Size(), err
+	}
+	if err != nil {
+		// Lstat saw a regular file, so a failed no-follow open means another file took its place.
+		return nil, info.Size(), fmt.Errorf("%w: %w", errFlowDefinitionCacheEntryReplaced, err)
 	}
 	defer file.Close()
+	return readOpenedFlowDefinitionCacheFile(info, file, maxFileBytes)
+}
+
+// readOpenedFlowDefinitionCacheFile reads file only when it is still the regular file that seen describes.
+func readOpenedFlowDefinitionCacheFile(seen fs.FileInfo, file *os.File, maxFileBytes int64) ([]byte, int64, error) {
 	openedInfo, err := file.Stat()
 	if err != nil {
-		return nil, info.Size(), err
+		return nil, seen.Size(), err
 	}
-	if !os.SameFile(info, openedInfo) {
-		return nil, info.Size(), errors.New("cache entry changed while it was opened")
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(seen, openedInfo) {
+		return nil, seen.Size(), errFlowDefinitionCacheEntryReplaced
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
 	if err != nil {
-		return nil, info.Size(), err
+		return nil, seen.Size(), err
 	}
 	if int64(len(data)) > maxFileBytes {
 		return nil, int64(len(data)), fmt.Errorf("cache file exceeds %d bytes", maxFileBytes)
@@ -497,14 +572,11 @@ func (c *flowDefinitionServerCache) store(document flowDefinitionDocument) {
 	}, document)
 }
 
-func (c *flowDefinitionServerCache) recordListing(listed []listedFlowDefinition) {
-	if c != nil {
-		c.disk.recordListing(c.serverIdentity, listed)
-	}
-}
-
-func (c *flowDefinitionServerCache) wasListed(flowType string, revision string) bool {
-	return c != nil && c.disk.wasListed(c.serverIdentity, flowType, revision)
+// listShared runs list, or waits for the run that another caller for this identity already started.
+func (c *flowDefinitionServerCache) listShared(
+	ctx context.Context, list func(context.Context) ([]listedFlowDefinition, error),
+) ([]listedFlowDefinition, error) {
+	return c.disk.listings.list(ctx, c.serverIdentity, list)
 }
 
 func (c *flowDefinitionServerCache) logMiss(flowType string, revision string) {

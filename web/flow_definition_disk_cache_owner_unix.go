@@ -37,3 +37,8 @@ func checkFlowDefinitionCacheDirectoryOwnership(directory string) error {
 	}
 	return nil
 }
+
+// openFlowDefinitionCacheEntry opens an entry without following a symbolic link or blocking on a special file.
+func openFlowDefinitionCacheEntry(filePath string) (*os.File, error) {
+	return os.OpenFile(filePath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}

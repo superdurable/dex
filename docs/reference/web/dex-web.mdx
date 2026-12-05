@@ -304,8 +304,11 @@ Connector setup, then makes no definition reads when nothing changed.
   64 MiB. **0** turns the cache off. Negative values are rejected. When the
   cache passes its cap, Dex Web scans the directory and removes the files used
   least recently, by modification time, until it fits. A read updates the
-  modification time. Processes that share a directory have no common lock, so
-  their total can pass the cap briefly.
+  modification time. All Dex Web servers and embedded sites in one process that
+  use the same directory share one cache, with one lock and one size count.
+  Separate processes that share a directory have no common lock, so the cap is
+  approximate: each process checks it only when it writes, and their total can
+  stay above the cap until one of them writes again.
 - **Startup.** Dex Web removes temporary files older than 10 minutes and trims
   the cache to its cap. When it cannot create, list, or write the directory, it
   logs one warning and reads every definition from the Dex Server.
@@ -333,17 +336,18 @@ for an older Dex Server.
 
 **GET /api/flow-definitions/by-type** accepts an optional **revision** query
 parameter, such as the **revision** from **GET /api/flow-definition-types**.
-Dex Web serves the Flow type from disk, without reading the Dex Server, when
-both of these hold:
+Dex Web then lists the Flow definitions of the Dex Server for that request. It
+serves the Flow type from disk, without reading its definition from the Dex
+Server, when both of these hold:
 
-- The cache holds exactly that revision of the Flow type.
-- This Dex Web process's newest listing of the Dex Server, made in the last 5
-  minutes, returned that revision. **GET /api/flow-definition-types** and every
-  load of all definitions make such a listing.
+- That listing shows exactly that revision for the Flow type.
+- The cache holds a valid copy of that revision.
 
-The listing keeps the Dex Server's credential and authorization checks in the
-path. A revoked credential, or a Dex Server that no longer lists that revision,
-stops these hits. Otherwise, including an unknown or older revision, Dex Web
+Each cache hit makes this listing, so the Dex Server checks the credential and
+authorization on every request. Concurrent requests for one Dex Server share
+one listing in progress; Dex Web keeps no listing after it completes. When the
+listing fails, the request fails with HTTP 503 and nothing is served from disk.
+When the listing does not show the revision, or the cache misses, Dex Web
 reads the Flow type from the Dex Server and stores the result. That response
 carries the current document, so its **revision** can differ from the requested
 one or be empty. Send at most one **revision** of at most 256 bytes of UTF-8;

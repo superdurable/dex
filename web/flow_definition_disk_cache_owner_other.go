@@ -26,3 +26,8 @@ func checkFlowDefinitionCacheDirectoryOwnership(directory string) error {
 	}
 	return nil
 }
+
+// openFlowDefinitionCacheEntry opens an entry; the caller checks that the opened file is the regular file it saw.
+func openFlowDefinitionCacheEntry(filePath string) (*os.File, error) {
+	return os.Open(filePath)
+}
