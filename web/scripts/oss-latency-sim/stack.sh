@@ -17,22 +17,30 @@ set -u
 SIM=${SIM:-/tmp/dex-oss-sim}
 HERE=$(cd "$(dirname "$0")" && pwd)
 TARGET=${CARGO_TARGET_DIR:-$SIM/target}
+# Cargo writes the dev profile to target/debug and every other profile to target/<profile>.
+case "${BUILD_PROFILE:-release}" in
+  dev) PROFILE_DIR=$TARGET/debug ;;
+  *) PROFILE_DIR=$TARGET/${BUILD_PROFILE:-release} ;;
+esac
 RUN=$SIM/run
 BIN=$SIM/bin
 LOGS=$SIM/logs
+DEXCLI=$BIN/dexcli
 mkdir -p "$RUN" "$LOGS"
 
 server_binary() {
   case "$1" in
     base) echo "$BIN/server-base/dex-server-zd" ;;
-    main) echo "$TARGET/release/dex-server-zd" ;;
+    main) echo "$PROFILE_DIR/dex-server-zd" ;;
     *) echo "unknown server $1" >&2; exit 2 ;;
   esac
 }
 
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
 wait_port() {
   for _ in $(seq 1 150); do
-    if nc -z 127.0.0.1 "$1" 2>/dev/null; then return 0; fi
+    if port_open "$1"; then return 0; fi
     sleep 0.2
   done
   echo "port $1 did not open" >&2
@@ -56,7 +64,7 @@ case "$1" in
     # start-storage <delay>: fresh s3local (aliyun-oss dialect) plus the latency proxy.
     delay=${2:-40ms}
     rm -rf "$RUN/s3local-data"
-    "$TARGET/release/s3local" --data-directory "$RUN/s3local-data" --listen-address 127.0.0.1:19000 \
+    "$PROFILE_DIR/s3local" --data-directory "$RUN/s3local-data" --listen-address 127.0.0.1:19000 \
       --api-dialect aliyun-oss --durability process-crash-safe > "$LOGS/s3local.log" 2>&1 &
     echo $! > "$RUN/s3local.pid"
     wait_port 19000 || exit 1
@@ -70,8 +78,9 @@ case "$1" in
     # start-server <base|main>: server-zd on a fresh local store over the existing bucket data.
     binary=$(server_binary "$2")
     rm -rf "$RUN/server-local" "$RUN/server-local-"*
+    sed "s#/tmp/dex-oss-sim/run/server-local#$RUN/server-local#" "$HERE/server-config.yaml" > "$RUN/server-config.yaml"
     DEX_ZD_OBJECT_STORE_ACCESS_KEY_ID=s3local DEX_ZD_OBJECT_STORE_SECRET_ACCESS_KEY=s3local \
-      "$binary" serve --config "$HERE/server-config.yaml" > "$LOGS/server-$2.log" 2>&1 &
+      "$binary" serve --config "$RUN/server-config.yaml" > "$LOGS/server-$2.log" 2>&1 &
     echo $! > "$RUN/server.pid"
     wait_port 18801 || { tail -20 "$LOGS/server-$2.log"; exit 1; }
     if [ ! -f "$RUN/grpcproxy.pid" ]; then
@@ -83,13 +92,13 @@ case "$1" in
     ;;
   seed)
     for _ in $(seq 1 60); do
-      dexcli flow-definition upload "$SIM/data/defs" --server 127.0.0.1:18801 --output json > "$LOGS/seed.json" 2>&1 && break
+      "$DEXCLI" flow-definition upload "$SIM/data/defs" --server 127.0.0.1:18801 --output json > "$LOGS/seed.json" 2>&1 && break
       sleep 1
     done
     echo "seed outcomes: $(grep -o '"outcome":"[A-Z_]*"' "$LOGS/seed.json" | sort | uniq -c | tr '\n' ' ')"
     ;;
   change-one)
-    dexcli flow-definition upload "$SIM/data/changed" --server 127.0.0.1:18801 --output json > "$LOGS/change-one.json" 2>&1
+    "$DEXCLI" flow-definition upload "$SIM/data/changed" --server 127.0.0.1:18801 --output json > "$LOGS/change-one.json" 2>&1
     echo "change exit $?: $(cat "$LOGS/change-one.json")"
     ;;
   start-web)

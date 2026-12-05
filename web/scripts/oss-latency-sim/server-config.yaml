@@ -6,7 +6,7 @@
 #
 # SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-# Uses only fields that server-zd v0.1.38 also accepts. localStorage.directory must be $SIM/run/server-local.
+# Uses only fields that server-zd v0.1.38 also accepts. stack.sh rewrites localStorage.directory to $SIM/run/server-local.
 cluster:
   nodeId: sim-node-1
   partitionCount: 8

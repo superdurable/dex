@@ -3,9 +3,12 @@
 This harness measures how fast Dex Web loads uploaded Flow definitions when server-zd stores them on
 Aliyun OSS, and whether Dex Web loads them correctly. It runs server-zd for real with
 `objectStore.provider: aliyunOSS`. The storage is a local s3local with the `aliyun-oss` dialect,
-behind a proxy that adds a fixed delay to every storage request. The browser is the Orca browser.
+behind a proxy that adds a fixed delay to every storage request. The browser is headless Chromium,
+driven by Python Playwright.
 
-It is an on-demand check, not part of `make ci`. One run takes minutes and needs a desktop browser.
+It is an on-demand check, not part of `make ci`. One run takes minutes. The **Web OSS latency
+simulation** workflow runs it on a pull request labeled `run-oss-latency-sim`, or by manual dispatch.
+Check Gate CI does not wait for it.
 
 ## How it works
 
@@ -32,16 +35,49 @@ browser -> simproxy (web mode, counts /api) -> Dex Web -> simproxy (grpc mode, c
 ## Required tools
 
 - Rust (cargo), Go, Node.js (npm), and Python 3.
-- `gh`, signed in.
-- `dexcli` on `PATH`.
-- `nc`.
-- The Orca CLI (`orca`) with its browser. Every page is measured in a laptop-width tab.
+- The Python `playwright` package and its Chromium: `pip install playwright` and
+  `python -m playwright install chromium`. Every page is measured in a 1280 px wide viewport.
+- `gh`, signed in, only to download the base server-zd release.
 
-## Run
+`build.sh` builds `dexcli` from the first Dex Web source, so no installed `dexcli` is needed.
+
+## CI run and regression limits
+
+`ci.sh` is what the workflow runs. It builds this checkout's `HEAD` with the debug profile, measures one
+config (50 Flow types, 40 ms per storage request, scenarios `a,b,c,d,d2,e,g,idle`), and runs
+`check_thresholds.py`. It writes `$SIM/results/summary.md` and exits non-zero when a check fails.
+
+```bash
+SIM=/tmp/dex-oss-sim web/scripts/oss-latency-sim/ci.sh
+```
+
+`ci.sh` accepts `DELAY`, `SCENARIOS`, `REPEATS`, `WEB_REF`, and `BUILD_PROFILE`. Each limit can be overridden:
+
+| Variable | Default | Checks |
+| --- | --- | --- |
+| `OSS_SIM_COLD_LOAD_MS` | 6000 | (a) page-ready network time |
+| `OSS_SIM_RELOAD_MS` | 3000 | (b), (d), (e) page-ready network time |
+| `OSS_SIM_CLICK_MS` | 3000 | (c), (g) click to page-ready wall time |
+| `OSS_SIM_COLD_LIST_DEFINITIONS` | 1 | (a) `ListFlowDefinitions` RPCs |
+| `OSS_SIM_COLD_GET_DEFINITIONS` | 55 | (a) `GetFlowDefinitions` RPCs |
+| `OSS_SIM_RELOAD_GET_DEFINITIONS` | 2 | (b), (e) `GetFlowDefinitions` RPCs with unchanged revisions |
+| `OSS_SIM_CHANGE_GET_DEFINITIONS` | 3 | (d) `GetFlowDefinitions` RPCs after one definition changed |
+
+These checks have no override:
+
+- every page becomes ready;
+- the changed Step shows in (d), (d2), and (e), and `by-type` returns it;
+- (d2) shows no full-page `.page-loading` state;
+- no scenario calls `GET /api/flow-definitions` or `GET /api/v2/catalog`, the routes that load every
+  definition;
+- (idle) makes no Flow-definition RPC or storage request.
+
+## Compare versions
 
 ```bash
 git fetch origin
-# Build s3local, server-zd from this checkout, the base server-zd release, the proxies, and each Dex Web.
+# Build s3local and server-zd from this checkout (release profile), the base server-zd release,
+# the proxies, dexcli, and each Dex Web.
 web/scripts/oss-latency-sim/build.sh base=web/v1.45.21 main=origin/main
 # Measure each Dex Web label against the new server (40 ms and 80 ms) and server-zd v0.1.38 (40 ms).
 SIM=/tmp/dex-oss-sim web/scripts/oss-latency-sim/matrix.sh base main
@@ -60,13 +96,15 @@ python3 web/scripts/oss-latency-sim/measure.py --server main --web main --delay 
 
 | Input | Meaning |
 | --- | --- |
-| `SIM` | Working directory. The default is `/tmp/dex-oss-sim`. `server-config.yaml` expects `$SIM/run/server-local`. |
+| `SIM` | Working directory. The default is `/tmp/dex-oss-sim`. |
 | `CARGO_TARGET_DIR` | Rust build output. The default is `$SIM/target`. |
-| `BASE_SERVER_TAG` | The server-zd release used as `--server base`. The default is `server-zd/v0.1.38`. |
+| `BUILD_PROFILE` | The Cargo profile of server-zd and s3local. The default is `release`; `ci.sh` uses `dev`. |
+| `BASE_SERVER_TAG` | The server-zd release used as `--server base`. The default is `server-zd/v0.1.38`. Empty skips the download. |
 | `build.sh <label>=<git-ref>` | Builds `$SIM/bin/dex-web-<label>` from that ref. |
 | `measure.py --server base or main` | Selects the base release or server-zd built from this checkout. |
 | `--delay` | The fixed delay per storage request. |
 | `--port` | The browser proxy port. Each config needs its own port, so the browser starts with a clean origin. |
+| `--headed` | Shows the browser window. |
 
 ## Scenarios
 
@@ -82,21 +120,22 @@ python3 web/scripts/oss-latency-sim/measure.py --server main --web main --delay 
 | `h` | Starts 3 runs, then navigates as in `c` and counts `by-type` requests after the first load. |
 | `idle`, `idle2` | Counts requests while Work Queue sits idle for 60 s. `idle2` waits 30 s first. |
 
-Page-ready means that `orca wait --selector` has seen the page's main list. The network time runs to
+Page-ready means that Playwright has seen the page's main list visible. The network time runs to
 the last `/api` response that finished before then.
 
 ## Outputs
 
 - `$SIM/results/<label>.json`. For each step it records:
-  - the page-ready time and the `orca` wall time;
+  - the page-ready time and the browser wall time;
   - browser `/api` counts;
   - Dex Server RPC counts by method;
   - storage counts by type, including `flowdef`;
-  - for scenario d, whether the change shows on the page.
+  - for scenario d, whether the change shows in the page's DOM text.
 
   The file also records `stepSeconds`, the wall time of each setup step and scenario.
 - `$SIM/logs/*-requests.jsonl`. One JSON line per request for each proxy.
 - `$SIM/logs/run-<label>.log`. A one-line summary per step.
+- `$SIM/logs/d2-<label>-*.png`. Screenshots of scenario d2.
 
 ## Cleanup
 

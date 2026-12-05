@@ -12,11 +12,12 @@
 
 Usage:
   measure.py --server base|main --web <label> --delay 40ms --port 18820 --label NAME
-             [--scenarios a,b,c,d,d2,e,g,h,idle,idle2] [--repeats 3]
+             [--scenarios a,b,c,d,d2,e,g,h,idle,idle2] [--repeats 3] [--headed]
 
 Every config starts from fresh storage, seeds $SIM/data/defs the same way, uses a
-fresh Dex Web disk cache, and a new browser origin (the web proxy port). Results go to
-$SIM/results/<label>.json. See README.md for the scenarios.
+fresh Dex Web disk cache, a new headless Chromium context, and a new browser origin
+(the web proxy port). Results go to $SIM/results/<label>.json. See README.md for the scenarios.
+Needs the Python `playwright` package and its Chromium.
 """
 import argparse
 import json
@@ -26,11 +27,14 @@ import subprocess
 import sys
 import time
 
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
+
 SIM = os.environ.get("SIM", "/tmp/dex-oss-sim")
 STACK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stack.sh")
 RUN = SIM + "/run"
 LOGS = SIM + "/logs"
-PAGE_ID_FILE = RUN + "/page.id"
+DEXCLI = SIM + "/bin/dexcli"
 WQ_READY = ".wq-list, .wq-list-empty"
 FLOWS_READY = ".flow-table"
 INBOX_READY = ".ai-list"
@@ -39,6 +43,7 @@ FIELDS_READY = ".query-field-list"
 CHANGED_FLOW_TYPE = "Sim00CustomerSummaryConnectorFlow"
 CHANGED_MARKER = "ChangedForScenarioD"
 CHANGED2_MARKER = "SecondChangeD2"
+VIEWPORT = {"width": 1280, "height": 800}
 
 
 def sh(*args, check=True):
@@ -55,34 +60,24 @@ def stack(*args):
     return out
 
 
-def orca(*args, timeout=None):
-    command = ["orca", *args, "--json"]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return {"ok": False, "raw": result.stdout[-500:] + result.stderr[-500:]}
-
-
-def page_id(base_url):
-    if os.path.exists(PAGE_ID_FILE):
-        page = open(PAGE_ID_FILE).read().strip()
-        if orca("goto", "--page", page, "--url", "about:blank").get("ok"):
-            return page
-    created = orca("tab", "create", "--url", "about:blank")
-    page = created["result"]["browserPageId"]
-    with open(PAGE_ID_FILE, "w") as handle:
-        handle.write(page)
-    return page
-
-
 def now_ms():
     return time.time() * 1000
 
 
+def goto(page, url):
+    page.goto(url, wait_until="domcontentloaded")
+
+
+def reload(page):
+    page.reload(wait_until="domcontentloaded")
+
+
 def wait_selector(page, selector, timeout_ms=120000):
-    response = orca("wait", "--page", page, "--selector", selector, "--timeout", str(timeout_ms))
-    return bool(response.get("ok")), response
+    try:
+        page.wait_for_selector(selector, state="visible", timeout=timeout_ms)
+        return True, None
+    except PlaywrightError as error:
+        return False, str(error)[:500]
 
 
 def stats():
@@ -148,12 +143,12 @@ def timed(page, label, action, selector, kind, settle_s=4):
     reset()
     t0 = now_ms()
     action()
-    ok, response = wait_selector(page, selector)
+    ok, error = wait_selector(page, selector)
     t1 = now_ms()
     time.sleep(settle_s)
     result = {"scenario": label, "ok": ok, "wallReadyMs": round(t1 - t0)}
     if not ok:
-        result["waitError"] = response
+        result["waitError"] = error
     result.update(window_timing(t0, t1, kind))
     result.update(summarize_counts(stats()))
     print("  %-14s ok=%s wall=%sms net=%sms flowdef=%s rpc=%s" % (
@@ -161,23 +156,24 @@ def timed(page, label, action, selector, kind, settle_s=4):
     return result
 
 
-def find_ref(page, name, role="link"):
-    snapshot = orca("snapshot", "--page", page, "--interactive")
-    refs = snapshot.get("result", {}).get("refs", {})
-    matches = sorted((int(ref[1:]), ref) for ref, info in refs.items()
-                     if info.get("role") == role and info.get("name") == name)
-    if not matches:
+def nav_locator(page, name, role="link"):
+    locator = page.get_by_role(role, name=name, exact=True)
+    if locator.count() == 0:
         raise RuntimeError("no %s named %s" % (role, name))
-    return matches[0][1]
+    return locator.first
 
 
-def click_ref(page, ref):
-    return lambda: orca("click", "--page", page, "--element", ref)
+def click_nav(page, name, role="link"):
+    locator = nav_locator(page, name, role)
+    return lambda: locator.click()
 
 
 def page_text(page):
-    response = orca("exec", "--page", page, "--command", "read")
-    return response.get("result", {}).get("content", "")
+    """Returns all DOM text, hidden included; Work Queue without runs keeps Step names out of view."""
+    try:
+        return page.text_content("body") or ""
+    except PlaywrightError:
+        return ""
 
 
 def start_web(args, cache_dir):
@@ -194,6 +190,7 @@ def main():
     parser.add_argument("--label", required=True)
     parser.add_argument("--scenarios", default="a,b,c,d,e,g,idle")
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--headed", action="store_true", help="show the browser window")
     args = parser.parse_args()
     scenarios = args.scenarios.split(",")
     cache_dir = "%s/webcache-%s" % (RUN, args.label)
@@ -232,42 +229,52 @@ def main():
     start_web(args, cache_dir)
     time.sleep(3)
     mark("start Dex Web and web proxy (includes 4 s fixed settle)")
-    page = page_id(base_url)
-    wq_url = base_url + "/v1/work-queue"
 
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=not args.headed)
+        context = browser.new_context(viewport=VIEWPORT)
+        page = context.new_page()
+        mark("start the browser")
+        try:
+            run_scenarios(args, scenarios, page, base_url, cache_dir, results, save)
+        finally:
+            save()
+            context.close()
+            browser.close()
+    print("wrote %s" % out_path)
+
+
+def run_scenarios(args, scenarios, page, base_url, cache_dir, results, save):
+    wq_url = base_url + "/v1/work-queue"
     if "a" in scenarios:
-        results["results"].append(timed(page, "a-cold", lambda: orca("goto", "--page", page, "--url", wq_url),
-                                        WQ_READY, "load", settle_s=6))
+        results["results"].append(timed(page, "a-cold", lambda: goto(page, wq_url), WQ_READY, "load", settle_s=6))
         results["cacheFilesAfterA"] = sum(len(files) for _, _, files in os.walk(cache_dir))
         save()
     if "b" in scenarios:
         for index in range(args.repeats):
-            results["results"].append(timed(page, "b-reload-%d" % (index + 1),
-                                            lambda: orca("reload", "--page", page), WQ_READY, "load"))
+            results["results"].append(timed(page, "b-reload-%d" % (index + 1), lambda: reload(page),
+                                            WQ_READY, "load"))
         save()
     if "c" in scenarios:
         for index in range(args.repeats):
-            orca("goto", "--page", page, "--url", wq_url)
+            goto(page, wq_url)
             wait_selector(page, WQ_READY)
             time.sleep(3)
             steps = []
-            ref = find_ref(page, "Flows")
-            steps.append(timed(page, "c%d-flows" % (index + 1), click_ref(page, ref), FLOWS_READY, "click", 3))
-            ref = find_ref(page, "Work Queue")
-            steps.append(timed(page, "c%d-wq-transit" % (index + 1), click_ref(page, ref), WQ_READY, "click", 3))
-            ref = find_ref(page, "Agents")
-            steps.append(timed(page, "c%d-inbox" % (index + 1), click_ref(page, ref), INBOX_READY, "click", 3))
-            ref = find_ref(page, "Work Queue")
-            steps.append(timed(page, "c%d-wq" % (index + 1), click_ref(page, ref), WQ_READY, "click", 3))
+            steps.append(timed(page, "c%d-flows" % (index + 1), click_nav(page, "Flows"), FLOWS_READY, "click", 3))
+            steps.append(timed(page, "c%d-wq-transit" % (index + 1), click_nav(page, "Work Queue"), WQ_READY,
+                               "click", 3))
+            steps.append(timed(page, "c%d-inbox" % (index + 1), click_nav(page, "Agents"), INBOX_READY, "click", 3))
+            steps.append(timed(page, "c%d-wq" % (index + 1), click_nav(page, "Work Queue"), WQ_READY, "click", 3))
             results["results"].extend(steps)
         save()
     if "d" in scenarios:
-        orca("goto", "--page", page, "--url", wq_url + "/" + CHANGED_FLOW_TYPE)
+        goto(page, wq_url + "/" + CHANGED_FLOW_TYPE)
         wait_selector(page, WQ_READY)
         time.sleep(3)
         before = CHANGED_MARKER in page_text(page)
         change = sh(STACK, "change-one").strip()
-        result = timed(page, "d-change-reload", lambda: orca("reload", "--page", page), WQ_READY, "load")
+        result = timed(page, "d-change-reload", lambda: reload(page), WQ_READY, "load")
         time.sleep(2)
         api = sh("curl", "-s", "%s/api/flow-definitions/by-type?flowType=%s" % (base_url, CHANGED_FLOW_TYPE),
                  check=False)
@@ -281,27 +288,30 @@ def main():
         save()
     if "d2" in scenarios:
         # Change a revision while Work Queue is open, then return to Work Queue in-app; watch for a full-page flash.
-        orca("goto", "--page", page, "--url", wq_url + "/" + CHANGED_FLOW_TYPE)
+        goto(page, wq_url + "/" + CHANGED_FLOW_TYPE)
         wait_selector(page, WQ_READY)
         time.sleep(3)
-        sh("dexcli", "flow-definition", "upload", SIM + "/data/changed2", "--server", "127.0.0.1:18801", check=False)
-        ref = find_ref(page, "Flows")
-        orca("click", "--page", page, "--element", ref)
+        sh(DEXCLI, "flow-definition", "upload", SIM + "/data/changed2", "--server", "127.0.0.1:18801", check=False)
+        nav_locator(page, "Flows").click()
         wait_selector(page, FLOWS_READY)
         time.sleep(2)
-        ref = find_ref(page, "Work Queue")
+        work_queue = nav_locator(page, "Work Queue")
         reset()
         t0 = now_ms()
-        orca("click", "--page", page, "--element", ref)
-        flash = orca("wait", "--page", page, "--selector", ".page-loading", "--timeout", "3000").get("ok", False)
-        during = orca("screenshot", "--page", page) if flash else {}
-        flash_text = orca("exec", "--page", page, "--command", "get text .page-loading") if flash else {}
+        work_queue.click()
+        flash, _ = wait_selector(page, ".page-loading", timeout_ms=3000)
+        flash_evidence = {}
+        if flash:
+            during_path = LOGS + "/d2-%s-during.png" % args.label
+            page.screenshot(path=during_path)
+            flash_evidence["screenshotDuring"] = during_path
+            flash_evidence["loadingText"] = page_text(page)[:300]
         ok, _ = wait_selector(page, WQ_READY)
         t1 = now_ms()
         time.sleep(4)
-        shot = orca("screenshot", "--page", page)
-        flash_evidence = {"screenshotDuring": json.dumps(during)[:300], "loadingText": json.dumps(flash_text)[:300],
-                          "screenshotAfter": json.dumps(shot)[:300]}
+        after_path = LOGS + "/d2-%s-after.png" % args.label
+        page.screenshot(path=after_path)
+        flash_evidence["screenshotAfter"] = after_path
         result = {"scenario": "d2-change-then-navigate", "ok": ok, "wallReadyMs": round(t1 - t0),
                   "fullPageLoadingSeen": bool(flash), "flashEvidence": flash_evidence,
                   "markerInPage": CHANGED2_MARKER in page_text(page)}
@@ -315,54 +325,48 @@ def main():
         stack("stop-web")
         start_web(args, cache_dir)
         time.sleep(2)
-        orca("goto", "--page", page, "--url", "about:blank")
-        result = timed(page, "e-web-restart", lambda: orca("goto", "--page", page, "--url", wq_url),
-                       WQ_READY, "load", settle_s=6)
+        goto(page, "about:blank")
+        result = timed(page, "e-web-restart", lambda: goto(page, wq_url), WQ_READY, "load", settle_s=6)
         result["cacheFiles"] = sum(len(files) for _, _, files in os.walk(cache_dir))
         result["markerInPage"] = CHANGED_MARKER in page_text(page)
         results["results"].append(result)
         save()
     if "g" in scenarios:
-        orca("goto", "--page", page, "--url", wq_url)
+        goto(page, wq_url)
         wait_selector(page, WQ_READY)
         time.sleep(3)
-        ref = find_ref(page, "Designs")
-        results["results"].append(timed(page, "g-designs", click_ref(page, ref), DESIGNS_READY, "click", 4))
-        ref = find_ref(page, "Flows")
-        results["results"].append(timed(page, "g-flows", click_ref(page, ref), FLOWS_READY, "click", 3))
-        ref = find_ref(page, "Fields", role="button")
-        results["results"].append(timed(page, "g-fields", click_ref(page, ref), FIELDS_READY, "click", 4))
+        results["results"].append(timed(page, "g-designs", click_nav(page, "Designs"), DESIGNS_READY, "click", 4))
+        results["results"].append(timed(page, "g-flows", click_nav(page, "Flows"), FLOWS_READY, "click", 3))
+        results["results"].append(timed(page, "g-fields", click_nav(page, "Fields", role="button"), FIELDS_READY,
+                                        "click", 4))
         save()
     if "h" in scenarios:
         started = subprocess.run([SIM + "/bin/startruns", "127.0.0.1:18801", CHANGED_FLOW_TYPE, "3"],
                                  capture_output=True, text=True)
         print("  h start runs exit=%d %s" % (started.returncode, (started.stdout + started.stderr)[-300:]))
-        orca("goto", "--page", page, "--url", wq_url + "/" + CHANGED_FLOW_TYPE)
+        goto(page, wq_url + "/" + CHANGED_FLOW_TYPE)
         wait_selector(page, WQ_READY)
         time.sleep(4)
         steps = []
-        refs = orca("snapshot", "--page", page, "--interactive").get("result", {}).get("refs", {})
-        rows = sorted((int(ref[1:]), ref) for ref, info in refs.items() if "sim-run" in info.get("name", ""))
-        if rows:
-            steps.append(timed(page, "h-row", click_ref(page, rows[0][1]), WQ_READY, "click", 3))
+        rows = page.get_by_text("sim-run")
+        row_found = rows.count() > 0
+        if row_found:
+            first_row = rows.first
+            steps.append(timed(page, "h-row", lambda: first_row.click(), WQ_READY, "click", 3))
         else:
             print("  h: no Work Queue row found")
-        ref = find_ref(page, "Flows")
-        steps.append(timed(page, "h-flows", click_ref(page, ref), FLOWS_READY, "click", 3))
-        ref = find_ref(page, "Work Queue")
-        steps.append(timed(page, "h-wq-transit", click_ref(page, ref), WQ_READY, "click", 3))
-        ref = find_ref(page, "Agents")
-        steps.append(timed(page, "h-inbox", click_ref(page, ref), INBOX_READY, "click", 3))
-        ref = find_ref(page, "Work Queue")
-        steps.append(timed(page, "h-wq", click_ref(page, ref), WQ_READY, "click", 3))
+        steps.append(timed(page, "h-flows", click_nav(page, "Flows"), FLOWS_READY, "click", 3))
+        steps.append(timed(page, "h-wq-transit", click_nav(page, "Work Queue"), WQ_READY, "click", 3))
+        steps.append(timed(page, "h-inbox", click_nav(page, "Agents"), INBOX_READY, "click", 3))
+        steps.append(timed(page, "h-wq", click_nav(page, "Work Queue"), WQ_READY, "click", 3))
         by_type = sum(step["web"].get("GET /api/flow-definitions/by-type", 0) for step in steps)
-        print("  h: row found=%s by-type requests after first load=%d" % (bool(rows), by_type))
+        print("  h: row found=%s by-type requests after first load=%d" % (row_found, by_type))
         results["results"].extend(steps)
-        results["hRowFound"] = bool(rows)
+        results["hRowFound"] = row_found
         results["hByTypeAfterFirstLoad"] = by_type
         save()
     if "idle" in scenarios:
-        orca("goto", "--page", page, "--url", wq_url)
+        goto(page, wq_url)
         wait_selector(page, WQ_READY)
         time.sleep(5)
         reset()
@@ -373,7 +377,7 @@ def main():
         results["results"].append(idle)
         save()
     if "idle2" in scenarios:
-        orca("goto", "--page", page, "--url", wq_url)
+        goto(page, wq_url)
         wait_selector(page, WQ_READY)
         time.sleep(30)
         reset()
@@ -382,9 +386,7 @@ def main():
         idle["scenario"] = "idle2-60s-after-30s"
         print("  idle2 flowdef=%s rpc=%s web=%s" % (idle["storageFlowdef"], idle["rpc"], idle["web"]))
         results["results"].append(idle)
-    orca("goto", "--page", page, "--url", "about:blank")
-    save()
-    print("wrote %s" % out_path)
+    goto(page, "about:blank")
 
 
 if __name__ == "__main__":

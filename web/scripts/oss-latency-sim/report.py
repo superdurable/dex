@@ -27,6 +27,7 @@ SCENARIOS = [
     ("c-inbox", "-inbox", "(c3) Work Queue -> Agent Inbox click (median of 3)"),
     ("c-wq", "-wq", "(c4) Agent Inbox -> Work Queue click (median of 3)"),
     ("d", "d-change-reload", "(d) Re-upload one definition, then reload"),
+    ("d2", "d2-change-then-navigate", "(d2) Change the open Flow type, then navigate in-app"),
     ("e", "e-web-restart", "(e) Dex Web restart, then load"),
     ("g1", "g-designs", "(g1) Work Queue -> Designs click"),
     ("g2", "g-flows", "(g2) Designs -> Flows click"),
@@ -66,14 +67,15 @@ def cell_rows(group):
     if "wallReadyMs" in group[0]:
         rows["ok"] = "yes" if all(item.get("ok") for item in group) else "NO"
         rows["page-ready, network (ms)"] = median([item.get("networkReadyMs") for item in group])
-        rows["page-ready, orca wall (ms)"] = median([item.get("wallReadyMs") for item in group])
+        rows["page-ready, browser wall (ms)"] = median([item.get("wallReadyMs") for item in group])
         rows["all /api settled (ms)"] = median([item.get("apiSettledMs") for item in group])
     rows["browser /api requests"] = fmt_counts(merge_counts([item["web"] for item in group]))
     rows["Dex Server RPCs"] = fmt_counts(merge_counts([item["rpc"] for item in group]))
     rows["storage flowdef ops"] = fmt_counts(merge_counts([item["storageFlowdef"] for item in group]))
     rows["storage flowdef total"] = median([item["storageFlowdefTotal"] for item in group])
     rows["storage total (incl. lease)"] = median([item["storageTotal"] for item in group])
-    for extra in ("markerBeforeChange", "markerInPageAfterReload", "markerInByTypeApi", "cacheFiles", "markerInPage"):
+    for extra in ("markerBeforeChange", "markerInPageAfterReload", "markerInByTypeApi", "cacheFiles", "markerInPage",
+                  "fullPageLoadingSeen"):
         if extra in group[0]:
             rows[extra] = group[0][extra]
     if group[0].get("slowestApi"):

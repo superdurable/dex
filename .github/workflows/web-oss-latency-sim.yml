@@ -1,0 +1,95 @@
+name: Web OSS latency simulation
+
+# Measures Dex Web Flow-definition loading against server-zd on simulated Aliyun OSS latency.
+# It runs only on demand: label a pull request run-oss-latency-sim, or dispatch it. Check Gate CI
+# does not wait for it. See web/scripts/oss-latency-sim/README.md.
+on:
+  pull_request:
+    types: [labeled, synchronize, opened, reopened]
+  workflow_dispatch:
+    inputs:
+      delay:
+        description: Fixed delay added to every storage request
+        required: false
+        default: 40ms
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    name: Flow-definition loading with 50 Flow types
+    # A labeled event for another label does not start a second run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'run-oss-latency-sim') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'run-oss-latency-sim'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: web-oss-latency-sim-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    # rust-cache hashes CARGO*, RUST*, CC*, and CMAKE* variables into its key. These match
+    # server-zd-build-cache.yml, so the debug server-zd build restores from its cache.
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      RUST_BACKTRACE: "1"
+      RUSTUP_TOOLCHAIN: "1.97.1"
+      CARGO_BUILD_JOBS: "4"
+      SIM: /tmp/dex-oss-sim
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Install libclang for RocksDB
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-zd
+          shared-key: server-zd-build
+          save-if: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: |
+            web/go.sum
+            cli/go.sum
+            web/scripts/oss-latency-sim/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install playwright==1.65.3
+          python -m playwright install --with-deps chromium
+      # The server-zd OSS client sends virtual-hosted requests to <bucket>.oss.localhost.
+      - name: Resolve the simulated OSS host names
+        run: echo "127.0.0.1 oss.localhost dexsim.oss.localhost" | sudo tee -a /etc/hosts
+      - name: Build, measure, and check the limits
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/server-zd/target
+          BUILD_PROFILE: dev
+          DELAY: ${{ inputs.delay || '40ms' }}
+        run: web/scripts/oss-latency-sim/ci.sh
+      - name: Write the job summary
+        if: always()
+        run: |
+          if [ -f "$SIM/results/summary.md" ]; then
+            cat "$SIM/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-oss-latency-sim-results
+          path: |
+            /tmp/dex-oss-sim/results/
+            /tmp/dex-oss-sim/logs/*.log
+            /tmp/dex-oss-sim/logs/*.png
+          if-no-files-found: ignore
