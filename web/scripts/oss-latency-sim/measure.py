@@ -328,7 +328,10 @@ def run_scenarios(args, scenarios, page, base_url, cache_dir, results, save):
         goto(page, "about:blank")
         result = timed(page, "e-web-restart", lambda: goto(page, wq_url), WQ_READY, "load", settle_s=6)
         result["cacheFiles"] = sum(len(files) for _, _, files in os.walk(cache_dir))
-        result["markerInPage"] = CHANGED_MARKER in page_text(page)
+        # The d2 marker contains the d marker, so check the newest one uploaded.
+        latest_marker = CHANGED2_MARKER if "d2" in scenarios else CHANGED_MARKER
+        result["latestMarker"] = latest_marker
+        result["markerInPage"] = latest_marker in page_text(page)
         results["results"].append(result)
         save()
     if "g" in scenarios:

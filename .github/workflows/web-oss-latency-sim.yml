@@ -1,8 +1,6 @@
 name: Web OSS latency simulation
 
-# Measures Dex Web Flow-definition loading against server-zd on simulated Aliyun OSS latency.
-# It runs only on demand: label a pull request run-oss-latency-sim, or dispatch it. Check Gate CI
-# does not wait for it. See web/scripts/oss-latency-sim/README.md.
+# On demand only; Check Gate CI does not wait for it. See web/scripts/oss-latency-sim/README.md.
 on:
   pull_request:
     types: [labeled, synchronize, opened, reopened]
@@ -29,8 +27,7 @@ jobs:
     concurrency:
       group: web-oss-latency-sim-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    # rust-cache hashes CARGO*, RUST*, CC*, and CMAKE* variables into its key. These match
-    # server-zd-build-cache.yml, so the debug server-zd build restores from its cache.
+    # These match server-zd-build-cache.yml, whose env is part of the rust-cache key.
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"

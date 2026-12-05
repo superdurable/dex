@@ -66,7 +66,8 @@ SIM=/tmp/dex-oss-sim web/scripts/oss-latency-sim/ci.sh
 These checks have no override:
 
 - every page becomes ready;
-- the changed Step shows in (d), (d2), and (e), and `by-type` returns it;
+- the changed Step shows in (d) and (d2), and `by-type` returns it;
+- after the Dex Web restart in (e), the newest change shows, not an older cached revision;
 - (d2) shows no full-page `.page-loading` state;
 - no scenario calls `GET /api/flow-definitions` or `GET /api/v2/catalog`, the routes that load every
   definition;

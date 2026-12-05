@@ -104,7 +104,7 @@ def run_checks(results):
                     LIMITS["CHANGE_GET_DEFINITIONS"])
     checker.is_true("changed Step shows after reload", "d-change-reload", "markerInPageAfterReload")
     checker.is_true("by-type returns the changed definition", "d-change-reload", "markerInByTypeApi")
-    checker.is_true("changed Step shows after a Dex Web restart", "e-web-restart", "markerInPage")
+    checker.is_true("latest change shows after a Dex Web restart", "e-web-restart", "markerInPage")
     checker.is_true("second change shows after in-app navigation", "d2-change", "markerInPage")
     checker.is_true("no full-page loading state", "d2-change", "fullPageLoadingSeen", expected=False)
     for step in results:

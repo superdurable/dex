@@ -8,9 +8,7 @@
 #
 # SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-# Usage: ci.sh ; builds this checkout, measures one config, and checks it against the limits.
-# Writes $SIM/results/summary.md and exits non-zero when the run or a check fails.
-# The OSS latency simulation workflow runs it; it also runs on macOS and Linux desktops.
+# Usage: ci.sh ; builds and measures this checkout, then writes $SIM/results/summary.md.
 set -u
 SIM=${SIM:-/tmp/dex-oss-sim}
 HERE=$(cd "$(dirname "$0")" && pwd)
