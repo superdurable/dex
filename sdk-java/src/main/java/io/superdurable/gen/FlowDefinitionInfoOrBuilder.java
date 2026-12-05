@@ -125,4 +125,48 @@ public interface FlowDefinitionInfoOrBuilder extends
    */
   com.google.protobuf.ByteString
       getUploaderBytes();
+
+  /**
+   * <pre>
+   * Opaque revision of the stored document that this response returned, with
+   * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+   * the content under the Dex cluster, the tenant, the Flow type, and this
+   * revision. Do not cache it under a revision from ListFlowDefinitions: a
+   * replacement between the two calls may make them differ. Empty from servers
+   * older than server-zd 0.1.39, and when the server has no reliable revision
+   * for the document; do not cache the content then. On Amazon S3 and
+   * S3-compatible storage the revision comes from the object's ETag, which for
+   * ordinary uploads is an MD5 digest of the stored record. Two different
+   * stored documents with the same MD5 would share a revision, so a client
+   * would keep showing the earlier one until the next change. Accidental
+   * collisions are negligible; a deliberate one requires permission to upload
+   * Flow definitions.
+   * </pre>
+   *
+   * <code>string revision = 6;</code>
+   * @return The revision.
+   */
+  java.lang.String getRevision();
+  /**
+   * <pre>
+   * Opaque revision of the stored document that this response returned, with
+   * the rules of FlowDefinitionRevision.revision. When it is not empty, cache
+   * the content under the Dex cluster, the tenant, the Flow type, and this
+   * revision. Do not cache it under a revision from ListFlowDefinitions: a
+   * replacement between the two calls may make them differ. Empty from servers
+   * older than server-zd 0.1.39, and when the server has no reliable revision
+   * for the document; do not cache the content then. On Amazon S3 and
+   * S3-compatible storage the revision comes from the object's ETag, which for
+   * ordinary uploads is an MD5 digest of the stored record. Two different
+   * stored documents with the same MD5 would share a revision, so a client
+   * would keep showing the earlier one until the next change. Accidental
+   * collisions are negligible; a deliberate one requires permission to upload
+   * Flow definitions.
+   * </pre>
+   *
+   * <code>string revision = 6;</code>
+   * @return The bytes for revision.
+   */
+  com.google.protobuf.ByteString
+      getRevisionBytes();
 }

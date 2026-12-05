@@ -79,7 +79,9 @@ public enum ErrorSubStatus
   /**
    * <pre>
    * The Flow definitions that GetFlowDefinitions requested would not fit in
-   * one response message.
+   * one response message. Since server-zd 0.1.39, ListFlowDefinitions also
+   * returns it when the first encoded list entry of a page plus 1,369 bytes
+   * kept for the page token exceeds the server's gRPC message limit.
    * </pre>
    *
    * <code>ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE = 12;</code>
@@ -165,7 +167,9 @@ public enum ErrorSubStatus
   /**
    * <pre>
    * The Flow definitions that GetFlowDefinitions requested would not fit in
-   * one response message.
+   * one response message. Since server-zd 0.1.39, ListFlowDefinitions also
+   * returns it when the first encoded list entry of a page plus 1,369 bytes
+   * kept for the page token exceeds the server's gRPC message limit.
    * </pre>
    *
    * <code>ERROR_SUB_STATUS_FLOW_DEFINITION_RESPONSE_TOO_LARGE = 12;</code>

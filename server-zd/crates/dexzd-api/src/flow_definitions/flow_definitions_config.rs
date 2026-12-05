@@ -14,7 +14,8 @@ pub struct FlowDefinitionsConfig {
     /// Defaults to 256, `matching.maxFlowTypeLength`; longest accepted Flow type in bytes.
     pub max_flow_type_length: usize,
     /// Defaults to 32 MiB, `api.grpcMaxMessageBytes`; largest encoded GetFlowDefinitions response,
-    /// and the most bytes read from one stored object.
+    /// and the most bytes read from one stored object. A ListFlowDefinitions page also ends
+    /// before its encoded response would exceed it.
     pub max_response_bytes: usize,
     /// Defaults to 0; bytes that `objectStore.prefix` adds in front of every object key. Flow types
     /// whose full key would exceed 1024 bytes are rejected.

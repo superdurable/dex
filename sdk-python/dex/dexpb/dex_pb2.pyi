@@ -2419,18 +2419,20 @@ class UploadFlowDefinitionsResponse(_message.Message):
     def __init__(self, results: _Optional[_Iterable[_Union[FlowDefinitionUploadResult, _Mapping]]] = ...) -> None: ...
 
 class FlowDefinitionInfo(_message.Message):
-    __slots__ = ("flow_type", "digest", "generated_at", "uploaded_at", "uploader")
+    __slots__ = ("flow_type", "digest", "generated_at", "uploaded_at", "uploader", "revision")
     FLOW_TYPE_FIELD_NUMBER: _ClassVar[int]
     DIGEST_FIELD_NUMBER: _ClassVar[int]
     GENERATED_AT_FIELD_NUMBER: _ClassVar[int]
     UPLOADED_AT_FIELD_NUMBER: _ClassVar[int]
     UPLOADER_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
     flow_type: str
     digest: str
     generated_at: _timestamp_pb2.Timestamp
     uploaded_at: _timestamp_pb2.Timestamp
     uploader: str
-    def __init__(self, flow_type: _Optional[str] = ..., digest: _Optional[str] = ..., generated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., uploaded_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., uploader: _Optional[str] = ...) -> None: ...
+    revision: str
+    def __init__(self, flow_type: _Optional[str] = ..., digest: _Optional[str] = ..., generated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., uploaded_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., uploader: _Optional[str] = ..., revision: _Optional[str] = ...) -> None: ...
 
 class ListFlowDefinitionsRequest(_message.Message):
     __slots__ = ("page_size", "next_page_token")
@@ -2440,13 +2442,23 @@ class ListFlowDefinitionsRequest(_message.Message):
     next_page_token: str
     def __init__(self, page_size: _Optional[int] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
+class FlowDefinitionRevision(_message.Message):
+    __slots__ = ("flow_type", "revision")
+    FLOW_TYPE_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    flow_type: str
+    revision: str
+    def __init__(self, flow_type: _Optional[str] = ..., revision: _Optional[str] = ...) -> None: ...
+
 class ListFlowDefinitionsResponse(_message.Message):
-    __slots__ = ("flow_types", "next_page_token")
+    __slots__ = ("flow_types", "next_page_token", "revisions")
     FLOW_TYPES_FIELD_NUMBER: _ClassVar[int]
     NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    REVISIONS_FIELD_NUMBER: _ClassVar[int]
     flow_types: _containers.RepeatedScalarFieldContainer[str]
     next_page_token: str
-    def __init__(self, flow_types: _Optional[_Iterable[str]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
+    revisions: _containers.RepeatedCompositeFieldContainer[FlowDefinitionRevision]
+    def __init__(self, flow_types: _Optional[_Iterable[str]] = ..., next_page_token: _Optional[str] = ..., revisions: _Optional[_Iterable[_Union[FlowDefinitionRevision, _Mapping]]] = ...) -> None: ...
 
 class GetFlowDefinitionsRequest(_message.Message):
     __slots__ = ("flow_types",)
