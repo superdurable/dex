@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Super Durable, Inc.
+#
+# Licensed under the Sustainable Use License 1.0.
+# You may not use this file except in compliance with the License.
+# See the LICENSE file in the repository root.
+#
+# SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
+
+# Uses only fields that server-zd v0.1.38 also accepts. localStorage.directory must be $SIM/run/server-local.
+cluster:
+  nodeId: sim-node-1
+  partitionCount: 8
+objectStore:
+  provider: aliyunOSS
+  endpoint: "http://oss.localhost:9100"
+  region: us-east-1
+  bucket: dexsim
+  prefix: ""
+  forcePathStyle: false
+  credentialsSource: environment
+localStorage:
+  directory: /tmp/dex-oss-sim/run/server-local
+api:
+  listen: "127.0.0.1:18801"
+metrics:
+  listen: "127.0.0.1:19464"
+  level: advanced
