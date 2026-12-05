@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"time"
 )
 
 // checkFlowDefinitionCacheDirectoryOwnership refuses a directory that another user could fill with forged files.
@@ -38,7 +39,27 @@ func checkFlowDefinitionCacheDirectoryOwnership(directory string) error {
 	return nil
 }
 
+func checkFlowDefinitionDiskCachePlatform() error {
+	return nil
+}
+
 // openFlowDefinitionCacheEntry opens an entry without following a symbolic link or blocking on a special file.
 func openFlowDefinitionCacheEntry(filePath string) (*os.File, error) {
 	return os.OpenFile(filePath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}
+
+// touchFlowDefinitionCacheEntry sets the access and modification times of the open file, never of a path.
+func touchFlowDefinitionCacheEntry(file *os.File, now time.Time) error {
+	timeval := syscall.NsecToTimeval(now.UnixNano())
+	connection, err := file.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var touchErr error
+	if err := connection.Control(func(descriptor uintptr) {
+		touchErr = syscall.Futimes(int(descriptor), []syscall.Timeval{timeval, timeval})
+	}); err != nil {
+		return err
+	}
+	return touchErr
 }

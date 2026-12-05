@@ -103,11 +103,13 @@ describe('stale definition answers', () => {
     expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('If-None-Match')).toBe('W/"sha256:combined"');
   });
 
-  it('keeps the cached object on 304 and replaces it and its ETag after a revision change', async () => {
+  it('keeps the cached object on 304 and replaces it and its ETag after a storage revision change', async () => {
+    // Equal content and definitionRevision; only the storage revision and the weak ETag change.
+    const stored = (revision: string) => JSON.stringify({ ...answer('r1'), revision });
     const responses = [
-      new Response(JSON.stringify(answer('r1')), { status: 200, headers: { ETag: 'W/"etag-1"' } }),
+      new Response(stored('s1'), { status: 200, headers: { ETag: 'W/"etag-1"' } }),
       new Response(null, { status: 304, headers: { ETag: 'W/"etag-1"' } }),
-      new Response(JSON.stringify(answer('r2')), { status: 200, headers: { ETag: 'W/"etag-2"' } }),
+      new Response(stored('s2'), { status: 200, headers: { ETag: 'W/"etag-2"' } }),
       new Response(null, { status: 304, headers: { ETag: 'W/"etag-2"' } }),
     ];
     const fetchMock = vi.fn((_input: string, _init?: RequestInit) => Promise.resolve(responses.shift()!));
@@ -120,7 +122,8 @@ describe('stale definition answers', () => {
     expect(revalidated).toBe(first);
 
     const changed = await fetchFlowTypeDefinitions('OrderFlow');
-    expect(changed?.definitionRevision).toBe('r2');
+    expect(changed).not.toBe(first);
+    expect(changed).toMatchObject({ definitionRevision: 'r1', revision: 's2' });
     const afterChange = await fetchFlowTypeDefinitions('OrderFlow');
     expect(ifNoneMatch(3)).toBe('W/"etag-2"');
     expect(afterChange).toBe(changed);

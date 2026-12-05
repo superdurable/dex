@@ -120,7 +120,12 @@ type Target struct {
 	// Config.FlowDefinitionCacheMaxBytes, to keep those definitions in the disk cache and read only the changed
 	// ones from the Dex Server. Dex Web cannot tell which Dex Server or tenant FlowServiceClient reaches, so the
 	// identity must name both, such as "cluster-a/tenant-7". Targets with equal identities share cache entries.
-	// Since 1.45.22.
+	//
+	// The identity is also the authorization scope of the cache. A cached definition is served for an equal
+	// identity without contacting the Dex Server, so the Dex Server does not check that request's credential.
+	// Give requests whose Dex Server authorization differs, such as different credentials or roles, different
+	// identities. A definition holds Flow structure only: Flow, Step, and RPC names and their graph, never run
+	// data. Since 1.45.22.
 	FlowDefinitionCacheIdentity string
 }
 
@@ -165,8 +170,9 @@ type Config struct {
 	// FlowDefinitionCacheMaxBytes caps the disk cache of uploaded Flow definitions, in bytes. Zero, the default,
 	// turns the cache off; web.DefaultFlowDefinitionCacheMaxBytes is 64 MiB. Negative values are invalid. Only
 	// targets with a Target.FlowDefinitionCacheIdentity use the cache. When the cache is full, Dex Web removes the
-	// least recently used definitions. When the directory cannot be created or written, the handler logs one
-	// warning with log/slog and runs without the cache. Since 1.45.22.
+	// least recently used definitions. When the directory cannot be created or written, or the system is not
+	// Linux or macOS, the handler logs one warning with log/slog and runs without the cache. Handlers in one
+	// process with the same directory share one cache, which keeps the first handler's cap. Since 1.45.22.
 	FlowDefinitionCacheMaxBytes int64
 	// FlowDefinitionCacheDirectory holds the disk cache. Empty uses web.DefaultFlowDefinitionCacheDirectory, a
 	// directory under os.TempDir. Several processes may share one directory. Since 1.45.22.

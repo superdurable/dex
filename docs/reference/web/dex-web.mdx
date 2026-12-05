@@ -296,10 +296,12 @@ Connector setup, then makes no definition reads when nothing changed.
   directory under the system temp directory, named for the user. Dex Web
   writes only in its own subdirectory, **flow-definitions-v1**, and touches
   only files whose names match its entry and temporary file names. It creates
-  both directories with mode **0700**. On Linux and macOS, it refuses a
-  directory that another user owns, that other users can write, or that is a
-  symbolic link; other systems get only the symbolic link check. Several Dex
-  Web processes may share one directory.
+  both directories with mode **0700**. It refuses a directory that another user
+  owns, that other users can write, or that is a symbolic link. Several Dex Web
+  processes may share one directory.
+- **Platforms.** The cache runs on Linux and macOS. On other systems, a
+  positive **--flow-definition-cache-max-bytes** logs one warning at startup,
+  and Dex Web reads every definition from the Dex Server.
 - **Size.** **--flow-definition-cache-max-bytes** caps the cache. It defaults to
   64 MiB. **0** turns the cache off. Negative values are rejected. When the
   cache passes its cap, Dex Web scans the directory and removes the files used
@@ -316,11 +318,17 @@ Connector setup, then makes no definition reads when nothing changed.
   links. It checks the length and digest of each cached file before it uses
   it. A damaged file counts as a miss and is removed. Writes go to a temporary
   file that is then renamed.
-- **Isolation.** Each entry is keyed by the Dex Server, the Flow type, and the
-  revision. **dex-web** names the Dex Server by **--flow-service-address**,
-  TLS settings, and **--flow-service-credential-file**. **dexcli web** uses its
-  server and credential settings. **dexcli dev** uses its server address and
-  data directory.
+- **Isolation.** Each entry is keyed by a cache identity, the Flow type, and
+  the revision. **dex-web** builds the identity from
+  **--flow-service-address**, TLS settings, and
+  **--flow-service-credential-file**. **dexcli web** uses its server and
+  credential settings. **dexcli dev** uses its server address and data
+  directory. Each of them uses one credential per process, and the identity
+  includes it.
+- **Authorization.** The cache identity is the authorization scope. Dex Web can
+  serve a cached definition for the same identity without calling the Dex
+  Server. A definition holds Flow structure only, such as Flow, Step, and RPC
+  names and the graph; it holds no run data.
 - **Read from the source.** Definitions from **--flow-rendering-dir** are read
   from the directory on every load. A Dex Server older than server-zd 0.1.39
   returns no revisions, so Dex Web reads every definition from it, as before,
@@ -336,21 +344,21 @@ for an older Dex Server.
 
 **GET /api/flow-definitions/by-type** accepts an optional **revision** query
 parameter, such as the **revision** from **GET /api/flow-definition-types**.
-Dex Web then lists the Flow definitions of the Dex Server for that request. It
-serves the Flow type from disk, without reading its definition from the Dex
-Server, when both of these hold:
+When the cache holds a valid copy of exactly that revision of the Flow type,
+Dex Web serves it from disk and makes no Dex Server call. On a miss, Dex Web
+reads the Flow type from the Dex Server and stores the result under the
+revision that the read returned. That response carries the current document,
+so its **revision** can differ from the requested one or be empty.
 
-- That listing shows exactly that revision for the Flow type.
-- The cache holds a valid copy of that revision.
+The route ignores the cache, and reads as it does without the parameter, in
+these cases:
 
-Each cache hit makes this listing, so the Dex Server checks the credential and
-authorization on every request. Concurrent requests for one Dex Server share
-one listing in progress; Dex Web keeps no listing after it completes. When the
-listing fails, the request fails with HTTP 503 and nothing is served from disk.
-When the listing does not show the revision, or the cache misses, Dex Web
-reads the Flow type from the Dex Server and stores the result. That response
-carries the current document, so its **revision** can differ from the requested
-one or be empty. Send at most one **revision** of at most 256 bytes of UTF-8;
+- A file in **--flow-rendering-dir** declares the Flow type. The directory
+  definition wins.
+- The cache is off: its size is **0**, its directory is unusable, or the system
+  is not Linux or macOS.
+- An embedded target has no cache identity.
+- The **revision** parameter is empty. Send at most one **revision** of at most 256 bytes of UTF-8;
 anything else, including a malformed escape, returns HTTP 400
 **FLOW_DEFINITION_REVISION_INVALID**.
 

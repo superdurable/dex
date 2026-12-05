@@ -6,6 +6,8 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+//go:build darwin || linux
+
 package web
 
 import (
@@ -20,7 +22,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -726,58 +727,37 @@ func TestFlowTypeDefinitionRouteServesARequestedRevisionFromTheCache(t *testing.
 		t.Fatalf("no revision reads again: reads %v, list calls %d", service.readRequests(), listCalls())
 	}
 
-	// A listed and cached revision: exactly one List and no Get.
+	// A cached revision: no List and no Get.
 	cached := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r1-Flow00", "")
-	if cached.Code != http.StatusOK || revisionOf(cached) != "r1-Flow00" || len(service.readRequests()) != 2 || listCalls() != 1 {
+	if cached.Code != http.StatusOK || revisionOf(cached) != "r1-Flow00" || len(service.readRequests()) != 2 || listCalls() != 0 {
 		t.Fatalf("cached revision: %d %s, reads %v, list calls %d", cached.Code, cached.Body.String(), service.readRequests(), listCalls())
 	}
 	if cached.Body.String() != plain.Body.String() || cached.Header().Get("ETag") != plain.Header().Get("ETag") {
 		t.Fatalf("cached response differs:\n%s\n%s", cached.Body.String(), plain.Body.String())
 	}
 	notModified := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r1-Flow00", plain.Header().Get("ETag"))
-	if notModified.Code != http.StatusNotModified || len(service.readRequests()) != 2 || listCalls() != 2 {
+	if notModified.Code != http.StatusNotModified || len(service.readRequests()) != 2 || listCalls() != 0 {
 		t.Fatalf("If-None-Match: %d, reads %v, list calls %d", notModified.Code, service.readRequests(), listCalls())
 	}
 
-	// A revision the listing does not show is read: once, stored under Get's revision, then served from disk.
+	// An unknown revision is read once, stored under Get's revision, then served from disk.
 	unknown := get("/api/flow-definitions/by-type?flowType=Flow01&revision=stale", "")
-	if unknown.Code != http.StatusOK || revisionOf(unknown) != "r1-Flow01" || len(service.readRequests()) != 3 || listCalls() != 3 {
-		t.Fatalf("unknown revision: %d %s, reads %v, list calls %d", unknown.Code, unknown.Body.String(), service.readRequests(), listCalls())
+	if unknown.Code != http.StatusOK || revisionOf(unknown) != "r1-Flow01" || len(service.readRequests()) != 3 {
+		t.Fatalf("unknown revision: %d %s, reads %v", unknown.Code, unknown.Body.String(), service.readRequests())
 	}
 	if stored := get("/api/flow-definitions/by-type?flowType=Flow01&revision=r1-Flow01", ""); stored.Code != http.StatusOK ||
-		len(service.readRequests()) != 3 || listCalls() != 4 {
-		t.Fatalf("stored revision: %d, reads %v, list calls %d", stored.Code, service.readRequests(), listCalls())
+		revisionOf(stored) != "r1-Flow01" || len(service.readRequests()) != 3 {
+		t.Fatalf("stored revision: %d, reads %v", stored.Code, service.readRequests())
 	}
 
-	// A listing that no longer shows r1 makes the cached r1 a miss.
-	setRevision := func(revision string) {
-		service.mu.Lock()
-		defer service.mu.Unlock()
-		service.revisions["Flow00"] = revision
-	}
-	setRevision("r2-Flow00")
-	relisted := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r1-Flow00", "")
-	if relisted.Code != http.StatusOK || revisionOf(relisted) != "r2-Flow00" || len(service.readRequests()) != 4 {
-		t.Fatalf("relisted: %d %s, reads %v", relisted.Code, relisted.Body.String(), service.readRequests())
-	}
-	// r2 is cached now too; once the listing shows r1 again, the cached r2 is read from the Dex Server.
-	setRevision("r1-Flow00")
-	if unlisted := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r2-Flow00", ""); unlisted.Code != http.StatusOK ||
-		revisionOf(unlisted) != "r1-Flow00" || len(service.readRequests()) != 5 {
-		t.Fatalf("cached but unlisted: %d %s, reads %v", unlisted.Code, unlisted.Body.String(), service.readRequests())
-	}
-
-	// A failed listing fails the request instead of serving the cached copy.
+	// A replacement gets a new revision; the page asks for it, misses, and reads the new document.
 	service.mu.Lock()
-	service.failure = errors.New("listing refused")
+	service.revisions["Flow00"] = "r2-Flow00"
 	service.mu.Unlock()
-	if failed := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r1-Flow00", ""); failed.Code != http.StatusServiceUnavailable ||
-		!strings.Contains(failed.Body.String(), flowDefinitionSourceUnavailable) || len(service.readRequests()) != 5 {
-		t.Fatalf("failed listing: %d %s, reads %v", failed.Code, failed.Body.String(), service.readRequests())
+	replaced := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r2-Flow00", "")
+	if replaced.Code != http.StatusOK || revisionOf(replaced) != "r2-Flow00" || len(service.readRequests()) != 4 || listCalls() != 0 {
+		t.Fatalf("replaced: %d %s, reads %v, list calls %d", replaced.Code, replaced.Body.String(), service.readRequests(), listCalls())
 	}
-	service.mu.Lock()
-	service.failure = nil
-	service.mu.Unlock()
 
 	for _, query := range []string{
 		"flowType=Flow00&revision=a&revision=b",
@@ -795,55 +775,39 @@ func TestFlowTypeDefinitionRouteServesARequestedRevisionFromTheCache(t *testing.
 	}
 }
 
-func TestFlowDefinitionCacheConcurrentRevisionReadsShareOneListing(t *testing.T) {
-	service := newRevisionedFakeService(1)
-	disk := openTestFlowDefinitionDiskCache(t, t.TempDir(), DefaultFlowDefinitionCacheMaxBytes)
-	sources := newCachedTestSources(t, service, disk, "server-a")
-	if _, err := sources.loadFlowTypes(context.Background(), []string{"Flow00"}); err != nil {
+func TestFlowDefinitionCacheRegistryKeepsTheFirstCapAndLetsZeroOptOut(t *testing.T) {
+	directory := t.TempDir()
+	logger, _ := newFlowDefinitionCacheTestLogger()
+	first := openFlowDefinitionDiskCache(directory, 1<<20, logger)
+	if first == nil {
+		t.Fatal("the first cache did not open")
+	}
+	if second := openFlowDefinitionDiskCache(directory, 2<<20, logger); second != first || second.maxBytes != 1<<20 {
+		t.Fatalf("a second cap returned %p with cap %d; want %p with the first cap", second, second.maxBytes, first)
+	}
+	if disabled := openFlowDefinitionDiskCache(directory, 0, logger); disabled != nil {
+		t.Fatal("a zero cap did not turn the cache off for its caller")
+	}
+	if again := openFlowDefinitionDiskCache(directory, 1<<20, logger); again != first {
+		t.Fatal("a zero cap removed the shared cache")
+	}
+}
+
+func TestFlowDefinitionCacheUpdatesTheModificationTimeThroughTheOpenFile(t *testing.T) {
+	directory := t.TempDir()
+	cache := openTestFlowDefinitionDiskCache(t, directory, DefaultFlowDefinitionCacheMaxBytes)
+	key := flowDefinitionCacheKey{serverIdentity: "server-a", flowType: "Flow00", revision: "r1"}
+	cache.write(key, flowDefinitionDocument{flowType: "Flow00", data: []byte(validFlowDefinitionV2("Flow00", true))})
+	setCacheFileTime(t, cache, key, -time.Hour)
+	if _, found := cache.read(key); !found {
+		t.Fatal("Flow00 missed")
+	}
+	info, err := os.Lstat(filepath.Join(cache.directory, key.fileName()))
+	if err != nil {
 		t.Fatal(err)
 	}
-	readsBefore := len(service.readRequests())
-	service.listGate = make(chan struct{})
-
-	const requestCount = 5
-	errs := make(chan error, requestCount)
-	for range requestCount {
-		go func() {
-			snapshot, err := sources.loadFlowTypeAtRevision(context.Background(), "Flow00", "r1-Flow00")
-			if err == nil && snapshot.flowTypeRevisions["Flow00"] == "" {
-				err = errors.New("snapshot has no Flow00")
-			}
-			errs <- err
-		}()
-	}
-	waiters := func() int {
-		disk.listings.mu.Lock()
-		defer disk.listings.mu.Unlock()
-		if call := disk.listings.inFlight["server-a"]; call != nil {
-			return call.waiters
-		}
-		return -1
-	}
-	for deadline := time.Now().Add(10 * time.Second); waiters() != requestCount-1; {
-		if time.Now().After(deadline) {
-			t.Fatalf("waiters = %d", waiters())
-		}
-		runtime.Gosched()
-	}
-	close(service.listGate)
-	for range requestCount {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
-	}
-	service.mu.Lock()
-	listCalls := service.listCalls
-	service.mu.Unlock()
-	if listCalls != 1 || len(service.readRequests()) != readsBefore {
-		t.Fatalf("list calls %d, reads %v", listCalls, service.readRequests()[readsBefore:])
-	}
-	if _, isKept := disk.listings.inFlight["server-a"]; isKept {
-		t.Fatal("the finished listing was kept")
+	if age := time.Since(info.ModTime()); age > time.Minute {
+		t.Fatalf("a hit left the modification time %s old", age)
 	}
 }
 
@@ -914,19 +878,17 @@ func TestFlowDefinitionCacheTreatsAnEntryReplacedWhileOpeningAsAMiss(t *testing.
 	if _, _, err := readOpenedFlowDefinitionCacheFile(seen, opened, 1<<20); !errors.Is(err, errFlowDefinitionCacheEntryReplaced) {
 		t.Fatalf("reading a replaced entry: %v", err)
 	}
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-		target := filepath.Join(t.TempDir(), "target")
-		if err := os.WriteFile(target, []byte("target"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		link := filepath.Join(cache.directory, "link")
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatal(err)
-		}
-		if file, err := openFlowDefinitionCacheEntry(link); err == nil {
-			file.Close()
-			t.Fatal("opening an entry followed a symbolic link")
-		}
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(target, []byte("target"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(cache.directory, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if file, err := openFlowDefinitionCacheEntry(link); err == nil {
+		file.Close()
+		t.Fatal("opening an entry followed a symbolic link")
 	}
 }
 

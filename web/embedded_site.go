@@ -34,7 +34,8 @@ type EmbeddedSiteConfig struct {
 	// HistoryWaitTimeout limits GET /api/flows/wait for every target. Zero uses DefaultHistoryWaitTimeout.
 	HistoryWaitTimeout time.Duration
 	// FlowDefinitionCacheMaxBytes caps the disk cache of uploaded Flow definitions that targets share. Zero, the
-	// default, turns the cache off. Only targets with a FlowDefinitionCacheIdentity use it. Since 1.45.22.
+	// default, turns the cache off. Only targets with a FlowDefinitionCacheIdentity use it. The cache runs on
+	// Linux and macOS; elsewhere a positive value logs one warning and the site runs without it. Since 1.45.22.
 	FlowDefinitionCacheMaxBytes int64
 	// FlowDefinitionCacheDirectory holds the disk cache. Empty uses DefaultFlowDefinitionCacheDirectory.
 	// Since 1.45.22.
@@ -61,7 +62,11 @@ type EmbeddedSiteTarget struct {
 	HasHostNavigation bool
 	// FlowDefinitionCacheIdentity defaults empty, which keeps this target's uploaded definitions out of the disk
 	// cache. Otherwise it names the Dex Server and tenant that FlowServiceClient reaches. Targets with equal
-	// identities share cache entries, so give each Dex Server and tenant its own. Since 1.45.22.
+	// identities share cache entries, so give each Dex Server and tenant its own.
+	//
+	// The identity is also the authorization scope of the cache. A cached definition is served for an equal
+	// identity without contacting the Dex Server, so give requests whose Dex Server authorization differs
+	// different identities. A definition holds Flow structure only. Since 1.45.22.
 	FlowDefinitionCacheIdentity string
 }
 

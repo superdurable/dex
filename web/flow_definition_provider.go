@@ -210,8 +210,8 @@ func (s flowDefinitionSources) loadFlowTypes(ctx context.Context, flowTypes []st
 	return s.loadSelectedFlowTypes(ctx, unlisted)
 }
 
-// loadFlowTypeAtRevision serves a cached copy only when a listing made for this call shows exactly revision.
-// A listing error fails the call; any other mismatch or cache miss reads the Dex Server.
+// loadFlowTypeAtRevision serves the cached copy of exactly revision without calling the Dex Server.
+// A local definition wins; a cache miss reads the Dex Server and stores under the revision it returns.
 func (s flowDefinitionSources) loadFlowTypeAtRevision(
 	ctx context.Context, flowType string, revision string,
 ) (*FlowDefinitionSnapshot, error) {
@@ -219,18 +219,8 @@ func (s flowDefinitionSources) loadFlowTypeAtRevision(
 	if err != nil {
 		return nil, err
 	}
-	selected := []listedFlowDefinition{{flowType: flowType}}
-	if s.server != nil && len(withoutLocalFlowTypes(selected, local)) == 1 {
-		// Listing within this request lets the Dex Server authorize the caller and report a replaced definition.
-		isListed, listErr := s.server.isListedRevision(ctx, flowType, revision)
-		if listErr != nil {
-			return nil, unavailableDefinitionSource(listErr)
-		}
-		if isListed {
-			selected[0].revision = revision
-		}
-	}
-	return s.loadSelectedFlowTypesFrom(ctx, local, selected)
+	// The cache identity is the authorization scope, so a hit needs no Dex Server call.
+	return s.loadSelectedFlowTypesFrom(ctx, local, []listedFlowDefinition{{flowType: flowType, revision: revision}})
 }
 
 func (s flowDefinitionSources) loadSelectedFlowTypes(ctx context.Context, selectedFlowTypes []listedFlowDefinition) (*FlowDefinitionSnapshot, error) {

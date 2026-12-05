@@ -176,12 +176,16 @@ It stays off by default. Turn it on with two settings:
 
 The identity must name both the Dex Server and the tenant, because the handler
 sees only the client. Targets with equal identities share cache entries.
-Each cache hit of **GET /api/flow-definitions/by-type** first lists the Flow
-definitions with the target's client, so the Dex Server checks the target's
-credential on every request. Authorize each request in **ResolveTarget**, as
-for every other route. Sites in one process with the same
-**Config.FlowDefinitionCacheDirectory** share one cache, which keeps the size
-cap of the first site that opened it.
+The identity is also the authorization scope of the cache. Dex Web serves a
+cached definition for an equal identity without contacting the Dex Server, so
+the Dex Server does not check that request's credential. Give requests whose
+Dex Server authorization differs, such as different credentials or roles,
+different identities. A definition holds Flow structure only, with no run data.
+Authorize each request in **ResolveTarget**, as for every other route.
+Sites in one process with the same **Config.FlowDefinitionCacheDirectory**
+share one cache, which keeps the size cap of the first site that opened it.
+The cache runs on Linux and macOS; on other systems the handler logs one
+warning and runs without it.
 A target without an identity reads every definition from its Dex Server.
 
 ## Keep the page in the host URL {#host-location}
