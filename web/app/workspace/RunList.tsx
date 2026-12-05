@@ -26,6 +26,7 @@ import { usePreferences } from '../providers';
 import { WORK_QUEUE_COPY } from '../work-queue/copy';
 import { isOpenFlowStatusCode } from '../work-queue/liveness';
 import { formatRelativeAge, runRowTone, useNowMs, type RunRowTone } from '../work-queue/runRowTone';
+import { DefinitionChangedAgainNotice } from './DefinitionChangedAgainNotice';
 import { RUN_COPY } from './runCopy';
 import { groupRuns } from './runOrder';
 import { SEARCH_COPY } from './searchCopy';
@@ -100,7 +101,7 @@ export function RunList({
       : liveness === 'stale'
         ? WORK_QUEUE_COPY.stale
         : '';
-  const isEmpty = stateText === '' && flows.length === 0;
+  const isEmpty = stateText === '' && flows.length === 0 && !search.isDefinitionChangedAgain;
   return (
     <aside className="wq-list" aria-label={heading} data-collapsed={collapsed ? 'true' : undefined}>
       {collapsed ? (
@@ -140,7 +141,9 @@ export function RunList({
         </div>
       </div>
       {scope !== undefined && <section className="wq-scope">{scope}</section>}
-      {stateText !== '' && (
+      {search.isDefinitionChangedAgain ? (
+        <DefinitionChangedAgainNotice className="wq-state" onSearchAgain={search.runSearch} />
+      ) : stateText !== '' && (
         <p className="wq-state" data-liveness={liveness} role="status">
           <LivenessIcon liveness={liveness} />
           {stateText}

@@ -146,7 +146,7 @@ describe('stale Flow type list answers', () => {
     );
   }
 
-  it('never let an older failure replace a newer list with an error', async () => {
+  it('rereads once after a list read that a conflict arrived during, and the newer answer wins', async () => {
     const pending: ((succeeds: boolean) => void)[] = [];
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
       pending.push((succeeds) => resolve(succeeds
@@ -155,11 +155,15 @@ describe('stale Flow type list answers', () => {
     })));
     render(<WebCatalogProvider><ErrorProbe /></WebCatalogProvider>);
     await waitFor(() => expect(pending).toHaveLength(1));
+    // The read in flight may have been sent before the conflict, so one more read follows it.
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(pending).toHaveLength(1);
+    await act(async () => { pending[0](false); });
     await waitFor(() => expect(pending).toHaveLength(2));
     await act(async () => { pending[1](true); });
-    await act(async () => { pending[0](false); });
-    expect(screen.getByLabelText('error').textContent).toBe('');
+    await waitFor(() => expect(screen.getByLabelText('error').textContent).toBe(''));
+    expect(pending).toHaveLength(2);
   });
 });
 

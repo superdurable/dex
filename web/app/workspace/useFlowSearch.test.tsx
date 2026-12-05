@@ -16,14 +16,13 @@ import type { FilterRow } from './filters';
 import { useFlowSearch } from './useFlowSearch';
 
 const catalog = {
-  revisionFor: () => '',
   definitionUpdateKey: 0,
   handleDefinitionError: () => false,
 };
 vi.mock('../catalog/WebCatalogProvider', () => ({ useWebCatalog: () => catalog }));
 
 const definition = {} as FlowV2Definition;
-const flowTypes = ['OrderFlow'];
+const flowTypes = [{ flowType: 'OrderFlow' }];
 const noFilters: FilterRow[] = [];
 
 function flow(flowId: string): V2Flow {

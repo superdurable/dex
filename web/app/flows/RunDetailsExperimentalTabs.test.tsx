@@ -170,9 +170,6 @@ function stubDexWeb({
       });
     }
     if (url.pathname === '/api/server-info') return json({ serverEngine: 'zd', currentProtocolVersion: serverProtocolVersion });
-    if (url.pathname === '/api/v2/catalog') {
-      return operatorFlows ? json({ enabled: true, definitionRevision: 'r1', flows: operatorFlows }) : json({}, 404);
-    }
     if (url.pathname === '/api/flows/summary' && !url.searchParams.has('runId')) {
       return json(summaryOf(flowType, { runId: currentRunId }));
     }
@@ -670,6 +667,6 @@ describe('Run page experimental tabs', () => {
     await settle();
     expect(screen.queryByRole('region', { name: 'Actions' })).toBeNull();
     expect(screen.queryByTestId('session-view')).toBeNull();
-    expect(requests.filter((path) => path.startsWith('/api/v2/') && path !== '/api/v2/catalog' && path !== '/api/v2/connector-connections')).toEqual([]);
+    expect(requests.filter((path) => path.startsWith('/api/v2/') && path !== '/api/v2/connector-connections')).toEqual([]);
   });
 });

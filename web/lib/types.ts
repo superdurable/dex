@@ -218,8 +218,20 @@ export interface V2CatalogEntry {
 export interface FlowDefinitionTypeList {
   configured: boolean;
   operatorAPI: boolean;
-  flowTypes: { flowType: string; source: FlowDefinitionSource }[];
+  flowTypes: FlowDefinitionTypeListEntry[];
   sourceErrors?: string[];
+  /** The definition directory, or the visualize source; absent without one. */
+  directory?: string;
+  /** Directory files Dex Web rejected before reading a Flow type; no Flow type route reaches them. */
+  rejectedFiles?: FlowDefinitionSummary[];
+}
+
+/** One listed Flow type. */
+export interface FlowDefinitionTypeListEntry {
+  flowType: string;
+  source: FlowDefinitionSource;
+  /** The Dex Server storage revision of an uploaded definition; empty or absent when unknown. */
+  revision?: string;
 }
 
 /** Every definition of one Flow type, with graphs, and its v2 contract when it has a valid one. */
@@ -228,6 +240,8 @@ export interface FlowTypeDefinitions {
   definitionRevision: string;
   definitions: (FlowDefinitionSummary & { graph?: FlowDefinitionGraph })[];
   v2: V2CatalogEntry | null;
+  /** The Dex Server storage revision of the uploaded definition; empty or absent when unknown. */
+  revision?: string;
 }
 
 export interface V2Catalog {

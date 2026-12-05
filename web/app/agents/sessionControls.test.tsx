@@ -30,6 +30,8 @@ const schema = {
   cancelTurn: operate('cancel_turn'),
   resolveInterrupt: operate('resolve_interrupt'),
   rpcNames: ['send_user_message', 'update_session_settings'],
+  definitionRevision: 'sha256:r',
+  definitionLoadError: '',
 };
 const context = { isFlowOpen: true, workQueuePermissions: ['agent.operate'] };
 const routeContext = {

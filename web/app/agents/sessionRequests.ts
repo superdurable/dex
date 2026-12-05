@@ -7,11 +7,12 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { webURL } from '@/lib/basePath';
-import { definitionRevisionHeaders, readResponseJSON } from '@/lib/http';
+import { definitionRevisionHeaders, readResponseJSON, type DexAPIError } from '@/lib/http';
 import { encodeStoredValue, type CodecEndpoint } from '@/lib/payloadCodec';
 import { debugValueJSON } from '@/lib/payloadWrites';
 import { SESSION_COPY } from './copy';
 import {
+  isDefinitionChangedError,
   readSessionRPCAnswer,
   readableActionFailure,
   type SessionActionOutcome,
@@ -29,9 +30,14 @@ export interface SessionRouteContext {
   flowType: string;
   flowId: string;
   workQueuePermissions: readonly string[];
+  /** The revision of the session schema that the page rendered. */
   definitionRevision: string;
+  /** Set while the newest read of the definition failed; the routes then send nothing. */
+  definitionLoadError?: string;
   /** The codec endpoint that encrypts what the session routes send; null sends plaintext. */
   codec: CodecEndpoint | null;
+  /** Called with the error when Dex Server says the definition changed, so the page reads the new one. */
+  onDefinitionChanged?: (error: DexAPIError) => void;
 }
 
 /**
@@ -82,6 +88,7 @@ async function postSessionRoute(
   refusedMessage: string,
   fetcher: typeof fetch,
 ): Promise<SessionActionOutcome> {
+  if (context.definitionLoadError) return { kind: 'failed', message: SESSION_COPY.definitionUnavailable };
   const payloadFlow = { flowId: context.flowId, flowType: context.flowType };
   let output: unknown;
   try {
@@ -100,6 +107,7 @@ async function postSessionRoute(
     });
     output = (await readResponseJSON<{ output?: unknown }>(response)).output;
   } catch (error) {
+    if (isDefinitionChangedError(error)) context.onDefinitionChanged?.(error);
     return readableActionFailure(error, context.codec, payloadFlow, fetcher);
   }
   switch (await readSessionRPCAnswer(output, context.codec, payloadFlow, fetcher)) {

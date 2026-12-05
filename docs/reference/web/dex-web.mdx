@@ -286,11 +286,15 @@ a disk cache. Since 1.48.3, **dexcli web** and **dexcli dev** use it too, and
 take the same two flags. The **DEX_WEB_FLOW_DEFINITION_CACHE_DIR** and
 **DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES** environment variables apply to
 **dex-web** only. Each
-cached definition is stored under its storage revision. On every load, Dex Web
-lists the uploaded Flow types with their revisions. It reads a Flow type from
-disk when its revision is cached. It reads only new or changed Flow types from
-the Dex Server. A load of every definition, such as **GET /api/v2/catalog** or
-Connector setup, then makes no definition reads when nothing changed.
+cached definition is stored under its storage revision. The pages first read
+**GET /api/flow-definition-types**, which lists the uploaded Flow types with
+their revisions. They then read each Flow type they show from
+**GET /api/flow-definitions/by-type** with the listed revision. Dex Web answers
+that read from disk when the revision is cached, and otherwise from the Dex
+Server. A load of every definition, such as **GET /api/v2/catalog** or Connector
+setup, lists the Flow types itself and reads only new or changed ones from the
+Dex Server. Operations such as **POST /api/v2/search** and **POST /api/v2/actions**
+still read the current definition from the Dex Server to check its revision.
 
 - **Directory.** **--flow-definition-cache-dir** sets it. The default is a
   directory under the system temp directory, named for the user. Dex Web
@@ -329,16 +333,53 @@ Connector setup, then makes no definition reads when nothing changed.
 - **Credential files.** A bearer credential file, **--flow-service-credential-file**
   of **dex-web** or **--credential-file** of **dexcli web**, is reread while the
   process runs, so the identity names its path, not its token. Keep credentials
-  of the same principal in that file for the whole life of the process. To
-  change the principal, restart the process or use another cache directory.
+  of the same principal in that file for as long as the cache directory keeps
+  its entries. To change the principal behind that path, use another cache
+  directory or clear it. A restart alone keeps the same cache identity, so the
+  new principal could read definitions the old one cached.
 - **Authorization.** The cache identity is the authorization scope. Dex Web can
   serve a cached definition for the same identity without calling the Dex
   Server. A definition holds Flow structure only, such as Flow, Step, and RPC
   names and the graph; it holds no run data.
-- **Read from the source.** Definitions from **--flow-rendering-dir** are read
-  from the directory on every load. A Dex Server older than server-zd 0.1.39
-  returns no revisions, so Dex Web reads every definition from it, as before,
-  and writes nothing to disk.
+- **Revisions on a page.** **GET /api/flow-definitions/by-type** with
+  **revision=R** returns revision R while it is cached, even after a newer one
+  is uploaded. A page shows the definitions it listed until its next list
+  refresh, such as a navigation, or until an operation answers
+  **FLOW_DEFINITION_CHANGED**. When the list names a newer revision, the page
+  stays on screen, and text you typed stays. Each search and operation names
+  the revision of the definition the page shows. If the server has a newer
+  one, the request answers **FLOW_DEFINITION_CHANGED** and runs nothing. Dex
+  Web then reads that Flow type again. An open form, such as **Start Flow**,
+  an Action, a QR code scan, a Display edit, or an agent answer, keeps your
+  input when the part of the definition it uses is unchanged. Otherwise the
+  form resets to the new definition and says so. A search drops filters
+  whose Attribute changed in the new definition, names them, and searches
+  again. While the run page reads a newer definition, its forms send
+  nothing. Actions wait for the
+  run's Display read with the new definition. When a Flow type fails to
+  load, the page keeps its last definition and shows the error, and its
+  forms send nothing until it loads. A failed or missing answer for a listed
+  Flow type is read again on the next list refresh.
+- **Shared list.** A navigation reads the list again but reuses each
+  definition whose revision did not change. A redirect, such as
+  **/v1/work-queue** to a Flow type, reads no list of its own. A navigation
+  within a second of a list read that is still running shares that read. Dex
+  Web shares one **ListFlowDefinitions** call between concurrent list
+  requests, and a successful list answers list requests for one second from
+  when its call started. A failed list is not reused. An embedded target
+  shares the list only with targets of the same
+  **FlowDefinitionCacheIdentity**. When a complete list leaves out a Flow type
+  a page shows, the page keeps it until a list read more than a second later
+  agrees.
+- **Without a revision.** A directory definition and a definition from a Dex
+  Server older than server-zd 0.1.39 have no revision. The browser reads such
+  a Flow type once, when a page first uses it. It reads it again only after
+  **FLOW_DEFINITION_CHANGED** about it, or when you choose **Try again**.
+- **Read from the source.** Each of those reads reaches Dex Web, which reads the
+  definition from its source then. For **--flow-rendering-dir**, Dex Web checks
+  the directory's files on each read and parses a file again only when its size
+  or modification time changed. For an older Dex Server, Dex Web reads the
+  definition from it, as before, and writes nothing to disk.
 
 [Embedded Dex Web](/reference/web/embed-dex-web#flow-definition-cache) uses the
 cache only for targets that name a cache identity.
@@ -347,6 +388,16 @@ cache only for targets that name a cache identity.
 **GET /api/flow-definitions/by-type** response carry **revision**, the storage
 revision of the uploaded definition. It is empty for a directory definition and
 for an older Dex Server.
+
+Since 1.45.22, **GET /api/flow-definition-types** also carries **directory**
+and **rejectedFiles**. **directory** is the same value that
+**GET /api/flow-definitions** reports: the **--flow-rendering-dir** path, or the
+**dexcli visualize** source. It is omitted without one. **rejectedFiles** lists
+the directory files that Dex Web rejected before it could read a Flow type,
+such as a file over 8 MiB. Each entry has the fields of a
+**GET /api/flow-definitions** entry, with an empty **flowName**, **valid: false**,
+and the **error**. It is omitted when there are none. The list still reads no
+definition from the Dex Server.
 
 **GET /api/flow-definitions/by-type** accepts an optional **revision** query
 parameter, such as the **revision** from **GET /api/flow-definition-types**.
@@ -414,7 +465,7 @@ Changed in 1.45.9: **Queries** opens two lists, **Saved** and **Recent**. This b
 Since 1.45.9: **Fields** lists what a query can name, each with its type.
 
 - **Built-in fields**, such as **ExecutionStatus** and **StartTime**.
-- **Indexed Attributes** that each loaded Flow definition declares, grouped by Flow type. Each shows its index key, which is the name a query uses, and its Attribute key when that differs. Dex Web reads them from **GET /api/v2/catalog**.
+- **Indexed Attributes** that each loaded Flow definition declares, grouped by Flow type. Each shows its index key, which is the name a query uses, and its Attribute key when that differs. Dex Web reads them from the v2 contract in each Flow type's **GET /api/flow-definitions/by-type** response.
 - **Seen in these results**: other indexed Attribute keys in the loaded runs. Their types are guessed from the values.
 
 Choose a field to add it as a filter row on **Filters**, or as a condition at the end of the query on **Query**. The filter field suggestions list the same fields. **Query syntax** in the panel and under **Search query** opens the [query syntax](/reference/server/search#query-syntax) reference.

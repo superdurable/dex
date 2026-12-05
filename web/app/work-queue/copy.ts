@@ -15,6 +15,7 @@
 export const WORK_QUEUE_COPY = {
   appName: 'Work Queue',
   liveNote: 'live',
+  droppedFilters: (fields: readonly string[]) => `The Flow definition changed, so the search no longer filters by ${fields.join(', ')}.`,
 
   /** Derived from the live filter rows: the sentence must not outlive a filter the reader deleted. */
   permissionLabel: 'Working as',
@@ -31,6 +32,8 @@ export const WORK_QUEUE_COPY = {
   unreachable: 'Cannot reach the process, so this list is not the whole picture.',
   stale: 'Showing the last answer — the process did not respond just now.',
   staleShort: 'stale',
+  definitionChangedAgain: 'The Flow definition changed again while this list reloaded.',
+  searchAgain: 'Search again',
 
   /** Actions are gated on live Attributes, so the list cannot promise one is available. */
   actionsProvenance: 'Which Actions are available is decided per run when you open it.',

@@ -12,6 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearFlowTypeDefinitionCache, fetchFlowTypeDefinitions } from '../catalog/flowTypeDefinitionCache';
+import { WebCatalogProvider } from '../catalog/WebCatalogProvider';
 import { FLOW_DEFINITION_SOURCES_URL, FlowRenderingPage } from './FlowRenderingPage';
 
 vi.mock('../design/FlowDesignGraph', () => ({
@@ -60,84 +61,125 @@ describe('Flow type definition cache', () => {
   });
 });
 
+type Definition = ReturnType<typeof summary> & { graph?: unknown; error?: string };
+
+/** Serves the Flow type list and one by-type answer per Flow type, and records every request. */
+function stubDesigns({
+  list,
+  definitions,
+  failing = [],
+}: {
+  list: Record<string, unknown>;
+  definitions: Record<string, Definition[]>;
+  failing?: string[];
+}) {
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    requests.push(input);
+    if (input === '/api/flow-definition-types') {
+      const flowTypes = Object.keys(definitions).map((flowType) => ({ flowType, source: 'uploaded', revision: `s-${flowType}` }));
+      return json({ configured: true, operatorAPI: false, flowTypes, ...list });
+    }
+    const url = new URL(input, 'http://dex.test');
+    if (url.pathname !== '/api/flow-definitions/by-type') return json({ error: 'not found' }, 404);
+    const flowType = url.searchParams.get('flowType') ?? '';
+    if (failing.includes(flowType)) return json({ error: `${flowType} is unreadable` }, 500);
+    return json({ flowType, definitionRevision: `r-${flowType}`, revision: `s-${flowType}`, definitions: definitions[flowType], v2: null });
+  }));
+  return requests;
+}
+
+function renderDesigns() {
+  render(<MemoryRouter><WebCatalogProvider><FlowRenderingPage /></WebCatalogProvider></MemoryRouter>);
+}
+
+/** Designs reads only the Flow type list and the per-type route; the whole-catalog routes stay unused. */
+function expectOnlyPerTypeReads(requests: string[]) {
+  expect(requests.filter((input) => input === '/api/flow-definitions' || input.startsWith('/api/v2/catalog'))).toEqual([]);
+}
+
 describe('Designs page', () => {
-  it('lists metadata, then reads only the selected Flow type, and shows each source', async () => {
-    const requests: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-      requests.push(input);
-      if (input === '/api/flow-definitions') {
-        return json({
-          configured: true, source: 'local+server', directory: '/defs', definitionCount: 3,
-          definitions: [
-            summary('order.json', 'OrderFlow', 'directory'),
-            summary('uploaded:RefundFlow', 'RefundFlow', 'uploaded', { generatedAt: '2026-11-01T00:00:00Z', uploadedAt: '2026-11-02T00:00:00Z' }),
-            { ...summary('uploaded:BadFlow', 'BadFlow', 'uploaded'), schemaVersion: '', valid: false, error: 'it has 3000 nodes; the limit is 2000' },
-          ],
-        });
-      }
-      const flowType = new URL(input, 'http://dex.test').searchParams.get('flowType') ?? '';
-      const id = flowType === 'OrderFlow' ? 'order.json' : `uploaded:${flowType}`;
-      return json({ flowType, definitionRevision: `r-${flowType}`, definitions: [summary(id, flowType, 'x', { graph: graph(flowType) })], v2: null });
-    }));
-    render(<MemoryRouter><FlowRenderingPage /></MemoryRouter>);
+  it('lists every Flow type with its directory, and shows each source and the rejected files', async () => {
+    const requests = stubDesigns({
+      list: {
+        directory: '/defs',
+        rejectedFiles: [{ id: 'huge.json', file: 'huge.json', flowName: '', schemaVersion: '', valid: false, source: 'directory', error: 'it is larger than 8 MiB' }],
+      },
+      definitions: {
+        OrderFlow: [summary('order.json', 'OrderFlow', 'directory', { graph: graph('OrderFlow') })],
+        RefundFlow: [summary('uploaded:RefundFlow', 'RefundFlow', 'uploaded', {
+          generatedAt: '2026-11-01T00:00:00Z', uploadedAt: '2026-11-02T00:00:00Z', graph: graph('RefundFlow'),
+        })],
+        BadFlow: [{ ...summary('uploaded:BadFlow', 'BadFlow', 'uploaded'), schemaVersion: '', valid: false, error: 'it has 3000 nodes; the limit is 2000' }],
+      },
+    });
+    renderDesigns();
 
     expect((await screen.findByTestId('design-graph')).getAttribute('data-definition')).toBe('order.json');
-    expect(screen.getByText('3 definitions')).toBeTruthy();
-    expect(screen.getByText('Directory file')).toBeTruthy();
+    expect(screen.getByText('4 definitions')).toBeTruthy();
+    expect(screen.getByTitle('/defs').textContent).toBe('/defs');
+    expect(screen.getAllByText('Directory file')).toHaveLength(2);
     expect(screen.getAllByText('Uploaded to the Dex Server')).toHaveLength(2);
     expect(screen.getByText(/^Generated /)).toBeTruthy();
     expect(screen.getByText(/^Uploaded (?!to the)/)).toBeTruthy();
-    expect(requests).toEqual(['/api/flow-definitions', '/api/flow-definitions/by-type?flowType=OrderFlow']);
 
     fireEvent.click(screen.getByRole('button', { name: /RefundFlow/ }));
     await waitFor(() => expect(screen.getByTestId('design-graph').getAttribute('data-definition')).toBe('uploaded:RefundFlow'));
 
     fireEvent.click(screen.getByRole('button', { name: /BadFlow/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('the limit is 2000');
-    expect(requests).not.toContain('/api/flow-definitions/by-type?flowType=BadFlow');
+
+    fireEvent.click(screen.getByRole('button', { name: /huge\.json/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain('larger than 8 MiB');
+
+    // Each Flow type is read once, by its storage revision; choosing a definition reads nothing more.
+    expect(requests.filter((input) => input.startsWith('/api/flow-definitions/by-type')).sort()).toEqual([
+      '/api/flow-definitions/by-type?flowType=BadFlow&revision=s-BadFlow',
+      '/api/flow-definitions/by-type?flowType=OrderFlow&revision=s-OrderFlow',
+      '/api/flow-definitions/by-type?flowType=RefundFlow&revision=s-RefundFlow',
+    ]);
+    expectOnlyPerTypeReads(requests);
   });
 
-  it('shows a malformed graph as an error instead of crashing, and ignores a late answer for another selection', async () => {
-    const releases: Record<string, () => void> = {};
-    vi.stubGlobal('fetch', vi.fn((input: string) => {
-      if (input === '/api/flow-definitions') {
-        return Promise.resolve(json({
-          configured: true, source: 'server', definitionCount: 2,
-          definitions: [summary('uploaded:SlowFlow', 'SlowFlow', 'uploaded'), summary('uploaded:BrokenFlow', 'BrokenFlow', 'uploaded')],
-        }));
-      }
-      const flowType = new URL(input, 'http://dex.test').searchParams.get('flowType') ?? '';
-      const broken = { ...graph(flowType), diagnostics: [null] };
-      const body = json({
-        flowType, definitionRevision: `r-${flowType}`, v2: null,
-        definitions: [summary(`uploaded:${flowType}`, flowType, 'uploaded', { graph: flowType === 'BrokenFlow' ? broken : graph(flowType) })],
-      });
-      return new Promise<Response>((resolve) => { releases[flowType] = () => resolve(body); });
-    }));
-    render(<MemoryRouter><FlowRenderingPage /></MemoryRouter>);
-    await waitFor(() => expect(releases.SlowFlow).toBeDefined());
-    fireEvent.click(screen.getByRole('button', { name: /BrokenFlow/ }));
-    await waitFor(() => expect(releases.BrokenFlow).toBeDefined());
-    releases.BrokenFlow();
+  it('shows a malformed graph as an error instead of crashing', async () => {
+    const broken = { ...graph('BrokenFlow'), diagnostics: [null] };
+    stubDesigns({
+      list: {},
+      definitions: { BrokenFlow: [summary('uploaded:BrokenFlow', 'BrokenFlow', 'uploaded', { graph: broken })] },
+    });
+    renderDesigns();
     expect((await screen.findByRole('alert')).textContent).toContain('diagnostic 0 is malformed');
-    releases.SlowFlow();
-    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByTestId('design-graph')).toBeNull();
-    expect(screen.getByRole('alert').textContent).toContain('diagnostic 0 is malformed');
   });
 
-  it('counts a single definition in the singular', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (input: string) => (input === '/api/flow-definitions'
-      ? json({ configured: true, source: 'server', definitionCount: 1, definitions: [summary('uploaded:OrderFlow', 'OrderFlow', 'uploaded')] })
-      : json({ flowType: 'OrderFlow', definitionRevision: 'r', v2: null, definitions: [summary('uploaded:OrderFlow', 'OrderFlow', 'uploaded', { graph: graph('OrderFlow') })] }))));
-    render(<MemoryRouter><FlowRenderingPage /></MemoryRouter>);
-    expect(await screen.findByText('1 definition')).toBeTruthy();
+  it('keeps the other Flow types when one fails to load, and names the failed one', async () => {
+    const requests = stubDesigns({
+      list: {},
+      definitions: {
+        OrderFlow: [summary('uploaded:OrderFlow', 'OrderFlow', 'uploaded', { graph: graph('OrderFlow') })],
+        RefundFlow: [],
+      },
+      failing: ['RefundFlow'],
+    });
+    renderDesigns();
+    expect((await screen.findByTestId('design-graph')).getAttribute('data-definition')).toBe('uploaded:OrderFlow');
+    expect(screen.getByText('1 definition')).toBeTruthy();
+    expect(screen.getByText(/RefundFlow definitions did not load: RefundFlow is unreadable/)).toBeTruthy();
+    expectOnlyPerTypeReads(requests);
   });
 
-  it('explains uploading definitions at Worker start when there are none', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json({ configured: true, source: 'server', definitionCount: 0, definitions: [] })));
-    render(<MemoryRouter><FlowRenderingPage /></MemoryRouter>);
+  it('explains uploading definitions at Worker start when there are none and no directory', async () => {
+    const requests = stubDesigns({ list: {}, definitions: {} });
+    renderDesigns();
     expect(await screen.findByText(/uploads it to the Dex Server when it starts/)).toBeTruthy();
+    expect(screen.getByText(/--flow-rendering-dir PATH/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'How Dex Web finds Flow definitions' }).getAttribute('href')).toBe(FLOW_DEFINITION_SOURCES_URL);
+    expect(requests).toEqual(['/api/flow-definition-types']);
+  });
+
+  it('names the directory in the empty state when one is configured', async () => {
+    stubDesigns({ list: { directory: '/defs' }, definitions: {} });
+    renderDesigns();
+    expect(await screen.findByText(/add the JSON files to \/defs and refresh this page/)).toBeTruthy();
   });
 });

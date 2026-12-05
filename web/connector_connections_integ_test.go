@@ -62,6 +62,13 @@ func TestDexWebServesAndSavesConnectionsWithSeveralAuthMethods(t *testing.T) {
 		ConnectorReleaseOverrides: map[string]string{"llm": releaseDirectory},
 	})
 
+	page := get(t, harness.http.URL+"/connectors")
+	pageBody := readBody(t, page)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK || !strings.Contains(pageBody, `<meta name="dex-web-connector-setup" content="true" />`) {
+		t.Fatalf("page with Connector setup = %d %s", page.StatusCode, pageBody)
+	}
+
 	catalog := listConnectorIntegConnections(t, harness)
 	if len(catalog.Connections) != 1 || catalog.Connections[0]["status"] != "Missing" || catalog.Connections[0]["displayName"] != "LLM" {
 		t.Fatalf("connections = %+v", catalog.Connections)

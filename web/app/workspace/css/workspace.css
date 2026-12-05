@@ -303,6 +303,11 @@
   height: auto;
 }
 
+.v2-shell.v2-run > .error-banner {
+  flex: none;
+  margin: 8px 16px 0;
+}
+
 .v2-run-body {
   position: relative;
   display: grid;

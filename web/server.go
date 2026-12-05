@@ -118,7 +118,7 @@ func NewServer(cfg *Config, client dexpb.FlowServiceClient, assets fs.FS) (*Serv
 		openFlowDefinitionDiskCache(cfg.FlowDefinitionCacheDirectory, cfg.FlowDefinitionCacheMaxBytes, slog.Default()),
 		cfg.FlowDefinitionCacheServerIdentity,
 	)
-	flowDefinitions, err := newFlowDefinitionSources(cfg.FlowRenderingDirectory, client, cache)
+	flowDefinitions, err := newFlowDefinitionSources(cfg.FlowRenderingDirectory, client, cache, nil, nil)
 	if err != nil {
 		return nil, err
 	}

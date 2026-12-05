@@ -6,12 +6,18 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { agentInboxPath, sessionRunPath } from '../routes';
 import '../workspace/css/workspace.css';
 import './workQueue.css';
-import { useV2Catalog } from '../catalog/WebCatalogProvider';
+import { useFlowTypeV2Contracts, useLastSettledV2Contracts } from '../catalog/WebCatalogProvider';
+import { DefinitionChangedAgainNotice } from '../workspace/DefinitionChangedAgainNotice';
+import {
+  DefinitionLoadError,
+  definitionLoadErrorText,
+  FlowTypeDefinitionFailures,
+} from '../catalog/FlowTypeDefinitionFailures';
 import { ACTIVE_STEP_TYPES_FIELD, newFilterRow, type FilterRow } from '../workspace/filters';
 import { flowStatusQueryValue } from '../workspace/runQuery';
 import { useFlowSearch } from '../workspace/useFlowSearch';
@@ -55,32 +61,35 @@ interface HeldRead {
 export function AgentInboxWorkspace() {
   const { flowType = '', flowId = '' } = useParams();
   const navigate = useNavigate();
-  const { ready, canUseV2, catalog, catalogError, error } = useV2Catalog();
+  const { ready, canUseV2, contracts, error: listError, refreshFlowTypes } = useFlowTypeV2Contracts();
+  // A Flow type that reloads keeps the page mounted with the last settled contracts.
+  const catalog = useLastSettledV2Contracts(contracts);
+  // Without any v2 contract to show, a failed Flow type fails the page as the whole catalog used to.
+  const error = listError || (catalog && catalog.flows.length === 0
+    ? definitionLoadErrorText(catalog.failures, catalog.sourceErrors)
+    : '');
   const schemas = useMemo(() => inboxSessionSchemas(catalog?.flows ?? []), [catalog]);
-  const agentFlowTypes = useMemo(() => [...schemas.keys()], [schemas]);
+  const agentContracts = useMemo(
+    () => [...schemas].map(([flowType, { schema }]) => ({ flowType, definitionRevision: schema.definitionRevision })),
+    [schemas],
+  );
   const agentDefinitions = useMemo(() => [...schemas.values()].map((entry) => entry.definition), [schemas]);
   const workingAs = useWorkingAs(agentDefinitions);
   const filters = useMemo<FilterRow[]>(() => [
     { ...newFilterRow(ACTIVE_STEP_TYPES_FIELD, 'in', AGENT_WAITING_STEP_TYPES.join(', ')), values: AGENT_WAITING_STEP_TYPES },
     newFilterRow('executionStatus', 'eq', flowStatusQueryValue(openFlowStatusLabel())),
   ], []);
-  const search = useFlowSearch(agentFlowTypes, agentDefinitions[0], filters, workingAs.workQueuePermissions);
+  const search = useFlowSearch(agentContracts, agentDefinitions[0], filters, workingAs.workQueuePermissions);
   const reads = useSessionReads(search.flows.map((flow) => flow.flowId));
   const nowMs = useClock();
 
+  // useFlowSearch searches again when Working as or the definitions change, and once after a definition refresh.
   const { runSearch } = search;
-  const isFirstPermission = useRef(true);
-  useEffect(() => {
-    if (isFirstPermission.current) {
-      isFirstPermission.current = false;
-      return;
-    }
-    runSearch();
-  }, [runSearch, workingAs.workQueuePermissions]);
 
   if (!ready) return <div className="page-loading">Loading Dex Web…</div>;
+  // A failed list says nothing about v2, so the page keeps its path and offers a retry instead of leaving.
+  if (error) return <DefinitionLoadError message={error} onRetry={() => void refreshFlowTypes(true)} />;
   if (!canUseV2) return <Navigate to="/v1/flows" replace />;
-  if (error || catalogError) return <div className="page-shell"><div className="error-banner">{error || catalogError}</div></div>;
   if (!catalog) return <div className="page-loading">Loading Dex Web…</div>;
 
   const rows: AgentInboxRow[] = search.flows.map((flow) => ({
@@ -101,6 +110,7 @@ export function AgentInboxWorkspace() {
 
   return (
     <div className="v2-shell v2-run wq">
+      <FlowTypeDefinitionFailures failures={catalog.failures} sourceErrors={catalog.sourceErrors} />
       <div className="ai-body" data-selected={flowId !== '' ? 'true' : undefined}>
         <aside className="rsw ai-list" aria-label={AGENT_INBOX_COPY.heading}>
           <div className="wq-head">
@@ -113,7 +123,9 @@ export function AgentInboxWorkspace() {
             <b>{AGENT_INBOX_COPY.heading}</b>
             <span>{AGENT_INBOX_COPY.waiting(waitingCount)}</span>
           </div>
-          {listState !== '' && <p className="sq-state" data-liveness={search.liveness}>{listState}</p>}
+          {search.isDefinitionChangedAgain
+            ? <DefinitionChangedAgainNotice className="sq-state" onSearchAgain={runSearch} />
+            : listState !== '' && <p className="sq-state" data-liveness={search.liveness}>{listState}</p>}
           {search.liveness === 'ok' && waitingCount === 0 && (
             <>
               <p className="sq-state">{AGENT_INBOX_COPY.empty}</p>

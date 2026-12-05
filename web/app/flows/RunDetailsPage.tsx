@@ -80,7 +80,12 @@ import { AgentSessionTab, RunActionsTab } from './details/ExperimentalRunTabs';
 import { FlowDesignGraph } from '../design/FlowDesignGraph';
 import { DesignCanvasErrorBoundary } from '../design/DesignCanvasErrorBoundary';
 import { FlowDefinitionDiagnostics } from '../rendering/FlowDefinitionDiagnostics';
-import { useFlowTypeDefinitions, useOptionalWebCatalog, type ServerProtocolRead } from '../catalog/WebCatalogProvider';
+import {
+  useFlowTypeDefinitions,
+  useOptionalWebCatalog,
+  type RenderedV2CatalogEntry,
+  type ServerProtocolRead,
+} from '../catalog/WebCatalogProvider';
 import { catalogEntryFor, designDefinitionFor, hasRunActions, sessionSchemaFor } from '../catalog/applicability';
 import { useWorkingAs } from '../workspace/useWorkingAs';
 import { FLOWS_PATH, RUN_VIEW_PARAM, runPath as currentRunPath } from '../routes';
@@ -286,9 +291,46 @@ export function RunDetailsPage({
   const webCatalog = useOptionalWebCatalog();
   // A run page reads only its own Flow type's definitions.
   const runDefinitions = useFlowTypeDefinitions(summary?.flowType);
-  const isCatalogReady = webCatalog === null || (webCatalog.ready && runDefinitions?.status !== 'loading');
-  const designDefinition = designDefinitionFor(runDefinitions?.value, summary?.flowType);
-  const catalogEntry = catalogEntryFor(runDefinitions?.value, webCatalog?.canUseV2 ?? false);
+  // As on Work Queue, a reloading or failed Flow type keeps its last loaded definitions, so open tabs stay mounted.
+  const [lastRunDefinitions, setLastRunDefinitions] = useState<
+    { flowType: string; value: NonNullable<typeof runDefinitions>['value'] } | null
+  >(null);
+  // Confirmed gone: Dex Web answered FLOW_DEFINITION_NOT_FOUND, or a complete list left it out. A complete list keeps
+  // an unconfirmed omission, and a partial list confirms nothing.
+  const listedFlowTypes = webCatalog?.flowTypes ?? null;
+  const isRunFlowTypeGone = runDefinitions?.status === 'missing' || (summary !== null && listedFlowTypes !== null
+    && (listedFlowTypes.sourceErrors ?? []).length === 0
+    && !listedFlowTypes.flowTypes.some((listed) => listed.flowType === summary.flowType));
+  // One update decides the retained copy, so saving and clearing never alternate.
+  const retainedRunDefinitions = isRunFlowTypeGone
+    ? null
+    : summary && runDefinitions?.value
+      ? { flowType: summary.flowType, value: runDefinitions.value }
+      : lastRunDefinitions;
+  if (retainedRunDefinitions?.value !== lastRunDefinitions?.value
+    || retainedRunDefinitions?.flowType !== lastRunDefinitions?.flowType) {
+    setLastRunDefinitions(retainedRunDefinitions);
+  }
+  const isKeepingLastRunDefinitions = !isRunFlowTypeGone && !runDefinitions?.value
+    && lastRunDefinitions?.flowType === summary?.flowType
+    && (runDefinitions?.status === 'loading' || runDefinitions?.status === 'failed');
+  const shownRunDefinitions = isKeepingLastRunDefinitions ? lastRunDefinitions?.value : runDefinitions?.value;
+  const isCatalogReady = webCatalog === null
+    || (webCatalog.ready && (runDefinitions?.status !== 'loading' || isKeepingLastRunDefinitions));
+  const designDefinition = designDefinitionFor(shownRunDefinitions, summary?.flowType);
+  const loadedCatalogEntry = catalogEntryFor(shownRunDefinitions, webCatalog?.canUseV2 ?? false);
+  const catalogEntry = useMemo<RenderedV2CatalogEntry | null>(
+    // A kept definition stays on screen, but its controls send nothing until the newer read settles.
+    () => {
+      if (!loadedCatalogEntry) return null;
+      if (runDefinitions?.status === 'loading') return { ...loadedCatalogEntry, isDefinitionLoading: true };
+      if (isKeepingLastRunDefinitions && runDefinitions?.status === 'failed') {
+        return { ...loadedCatalogEntry, definitionLoadError: runDefinitions.error };
+      }
+      return loadedCatalogEntry;
+    },
+    [isKeepingLastRunDefinitions, loadedCatalogEntry, runDefinitions?.error, runDefinitions?.status],
+  );
   const hasRunHistoryForks = supportsRunHistoryForks(webCatalog?.serverProtocolVersion ?? 0);
   const workingAsDefinitions = useMemo(
     () => (catalogEntry ? [catalogEntry.definition] : noOperatorDefinitions),
@@ -1238,6 +1280,11 @@ export function RunDetailsPage({
         </div>
       )}
       {error && <div className="error-banner run-error">{error}</div>}
+      {runDefinitions?.status === 'failed' && (
+        <div className="error-banner run-error" role="alert">
+          The Flow definition of {summary?.flowType} failed to load: {runDefinitions.error}
+        </div>
+      )}
       {dataWarnings.map((warning) => (
         <div className="warning-banner run-error" key={warning}>{warning}</div>
       ))}

@@ -57,7 +57,7 @@ func parseCommandConfig(arguments []string, output io.Writer) (*commandConfig, e
 	flags.StringVar(&cfg.web.FlowRenderingDirectory, "flow-rendering-dir", "", "Flow Definition Graph JSON directory")
 	flags.StringVar(&cfg.web.FlowDefinitionCacheDirectory, "flow-definition-cache-dir", "",
 		"directory of the uploaded Flow definition disk cache (default: a directory under the system temp directory); "+
-			"entries are keyed by --flow-service-credential-file's path, so keep that file on one principal or restart with another directory")
+			"entries are keyed by --flow-service-credential-file's path; to change the principal behind it, use another directory or clear this one, since a restart keeps the same key")
 	flags.Int64Var(&cfg.web.FlowDefinitionCacheMaxBytes, "flow-definition-cache-max-bytes", web.DefaultFlowDefinitionCacheMaxBytes,
 		"size cap of the uploaded Flow definition disk cache in bytes; 0 turns the cache off")
 	flags.Bool("start-flow-worker-target-headless", false, "deprecated: has no effect; Dex Web starts Flows on pull Workers")

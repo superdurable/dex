@@ -6,10 +6,9 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Inbox, ListTree, PencilRuler, Plug, type LucideIcon } from 'lucide-react';
-import { readResponseJSON } from '@/lib/http';
-import { webURL } from '@/lib/basePath';
+import { NavigationType, useNavigationType } from 'react-router-dom';
 import type { FlowDefinitionTypeList } from '@/lib/types';
 import { isWorkQueueApplicable } from '../../catalog/applicability';
 import { useWebCatalog } from '../../catalog/WebCatalogProvider';
@@ -55,18 +54,19 @@ export function hasLoadedFlowDefinitions(flowTypes: FlowDefinitionTypeList | nul
 /**
  * The Flow type list, which reads no definition.
  * It rereads the list on every route change, so a failed read or a new definition recovers on the next navigation.
+ * The catalog owns the list, so every page sees the same answer and reads only the Flow types that changed.
  */
 function useFlowDefinitionTypes(pathname: string): FlowDefinitionTypeList | null {
-  const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
+  const { flowTypes, refreshFlowTypes } = useWebCatalog();
+  const isRedirect = useNavigationType() === NavigationType.Replace;
+  const isRedirectRef = useRef(isRedirect);
+  isRedirectRef.current = isRedirect;
   useEffect(() => {
-    const controller = new AbortController();
-    fetch(webURL('/api/flow-definition-types'), { signal: controller.signal })
-      .then((response) => readResponseJSON<FlowDefinitionTypeList>(response))
-      .then(setFlowTypes)
-      // A failed read keeps the last known answer; the next navigation retries.
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [pathname]);
+    // A redirect replaces the page the reader just opened, whose navigation already read the list.
+    if (isRedirectRef.current) return;
+    // A failed read keeps the last known answer; the next navigation retries.
+    void refreshFlowTypes();
+  }, [pathname, refreshFlowTypes]);
   return flowTypes;
 }
 

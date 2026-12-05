@@ -59,11 +59,23 @@ export function SearchFieldsPanel({ catalogState, declaredFields, observedFields
       </section>
       <section className="query-library-section">
         <header className="query-panel-header"><h3>Indexed Attributes</h3></header>
+        {catalogState.sourceErrors.map((sourceError) => (
+          <p className="query-panel-notice is-error" key={sourceError} role="alert">
+            Some Flow definitions could not be listed: {sourceError}. Their indexed Attributes are not listed.
+          </p>
+        ))}
+        {catalogState.failures.map((failure) => (
+          <p className="query-panel-notice is-error" key={failure.flowType} role="alert">
+            {failure.flowType} definitions did not load: {failure.error}. Its indexed Attributes are not listed.
+          </p>
+        ))}
         {catalogState.status === 'loading' || catalogState.status === 'idle' ? (
           <p className="query-empty"><span className="query-empty-hint">Reading Flow definitions…</span></p>
         ) : catalogState.status === 'failed' ? (
           <p className="query-panel-notice is-error" role="alert">
             Flow definitions did not load: {catalogState.error}. Built-in fields and fields seen in results still work.
+            {' '}
+            <button className="text-button" onClick={catalogState.retry} type="button">Try again</button>
           </p>
         ) : declaredByFlowType.size === 0 ? (
           <QueryEmptyState

@@ -20,13 +20,20 @@ import { webURL } from '@/lib/basePath';
 import { encodeStoredValue } from '@/lib/payloadCodec';
 import { startInputValue } from '@/lib/payloadWrites';
 import { usePayloadCodec } from '../payloadCodecContext';
+import { DEFINITION_CHANGED_REVIEW_FORM, isSameContractPart } from '../catalog/definitionContract';
 
 interface StartFlowResult {
   flowId: string;
 }
 
+const START_COPY = {
+  definitionChangedLoading: 'The Flow definition changed, so nothing started. Dex Web is loading the new one.',
+  definitionChangedCheckInput: 'The Flow definition changed. Check your input, then start the Flow again.',
+};
+
 export function StartFlowDialog({
   definition,
+  definitionLoadError = '',
   definitionRevision,
   flowType,
   onClose,
@@ -34,6 +41,8 @@ export function StartFlowDialog({
   onStarted,
 }: {
   definition: FlowV2StartDefinition;
+  /** Set while the newest read of this Flow type failed; the dialog keeps the draft and starts nothing. */
+  definitionLoadError?: string;
   definitionRevision: string;
   flowType: string;
   onClose: () => void;
@@ -42,13 +51,28 @@ export function StartFlowDialog({
 }) {
   const [flowID, setFlowID] = useState('');
   const [taskQueue, setTaskQueue] = useState('');
-  const [draft, setDraft] = useState(() => createStartInputDraft(definition.input));
+  // The draft is kept with the input schema and revision it was made for.
+  const [drafted, setDrafted] = useState(() => ({
+    input: definition.input, revision: definitionRevision, draft: createStartInputDraft(definition.input),
+  }));
   const [errors, setErrors] = useState<StartInputError[]>([]);
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** Says why the reader must check the input again after the Flow definition changed. */
+  const [definitionNotice, setDefinitionNotice] = useState('');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const requestController = useRef<AbortController | null>(null);
   const { codec } = usePayloadCodec();
+
+  // Reconciled before render: a new revision keeps the draft only when the input schema is the same.
+  let { draft } = drafted;
+  if (drafted.revision !== definitionRevision) {
+    const isSameInput = isSameContractPart(drafted.input, definition.input);
+    if (!isSameInput) draft = createStartInputDraft(definition.input);
+    setDrafted({ input: definition.input, revision: definitionRevision, draft });
+    setDefinitionNotice(isSameInput ? START_COPY.definitionChangedCheckInput : DEFINITION_CHANGED_REVIEW_FORM);
+    if (!isSameInput) setErrors([]);
+  }
 
   useEffect(() => {
     if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();
@@ -58,7 +82,7 @@ export function StartFlowDialog({
     };
   }, []);
 
-  const updateDraft = () => setDraft({ ...draft });
+  const updateDraft = () => setDrafted((current) => ({ ...current, draft: { ...current.draft } }));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const nextErrors: StartInputError[] = [];
@@ -70,6 +94,7 @@ export function StartFlowDialog({
     nextErrors.push(...input.errors);
     setErrors(nextErrors);
     setSubmitError('');
+    setDefinitionNotice('');
     if (nextErrors.length > 0) {
       focusPath(dialogRef.current, nextErrors[0].path);
       return;
@@ -102,8 +127,9 @@ export function StartFlowDialog({
       if (!controller.signal.aborted) onStarted(result.flowId);
     } catch (error) {
       if (controller.signal.aborted) return;
+      // Nothing started. The dialog keeps the input until the new definition arrives to check it against.
       if (onDefinitionChanged(error)) {
-        onClose();
+        setDefinitionNotice(START_COPY.definitionChangedLoading);
         return;
       }
       setSubmitError(error instanceof DexAPIError || error instanceof Error ? error.message : 'Start Flow failed');
@@ -164,13 +190,15 @@ export function StartFlowDialog({
               onChange={updateDraft}
             />
           </fieldset>
+          {definitionNotice && <div className="sfd-notice" role="status">{definitionNotice}</div>}
+          {definitionLoadError && <div className="error-banner" role="alert">{definitionLoadError}</div>}
           {submitError && <div className="error-banner" role="alert">{submitError}</div>}
         </div>
         <footer className="sfd-actions">
           <button disabled={submitting} onClick={onClose} type="button">Cancel</button>
           <button
             className="button primary"
-            disabled={submitting}
+            disabled={submitting || definitionLoadError !== ''}
             type="submit"
           >
             {submitting ? 'Starting…' : 'Start Flow'}

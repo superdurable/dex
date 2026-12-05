@@ -10,7 +10,7 @@ import { supportsRunHistoryForks } from '@/lib/serverInfo';
 import type { V2CatalogEntry } from '@/lib/types';
 import type { AgentSessionSchema } from '../../agents/sessionSchema';
 import { SessionView } from '../../agents/SessionView';
-import { useOptionalWebCatalog } from '../../catalog/WebCatalogProvider';
+import { useOptionalWebCatalog, type RenderedV2CatalogEntry } from '../../catalog/WebCatalogProvider';
 import { ChevronDown, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { sessionRunPath } from '../../routes';
@@ -69,7 +69,7 @@ export function RunActionsTab({
   reloadKey,
   workingAs,
 }: {
-  entry: V2CatalogEntry;
+  entry: RenderedV2CatalogEntry;
   flowId: string;
   flowStatusCode?: number;
   reloadKey: number;
@@ -83,10 +83,9 @@ export function RunActionsTab({
         <WorkingAsBar entry={entry} workingAs={workingAs} />
       </header>
       <SelectedRunPanel
-        definition={entry.definition}
+        entry={entry}
         flowId={flowId}
         flowStatusCode={flowStatusCode}
-        flowType={entry.flowType}
         isAgentSession={entry.agentSession !== undefined}
         order="actions-first"
         reloadKey={reloadKey}

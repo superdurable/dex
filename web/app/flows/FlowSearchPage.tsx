@@ -21,6 +21,7 @@ import {
 import { readResponseJSON } from '@/lib/http';
 import type { FlowDefinitionTypeList, FlowExecution, SearchFlowsResult } from '@/lib/types';
 import { DESIGNS_PATH } from '../routes';
+import { useOptionalWebCatalog } from '../catalog/WebCatalogProvider';
 import {
   ArrowDown,
   ArrowUp,
@@ -227,9 +228,17 @@ export function flowGroupCountsLabel(flows: readonly FlowExecution[]): string {
 
 /** The Flow types with a loaded design, read only while the list is grouped. */
 function useDesignedFlowTypes(isGrouped: boolean): Set<string> {
+  const catalog = useOptionalWebCatalog();
+  const hasCatalog = catalog !== null;
+  const catalogFlowTypes = catalog?.flowTypes ?? null;
   const [flowTypes, setFlowTypes] = useState<Set<string>>(() => new Set());
+  const listedFlowTypes = useMemo(
+    () => new Set(catalogFlowTypes?.configured ? catalogFlowTypes.flowTypes.map((item) => item.flowType) : []),
+    [catalogFlowTypes],
+  );
   useEffect(() => {
-    if (!isGrouped) return undefined;
+    // Inside the app the catalog owns the list; a page rendered on its own reads it here.
+    if (!isGrouped || hasCatalog) return undefined;
     const controller = new AbortController();
     fetch(webURL('/api/flow-definition-types'), { signal: controller.signal })
       .then((response) => readResponseJSON<FlowDefinitionTypeList>(response))
@@ -237,8 +246,8 @@ function useDesignedFlowTypes(isGrouped: boolean): Set<string> {
       // Without the list, groups simply offer no Design link.
       .catch(() => undefined);
     return () => controller.abort();
-  }, [isGrouped]);
-  return flowTypes;
+  }, [hasCatalog, isGrouped]);
+  return hasCatalog ? listedFlowTypes : flowTypes;
 }
 
 export function FlowSearchPage() {
@@ -288,7 +297,7 @@ export function FlowSearchPage() {
   const customAttributes = useMemo(() => selectVisibleIndexedAttributeKeys(flows), [flows]);
   // Read once a viewer looks for fields: the Fields panel, a filter row, or the Query tab.
   const catalogState = useSearchFieldCatalog(fieldsOpen || filters.length > 0 || mode === 'advanced');
-  const declaredFields = useMemo(() => selectDeclaredSearchFields(catalogState.catalog), [catalogState.catalog]);
+  const declaredFields = useMemo(() => selectDeclaredSearchFields(catalogState.flows), [catalogState.flows]);
   const observedFields = useMemo(
     () => selectObservedSearchFields(flows, new Set(declaredFields.map((field) => field.name))),
     [flows, declaredFields],

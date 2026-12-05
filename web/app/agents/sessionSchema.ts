@@ -8,6 +8,7 @@
 
 import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
 import type { V2CatalogEntry } from '@/lib/types';
+import { SESSION_COPY } from './copy';
 
 /** Names Dex Web reads by name; the Dex Web reference states the compatibility rule. */
 export const SESSION_ATTRIBUTE = {
@@ -78,6 +79,10 @@ export interface AgentSessionSchema {
   hasQuestions: boolean;
   /** The RPCs the graph declares; sending and settings need theirs. */
   rpcNames: readonly string[];
+  /** The definition revision these Actions came from; every session request names it. */
+  definitionRevision: string;
+  /** Set while a newer read of the definition runs or failed; session requests send nothing until it loads. */
+  definitionLoadError: string;
 }
 
 /**
@@ -86,7 +91,9 @@ export interface AgentSessionSchema {
  * Dex Web's server reads the session parts from the graph with loadAgentSession in
  * web/flow_rendering_agent_session.go, which also guards the session routes, so both use one rule.
  */
-export function agentSessionSchema(entry: V2CatalogEntry | null | undefined): AgentSessionSchema | null {
+export function agentSessionSchema(
+  entry: (V2CatalogEntry & { definitionLoadError?: string; isDefinitionLoading?: boolean }) | null | undefined,
+): AgentSessionSchema | null {
   const session = entry?.agentSession;
   if (!entry || !session) return null;
   const action = (rpcName: string) => entry.definition.actions.find((candidate) => candidate.rpcName === rpcName);
@@ -99,6 +106,8 @@ export function agentSessionSchema(entry: V2CatalogEntry | null | undefined): Ag
     setApprovalPolicy: action(SESSION_RPC.setApprovalPolicy),
     hasQuestions: session.hasQuestions,
     rpcNames: session.rpcNames,
+    definitionRevision: entry.definitionRevision ?? '',
+    definitionLoadError: entry.definitionLoadError || (entry.isDefinitionLoading ? SESSION_COPY.definitionLoading : ''),
   };
 }
 

@@ -79,6 +79,10 @@ type flowDefinitionTypeList struct {
 	OperatorAPI  bool                     `json:"operatorAPI"`
 	FlowTypes    []flowDefinitionTypeName `json:"flowTypes"`
 	SourceErrors []string                 `json:"sourceErrors,omitempty"`
+	// Directory is the configured definition directory, or the visualize source; empty without one.
+	Directory string `json:"directory,omitempty"`
+	// RejectedFiles are directory files Dex Web rejected before reading a Flow type, without graphs.
+	RejectedFiles []flowDefinition `json:"rejectedFiles,omitempty"`
 }
 
 type flowDefinitionTypeName struct {
@@ -122,7 +126,7 @@ type DirectoryFlowDefinitionProvider struct {
 
 // NewDirectoryFlowDefinitionProvider creates a dynamic directory provider.
 func NewDirectoryFlowDefinitionProvider(directory string) (*DirectoryFlowDefinitionProvider, error) {
-	sources, err := newFlowDefinitionSources(directory, nil, nil)
+	sources, err := newFlowDefinitionSources(directory, nil, nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +156,8 @@ func (p *DirectoryFlowDefinitionProvider) listFlowTypes(ctx context.Context) (*f
 type flowDefinitionSources struct {
 	// directory is empty when no directory is configured.
 	directory string
+	// directoryIndex is shared by every copy of these sources; nil without a directory.
+	directoryIndex *flowDefinitionDirectoryIndex
 	// server is nil when Dex Web has no FlowService, as for a visualize server.
 	server *serverFlowDefinitionSource
 	// memory replaces the directory for a visualize server.
@@ -161,12 +167,15 @@ type flowDefinitionSources struct {
 }
 
 // newFlowDefinitionSources caches only uploaded definitions, and only when cache is not nil.
+// newFlowDefinitionSources reads directory through directoryIndexes' shared index; nil gives a private one.
+// It coalesces listings through lists; nil gives these sources their own coalescer.
 func newFlowDefinitionSources(
 	directory string, client dexpb.FlowServiceClient, cache *flowDefinitionServerCache,
+	directoryIndexes *flowDefinitionDirectoryIndexes, lists flowDefinitionListSharing,
 ) (flowDefinitionSources, error) {
 	sources := flowDefinitionSources{}
 	if client != nil {
-		sources.server = newServerFlowDefinitionSource(client, cache)
+		sources.server = newServerFlowDefinitionSource(client, cache, lists)
 	}
 	directory = strings.TrimSpace(directory)
 	if directory == "" {
@@ -177,6 +186,7 @@ func newFlowDefinitionSources(
 		return flowDefinitionSources{}, fmt.Errorf("resolve Flow rendering directory: %w", err)
 	}
 	sources.directory = absoluteDirectory
+	sources.directoryIndex = directoryIndexes.indexFor(absoluteDirectory)
 	return sources, nil
 }
 
@@ -261,10 +271,16 @@ func (s flowDefinitionSources) listFlowTypes(ctx context.Context) (*flowDefiniti
 	}
 	list := &flowDefinitionTypeList{
 		Configured: s.isConfigured(), OperatorAPI: s.server != nil, FlowTypes: []flowDefinitionTypeName{},
+		Directory: s.localLocation(),
 	}
 	seen := make(map[string]bool)
 	for _, definition := range local {
-		if definition.FlowName != "" && !seen[definition.FlowName] {
+		if definition.FlowName == "" {
+			// A file that names no Flow type is reachable only here, not through by-type.
+			list.RejectedFiles = append(list.RejectedFiles, definition.withoutGraph())
+			continue
+		}
+		if !seen[definition.FlowName] {
 			seen[definition.FlowName] = true
 			list.FlowTypes = append(list.FlowTypes, flowDefinitionTypeName{FlowType: definition.FlowName, Source: definition.Source})
 		}
@@ -301,21 +317,25 @@ func (s flowDefinitionSources) readLocalDefinitions() ([]flowDefinition, error) 
 	if s.directory == "" {
 		return nil, nil
 	}
-	documents, err := readDirectoryDefinitionFiles(s.directory)
+	definitions, err := s.directoryIndex.readDefinitions(s.directory)
 	if err != nil {
 		return nil, classifyDefinitionReadError(err)
 	}
-	return buildFlowDefinitions(documents), nil
+	return definitions, nil
 }
 
 func (s flowDefinitionSources) buildSnapshot(definitions []flowDefinition, sourceErrors []string) (*FlowDefinitionSnapshot, error) {
-	location := s.directory
-	if s.memory != nil {
-		location = s.memoryLocation
-	}
 	return assembleFlowDefinitionSnapshot(definitions, flowDefinitionCatalogHeader{
-		configured: s.isConfigured(), source: s.catalogSource(), directory: location, sourceErrors: sourceErrors,
+		configured: s.isConfigured(), source: s.catalogSource(), directory: s.localLocation(), sourceErrors: sourceErrors,
 	})
+}
+
+// localLocation is the directory, or where in-memory documents came from; empty without either.
+func (s flowDefinitionSources) localLocation() string {
+	if s.memory != nil {
+		return s.memoryLocation
+	}
+	return s.directory
 }
 
 // catalogSource names the configured sources: memory, local, server, or local+server.
@@ -343,49 +363,6 @@ func warnUnavailableFlowRenderingDirectory(directory string) {
 	case !info.IsDir():
 		slog.Warn("Dex Web Flow rendering path is not a directory", "directory", directory)
 	}
-}
-
-func readDirectoryDefinitionFiles(directory string) ([]flowDefinitionDocument, error) {
-	info, err := os.Stat(directory)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("Flow rendering path is not a directory: %s", directory)
-	}
-	documents := make([]flowDefinitionDocument, 0)
-	err = filepath.WalkDir(directory, func(filePath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".json") {
-			return nil
-		}
-		relativePath, relativeErr := filepath.Rel(directory, filePath)
-		if relativeErr != nil {
-			return relativeErr
-		}
-		document := flowDefinitionDocument{origin: flowDefinitionOriginDirectory, path: filepath.ToSlash(relativePath)}
-		info, infoErr := entry.Info()
-		if infoErr != nil {
-			return infoErr
-		}
-		if info.Size() > maxFlowDefinitionBytes {
-			document.readErr = fmt.Errorf("Flow Definition Graph is too large: it exceeds %d bytes: %s", maxFlowDefinitionBytes, document.path)
-			document.claimsNoFlowType = true
-			documents = append(documents, document)
-			return nil
-		}
-		data, readErr := os.ReadFile(filePath)
-		if readErr != nil {
-			return readErr
-		}
-		document.data = data
-		documents = append(documents, document)
-		return nil
-	})
-	sort.Slice(documents, func(left int, right int) bool { return documents[left].path < documents[right].path })
-	return documents, err
 }
 
 // buildFlowDefinitions validates each document on its own, so a bad document marks only itself invalid.
@@ -497,6 +474,13 @@ func markRepeatedV2FlowTypes(definitions []flowDefinition) {
 	}
 }
 
+// withoutGraph is the definition as GET /api/flow-definitions lists it: no graph and no v2 contract.
+func (definition flowDefinition) withoutGraph() flowDefinition {
+	definition.Graph = nil
+	definition.V2 = nil
+	return definition
+}
+
 type flowDefinitionCatalogHeader struct {
 	configured   bool
 	source       string
@@ -531,9 +515,7 @@ func assembleFlowDefinitionSnapshot(definitions []flowDefinition, header flowDef
 	metadataCatalog := catalog
 	metadataCatalog.Definitions = make([]flowDefinition, 0, len(definitions))
 	for _, definition := range definitions {
-		definition.Graph = nil
-		definition.V2 = nil
-		metadataCatalog.Definitions = append(metadataCatalog.Definitions, definition)
+		metadataCatalog.Definitions = append(metadataCatalog.Definitions, definition.withoutGraph())
 	}
 	metadataResponse, err := json.Marshal(metadataCatalog)
 	if err != nil {

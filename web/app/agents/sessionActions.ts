@@ -40,9 +40,17 @@ export interface SessionActionRequest {
   action: FlowV2Action;
   input: Record<string, unknown>;
   workQueuePermissions: readonly string[];
+  /** The revision of the definition that action came from. */
   definitionRevision: string;
   /** The codec endpoint that encrypts the input in this browser; null sends it in plaintext. */
   codec: CodecEndpoint | null;
+  /** Called with the error when Dex Server says the definition changed, so the page reads the new one. */
+  onDefinitionChanged?: (error: DexAPIError) => void;
+}
+
+/** True when Dex Server refused a request because its definition revision is out of date. */
+export function isDefinitionChangedError(error: unknown): error is DexAPIError {
+  return error instanceof DexAPIError && error.code === 'FLOW_DEFINITION_CHANGED';
 }
 
 const GRPC_ABORTED = 10;
@@ -79,6 +87,7 @@ export async function invokeSessionAction(
         await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
         continue;
       }
+      if (isDefinitionChangedError(error)) request.onDefinitionChanged?.(error);
       return readableActionFailure(error, request.codec, payloadFlow, fetcher);
     }
     const answer = await readSessionRPCAnswer(output, request.codec, payloadFlow, fetcher);
@@ -250,6 +259,7 @@ function isLockConflict(error: unknown): boolean {
 /** A lock conflict left the call as it was; only a false result means someone else answered. */
 export function classifyActionFailure(error: unknown): SessionActionOutcome {
   const message = error instanceof Error ? error.message : String(error);
+  if (isDefinitionChangedError(error)) return { kind: 'failed', message: SESSION_COPY.definitionChanged };
   if (isLockConflict(error)) return { kind: 'failed', message: SESSION_COPY.busy };
   // The Server answers UNAVAILABLE when an RPC dispatch finds no Worker or loses it.
   if (error instanceof DexAPIError && error.grpcCode === GRPC_UNAVAILABLE) return { kind: 'failed', message: SESSION_COPY.noWorker };
