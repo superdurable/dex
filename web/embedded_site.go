@@ -92,8 +92,7 @@ type EmbeddedSite struct {
 	flowDefinitionListCoalescers *flowDefinitionListCoalescers
 }
 
-// WrapEmbeddedHandlerWithGzip returns next with gzip negotiation for clients that accept gzip.
-// The embedded package calls it because a published module cannot import web/internal packages.
+// WrapEmbeddedHandlerWithGzip lets the published embedded module use the internal gzip middleware.
 func WrapEmbeddedHandlerWithGzip(next http.Handler) http.Handler {
 	return gzipresponse.Wrap(next)
 }
