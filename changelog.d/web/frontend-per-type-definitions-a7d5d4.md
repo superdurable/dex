@@ -3,11 +3,14 @@ section: Changed
 ---
 - **Work Queue**, its agent mode, **Designs**, and the **Fields** panel read **GET /api/flow-definition-types**, then **GET /api/flow-definitions/by-type** per Flow type, at most six at a time. See [Flow definition cache](/reference/web/dex-web#flow-definition-cache).
 - A Flow type keeps its loaded definitions while the list names the same non-empty storage revision for it. A Flow type without one keeps them for the page session, until **FLOW_DEFINITION_CHANGED** or **Try again**.
-- While a newer revision loads, the page shows the older one. When the newer one fails, the Flow type shows its error, and the older definition no longer drives operations or the Run page.
-- After **FLOW_DEFINITION_CHANGED**, Dex Web reads again only the Flow types of the request that failed.
-- A Flow type list with source errors keeps the Flow types it left out, with a notice. When the list cannot be read again, the page keeps the last one and says so.
+- Once the list names a newer revision, pages stop using the older definition and show it loading. Searches and operations wait for the newer one; when it fails, the Flow type shows its error.
+- A listed Flow type whose read failed, or whose definition Dex Web did not find, is read again on the next list refresh. Only Dex Web's own not-found answer counts as missing; any other 404 is an error.
+- After **FLOW_DEFINITION_CHANGED**, Dex Web reads again only the Flow types of the requests that failed, each once per refresh, including a conflict that arrives during the refresh.
+- **Work Queue** and its agent mode search again when any searched Flow type gets a new definition revision, and drop their results when no Flow type is left to search.
+- A Flow type list with source errors keeps the Flow types it left out, with a notice. A complete list that leaves out a shown Flow type is checked by one more list read first. When the list cannot be read again, the page keeps the last one and says so.
+- When the first Flow type list read fails, **Work Queue** and its agent mode stay on their page and offer **Try again**.
 - A Flow type that fails to load shows its own error, and the other Flow types stay usable. When every Flow type fails, the page shows an error with **Try again**.
 - When the search after a definition refresh finds the definition changed again, **Work Queue** and its agent mode stop and offer **Search again** instead of refreshing again.
-- Dex Web keeps each **--flow-rendering-dir** file parsed while its size and modification time hold, so a per-type read does not parse the whole directory again.
+- Dex Web keeps each **--flow-rendering-dir** file parsed while its size and modification time hold, so a per-type read does not parse the whole directory again. An **EmbeddedSite** keeps them across requests.
 - Dex Web no longer lists Connector connections on every page load to decide whether to show **Connectors**; the page it serves says, true or false, whether Connector setup runs.
 - **GET /api/flow-definition-types** carries **directory** and **rejectedFiles**, the directory files Dex Web rejected before it could read a Flow type. Both are omitted when empty.

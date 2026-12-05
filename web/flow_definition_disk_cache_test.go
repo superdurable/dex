@@ -52,7 +52,7 @@ func newCachedTestSources(
 	t *testing.T, service *fakeDefinitionFlowService, disk *flowDefinitionDiskCache, serverIdentity string,
 ) flowDefinitionSources {
 	t.Helper()
-	sources, err := newFlowDefinitionSources("", service, newFlowDefinitionServerCache(disk, serverIdentity))
+	sources, err := newFlowDefinitionSources("", service, newFlowDefinitionServerCache(disk, serverIdentity), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

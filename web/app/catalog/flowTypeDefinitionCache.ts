@@ -6,13 +6,19 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { readResponseJSON } from '@/lib/http';
+import { DexAPIError, readResponseJSON } from '@/lib/http';
 import type { FlowDefinitionEntry, FlowDefinitionTypeList, FlowTypeDefinitions } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
 import { flowDefinitionShapeProblem } from '../design/definitionLimits';
 
 /** The most Flow type definition reads that the whole app sends at once. */
 export const MAX_CONCURRENT_FLOW_TYPE_DEFINITION_READS = 6;
+
+/** The most Flow types whose answers the browser keeps; the least recently answered is forgotten first. */
+export const MAX_CACHED_FLOW_TYPES = 200;
+
+/** The error code of Dex Web's 404 when no definition declares the Flow type. */
+const FLOW_DEFINITION_NOT_FOUND = 'FLOW_DEFINITION_NOT_FOUND';
 
 /** The answer for one Flow type at one storage revision; a revision's content never changes. */
 interface RevisionDefinitions {
@@ -181,33 +187,51 @@ async function requestFlowTypeDefinitions(
   const request = requestCount;
   latestRequests.set(flowType, request);
   const cached = cachedDefinitions.get(flowType);
-  const response = await fetch(flowTypeDefinitionsURL(flowType, revision), {
-    cache: 'no-store',
-    headers: cached ? { 'If-None-Match': cachedETags.get(flowType) ?? JSON.stringify(cached.definitionRevision) } : {},
-    signal,
-  });
   const isLatest = () => latestRequests.get(flowType) === request;
-  if (response.status === 304 && cached) {
-    if (isLatest()) holdRevision(flowType, cached);
-    return cached;
-  }
-  if (response.status === 404) {
-    if (isLatest()) {
-      cachedDefinitions.delete(flowType);
-      cachedETags.delete(flowType);
-      definitionsByRevision.delete(flowType);
+  try {
+    const response = await fetch(flowTypeDefinitionsURL(flowType, revision), {
+      cache: 'no-store',
+      headers: cached ? { 'If-None-Match': cachedETags.get(flowType) ?? JSON.stringify(cached.definitionRevision) } : {},
+      signal,
+    });
+    if (response.status === 304 && cached) {
+      if (isLatest()) cacheAnswer(flowType, cached, cachedETags.get(flowType) ?? null);
+      return cached;
     }
-    return null;
+    if (response.status === 404) {
+      // Only Dex Web's own answer says no definition exists; any other 404, such as a proxy's, can be retried.
+      const failure: unknown = await readResponseJSON(response).then(() => null, (readError: unknown) => readError);
+      if (!(failure instanceof DexAPIError) || failure.code !== FLOW_DEFINITION_NOT_FOUND) {
+        throw failure ?? new DexAPIError('Flow definition read failed', 404);
+      }
+      if (isLatest()) forgetFlowType(flowType);
+      return null;
+    }
+    const etag = response.headers.get('ETag');
+    const value = await readResponseJSON<FlowTypeDefinitions>(response);
+    if (isLatest()) cacheAnswer(flowType, value, etag);
+    return value;
+  } finally {
+    if (isLatest()) latestRequests.delete(flowType);
   }
-  const etag = response.headers.get('ETag');
-  const value = await readResponseJSON<FlowTypeDefinitions>(response);
-  if (isLatest()) {
-    cachedDefinitions.set(flowType, value);
-    if (etag) cachedETags.set(flowType, etag);
-    else cachedETags.delete(flowType);
-    holdRevision(flowType, value);
+}
+
+/** Keeps an answer as the newest for its Flow type, forgetting the least recently answered beyond the cap. */
+function cacheAnswer(flowType: string, value: FlowTypeDefinitions, etag: string | null) {
+  cachedDefinitions.delete(flowType);
+  cachedDefinitions.set(flowType, value);
+  if (etag) cachedETags.set(flowType, etag);
+  else cachedETags.delete(flowType);
+  holdRevision(flowType, value);
+  while (cachedDefinitions.size > MAX_CACHED_FLOW_TYPES) {
+    forgetFlowType(cachedDefinitions.keys().next().value as string);
   }
-  return value;
+}
+
+function forgetFlowType(flowType: string) {
+  cachedDefinitions.delete(flowType);
+  cachedETags.delete(flowType);
+  definitionsByRevision.delete(flowType);
 }
 
 /** Keeps an answer under the storage revision the server reported for it; an empty revision is not kept. */
@@ -225,10 +249,13 @@ export function evictFlowTypeDefinitions(listed: FlowDefinitionTypeList) {
     const held = definitionsByRevision.get(flowType);
     const isSuperseded = revision !== undefined && revision !== '' && held !== undefined && held.revision !== revision;
     if (revision !== undefined && !isSuperseded) continue;
-    cachedDefinitions.delete(flowType);
-    cachedETags.delete(flowType);
-    definitionsByRevision.delete(flowType);
+    forgetFlowType(flowType);
   }
+}
+
+/** How many Flow types have a cached answer and a request in flight; tests check that both stay bounded. */
+export function readFlowTypeDefinitionCacheSizes(): { answers: number; requests: number } {
+  return { answers: cachedDefinitions.size, requests: latestRequests.size };
 }
 
 /** Forgets every cached answer and aborts shared reads; tests call it so one test's server cannot answer another's. */

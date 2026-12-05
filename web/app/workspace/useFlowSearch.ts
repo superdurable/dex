@@ -44,8 +44,15 @@ export function useFlowSearch(
   filters: readonly FilterRow[],
   workQueuePermissions: readonly string[] = EMPTY_WORK_QUEUE_PERMISSIONS,
 ): FlowSearch {
-  const { revisionFor, definitionUpdateKey, handleDefinitionError, isDefinitionRefreshPending } = useWebCatalog();
+  const {
+    revisionFor, definitionUpdateKey, handleDefinitionError, isDefinitionRefreshPending, flowTypeDefinitions,
+  } = useWebCatalog();
   const definitionRevision = revisionFor(flowTypes);
+  // A searched Flow type whose definition is loading would search with an out-of-date revision, so the search waits.
+  const isAnyDefinitionLoading = flowTypes.some((flowType) => (flowTypeDefinitions[flowType]?.status ?? 'loading') === 'loading');
+  const canSearch = flowTypes.length > 0 && definition !== undefined && !isAnyDefinitionLoading
+    && !isDefinitionRefreshPending;
+  const hasQuery = flowTypes.length > 0 && definition !== undefined;
   const [held, setHeld] = useState(() => nothingHeld<V2Flow[]>());
   const [loading, setLoading] = useState(false);
   const [nextPageToken, setNextPageToken] = useState('');
@@ -61,9 +68,8 @@ export function useFlowSearch(
   const queryRef = useRef({ filters, flowTypesKey, workQueuePermissionsKey });
 
   const executeSearch = useCallback(async (token = '', nextPage = 0) => {
-    if (flowTypes.length === 0 || !definition) return;
-    // A search now would carry the revision that just failed; the refreshed definitions start a new one.
-    if (isDefinitionRefreshPending) return;
+    // A search now would carry an out-of-date revision; the definitions it waits for start a new one.
+    if (!canSearch || !definition) return;
     // Only the newest search may write state, so an older reply never overwrites it.
     const searchSequence = ++latestSearchSequenceRef.current;
     const isNewestSearch = () => searchSequence === latestSearchSequenceRef.current;
@@ -114,14 +120,21 @@ export function useFlowSearch(
       if (isNewestSearch()) setLoading(false);
     }
   }, [
-    definitionRevision, definition, definitionUpdateKey, filters, flowTypesKey, handleDefinitionError,
-    isDefinitionRefreshPending, workQueuePermissions,
+    canSearch, definitionRevision, definition, definitionUpdateKey, filters, flowTypesKey, handleDefinitionError,
+    workQueuePermissions,
   ]);
 
   // `filters` only changes when the reader submits, so this cannot fire per keystroke.
-  // A definition refresh after FLOW_DEFINITION_CHANGED searches once, when it finishes.
+  // One search per query and set of definition revisions; a refresh after FLOW_DEFINITION_CHANGED adds one.
   useEffect(() => {
-    if (flowTypes.length === 0 || !definition || isDefinitionRefreshPending) return;
+    if (!hasQuery) {
+      // No Flow type is left to search, so the earlier rows no longer answer anything.
+      latestSearchSequenceRef.current += 1;
+      setHeld(nothingHeld<V2Flow[]>());
+      setLoading(false);
+      return;
+    }
+    if (!canSearch) return;
     const previous = queryRef.current;
     if (previous.filters !== filters || previous.flowTypesKey !== flowTypesKey
       || previous.workQueuePermissionsKey !== workQueuePermissionsKey) {
@@ -133,7 +146,7 @@ export function useFlowSearch(
     setPage(0);
     setNextPageToken('');
     void executeSearch();
-  }, [definition, definitionUpdateKey, filters, flowTypesKey, isDefinitionRefreshPending, workQueuePermissionsKey]);
+  }, [canSearch, definitionRevision, definitionUpdateKey, filters, flowTypesKey, hasQuery, workQueuePermissionsKey]);
 
   const runSearch = useCallback(() => {
     hasRecoveredFromConflictRef.current = false;

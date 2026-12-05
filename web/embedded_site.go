@@ -43,15 +43,17 @@ type EmbeddedSiteConfig struct {
 }
 
 // EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no part of it after the request.
-// The only exception is the directory path in the once-per-directory warning record.
+// The exceptions are the directory path in the once-per-directory warning record and the parsed files of each
+// FlowRenderingDirectory, which the EmbeddedSite keeps so later requests parse only new or changed files.
 // A target with a FlowDefinitionCacheIdentity also leaves its uploaded definitions in the disk cache.
 type EmbeddedSiteTarget struct {
 	// FlowServiceClient is required and already carries the credentials for the Dex Server.
 	FlowServiceClient dexpb.FlowServiceClient
 	// BasePath is the URL path prefix of this Dex Web, such as "/dex-web/server-a"; ValidateBasePath lists its form.
 	BasePath string
-	// FlowRenderingDirectory defaults empty, meaning no Flow Definition Graph files; otherwise Dex Web reads the
-	// JSON files under it on every definition request.
+	// FlowRenderingDirectory defaults empty, meaning no Flow Definition Graph files; otherwise Dex Web checks the
+	// JSON files under it on every definition request. It parses a file again only when its size or modification
+	// time changed. Changed in 1.45.22: the EmbeddedSite keeps each directory's parsed files across requests.
 	//
 	// Dex Web also reads the definitions that Workers uploaded to the Dex Server through FlowServiceClient,
 	// so a target needs no directory for them. A Flow type that a file in this directory declares comes only
@@ -71,7 +73,7 @@ type EmbeddedSiteTarget struct {
 }
 
 // EmbeddedSite serves Dex Web for a target chosen per request. It shares only immutable pages between targets.
-// The only exception is the once-per-directory warning record.
+// The exceptions are the once-per-directory warning record and each directory's parsed definition files.
 type EmbeddedSite struct {
 	pages                       *sitePages
 	protection                  apiRequestProtection
@@ -80,6 +82,8 @@ type EmbeddedSite struct {
 	checkedRenderingDirectories sync.Map
 	// flowDefinitionCache is nil when the disk cache is off; it is shared by targets with a cache identity.
 	flowDefinitionCache *flowDefinitionDiskCache
+	// flowDefinitionDirectoryIndexes outlive each request, so a target's directory files are parsed once.
+	flowDefinitionDirectoryIndexes *flowDefinitionDirectoryIndexes
 }
 
 // NewEmbeddedSite builds the shared pages from assets, whose "dist" directory holds the built SPA.
@@ -109,6 +113,7 @@ func NewEmbeddedSite(cfg *EmbeddedSiteConfig, assets fs.FS) (*EmbeddedSite, erro
 		flowDefinitionCache: openFlowDefinitionDiskCache(
 			cfg.FlowDefinitionCacheDirectory, cfg.FlowDefinitionCacheMaxBytes, slog.Default(),
 		),
+		flowDefinitionDirectoryIndexes: newFlowDefinitionDirectoryIndexes(),
 	}, nil
 }
 
@@ -154,6 +159,7 @@ func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, 
 	flowDefinitions, err := newFlowDefinitionSources(
 		target.FlowRenderingDirectory, target.FlowServiceClient,
 		newFlowDefinitionServerCache(site.flowDefinitionCache, target.FlowDefinitionCacheIdentity),
+		site.flowDefinitionDirectoryIndexes,
 	)
 	if err != nil {
 		slog.Error("Dex Web target has an invalid Flow rendering directory", "error", err)

@@ -21,7 +21,12 @@ import type { FlowDefinitionTypeList, FlowTypeDefinitions, V2CatalogEntry } from
 import { webURL } from '@/lib/basePath';
 import { isConnectorSetupDeclared, readHasConnectorSetup } from '@/lib/connectorSetup';
 import { fetchServerProtocolVersion } from '@/lib/serverInfo';
-import { evictFlowTypeDefinitions, fetchFlowDefinitionTypeList, fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
+import {
+  evictFlowTypeDefinitions,
+  fetchFlowDefinitionTypeList,
+  fetchFlowTypeDefinitions,
+  MAX_CACHED_FLOW_TYPES,
+} from './flowTypeDefinitionCache';
 
 /** One Flow type's definitions as a page reads them. */
 export interface FlowTypeDefinitionsState {
@@ -95,23 +100,32 @@ export interface ServerProtocolRead {
   isLatest: () => boolean;
 }
 
-/** What the Provider last committed for one Flow type, so a list refresh can tell whether to read it again. */
-interface CommittedFlowType {
-  /** The storage revision the list named when the read started; empty when unknown. */
+/** Which answer a Flow type wants; a read for another target is out of date. */
+interface FlowTypeReadTarget {
+  /** The storage revision the list names; empty when unknown. */
   listedRevision: string;
+  /** Bumped by a FLOW_DEFINITION_CHANGED answer about the Flow type, or a reader's retry without a revision. */
+  rereadCount: number;
+}
+
+/** What the Provider last committed for one Flow type. */
+interface CommittedFlowType extends FlowTypeReadTarget {
+  /** A failed or missing answer holds only for the list read it was made under. */
   listGeneration: number;
   status: FlowTypeDefinitionsState['status'];
 }
 
 /** One Flow type read in flight. */
-interface FlowTypeLoad {
-  listedRevision: string;
-  /** The revision query parameter; empty for a conditional read of the current definition. */
-  requestedRevision: string;
-  listGeneration: number;
+interface FlowTypeLoad extends FlowTypeReadTarget {
   controller: AbortController;
   promise: Promise<void>;
 }
+
+const LOADING_FLOW_TYPE: FlowTypeDefinitionsState = { status: 'loading', value: null, error: '' };
+
+const isSameReadTarget = (left: FlowTypeReadTarget, right: FlowTypeReadTarget) => (
+  left.listedRevision === right.listedRevision && left.rereadCount === right.rereadCount
+);
 
 const WebCatalogContext = createContext<WebCatalogValue | null>(null);
 
@@ -122,6 +136,7 @@ const WebCatalogContext = createContext<WebCatalogValue | null>(null);
  * every v2 contract, such as Work Queue, read every Flow type, one request per Flow type.
  * The list is read again on each navigation, and only Flow types whose revision changed are read again.
  * A Flow type without a storage revision keeps its definitions for the page session, as before revisions existed.
+ * Each Flow type wants one read target, its listed revision and reread count; any other answer is out of date.
  */
 export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
@@ -143,14 +158,18 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const listRead = useRef<Promise<void> | null>(null);
   // Set by a refresh during a read, so one more read starts after it.
   const isListRereadPending = useRef(false);
-  // The list generation of the reader's last explicit refresh; older answers without a revision are read again.
-  const explicitRefreshGeneration = useRef(0);
-  // The Flow types that FLOW_DEFINITION_CHANGED answers named while one refresh runs.
-  const conflictingFlowTypes = useRef<Set<string> | null>(null);
+  // Shown Flow types that a complete list left out once; the next list read confirms the omission.
+  const unconfirmedOmissions = useRef(new Set<string>());
   const subscriberCounts = useRef(new Map<string, number>());
+  // Flow types no page shows, oldest first; past the cap, the oldest are forgotten.
+  const unshownFlowTypes = useRef(new Set<string>());
+  const rereadCounts = useRef(new Map<string, number>());
   const flowTypeLoads = useRef(new Map<string, FlowTypeLoad>());
   const committedFlowTypes = useRef(new Map<string, CommittedFlowType>());
   const definitionRefresh = useRef<Promise<void> | null>(null);
+  // The Flow types the running definition refresh already reads again; each is read once per refresh.
+  const refreshedConflictFlowTypes = useRef(new Set<string>());
+  const hasConflictDuringRefresh = useRef(false);
   // Each load takes a number; only the newest load of a kind may apply, so a slow older answer never wins.
   const latestLoads = useRef(new Map<string, number>());
   const loadCount = useRef(0);
@@ -161,22 +180,21 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     return () => latestLoads.current.get(kind) === load;
   }, []);
 
-  /** Reads one Flow type; a newer read of the same Flow type aborts this one, so its answer never applies. */
-  const loadFlowType = useCallback((flowType: string, listedRevision: string, requestedRevision: string) => {
-    const previous = flowTypeLoads.current.get(flowType);
-    if (previous && previous.requestedRevision === requestedRevision
-      && (requestedRevision !== '' || previous.listGeneration === listGeneration.current)) {
-      return previous.promise;
-    }
-    previous?.controller.abort();
+  /** Reads one Flow type for target; a newer read of the same Flow type aborts this one, so its answer never applies. */
+  const loadFlowType = useCallback((flowType: string, target: FlowTypeReadTarget, requestedRevision: string) => {
+    flowTypeLoads.current.get(flowType)?.controller.abort();
     const controller = new AbortController();
     const generation = listGeneration.current;
     const isCurrent = () => flowTypeLoads.current.get(flowType)?.controller === controller;
-    setFlowTypeDefinitions((current) => (current[flowType]
+    // A new target makes the older answer out of date, so nothing uses it while this read runs.
+    // A retry of the same target keeps its failed or missing answer, which holds no value, until the new one.
+    const committed = committedFlowTypes.current.get(flowType);
+    const isRetry = committed !== undefined && isSameReadTarget(committed, target);
+    setFlowTypeDefinitions((current) => (isRetry && current[flowType]
       ? current
-      : { ...current, [flowType]: { status: 'loading', value: null, error: '' } }));
+      : { ...current, [flowType]: LOADING_FLOW_TYPE }));
     const commit = (state: FlowTypeDefinitionsState) => {
-      committedFlowTypes.current.set(flowType, { listedRevision, listGeneration: generation, status: state.status });
+      committedFlowTypes.current.set(flowType, { ...target, listGeneration: generation, status: state.status });
       setFlowTypeDefinitions((current) => ({ ...current, [flowType]: state }));
     };
     const promise = (async () => {
@@ -196,65 +214,53 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
           return;
         }
         const message = loadError instanceof Error ? loadError.message : 'Flow definition failed to load';
-        // The older value is known to be out of date, so it must not drive operations or the Run page.
         commit({ status: 'failed', value: null, error: message });
       } finally {
         if (isCurrent()) flowTypeLoads.current.delete(flowType);
       }
     })();
-    flowTypeLoads.current.set(flowType, { listedRevision, requestedRevision, listGeneration: generation, controller, promise });
+    flowTypeLoads.current.set(flowType, { ...target, controller, promise });
     return promise;
   }, []);
 
-  /**
-   * Reads a shown Flow type when the list names a new storage revision for it, or when its last read failed.
-   * Without a revision, it keeps its definitions until a conflict about it or an explicit refresh.
-   * After a FLOW_DEFINITION_CHANGED answer, an unchanged revision is read again without the revision parameter.
-   */
-  const syncFlowType = useCallback((flowType: string, isAfterDefinitionChange: boolean): Promise<void> => {
+  // Reads a shown Flow type unless its answer for the wanted target still holds; see isSettledAnswerCurrent below.
+  const syncFlowType = useCallback((flowType: string): Promise<void> => {
     if (listGeneration.current === 0) return Promise.resolve();
-    const generation = listGeneration.current;
-    const listedRevision = listedFlowTypes.current?.flowTypes.find((entry) => entry.flowType === flowType)?.revision ?? '';
-    const committed = committedFlowTypes.current.get(flowType);
+    const entry = listedFlowTypes.current?.flowTypes.find((candidate) => candidate.flowType === flowType);
+    const target = { listedRevision: entry?.revision ?? '', rereadCount: rereadCounts.current.get(flowType) ?? 0 };
     const inFlight = flowTypeLoads.current.get(flowType);
-    if (isAfterDefinitionChange) {
-      // The list read for this refresh already read it again, after the conflict.
-      if (inFlight?.listGeneration === generation) return inFlight.promise;
-      if (committed?.listGeneration === generation) return Promise.resolve();
-      const isRevisionNew = listedRevision !== '' && committed?.listedRevision !== listedRevision;
-      return loadFlowType(flowType, listedRevision, isRevisionNew ? listedRevision : '');
-    }
-    if (inFlight && inFlight.listedRevision === listedRevision
-      && (listedRevision !== '' || inFlight.listGeneration >= explicitRefreshGeneration.current)) {
-      return inFlight.promise;
-    }
-    const isCommittedCurrent = committed !== undefined && (committed.status === 'failed'
-      ? committed.listGeneration === generation
-      : listedRevision === ''
-        ? committed.listedRevision === '' && committed.listGeneration >= explicitRefreshGeneration.current
-        : committed.listedRevision === listedRevision);
-    if (isCommittedCurrent) return Promise.resolve();
-    return loadFlowType(flowType, listedRevision, listedRevision);
+    if (inFlight && isSameReadTarget(inFlight, target)) return inFlight.promise;
+    const committed = committedFlowTypes.current.get(flowType);
+    // Ready holds across list reads, and so does missing for an unlisted Flow type; others hold for one list read.
+    const isSettledAnswerCurrent = committed !== undefined && isSameReadTarget(committed, target)
+      && (committed.status === 'ready' || (committed.status === 'missing' && entry === undefined)
+        || committed.listGeneration === listGeneration.current);
+    if (isSettledAnswerCurrent) return Promise.resolve();
+    // Reading an unchanged revision again skips the revision, so Dex Web reads the current definition.
+    const isRereadOfRevision = committed !== undefined && committed.listedRevision === target.listedRevision
+      && committed.rereadCount !== target.rereadCount;
+    return loadFlowType(flowType, target, isRereadOfRevision ? '' : target.listedRevision);
   }, [loadFlowType]);
 
-  const syncShownFlowTypes = useCallback((isAfterDefinitionChange: boolean, conflicting?: ReadonlySet<string>) => Promise.all(
-    [...subscriberCounts.current.keys()].map((flowType) => syncFlowType(
-      flowType,
-      isAfterDefinitionChange && (conflicting === undefined || conflicting.has(flowType)),
-    )),
+  const syncShownFlowTypes = useCallback(() => Promise.all(
+    [...subscriberCounts.current.keys()].map((flowType) => syncFlowType(flowType)),
   ), [syncFlowType]);
 
-  /** Forgets what a complete list proves useless, except Flow types a page still shows. */
-  const forgetUnlistedFlowTypes = useCallback((list: FlowDefinitionTypeList) => {
-    evictFlowTypeDefinitions(list);
-    const listed = new Set(list.flowTypes.map((entry) => entry.flowType));
-    const hasLeft = (flowType: string) => !listed.has(flowType) && !subscriberCounts.current.has(flowType);
-    for (const flowType of [...committedFlowTypes.current.keys()]) {
-      if (hasLeft(flowType)) committedFlowTypes.current.delete(flowType);
+  const rereadFlowTypes = useCallback((flowTypes: Iterable<string>) => {
+    for (const flowType of flowTypes) rereadCounts.current.set(flowType, (rereadCounts.current.get(flowType) ?? 0) + 1);
+  }, []);
+
+  /** Forgets everything about Flow types that no page shows. */
+  const forgetFlowTypes = useCallback((flowTypes: readonly string[]) => {
+    const left = flowTypes.filter((flowType) => !subscriberCounts.current.has(flowType));
+    if (left.length === 0) return;
+    for (const flowType of left) {
+      committedFlowTypes.current.delete(flowType);
+      rereadCounts.current.delete(flowType);
+      unshownFlowTypes.current.delete(flowType);
     }
     setFlowTypeDefinitions((current) => {
-      const left = Object.keys(current).filter(hasLeft);
-      if (left.length === 0) return current;
+      if (!left.some((flowType) => flowType in current)) return current;
       const kept = { ...current };
       for (const flowType of left) delete kept[flowType];
       return kept;
@@ -270,15 +276,37 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       try {
         const answered = await fetchFlowDefinitionTypeList();
         if (!isMounted.current) return;
-        const { list, keptFlowTypes } = mergeFlowTypeList(listedFlowTypes.current, answered);
+        const isComplete = (answered.sourceErrors ?? []).length === 0;
+        const answeredFlowTypes = new Set(answered.flowTypes.map((entry) => entry.flowType));
+        const omitted = (listedFlowTypes.current?.flowTypes ?? [])
+          .filter((entry) => !answeredFlowTypes.has(entry.flowType));
+        // A partial list keeps every omission. A complete one drops a shown Flow type only once a reread agrees.
+        const kept = isComplete
+          ? omitted.filter((entry) => subscriberCounts.current.has(entry.flowType)
+            && !unconfirmedOmissions.current.has(entry.flowType))
+          : omitted;
+        const keptFlowTypes = kept.map((entry) => entry.flowType);
+        if (isComplete) {
+          unconfirmedOmissions.current = new Set(keptFlowTypes);
+          if (kept.length > 0) isListRereadPending.current = true;
+        }
+        const list = kept.length === 0 ? answered : {
+          ...answered,
+          flowTypes: [...answered.flowTypes, ...kept]
+            .sort((left, right) => (left.flowType < right.flowType ? -1 : left.flowType > right.flowType ? 1 : 0)),
+        };
         listedFlowTypes.current = list;
         setFlowTypes(list);
         setError('');
-        setListNotice(keptFlowTypes.length > 0
-          ? `Some Flow types could not be confirmed, so Dex Web keeps their last known definitions: ${keptFlowTypes.join(', ')}`
-          : '');
+        setListNotice(kept.length === 0 ? '' : isComplete
+          ? `Dex Web is verifying Flow types the list left out: ${keptFlowTypes.join(', ')}`
+          : `Some Flow types could not be confirmed, so Dex Web keeps their last known definitions: ${keptFlowTypes.join(', ')}`);
         // Only a complete list proves that a Flow type left or a revision was superseded.
-        if ((answered.sourceErrors ?? []).length === 0) forgetUnlistedFlowTypes(list);
+        if (isComplete) {
+          evictFlowTypeDefinitions(list);
+          const listed = new Set(list.flowTypes.map((entry) => entry.flowType));
+          forgetFlowTypes([...committedFlowTypes.current.keys()].filter((flowType) => !listed.has(flowType)));
+        }
       } catch (loadError) {
         if (!isMounted.current) return;
         const message = loadError instanceof Error ? loadError.message : 'Dex Web catalog failed to load';
@@ -288,7 +316,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       }
       listGeneration.current += 1;
       setReady(true);
-      void syncShownFlowTypes(false);
+      void syncShownFlowTypes();
     })();
     listRead.current = read;
     // Registered before any caller's handler, so a pending reread starts before those callers look for it.
@@ -301,7 +329,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       }
     });
     return read;
-  }, [forgetUnlistedFlowTypes, syncShownFlowTypes]);
+  }, [forgetFlowTypes, syncShownFlowTypes]);
 
   /** Resolves once a list read that started at or after this call is in place; a navigation shares one reread. */
   const rereadFlowTypeList = useCallback((): Promise<void> => {
@@ -315,9 +343,10 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     await rereadFlowTypeList();
     if (!isExplicit || !isMounted.current) return;
     // The reader asked, so Flow types without a storage revision are read again too.
-    explicitRefreshGeneration.current = listGeneration.current;
-    await syncShownFlowTypes(false);
-  }, [rereadFlowTypeList, syncShownFlowTypes]);
+    rereadFlowTypes([...subscriberCounts.current.keys()].filter((flowType) => !listedFlowTypes.current?.flowTypes
+      .some((entry) => entry.flowType === flowType && (entry.revision ?? '') !== '')));
+    await syncShownFlowTypes();
+  }, [rereadFlowTypeList, rereadFlowTypes, syncShownFlowTypes]);
 
   useEffect(() => {
     isMounted.current = true;
@@ -337,12 +366,13 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     const shown = [...new Set(requested)].filter((flowType) => flowType !== '');
     for (const flowType of shown) {
       subscriberCounts.current.set(flowType, (subscriberCounts.current.get(flowType) ?? 0) + 1);
+      unshownFlowTypes.current.delete(flowType);
     }
     // A navigation rereads the list in the same commit, so these Flow types sync once that read answers.
     queueMicrotask(() => {
       const syncSubscribed = () => {
         for (const flowType of shown) {
-          if (subscriberCounts.current.has(flowType)) void syncFlowType(flowType, false);
+          if (subscriberCounts.current.has(flowType)) void syncFlowType(flowType);
         }
       };
       if (listRead.current) void listRead.current.then(syncSubscribed);
@@ -356,13 +386,16 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
           continue;
         }
         subscriberCounts.current.delete(flowType);
+        unshownFlowTypes.current.add(flowType);
         // A page that subscribes again in the same commit keeps the read.
         queueMicrotask(() => {
           if (!subscriberCounts.current.has(flowType)) flowTypeLoads.current.get(flowType)?.controller.abort();
         });
       }
+      const overflow = [...unshownFlowTypes.current].slice(0, Math.max(0, unshownFlowTypes.current.size - MAX_CACHED_FLOW_TYPES));
+      forgetFlowTypes(overflow);
     };
-  }, [syncFlowType]);
+  }, [forgetFlowTypes, syncFlowType]);
 
   // The listing exists only where Dex Web runs local Connector setup, which does not change while it runs, and
   // the listing reads every definition, so the app asks once instead of on every page.
@@ -416,26 +449,37 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       return false;
     }
     setNotice('Flow Definition updated. Review the refreshed definition and confirm the operation again.');
-    // Only the Flow types of the failed requests are read again; null stands for every shown Flow type.
-    if (!definitionRefresh.current) conflictingFlowTypes.current = new Set();
-    if (flowTypesOfRequest === undefined) conflictingFlowTypes.current = null;
-    else for (const flowType of flowTypesOfRequest) conflictingFlowTypes.current?.add(flowType);
-    // One refresh answers every conflict that arrives while it runs.
-    if (definitionRefresh.current) return true;
+    // Only the Flow types of the failed request are read again, each once per refresh.
+    const named = (flowTypesOfRequest ?? [...subscriberCounts.current.keys()])
+      .filter((flowType) => !refreshedConflictFlowTypes.current.has(flowType));
+    for (const flowType of named) refreshedConflictFlowTypes.current.add(flowType);
+    rereadFlowTypes(named);
+    // One refresh answers every conflict that arrives while it runs; a newly named Flow type syncs once more.
+    if (definitionRefresh.current) {
+      if (named.length > 0) hasConflictDuringRefresh.current = true;
+      return true;
+    }
     setIsDefinitionRefreshPending(true);
-    const refresh = rereadFlowTypeList()
-      .then(() => syncShownFlowTypes(true, conflictingFlowTypes.current ?? undefined))
+    const refresh = (async () => {
+      await rereadFlowTypeList();
+      do {
+        hasConflictDuringRefresh.current = false;
+        await syncShownFlowTypes();
+      } while (hasConflictDuringRefresh.current && isMounted.current);
+    })()
       .then(() => undefined, () => undefined)
       .finally(() => {
         definitionRefresh.current = null;
-        conflictingFlowTypes.current = null;
+        refreshedConflictFlowTypes.current = new Set();
         if (!isMounted.current) return;
+        // A conflict between the last sync and here still gets its read.
+        if (hasConflictDuringRefresh.current) void syncShownFlowTypes();
         setIsDefinitionRefreshPending(false);
         setDefinitionUpdateKey((current) => current + 1);
       });
     definitionRefresh.current = refresh;
     return true;
-  }, [rereadFlowTypeList, syncShownFlowTypes]);
+  }, [rereadFlowTypeList, rereadFlowTypes, syncShownFlowTypes]);
 
   const value = useMemo<WebCatalogValue>(() => ({
     ready,
@@ -476,20 +520,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       {children}
     </WebCatalogContext.Provider>
   );
-}
-
-/** A list with source errors keeps the previous entries it left out; keptFlowTypes names them. */
-function mergeFlowTypeList(
-  previous: FlowDefinitionTypeList | null,
-  answered: FlowDefinitionTypeList,
-): { list: FlowDefinitionTypeList; keptFlowTypes: string[] } {
-  if (previous === null || (answered.sourceErrors ?? []).length === 0) return { list: answered, keptFlowTypes: [] };
-  const answeredFlowTypes = new Set(answered.flowTypes.map((entry) => entry.flowType));
-  const kept = previous.flowTypes.filter((entry) => !answeredFlowTypes.has(entry.flowType));
-  if (kept.length === 0) return { list: answered, keptFlowTypes: [] };
-  const flowTypes = [...answered.flowTypes, ...kept]
-    .sort((left, right) => (left.flowType < right.flowType ? -1 : left.flowType > right.flowType ? 1 : 0));
-  return { list: { ...answered, flowTypes }, keptFlowTypes: kept.map((entry) => entry.flowType) };
 }
 
 /** Connector setup applies wherever local Connector setup runs, even before any connection exists. */

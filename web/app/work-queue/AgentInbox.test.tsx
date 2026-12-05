@@ -8,12 +8,12 @@
 
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../providers';
-import { WebCatalogProvider } from '../catalog/WebCatalogProvider';
+import { useWebCatalog, WebCatalogProvider } from '../catalog/WebCatalogProvider';
 import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
 import { SESSION_COPY } from '../agents/copy';
 import { AGENT_INBOX_COPY } from './agentCopy';
@@ -68,8 +68,14 @@ const contracts: Record<string, unknown> = {
   SupportAgent: sessionCatalogEntry('SupportAgent', 'support.operate'),
 };
 
+/** A suffix the test adds to a Flow type's storage and definition revisions, as when a newer one is uploaded. */
+let revisionSuffixes: Record<string, string> = {};
+/** How many of the next list reads answer HTTP 503. */
+let failingListReads = 0;
+
 function stubServer(sessions: Record<string, Session>, actionReply: (body: Record<string, unknown>) => Response) {
   const searches: Record<string, unknown>[] = [];
+  const searchedRevisions: string[] = [];
   const actions: Record<string, unknown>[] = [];
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
   vi.stubGlobal('fetch', vi.fn(handle));
@@ -77,19 +83,29 @@ function stubServer(sessions: Record<string, Session>, actionReply: (body: Recor
     const path = new URL(url, 'http://dex.test');
     const flowId = path.searchParams.get('flowId') ?? '';
     if (url === '/api/flow-definition-types') {
+      if (failingListReads > 0) {
+        failingListReads -= 1;
+        return json({ error: 'catalog unavailable' }, 503);
+      }
       return json({
         configured: true, operatorAPI: true,
-        flowTypes: Object.keys(contracts).map((flowType) => ({ flowType, source: 'uploaded', revision: `s-${flowType}` })),
+        flowTypes: Object.keys(contracts).map((flowType) => ({
+          flowType, source: 'uploaded', revision: `s-${flowType}${revisionSuffixes[flowType] ?? ''}`,
+        })),
       });
     }
     if (path.pathname === '/api/flow-definitions/by-type') {
       const flowType = path.searchParams.get('flowType') ?? '';
+      const suffix = revisionSuffixes[flowType] ?? '';
+      const definitionRevision = `r-${flowType}${suffix}`;
       return json({
-        flowType, definitionRevision: `r-${flowType}`, definitions: [], v2: contracts[flowType], revision: `s-${flowType}`,
+        flowType, definitionRevision, definitions: [], revision: `s-${flowType}${suffix}`,
+        v2: { ...(contracts[flowType] as Record<string, unknown>), definitionRevision },
       });
     }
     if (url === '/api/v2/search') {
       searches.push(JSON.parse(String(init?.body)));
+      searchedRevisions.push(new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '');
       return json({
         flows: Object.entries(sessions).filter(([, session]) => session.interrupts.length > 0).map(([id, session]) => ({
           flowId: id, flowType: session.flowType, flowStatus: 'Running', flowStatusCode: 1,
@@ -124,12 +140,18 @@ function stubServer(sessions: Record<string, Session>, actionReply: (body: Recor
     }
     return new Response('{}', { status: 404 });
   }
-  return { searches, actions };
+  return { searches, searchedRevisions, actions };
 }
 
 function LocationProbe() {
   const location = useLocation();
-  return <p aria-label="location">{`${location.pathname}${location.search}`}</p>;
+  const { refreshFlowTypes } = useWebCatalog();
+  return (
+    <>
+      <p aria-label="location">{`${location.pathname}${location.search}`}</p>
+      <button onClick={() => void refreshFlowTypes()} type="button">Reread the list</button>
+    </>
+  );
 }
 
 function renderInbox(entry = '/v1/work-queue?view=agents') {
@@ -181,6 +203,8 @@ const failure = (grpcCode: number) => new Response(JSON.stringify({ error: 'reso
 
 afterEach(() => {
   cleanup();
+  revisionSuffixes = {};
+  failingListReads = 0;
   clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
@@ -188,6 +212,28 @@ afterEach(() => {
 });
 
 describe('Work Queue agent mode', () => {
+  it('searches again with every agent Flow type when only one gets a new definition revision', async () => {
+    const { searchedRevisions } = stubServer(threeSessions(), () => ok(true));
+    renderInbox();
+    await waitFor(() => expect(searchedRevisions).toEqual(['r-FinanceAgent,r-SupportAgent']));
+    revisionSuffixes = { SupportAgent: '-2' };
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await waitFor(() => expect(searchedRevisions).toHaveLength(2));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(searchedRevisions).toEqual(['r-FinanceAgent,r-SupportAgent', 'r-FinanceAgent,r-SupportAgent-2']);
+  });
+
+  it('stays on agent mode and offers a retry when the first list read fails', async () => {
+    failingListReads = 1;
+    stubServer(threeSessions(), () => ok(true));
+    renderInbox();
+    expect((await screen.findByRole('alert')).textContent).toContain('catalog unavailable');
+    expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue?view=agents');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('SupportAgent', { selector: '.ai-grouphead span' })).toBeTruthy();
+    expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue?view=agents');
+  });
+
   it('searches every agent Flow type at its waiting Steps and groups the sessions by agent', async () => {
     const { searches } = stubServer(threeSessions(), () => ok(true));
     renderInbox();

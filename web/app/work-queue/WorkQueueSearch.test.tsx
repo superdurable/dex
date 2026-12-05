@@ -89,6 +89,8 @@ let actionPosts: Record<string, unknown>[] = [];
 let failingFlowTypes = new Set<string>();
 /** What the next list reads answer; a test changes it between list reads. */
 let listAnswer: { flowTypes: string[]; sourceErrors: string[] } = { flowTypes: [], sourceErrors: [] };
+/** How many of the next list reads answer HTTP 503. */
+let failingListReads = 0;
 
 function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '') {
   const searches: SearchBody[] = [];
@@ -99,6 +101,10 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
     if (url === '/api/flow-definition-types') {
+      if (failingListReads > 0) {
+        failingListReads -= 1;
+        return new Response(JSON.stringify({ error: 'catalog unavailable' }), { status: 503 });
+      }
       return json({
         configured: true,
         operatorAPI: true,
@@ -132,6 +138,9 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
         attributeSnapshot: {},
         eligibleActions: ['Approve'],
       });
+    }
+    if (url === '/api/v2/start') {
+      return new Response(JSON.stringify({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }), { status: 409 });
     }
     if (url === '/api/v2/actions') {
       actionPosts.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -175,6 +184,39 @@ function renderQueue() {
   );
 }
 
+/** The app frame in small: the rail rereads the list on each navigation, as the real one does. */
+function Rail() {
+  const { pathname, search } = useLocation();
+  useAppSections(pathname, search);
+  const navigate = useNavigate();
+  return (
+    <>
+      <output aria-label="location">{pathname}</output>
+      <button onClick={() => navigate('/v1/flows')} type="button">Go to Flows</button>
+      <button onClick={() => navigate('/v1/work-queue?view=agents')} type="button">Go to Agent Inbox</button>
+      <button onClick={() => navigate('/v1/work-queue/RefundFlow')} type="button">Go to Work Queue</button>
+    </>
+  );
+}
+
+function renderQueueWithRail() {
+  render(
+    <PreferencesProvider>
+      <MemoryRouter initialEntries={['/v1/work-queue/RefundFlow']}>
+        <WebCatalogProvider>
+          <Routes>
+            <Route path="/v1/flows" element={<p>Flows page</p>} />
+            <Route path="/v1/work-queue" element={<WorkQueueWorkspace />} />
+            <Route path="/v1/work-queue/:flowType" element={<WorkQueueWorkspace />} />
+            <Route path="/v1/work-queue/:flowType/:flowId" element={<WorkQueueWorkspace />} />
+          </Routes>
+          <Rail />
+        </WebCatalogProvider>
+      </MemoryRouter>
+    </PreferencesProvider>,
+  );
+}
+
 async function openAdvanced() {
   const heading = await screen.findByText(SEARCH_COPY.advanced);
   const details = heading.closest('details');
@@ -188,6 +230,7 @@ const lastSearch = (searches: SearchBody[]) => searches[searches.length - 1];
 
 afterEach(() => {
   cleanup();
+  failingListReads = 0;
   clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
@@ -360,34 +403,7 @@ describe('Work Queue search', () => {
       run('refund-1', 'RefundFlow', { 'case-title': 'First case' }),
       run('refund-2', 'RefundFlow', { 'case-title': 'Second case' }),
     ] : []));
-    function Rail() {
-      const { pathname, search } = useLocation();
-      useAppSections(pathname, search);
-      const navigate = useNavigate();
-      return (
-        <>
-          <output aria-label="location">{pathname}</output>
-          <button onClick={() => navigate('/v1/flows')} type="button">Go to Flows</button>
-          <button onClick={() => navigate('/v1/work-queue?view=agents')} type="button">Go to Agent Inbox</button>
-          <button onClick={() => navigate('/v1/work-queue/RefundFlow')} type="button">Go to Work Queue</button>
-        </>
-      );
-    }
-    render(
-      <PreferencesProvider>
-        <MemoryRouter initialEntries={['/v1/work-queue/RefundFlow']}>
-          <WebCatalogProvider>
-            <Routes>
-              <Route path="/v1/flows" element={<p>Flows page</p>} />
-              <Route path="/v1/work-queue" element={<WorkQueueWorkspace />} />
-              <Route path="/v1/work-queue/:flowType" element={<WorkQueueWorkspace />} />
-              <Route path="/v1/work-queue/:flowType/:flowId" element={<WorkQueueWorkspace />} />
-            </Routes>
-            <Rail />
-          </WebCatalogProvider>
-        </MemoryRouter>
-      </PreferencesProvider>,
-    );
+    renderQueueWithRail();
     const requestPaths = () => vi.mocked(fetch).mock.calls.map(([input]) => String(input));
     const listReads = () => requestPaths().filter((path) => path === '/api/flow-definition-types').length;
     const byTypeReads = () => requestPaths().filter((path) => path.startsWith('/api/flow-definitions/by-type?'));
@@ -413,6 +429,66 @@ describe('Work Queue search', () => {
     await screen.findByText('First case');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(byTypeReads()).toEqual(firstLoad);
+  });
+
+  it('retries a failing Flow type on each navigation without blanking the page or searching again', async () => {
+    const searches = stubServer((body) => (body.flowTypes.includes('RefundFlow') ? [
+      run('refund-1', 'RefundFlow', { 'case-title': 'First case' }),
+      run('refund-2', 'RefundFlow', { 'case-title': 'Second case' }),
+    ] : []));
+    failingFlowTypes = new Set(['PayFlow']);
+    renderQueueWithRail();
+    await screen.findByText('First case');
+    await waitFor(() => expect(searches).toHaveLength(1));
+    const payReads = () => definitionReads.filter((flowType) => flowType === 'PayFlow').length;
+    const listReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length;
+    for (const [row, path] of [['First case', '/v1/work-queue/RefundFlow/refund-1'], ['Second case', '/v1/work-queue/RefundFlow/refund-2']]) {
+      const reads = payReads();
+      const lists = listReads();
+      fireEvent.click(screen.getByText(row).closest('button') as HTMLElement);
+      await waitFor(() => expect(screen.getByLabelText('location').textContent).toBe(path));
+      await waitFor(() => expect(listReads()).toBeGreaterThan(lists));
+      await waitFor(() => expect(payReads()).toBe(reads + 1));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(screen.queryByText('Loading Dex Web…')).toBeNull();
+      expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('PayFlow'))).toBe(true);
+    }
+    expect(searches).toHaveLength(1);
+  });
+
+  it('reads again only the started Flow type when Start answers that its definition changed', async () => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) { this.open = true; },
+    });
+    const refundContract = contracts.RefundFlow;
+    contracts.RefundFlow = { ...refundContract, start: { stepType: 'StartFlow', input: { kind: 'null' } } } as typeof refundContract;
+    try {
+      const searches = stubServer(() => []);
+      renderQueue();
+      await waitFor(() => expect(searches).toHaveLength(1));
+      expect([...definitionReads].sort()).toEqual(['OrderFlow', 'PayFlow', 'RefundFlow']);
+      fireEvent.click(screen.getByRole('button', { name: 'Start Flow' }));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText('Flow ID'), { target: { value: 'refund-new' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Start Flow' }));
+      await waitFor(() => expect(searches).toHaveLength(2));
+      expect(definitionReads.slice(3)).toEqual(['RefundFlow']);
+    } finally {
+      contracts.RefundFlow = refundContract;
+    }
+  });
+
+  it('stays on the Flow type and offers a retry when the first list read fails', async () => {
+    const searches = stubServer(() => []);
+    failingListReads = 1;
+    renderQueue();
+    expect((await screen.findByRole('alert')).textContent).toContain('catalog unavailable');
+    expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue/RefundFlow');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(searches).toHaveLength(1));
+    expect(lastSearch(searches).flowTypes).toEqual(['RefundFlow']);
+    expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue/RefundFlow');
   });
 
   it('stays on the chosen Flow type when a partial list leaves it out', async () => {

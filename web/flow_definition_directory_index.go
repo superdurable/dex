@@ -38,6 +38,31 @@ func newFlowDefinitionDirectoryIndex() *flowDefinitionDirectoryIndex {
 	return &flowDefinitionDirectoryIndex{files: make(map[string]indexedFlowDefinitionFile)}
 }
 
+// flowDefinitionDirectoryIndexes shares one index per absolute directory across an embedded site's requests.
+type flowDefinitionDirectoryIndexes struct {
+	mutex       sync.Mutex
+	byDirectory map[string]*flowDefinitionDirectoryIndex
+}
+
+func newFlowDefinitionDirectoryIndexes() *flowDefinitionDirectoryIndexes {
+	return &flowDefinitionDirectoryIndexes{byDirectory: make(map[string]*flowDefinitionDirectoryIndex)}
+}
+
+// indexFor returns the shared index of an absolute, cleaned directory; nil indexes return a new one.
+func (indexes *flowDefinitionDirectoryIndexes) indexFor(directory string) *flowDefinitionDirectoryIndex {
+	if indexes == nil {
+		return newFlowDefinitionDirectoryIndex()
+	}
+	indexes.mutex.Lock()
+	defer indexes.mutex.Unlock()
+	index, ok := indexes.byDirectory[directory]
+	if !ok {
+		index = newFlowDefinitionDirectoryIndex()
+		indexes.byDirectory[directory] = index
+	}
+	return index
+}
+
 // readDefinitions stats every file on each call and parses only new or changed ones.
 // It returns the definitions sorted by path, with repeated Flow types marked, as a fresh read would.
 func (index *flowDefinitionDirectoryIndex) readDefinitions(directory string) ([]flowDefinition, error) {

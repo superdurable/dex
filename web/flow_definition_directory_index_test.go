@@ -29,7 +29,7 @@ func TestFlowDefinitionDirectoryParsesEachFileOnceAcrossPerTypeReads(t *testing.
 	}
 	assets := fstest.MapFS{"dist/index.html": &fstest.MapFile{Data: []byte("<html><head></head><body></body></html>")}}
 	service := newFakeDefinitionFlowService(nil)
-	sources, err := newFlowDefinitionSources(directory, service, nil)
+	sources, err := newFlowDefinitionSources(directory, service, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +80,57 @@ func TestFlowDefinitionDirectoryParsesEachFileOnceAcrossPerTypeReads(t *testing.
 	}
 	if strings.Join(listed, ",") != "AFlow,BFlow,CFlow,EFlow" {
 		t.Fatalf("flowTypes = %v", listed)
+	}
+}
+
+func TestEmbeddedSiteParsesEachDirectoryFileOnceAcrossRequests(t *testing.T) {
+	directory := t.TempDir()
+	flowTypes := []string{"AFlow", "BFlow", "CFlow"}
+	for _, flowType := range flowTypes {
+		writeFlowDefinitionTestFile(t, directory, strings.ToLower(flowType)+".json", validFlowDefinitionV2(flowType, true))
+	}
+	site, err := NewEmbeddedSite(&EmbeddedSiteConfig{}, fstest.MapFS{
+		"dist/index.html": &fstest.MapFile{Data: []byte("<html><head></head><body></body></html>")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newFakeDefinitionFlowService(nil)
+	// Each request builds its target anew, as an embedding host does.
+	handler := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		site.ServeTarget(response, request, EmbeddedSiteTarget{
+			FlowServiceClient: service, BasePath: "/", FlowRenderingDirectory: directory + string(filepath.Separator),
+		})
+	})
+	openDesigns := func() {
+		t.Helper()
+		getFlowDefinitionTypeList(t, handler)
+		for _, flowType := range flowTypes {
+			getFlowTypeDefinitions(t, handler, flowType)
+		}
+	}
+	openDesigns()
+	openDesigns()
+	absoluteDirectory, err := filepath.Abs(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := site.flowDefinitionDirectoryIndexes.indexFor(absoluteDirectory)
+	if parsed := index.parsedFileCount(); parsed != len(flowTypes) {
+		t.Fatalf("two Designs loads over %d requests parsed %d files, want %d", 2*(len(flowTypes)+1), parsed, len(flowTypes))
+	}
+
+	edited := strings.Replace(validFlowDefinitionV2("BFlow", true), `"path":"flow.go"`, `"path":"edited.go"`, 1)
+	writeFlowDefinitionTestFile(t, directory, "bflow.json", edited)
+	later := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(filepath.Join(directory, "bflow.json"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if path := getFlowTypeDefinitions(t, handler, "BFlow").Definitions[0].SourcePath; path != "edited.go" {
+		t.Fatalf("sourcePath = %q, want the edited file", path)
+	}
+	if parsed := index.parsedFileCount(); parsed != len(flowTypes)+1 {
+		t.Fatalf("parsed %d files after one edit, want %d", parsed, len(flowTypes)+1)
 	}
 }
 

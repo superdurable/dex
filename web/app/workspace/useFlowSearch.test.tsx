@@ -19,6 +19,7 @@ const catalog = {
   revisionFor: () => '',
   definitionUpdateKey: 0,
   handleDefinitionError: () => false,
+  flowTypeDefinitions: { OrderFlow: { status: 'ready', value: null, error: '' } },
 };
 vi.mock('../catalog/WebCatalogProvider', () => ({ useWebCatalog: () => catalog }));
 

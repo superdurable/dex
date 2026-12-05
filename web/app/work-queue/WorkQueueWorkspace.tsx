@@ -121,8 +121,9 @@ function RunQueueWorkspace() {
   useEffect(() => { setStartOpen(false); setStartNotice(''); }, [flowType, entry?.definitionRevision]);
 
   if (!ready) return <div className="page-loading">Loading Dex Web…</div>;
-  if (!canUseV2) return <Navigate to="/v1/flows" replace />;
+  // A failed list says nothing about v2, so the page keeps its path and offers a retry instead of leaving.
   if (error) return <DefinitionLoadError message={error} onRetry={() => void refreshFlowTypes(true)} />;
+  if (!canUseV2) return <Navigate to="/v1/flows" replace />;
   if (!catalog) return <div className="page-loading">Loading Dex Web…</div>;
   if (catalog.flows.length === 0) {
     return (
@@ -270,7 +271,7 @@ function RunQueueWorkspace() {
           definitionRevision={revisionFor([entry.flowType])}
           flowType={entry.flowType}
           onClose={() => setStartOpen(false)}
-          onDefinitionChanged={handleDefinitionError}
+          onDefinitionChanged={(startError) => handleDefinitionError(startError, [entry.flowType])}
           onStarted={(startedFlowID) => {
             setStartOpen(false);
             setStartNotice(`Started Flow ${startedFlowID}.`);

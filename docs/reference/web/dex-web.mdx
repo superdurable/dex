@@ -345,13 +345,19 @@ still read the current definition from the Dex Server to check its revision.
   **revision=R** returns revision R while it is cached, even after a newer one
   is uploaded. A page shows the definitions it listed until its next list
   refresh, such as a navigation, or until an operation answers
-  **FLOW_DEFINITION_CHANGED**. A Flow type without a revision keeps its
-  definitions for the page session, until such an answer or a **Try again**.
-- **Read from the source.** Definitions from **--flow-rendering-dir** are read
-  from the directory on every load. Dex Web parses a file again only when its
-  size or modification time changed. A Dex Server older than server-zd 0.1.39
-  returns no revisions, so Dex Web reads every definition from it, as before,
-  and writes nothing to disk.
+  **FLOW_DEFINITION_CHANGED**. When the list names a newer revision, the page
+  stops using the older one, and its searches and operations wait for the newer
+  one. A failed or missing answer for a listed Flow type is read again on the
+  next list refresh.
+- **Without a revision.** A directory definition and a definition from a Dex
+  Server older than server-zd 0.1.39 have no revision. The browser reads such
+  a Flow type once, when a page first uses it. It reads it again only after
+  **FLOW_DEFINITION_CHANGED** about it, or when you choose **Try again**.
+- **Read from the source.** Each of those reads reaches Dex Web, which reads the
+  definition from its source then. For **--flow-rendering-dir**, Dex Web checks
+  the directory's files on each read and parses a file again only when its size
+  or modification time changed. For an older Dex Server, Dex Web reads the
+  definition from it, as before, and writes nothing to disk.
 
 [Embedded Dex Web](/reference/web/embed-dex-web#flow-definition-cache) uses the
 cache only for targets that name a cache identity.

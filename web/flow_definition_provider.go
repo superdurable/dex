@@ -126,7 +126,7 @@ type DirectoryFlowDefinitionProvider struct {
 
 // NewDirectoryFlowDefinitionProvider creates a dynamic directory provider.
 func NewDirectoryFlowDefinitionProvider(directory string) (*DirectoryFlowDefinitionProvider, error) {
-	sources, err := newFlowDefinitionSources(directory, nil, nil)
+	sources, err := newFlowDefinitionSources(directory, nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -167,8 +167,10 @@ type flowDefinitionSources struct {
 }
 
 // newFlowDefinitionSources caches only uploaded definitions, and only when cache is not nil.
+// newFlowDefinitionSources reads directory through directoryIndexes' shared index; nil gives a private one.
 func newFlowDefinitionSources(
 	directory string, client dexpb.FlowServiceClient, cache *flowDefinitionServerCache,
+	directoryIndexes *flowDefinitionDirectoryIndexes,
 ) (flowDefinitionSources, error) {
 	sources := flowDefinitionSources{}
 	if client != nil {
@@ -183,7 +185,7 @@ func newFlowDefinitionSources(
 		return flowDefinitionSources{}, fmt.Errorf("resolve Flow rendering directory: %w", err)
 	}
 	sources.directory = absoluteDirectory
-	sources.directoryIndex = newFlowDefinitionDirectoryIndex()
+	sources.directoryIndex = directoryIndexes.indexFor(absoluteDirectory)
 	return sources, nil
 }
 
