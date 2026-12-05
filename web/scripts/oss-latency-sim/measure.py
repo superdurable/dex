@@ -203,6 +203,8 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--headed", action="store_true", help="show the browser window")
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be at least 1")
     global RUN, LOGS, SERVICES
     reason = sim_guard.rejection_reason(SIM)
     if reason:

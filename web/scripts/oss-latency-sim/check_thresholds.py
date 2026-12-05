@@ -47,7 +47,7 @@ def expected_steps(scenario, repeats):
     """Returns the (step name, kind) pairs that one scenario must record, or None for an unknown scenario.
 
     The kind is load, click, change (a click with no time limit), or idle.
-    Scenario h also records h-row when it finds a run row; that step is optional.
+    Scenario h also records h-row when it finds a run row; run_checks checks that step when present.
     """
     steps = {
         "a": [("a-cold", "load")],
@@ -96,14 +96,22 @@ def rpc_count(step, name):
     return step.get("rpc", {}).get(name, 0)
 
 
+def positive_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+
+
 def missing_fields(step, kind):
     if kind == "idle":
         required = ("rpc", "storageFlowdefTotal", "web")
     else:
         required = ("ok", "wallReadyMs", "networkReadyMs", "rpc", "web")
     missing = [field for field in required if step.get(field) is None]
-    if kind == "load" and step.get("networkReadyMs") == 0:
-        missing.append("networkReadyMs (no /api response before page-ready)")
+    # Every time the checker compares must be a positive number of milliseconds.
+    timed_fields = {"load": ("networkReadyMs", "wallReadyMs"), "click": ("wallReadyMs",),
+                    "change": ("wallReadyMs",)}.get(kind, ())
+    for field in timed_fields:
+        if field not in missing and not positive_number(step.get(field)):
+            missing.append("%s (not a positive number: %s)" % (field, step.get(field)))
     return missing
 
 
@@ -167,7 +175,10 @@ def check_scenario_metrics(checker, scenario, names):
 def run_checks(results, config):
     checker = Checker(results)
     measured = [name for name in config["scenarios"].split(",") if name]
-    repeats = config.get("repeats", 3)
+    repeats = config.get("repeats")
+    if not isinstance(repeats, int) or isinstance(repeats, bool) or repeats < 1:
+        checker.record("repeats at least 1", "config", repeats, ">= 1", False)
+        return checker
     for scenario in sorted(set(measured) | set(REQUIRED_SCENARIOS)):
         if expected_steps(scenario, repeats) is None:
             checker.record("known scenario name", scenario, "unknown", "a known scenario", False)
@@ -178,6 +189,8 @@ def run_checks(results, config):
         if scenario not in measured:
             checker.record("required scenario covered", scenario, "not covered", "in --scenarios", False)
             continue
+        if scenario == "h" and "h-row" in checker.by_name:
+            steps = steps + [("h-row", "click")]
         usable = [name for name, kind in steps if check_step(checker, name, kind)]
         check_scenario_metrics(checker, scenario, usable)
     return checker

@@ -51,7 +51,7 @@ config (50 Flow types, 40 ms per storage request, scenarios `a,b,c,d,d2,e,g,idle
 SIM=/tmp/dex-oss-sim web/scripts/oss-latency-sim/ci.sh
 ```
 
-`ci.sh` accepts `DELAY`, `SCENARIOS`, `REPEATS`, `WEB_REF`, and `BUILD_PROFILE`. Each limit can be overridden:
+`ci.sh` accepts `DELAY`, `SCENARIOS`, `REPEATS` (at least 1), `WEB_REF`, and `BUILD_PROFILE`. Each limit can be overridden:
 
 | Variable | Default | Checks |
 | --- | --- | --- |
