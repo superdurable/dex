@@ -11,7 +11,8 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { agentInboxPath, sessionRunPath } from '../routes';
 import '../workspace/css/workspace.css';
 import './workQueue.css';
-import { useV2Catalog } from '../catalog/WebCatalogProvider';
+import { useFlowTypeV2Contracts } from '../catalog/WebCatalogProvider';
+import { FlowTypeDefinitionFailures, flowTypeDefinitionFailuresText } from '../catalog/FlowTypeDefinitionFailures';
 import { ACTIVE_STEP_TYPES_FIELD, newFilterRow, type FilterRow } from '../workspace/filters';
 import { flowStatusQueryValue } from '../workspace/runQuery';
 import { useFlowSearch } from '../workspace/useFlowSearch';
@@ -55,7 +56,10 @@ interface HeldRead {
 export function AgentInboxWorkspace() {
   const { flowType = '', flowId = '' } = useParams();
   const navigate = useNavigate();
-  const { ready, canUseV2, catalog, catalogError, error } = useV2Catalog();
+  const { ready, canUseV2, contracts, error: listError } = useFlowTypeV2Contracts();
+  const catalog = contracts.isSettled ? contracts : null;
+  // Without any v2 contract to show, a failed Flow type fails the page as the whole catalog used to.
+  const error = listError || (catalog && catalog.flows.length === 0 ? flowTypeDefinitionFailuresText(catalog.failures) : '');
   const schemas = useMemo(() => inboxSessionSchemas(catalog?.flows ?? []), [catalog]);
   const agentFlowTypes = useMemo(() => [...schemas.keys()], [schemas]);
   const agentDefinitions = useMemo(() => [...schemas.values()].map((entry) => entry.definition), [schemas]);
@@ -80,7 +84,7 @@ export function AgentInboxWorkspace() {
 
   if (!ready) return <div className="page-loading">Loading Dex Web…</div>;
   if (!canUseV2) return <Navigate to="/v1/flows" replace />;
-  if (error || catalogError) return <div className="page-shell"><div className="error-banner">{error || catalogError}</div></div>;
+  if (error) return <div className="page-shell"><div className="error-banner">{error}</div></div>;
   if (!catalog) return <div className="page-loading">Loading Dex Web…</div>;
 
   const rows: AgentInboxRow[] = search.flows.map((flow) => ({
@@ -101,6 +105,7 @@ export function AgentInboxWorkspace() {
 
   return (
     <div className="v2-shell v2-run wq">
+      <FlowTypeDefinitionFailures failures={catalog.failures} />
       <div className="ai-body" data-selected={flowId !== '' ? 'true' : undefined}>
         <aside className="rsw ai-list" aria-label={AGENT_INBOX_COPY.heading}>
           <div className="wq-head">

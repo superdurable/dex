@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../providers';
 import { WebCatalogProvider } from '../catalog/WebCatalogProvider';
+import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
 import { SESSION_COPY } from '../agents/copy';
 import { AGENT_INBOX_COPY } from './agentCopy';
 import { WorkQueueWorkspace } from './WorkQueueWorkspace';
@@ -59,6 +60,14 @@ function approval(id: string, message: string, deadline: string | null) {
   };
 }
 
+const contracts: Record<string, unknown> = {
+  FinanceAgent: sessionCatalogEntry('FinanceAgent', 'finance.operate'),
+  OrderFlow: {
+    flowType: 'OrderFlow', definition: { indexedAttributes: [], summary: view, display: view, actions: [] }, definitionRevision: 'r-OrderFlow',
+  },
+  SupportAgent: sessionCatalogEntry('SupportAgent', 'support.operate'),
+};
+
 function stubServer(sessions: Record<string, Session>, actionReply: (body: Record<string, unknown>) => Response) {
   const searches: Record<string, unknown>[] = [];
   const actions: Record<string, unknown>[] = [];
@@ -70,20 +79,15 @@ function stubServer(sessions: Record<string, Session>, actionReply: (body: Recor
     if (url === '/api/flow-definition-types') {
       return json({
         configured: true, operatorAPI: true,
-        flowTypes: ['FinanceAgent', 'OrderFlow', 'SupportAgent'].map((flowType) => ({ flowType, source: 'uploaded' })),
+        flowTypes: Object.keys(contracts).map((flowType) => ({ flowType, source: 'uploaded', revision: `s-${flowType}` })),
       });
     }
-    if (url === '/api/v2/catalog') {
+    if (path.pathname === '/api/flow-definitions/by-type') {
+      const flowType = path.searchParams.get('flowType') ?? '';
       return json({
-        enabled: true, definitionRevision: 'r1',
-        flows: [
-          sessionCatalogEntry('FinanceAgent', 'finance.operate'),
-          { flowType: 'OrderFlow', definition: { indexedAttributes: [], summary: view, display: view, actions: [] }, definitionRevision: 'r-OrderFlow' },
-          sessionCatalogEntry('SupportAgent', 'support.operate'),
-        ],
+        flowType, definitionRevision: `r-${flowType}`, definitions: [], v2: contracts[flowType], revision: `s-${flowType}`,
       });
     }
-    if (path.pathname === '/api/flow-definitions/by-type') return json({ error: 'no graphs in this test' }, 404);
     if (url === '/api/v2/search') {
       searches.push(JSON.parse(String(init?.body)));
       return json({
@@ -177,6 +181,7 @@ const failure = (grpcCode: number) => new Response(JSON.stringify({ error: 'reso
 
 afterEach(() => {
   cleanup();
+  clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
   vi.unstubAllGlobals();

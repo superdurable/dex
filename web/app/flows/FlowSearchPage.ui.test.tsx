@@ -15,6 +15,7 @@ import { BASE_PATH_META_NAME } from '@/lib/basePath';
 import { HOST_NAVIGATION_META_NAME } from '@/lib/hostNavigation';
 import { HostLocationReporter } from '../components/frame/HostLocationReporter';
 import { PreferencesProvider } from '../providers';
+import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
 import { FlowSearchPage } from './FlowSearchPage';
 
 function memoryStorage(): Storage {
@@ -54,6 +55,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearFlowTypeDefinitionCache();
   vi.unstubAllGlobals();
 });
 
@@ -345,14 +347,37 @@ function renderFlowSearchPage() {
   );
 }
 
-/** Answers searches with the given runs and the catalog with the given Flow definitions. */
-function stubFlowSearchAPI(flows: unknown[], catalogFlows: unknown[] | Error) {
+/** Answers searches with runs and each Flow type with its contract; failingFlowTypes answer an error. */
+function stubFlowSearchAPI(
+  flows: unknown[],
+  catalogFlows: { flowType: string }[] | Error,
+  failingFlowTypes: Record<string, string> = {},
+) {
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-    if (String(input).endsWith('/api/v2/catalog')) {
+    const url = new URL(String(input), 'http://dex.test');
+    if (url.pathname === '/api/v2/catalog' || url.pathname === '/api/flow-definitions') {
+      throw new Error(`deprecated request ${url.pathname}`);
+    }
+    if (url.pathname === '/api/flow-definition-types') {
       if (catalogFlows instanceof Error) {
         return new Response(JSON.stringify({ error: catalogFlows.message }), { status: 403 });
       }
-      return new Response(JSON.stringify({ enabled: true, flows: catalogFlows, definitionRevision: 'r1' }));
+      const flowTypes = [...catalogFlows.map((entry) => entry.flowType), ...Object.keys(failingFlowTypes)].sort();
+      return new Response(JSON.stringify({
+        configured: true,
+        operatorAPI: true,
+        flowTypes: flowTypes.map((flowType) => ({ flowType, source: 'uploaded', revision: `s-${flowType}` })),
+      }));
+    }
+    if (url.pathname === '/api/flow-definitions/by-type') {
+      const flowType = url.searchParams.get('flowType') ?? '';
+      if (failingFlowTypes[flowType]) {
+        return new Response(JSON.stringify({ error: failingFlowTypes[flowType] }), { status: 503 });
+      }
+      const entry = catalogFlows instanceof Error ? undefined : catalogFlows.find((candidate) => candidate.flowType === flowType);
+      return new Response(JSON.stringify({
+        flowType, definitionRevision: 'r1', definitions: [], v2: entry ?? null, revision: `s-${flowType}`,
+      }));
     }
     return new Response(JSON.stringify({ flows, nextPageToken: '' }));
   }));
@@ -549,6 +574,21 @@ describe('Flow search Fields panel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Fields' }));
     expect((await screen.findByRole('alert')).textContent).toContain('write access required');
     expect(screen.getByRole('button', { name: 'Add RunId, Keyword' })).toBeTruthy();
+  });
+
+  it('names only the Flow type that failed and lists the others', async () => {
+    stubFlowSearchAPI([], catalogFlows, { OrderFlow: 'definition storage unavailable' });
+    renderFlowSearchPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Fields' }));
+
+    expect(await screen.findByRole('button', { name: 'Add keyword2, Keyword' })).toBeTruthy();
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain('OrderFlow definitions did not load: definition storage unavailable');
+    const requested = vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input), 'http://dex.test'));
+    expect(requested.filter((url) => url.pathname === '/api/flow-definitions/by-type')
+      .map((url) => url.searchParams.toString()).sort())
+      .toEqual(['flowType=OrderFlow&revision=s-OrderFlow', 'flowType=RefundFlow&revision=s-RefundFlow']);
   });
 });
 

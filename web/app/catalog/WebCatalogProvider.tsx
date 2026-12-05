@@ -17,16 +17,32 @@ import {
   type ReactNode,
 } from 'react';
 import { DexAPIError, readResponseJSON } from '@/lib/http';
-import type { FlowDefinitionTypeList, FlowTypeDefinitions, V2Catalog } from '@/lib/types';
+import type { FlowDefinitionTypeList, FlowTypeDefinitions, V2CatalogEntry } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
+import { isConnectorSetupDeclared, readHasConnectorSetup } from '@/lib/connectorSetup';
 import { fetchServerProtocolVersion } from '@/lib/serverInfo';
-import { fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
+import { fetchFlowDefinitionTypeList, fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
 
 /** One Flow type's definitions as a page reads them. */
 export interface FlowTypeDefinitionsState {
   status: 'loading' | 'ready' | 'missing' | 'failed';
   value: FlowTypeDefinitions | null;
   error: string;
+}
+
+/** One Flow type whose definitions failed to load. */
+export interface FlowTypeDefinitionsFailure {
+  flowType: string;
+  error: string;
+}
+
+/** The v2 contract of every listed Flow type, for pages that list every Flow type. */
+export interface FlowTypeV2Contracts {
+  /** True once every listed Flow type answered or failed. */
+  isSettled: boolean;
+  /** The Flow types with a valid v2 contract, sorted by Flow type. */
+  flows: V2CatalogEntry[];
+  failures: FlowTypeDefinitionsFailure[];
 }
 
 interface WebCatalogValue {
@@ -41,12 +57,8 @@ interface WebCatalogValue {
   /** Reads the server's protocol version again, such as right before a dialog that depends on it opens. */
   refreshServerProtocolVersion: () => Promise<ServerProtocolRead>;
   canUseV2: boolean;
-  /** Every Flow type with a definition; reading it reads no definition. */
+  /** Every Flow type with a definition and its storage revision; reading it reads no definition. */
   flowTypes: FlowDefinitionTypeList | null;
-  /** Every v2 contract, loaded only after a page calls useV2Catalog. */
-  catalog: V2Catalog | null;
-  catalogError: string;
-  requestCatalog: () => void;
   /** The Flow types a page asked for with useFlowTypeDefinitions. */
   flowTypeDefinitions: Readonly<Record<string, FlowTypeDefinitionsState>>;
   requestFlowTypeDefinitions: (flowType: string) => void;
@@ -69,22 +81,21 @@ const WebCatalogContext = createContext<WebCatalogValue | null>(null);
 /**
  * Loads Flow definitions only when a page needs them.
  *
- * The app reads the Flow type list once. A run page reads its own Flow type, and only pages that list
- * every v2 contract, such as Work Queue, read the whole catalog.
+ * The app reads the Flow type list once. A page then reads only the Flow types it shows, one request per type.
  */
 export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const [flowTypes, setFlowTypes] = useState<FlowDefinitionTypeList | null>(null);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
-  const [catalog, setCatalog] = useState<V2Catalog | null>(null);
-  const [catalogError, setCatalogError] = useState('');
   const [flowTypeDefinitions, setFlowTypeDefinitions] = useState<Record<string, FlowTypeDefinitionsState>>({});
   const [definitionUpdateKey, setDefinitionUpdateKey] = useState(0);
   const [notice, setNotice] = useState('');
   const [hasConnectorSetup, setHasConnectorSetup] = useState(false);
   const [serverProtocolVersion, setServerProtocolVersion] = useState(0);
-  const isCatalogRequested = useRef(false);
   const requestedFlowTypes = useRef(new Set<string>());
+  // Per-type reads wait for the list, so each read can name the storage revision the list reported.
+  const listedFlowTypes = useRef<FlowDefinitionTypeList | null>(null);
+  const isListSettled = useRef(false);
   // Each load takes a number; only the newest load of a kind may apply, so a slow older answer never wins.
   const latestLoads = useRef(new Map<string, number>());
   const loadCount = useRef(0);
@@ -99,9 +110,9 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const loadFlowTypes = useCallback(async (signal?: AbortSignal) => {
     const isLatest = startLoad('flow-types');
     try {
-      const response = await fetch(webURL('/api/flow-definition-types'), { cache: 'no-store', signal });
-      const value = await readResponseJSON<FlowDefinitionTypeList>(response);
+      const value = await fetchFlowDefinitionTypeList(signal);
       if (!isLatest() || signal?.aborted) return;
+      listedFlowTypes.current = value;
       setFlowTypes(value);
       setError('');
     } catch (loadError) {
@@ -110,24 +121,11 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     }
   }, [startLoad]);
 
-  const loadCatalog = useCallback(async () => {
-    const isLatest = startLoad('catalog');
-    try {
-      const response = await fetch(webURL('/api/v2/catalog'), { cache: 'no-store' });
-      const value = await readResponseJSON<V2Catalog>(response);
-      if (!isLatest()) return;
-      setCatalog(value);
-      setCatalogError('');
-    } catch (loadError) {
-      if (!isLatest()) return;
-      setCatalogError(loadError instanceof Error ? loadError.message : 'Dex Web catalog failed to load');
-    }
-  }, [startLoad]);
-
   const loadFlowTypeDefinitions = useCallback(async (flowType: string) => {
     const isLatest = startLoad(`flow-type:${flowType}`);
+    const revision = listedFlowTypes.current?.flowTypes.find((entry) => entry.flowType === flowType)?.revision ?? '';
     try {
-      const value = await fetchFlowTypeDefinitions(flowType);
+      const value = await fetchFlowTypeDefinitions(flowType, { revision });
       if (!isLatest()) return;
       setFlowTypeDefinitions((current) => ({
         ...current,
@@ -146,16 +144,22 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     void loadFlowTypes(controller.signal).finally(() => {
-      if (!controller.signal.aborted) setReady(true);
+      if (controller.signal.aborted) return;
+      isListSettled.current = true;
+      setReady(true);
+      for (const flowType of requestedFlowTypes.current) void loadFlowTypeDefinitions(flowType);
     });
     return () => controller.abort();
-  }, [loadFlowTypes]);
+  }, [loadFlowTypeDefinitions, loadFlowTypes]);
 
-  // The listing exists only where Dex Web runs local Connector setup, which does not change while it runs, and
-  // the listing reads every definition, so the app asks once instead of on every page.
   const isOperatorAPI = flowTypes?.operatorAPI === true;
   useEffect(() => {
     if (!isOperatorAPI) return undefined;
+    if (isConnectorSetupDeclared()) {
+      setHasConnectorSetup(readHasConnectorSetup());
+      return undefined;
+    }
+    // Only the Vite dev server lacks the meta tag. The listing reads every definition, so served pages never ask.
     const controller = new AbortController();
     fetch(webURL('/api/v2/connector-connections'), { signal: controller.signal })
       .then((response) => readResponseJSON<{ enabled: boolean }>(response))
@@ -184,29 +188,21 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
 
   const refreshServerProtocolVersion = useCallback(() => loadServerProtocolVersion(), [loadServerProtocolVersion]);
 
-  const requestCatalog = useCallback(() => {
-    if (isCatalogRequested.current) return;
-    isCatalogRequested.current = true;
-    void loadCatalog();
-  }, [loadCatalog]);
-
   const requestFlowTypeDefinitions = useCallback((flowType: string) => {
     if (flowType === '' || requestedFlowTypes.current.has(flowType)) return;
     requestedFlowTypes.current.add(flowType);
     setFlowTypeDefinitions((current) => ({ ...current, [flowType]: { status: 'loading', value: null, error: '' } }));
-    void loadFlowTypeDefinitions(flowType);
+    if (isListSettled.current) void loadFlowTypeDefinitions(flowType);
   }, [loadFlowTypeDefinitions]);
 
   const revisionFor = useCallback((requested: readonly string[]) => {
     const revisions = new Set<string>();
     for (const flowType of requested) {
-      const revision = flowTypeDefinitions[flowType]?.value?.v2?.definitionRevision
-        ?? catalog?.flows.find((entry) => entry.flowType === flowType)?.definitionRevision
-        ?? '';
+      const revision = flowTypeDefinitions[flowType]?.value?.v2?.definitionRevision ?? '';
       if (revision !== '') revisions.add(revision);
     }
     return [...revisions].join(',');
-  }, [catalog, flowTypeDefinitions]);
+  }, [flowTypeDefinitions]);
 
   const handleDefinitionError = useCallback((failedRequest: unknown) => {
     if (!(failedRequest instanceof DexAPIError) || failedRequest.code !== 'FLOW_DEFINITION_CHANGED') {
@@ -214,11 +210,12 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     }
     setNotice('Flow Definition updated. Review the refreshed definition and confirm the operation again.');
     setDefinitionUpdateKey((current) => current + 1);
-    void loadFlowTypes();
-    if (isCatalogRequested.current) void loadCatalog();
-    for (const flowType of requestedFlowTypes.current) void loadFlowTypeDefinitions(flowType);
+    // The new list names each changed Flow type's new revision, so only changed types are read again.
+    void loadFlowTypes().then(() => {
+      for (const flowType of requestedFlowTypes.current) void loadFlowTypeDefinitions(flowType);
+    });
     return true;
-  }, [loadCatalog, loadFlowTypeDefinitions, loadFlowTypes]);
+  }, [loadFlowTypeDefinitions, loadFlowTypes]);
 
   const value = useMemo<WebCatalogValue>(() => ({
     ready,
@@ -228,9 +225,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     refreshServerProtocolVersion,
     canUseV2: flowTypes?.operatorAPI === true && flowTypes.configured,
     flowTypes,
-    catalog,
-    catalogError,
-    requestCatalog,
     flowTypeDefinitions,
     requestFlowTypeDefinitions,
     revisionFor,
@@ -238,8 +232,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     definitionUpdateKey,
     handleDefinitionError,
   }), [
-    catalog,
-    catalogError,
     definitionUpdateKey,
     error,
     flowTypeDefinitions,
@@ -247,7 +239,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     handleDefinitionError,
     hasConnectorSetup,
     ready,
-    requestCatalog,
     requestFlowTypeDefinitions,
     refreshServerProtocolVersion,
     revisionFor,
@@ -278,12 +269,43 @@ export function useWebCatalog() {
   return value;
 }
 
-/** The catalog with every v2 contract loaded; for pages that list every Flow type. */
-export function useV2Catalog() {
+/** The catalog with the v2 contract of every listed Flow type; for pages that list every Flow type. */
+export function useFlowTypeV2Contracts() {
   const value = useWebCatalog();
-  const { requestCatalog } = value;
-  useEffect(() => { requestCatalog(); }, [requestCatalog]);
-  return value;
+  const { flowTypes, flowTypeDefinitions, ready, error, requestFlowTypeDefinitions } = value;
+  const listedFlowTypesKey = (flowTypes?.flowTypes ?? []).map((entry) => entry.flowType).join('\n');
+  useEffect(() => {
+    if (listedFlowTypesKey === '') return;
+    for (const flowType of listedFlowTypesKey.split('\n')) requestFlowTypeDefinitions(flowType);
+  }, [listedFlowTypesKey, requestFlowTypeDefinitions]);
+  const contracts = useMemo(
+    () => flowTypeV2Contracts(ready && error === '' ? flowTypes : null, ready, flowTypeDefinitions),
+    [error, flowTypeDefinitions, flowTypes, ready],
+  );
+  return { ...value, contracts };
+}
+
+/** Collects the listed Flow types' v2 contracts; it is settled once each type answered or failed. */
+export function flowTypeV2Contracts(
+  flowTypes: FlowDefinitionTypeList | null,
+  isListSettled: boolean,
+  flowTypeDefinitions: Readonly<Record<string, FlowTypeDefinitionsState>>,
+): FlowTypeV2Contracts {
+  const flows: V2CatalogEntry[] = [];
+  const failures: FlowTypeDefinitionsFailure[] = [];
+  let isSettled = isListSettled;
+  for (const { flowType } of flowTypes?.flowTypes ?? []) {
+    const state = flowTypeDefinitions[flowType];
+    if (!state || state.status === 'loading') {
+      isSettled = false;
+    } else if (state.status === 'failed') {
+      failures.push({ flowType, error: state.error });
+    } else if (state.value?.v2) {
+      flows.push(state.value.v2);
+    }
+  }
+  flows.sort((left, right) => (left.flowType < right.flowType ? -1 : left.flowType > right.flowType ? 1 : 0));
+  return { isSettled, flows, failures };
 }
 
 /** One Flow type's definitions, loaded on first use; null without a Flow type or a provider. */

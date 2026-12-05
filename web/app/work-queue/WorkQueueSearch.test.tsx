@@ -13,6 +13,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../providers';
 import { WebCatalogProvider } from '../catalog/WebCatalogProvider';
+import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
 import { SEARCH_COPY } from '../workspace/searchCopy';
 import { WORK_QUEUE_COPY } from './copy';
 import { WorkQueueWorkspace } from './WorkQueueWorkspace';
@@ -73,6 +74,12 @@ const graphs: Record<string, ReturnType<typeof graphEntry>> = {
   RefundFlow: graphEntry('RefundFlow', ['AwaitApproval']),
 };
 
+const contracts: Record<string, ReturnType<typeof contract>> = {
+  OrderFlow: contract('warehouse', 'order.manage'),
+  PayFlow: contract('payment', 'pay.manage'),
+  RefundFlow: contract('case-title', 'refund.manage'),
+};
+
 /** The Flow types whose graphs the page read, one entry per read. */
 let definitionReads: string[] = [];
 let actionPosts: Record<string, unknown>[] = [];
@@ -93,17 +100,12 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
     if (url.startsWith('/api/flow-definitions/by-type?')) {
       const flowType = new URL(url, 'http://dex.test').searchParams.get('flowType') ?? '';
       definitionReads.push(flowType);
-      return json({ flowType, definitionRevision: `r-${flowType}`, definitions: [graphs[flowType]], v2: null });
-    }
-    if (url === '/api/v2/catalog') {
+      const definitionRevision = `r-${flowType}`;
       return json({
-        enabled: true,
-        definitionRevision: 'r1',
-        flows: [
-          { flowType: 'OrderFlow', definition: contract('warehouse', 'order.manage'), definitionRevision: 'r-OrderFlow' },
-          { flowType: 'PayFlow', definition: contract('payment', 'pay.manage'), definitionRevision: 'r-PayFlow' },
-          { flowType: 'RefundFlow', definition: contract('case-title', 'refund.manage'), definitionRevision: 'r-RefundFlow' },
-        ],
+        flowType,
+        definitionRevision,
+        definitions: [graphs[flowType]],
+        v2: { flowType, definition: contracts[flowType], definitionRevision },
       });
     }
     if (url.startsWith('/api/v2/display?')) {
@@ -172,6 +174,7 @@ const lastSearch = (searches: SearchBody[]) => searches[searches.length - 1];
 
 afterEach(() => {
   cleanup();
+  clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
   vi.unstubAllGlobals();
@@ -212,12 +215,12 @@ describe('Work Queue search', () => {
     expect(pageFlowType.disabled).toBe(true);
     // The page-load search runs in an effect that can land after the panel renders.
     await waitFor(() => expect(searches).toHaveLength(1));
-    // The Step filter reads the graphs of the searched Flow types only, one Flow type at a time.
-    await waitFor(() => expect(definitionReads).toEqual(['RefundFlow']));
+    // Work Queue reads each Flow type once, and the Step filter reuses those graphs.
+    expect([...definitionReads].sort()).toEqual(['OrderFlow', 'PayFlow', 'RefundFlow']);
 
     fireEvent.click(within(advanced).getByRole('checkbox', { name: 'OrderFlow' }));
     fireEvent.click(await within(advanced).findByRole('checkbox', { name: 'AwaitPacking' }));
-    expect(definitionReads).toEqual(['RefundFlow', 'OrderFlow']);
+    expect(definitionReads).toHaveLength(3);
     expect(searches).toHaveLength(1);
     await submit();
 

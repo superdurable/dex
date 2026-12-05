@@ -288,7 +288,7 @@ export function FlowSearchPage() {
   const customAttributes = useMemo(() => selectVisibleIndexedAttributeKeys(flows), [flows]);
   // Read once a viewer looks for fields: the Fields panel, a filter row, or the Query tab.
   const catalogState = useSearchFieldCatalog(fieldsOpen || filters.length > 0 || mode === 'advanced');
-  const declaredFields = useMemo(() => selectDeclaredSearchFields(catalogState.catalog), [catalogState.catalog]);
+  const declaredFields = useMemo(() => selectDeclaredSearchFields(catalogState.flows), [catalogState.flows]);
   const observedFields = useMemo(
     () => selectObservedSearchFields(flows, new Set(declaredFields.map((field) => field.name))),
     [flows, declaredFields],

@@ -15,6 +15,8 @@ import { PreferencesProvider } from '../../providers';
 import { ThemeProvider } from '../../theme';
 import { WebCatalogProvider } from '../../catalog/WebCatalogProvider';
 import { HOST_NAVIGATION_META_NAME } from '@/lib/hostNavigation';
+import { BASE_PATH_META_NAME } from '@/lib/basePath';
+import { CONNECTOR_SETUP_META_NAME } from '@/lib/connectorSetup';
 import { AppFrame } from './AppBar';
 import { AppBarSlot, AppBarSlotsProvider } from './AppBarSlots';
 
@@ -117,7 +119,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  document.head.querySelectorAll('meta[name^="dex-web-host"]').forEach((meta) => meta.remove());
+  document.head.querySelectorAll('meta[name^="dex-web-"]').forEach((meta) => meta.remove());
 });
 
 describe('Dex Web rail', () => {
@@ -184,6 +186,25 @@ describe('Dex Web rail', () => {
       vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length,
     ).toBeGreaterThanOrEqual(3));
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/v2/connector-connections')).toHaveLength(1);
+  });
+
+  it('reads Connector setup from the page Dex Web served, without listing connections', async () => {
+    stubOperatorDexWeb({ flows: 1, connectors: 1 });
+    addMeta(BASE_PATH_META_NAME, '/');
+    addMeta(CONNECTOR_SETUP_META_NAME, 'true');
+    renderBar('/v1/flows');
+    await waitFor(() => expect(railSections()).toHaveLength(4));
+    expect(railSections().map((link) => link.getAttribute('href'))).toContain('/v1/connectors');
+    const requested = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+    expect(requested.filter((input) => input.startsWith('/api/v2/') || input.startsWith('/api/flow-definitions'))).toEqual([]);
+  });
+
+  it('hides Connectors when the page Dex Web served has no Connector setup', async () => {
+    stubOperatorDexWeb({ flows: 1, connectors: 1 });
+    addMeta(BASE_PATH_META_NAME, '/');
+    renderBar('/v1/flows');
+    await waitFor(() => expect(railSections()).toHaveLength(3));
+    expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/v2/connector-connections')).toHaveLength(0);
   });
 
   it('starts collapsed and remembers when it is expanded', async () => {

@@ -15,8 +15,9 @@ import '../workspace/css/workspace.css';
 import '../workspace/css/experimental.css';
 import './workQueue.css';
 import { RUN_COPY } from '../workspace/runCopy';
-import { useFlowTypesDefinitions, useV2Catalog } from '../catalog/WebCatalogProvider';
+import { useFlowTypesDefinitions, useFlowTypeV2Contracts } from '../catalog/WebCatalogProvider';
 import { drawableDefinitions } from '../catalog/flowTypeDefinitionCache';
+import { FlowTypeDefinitionFailures, flowTypeDefinitionFailuresText } from '../catalog/FlowTypeDefinitionFailures';
 import { StartFlowDialog } from '../start/StartFlowDialog';
 import { WorkingAsChoiceProvider } from '../agents/WorkingAsChoice';
 import { RunList } from '../workspace/RunList';
@@ -60,11 +61,15 @@ function RunQueueWorkspace() {
   const { flowType = '', flowId = '' } = useParams();
   const navigate = useNavigate();
   const {
-    ready, canUseV2, catalog, catalogError, error: listError, definitionUpdateKey, handleDefinitionError, revisionFor,
-  } = useV2Catalog();
-  const error = listError || catalogError;
+    ready, canUseV2, contracts, error: listError, definitionUpdateKey, handleDefinitionError, revisionFor,
+  } = useFlowTypeV2Contracts();
+  // Without any v2 contract to show, a failed Flow type fails the page as the whole catalog used to.
+  const error = listError || (contracts.isSettled && contracts.flows.length === 0
+    ? flowTypeDefinitionFailuresText(contracts.failures)
+    : '');
   const [startOpen, setStartOpen] = useState(false);
   const [startNotice, setStartNotice] = useState('');
+  const catalog = contracts.isSettled ? contracts : null;
   const entry = catalog?.flows.find((candidate) => candidate.flowType === flowType);
   // A work queue opens on active work; the control widens it.
   const runQuery = useRunQuery(
@@ -124,6 +129,7 @@ function RunQueueWorkspace() {
   const paneStyle = { '--v2-list-w': `${listPane.width}px` } as CSSProperties;
   return (
     <div className="v2-shell v2-run wq" ref={shellRef} style={paneStyle}>
+      <FlowTypeDefinitionFailures failures={catalog.failures} />
       <div className="v2-run-body wq-body" data-selected={flowId !== '' ? 'true' : undefined} ref={bodyRef}>
         <RunList
           collapsed={listPane.isCollapsed}

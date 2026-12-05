@@ -59,7 +59,7 @@ export function FlowRenderingPage() {
     if (!selected || selected.error) return undefined;
     const controller = new AbortController();
     setSelectedGraph({ state: 'loading' });
-    fetchFlowTypeDefinitions(selected.flowName, controller.signal)
+    fetchFlowTypeDefinitions(selected.flowName, { signal: controller.signal })
       .then((value) => {
         // A response that arrives after the reader chose another definition must not replace it.
         if (controller.signal.aborted) return;

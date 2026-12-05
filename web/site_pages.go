@@ -27,6 +27,7 @@ import (
 const (
 	basePathMetaName       = "dex-web-base-path"
 	hostNavigationMetaName = "dex-web-host-navigation"
+	connectorSetupMetaName = "dex-web-connector-setup"
 )
 
 // sitePages serves the embedded SPA; it is immutable after construction, so many targets may share it.
@@ -83,7 +84,7 @@ func (pages *sitePages) spaHandler(basePath string, hasConnectorSetup bool, hasH
 		}
 		requestPath := strings.TrimPrefix(path.Clean(request.URL.Path), "/")
 		if requestPath == "." || requestPath == "" {
-			pages.serveIndex(response, request, basePath, hasHostNavigation)
+			pages.serveIndex(response, request, basePath, hasConnectorSetup, hasHostNavigation)
 			return
 		}
 		file, err := pages.assets.Open(requestPath)
@@ -104,25 +105,31 @@ func (pages *sitePages) spaHandler(basePath string, hasConnectorSetup bool, hasH
 			api.WriteError(response, http.StatusNotFound, "API route not found", nil)
 			return
 		}
-		pages.serveIndex(response, request, basePath, hasHostNavigation)
+		pages.serveIndex(response, request, basePath, hasConnectorSetup, hasHostNavigation)
 	})
 }
 
-func (pages *sitePages) serveIndex(response http.ResponseWriter, request *http.Request, basePath string, hasHostNavigation bool) {
+func (pages *sitePages) serveIndex(
+	response http.ResponseWriter, request *http.Request, basePath string, hasConnectorSetup bool, hasHostNavigation bool,
+) {
 	response.Header().Set("Cache-Control", "no-store")
 	gzipresponse.AddVary(response.Header())
-	index := renderIndexForBasePath(pages.indexTemplate, basePath, hasHostNavigation)
+	index := renderIndexForBasePath(pages.indexTemplate, basePath, hasConnectorSetup, hasHostNavigation)
 	http.ServeContent(response, request, "index.html", time.Time{}, bytes.NewReader(index))
 }
 
 // renderIndexForBasePath makes the relative asset URLs absolute under basePath and records basePath for the SPA.
 // hasHostNavigation is recorded too, so the SPA leaves the navigation to the host.
-func renderIndexForBasePath(indexTemplate string, basePath string, hasHostNavigation bool) []byte {
+// hasConnectorSetup is recorded so the SPA shows Connectors without listing connections, which reads every definition.
+func renderIndexForBasePath(indexTemplate string, basePath string, hasConnectorSetup bool, hasHostNavigation bool) []byte {
 	prefix := html.EscapeString(strings.TrimSuffix(basePath, "/"))
 	index := strings.NewReplacer(`src="./`, `src="`+prefix+`/`, `href="./`, `href="`+prefix+`/`).Replace(indexTemplate)
 	meta := metaTag(basePathMetaName, basePath)
 	if hasHostNavigation {
 		meta += "\n  " + metaTag(hostNavigationMetaName, "true")
+	}
+	if hasConnectorSetup {
+		meta += "\n  " + metaTag(connectorSetupMetaName, "true")
 	}
 	return []byte(strings.Replace(index, "</head>", meta+"\n  </head>", 1))
 }
