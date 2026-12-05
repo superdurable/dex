@@ -195,6 +195,7 @@ async fn test_fence(object_store: Arc<dyn ObjectStore>) -> OwnershipFence {
     let lease = NodeLease {
         node_id: "node-a".to_owned(),
         epoch: 1,
+        holder_process_id: "test-holder".to_owned(),
         expires_at_unix_micros: i64::MAX,
         ..Default::default()
     };
@@ -217,6 +218,7 @@ async fn test_fence(object_store: Arc<dyn ObjectStore>) -> OwnershipFence {
         state,
         node_id: "node-a".to_owned(),
         epoch: 1,
+        lease_holder_process_id: "test-holder".to_owned(),
     }
 }
 
@@ -511,6 +513,68 @@ async fn fenced_retention_does_not_delete_an_orphan_file() {
         .run_once(&mut catalog, &BTreeSet::new(), &fence, i64::MAX)
         .await;
     assert!(matches!(result, Err(SnapshotError::NodeStopped)));
+    assert!(
+        object_store
+            .get(orphan_key)
+            .await
+            .expect("read orphan")
+            .is_some()
+    );
+    assert_eq!(object_store.call_count(ObjectStoreOperation::Delete, ""), 0);
+}
+
+#[tokio::test]
+async fn retention_does_not_delete_after_a_successor_process_takes_the_same_epoch_lease() {
+    let object_store = Arc::new(InMemoryObjectStore::new());
+    let orphan_key = "snapshot/node-a/lineage/files/orphan";
+    object_store
+        .put(orphan_key, Bytes::new(), WriteCondition::CreateOnly)
+        .await
+        .expect("upload orphan");
+    let fence = test_fence(object_store.clone()).await;
+    let retention = SnapshotRetention {
+        object_store: object_store.clone(),
+        node_id: "node-a".to_owned(),
+        retained_count: 3,
+        deletion_delay: Duration::ZERO,
+        listing_consistency: ListingConsistency::Strong,
+    };
+    let mut catalog = SnapshotCatalog::default();
+    retention
+        .run_once(&mut catalog, &BTreeSet::new(), &fence, i64::MAX)
+        .await
+        .expect("mark orphan");
+    let current_lease_etag = object_store
+        .head("lease/node-a")
+        .await
+        .expect("head lease")
+        .expect("lease exists")
+        .etag;
+    let successor_lease = NodeLease {
+        node_id: "node-a".to_owned(),
+        epoch: 1,
+        holder_process_id: "successor-holder".to_owned(),
+        expires_at_unix_micros: i64::MAX,
+        ..Default::default()
+    };
+    object_store
+        .put(
+            "lease/node-a",
+            Bytes::from(successor_lease.encode_to_vec()),
+            WriteCondition::ReplaceIfEtagMatches {
+                etag: current_lease_etag,
+            },
+        )
+        .await
+        .expect("store successor lease");
+    let result = retention
+        .run_once(&mut catalog, &BTreeSet::new(), &fence, i64::MAX)
+        .await;
+    assert!(matches!(result, Err(SnapshotError::NodeStopped)));
+    assert!(matches!(
+        fence.state.stop_reason(),
+        Some(NodeStopReason::LeaseLost { .. })
+    ));
     assert!(
         object_store
             .get(orphan_key)

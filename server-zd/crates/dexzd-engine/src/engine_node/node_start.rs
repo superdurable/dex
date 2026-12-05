@@ -246,6 +246,7 @@ where
             source: local_store_source,
         });
     }
+    let lease_holder_process_id = id_source.lease_holder_process_id();
     let acquired = config
         .lease
         .acquire_until_cancelled_with_observers_and_stores(
@@ -253,7 +254,7 @@ where
             clock.clone(),
             &config.node,
             cancellation,
-            id_source.lease_holder_process_id(),
+            lease_holder_process_id.clone(),
             LeaseObservers {
                 metrics: Some(metrics.as_ref().clone()),
                 validity_deadline: lease_validity_deadline.clone(),
@@ -493,6 +494,7 @@ where
                 state: state.clone(),
                 node_id: stream.node_id.clone(),
                 epoch,
+                lease_holder_process_id,
             },
             log_cleanup: LogCleanup {
                 object_store,
