@@ -31,6 +31,9 @@ dexcli dev --open=false --zd-data-dir ./dex-state
 | **--bind-address** | **127.0.0.1**; bind IP for local services. |
 | **--dex-port** | **8801**; Dex gRPC port. |
 | **--web-port** | **8802**; embedded Dex Web port. |
+| **--history-wait-timeout** | **50s**. Since 1.48.3. See [History wait timeout](/reference/web/dex-web#history-wait-timeout). |
+| **--flow-definition-cache-dir** | Empty, a directory under the system temp directory; holds Dex Web's disk cache of uploaded Flow definitions. Since 1.48.3. See [Flow definition disk cache](/reference/web/dex-web#flow-definition-cache). |
+| **--flow-definition-cache-max-bytes** | **67108864** (64 MiB); size cap of that cache. **0** turns it off. Since 1.48.3. |
 | **--open** | **true**; opens Dex Web in the browser when stdout is a terminal and **CI** is unset or empty. Without the flag, a script, a test, or CI keeps the browser closed. **--open=true** always opens it, and **--open=false** always keeps it closed. Changed in 1.47.10: without the flag, dexcli dev no longer opens the browser when stdout is not a terminal or **CI** is non-empty. |
 | **--inject-step-result-loss** | **0**; for tests only. The fraction, from 0 to 1, of Worker WaitFor and Execute results that server-zd drops, as if the Worker crashed after the method ran. The Step retries while its retry budget lasts, then its failure policy runs. All three flags need server-zd 0.1.38 or later, including a server from **--zd-binary** or **DEX_SERVER_ZD_BINARY**. Since 1.48.1. See [Worker result loss injection](/reference/server/configuration#dev-worker-result-loss). |
 | **--inject-rpc-result-loss** | **0**; for tests only. The fraction, from 0 to 1, of Worker RPC results that server-zd drops. The RPC caller gets **UNAVAILABLE**. Since 1.48.1. |
@@ -55,8 +58,12 @@ settings menu.
 
 If a default port is in use, Dex picks the next free port and prints its
 addresses. If a port you pass explicitly is in use, the command fails. The
-default state directory uses the Dex port that was picked. Ctrl+C stops Dex Web
-and the server-zd child process.
+default state directory uses the Dex port that was picked. So with the default
+flags, a second **dexcli dev** on the same machine gets its own ports and state
+directory; pass its Dex address to other commands with **--server**. Two
+instances that you point at the same state directory are not isolated. To start clean,
+stop **dexcli dev** and delete its state directory, which loses every Flow in
+it. Ctrl+C stops Dex Web and the server-zd child process.
 server-zd supports pull Workers. See [Server reference](/reference/server/)
 for storage, durability, and Attribute Store configuration.
 
@@ -106,9 +113,15 @@ version, the upgrade command, and how many releases you skipped. It adds
 **dexcli release-notes** prints the notes on demand. Without an argument it
 prints the releases after the running version. **dexcli release-notes v1.47.0**
 prints the releases after v1.47.0. A development build prints the newest
-release. Releases are newest first, each with its date. Breaking changes come
-first, and sections that say only "None." are left out. The change-log link
-is printed once at the end. Colors are used only when stdout is a terminal.
+release. Releases are newest first, each with its date. Each release shows its
+entry from the [change log](/reference/cli/1.48.x/changelog), with its sections and
+bullets as plain text, and then its change-log link. Breaking changes come
+first, and sections that say only "None." are left out. When the docs site
+cannot be reached or has no entry for a release yet, that release shows its
+GitHub release notes instead, and one note at the end says why. The command
+still succeeds. Changed in 1.48.3: earlier releases printed only each
+release's GitHub notes and the change-log link. Colors are used only when
+stdout is a terminal.
 The release list on GitHub holds every Dex component. The reminder reads its
 first 100 entries and says **N+ releases** when they end before your version.
 **dexcli release-notes** reads up to 500 entries and ends with
@@ -120,6 +133,36 @@ reached", the change-log link, and a hint to set **GITHUB_TOKEN**. The reminder
 stays silent.
 Since 1.47.17; earlier releases printed every skipped release's notes in the
 reminder.
+
+## Test your application {#test-your-application}
+
+Tests run against a real Dex Server, because the SDKs have no in-memory server. Start one for each test run with [`dexcli dev`](#start-locally), on its own ports and a temporary state directory:
+
+```bash
+printf 'dev:\n  durabilityMode: processCrashSafe\n' > zd-overrides.yaml
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml &
+test_dex_pid=$!
+```
+
+Wait for **Dex development environment is ready**, then run the tests with `DEX_FLOW_SERVICE_ADDRESS=127.0.0.1:19802`. At the end of the test run, stop it with `kill "$test_dex_pid"; wait "$test_dex_pid"`.
+
+- **Give every test its own Flow ID.**
+- **Run a crash test on its own task queue or server.** Workers on one task queue that register the same Flow type share its tasks. A crash and a graceful drain test different recovery paths.
+- **Keep business durations** and [skip the Timer](/concepts/primitives/timer#skip-a-timer) instead.
+- **Test a recovery Step directly**, rather than spending the real retry budget.
+
+To find Steps that are not safe to run again, stop that instance and start one with result loss injection:
+
+```bash
+kill "$test_dex_pid"; wait "$test_dex_pid"
+dexcli dev -bind-address 127.0.0.1 -dex-port 19802 -web-port 19902 -open=false \
+  -zd-data-dir "$(mktemp -d)" -zd-config zd-overrides.yaml \
+  -zd-binary /path/to/dex-server-zd -inject-step-result-loss 0.3 -inject-result-loss-seed 7 &
+test_dex_pid=$!
+```
+
+Use a server binary that supports result loss injection; see [Start a local development server](#start-locally). The server drops about that share of eligible WaitFor and Execute results. A dropped result fails the attempt as a Worker disconnect. The retry policy decides whether it runs again. Use a fake that applies each idempotency key once and records every call. Check both applied effects and repeated attempts, the same final result, and correct state in each rerun Step.
 
 ## Connectors MCP server {#connectors-mcp}
 
@@ -209,7 +252,7 @@ the same while the server behind it restarts, and it has the same **Host** and
 The command waits until a server answers, then prints exactly one JSON line on
 stdout and serves until SIGINT or SIGTERM:
 
-```text
+```console
 {"type":"ready","url":"http://127.0.0.1:53124/mcp","pid":4242,"connectionsFile":"/home/me/.dex/connectors/connections.json"}
 ```
 
@@ -362,6 +405,13 @@ history. Start with it when an agent investigates a Flow.
 dexcli flow inspect order-123 --all-history
 ```
 
+The run summary carries **stateBytes** and **maxStateBytes**: the run's active
+state and its
+[state budget](/reference/server/configuration#flow-state-budget), in bytes.
+**flow summary** prints them at the top level of its output. **inspect** prints
+them inside its **summary** object. Each field is left out on its own when the
+server does not report it, so check each one for presence. Since 1.48.3.
+
 By default, dexcli loads stored strings and objects and prints their values.
 Use **--no-hydrate** when you need only the structure and blob identities. The
 output then contains stable **__dexBlobReference** objects instead of the
@@ -370,6 +420,24 @@ stored payload.
 **flow watch** first prints the semantic history events that exist, then
 long-polls for new ones. Each line is one JSON object. It stops when the run
 reaches a terminal status.
+
+**flow wait** waits for the current run of a Flow to reach a terminal status.
+It makes one long-poll request. Since 0.1.14.
+
+```bash
+dexcli flow wait order-123 --needs-results --wait-time 15s
+```
+
+| Flag | Meaning |
+| --- | --- |
+| **--needs-results** | **false**. Set it to include Step outputs when the run completes successfully. |
+| **--wait-time** | **0s**. The server long-poll duration, such as **15s** or **1m**, rounded up to whole seconds. **0s** uses the server's default wait. On server-zd this is **api.maxWaitSeconds**, which defaults to 60 seconds and also caps positive durations. |
+
+The output includes **flowId**, **flowStatus**, and any Flow error details or
+requested results. A terminal failure status is returned as a Flow result.
+If the wait ends while the run is still open, the command prints an error to
+stderr and exits with status 1. The separate client **--timeout** defaults to
+30 seconds and can end the request sooner. See [Output and errors](#output-and-errors).
 
 Every command that changes a Flow requires **--yes**. Stop and time travel act
 on the current run by default. Pass **--run-id** to act on an exact run, so an

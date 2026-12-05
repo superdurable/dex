@@ -12,9 +12,31 @@ This page lists user-visible changes to dexcli, newest first. Each section cover
 
 | Version | Released | Changes | Release |
 | --- | --- | --- | --- |
+| [1.48.3](#v1-48-3) | 2026-12-05 | 8 added, 5 changed | [cli-v1.48.3](https://github.com/superdurable/dex/releases/tag/cli-v1.48.3) |
 | [1.48.2](#v1-48-2) | 2026-12-01 | 1 added, 1 changed | [cli-v1.48.2](https://github.com/superdurable/dex/releases/tag/cli-v1.48.2) |
 | [1.48.1](#v1-48-1) | 2026-11-29 | 6 added, 4 changed, 5 fixed | [cli-v1.48.1](https://github.com/superdurable/dex/releases/tag/cli-v1.48.1) |
 | [1.48.0](#v1-48-0) | 2026-11-23 | 1 breaking, 4 added, 4 changed | [cli-v1.48.0](https://github.com/superdurable/dex/releases/tag/cli-v1.48.0) |
+
+### 1.48.3 (2026-12-05) {#v1-48-3}
+
+**Added**
+
+- **dexcli visualize** reads the Go **ActionPrimary** and **ActionConfirm** options into the optional **primary** and **confirm** Action fields of a Version 2.0 Flow Definition Graph, and reports a second primary Action of a Flow as a blocking **v2_action** diagnostic.
+- **dexcli agents-tui** shows the session's approval mode in the footer when the session offers modes, such as **Accept edits**. **Shift-Tab** switches to the next mode; a refused switch keeps the old one and says so.
+- **/approvals** lists the modes and the session's rules; **/approvals MODE** switches the mode, and **/approvals remove ID** removes a rule.
+- The approval panel adds **a**: approve and stop asking for this exact command, or this tool, for the rest of the session. A call a mode or rule approved shows **auto-approved (Accept edits)** or **auto-approved (rule: git status)**.
+- **dexcli agents-tui** names who resolved an approval or a question in another client, such as Dex Web with **Your name**: **Approved by Alice in another client.** The terminal reads **resolver_name** from the **interrupt_resolved** event when it arrives before the snapshot that closes the prompt.
+- Set **--flow-definition-cache-dir** and **--flow-definition-cache-max-bytes** on **dexcli web** and **dexcli dev** to choose the directory and size cap of Dex Web's disk cache of uploaded Flow definitions; 0 turns it off. [Reference](/reference/web/dex-web#flow-definition-cache).
+- Set **--history-wait-timeout** on **dexcli web** and **dexcli dev** to limit how long Dex Web waits for new Flow history events.
+- **dexcli flow inspect** and **dexcli flow summary** print the run's active state size and its state budget as **stateBytes** and **maxStateBytes** in the summary, in bytes. Each is left out when the server does not report it.
+
+**Changed**
+
+- **dexcli dev** and **dexcli web** bundle **Dex Web** 1.45.22. See the [Dex Web change log](https://docs.superdurable.io/reference/web/changelog/#v1-45-22).
+- The release archives bundle **dex-server-zd** 0.1.39 instead of 0.1.37. It lists Flow definition revisions, so Dex Web reads only changed definitions. See the [server change log](https://docs.superdurable.io/reference/server/changelog/#v0-1-39).
+- The bundled server includes the 0.1.38 changes: it enforces **limits.maxConcurrentStepsPerFlow** and **limits.maxChannelMessages** (now 1000) for new Flow runs, and locked RPCs wait for held keys. See the [0.1.38 change log](https://docs.superdurable.io/reference/server/changelog/#v0-1-38).
+- Serve Dex Web responses with gzip in **dexcli dev** and **dexcli web** when the browser accepts it.
+- **dexcli release-notes** shows each release's change-log entry from the docs, with its sections and bullets as plain text, before its change-log link. If the docs cannot be read, the release shows its GitHub notes. [Reference](/reference/cli/1.48.x/#release-notes)
 
 ### 1.48.2 (2026-12-01) {#v1-48-2}
 
