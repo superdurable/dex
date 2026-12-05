@@ -26,8 +26,6 @@ pub(crate) struct OwnershipFence {
     pub(crate) node_id: String,
     /// Epoch of this process.
     pub(crate) epoch: u64,
-    /// The holder process ID that this process's node lease records.
-    pub(crate) lease_holder_process_id: String,
 }
 
 impl OwnershipFence {
@@ -39,11 +37,6 @@ impl OwnershipFence {
         }
     }
 
-    /// Reads the node lease object and fails unless this process still holds it.
-    ///
-    /// Fails with [`SnapshotError::NodeStopped`], and stops the node, when the object names
-    /// another node, epoch, or holder process, or when its expiry passed on the wall clock.
-    /// Fails with the store's error when the read fails.
     pub(crate) async fn ensure_current_lease(&self) -> Result<(), SnapshotError> {
         self.ensure_serving()?;
         let lease_key = node_lease_object_key(&self.node_id);
@@ -52,16 +45,13 @@ impl OwnershipFence {
             .map(|content| NodeLease::decode(content.bytes))
             .transpose()?
             .is_some_and(|lease| {
-                // A successor's lease keeps the old epoch until it raises the manifest epoch.
                 lease.node_id == self.node_id
                     && lease.epoch == self.epoch
-                    && lease.holder_process_id == self.lease_holder_process_id
                     && lease.expires_at_unix_micros > self.clock.now_unix_micros()
             });
         if !is_current {
             self.state.stop(NodeStopReason::LeaseLost {
-                detail: "snapshot cleanup or a seal snapshot no longer owns the node lease"
-                    .to_owned(),
+                detail: "snapshot cleanup no longer owns the node lease".to_owned(),
             });
             return Err(SnapshotError::NodeStopped);
         }
@@ -77,21 +67,6 @@ impl OwnershipFence {
     where
         F: FnMut(&mut Manifest) -> ManifestChange,
     {
-        self.try_update_manifest(|manifest| Ok(edit(manifest)))
-            .await
-    }
-
-    /// Like [`Self::update_manifest`], but `edit` may reject the manifest.
-    ///
-    /// Returns the written manifest, or the errors of [`Self::update_manifest`]. Returns the
-    /// error of `edit` when it rejected the manifest of an attempt, without writing it.
-    pub(crate) async fn try_update_manifest<F>(
-        &self,
-        mut edit: F,
-    ) -> Result<Manifest, SnapshotError>
-    where
-        F: FnMut(&mut Manifest) -> Result<ManifestChange, SnapshotError>,
-    {
         let mut rejection = None;
         let result = dexzd_cluster_metadata::update_manifest(
             self.object_store.as_ref(),
@@ -104,10 +79,7 @@ impl OwnershipFence {
                 {
                     rejection = Some(SnapshotError::Fenced { detail });
                 } else {
-                    match edit(manifest) {
-                        Ok(change) => return Ok(change),
-                        Err(error) => rejection = Some(error),
-                    }
+                    return Ok(edit(manifest));
                 }
                 Err(MetadataError::LeaseLost {
                     node_id: self.node_id.clone(),

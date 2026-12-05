@@ -38,8 +38,7 @@ pub(crate) struct LogProposal {
     pub(crate) should_wait_for_commit: bool,
 }
 
-/// Stamps commands or extension records and submits them to the commit pipeline; shared by every
-/// Flow runtime or embedding application caller.
+/// Stamps commands and submits them to the commit pipeline; shared by every Flow runtime.
 #[derive(Clone)]
 pub struct CommandCommitter {
     inner: Arc<CommitterInner>,
@@ -52,7 +51,6 @@ struct CommitterInner {
     id_source: Arc<dyn EngineIdSource>,
     epoch: u64,
     behavior_version: u32,
-    application_version: Option<u32>,
     admission: Arc<Semaphore>,
     /// Each partition's last stamped proposed_at; its lock orders that partition's stamps and
     /// enqueues.
@@ -72,8 +70,6 @@ pub(crate) struct CommandCommitterParts {
     pub(crate) id_source: Arc<dyn EngineIdSource>,
     pub(crate) epoch: u64,
     pub(crate) behavior_version: u32,
-    /// The recorded application version that this owner writes; `None` for server-zd.
-    pub(crate) application_version: Option<u32>,
     pub(crate) max_unapplied_bytes: u32,
     pub(crate) is_checking_replay: bool,
     pub(crate) proposals: mpsc::UnboundedSender<LogProposal>,
@@ -110,7 +106,6 @@ impl CommandCommitter {
                 id_source: parts.id_source,
                 epoch: parts.epoch,
                 behavior_version: parts.behavior_version,
-                application_version: parts.application_version,
                 admission: Arc::new(Semaphore::new(max_unapplied_bytes)),
                 stamp_watermarks: (0..partition_count).map(|_| Mutex::new(0)).collect(),
                 proposals: parts.proposals,
@@ -356,18 +351,6 @@ impl CommandCommitter {
             tracing::error!(partition = partition.0, mismatch = %mismatch, "speculative outcome differs from committed outcome");
             self.inner.state.halt_partition(partition);
         })
-    }
-
-    /// Returns the application version that every extension record this node submits must use.
-    ///
-    /// An embedding application encodes each record's payload for this version. It is the
-    /// version that the cluster's version barrier records, checked before and after this node
-    /// took the lease to equal `EmbeddingApplication::current_version`. It stays fixed while
-    /// the node serves, because only a seal changes it and a seal stops the node.
-    ///
-    /// Returns `None` on a server-zd node, whose Flow commands carry a behavior version instead.
-    pub fn application_version(&self) -> Option<u32> {
-        self.inner.application_version
     }
 
     /// Returns why the node stopped, or `None` while it recovers or serves.

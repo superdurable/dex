@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard};
 
 use dexzd_cluster_metadata::LeaseValidityDeadline;
@@ -99,11 +99,6 @@ pub(crate) struct CommitState {
     store_writes: RwLock<()>,
     halted_partitions: Vec<AtomicBool>,
     lease_validity_deadline: LeaseValidityDeadline,
-    /// The application version a seal moves to, or 0; set once, it refuses every later record.
-    ///
-    /// Stored and read by `register` under the pending lock, so a record either registers first
-    /// or is refused.
-    sealing_application_version: AtomicU32,
     /// Store writes that `begin_store_write` refused after the stop.
     #[cfg(feature = "test-util")]
     refused_store_writes: std::sync::atomic::AtomicU64,
@@ -123,7 +118,6 @@ impl CommitState {
                 .map(|_| AtomicBool::new(false))
                 .collect(),
             lease_validity_deadline,
-            sealing_application_version: AtomicU32::new(0),
             #[cfg(feature = "test-util")]
             refused_store_writes: std::sync::atomic::AtomicU64::new(0),
         }
@@ -207,9 +201,6 @@ impl CommitState {
             NodeState::Recovering => Err(CommitError::Unavailable {
                 detail: "the node is recovering".to_owned(),
             }),
-            NodeState::Serving if self.sealing_application_version() != 0 => {
-                Err(sealing_error(self.sealing_application_version()))
-            }
             NodeState::Serving if self.is_lease_valid_now() => Ok(()),
             NodeState::Serving => Err(lease_validity_expired_error()),
             NodeState::Stopped(reason) => Err(CommitError::NodeStopping {
@@ -253,46 +244,15 @@ impl CommitState {
         commit: PendingCommit,
     ) -> Result<(), CommitError> {
         let mut pending = self.lock_pending();
-        let refusal = match (&pending.stop_reason, self.sealing_application_version()) {
-            (Some(reason), _) => Some(CommitError::NodeStopping {
+        if let Some(reason) = &pending.stop_reason {
+            let error = CommitError::NodeStopping {
                 detail: reason.to_string(),
-            }),
-            (None, 0) => None,
-            (None, next_version) => Some(sealing_error(next_version)),
-        };
-        if let Some(error) = refusal {
+            };
             commit.fail(error.clone());
             return Err(error);
         }
         pending.by_command_id.insert(command_id, commit);
         Ok(())
-    }
-
-    /// Refuses every later record with a retryable error while a seal moves to `next_version`.
-    ///
-    /// Records registered before it stay pending and commit. Returns the stop reason, without
-    /// refusing anything, when the node already stopped.
-    pub(crate) fn refuse_records_for_application_version_seal(
-        &self,
-        next_version: u32,
-    ) -> Result<(), NodeStopReason> {
-        let pending = self.lock_pending();
-        if let Some(reason) = &pending.stop_reason {
-            return Err(reason.clone());
-        }
-        self.sealing_application_version
-            .store(next_version, Ordering::Release);
-        Ok(())
-    }
-
-    /// Returns the application version a seal moves to, or 0 while no seal refuses records.
-    fn sealing_application_version(&self) -> u32 {
-        self.sealing_application_version.load(Ordering::Acquire)
-    }
-
-    /// Returns how many submitted records still wait for apply.
-    pub(crate) fn pending_record_count(&self) -> usize {
-        self.lock_pending().by_command_id.len()
     }
 
     pub(crate) fn take(&self, command_id: &[u8]) -> Option<PendingCommit> {
@@ -359,16 +319,6 @@ pub(crate) fn lease_validity_expired_error() -> CommitError {
 
 /// Lease-lost detail when the local validity deadline passes before a renewal succeeds.
 pub(crate) const LEASE_VALIDITY_EXPIRED_DETAIL: &str = "lease validity expired before renewal";
-
-/// The retryable error for records submitted while a seal moves the application version.
-fn sealing_error(next_version: u32) -> CommitError {
-    CommitError::Unavailable {
-        detail: format!(
-            "the node is sealing the cluster for application version {next_version}; retry on \
-             the node that serves next"
-        ),
-    }
-}
 
 /// The error for commands of a partition that stopped applying after an apply failure.
 pub(crate) fn partition_stopped_error(partition: PartitionId) -> CommitError {
