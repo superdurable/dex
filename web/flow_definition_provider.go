@@ -82,6 +82,8 @@ type flowDefinitionTypeList struct {
 type flowDefinitionTypeName struct {
 	FlowType string `json:"flowType"`
 	Source   string `json:"source"`
+	// Revision is the Dex Server storage revision of an uploaded definition; empty when unknown.
+	Revision string `json:"revision"`
 }
 
 type flowDefinitionSourceError struct {
@@ -103,6 +105,8 @@ type flowDefinitionDocument struct {
 	data        []byte
 	generatedAt *time.Time
 	uploadedAt  *time.Time
+	// storageRevision is the Dex Server revision of an uploaded document; empty when unknown or not cacheable.
+	storageRevision string
 	// readErr is set when the document could not be read, so only it is invalid.
 	readErr error
 	// claimsNoFlowType is set for a file too large to read, so an upload of its Flow type is still shown.
@@ -116,7 +120,7 @@ type DirectoryFlowDefinitionProvider struct {
 
 // NewDirectoryFlowDefinitionProvider creates a dynamic directory provider.
 func NewDirectoryFlowDefinitionProvider(directory string) (*DirectoryFlowDefinitionProvider, error) {
-	sources, err := newFlowDefinitionSources(directory, nil)
+	sources, err := newFlowDefinitionSources(directory, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -148,10 +152,14 @@ type flowDefinitionSources struct {
 	memoryLocation string
 }
 
-func newFlowDefinitionSources(directory string, client dexpb.FlowServiceClient) (flowDefinitionSources, error) {
+// newFlowDefinitionSources reads directory files and, when client is set, uploaded definitions.
+// A nil cache reads every uploaded definition from the Dex Server; directory files are never cached.
+func newFlowDefinitionSources(
+	directory string, client dexpb.FlowServiceClient, cache *flowDefinitionServerCache,
+) (flowDefinitionSources, error) {
 	sources := flowDefinitionSources{}
 	if client != nil {
-		sources.server = newServerFlowDefinitionSource(client)
+		sources.server = newServerFlowDefinitionSource(client, cache)
 	}
 	directory = strings.TrimSpace(directory)
 	if directory == "" {
@@ -173,11 +181,11 @@ func (s flowDefinitionSources) Load(ctx context.Context) (*FlowDefinitionSnapsho
 	var uploaded []flowDefinition
 	var sourceErrors []string
 	if s.server != nil {
-		flowTypes, listErr := s.server.listFlowTypes(ctx)
+		listed, listErr := s.server.listFlowTypes(ctx)
 		if listErr != nil {
 			sourceErrors = append(sourceErrors, listErr.Error())
 		}
-		documents, readErr := s.server.readFlowTypes(ctx, withoutLocalFlowTypes(flowTypes, local), true)
+		documents, readErr := s.server.readFlowTypes(ctx, withoutLocalFlowTypes(listed, local), true)
 		if readErr != nil {
 			sourceErrors = append(sourceErrors, readErr.Error())
 		}
@@ -202,8 +210,12 @@ func (s flowDefinitionSources) loadFlowTypes(ctx context.Context, flowTypes []st
 		}
 	}
 	if s.server != nil {
-		remaining := withoutLocalFlowTypes(uniqueFlowTypes(flowTypes), local)
-		uploaded, readErr := s.server.readFlowTypes(ctx, remaining, false)
+		// Without a listing there is no current revision to check a cached copy against, so read them all.
+		unlisted := make([]listedFlowDefinition, 0, len(flowTypes))
+		for _, flowType := range uniqueFlowTypes(flowTypes) {
+			unlisted = append(unlisted, listedFlowDefinition{flowType: flowType})
+		}
+		uploaded, readErr := s.server.readFlowTypes(ctx, withoutLocalFlowTypes(unlisted, local), false)
 		if readErr != nil {
 			return nil, unavailableDefinitionSource(readErr)
 		}
@@ -228,14 +240,16 @@ func (s flowDefinitionSources) listFlowTypes(ctx context.Context) (*flowDefiniti
 		}
 	}
 	if s.server != nil {
-		flowTypes, listErr := s.server.listFlowTypes(ctx)
+		listed, listErr := s.server.listFlowTypes(ctx)
 		if listErr != nil {
 			list.SourceErrors = append(list.SourceErrors, listErr.Error())
 		}
-		for _, flowType := range flowTypes {
-			if !seen[flowType] {
-				seen[flowType] = true
-				list.FlowTypes = append(list.FlowTypes, flowDefinitionTypeName{FlowType: flowType, Source: flowDefinitionOriginUploaded})
+		for _, entry := range listed {
+			if !seen[entry.flowType] {
+				seen[entry.flowType] = true
+				list.FlowTypes = append(list.FlowTypes, flowDefinitionTypeName{
+					FlowType: entry.flowType, Source: flowDefinitionOriginUploaded, Revision: entry.revision,
+				})
 			}
 		}
 	}
@@ -368,6 +382,7 @@ func buildFlowDefinition(document flowDefinitionDocument) flowDefinition {
 	definition.Source = document.origin
 	definition.GeneratedAt = document.generatedAt
 	definition.UploadedAt = document.uploadedAt
+	definition.storageRevision = document.storageRevision
 	if document.data != nil {
 		definition.Digest = sha256Hex(document.data)
 	}
@@ -552,17 +567,17 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func withoutLocalFlowTypes(flowTypes []string, local []flowDefinition) []string {
+func withoutLocalFlowTypes(listed []listedFlowDefinition, local []flowDefinition) []listedFlowDefinition {
 	claimed := make(map[string]bool, len(local))
 	for _, definition := range local {
 		if definition.FlowName != "" {
 			claimed[definition.FlowName] = true
 		}
 	}
-	remaining := make([]string, 0, len(flowTypes))
-	for _, flowType := range flowTypes {
-		if !claimed[flowType] {
-			remaining = append(remaining, flowType)
+	remaining := make([]listedFlowDefinition, 0, len(listed))
+	for _, entry := range listed {
+		if !claimed[entry.flowType] {
+			remaining = append(remaining, entry)
 		}
 	}
 	return remaining

@@ -67,6 +67,8 @@ such as `DEX_WEB_PORT` and `DEX_WEB_SERVICE_HOST`.
 | `--history-wait-timeout` | `DEX_WEB_HISTORY_WAIT_TIMEOUT` | `50s`; maximum wait for new Flow history events |
 | `--flow-service-address` | `DEX_WEB_FLOW_SERVICE_ADDRESS` | `127.0.0.1:8801` |
 | `--flow-rendering-dir` | `DEX_WEB_FLOW_RENDERING_DIRECTORY` | empty |
+| `--flow-definition-cache-dir` | `DEX_WEB_FLOW_DEFINITION_CACHE_DIR` | empty; a directory under `os.TempDir()` |
+| `--flow-definition-cache-max-bytes` | `DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES` | `67108864`; `0` turns the cache off |
 | `--start-flow-worker-target-headless` | `DEX_WEB_START_FLOW_WORKER_TARGET_HEADLESS` | `false`; deprecated, no effect |
 | `--start-flow-worker-target-pull` | `DEX_WEB_START_FLOW_WORKER_TARGET_PULL` | `false`; deprecated, no effect |
 | `--tls` | `DEX_WEB_TLS` | `false` |
@@ -95,6 +97,21 @@ proxy, set it below the proxy's request timeout.
 wait. Values above the configured duration are capped at that duration.
 Invalid values return HTTP 400. When the wait expires, Dex Web returns
 HTTP 408, and the Run page polls again.
+
+Uploaded Flow definitions are cached on disk (`flow_definition_disk_cache.go`).
+Each load lists Flow types with their storage revisions, serves cached
+revisions from disk, and calls `GetFlowDefinitions` only for missing or changed
+ones. A document is stored under the revision that `GetFlowDefinitions`
+returned; an empty revision, an older Dex Server, and directory definitions are
+never cached. Files are named by a SHA-256 of the Dex Server identity, Flow
+type, and revision, written through a temp file and rename, and checked by
+length and digest on read; a bad file is removed. The cap evicts least recently
+used files by modification time. `dex-web`, `dexcli web`, and `dexcli dev`
+derive the identity from their Dex Server address and credential settings.
+Embedded targets use the cache only when the host sets
+`Target.FlowDefinitionCacheIdentity` and `Config.FlowDefinitionCacheMaxBytes`.
+`GET /api/v2/catalog` and `GET /api/flow-definitions` are deprecated; see the
+Developer reference page "Dex Web", section "Flow definition disk cache".
 
 The `embedded` package serves Dex Web for many Dex Servers from a host Go HTTP
 server; see the Developer reference page "Embed Dex Web in a Go server". Each

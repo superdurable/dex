@@ -72,6 +72,8 @@ Dex Web loads definitions only where they are used:
 | **Work Queue** | Every Version 2.0 contract, through **GET /api/v2/catalog**, and the graphs of the Flow types being searched. |
 | **Connectors** | Every definition, to find the connections that Flows use. The app asks for the Connectors listing once when it loads, not on every page. |
 
+Since 1.45.22, Dex Web keeps uploaded definitions in a [disk cache](/reference/web/dex-web#flow-definition-cache) and reads only changed ones from the Dex Server. **GET /api/flow-definition-types** entries and **GET /api/flow-definitions/by-type** responses add **revision**, the storage revision of the uploaded definition. **GET /api/v2/catalog** and **GET /api/flow-definitions** are deprecated; they are still served.
+
 Dex Web rejects a definition that exceeds one of these limits. The canvas also refuses to draw a larger graph and says that it is too large.
 
 | Limit | Value |

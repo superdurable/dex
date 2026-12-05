@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -582,6 +583,77 @@ func TestEmbeddedHistoryWaitTimeout(t *testing.T) {
 				t.Fatalf("deadline = %s, want a timeout of %s", client.deadline, scenario.want)
 			}
 		})
+	}
+}
+
+type revisionedDefinitionClient struct {
+	dexpb.FlowServiceClient
+	getCalls atomic.Int32
+}
+
+func (client *revisionedDefinitionClient) ListFlowDefinitions(context.Context, *dexpb.ListFlowDefinitionsRequest, ...grpc.CallOption) (*dexpb.ListFlowDefinitionsResponse, error) {
+	return &dexpb.ListFlowDefinitionsResponse{
+		FlowTypes: []string{"UploadedFlow"},
+		Revisions: []*dexpb.FlowDefinitionRevision{{FlowType: "UploadedFlow", Revision: "r1"}},
+	}, nil
+}
+
+func (client *revisionedDefinitionClient) GetFlowDefinitions(context.Context, *dexpb.GetFlowDefinitionsRequest, ...grpc.CallOption) (*dexpb.GetFlowDefinitionsResponse, error) {
+	client.getCalls.Add(1)
+	return &dexpb.GetFlowDefinitionsResponse{Definitions: []*dexpb.FlowDefinition{{
+		Info:    &dexpb.FlowDefinitionInfo{FlowType: "UploadedFlow", Revision: "r1"},
+		Content: []byte(`{"schemaVersion":"2.0"}`),
+	}}}, nil
+}
+
+func TestEmbeddedFlowDefinitionCacheNeedsATargetIdentity(t *testing.T) {
+	for _, scenario := range []struct {
+		name         string
+		maxBytes     int64
+		identity     string
+		wantGetCalls int32
+		wantFiles    int
+	}{
+		{name: "no identity", maxBytes: 1 << 20, wantGetCalls: 2},
+		{name: "cache off", identity: "cluster-a/tenant-1", wantGetCalls: 2},
+		{name: "identity and size", maxBytes: 1 << 20, identity: "cluster-a/tenant-1", wantGetCalls: 1, wantFiles: 1},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			client := &revisionedDefinitionClient{}
+			cacheDirectory := t.TempDir()
+			handler, err := embedded.NewDexWebHandler(&embedded.Config{
+				ResolveTarget: func(*http.Request) (embedded.Target, error) {
+					return embedded.Target{
+						FlowServiceClient: client, BasePath: "/dex-web/server-a", FlowDefinitionCacheIdentity: scenario.identity,
+					}, nil
+				},
+				FlowDefinitionCacheMaxBytes:  scenario.maxBytes,
+				FlowDefinitionCacheDirectory: cacheDirectory,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/dex-web/server-a/api/flow-definitions", nil))
+				if response.Code != http.StatusOK {
+					t.Fatalf("status = %d: %s", response.Code, response.Body)
+				}
+			}
+			entries, err := os.ReadDir(cacheDirectory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if client.getCalls.Load() != scenario.wantGetCalls || len(entries) != scenario.wantFiles {
+				t.Fatalf("GetFlowDefinitions calls = %d, cache files = %d", client.getCalls.Load(), len(entries))
+			}
+		})
+	}
+	if _, err := embedded.NewDexWebHandler(&embedded.Config{
+		ResolveTarget:               func(*http.Request) (embedded.Target, error) { return embedded.Target{}, nil },
+		FlowDefinitionCacheMaxBytes: -1,
+	}); err == nil || !strings.Contains(err.Error(), "must not be negative") {
+		t.Fatalf("negative size: %v", err)
 	}
 }
 

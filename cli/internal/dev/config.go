@@ -52,6 +52,8 @@ var flagOrder = []string{
 	"dex-port",
 	"durability",
 	"engine",
+	"flow-definition-cache-dir",
+	"flow-definition-cache-max-bytes",
 	"flow-rendering-dir",
 	"history-wait-timeout",
 	"inject-result-loss-seed",
@@ -109,6 +111,11 @@ type Config struct {
 	FlowRenderingDirectory string
 	// HistoryWaitTimeout limits how long Dex Web waits for new Flow history events.
 	HistoryWaitTimeout time.Duration
+	// FlowDefinitionCacheDirectory defaults empty, a directory under the system temp directory, and holds the
+	// Dex Web disk cache of uploaded Flow definitions.
+	FlowDefinitionCacheDirectory string
+	// FlowDefinitionCacheMaxBytes defaults to 64 MiB and caps that cache; 0 turns it off.
+	FlowDefinitionCacheMaxBytes int64
 	// ConnectorConfigDirectory defaults to $HOME/.dex/connectors and stores local connector credentials.
 	ConnectorConfigDirectory string
 	// ConnectorReleaseOverrides maps Connector IDs to local release artifact directories.
@@ -224,6 +231,10 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 	)
 	flags.IntVar(&cfg.WebPort, "web-port", cfg.WebPort, "Dex Web port")
 	flags.DurationVar(&cfg.HistoryWaitTimeout, "history-wait-timeout", dexweb.DefaultHistoryWaitTimeout, "maximum wait for new Flow history events")
+	flags.StringVar(&cfg.FlowDefinitionCacheDirectory, "flow-definition-cache-dir", "",
+		"directory of the Dex Web disk cache of uploaded Flow definitions (default: a directory under the system temp directory)")
+	flags.Int64Var(&cfg.FlowDefinitionCacheMaxBytes, "flow-definition-cache-max-bytes", dexweb.DefaultFlowDefinitionCacheMaxBytes,
+		"size cap of the Dex Web disk cache of uploaded Flow definitions in bytes; 0 turns the cache off")
 	flags.StringVar(
 		&cfg.LogDirectory,
 		"server-log-folder",
@@ -248,6 +259,9 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 		return nil, fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
 	}
 	if err := dexweb.ValidateHistoryWaitTimeout(cfg.HistoryWaitTimeout); err != nil {
+		return nil, err
+	}
+	if err := dexweb.ValidateFlowDefinitionCacheMaxBytes(cfg.FlowDefinitionCacheMaxBytes); err != nil {
 		return nil, err
 	}
 	cfg.ConnectorReleaseOverrides = connectorReleaseOverrides.values

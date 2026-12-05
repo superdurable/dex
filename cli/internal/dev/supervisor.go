@@ -132,10 +132,16 @@ func (s *supervisor) Run(ctx context.Context) (runErr error) {
 
 	webServer, err := dexweb.NewServer(
 		&dexweb.Config{
-			BindAddress:               s.cfg.BindAddress,
-			Port:                      s.cfg.WebPort,
-			HistoryWaitTimeout:        s.cfg.HistoryWaitTimeout,
-			FlowRenderingDirectory:    s.cfg.FlowRenderingDirectory,
+			BindAddress:            s.cfg.BindAddress,
+			Port:                   s.cfg.WebPort,
+			HistoryWaitTimeout:     s.cfg.HistoryWaitTimeout,
+			FlowRenderingDirectory: s.cfg.FlowRenderingDirectory,
+
+			FlowDefinitionCacheDirectory: s.cfg.FlowDefinitionCacheDirectory,
+			FlowDefinitionCacheMaxBytes:  s.cfg.FlowDefinitionCacheMaxBytes,
+			// The data directory keeps runs of different stores on one port apart.
+			FlowDefinitionCacheServerIdentity: "dexcli dev\nflow-service-address=" + dexAddress + "\nzd-data-dir=" + dataDirectory,
+
 			ConnectorSetupEnabled:     true,
 			ConnectorConfigDirectory:  s.cfg.ConnectorConfigDirectory,
 			ConnectorReleaseOverrides: s.cfg.ConnectorReleaseOverrides,

@@ -138,6 +138,26 @@ func TestWebRejectsUnexpectedArguments(t *testing.T) {
 	require.Contains(t, stdout.String(), "Usage: dexcli [global flags] web [flags]")
 }
 
+func TestWebFlowDefinitionCacheFlagsAndIdentity(t *testing.T) {
+	app := NewApp(bytes.NewReader(nil), io.Discard, io.Discard)
+	err := app.Execute(context.Background(), []string{"web", "--flow-definition-cache-max-bytes=-1"})
+	require.ErrorContains(t, err, "flow-definition-cache-max-bytes must not be negative")
+	require.Equal(t, 2, ExitCode(err))
+
+	base := defaultOptions(func(string) (string, bool) { return "", false })
+	otherServer, otherCredentialFile, otherCredential := base, base, base
+	otherServer.server = "dex.example:443"
+	otherCredentialFile.credentialFile = "tenant-b.token"
+	otherCredential.credential = "secret-token-value"
+	identities := map[string]bool{}
+	for _, options := range []options{base, otherServer, otherCredentialFile, otherCredential} {
+		identities[flowDefinitionCacheServerIdentity(options)] = true
+	}
+	require.Len(t, identities, 4)
+	require.NotContains(t, flowDefinitionCacheServerIdentity(otherCredential), "secret-token-value")
+	require.Equal(t, flowDefinitionCacheServerIdentity(base), flowDefinitionCacheServerIdentity(base))
+}
+
 func TestWebRejectsInvalidHistoryWaitTimeout(t *testing.T) {
 	app := NewApp(bytes.NewReader(nil), io.Discard, io.Discard)
 	for _, value := range []string{"0s", "-1s", "999ms", "5m1ns"} {

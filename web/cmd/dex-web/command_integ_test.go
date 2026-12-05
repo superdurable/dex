@@ -241,6 +241,38 @@ func TestStandaloneCommandBasePathAndFrameAncestors(t *testing.T) {
 	}
 }
 
+func TestStandaloneFlowDefinitionCacheFlags(t *testing.T) {
+	defaults, err := parseCommandConfig(nil, io.Discard)
+	if err != nil || defaults.web.FlowDefinitionCacheMaxBytes != web.DefaultFlowDefinitionCacheMaxBytes ||
+		defaults.web.FlowDefinitionCacheDirectory != "" || !strings.Contains(defaults.web.FlowDefinitionCacheServerIdentity, "flow-service-address=127.0.0.1:8801") {
+		t.Fatalf("default config: %+v, %v", defaults.web, err)
+	}
+	t.Setenv("DEX_WEB_FLOW_DEFINITION_CACHE_DIR", "/var/cache/dex-web")
+	t.Setenv("DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES", "1048576")
+	fromEnvironment, err := parseCommandConfig([]string{"--flow-service-address", "dex.example:443"}, io.Discard)
+	if err != nil || fromEnvironment.web.FlowDefinitionCacheDirectory != "/var/cache/dex-web" ||
+		fromEnvironment.web.FlowDefinitionCacheMaxBytes != 1048576 ||
+		fromEnvironment.web.FlowDefinitionCacheServerIdentity == defaults.web.FlowDefinitionCacheServerIdentity {
+		t.Fatalf("environment config: %+v, %v", fromEnvironment.web, err)
+	}
+	otherCredential, err := parseCommandConfig([]string{"--flow-service-address", "dex.example:443", "--flow-service-credential-file", "tenant-b.token"}, io.Discard)
+	if err != nil || otherCredential.web.FlowDefinitionCacheServerIdentity == fromEnvironment.web.FlowDefinitionCacheServerIdentity {
+		t.Fatalf("a credential file did not change the identity: %+v, %v", otherCredential.web, err)
+	}
+	disabled, err := parseCommandConfig([]string{"--flow-definition-cache-max-bytes=0"}, io.Discard)
+	if err != nil || disabled.web.FlowDefinitionCacheMaxBytes != 0 || disabled.web.FlowDefinitionCacheServerIdentity != "" {
+		t.Fatalf("disabled config: %+v, %v", disabled.web, err)
+	}
+	if _, err := parseCommandConfig([]string{"--flow-definition-cache-max-bytes=-1"}, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "flow-definition-cache-max-bytes must not be negative") {
+		t.Fatalf("negative size: %v", err)
+	}
+	t.Setenv("DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES", "lots")
+	if _, err := parseCommandConfig(nil, io.Discard); err == nil || !strings.Contains(err.Error(), "DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES") {
+		t.Fatalf("invalid environment size: %v", err)
+	}
+}
+
 func TestStandaloneHistoryWaitTimeoutFlag(t *testing.T) {
 	defaults, err := parseCommandConfig(nil, io.Discard)
 	if err != nil || defaults.web.HistoryWaitTimeout != 50*time.Second {

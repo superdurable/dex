@@ -48,8 +48,12 @@ type fakeDefinitionFlowService struct {
 	oversized map[string]bool
 	// isRepeatingPageToken makes every page after the first name the same next page token.
 	isRepeatingPageToken bool
-	listCalls            int
-	readFlowTypes        [][]string
+	// revisions, when not nil, makes the server report a revision per Flow type, as newer Dex Servers do.
+	revisions map[string]string
+	// readRevisions overrides the revision GetFlowDefinitions returns for a Flow type.
+	readRevisions map[string]string
+	listCalls     int
+	readFlowTypes [][]string
 }
 
 func newFakeDefinitionFlowService(definitions map[string]string) *fakeDefinitionFlowService {
@@ -84,6 +88,11 @@ func (s *fakeDefinitionFlowService) ListFlowDefinitions(
 	}
 	end := min(start+min(s.pageSize, int(request.GetPageSize())), len(flowTypes))
 	response := &dexpb.ListFlowDefinitionsResponse{FlowTypes: flowTypes[start:end]}
+	if s.revisions != nil {
+		for _, flowType := range response.FlowTypes {
+			response.Revisions = append(response.Revisions, &dexpb.FlowDefinitionRevision{FlowType: flowType, Revision: s.revisions[flowType]})
+		}
+	}
 	if end < len(flowTypes) {
 		response.NextPageToken = strconv.Itoa(end)
 	}
@@ -116,9 +125,13 @@ func (s *fakeDefinitionFlowService) GetFlowDefinitions(
 		if !found {
 			continue
 		}
+		revision := s.revisions[flowType]
+		if override, isOverridden := s.readRevisions[flowType]; isOverridden {
+			revision = override
+		}
 		response.Definitions = append(response.Definitions, &dexpb.FlowDefinition{
 			Info: &dexpb.FlowDefinitionInfo{
-				FlowType: flowType, Digest: sha256Hex(content),
+				FlowType: flowType, Digest: sha256Hex(content), Revision: revision,
 				GeneratedAt: timestamppb.New(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)),
 				UploadedAt:  timestamppb.New(time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)),
 			},
@@ -151,7 +164,7 @@ func (s *fakeDefinitionFlowService) readRequests() [][]string {
 
 func newTestFlowDefinitionSources(t *testing.T, directory string, service *fakeDefinitionFlowService) flowDefinitionSources {
 	t.Helper()
-	sources, err := newFlowDefinitionSources(directory, service)
+	sources, err := newFlowDefinitionSources(directory, service, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

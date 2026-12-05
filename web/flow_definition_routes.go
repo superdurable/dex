@@ -28,6 +28,8 @@ type flowTypeDefinitionsResponse struct {
 	DefinitionRevision string              `json:"definitionRevision"`
 	Definitions        []flowDefinition    `json:"definitions"`
 	V2                 *api.V2CatalogEntry `json:"v2"`
+	// Revision is the Dex Server storage revision of the uploaded definition; empty when unknown.
+	Revision string `json:"revision"`
 }
 
 func newVisualizeFlowDefinitionSources(graph []byte) (flowDefinitionSources, error) {
@@ -98,6 +100,9 @@ func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 		for _, definition := range snapshot.definitions {
 			if definition.FlowName == flowType {
 				body.Definitions = append(body.Definitions, definition)
+				if definition.Source == flowDefinitionOriginUploaded {
+					body.Revision = definition.storageRevision
+				}
 			}
 		}
 		if definition, ok := snapshot.V2Definitions[flowType]; ok {

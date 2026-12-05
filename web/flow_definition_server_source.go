@@ -34,18 +34,26 @@ const (
 // A server without the definition RPCs answers UNIMPLEMENTED, which means it stores no definitions.
 type serverFlowDefinitionSource struct {
 	client dexpb.FlowServiceClient
+	// cache is nil when uploaded definitions are not cached on disk.
+	cache *flowDefinitionServerCache
 }
 
-func newServerFlowDefinitionSource(client dexpb.FlowServiceClient) *serverFlowDefinitionSource {
+// listedFlowDefinition is one listed Flow type with its storage revision, empty when not cacheable.
+type listedFlowDefinition struct {
+	flowType string
+	revision string
+}
+
+func newServerFlowDefinitionSource(client dexpb.FlowServiceClient, cache *flowDefinitionServerCache) *serverFlowDefinitionSource {
 	if client == nil {
 		panic("Dex FlowService client must not be nil")
 	}
-	return &serverFlowDefinitionSource{client: client}
+	return &serverFlowDefinitionSource{client: client, cache: cache}
 }
 
 // listFlowTypes returns every Flow type with an uploaded definition. On an error it returns the names read so far.
-func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]string, error) {
-	flowTypes := make([]string, 0)
+func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]listedFlowDefinition, error) {
+	listed := make([]listedFlowDefinition, 0)
 	pageToken := ""
 	for page := 0; page < flowDefinitionListMaxPages; page++ {
 		response, err := s.client.ListFlowDefinitions(ctx, &dexpb.ListFlowDefinitionsRequest{
@@ -55,33 +63,65 @@ func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]strin
 			return nil, nil
 		}
 		if err != nil {
-			return flowTypes, fmt.Errorf("list uploaded Flow definitions: %w", err)
+			return listed, fmt.Errorf("list uploaded Flow definitions: %w", err)
 		}
-		flowTypes = append(flowTypes, response.GetFlowTypes()...)
+		listed = append(listed, listedPage(response)...)
 		if response.GetNextPageToken() == "" {
-			return flowTypes, nil
+			return listed, nil
 		}
 		if response.GetNextPageToken() == pageToken {
-			return flowTypes, fmt.Errorf("list uploaded Flow definitions: the server repeated page token %q", pageToken)
+			return listed, fmt.Errorf("list uploaded Flow definitions: the server repeated page token %q", pageToken)
 		}
 		pageToken = response.GetNextPageToken()
 	}
-	return flowTypes, fmt.Errorf("list uploaded Flow definitions: more than %d pages", flowDefinitionListMaxPages)
+	return listed, fmt.Errorf("list uploaded Flow definitions: more than %d pages", flowDefinitionListMaxPages)
 }
 
-// readFlowTypes reads the uploaded documents of flowTypes; a Flow type without one is left out.
+// listedPage pairs each listed Flow type with its revision. A page from an older server, or whose
+// revisions do not match its Flow types, gets empty revisions, so every Flow type is read from the server.
+func listedPage(response *dexpb.ListFlowDefinitionsResponse) []listedFlowDefinition {
+	flowTypes, revisions := response.GetFlowTypes(), response.GetRevisions()
+	hasRevisions := len(revisions) == len(flowTypes)
+	for index := 0; hasRevisions && index < len(flowTypes); index++ {
+		hasRevisions = revisions[index].GetFlowType() == flowTypes[index]
+	}
+	listed := make([]listedFlowDefinition, 0, len(flowTypes))
+	for index, flowType := range flowTypes {
+		entry := listedFlowDefinition{flowType: flowType}
+		if hasRevisions {
+			entry.revision = revisions[index].GetRevision()
+		}
+		listed = append(listed, entry)
+	}
+	return listed
+}
+
+// readFlowTypes reads the uploaded documents of listed in their order; a Flow type without one is left out.
+//
+// A Flow type whose non-empty revision is in the disk cache comes from disk. The others are read with
+// GetFlowDefinitions, and each returned document with a non-empty revision is stored in the cache.
 //
 // When isolateErrors is true, a failed read becomes a document with readErr for each Flow type it covered,
 // and the returned error is always nil. Otherwise the first failed read is returned. Either way, a definition
 // too large to read becomes a document with readErr, so it never hides the others.
 func (s *serverFlowDefinitionSource) readFlowTypes(
 	ctx context.Context,
-	flowTypes []string,
+	listed []listedFlowDefinition,
 	isolateErrors bool,
 ) ([]flowDefinitionDocument, error) {
-	documents := make([]flowDefinitionDocument, 0, len(flowTypes))
-	for start := 0; start < len(flowTypes); start += flowDefinitionReadBatchSize {
-		batch := flowTypes[start:min(start+flowDefinitionReadBatchSize, len(flowTypes))]
+	cachedByFlowType := make(map[string]flowDefinitionDocument)
+	missing := make([]string, 0, len(listed))
+	for _, entry := range listed {
+		if document, found := s.cache.read(entry.flowType, entry.revision); found {
+			cachedByFlowType[entry.flowType] = document
+			continue
+		}
+		s.cache.logMiss(entry.flowType, entry.revision)
+		missing = append(missing, entry.flowType)
+	}
+	readByFlowType := make(map[string][]flowDefinitionDocument)
+	for start := 0; start < len(missing); start += flowDefinitionReadBatchSize {
+		batch := missing[start:min(start+flowDefinitionReadBatchSize, len(missing))]
 		read, err := s.readBatch(ctx, batch)
 		if err != nil && !isolateErrors {
 			return nil, err
@@ -91,7 +131,19 @@ func (s *serverFlowDefinitionSource) readFlowTypes(
 				read = append(read, flowDefinitionDocument{origin: flowDefinitionOriginUploaded, flowType: flowType, readErr: err})
 			}
 		}
-		documents = append(documents, read...)
+		for _, document := range read {
+			s.cache.store(document)
+			readByFlowType[document.flowType] = append(readByFlowType[document.flowType], document)
+		}
+	}
+	documents := make([]flowDefinitionDocument, 0, len(listed))
+	for _, entry := range listed {
+		if document, found := cachedByFlowType[entry.flowType]; found {
+			documents = append(documents, document)
+			continue
+		}
+		documents = append(documents, readByFlowType[entry.flowType]...)
+		delete(readByFlowType, entry.flowType)
 	}
 	return documents, nil
 }
@@ -145,6 +197,8 @@ func (s *serverFlowDefinitionSource) readBatch(ctx context.Context, flowTypes []
 			data:        stored.GetContent(),
 			generatedAt: optionalProtoTime(info.GetGeneratedAt().AsTime(), info.GetGeneratedAt() != nil),
 			uploadedAt:  optionalProtoTime(info.GetUploadedAt().AsTime(), info.GetUploadedAt() != nil),
+			// Get's own revision, not the listed one: a replacement between the two calls makes them differ.
+			storageRevision: info.GetRevision(),
 		})
 	}
 	return documents, nil
