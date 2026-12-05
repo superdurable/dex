@@ -69,6 +69,10 @@ type EmbeddedSiteTarget struct {
 	// The identity is also the authorization scope of the cache. A cached definition is served for an equal
 	// identity without contacting the Dex Server, so give requests whose Dex Server authorization differs
 	// different identities. A definition holds Flow structure only. Since 1.45.22.
+	//
+	// Requests with an equal identity also share the Flow type list: concurrent requests make one
+	// ListFlowDefinitions call, and a successful list answers them for one second. This holds even when the
+	// disk cache is off. Without an identity, each request lists for itself.
 	FlowDefinitionCacheIdentity string
 }
 
@@ -84,6 +88,8 @@ type EmbeddedSite struct {
 	flowDefinitionCache *flowDefinitionDiskCache
 	// flowDefinitionDirectoryIndexes outlive each request, so a target's directory files are parsed once.
 	flowDefinitionDirectoryIndexes *flowDefinitionDirectoryIndexes
+	// flowDefinitionListCoalescers share listings between requests with the same cache identity.
+	flowDefinitionListCoalescers *flowDefinitionListCoalescers
 }
 
 // NewEmbeddedSite builds the shared pages from assets, whose "dist" directory holds the built SPA.
@@ -114,6 +120,7 @@ func NewEmbeddedSite(cfg *EmbeddedSiteConfig, assets fs.FS) (*EmbeddedSite, erro
 			cfg.FlowDefinitionCacheDirectory, cfg.FlowDefinitionCacheMaxBytes, slog.Default(),
 		),
 		flowDefinitionDirectoryIndexes: newFlowDefinitionDirectoryIndexes(),
+		flowDefinitionListCoalescers:   newFlowDefinitionListCoalescers(),
 	}, nil
 }
 
@@ -160,6 +167,8 @@ func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, 
 		target.FlowRenderingDirectory, target.FlowServiceClient,
 		newFlowDefinitionServerCache(site.flowDefinitionCache, target.FlowDefinitionCacheIdentity),
 		site.flowDefinitionDirectoryIndexes,
+		// Without an identity, requests may differ in authorization, so each lists for itself.
+		site.flowDefinitionListCoalescers.coalescerFor(target.FlowDefinitionCacheIdentity),
 	)
 	if err != nil {
 		slog.Error("Dex Web target has an invalid Flow rendering directory", "error", err)

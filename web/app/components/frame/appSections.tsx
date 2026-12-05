@@ -6,8 +6,9 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Inbox, ListTree, PencilRuler, Plug, type LucideIcon } from 'lucide-react';
+import { NavigationType, useNavigationType } from 'react-router-dom';
 import type { FlowDefinitionTypeList } from '@/lib/types';
 import { isWorkQueueApplicable } from '../../catalog/applicability';
 import { useWebCatalog } from '../../catalog/WebCatalogProvider';
@@ -57,7 +58,12 @@ export function hasLoadedFlowDefinitions(flowTypes: FlowDefinitionTypeList | nul
  */
 function useFlowDefinitionTypes(pathname: string): FlowDefinitionTypeList | null {
   const { flowTypes, refreshFlowTypes } = useWebCatalog();
+  const isRedirect = useNavigationType() === NavigationType.Replace;
+  const isRedirectRef = useRef(isRedirect);
+  isRedirectRef.current = isRedirect;
   useEffect(() => {
+    // A redirect replaces the page the reader just opened, whose navigation already read the list.
+    if (isRedirectRef.current) return;
     // A failed read keeps the last known answer; the next navigation retries.
     void refreshFlowTypes();
   }, [pathname, refreshFlowTypes]);

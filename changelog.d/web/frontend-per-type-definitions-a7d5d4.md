@@ -1,16 +1,10 @@
 ---
 section: Changed
 ---
-- **Work Queue**, its agent mode, **Designs**, and the **Fields** panel read **GET /api/flow-definition-types**, then **GET /api/flow-definitions/by-type** per Flow type, at most six at a time. See [Flow definition cache](/reference/web/dex-web#flow-definition-cache).
-- A Flow type keeps its loaded definitions while the list names the same non-empty storage revision for it. A Flow type without one keeps them for the page session, until **FLOW_DEFINITION_CHANGED** or **Try again**.
-- Once the list names a newer revision, pages stop using the older definition and show it loading. Searches and operations wait for the newer one; when it fails, the Flow type shows its error.
-- A listed Flow type whose read failed, or whose definition Dex Web did not find, is read again on the next list refresh. Only Dex Web's own not-found answer counts as missing; any other 404 is an error.
-- After **FLOW_DEFINITION_CHANGED**, Dex Web reads again only the Flow types of the requests that failed, each once per refresh, including a conflict that arrives during the refresh.
-- **Work Queue** and its agent mode search again when any searched Flow type gets a new definition revision, and drop their results when no Flow type is left to search.
-- A Flow type list with source errors keeps the Flow types it left out, with a notice. A complete list that leaves out a shown Flow type is checked by one more list read first. When the list cannot be read again, the page keeps the last one and says so.
-- When the first Flow type list read fails, **Work Queue** and its agent mode stay on their page and offer **Try again**.
-- A Flow type that fails to load shows its own error, and the other Flow types stay usable. When every Flow type fails, the page shows an error with **Try again**.
-- When the search after a definition refresh finds the definition changed again, **Work Queue** and its agent mode stop and offer **Search again** instead of refreshing again.
-- Dex Web keeps each **--flow-rendering-dir** file parsed while its size and modification time hold, so a per-type read does not parse the whole directory again. An **EmbeddedSite** keeps them across requests.
-- Dex Web no longer lists Connector connections on every page load to decide whether to show **Connectors**; the page it serves says, true or false, whether Connector setup runs.
-- **GET /api/flow-definition-types** carries **directory** and **rejectedFiles**, the directory files Dex Web rejected before it could read a Flow type. Both are omitted when empty.
+- Pages load faster with fewer requests. **Work Queue**, its agent mode, **Designs**, and **Fields** read only the Flow types they show, six at a time, and keep each definition until the list names a newer revision. [Reference](/reference/web/dex-web#flow-definition-cache).
+- Navigation no longer reloads definitions. A redirect such as **/v1/work-queue** reads the Flow type list once. Concurrent list requests share one **ListFlowDefinitions** call, and a successful list answers them for one second.
+- When a Flow type gets a new definition, the page stays on screen and keeps what you typed. Only searches and Actions of that Flow type wait for it. After **FLOW_DEFINITION_CHANGED**, Dex Web reads again only the Flow types involved.
+- A Flow type that fails to load shows its own error, and the others stay usable. A failed or partial Flow type list keeps the last known Flow types, with a notice and **Try again**.
+- With definitions in an object store such as Aliyun OSS, the full speedup needs server-zd 0.1.39 and Dex Web 1.45.22 together. With an older server-zd, Dex Web reads definitions as before.
+- For embedded hosts, the disk cache is off by default. Turn it on with **embedded.Config.FlowDefinitionCacheMaxBytes** and each target's **FlowDefinitionCacheIdentity**. Without them, definitions are cached only in the browser.
+- Dex Web parses a **--flow-rendering-dir** file again only when it changes, and no longer lists Connector connections on each page load. **GET /api/flow-definition-types** adds **directory** and **rejectedFiles**.

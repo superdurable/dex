@@ -164,7 +164,7 @@ func (s *fakeDefinitionFlowService) readRequests() [][]string {
 
 func newTestFlowDefinitionSources(t *testing.T, directory string, service *fakeDefinitionFlowService) flowDefinitionSources {
 	t.Helper()
-	sources, err := newFlowDefinitionSources(directory, service, nil, nil)
+	sources, err := newFlowDefinitionSources(directory, service, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

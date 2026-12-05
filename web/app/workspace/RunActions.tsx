@@ -57,12 +57,16 @@ interface BlockedGroup {
 }
 
 /** One row of Action buttons; at most one Action's form or confirm panel is open below it. */
-export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvoke, workingAs = null }: {
+export function RunActions({
+  actions, stateOf, busyRPCName, renderFields, onInvoke, workingAs = null, isWaitingForDefinition = false,
+}: {
   actions: readonly FlowV2Action[];
   stateOf: (action: FlowV2Action) => ActionState;
   /** The host's Working as; without one, a locked Action only says why. */
   workingAs?: WorkingAsChoice | null;
   busyRPCName: string;
+  /** True while the Flow type's newer definition loads; every Action waits for it, and its form keeps its input. */
+  isWaitingForDefinition?: boolean;
   /** The inputs of one Action's form; values live with the caller so they survive folding. */
   renderFields: (action: FlowV2Action) => ReactNode;
   /** Resolves true when the Action ran; asPermission is the Working as just chosen by the click. */
@@ -74,6 +78,7 @@ export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvo
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   const panelRef = useRef<HTMLDivElement | null>(null);
   const primaryRPCName = primaryActionRPCName(actions);
+  const isActionBusy = (rpcName: string) => isWaitingForDefinition || busyRPCName === rpcName;
 
   const entries = actions.map((action, index) => {
     const state = stateOf(action);
@@ -136,7 +141,7 @@ export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvo
       <div className="sc-action-row">
         {entries.map(({ action, index, state, asPermission, userFields }) => {
           const opensPanel = userFields.length > 0 || action.confirm === true;
-          const isBusy = busyRPCName === action.rpcName;
+          const isBusy = isActionBusy(action.rpcName);
           const isOpen = openedRPCName === action.rpcName;
           const isOneClick = asPermission !== '';
           const isReady = state.kind === 'ready' || isOneClick;
@@ -235,10 +240,10 @@ export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvo
                 </button>
                 <button
                   className="sc-action-submit"
-                  disabled={busyRPCName === opened.action.rpcName}
+                  disabled={isActionBusy(opened.action.rpcName)}
                   type="submit"
                 >
-                  {busyRPCName === opened.action.rpcName ? RUN_COPY.working : opened.action.label}
+                  {isActionBusy(opened.action.rpcName) ? RUN_COPY.working : opened.action.label}
                 </button>
               </div>
             </form>
@@ -258,11 +263,11 @@ export function RunActions({ actions, stateOf, busyRPCName, renderFields, onInvo
                 </button>
                 <button
                   className="sc-action-submit"
-                  disabled={busyRPCName === opened.action.rpcName}
+                  disabled={isActionBusy(opened.action.rpcName)}
                   onClick={() => void run(opened.action)}
                   type="button"
                 >
-                  {busyRPCName === opened.action.rpcName ? RUN_COPY.working : opened.action.label}
+                  {isActionBusy(opened.action.rpcName) ? RUN_COPY.working : opened.action.label}
                 </button>
               </div>
             </div>

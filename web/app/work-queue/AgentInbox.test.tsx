@@ -72,6 +72,8 @@ const contracts: Record<string, unknown> = {
 let revisionSuffixes: Record<string, string> = {};
 /** How many of the next list reads answer HTTP 503. */
 let failingListReads = 0;
+/** While set, SupportAgent definition reads wait for it. */
+let heldSupportAgentReads: Promise<void> | null = null;
 
 function stubServer(sessions: Record<string, Session>, actionReply: (body: Record<string, unknown>) => Response) {
   const searches: Record<string, unknown>[] = [];
@@ -96,6 +98,7 @@ function stubServer(sessions: Record<string, Session>, actionReply: (body: Recor
     }
     if (path.pathname === '/api/flow-definitions/by-type') {
       const flowType = path.searchParams.get('flowType') ?? '';
+      if (flowType === 'SupportAgent' && heldSupportAgentReads) await heldSupportAgentReads;
       const suffix = revisionSuffixes[flowType] ?? '';
       const definitionRevision = `r-${flowType}${suffix}`;
       return json({
@@ -205,6 +208,7 @@ afterEach(() => {
   cleanup();
   revisionSuffixes = {};
   failingListReads = 0;
+  heldSupportAgentReads = null;
   clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
@@ -221,6 +225,34 @@ describe('Work Queue agent mode', () => {
     await waitFor(() => expect(searchedRevisions).toHaveLength(2));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(searchedRevisions).toEqual(['r-FinanceAgent,r-SupportAgent', 'r-FinanceAgent,r-SupportAgent-2']);
+  });
+
+  it('keeps the page and a typed answer while another agent Flow type reloads, and searches once it is in place', async () => {
+    const { searchedRevisions } = stubServer(threeSessions(), () => ok(true));
+    renderInbox('/v1/work-queue/FinanceAgent/ses-question?view=agents');
+    await waitFor(() => expect(searchedRevisions).toEqual(['r-FinanceAgent,r-SupportAgent']));
+    const card = await screen.findByTestId('question-call-q');
+    fireEvent.change(within(card).getByLabelText(SESSION_COPY.answerLabel), { target: { value: 'Use the savings account' } });
+
+    let releaseSupportAgent = () => {};
+    heldSupportAgentReads = new Promise((resolve) => { releaseSupportAgent = resolve; });
+    revisionSuffixes = { SupportAgent: '-2' };
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('flowType=SupportAgent')
+      && String(input).includes('revision=s-SupportAgent-2'))).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(screen.queryByText('Loading Dex Web…')).toBeNull();
+    const heldCard = screen.getByTestId('question-call-q');
+    expect((within(heldCard).getByLabelText(SESSION_COPY.answerLabel) as HTMLTextAreaElement).value).toBe('Use the savings account');
+    expect(searchedRevisions).toHaveLength(1);
+
+    await act(async () => { releaseSupportAgent(); });
+    await waitFor(() => expect(searchedRevisions).toEqual([
+      'r-FinanceAgent,r-SupportAgent', 'r-FinanceAgent,r-SupportAgent-2',
+    ]));
+    const settledCard = screen.getByTestId('question-call-q');
+    expect((within(settledCard).getByLabelText(SESSION_COPY.answerLabel) as HTMLTextAreaElement).value).toBe('Use the savings account');
   });
 
   it('stays on agent mode and offers a retry when the first list read fails', async () => {

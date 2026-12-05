@@ -11,7 +11,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { agentInboxPath, sessionRunPath } from '../routes';
 import '../workspace/css/workspace.css';
 import './workQueue.css';
-import { useFlowTypeV2Contracts } from '../catalog/WebCatalogProvider';
+import { useFlowTypeV2Contracts, useLastSettledV2Contracts } from '../catalog/WebCatalogProvider';
 import { DefinitionChangedAgainNotice } from '../workspace/DefinitionChangedAgainNotice';
 import {
   DefinitionLoadError,
@@ -62,7 +62,8 @@ export function AgentInboxWorkspace() {
   const { flowType = '', flowId = '' } = useParams();
   const navigate = useNavigate();
   const { ready, canUseV2, contracts, error: listError, refreshFlowTypes } = useFlowTypeV2Contracts();
-  const catalog = contracts.isSettled ? contracts : null;
+  // A Flow type that reloads keeps the page mounted with the last settled contracts.
+  const catalog = useLastSettledV2Contracts(contracts);
   // Without any v2 contract to show, a failed Flow type fails the page as the whole catalog used to.
   const error = listError || (catalog && catalog.flows.length === 0
     ? definitionLoadErrorText(catalog.failures, catalog.sourceErrors)

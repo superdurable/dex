@@ -80,10 +80,12 @@ export function SelectedRunPanel({
   /** A Dex Agents session Flow, whose Session tab owns some of its Actions. */
   isAgentSession?: boolean;
 }) {
-  const { revisionFor, definitionUpdateKey, handleDefinitionError } = useWebCatalog();
+  const { revisionFor, definitionUpdateKey, handleDefinitionError, flowTypeDefinitions } = useWebCatalog();
   const { codec } = usePayloadCodec();
   const workingAsChoice = useWorkingAsChoice() ?? workingAs ?? null;
   const definitionRevision = revisionFor([flowType]);
+  // The page keeps the older definition shown, but reads and writes wait for the newer one.
+  const isWaitingForDefinition = flowTypeDefinitions[flowType]?.status === 'loading';
   const [held, setHeld] = useState(() => nothingHeld<V2Display>());
   /** A write that failed is not a stale read, so it does not touch held. */
   const [actionError, setActionError] = useState('');
@@ -122,12 +124,15 @@ export function SelectedRunPanel({
     setEditingKey('');
   }, [definitionUpdateKey, flowId, flowType]);
 
-  useEffect(() => { void loadDisplay(); }, [loadDisplay, reloadKey]);
+  useEffect(() => {
+    if (!isWaitingForDefinition) void loadDisplay();
+  }, [isWaitingForDefinition, loadDisplay, reloadKey]);
 
   const result = held.value;
   const isStranded = held.liveness === 'stranded';
 
   async function saveField(attributeKey: string, valueType: V2ValueType) {
+    if (isWaitingForDefinition) return;
     setBusyKey(attributeKey);
     setActionError('');
     setFieldErrors((current) => ({ ...current, [attributeKey]: '' }));
@@ -158,6 +163,7 @@ export function SelectedRunPanel({
   }
 
   async function invokeAction(action: FlowV2Action, asPermission = ''): Promise<boolean> {
+    if (isWaitingForDefinition) return false;
     setBusyKey(action.rpcName);
     setActionError('');
     try {
@@ -221,7 +227,7 @@ export function SelectedRunPanel({
                     <TypedInput field={field} value={editValue} onChange={setEditValue} />
                     <button
                       className="v2-primary"
-                      disabled={busyKey === field.attributeKey}
+                      disabled={isWaitingForDefinition || busyKey === field.attributeKey}
                       onClick={() => void saveField(field.attributeKey, field.valueType)}
                       type="button"
                     >
@@ -281,6 +287,7 @@ export function SelectedRunPanel({
             <RunActions
               actions={actions}
               busyRPCName={busyKey}
+              isWaitingForDefinition={isWaitingForDefinition}
               onInvoke={invokeAction}
               renderFields={(action) => v2ActionUserFields(action).map((field) => (
                 <label key={field.fieldName}>

@@ -29,7 +29,7 @@ func TestFlowDefinitionDirectoryParsesEachFileOnceAcrossPerTypeReads(t *testing.
 	}
 	assets := fstest.MapFS{"dist/index.html": &fstest.MapFile{Data: []byte("<html><head></head><body></body></html>")}}
 	service := newFakeDefinitionFlowService(nil)
-	sources, err := newFlowDefinitionSources(directory, service, nil, nil)
+	sources, err := newFlowDefinitionSources(directory, service, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

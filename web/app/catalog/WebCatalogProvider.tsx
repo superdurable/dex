@@ -123,6 +123,9 @@ interface FlowTypeLoad extends FlowTypeReadTarget {
 
 const LOADING_FLOW_TYPE: FlowTypeDefinitionsState = { status: 'loading', value: null, error: '' };
 
+/** How long a list read in flight answers a navigation without another read. */
+const RECENT_LIST_READ_MS = 1000;
+
 const isSameReadTarget = (left: FlowTypeReadTarget, right: FlowTypeReadTarget) => (
   left.listedRevision === right.listedRevision && left.rereadCount === right.rereadCount
 );
@@ -158,12 +161,15 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const listRead = useRef<Promise<void> | null>(null);
   // Set by a refresh during a read, so one more read starts after it.
   const isListRereadPending = useRef(false);
+  const listReadStartedAt = useRef(0);
   // Shown Flow types that a complete list left out once; the next list read confirms the omission.
   const unconfirmedOmissions = useRef(new Set<string>());
   const subscriberCounts = useRef(new Map<string, number>());
   // Flow types no page shows, oldest first; past the cap, the oldest are forgotten.
   const unshownFlowTypes = useRef(new Set<string>());
   const rereadCounts = useRef(new Map<string, number>());
+  // The definition revision each Flow type last loaded with, named by requests while a newer one loads.
+  const lastDefinitionRevisions = useRef(new Map<string, string>());
   const flowTypeLoads = useRef(new Map<string, FlowTypeLoad>());
   const committedFlowTypes = useRef(new Map<string, CommittedFlowType>());
   const definitionRefresh = useRef<Promise<void> | null>(null);
@@ -195,6 +201,8 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       : { ...current, [flowType]: LOADING_FLOW_TYPE }));
     const commit = (state: FlowTypeDefinitionsState) => {
       committedFlowTypes.current.set(flowType, { ...target, listGeneration: generation, status: state.status });
+      const definitionRevision = state.value?.v2?.definitionRevision ?? '';
+      if (definitionRevision !== '') lastDefinitionRevisions.current.set(flowType, definitionRevision);
       setFlowTypeDefinitions((current) => ({ ...current, [flowType]: state }));
     };
     const promise = (async () => {
@@ -257,6 +265,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     for (const flowType of left) {
       committedFlowTypes.current.delete(flowType);
       rereadCounts.current.delete(flowType);
+      lastDefinitionRevisions.current.delete(flowType);
       unshownFlowTypes.current.delete(flowType);
     }
     setFlowTypeDefinitions((current) => {
@@ -319,6 +328,7 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
       void syncShownFlowTypes();
     })();
     listRead.current = read;
+    listReadStartedAt.current = Date.now();
     // Registered before any caller's handler, so a pending reread starts before those callers look for it.
     void read.then(() => {
       if (listRead.current !== read) return;
@@ -331,10 +341,14 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     return read;
   }, [forgetFlowTypes, syncShownFlowTypes]);
 
-  /** Resolves once a list read that started at or after this call is in place; a navigation shares one reread. */
-  const rereadFlowTypeList = useCallback((): Promise<void> => {
+  /**
+   * Resolves once a fresh enough list read is in place; navigations during a read share one reread.
+   * A read in flight for under a second is fresh enough, so a redirect right after a navigation reads nothing more.
+   */
+  const rereadFlowTypeList = useCallback((mayReuseRecentRead = true): Promise<void> => {
     const inFlight = listRead.current;
     if (!inFlight) return startFlowTypeListRead();
+    if (mayReuseRecentRead && Date.now() - listReadStartedAt.current < RECENT_LIST_READ_MS) return inFlight;
     isListRereadPending.current = true;
     return inFlight.then(() => listRead.current ?? undefined);
   }, [startFlowTypeListRead]);
@@ -438,7 +452,9 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const revisionFor = useCallback((requested: readonly string[]) => {
     const revisions = new Set<string>();
     for (const flowType of requested) {
-      const revision = flowTypeDefinitions[flowType]?.value?.v2?.definitionRevision ?? '';
+      // While a newer definition loads, a request still names the last known one, so Dex Server checks it.
+      const revision = flowTypeDefinitions[flowType]?.value?.v2?.definitionRevision
+        ?? lastDefinitionRevisions.current.get(flowType) ?? '';
       if (revision !== '') revisions.add(revision);
     }
     return [...revisions].join(',');
@@ -461,7 +477,8 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     }
     setIsDefinitionRefreshPending(true);
     const refresh = (async () => {
-      await rereadFlowTypeList();
+      // The conflict is newer than any read in flight, so the refresh needs a read that starts after it.
+      await rereadFlowTypeList(false);
       do {
         hasConflictDuringRefresh.current = false;
         await syncShownFlowTypes();
@@ -582,6 +599,16 @@ export function useFlowTypeV2Contracts() {
   const listed = useOptionalListedFlowTypeDefinitions() as ListedFlowTypeDefinitions;
   const contracts = useMemo(() => v2ContractsOf(listed), [listed]);
   return { ...value, contracts };
+}
+
+/**
+ * The contracts as the page last saw them settled, so the page stays mounted while a Flow type reloads.
+ * Searches and operations of the reloading Flow type still wait; useFlowSearch and SelectedRunPanel check its status.
+ */
+export function useLastSettledV2Contracts(contracts: FlowTypeV2Contracts): FlowTypeV2Contracts | null {
+  const [lastSettled, setLastSettled] = useState<FlowTypeV2Contracts | null>(null);
+  if (contracts.isSettled && lastSettled !== contracts) setLastSettled(contracts);
+  return contracts.isSettled ? contracts : lastSettled;
 }
 
 /** The v2 contracts among the listed Flow types' definitions. */

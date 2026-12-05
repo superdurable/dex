@@ -17,7 +17,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SelectedRunPanel } from './SelectedRunPanel';
 
 vi.mock('../catalog/WebCatalogProvider', () => ({
-  useWebCatalog: () => ({ revisionFor: () => '', definitionUpdateKey: 0, handleDefinitionError: () => false }),
+  useWebCatalog: () => ({
+    revisionFor: () => '', definitionUpdateKey: 0, handleDefinitionError: () => false,
+    flowTypeDefinitions: {},
+  }),
 }));
 vi.mock('../payloadCodecContext', () => ({ usePayloadCodec: () => ({ codec: null }) }));
 

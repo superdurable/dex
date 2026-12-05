@@ -15,7 +15,9 @@ import '../workspace/css/workspace.css';
 import '../workspace/css/experimental.css';
 import './workQueue.css';
 import { RUN_COPY } from '../workspace/runCopy';
-import { useFlowTypesDefinitions, useFlowTypeV2Contracts } from '../catalog/WebCatalogProvider';
+import {
+  useFlowTypesDefinitions, useFlowTypeV2Contracts, useLastSettledV2Contracts, useWebCatalog,
+} from '../catalog/WebCatalogProvider';
 import { drawableDefinitions } from '../catalog/flowTypeDefinitionCache';
 import {
   DefinitionLoadError,
@@ -68,13 +70,15 @@ function RunQueueWorkspace() {
     ready, canUseV2, contracts, error: listError, definitionUpdateKey, handleDefinitionError, revisionFor,
     refreshFlowTypes,
   } = useFlowTypeV2Contracts();
+  // A Flow type that reloads keeps the page mounted with the last settled contracts.
+  const catalog = useLastSettledV2Contracts(contracts);
+  const isStartWaitingForDefinition = useWebCatalog().flowTypeDefinitions[flowType]?.status === 'loading';
   // Without any v2 contract to show, a failed Flow type or source fails the page as the whole catalog used to.
-  const error = listError || (contracts.isSettled && contracts.flows.length === 0
-    ? definitionLoadErrorText(contracts.failures, contracts.sourceErrors)
+  const error = listError || (catalog && catalog.flows.length === 0
+    ? definitionLoadErrorText(catalog.failures, catalog.sourceErrors)
     : '');
   const [startOpen, setStartOpen] = useState(false);
   const [startNotice, setStartNotice] = useState('');
-  const catalog = contracts.isSettled ? contracts : null;
   const entry = catalog?.flows.find((candidate) => candidate.flowType === flowType);
   // A work queue opens on active work; the control widens it.
   // A chosen Flow type whose definitions failed would fail the whole search, so the form and search leave it out.
@@ -160,7 +164,12 @@ function RunQueueWorkspace() {
           headerAction={(
             <>
               {entry.definition.start && (
-                <button className="wq-start" onClick={() => setStartOpen(true)} type="button">
+                <button
+                  className="wq-start"
+                  disabled={isStartWaitingForDefinition}
+                  onClick={() => setStartOpen(true)}
+                  type="button"
+                >
                   <Plus aria-hidden="true" size={15} strokeWidth={2.4} />
                   Start Flow
                 </button>
@@ -175,7 +184,7 @@ function RunQueueWorkspace() {
           )}
           scope={(
             <RunSearch
-              busy={search.loading}
+              busy={search.loading || search.isWaitingForDefinitions}
               permissionControl={workingAs.permissionOptions.length > 0 ? (
                 <WorkingAsControl definitions={searchedDefinitions} workingAs={workingAs} />
               ) : undefined}

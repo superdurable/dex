@@ -15,6 +15,7 @@ import { PreferencesProvider } from '../providers';
 import { useWebCatalog, WebCatalogProvider } from '../catalog/WebCatalogProvider';
 import { clearFlowTypeDefinitionCache } from '../catalog/flowTypeDefinitionCache';
 import { useAppSections } from '../components/frame/appSections';
+import { RUN_COPY } from '../workspace/runCopy';
 import { SEARCH_COPY } from '../workspace/searchCopy';
 import { AGENT_INBOX_COPY } from './agentCopy';
 import { WORK_QUEUE_COPY } from './copy';
@@ -91,16 +92,26 @@ let failingFlowTypes = new Set<string>();
 let listAnswer: { flowTypes: string[]; sourceErrors: string[] } = { flowTypes: [], sourceErrors: [] };
 /** How many of the next list reads answer HTTP 503. */
 let failingListReads = 0;
+/** Flow types the list names with a storage revision, mapped to the suffix of their current one. */
+let revisionSuffixes: Record<string, string> = {};
+/** While set, definition reads of these Flow types wait for their promise. */
+let heldDefinitionReads = new Map<string, Promise<void>>();
+/** The definition revision header of each search, in order. */
+let searchedRevisions: string[] = [];
+/** While set, list reads wait for it, as a list read over a slow store does. */
+let heldListReads: Promise<void> | null = null;
 
 function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '') {
   const searches: SearchBody[] = [];
   definitionReads = [];
   actionPosts = [];
+  searchedRevisions = [];
   failingFlowTypes = new Set();
   listAnswer = { flowTypes: Object.keys(graphs), sourceErrors: [] };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
     if (url === '/api/flow-definition-types') {
+      await heldListReads;
       if (failingListReads > 0) {
         failingListReads -= 1;
         return new Response(JSON.stringify({ error: 'catalog unavailable' }), { status: 503 });
@@ -108,20 +119,25 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
       return json({
         configured: true,
         operatorAPI: true,
-        flowTypes: listAnswer.flowTypes.map((flowType) => ({ flowType, source: 'directory' })),
+        flowTypes: listAnswer.flowTypes.map((flowType) => (flowType in revisionSuffixes
+          ? { flowType, source: 'uploaded', revision: `s-${flowType}${revisionSuffixes[flowType]}` }
+          : { flowType, source: 'directory' })),
         sourceErrors: listAnswer.sourceErrors,
       });
     }
     if (url.startsWith('/api/flow-definitions/by-type?')) {
       const flowType = new URL(url, 'http://dex.test').searchParams.get('flowType') ?? '';
       definitionReads.push(flowType);
+      await heldDefinitionReads.get(flowType);
       if (failingFlowTypes.has(flowType)) {
         return new Response(JSON.stringify({ error: 'storage unavailable' }), { status: 503 });
       }
-      const definitionRevision = `r-${flowType}`;
+      const suffix = revisionSuffixes[flowType];
+      const definitionRevision = `r-${flowType}${suffix ?? ''}`;
       return json({
         flowType,
         definitionRevision,
+        ...(suffix === undefined ? {} : { revision: `s-${flowType}${suffix}` }),
         definitions: [graphs[flowType]],
         v2: { flowType, definition: contracts[flowType], definitionRevision },
       });
@@ -149,6 +165,7 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
     if (url === '/api/v2/search') {
       const body = JSON.parse(String(init?.body)) as SearchBody;
       searches.push(body);
+      searchedRevisions.push(new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '');
       return json({ flows: flowsFor(body), nextPageToken });
     }
     return new Response('{}', { status: 404 });
@@ -195,6 +212,8 @@ function Rail() {
       <button onClick={() => navigate('/v1/flows')} type="button">Go to Flows</button>
       <button onClick={() => navigate('/v1/work-queue?view=agents')} type="button">Go to Agent Inbox</button>
       <button onClick={() => navigate('/v1/work-queue/RefundFlow')} type="button">Go to Work Queue</button>
+      <button onClick={() => navigate('/v1/work-queue')} type="button">Go to the Work Queue section</button>
+      <button onClick={() => navigate('/v1/flows', { replace: true })} type="button">Redirect to Flows</button>
     </>
   );
 }
@@ -231,6 +250,9 @@ const lastSearch = (searches: SearchBody[]) => searches[searches.length - 1];
 afterEach(() => {
   cleanup();
   failingListReads = 0;
+  revisionSuffixes = {};
+  heldDefinitionReads = new Map();
+  heldListReads = null;
   clearFlowTypeDefinitionCache();
   // Working as is remembered in localStorage; each test starts at Anyone.
   window.localStorage.clear();
@@ -454,6 +476,80 @@ describe('Work Queue search', () => {
       expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('PayFlow'))).toBe(true);
     }
     expect(searches).toHaveLength(1);
+  });
+
+  it('keeps the page while its Flow type reloads; the search and Actions wait, then use the new definition revision', async () => {
+    revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
+    stubServer(() => [run('refund-1', 'RefundFlow', { 'case-title': 'Damaged item' })]);
+    renderQueue();
+    fireEvent.click((await screen.findByText('Damaged item')).closest('button') as HTMLElement);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(searchedRevisions).toEqual(['r-RefundFlow']);
+
+    let releaseRefundFlow = () => {};
+    heldDefinitionReads.set('RefundFlow', new Promise((resolve) => { releaseRefundFlow = resolve; }));
+    revisionSuffixes = { ...revisionSuffixes, RefundFlow: '-2' };
+    const refundReads = definitionReads.filter((flowType) => flowType === 'RefundFlow').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    await waitFor(() => expect(definitionReads.filter((flowType) => flowType === 'RefundFlow')).toHaveLength(refundReads + 1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(screen.queryByText('Loading Dex Web…')).toBeNull();
+    expect(screen.getAllByText('Damaged item').length).toBeGreaterThan(0);
+    expect((screen.getByRole('button', { name: RUN_COPY.working }) as HTMLButtonElement).disabled).toBe(true);
+    expect(searchedRevisions).toEqual(['r-RefundFlow']);
+
+    await act(async () => { releaseRefundFlow(); });
+    await waitFor(() => expect(searchedRevisions).toEqual(['r-RefundFlow', 'r-RefundFlow-2']));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('reads the list once when the Work Queue section redirects to a Flow type', async () => {
+    stubServer(() => []);
+    renderQueueWithRail();
+    const listReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length;
+    fireEvent.click(await screen.findByText('Go to Flows'));
+    await screen.findByText('Flows page');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const reads = listReads();
+
+    // Before or after the navigation's list read answers, the redirect reads nothing more.
+    fireEvent.click(screen.getByText('Go to the Work Queue section'));
+    await waitFor(() => expect(screen.getByLabelText('location').textContent).toMatch(/^\/v1\/work-queue\/\w+$/));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(listReads()).toBe(reads + 1);
+  });
+
+  it('reads no list for a redirect after the list read answered', async () => {
+    stubServer(() => []);
+    renderQueueWithRail();
+    await screen.findByRole('complementary', { name: WORK_QUEUE_COPY.appName });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const listReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length;
+    const reads = listReads();
+    fireEvent.click(screen.getByText('Redirect to Flows'));
+    await screen.findByText('Flows page');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(listReads()).toBe(reads);
+  });
+
+  it('shares one list read between navigations while it runs', async () => {
+    stubServer(() => []);
+    renderQueueWithRail();
+    await screen.findByRole('complementary', { name: WORK_QUEUE_COPY.appName });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const listReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/flow-definition-types').length;
+    const reads = listReads();
+
+    let releaseListReads = () => {};
+    heldListReads = new Promise((resolve) => { releaseListReads = resolve; });
+    fireEvent.click(screen.getByText('Go to Flows'));
+    await screen.findByText('Flows page');
+    fireEvent.click(screen.getByText('Go to Work Queue'));
+    await waitFor(() => expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue/RefundFlow'));
+    await act(async () => { releaseListReads(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(listReads()).toBe(reads + 1);
   });
 
   it('reads again only the started Flow type when Start answers that its definition changed', async () => {

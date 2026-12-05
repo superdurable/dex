@@ -126,6 +126,10 @@ type Target struct {
 	// Give requests whose Dex Server authorization differs, such as different credentials or roles, different
 	// identities. A definition holds Flow structure only: Flow, Step, and RPC names and their graph, never run
 	// data. Since 1.45.22.
+	//
+	// Requests with an equal identity also share the Flow type list. Concurrent requests make one
+	// ListFlowDefinitions call, and a successful list answers them for one second. This holds even when the disk
+	// cache is off. Without an identity, each request lists the Flow types for itself.
 	FlowDefinitionCacheIdentity string
 }
 

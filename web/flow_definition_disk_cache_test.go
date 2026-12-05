@@ -52,7 +52,10 @@ func newCachedTestSources(
 	t *testing.T, service *fakeDefinitionFlowService, disk *flowDefinitionDiskCache, serverIdentity string,
 ) flowDefinitionSources {
 	t.Helper()
-	sources, err := newFlowDefinitionSources("", service, newFlowDefinitionServerCache(disk, serverIdentity), nil)
+	// Each load in these tests is a later page load, so no listing is reused.
+	sources, err := newFlowDefinitionSources(
+		"", service, newFlowDefinitionServerCache(disk, serverIdentity), nil, newSteppingFlowDefinitionListCoalescer(),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

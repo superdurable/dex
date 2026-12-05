@@ -17,7 +17,10 @@ import { SelectedRunPanel } from './SelectedRunPanel';
 import { readStoredWorkingAs, useWorkingAs, writeStoredWorkingAs } from './useWorkingAs';
 
 vi.mock('../catalog/WebCatalogProvider', () => ({
-  useWebCatalog: () => ({ revisionFor: () => '', definitionUpdateKey: 0, handleDefinitionError: () => false }),
+  useWebCatalog: () => ({
+    revisionFor: () => '', definitionUpdateKey: 0, handleDefinitionError: () => false,
+    flowTypeDefinitions: {},
+  }),
 }));
 vi.mock('../payloadCodecContext', () => ({ usePayloadCodec: () => ({ codec: null }) }));
 

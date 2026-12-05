@@ -31,6 +31,8 @@ export interface FlowSearch {
   hasNextPage: boolean;
   /** True when the search after a definition refresh found the definition changed again; runSearch retries. */
   isDefinitionChangedAgain: boolean;
+  /** True while a searched Flow type's newer definition loads; the search runs once it is in place. */
+  isWaitingForDefinitions: boolean;
   runSearch: () => void;
   goToNextPage: () => void;
   goToPreviousPage: () => void;
@@ -175,6 +177,7 @@ export function useFlowSearch(
     page,
     hasNextPage: nextPageToken !== '',
     isDefinitionChangedAgain,
+    isWaitingForDefinitions: hasQuery && (isAnyDefinitionLoading || isDefinitionRefreshPending),
     runSearch,
     goToNextPage,
     goToPreviousPage,

@@ -36,6 +36,8 @@ type serverFlowDefinitionSource struct {
 	client dexpb.FlowServiceClient
 	// cache is nil when uploaded definitions are not cached on disk.
 	cache *flowDefinitionServerCache
+	// lists coalesces this source's listings; requests with the same cache identity may share it.
+	lists *flowDefinitionListCoalescer
 }
 
 // listedFlowDefinition is one listed Flow type with its storage revision, empty when not cacheable.
@@ -44,15 +46,26 @@ type listedFlowDefinition struct {
 	revision string
 }
 
-func newServerFlowDefinitionSource(client dexpb.FlowServiceClient, cache *flowDefinitionServerCache) *serverFlowDefinitionSource {
+// newServerFlowDefinitionSource coalesces listings through lists; nil gives the source its own coalescer.
+func newServerFlowDefinitionSource(
+	client dexpb.FlowServiceClient, cache *flowDefinitionServerCache, lists *flowDefinitionListCoalescer,
+) *serverFlowDefinitionSource {
 	if client == nil {
 		panic("Dex FlowService client must not be nil")
 	}
-	return &serverFlowDefinitionSource{client: client, cache: cache}
+	if lists == nil {
+		lists = newFlowDefinitionListCoalescer()
+	}
+	return &serverFlowDefinitionSource{client: client, cache: cache, lists: lists}
 }
 
 // listFlowTypes returns every Flow type with an uploaded definition. On an error it returns the names read so far.
+// Concurrent calls share one listing, and a successful one answers calls for a second after it started.
 func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]listedFlowDefinition, error) {
+	return s.lists.listFlowTypes(ctx, s.listFlowTypesFromServer)
+}
+
+func (s *serverFlowDefinitionSource) listFlowTypesFromServer(ctx context.Context) ([]listedFlowDefinition, error) {
 	listed := make([]listedFlowDefinition, 0)
 	pageToken := ""
 	for page := 0; page < flowDefinitionListMaxPages; page++ {

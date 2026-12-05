@@ -346,9 +346,17 @@ still read the current definition from the Dex Server to check its revision.
   is uploaded. A page shows the definitions it listed until its next list
   refresh, such as a navigation, or until an operation answers
   **FLOW_DEFINITION_CHANGED**. When the list names a newer revision, the page
-  stops using the older one, and its searches and operations wait for the newer
-  one. A failed or missing answer for a listed Flow type is read again on the
-  next list refresh.
+  stays on screen, and text you typed stays. Searches and operations of that
+  Flow type wait for the newer revision, and their buttons show that they are
+  working. A failed or missing answer for a listed Flow type is read again on
+  the next list refresh.
+- **Shared list.** A redirect, such as **/v1/work-queue** to a Flow type, reads
+  no list of its own. A navigation within a second of a list read that is still
+  running shares that read. Dex Web shares
+  one **ListFlowDefinitions** call between concurrent list requests, and a
+  successful list answers list requests for one second. A failed list is not
+  reused. An embedded target shares the list only with targets of the same
+  **FlowDefinitionCacheIdentity**.
 - **Without a revision.** A directory definition and a definition from a Dex
   Server older than server-zd 0.1.39 have no revision. The browser reads such
   a Flow type once, when a page first uses it. It reads it again only after
