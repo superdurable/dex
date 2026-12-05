@@ -23,9 +23,8 @@ pub use commit_config::CommitConfig;
 pub use commit_state::NodeStopReason;
 pub use committed_state_view::CommittedStateView;
 pub use extension_record::{
-    CommittedRecordHandling, CommittedRecordSink, ExtensionApplied, ExtensionApplyHalt,
-    ExtensionCommitTicket, ExtensionCommitted, ExtensionRecordApplier, ExtensionRecordOutcome,
-    ExtensionRecordSink, ExtensionStamp, ExtensionSubmitError, PublishedExtensionRecord,
+    ExtensionCommitTicket, ExtensionCommitted, ExtensionRecordOutcome, ExtensionStamp,
+    ExtensionSubmitError,
 };
 pub use replay_checks::{ReplayCheck, ReplayMismatch};
 
@@ -35,7 +34,7 @@ pub(crate) use extension_record::CommittedRecordKind;
 pub(crate) use log_proposer::{CommitProgress, CommittedBatchRouter, run_log_proposer};
 pub(crate) use partition_applier::{
     AppliedPositionAdvancer, AppliedPositionSource, ApplierPoolClosed, BatchEnqueueError,
-    FlowReplayDiagnostics, FollowedBatch, FrameApplier, FrameApplierParts, PartitionApplierPool,
+    FollowedBatch, FrameApplier, FrameApplierParts, PartitionApplierPool,
 };
 
 /// Local store type the engine runs on: RocksDB in production, in memory in simulations.

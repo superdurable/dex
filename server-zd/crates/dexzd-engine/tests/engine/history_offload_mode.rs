@@ -106,9 +106,7 @@ fn start_applying_standby(cluster: &TestCluster, directory: &Path) -> HotStandby
             metrics: Arc::new(dexzd_metrics::NodeMetrics::unregistered()),
             object_store: Arc::new(ProcessObjectStore::new(cluster.object_store.clone())),
             clock: cluster.clock.clone(),
-            applier: dexzd_engine::CommittedRecordHandling::FlowCommand(Arc::new(
-                DeterministicCommandApplier,
-            )),
+            applier: Arc::new(DeterministicCommandApplier),
             id_source: Arc::new(SystemEngineIdSource),
             restart_jitter_seed: 7,
         },
