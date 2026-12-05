@@ -17,6 +17,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -175,6 +177,25 @@ func TestWebFlowDefinitionCacheFlagsAndIdentity(t *testing.T) {
 		seen[other] = true
 	}
 	require.NotContains(t, others[2], "secret-token-value")
+
+	// An API key file at one path contributes the key it holds, read once.
+	apiKeyFile := filepath.Join(t.TempDir(), "api-key")
+	apiKeyIdentity := func(t *testing.T, apiKey string) string {
+		t.Helper()
+		require.NoError(t, os.WriteFile(apiKeyFile, []byte(apiKey+"\n"), 0o600))
+		parsed := parse(t, nil, "--server", "dex.example:8801", "--api-key-file", apiKeyFile,
+			"--token-url", "https://auth.example/token", "--server-id", "server-7")
+		resolved, err := parsed.withAPIKeyFileRead()
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(apiKeyFile, []byte("changed after the read"), 0o600))
+		return flowDefinitionCacheServerIdentity(resolved)
+	}
+	firstKeyIdentity := apiKeyIdentity(t, "first-api-key")
+	require.Equal(t, firstKeyIdentity, apiKeyIdentity(t, "first-api-key"))
+	secondKeyIdentity := apiKeyIdentity(t, "second-api-key")
+	require.NotEqual(t, firstKeyIdentity, secondKeyIdentity, "two keys at one path share a namespace")
+	require.NotContains(t, secondKeyIdentity, "second-api-key")
+	require.NotContains(t, secondKeyIdentity, apiKeyFile)
 }
 
 func TestWebRejectsInvalidHistoryWaitTimeout(t *testing.T) {

@@ -97,7 +97,9 @@ func (a *App) executeWeb(ctx context.Context, args []string, options options) er
 }
 
 // flowDefinitionCacheServerIdentity names the Dex Server and the credential settings that pick its tenant.
-// A credential or API key given by value contributes only its SHA-256 digest.
+// A credential or API key given by value contributes only its SHA-256 digest. Pass options from
+// withAPIKeyFileRead, so an API key file contributes the digest of the key read, not its path. A credential
+// file refreshes while running, so it contributes its path; it must keep one principal for the process.
 func flowDefinitionCacheServerIdentity(options options) string {
 	absolutePath := func(path string) string {
 		if absolute, err := filepath.Abs(path); err == nil && path != "" {
@@ -128,6 +130,10 @@ func flowDefinitionCacheServerIdentity(options options) string {
 
 // serveWeb keeps the FlowService connection for the server lifetime; --timeout bounds only startup checks.
 func (a *App) serveWeb(ctx context.Context, options options, webOptions webOptions) (runErr error) {
+	options, err := options.withAPIKeyFileRead()
+	if err != nil {
+		return newOperationError("connect", err)
+	}
 	connection, err := newServerConnection(options, "FlowService")
 	if err != nil {
 		return newOperationError("connect", err)
@@ -269,6 +275,7 @@ func printWebUsage(output io.Writer) {
 	fmt.Fprintln(output, "  --history-wait-timeout duration          maximum wait for new Flow history events (default 50s)")
 	fmt.Fprintln(output, "  --flow-rendering-dir path                directory containing Flow Definition Graph JSON files")
 	fmt.Fprintln(output, "  --flow-definition-cache-dir path         directory of the uploaded Flow definition disk cache (default under the system temp directory)")
+	fmt.Fprintln(output, "                                           entries follow --credential-file's path: keep it on one principal, or restart with another directory")
 	fmt.Fprintln(output, "  --flow-definition-cache-max-bytes bytes  size cap of that cache (default 67108864, 64 MiB; 0 turns it off)")
 	fmt.Fprintln(output, "  --allowed-hosts names                    comma-separated extra host names that /api requests may use; enables the Host check")
 	fmt.Fprintln(output, "  --open                                   open Dex Web in the default browser (default true; --open=false disables)")

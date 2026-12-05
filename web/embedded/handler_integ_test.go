@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -607,18 +608,32 @@ func (client *revisionedDefinitionClient) GetFlowDefinitions(context.Context, *d
 }
 
 func TestEmbeddedFlowDefinitionCacheNeedsATargetIdentity(t *testing.T) {
+	// The cache runs only on Linux and macOS; elsewhere a positive size warns once and reads every time.
+	isCacheSupported := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+	cachedGetCalls, cachedFiles, unsupportedWarnings := int32(1), 1, 0
+	if !isCacheSupported {
+		cachedGetCalls, cachedFiles, unsupportedWarnings = 2, 0, 1
+	}
 	for _, scenario := range []struct {
 		name         string
 		maxBytes     int64
 		identity     string
 		wantGetCalls int32
 		wantFiles    int
+		wantWarnings int
 	}{
-		{name: "no identity", maxBytes: 1 << 20, wantGetCalls: 2},
+		{name: "no identity", maxBytes: 1 << 20, wantGetCalls: 2, wantWarnings: unsupportedWarnings},
 		{name: "cache off", identity: "cluster-a/tenant-1", wantGetCalls: 2},
-		{name: "identity and size", maxBytes: 1 << 20, identity: "cluster-a/tenant-1", wantGetCalls: 1, wantFiles: 1},
+		{
+			name: "identity and size", maxBytes: 1 << 20, identity: "cluster-a/tenant-1",
+			wantGetCalls: cachedGetCalls, wantFiles: cachedFiles, wantWarnings: unsupportedWarnings,
+		},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			var diagnosticLog bytes.Buffer
+			previousLogger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&diagnosticLog, nil)))
+			t.Cleanup(func() { slog.SetDefault(previousLogger) })
 			client := &revisionedDefinitionClient{}
 			cacheDirectory := t.TempDir()
 			handler, err := embedded.NewDexWebHandler(&embedded.Config{
@@ -646,6 +661,9 @@ func TestEmbeddedFlowDefinitionCacheNeedsATargetIdentity(t *testing.T) {
 			}
 			if client.getCalls.Load() != scenario.wantGetCalls || len(entries) != scenario.wantFiles {
 				t.Fatalf("GetFlowDefinitions calls = %d, cache files = %d", client.getCalls.Load(), len(entries))
+			}
+			if warnings := strings.Count(diagnosticLog.String(), "Flow definition disk cache is off"); warnings != scenario.wantWarnings {
+				t.Fatalf("cache-off warnings = %d, want %d:\n%s", warnings, scenario.wantWarnings, diagnosticLog.String())
 			}
 		})
 	}

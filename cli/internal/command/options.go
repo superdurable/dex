@@ -279,6 +279,20 @@ func (o options) validateTLSSettings() error {
 	return nil
 }
 
+// withAPIKeyFileRead returns o with the API key file read once into its key value, so the connection and the
+// Flow definition cache identity use the same key.
+func (o options) withAPIKeyFileRead() (options, error) {
+	if !o.hasAPIKeyFile && o.apiKeyFile == "" {
+		return o, nil
+	}
+	apiKey, err := o.readAPIKey()
+	if err != nil {
+		return o, err
+	}
+	o.apiKey, o.hasAPIKey, o.apiKeyFile, o.hasAPIKeyFile = apiKey, true, "", false
+	return o, nil
+}
+
 func (o options) readAPIKey() (string, error) {
 	if !o.hasAPIKeyFile && o.apiKeyFile == "" {
 		return strings.TrimSpace(o.apiKey), nil

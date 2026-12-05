@@ -56,7 +56,8 @@ func parseCommandConfig(arguments []string, output io.Writer) (*commandConfig, e
 	flags.StringVar(&cfg.flowServiceAddress, "flow-service-address", "127.0.0.1:8801", "FlowService gRPC target")
 	flags.StringVar(&cfg.web.FlowRenderingDirectory, "flow-rendering-dir", "", "Flow Definition Graph JSON directory")
 	flags.StringVar(&cfg.web.FlowDefinitionCacheDirectory, "flow-definition-cache-dir", "",
-		"directory of the uploaded Flow definition disk cache (default: a directory under the system temp directory)")
+		"directory of the uploaded Flow definition disk cache (default: a directory under the system temp directory); "+
+			"entries are keyed by --flow-service-credential-file's path, so keep that file on one principal or restart with another directory")
 	flags.Int64Var(&cfg.web.FlowDefinitionCacheMaxBytes, "flow-definition-cache-max-bytes", web.DefaultFlowDefinitionCacheMaxBytes,
 		"size cap of the uploaded Flow definition disk cache in bytes; 0 turns the cache off")
 	flags.Bool("start-flow-worker-target-headless", false, "deprecated: has no effect; Dex Web starts Flows on pull Workers")
@@ -122,6 +123,7 @@ func parseCommandConfig(arguments []string, output io.Writer) (*commandConfig, e
 }
 
 // flowDefinitionCacheServerIdentity names the Dex Server and the credential that picks its tenant.
+// The credential file refreshes while running, so its path, not its token, names it.
 func (cfg *commandConfig) flowDefinitionCacheServerIdentity() string {
 	credentialFile := cfg.credentialFile
 	if absolute, err := filepath.Abs(credentialFile); err == nil && credentialFile != "" {

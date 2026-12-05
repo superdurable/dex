@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-//go:build darwin || linux
+//go:build (darwin || linux) && !android && !ios
 
 package web
 

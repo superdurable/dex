@@ -99,9 +99,9 @@ Invalid values return HTTP 400. When the wait expires, Dex Web returns
 HTTP 408, and the Run page polls again.
 
 Uploaded Flow definitions are cached on disk (`flow_definition_disk_cache.go`).
-Each load lists Flow types with their storage revisions, serves cached
-revisions from disk, and calls `GetFlowDefinitions` only for missing or changed
-ones. A document is stored under the revision that `GetFlowDefinitions`
+A load of every definition lists Flow types with their storage revisions,
+serves cached revisions from disk, and calls `GetFlowDefinitions` only for
+missing or changed ones. A document is stored under the revision that `GetFlowDefinitions`
 returned; an empty revision, an older Dex Server, and directory definitions are
 never cached. Files live in the `flow-definitions-v1` subdirectory, are named by
 a SHA-256 of the Dex Server identity, Flow type, and revision, written through a
@@ -110,9 +110,11 @@ removed. A process-level registry gives every server and embedded site that
 uses one absolute directory the same cache, so one mutex and byte count cover
 them. Past the cap, the cache rescans the subdirectory and evicts by
 modification time, so processes sharing it keep an approximate cap, enforced
-when one of them writes. `dex-web`, `dexcli web`, and `dexcli dev`
-derive the identity from their Dex Server address and credential settings.
-The cache identity is the authorization scope:
+when one of them writes. `dexcli dev` derives the identity from its Dex Server
+address and data directory. Standalone `dex-web` and `dexcli web` derive it
+from the Dex Server address, TLS settings, and credential: the path of a bearer
+credential file, which refreshes while running, and the SHA-256 of a credential
+or API key value, with an API key file read once at startup. The cache identity is the authorization scope:
 `GET /api/flow-definitions/by-type?revision=` serves a valid cached copy of
 exactly that revision with no Dex Server call, and otherwise reads with
 `GetFlowDefinitions` and stores under the returned revision. The cache builds

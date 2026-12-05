@@ -322,9 +322,15 @@ Connector setup, then makes no definition reads when nothing changed.
   the revision. **dex-web** builds the identity from
   **--flow-service-address**, TLS settings, and
   **--flow-service-credential-file**. **dexcli web** uses its server and
-  credential settings. **dexcli dev** uses its server address and data
-  directory. Each of them uses one credential per process, and the identity
-  includes it.
+  credential settings, and the SHA-256 of the API key that it reads once from
+  **--api-key-file** at startup. **dexcli dev** uses its server address and
+  data directory. Each of them uses one credential per process, and the
+  identity includes it.
+- **Credential files.** A bearer credential file, **--flow-service-credential-file**
+  of **dex-web** or **--credential-file** of **dexcli web**, is reread while the
+  process runs, so the identity names its path, not its token. Keep credentials
+  of the same principal in that file for the whole life of the process. To
+  change the principal, restart the process or use another cache directory.
 - **Authorization.** The cache identity is the authorization scope. Dex Web can
   serve a cached definition for the same identity without calling the Dex
   Server. A definition holds Flow structure only, such as Flow, Step, and RPC
@@ -358,9 +364,11 @@ these cases:
 - The cache is off: its size is **0**, its directory is unusable, or the system
   is not Linux or macOS.
 - An embedded target has no cache identity.
-- The **revision** parameter is empty. Send at most one **revision** of at most 256 bytes of UTF-8;
-anything else, including a malformed escape, returns HTTP 400
-**FLOW_DEFINITION_REVISION_INVALID**.
+- The **revision** parameter is empty.
+
+Send at most one **revision**, of at most 256 bytes of UTF-8. A repeated
+**revision** parameter, a longer value, a value that is not UTF-8, or a
+malformed percent escape returns HTTP 400 **FLOW_DEFINITION_REVISION_INVALID**.
 
 Changed in 1.45.22: when the response's **revision** is not empty, the ETag of
 **GET /api/flow-definitions/by-type** covers both **definitionRevision** and
