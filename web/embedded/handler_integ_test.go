@@ -259,7 +259,7 @@ func TestHandlerServesUploadedDefinitionsWithoutADirectory(t *testing.T) {
 		t.Fatalf("UploadedFlow on server-a = %d %s", uploaded.status, uploaded.body)
 	}
 	types := host.send(t, http.MethodGet, "/dex-web/server-a/api/flow-definition-types", "", nil)
-	if types.status != http.StatusOK || !strings.Contains(types.body, `{"flowType":"UploadedFlow","source":"uploaded"}`) ||
+	if types.status != http.StatusOK || !strings.Contains(types.body, `{"flowType":"UploadedFlow","source":"uploaded","revision":""}`) ||
 		!strings.Contains(types.body, `"configured":true`) {
 		t.Fatalf("Flow types on server-a = %d %s", types.status, types.body)
 	}

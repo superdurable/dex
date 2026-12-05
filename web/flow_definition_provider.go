@@ -152,8 +152,7 @@ type flowDefinitionSources struct {
 	memoryLocation string
 }
 
-// newFlowDefinitionSources reads directory files and, when client is set, uploaded definitions.
-// A nil cache reads every uploaded definition from the Dex Server; directory files are never cached.
+// newFlowDefinitionSources caches only uploaded definitions, and only when cache is not nil.
 func newFlowDefinitionSources(
 	directory string, client dexpb.FlowServiceClient, cache *flowDefinitionServerCache,
 ) (flowDefinitionSources, error) {

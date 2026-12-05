@@ -59,8 +59,7 @@ func DefaultFlowDefinitionCacheDirectory() string {
 	return filepath.Join(os.TempDir(), name)
 }
 
-// flowDefinitionDiskCache keeps uploaded Flow definition documents on disk, keyed by their storage revision.
-// Many Dex Web processes may share one directory: every write is a rename, and every read checks the digest.
+// flowDefinitionDiskCache keeps uploaded definitions on disk; renamed writes and checked reads let processes share it.
 type flowDefinitionDiskCache struct {
 	directory string
 	maxBytes  int64
@@ -100,8 +99,8 @@ type flowDefinitionCacheHeader struct {
 
 // openFlowDefinitionDiskCache prepares directory, removes stale temp files, and trims the cache to maxBytes.
 //
-// It returns nil when maxBytes is 0. It also returns nil after logging one warning when the directory cannot
-// be created, is not safe to use, or cannot be written; Dex Web then reads every definition from the server.
+// It returns the cache, or nil when maxBytes is 0. It also returns nil, after logging one warning, when the
+// directory cannot be created, is not safe to use, or cannot be written.
 func openFlowDefinitionDiskCache(directory string, maxBytes int64, logger *slog.Logger) *flowDefinitionDiskCache {
 	if maxBytes <= 0 {
 		return nil
@@ -188,7 +187,7 @@ func (c *flowDefinitionDiskCache) loadExistingEntries() {
 	c.evictLocked()
 }
 
-// read returns the cached document of key. A missing, unreadable, or invalid file is a miss; an invalid one is removed.
+// read returns the cached document of key and true, or false on a miss; it removes an invalid file.
 func (c *flowDefinitionDiskCache) read(key flowDefinitionCacheKey) (flowDefinitionDocument, bool) {
 	fileName := key.fileName()
 	filePath := filepath.Join(c.directory, fileName)

@@ -286,8 +286,8 @@ a disk cache. Since 1.48.3, **dexcli web** and **dexcli dev** use it too. Each
 cached definition is stored under its storage revision. On every load, Dex Web
 lists the uploaded Flow types with their revisions. It reads a Flow type from
 disk when its revision is cached. It reads only new or changed Flow types from
-the Dex Server. A page load with no changed definitions makes no definition
-reads.
+the Dex Server. A load of every definition, such as **GET /api/v2/catalog** or
+Connector setup, then makes no definition reads when nothing changed.
 
 - **Directory.** **--flow-definition-cache-dir** sets it. The default is a
   directory under the system temp directory, named for the user. Dex Web
@@ -308,10 +308,10 @@ reads.
   TLS settings, and **--flow-service-credential-file**. **dexcli web** uses its
   server and credential settings. **dexcli dev** uses its server address and
   data directory.
-- **Not cached.** Definitions from **--flow-rendering-dir** are read from the
-  directory on every load. A Dex Server older than server-zd 0.1.39 returns no
-  revisions, so Dex Web reads every definition from it, as before, and writes
-  nothing to disk.
+- **Read from the source.** Definitions from **--flow-rendering-dir** are read
+  from the directory on every load. A Dex Server older than server-zd 0.1.39
+  returns no revisions, so Dex Web reads every definition from it, as before,
+  and writes nothing to disk.
 
 [Embedded Dex Web](/reference/web/embed-dex-web#flow-definition-cache) uses the
 cache only for targets that name a cache identity.
@@ -319,9 +319,10 @@ cache only for targets that name a cache identity.
 **GET /api/flow-definition-types** entries and the
 **GET /api/flow-definitions/by-type** response carry **revision**, the storage
 revision of the uploaded definition. It is empty for a directory definition and
-for an older Dex Server. **GET /api/flow-definitions/by-type** always reads its
-Flow type from the Dex Server, because it has no listing to check a cached copy
-against, and then stores the result. Its ETag and 304 answers are unchanged.
+for an older Dex Server. **GET /api/flow-definitions/by-type** and the v2
+routes for one Flow type read that Flow type from the Dex Server and store the
+result, because they have no listing to check a cached copy against. Their ETag
+and 304 answers are unchanged.
 
 **GET /api/v2/catalog** and **GET /api/flow-definitions** are deprecated since
 1.45.22. Dex Web still serves them, and the cache makes them faster. New code

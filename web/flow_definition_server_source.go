@@ -77,8 +77,8 @@ func (s *serverFlowDefinitionSource) listFlowTypes(ctx context.Context) ([]liste
 	return listed, fmt.Errorf("list uploaded Flow definitions: more than %d pages", flowDefinitionListMaxPages)
 }
 
-// listedPage pairs each listed Flow type with its revision. A page from an older server, or whose
-// revisions do not match its Flow types, gets empty revisions, so every Flow type is read from the server.
+// listedPage returns each listed Flow type with its revision, or with an empty revision when the page's
+// revisions are missing or do not match its Flow types.
 func listedPage(response *dexpb.ListFlowDefinitionsResponse) []listedFlowDefinition {
 	flowTypes, revisions := response.GetFlowTypes(), response.GetRevisions()
 	hasRevisions := len(revisions) == len(flowTypes)
@@ -97,9 +97,7 @@ func listedPage(response *dexpb.ListFlowDefinitionsResponse) []listedFlowDefinit
 }
 
 // readFlowTypes reads the uploaded documents of listed in their order; a Flow type without one is left out.
-//
-// A Flow type whose non-empty revision is in the disk cache comes from disk. The others are read with
-// GetFlowDefinitions, and each returned document with a non-empty revision is stored in the cache.
+// Cached revisions come from disk; the others are read with GetFlowDefinitions and stored.
 //
 // When isolateErrors is true, a failed read becomes a document with readErr for each Flow type it covered,
 // and the returned error is always nil. Otherwise the first failed read is returned. Either way, a definition
