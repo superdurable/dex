@@ -89,7 +89,7 @@ message ManifestNode {
 // Highest behavior and format versions that owners may use when writing commands.
 message VersionBarrier {
   uint32 behavior_version = 1;
-  // Binaries refuse a value above METADATA_FORMAT_VERSION, so they never drop fields 3 and 4.
+  // A sealed manifest has value 2, above METADATA_FORMAT_VERSION, so binaries refuse to rewrite it.
   uint32 format_version = 2;
   // Removed field 4 had message type ApplicationVersionSealSnapshot; never reuse that name.
   reserved 3, 4;
