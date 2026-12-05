@@ -26,9 +26,6 @@ use crate::{
 /// Keys read per inner listing request.
 const PHYSICAL_PAGE_KEYS: u32 = 1000;
 
-/// Newest-version reads one listing keeps in flight, so tens of keys take a few round trips.
-const MAX_CONCURRENT_NEWEST_VERSION_READS: usize = 16;
-
 /// One logical key found in a physical listing.
 enum ListedKey {
     /// A plain object, with its metadata.
@@ -72,9 +69,9 @@ async fn read_visible_page(
     let mut unread_keys = listed_keys.into_iter();
     let mut reads = FuturesOrdered::new();
     let mut objects = Vec::new();
+    let max_concurrent_version_reads = locator.max_concurrent_version_reads();
     loop {
-        while reads.len() < MAX_CONCURRENT_NEWEST_VERSION_READS
-            && objects.len() + reads.len() <= max_keys
+        while reads.len() < max_concurrent_version_reads && objects.len() + reads.len() <= max_keys
         {
             let Some((logical_key, listed_key)) = unread_keys.next() else {
                 break;

@@ -42,9 +42,12 @@ make -C web build
 Open [http://127.0.0.1:8802](http://127.0.0.1:8802). The binary serves the
 embedded SPA, `/api/`, `/healthz`, and `/readyz`. It connects to an existing Dex
 FlowService; it does not start a Dex Server. SIGINT and SIGTERM allow ten seconds
-for HTTP requests to finish before the process exits. `/healthz` is liveness;
-`/readyz` is readiness and calls FlowService with the configured credential on
-every probe. A FlowService outage must not trigger liveness restarts.
+for HTTP requests to finish before the process exits. `/healthz` checks liveness.
+`/readyz` checks only FlowService with the configured credential. A successful
+response includes `status` and `source` and has no `ETag` header.
+`definitionRevision` and `definitionCount` return `""` and `0` for compatibility
+with released clients.
+A FlowService outage must not trigger liveness restarts.
 
 Dex Web has no end-user authentication. Anyone who can reach its HTTP port can
 read and mutate Flows with the configured FlowService credential. Protect the
@@ -61,6 +64,7 @@ such as `DEX_WEB_PORT` and `DEX_WEB_SERVICE_HOST`.
 | --- | --- | --- |
 | `--bind-address` | `DEX_WEB_BIND_ADDRESS` | `127.0.0.1` |
 | `--port` | `DEX_WEB_HTTP_PORT_NUMBER` | `8802` |
+| `--history-wait-timeout` | `DEX_WEB_HISTORY_WAIT_TIMEOUT` | `50s`; maximum wait for new Flow history events |
 | `--flow-service-address` | `DEX_WEB_FLOW_SERVICE_ADDRESS` | `127.0.0.1:8801` |
 | `--flow-rendering-dir` | `DEX_WEB_FLOW_RENDERING_DIRECTORY` | empty |
 | `--start-flow-worker-target-headless` | `DEX_WEB_START_FLOW_WORKER_TARGET_HEADLESS` | `false`; deprecated, no effect |
@@ -81,6 +85,16 @@ browser-storage key that holds Dex Server data, such as recent searches, with
 `scopedStorageKey`. `--frame-ancestors` replaces `frame-ancestors 'none'` and
 `X-Frame-Options: DENY` with the listed CSP sources; the handler entry sets these
 headers on every response.
+
+`--history-wait-timeout` also works with `dexcli web` and `dexcli dev`.
+Set it to a duration from `1s` to `5m`, inclusive. Behind a reverse
+proxy, set it below the proxy's request timeout.
+
+`GET /api/flows/wait` uses the configured duration by default. The optional
+`timeoutSeconds` query parameter takes a positive integer and can shorten the
+wait. Values above the configured duration are capped at that duration.
+Invalid values return HTTP 400. When the wait expires, Dex Web returns
+HTTP 408, and the Run page polls again.
 
 The `embedded` package serves Dex Web for many Dex Servers from a host Go HTTP
 server; see the Developer reference page "Embed Dex Web in a Go server". Each
@@ -169,10 +183,11 @@ page, provide a directory at startup:
 dexcli dev --flow-rendering-dir ./build/flow-definitions
 ```
 
-Dex recursively scans JSON files on every definition-dependent request. Generate them with `dexcli visualize SOURCE
---json --out ./build/flow-definitions/name`; changes become visible without a
-Dex Web restart. Invalid JSON, unsupported schema versions, and source read
-failures return a typed 503 and make `/readyz` fail.
+Dex recursively scans JSON files on every definition request. Generate them with
+`dexcli visualize SOURCE --json --out ./build/flow-definitions/name`. Changes
+become visible without a Dex Web restart. If the configured directory is missing
+or the path points to a file, Dex Web logs a warning and continues starting.
+Invalid JSON, unsupported schema versions, and source read failures return a typed 503.
 
 Dex Web is one UI. `/` opens the Flows page at `/v1/flows`, and the header's
 main navigation holds only **Flows**. Pages that may still change sit in one
@@ -757,9 +772,8 @@ above, alongside server-zd. Pass `--flow-service-address` or `DEX_WEB_FLOW_SERVI
 to select that service.
 
 Web starts even when that upstream is unavailable. `/healthz` reports
-process liveness. `/readyz` validates the current definition snapshot and a
-FlowService `HealthCheck`, returning `definitionRevision`, source, and definition
-count; `/api/*` returns an upstream error until FlowService is available.
+process liveness. `/readyz` calls FlowService `HealthCheck`. `/api/*` returns an
+upstream error until FlowService is available.
 Readiness uses `HealthCheck` because a search can exceed the builtin visibility
 scan budget.
 

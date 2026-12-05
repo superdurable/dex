@@ -8,7 +8,7 @@ Choose by who publishes, and define when a publication is rejected or redirected
 
 ### Drain internal Channels
 
-Derived from: [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Flow completion](../../../SKILL.md#flow-timeout-completion-and-cancellation).
+Derived from: [Conditions](../channel.md#conditions-and-channel-messages), [Flow completion](../flow.md#flow-timeout-completion-and-cancellation).
 
 Producers and consumers are branches of one Flow; finish only after every published message is handled. Go folder: `drain-channels/internal-drain`.
 
@@ -25,7 +25,7 @@ WriteRecords.execute -> if end marker: gracefulComplete(report) else: write; goT
 
 ### Drain an external Channel
 
-Derived from: [Flow completion](../../../SKILL.md#flow-timeout-completion-and-cancellation), [ID reuse](../../../SKILL.md#starting-a-flow-and-id-reuse), [RPCs](../../../SKILL.md#rpcs).
+Derived from: [Flow completion](../flow.md#flow-timeout-completion-and-cancellation), [ID reuse](../flow.md#starting-a-flow-and-id-reuse), [RPCs](../rpc.md#rpcs).
 
 Bursty external messages; the Flow stays short and restarts on the next message. Go folder: `drain-channels/external-publishing`.
 
@@ -58,7 +58,7 @@ Controller(entityId, message):                   // flowId = entityId; message h
 
 ## Control Long-Running Work
 
-Derived from: [Starting a Flow](../../../SKILL.md#starting-a-flow-and-id-reuse), [Snapshots](../../../SKILL.md#repeated-execution-snapshots-and-locks).
+Derived from: [Starting a Flow](../flow.md#starting-a-flow-and-id-reuse), [Snapshots](../attribute.md#repeated-execution-snapshots-and-locks).
 
 Long repeating work that callers change or stop while it runs. Go folder: `control-long-running-work`.
 
@@ -83,7 +83,7 @@ rpc requestStop        -> stopRequested = true
 
 ## Responsive update
 
-Derived from: [Runs, reads, and outputs](../../../SKILL.md#runs-reads-and-outputs), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks), [Streams](../../../SKILL.md#streams).
+Derived from: [Runs, reads, and outputs](../client.md#runs-reads-and-outputs), [Locks](../attribute.md#repeated-execution-snapshots-and-locks), [Streams](../stream.md#streams).
 
 Return at the boundary the caller needs while the Flow keeps owning durable work. Set the request timeout at the HTTP or admission boundary.
 

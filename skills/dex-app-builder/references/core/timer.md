@@ -2,6 +2,12 @@
 
 A Timer is a durable Server-side WaitFor Condition. It survives Worker and Server restarts and uses no Worker while it waits.
 
+## Timers
+
+- A Timer waits a whole-second duration from the Server time of the WaitFor result that commits it. It is elapsed time, not a calendar: the application computes calendar dates, and a deadline business logic compares with the clock is stored in an Attribute.
+- A WaitFor that runs again starts a new Timer, so a hard-coded full duration restarts the clock. For a deadline measured from a business start, keep the deadline in Step input or an Attribute committed before the Step execution was created (start input reaches only the start Step), and wait max(0, ceil(deadline - now)). Do not measure this deadline from the Context's first-attempt time: time travel keeps it. Clock skew can move the wake-up either way.
+- A Timer never fires early unless SkipTimer skips it, but it can fire late, with no fixed bound, when the Server is busy or fails over.
+
 ## When to use
 
 | Need | Use |

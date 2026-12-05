@@ -9,33 +9,43 @@
 package embedded_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/embedded"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // dexServer is one fake Dex Server; it answers only callers that send its own token.
 type dexServer struct {
 	dexpb.UnimplementedFlowServiceServer
-	name         string
-	engine       dexpb.ServerEngine
-	searchCount  atomic.Int32
-	stopRequests chan *dexpb.StopFlowRequest
+	name                 string
+	engine               dexpb.ServerEngine
+	searchCount          atomic.Int32
+	listDefinitionsCount atomic.Int32
+	getDefinitionsCount  atomic.Int32
+	healthUnavailable    atomic.Bool
+	stopRequests         chan *dexpb.StopFlowRequest
 }
 
 func (s *dexServer) SearchFlows(ctx context.Context, _ *dexpb.SearchFlowsRequest) (*dexpb.SearchFlowsResponse, error) {
@@ -56,6 +66,9 @@ func (s *dexServer) GetServerInfo(ctx context.Context, _ *emptypb.Empty) (*dexpb
 }
 
 func (s *dexServer) HealthCheck(ctx context.Context, _ *emptypb.Empty) (*dexpb.HealthInfo, error) {
+	if s.healthUnavailable.Load() {
+		return nil, status.Error(codes.Unavailable, "starting")
+	}
 	return &dexpb.HealthInfo{}, s.checkToken(ctx)
 }
 
@@ -75,6 +88,7 @@ const uploadedFlowDefinition = `{"schemaVersion":"2.0","valid":true,"source":{"l
 	`"display":{"rpcName":"GetDexDisplay","fields":[]},"actions":[]}}`
 
 func (s *dexServer) ListFlowDefinitions(ctx context.Context, _ *dexpb.ListFlowDefinitionsRequest) (*dexpb.ListFlowDefinitionsResponse, error) {
+	s.listDefinitionsCount.Add(1)
 	if err := s.checkToken(ctx); err != nil {
 		return nil, err
 	}
@@ -85,6 +99,7 @@ func (s *dexServer) ListFlowDefinitions(ctx context.Context, _ *dexpb.ListFlowDe
 }
 
 func (s *dexServer) GetFlowDefinitions(ctx context.Context, request *dexpb.GetFlowDefinitionsRequest) (*dexpb.GetFlowDefinitionsResponse, error) {
+	s.getDefinitionsCount.Add(1)
 	if err := s.checkToken(ctx); err != nil {
 		return nil, err
 	}
@@ -271,14 +286,99 @@ func TestHandlerServesPagesUnderEachBasePath(t *testing.T) {
 				t.Fatalf("GET %s%s = %d %v %s", basePath, pagePath, result.status, result.header, result.body)
 			}
 		}
-		if result := host.send(t, http.MethodGet, basePath+"/readyz", "", nil); result.status != http.StatusOK {
-			t.Fatalf("readiness of %s = %d %s", serverID, result.status, result.body)
+		result := host.send(t, http.MethodGet, basePath+"/readyz", "", nil)
+		requireReadyResponse(t, result, "server")
+	}
+	for _, server := range []*dexServer{host.serverA, host.serverB} {
+		if listCalls, getCalls := server.listDefinitionsCount.Load(), server.getDefinitionsCount.Load(); listCalls != 0 || getCalls != 0 {
+			t.Fatalf("readiness of %s made %d ListFlowDefinitions and %d GetFlowDefinitions calls", server.name, listCalls, getCalls)
 		}
 	}
 	// The host's ServeMux answers this one; Dex Web's own redirect is covered by the standalone tests.
 	redirect := host.send(t, http.MethodGet, "/dex-web/server-a", "", nil)
 	if redirect.status/100 != 3 || redirect.header.Get("Location") != "/dex-web/server-a/" {
 		t.Fatalf("mount without slash = %d %v", redirect.status, redirect.header)
+	}
+}
+
+func TestHandlerReadinessSkipsMissingDirectory(t *testing.T) {
+	var diagnosticLog bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&diagnosticLog, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+	server, client := startDexServer(t, "server", dexpb.ServerEngine_SERVER_ENGINE_ZD)
+	targets := []embedded.Target{
+		{FlowServiceClient: client, BasePath: "/dex", FlowRenderingDirectory: filepath.Join(t.TempDir(), "missing-first")},
+		{FlowServiceClient: client, BasePath: "/other", FlowRenderingDirectory: filepath.Join(t.TempDir(), "missing-second")},
+	}
+	handler, err := embedded.NewDexWebHandler(&embedded.Config{
+		AllowedHosts: []string{"dex.example"},
+		ResolveTarget: func(request *http.Request) (embedded.Target, error) {
+			if strings.HasPrefix(request.URL.Path, "/other/") {
+				return targets[1], nil
+			}
+			return targets[0], nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range targets {
+		readiness := httptest.NewRecorder()
+		handler.ServeHTTP(readiness, httptest.NewRequest(http.MethodGet, target.BasePath+"/readyz", nil))
+		requireReadyResponse(t, response{status: readiness.Code, header: readiness.Header(), body: readiness.Body.String()}, "local+server")
+		health := httptest.NewRecorder()
+		handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, target.BasePath+"/healthz", nil))
+		if health.Code != http.StatusOK {
+			t.Fatalf("health response = %d %s", health.Code, health.Body.String())
+		}
+		rejected := httptest.NewRecorder()
+		handler.ServeHTTP(rejected, httptest.NewRequest(http.MethodGet, "http://denied.example"+target.BasePath+"/api/v2/flow-types", nil))
+		if rejected.Code != http.StatusForbidden {
+			t.Fatalf("response to rejected Host = %d %s", rejected.Code, rejected.Body.String())
+		}
+	}
+	if diagnosticLog.Len() != 0 {
+		t.Fatalf("probes or rejected requests checked a Flow rendering directory: %q", diagnosticLog.String())
+	}
+	server.healthUnavailable.Store(true)
+	probe := httptest.NewRecorder()
+	handler.ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/dex/readyz", nil))
+	if probe.Code != http.StatusServiceUnavailable || !strings.Contains(probe.Body.String(), `"code":"FLOW_SERVICE_UNAVAILABLE"`) {
+		t.Fatalf("readiness response = %d %s", probe.Code, probe.Body.String())
+	}
+	if listCalls, getCalls := server.listDefinitionsCount.Load(), server.getDefinitionsCount.Load(); listCalls != 0 || getCalls != 0 {
+		t.Fatalf("readiness made %d ListFlowDefinitions and %d GetFlowDefinitions calls", listCalls, getCalls)
+	}
+	for _, target := range targets {
+		for range 2 {
+			page := httptest.NewRecorder()
+			handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, target.BasePath+"/", nil))
+			if page.Code != http.StatusOK {
+				t.Fatalf("page response = %d %s", page.Code, page.Body.String())
+			}
+		}
+		if !strings.Contains(diagnosticLog.String(), target.FlowRenderingDirectory) {
+			t.Fatalf("warning for %q: %q", target.FlowRenderingDirectory, diagnosticLog.String())
+		}
+	}
+	if strings.Count(diagnosticLog.String(), "Dex Web Flow rendering directory is unavailable") != len(targets) {
+		t.Fatalf("directory warning log = %q", diagnosticLog.String())
+	}
+}
+
+func requireReadyResponse(t *testing.T, result response, source string) {
+	t.Helper()
+	if result.status != http.StatusOK || len(result.header.Values("ETag")) != 0 {
+		t.Fatalf("readiness response = %d %v %s", result.status, result.header, result.body)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(result.body), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload) != 4 || payload["status"] != "ready" || payload["source"] != source ||
+		payload["definitionRevision"] != "" || payload["definitionCount"] != float64(0) {
+		t.Fatalf("readiness payload = %v", payload)
 	}
 }
 
@@ -439,6 +539,52 @@ func TestHandlerOptionsStayWithTheirHandler(t *testing.T) {
 	}
 }
 
+type historyWaitClient struct {
+	dexpb.FlowServiceClient
+	deadline time.Time
+}
+
+func (client *historyWaitClient) WaitForHistoryEvent(ctx context.Context, _ *dexpb.WaitForHistoryEventRequest, _ ...grpc.CallOption) (*dexpb.WaitForHistoryEventResponse, error) {
+	client.deadline, _ = ctx.Deadline()
+	return nil, status.Error(codes.DeadlineExceeded, "history wait timed out")
+}
+
+func TestEmbeddedHistoryWaitTimeout(t *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		configured time.Duration
+		want       time.Duration
+	}{
+		{name: "default", want: 50 * time.Second},
+		{name: "minimum", configured: time.Second, want: time.Second},
+		{name: "maximum", configured: 5 * time.Minute, want: 5 * time.Minute},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			client := &historyWaitClient{}
+			handler, err := embedded.NewDexWebHandler(&embedded.Config{
+				ResolveTarget: func(*http.Request) (embedded.Target, error) {
+					return embedded.Target{FlowServiceClient: client, BasePath: "/dex-web/server-a"}, nil
+				},
+				HistoryWaitTimeout: scenario.configured,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodGet, "/dex-web/server-a/api/flows/wait?flowId=flow&runId=run&nextInternalEventId=1", nil)
+			response := httptest.NewRecorder()
+			start := time.Now()
+			handler.ServeHTTP(response, request)
+			end := time.Now()
+			if response.Code != http.StatusRequestTimeout {
+				t.Fatalf("status = %d, want 408: %s", response.Code, response.Body)
+			}
+			if client.deadline.Before(start.Add(scenario.want)) || client.deadline.After(end.Add(scenario.want)) {
+				t.Fatalf("deadline = %s, want a timeout of %s", client.deadline, scenario.want)
+			}
+		})
+	}
+}
+
 func TestNewDexWebHandlerValidatesConfig(t *testing.T) {
 	if _, err := embedded.NewDexWebHandler(&embedded.Config{}); err == nil {
 		t.Fatal("missing resolver was accepted")
@@ -446,6 +592,12 @@ func TestNewDexWebHandlerValidatesConfig(t *testing.T) {
 	resolve := func(*http.Request) (embedded.Target, error) { return embedded.Target{}, embedded.ErrTargetNotFound }
 	if _, err := embedded.NewDexWebHandler(&embedded.Config{ResolveTarget: resolve, FrameAncestors: []string{"*"}}); err == nil {
 		t.Fatal("wildcard frame ancestor was accepted")
+	}
+	for _, timeout := range []time.Duration{-time.Second, 999 * time.Millisecond, 5*time.Minute + time.Nanosecond} {
+		_, err := embedded.NewDexWebHandler(&embedded.Config{ResolveTarget: resolve, HistoryWaitTimeout: timeout})
+		if err == nil || !strings.Contains(err.Error(), "history-wait-timeout must be at least 1s and at most 5m") {
+			t.Fatalf("HistoryWaitTimeout=%s: %v", timeout, err)
+		}
 	}
 }
 

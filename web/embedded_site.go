@@ -12,6 +12,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
 	"github.com/superdurable/dex/web/api"
@@ -29,9 +31,12 @@ type EmbeddedSiteConfig struct {
 	AllowedHosts []string
 	// WebVersion defaults empty and has the same meaning as Config.WebVersion for every target.
 	WebVersion string
+	// HistoryWaitTimeout limits GET /api/flows/wait for every target. Zero uses DefaultHistoryWaitTimeout.
+	HistoryWaitTimeout time.Duration
 }
 
 // EmbeddedSiteTarget is the Dex Server that one request reaches. Dex Web keeps no part of it after the request.
+// The only exception is the directory path in the once-per-directory warning record.
 type EmbeddedSiteTarget struct {
 	// FlowServiceClient is required and already carries the credentials for the Dex Server.
 	FlowServiceClient dexpb.FlowServiceClient
@@ -50,26 +55,35 @@ type EmbeddedSiteTarget struct {
 }
 
 // EmbeddedSite serves Dex Web for a target chosen per request. It shares only immutable pages between targets.
+// The only exception is the once-per-directory warning record.
 type EmbeddedSite struct {
-	pages      *sitePages
-	protection apiRequestProtection
-	webVersion string
+	pages                       *sitePages
+	protection                  apiRequestProtection
+	webVersion                  string
+	historyWaitTimeout          time.Duration
+	checkedRenderingDirectories sync.Map
 }
 
 // NewEmbeddedSite builds the shared pages from assets, whose "dist" directory holds the built SPA.
-// It returns an error when cfg.FrameAncestors is invalid.
+// It returns an error when cfg.FrameAncestors or cfg.HistoryWaitTimeout is invalid.
 func NewEmbeddedSite(cfg *EmbeddedSiteConfig, assets fs.FS) (*EmbeddedSite, error) {
 	if cfg == nil {
 		panic("embedded Web config must not be nil")
+	}
+	if cfg.HistoryWaitTimeout != 0 {
+		if err := ValidateHistoryWaitTimeout(cfg.HistoryWaitTimeout); err != nil {
+			return nil, err
+		}
 	}
 	pages, err := newSitePages(assets, cfg.FrameAncestors)
 	if err != nil {
 		return nil, err
 	}
 	return &EmbeddedSite{
-		pages:      pages,
-		protection: newAPIRequestProtection(newAllowedHostsPolicy(cfg.AllowedHosts)),
-		webVersion: cfg.WebVersion,
+		pages:              pages,
+		protection:         newAPIRequestProtection(newAllowedHostsPolicy(cfg.AllowedHosts)),
+		webVersion:         cfg.WebVersion,
+		historyWaitTimeout: cfg.HistoryWaitTimeout,
 	}, nil
 }
 
@@ -120,9 +134,28 @@ func (targetRequest *embeddedTargetRequest) serve(response http.ResponseWriter, 
 	}
 	routes := site.pages.newTargetRouteMux(targetRoutes{
 		client: target.FlowServiceClient, flowDefinitions: flowDefinitions, basePath: basePath, hasHostNavigation: target.HasHostNavigation,
-		webVersion: site.webVersion,
+		webVersion: site.webVersion, historyWaitTimeout: site.historyWaitTimeout,
 	})
-	serveUnderBasePath(response, request, basePath, site.protection.wrap(refuseWorkerHealthProbes(routes)))
+	targetHandler := &embeddedRenderingDirectoryWarning{
+		site: site, directory: flowDefinitions.directory, next: refuseWorkerHealthProbes(routes),
+	}
+	serveUnderBasePath(response, request, basePath, site.protection.wrap(targetHandler))
+}
+
+type embeddedRenderingDirectoryWarning struct {
+	site      *EmbeddedSite
+	directory string
+	next      http.Handler
+}
+
+func (warning *embeddedRenderingDirectoryWarning) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	// Embedded targets first become known when the host resolves a request.
+	if warning.directory != "" && request.URL.Path != "/readyz" && request.URL.Path != "/healthz" {
+		if _, checked := warning.site.checkedRenderingDirectories.LoadOrStore(warning.directory, struct{}{}); !checked {
+			warnUnavailableFlowRenderingDirectory(warning.directory)
+		}
+	}
+	warning.next.ServeHTTP(response, request)
 }
 
 // refuseWorkerHealthProbes keeps callers from making the host process dial addresses inside its network.

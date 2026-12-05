@@ -4,7 +4,7 @@ Part of the [design patterns](../patterns.md).
 
 ## Durable AI agents
 
-Derived from: [Repeated execution](../../../SKILL.md#repeated-execution-snapshots-and-locks), [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Timers](../../../SKILL.md#timers), [Cancellation](../../../SKILL.md#flow-timeout-completion-and-cancellation), [RPCs](../../../SKILL.md#rpcs), [Streams](../../../SKILL.md#streams), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds), [Default limits](../../../SKILL.md#default-limits), the Musts to [make each external effect safe to repeat and keep external calls out of Step methods that hold a lock an RPC takes](../../../SKILL.md#must).
+Derived from: [Repeated execution](../attribute.md#repeated-execution-snapshots-and-locks), [WaitFor and Execute](../step.md#waitfor-and-execute), [Conditions](../channel.md#conditions-and-channel-messages), [Timers](../timer.md#timers), [Cancellation](../flow.md#flow-timeout-completion-and-cancellation), [RPCs](../rpc.md#rpcs), [Streams](../stream.md#streams), [Workers](../step.md#workers-attempts-and-time-bounds), [Default limits](../flow.md#default-limits), the Musts to [make each external effect safe to repeat and keep external calls out of Step methods that hold a lock an RPC takes](../../../SKILL.md#must).
 
 Use when Dex owns an agent's conversation, model calls, tools, approvals, and long waits. Example: `products/ai-agent` in Go, Python, and TypeScript.
 
@@ -15,7 +15,7 @@ The released dex-agents packages implement this shape; check their [message rete
 - Keep messages in Dex state, not Worker memory; every model call, on any Worker or retry, rebuilds its input from committed messages.
 - A transcript that can grow goes in a [sequentially chunked AttributeMap](flow-shapes-and-state.md#sequentially-chunked-attributemap), with the next sequence, retained and summarized ranges, pending calls, and status in a small Attribute. Read known chunk keys; never enumerate the map to paginate.
 - When compaction deletes archived chunks, commit the summary that covers them before or with the deletes.
-- Keep per-session configuration, such as model, effort, or tool policy, in its own Attribute, changed by a typed RPC. The first Step of a turn copies it into the turn state, so a change applies from the next turn. Store references such as a model ID or connection name, not credentials ([secrets](../../../SKILL.md#attributes-loading-and-secrets)).
+- Keep per-session configuration, such as model, effort, or tool policy, in its own Attribute, changed by a typed RPC. The first Step of a turn copies it into the turn state, so a change applies from the next turn. Store references such as a model ID or connection name, not credentials ([secrets](../attribute.md#attributes-loading-and-secrets)).
 
 ### Plans and output
 

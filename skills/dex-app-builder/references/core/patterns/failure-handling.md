@@ -8,7 +8,7 @@ Use these when retries alone are not enough. Make compensation Steps idempotent,
 
 ### WaitFor failure recovery
 
-Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute).
+Derived from: [WaitFor and Execute](../step.md#waitfor-and-execute).
 
 A failure while establishing the wait is recoverable. Go folder: `primitives/proceed-on-wait-failure`.
 
@@ -24,7 +24,7 @@ Dex runs the same Step's Execute with unchanged input, and Execute decides the r
 
 ### Execute failure recovery
 
-Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Commits](../../../SKILL.md#commits-and-isolation), [Workers](../../../SKILL.md#workers-attempts-and-time-bounds).
+Derived from: [WaitFor and Execute](../step.md#waitfor-and-execute), [Commits](../../../SKILL.md#commits-and-isolation), [Workers](../step.md#workers-attempts-and-time-bounds).
 
 Compensate after Execute retries are exhausted. Go folder: `recovery`.
 
@@ -39,7 +39,7 @@ RestoreQuantity.execute -> compensate; forceFail("payment failed")
 
 ### Fail fast on permanent errors
 
-Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Workers and time bounds](../../../SKILL.md#workers-attempts-and-time-bounds).
+Derived from: [WaitFor and Execute](../step.md#waitfor-and-execute), [Workers and time bounds](../step.md#workers-attempts-and-time-bounds).
 
 Route a provider-confirmed permanent error from Execute to a failure-handling Step or ForceFail instead of returning it, which would retry until the budget runs out. For a permanent error in a WaitFor read, see [step.md](../step.md#waitfor-versus-execute).
 
@@ -47,7 +47,7 @@ Go folder: `fail-fast`; in Rust, [control_patterns/fail_fast](https://github.com
 
 ### Manual recovery
 
-Derived from: [WaitFor and Execute](../../../SKILL.md#waitfor-and-execute), [Conditions](../../../SKILL.md#conditions-and-channel-messages), [Locks](../../../SKILL.md#repeated-execution-snapshots-and-locks).
+Derived from: [WaitFor and Execute](../step.md#waitfor-and-execute), [Conditions](../channel.md#conditions-and-channel-messages), [Locks](../attribute.md#repeated-execution-snapshots-and-locks).
 
 Escalate an exhausted failure to a person. Go folder: `intervention`.
 
@@ -64,7 +64,7 @@ rpc retry -> Retry.publish();  rpc skip -> Skip.publish()
 
 ### Graceful timeout
 
-Derived from: [Flow timeout](../../../SKILL.md#flow-timeout-completion-and-cancellation).
+Derived from: [Flow timeout](../flow.md#flow-timeout-completion-and-cancellation).
 
 Handle the overall Flow deadline with application logic. Go folder: `timeout`.
 
