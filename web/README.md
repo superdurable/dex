@@ -108,6 +108,8 @@ type, and revision, written through a temp file and rename, and checked by
 length and digest on read; a bad file is removed. The cap evicts least recently
 used files by modification time. `dex-web`, `dexcli web`, and `dexcli dev`
 derive the identity from their Dex Server address and credential settings.
+`GET /api/flow-definitions/by-type?revision=` serves a cached copy of exactly
+that revision; without it, the route reads from the Dex Server and stores.
 Embedded targets use the cache only when the host sets
 `Target.FlowDefinitionCacheIdentity` and `Config.FlowDefinitionCacheMaxBytes`.
 `GET /api/v2/catalog` and `GET /api/flow-definitions` are deprecated; see the

@@ -49,6 +49,8 @@ type flowDefinitionLookup interface {
 	FlowDefinitionProvider
 	// loadFlowTypes loads only the definitions of flowTypes; a Flow type without one is left out.
 	loadFlowTypes(ctx context.Context, flowTypes []string) (*FlowDefinitionSnapshot, error)
+	// loadFlowTypeAtRevision loads one Flow type, serving a cached copy of the named storage revision.
+	loadFlowTypeAtRevision(ctx context.Context, flowType string, revision string) (*FlowDefinitionSnapshot, error)
 	// listFlowTypes names every Flow type that has a definition without reading uploaded content.
 	listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error)
 	// catalogSource names the configured definition sources that readiness reports.
@@ -135,6 +137,12 @@ func (p *DirectoryFlowDefinitionProvider) loadFlowTypes(ctx context.Context, flo
 	return p.sources.loadFlowTypes(ctx, flowTypes)
 }
 
+func (p *DirectoryFlowDefinitionProvider) loadFlowTypeAtRevision(
+	ctx context.Context, flowType string, revision string,
+) (*FlowDefinitionSnapshot, error) {
+	return p.sources.loadFlowTypeAtRevision(ctx, flowType, revision)
+}
+
 func (p *DirectoryFlowDefinitionProvider) listFlowTypes(ctx context.Context) (*flowDefinitionTypeList, error) {
 	return p.sources.listFlowTypes(ctx)
 }
@@ -194,27 +202,38 @@ func (s flowDefinitionSources) Load(ctx context.Context) (*FlowDefinitionSnapsho
 }
 
 func (s flowDefinitionSources) loadFlowTypes(ctx context.Context, flowTypes []string) (*FlowDefinitionSnapshot, error) {
+	// Without a revision there is nothing to check a cached copy against, so every Flow type is read.
+	unlisted := make([]listedFlowDefinition, 0, len(flowTypes))
+	for _, flowType := range uniqueFlowTypes(flowTypes) {
+		unlisted = append(unlisted, listedFlowDefinition{flowType: flowType})
+	}
+	return s.loadSelectedFlowTypes(ctx, unlisted)
+}
+
+// loadFlowTypeAtRevision serves a cached copy only when revision names exactly the cached storage revision.
+func (s flowDefinitionSources) loadFlowTypeAtRevision(
+	ctx context.Context, flowType string, revision string,
+) (*FlowDefinitionSnapshot, error) {
+	return s.loadSelectedFlowTypes(ctx, []listedFlowDefinition{{flowType: flowType, revision: revision}})
+}
+
+func (s flowDefinitionSources) loadSelectedFlowTypes(ctx context.Context, selectedFlowTypes []listedFlowDefinition) (*FlowDefinitionSnapshot, error) {
 	local, err := s.readLocalDefinitions()
 	if err != nil {
 		return nil, err
 	}
-	requested := make(map[string]bool, len(flowTypes))
-	for _, flowType := range flowTypes {
-		requested[flowType] = true
+	requested := make(map[string]bool, len(selectedFlowTypes))
+	for _, entry := range selectedFlowTypes {
+		requested[entry.flowType] = true
 	}
-	selected := make([]flowDefinition, 0, len(flowTypes))
+	selected := make([]flowDefinition, 0, len(selectedFlowTypes))
 	for _, definition := range local {
 		if requested[definition.FlowName] {
 			selected = append(selected, definition)
 		}
 	}
 	if s.server != nil {
-		// Without a listing there is no current revision to check a cached copy against, so read them all.
-		unlisted := make([]listedFlowDefinition, 0, len(flowTypes))
-		for _, flowType := range uniqueFlowTypes(flowTypes) {
-			unlisted = append(unlisted, listedFlowDefinition{flowType: flowType})
-		}
-		uploaded, readErr := s.server.readFlowTypes(ctx, withoutLocalFlowTypes(unlisted, local), false)
+		uploaded, readErr := s.server.readFlowTypes(ctx, withoutLocalFlowTypes(selectedFlowTypes, local), false)
 		if readErr != nil {
 			return nil, unavailableDefinitionSource(readErr)
 		}

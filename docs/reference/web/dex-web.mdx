@@ -319,10 +319,19 @@ cache only for targets that name a cache identity.
 **GET /api/flow-definition-types** entries and the
 **GET /api/flow-definitions/by-type** response carry **revision**, the storage
 revision of the uploaded definition. It is empty for a directory definition and
-for an older Dex Server. **GET /api/flow-definitions/by-type** and the v2
-routes for one Flow type read that Flow type from the Dex Server and store the
-result, because they have no listing to check a cached copy against. Their ETag
-and 304 answers are unchanged.
+for an older Dex Server.
+
+**GET /api/flow-definitions/by-type** accepts an optional **revision** query
+parameter, such as the **revision** from **GET /api/flow-definition-types**.
+When the cache holds exactly that revision of the Flow type, Dex Web serves it
+from disk without reading the Dex Server, and the response's **revision**
+equals it. Otherwise, including an unknown or older revision, Dex Web reads the
+Flow type from the Dex Server and stores the result. Send at most one
+**revision** of at most 256 bytes of UTF-8; anything else returns HTTP 400
+**FLOW_DEFINITION_REVISION_INVALID**. The ETag and 304 answers are unchanged.
+
+The v2 routes for one Flow type have no storage revision in their requests, so
+they read that Flow type from the Dex Server and store the result.
 
 **GET /api/v2/catalog** and **GET /api/flow-definitions** are deprecated since
 1.45.22. Dex Web still serves them, and the cache makes them faster. New code

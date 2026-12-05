@@ -504,6 +504,82 @@ func TestFlowDefinitionRoutesReportStorageRevisionsWithoutChangingETags(t *testi
 	}
 }
 
+func TestFlowTypeDefinitionRouteServesARequestedRevisionFromTheCache(t *testing.T) {
+	service := newRevisionedFakeService(2)
+	assets := fstest.MapFS{"dist/index.html": &fstest.MapFile{Data: []byte("<html><head></head><body></body></html>")}}
+	server, err := NewServer(&Config{
+		FlowDefinitionCacheMaxBytes: DefaultFlowDefinitionCacheMaxBytes, FlowDefinitionCacheDirectory: t.TempDir(),
+		FlowDefinitionCacheServerIdentity: "server-a",
+	}, service, assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(target string, ifNoneMatch string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, target, nil)
+		if ifNoneMatch != "" {
+			request.Header.Set("If-None-Match", ifNoneMatch)
+		}
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		return response
+	}
+	revisionOf := func(response *httptest.ResponseRecorder) string {
+		var body struct {
+			Revision string `json:"revision"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatalf("body = %s: %v", response.Body.String(), err)
+		}
+		return body.Revision
+	}
+
+	// No parameter: read as before, and the read fills the cache.
+	plain := get("/api/flow-definitions/by-type?flowType=Flow00", "")
+	if plain.Code != http.StatusOK || revisionOf(plain) != "r1-Flow00" || len(service.readRequests()) != 1 {
+		t.Fatalf("no revision: %d %s, reads %v", plain.Code, plain.Body.String(), service.readRequests())
+	}
+	again := get("/api/flow-definitions/by-type?flowType=Flow00", "")
+	if again.Code != http.StatusOK || len(service.readRequests()) != 2 {
+		t.Fatalf("no revision reads again: reads %v", service.readRequests())
+	}
+
+	cached := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r1-Flow00", "")
+	if cached.Code != http.StatusOK || revisionOf(cached) != "r1-Flow00" || len(service.readRequests()) != 2 {
+		t.Fatalf("cached revision: %d %s, reads %v", cached.Code, cached.Body.String(), service.readRequests())
+	}
+	if cached.Body.String() != plain.Body.String() || cached.Header().Get("ETag") != plain.Header().Get("ETag") {
+		t.Fatalf("cached response differs:\n%s\n%s", cached.Body.String(), plain.Body.String())
+	}
+	notModified := get("/api/flow-definitions/by-type?flowType=Flow00&revision=r1-Flow00", plain.Header().Get("ETag"))
+	if notModified.Code != http.StatusNotModified || len(service.readRequests()) != 2 {
+		t.Fatalf("If-None-Match: %d, reads %v", notModified.Code, service.readRequests())
+	}
+
+	// An unknown revision is not an error: read once, store under Get's revision, then serve it from disk.
+	unknown := get("/api/flow-definitions/by-type?flowType=Flow01&revision=stale", "")
+	if unknown.Code != http.StatusOK || revisionOf(unknown) != "r1-Flow01" || len(service.readRequests()) != 3 {
+		t.Fatalf("unknown revision: %d %s, reads %v", unknown.Code, unknown.Body.String(), service.readRequests())
+	}
+	if stored := get("/api/flow-definitions/by-type?flowType=Flow01&revision=r1-Flow01", ""); stored.Code != http.StatusOK ||
+		len(service.readRequests()) != 3 {
+		t.Fatalf("stored revision: %d, reads %v", stored.Code, service.readRequests())
+	}
+
+	for _, query := range []string{
+		"flowType=Flow00&revision=a&revision=b",
+		"flowType=Flow00&revision=" + strings.Repeat("r", 257),
+		"flowType=Flow00&revision=%FF",
+	} {
+		invalid := get("/api/flow-definitions/by-type?"+query, "")
+		if invalid.Code != http.StatusBadRequest || !strings.Contains(invalid.Body.String(), "FLOW_DEFINITION_REVISION_INVALID") {
+			t.Fatalf("%s = %d %s", query, invalid.Code, invalid.Body.String())
+		}
+	}
+	if longest := get("/api/flow-definitions/by-type?flowType=Flow00&revision="+strings.Repeat("r", 256), ""); longest.Code != http.StatusOK {
+		t.Fatalf("256-byte revision = %d %s", longest.Code, longest.Body.String())
+	}
+}
+
 func TestServerConfigValidatesTheFlowDefinitionCache(t *testing.T) {
 	assets := fstest.MapFS{"dist/index.html": &fstest.MapFile{Data: []byte("<html><head></head><body></body></html>")}}
 	for _, testCase := range []struct {

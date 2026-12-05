@@ -22,6 +22,9 @@ import (
 // maxRequestedFlowTypeBytes bounds the Flow type a browser may ask for; Dex Servers allow far less.
 const maxRequestedFlowTypeBytes = 1024
 
+// maxFlowDefinitionStorageRevisionBytes matches the longest revision a Dex Server returns.
+const maxFlowDefinitionStorageRevisionBytes = 256
+
 // flowTypeDefinitionsResponse is every definition of one Flow type, with graphs.
 type flowTypeDefinitionsResponse struct {
 	FlowType           string              `json:"flowType"`
@@ -67,6 +70,7 @@ func serveFlowDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 // serveFlowTypeDefinitions returns the definitions of one Flow type, so a run page reads only its own.
 // The Flow type is a query parameter because browsers rewrite a "." or ".." path segment.
 // It answers 304 when If-None-Match names the current revision.
+// An optional storage revision lets a cached copy of exactly that revision skip GetFlowDefinitions.
 func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		flowTypes := request.URL.Query()["flowType"]
@@ -79,7 +83,20 @@ func serveFlowTypeDefinitions(provider flowDefinitionLookup) http.HandlerFunc {
 			api.WriteCodedError(response, http.StatusBadRequest, "FLOW_TYPE_INVALID", "Flow type is empty, too long, or not UTF-8")
 			return
 		}
-		snapshot, err := provider.loadFlowTypes(request.Context(), []string{flowType})
+		revisions := request.URL.Query()["revision"]
+		if len(revisions) > 1 {
+			api.WriteCodedError(response, http.StatusBadRequest, "FLOW_DEFINITION_REVISION_INVALID", "Send at most one revision query parameter")
+			return
+		}
+		revision := ""
+		if len(revisions) == 1 {
+			revision = revisions[0]
+		}
+		if len(revision) > maxFlowDefinitionStorageRevisionBytes || !utf8.ValidString(revision) {
+			api.WriteCodedError(response, http.StatusBadRequest, "FLOW_DEFINITION_REVISION_INVALID", "Revision is too long or not UTF-8")
+			return
+		}
+		snapshot, err := provider.loadFlowTypeAtRevision(request.Context(), flowType, revision)
 		if err != nil {
 			writeFlowDefinitionSourceError(response, err)
 			return
