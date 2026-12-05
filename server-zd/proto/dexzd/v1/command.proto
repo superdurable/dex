@@ -22,6 +22,9 @@ message LogRecord {
   oneof body {
     FlowCommand flow = 3;
   }
+  // Removed body extension_record of message ExtensionRecord; never reuse either name.
+  reserved 4;
+  reserved "extension_record";
 }
 
 // A command that changes the state of one Flow (its directory entry and its runs).
