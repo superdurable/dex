@@ -8,14 +8,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard};
 
 use dexzd_cluster_metadata::LeaseValidityDeadline;
 use dexzd_keyspace::PartitionId;
 use tokio::sync::{OwnedSemaphorePermit, watch};
 
-use crate::commit::extension_record::ExtensionCommitTicketSender;
 use crate::flow_coordination::{CommitError, CommitTicketSender};
 
 /// Why a node stopped serving.
@@ -63,31 +62,15 @@ pub(crate) enum NodeState {
     Stopped(NodeStopReason),
 }
 
-pub(crate) struct PendingCommand<Responder = CommitTicketSender> {
-    pub(crate) responder: Responder,
+pub(crate) struct PendingCommand {
+    pub(crate) responder: CommitTicketSender,
     /// Releases the command's bytes from the unapplied budget when dropped.
     pub(crate) _admission: OwnedSemaphorePermit,
 }
 
-/// A submitted log record that waits for apply, by the kind of record.
-pub(crate) enum PendingCommit {
-    FlowCommand(PendingCommand),
-    ExtensionRecord(PendingCommand<ExtensionCommitTicketSender>),
-}
-
-impl PendingCommit {
-    /// Fails the submitter's ticket with `error`.
-    pub(crate) fn fail(self, error: CommitError) {
-        match self {
-            Self::FlowCommand(command) => command.responder.resolve(Err(error)),
-            Self::ExtensionRecord(record) => record.responder.resolve(Err(error)),
-        }
-    }
-}
-
 #[derive(Default)]
 struct PendingCommands {
-    by_command_id: BTreeMap<Vec<u8>, PendingCommit>,
+    by_command_id: BTreeMap<Vec<u8>, PendingCommand>,
     stop_reason: Option<NodeStopReason>,
 }
 
@@ -99,11 +82,6 @@ pub(crate) struct CommitState {
     store_writes: RwLock<()>,
     halted_partitions: Vec<AtomicBool>,
     lease_validity_deadline: LeaseValidityDeadline,
-    /// The application version a seal moves to, or 0; set once, it refuses every later record.
-    ///
-    /// Stored and read by `register` under the pending lock, so a record either registers first
-    /// or is refused.
-    sealing_application_version: AtomicU32,
     /// Store writes that `begin_store_write` refused after the stop.
     #[cfg(feature = "test-util")]
     refused_store_writes: std::sync::atomic::AtomicU64,
@@ -123,7 +101,6 @@ impl CommitState {
                 .map(|_| AtomicBool::new(false))
                 .collect(),
             lease_validity_deadline,
-            sealing_application_version: AtomicU32::new(0),
             #[cfg(feature = "test-util")]
             refused_store_writes: std::sync::atomic::AtomicU64::new(0),
         }
@@ -173,10 +150,10 @@ impl CommitState {
             pending.stop_reason = Some(reason.clone());
             std::mem::take(&mut pending.by_command_id)
         };
-        for (_, pending) in drained {
-            pending.fail(CommitError::NodeStopping {
+        for (_, command) in drained {
+            command.responder.resolve(Err(CommitError::NodeStopping {
                 detail: reason.to_string(),
-            });
+            }));
         }
     }
 
@@ -207,9 +184,6 @@ impl CommitState {
             NodeState::Recovering => Err(CommitError::Unavailable {
                 detail: "the node is recovering".to_owned(),
             }),
-            NodeState::Serving if self.sealing_application_version() != 0 => {
-                Err(sealing_error(self.sealing_application_version()))
-            }
             NodeState::Serving if self.is_lease_valid_now() => Ok(()),
             NodeState::Serving => Err(lease_validity_expired_error()),
             NodeState::Stopped(reason) => Err(CommitError::NodeStopping {
@@ -250,80 +224,22 @@ impl CommitState {
     pub(crate) fn register(
         &self,
         command_id: Vec<u8>,
-        commit: PendingCommit,
+        command: PendingCommand,
     ) -> Result<(), CommitError> {
         let mut pending = self.lock_pending();
-        let refusal = match (&pending.stop_reason, self.sealing_application_version()) {
-            (Some(reason), _) => Some(CommitError::NodeStopping {
+        if let Some(reason) = &pending.stop_reason {
+            let error = CommitError::NodeStopping {
                 detail: reason.to_string(),
-            }),
-            (None, 0) => None,
-            (None, next_version) => Some(sealing_error(next_version)),
-        };
-        if let Some(error) = refusal {
-            commit.fail(error.clone());
+            };
+            command.responder.resolve(Err(error.clone()));
             return Err(error);
         }
-        pending.by_command_id.insert(command_id, commit);
+        pending.by_command_id.insert(command_id, command);
         Ok(())
     }
 
-    /// Refuses every later record with a retryable error while a seal moves to `next_version`.
-    ///
-    /// Records registered before it stay pending and commit. Returns the stop reason, without
-    /// refusing anything, when the node already stopped.
-    pub(crate) fn refuse_records_for_application_version_seal(
-        &self,
-        next_version: u32,
-    ) -> Result<(), NodeStopReason> {
-        let pending = self.lock_pending();
-        if let Some(reason) = &pending.stop_reason {
-            return Err(reason.clone());
-        }
-        self.sealing_application_version
-            .store(next_version, Ordering::Release);
-        Ok(())
-    }
-
-    /// Returns the application version a seal moves to, or 0 while no seal refuses records.
-    fn sealing_application_version(&self) -> u32 {
-        self.sealing_application_version.load(Ordering::Acquire)
-    }
-
-    /// Returns how many submitted records still wait for apply.
-    pub(crate) fn pending_record_count(&self) -> usize {
-        self.lock_pending().by_command_id.len()
-    }
-
-    pub(crate) fn take(&self, command_id: &[u8]) -> Option<PendingCommit> {
+    pub(crate) fn take(&self, command_id: &[u8]) -> Option<PendingCommand> {
         self.lock_pending().by_command_id.remove(command_id)
-    }
-
-    /// Takes the pending Flow command with `command_id`; a Flow record never acknowledges another kind.
-    pub(crate) fn take_flow_command(&self, command_id: &[u8]) -> Option<PendingCommand> {
-        let mut pending = self.lock_pending();
-        match pending.by_command_id.remove(command_id)? {
-            PendingCommit::FlowCommand(command) => Some(command),
-            other @ PendingCommit::ExtensionRecord(_) => {
-                pending.by_command_id.insert(command_id.to_vec(), other);
-                None
-            }
-        }
-    }
-
-    /// Takes the pending extension record with `command_id`; an extension record never acknowledges another kind.
-    pub(crate) fn take_extension_record(
-        &self,
-        command_id: &[u8],
-    ) -> Option<PendingCommand<ExtensionCommitTicketSender>> {
-        let mut pending = self.lock_pending();
-        match pending.by_command_id.remove(command_id)? {
-            PendingCommit::ExtensionRecord(record) => Some(record),
-            other @ PendingCommit::FlowCommand(_) => {
-                pending.by_command_id.insert(command_id.to_vec(), other);
-                None
-            }
-        }
     }
 
     pub(crate) fn halt_partition(&self, partition: PartitionId) {
@@ -359,16 +275,6 @@ pub(crate) fn lease_validity_expired_error() -> CommitError {
 
 /// Lease-lost detail when the local validity deadline passes before a renewal succeeds.
 pub(crate) const LEASE_VALIDITY_EXPIRED_DETAIL: &str = "lease validity expired before renewal";
-
-/// The retryable error for records submitted while a seal moves the application version.
-fn sealing_error(next_version: u32) -> CommitError {
-    CommitError::Unavailable {
-        detail: format!(
-            "the node is sealing the cluster for application version {next_version}; retry on \
-             the node that serves next"
-        ),
-    }
-}
 
 /// The error for commands of a partition that stopped applying after an apply failure.
 pub(crate) fn partition_stopped_error(partition: PartitionId) -> CommitError {

@@ -20,10 +20,10 @@ use dexzd_cluster_metadata::{
 };
 use dexzd_engine::{
     AttributeSyncWaker, BlockingWorkPlacement, CommandApplier, CommitConfig,
-    CommittedRecordHandling, CommittedRecordSink, DeterministicCommandApplier, EffectDependencies,
-    EffectRunner, EffectTasksHandle, EffectsConfig, EngineCommandAndEffectHooks, EngineIdSource,
-    EngineLocalStore, EngineNode, EngineNodeConfig, EngineNodeDependencies, EngineServices,
-    EngineStartError, FlowCoordinationConfig, FlowCoordinatorDependencies, FlowCoordinatorRegistry,
+    DeterministicCommandApplier, EffectDependencies, EffectRunner, EffectTasksHandle,
+    EffectsConfig, EngineCommandAndEffectHooks, EngineIdSource, EngineLocalStore, EngineNode,
+    EngineNodeConfig, EngineNodeDependencies, EngineServices, EngineStartError,
+    FlowCoordinationConfig, FlowCoordinatorDependencies, FlowCoordinatorRegistry,
     HardDeleteObjects, HistoryReadsConfig, HistorySegmentReader, HotStandby, HotStandbyTakeover,
     LocalStoreConfig, NodeMetaUploadLedger, NodeStopReason, RecoveryConfig, SnapshotConfig,
     default_run_settings,
@@ -158,7 +158,6 @@ impl ClusterEnvironment {
             partition_hash_key: PARTITION_HASH_KEY.to_vec(),
             key_layout_version: KEY_LAYOUT_VERSION,
             created_at_unix_micros: START_UNIX_MICROS,
-            creating_application: String::new(),
         };
         self.storage
             .store
@@ -304,7 +303,7 @@ impl NodeProcess {
             metrics: Arc::new(dexzd_metrics::NodeMetrics::unregistered()),
             object_store: object_store_port,
             clock: wall_clock,
-            applier: CommittedRecordHandling::FlowCommand(applier),
+            applier,
             id_source: Arc::clone(&environment.id_source),
             lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline::disarmed(),
         };
@@ -361,9 +360,7 @@ impl NodeProcess {
             );
             let effect_tasks = effect_tasks.start(Arc::new(registry.clone()));
             let hooks = EngineCommandAndEffectHooks {
-                committed_commands: CommittedRecordSink::FlowCommand(
-                    committed_log.sink_for(&factory_label, registry.clone()),
-                ),
+                committed_commands: committed_log.sink_for(&factory_label, registry.clone()),
                 rebuilder: Arc::new(effect_runner),
             };
             *factory_parts
@@ -541,7 +538,6 @@ pub(crate) fn engine_node_config(
         },
         cluster: ClusterConfig {
             partition_count: PARTITION_COUNT,
-            embedding_application: None,
         },
         lease: LeaseConfig {
             duration: LEASE_DURATION,

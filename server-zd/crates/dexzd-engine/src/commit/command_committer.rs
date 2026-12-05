@@ -11,21 +11,16 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use dexzd_apply::{ApplyContext, ApplyOutcome, FlowStateReader};
 use dexzd_clock::WallClock;
-use dexzd_keyspace::{FlowHash, PartitionHasher, PartitionId};
-use dexzd_protocol::dexzd::v1::{ExtensionRecord, FlowCommand, LogRecord, log_record};
+use dexzd_keyspace::PartitionId;
+use dexzd_protocol::dexzd::v1::{FlowCommand, LogRecord, log_record};
 use prost::Message;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
-use uuid::Uuid;
+use tokio::sync::{Semaphore, mpsc};
 
 use crate::commit::EngineLocalStore;
 use crate::commit::commit_state::{
-    CommitState, NodeStopReason, PendingCommand, PendingCommit, partition_stopped_error,
+    CommitState, NodeStopReason, PendingCommand, partition_stopped_error,
 };
 use crate::commit::committed_state_view::CommittedStateView;
-use crate::commit::extension_record::{
-    CommittedRecordKind, ExtensionCommitTicket, ExtensionStamp, ExtensionSubmitError,
-    largest_stamped_extension_record_bytes,
-};
 use crate::commit::replay_checks::{ReplayMismatch, compare_speculative_outcome};
 use crate::engine_id_source::EngineIdSource;
 use crate::flow_coordination::{
@@ -38,8 +33,7 @@ pub(crate) struct LogProposal {
     pub(crate) should_wait_for_commit: bool,
 }
 
-/// Stamps commands or extension records and submits them to the commit pipeline; shared by every
-/// Flow runtime or embedding application caller.
+/// Stamps commands and submits them to the commit pipeline; shared by every Flow runtime.
 #[derive(Clone)]
 pub struct CommandCommitter {
     inner: Arc<CommitterInner>,
@@ -52,17 +46,12 @@ struct CommitterInner {
     id_source: Arc<dyn EngineIdSource>,
     epoch: u64,
     behavior_version: u32,
-    application_version: Option<u32>,
     admission: Arc<Semaphore>,
     /// Each partition's last stamped proposed_at; its lock orders that partition's stamps and
     /// enqueues.
     stamp_watermarks: Vec<Mutex<i64>>,
     proposals: mpsc::UnboundedSender<LogProposal>,
     is_checking_replay: bool,
-    hasher: PartitionHasher,
-    record_kind: CommittedRecordKind,
-    /// A larger record never commits: the log rejects it or it never fits the unapplied budget.
-    extension_record_limit_bytes: usize,
 }
 
 pub(crate) struct CommandCommitterParts {
@@ -72,36 +61,14 @@ pub(crate) struct CommandCommitterParts {
     pub(crate) id_source: Arc<dyn EngineIdSource>,
     pub(crate) epoch: u64,
     pub(crate) behavior_version: u32,
-    /// The recorded application version that this owner writes; `None` for server-zd.
-    pub(crate) application_version: Option<u32>,
     pub(crate) max_unapplied_bytes: u32,
     pub(crate) is_checking_replay: bool,
     pub(crate) proposals: mpsc::UnboundedSender<LogProposal>,
-    /// Derives an extension record's partition from its routing hash.
-    pub(crate) hasher: PartitionHasher,
-    /// The only kind of record the committer accepts.
-    pub(crate) record_kind: CommittedRecordKind,
-}
-
-/// The values stamped on one record under its partition's stamp lock.
-struct RecordStamp {
-    epoch: u64,
-    command_id: Uuid,
-    proposed_at_micros: i64,
-}
-
-/// A record encoded with its final stamp, ready to enqueue.
-struct EncodedRecord<Stamped> {
-    stamped: Stamped,
-    record: Bytes,
-    /// The watermark the partition advances to once the record is enqueued.
-    proposed_at_micros: i64,
 }
 
 impl CommandCommitter {
     pub(crate) fn new(parts: CommandCommitterParts) -> Self {
         let partition_count = parts.state.partition_count() as usize;
-        let max_unapplied_bytes = parts.max_unapplied_bytes as usize;
         Self {
             inner: Arc::new(CommitterInner {
                 state: parts.state,
@@ -110,14 +77,10 @@ impl CommandCommitter {
                 id_source: parts.id_source,
                 epoch: parts.epoch,
                 behavior_version: parts.behavior_version,
-                application_version: parts.application_version,
-                admission: Arc::new(Semaphore::new(max_unapplied_bytes)),
+                admission: Arc::new(Semaphore::new(parts.max_unapplied_bytes as usize)),
                 stamp_watermarks: (0..partition_count).map(|_| Mutex::new(0)).collect(),
                 proposals: parts.proposals,
                 is_checking_replay: parts.is_checking_replay,
-                hasher: parts.hasher,
-                record_kind: parts.record_kind,
-                extension_record_limit_bytes: dexzd_log::MAX_RECORD_LENGTH.min(max_unapplied_bytes),
             }),
         }
     }
@@ -161,149 +124,46 @@ impl CommandCommitter {
         finish_stamp: &mut dyn FnMut(&mut FlowCommand),
     ) -> Result<(FlowCommand, CommitTicket), CommitError> {
         let inner = &*self.inner;
-        // Enqueueing it would write a record that halts the partition at apply.
-        if inner.record_kind != CommittedRecordKind::FlowCommand {
-            return Err(CommitError::Unavailable {
-                detail: "the node commits extension records, so it accepts no Flow command"
-                    .to_owned(),
-            });
-        }
         inner.state.check_serving()?;
         let partition = context.partition;
         assert!(
             u32::from(partition.0) < inner.state.partition_count(),
             "the runtime computes partitions from the cluster's partition count"
         );
-        self.stamp_and_enqueue(
-            partition,
-            urgency,
-            |stamp| {
-                command.epoch = stamp.epoch;
-                command.behavior_version = inner.behavior_version;
-                command.command_id = stamp.command_id.as_bytes().to_vec();
-                command.proposed_at_micros = stamp.proposed_at_micros;
-                finish_stamp(&mut command);
-                let record = Bytes::from(
-                    LogRecord {
-                        partition: u32::from(partition.0),
-                        body: Some(log_record::Body::Flow(command.clone())),
-                    }
-                    .encode_to_vec(),
-                );
-                let proposed_at_micros = command.proposed_at_micros;
-                EncodedRecord {
-                    stamped: command,
-                    record,
-                    proposed_at_micros,
-                }
-            },
-            |admission| {
-                let (responder, ticket) = CommitTicket::new_pair();
-                let pending = PendingCommit::FlowCommand(PendingCommand {
-                    responder,
-                    _admission: admission,
-                });
-                (pending, ticket)
-            },
-        )
-    }
-
-    /// Stamps and enqueues by `routing_hash`, returning its stamp and ticket;
-    /// see [submission constraints](https://github.com/superdurable/dex/blob/main/server-zd/crates/dexzd-engine/README.md#extension-record-submission).
-    pub fn submit_extension_record(
-        &self,
-        routing_hash: FlowHash,
-        payload: Bytes,
-        urgency: CommitUrgency,
-    ) -> Result<(ExtensionStamp, ExtensionCommitTicket), ExtensionSubmitError> {
-        let inner = &*self.inner;
-        if inner.record_kind != CommittedRecordKind::ExtensionRecord {
-            return Err(ExtensionSubmitError::WrongRecordKind);
-        }
-        let record_bytes = largest_stamped_extension_record_bytes(&payload);
-        if record_bytes > inner.extension_record_limit_bytes {
-            return Err(ExtensionSubmitError::RecordTooLarge {
-                record_bytes,
-                limit_bytes: inner.extension_record_limit_bytes,
-            });
-        }
-        inner.state.check_serving()?;
-        let partition = inner.hasher.partition_of(routing_hash);
-        let stamped = self.stamp_and_enqueue(
-            partition,
-            urgency,
-            |stamp| {
-                let record = Bytes::from(
-                    LogRecord {
-                        partition: u32::from(partition.0),
-                        body: Some(log_record::Body::ExtensionRecord(ExtensionRecord {
-                            epoch: stamp.epoch,
-                            command_id: stamp.command_id.as_bytes().to_vec(),
-                            proposed_at_micros: stamp.proposed_at_micros,
-                            routing_hash: routing_hash.0,
-                            payload,
-                        })),
-                    }
-                    .encode_to_vec(),
-                );
-                EncodedRecord {
-                    stamped: ExtensionStamp {
-                        epoch: stamp.epoch,
-                        command_id: stamp.command_id,
-                        proposed_at_micros: stamp.proposed_at_micros,
-                        routing_hash,
-                    },
-                    record,
-                    proposed_at_micros: stamp.proposed_at_micros,
-                }
-            },
-            |admission| {
-                let (responder, ticket) = ExtensionCommitTicket::new_pair();
-                let pending = PendingCommit::ExtensionRecord(PendingCommand {
-                    responder,
-                    _admission: admission,
-                });
-                (pending, ticket)
-            },
-        )?;
-        Ok(stamped)
-    }
-
-    /// Encodes and enqueues under the partition stamp lock; advances the watermark only after enqueueing.
-    fn stamp_and_enqueue<Stamped, Ticket>(
-        &self,
-        partition: PartitionId,
-        urgency: CommitUrgency,
-        encode: impl FnOnce(RecordStamp) -> EncodedRecord<Stamped>,
-        new_pending: impl FnOnce(OwnedSemaphorePermit) -> (PendingCommit, Ticket),
-    ) -> Result<(Stamped, Ticket), CommitError> {
-        let inner = &*self.inner;
         if inner.state.is_partition_halted(partition) {
             return Err(partition_stopped_error(partition));
         }
-        let command_id = inner.id_source.command_id();
+        let command_id = inner.id_source.command_id().as_bytes().to_vec();
+        command.epoch = inner.epoch;
+        command.behavior_version = inner.behavior_version;
+        command.command_id.clone_from(&command_id);
         let mut watermark = self.lock_stamp_watermark(partition);
-        let EncodedRecord {
-            stamped,
-            record,
-            proposed_at_micros,
-        } = encode(RecordStamp {
-            epoch: inner.epoch,
-            command_id,
-            proposed_at_micros: inner
-                .clock
-                .now_unix_micros()
-                .max(watermark.saturating_add(1)),
-        });
+        command.proposed_at_micros = inner
+            .clock
+            .now_unix_micros()
+            .max(watermark.saturating_add(1));
+        finish_stamp(&mut command);
+        let record = Bytes::from(
+            LogRecord {
+                partition: u32::from(partition.0),
+                body: Some(log_record::Body::Flow(command.clone())),
+            }
+            .encode_to_vec(),
+        );
         let admission = u32::try_from(record.len().max(1))
             .ok()
             .and_then(|bytes| inner.admission.clone().try_acquire_many_owned(bytes).ok())
             .ok_or_else(|| CommitError::Unavailable {
                 detail: "the commit backlog is full".to_owned(),
             })?;
-        let (pending, ticket) = new_pending(admission);
-        let command_id = command_id.as_bytes().to_vec();
-        inner.state.register(command_id.clone(), pending)?;
+        let (responder, ticket) = CommitTicket::new_pair();
+        inner.state.register(
+            command_id.clone(),
+            PendingCommand {
+                responder,
+                _admission: admission,
+            },
+        )?;
         let proposal = LogProposal {
             partition,
             record,
@@ -318,13 +178,13 @@ impl CommandCommitter {
                 detail: reason.to_string(),
             };
             if let Some(pending) = inner.state.take(&command_id) {
-                pending.fail(error.clone());
+                pending.responder.resolve(Err(error.clone()));
             }
             return Err(error);
         }
-        *watermark = proposed_at_micros;
+        *watermark = command.proposed_at_micros;
         drop(watermark);
-        Ok((stamped, ticket))
+        Ok((command, ticket))
     }
 
     /// Returns a consistent view of committed state. Reads block, so use it on a
@@ -356,18 +216,6 @@ impl CommandCommitter {
             tracing::error!(partition = partition.0, mismatch = %mismatch, "speculative outcome differs from committed outcome");
             self.inner.state.halt_partition(partition);
         })
-    }
-
-    /// Returns the application version that every extension record this node submits must use.
-    ///
-    /// An embedding application encodes each record's payload for this version. It is the
-    /// version that the cluster's version barrier records, checked before and after this node
-    /// took the lease to equal `EmbeddingApplication::current_version`. It stays fixed while
-    /// the node serves, because only a seal changes it and a seal stops the node.
-    ///
-    /// Returns `None` on a server-zd node, whose Flow commands carry a behavior version instead.
-    pub fn application_version(&self) -> Option<u32> {
-        self.inner.application_version
     }
 
     /// Returns why the node stopped, or `None` while it recovers or serves.

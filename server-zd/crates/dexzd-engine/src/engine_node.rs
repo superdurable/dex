@@ -8,19 +8,10 @@
 
 //! The engine node: startup and recovery, serving, and shutdown.
 
-mod application_version_seal;
 mod local_store_close_waiter;
 mod node_start;
 
-pub use application_version_seal::{
-    ApplicationVersionSeal, ApplicationVersionSealError, ApplicationVersionSealFailure,
-    NodeAfterFailedSeal,
-};
 pub use local_store_close_waiter::LocalStoreCloseWaiter;
-
-use application_version_seal::{
-    check_sealable_cluster, drain_accepted_records, validate_seal_request, write_sealed_barrier,
-};
 
 use std::future::Future;
 use std::sync::Arc;
@@ -39,9 +30,10 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::blocking_work::BlockingWorkPlacement;
+use crate::command_applier::CommandApplier;
 use crate::commit::{
-    AppliedPositionAdvancer, CommandCommitter, CommitConfig, CommitState, CommittedRecordHandling,
-    CommittedRecordKind, NodeStopReason, PartitionApplierPool,
+    AppliedPositionAdvancer, CommandCommitter, CommitConfig, CommitState, NodeStopReason,
+    PartitionApplierPool,
 };
 use crate::engine_id_source::EngineIdSource;
 use crate::engine_node::node_start::{LocalStoreSource, StartOutcome, start_engine_node};
@@ -96,8 +88,8 @@ pub struct EngineNodeDependencies {
     pub object_store: Arc<dyn ObjectStore>,
     /// Wall clock for command timestamps and lease expiry.
     pub clock: Arc<dyn WallClock>,
-    /// Applies committed Flow commands or an embedding application's extension records.
-    pub applier: CommittedRecordHandling,
+    /// Applies committed commands.
+    pub applier: Arc<dyn CommandApplier>,
     /// Creates the command, lineage, and EpochStart writer IDs.
     pub id_source: Arc<dyn EngineIdSource>,
     /// Armed with the lease's local validity; commits are refused and unacknowledged after it passes.
@@ -336,170 +328,6 @@ impl EngineNode {
         self.snapshots.take_snapshot().await
     }
 
-    /// Moves an embedding application's version barrier from `expected_version` to
-    /// `next_version` behind a snapshot that covers the whole log, then releases the lease.
-    ///
-    /// Use it to upgrade an embedding application, which applies one application version per
-    /// cluster. Call it on the node that holds the lease and runs the binary of
-    /// `expected_version`. `next_version` must exceed `expected_version`: an application
-    /// version never goes down, so a rollback ships as a newer version. When it returns `Ok`,
-    /// start the binary of `next_version`: it restores the snapshot and replays no record of
-    /// the previous version. A binary that does not write `next_version` then fails before it
-    /// takes the lease. The seal is the only way to change the application version of an
-    /// existing cluster.
-    ///
-    /// A hot standby of a binary that writes `next_version` and also applies `expected_version`
-    /// can follow the cluster before the seal. Start its takeover after the seal returns `Ok`:
-    /// before, the takeover fails before the lease with
-    /// `MetadataError::ApplicationVersionNotCurrent` and returns the standby, still following.
-    /// A hot standby whose binary does not apply `next_version` stops following once it reads
-    /// the sealed manifest, before it applies any record of `next_version`.
-    ///
-    /// The manifest records the seal snapshot's partition positions, one per partition. A
-    /// local store behind any of them, such as a stopped node's directory or a lagging hot
-    /// standby's store, restores the newest snapshot on its next start or takeover, even while
-    /// the log still holds the records it lacks.
-    ///
-    /// The seal also raises the barrier's format version. A binary built on an engine without
-    /// this seal then refuses every manifest write, so it cannot drop the recorded positions.
-    /// Such a binary still reads the log and holds back no record of a newer writer epoch, so
-    /// stop or replace each of its hot standbys before the first seal of a cluster. Build every
-    /// binary that supports a sealed version on this engine release or a newer one.
-    ///
-    /// The seal runs these steps:
-    ///
-    /// 1. It checks the arguments, then reads the manifest under the ownership fence.
-    ///    `expected_version` must be the version this node writes, the barrier must record it,
-    ///    this node must own the cluster, and no partition may be halted.
-    /// 2. It refuses every later record with the retryable [`CommitError::Unavailable`]. Records
-    ///    accepted before still commit and resolve their tickets; none is dropped.
-    /// 3. It waits, for at most 30 seconds, until those records applied and their last batch
-    ///    finished routing.
-    /// 4. It takes a snapshot that covers that last routed batch, and reads the node lease
-    ///    object, which must name this process, node, and epoch.
-    /// 5. In the manifest write that points every partition at the snapshot, it sets
-    ///    `next_version` and records the snapshot's partition positions, only when the barrier
-    ///    still records `expected_version`. The write fails when another epoch owns the
-    ///    cluster or the local lease validity passed.
-    /// 6. It reads the node lease object again, then shuts the node down and releases the
-    ///    lease, as [`EngineNode::shutdown`] does.
-    ///
-    /// The manifest write is conditional on the manifest it replaces, not on the lease object.
-    /// A write sent while the lease was valid may still land after the lease lapsed, or after a
-    /// successor whose clock ran ahead took the lease. So `Ok` means that the barrier records
-    /// the seal, that the local lease was still valid after the write landed, and that the
-    /// lease object read after it still names this process. After a manifest write was sent,
-    /// the seal reports a definite failure only when a manifest read proves that the write
-    /// never lands; otherwise it reports
-    /// [`ApplicationVersionSealFailure::BarrierWriteOutcomeUnknown`]. Every other failure means
-    /// that this call did not write the barrier. Another node may still have sealed the cluster,
-    /// so after a shutdown read the barrier and start the binary of the version it records.
-    ///
-    /// ```ignore
-    /// match node.seal_for_application_version(1, 2).await {
-    ///     Ok(sealed) => start_binary_of_version(sealed.application_version),
-    ///     Err(error) => match error.node {
-    ///         NodeAfterFailedSeal::Serving(node) => keep_serving(node, error.failure),
-    ///         _ => start_binary_of_version(read_recorded_application_version().await?),
-    ///     },
-    /// }
-    /// ```
-    ///
-    /// The future is not cancel safe. Dropping it drops the node without releasing the lease,
-    /// leaves records refused, and may leave a manifest write in flight; read the manifest then.
-    ///
-    /// Returns [`ApplicationVersionSeal`] with the snapshot, the sealed batch seq, and the lease
-    /// release outcome once the barrier records `next_version`.
-    ///
-    /// Returns [`ApplicationVersionSealError`] otherwise. A failure in step 1 refuses nothing
-    /// and returns the node, still serving, as [`NodeAfterFailedSeal::Serving`], unless the
-    /// node stopped or its lease validity passed meanwhile. Any other failure shuts the node
-    /// down, releases the lease, and reports the release as [`NodeAfterFailedSeal::ShutDown`].
-    /// [`ApplicationVersionSealFailure`] names the cause: `NotAnEmbeddingApplication`,
-    /// `InvalidNextVersion` when `next_version` does not exceed `expected_version`,
-    /// `UnexpectedApplicationVersion` when the barrier or this node's written version is
-    /// another version, `PartitionHalted`, `DrainTimedOut`,
-    /// `NodeStopped`, `Fenced`, `LeaseValidityExpired`, `Snapshot` for storage failures before
-    /// the barrier write, and `BarrierWriteOutcomeUnknown`.
-    ///
-    /// [`CommitError::Unavailable`]: crate::CommitError::Unavailable
-    pub async fn seal_for_application_version(
-        self,
-        expected_version: u32,
-        next_version: u32,
-    ) -> Result<ApplicationVersionSeal, ApplicationVersionSealError> {
-        let checked = async {
-            validate_seal_request(
-                self.committer.application_version(),
-                expected_version,
-                next_version,
-            )?;
-            check_sealable_cluster(&self.snapshots, &self.state, expected_version).await
-        }
-        .await;
-        if let Err(failure) = checked {
-            if self.state.stop_reason().is_none() && self.state.is_lease_valid_now() {
-                return Err(ApplicationVersionSealError {
-                    failure,
-                    node: NodeAfterFailedSeal::Serving(self),
-                });
-            }
-            let lease_release = self.shutdown().await;
-            return Err(ApplicationVersionSealError {
-                failure,
-                node: NodeAfterFailedSeal::ShutDown { lease_release },
-            });
-        }
-        tracing::info!(
-            expected_version,
-            next_version,
-            "sealing the cluster for the next application version"
-        );
-        let sealed = async {
-            self.state
-                .refuse_records_for_application_version_seal(next_version)
-                .map_err(|reason| ApplicationVersionSealFailure::NodeStopped {
-                    detail: reason.to_string(),
-                })?;
-            let sealed_seq = drain_accepted_records(&self.state, &self.snapshots.progress).await?;
-            let snapshot = write_sealed_barrier(
-                &self.snapshots,
-                &self.state,
-                sealed_seq,
-                expected_version,
-                next_version,
-            )
-            .await?;
-            Ok::<_, ApplicationVersionSealFailure>((sealed_seq, snapshot))
-        }
-        .await;
-        let lease_release = self.shutdown().await;
-        match sealed {
-            Ok((sealed_seq, snapshot)) => {
-                tracing::info!(
-                    expected_version,
-                    next_version,
-                    sealed_seq,
-                    "sealed the cluster for the next application version"
-                );
-                Ok(ApplicationVersionSeal {
-                    previous_version: expected_version,
-                    application_version: next_version,
-                    snapshot,
-                    sealed_seq,
-                    lease_release,
-                })
-            }
-            Err(failure) => {
-                tracing::error!(%failure, "the application version seal failed");
-                Err(ApplicationVersionSealError {
-                    failure,
-                    node: NodeAfterFailedSeal::ShutDown { lease_release },
-                })
-            }
-        }
-    }
-
     /// Stops serving, fails waiting tickets, stops every task, and releases the lease.
     ///
     /// It first records the last routed batch as every running partition's position, for at most
@@ -651,26 +479,6 @@ pub(crate) fn validate_config(config: &EngineNodeConfig) -> Result<(), EngineSta
         }),
         None => Ok(()),
     }
-}
-
-/// Checks that only a node of an embedding application applies extension records.
-pub(crate) fn validate_record_kind(
-    config: &EngineNodeConfig,
-    record_kind: CommittedRecordKind,
-) -> Result<(), EngineStartError> {
-    let is_embedding_application = config.cluster.embedding_application.is_some();
-    let detail = match record_kind {
-        CommittedRecordKind::FlowCommand if is_embedding_application => {
-            "cluster.embedding_application names an embedding application, but the node applies Flow commands"
-        }
-        CommittedRecordKind::ExtensionRecord if !is_embedding_application => {
-            "the node applies extension records, but cluster.embedding_application names no embedding application"
-        }
-        CommittedRecordKind::FlowCommand | CommittedRecordKind::ExtensionRecord => return Ok(()),
-    };
-    Err(EngineStartError::InvalidConfig {
-        detail: detail.to_owned(),
-    })
 }
 
 /// Background tasks of a node; dropping it cancels and aborts every task.

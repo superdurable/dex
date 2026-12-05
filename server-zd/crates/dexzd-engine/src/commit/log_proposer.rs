@@ -126,8 +126,6 @@ pub(crate) struct CommitProgress {
     pub(crate) committed_log_bytes: AtomicU64,
     /// Highest batch seq whose frames are all queued to the appliers.
     pub(crate) last_routed_seq: AtomicU64,
-    /// Highest batch seq the router began to queue; equals `last_routed_seq` between batches.
-    pub(crate) last_received_seq: AtomicU64,
 }
 
 impl CommittedBatchRouter {
@@ -155,10 +153,6 @@ impl CommittedBatchRouter {
     }
 
     async fn route(&self, batch: CommittedBatch) -> bool {
-        // Stored before any frame can apply, so a drained seal sees this batch as unfinished.
-        self.progress
-            .last_received_seq
-            .store(batch.seq, Ordering::Release);
         let mut batch_bytes = 0_u64;
         for (partition, records) in batch.records_by_partition {
             batch_bytes += records

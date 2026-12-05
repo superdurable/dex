@@ -12,7 +12,6 @@ use dexzd_protocol::dex::IndexType;
 
 /// Failure to read or change cluster metadata.
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
 pub enum MetadataError {
     /// Object storage could not complete an operation.
     #[error(transparent)]
@@ -89,48 +88,6 @@ pub enum MetadataError {
         behavior_version: u32,
         /// Barrier format version.
         format_version: u32,
-    },
-    /// The manifest records an embedding application version that this binary cannot apply.
-    #[error(
-        "the cluster records version {recorded} of embedding application {application_name:?}, \
-         but this binary supports versions {oldest_supported} to {newest_supported}; start a \
-         binary that supports version {recorded}"
-    )]
-    UnsupportedApplicationVersion {
-        /// Name of the embedding application.
-        application_name: String,
-        /// Application version in the manifest's version barrier.
-        recorded: u32,
-        /// Oldest application version this binary applies.
-        oldest_supported: u32,
-        /// Newest application version this binary applies.
-        newest_supported: u32,
-    },
-    /// The manifest records an embedding application version that this binary applies but
-    /// does not write, so the binary may follow the cluster but not own it.
-    #[error(
-        "the cluster records version {recorded} of embedding application {application_name:?}, \
-         but this binary writes version {current_version}; only a binary that writes version \
-         {recorded} may take the lease, and a seal changes the recorded version"
-    )]
-    ApplicationVersionNotCurrent {
-        /// Name of the embedding application.
-        application_name: String,
-        /// Application version in the manifest's version barrier.
-        recorded: u32,
-        /// Application version this binary writes.
-        current_version: u32,
-    },
-    /// The manifest records another embedding application version than the caller expected.
-    #[error(
-        "the cluster records application version {recorded}, not the expected version \
-         {expected}; read the manifest's version barrier and retry with its version"
-    )]
-    UnexpectedApplicationVersion {
-        /// Application version the caller expected the barrier to record.
-        expected: u32,
-        /// Application version the manifest's version barrier records.
-        recorded: u32,
     },
     /// A required object is absent.
     #[error("{key} metadata is missing")]

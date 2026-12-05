@@ -45,7 +45,7 @@ async fn start_node_with_node_meta_services(
             metrics: Arc::new(dexzd_metrics::NodeMetrics::unregistered()),
             object_store: cluster.object_store.clone(),
             clock: cluster.clock.clone(),
-            applier: dexzd_engine::CommittedRecordHandling::FlowCommand(applier.clone()),
+            applier: applier.clone(),
             id_source: Arc::new(SystemEngineIdSource),
             lease_validity_deadline: lease_validity_deadline.clone(),
         },
@@ -53,9 +53,7 @@ async fn start_node_with_node_meta_services(
             *factory_captured.lock().expect("capture lock") =
                 Some((services.local_store, services.node_meta_lock));
             EngineCommandAndEffectHooks {
-                committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(
-                    factory_runtime.clone(),
-                ),
+                committed_commands: factory_runtime.clone(),
                 rebuilder: factory_runtime,
             }
         },
@@ -65,7 +63,7 @@ async fn start_node_with_node_meta_services(
     let cluster_metadata = dexzd_cluster_metadata::bootstrap_or_validate(
         cluster.object_store.as_ref(),
         cluster.clock.as_ref(),
-        &config.cluster,
+        config.cluster,
     )
     .await
     .expect("cluster exists");

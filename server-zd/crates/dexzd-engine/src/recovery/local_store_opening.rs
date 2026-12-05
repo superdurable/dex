@@ -6,14 +6,13 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dexzd_object_store::ObjectStore;
-use dexzd_protocol::dexzd::v1::{ApplicationVersionSealSnapshot, LogPosition, SnapshotReference};
+use dexzd_protocol::dexzd::v1::SnapshotReference;
 use dexzd_storage::{
     InMemoryLocalStore, LocalReadView, RestoredLocalStore, RocksDbLocalStore, RocksDbStoreOptions,
     restore_snapshot_with_lineage_id,
@@ -94,8 +93,6 @@ impl fmt::Debug for LocalStoreConfig {
 /// What recovery needs to decide whether the local store can be reused.
 pub(crate) struct LocalStoreRequirements<'a> {
     pub(crate) snapshot: Option<&'a SnapshotReference>,
-    /// A store behind it restores `snapshot` instead of replaying records of an older version.
-    pub(crate) application_version_seal_snapshot: Option<&'a ApplicationVersionSealSnapshot>,
     pub(crate) streams: &'a NodeStreams,
     pub(crate) partition_count: u32,
     /// Lineage of a store this start creates empty or restores from a snapshot.
@@ -109,28 +106,6 @@ pub(crate) struct AppliedPosition {
     pub(crate) seq: u64,
     /// Epoch of that batch; see `PartitionMeta.applied_epoch`.
     pub(crate) epoch: u64,
-}
-
-/// Why the retained log may not bring a local store up to date.
-enum ReplayObstacle {
-    /// The store lacks records that the last application version seal snapshot covers.
-    BehindApplicationVersionSeal(EngineStartError),
-    /// The store is ahead of the metadata, or the log lacks batches the store needs.
-    UnreplayableGap(EngineStartError),
-}
-
-impl ReplayObstacle {
-    fn error(&self) -> &EngineStartError {
-        match self {
-            Self::BehindApplicationVersionSeal(error) | Self::UnreplayableGap(error) => error,
-        }
-    }
-
-    fn into_error(self) -> EngineStartError {
-        match self {
-            Self::BehindApplicationVersionSeal(error) | Self::UnreplayableGap(error) => error,
-        }
-    }
 }
 
 /// A local store that the retained log can update.
@@ -163,9 +138,10 @@ pub(crate) async fn open_local_store(
         }
         LocalStoreConfig::InMemory => (restore_in_memory(object_store, requirements).await?, None),
     };
-    // Only a manifest whose newest snapshot predates its seal leaves a restored store behind it.
-    if let Some(obstacle) = find_replay_obstacle(&store, requirements)? {
-        return Err(obstacle.into_error());
+    if let Some(gap) =
+        find_unreplayable_gap(&store, requirements.streams, requirements.partition_count)?
+    {
+        return Err(gap);
     }
     Ok(OpenedLocalStore {
         store: Arc::new(store),
@@ -195,10 +171,14 @@ pub(crate) fn reusable_open_store(
         );
         return Ok(None);
     }
-    match find_replay_obstacle(store.as_ref(), requirements)? {
+    match find_unreplayable_gap(
+        store.as_ref(),
+        requirements.streams,
+        requirements.partition_count,
+    )? {
         None => Ok(Some(Arc::clone(store))),
-        Some(obstacle) => {
-            tracing::warn!(reason = %obstacle.error(), "the retained log cannot update the existing local store; restoring the newest snapshot");
+        Some(gap) => {
+            tracing::warn!(gap = %gap, "the retained log cannot update the existing local store; restoring the newest snapshot");
             Ok(None)
         }
     }
@@ -256,16 +236,18 @@ async fn open_rocksdb_store(
                     "a partition of the local store applied no batch; restoring the newest snapshot"
                 );
             }
-            Ok(store) => match find_replay_obstacle(&store, requirements)? {
+            Ok(store) => match find_unreplayable_gap(
+                &store,
+                requirements.streams,
+                requirements.partition_count,
+            )? {
                 None => return Ok((RestoredLocalStore::RocksDb(store), None)),
                 // The copy may be the only evidence that object storage metadata went backwards.
-                Some(ReplayObstacle::UnreplayableGap(
-                    gap @ EngineStartError::InvalidMetadata { .. },
-                )) => {
+                Some(gap @ EngineStartError::InvalidMetadata { .. }) => {
                     tracing::error!(gap = %gap, "the local store is newer than the recorded metadata; restoring the newest snapshot");
                 }
-                Some(obstacle) => {
-                    tracing::warn!(reason = %obstacle.error(), "the retained log cannot update the local store; restoring the newest snapshot");
+                Some(gap) => {
+                    tracing::warn!(gap = %gap, "the retained log cannot update the local store; restoring the newest snapshot");
                 }
             },
             Err(error) if error.is_unusable_store_content(directory) => {
@@ -327,25 +309,6 @@ fn find_position_past_closed_end(
     Ok(None)
 }
 
-/// Returns why the retained log may not bring `store` up to date, or `None` when it may.
-///
-/// Checks the application version seal floor first, then [`find_unreplayable_gap`].
-fn find_replay_obstacle(
-    store: &dyn LocalReadView,
-    requirements: &LocalStoreRequirements<'_>,
-) -> Result<Option<ReplayObstacle>, EngineStartError> {
-    if let Some(behind) = find_partition_behind_application_version_seal(
-        store,
-        requirements.application_version_seal_snapshot,
-    )? {
-        return Ok(Some(ReplayObstacle::BehindApplicationVersionSeal(behind)));
-    }
-    Ok(
-        find_unreplayable_gap(store, requirements.streams, requirements.partition_count)?
-            .map(ReplayObstacle::UnreplayableGap),
-    )
-}
-
 /// Returns why the retained log cannot bring `store` up to date, or `None` when it can.
 pub(crate) fn find_unreplayable_gap(
     store: &dyn LocalReadView,
@@ -396,63 +359,6 @@ pub(crate) fn find_unreplayable_gap(
         }
     }
     Ok(None)
-}
-
-/// Returns why `store` lacks records that the last application version seal snapshot covers,
-/// or `None` when every partition applied at least its sealed position or no seal exists.
-///
-/// The log may still hold those records, but they belong to the previous application version,
-/// so only a snapshot may bring the store past them. A position of another node's stream
-/// cannot be compared, so it counts as behind. Reading the manifest checked that the seal
-/// snapshot holds one applied position per partition; a position without one also counts as
-/// behind.
-fn find_partition_behind_application_version_seal(
-    store: &dyn LocalReadView,
-    seal_snapshot: Option<&ApplicationVersionSealSnapshot>,
-) -> Result<Option<EngineStartError>, EngineStartError> {
-    let Some(seal_snapshot) = seal_snapshot else {
-        return Ok(None);
-    };
-    let applied_positions: BTreeMap<u32, LogPosition> = store
-        .partition_metas()?
-        .into_iter()
-        .filter_map(|meta| Some((meta.partition, meta.applied?)))
-        .collect();
-    for sealed in &seal_snapshot.partition_positions {
-        let applied = applied_positions.get(&sealed.partition);
-        let is_covered = match (applied, &sealed.applied) {
-            (Some(applied), Some(sealed_position)) => {
-                applied.node_id == sealed_position.node_id
-                    && (applied.incarnation, applied.seq)
-                        >= (sealed_position.incarnation, sealed_position.seq)
-            }
-            (None, _) | (_, None) => false,
-        };
-        if !is_covered {
-            return Ok(Some(EngineStartError::InvalidMetadata {
-                detail: format!(
-                    "partition {} applied {}, behind {} that the last application version seal \
-                     snapshot covers",
-                    sealed.partition,
-                    describe_log_position(applied),
-                    describe_log_position(sealed.applied.as_ref())
-                ),
-            }));
-        }
-    }
-    Ok(None)
-}
-
-fn describe_log_position(position: Option<&LogPosition>) -> String {
-    position.map_or_else(
-        || "no batch".to_owned(),
-        |position| {
-            format!(
-                "seq {} of incarnation {} of node {}",
-                position.seq, position.incarnation, position.node_id
-            )
-        },
-    )
 }
 
 /// Returns a node other than `node_id` whose log a partition of `store` applied, if any.

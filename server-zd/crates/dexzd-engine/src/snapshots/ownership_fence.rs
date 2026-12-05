@@ -60,8 +60,7 @@ impl OwnershipFence {
             });
         if !is_current {
             self.state.stop(NodeStopReason::LeaseLost {
-                detail: "snapshot cleanup or a seal snapshot no longer owns the node lease"
-                    .to_owned(),
+                detail: "snapshot cleanup no longer owns the node lease".to_owned(),
             });
             return Err(SnapshotError::NodeStopped);
         }
@@ -77,21 +76,6 @@ impl OwnershipFence {
     where
         F: FnMut(&mut Manifest) -> ManifestChange,
     {
-        self.try_update_manifest(|manifest| Ok(edit(manifest)))
-            .await
-    }
-
-    /// Like [`Self::update_manifest`], but `edit` may reject the manifest.
-    ///
-    /// Returns the written manifest, or the errors of [`Self::update_manifest`]. Returns the
-    /// error of `edit` when it rejected the manifest of an attempt, without writing it.
-    pub(crate) async fn try_update_manifest<F>(
-        &self,
-        mut edit: F,
-    ) -> Result<Manifest, SnapshotError>
-    where
-        F: FnMut(&mut Manifest) -> Result<ManifestChange, SnapshotError>,
-    {
         let mut rejection = None;
         let result = dexzd_cluster_metadata::update_manifest(
             self.object_store.as_ref(),
@@ -104,10 +88,7 @@ impl OwnershipFence {
                 {
                     rejection = Some(SnapshotError::Fenced { detail });
                 } else {
-                    match edit(manifest) {
-                        Ok(change) => return Ok(change),
-                        Err(error) => rejection = Some(error),
-                    }
+                    return Ok(edit(manifest));
                 }
                 Err(MetadataError::LeaseLost {
                     node_id: self.node_id.clone(),

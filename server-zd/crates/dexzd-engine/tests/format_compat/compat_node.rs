@@ -54,10 +54,7 @@ pub(crate) fn engine_node_config(
             incarnation,
             internal_address: "127.0.0.1:9000".to_owned(),
         },
-        cluster: ClusterConfig {
-            partition_count,
-            embedding_application: None,
-        },
+        cluster: ClusterConfig { partition_count },
         lease: LeaseConfig {
             duration: LEASE_DURATION,
             ..LeaseConfig::default()
@@ -109,14 +106,12 @@ pub(crate) async fn start_engine_node_with_applier(
             metrics: Arc::new(dexzd_metrics::NodeMetrics::unregistered()),
             object_store,
             clock,
-            applier: dexzd_engine::CommittedRecordHandling::FlowCommand(applier),
+            applier,
             id_source,
             lease_validity_deadline: dexzd_cluster_metadata::LeaseValidityDeadline::disarmed(),
         },
         |_services| EngineCommandAndEffectHooks {
-            committed_commands: dexzd_engine::CommittedRecordSink::FlowCommand(Arc::new(
-                NoopCommandAndEffectHooks,
-            )),
+            committed_commands: Arc::new(NoopCommandAndEffectHooks),
             rebuilder: Arc::new(NoopCommandAndEffectHooks),
         },
     )

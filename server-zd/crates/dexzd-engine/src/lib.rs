@@ -29,11 +29,8 @@ pub use attribute_sync::{
 pub use blocking_work::BlockingWorkPlacement;
 pub use command_applier::{CommandApplier, DeterministicCommandApplier};
 pub use commit::{
-    CommandCommitter, CommitConfig, CommittedRecordHandling, CommittedRecordSink,
-    CommittedStateView, EngineLocalStore, ExtensionApplied, ExtensionApplyHalt,
-    ExtensionCommitTicket, ExtensionCommitted, ExtensionRecordApplier, ExtensionRecordOutcome,
-    ExtensionRecordSink, ExtensionStamp, ExtensionSubmitError, NodeStopReason,
-    PublishedExtensionRecord, ReplayCheck, ReplayMismatch,
+    CommandCommitter, CommitConfig, CommittedStateView, EngineLocalStore, NodeStopReason,
+    ReplayCheck, ReplayMismatch,
 };
 pub use effects::{
     AttemptDrainProgress, EffectDependencies, EffectError, EffectRunner, EffectTasks,
@@ -49,9 +46,8 @@ pub use effects::{
 pub use engine_id_source::SeededEngineIdSourceForTest;
 pub use engine_id_source::{EngineIdSource, SystemEngineIdSource};
 pub use engine_node::{
-    ApplicationVersionSeal, ApplicationVersionSealError, ApplicationVersionSealFailure, EngineNode,
-    EngineNodeConfig, EngineNodeDependencies, HotStandbyTakeover, HotStandbyTakeoverError,
-    LocalStoreCloseWaiter, NodeAfterFailedSeal,
+    EngineNode, EngineNodeConfig, EngineNodeDependencies, HotStandbyTakeover,
+    HotStandbyTakeoverError, LocalStoreCloseWaiter,
 };
 pub use flow_coordination::HardDeleteUploads as FlowCoordinationHardDeleteUploads;
 pub use flow_coordination::ReplayMismatch as SpeculativeOutcomeMismatch;
