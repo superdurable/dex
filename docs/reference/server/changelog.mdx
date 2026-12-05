@@ -8,6 +8,22 @@ sidebar_label: Change log
 
 This page lists user-visible changes to server-zd, newest first; each section covers the changes since the previous release of this component.
 
+## 0.1.39 {#v0-1-39}
+
+Released 2026-12-04 as [server-zd/v0.1.39](https://github.com/superdurable/dex/releases/tag/server-zd%2Fv0.1.39).
+
+### Added
+
+- **objectStore.maxConcurrentVersionReads** limits concurrent newest-version reads per listing on **aliyunOSS** and **tencentCOS**. It defaults to 16 and accepts 1 to 256. [Reference](/reference/server/object-storage#concurrent-version-reads).
+- **ListFlowDefinitions** returns **revisions**, the revision of each listed Flow type's stored definition, and **GetFlowDefinitions** returns the **revision** it read. Clients can cache definitions and read only changed ones. [Reference](/reference/server/client-apis#flow-definitions).
+- **ListFlowDefinitions** pages are now also limited by response size, so a page can hold fewer Flow types than **page_size**. [Reference](/reference/server/client-apis#flow-definitions).
+- **GetFlowSummary** reports a run's active state size and its state budget in the new optional fields **state_bytes** and **max_state_bytes**, the two numbers that [**limits.maxFlowStateBytes**](/reference/server/configuration#flow-state-budget) compares.
+
+### Fixed
+
+- **ListFlowDefinitions** lists every Flow type when the bucket holds an object at exactly the Flow definition prefix, such as a folder marker. Before, such an object could end the listing early. [Reference](/reference/server/client-apis#flow-definitions).
+- Listing Flow types with **ListFlowDefinitions** is faster on Aliyun OSS and Tencent COS.
+
 ## 0.1.38 {#v0-1-38}
 
 Released 2026-11-29 as [server-zd/v0.1.38](https://github.com/superdurable/dex/releases/tag/server-zd%2Fv0.1.38).
