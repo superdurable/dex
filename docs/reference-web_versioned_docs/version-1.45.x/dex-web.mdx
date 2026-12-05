@@ -42,8 +42,11 @@ Kubernetes service-link variables such as **DEX_WEB_PORT**.
 | --- | --- | --- |
 | **--bind-address** | **DEX_WEB_BIND_ADDRESS** | **127.0.0.1**; the image sets **0.0.0.0**. Pass **0.0.0.0** when remote clients must connect. |
 | **--port** | **DEX_WEB_HTTP_PORT_NUMBER** | **8802**; the HTTP port. |
+| **--history-wait-timeout** | **DEX_WEB_HISTORY_WAIT_TIMEOUT** | **50s**. Since 1.45.22. See [History wait timeout](#history-wait-timeout). |
 | **--flow-service-address** | **DEX_WEB_FLOW_SERVICE_ADDRESS** | **127.0.0.1:8801**; the FlowService gRPC address. |
 | **--flow-rendering-dir** | **DEX_WEB_FLOW_RENDERING_DIRECTORY** | Empty; a Flow Definition Graph JSON directory. **Actions**, **Conversation**, **Designs**, and **Work Queue** read their definitions from it and, since 1.45, from the definitions uploaded to the Dex Server. A Flow type in the directory wins. See [Definition sources](/reference/web/1.45.x/flow-visualization#definition-sources). |
+| **--flow-definition-cache-dir** | **DEX_WEB_FLOW_DEFINITION_CACHE_DIR** | Empty, which uses a directory under the system temp directory. Since 1.45.22. See [Flow definition disk cache](#flow-definition-cache). |
+| **--flow-definition-cache-max-bytes** | **DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES** | **67108864** (64 MiB); **0** turns the cache off. Since 1.45.22. See [Flow definition disk cache](#flow-definition-cache). |
 | **--tls** | **DEX_WEB_TLS** | **false**; encrypts and verifies the FlowService connection. |
 | **--tls-ca-file** | **DEX_WEB_TLS_CA_FILE** | Empty; a PEM file added to the system roots. Requires **--tls**. |
 | **--tls-server-name** | **DEX_WEB_TLS_SERVER_NAME** | Empty; overrides the name checked against the server certificate. Requires **--tls**. |
@@ -66,13 +69,18 @@ dex-web --flow-service-address dex.example.com:443 --tls \
   --flow-service-credential-file /var/run/secrets/dex/token
 ~~~
 
-**/healthz** reports only that the process is alive. **/readyz** lists the Flow
-types that have a definition and then calls FlowService **HealthCheck** with the
-configured credential. Changed in 1.45.0: it no longer reads or validates every
-definition, and an invalid definition no longer fails it; an unreadable
-directory still does. Use **/readyz** to gate traffic and **/healthz** for
-liveness, so a FlowService outage does not restart Dex Web. On shutdown, Dex Web
-waits up to ten seconds for open HTTP requests.
+**/healthz** reports only that the process is alive. Changed in 1.45.22: **/readyz**
+checks only FlowService with the configured credential. An unavailable FlowService
+returns HTTP 503 **FLOW_SERVICE_UNAVAILABLE**.
+A successful response contains **status** set to `"ready"` and the configured
+**source**. It has no **ETag** header. **definitionRevision** and **definitionCount**
+return `""` and `0` for compatibility with released clients.
+Use **/readyz** to gate traffic and **/healthz** for liveness, so a FlowService
+outage does not restart Dex Web. On shutdown, Dex Web waits up to ten seconds
+for open HTTP requests.
+
+Since 1.45.22. If the configured Flow rendering directory is missing or its path
+points to a file, Dex Web logs a warning at startup and continues serving.
 
 ### Access control {#dex-web-access-control}
 
@@ -227,7 +235,9 @@ dexcli --server 127.0.0.1:8801 web
 Open [http://127.0.0.1:8802](http://127.0.0.1:8802). The command accepts
 **--bind-address** (default **127.0.0.1**), **--web-port** (default **8802**),
 **--flow-rendering-dir**, **--allowed-hosts** (since 1.42; see
-[Allowed hosts](#allowed-hosts)), and **--open** (default true; pass
+[Allowed hosts](#allowed-hosts)), [`--history-wait-timeout`](#history-wait-timeout),
+**--flow-definition-cache-dir** and **--flow-definition-cache-max-bytes** (since
+1.48.3; see [Flow definition disk cache](#flow-definition-cache)), and **--open** (default true; pass
 **--open=false** to skip the browser). Ctrl+C stops Dex Web, and the server keeps running.
 
 A running **dexcli dev** also uses ports 8801 and 8802. To run both, choose
@@ -249,6 +259,182 @@ on the server with your credential. Keep **--bind-address** on a loopback
 address; **dexcli web** prints a warning for any other address. Keep the server's
 FlowService port bound to the remote host's loopback address too, so the SSH
 tunnel stays the only way in.
+
+## History wait timeout {#history-wait-timeout}
+
+Since 1.45.22, `dex-web` accepts `--history-wait-timeout` to limit how long
+Dex Web waits for new Flow history events. Since 1.48.3, `dexcli web` and
+`dexcli dev` accept the same flag. It defaults to `50s` and accepts durations
+from `1s` to `5m`, inclusive. Behind a reverse proxy, set it below the proxy's
+request timeout.
+
+Go hosts can set `embedded.Config.HistoryWaitTimeout` when they
+[embed Dex Web](/reference/web/1.45.x/embed-dex-web).
+
+`GET /api/flows/wait` uses that duration by default. To shorten one request,
+set `timeoutSeconds` to a positive integer. Dex Web uses the smaller of that
+value and the configured duration. Invalid values return HTTP 400. When the
+wait expires, Dex Web returns HTTP 408, and the Run page polls again.
+A shorter wait makes the Run page send more requests. The Dex Server also
+ends the wait at its own long-poll limit, so raising the value above that
+limit has no effect on how long the request waits.
+
+## Flow definition disk cache {#flow-definition-cache}
+
+Since 1.45.22, Dex Web keeps the Flow definitions uploaded to the Dex Server in
+a disk cache. Since 1.48.3, **dexcli web** and **dexcli dev** use it too, and
+take the same two flags. The **DEX_WEB_FLOW_DEFINITION_CACHE_DIR** and
+**DEX_WEB_FLOW_DEFINITION_CACHE_MAX_BYTES** environment variables apply to
+**dex-web** only. Each
+cached definition is stored under its storage revision. The pages first read
+**GET /api/flow-definition-types**, which lists the uploaded Flow types with
+their revisions. They then read each Flow type they show from
+**GET /api/flow-definitions/by-type** with the listed revision. Dex Web answers
+that read from disk when the revision is cached, and otherwise from the Dex
+Server. A load of every definition, such as **GET /api/v2/catalog** or Connector
+setup, lists the Flow types itself and reads only new or changed ones from the
+Dex Server. Operations such as **POST /api/v2/search** and **POST /api/v2/actions**
+still read the current definition from the Dex Server to check its revision.
+
+- **Directory.** **--flow-definition-cache-dir** sets it. The default is a
+  directory under the system temp directory, named for the user. Dex Web
+  writes only in its own subdirectory, **flow-definitions-v1**, and touches
+  only files whose names match its entry and temporary file names. It creates
+  both directories with mode **0700**. It refuses a directory that another user
+  owns, that other users can write, or that is a symbolic link. Several Dex Web
+  processes may share one directory.
+- **Platforms.** The cache runs on Linux and macOS. On other systems, a
+  positive **--flow-definition-cache-max-bytes** logs one warning at startup,
+  and Dex Web reads every definition from the Dex Server.
+- **Size.** **--flow-definition-cache-max-bytes** caps the cache. It defaults to
+  64 MiB. **0** turns the cache off. Negative values are rejected. When the
+  cache passes its cap, Dex Web scans the directory and removes the files used
+  least recently, by modification time, until it fits. A read updates the
+  modification time. All Dex Web servers and embedded sites in one process that
+  use the same directory share one cache, with one lock and one size count.
+  Separate processes that share a directory have no common lock, so the cap is
+  approximate: each process checks it only when it writes, and their total can
+  stay above the cap until one of them writes again.
+- **Startup.** Dex Web removes temporary files older than 10 minutes and trims
+  the cache to its cap. When it cannot create, list, or write the directory, it
+  logs one warning and reads every definition from the Dex Server.
+- **Safety.** Dex Web reads only regular files and does not follow symbolic
+  links. It checks the length and digest of each cached file before it uses
+  it. A damaged file counts as a miss and is removed. Writes go to a temporary
+  file that is then renamed.
+- **Isolation.** Each entry is keyed by a cache identity, the Flow type, and
+  the revision. **dex-web** builds the identity from
+  **--flow-service-address**, TLS settings, and
+  **--flow-service-credential-file**. **dexcli web** uses its server and
+  credential settings, and the SHA-256 of the API key that it reads once from
+  **--api-key-file** at startup. **dexcli dev** uses its server address and
+  data directory. Each of them uses one credential per process, and the
+  identity includes it.
+- **Credential files.** A bearer credential file, **--flow-service-credential-file**
+  of **dex-web** or **--credential-file** of **dexcli web**, is reread while the
+  process runs, so the identity names its path, not its token. Keep credentials
+  of the same principal in that file for as long as the cache directory keeps
+  its entries. To change the principal behind that path, use another cache
+  directory or clear it. A restart alone keeps the same cache identity, so the
+  new principal could read definitions the old one cached.
+- **Authorization.** The cache identity is the authorization scope. Dex Web can
+  serve a cached definition for the same identity without calling the Dex
+  Server. A definition holds Flow structure only, such as Flow, Step, and RPC
+  names and the graph; it holds no run data.
+- **Revisions on a page.** **GET /api/flow-definitions/by-type** with
+  **revision=R** returns revision R while it is cached, even after a newer one
+  is uploaded. A page shows the definitions it listed until its next list
+  refresh, such as a navigation, or until an operation answers
+  **FLOW_DEFINITION_CHANGED**. When the list names a newer revision, the page
+  stays on screen, and text you typed stays. Each search and operation names
+  the revision of the definition the page shows. If the server has a newer
+  one, the request answers **FLOW_DEFINITION_CHANGED** and runs nothing. Dex
+  Web then reads that Flow type again. An open form, such as **Start Flow**,
+  an Action, a QR code scan, a Display edit, or an agent answer, keeps your
+  input when the part of the definition it uses is unchanged. Otherwise the
+  form resets to the new definition and says so. A search drops filters
+  whose Attribute changed in the new definition, names them, and searches
+  again. While the run page reads a newer definition, its forms send
+  nothing. Actions wait for the
+  run's Display read with the new definition. When a Flow type fails to
+  load, the page keeps its last definition and shows the error, and its
+  forms send nothing until it loads. A failed or missing answer for a listed
+  Flow type is read again on the next list refresh.
+- **Shared list.** A navigation reads the list again but reuses each
+  definition whose revision did not change. A redirect, such as
+  **/v1/work-queue** to a Flow type, reads no list of its own. A navigation
+  within a second of a list read that is still running shares that read. Dex
+  Web shares one **ListFlowDefinitions** call between concurrent list
+  requests, and a successful list answers list requests for one second from
+  when its call started. A failed list is not reused. An embedded target
+  shares the list only with targets of the same
+  **FlowDefinitionCacheIdentity**. When a complete list leaves out a Flow type
+  a page shows, the page keeps it until a list read more than a second later
+  agrees.
+- **Without a revision.** A directory definition and a definition from a Dex
+  Server older than server-zd 0.1.39 have no revision. The browser reads such
+  a Flow type once, when a page first uses it. It reads it again only after
+  **FLOW_DEFINITION_CHANGED** about it, or when you choose **Try again**.
+- **Read from the source.** Each of those reads reaches Dex Web, which reads the
+  definition from its source then. For **--flow-rendering-dir**, Dex Web checks
+  the directory's files on each read and parses a file again only when its size
+  or modification time changed. For an older Dex Server, Dex Web reads the
+  definition from it, as before, and writes nothing to disk.
+
+[Embedded Dex Web](/reference/web/1.45.x/embed-dex-web#flow-definition-cache) uses the
+cache only for targets that name a cache identity.
+
+**GET /api/flow-definition-types** entries and the
+**GET /api/flow-definitions/by-type** response carry **revision**, the storage
+revision of the uploaded definition. It is empty for a directory definition and
+for an older Dex Server.
+
+Since 1.45.22, **GET /api/flow-definition-types** also carries **directory**
+and **rejectedFiles**. **directory** is the same value that
+**GET /api/flow-definitions** reports: the **--flow-rendering-dir** path, or the
+**dexcli visualize** source. It is omitted without one. **rejectedFiles** lists
+the directory files that Dex Web rejected before it could read a Flow type,
+such as a file over 8 MiB. Each entry has the fields of a
+**GET /api/flow-definitions** entry, with an empty **flowName**, **valid: false**,
+and the **error**. It is omitted when there are none. The list still reads no
+definition from the Dex Server.
+
+**GET /api/flow-definitions/by-type** accepts an optional **revision** query
+parameter, such as the **revision** from **GET /api/flow-definition-types**.
+When the cache holds a valid copy of exactly that revision of the Flow type,
+Dex Web serves it from disk and makes no Dex Server call. On a miss, Dex Web
+reads the Flow type from the Dex Server and stores the result under the
+revision that the read returned. That response carries the current document,
+so its **revision** can differ from the requested one or be empty.
+
+The route ignores the cache, and reads as it does without the parameter, in
+these cases:
+
+- A file in **--flow-rendering-dir** declares the Flow type. The directory
+  definition wins.
+- The cache is off: its size is **0**, its directory is unusable, or the system
+  is not Linux or macOS.
+- An embedded target has no cache identity.
+- The **revision** parameter is empty.
+
+Send at most one **revision**, of at most 256 bytes of UTF-8. A repeated
+**revision** parameter, a longer value, a value that is not UTF-8, or a
+malformed percent escape returns HTTP 400 **FLOW_DEFINITION_REVISION_INVALID**.
+
+Changed in 1.45.22: when the response's **revision** is not empty, the ETag of
+**GET /api/flow-definitions/by-type** covers both **definitionRevision** and
+**revision**, so a new storage revision with equal content returns 200. Send the
+ETag back in **If-None-Match** for a 304. Without a storage revision, the ETag
+is **definitionRevision**, as before. **definitionRevision** and the
+**X-Dex-Flow-Definition-Revision** header of the v2 routes are unchanged.
+
+The v2 routes for one Flow type have no storage revision in their requests, so
+they read that Flow type from the Dex Server and store the result.
+
+**GET /api/v2/catalog** and **GET /api/flow-definitions** are deprecated since
+1.45.22. Dex Web still serves them, and the cache makes them faster. New code
+reads **GET /api/flow-definition-types** and then
+**GET /api/flow-definitions/by-type** for each Flow type it needs.
 
 ## v1 Flows and Run pages {#v1-pages}
 
@@ -279,7 +465,7 @@ Changed in 1.45.9: **Queries** opens two lists, **Saved** and **Recent**. This b
 Since 1.45.9: **Fields** lists what a query can name, each with its type.
 
 - **Built-in fields**, such as **ExecutionStatus** and **StartTime**.
-- **Indexed Attributes** that each loaded Flow definition declares, grouped by Flow type. Each shows its index key, which is the name a query uses, and its Attribute key when that differs. Dex Web reads them from **GET /api/v2/catalog**.
+- **Indexed Attributes** that each loaded Flow definition declares, grouped by Flow type. Each shows its index key, which is the name a query uses, and its Attribute key when that differs. Dex Web reads them from the v2 contract in each Flow type's **GET /api/flow-definitions/by-type** response.
 - **Seen in these results**: other indexed Attribute keys in the loaded runs. Their types are guessed from the values.
 
 Choose a field to add it as a filter row on **Filters**, or as a condition at the end of the query on **Query**. The filter field suggestions list the same fields. **Query syntax** in the panel and under **Search query** opens the [query syntax](/reference/server/search#query-syntax) reference.
@@ -433,13 +619,13 @@ The physical key can be a generic namespace slot such as **keyword2**. The selec
 
 The **Work Queue** list searches the page's Flow type. Filters include Flow ID, execution status, start and close time, active Step types, and the declared indexed Attributes. Dex Web turns these controls into a search query. It does not accept a raw query from the browser. Filters on different fields combine with AND. Several values for one field combine with OR.
 
-Changed in 1.45.5: the list opens with a filter bar. Its status chips are **Running**, **Completed**, **Failed**, and **All**, and the **More** chip holds the other statuses. A status chip, the time chip, and **Working as** search as soon as you choose them. **Search** under **Advanced search** applies the other filters. The list names its Flow type at the top, and each row shows a status icon, how long ago the run started, and the run's status. A closed run shows its execution status first. In the selected run, an Action that only **Working as** locks offers a **Work as** button for its permission, as the **Conversation** tab does. It sets **Working as** for the whole page, and a line under **Actions** names it with **Change**. The first search uses the **Running** filter the list opens with. On a phone, the page shows the list or the selected run.
+Changed in 1.45.5: the list opens with a filter bar. Its status chips are **Running**, **Completed**, **Failed**, and **All**, and the **More** chip holds the other statuses. A status chip, the time chip, and **Working as** search as soon as you choose them. **Search** under **Advanced search** applies the other filters. The list names its Flow type at the top, and each row shows a status icon, how long ago the run started, and the run's status. A closed run shows its execution status first. In the selected run, an Action that only **Working as** locks can be clicked; see [Actions](#actions). The click sets **Working as** for the whole page, and a line under **Actions** names it with **Change**. The first search uses the **Running** filter the list opens with. On a phone, the page shows the list or the selected run.
 
 ### Search several Flow types {#search-several-flow-types}
 
 Changed in 1.41.0: this search is in **Work Queue**. Under **Advanced search**, tick more **Flow types** to search them in one query. The page's own Flow type stays ticked. **POST /api/v2/search** accepts **flowTypes** in place of **flowType**, and rejects a request that sends both. Every Flow type needs a valid definition.
 
-Each row then shows its Flow type and reads its indexed Attributes, Summary, and UI slots from that Flow type's definition. Opening a row moves the page to its Flow type and keeps the list. Choosing a Flow type from the picker returns to that one Flow type, and so does moving to a Flow type outside the selection, such as with Back. **Working as** resets when the Flow types searched no longer declare the chosen permission.
+Each row then shows its Flow type and reads its indexed Attributes, Summary, and UI slots from that Flow type's definition. Opening a row moves the page to its Flow type and keeps the list. Choosing a Flow type from the picker returns to that one Flow type, and so does moving to a Flow type outside the selection, such as with Back. **Working as** shows **Anyone** while the Flow types searched do not declare the chosen permission. Changed in 1.45.22: Dex Web remembers the **Working as** choice in the browser for each Dex Server base path, including **Anyone**. It applies again on the next page load, on the run page, Work Queue, and its agent mode, while the Flow types shown declare that permission. Before 1.45.22, each page load started at **Anyone**, and the choice reset when the Flow types searched no longer declared it.
 
 The list shows one page of up to 50 runs. When more runs match, it says so.
 
@@ -479,7 +665,7 @@ An Action is an RPC whose registration options declare an Action. Each SDK takes
 
 | SDK | Declaration |
 | --- | --- |
-| Go | **RPCOptions.Action** set to **DefineAction**, with a **WhenAttributeMatches** condition and one **ActionRequiresPermission** option |
+| Go | **RPCOptions.Action** set to **DefineAction**, with a **WhenAttributeMatches** condition, one **ActionRequiresPermission** option, and the optional **ActionPrimary** and **ActionConfirm** hints |
 | Python | **action=Action(...)** on the **rpc** decorator, with **required_permission** and an optional **condition** from **when_attribute_matches** |
 | TypeScript | **action: new Action(options)** in the **rpc** decorator or **declareRPCMethod** options, with **requiredPermission** and an optional **condition** from **whenAttributeMatches** |
 
@@ -494,9 +680,20 @@ Changed in 1.41.0: Actions are a tab on the run page, shown only when the Flow D
   alt="Dex Web Actions tab with Working as chosen and one Action ready to run"
 />
 
+Changed in 1.45.22: the Actions show as one row of buttons instead of one open form per Action. Clicking an Action that has user input opens only its form below the row, and its focus moves to the first field. One form is open at a time. **Close** or **Escape** folds it, and the values typed into a form stay until its Action runs or another run is selected. An Action without user input runs on click. An Action that **Working as** or the run's state blocks stays in the row, locked or crossed out, and the line under the row says why.
+
+Changed in 1.45.22: when only **Working as** blocks an Action, and exactly one permission that **Working as** offers can run it, the Action's button stays enabled. A small line under it reads **as** and that permission, with **change**, which opens the **Working as** choice. Clicking the Action sets **Working as** to that permission, remembered as any other choice, and then runs the Action or opens its form or confirm panel. Before, the Action was locked behind a **Work as** button, so it took one more click. When two or more offered permissions could run the Action, or none, the Action stays locked as before. This changes only the page: **Working as** is still a hint that grants nothing, and the server checks the Action's permission as before.
+
+Two optional Action fields in the Flow Definition Graph change the row. **primary** fills its Action's button; only the first primary Action is filled. Without it, every button looks the same, so Dex Web does not suggest an Action the Flow did not choose. **confirm** makes an Action without user input ask **run it now?** inline, with **Not now** focused, before it runs. An Action with user input already needs its form submitted, so **confirm** adds nothing to it. In Go, set them with the **ActionPrimary** and **ActionConfirm** options of **DefineAction** (Go SDK 1.45.18); the visualizer reports a second primary Action of a Flow as a blocking **v2_action** diagnostic (dexcli 1.48.3). Python and TypeScript Actions do not set them yet.
+
+<img
+  src="/img/production/dex-web-run-action-row.png"
+  alt="Dex Web Actions as a row of buttons, with the primary Action's form open below the row and two blocked Actions with their reasons"
+/>
+
 **POST /api/v2/actions** answers with **invoked** set to true and **output** set to the value the RPC returned, or null when it returned none. An integer output is decimal text so it keeps its exact value. Numbers inside an object stay JSON numbers. Dex Web reads a large output from its blob first. If that read fails, the RPC has still run: the response stays **200** and **output** holds a blob reference for **POST /api/blobs/load**. The Actions tab does not display the output.
 
-An Action without input accepts **dex.None** in Go, or takes no input parameter in Python and TypeScript. It renders as a direct button. An Action with input accepts a named Go struct, a Python dataclass, or a TypeScript interface or object type alias, declared in the Flow's source file. Describe every input field with one **dex:input** directive on the RPC method: a **//** comment above the Go method or TypeScript method or **declareRPCMethod** call, or a **#** comment above the Python decorators. A field is optional when it is a Go pointer, a Python dataclass field with a default, or an optional TypeScript property; set **required** to match. User-sourced fields render controls in directive order. Attribute-sourced fields stay hidden and use the selected run's Attribute snapshot.
+An Action without input accepts **dex.None** in Go, or takes no input parameter in Python and TypeScript. It runs when its button is clicked. An Action with input accepts a named Go struct, a Python dataclass, or a TypeScript interface or object type alias, declared in the Flow's source file. Describe every input field with one **dex:input** directive on the RPC method: a **//** comment above the Go method or TypeScript method or **declareRPCMethod** call, or a **#** comment above the Python decorators. A field is optional when it is a Go pointer, a Python dataclass field with a default, or an optional TypeScript property; set **required** to match. User-sourced fields render controls in directive order. Attribute-sourced fields stay hidden and use the selected run's Attribute snapshot.
 
 A user-sourced string field can declare **capture:qr-code**. Dex Web keeps the text field for scanners, paste, and manual entry, and adds **Scan QR code**. Opening the scanner requests the camera and loads the QR reader. A successful scan copies the decoded text into the field; it does not submit the Action. The user can review the value before choosing the Action.
 
@@ -568,9 +765,23 @@ Since 1.45.6, a message that the session wrote itself, such as the note after a 
 
 Since 1.45.2, **Your name** above the box names the person who sends. It suits a session that several people share, such as one you invite a friend to. The browser remembers the name. Dex Web trims it and sends it as the message's **sender_name**, and the model sees the message as **Alice: text**. A blank name sends none. **POST /api/v2/agent-sessions/messages** takes it as **senderName**. It answers 400 for a name that breaks the agents rule. A valid name has 1 to 64 Unicode code points, after trimming. It holds no control character (Unicode category Cc). It holds no format character (Cf), such as a bidirectional override or a zero-width character. It holds no lone surrogate (Cs), including an unpaired **\uD800** to **\uDFFF** escape in the JSON. It holds no line or paragraph separator (Zl, Zp). The box limits the name to 64 code points. **Steer** sends the name only when the session graph declares the field, from agents 0.6.2 on. The transcript shows the name in place of **User**.
 
+Since 1.45.21, **Approve**, **Reject**, an answer, and **Decline** send the same trimmed name as `resolver_name`, on this tab and in the [Work Queue agent inbox](#agent-inbox). Dex Web sends it only when the session graph declares the field, from agents 0.6.20 on. A blank or invalid name counts as not given. With payload encryption, the browser encrypts the name with the rest of the input. A call that a named person approved says **Approved by Alice.**, also after the tool failed or its outcome is unknown. A rejected call says **Rejected by Alice.**, and an answered `ask_user` question says **Answered by Alice.** See [Resolver names](/reference/agents/approvals#resolver-names). Changed in 1.45.21: the transcript shows a sender name without an **unverified** label.
+
 The name is self-declared. Dex Web does not check who typed it, and anyone who can message the session can enter any name. Treat it as a label, not as an identity.
 
 The tab also has **Session settings**. See [Session settings](#agent-session-settings). Dex Web does not start sessions; see [Start a session](#agent-new-session).
+
+### Approval modes and rules {#agent-approval-modes}
+
+Since 1.45.22, the **Conversation** tab shows the session's [approval mode and rules](/reference/agents/approvals#approval-modes). The controls appear only when the session's **AgentState.approval_modes** lists at least one mode and the session graph declares the **set_approval_policy** Action, from agents 0.6.20 on. A session without modes shows none of them, and its approval cards stay as before.
+
+- **Approvals** above the message box names the current mode and opens a popover. It lists **Ask every time** and each offered mode, with the mode's **label** and its **description**, such as "Covers: Write, Edit". Choosing one calls **set_approval_policy** with **mode**. The current mode is the **mode** of the **ApprovalPolicy** Attribute. Dex Web shows **Ask every time** when the Attribute is unset, has a layout **version** other than 1, or stores a mode the session no longer offers; for that last case it says the stored mode is no longer offered.
+- Choosing the mode **all** first asks you to confirm that tools then run without a person approving them. Nothing is sent until you confirm.
+- The popover lists the session's rules: the tool, the exact value for an exact-argument rule, and **Added by** with the rule's **created_by**. **Remove** calls **set_approval_policy** with **remove_rule_id**. A rule of a kind Dex Web does not know shows as its stored JSON and can still be removed.
+- An approval card adds **Approve, and don't ask again for `<value>` in this session** when the call's **AgentToolCall.approval_rule_argument** names an argument whose value is a string. It sends **remember_rule_kind** `exact_argument`. Otherwise the button names the tool and sends `tool`. It appears only when the session offers modes and the **resolve_interrupt** Action declares **remember_rule_kind**. When the RPC returns false, the card says the session did not add the rule or someone else answered first, and the call stays if it still waits. The [Work Queue agent inbox](#agent-inbox) shows the same button.
+- A call that a mode or a rule approved says **Auto-approved · Accept edits.** with the mode's label, or **Auto-approved · rule: git status.** with the rule's value or tool, where a person's name shows for a call a person approved. A rule removed since shows its rule ID.
+
+Every control needs the permission of **set_approval_policy**, the session's Action permission. Without it, **Working as** offers that permission, as for the other session controls, and the modes and **Remove** stay disabled. The generic **Actions** list of a session's run does not offer **set_approval_policy** or the other session Actions, because this tab sends them. See [Session controls](#agent-session-controls).
 
 ### Read path {#agent-session-read-path}
 
@@ -606,6 +817,8 @@ Changed in 1.45.6: Dex Web no longer has **New session** or **POST /api/v2/agent
 ### Session controls {#agent-session-controls}
 
 Approvals, questions, **Steer**, and **Stop turn** are Actions. Each goes through **POST /api/v2/actions** with its own input.
+
+Changed in 1.45.22: the **Actions** tab and the Work Queue run panel no longer list **resolve_interrupt**, **answer_question**, **steer_user_message**, **cancel_turn**, or **set_approval_policy**, because the **Conversation** tab sends them. Other Actions that the application declares on its session Flow stay in the list. When the session Flow declares no other Action, **Actions** says to use the **Conversation** tab and links to it (**?view=session**).
 
 Since 1.43.0, sending a message and saving settings go through **POST /api/v2/agent-sessions/messages** and **POST /api/v2/agent-sessions/settings**. The session graph declares no Action for **send_user_message** or **update_session_settings**. So these routes apply the checks of **POST /api/v2/actions** themselves: the Flow Definition revision, an open session of that Flow type, and **Working as** the permission that the session's Actions declare. All session Actions declare one permission.
 
@@ -644,7 +857,7 @@ The dialog has two fields:
 **Fork** calls **POST /api/flows/clone-fork** with:
 
 - the point: **Event ID** set to the history event that ended the turn, or **Beginning**. A session fork never copies **Current state**;
-- **taskQueue** only when the source runs on its own session task queue: **s-** and the first 20 lowercase hex characters of the SHA-256 of the session ID in UTF-8, the rule in [Sessions in other environments](/reference/agents/cli#other-environments). An Agents CLI command starts its sessions that way. The fork then gets the same kind of task queue, derived from the new session ID. Any other source, such as a session on the default task queue or one that an application's Client started, sends no **taskQueue**, so the fork inherits the source's task queue and its Workers. The dialog shows the result under the ID;
+- **taskQueue** only when the source runs on its own session task queue: **s-** and the first 20 lowercase hex characters of the SHA-256 of the session ID in UTF-8, the rule in [Sessions in other environments](/reference/agents/cli-chat#other-environments). An Agents CLI command starts its sessions that way. The fork then gets the same kind of task queue, derived from the new session ID. Any other source, such as a session on the default task queue or one that an application's Client started, sends no **taskQueue**, so the fork inherits the source's task queue and its Workers. The dialog shows the result under the ID;
 - **deleteAttributeKeys** with **SessionTerminalLease** and **SessionLastTerminalEnvironment**, so no terminal has the new session open and it was never open anywhere, as for a new session;
 - **idReusePolicy** 3, so a session ID that already has a run is refused.
 

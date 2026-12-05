@@ -11,6 +11,12 @@ This works only in **dexcli dev** bound to a loopback address. The setup APIs
 are not available in production Dex Web, on a non-loopback listener, or with a
 blobstore definition source.
 
+Flow definitions name a connection, and the application resolves that name to
+credentials when it calls the provider. Keep credentials in the connection
+store. Never put them in Flow input, Attributes, results, receipts, Streams,
+logs, or generated artifacts. The authorization form below accepts a key and
+never shows a saved one again.
+
 ## Start Dex Web
 
 Generate Flow Definition Graph 2.0 files, then start the local stack:
