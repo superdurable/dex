@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DexAPIError } from '@/lib/http';
 import { useAppSections } from '../components/frame/appSections';
 import { useFlowSearch } from '../workspace/useFlowSearch';
-import { clearFlowTypeDefinitionCache, fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
+import { clearFlowTypeDefinitionCache, evictFlowTypeDefinitions, fetchFlowTypeDefinitions } from './flowTypeDefinitionCache';
 import {
   useFlowTypeDefinitions,
   useFlowTypesDefinitions,
@@ -137,7 +137,7 @@ describe('Flow definitions reused by storage revision', () => {
     expect(dex.definitionReads().slice(2)).toEqual(['flowType=PayFlow&revision=s2']);
   });
 
-  it('rereads the list on each navigation and reads only changed revisions and Flow types without one', async () => {
+  it('rereads the list on each navigation and reads only the Flow types whose revision changed', async () => {
     const revisions = { OrderFlow: '', PayFlow: 's1', ShipFlow: 's1' };
     const dex = stubDexWeb(revisions);
     render(
@@ -161,8 +161,8 @@ describe('Flow definitions reused by storage revision', () => {
     await waitFor(() => expect(contractsText()).toBe('d-OrderFlow- d-PayFlow-s2 d-ShipFlow-s1'));
     await settle();
     expect(dex.listReads()).toBe(3);
-    // ShipFlow kept its revision, so it is not read; OrderFlow has none, so it is read once, conditionally.
-    expect(dex.definitionReads().slice(3).sort()).toEqual(['flowType=OrderFlow', 'flowType=PayFlow&revision=s2']);
+    // ShipFlow kept its revision; OrderFlow has none, so it keeps its definitions for the page session.
+    expect(dex.definitionReads().slice(3)).toEqual(['flowType=PayFlow&revision=s2']);
     expect(dex.deprecatedReads()).toEqual([]);
   });
 
@@ -427,12 +427,178 @@ describe('Flow definition changed while a page searches', () => {
     expect(counts).toEqual({ lists: 3, definitions: 3, searches: 4 });
   });
 
+  it('reads again only the Flow types of the request that conflicted', async () => {
+    const dex = stubDexWeb({ OrderFlow: 's1', PayFlow: 's1' });
+    function ConflictProbe() {
+      const { handleDefinitionError } = useFlowTypeV2Contracts();
+      const conflict = new DexAPIError('changed', 409, undefined, 'FLOW_DEFINITION_CHANGED');
+      return <button onClick={() => handleDefinitionError(conflict, ['OrderFlow'])} type="button">Conflict</button>;
+    }
+    render(<WebCatalogProvider><ContractsProbe /><ConflictProbe /></WebCatalogProvider>);
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
+    fireEvent.click(screen.getByText('Conflict'));
+    await waitFor(() => expect(dex.definitionReads()).toHaveLength(3));
+    await settle();
+    expect(dex.listReads()).toBe(2);
+    expect(dex.definitionReads().slice(2)).toEqual(['flowType=OrderFlow']);
+  });
+
   it('reads a Flow type without a storage revision once after the refresh, and searches once', async () => {
     const dex = stubChangingDexWeb('');
     await conflictWhileTheListIsSlow(dex);
     expect(dex.listReads()).toBe(2);
     expect(dex.definitionReads).toEqual(['flowType=OrderFlow', 'flowType=OrderFlow']);
     expect(dex.searchedRevisions).toEqual(['d1', 'd1', 'd2']);
+  });
+});
+
+describe('Flow definitions across a page session', () => {
+  /** Work Queue rows, its pages, and Agent Inbox, each showing every contract, under one rail. */
+  function SessionApp() {
+    const { pathname, search } = useLocation();
+    useAppSections(pathname, search);
+    return (
+      <>
+        <Link to="/v1/work-queue/OrderFlow/run-1">Open run 1</Link>
+        <Link to="/v1/work-queue/OrderFlow/run-2">Open run 2</Link>
+        <Link to="/v1/work-queue/PayFlow">Open PayFlow</Link>
+        <Link to="/v1/work-queue?view=agents">Open Agent Inbox</Link>
+        <ContractsProbe />
+      </>
+    );
+  }
+
+  it('reads a Flow type without a storage revision once per page session', async () => {
+    const dex = stubDexWeb({ OrderFlow: '', PayFlow: '' });
+    render(
+      <MemoryRouter initialEntries={['/v1/work-queue/OrderFlow']}>
+        <WebCatalogProvider><SessionApp /></WebCatalogProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow- d-PayFlow-'));
+    for (const link of ['Open run 1', 'Open run 2', 'Open PayFlow', 'Open Agent Inbox']) {
+      const listReads = dex.listReads();
+      fireEvent.click(screen.getByText(link));
+      await waitFor(() => expect(dex.listReads()).toBe(listReads + 1));
+      await settle();
+    }
+    expect(dex.definitionReads().sort()).toEqual(['flowType=OrderFlow', 'flowType=PayFlow']);
+  });
+
+  /** A Dex Web whose list names the test's revision; the test holds or fails reads of a revision. */
+  function stubReplacedDexWeb() {
+    const state = { revision: 's1', listStatus: 200, partial: false, held: [] as (() => void)[] };
+    const failing = new Set<string>();
+    const holding = new Set<string>();
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flow-definition-types') {
+        if (state.listStatus !== 200) return json({ error: 'list unavailable' }, state.listStatus);
+        const flowTypes = [{ flowType: 'OrderFlow', source: 'uploaded', revision: state.revision }];
+        if (!state.partial) flowTypes.push({ flowType: 'PayFlow', source: 'uploaded', revision: 's1' });
+        return json({ configured: true, operatorAPI: false, flowTypes, sourceErrors: state.partial ? ['page 2 unavailable'] : [] });
+      }
+      const flowType = url.searchParams.get('flowType') ?? '';
+      const revision = url.searchParams.get('revision') ?? '';
+      if (holding.has(revision)) await new Promise<void>((resolve) => state.held.push(resolve));
+      if (failing.has(revision)) return json({ error: `${revision} unavailable` }, 503);
+      return json(definitionsAnswer(flowType, revision));
+    }));
+    return { state, failing, holding };
+  }
+
+  function OrderFlowProbe() {
+    const { pathname, search } = useLocation();
+    useAppSections(pathname, search);
+    const state = useFlowTypeDefinitions('OrderFlow');
+    return (
+      <>
+        <Link to={pathname === '/a' ? '/b' : '/a'}>Navigate</Link>
+        <output aria-label="order">{`${state?.status ?? ''} ${state?.value?.definitionRevision ?? ''} ${state?.error ?? ''}`.trim()}</output>
+        <ContractsProbe />
+      </>
+    );
+  }
+
+  function renderOrderFlow() {
+    render(<MemoryRouter initialEntries={['/a']}><WebCatalogProvider><OrderFlowProbe /></WebCatalogProvider></MemoryRouter>);
+  }
+
+  const orderText = () => screen.getByLabelText('order').textContent;
+
+  it('shows the previous definition while a newer revision loads', async () => {
+    const dex = stubReplacedDexWeb();
+    renderOrderFlow();
+    await waitFor(() => expect(orderText()).toBe('ready d-OrderFlow-s1'));
+    dex.holding.add('s2');
+    dex.state.revision = 's2';
+    fireEvent.click(screen.getByText('Navigate'));
+    await waitFor(() => expect(dex.state.held).toHaveLength(1));
+    expect(orderText()).toBe('ready d-OrderFlow-s1');
+    await act(async () => { dex.state.held.forEach((release) => release()); });
+    await waitFor(() => expect(orderText()).toBe('ready d-OrderFlow-s2'));
+  });
+
+  it('fails the Flow type, without its older definition, when the newer revision fails', async () => {
+    const dex = stubReplacedDexWeb();
+    renderOrderFlow();
+    await waitFor(() => expect(orderText()).toBe('ready d-OrderFlow-s1'));
+    dex.failing.add('s2');
+    dex.state.revision = 's2';
+    fireEvent.click(screen.getByText('Navigate'));
+    await waitFor(() => expect(orderText()).toBe('failed  s2 unavailable'));
+    expect(contractsText()).toBe('d-PayFlow-s1');
+    expect(screen.getByLabelText('failures').textContent).toBe('OrderFlow: s2 unavailable');
+  });
+
+  it('keeps the Flow types a partial list leaves out, and says so', async () => {
+    const dex = stubReplacedDexWeb();
+    renderOrderFlow();
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
+    dex.state.partial = true;
+    fireEvent.click(screen.getByText('Navigate'));
+    expect((await screen.findByText(/could not be confirmed/)).textContent).toContain('PayFlow');
+    expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1');
+  });
+
+  it('keeps the last list and says so when a reread fails', async () => {
+    const dex = stubReplacedDexWeb();
+    renderOrderFlow();
+    await waitFor(() => expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1'));
+    dex.state.listStatus = 503;
+    fireEvent.click(screen.getByText('Navigate'));
+    expect((await screen.findByText(/could not refresh the Flow type list/)).textContent).toContain('list unavailable');
+    expect(contractsText()).toBe('d-OrderFlow-s1 d-PayFlow-s1');
+  });
+
+  it('forgets a cached answer once a complete list no longer names its Flow type', async () => {
+    const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => json(definitionsAnswer('OrderFlow', '')));
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchFlowTypeDefinitions('OrderFlow');
+    evictFlowTypeDefinitions({ configured: true, operatorAPI: false, flowTypes: [] });
+    await fetchFlowTypeDefinitions('OrderFlow');
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('If-None-Match')).toBeNull();
+  });
+
+  it('forgets an answer whose revision a complete list superseded, and keeps a read in flight', async () => {
+    let release = () => undefined as void;
+    const fetchMock = vi.fn(async (input: string, _init?: RequestInit) => {
+      const revision = new URL(input, 'http://dex.test').searchParams.get('revision') ?? '';
+      if (revision === 's2') await new Promise<void>((resolve) => { release = resolve; });
+      return json(definitionsAnswer('OrderFlow', revision));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchFlowTypeDefinitions('OrderFlow', { revision: 's1' });
+    const newer = fetchFlowTypeDefinitions('OrderFlow', { revision: 's2' });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    evictFlowTypeDefinitions({ configured: true, operatorAPI: false, flowTypes: [{ flowType: 'OrderFlow', source: 'uploaded', revision: 's2' }] });
+    release();
+    expect((await newer)?.definitionRevision).toBe('d-OrderFlow-s2');
+    // The s2 answer was kept, so asking again sends nothing; s1 was forgotten, so it is read again.
+    await fetchFlowTypeDefinitions('OrderFlow', { revision: 's2' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await fetchFlowTypeDefinitions('OrderFlow', { revision: 's1' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 

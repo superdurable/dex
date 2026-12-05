@@ -245,7 +245,7 @@ func TestConnectorRoutesReportUnavailableWithoutSetup(t *testing.T) {
 		t.Fatalf("connector listing without setup = %d", response.StatusCode)
 	}
 	page := getAndClose(t, harness.http.URL+"/dex/connectors")
-	if page.StatusCode != http.StatusOK || strings.Contains(page.body, "dex-web-connector-setup") {
+	if page.StatusCode != http.StatusOK || !strings.Contains(page.body, `<meta name="dex-web-connector-setup" content="false" />`) {
 		t.Fatalf("page without Connector setup = %d %s", page.StatusCode, page.body)
 	}
 }

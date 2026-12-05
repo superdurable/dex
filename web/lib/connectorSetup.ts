@@ -14,7 +14,7 @@ export const CONNECTOR_SETUP_META_NAME = 'dex-web-connector-setup';
 /** Whether this page says if Connector setup runs; the Vite dev server sends index.html without Dex Web's meta tags. */
 export function isConnectorSetupDeclared(): boolean {
   if (typeof document === 'undefined') return false;
-  return document.querySelector(`meta[name="${BASE_PATH_META_NAME}"]`) !== null;
+  return document.querySelector(`meta[name="${CONNECTOR_SETUP_META_NAME}"]`) !== null;
 }
 
 /** Returns whether the Go server that served this page runs local Connector setup. */

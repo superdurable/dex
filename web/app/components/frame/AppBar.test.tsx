@@ -203,6 +203,7 @@ describe('Dex Web rail', () => {
   it('hides Connectors when the page Dex Web served has no Connector setup', async () => {
     stubOperatorDexWeb({ flows: 1, connectors: 1 });
     addMeta(BASE_PATH_META_NAME, '/');
+    addMeta(CONNECTOR_SETUP_META_NAME, 'false');
     renderBar('/v1/flows');
     await waitFor(() => expect(railSections()).toHaveLength(3));
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => input === '/api/v2/connector-connections')).toHaveLength(0);

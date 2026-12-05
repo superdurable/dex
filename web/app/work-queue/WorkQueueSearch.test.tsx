@@ -8,7 +8,7 @@
 
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '../providers';
@@ -152,7 +152,7 @@ function LocationProbe() {
     <>
       <output aria-label="location">{useLocation().pathname}</output>
       <button onClick={() => navigate(-1)} type="button">Back</button>
-      <button onClick={() => void refreshFlowTypes()} type="button">Reread the list</button>
+      <button onClick={() => void refreshFlowTypes(true)} type="button">Reread the list</button>
     </>
   );
 }
@@ -351,6 +351,17 @@ describe('Work Queue search', () => {
     renderQueue();
     await waitFor(() => expect(searches).toHaveLength(1));
     expect(screen.getByText('Some Flow definitions could not be listed: Dex Server: unavailable')).toBeTruthy();
+  });
+
+  it('stays on the chosen Flow type when a partial list leaves it out', async () => {
+    const searches = stubServer(() => []);
+    renderQueue();
+    await waitFor(() => expect(searches).toHaveLength(1));
+    listAnswer = { flowTypes: ['OrderFlow', 'PayFlow'], sourceErrors: ['Dex Server: page 2 unavailable'] };
+    fireEvent.click(screen.getByRole('button', { name: 'Reread the list' }));
+    expect((await screen.findByText(/could not be confirmed/)).textContent).toContain('RefundFlow');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue/RefundFlow');
   });
 
   it('resets Working as when the search no longer offers that permission', async () => {

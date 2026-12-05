@@ -2,9 +2,12 @@
 section: Changed
 ---
 - **Work Queue**, its agent mode, **Designs**, and the **Fields** panel read **GET /api/flow-definition-types**, then **GET /api/flow-definitions/by-type** per Flow type, at most six at a time. See [Flow definition cache](/reference/web/dex-web#flow-definition-cache).
-- A Flow type keeps its loaded definitions while the list names the same non-empty storage revision for it. A Flow type without one is read again, conditionally, on each navigation.
+- A Flow type keeps its loaded definitions while the list names the same non-empty storage revision for it. A Flow type without one keeps them for the page session, until **FLOW_DEFINITION_CHANGED** or **Try again**.
+- While a newer revision loads, the page shows the older one. When the newer one fails, the Flow type shows its error, and the older definition no longer drives operations or the Run page.
+- After **FLOW_DEFINITION_CHANGED**, Dex Web reads again only the Flow types of the request that failed.
+- A Flow type list with source errors keeps the Flow types it left out, with a notice. When the list cannot be read again, the page keeps the last one and says so.
 - A Flow type that fails to load shows its own error, and the other Flow types stay usable. When every Flow type fails, the page shows an error with **Try again**.
 - When the search after a definition refresh finds the definition changed again, **Work Queue** and its agent mode stop and offer **Search again** instead of refreshing again.
 - Dex Web keeps each **--flow-rendering-dir** file parsed while its size and modification time hold, so a per-type read does not parse the whole directory again.
-- Dex Web no longer lists Connector connections on every page load to decide whether to show **Connectors**; the page it serves says whether Connector setup runs.
+- Dex Web no longer lists Connector connections on every page load to decide whether to show **Connectors**; the page it serves says, true or false, whether Connector setup runs.
 - **GET /api/flow-definition-types** carries **directory** and **rejectedFiles**, the directory files Dex Web rejected before it could read a Flow type. Both are omitted when empty.

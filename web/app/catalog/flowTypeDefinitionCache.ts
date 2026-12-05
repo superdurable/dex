@@ -217,6 +217,20 @@ function holdRevision(flowType: string, value: FlowTypeDefinitions) {
   else definitionsByRevision.set(flowType, { revision, value });
 }
 
+/** Forgets settled answers for Flow types a complete list dropped or whose revision it superseded; reads in flight stay. */
+export function evictFlowTypeDefinitions(listed: FlowDefinitionTypeList) {
+  const listedRevisions = new Map(listed.flowTypes.map((entry) => [entry.flowType, entry.revision ?? '']));
+  for (const flowType of new Set([...cachedDefinitions.keys(), ...definitionsByRevision.keys()])) {
+    const revision = listedRevisions.get(flowType);
+    const held = definitionsByRevision.get(flowType);
+    const isSuperseded = revision !== undefined && revision !== '' && held !== undefined && held.revision !== revision;
+    if (revision !== undefined && !isSuperseded) continue;
+    cachedDefinitions.delete(flowType);
+    cachedETags.delete(flowType);
+    definitionsByRevision.delete(flowType);
+  }
+}
+
 /** Forgets every cached answer and aborts shared reads; tests call it so one test's server cannot answer another's. */
 export function clearFlowTypeDefinitionCache() {
   definitionsByRevision.clear();

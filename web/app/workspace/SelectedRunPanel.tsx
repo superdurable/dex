@@ -103,7 +103,7 @@ export function SelectedRunPanel({
       const display = await readResponseJSON<V2Display>(response);
       setHeld((prior) => absorb(prior, { state: 'ok', value: display }));
     } catch (loadError) {
-      if (handleDefinitionError(loadError)) {
+      if (handleDefinitionError(loadError, [flowType])) {
         setHeld(nothingHeld<V2Display>());
         return;
       }
@@ -147,7 +147,7 @@ export function SelectedRunPanel({
       setEditingKey('');
       await loadDisplay();
     } catch (saveError) {
-      if (handleDefinitionError(saveError)) return;
+      if (handleDefinitionError(saveError, [flowType])) return;
       setFieldErrors((current) => ({
         ...current,
         [attributeKey]: saveError instanceof Error ? saveError.message : 'Edit failed',
@@ -180,7 +180,7 @@ export function SelectedRunPanel({
       onActed?.();
       return true;
     } catch (actionError) {
-      if (handleDefinitionError(actionError)) return false;
+      if (handleDefinitionError(actionError, [flowType])) return false;
       const encrypted = actionError instanceof DexAPIError && actionError.encodedMessage;
       setActionError(encrypted
         ? await readableErrorMessage(actionError, codec, { flowId, flowType }, readFailureReason(actionError))

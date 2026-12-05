@@ -102,7 +102,7 @@ export function useFlowSearch(
           return;
         }
         hasRecoveredFromConflictRef.current = true;
-        handleDefinitionError(failedSearch);
+        handleDefinitionError(failedSearch, flowTypes);
         return;
       }
       // Keep the rows that were true a moment ago; absorb marks them stale.

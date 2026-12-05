@@ -1238,6 +1238,11 @@ export function RunDetailsPage({
         </div>
       )}
       {error && <div className="error-banner run-error">{error}</div>}
+      {runDefinitions?.status === 'failed' && (
+        <div className="error-banner run-error" role="alert">
+          The Flow definition of {summary?.flowType} failed to load: {runDefinitions.error}
+        </div>
+      )}
       {dataWarnings.map((warning) => (
         <div className="warning-banner run-error" key={warning}>{warning}</div>
       ))}

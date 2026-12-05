@@ -122,7 +122,7 @@ function RunQueueWorkspace() {
 
   if (!ready) return <div className="page-loading">Loading Dex Web…</div>;
   if (!canUseV2) return <Navigate to="/v1/flows" replace />;
-  if (error) return <DefinitionLoadError message={error} onRetry={() => void refreshFlowTypes()} />;
+  if (error) return <DefinitionLoadError message={error} onRetry={() => void refreshFlowTypes(true)} />;
   if (!catalog) return <div className="page-loading">Loading Dex Web…</div>;
   if (catalog.flows.length === 0) {
     return (

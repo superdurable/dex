@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -128,9 +129,8 @@ func renderIndexForBasePath(indexTemplate string, basePath string, hasConnectorS
 	if hasHostNavigation {
 		meta += "\n  " + metaTag(hostNavigationMetaName, "true")
 	}
-	if hasConnectorSetup {
-		meta += "\n  " + metaTag(connectorSetupMetaName, "true")
-	}
+	// Written either way, so only a page without it, such as the Vite dev server's, asks the listing.
+	meta += "\n  " + metaTag(connectorSetupMetaName, strconv.FormatBool(hasConnectorSetup))
 	return []byte(strings.Replace(index, "</head>", meta+"\n  </head>", 1))
 }
 

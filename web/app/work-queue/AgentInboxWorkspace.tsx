@@ -84,7 +84,7 @@ export function AgentInboxWorkspace() {
 
   if (!ready) return <div className="page-loading">Loading Dex Web…</div>;
   if (!canUseV2) return <Navigate to="/v1/flows" replace />;
-  if (error) return <DefinitionLoadError message={error} onRetry={() => void refreshFlowTypes()} />;
+  if (error) return <DefinitionLoadError message={error} onRetry={() => void refreshFlowTypes(true)} />;
   if (!catalog) return <div className="page-loading">Loading Dex Web…</div>;
 
   const rows: AgentInboxRow[] = search.flows.map((flow) => ({

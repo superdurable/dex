@@ -156,7 +156,7 @@ export function useSearchFieldCatalog(isRequested: boolean): SearchFieldCatalogS
     if (listed === null || !refreshFlowTypes) return standalone;
     if (!hasBeenRequested) return idleSearchFieldCatalog;
     // The Provider reads failed Flow types again after each list read.
-    const retry = () => void refreshFlowTypes();
+    const retry = () => void refreshFlowTypes(true);
     if (listError !== '') return { ...idleSearchFieldCatalog, status: 'failed', error: listError, retry };
     if (!listed.isSettled) return { ...idleSearchFieldCatalog, status: 'loading' };
     const contracts = v2ContractsOf(listed);
