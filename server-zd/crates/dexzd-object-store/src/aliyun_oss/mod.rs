@@ -18,6 +18,7 @@ mod version_reads;
 mod version_reclamation;
 mod version_writes;
 
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,6 +49,29 @@ use version_reads::{get_versioned, get_versioned_range, head_versioned};
 pub use version_reclamation::MINIMUM_SUPERSEDED_AGE_BEFORE_RECLAMATION;
 use version_reclamation::VersionReclaimer;
 use version_writes::VersionedObjectWriter;
+
+/// Newest-version reads one listing keeps in flight, so tens of keys take a few round trips.
+const DEFAULT_MAX_CONCURRENT_VERSION_READS: NonZeroU32 =
+    NonZeroU32::new(16).expect("the default read limit is positive");
+
+/// Settings for the versioned layer shared by Aliyun OSS and Tencent COS.
+#[derive(Clone, Copy, Debug)]
+pub struct VersionedObjectStoreConfig {
+    /// Defaults to listing; selects how the store finds the newest version.
+    pub version_discovery: VersionDiscovery,
+    /// Defaults to 16; caps newest-version reads in flight per listing.
+    pub max_concurrent_version_reads: NonZeroU32,
+}
+
+impl VersionedObjectStoreConfig {
+    /// Uses the given discovery strategy and the default listing read limit.
+    pub fn new(version_discovery: VersionDiscovery) -> Self {
+        Self {
+            version_discovery,
+            max_concurrent_version_reads: DEFAULT_MAX_CONCURRENT_VERSION_READS,
+        }
+    }
+}
 
 /// Chooses the ID of each new version.
 pub(crate) trait VersionIdSource: Send + Sync {
@@ -197,12 +221,29 @@ impl AliyunOssObjectStore {
         metrics: NodeMetrics,
         version_discovery: VersionDiscovery,
     ) -> Self {
+        Self::with_versioned_store_config(
+            inner,
+            minimum_superseded_age_before_reclamation,
+            metrics,
+            VersionedObjectStoreConfig::new(version_discovery),
+        )
+    }
+
+    /// Wraps `inner` with the supplied discovery strategy and per-listing read limit.
+    ///
+    /// Has the same requirements as [`Self::with_version_discovery`].
+    pub fn with_versioned_store_config(
+        inner: Arc<dyn ObjectStore>,
+        minimum_superseded_age_before_reclamation: Duration,
+        metrics: NodeMetrics,
+        config: VersionedObjectStoreConfig,
+    ) -> Self {
         Self::with_version_id_source(
             inner,
             Box::new(RandomVersionIdSource),
             minimum_superseded_age_before_reclamation,
             metrics,
-            version_discovery,
+            config,
         )
     }
 
@@ -255,7 +296,7 @@ impl AliyunOssObjectStore {
             }),
             minimum_superseded_age_before_reclamation,
             metrics,
-            version_discovery,
+            VersionedObjectStoreConfig::new(version_discovery),
         )
     }
 
@@ -264,7 +305,7 @@ impl AliyunOssObjectStore {
         version_ids: Box<dyn VersionIdSource>,
         minimum_superseded_age_before_reclamation: Duration,
         metrics: NodeMetrics,
-        version_discovery: VersionDiscovery,
+        config: VersionedObjectStoreConfig,
     ) -> Self {
         assert!(
             minimum_superseded_age_before_reclamation >= Duration::from_secs(1),
@@ -279,15 +320,11 @@ impl AliyunOssObjectStore {
         Self {
             reclaimer: VersionReclaimer::start(
                 Arc::clone(&inner),
-                version_discovery,
+                config.version_discovery,
                 minimum_superseded_age_before_reclamation,
                 listing_stale.clone(),
             ),
-            locator: NewestVersionLocator::new(
-                Arc::clone(&inner),
-                version_discovery,
-                listing_stale,
-            ),
+            locator: NewestVersionLocator::new(Arc::clone(&inner), config, listing_stale),
             inner,
             version_ids,
         }

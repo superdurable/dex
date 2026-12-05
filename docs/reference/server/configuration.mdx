@@ -91,6 +91,14 @@ no versions and reject the key. Set **head** only on an empty prefix; startup
 checks this on a best-effort basis. A prefix never returns to **list**. See
 [Finding the newest version](/reference/server/object-storage#version-discovery).
 
+Since 0.1.39. **objectStore.maxConcurrentVersionReads** limits how many keys
+the server reads the newest version of at once during one listing. The default
+is 16 and the valid range is 1 to 256. The setting applies to **aliyunOSS** and
+**tencentCOS**, including **objectStore.hardDeleteStore** when it uses either
+provider. A higher limit can speed up listings with many keys on high-latency
+storage. It also sends more requests at once, which can hit bucket rate limits.
+See [Concurrent newest-version reads](/reference/server/object-storage#concurrent-version-reads).
+
 A prefix cannot switch providers on existing data.
 
 This configuration runs a single replica, so it sets **lease.duration** to 60

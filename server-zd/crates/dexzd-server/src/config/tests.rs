@@ -2840,6 +2840,97 @@ fn version_discovery_is_rejected_where_no_store_keeps_versions_and_list_with_ten
 }
 
 #[test]
+fn max_concurrent_version_reads_defaults_to_sixteen_and_accepts_limits_in_range() {
+    let object_store_yaml = "objectStore:\n  provider: aliyunOSS\n  endpoint: https://s3.oss-cn-hangzhou.aliyuncs.com\n  bucket: dex-test\n";
+    let mut config = valid_config();
+    config.object_store = Config::parse_yaml(object_store_yaml)
+        .expect("parse config without a read limit")
+        .object_store;
+    config.validate().expect("the default read limit is valid");
+    assert_eq!(config.object_store.max_concurrent_version_reads, None);
+    assert_eq!(
+        config
+            .object_store
+            .versioned_store_config_for(ObjectStoreProvider::AliyunOss)
+            .max_concurrent_version_reads
+            .get(),
+        16
+    );
+    for limit in [1, 4, 256] {
+        let yaml = format!("{object_store_yaml}  maxConcurrentVersionReads: {limit}\n");
+        config.object_store = Config::parse_yaml(&yaml)
+            .expect("parse read limit")
+            .object_store;
+        config.validate().expect("the read limit is in range");
+        assert_eq!(
+            config.object_store.max_concurrent_version_reads,
+            Some(limit)
+        );
+        assert_eq!(
+            config
+                .object_store
+                .versioned_store_config_for(ObjectStoreProvider::AliyunOss)
+                .max_concurrent_version_reads
+                .get(),
+            limit
+        );
+    }
+}
+
+#[test]
+fn max_concurrent_version_reads_rejects_limits_outside_range_or_without_versioned_store() {
+    for (provider_config, limit, expected_message) in [
+        (
+            "  provider: aliyunOSS\n  endpoint: https://s3.oss-cn-hangzhou.aliyuncs.com\n",
+            0,
+            "must be between 1 and 256 when set",
+        ),
+        (
+            "  provider: tencentCOS\n  endpoint: https://cos.ap-guangzhou.myqcloud.com\n",
+            257,
+            "must be between 1 and 256 when set",
+        ),
+        ("  provider: s3\n", 4, "must be unset unless"),
+    ] {
+        let yaml = format!(
+            "objectStore:\n  bucket: dex-test\n{provider_config}  maxConcurrentVersionReads: {limit}\n"
+        );
+        let mut config = valid_config();
+        config.object_store = Config::parse_yaml(&yaml)
+            .expect("parse read limit")
+            .object_store;
+        match config.validate() {
+            Err(ConfigError::Invalid {
+                field: "objectStore.maxConcurrentVersionReads",
+                message,
+            }) => assert!(message.starts_with(expected_message), "{message}"),
+            other => panic!("expected an invalid objectStore.maxConcurrentVersionReads: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn max_concurrent_version_reads_accepts_a_versioned_hard_delete_store_with_s3_primary() {
+    let mut config = valid_config();
+    config.object_store = Config::parse_yaml(
+        "objectStore:\n  provider: s3\n  bucket: dex-test\n  maxConcurrentVersionReads: 4\n  hardDeleteStore:\n    provider: tencentCOS\n    endpoint: https://cos.ap-guangzhou.myqcloud.com\n    region: ap-guangzhou\n    bucket: hard-delete\n",
+    )
+    .expect("parse config with a Tencent COS hardDeleteStore")
+    .object_store;
+    config
+        .validate()
+        .expect("the hardDeleteStore keeps versions");
+    let versioned_config = config
+        .object_store
+        .versioned_store_config_for(ObjectStoreProvider::TencentCos);
+    assert_eq!(
+        versioned_config.version_discovery,
+        VersionDiscovery::HeadProbing
+    );
+    assert_eq!(versioned_config.max_concurrent_version_reads.get(), 4);
+}
+
+#[test]
 fn aliyun_oss_provider_parses_and_requires_a_virtual_hosted_endpoint() {
     let parsed = Config::parse_yaml(
         "objectStore:\n  provider: aliyunOSS\n  endpoint: https://s3.oss-cn-hangzhou.aliyuncs.com\n  region: cn-hangzhou\n",

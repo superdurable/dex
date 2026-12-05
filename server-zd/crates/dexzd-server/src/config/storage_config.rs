@@ -8,9 +8,13 @@
 
 use std::fmt;
 use std::net::SocketAddr;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
-use dexzd_object_store::{AzureBlobCredentials, GoogleCloudStorageCredentials, VersionDiscovery};
+use dexzd_object_store::{
+    AzureBlobCredentials, GoogleCloudStorageCredentials, VersionDiscovery,
+    VersionedObjectStoreConfig,
+};
 use serde::{Deserialize, Serialize};
 
 use super::result_loss_config::WorkerResultLossConfig;
@@ -152,6 +156,8 @@ pub struct ObjectStoreConfig {
     /// list, and other providers reject any value. A head store marks its prefix at startup; a
     /// list store refuses a marked prefix, and a head store refuses versions written by list.
     pub version_discovery: Option<ObjectStoreVersionDiscovery>,
+    /// Defaults to 16; bounds concurrent newest-version reads per listing on versioned stores (1 to 256).
+    pub max_concurrent_version_reads: Option<u32>,
     /// Defaults to none; runtime credentials resolved from environment when credentialsSource is environment, never serialized.
     #[serde(skip)]
     pub credentials: Option<ObjectStoreCredentials>,
@@ -179,6 +185,7 @@ impl Default for ObjectStoreConfig {
             credentials_source: CredentialSource::DefaultChain,
             hard_delete_store: None,
             version_discovery: None,
+            max_concurrent_version_reads: None,
             credentials: None,
             azure_blob_credentials: None,
             google_cloud_storage_credentials: None,
@@ -187,6 +194,21 @@ impl Default for ObjectStoreConfig {
 }
 
 impl ObjectStoreConfig {
+    pub(crate) fn versioned_store_config_for(
+        &self,
+        provider: ObjectStoreProvider,
+    ) -> VersionedObjectStoreConfig {
+        let defaults = VersionedObjectStoreConfig::new(self.version_discovery_for(provider));
+        let Some(limit) = self.max_concurrent_version_reads else {
+            return defaults;
+        };
+        VersionedObjectStoreConfig {
+            max_concurrent_version_reads: NonZeroU32::new(limit)
+                .expect("validation requires a positive read limit"),
+            ..defaults
+        }
+    }
+
     /// Returns how a store of `provider` finds the newest version of a replaced object: head
     /// for tencentCOS, and the configured value or list for aliyunOSS. Other providers keep no
     /// versions and get list, which they ignore.

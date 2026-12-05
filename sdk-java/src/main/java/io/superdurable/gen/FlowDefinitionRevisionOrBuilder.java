@@ -41,7 +41,12 @@ public interface FlowDefinitionRevisionOrBuilder extends
    * only when its cached revision and this revision are equal and not empty.
    * At most 256 bytes. Empty when the server has no reliable revision for the
    * definition: treat it as not cacheable and always read it with
-   * GetFlowDefinitions.
+   * GetFlowDefinitions. On Amazon S3 and S3-compatible storage the revision
+   * comes from the object's ETag, which for ordinary uploads is an MD5 digest
+   * of the stored record. Two different stored documents with the same MD5
+   * would share a revision, so a client would keep showing the earlier one
+   * until the next change. Accidental collisions are negligible; a deliberate
+   * one requires permission to upload Flow definitions.
    * </pre>
    *
    * <code>string revision = 2;</code>
@@ -59,7 +64,12 @@ public interface FlowDefinitionRevisionOrBuilder extends
    * only when its cached revision and this revision are equal and not empty.
    * At most 256 bytes. Empty when the server has no reliable revision for the
    * definition: treat it as not cacheable and always read it with
-   * GetFlowDefinitions.
+   * GetFlowDefinitions. On Amazon S3 and S3-compatible storage the revision
+   * comes from the object's ETag, which for ordinary uploads is an MD5 digest
+   * of the stored record. Two different stored documents with the same MD5
+   * would share a revision, so a client would keep showing the earlier one
+   * until the next change. Accidental collisions are negligible; a deliberate
+   * one requires permission to upload Flow definitions.
    * </pre>
    *
    * <code>string revision = 2;</code>
