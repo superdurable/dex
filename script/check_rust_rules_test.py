@@ -10,11 +10,13 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 CHECKER = Path(__file__).with_name("check-rust-rules.py")
 SPEC = importlib.util.spec_from_file_location("rust_rules", CHECKER)
@@ -23,9 +25,39 @@ sys.modules[SPEC.name] = RULES
 SPEC.loader.exec_module(RULES)
 
 
+def fixture_git_environment():
+    environment = os.environ.copy()
+    for variable in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+    ):
+        environment.pop(variable, None)
+    environment.update(
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_AUTHOR_NAME="Fixture",
+        GIT_AUTHOR_EMAIL="fixture@example.invalid",
+        GIT_COMMITTER_NAME="Fixture",
+        GIT_COMMITTER_EMAIL="fixture@example.invalid",
+    )
+    return environment
+
+
+def run_fixture_git(root, *arguments):
+    return subprocess.run(
+        ["git", "-C", str(root), *arguments],
+        env=fixture_git_environment(),
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout
+
+
 class RustRulesTest(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
         self.workspace = self.root / "engine"
@@ -61,34 +93,10 @@ class RustRulesTest(unittest.TestCase):
         self.write(
             "engine/src/lib.rs", "//! An engine for fixtures.\n\npub fn run() {}\n"
         )
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(self.root),
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.invalid",
-                "commit",
-                "-qm",
-                "Fixture",
-            ],
-            check=True,
-        )
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(self.root),
-                "update-ref",
-                "refs/remotes/origin/main",
-                "HEAD",
-            ],
-            check=True,
-        )
+        run_fixture_git(self.root, "init", "-q")
+        run_fixture_git(self.root, "add", ".")
+        run_fixture_git(self.root, "commit", "-qm", "Fixture")
+        run_fixture_git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
 
     def write(self, relative, text):
         path = self.root / relative
@@ -501,6 +509,37 @@ mod tests { pub fn source_for_test() { std::env::var("SETTING"); } }
             json.dumps({"R1:engine/src/large.rs": 1001}),
         )
         self.assert_rule("R1")
+
+
+class RustRulesFixtureIsolationTest(unittest.TestCase):
+    def test_fixture_git_leaves_outer_repository_unchanged(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as temporary:
+            outer_root = Path(temporary).resolve()
+            run_fixture_git(outer_root, "init", "-q")
+            run_fixture_git(outer_root, "commit", "--allow-empty", "-qm", "Outer")
+
+            outer_git_dir = outer_root / ".git"
+            outer_config = (outer_git_dir / "config").read_bytes()
+            outer_refs = run_fixture_git(outer_root, "show-ref")
+            alternate_objects = outer_root / "alternate-objects"
+            alternate_objects.mkdir()
+
+            fixture = RustRulesTest("test_compliant_repository")
+            self.addCleanup(fixture.doCleanups)
+            with patch.dict(
+                os.environ,
+                GIT_DIR=str(outer_git_dir),
+                GIT_WORK_TREE=str(outer_root),
+                GIT_INDEX_FILE=str(outer_git_dir / "index"),
+                GIT_OBJECT_DIRECTORY=str(outer_git_dir / "objects"),
+                GIT_ALTERNATE_OBJECT_DIRECTORIES=str(alternate_objects),
+                GIT_COMMON_DIR=str(outer_git_dir),
+            ):
+                fixture.setUp()
+
+            self.assertEqual((outer_git_dir / "config").read_bytes(), outer_config)
+            self.assertEqual(run_fixture_git(outer_root, "show-ref"), outer_refs)
+            fixture.test_compliant_repository()
 
 
 if __name__ == "__main__":
