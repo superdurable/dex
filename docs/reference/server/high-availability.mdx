@@ -153,6 +153,12 @@ following the log. It tries again after a backoff of 1 to 30 seconds. If the
 takeover fails after the standby holds the lease, the standby releases the
 lease and the process exits with status 1.
 
+A configuration that contradicts the cluster is the exception. Examples are a
+**cluster.partitionCount** or **nodeId** that differs from what the cluster
+records. A retry would fail the same way, so the standby process exits with
+status 1 at once and logs both values. Changed in 0.1.40: earlier releases
+kept retrying such a takeover.
+
 ### Health and probes {#hot-standby-health}
 
 A standby reports **NOT_SERVING** for the default service name,

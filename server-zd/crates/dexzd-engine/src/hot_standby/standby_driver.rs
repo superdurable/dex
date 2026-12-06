@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dexzd_clock::WallClock;
-use dexzd_cluster_metadata::{LeaseValidityDeadline, MetadataError};
+use dexzd_cluster_metadata::LeaseValidityDeadline;
 use dexzd_keyspace::PartitionId;
 use dexzd_log::StreamIdentity;
 use dexzd_object_store::ObjectStore;
@@ -155,7 +155,7 @@ impl StandbyDriver {
                     }
                     continue;
                 }
-                Err(error) if is_configuration_error(&error) => {
+                Err(error) if error.is_configuration_error() => {
                     self.fail(error);
                     return None;
                 }
@@ -420,7 +420,7 @@ impl StandbyDriver {
             .await
         {
             Ok(current) => current,
-            Err(error) if is_configuration_error(&error) => {
+            Err(error) if error.is_configuration_error() => {
                 return Some(FollowingOutcome::Failed(error));
             }
             Err(error) => {
@@ -553,7 +553,7 @@ fn outcome_of_follow_end(end: FollowEnd) -> FollowingOutcome {
                 error: Some(error.to_string()),
             }
         }
-        FollowEnd::Failed(error) if is_configuration_error(&error) => {
+        FollowEnd::Failed(error) if error.is_configuration_error() => {
             FollowingOutcome::Failed(error)
         }
         FollowEnd::Failed(error) => FollowingOutcome::Restart {
@@ -640,24 +640,6 @@ fn check_store_directory_lock(local_store: &LocalStoreConfig) -> Result<(), Engi
     }
 }
 
-/// Returns whether `error` is a configuration error that no restart fixes.
-fn is_configuration_error(error: &EngineStartError) -> bool {
-    match error {
-        EngineStartError::NodeIdentityMismatch { .. }
-        | EngineStartError::IncarnationRegressed { .. }
-        | EngineStartError::UnsupportedBehaviorVersion { .. }
-        | EngineStartError::InvalidConfig { .. } => true,
-        EngineStartError::Metadata(error) => matches!(
-            error,
-            MetadataError::ClusterMismatch { .. }
-                | MetadataError::PartitionCountMismatch { .. }
-                | MetadataError::InvalidNodeIdentifier(_)
-                | MetadataError::InvalidConfig { .. }
-        ),
-        _ => false,
-    }
-}
-
 /// Drops committed commands: a standby runs no effects, and the serving start rebuilds them.
 pub(super) struct IgnoredCommittedCommands;
 
@@ -665,21 +647,4 @@ impl CommittedCommandSink for IgnoredCommittedCommands {
     fn apply_committed(&self, _committed: CommittedFlowCommand) {}
 
     fn finish_frame(&self, _partition: PartitionId, _position: &LogPosition) {}
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_partition_count_mismatch_is_a_configuration_error() {
-        let mismatch = EngineStartError::Metadata(MetadataError::PartitionCountMismatch {
-            configured: 32,
-            stored: 1024,
-        });
-        assert!(is_configuration_error(&mismatch));
-        let missing_manifest =
-            EngineStartError::Metadata(MetadataError::Missing { key: "manifest" });
-        assert!(!is_configuration_error(&missing_manifest));
-    }
 }

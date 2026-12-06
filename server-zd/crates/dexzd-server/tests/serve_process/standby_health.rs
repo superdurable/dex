@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::fs;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,6 +30,10 @@ use super::{PRIMARY_BUCKET, SHUTDOWN_BUDGET};
 const LEASE_DURATION: &str = "2s";
 const RESPONSE_BUDGET: Duration = Duration::from_secs(1);
 const HEALTH_SERVICE_NAMES: [&str; 3] = ["", "dex.FlowService", "dex.WorkerTaskService"];
+/// Covers process start, the standby's first bootstrap, and one takeover attempt.
+const MISMATCH_EXIT_BUDGET: Duration = Duration::from_secs(20);
+/// Logged when a takeover retries after an error before the lease.
+const TAKEOVER_RETRY_LOG_TEXT: &str = "the takeover failed before the node lease";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn readiness_attempt_times_out_when_tcp_accepts_without_grpc() {
@@ -116,6 +121,98 @@ async fn sigterm_stops_a_standby_waiting_for_a_live_holder() {
         Some(0),
         "{}",
         first.log()
+    );
+    primary.shutdown().await;
+}
+
+/// A hot standby whose partition count or node ID contradicts the cluster exits on its first attempt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hot_standby_exits_on_a_cluster_configuration_mismatch() {
+    let primary = S3Emulator::start(PRIMARY_BUCKET, SignatureVerification::Strict).await;
+    let primary_endpoint = primary.endpoint();
+    let directory = TempDir::new().expect("a temporary test directory can be created");
+    let active_address = free_loopback_address();
+    let active_config = directory.path().join("active.yaml");
+    ServeConfig {
+        primary_endpoint: &primary_endpoint,
+        hard_delete_endpoint: None,
+        listen: active_address,
+        local_directory: &directory.path().join("active-store"),
+        lease_duration: "10s",
+        fail_if_held: true,
+        parade_db: None,
+    }
+    .write(&active_config);
+    let mut active = ServeProcess::spawn(
+        &active_config,
+        active_address,
+        directory.path().join("active.log"),
+    );
+    active.wait_until_serving().await;
+
+    let mismatches = [
+        (
+            "partition-count",
+            "partitionCount: 16",
+            "partitionCount: 32",
+            "cluster partition count mismatch: configured 32, but the cluster object records 16",
+        ),
+        (
+            "node-id",
+            "nodeId: serve-node",
+            "nodeId: other-node",
+            "configured node ID \"other-node\" differs from node \"serve-node\"",
+        ),
+    ];
+    for (name, configured, mismatched, expected_error) in mismatches {
+        let standby_address = free_loopback_address();
+        let standby_config = directory.path().join(format!("{name}-standby.yaml"));
+        ServeConfig {
+            primary_endpoint: &primary_endpoint,
+            hard_delete_endpoint: None,
+            listen: standby_address,
+            local_directory: &directory.path().join(format!("{name}-standby-store")),
+            lease_duration: "10s",
+            fail_if_held: false,
+            parade_db: None,
+        }
+        .write(&standby_config);
+        let contents =
+            fs::read_to_string(&standby_config).expect("the serve configuration is readable");
+        assert!(
+            contents.contains(configured),
+            "the standby configuration sets {configured:?}:\n{contents}"
+        );
+        let contents = format!(
+            "{}standby:\n  mode: hot\n",
+            contents.replace(configured, mismatched)
+        );
+        fs::write(&standby_config, contents).expect("the serve configuration is written");
+        let mut standby = ServeProcess::spawn(
+            &standby_config,
+            standby_address,
+            directory.path().join(format!("{name}-standby.log")),
+        );
+        let status = standby.wait_for_exit(MISMATCH_EXIT_BUDGET).await;
+        let log = standby.log();
+        assert!(
+            !status.success()
+                && log.contains(expected_error)
+                && !log.contains(TAKEOVER_RETRY_LOG_TEXT),
+            "a hot standby with a {name} mismatch must exit non-zero on its first attempt with \
+             {expected_error:?}; it exited with {status}:\n{log}"
+        );
+    }
+    assert!(
+        active.is_serving_within(RESPONSE_BUDGET).await,
+        "the active process stopped serving:\n{}",
+        active.log()
+    );
+    assert_eq!(
+        active.terminate(SHUTDOWN_BUDGET).await.code(),
+        Some(0),
+        "{}",
+        active.log()
     );
     primary.shutdown().await;
 }
