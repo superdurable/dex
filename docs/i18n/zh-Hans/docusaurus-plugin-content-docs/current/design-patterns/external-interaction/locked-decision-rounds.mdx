@@ -11,7 +11,7 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/lock
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
-图中展示主路径。它省略了从 `ArbitrateDecisionRound` 到 `RecoverDecisionRound` 的失败路由，也省略了提交 RPC 对候选 map 的写入和唤醒消息的发布。
+图中展示主路径及其失败路由。图中省略了提交 RPC 对候选 map 的写入和唤醒消息的发布。
 
 ## 工作方式 {#how-it-works}
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "generatedAt": "2026-12-04T08:17:18Z",
+  "generatedAt": "2026-12-04T08:46:07Z",
   "valid": true,
   "source": {
     "language": "python",
@@ -726,6 +726,22 @@
     },
     {
       "id": "edge:0013",
+      "kind": "failure_transition",
+      "from": "step:ArbitrateDecisionRound",
+      "to": "step:RecoverDecisionRound",
+      "label": "Execute failure",
+      "span": {
+        "startLine": 251,
+        "startColumn": 12,
+        "endLine": 257,
+        "endColumn": 88
+      },
+      "metadata": {
+        "skipWaitFor": true
+      }
+    },
+    {
+      "id": "edge:0014",
       "kind": "resource_write",
       "from": "step:OpenDecisionRound",
       "to": "resource:attribute:CURRENT_ROUND_ID",
@@ -741,7 +757,7 @@
       }
     },
     {
-      "id": "edge:0014",
+      "id": "edge:0015",
       "kind": "resource_write",
       "from": "step:OpenDecisionRound",
       "to": "resource:attribute:ROUND_WINDOWS",
@@ -757,7 +773,7 @@
       }
     },
     {
-      "id": "edge:0015",
+      "id": "edge:0016",
       "kind": "resource_write",
       "from": "step:RecoverDecisionRound",
       "to": "resource:attribute:ROUND_OUTCOMES",
@@ -773,7 +789,7 @@
       }
     },
     {
-      "id": "edge:0016",
+      "id": "edge:0017",
       "kind": "resource_write",
       "from": "step:RecoverDecisionRound",
       "to": "resource:attribute:ROUND_WINDOWS",
@@ -790,17 +806,6 @@
     }
   ],
   "diagnostics": [
-    {
-      "severity": "warning",
-      "code": "unreachable_step",
-      "message": "Step RecoverDecisionRound is not reachable from the start Step or an RPC",
-      "span": {
-        "startLine": 446,
-        "startColumn": 13,
-        "endLine": 446,
-        "endColumn": 40
-      }
-    },
     {
       "severity": "warning",
       "code": "unused_resource",

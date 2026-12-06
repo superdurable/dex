@@ -62,6 +62,7 @@ type goAnalyzer struct {
 	startStepType         string
 	typeSizes             types.Sizes
 	functions             *goFunctionWalker
+	optionsEvaluator      *goOptionsEvaluator
 	handlerSummaries      []goHandlerSummary
 	excludedResources     map[string]bool
 	diagnosticResourceIDs map[int]string
@@ -95,6 +96,7 @@ type goTransition struct {
 	hasKnownMultiplicity bool
 	span                 *Span
 	metadata             map[string]any
+	lastMovementOption   ast.Expr
 }
 
 type goDecisionOutcome struct {
@@ -247,6 +249,7 @@ func (analyzer *goAnalyzer) Analyze(flowType string) {
 	analyzer.diagnoseExternalFlowDeclarations(flowName)
 	analyzer.graph.Flow = Flow{Name: analyzer.registeredFlowTypeName(getSteps, flowName, true), Span: analyzer.span(getSteps)}
 	analyzer.analyzeStepRegistration(getSteps)
+	analyzer.optionsEvaluator = newGoOptionsEvaluator(analyzer, analyzer.functions)
 	for stepType, nodeID := range analyzer.steps {
 		analyzer.analyzeStep(stepType, nodeID)
 	}
@@ -261,7 +264,7 @@ func (analyzer *goAnalyzer) Analyze(flowType string) {
 
 // State-load and start-input errors are always reported; application lints only with --lint app.
 func (analyzer *goAnalyzer) reportStateLoadsAndApplicationLints(getSteps *ast.FuncDecl, flowName string, scopeResources bool) {
-	evaluator := newGoOptionsEvaluator(analyzer, analyzer.functions)
+	evaluator := analyzer.optionsEvaluator
 	var flowObject *types.TypeName
 	if receiver := analyzer.flowReceiverType(getSteps); receiver != nil {
 		flowObject = receiver.Origin().Obj()
@@ -939,6 +942,9 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 				Span:         transition.span,
 				Metadata:     transition.metadata,
 			})
+			if transition.lastMovementOption != nil {
+				analyzer.analyzeMovementFailure(targetID, transition.lastMovementOption, method)
+			}
 		}
 	}
 }
@@ -1021,19 +1027,55 @@ func (analyzer *goAnalyzer) analyzeFailurePolicy(ownerID string, method *ast.Fun
 		if !ok || analyzer.callName(call) != "ProceedToOnExecuteFailure" {
 			return true
 		}
-		if len(call.Args) == 0 {
-			analyzer.addDynamicTargetDiagnostic("execute failure recovery target must be static", call)
-			return false
-		}
-		target := analyzer.expressionTypeName(call.Args[0])
-		metadata := map[string]any{}
-		if target != "" {
-			metadata["skipWaitFor"] = analyzer.methods[target]["WaitFor"] == nil
-		}
-		targetID := analyzer.resolveTransitionTarget(target, false, analyzer.span(call.Args[0]))
-		analyzer.graph.AddEdge(Edge{Kind: "failure_transition", From: ownerID, To: targetID, Label: "Execute failure", Span: analyzer.span(call), Metadata: metadata})
+		analyzer.addFailureTransition(ownerID, call)
 		return false
 	})
+}
+
+func (analyzer *goAnalyzer) analyzeMovementFailure(ownerID string, option ast.Expr, method *ast.FuncDecl) {
+	scope := &goEvaluationScope{function: method}
+	value := analyzer.movementOptionValue(goScopedExpression{expression: option, scope: scope})
+	call, isCall := ast.Unparen(value.expression).(*ast.CallExpr)
+	if !isCall || analyzer.callName(call) != "WithStepOptions" || len(call.Args) != 1 {
+		return
+	}
+	fields := analyzer.optionsEvaluator.evaluateStruct(value.with(call.Args[0])).fields
+	for _, failure := range fields["ExecuteFailure"] {
+		failure = analyzer.movementOptionValue(failure)
+		if route, isCall := ast.Unparen(failure.expression).(*ast.CallExpr); isCall && analyzer.callName(route) == "ProceedToOnExecuteFailure" {
+			analyzer.addFailureTransition(ownerID, route)
+		}
+	}
+}
+
+func (analyzer *goAnalyzer) movementOptionValue(value goScopedExpression) goScopedExpression {
+	for depth := 0; depth < goMaximumHelperDepth; depth++ {
+		definition, found := analyzer.optionsEvaluator.definingValue(value)
+		if !found {
+			break
+		}
+		value = definition
+	}
+	return value
+}
+
+func (analyzer *goAnalyzer) addFailureTransition(ownerID string, call *ast.CallExpr) {
+	if len(call.Args) == 0 {
+		analyzer.addDynamicTargetDiagnostic("execute failure recovery target must be static", call)
+		return
+	}
+	target := analyzer.expressionTypeName(call.Args[0])
+	metadata := map[string]any{}
+	if target != "" {
+		metadata["skipWaitFor"] = analyzer.methods[target]["WaitFor"] == nil
+	}
+	targetID := analyzer.resolveTransitionTarget(target, false, analyzer.span(call.Args[0]))
+	for _, edge := range analyzer.graph.Edges {
+		if edge.Kind == "failure_transition" && edge.From == ownerID && edge.To == targetID {
+			return
+		}
+	}
+	analyzer.graph.AddEdge(Edge{Kind: "failure_transition", From: ownerID, To: targetID, Label: "Execute failure", Span: analyzer.span(call), Metadata: metadata})
 }
 
 func (analyzer *goAnalyzer) analyzeResourceAccess(ownerID string, method *ast.FuncDecl, phase string) {
@@ -1294,7 +1336,7 @@ func (analyzer *goAnalyzer) transitionsFromExpression(expression ast.Expr, condi
 			return []goTransition{{kind: "transition", target: "", label: "GoTo", condition: condition, span: analyzer.span(call)}}
 		}
 		target, isStepRefTarget := analyzer.goTransitionTarget(call.Args[0])
-		return []goTransition{{kind: "transition", target: target, isStepRefTarget: isStepRefTarget, label: "GoTo", condition: condition, span: analyzer.span(call)}}
+		return []goTransition{{kind: "transition", target: target, isStepRefTarget: isStepRefTarget, label: "GoTo", condition: condition, span: analyzer.span(call), lastMovementOption: lastGoMovementOption(call)}}
 	case "GoToMany":
 		result := make([]goTransition, 0)
 		for _, argument := range call.Args {
@@ -1365,7 +1407,14 @@ func (analyzer *goAnalyzer) movementTransition(call *ast.CallExpr, condition str
 	if len(call.Args) > 0 {
 		target, isStepRefTarget = analyzer.goTransitionTarget(call.Args[0])
 	}
-	return goTransition{kind: "transition", target: target, isStepRefTarget: isStepRefTarget, label: "fan-out", condition: condition, span: analyzer.span(call)}
+	return goTransition{kind: "transition", target: target, isStepRefTarget: isStepRefTarget, label: "fan-out", condition: condition, span: analyzer.span(call), lastMovementOption: lastGoMovementOption(call)}
+}
+
+func lastGoMovementOption(call *ast.CallExpr) ast.Expr {
+	if len(call.Args) <= 2 {
+		return nil
+	}
+	return call.Args[len(call.Args)-1]
 }
 
 func (analyzer *goAnalyzer) goTransitionTarget(expression ast.Expr) (string, bool) {

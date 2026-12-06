@@ -1713,6 +1713,9 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                     label=transition.get("label", ""), multiplicity=transition.get("multiplicity", ""),
                     span=transition.get("span"), metadata=transition.get("metadata"),
                 )
+                if transition.get("movementOptions") is not None:
+                    options, frame = self.resolved_value(transition["movementOptions"], self.current_frame)
+                    self.analyze_step_options(target_id, options, frame)
 
     def analyze_wait(self, owner_id, step_name, method):
         outcomes = []
@@ -2395,9 +2398,10 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
     def parse_movement(self, expression, condition):
         if not isinstance(expression, ast.Call) or not isinstance(expression.func, ast.Attribute) or expression.func.attr != "of" or not self.is_dex_reference(expression.func.value, "StepMovement"):
             return None
-        if not expression.args:
+        target = self.argument_value(expression, "step", 0)
+        if target is None:
             return None
-        return {"kind": "transition", "target": self.step_target(expression.args[0]), "targetNode": expression.args[0], "label": "fan-out", "condition": condition, "span": self.span(expression)}
+        return {"kind": "transition", "target": self.step_target(target), "targetNode": target, "label": "fan-out", "condition": condition, "span": self.span(expression), "movementOptions": self.argument_value(expression, "options", 2)}
 
     def local_movements(self, method):
         result = {}
