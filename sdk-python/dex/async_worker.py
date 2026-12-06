@@ -141,6 +141,8 @@ class AsyncWorker:
         )
         self._stopped = asyncio.Event()
         self._upload_task: asyncio.Future[None] | None = None
+        self._shutdown_task: asyncio.Task[None] | None = None
+        self._close_requested = False
 
     async def __aenter__(self) -> AsyncWorker:
         """Return this Worker for asynchronous context-manager use.
@@ -389,7 +391,6 @@ class AsyncWorker:
             return
         self._state = "running"
         await self._pull.run()
-        self._stopped.set()
 
     async def stop(self) -> None:
         """Drain handlers and release asynchronous channel resources.
@@ -412,24 +413,42 @@ class AsyncWorker:
         half-close, and receive Server EOF, and is reset after that. Stop can
         therefore return up to 5 seconds after the drain deadline.
 
+        All ``stop`` and ``close`` calls share one shutdown. Concurrent and
+        repeated calls wait for that shutdown to finish. Canceling the calling
+        task, for example with ``asyncio.wait_for``, does not cancel the
+        shutdown. It raises ``asyncio.CancelledError`` in the caller while the
+        shutdown keeps running. A later ``stop`` or ``close`` waits for it.
+
+        Raises:
+            asyncio.CancelledError: The calling task is canceled; shutdown continues.
+
         .. versionchanged:: 1.35.0
            Unstarted tasks return to Dex without consuming a retry.
+
+        .. versionchanged:: 1.45.19
+           Canceling a ``stop`` or ``close`` call no longer interrupts shutdown.
+           Later calls wait until the pull streams, channel, and credential
+           refresh are released.
         """
         self._pull.registration.record_stopping()
-        if self._state in ("stopped", "closed"):
-            return
-        self._state = "stopping"
-        if self._upload_task is not None:
-            self._upload_task.cancel()
-        await self._pull.stop()
+        if self._shutdown_task is None:
+            self._state = "stopping"
+            if self._upload_task is not None:
+                self._upload_task.cancel()
+            self._shutdown_task = asyncio.ensure_future(self._release_resources())
+        await asyncio.shield(self._shutdown_task)
+
+    async def _release_resources(self) -> None:
         try:
-            await self._flow_channel.close(None)
+            await self._pull.stop()
         finally:
-            if self._credential_runner is not None:
-                self._credential_runner.close()
-        if self._state != "closed":
-            self._state = "stopped"
-        self._stopped.set()
+            try:
+                await self._flow_channel.close(None)
+            finally:
+                if self._credential_runner is not None:
+                    self._credential_runner.close()
+                self._state = "closed" if self._close_requested else "stopped"
+                self._stopped.set()
 
     async def close(self) -> None:
         """Stop the AsyncWorker and permanently mark it closed.
@@ -440,10 +459,17 @@ class AsyncWorker:
         Pull streams finish their bounded EOF wait before the channel closes; a
         stream still open at the deadline is reset.
         Repeated calls are safe; a closed Worker cannot be started again.
+        The Worker reports closed only after shutdown has released its resources.
+        Canceling the calling task does not cancel the shutdown, and the Worker
+        still becomes closed when it finishes.
+
+        Raises:
+            asyncio.CancelledError: The calling task is canceled; shutdown continues.
+
+        .. versionchanged:: 1.45.19
+           Canceling a ``close`` call no longer leaves the Worker half closed.
+           A later ``close`` waits until shutdown has released its resources.
         """
-        try:
-            await self.stop()
-        finally:
-            if self._credential_runner is not None:
-                self._credential_runner.close()
-            self._state = "closed"
+        self._close_requested = True
+        await self.stop()
+        self._state = "closed"

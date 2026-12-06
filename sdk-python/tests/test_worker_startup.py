@@ -585,6 +585,65 @@ async def _async_worker_concurrent_close_during_start() -> None:
         assert service.poll_calls == []
 
 
+class ShutdownStepGate:
+    def __init__(self, call: Callable[..., Awaitable[Any]]) -> None:
+        self.call = call
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.calls = 0
+
+    async def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls += 1
+        self.entered.set()
+        await self.release.wait()
+        return await self.call(*args, **kwargs)
+
+
+@pytest.mark.parametrize("gated_step", ["pull_stop", "channel_close"])
+@pytest.mark.parametrize("canceled_call", ["stop", "close"])
+def test_async_worker_canceled_shutdown_call_still_releases_resources(
+    gated_step: str, canceled_call: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asyncio.run(
+        _async_worker_canceled_shutdown_call_still_releases_resources(
+            gated_step, canceled_call, monkeypatch
+        )
+    )
+
+
+async def _async_worker_canceled_shutdown_call_still_releases_resources(
+    gated_step: str, canceled_call: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _worker_with_pending_startup_rpc("GetServerInfo") as (
+        worker,
+        worker_task,
+        service,
+    ):
+        owner = worker._pull if gated_step == "pull_stop" else worker._flow_channel
+        method_name = "stop" if gated_step == "pull_stop" else "close"
+        gate = ShutdownStepGate(getattr(owner, method_name))
+        monkeypatch.setattr(owner, method_name, gate)
+        canceled = asyncio.create_task(getattr(worker, canceled_call)())
+        await asyncio.wait_for(gate.entered.wait(), timeout=5)
+        canceled.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await canceled
+        assert worker._state == "stopping"
+        assert not worker._stopped.is_set()
+
+        second_close = asyncio.create_task(worker.close())
+        await asyncio.sleep(0)
+        assert not second_close.done()
+        gate.release.set()
+        await asyncio.wait_for(second_close, timeout=5)
+        await asyncio.wait_for(worker_task, timeout=5)
+        assert gate.calls == 1
+        assert worker._state == "closed"
+        assert worker._stopped.is_set()
+        assert worker._flow_channel.get_state() == grpc.ChannelConnectivity.SHUTDOWN
+        assert service.poll_calls == []
+
+
 @pytest.mark.parametrize("is_async", [False, True])
 @pytest.mark.parametrize(
     "code", [grpc.StatusCode.PERMISSION_DENIED, grpc.StatusCode.INVALID_ARGUMENT]
