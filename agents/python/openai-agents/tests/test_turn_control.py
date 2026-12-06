@@ -10,7 +10,12 @@
 
 from __future__ import annotations
 
-from dex_agents import TURN_STEERED_NOTE_HEADER, AgentEventType, AgentSessionStatus
+from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
+    TURN_STEERED_NOTE_HEADER,
+    AgentEventType,
+    AgentSessionStatus,
+)
 from tests.conftest import SupportAgentHarness
 
 SLOW_WRITE_COMMAND = 'call slow_write {"message": "note", "gate": "tool-gate"}'
@@ -111,12 +116,17 @@ async def test_steering_during_a_tool_ends_the_turn_and_starts_a_new_one(
         AgentEventType.TURN_STARTED,
         AgentEventType.TURN_COMPLETED,
     ]
-    # The runner stores the call and its recorded result instead of the core's note.
-    assert [message.tool_output for message in snapshot.messages[1:3]] == [None, "wrote note"]
+    # The runner stores the call and a result it writes instead of the core's note.
+    assert [message.tool_output for message in snapshot.messages[1:3]] == [
+        None,
+        OMITTED_OUTPUT_TOOL_RESULT,
+    ]
     assert not any(
         (message.text or "").startswith(TURN_STEERED_NOTE_HEADER) for message in snapshot.messages
     )
-    assert snapshot.messages[-1].text == f"history: {SLOW_WRITE_COMMAND}; tools: wrote note"
+    assert snapshot.messages[-1].text == (
+        f"history: {SLOW_WRITE_COMMAND}; tools: {OMITTED_OUTPUT_TOOL_RESULT}"
+    )
     assert snapshot.state is not None
     assert snapshot.state.last_turn_error is None
 

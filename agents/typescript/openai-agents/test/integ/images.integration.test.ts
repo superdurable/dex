@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, before, describe, test } from "node:test";
 
-import type { AgentSessionFlow } from "@superdurable/dex-agents";
+import { omittedOutputToolResult, type AgentSessionFlow } from "@superdurable/dex-agents";
 import {
   AgentSessionTestClient,
   AgentTestEnvironment,
@@ -76,7 +76,7 @@ describe("OpenAI Agents SDK sessions show images to the model and store only ref
     return worker;
   }
 
-  test("a cancelled turn stores a tool result with its images, as a completed turn does", async () => {
+  test("a turn cancelled before the model read a tool result stores it without the output or its images", async () => {
     const markerDirectory = mkdtempSync(join(engine.stateDirectory, "markers-"));
     await startWorker(markerDirectory);
     const sessionId = `images-cancel-${randomUUID()}`;
@@ -88,18 +88,18 @@ describe("OpenAI Agents SDK sessions show images to the model and store only ref
     await sessions.waitForCompletedTurns(sessionId, 1);
 
     const snapshot = await sessions.getAgentSnapshot(sessionId);
-    const screenshot = await createImageMediaStore(markerDirectory).putImage(screenshotJpeg);
     assert.deepEqual(
       snapshot.messages.map((message) => message.role),
       ["user", "assistant", "tool"],
     );
+    // The RunState of the last model step holds no result yet, so Dex writes it.
     const toolMessage = snapshot.messages[2];
-    assert.equal(toolMessage?.toolOutput, "took a screenshot");
-    assert.deepEqual(toolMessage?.images, [screenshot]);
-    assert.deepEqual((JSON.parse(toolMessage?.frameworkItem ?? "{}") as { output?: unknown }).output, [
-      { type: "input_text", text: "took a screenshot" },
-      { type: "input_image", image: screenshot.uri, detail: "auto" },
-    ]);
+    assert.equal(toolMessage?.toolOutput, omittedOutputToolResult);
+    assert.deepEqual(toolMessage?.images ?? [], []);
+    assert.deepEqual((JSON.parse(toolMessage?.frameworkItem ?? "{}") as { output?: unknown }).output, {
+      type: "text",
+      text: omittedOutputToolResult,
+    });
   });
 
   test("user and tool images reach the model as bytes, while items and run state keep references", async () => {

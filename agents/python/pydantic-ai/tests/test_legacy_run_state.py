@@ -254,7 +254,7 @@ async def test_a_tool_named_search_tools_gets_the_omitted_output_and_no_images(
         tool_calls={
             "search": replace(
                 _record("search", "search_tools", ToolCallStatus.SUCCEEDED, {"private": "probe"}),
-                images=(image,),
+                images=[image],
             )
         },
     )
