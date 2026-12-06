@@ -128,22 +128,16 @@ func TestVisualizeJavaWorkflowPatternParity(t *testing.T) {
 			goShape := projectWorkflowPattern(goGraph)
 			javaShape := projectWorkflowPattern(javaGraph)
 			require.Equal(t, goShape.steps, javaShape.steps)
+			if target := workflowPatternCancellationRPCMovement(flowType); target != "" {
+				require.Contains(t, goShape.edges, "transition RPC -> "+target)
+			}
+			require.Equal(t, goShape.edges, javaShape.edges, "control edges")
 			if flowType == "RunTimeMultipleInstancesFlow" {
-				// Java shares Steps and the decision helper with DesignTimeMultipleInstancesFlow.java.
-				require.Contains(t, diagnosticCodes(javaGraph.Diagnostics), "hidden_dex_decision")
+				// Java shares Steps with DesignTimeMultipleInstancesFlow.java.
 				require.Contains(t, diagnosticCodes(javaGraph.Diagnostics), "step_type_unresolved")
 				return
 			}
 			require.Equal(t, goShape.resources, javaShape.resources, "resources")
-			if target := workflowPatternCancellationRPCMovement(flowType); target != "" {
-				require.Contains(t, goShape.edges, "transition RPC -> "+target)
-			}
-			for _, edge := range workflowPatternEdgesMissingFromGo(flowType) {
-				require.NotContains(t, goShape.edges, edge)
-				require.Contains(t, javaShape.edges, edge)
-				delete(javaShape.edges, edge)
-			}
-			require.Equal(t, goShape.edges, javaShape.edges, "control edges")
 			require.Equal(t, goShape.waits, javaShape.waits, "Wait condition kinds")
 			require.Equal(t, goShape.lockEdges, javaShape.lockEdges, "lock edges")
 			javaConditions, javaAccesses := additionalJavaWorkflowPatternEdges(flowType)
@@ -190,16 +184,6 @@ func requireWorkflowPatternEdgeParity(t *testing.T, goEdges, javaEdges map[strin
 		delete(javaEdges, edge)
 	}
 	require.Equal(t, goEdges, javaEdges, description)
-}
-
-func workflowPatternEdgesMissingFromGo(flowType string) []string {
-	// The Go analyzer misses movements returned via a helper.
-	switch flowType {
-	case "DesignTimeMultipleInstancesFlow":
-		return []string{"transition StartDesignTimeReviews -> CollectReviews", "transition StartDesignTimeReviews -> ReviewDocument"}
-	default:
-		return nil
-	}
 }
 
 type workflowPatternProjection struct {
@@ -304,9 +288,6 @@ func requireJavaExampleGraph(t *testing.T, source string, graph *flowviz.Graph) 
 	require.Equal(t, "2.0", graph.SchemaVersion)
 	require.NotEmpty(t, graph.Flow.Name)
 	for _, diagnostic := range diagnosticsWithoutMissingVisualizationMetadata(t, source, graph.Diagnostics) {
-		if graph.Flow.Name == "RunTimeMultipleInstancesFlow" && diagnostic.Code == "hidden_dex_decision" {
-			continue
-		}
 		require.NotEqual(t, "error", diagnostic.Severity, "%s: %s", diagnostic.Code, diagnostic.Message)
 	}
 }

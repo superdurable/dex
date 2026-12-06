@@ -83,15 +83,6 @@ public class DesignTimeMultipleInstancesFlow implements Flow<Void> {
         }
     }
 
-    static StepDecision startReviews(final Context context, final String[] reviewers) {
-        final List<Function<JoinRound, StepMovement<?>>> reviews = Arrays.stream(reviewers)
-                .<Function<JoinRound, StepMovement<?>>>map(reviewer -> round ->
-                        StepMovement.of(ReviewDocument.class, new ReviewAssignment(reviewer, round)))
-                .toList();
-        return StepDecision.goToMany(reviewCompleted.fork(
-                context, reviews, round -> StepMovement.of(CollectReviews.class, round)));
-    }
-
     static final class StartDesignTimeReviews implements Step<Void> {
         @Override
         public Class<Void> getInputType() {
@@ -100,7 +91,12 @@ public class DesignTimeMultipleInstancesFlow implements Flow<Void> {
 
         @Override
         public StepDecision execute(final Context context, final Void input) {
-            return startReviews(context, DESIGN_TIME_REVIEWERS);
+            final List<Function<JoinRound, StepMovement<?>>> reviews = Arrays.stream(DESIGN_TIME_REVIEWERS)
+                    .<Function<JoinRound, StepMovement<?>>>map(reviewer -> round ->
+                            StepMovement.of(ReviewDocument.class, new ReviewAssignment(reviewer, round)))
+                    .toList();
+            return StepDecision.goToMany(reviewCompleted.fork(
+                    context, reviews, round -> StepMovement.of(CollectReviews.class, round)));
         }
     }
 
