@@ -443,6 +443,12 @@ Every command that changes a Flow requires **--yes**. Stop and time travel act
 on the current run by default. Pass **--run-id** to act on an exact run, so an
 agent that looked up an older run cannot change a newer one.
 
+**flow start** uses the server's default task queue when **--task-queue** is
+omitted. Pass **--task-queue** to route the Flow to Workers serving a named
+queue, or pass `dex.default` to select the default queue explicitly. Use
+**--config** for other Flow settings. The CLI rejects a `workerTarget` object
+in that JSON. Since 1.48.4.
+
 **flow stop** calls
 [**StopFlow**](/reference/server/client-apis#stop-a-flow). **--type** is
 **cancel** (the default), **terminate**, **fail**, **graceful-complete**, or

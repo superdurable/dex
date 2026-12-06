@@ -63,6 +63,7 @@ func executeStart(c *flowCommand, ctx context.Context, args []string, options op
 	inputSource := flags.String("input", "null", "natural JSON, @file, or - for stdin")
 	attributesSource := flags.String("attributes", "", "initial Attribute JSON, @file, or - for stdin")
 	configSource := flags.String("config", "", "Flow configuration JSON, @file, or - for stdin")
+	taskQueue := flags.String("task-queue", "", "task queue of the new Flow, empty uses the server default")
 	retryPolicySource := flags.String("retry-policy", "", "Flow retry policy JSON, @file, or - for stdin")
 	stepOptionsSource := flags.String("step-options", "", "StepOptions protobuf JSON, @file, or - for stdin")
 	timeoutHandlerOptionsSource := flags.String("timeout-handler-options", "", "FlowTimeoutHandlerOptions protobuf JSON, @file, or - for stdin")
@@ -87,7 +88,7 @@ func executeStart(c *flowCommand, ctx context.Context, args []string, options op
 	if err := atMostOneStdinSource(*inputSource, *attributesSource, *configSource, *retryPolicySource, *stepOptionsSource, *timeoutHandlerOptionsSource); err != nil {
 		return newUsageError("flow start", err)
 	}
-	request, err := startFlowRequest(c.stdin, flowID, *flowType, *startStepType, *inputSource, *attributesSource, *configSource, *retryPolicySource, *stepOptionsSource, *timeoutHandlerOptionsSource, *flowTimeout, *timeoutPolicy, *idReusePolicy, *startDelay, *ignoreAlreadyStarted, *requestID)
+	request, err := startFlowRequest(c.stdin, flowID, *flowType, *startStepType, *inputSource, *attributesSource, *configSource, *taskQueue, *retryPolicySource, *stepOptionsSource, *timeoutHandlerOptionsSource, *flowTimeout, *timeoutPolicy, *idReusePolicy, *startDelay, *ignoreAlreadyStarted, *requestID)
 	if err != nil {
 		return newUsageError("flow start", err)
 	}
@@ -245,7 +246,7 @@ func executeUpdateConfig(c *flowCommand, ctx context.Context, args []string, opt
 	})
 }
 
-func startFlowRequest(reader io.Reader, flowID string, flowType string, startStepType string, inputSource string, attributesSource string, configSource string, retryPolicySource string, stepOptionsSource string, timeoutHandlerOptionsSource string, flowTimeout string, timeoutPolicy string, idReusePolicy string, startDelay string, ignoreAlreadyStarted bool, requestID string) (*dexpb.StartFlowRequest, error) {
+func startFlowRequest(reader io.Reader, flowID string, flowType string, startStepType string, inputSource string, attributesSource string, configSource string, taskQueue string, retryPolicySource string, stepOptionsSource string, timeoutHandlerOptionsSource string, flowTimeout string, timeoutPolicy string, idReusePolicy string, startDelay string, ignoreAlreadyStarted bool, requestID string) (*dexpb.StartFlowRequest, error) {
 	input, err := parseNaturalValue(reader, inputSource)
 	if err != nil {
 		return nil, fmt.Errorf("input: %w", err)
@@ -258,6 +259,10 @@ func startFlowRequest(reader io.Reader, flowID string, flowType string, startSte
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	if config == nil {
+		config = &dexpb.FlowConfig{}
+	}
+	config.WorkerTarget = &dexpb.WorkerTarget{IsPullMode: true, TaskQueue: taskQueue}
 	retryPolicy, err := parseOptionalRetryPolicy(reader, retryPolicySource)
 	if err != nil {
 		return nil, fmt.Errorf("retry-policy: %w", err)
