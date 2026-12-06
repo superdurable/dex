@@ -271,13 +271,11 @@ class PullWorkerRuntime:
                 await self._wake.wait()
                 self._wake.clear()
                 self._reconcile(stub)
-            await self._stop_completed.wait()
-            await asyncio.gather(
-                *(stream.run_task for stream in tuple(self._streams)),
-                return_exceptions=True,
-            )
-            if self._rejection_stop_task is not None:
-                await self._rejection_stop_task
+            if await self._wait_for_drain_or_failed_rejection_drain():
+                await asyncio.gather(
+                    *(stream.run_task for stream in tuple(self._streams)),
+                    return_exceptions=True,
+                )
             if self._permanent_error is not None:
                 raise self._permanent_error
         finally:
@@ -288,6 +286,50 @@ class PullWorkerRuntime:
             finally:
                 self._loop_thread_id = None
                 self._outbound_channel_close_attempted.set()
+
+    async def _wait_for_drain_or_failed_rejection_drain(self) -> bool:
+        """Wait for a complete drain, or for a permanent-error drain attempt to fail.
+
+        Returns:
+            True when the drain completed. False when the drain started for a
+            permanent error failed or was canceled; ``run`` then closes its
+            channel and raises the permanent error instead of waiting.
+        """
+        stop_completed = self._stop_completed
+        wake = self._wake
+        if stop_completed is None or wake is None:
+            raise RuntimeError("pull Worker run did not start")
+        while not stop_completed.is_set():
+            rejection_stop = self._rejection_stop_task
+            if rejection_stop is not None and is_failed_attempt(rejection_stop):
+                return False
+            wake.clear()
+            waiters: set[asyncio.Future[Any]] = {
+                asyncio.ensure_future(stop_completed.wait()),
+                asyncio.ensure_future(wake.wait()),
+            }
+            try:
+                await asyncio.wait(
+                    waiters
+                    | ({rejection_stop} if rejection_stop is not None else set()),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for waiter in waiters:
+                    waiter.cancel()
+        return True
+
+    def _log_rejection_drain_failure(self, attempt: asyncio.Future[None]) -> None:
+        failure = None if attempt.cancelled() else attempt.exception()
+        if failure is None:
+            return
+        _log_rpc_failure(
+            _LOGGER,
+            logging.WARNING,
+            "Worker drain after a permanent error failed",
+            failure,
+            include_traceback=True,
+        )
 
     async def close_outbound_channel(self) -> None:
         """Wait until ``run`` closes its outbound channel, retrying a failed close.
@@ -358,6 +400,8 @@ class PullWorkerRuntime:
         self._permanent_error = permanent_error
         self.stop_accepting_tasks()
         self._rejection_stop_task = asyncio.create_task(self.stop())
+        self._rejection_stop_task.add_done_callback(self._log_rejection_drain_failure)
+        self.signal()
 
     def _stream_done(self, stream: PullStream, completed: asyncio.Task[None]) -> None:
         self._slot_streams.abandon_slot_attempt(stream)

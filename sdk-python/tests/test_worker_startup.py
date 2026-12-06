@@ -808,6 +808,57 @@ async def _async_worker_canceled_shutdown_closes_channel_and_stays_retryable(
             await _cancel_and_collect(closing)
 
 
+def test_async_worker_start_reports_rejection_when_first_drain_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(
+        _async_worker_start_reports_rejection_when_first_drain_fails(monkeypatch)
+    )
+
+
+async def _async_worker_start_reports_rejection_when_first_drain_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService(poll_rejection=grpc.StatusCode.PERMISSION_DENIED)
+    server, port = _start_flow_server(service)
+    worker = AsyncWorker(
+        Registry((IndexedFlow(),), allow_async_handlers=True),
+        MemoryBlobCache(),
+        WorkerOptions(
+            pull=PullWorkerOptions(
+                max_concurrent_tasks=2, stop_on_permanent_stream_rejection=True
+            ),
+            server_address=f"127.0.0.1:{port}",
+        ),
+    )
+    drain = worker._pull._drain_stopped_streams
+    drain_failures = [RuntimeError("transient drain failure")]
+
+    async def fail_first_drain() -> None:
+        if drain_failures:
+            raise drain_failures.pop()
+        await drain()
+
+    monkeypatch.setattr(worker._pull, "_drain_stopped_streams", fail_first_drain)
+    worker_task = asyncio.create_task(worker.start())
+    try:
+        with pytest.raises(PullRegistrationError):
+            await asyncio.wait_for(worker_task, timeout=10)
+        assert drain_failures == []
+        assert worker._state == "stopped"
+        assert worker._stopped.is_set()
+        assert worker._pull._unclosed_outbound_channel is None
+        assert worker._flow_channel.get_state() == grpc.ChannelConnectivity.SHUTDOWN
+    finally:
+        try:
+            await asyncio.wait_for(worker.close(), timeout=10)
+        finally:
+            try:
+                await _cancel_and_collect(worker_task)
+            finally:
+                server.stop(grace=None).wait(timeout=5)
+
+
 def test_async_worker_retries_failed_channel_close(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
