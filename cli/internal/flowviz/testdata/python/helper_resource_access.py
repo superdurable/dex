@@ -126,13 +126,35 @@ def write_lazily(context: Context):
     yield None
 
 
+# The yield in the nested default makes this a generator, so calling it writes nothing.
+def write_with_hidden_yield(context: Context):
+    STATUS.set(context, "hidden")
+
+    def inner(value=(yield None)) -> None:
+        pass
+
+
+# The call runs before the definition binds the name, so it raises NameError.
+def call_before_define(context: Context) -> None:
+    defined_later(context)
+
+    def defined_later(context: Context) -> None:
+        OWNER.set(context, "later")
+
+
+if False:
+
+    def missing(context: Context) -> None:
+        NOTES.set(context, "missing")
+
+
 def write_swapped(context: Context, first, second, remaining: int) -> None:
     first.set(context, "swapped")
     if remaining > 0:
         write_swapped(context, second, first, remaining - 1)
 
 
-# Six levels that each call the next 32 times must stay fast to analyze.
+# Six levels that each call the next 32 times, with a recursive back edge, must stay fast to analyze.
 def fan_out_1(context: Context) -> None:
     fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context)
     fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context)
@@ -162,7 +184,8 @@ def fan_out_4(context: Context) -> None:
 
 
 def fan_out_5(context: Context) -> None:
-    fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
+    fan_out_1(context)
+    fan_out_6(context);fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
     fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
     fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
     fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
@@ -219,6 +242,9 @@ class RoundFlow(Flow[str]):
         write_alias(NOTES, context)
         write_async(context)
         write_lazily(context)
+        write_with_hidden_yield(context)
+        call_before_define(context)
+        missing(context)
 
         def unused() -> None:
             write_value(NOTES, context, "unused")

@@ -2311,18 +2311,21 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             resource_id = self.accessed_resource(call.func.value, scope)
             if resource_id:
                 self.append_resource_access(accesses, seen_keys, PythonResourceAccess(call, call.func.attr, resource_id, helper_name, False), is_handler)
-        is_cut = False
+        # Equivalent calls of one caller share its call chain, so each is followed once.
+        helper_calls = {}
         for call in [node for node in body_nodes if isinstance(node, ast.Call)]:
             helper = self.resource_helper(call, function)
             if helper is None or len(call_chain) > PYTHON_MAXIMUM_HELPER_DEPTH:
                 continue
             helper_function, name, binds_self = helper
             bound_resources = self.helper_parameter_resources(helper_function, call, binds_self, scope)
-            state = (helper_function, tuple(sorted(bound_resources.items())))
+            helper_calls.setdefault((helper_function, tuple(sorted(bound_resources.items()))), (name, bound_resources))
+        is_cut = False
+        for state, (name, bound_resources) in helper_calls.items():
             if state in call_chain:
                 is_cut = True
                 continue
-            helper_accesses, is_helper_cut = self.collect_resource_accesses(owner_id, helper_function, name, bound_resources, (*call_chain, state), cache)
+            helper_accesses, is_helper_cut = self.collect_resource_accesses(owner_id, state[0], name, bound_resources, (*call_chain, state), cache)
             for access in helper_accesses:
                 self.append_resource_access(accesses, seen_keys, access, False)
             is_cut = is_cut or is_helper_cut
@@ -2379,18 +2382,40 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
         function = helper[0]
         if isinstance(function, ast.AsyncFunctionDef) and not isinstance(self.parents.get(call), ast.Await):
             return None
-        if any(isinstance(node, (ast.Yield, ast.YieldFrom)) for node in self.function_nodes(function)):
+        if self.is_generator_function(function):
             return None
         return helper
 
+    # A yield in the body, or in a nested definition's header evaluated there, makes a generator.
+    def is_generator_function(self, function):
+        pending = list(function.body)
+        while pending:
+            node = pending.pop()
+            if isinstance(node, (ast.Yield, ast.YieldFrom)):
+                return True
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                pending.extend(self.function_header_expressions(node))
+                pending.extend(getattr(node, "decorator_list", []))
+            elif isinstance(node, ast.ClassDef):
+                pending.extend([*node.decorator_list, *node.bases, *(keyword.value for keyword in node.keywords)])
+            else:
+                pending.extend(ast.iter_child_nodes(node))
+        return False
+
+    # Follows a function defined directly in the module body, or in the caller's body before the call.
     def called_helper(self, call, caller):
         if isinstance(call.func, ast.Name):
             binding_scope = self.binding_scope(call.func)
             if binding_scope is not self.tree and binding_scope is not caller:
                 return None
             function = self.static_binding(binding_scope, call.func.id)
-            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and not function.decorator_list:
-                return function, function.name, False
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) or function.decorator_list:
+                return None
+            if self.parents.get(function) is not binding_scope:
+                return None
+            if binding_scope is caller and (function.end_lineno, function.end_col_offset) > (call.lineno, call.col_offset):
+                return None
+            return function, function.name, False
         elif isinstance(call.func, ast.Attribute):
             declaration = self.self_reference_class(call.func.value)
             name = call.func.attr
