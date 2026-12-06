@@ -182,6 +182,12 @@ fn delete_legacy_directory(path: &Path) -> io::Result<()> {
             "a legacy snapshot directory path has no parent",
         ));
     };
+    // A relative one-component path has an empty parent: the current directory.
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
     remove_directory_tree_on_parent_device(parent, name).map(|_| ())
 }
 
