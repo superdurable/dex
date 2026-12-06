@@ -1784,13 +1784,17 @@ export const toolCallSkippedAfterWriteDetail = "an earlier write of this turn di
  *
  * `RecordTurnFailure` stores this note through {@link AgentFrameworkRunner.buildUserMessage} when a
  * failed turn has final tool call records, as the failed turn's last message, so the next turn's model
- * does not repeat a write. The text matches the Python core's `build_turn_failure_note`:
+ * does not repeat a write. The text matches the Python core's `build_turn_failure_note`. With a describer that
+ * returns `charged 5` for the charge record:
  *
  * ```text
  * [Dex] The previous turn failed after these tool calls ran:
  * - charge {"amount": 5} -> succeeded: charged 5
  * Do not repeat these tool calls unless the user asks again.
  * ```
+ *
+ * Without a describer, or when it returns `null`, the line ends with {@link omittedOutputToolResult} instead of
+ * `charged 5`.
  *
  * The note shows only what the model may see. A `succeeded` record shows the text
  * `describeModelVisibleToolOutput` returns for it, the runner's model-visible result. Without that

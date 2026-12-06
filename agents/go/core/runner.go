@@ -231,7 +231,7 @@ func DescribeToolCallOutcome(toolCall AgentToolCall) (string, error) {
 // a write. The note has one line per record, in DeferralOrder:
 //
 //	[Dex] The previous turn failed after these tool calls ran:
-//	- charge {"amount": 5} -> succeeded: charged 5
+//	- charge {"amount": 5} -> succeeded: <OmittedOutputToolResult>
 //	Do not repeat these tool calls unless the user asks again.
 //
 // The note shows only what the model may see. It is BuildTurnFailureNoteWithDescriber without a
@@ -257,7 +257,12 @@ func BuildTurnFailureNote(toolCalls []AgentToolCall) (string, error) {
 // keeps from the model. Every other record shows DescribeToolCallOutcome: the failure, the
 // rejection, or the unknown outcome. Outcomes are cut as in BuildTurnFailureNote.
 //
+// With a runner whose DescribeModelVisibleToolOutput returns "charged 5" for the charge record:
+//
 //	note, err := dexagents.BuildTurnFailureNoteWithDescriber(records, runner)
+//	// [Dex] The previous turn failed after these tool calls ran:
+//	// - charge {"amount": 5} -> succeeded: charged 5
+//	// Do not repeat these tool calls unless the user asks again.
 //
 // describer may be nil, as in BuildTurnFailureNote. It returns an error when a record is not
 // final or describer returns one.

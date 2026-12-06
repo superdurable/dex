@@ -2371,7 +2371,6 @@ func isStateLimitFailure(recoveryError *dex.RecoveryErrorInfo) bool {
 		strings.Contains(recoveryError.Detail, stateLimitErrorText)
 }
 
-// buildUnfinishedTurnMessages returns the runner's unfinished-turn messages, or none when it failed.
 // modelVisibleToolOutputDescriber returns the runner's describer for notes, or nil when it has none.
 func (flow *AgentSessionFlow) modelVisibleToolOutputDescriber() ModelVisibleToolOutputDescriber {
 	runner, isDescriber := flow.runner.(ModelVisibleToolOutputDescriber)
@@ -2398,6 +2397,7 @@ func (describer errorLoggingToolOutputDescriber) DescribeModelVisibleToolOutput(
 	return output, nil
 }
 
+// buildUnfinishedTurnMessages returns the runner's unfinished-turn messages, or none when it failed.
 func (flow *AgentSessionFlow) buildUnfinishedTurnMessages(
 	ctx dex.Context,
 	state AgentState,

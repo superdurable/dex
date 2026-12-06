@@ -364,13 +364,17 @@ def build_turn_failure_note(
 
     ``RecordTurnFailure`` stores this note through ``build_user_message`` when a
     failed turn has final tool call records, so the next turn's model does not
-    repeat a write. The note has one line per record, in ``deferral_order``:
+    repeat a write. The note has one line per record, in ``deferral_order``.
+    With a describer that returns ``charged 5`` for the charge record:
 
     .. code-block:: text
 
         [Dex] The previous turn failed after these tool calls ran:
         - charge {"amount": 5} -> succeeded: charged 5
         Do not repeat these tool calls unless the user asks again.
+
+    Without a describer, or when it returns ``None``, the line ends with
+    ``OMITTED_OUTPUT_TOOL_RESULT`` instead of ``charged 5``.
 
     The note shows only what the model may see. A ``SUCCEEDED`` record shows
     the text ``describe_model_visible_tool_output`` returns for it, the
