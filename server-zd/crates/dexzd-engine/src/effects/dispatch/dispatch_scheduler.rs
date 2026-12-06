@@ -66,7 +66,7 @@ impl DispatchScheduler {
         };
         let progress = HandoutProgress {
             scheduled_at,
-            should_back_off: false,
+            ..HandoutProgress::default()
         };
         self.start_handout(flow, key, generation, progress);
     }
@@ -130,10 +130,11 @@ impl DispatchScheduler {
             .context
             .attempt_entries()
             .finish_unwound_handout(&key, generation);
-        if let Some(generation) = restart {
+        if let Some((generation, partition_removals)) = restart {
             let progress = HandoutProgress {
                 scheduled_at: None,
                 should_back_off: true,
+                partition_removals_at_return: Some(partition_removals),
             };
             self.start_handout(flow, key, generation, progress);
         }

@@ -472,13 +472,10 @@ async fn a_hand_out_that_panics_before_its_start_frees_its_entry() {
     harness.shutdown().await;
 }
 
-/// A hand-out that panics after a SYNC return applied hands the attempt out again after a
-/// backoff, without a rebuild.
-#[tokio::test(start_paused = true)]
-async fn a_hand_out_that_panics_after_a_return_hands_the_attempt_out_again() {
+/// Returns the attempt of a SYNC return, whose next hand-out panics when it routes a slot.
+async fn return_and_panic_at_routing() -> (EffectHarness, RunId, Duration) {
     let (harness, run_id, first) = start(StepDurability::Sync).await;
     let panics = Arc::clone(&harness.dispatcher.slot_panics);
-    // The hand-out panics when it asks the slot it reserved after the return for its Worker.
     panics.should_panic_at_routing.store(true, Ordering::SeqCst);
     first.reject(PollWorkerTaskRejectReason::UnknownStep, true);
     harness.settle().await;
@@ -489,19 +486,78 @@ async fn a_hand_out_that_panics_after_a_return_hands_the_attempt_out_again() {
         invocation(&harness, run_id).phase,
         StepInvocationPhase::Pending as i32
     );
+    let backoff = harness.effect_context().config.retry_initial_backoff;
+    (harness, run_id, backoff)
+}
 
-    tokio::time::sleep(Duration::from_secs(1)).await;
+/// Hand-outs that panic again after one SYNC return keep handing the attempt out, one backoff
+/// apart, without a rebuild.
+#[tokio::test(start_paused = true)]
+async fn hand_outs_that_panic_twice_after_a_return_hand_the_attempt_out_again() {
+    let (harness, run_id, backoff) = return_and_panic_at_routing().await;
+    let panics = Arc::clone(&harness.dispatcher.slot_panics);
+    panics.should_panic_at_routing.store(true, Ordering::SeqCst);
+    tokio::time::advance(backoff).await;
+    harness.settle().await;
+    assert!(!panics.should_panic_at_routing.load(Ordering::SeqCst));
+    assert_eq!(started_task_ids(&harness).len(), 1);
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
+    assert_eq!(
+        invocation(&harness, run_id).phase,
+        StepInvocationPhase::Pending as i32
+    );
+
+    tokio::time::advance(backoff).await;
     harness.settle().await;
     let retry = harness
         .dispatcher
         .try_next_dispatch()
         .await
         .expect("the attempt is handed out again without a rebuild");
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
     assert_eq!(retry.context().attempt, 1, "the return used no retry");
     assert_eq!(started_task_ids(&harness).len(), 2);
     assert!(failures(&harness).is_empty());
     retry.complete_wait_for(InvokeWaitForMethodResponse::default());
     let _execute = harness.dispatcher.next_dispatch().await;
+    harness.shutdown().await;
+}
+
+/// A partition that matching removes during the backoff after a hand-out panic goes to its
+/// next owner: a rebuild hands the attempt out once.
+#[tokio::test(start_paused = true)]
+async fn a_partition_removed_during_the_backoff_after_a_hand_out_panic_is_left_to_a_rebuild() {
+    let (harness, run_id, backoff) = return_and_panic_at_routing().await;
+    harness
+        .dispatcher
+        .remove_partition(harness.partition_of("order-1"), &[]);
+    tokio::time::advance(backoff).await;
+    harness.settle().await;
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
+    assert_eq!(started_task_ids(&harness).len(), 1);
+    assert!(
+        harness
+            .dispatcher
+            .queued_refs
+            .lock()
+            .expect("lock")
+            .is_empty()
+    );
+    assert_eq!(
+        invocation(&harness, run_id).phase,
+        StepInvocationPhase::Pending as i32
+    );
+
+    harness.rebuild_all_partitions().await;
+    harness.settle().await;
+    let retry = harness
+        .dispatcher
+        .try_next_dispatch()
+        .await
+        .expect("the rebuild hands the attempt out");
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
+    assert_eq!(retry.context().attempt, 1);
+    assert_eq!(started_task_ids(&harness).len(), 2);
     harness.shutdown().await;
 }
 
