@@ -240,7 +240,9 @@ class Worker:
            stopped during startup". A request that already failed keeps its
            own error. When ``start`` fails, it releases its resources and still
            raises its original error; a cleanup error is logged, and a later
-           ``stop`` or ``close`` retries the cleanup.
+           ``stop`` or ``close`` retries the cleanup. A permanent stream
+           rejection stays the error of ``start`` when the task stream channel
+           fails to close. The failed close is a cleanup error.
 
         Raises:
             PullRegistrationError: A permanent stream rejection stops this Worker.
@@ -428,7 +430,7 @@ class Worker:
                 return
             self._pull_loop = asyncio.get_running_loop()
         try:
-            await self._pull.run()
+            await self._pull.run(defer_outbound_close_failure=True)
         finally:
             with self._lifecycle:
                 self._pull_loop = None
@@ -525,7 +527,9 @@ class Worker:
            its failure as the cause, and a later ``stop`` or ``close`` retries
            the cleanup. A stop that arrives before the pull loop starts keeps
            it from opening task streams and no longer waits up to 10 seconds
-           for it.
+           for it. ``stop`` returns only after the task stream channel is
+           closed. If that close fails, ``stop`` raises the close error, and a
+           later ``stop`` or ``close`` closes the channel again.
 
         Raises:
             RuntimeError: If called on the pull Worker's ``start`` thread, or
@@ -585,6 +589,7 @@ class Worker:
         if is_stop_requested:
             self._pull.registration.record_stopping()
         self._stop_pull_loop()
+        self._close_pull_channel()
         self._flow_channel.close()
         self._executor.shutdown(wait=True, cancel_futures=True)
         if self._credential_runner is not None:
@@ -608,6 +613,35 @@ class Worker:
             )
         if should_read_result:
             drained.result()
+        if self._pull.has_unclosed_outbound_channel:
+            with self._lifecycle:
+                # After a drain, run tries to close its channel and then the loop ends.
+                self._lifecycle.wait_for(lambda: self._pull_loop is not pull_loop)
+
+    def _close_pull_channel(self) -> None:
+        """Close the pull channel if the ended pull loop could not close it.
+
+        Raises:
+            Exception: The channel close failed; a later stop retries it.
+        """
+        if not self._pull.has_unclosed_outbound_channel:
+            return
+        failures: list[BaseException] = []
+
+        def close_on_new_loop() -> None:
+            try:
+                asyncio.run(self._pull.close_outbound_channel())
+            except BaseException as failure:
+                failures.append(failure)
+
+        # A new thread, because the caller may already run an event loop.
+        closer = threading.Thread(
+            target=close_on_new_loop, name="dex-python-pull-channel-close", daemon=True
+        )
+        closer.start()
+        closer.join()
+        if failures:
+            raise failures[0]
 
     def _notify_lifecycle(self) -> None:
         with self._lifecycle:
@@ -625,7 +659,9 @@ class Worker:
 
         .. versionchanged:: 1.45.19
            If cleanup fails, ``close`` raises and leaves the Worker open, so a
-           later ``stop`` or ``close`` retries the cleanup.
+           later ``stop`` or ``close`` retries the cleanup. ``close`` returns
+           only after the task stream channel is closed; a failed channel close
+           is part of that retried cleanup.
 
         Raises:
             RuntimeError: If called on the pull Worker's ``start`` thread, or

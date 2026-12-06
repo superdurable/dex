@@ -9,11 +9,14 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Iterator, cast
 
@@ -371,10 +374,10 @@ def test_worker_stop_before_pull_loop_starts_opens_no_stream(
         method_name = "_run_pull_loop" if hold_point == "before_publish" else "run"
         run_pull = getattr(owner, method_name)
 
-        async def hold_pull_run() -> None:
+        async def hold_pull_run(**run_options: Any) -> None:
             pull_run_reached.set()
             await asyncio.to_thread(release_pull_run.wait, 10)
-            await run_pull()
+            await run_pull(**run_options)
 
         monkeypatch.setattr(owner, method_name, hold_pull_run)
         failures: list[BaseException] = []
@@ -1694,23 +1697,51 @@ async def _async_worker_start_keeps_rejection_when_pull_channel_close_fails(
             await _cancel_and_collect(worker_task)
 
 
-def test_sync_worker_start_raises_pull_channel_close_failure_after_rejection(
-    monkeypatch: pytest.MonkeyPatch,
+CloseChannel = Callable[..., Awaitable[Any]]
+
+
+def _wrap_pull_channel_close(
+    monkeypatch: pytest.MonkeyPatch, wrap: Callable[[CloseChannel], CloseChannel]
 ) -> None:
+    """Replace ``close`` of every pull channel with ``wrap`` of the real close."""
     create_pull_channel = pull_worker_module.outbound_worker_task_channel
 
-    def create_failing_pull_channel(*args: Any, **kwargs: Any) -> grpc.aio.Channel:
+    def create_wrapped_pull_channel(*args: Any, **kwargs: Any) -> grpc.aio.Channel:
         channel = create_pull_channel(*args, **kwargs)
-
-        async def fail_close(*close_args: Any, **close_kwargs: Any) -> Any:
-            raise RuntimeError("outbound close failure")
-
-        monkeypatch.setattr(channel, "close", fail_close)
+        monkeypatch.setattr(channel, "close", wrap(channel.close))
         return channel
 
     monkeypatch.setattr(
-        pull_worker_module, "outbound_worker_task_channel", create_failing_pull_channel
+        pull_worker_module, "outbound_worker_task_channel", create_wrapped_pull_channel
     )
+
+
+def _fail_pull_channel_closes(
+    monkeypatch: pytest.MonkeyPatch, failures: list[BaseException]
+) -> None:
+    """Make each pull channel close raise the last of ``failures`` until none remain."""
+
+    def wrap(close: CloseChannel) -> CloseChannel:
+        async def fail_close(*args: Any, **kwargs: Any) -> Any:
+            if failures:
+                raise failures.pop()
+            return await close(*args, **kwargs)
+
+        return fail_close
+
+    _wrap_pull_channel_close(monkeypatch, wrap)
+
+
+def test_sync_worker_start_keeps_rejection_when_pull_channel_close_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The first close fails in the pull loop, the second in start's cleanup.
+    close_failures: list[BaseException] = [
+        RuntimeError("outbound close failure 2"),
+        RuntimeError("outbound close failure 1"),
+    ]
+    _fail_pull_channel_closes(monkeypatch, close_failures)
     service = SyncService(poll_rejection=grpc.StatusCode.PERMISSION_DENIED)
     server, port = _start_flow_server(service)
     worker = Worker(
@@ -1726,14 +1757,210 @@ def test_sync_worker_start_raises_pull_channel_close_failure_after_rejection(
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
             started = executor.submit(worker.start)
-            with pytest.raises(RuntimeError, match="outbound close failure") as failed:
+            with pytest.raises(PullRegistrationError):
                 started.result(timeout=10)
-        assert isinstance(failed.value.__context__, PullRegistrationError)
+        assert close_failures == []
+        assert "outbound close failure 2" in caplog.text
+        assert worker._state == "stop_failed"
+        assert worker._pull._unclosed_outbound_channel is not None
+        worker.close()
+        assert worker._state == "closed"
+        assert worker._pull._unclosed_outbound_channel is None
     finally:
         try:
             worker.close()
         finally:
             server.stop(grace=None).wait(timeout=5)
+
+
+def test_sync_worker_stop_returns_after_the_pull_channel_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    close_entered = threading.Event()
+    release_close = threading.Event()
+
+    def hold(close: CloseChannel) -> CloseChannel:
+        async def held_close(*args: Any, **kwargs: Any) -> Any:
+            close_entered.set()
+            await asyncio.to_thread(release_close.wait, 10)
+            return await close(*args, **kwargs)
+
+        return held_close
+
+    _wrap_pull_channel_close(monkeypatch, hold)
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        failures: list[BaseException] = []
+        stop_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        stop_thread = _call_in_thread(worker.stop, stop_failures)
+        try:
+            worker.wait_pull_registered(timeout=5)
+            stop_thread.start()
+            assert close_entered.wait(timeout=5)
+            stop_thread.join(timeout=0.5)
+            assert stop_thread.is_alive(), "stop returned before the channel closed"
+            assert worker._state == "stopping"
+            release_close.set()
+            _join_started_threads(stop_thread, start_thread)
+            assert not stop_thread.is_alive() and not start_thread.is_alive()
+            assert stop_failures == [] and failures == []
+            assert worker._state == "stopped"
+            assert worker._pull._unclosed_outbound_channel is None
+        finally:
+            release_close.set()
+            _join_started_threads(stop_thread, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_sync_worker_retries_a_failed_pull_channel_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The first close fails in the pull loop, the second in stop's retry.
+    close_failures: list[BaseException] = [
+        OSError("pull channel close 2"),
+        OSError("pull channel close 1"),
+    ]
+    _fail_pull_channel_closes(monkeypatch, close_failures)
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        try:
+            worker.wait_pull_registered(timeout=5)
+            with pytest.raises(OSError, match="pull channel close 2"):
+                worker.stop()
+            assert worker._state == "stop_failed"
+            assert worker._pull._unclosed_outbound_channel is not None
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert [str(failure) for failure in failures] == ["pull channel close 1"]
+
+            async def close_from_another_event_loop() -> None:
+                worker.close()
+
+            # The retry must not drive a loop on a thread that already runs one.
+            asyncio.run(close_from_another_event_loop())
+            assert close_failures == []
+            assert worker._state == "closed"
+            assert worker._pull._unclosed_outbound_channel is None
+        finally:
+            _join_started_threads(start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_sync_worker_close_from_another_event_loop_stops_the_pull_loop() -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        try:
+            worker.wait_pull_registered(timeout=5)
+
+            async def close_from_another_event_loop() -> None:
+                worker.close()
+
+            asyncio.run(close_from_another_event_loop())
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert failures == []
+            assert worker._state == "closed"
+            assert worker._pull._unclosed_outbound_channel is None
+        finally:
+            _join_started_threads(start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_sync_worker_failed_first_drain_fails_stop_and_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        drain = worker._pull._drain_stopped_streams
+        drain_failures = [OSError("first drain failed")]
+
+        async def fail_first_drain() -> None:
+            if drain_failures:
+                raise drain_failures.pop()
+            await drain()
+
+        monkeypatch.setattr(worker._pull, "_drain_stopped_streams", fail_first_drain)
+        failures: list[BaseException] = []
+        stop_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        stop_thread = _call_in_thread(worker.stop, stop_failures)
+        try:
+            worker.wait_pull_registered(timeout=5)
+            stop_thread.start()
+            stop_thread.join(timeout=5)
+            assert not stop_thread.is_alive(), "stop hung after a failed drain"
+            assert [str(failure) for failure in stop_failures] == ["first drain failed"]
+            assert worker._state == "stop_failed"
+            assert start_thread.is_alive(), "the pull loop still runs"
+            worker.stop()
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert failures == []
+            assert worker._state == "stopped"
+            assert worker._pull._unclosed_outbound_channel is None
+        finally:
+            _join_started_threads(stop_thread, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+_SIGINT_AFTER_REGISTRATION = """
+import os
+import signal
+import sys
+import threading
+
+sys.path.insert(0, sys.argv[1])
+from test_worker_startup import SyncService, _start_flow_server, _sync_worker
+
+server, port = _start_flow_server(SyncService())
+try:
+    worker = _sync_worker(port)
+
+    def interrupt_after_registration() -> None:
+        worker.wait_pull_registered(timeout=10)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    threading.Thread(target=interrupt_after_registration, daemon=True).start()
+    try:
+        worker.start()
+    except KeyboardInterrupt:
+        print(worker._state, worker._pull._unclosed_outbound_channel is None)
+finally:
+    server.stop(grace=None).wait(timeout=5)
+"""
+
+
+def test_sync_worker_start_ends_on_sigint_after_registration() -> None:
+    # A child process, so the SIGINT cannot reach the test runner.
+    completed = subprocess.run(
+        [sys.executable, "-c", _SIGINT_AFTER_REGISTRATION, str(Path(__file__).parent)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.split() == ["stopped", "True"], completed.stderr
 
 
 def test_async_worker_retries_failed_channel_close(

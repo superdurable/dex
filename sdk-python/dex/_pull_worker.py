@@ -358,6 +358,11 @@ class PullWorkerRuntime:
             await channel.close(grace=None)
             self._unclosed_outbound_channel = None
 
+    @property
+    def has_unclosed_outbound_channel(self) -> bool:
+        """Return whether ``run`` opened an outbound channel that is not closed yet."""
+        return self._unclosed_outbound_channel is not None
+
     def signal(self) -> None:
         if self._wake is not None:
             self._wake.set()
