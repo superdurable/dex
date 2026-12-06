@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2852,10 +2853,11 @@ func TestWorkerFinalStreamFlushCodecUsesInvocationState(t *testing.T) {
 	}
 }
 
-// workerWriterCreatingCodec tries to create a BufferedTextStream on every Stream value it seals.
+// workerWriterCreatingCodec tries to create a BufferedTextStream the first time it seals a Stream value.
 type workerWriterCreatingCodec struct {
 	PayloadCodec
-	creationErrors chan error
+	hasTriedCreation *atomic.Bool
+	creationErrors   chan error
 }
 
 func (codec workerWriterCreatingCodec) Encode(
@@ -2863,7 +2865,7 @@ func (codec workerWriterCreatingCodec) Encode(
 	payloadContext PayloadContext,
 	values [][]byte,
 ) ([]*dexpb.PayloadEnvelope, error) {
-	if invocation, ok := ctx.(Context); ok {
+	if invocation, ok := ctx.(Context); ok && codec.hasTriedCreation.CompareAndSwap(false, true) {
 		writer, err := NewBufferedTextStream(invocation, workerTestThinking, BufferedTextStreamFlushInterval(time.Hour))
 		if err == nil {
 			err = writer.Write("audit")
@@ -2878,9 +2880,13 @@ func TestWorkerRejectsBufferedTextStreamCreatedDuringFinalFlush(t *testing.T) {
 	client, closeService := newWorkerClientForFlows(t, []Flow{newWorkerConcurrentStateFlow()}, nil)
 	defer closeService()
 	_, baseCodec := newTestRecordingPayloadEncryption(t, PayloadEncryptionOptions{})
-	creationErrors := make(chan error, 8)
+	creationErrors := make(chan error, 1)
 	encryption, err := newPayloadEncryption(PayloadEncryptionOptions{
-		Codec: workerWriterCreatingCodec{PayloadCodec: baseCodec, creationErrors: creationErrors},
+		Codec: workerWriterCreatingCodec{
+			PayloadCodec:     baseCodec,
+			hasTriedCreation: &atomic.Bool{},
+			creationErrors:   creationErrors,
+		},
 	})
 	require.NoError(t, err)
 	client.service.payloadEncryption = encryption
