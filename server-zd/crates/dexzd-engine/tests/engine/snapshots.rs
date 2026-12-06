@@ -1785,6 +1785,10 @@ async fn reused_rocksdb_store_snapshot_survives_old_owners_in_flight_orphan_dele
         std::fs::read_dir(&original_store_directory).expect("read original store directory")
     {
         let entry = entry.expect("read original store entry");
+        // The reserved snapshot checkpoints directory holds no RocksDB state.
+        if entry.file_name() == "dexzd-snapshot-checkpoints" {
+            continue;
+        }
         let destination = reused_store_directory.join(entry.file_name());
         std::fs::copy(entry.path(), destination).expect("copy closed RocksDB file");
     }

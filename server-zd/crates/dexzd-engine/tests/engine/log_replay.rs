@@ -162,6 +162,10 @@ fn wal_and_total_bytes(directory: &Path) -> (u64, u64) {
     let mut total_bytes = 0;
     for entry in std::fs::read_dir(directory).expect("store directory lists") {
         let entry = entry.expect("store directory entry reads");
+        // The reserved snapshot checkpoints directory holds no RocksDB state.
+        if entry.file_name() == "dexzd-snapshot-checkpoints" {
+            continue;
+        }
         let Ok(metadata) = entry.metadata() else {
             // RocksDB deleted the file after it was listed.
             continue;
