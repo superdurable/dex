@@ -207,13 +207,20 @@ class Worker:
            clamped to the cap with a warning instead. See
            ``PullWorkerOptions.min_open_slots``.
 
+        .. versionchanged:: 1.45.19
+           A ``stop`` or ``close`` during protocol negotiation or Attribute index
+           synchronization ends those requests instead of waiting for them.
+           ``start`` then raises ``RuntimeError`` with the message
+           "Worker stopped during startup".
+
         Raises:
             PullRegistrationError: A permanent stream rejection stops this Worker.
             RuntimeError: If lifecycle state is invalid, Server protocol 4 is
                 unsupported, a named task queue needs Server protocol 5,
                 concurrency exceeds matching.maxConcurrentTasksCap, the cap
                 leaves no room for ``reserved_rpc_tasks`` or
-                ``min_open_slots``, or index synchronization fails.
+                ``min_open_slots``, index synchronization fails, or ``stop``
+                cancels startup before the task streams open.
         """
         with self._lock:
             if self._has_start_called or self._state != "created":
@@ -334,50 +341,22 @@ class Worker:
         with self._lock:
             if self._state != "created":
                 raise RuntimeError(f"Worker cannot start from state {self._state}")
-            try:
-                server_info = self._flow_service.GetServerInfo(
-                    empty_pb2.Empty(),
-                    timeout=self.options.attribute_index_sync_timeout.total_seconds(),
-                )
-            except grpc.RpcError as failure:
-                self._state = "stopped"
-                self._flow_channel.close()
-                self._executor.shutdown(wait=True, cancel_futures=True)
-                raise server_info_request_error(self._sdk_version, failure) from failure
-            except Exception as failure:
-                self._state = "stopped"
-                self._flow_channel.close()
-                self._executor.shutdown(wait=True, cancel_futures=True)
-                raise RuntimeError("cannot get Dex server info") from failure
-            try:
-                self._server_protocol.record_version(
-                    negotiate_server_protocol(server_info, self._sdk_version)
-                )
-                self._server_protocol.require_named_task_queue_support(
-                    self.options.pull.task_queue
-                )
-            except RuntimeError:
-                self._state = "stopped"
-                self._flow_channel.close()
-                self._executor.shutdown(wait=True, cancel_futures=True)
-                raise
-            try:
-                self._flow_service.SyncAttributeIndexes(
-                    pb.SyncAttributeIndexRequest(
-                        attribute_indexes=dict(self.registry._attribute_indexes)
-                    ),
-                    timeout=self.options.attribute_index_sync_timeout.total_seconds(),
-                )
-            except grpc.RpcError as failure:
-                self._state = "stopped"
-                self._flow_channel.close()
-                self._executor.shutdown(wait=True, cancel_futures=True)
-                raise RuntimeError("cannot synchronize Attribute indexes") from failure
-            except Exception as failure:
-                self._state = "stopped"
-                self._flow_channel.close()
-                self._executor.shutdown(wait=True, cancel_futures=True)
-                raise RuntimeError("cannot synchronize Attribute indexes") from failure
+            self._state = "starting"
+        try:
+            self._negotiate_and_sync_attribute_indexes()
+        except Exception as failure:
+            with self._lock:
+                is_stopped_by_caller = self._state != "starting"
+                if not is_stopped_by_caller:
+                    self._state = "stopped"
+            if is_stopped_by_caller:
+                raise RuntimeError("Worker stopped during startup") from failure
+            self._flow_channel.close()
+            self._executor.shutdown(wait=True, cancel_futures=True)
+            raise
+        with self._lock:
+            if self._state != "starting":
+                raise RuntimeError("Worker stopped during startup")
             self._state = "uploading"
         # Stop closes the channel, which cancels an in-flight upload.
         upload_worker_flow_definitions(
@@ -394,6 +373,33 @@ class Worker:
                 return
             self._state = "running"
         asyncio.run(self._pull.run())
+
+    def _negotiate_and_sync_attribute_indexes(self) -> None:
+        # Runs without self._lock; stop closes the channel, which ends these requests.
+        timeout = self.options.attribute_index_sync_timeout.total_seconds()
+        try:
+            server_info = self._flow_service.GetServerInfo(
+                empty_pb2.Empty(), timeout=timeout
+            )
+        except grpc.RpcError as failure:
+            raise server_info_request_error(self._sdk_version, failure) from failure
+        except Exception as failure:
+            raise RuntimeError("cannot get Dex server info") from failure
+        self._server_protocol.record_version(
+            negotiate_server_protocol(server_info, self._sdk_version)
+        )
+        self._server_protocol.require_named_task_queue_support(
+            self.options.pull.task_queue
+        )
+        try:
+            self._flow_service.SyncAttributeIndexes(
+                pb.SyncAttributeIndexRequest(
+                    attribute_indexes=dict(self.registry._attribute_indexes)
+                ),
+                timeout=timeout,
+            )
+        except Exception as failure:
+            raise RuntimeError("cannot synchronize Attribute indexes") from failure
 
     def stop(self) -> None:
         """Drain handlers and release Worker resources.
@@ -422,6 +428,10 @@ class Worker:
         .. versionchanged:: 1.35.0
            Unstarted tasks return to Dex without consuming a retry.
 
+        .. versionchanged:: 1.45.19
+           A stop while ``start`` negotiates the Server protocol or synchronizes
+           Attribute indexes ends those requests and no longer waits for them.
+
         Raises:
             RuntimeError: If called on the pull Worker's ``start`` thread.
         """
@@ -432,7 +442,7 @@ class Worker:
                 raise RuntimeError(
                     "pull Worker.stop() must be called from another thread"
                 )
-            was_created = self._state in ("created", "uploading")
+            was_created = self._state in ("created", "starting", "uploading")
             self._state = "stopping"
         self._pull.registration.record_stopping()
         if not was_created:

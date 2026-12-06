@@ -268,6 +268,48 @@ def test_worker_sync_failure_prevents_polling() -> None:
         flow_server.stop(grace=None).wait(timeout=5)
 
 
+@pytest.mark.parametrize("rpc_name", ["GetServerInfo", "SyncAttributeIndexes"])
+def test_worker_stop_during_startup_rpc_cancels_start(rpc_name: str) -> None:
+    service = SyncService(delayed_rpc=rpc_name)
+    flow_server, flow_port = _start_flow_server(service)
+    worker = Worker(
+        Registry((IndexedFlow(),)),
+        MemoryBlobCache(),
+        WorkerOptions(
+            pull=PullWorkerOptions(max_concurrent_tasks=2),
+            server_address=f"127.0.0.1:{flow_port}",
+        ),
+    )
+    failures: list[BaseException] = []
+
+    def run_worker() -> None:
+        try:
+            worker.start()
+        except BaseException as failure:
+            failures.append(failure)
+
+    start_thread = threading.Thread(target=run_worker)
+    stop_thread = threading.Thread(target=worker.stop)
+    start_thread.start()
+    try:
+        assert service.rpc_started.wait(timeout=5)
+        stop_thread.start()
+        stop_thread.join(timeout=3)
+        assert not stop_thread.is_alive(), f"stop waited for the stalled {rpc_name}"
+        start_thread.join(timeout=3)
+        assert not start_thread.is_alive(), "start did not return after stop"
+        assert len(failures) == 1
+        assert isinstance(failures[0], RuntimeError)
+        assert "stopped during startup" in str(failures[0])
+        assert service.poll_calls == []
+    finally:
+        service.release_rpc.set()
+        stop_thread.join(timeout=15)
+        start_thread.join(timeout=15)
+        worker.close()
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
 @pytest.mark.parametrize(
     ("server_info", "server_info_failure", "message"),
     (

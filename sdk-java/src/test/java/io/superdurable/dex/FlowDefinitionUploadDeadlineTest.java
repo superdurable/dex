@@ -156,6 +156,48 @@ final class FlowDefinitionUploadDeadlineTest {
         }
     }
 
+    @Test
+    void stopDuringServerInfoCancelsStartWithinTheStopDeadline() throws Exception {
+        final CountDownLatch serverInfoStarted = new CountDownLatch(1);
+        final Server server = startServer(observer -> {
+            serverInfoStarted.countDown();
+            waitUntilCancelled();
+            observer.onError(Status.CANCELLED.asRuntimeException());
+        }, (request, observer) -> respondCreated(request, observer));
+        final Worker worker = newWorker(server, Duration.ofMinutes(1));
+        final java.util.concurrent.atomic.AtomicReference<Throwable> startFailure =
+                new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        final Thread workerThread = new Thread(() -> {
+            try {
+                worker.start();
+            } catch (RuntimeException failure) {
+                startFailure.set(failure);
+            }
+        }, "server-info-stall-worker");
+        workerThread.start();
+        try {
+            assertTrue(serverInfoStarted.await(10, TimeUnit.SECONDS));
+            final Thread stopThread = new Thread(worker::stop, "server-info-stall-stop");
+            stopThread.start();
+            stopThread.join(10_000L);
+            assertFalse(stopThread.isAlive(), "stop waited for the stalled GetServerInfo");
+            workerThread.join(10_000L);
+            assertFalse(workerThread.isAlive(), "start did not return after stop");
+            assertTrue(startFailure.get() instanceof java.util.concurrent.CancellationException,
+                    "start failure " + startFailure.get());
+        } finally {
+            worker.close();
+            server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private static void waitUntilCancelled() {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (!io.grpc.Context.current().isCancelled() && System.nanoTime() < deadline) {
+            sleepQuietly(20);
+        }
+    }
+
     private static Worker newWorker(final Server server, final Duration timeout) {
         final List<Flow<?>> flows = Arrays.<Flow<?>>asList(
                 new DeadlineFlow("DeadlineFirstFlow"), new DeadlineFlow("DeadlineSecondFlow"));
@@ -191,18 +233,25 @@ final class FlowDefinitionUploadDeadlineTest {
     }
 
     private static Server startServer(final UploadHandler uploadHandler) throws Exception {
+        return startServer(observer -> {
+            observer.onNext(ServerInfo.newBuilder()
+                    .setServerVersion("test")
+                    .setMinimumSupportedProtocolVersion(1)
+                    .setCurrentProtocolVersion(4)
+                    .build());
+            observer.onCompleted();
+        }, uploadHandler);
+    }
+
+    private static Server startServer(final ServerInfoHandler serverInfoHandler, final UploadHandler uploadHandler)
+            throws Exception {
         return NettyServerBuilder.forAddress(new java.net.InetSocketAddress("127.0.0.1", 0))
                 .maxInboundMessageSize(64 * 1024 * 1024)
                 .addService(new PullTaskTestService())
                 .addService(new FlowServiceGrpc.FlowServiceImplBase() {
                     @Override
                     public void getServerInfo(final Empty request, final StreamObserver<ServerInfo> observer) {
-                        observer.onNext(ServerInfo.newBuilder()
-                                .setServerVersion("test")
-                                .setMinimumSupportedProtocolVersion(1)
-                                .setCurrentProtocolVersion(4)
-                                .build());
-                        observer.onCompleted();
+                        serverInfoHandler.handle(observer);
                     }
 
                     @Override
@@ -241,6 +290,10 @@ final class FlowDefinitionUploadDeadlineTest {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private interface ServerInfoHandler {
+        void handle(StreamObserver<ServerInfo> observer);
     }
 
     private interface UploadHandler {

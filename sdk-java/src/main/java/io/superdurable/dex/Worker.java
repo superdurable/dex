@@ -24,6 +24,7 @@ import io.superdurable.gen.SyncAttributeIndexRequest;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -53,6 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Worker implements AutoCloseable {
     private enum State {
         CREATED,
+        STARTING,
         RUNNING,
         STOPPING,
         STOPPED,
@@ -70,6 +72,8 @@ public final class Worker implements AutoCloseable {
     private final List<FlowDefinitionDocument> flowDefinitions;
     private final NegotiatedServerProtocol serverProtocol = new NegotiatedServerProtocol();
     private State state = State.CREATED;
+    // Stop cancels it to end in-flight startup requests; start runs them without the lifecycle lock.
+    private Context.CancellableContext startup;
     private Context.CancellableContext flowDefinitionUpload;
     private boolean hasStartCalled;
 
@@ -171,30 +175,43 @@ public final class Worker implements AutoCloseable {
      * {@link PullWorkerOptions.Builder#maxConcurrentTasks(int)} and
      * {@link PullWorkerOptions.Builder#minOpenSlots(int)}.
      *
+     * <p>Changed in 1.45.3: a {@link #stop} during protocol negotiation or Attribute index
+     * synchronization cancels those requests instead of waiting for them. Start then throws
+     * {@link CancellationException}.
+     *
      * @throws PullRegistrationError if an uncovered permanent stream rejection stops the Worker
      *     with stopOnPermanentStreamRejection enabled, before or after readiness
+     * @throws CancellationException if {@link #stop} or {@link #close} cancels startup before the
+     *     pull streams open. It is an {@link IllegalStateException}.
      * @throws IllegalStateException if the worker was already started or startup fails, including
      *     when a named task queue is configured and the Server protocol is older than 5
      */
     public void start() {
+        final Context.CancellableContext startupContext;
         synchronized (this) {
             if (hasStartCalled || state != State.CREATED) {
                 throw new IllegalStateException("Worker cannot start from state " + state);
             }
             hasStartCalled = true;
+            state = State.STARTING;
+            startupContext = Context.current().withCancellation();
+            startup = startupContext;
         }
         Throwable startFailure = null;
         try {
-            startInternal();
+            startInternal(startupContext);
         } catch (RuntimeException | Error failure) {
             startFailure = failure;
             pullWorker.finishRegistration(failure);
             shutdownResources();
             synchronized (this) {
-                state = State.STOPPED;
+                if (state != State.CLOSED) {
+                    state = State.STOPPED;
+                }
             }
             throw failure;
         } finally {
+            startupContext.cancel(null);
             pullWorker.finishRegistration(startFailure);
         }
     }
@@ -289,41 +306,21 @@ public final class Worker implements AutoCloseable {
         return pullWorker.slotStreamState();
     }
 
-    private void startInternal() {
+    private void startInternal(final Context.CancellableContext startupContext) {
+        final Context previousContext = startupContext.attach();
+        try {
+            negotiateAndSyncAttributeIndexes();
+        } catch (RuntimeException failure) {
+            if (startupContext.isCancelled()) {
+                throw stoppedDuringStartup(failure);
+            }
+            throw failure;
+        } finally {
+            startupContext.detach(previousContext);
+        }
         synchronized (this) {
-            if (state != State.CREATED) {
-                throw new IllegalStateException("Worker cannot start from state " + state);
-            }
-            final ServerInfo serverInfo;
-            final FlowServiceGrpc.FlowServiceBlockingStub serverInfoService = flowService
-                    .withDeadlineAfter(options.getAttributeIndexSyncTimeout().toMillis(),
-                            TimeUnit.MILLISECONDS);
-            try {
-                serverInfo = GrpcCredential.callUnaryWithRetry(options.getCredential(),
-                        () -> serverInfoService.getServerInfo(Empty.getDefaultInstance()));
-            } catch (RuntimeException failure) {
-                if (Status.fromThrowable(failure).getCode() == Status.Code.UNAUTHENTICATED) {
-                    throw authenticationFailure(failure);
-                }
-                throw ServerProtocolCompatibility.requestFailure(sdkVersion, failure);
-            }
-            serverProtocol.recordNegotiatedVersion(
-                    ServerProtocolCompatibility.negotiate(serverInfo, sdkVersion));
-            serverProtocol.requireNamedTaskQueueSupport(
-                    options.getPull().getTaskQueue(), "pull Worker registration");
-            final FlowServiceGrpc.FlowServiceBlockingStub attributeIndexService = flowService
-                    .withDeadlineAfter(options.getAttributeIndexSyncTimeout().toMillis(),
-                            TimeUnit.MILLISECONDS);
-            try {
-                GrpcCredential.callUnaryWithRetry(options.getCredential(), () -> attributeIndexService
-                        .syncAttributeIndexes(SyncAttributeIndexRequest.newBuilder()
-                                .putAllAttributeIndexes(registry.getAttributeIndexes())
-                                .build()));
-            } catch (RuntimeException failure) {
-                if (Status.fromThrowable(failure).getCode() == Status.Code.UNAUTHENTICATED) {
-                    throw authenticationFailure(failure);
-                }
-                throw new IllegalStateException("cannot synchronize Attribute indexes", failure);
+            if (state != State.STARTING) {
+                throw stoppedDuringStartup(null);
             }
             state = State.RUNNING;
             flowDefinitionUpload = Context.current().withCancellation();
@@ -336,6 +333,49 @@ public final class Worker implements AutoCloseable {
             if (Thread.currentThread().isInterrupted()) {
                 stop();
             }
+        }
+    }
+
+    private static CancellationException stoppedDuringStartup(final RuntimeException cause) {
+        final CancellationException cancellation = new CancellationException("Worker stopped during startup");
+        if (cause != null) {
+            cancellation.initCause(cause);
+        }
+        return cancellation;
+    }
+
+    // Runs inside the startup context without the lifecycle lock, so stop can cancel its requests.
+    private void negotiateAndSyncAttributeIndexes() {
+        final ServerInfo serverInfo;
+        final FlowServiceGrpc.FlowServiceBlockingStub serverInfoService = flowService
+                .withDeadlineAfter(options.getAttributeIndexSyncTimeout().toMillis(),
+                        TimeUnit.MILLISECONDS);
+        try {
+            serverInfo = GrpcCredential.callUnaryWithRetry(options.getCredential(),
+                    () -> serverInfoService.getServerInfo(Empty.getDefaultInstance()));
+        } catch (RuntimeException failure) {
+            if (Status.fromThrowable(failure).getCode() == Status.Code.UNAUTHENTICATED) {
+                throw authenticationFailure(failure);
+            }
+            throw ServerProtocolCompatibility.requestFailure(sdkVersion, failure);
+        }
+        serverProtocol.recordNegotiatedVersion(
+                ServerProtocolCompatibility.negotiate(serverInfo, sdkVersion));
+        serverProtocol.requireNamedTaskQueueSupport(
+                options.getPull().getTaskQueue(), "pull Worker registration");
+        final FlowServiceGrpc.FlowServiceBlockingStub attributeIndexService = flowService
+                .withDeadlineAfter(options.getAttributeIndexSyncTimeout().toMillis(),
+                        TimeUnit.MILLISECONDS);
+        try {
+            GrpcCredential.callUnaryWithRetry(options.getCredential(), () -> attributeIndexService
+                    .syncAttributeIndexes(SyncAttributeIndexRequest.newBuilder()
+                            .putAllAttributeIndexes(registry.getAttributeIndexes())
+                            .build()));
+        } catch (RuntimeException failure) {
+            if (Status.fromThrowable(failure).getCode() == Status.Code.UNAUTHENTICATED) {
+                throw authenticationFailure(failure);
+            }
+            throw new IllegalStateException("cannot synchronize Attribute indexes", failure);
         }
     }
 
@@ -380,6 +420,9 @@ public final class Worker implements AutoCloseable {
      * half-closed. Such a stream gets a five-second flush grace and is reset only after it. So
      * stop can return up to five seconds after the stop timeout, plus the time handlers take to
      * return after cancellation.
+     *
+     * <p>Changed in 1.45.3: a stop while {@link #start} negotiates the Server protocol or
+     * synchronizes Attribute indexes cancels those requests and does not wait for them.
      */
     public void stop() {
         synchronized (this) {
@@ -387,6 +430,9 @@ public final class Worker implements AutoCloseable {
                 return;
             }
             state = State.STOPPING;
+            if (startup != null) {
+                startup.cancel(null);
+            }
             if (flowDefinitionUpload != null) {
                 flowDefinitionUpload.cancel(null);
             }
