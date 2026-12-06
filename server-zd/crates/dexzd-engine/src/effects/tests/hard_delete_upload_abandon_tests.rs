@@ -9,7 +9,9 @@
 //! Cleanup of a hard-delete upload batch whose put fails part way.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use dexzd_clock::SystemWallClock;
 use dexzd_keyspace::{FlowHash, PartitionHasher, RunId, TenantId};
@@ -289,6 +291,96 @@ async fn a_repeated_key_whose_first_put_outcome_is_unknown_keeps_one_record() {
         Some(string_value("first"))
     );
     assert_eq!(fixture.ledger.recorded_keys(), [repeated_key]);
+}
+
+/// Once armed, holds the first delete until the test stops the node.
+#[derive(Default)]
+struct BlockFirstDelete {
+    is_armed: AtomicBool,
+    has_started: AtomicBool,
+}
+
+impl FaultInjector for BlockFirstDelete {
+    fn action(&self, operation: ObjectStoreOperation, _key: &str) -> FaultAction {
+        if operation == ObjectStoreOperation::Delete
+            && self.is_armed.load(Ordering::SeqCst)
+            && !self.has_started.swap(true, Ordering::SeqCst)
+        {
+            return FaultAction::Delay(Duration::from_secs(24 * 60 * 60));
+        }
+        FaultAction::Proceed
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_crash_while_deleting_written_uploads_keeps_the_taken_key_object() {
+    let injector = Arc::new(BlockFirstDelete::default());
+    let mut durable = DurableState::new();
+    durable.objects = Arc::new(InMemoryObjectStore::with_injector(
+        Arc::clone(&injector) as _
+    ));
+    let first = EffectHarness::with_config(durable, EffectsConfig::default());
+    first.rebuild_all_partitions().await;
+    let run_id = first.start_flow(start_request("order-1"), settings());
+    let owner = first
+        .hard_delete_objects
+        .owner_of(&EffectHarness::flow("order-1"), run_id);
+    let (written_id, taken_id) = (Uuid::now_v7(), Uuid::now_v7());
+    let [written_key, taken_key] =
+        [written_id, taken_id].map(|id| owner.object_key(&id.hyphenated().to_string()));
+    first
+        .durable
+        .objects
+        .put(
+            &taken_key,
+            encode_hard_delete_value(&string_value("existing")),
+            WriteCondition::CreateOnly,
+        )
+        .await
+        .expect("an object without a committed reference");
+    let objects = node_meta_upload_objects(&first.durable, &[written_id, taken_id]);
+    injector.is_armed.store(true, Ordering::SeqCst);
+
+    let upload = tokio::spawn(async move {
+        let mut writes = vec![secret_write(0, "written"), secret_write(1, "colliding")];
+        objects.upload_attribute_writes(owner, &mut writes).await
+    });
+    while !injector.has_started.load(Ordering::SeqCst) {
+        tokio::task::yield_now().await;
+    }
+    upload.abort();
+    upload
+        .await
+        .expect_err("the node stops while the written upload's delete runs");
+    let durable = first.durable.clone();
+    first.shutdown().await;
+    assert_eq!(
+        pending_upload_keys(&durable),
+        std::slice::from_ref(&written_key)
+    );
+    let second = EffectHarness::with_config(durable.clone(), EffectsConfig::default());
+    second.rebuild_all_partitions().await;
+
+    assert!(
+        durable
+            .objects
+            .get(&taken_key)
+            .await
+            .expect("get")
+            .is_some(),
+        "recovery leaves the object at the taken key"
+    );
+    assert!(
+        durable
+            .objects
+            .get(&written_key)
+            .await
+            .expect("get")
+            .is_none(),
+        "recovery deletes the written upload"
+    );
+    assert_eq!(pending_upload_keys(&durable), Vec::<String>::new());
+    second.shutdown().await;
 }
 
 #[tokio::test(start_paused = true)]

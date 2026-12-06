@@ -509,9 +509,9 @@ impl HardDeleteObjects {
         Ok(())
     }
 
-    /// Deletes the objects written before upload `failed_upload` failed, and clears one record
-    /// for each upload of this batch that left no object. An unresolved failed upload keeps its
-    /// record for recovery.
+    /// Clears one record for each upload of this batch that wrote nothing, then deletes the
+    /// objects written before upload `failed_upload` failed and clears their records. An
+    /// unresolved failed upload keeps its record for recovery.
     async fn abandon_uploads(
         &self,
         object_keys: &[String],
@@ -523,19 +523,25 @@ impl HardDeleteObjects {
             FailedUploadPut::WroteNothing => failed_upload,
             FailedUploadPut::Unresolved => failed_upload + 1,
         };
-        let mut cleared_keys = object_keys
-            .get(first_unwritten_upload..)
-            .unwrap_or_default()
-            .to_vec();
+        // Settled before the delete, so a crash during it cannot leave a taken key's record.
+        self.clear_abandoned_records(
+            object_keys
+                .get(first_unwritten_upload..)
+                .unwrap_or_default(),
+        );
         // The ledger keeps the records when this fails, so recovery deletes the objects later.
         match self.delete_keys(written_keys).await {
-            Ok(()) => cleared_keys.extend_from_slice(written_keys),
+            Ok(()) => self.clear_abandoned_records(written_keys),
             Err(error) => tracing::warn!(%error, "deleting abandoned hard-delete uploads failed"),
         }
-        if cleared_keys.is_empty() {
+    }
+
+    /// Clears one ledger record per entry of `object_keys`; a failure only logs.
+    fn clear_abandoned_records(&self, object_keys: &[String]) {
+        if object_keys.is_empty() {
             return;
         }
-        if let Err(error) = self.ledger.clear_pending_uploads(&cleared_keys) {
+        if let Err(error) = self.ledger.clear_pending_uploads(object_keys) {
             tracing::warn!(%error, "clearing abandoned hard-delete uploads failed");
         }
     }
