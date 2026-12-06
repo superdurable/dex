@@ -577,9 +577,10 @@ func validatePlaintextTarget(address string) error {
 // see PullWorkerOptions.MaxConcurrentTasks and PullWorkerOptions.MinOpenSlots.
 // It returns nil after a normal Stop, or an error for synchronization, polling,
 // or invalid lifecycle state failures.
-// A Stop during protocol negotiation, Attribute index synchronization, or Flow
-// definition upload cancels those requests. Start then returns an error that
-// matches context.Canceled with errors.Is, instead of a protocol or synchronization error.
+// A Stop during protocol negotiation or Attribute index synchronization cancels
+// that request. Start then returns an error that matches context.Canceled with
+// errors.Is, instead of a protocol or synchronization error. A Stop during Flow
+// definition upload cancels the upload, and Start returns nil.
 // Changed in 1.45.18: Stop during startup cancels the startup requests, and Start
 // reports the cancellation. Before, Stop waited for the startup requests to finish.
 // Call Start on a dedicated goroutine when

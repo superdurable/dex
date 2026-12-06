@@ -181,8 +181,8 @@ public final class Worker implements AutoCloseable {
      *
      * @throws PullRegistrationError if an uncovered permanent stream rejection stops the Worker
      *     with stopOnPermanentStreamRejection enabled, before or after readiness
-     * @throws CancellationException if {@link #stop} or {@link #close} cancels startup before the
-     *     pull streams open. It is an {@link IllegalStateException}.
+     * @throws CancellationException if {@link #stop} or {@link #close} runs during protocol
+     *     negotiation or Attribute index synchronization. It is an {@link IllegalStateException}.
      * @throws IllegalStateException if the worker was already started or startup fails, including
      *     when a named task queue is configured and the Server protocol is older than 5
      */

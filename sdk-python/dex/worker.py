@@ -220,7 +220,7 @@ class Worker:
                 concurrency exceeds matching.maxConcurrentTasksCap, the cap
                 leaves no room for ``reserved_rpc_tasks`` or
                 ``min_open_slots``, index synchronization fails, or ``stop``
-                cancels startup before the task streams open.
+                runs during protocol negotiation or index synchronization.
         """
         with self._lock:
             if self._has_start_called or self._state != "created":

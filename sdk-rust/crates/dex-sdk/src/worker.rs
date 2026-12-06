@@ -287,10 +287,12 @@ impl Worker {
     /// Returns `None` when [`Self::stop`] is requested before `request` completes, dropping it.
     async fn unless_stop_requested<T>(&self, request: impl Future<Output = T>) -> Option<T> {
         let mut stop_requested = self.shutdown.subscribe();
+        // Biased so a Stop requested before Start never sends the request.
         tokio::select! {
-            output = request => Some(output),
+            biased;
             // The Worker owns the sender, so the wait ends only when Stop is requested.
             _ = stop_requested.wait_for(|is_stopped| *is_stopped) => None,
+            output = request => Some(output),
         }
     }
 
