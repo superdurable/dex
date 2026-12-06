@@ -34,6 +34,8 @@ jobs:
         run: |
           python3 .github/scripts/workflow_paths_test.py
           python3 .github/scripts/workflow_paths.py check-paths
+      - name: Test Check Gate run selection
+        run: python3 .github/scripts/check_gate_runs_test.py
       - name: Reject agent attribution
         if: github.event_name == 'pull_request'
         env:
@@ -64,6 +66,26 @@ jobs:
               - 'cli/cmd/**'
               - 'cli/internal/agentsterminal/**'
               - '.github/workflows/agents-terminal-ui-e2e-ci.yml'
+            cli:
+              - 'cli/**'
+              - 'web/**'
+              - 'examples/go/**'
+              - 'examples/python/**'
+              - 'examples/java/**'
+              - 'examples/rust/**'
+              - 'sdk-go/**'
+              - 'protos/**'
+              - 'go.work'
+              - 'agents/go/core/**'
+              - 'agents/cli/tests/terminal_ui_contract_host.py'
+              - 'agents/cli/TERMINAL_UI_CONTRACT.md'
+              - 'agents/cli/terminal-ui-*.schema.json'
+              - 'agents/conformance/terminal_ui/**'
+              - 'agents/python/core/**'
+              - '.github/workflows/cli-ci.yml'
+            blob_cache_go:
+              - 'blob-cache-go/**'
+              - '.github/workflows/blob-cache-go-ci.yml'
             sdk_go:
               - 'sdk-go/**'
               - 'blob-cache-go/**'
@@ -426,6 +448,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           FILTER_AGENTS: ${{ steps.filter.outputs.agents }}
           FILTER_AGENTS_TERMINAL_UI: ${{ steps.filter.outputs.agents_terminal_ui }}
+          FILTER_CLI: ${{ steps.filter.outputs.cli }}
+          FILTER_BLOB_CACHE_GO: ${{ steps.filter.outputs.blob_cache_go }}
           FILTER_SDK_GO: ${{ steps.filter.outputs.sdk_go }}
           FILTER_SDK_RUST: ${{ steps.filter.outputs.sdk_rust }}
           FILTER_SDK_JAVA: ${{ steps.filter.outputs.sdk_java }}
@@ -451,6 +475,7 @@ jobs:
           FILTER_SKILLS: ${{ steps.filter.outputs.skills }}
           FILTER_COPYRIGHT: ${{ steps.filter.outputs.copyright }}
           IS_FAST_MERGE: ${{ contains(github.event.pull_request.labels.*.name, 'ci:fast-merge') }}
+          IS_DB9_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'db9-tests') }}
         run: |
           set -euo pipefail
 
@@ -458,6 +483,8 @@ jobs:
           expected=()
           [[ "$FILTER_AGENTS" == "true" ]] && expected+=("Agents CI")
           [[ "$FILTER_AGENTS_TERMINAL_UI" == "true" ]] && expected+=("Agents terminal UI e2e CI")
+          [[ "$FILTER_CLI" == "true" ]] && expected+=("Dex CLI CI")
+          [[ "$FILTER_BLOB_CACHE_GO" == "true" ]] && expected+=("Blob Cache Go CI")
           [[ "$FILTER_SDK_GO" == "true" ]] && expected+=("Go SDK CI")
           [[ "$FILTER_SDK_RUST" == "true" ]] && expected+=("Rust SDK CI")
           [[ "$FILTER_SDK_JAVA" == "true" ]] && expected+=("Java SDK CI")
@@ -530,44 +557,54 @@ jobs:
 
           deadline=$((SECONDS + 85 * 60))
           while (( SECONDS < deadline )); do
-            runs_json="$(gh api \
-              "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100")"
+            runs_json="$(gh api --paginate --slurp \
+              "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&event=${EVENT_NAME}&per_page=100")"
 
             failed=0
             pending=0
             for name in "${expected[@]}"; do
-              row="$(jq -c --arg name "$name" '
-                [.workflow_runs[] | select(.name == $name)]
-                | sort_by(.id)
-                | reverse
-                | if length == 0 then empty
-                  else .[0] | {status, conclusion, html_url, id}
+              # Server ZD names label runs so the gate can identify them before jobs start.
+              rows="$(jq -c --arg name "$name" --arg needs_db9 "$IS_DB9_TESTS" '
+                def titled($suite): .display_title == "Server ZD CI #\(.id) (\($suite))";
+                [.[].workflow_runs[] | select(.name == $name and .conclusion != "skipped")]
+                | if $name == "Server ZD CI" then
+                    map(select(titled("unrelated label") | not))
+                    | (map(select(titled("db9-tests label") | not)) | max_by(.id)) as $changes
+                    | (map(select(titled("db9-tests label"))) | max_by(.id)) as $db9
+                    | ($changes | titled("changes with db9-tests")) as $changes_include_db9
+                    | $changes,
+                      (if $db9 != null and ( ($changes_include_db9 | not) or $db9.id > $changes.id ) then $db9
+                       elif $needs_db9 == "true" and ($changes_include_db9 | not) then null
+                       else empty end)
+                  else max_by(.id)
                   end
               ' <<<"$runs_json")"
 
-              if [[ -z "$row" ]]; then
-                echo "PENDING  $name (not started)"
-                pending=1
-                continue
-              fi
+              while IFS= read -r row; do
+                if [[ "$row" == "null" ]]; then
+                  echo "PENDING  $name (not started)"
+                  pending=1
+                  continue
+                fi
 
-              status="$(jq -r '.status' <<<"$row")"
-              conclusion="$(jq -r '.conclusion // empty' <<<"$row")"
-              url="$(jq -r '.html_url' <<<"$row")"
+                status="$(jq -r '.status' <<<"$row")"
+                conclusion="$(jq -r '.conclusion // empty' <<<"$row")"
+                url="$(jq -r '.html_url' <<<"$row")"
 
-              if [[ "$status" != "completed" ]]; then
-                echo "PENDING  $name ($status) $url"
-                pending=1
-                continue
-              fi
+                if [[ "$status" != "completed" ]]; then
+                  echo "PENDING  $name ($status) $url"
+                  pending=1
+                  continue
+                fi
 
-              if [[ "$conclusion" == "success" ]]; then
-                echo "OK       $name $url"
-                continue
-              fi
+                if [[ "$conclusion" == "success" ]]; then
+                  echo "OK       $name $url"
+                  continue
+                fi
 
-              echo "FAILED   $name ($conclusion) $url"
-              failed=1
+                echo "FAILED   $name ($conclusion) $url"
+                failed=1
+              done <<<"$rows"
             done
 
             if (( failed )); then

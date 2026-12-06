@@ -1,4 +1,11 @@
 name: Server ZD CI
+run-name: >-
+  ${{ github.event.action == 'labeled'
+      && format('Server ZD CI #{0} ({1})', github.run_id,
+                github.event.label.name == 'db9-tests' && 'db9-tests label' || 'unrelated label')
+      || (contains(github.event.pull_request.labels.*.name, 'db9-tests')
+          && format('Server ZD CI #{0} (changes with db9-tests)', github.run_id))
+      || '' }}
 
 on:
   pull_request:
@@ -19,7 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: server-zd-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ github.event.action == 'labeled' && 'labeled' || 'changes' }}
+  # Unrelated labels must not cancel db9 tests.
+  group: server-zd-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ github.event.action == 'labeled' && (github.event.label.name == 'db9-tests' && 'db9-label' || 'labeled') || 'changes' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
