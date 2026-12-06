@@ -68,9 +68,7 @@ func withdrawnSilently(interruptID string) []sessionfeed.InterruptResolved {
 	return []sessionfeed.InterruptResolved{{InterruptID: interruptID, Resolution: sessionfeed.InterruptWithdrawn}}
 }
 
-// Another client's resolution shows the interrupt's own outcome: from its
-// interrupt_resolved event in either arrival order, else from a decisive
-// record once events are off or the wait for the event ran out.
+// Another client's resolution shows the interrupt's own outcome, or closes without a claim.
 func TestForeignInterruptOutcomes(t *testing.T) {
 	awaitingApproval := foreignRecord(dexagents.ToolCallStatusAwaitingApproval, "")
 	handedBack := foreignRecord(dexagents.ToolCallStatusAwaitingApproval, dexagents.ToolCallCancellationReasonTurnCancelled)

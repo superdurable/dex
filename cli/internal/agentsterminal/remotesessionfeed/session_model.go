@@ -789,8 +789,8 @@ func recordedResolution(interrupt dexagents.AgentInterrupt, calls []dexagents.Ag
 	case len(call.InputAnswers) > 0:
 		// A tool asks questions only after its approval.
 		return sessionfeed.InterruptApproved, true
-	case call.Status == dexagents.ToolCallStatusRejected || call.Skipped:
-		// A rejection, a withdrawal, and a declined follow-up question look alike.
+	case call.Status == dexagents.ToolCallStatusRejected || call.Status == dexagents.ToolCallStatusFailed:
+		// A rejection, a withdrawal, a declined follow-up, and an unrun call look alike.
 		return sessionfeed.InterruptWithdrawn, true
 	default:
 		return sessionfeed.InterruptApproved, true

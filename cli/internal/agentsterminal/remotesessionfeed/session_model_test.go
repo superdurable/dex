@@ -256,7 +256,7 @@ func TestSenderNamedMessageShowsItsName(t *testing.T) {
 }
 
 // An approval another client resolved names its resolver only from the
-// interrupt_resolved event that arrived before the snapshot.
+// interrupt_resolved event, which arrives before or after the snapshot.
 func TestForeignApprovalNamesTheResolverFromItsEvent(t *testing.T) {
 	alice := "Alice"
 	approval := dexagents.AgentInterrupt{InterruptID: "call-1", Kind: dexagents.InterruptKindToolApproval, ToolCallID: "call-1", ToolName: "publish"}
