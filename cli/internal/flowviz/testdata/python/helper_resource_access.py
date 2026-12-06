@@ -25,6 +25,9 @@ CANDIDATES = AttributeMap("candidates", list[str])
 WINDOW = Attribute("window", str)
 WAKEUPS = Channel("wakeups", str)
 NOTES = Attribute("notes", str)
+STATUS = Attribute("status", str)
+LABEL = Attribute("label", str)
+OWNER = Attribute("owner", str)
 
 
 def admit_candidate(context: Context, round_id: str, candidate: str) -> RPCResult[str]:
@@ -67,6 +70,109 @@ def count_again(context: Context, remaining: int) -> None:
     count_down(context, remaining)
 
 
+# A local and another object's attribute named like a module resource are not that resource.
+def peek_shadows(client, context: Context) -> None:
+    WINDOW = {}
+    WINDOW.get(context)
+    client.NOTES.get(context)
+
+
+# The nested function runs only if a caller invokes it.
+def define_only(context: Context):
+    def later() -> None:
+        WINDOW.set(context, "later")
+
+    return later
+
+
+# Python binds the keyword to kwargs, so the positional-only default WINDOW is written.
+def write_default(context: Context, attribute=WINDOW, /, **kwargs) -> None:
+    attribute.set(context, "default")
+
+
+def write_first(context: Context, *attributes) -> None:
+    attributes[0].set(context, "first")
+
+
+def write_named(context: Context, **attributes) -> None:
+    attributes["target"].set(context, "named")
+
+
+def write_alias(attribute, context: Context) -> None:
+    alias = attribute
+    alias.set(context, "alias")
+
+
+def forward_rest(*arguments) -> None:
+    write_value(*arguments)
+
+
+def write_swapped(context: Context, first, second, remaining: int) -> None:
+    first.set(context, "swapped")
+    if remaining > 0:
+        write_swapped(context, second, first, remaining - 1)
+
+
+# Six levels that each call the next eight times must stay fast to analyze.
+def fan_out_1(context: Context) -> None:
+    fan_out_2(context)
+    fan_out_2(context)
+    fan_out_2(context)
+    fan_out_2(context)
+    fan_out_2(context)
+    fan_out_2(context)
+    fan_out_2(context)
+    fan_out_2(context)
+
+
+def fan_out_2(context: Context) -> None:
+    fan_out_3(context)
+    fan_out_3(context)
+    fan_out_3(context)
+    fan_out_3(context)
+    fan_out_3(context)
+    fan_out_3(context)
+    fan_out_3(context)
+    fan_out_3(context)
+
+
+def fan_out_3(context: Context) -> None:
+    fan_out_4(context)
+    fan_out_4(context)
+    fan_out_4(context)
+    fan_out_4(context)
+    fan_out_4(context)
+    fan_out_4(context)
+    fan_out_4(context)
+    fan_out_4(context)
+
+
+def fan_out_4(context: Context) -> None:
+    fan_out_5(context)
+    fan_out_5(context)
+    fan_out_5(context)
+    fan_out_5(context)
+    fan_out_5(context)
+    fan_out_5(context)
+    fan_out_5(context)
+    fan_out_5(context)
+
+
+def fan_out_5(context: Context) -> None:
+    fan_out_6(context)
+    fan_out_6(context)
+    fan_out_6(context)
+    fan_out_6(context)
+    fan_out_6(context)
+    fan_out_6(context)
+    fan_out_6(context)
+    fan_out_6(context)
+
+
+def fan_out_6(context: Context) -> None:
+    STATUS.get(context)
+
+
 # dex:group group-id:round group-label:"Round"
 # dex:explanation text:"Open the round and record the opening."
 class OpenRound(Step[str]):
@@ -87,7 +193,34 @@ class RoundFlow(Flow[str]):
         return StepList.start_step(self.open_round)
 
     def get_persistence_schema(self) -> PersistenceSchema:
-        return PersistenceSchema.of(CANDIDATES, WINDOW, WAKEUPS, NOTES)
+        return PersistenceSchema.of(CANDIDATES, WINDOW, WAKEUPS, NOTES, STATUS, LABEL, OWNER)
+
+    @rpc
+    def inspect_shadows(self, context: Context) -> RPCResult[str]:
+        peek_shadows({}, context)
+        define_only(context)
+        return RPCResult("")
+
+    @rpc
+    def write_defaults(self, context: Context) -> RPCResult[str]:
+        write_default(context, attribute=NOTES)
+        return RPCResult("")
+
+    @rpc
+    def write_unpacked(self, context: Context) -> RPCResult[str]:
+        write_first(context, STATUS)
+        write_named(context, target=LABEL)
+        write_value(*(OWNER, context, "unpacked"))
+        write_value(**{"attribute": WINDOW, "context": context, "value": "mapped"})
+        write_alias(NOTES, context)
+        return RPCResult("")
+
+    @rpc
+    def write_forwarded(self, context: Context) -> RPCResult[str]:
+        forward_rest(STATUS, context, "forwarded")
+        write_swapped(context, LABEL, OWNER, 2)
+        fan_out_1(context)
+        return RPCResult("")
 
     @rpc
     def submit_candidate(self, context: Context, candidate: str) -> RPCResult[str]:
