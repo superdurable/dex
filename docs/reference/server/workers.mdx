@@ -118,10 +118,13 @@ An RPC never queues. If no Worker takes it within the dispatch wait, the caller
 receives an **UNAVAILABLE** error directly. The default dispatch wait is 10
 seconds, including up to 5 seconds for a sticky queue with connected streams.
 The wait never extends past the method deadline of the attempt. It also ends
-shortly before the caller's deadline, with **DEADLINE_EXCEEDED**, and when
-every caller has left. No Worker receives the RPC after that. Changed in
-0.1.40. See
-[Pull Worker dispatch](#pull-worker-dispatch) for the wait settings.
+100 milliseconds before the caller's deadline, with **DEADLINE_EXCEEDED**, and
+when every caller has left. No Worker receives the RPC after that. The server
+places the RPC on the Worker's stream before that point; the network may
+deliver it later. Changed in 0.1.40. See
+[Pull Worker dispatch](#pull-worker-dispatch) for the wait settings, and
+[RPC lock conflicts](/reference/server/runtime-data#rpc-lock-conflicts) for
+the separate lock wait, which fails with **ABORTED**.
 
 ### Unsupported types {#unsupported-types}
 

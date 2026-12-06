@@ -727,12 +727,22 @@ locked RPC whose keys were free never gets the lock conflict error from this
 bound. After the Worker receives the RPC, the call runs under its handler
 timeout.
 
-Every RPC, with or without locks, reaches a Worker only while a caller still
-waits, and no later than shortly before the first caller's deadline. An RPC
-that still waits for a free Worker then stops waiting. Shortly before the
-caller's deadline it fails with **DEADLINE_EXCEEDED**. When every caller has
-left, it leaves matching. Changed in 0.1.40: before, an RPC could reach a Worker after
-its caller had given up, so a retry with a new request ID could run it twice.
+The wait for a free Worker has its own caller bound, separate from the lock
+wait. Every RPC, with or without locks, is handed to a Worker only while a
+caller still waits, and no later than 100 milliseconds before the first
+caller's deadline. When that point passes first, the call fails with
+**DEADLINE_EXCEEDED**, and no Worker has received the RPC. When every caller
+has left first, the call leaves matching, and no Worker receives it. The lock
+conflict error, **ABORTED**, comes only from the lock wait and the waits after
+it, described above. The server places the RPC on the Worker's stream before
+the bound; the network may deliver it to the Worker later. A Worker that took
+the RPC and was lost before any output may have run it. If the call then
+fails, it fails with **UNAVAILABLE**, and its outcome is unknown; retry with
+the same request ID. A caller that repeats a request ID after every caller of
+that call has left waits for the call to end. It gets that call's reply when a
+Worker received the RPC, and otherwise starts the RPC again. Changed in
+0.1.40: before, an RPC could reach a Worker after its caller had given up, so
+a retry with a new request ID could run it twice.
 
 Each run can queue 64 RPCs per key and 256 RPCs in total. A call that needs
 several keys occupies one slot on each key and one slot in the run. It holds

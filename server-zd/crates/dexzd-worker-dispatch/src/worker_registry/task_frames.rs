@@ -172,6 +172,10 @@ pub(super) fn is_final(frame: &PollWorkerTaskFrame) -> bool {
     }
 }
 
+/// Reported when a Worker took the task and was lost before any output.
+pub(super) const UNKNOWN_OUTCOME_DETAIL: &str =
+    "a Worker received the task and was lost before any output; the outcome is unknown";
+
 pub(super) fn disconnected_outcome(detail: &str) -> DispatchOutcome {
     DispatchOutcome::DispatchError {
         reason: DispatchTaskErrorReason::WorkerDisconnected,

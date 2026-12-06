@@ -140,8 +140,8 @@ fn request(tenant_id: u64, flow_id: &str) -> DispatchRequest {
         sticky_wait: None,
         dispatch_wait: Some(Duration::from_millis(400)),
         partition: None,
-        caller_answer_by: None,
-        callers: None,
+        caller_hand_out_by: None,
+        caller_gate: None,
     }
 }
 

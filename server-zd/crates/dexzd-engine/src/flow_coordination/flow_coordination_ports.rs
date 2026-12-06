@@ -26,7 +26,7 @@ use dexzd_protocol::dex::{
     WorkerErrorResponse,
 };
 use dexzd_protocol::dexzd::v1::{HardDeleteObjectReference, HistorySegmentRecord, LogPosition};
-use dexzd_worker_dispatch::DispatchCallers;
+use dexzd_worker_dispatch::DispatchCallerGate;
 use futures::future::BoxFuture;
 use tokio::time::Instant;
 
@@ -72,10 +72,10 @@ pub struct WorkerRpcInvocation {
     pub request: InvokeWorkerRpcRequest,
     /// The call fails with [`RpcInvokeError::DeadlineExceeded`] after this instant.
     pub deadline: Instant,
-    /// When the first caller stops waiting; no Worker receives the request from then on.
-    pub caller_answer_by: Option<Instant>,
-    /// Callers of a call that outlives them; no Worker receives the request once none waits.
-    pub callers: Option<DispatchCallers>,
+    /// The first caller's transport cutoff; no Worker receives the request from then on.
+    pub caller_hand_out_by: Option<Instant>,
+    /// Closed once every caller of a shared call left; no Worker receives the request after.
+    pub caller_gate: Option<DispatchCallerGate>,
 }
 
 /// A Worker's successful RPC response.
@@ -119,6 +119,12 @@ pub enum RpcInvokeError {
     /// The deadline passed.
     #[error("worker RPC deadline exceeded")]
     DeadlineExceeded,
+    /// The caller's hand-out deadline passed before any Worker received the RPC.
+    #[error("the caller deadline passed before a Worker received the RPC")]
+    CallerDeadlineExceeded,
+    /// Every caller left before any Worker received the RPC.
+    #[error("every caller left before a Worker received the RPC")]
+    CallersLeft,
 }
 
 /// Calls RPC handlers on Workers. The Worker dispatch layer implements it.

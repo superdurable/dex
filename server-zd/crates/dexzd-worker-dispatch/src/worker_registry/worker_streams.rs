@@ -103,6 +103,14 @@ pub(super) enum TaskSendError {
     LeaseInvalid,
 }
 
+/// Why a task frame that needed admission did not go out.
+pub(super) enum AdmittedSendError<E> {
+    /// The send failed as an unconditional send fails.
+    Send(TaskSendError),
+    /// The admission refused the hand-out; the stream stays with the caller.
+    Refused(E),
+}
+
 impl WorkerStream {
     /// Returns when the stream's Step backoff ends, or `None` when Steps may use it at `now`.
     pub(super) fn step_backoff_end(&self, now: Instant) -> Option<Instant> {
@@ -162,15 +170,47 @@ pub(super) fn send_task_frame(
     task_type: &TaskTypeKey,
     task_frame: dexzd_protocol::dex::PollWorkerTask,
 ) -> Result<mpsc::Receiver<AssignmentFrame>, TaskSendError> {
+    let admit_always = || Ok::<(), std::convert::Infallible>(());
+    send_admitted_task_frame(
+        dispatch,
+        worker,
+        task_id,
+        task_type,
+        task_frame,
+        admit_always,
+    )
+    .map_err(|error| match error {
+        AdmittedSendError::Send(error) => error,
+        AdmittedSendError::Refused(never) => match never {},
+    })
+}
+
+/// Sends like [`send_task_frame`] once `admit` passes under the stream's state lock.
+///
+/// The guard `admit` returns is held until the frame is enqueued, so whatever it locks is
+/// ordered against the enqueue.
+///
+/// Returns the receiver of the Worker's frames, [`AdmittedSendError::Refused`] with the error of
+/// `admit` (the stream stays with the caller), or [`AdmittedSendError::Send`] as
+/// [`send_task_frame`] fails.
+pub(super) fn send_admitted_task_frame<G, E>(
+    dispatch: &WorkerDispatch,
+    worker: &WorkerStream,
+    task_id: &str,
+    task_type: &TaskTypeKey,
+    task_frame: dexzd_protocol::dex::PollWorkerTask,
+    admit: impl FnOnce() -> Result<G, E>,
+) -> Result<mpsc::Receiver<AssignmentFrame>, AdmittedSendError<E>> {
     // Read before the state lock: stream readers hold this watch while taking that lock.
     let is_stream_shutdown = *dispatch.inner.stream_shutdown.borrow();
     let mut state = worker.state.lock().expect("Worker state lock poisoned");
     if state.is_send_stopped || state.is_closing || is_stream_shutdown {
-        return Err(TaskSendError::NotDelivered);
+        return Err(AdmittedSendError::Send(TaskSendError::NotDelivered));
     }
     if !dispatch.may_hand_out_tasks() {
-        return Err(TaskSendError::LeaseInvalid);
+        return Err(AdmittedSendError::Send(TaskSendError::LeaseInvalid));
     }
+    let admission = admit().map_err(AdmittedSendError::Refused)?;
     let (sender, receiver) = mpsc::channel(32);
     state.current = Some(Assignment {
         task_id: task_id.to_owned(),
@@ -184,11 +224,12 @@ pub(super) fn send_task_frame(
             frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
         }))
         .is_ok();
+    drop(admission);
     if !is_sent {
         state.current = None;
         drop(state);
         dispatch.disconnect(worker.id);
-        return Err(TaskSendError::NotDelivered);
+        return Err(AdmittedSendError::Send(TaskSendError::NotDelivered));
     }
     Ok(receiver)
 }

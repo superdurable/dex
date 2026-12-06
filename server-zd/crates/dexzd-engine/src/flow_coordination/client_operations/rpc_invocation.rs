@@ -29,7 +29,9 @@ use prost::Message;
 use tokio::time::Instant;
 
 use crate::flow_coordination::client_operations::hard_delete_uploads::hard_delete_references;
-use crate::flow_coordination::client_operations::rpc_requests::RpcRequestGuard;
+use crate::flow_coordination::client_operations::rpc_requests::{
+    RpcRequestAdmission, RpcRequestGuard,
+};
 use crate::flow_coordination::client_operations::unstamped_flow_command;
 use crate::flow_coordination::read_operations::state_rows::{
     ResolvedRun, WireValue, decode_row, hydrate_value_reference, load_complete_value, read_run,
@@ -45,15 +47,13 @@ use crate::flow_coordination::{
 // Commit outcomes may be unknown at this bound; it is independent of the Worker's RPC timeout.
 const RPC_COMMIT_PROCESSING_BUDGET: Duration = Duration::from_secs(60);
 
-/// What stops an RPC whose callers stopped waiting before its first Worker dispatch.
-///
-/// Worker dispatch applies the caller bounds to every RPC. The engine's own waits apply them
-/// only to a locked RPC that queued for a lock; a call that took free locks waits as without
-/// them. The default bounds nothing.
+/// Caller bounds before dispatch; engine waits apply them only after a locked RPC queued.
 #[derive(Clone, Copy, Default)]
 struct RpcLockWaitLimits<'a> {
     /// When the caller that started the call must get an answer; `None` sets no caller bound.
     caller_answer_by: Option<Instant>,
+    /// The starting caller's transport cutoff; Worker dispatch hands out nothing after it.
+    caller_hand_out_by: Option<Instant>,
     /// The shared call whose callers may all leave before dispatch.
     callers: Option<&'a RpcRequestGuard>,
     /// Whether the call queued behind a held key; only then do the bounds apply after the grant.
@@ -135,15 +135,41 @@ impl FlowCoordinatorRegistry {
     /// remains and before `caller_answer_by`, through the waits after the grant; otherwise it
     /// fails with `ABORTED`. A locked RPC that took free locks waits as without this bound.
     /// `None` sets no caller deadline.
-    /// Any RPC reaches a Worker only before `caller_answer_by` and while a caller remains;
-    /// otherwise it fails with `DEADLINE_EXCEEDED`, or `UNAVAILABLE` once every caller left.
     /// A same-ID joiner never resets the first caller's bound. A dispatched RPC runs under its
     /// Worker timeout. The lock wait cap applies only to a locked call that starts executing.
+    /// Worker dispatch also stops at `caller_answer_by`; see
+    /// [`Self::invoke_rpc_with_caller_deadlines`].
     pub async fn invoke_rpc_with_caller_deadline(
         &self,
         tenant_id: TenantId,
         request: InvokeRpcRequest,
         caller_answer_by: Option<Instant>,
+    ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
+        self.invoke_rpc_with_caller_deadlines(
+            tenant_id,
+            request,
+            caller_answer_by,
+            caller_answer_by,
+        )
+        .await
+    }
+
+    /// Invokes an RPC like [`Self::invoke_rpc_with_caller_deadline`], with a separate bound for
+    /// Worker dispatch.
+    ///
+    /// Any RPC, with or without locks, reaches a Worker only before `caller_hand_out_by` and
+    /// while a caller remains. Otherwise its wait for a Worker fails with `DEADLINE_EXCEEDED`,
+    /// or with `UNAVAILABLE` once every caller left, and no Worker received it. A Worker that
+    /// took it and was lost before any output makes the result `UNAVAILABLE`, outcome unknown.
+    /// `caller_hand_out_by` is the transport cutoff, later than `caller_answer_by`. A same-ID
+    /// caller arriving after every caller left waits for that call to end. It gets that call's
+    /// result when a Worker received it, and otherwise starts the RPC anew.
+    pub async fn invoke_rpc_with_caller_deadlines(
+        &self,
+        tenant_id: TenantId,
+        request: InvokeRpcRequest,
+        caller_answer_by: Option<Instant>,
+        caller_hand_out_by: Option<Instant>,
     ) -> Result<InvokeRpcResponse, FlowCoordinationError> {
         validate_client_request(
             ClientRequest::InvokeRpc(&request),
@@ -176,30 +202,38 @@ impl FlowCoordinatorRegistry {
             // Dropping this call cancels its dispatch, so only the caller deadline goes along.
             let limits = RpcLockWaitLimits {
                 caller_answer_by,
+                caller_hand_out_by,
                 ..RpcLockWaitLimits::default()
             };
             return self
                 .invoke_rpc_once(flow, run_id, request, is_transactional, limits)
                 .await;
         }
-        let admission = self
-            .inner
-            .rpc_requests
-            .join_or_insert(&flow, run_id, &request.request_id);
-        let (mut result, guard) = match admission {
-            Ok(admission) => admission,
-            Err(error) => {
-                // A commit can land between the snapshot and a rejected admission.
-                let committed = self.inner.dependencies.committer.committed_view()?;
-                if let Some(response) = replay_recorded_rpc(
-                    committed.as_ref(),
-                    self.flow_context(&flow),
-                    run_id,
-                    &request,
-                )? {
-                    return Ok(response);
+        let (mut caller, guard) = loop {
+            let admission =
+                self.inner
+                    .rpc_requests
+                    .join_or_insert(&flow, run_id, &request.request_id);
+            match admission {
+                Ok(RpcRequestAdmission::Waiting { caller, guard }) => break (caller, guard),
+                Ok(RpcRequestAdmission::PreviousCallLeaving(leaving)) => {
+                    if let Some(result) = leaving.wait_until_left().await {
+                        return result;
+                    }
                 }
-                return Err(error);
+                Err(error) => {
+                    // A commit can land between the snapshot and a rejected admission.
+                    let committed = self.inner.dependencies.committer.committed_view()?;
+                    if let Some(response) = replay_recorded_rpc(
+                        committed.as_ref(),
+                        self.flow_context(&flow),
+                        run_id,
+                        &request,
+                    )? {
+                        return Ok(response);
+                    }
+                    return Err(error);
+                }
             }
         };
         if let Some(guard) = guard {
@@ -210,20 +244,12 @@ impl FlowCoordinatorRegistry {
                 run_id,
                 request,
                 guard,
-                caller_answer_by,
+                (caller_answer_by, caller_hand_out_by),
             ));
             // The registry tracks this task; individual callers own only their result subscriptions.
             drop(task);
         }
-        result
-            .wait_for(Option::is_some)
-            .await
-            .map_err(|_| FlowCoordinationError::NodeStopping {
-                detail: "RPC task ended without a result".to_owned(),
-            })?
-            .as_ref()
-            .expect("wait_for observed a result")
-            .clone()
+        caller.wait_for_result().await
     }
 
     async fn run_shared_rpc(
@@ -232,11 +258,12 @@ impl FlowCoordinatorRegistry {
         run_id: RunId,
         request: InvokeRpcRequest,
         guard: RpcRequestGuard,
-        caller_answer_by: Option<Instant>,
+        (caller_answer_by, caller_hand_out_by): (Option<Instant>, Option<Instant>),
     ) {
         let halted = self.halted();
         let limits = RpcLockWaitLimits {
             caller_answer_by,
+            caller_hand_out_by,
             callers: Some(&guard),
             has_waited: false,
         };
@@ -276,8 +303,8 @@ impl FlowCoordinatorRegistry {
             }
         }
         // Worker dispatch hands out every RPC only while its callers wait.
-        let caller_answer_by = limits.caller_answer_by;
-        let callers = limits.callers.map(RpcRequestGuard::dispatch_callers);
+        let caller_hand_out_by = limits.caller_hand_out_by;
+        let caller_gate = limits.callers.map(RpcRequestGuard::dispatch_caller_gate);
         // Only a locked RPC that queues for a lock is bounded by its callers before dispatch.
         let mut limits = if lock_keys.is_empty() {
             RpcLockWaitLimits::default()
@@ -368,8 +395,8 @@ impl FlowCoordinatorRegistry {
                 sticky_app_worker_id: run.record.sticky_app_worker_id.clone(),
                 request: worker_request,
                 deadline,
-                caller_answer_by,
-                callers,
+                caller_hand_out_by,
+                caller_gate,
             });
         // A stalled invoker must not hold the RPC locks past the deadline (plan 8.3).
         let result = tokio::time::timeout_at(deadline, call)
@@ -816,5 +843,14 @@ fn rpc_invoke_error(error: RpcInvokeError) -> FlowCoordinationError {
             ErrorSubStatus::Uncategorized,
             "worker RPC deadline exceeded",
         ),
+        RpcInvokeError::CallerDeadlineExceeded => FlowCoordinationError::rejected(
+            grpc_code::DEADLINE_EXCEEDED,
+            ErrorSubStatus::Uncategorized,
+            "the caller deadline passed before a Worker received the RPC; no Worker ran it",
+        ),
+        RpcInvokeError::CallersLeft => FlowCoordinationError::Unavailable {
+            detail: "every caller left before a Worker received the RPC; no Worker ran it"
+                .to_owned(),
+        },
     }
 }

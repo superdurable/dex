@@ -262,7 +262,7 @@ async fn rpc_on_a_free_lock_runs_whatever_its_short_caller_deadline() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn rpc_on_a_free_lock_runs_after_its_caller_left() {
+async fn rpc_on_a_free_lock_reaches_dispatch_with_a_closed_caller_gate_after_its_caller_left() {
     let harness = FlowCoordinationHarness::new();
     start_flow(&harness, "order-1").await.unwrap();
     script_output(&harness, "left");
@@ -276,7 +276,14 @@ async fn rpc_on_a_free_lock_runs_after_its_caller_left() {
     drop(caller);
 
     until_idle().await;
-    assert_eq!(worker_inputs(&harness), inputs(&["left"]));
+    // Took free locks, so the engine waits as without callers; Worker dispatch sees the gate.
+    let invocations = harness.rpc_invoker.invocations.lock().unwrap();
+    assert_eq!(invocations.len(), 1);
+    let gate = invocations[0]
+        .caller_gate
+        .as_ref()
+        .expect("a shared call passes its caller gate");
+    assert!(gate.is_closed());
 }
 
 #[tokio::test(start_paused = true)]
@@ -550,13 +557,17 @@ async fn same_id_retry_around_a_cancelled_wait_runs_the_rpc_once() {
     assert!(poll!(first.as_mut()).is_pending());
     until_rpc_on_key(&harness, run_id, "second").await;
 
-    // The retry joins before the shared task sees that the first caller left.
+    // The retry arrives after the last caller left, so it does not revive the abandoned call:
+    // it waits for that call to leave, then queues anew.
     drop(first);
     let mut joined = Box::pin(harness.registry.invoke_rpc(
         TENANT,
         waiting_rpc_request("retried", &["balance", "second"]),
     ));
     assert!(poll!(joined.as_mut()).is_pending());
+    until_no_rpc_on_key(&harness, run_id, "second").await;
+    assert!(poll!(joined.as_mut()).is_pending());
+    until_rpc_on_key(&harness, run_id, "second").await;
     until_idle().await;
     assert!(has_rpc_on_key(&harness, run_id, "second"));
 

@@ -19,6 +19,9 @@ use crate::FlowOperationError;
 // Covers request transit and scheduling stalls on loaded hosts, which exceeded 40 ms in CI.
 pub const CLIENT_DEADLINE_ANSWER_MARGIN: Duration = Duration::from_millis(200);
 
+/// How early the server's transport ends a call before the client deadline with `DEADLINE_EXCEEDED`.
+pub const CLIENT_DEADLINE_TRANSPORT_MARGIN: Duration = Duration::from_millis(100);
+
 /// SDKs send the remaining request budget rounded up to whole seconds.
 const REQUEST_TIMEOUT_ROUNDING: Duration = Duration::from_secs(1);
 
@@ -34,6 +37,19 @@ pub(crate) fn client_answer_by<T>(request: &Request<T>) -> Option<Instant> {
     Some(
         client_deadline
             .checked_sub(CLIENT_DEADLINE_ANSWER_MARGIN)
+            .unwrap_or(client_deadline),
+    )
+}
+
+/// Returns when the transport ends a call, `CLIENT_DEADLINE_TRANSPORT_MARGIN` before the client
+/// deadline; no reply can reach the client after it.
+///
+/// Returns `None` when the request carries no client deadline.
+pub(crate) fn client_transport_cutoff<T>(request: &Request<T>) -> Option<Instant> {
+    let client_deadline = request.extensions().get::<ClientDeadline>()?.0;
+    Some(
+        client_deadline
+            .checked_sub(CLIENT_DEADLINE_TRANSPORT_MARGIN)
             .unwrap_or(client_deadline),
     )
 }

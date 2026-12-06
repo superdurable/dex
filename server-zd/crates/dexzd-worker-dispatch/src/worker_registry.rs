@@ -48,8 +48,7 @@ use backlog_matching::QueueMatching;
 pub use backlog_matching::TaskClaim;
 pub use dispatch_handle::DispatchHandle;
 pub use dispatch_request::{
-    DispatchCallerPresence, DispatchCallers, DispatchEvent, DispatchOutcome, DispatchRequest,
-    DispatchTaskPayload,
+    DispatchCallerGate, DispatchEvent, DispatchOutcome, DispatchRequest, DispatchTaskPayload,
 };
 use queue_state::{MatchingQueueKey, QueueWaiter, QueuedTaskMetric, SearchState};
 pub use step_reservation::{
@@ -63,7 +62,9 @@ use task_frames::{
 };
 use unsupported_types::{TaskKind, TaskTypeKey, UnsupportedTypeCache};
 pub use worker_protocol::WorkerTaskService;
-use worker_streams::{StepBackoff, StreamSlot, TaskSendError, send_task_frame};
+use worker_streams::{
+    AdmittedSendError, StepBackoff, StreamSlot, TaskSendError, send_admitted_task_frame,
+};
 
 /// Shared in-memory matching owner. Clone it to give a tenant-scoped gRPC service access.
 #[derive(Clone)]
@@ -380,6 +381,7 @@ impl WorkerDispatch {
             capacity_backoffs: HashMap::new(),
             unavailable: false,
             unknown: false,
+            has_unknown_outcome: false,
         };
         let partition_search = request
             .partition
@@ -424,6 +426,9 @@ impl WorkerDispatch {
             )
             .await
         {
+            return outcome;
+        }
+        if let Some(outcome) = request.lost_worker_outcome(search.has_unknown_outcome) {
             return outcome;
         }
         let flow_type_queue =
@@ -481,8 +486,7 @@ impl WorkerDispatch {
             if *cancel.borrow() {
                 return Some(DispatchOutcome::Cancelled);
             }
-            // No await follows until the task frame is sent, so no Worker gets an abandoned task.
-            if let Some(outcome) = request.abandoned_outcome() {
+            if let Some(outcome) = request.abandoned_outcome(search.has_unknown_outcome) {
                 return Some(outcome);
             }
             let now = Instant::now();
@@ -495,22 +499,28 @@ impl WorkerDispatch {
                 &search.excluded_streams,
             );
             if let Some(worker) = picked.worker {
-                let task_frame = build_task(task_id, &request.payload, request.deadline);
-                let mut frames =
-                    match send_task_frame(self, &worker, task_id, task.task_type, task_frame) {
-                        Ok(frames) => frames,
-                        Err(TaskSendError::LeaseInvalid) => {
-                            self.make_idle(&worker);
-                            return Some(DispatchOutcome::ServerClosing);
+                let frame = build_task(task_id, &request.payload, request.deadline);
+                let admit = || request.admit_hand_out(cancel, search.has_unknown_outcome);
+                let sent =
+                    send_admitted_task_frame(self, &worker, task_id, task.task_type, frame, admit);
+                let mut frames = match sent {
+                    Ok(frames) => frames,
+                    Err(AdmittedSendError::Refused(outcome)) => {
+                        self.make_idle(&worker);
+                        return Some(*outcome);
+                    }
+                    Err(AdmittedSendError::Send(TaskSendError::LeaseInvalid)) => {
+                        self.make_idle(&worker);
+                        return Some(DispatchOutcome::ServerClosing);
+                    }
+                    Err(AdmittedSendError::Send(TaskSendError::NotDelivered)) => {
+                        search.unavailable = true;
+                        if Instant::now() >= dispatch_end {
+                            return Some(disconnected_outcome("Worker stream disconnected"));
                         }
-                        Err(TaskSendError::NotDelivered) => {
-                            search.unavailable = true;
-                            if Instant::now() >= dispatch_end {
-                                return Some(disconnected_outcome("Worker stream disconnected"));
-                            }
-                            continue;
-                        }
-                    };
+                        continue;
+                    }
+                };
                 queued_task.set_waiting(false);
                 self.record_delivery(scheduled_at.take());
                 let assigned = DispatchEvent::Assigned {
@@ -568,9 +578,11 @@ impl WorkerDispatch {
                             return None;
                         }
                     }
-                    AttemptOutcome::Disconnected => {
+                    lost @ (AttemptOutcome::Disconnected | AttemptOutcome::LostBeforeOutput) => {
                         queued_task.set_waiting(true);
                         search.unavailable = true;
+                        search.has_unknown_outcome |=
+                            matches!(lost, AttemptOutcome::LostBeforeOutput);
                         search.excluded_streams.insert(worker.id, dispatch_end);
                     }
                 }
@@ -668,7 +680,7 @@ impl WorkerDispatch {
                     }
                     Some(AssignmentFrame::HalfClosed) | None => {
                         if !has_output && Instant::now() < dispatch_end {
-                            return AttemptOutcome::Disconnected;
+                            return AttemptOutcome::LostBeforeOutput;
                         }
                         return AttemptOutcome::Final(Box::new(disconnected_outcome("Worker stream disconnected")));
                     }
@@ -983,4 +995,6 @@ enum AttemptOutcome {
     Capacity,
     UnknownName,
     Disconnected,
+    /// The Worker took the task and its stream ended before any output; it may have run it.
+    LostBeforeOutput,
 }

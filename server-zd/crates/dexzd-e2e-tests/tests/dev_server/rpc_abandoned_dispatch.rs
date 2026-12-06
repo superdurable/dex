@@ -40,8 +40,6 @@ enum RpcKind {
 }
 
 impl RpcKind {
-    const ALL: [Self; 3] = [Self::ReadOnly, Self::Transactional, Self::Locked];
-
     fn request(
         self,
         flow_id: &str,
@@ -67,52 +65,108 @@ impl RpcKind {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_rpc_past_its_caller_deadline_never_reaches_a_worker_that_frees_later() {
-    for kind in RpcKind::ALL {
-        let mut rig = BusyWorkerFlow::start(&format!("deadline-{kind:?}")).await;
-        let mut stale = tonic::Request::new(rig.rpc_request(kind, "stale-request", "stale"));
-        stale.set_timeout(Duration::from_secs(1));
-        let status = rig
-            .server
-            .flow_client()
-            .invoke_rpc(stale)
-            .await
-            .expect_err("no Worker is free before the caller deadline");
-        assert!(
-            matches!(
-                status.code(),
-                tonic::Code::DeadlineExceeded | tonic::Code::Cancelled
-            ),
-            "{kind:?}: {status}"
-        );
-        rig.free_worker();
-        rig.assert_retry_runs_once(kind).await;
-        rig.stop().await;
-    }
+async fn a_read_only_rpc_past_its_caller_deadline_never_reaches_a_worker_that_frees_later() {
+    assert_deadline_stops_dispatch(RpcKind::ReadOnly).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_rpc_whose_caller_disconnected_never_reaches_a_worker_that_frees_later() {
-    for kind in RpcKind::ALL {
-        let mut rig = BusyWorkerFlow::start(&format!("disconnect-{kind:?}")).await;
-        let mut client = rig.server.flow_client();
-        let stale_request = rig.rpc_request(kind, "stale-request", "stale");
-        let caller = tokio::spawn(async move { client.invoke_rpc(stale_request).await });
-        wait_for_queued_tasks(rig.metrics, |queued| queued >= 1, kind).await;
-        caller.abort();
-        assert!(
-            caller
-                .await
-                .expect_err("the caller is aborted")
-                .is_cancelled(),
-            "{kind:?}: the caller ends by its abort"
-        );
-        // The abandoned call leaves matching before any Worker is free.
-        wait_for_queued_tasks(rig.metrics, |queued| queued == 0, kind).await;
-        rig.free_worker();
-        rig.assert_retry_runs_once(kind).await;
-        rig.stop().await;
-    }
+async fn a_transactional_rpc_past_its_caller_deadline_never_reaches_a_worker_that_frees_later() {
+    assert_deadline_stops_dispatch(RpcKind::Transactional).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_locked_rpc_past_its_caller_deadline_never_reaches_a_worker_that_frees_later() {
+    assert_deadline_stops_dispatch(RpcKind::Locked).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_read_only_rpc_whose_caller_disconnected_never_reaches_a_worker_that_frees_later() {
+    assert_disconnect_stops_dispatch(RpcKind::ReadOnly).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transactional_rpc_whose_caller_disconnected_never_reaches_a_worker_that_frees_later() {
+    assert_disconnect_stops_dispatch(RpcKind::Transactional).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_locked_rpc_whose_caller_disconnected_never_reaches_a_worker_that_frees_later() {
+    assert_disconnect_stops_dispatch(RpcKind::Locked).await;
+}
+
+/// A deadline under the 200 ms answer margin still leaves the RPC its transport window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_rpc_with_a_deadline_under_the_answer_margin_runs_on_an_idle_worker() {
+    let mut rig = BusyWorkerFlow::start("short-deadline").await;
+    rig.free_worker();
+    rig.join_blocker().await;
+    let mut short = tonic::Request::new(rig.rpc_request(RpcKind::ReadOnly, "short", "short"));
+    short.set_timeout(SHORT_CALLER_DEADLINE);
+    let mut client = rig.server.flow_client();
+    let call = tokio::spawn(async move { client.invoke_rpc(short).await });
+    let task = rig.worker.next_task().await;
+    assert_eq!(rpc_input(&task), Some(string_value("short")));
+    rig.worker.reply(
+        task.task_id,
+        poll_worker_task_frame::Output::Rpc(InvokeWorkerRpcResponse {
+            output: Some(string_value("answered")),
+            ..InvokeWorkerRpcResponse::default()
+        }),
+    );
+    let response = call
+        .await
+        .expect("the caller joins")
+        .expect("the short-deadline RPC succeeds")
+        .into_inner();
+    assert_eq!(response.output, Some(string_value("answered")));
+    rig.stop().await;
+}
+
+/// Under the 200 ms answer margin and over the 100 ms transport margin.
+const SHORT_CALLER_DEADLINE: Duration = Duration::from_millis(180);
+
+async fn assert_deadline_stops_dispatch(kind: RpcKind) {
+    let mut rig = BusyWorkerFlow::start(&format!("deadline-{kind:?}")).await;
+    let mut stale = tonic::Request::new(rig.rpc_request(kind, "stale-request", "stale"));
+    stale.set_timeout(Duration::from_secs(2));
+    let mut client = rig.server.flow_client();
+    let caller = tokio::spawn(async move { client.invoke_rpc(stale).await });
+    // The call waits in matching, not in an engine wait, when its deadline passes.
+    wait_for_queued_tasks(rig.metrics, |queued| queued >= 1, kind).await;
+    let status = caller
+        .await
+        .expect("the caller joins")
+        .expect_err("no Worker is free before the caller deadline");
+    assert_eq!(
+        status.code(),
+        tonic::Code::DeadlineExceeded,
+        "{kind:?}: {status}"
+    );
+    wait_for_queued_tasks(rig.metrics, |queued| queued == 0, kind).await;
+    rig.free_worker();
+    rig.assert_retry_runs_once(kind).await;
+    rig.stop().await;
+}
+
+async fn assert_disconnect_stops_dispatch(kind: RpcKind) {
+    let mut rig = BusyWorkerFlow::start(&format!("disconnect-{kind:?}")).await;
+    let mut client = rig.server.flow_client();
+    let stale_request = rig.rpc_request(kind, "stale-request", "stale");
+    let caller = tokio::spawn(async move { client.invoke_rpc(stale_request).await });
+    wait_for_queued_tasks(rig.metrics, |queued| queued >= 1, kind).await;
+    caller.abort();
+    assert!(
+        caller
+            .await
+            .expect_err("the caller is aborted")
+            .is_cancelled(),
+        "{kind:?}: the caller ends by its abort"
+    );
+    // The abandoned call leaves matching before any Worker is free.
+    wait_for_queued_tasks(rig.metrics, |queued| queued == 0, kind).await;
+    rig.free_worker();
+    rig.assert_retry_runs_once(kind).await;
+    rig.stop().await;
 }
 
 /// A pull Flow whose only Worker holds a read-only blocker RPC, so later RPCs wait in matching.
@@ -201,12 +255,7 @@ impl BusyWorkerFlow {
     ///
     /// Matching serves waiters in arrival order, so a stale call still waiting would come first.
     async fn assert_retry_runs_once(&mut self, kind: RpcKind) {
-        self.blocker
-            .take()
-            .expect("the blocker runs once")
-            .await
-            .expect("the blocker caller joins")
-            .expect("the blocker RPC succeeds");
+        self.join_blocker().await;
         let mut client = self.server.flow_client();
         let retry_request = self.rpc_request(kind, "retry-request", "retry");
         let retry = tokio::spawn(async move { client.invoke_rpc(retry_request).await });
@@ -229,6 +278,16 @@ impl BusyWorkerFlow {
             .expect("the retry succeeds")
             .into_inner();
         assert_eq!(response.output, Some(string_value("ran once")), "{kind:?}");
+    }
+
+    /// Waits for the freed blocker RPC to answer its caller.
+    async fn join_blocker(&mut self) {
+        self.blocker
+            .take()
+            .expect("the blocker runs once")
+            .await
+            .expect("the blocker caller joins")
+            .expect("the blocker RPC succeeds");
     }
 
     async fn stop(self) {

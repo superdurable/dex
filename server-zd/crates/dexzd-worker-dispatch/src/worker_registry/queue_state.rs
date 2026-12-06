@@ -59,6 +59,8 @@ pub(super) struct SearchState {
     pub(super) capacity_backoffs: HashMap<Uuid, Duration>,
     pub(super) unavailable: bool,
     pub(super) unknown: bool,
+    /// A Worker took the task and was lost before any output, so it may have run it.
+    pub(super) has_unknown_outcome: bool,
 }
 
 pub(super) struct QueuedTaskMetric {
@@ -312,8 +314,8 @@ mod tests {
                     sticky_wait: Some(Duration::ZERO),
                     dispatch_wait: Some(Duration::from_millis(1)),
                     partition: None,
-                    caller_answer_by: None,
-                    callers: None,
+                    caller_hand_out_by: None,
+                    caller_gate: None,
                 })
                 .expect("dispatch starts");
             assert!(matches!(

@@ -51,10 +51,10 @@ impl PullWorkerRpcInvoker {
                 sticky_wait: None,
                 dispatch_wait: None,
                 partition: Some(invocation.partition),
-                caller_answer_by: invocation
-                    .caller_answer_by
+                caller_hand_out_by: invocation
+                    .caller_hand_out_by
                     .map(tokio::time::Instant::into_std),
-                callers: invocation.callers,
+                caller_gate: invocation.caller_gate,
             })
             .map_err(|status| RpcInvokeError::NoWorkerAvailable {
                 detail: status.message().to_owned(),
@@ -139,6 +139,8 @@ fn rpc_result(
         DispatchOutcome::ServerClosing => Err(RpcInvokeError::NoWorkerAvailable {
             detail: "matching server is closing".to_owned(),
         }),
+        DispatchOutcome::CallerDeadlineExceeded => Err(RpcInvokeError::CallerDeadlineExceeded),
+        DispatchOutcome::CallersLeft => Err(RpcInvokeError::CallersLeft),
     }
 }
 

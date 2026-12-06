@@ -13,8 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use dexzd_keyspace::RunId;
 use dexzd_protocol::dex::{ErrorSubStatus, InvokeRpcResponse};
-use dexzd_worker_dispatch::{DispatchCallerPresence, DispatchCallers};
-use futures::future::BoxFuture;
+use dexzd_worker_dispatch::DispatchCallerGate;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -35,15 +34,44 @@ pub(crate) struct RpcRequestTable {
 }
 
 struct PendingRpcRequest {
-    // A sender, not a receiver, so the receiver count is the number of waiting callers.
+    // A sender, not a receiver, so the table never counts as a caller; `caller_count` counts them.
     result: watch::Sender<Option<RpcResult>>,
+    caller_count: usize,
+    /// Closed, under the table lock, when `caller_count` reaches zero; it never reopens.
+    caller_gate: DispatchCallerGate,
 }
 
 pub(crate) struct RpcRequestGuard {
     table: Arc<RpcRequestTable>,
     key: RpcRequestKey,
     sender: Option<watch::Sender<Option<RpcResult>>>,
+    caller_gate: DispatchCallerGate,
     _task: TaskTrackerToken,
+}
+
+/// How a caller of a shared call was admitted.
+pub(crate) enum RpcRequestAdmission {
+    /// The caller waits for the call; `guard` is present when this caller started it.
+    Waiting {
+        caller: RpcCaller,
+        guard: Option<RpcRequestGuard>,
+    },
+    /// Every caller of the same-ID call left, so it ends without new callers.
+    PreviousCallLeaving(LeavingRpcCall),
+}
+
+/// A shared call that every caller left; a same-ID caller waits for it to end.
+pub(crate) struct LeavingRpcCall {
+    result: RpcResultReceiver,
+    caller_gate: DispatchCallerGate,
+}
+
+/// One caller waiting for a shared call; dropping the last one closes the call's caller gate.
+pub(crate) struct RpcCaller {
+    table: Arc<RpcRequestTable>,
+    key: RpcRequestKey,
+    caller_gate: DispatchCallerGate,
+    result: RpcResultReceiver,
 }
 
 impl RpcRequestTable {
@@ -62,15 +90,31 @@ impl RpcRequestTable {
         flow: &FlowAddress,
         run_id: RunId,
         request_id: &str,
-    ) -> Result<(RpcResultReceiver, Option<RpcRequestGuard>), FlowCoordinationError> {
+    ) -> Result<RpcRequestAdmission, FlowCoordinationError> {
         let mut requests = self
             .requests
             .lock()
             .expect("RPC request table lock is not poisoned");
         let key = (flow.clone(), run_id, request_id.to_owned());
         // A repeated request ID joins the in-flight call whatever its content.
-        if let Some(pending) = requests.get(&key) {
-            return Ok((pending.result.subscribe(), None));
+        if let Some(pending) = requests.get_mut(&key) {
+            if pending.caller_count == 0 {
+                return Ok(RpcRequestAdmission::PreviousCallLeaving(LeavingRpcCall {
+                    result: pending.result.subscribe(),
+                    caller_gate: pending.caller_gate.clone(),
+                }));
+            }
+            pending.caller_count += 1;
+            let caller = RpcCaller {
+                table: Arc::clone(self),
+                key,
+                caller_gate: pending.caller_gate.clone(),
+                result: pending.result.subscribe(),
+            };
+            return Ok(RpcRequestAdmission::Waiting {
+                caller,
+                guard: None,
+            });
         }
         if self.tasks.is_closed() {
             return Err(FlowCoordinationError::NodeStopping {
@@ -88,20 +132,33 @@ impl RpcRequestTable {
             ));
         }
         let (sender, receiver) = watch::channel(None);
+        let caller_gate = DispatchCallerGate::new();
         requests.insert(
             key.clone(),
             PendingRpcRequest {
                 result: sender.clone(),
+                caller_count: 1,
+                caller_gate: caller_gate.clone(),
             },
         );
+        let caller = RpcCaller {
+            table: Arc::clone(self),
+            key: key.clone(),
+            caller_gate: caller_gate.clone(),
+            result: receiver,
+        };
         // Reserve task ownership under the admission lock so shutdown cannot miss a not-yet-spawned task.
         let guard = RpcRequestGuard {
             table: Arc::clone(self),
             key,
             sender: Some(sender),
+            caller_gate,
             _task: self.tasks.token(),
         };
-        Ok((receiver, Some(guard)))
+        Ok(RpcRequestAdmission::Waiting {
+            caller,
+            guard: Some(guard),
+        })
     }
 
     pub(crate) fn close(&self) {
@@ -121,6 +178,14 @@ impl RpcRequestTable {
     pub(crate) async fn wait(&self) {
         self.tasks.wait().await;
     }
+
+    fn lock_requests(
+        &self,
+    ) -> std::sync::MutexGuard<'_, BTreeMap<RpcRequestKey, PendingRpcRequest>> {
+        self.requests
+            .lock()
+            .expect("RPC request table lock is not poisoned")
+    }
 }
 
 impl RpcRequestGuard {
@@ -130,79 +195,28 @@ impl RpcRequestGuard {
 
     /// Completes once no caller waits for the result.
     ///
-    /// The call stays in the table until it finishes, so a same-ID caller joins it meanwhile.
+    /// The call stays in the table until it finishes. A same-ID caller arriving after the last
+    /// one left waits for it to leave the table, then starts a new call.
     pub(crate) async fn all_callers_left(&self) {
-        self.caller_presence().wait_until_all_callers_left().await;
+        self.caller_gate.wait_until_closed().await;
     }
 
-    /// Returns whether a caller waits for the result; ordered against joins by the table lock.
+    /// Returns whether a caller waits for the result; the gate closes under the table lock.
     pub(crate) fn has_callers(&self) -> bool {
-        self.caller_presence().has_callers()
+        !self.caller_gate.is_closed()
     }
 
-    /// Returns the callers of this call, for Worker dispatch to check right before a hand-out.
-    pub(crate) fn dispatch_callers(&self) -> DispatchCallers {
-        DispatchCallers::new(Arc::new(self.caller_presence()))
-    }
-
-    fn caller_presence(&self) -> RpcCallerPresence {
-        RpcCallerPresence {
-            table: Arc::clone(&self.table),
-            result: self
-                .sender
-                .clone()
-                .expect("an unfinished call owns its result sender"),
-        }
+    /// Returns the gate that Worker dispatch checks while it hands the call to a Worker.
+    pub(crate) fn dispatch_caller_gate(&self) -> DispatchCallerGate {
+        self.caller_gate.clone()
     }
 
     fn resolve(&mut self, result: RpcResult) {
         if let Some(sender) = self.sender.take() {
-            let mut requests = self
-                .table
-                .requests
-                .lock()
-                .expect("RPC request table lock is not poisoned");
+            let mut requests = self.table.lock_requests();
             sender.send_replace(Some(result));
             requests.remove(&self.key);
         }
-    }
-}
-
-/// Whether a caller still waits for one shared call.
-struct RpcCallerPresence {
-    table: Arc<RpcRequestTable>,
-    // Only counts the callers' receivers; the guard alone publishes the result.
-    result: watch::Sender<Option<RpcResult>>,
-}
-
-impl RpcCallerPresence {
-    async fn wait_until_all_callers_left(&self) {
-        loop {
-            self.result.closed().await;
-            // A joiner may subscribe between the wake-up and this check.
-            if !self.has_callers() {
-                return;
-            }
-        }
-    }
-
-    fn has_callers(&self) -> bool {
-        let _requests = self
-            .table
-            .requests
-            .lock()
-            .expect("RPC request table lock is not poisoned");
-        self.result.receiver_count() > 0
-    }
-}
-
-impl DispatchCallerPresence for RpcCallerPresence {
-    fn has_waiting_caller(&self) -> bool {
-        self.has_callers()
-    }
-
-    fn all_callers_left(&self) -> BoxFuture<'_, ()> {
-        Box::pin(self.wait_until_all_callers_left())
     }
 }
 
@@ -211,5 +225,61 @@ impl Drop for RpcRequestGuard {
         self.resolve(Err(FlowCoordinationError::Internal {
             detail: "RPC task ended without a result".to_owned(),
         }));
+    }
+}
+
+impl RpcCaller {
+    /// Waits for the call's result.
+    ///
+    /// Returns the shared result, or `NodeStopping` when the call ended without one.
+    pub(crate) async fn wait_for_result(&mut self) -> RpcResult {
+        self.result
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|_| FlowCoordinationError::NodeStopping {
+                detail: "RPC task ended without a result".to_owned(),
+            })?
+            .as_ref()
+            .expect("wait_for observed a result")
+            .clone()
+    }
+}
+
+impl LeavingRpcCall {
+    /// Waits for the call to leave the table.
+    ///
+    /// Returns the call's result when a Worker may have received it, so the RPC never runs
+    /// twice; returns `None` when no Worker received it and the caller may start it anew.
+    pub(crate) async fn wait_until_left(mut self) -> Option<RpcResult> {
+        // A dropped sender also means the call left the table.
+        let result = match self.result.wait_for(Option::is_some).await {
+            Ok(result) => result.clone(),
+            Err(_) => None,
+        };
+        if !self.caller_gate.has_handed_out() {
+            return None;
+        }
+        Some(result.unwrap_or_else(|| {
+            Err(FlowCoordinationError::NodeStopping {
+                detail: "RPC task ended without a result".to_owned(),
+            })
+        }))
+    }
+}
+
+impl Drop for RpcCaller {
+    fn drop(&mut self) {
+        let mut requests = self.table.lock_requests();
+        // A finished call may have left the table, and a new one may hold the same key.
+        let Some(pending) = requests
+            .get_mut(&self.key)
+            .filter(|pending| pending.caller_gate == self.caller_gate)
+        else {
+            return;
+        };
+        pending.caller_count -= 1;
+        if pending.caller_count == 0 {
+            pending.caller_gate.close();
+        }
     }
 }

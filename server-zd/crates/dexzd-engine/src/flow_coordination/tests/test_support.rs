@@ -312,6 +312,7 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
         invocation: WorkerRpcInvocation,
     ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
         Box::pin(async move {
+            let caller_gate = invocation.caller_gate.clone();
             self.invocations.lock().unwrap().push(invocation);
             self.entered.notify_one();
             let gate = self.gate.lock().unwrap().clone();
@@ -322,11 +323,20 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
                 !self.should_panic.load(Ordering::SeqCst),
                 "scripted RPC panic"
             );
-            self.results.lock().unwrap().pop_front().unwrap_or(Err(
+            let result = self.results.lock().unwrap().pop_front().unwrap_or(Err(
                 RpcInvokeError::NoWorkerAvailable {
                     detail: "no scripted result".to_owned(),
                 },
-            ))
+            ));
+            // Acts as a hand-out unless the scripted result is a refusal before any hand-out.
+            let is_refused = matches!(
+                result,
+                Err(RpcInvokeError::CallersLeft | RpcInvokeError::CallerDeadlineExceeded)
+            );
+            if let Some(caller_gate) = caller_gate.filter(|_| !is_refused) {
+                caller_gate.record_hand_out();
+            }
+            result
         })
     }
 }
