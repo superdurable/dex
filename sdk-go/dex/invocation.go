@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
@@ -36,7 +37,11 @@ type invocationContext struct {
 	method        invocationMethod
 	flow          *registeredFlow
 	outputEmitter *stepOutputEmitter
-	active        bool
+
+	// stagingMu guards active and the staged writes below. Result readers run after finish, so need no lock.
+	stagingMu sync.Mutex
+	active    bool
+
 	// serverProtocol is the Worker's negotiated Server protocol.
 	serverProtocol *negotiatedServerProtocol
 	// payloadEncryption seals Stream writes and heartbeats, which are sent before the result.
@@ -72,6 +77,8 @@ type invocationContext struct {
 	loadedChannelNames          map[string]struct{}
 	loadedChannelMapInstances   map[string]struct{}
 	outputFinalizers            []invocationOutputFinalizer
+	// isOutputFinalizationStarted closes finalizer registration when finish begins, so finish always ends.
+	isOutputFinalizationStarted bool
 	forkedJoinNames             map[string]struct{}
 }
 
@@ -386,8 +393,7 @@ func (invocation *invocationContext) Attempt() int32 {
 }
 
 func (invocation *invocationContext) HasTimerFired() bool {
-	if !invocation.active || invocation.method != invocationExecute ||
-		invocation.conditionResults == nil {
+	if !invocation.isActiveExecute() || invocation.conditionResults == nil {
 		return false
 	}
 	for _, result := range invocation.conditionResults.TimerResults {
@@ -399,8 +405,7 @@ func (invocation *invocationContext) HasTimerFired() bool {
 }
 
 func (invocation *invocationContext) HasTimerFiredByIndex(index int) bool {
-	if !invocation.active || invocation.method != invocationExecute ||
-		invocation.conditionResults == nil ||
+	if !invocation.isActiveExecute() || invocation.conditionResults == nil ||
 		index < 0 || index >= len(invocation.conditionResults.TimerResults) {
 		return false
 	}
@@ -409,8 +414,7 @@ func (invocation *invocationContext) HasTimerFiredByIndex(index int) bool {
 }
 
 func (invocation *invocationContext) isGracefulCompletionConditionCompleted() bool {
-	if !invocation.active || invocation.method != invocationExecute ||
-		invocation.conditionResults == nil {
+	if !invocation.isActiveExecute() || invocation.conditionResults == nil {
 		return false
 	}
 	for _, result := range invocation.conditionResults.GracefulCompletionResults {
@@ -422,14 +426,17 @@ func (invocation *invocationContext) isGracefulCompletionConditionCompleted() bo
 }
 
 func (invocation *invocationContext) WaitForMethodFailed() bool {
-	return invocation.active && invocation.method == invocationExecute &&
+	return invocation.isActiveExecute() &&
 		invocation.conditionResults != nil &&
 		invocation.conditionResults.WaitForFailed
 }
 
+func (invocation *invocationContext) isActiveExecute() bool {
+	return invocation.requireActive(invocationExecute) == nil
+}
+
 func (invocation *invocationContext) subFlowResult(index int) (FlowResult, error) {
-	if !invocation.active || invocation.method != invocationExecute ||
-		invocation.conditionResults == nil ||
+	if !invocation.isActiveExecute() || invocation.conditionResults == nil ||
 		index < 0 || index >= len(invocation.conditionResults.SubFlowResults) {
 		return FlowResult{}, fmt.Errorf("dex: SubFlow result index %d is unavailable", index)
 	}
@@ -448,6 +455,12 @@ func (invocation *invocationContext) SetStepExecutionLocal(
 	}
 	encoded, err := encodeValue(value)
 	if err != nil {
+		return err
+	}
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	// Recheck: the handler may have returned while this call encoded.
+	if err := invocation.requireActiveLocked(invocationWaitFor); err != nil {
 		return err
 	}
 	if _, found := invocation.localWrites[key]; !found {
@@ -492,12 +505,25 @@ func (invocation *invocationContext) RecordEvent(name string, value any) error {
 	if name == "" {
 		return fmt.Errorf("dex: event name must not be empty")
 	}
-	if _, found := invocation.events[name]; found {
+	if invocation.hasRecordedEvent(name) {
 		return fmt.Errorf("dex: event %q was already recorded", name)
 	}
 	encoded, err := encodeValue(value)
 	if err != nil {
 		return err
+	}
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(
+		invocationWaitFor,
+		invocationExecute,
+		invocationRPC,
+	); err != nil {
+		return err
+	}
+	// Recheck: another goroutine may have recorded the name while this one encoded.
+	if _, found := invocation.events[name]; found {
+		return fmt.Errorf("dex: event %q was already recorded", name)
 	}
 	invocation.events[name] = struct{}{}
 	invocation.recordedEvents = append(invocation.recordedEvents, &dexpb.KV{
@@ -505,6 +531,13 @@ func (invocation *invocationContext) RecordEvent(name string, value any) error {
 		Value: encoded,
 	})
 	return nil
+}
+
+func (invocation *invocationContext) hasRecordedEvent(name string) bool {
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	_, found := invocation.events[name]
+	return found
 }
 
 func (invocation *invocationContext) getAttribute(
@@ -560,41 +593,51 @@ func (invocation *invocationContext) getAttributeValue(
 	isMap bool,
 	valuePtr any,
 ) (bool, error) {
-	if err := invocation.requireActive(
+	value, found, err := invocation.currentAttributeValue(name, instance, isMap)
+	if err != nil || !found {
+		return false, err
+	}
+	if err := decodeValue(value, valuePtr); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// currentAttributeValue returns the staged, else snapshot, value; a staged delete reports not found.
+// Values are immutable, so callers decode them unlocked.
+func (invocation *invocationContext) currentAttributeValue(
+	name string,
+	instance string,
+	isMap bool,
+) (*dexpb.Value, bool, error) {
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(
 		invocationWaitFor,
 		invocationExecute,
 		invocationRPC,
 	); err != nil {
-		return false, err
+		return nil, false, err
 	}
 	_, physical, err := invocation.resolveAttribute(name, instance, isMap)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if isMap && !isMapInstanceLoaded(
 		invocation.loadedAttributeMapInstances,
 		name,
 		physical,
 	) {
-		return false, &AttributeMapNotLoadedError{Name: physical}
+		return nil, false, &AttributeMapNotLoadedError{Name: physical}
 	}
 	if write, found := invocation.attributeWrites[physical]; found {
 		if _, deleted := write.Value.Kind.(*dexpb.Value_NullValue); deleted {
-			return false, nil
+			return nil, false, nil
 		}
-		if err := decodeValue(write.Value, valuePtr); err != nil {
-			return false, err
-		}
-		return true, nil
+		return write.Value, true, nil
 	}
 	value, found := invocation.attributes[physical]
-	if !found {
-		return false, nil
-	}
-	if err := decodeValue(value, valuePtr); err != nil {
-		return false, err
-	}
-	return true, nil
+	return value, found, nil
 }
 
 func (invocation *invocationContext) setAttributeValue(
@@ -623,14 +666,13 @@ func (invocation *invocationContext) setAttributeValue(
 			return err
 		}
 	}
-	invocation.bufferAttributeWrite(&dexpb.AttributeWrite{
+	return invocation.bufferAttributeWrite(&dexpb.AttributeWrite{
 		Key:                physical,
 		Value:              encoded,
 		IndexConfig:        indexConfig,
 		SyncConfig:         mapAttributeSyncConfig(attribute.syncToAttributeStore),
 		IsHardDeleteOnNull: attribute.isHardDeleteOnNull,
 	})
-	return nil
 }
 
 func (invocation *invocationContext) deleteAttributeValue(
@@ -658,12 +700,13 @@ func (invocation *invocationContext) deleteAttributeValue(
 	if err != nil {
 		return err
 	}
-	invocation.bufferAttributeWrite(write)
-	return nil
+	return invocation.bufferAttributeWrite(write)
 }
 
 func (invocation *invocationContext) attributeMapKeys(name string) []string {
-	if err := invocation.requireActive(
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(
 		invocationWaitFor,
 		invocationExecute,
 		invocationRPC,
@@ -715,13 +758,24 @@ func (invocation *invocationContext) resolveAttribute(
 	return attribute, physical, err
 }
 
+// bufferAttributeWrite stages write; a key keeps the position of its first write and the value of its last.
 func (invocation *invocationContext) bufferAttributeWrite(
 	write *dexpb.AttributeWrite,
-) {
+) error {
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(
+		invocationWaitFor,
+		invocationExecute,
+		invocationRPC,
+	); err != nil {
+		return err
+	}
 	if _, found := invocation.attributeWrites[write.Key]; !found {
 		invocation.attributeWriteOrder = append(invocation.attributeWriteOrder, write.Key)
 	}
 	invocation.attributeWrites[write.Key] = write
+	return nil
 }
 
 func (invocation *invocationContext) publishChannel(name string, value any) error {
@@ -757,6 +811,16 @@ func (invocation *invocationContext) publishChannelValue(
 	if err != nil {
 		return err
 	}
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	// Recheck: the handler may have returned while this call encoded.
+	if err := invocation.requireActiveLocked(
+		invocationWaitFor,
+		invocationExecute,
+		invocationRPC,
+	); err != nil {
+		return err
+	}
 	invocation.publications = append(invocation.publications, &dexpb.ChannelMessage{
 		ChannelName: physical,
 		Value:       encoded,
@@ -771,7 +835,9 @@ func (invocation *invocationContext) deleteChannelMessage(
 	isMap bool,
 	messageID string,
 ) error {
-	if err := invocation.requireActive(
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(
 		invocationWaitFor,
 		invocationExecute,
 		invocationRPC,
@@ -804,7 +870,9 @@ func (invocation *invocationContext) channelMapSize(name string, instance string
 }
 
 func (invocation *invocationContext) channelMapKeys(name string) []string {
-	if err := invocation.requireActive(
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(
 		invocationWaitFor,
 		invocationExecute,
 		invocationRPC,
@@ -893,7 +961,9 @@ func (invocation *invocationContext) channelSizeValue(
 	instance string,
 	isMap bool,
 ) int {
-	if err := invocation.requireActive(invocationWaitFor, invocationExecute, invocationRPC); err != nil {
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(invocationWaitFor, invocationExecute, invocationRPC); err != nil {
 		panic(err)
 	}
 	physical, err := invocation.resolveChannel(name, instance, isMap)
@@ -979,7 +1049,9 @@ func decodeReflectValue(
 }
 
 func (invocation *invocationContext) recordJoinFork(joinName string) error {
-	if err := invocation.requireActive(invocationExecute); err != nil {
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(invocationExecute); err != nil {
 		return err
 	}
 	if _, found := invocation.forkedJoinNames[joinName]; found {
@@ -998,6 +1070,15 @@ func (invocation *invocationContext) recordJoinFork(joinName string) error {
 func (invocation *invocationContext) requireActive(
 	allowed ...invocationMethod,
 ) error {
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	return invocation.requireActiveLocked(allowed...)
+}
+
+// requireActiveLocked is requireActive for a caller that holds stagingMu.
+func (invocation *invocationContext) requireActiveLocked(
+	allowed ...invocationMethod,
+) error {
 	if !invocation.active {
 		return errInvalidInvocationContext
 	}
@@ -1010,11 +1091,18 @@ func (invocation *invocationContext) requireActive(
 }
 
 func (invocation *invocationContext) finish() error {
+	invocation.stagingMu.Lock()
+	invocation.isOutputFinalizationStarted = true
+	finalizers := invocation.outputFinalizers
+	invocation.stagingMu.Unlock()
 	var finalErr error
-	for _, finalizer := range invocation.outputFinalizers {
+	// Finalizers run unlocked while the invocation stays active, so a codec can still use its state.
+	for _, finalizer := range finalizers {
 		finalErr = errors.Join(finalErr, finalizer.finalize())
 	}
+	invocation.stagingMu.Lock()
 	invocation.active = false
+	invocation.stagingMu.Unlock()
 	if invocation.outputEmitter == nil {
 		return finalErr
 	}
@@ -1027,8 +1115,10 @@ func (invocation *invocationContext) registerOutputFinalizer(
 	if finalizer == nil {
 		panic("dex: invocation output finalizer is nil")
 	}
-	if err := invocation.requireActive(invocationWaitFor, invocationExecute); err != nil ||
-		invocation.outputEmitter == nil {
+	invocation.stagingMu.Lock()
+	defer invocation.stagingMu.Unlock()
+	if err := invocation.requireActiveLocked(invocationWaitFor, invocationExecute); err != nil ||
+		invocation.outputEmitter == nil || invocation.isOutputFinalizationStarted {
 		return errInvalidInvocationContext
 	}
 	invocation.outputFinalizers = append(invocation.outputFinalizers, finalizer)

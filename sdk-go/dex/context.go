@@ -156,6 +156,46 @@ func (info *RecoveryErrorInfo) hasCanonicalErrorType(canonicalErrorType string) 
 //
 // A Context belongs to one handler attempt and must not outlive it. Attribute writes, Channel
 // publications, locals, and events commit atomically only when the handler returns successfully.
+//
+// # Concurrent use
+//
+// A Context that a Worker passes to a WaitFor, Execute, Flow timeout, or RPC handler is safe for
+// concurrent use by goroutines that the handler starts. They may call, at the same time, every
+// method that the handler may call: read and write Attributes and AttributeMaps, publish to and
+// delete from Channels and ChannelMaps, and record events. The same holds for
+// SetStepExecutionLocal, which only WaitFor may call, and for [Join.Fork], which only Execute may
+// call. A Context from [NewStandaloneContext] has its own rules; see its documentation.
+//
+// The messages that one goroutine publishes to a Channel, and the events it records, keep that
+// goroutine's order. For one Attribute, AttributeMap instance, or local key, the goroutine's last
+// write wins. The relative order of calls from different goroutines is unspecified. Their
+// publications to one Channel may interleave in any order. When two goroutines write the same
+// Attribute, AttributeMap instance, or local key, either value may win. Size, MapSize, and
+// AllInstanceKeys return a point-in-time view that a concurrent call can change right after it
+// returns. A handler that stages writes from one goroutine keeps its exact call order.
+//
+// Wait for every goroutine before the handler returns. Once the Worker finishes the invocation, a
+// call that stages a write, publish, delete, local, or event fails with an error and is not
+// committed.
+//
+//	var waitGroup sync.WaitGroup
+//	errs := make([]error, 2)
+//	waitGroup.Add(2)
+//	go func() {
+//		defer waitGroup.Done()
+//		errs[0] = shippingQuote.Set(ctx, fetchShippingQuote(ctx))
+//	}()
+//	go func() {
+//		defer waitGroup.Done()
+//		errs[1] = taxQuote.Set(ctx, fetchTaxQuote(ctx))
+//	}()
+//	waitGroup.Wait()
+//	if err := errors.Join(errs...); err != nil {
+//		return nil, err
+//	}
+//
+// Changed in 1.45.18: concurrent calls that stage writes on one Context are safe. Earlier
+// releases could lose staged writes or crash the Worker when goroutines staged them concurrently.
 type Context interface {
 	// Context supports cancellation and deadlines for the active handler attempt.
 	// Deadline returns the Server-supplied absolute deadline and whether one exists.

@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2521,4 +2522,460 @@ func TestWorkerRPCWithAnInputRejectsAMissingInput(t *testing.T) {
 	var output string
 	require.NoError(t, decodeValue(response.Output, &output))
 	require.Equal(t, "order order-7", output)
+}
+
+var (
+	workerConcurrentFirstStatus  = DefineAttribute[int]("concurrent-first-status")
+	workerConcurrentSecondStatus = DefineAttribute[int]("concurrent-second-status")
+	workerLateBlockingStatus     = DefineAttribute[workerBlockingJSON]("concurrent-late-status")
+	workerConcurrentScores       = DefineAttributeMap[int]("concurrent-scores")
+	workerConcurrentUpdates      = DefineChannel[string]("concurrent-updates")
+	workerConcurrentReplies      = DefineJoin[string]("concurrent-replies")
+)
+
+const workerConcurrentWritesPerGoroutine = 50
+
+type workerConcurrentStateStep struct {
+	StepDefaults
+}
+
+func (workerConcurrentStateStep) WaitFor(ctx Context, _ workerTestInput) (*Wait, error) {
+	if err := runWorkerConcurrentStateWrites(ctx, true); err != nil {
+		return nil, err
+	}
+	return SkipWaitImmediately(), nil
+}
+
+func (workerConcurrentStateStep) Execute(ctx Context, _ workerTestInput) (*StepDecision, error) {
+	if err := runWorkerConcurrentStateWrites(ctx, false); err != nil {
+		return nil, err
+	}
+	return DeadEnd(), nil
+}
+
+// runWorkerConcurrentStateWrites stages state from two goroutines released together.
+func runWorkerConcurrentStateWrites(ctx Context, isWaitFor bool) error {
+	start := make(chan struct{})
+	var waitGroup sync.WaitGroup
+	writeErrors := make([]error, 2)
+	forkSucceeded := make([]bool, 2)
+	for goroutine, status := range []Attribute[int]{workerConcurrentFirstStatus, workerConcurrentSecondStatus} {
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			<-start
+			writeErrors[goroutine] = writeWorkerConcurrentState(ctx, goroutine, status, isWaitFor)
+			if !isWaitFor {
+				_, forkErr := workerConcurrentReplies.Fork(ctx, nil, func(JoinRound) StepMovement {
+					return MovementOf(workerTestFinish, workerTestInput{})
+				})
+				forkSucceeded[goroutine] = forkErr == nil
+			}
+		}()
+	}
+	close(start)
+	waitGroup.Wait()
+	if err := errors.Join(writeErrors...); err != nil {
+		return err
+	}
+	if !isWaitFor && forkSucceeded[0] == forkSucceeded[1] {
+		return fmt.Errorf("exactly one concurrent Join Fork must succeed, got %v", forkSucceeded)
+	}
+	return nil
+}
+
+func writeWorkerConcurrentState(ctx Context, goroutine int, status Attribute[int], isWaitFor bool) error {
+	instance := fmt.Sprintf("goroutine-%d", goroutine)
+	for index := range workerConcurrentWritesPerGoroutine {
+		name := fmt.Sprintf("%s/%d", instance, index)
+		if err := status.Set(ctx, index); err != nil {
+			return err
+		}
+		if value, err := status.Get(ctx); err != nil || value != index {
+			return fmt.Errorf("goroutine %d read its Attribute as %d: %w", goroutine, value, err)
+		}
+		if err := workerConcurrentScores.Set(ctx, instance, index); err != nil {
+			return err
+		}
+		if value, err := workerConcurrentScores.Get(ctx, instance); err != nil || value != index {
+			return fmt.Errorf("goroutine %d read its AttributeMap instance as %d: %w", goroutine, value, err)
+		}
+		if !slices.Contains(workerConcurrentScores.AllInstanceKeys(ctx), instance) {
+			return fmt.Errorf("goroutine %d AttributeMap instance is missing from the keys", goroutine)
+		}
+		if err := workerConcurrentUpdates.Publish(ctx, name); err != nil {
+			return err
+		}
+		if workerConcurrentUpdates.Size(ctx) < 1 {
+			return fmt.Errorf("goroutine %d published but the Channel is empty", goroutine)
+		}
+		if err := ctx.RecordEvent(name, index); err != nil {
+			return err
+		}
+		if isWaitFor {
+			if err := ctx.SetStepExecutionLocal(name, index); err != nil {
+				return err
+			}
+		}
+	}
+	return workerConcurrentUpdates.Delete(ctx, "message-"+instance)
+}
+
+type workerConcurrentStateFlow struct {
+	FlowDefaults
+	lateWrite workerLateWriteStep
+	sameEvent workerSameEventStep
+}
+
+// newWorkerConcurrentStateFlow returns a Flow with fresh single-use barriers.
+func newWorkerConcurrentStateFlow() workerConcurrentStateFlow {
+	sameEventRelease := make(chan struct{})
+	return workerConcurrentStateFlow{
+		lateWrite: workerLateWriteStep{
+			value:  newWorkerBlockingJSON(make(chan struct{})),
+			result: make(chan error, 1),
+		},
+		sameEvent: workerSameEventStep{
+			release: sameEventRelease,
+			values: []workerBlockingJSON{
+				newWorkerBlockingJSON(sameEventRelease),
+				newWorkerBlockingJSON(sameEventRelease),
+			},
+		},
+	}
+}
+
+func (flow workerConcurrentStateFlow) GetSteps() []StepDef {
+	return []StepDef{
+		DefineStartStep(workerConcurrentStateStep{}),
+		DefineStep(flow.lateWrite),
+		DefineStep(flow.sameEvent),
+		DefineStep(workerFinalFlushStep{}),
+	}
+}
+
+func (workerConcurrentStateFlow) GetPersistenceSchema() PersistenceSchema {
+	return PersistenceSchema{
+		Attributes: []AttributeDef{
+			workerConcurrentFirstStatus,
+			workerConcurrentSecondStatus,
+			workerLateBlockingStatus,
+			workerConcurrentScores,
+		},
+		Channels: []ChannelDef{workerConcurrentUpdates, workerConcurrentReplies},
+		Streams:  []StreamDef{workerTestThinking},
+	}
+}
+
+// workerBlockingJSON blocks its encoding until release closes, after closing entered.
+type workerBlockingJSON struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func newWorkerBlockingJSON(release chan struct{}) workerBlockingJSON {
+	return workerBlockingJSON{entered: make(chan struct{}), release: release}
+}
+
+func (value workerBlockingJSON) MarshalJSON() ([]byte, error) {
+	close(value.entered)
+	<-value.release
+	return []byte(`{"blocked":true}`), nil
+}
+
+// workerLateWriteStep returns while a goroutine's Attribute write is still encoding.
+type workerLateWriteStep struct {
+	StepDefaultsNoWaitFor[workerTestInput]
+	value  workerBlockingJSON
+	result chan error
+}
+
+func (step workerLateWriteStep) Execute(ctx Context, _ workerTestInput) (*StepDecision, error) {
+	go func() {
+		step.result <- workerLateBlockingStatus.Set(ctx, step.value)
+	}()
+	<-step.value.entered
+	return DeadEnd(), nil
+}
+
+// workerSameEventStep records one event name from two goroutines that both pass the first duplicate check.
+type workerSameEventStep struct {
+	StepDefaultsNoWaitFor[workerTestInput]
+	release chan struct{}
+	values  []workerBlockingJSON
+}
+
+func (step workerSameEventStep) Execute(ctx Context, _ workerTestInput) (*StepDecision, error) {
+	results := make(chan error, len(step.values))
+	for _, value := range step.values {
+		go func() {
+			results <- ctx.RecordEvent("same-event", value)
+		}()
+	}
+	for _, value := range step.values {
+		<-value.entered
+	}
+	close(step.release)
+	var successCount int
+	for range step.values {
+		if err := <-results; err == nil {
+			successCount++
+		} else if !strings.Contains(err.Error(), "already recorded") {
+			return nil, err
+		}
+	}
+	if successCount != 1 {
+		return nil, fmt.Errorf("exactly one RecordEvent of the same name must succeed, got %d", successCount)
+	}
+	return DeadEnd(), nil
+}
+
+// workerFinalFlushStep leaves text in a BufferedTextStream so finish flushes it.
+type workerFinalFlushStep struct {
+	StepDefaultsNoWaitFor[workerTestInput]
+}
+
+func (workerFinalFlushStep) Execute(ctx Context, _ workerTestInput) (*StepDecision, error) {
+	if err := workerConcurrentFirstStatus.Set(ctx, 7); err != nil {
+		return nil, err
+	}
+	writer, err := NewBufferedTextStream(ctx, workerTestThinking, BufferedTextStreamFlushInterval(time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	return DeadEnd(), writer.Write("tail")
+}
+
+// workerInvocationStateCodec uses the invocation Context it receives while a Stream value is sealed.
+type workerInvocationStateCodec struct {
+	PayloadCodec
+	recordsEvent bool
+	observed     chan error
+}
+
+func (codec workerInvocationStateCodec) Encode(
+	ctx context.Context,
+	payloadContext PayloadContext,
+	values [][]byte,
+) ([]*dexpb.PayloadEnvelope, error) {
+	if invocation, ok := ctx.(Context); ok {
+		var err error
+		if codec.recordsEvent {
+			err = invocation.RecordEvent("codec-audit", "tail")
+		} else {
+			var status int
+			status, err = workerConcurrentFirstStatus.Get(invocation)
+			if err == nil && status != 7 {
+				err = fmt.Errorf("codec read staged Attribute %d", status)
+			}
+		}
+		codec.observed <- err
+		if err != nil {
+			return nil, err
+		}
+	}
+	return codec.PayloadCodec.Encode(ctx, payloadContext, values)
+}
+
+func workerConcurrentStateRequest(
+	t *testing.T,
+	stepType string,
+) *dexpb.InvokeExecuteMethodRequest {
+	return &dexpb.InvokeExecuteMethodRequest{
+		Context:   workerStepContext(),
+		FlowType:  GetFinalFlowType(workerConcurrentStateFlow{}),
+		StepType:  stepType,
+		StepInput: mustEncodeWorkerTestValue(t, workerTestInput{}),
+	}
+}
+
+// A write that started before the invocation finished, and stages after it, fails and is not committed.
+func TestWorkerRejectsStateWriteStagedAfterInvocationFinished(t *testing.T) {
+	flow := newWorkerConcurrentStateFlow()
+	client, closeService := newWorkerClientForFlows(t, []Flow{flow}, nil)
+	defer closeService()
+	// The result has been sent once invokeExecuteResult returns; only then does the write finish encoding.
+	result := invokeExecuteResult(t, client, workerConcurrentStateRequest(t, GetFinalStepType(flow.lateWrite)))
+	close(flow.lateWrite.value.release)
+	select {
+	case err := <-flow.lateWrite.result:
+		require.ErrorIs(t, err, errInvalidInvocationContext)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the late Attribute write did not return")
+	}
+	require.Empty(t, result.UpsertAttributes)
+}
+
+// Two goroutines recording the same event name concurrently: exactly one succeeds.
+func TestWorkerRecordsConcurrentSameNameEventOnce(t *testing.T) {
+	flow := newWorkerConcurrentStateFlow()
+	client, closeService := newWorkerClientForFlows(t, []Flow{flow}, nil)
+	defer closeService()
+	result := invokeExecuteResult(t, client, workerConcurrentStateRequest(t, GetFinalStepType(flow.sameEvent)))
+	require.Len(t, result.RecordEvents, 1)
+	require.Equal(t, "same-event", result.RecordEvents[0].Key)
+}
+
+// The final BufferedTextStream flush still sees an active invocation, so a codec can use its state.
+func TestWorkerFinalStreamFlushCodecUsesInvocationState(t *testing.T) {
+	for _, recordsEvent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("recordsEvent=%v", recordsEvent), func(t *testing.T) {
+			client, closeService := newWorkerClientForFlows(t, []Flow{newWorkerConcurrentStateFlow()}, nil)
+			defer closeService()
+			_, baseCodec := newTestRecordingPayloadEncryption(t, PayloadEncryptionOptions{})
+			observed := make(chan error, 1)
+			encryption, err := newPayloadEncryption(PayloadEncryptionOptions{
+				Codec: workerInvocationStateCodec{
+					PayloadCodec: baseCodec,
+					recordsEvent: recordsEvent,
+					observed:     observed,
+				},
+			})
+			require.NoError(t, err)
+			client.service.payloadEncryption = encryption
+			outputs, err := collectExecuteOutputs(client, workerConcurrentStateRequest(t, GetFinalStepType(workerFinalFlushStep{})))
+			require.NoError(t, err)
+			select {
+			case codecErr := <-observed:
+				require.NoError(t, codecErr)
+			default:
+				t.Fatal("the final flush did not pass the invocation Context to the codec")
+			}
+			require.Len(t, outputs, 2)
+			require.NotNil(t, outputs[0].GetStreamWrite())
+			result := outputs[1].GetResult()
+			require.NotNil(t, result)
+			if recordsEvent {
+				require.Len(t, result.RecordEvents, 1)
+				require.Equal(t, "codec-audit", result.RecordEvents[0].Key)
+			}
+		})
+	}
+}
+
+// workerWriterCreatingCodec tries to create a BufferedTextStream the first time it seals a Stream value.
+type workerWriterCreatingCodec struct {
+	PayloadCodec
+	hasTriedCreation *atomic.Bool
+	creationErrors   chan error
+}
+
+func (codec workerWriterCreatingCodec) Encode(
+	ctx context.Context,
+	payloadContext PayloadContext,
+	values [][]byte,
+) ([]*dexpb.PayloadEnvelope, error) {
+	if invocation, ok := ctx.(Context); ok && codec.hasTriedCreation.CompareAndSwap(false, true) {
+		writer, err := NewBufferedTextStream(invocation, workerTestThinking, BufferedTextStreamFlushInterval(time.Hour))
+		if err == nil {
+			err = writer.Write("audit")
+		}
+		codec.creationErrors <- err
+	}
+	return codec.PayloadCodec.Encode(ctx, payloadContext, values)
+}
+
+// A writer created during the final flush is rejected, so finish ends and the result is still sent.
+func TestWorkerRejectsBufferedTextStreamCreatedDuringFinalFlush(t *testing.T) {
+	client, closeService := newWorkerClientForFlows(t, []Flow{newWorkerConcurrentStateFlow()}, nil)
+	defer closeService()
+	_, baseCodec := newTestRecordingPayloadEncryption(t, PayloadEncryptionOptions{})
+	creationErrors := make(chan error, 1)
+	encryption, err := newPayloadEncryption(PayloadEncryptionOptions{
+		Codec: workerWriterCreatingCodec{
+			PayloadCodec:     baseCodec,
+			hasTriedCreation: &atomic.Bool{},
+			creationErrors:   creationErrors,
+		},
+	})
+	require.NoError(t, err)
+	client.service.payloadEncryption = encryption
+	outputs, err := collectExecuteOutputs(client, workerConcurrentStateRequest(t, GetFinalStepType(workerFinalFlushStep{})))
+	require.NoError(t, err)
+	require.Len(t, creationErrors, 1)
+	require.ErrorIs(t, <-creationErrors, errInvalidInvocationContext)
+	require.Len(t, outputs, 2)
+	require.NotNil(t, outputs[0].GetStreamWrite())
+	require.NotNil(t, outputs[1].GetResult())
+}
+
+// Goroutines of one Step invocation may write Attributes, publish, and record state concurrently.
+func TestWorkerStepStagesConcurrentStateWritesFromSeveralGoroutines(t *testing.T) {
+	flow := newWorkerConcurrentStateFlow()
+	client, closeService := newWorkerClientForFlows(t, []Flow{flow}, nil)
+	defer closeService()
+	flowType := GetFinalFlowType(flow)
+	stepType := GetFinalStepType(workerConcurrentStateStep{})
+	loadedScores := []string{workerConcurrentScores.AttributeName() + "/"}
+	input := mustEncodeWorkerTestValue(t, workerTestInput{})
+
+	waitFor := invokeWaitForResult(t, client, &dexpb.InvokeWaitForMethodRequest{
+		Context:                     workerStepContext(),
+		FlowType:                    flowType,
+		StepType:                    stepType,
+		StepInput:                   input,
+		LoadedAttributeMapInstances: loadedScores,
+	})
+	requireWorkerConcurrentAttributeWrites(t, waitFor.UpsertAttributes)
+	requireWorkerConcurrentPublications(t, waitFor.PublishToChannel, waitFor.DeleteFromChannel)
+	requireWorkerConcurrentKeys(t, waitFor.RecordEvents)
+	requireWorkerConcurrentKeys(t, waitFor.UpsertStepExeLocals)
+
+	execute := invokeExecuteResult(t, client, &dexpb.InvokeExecuteMethodRequest{
+		Context:                     workerStepContext(),
+		FlowType:                    flowType,
+		StepType:                    stepType,
+		StepInput:                   input,
+		LoadedAttributeMapInstances: loadedScores,
+	})
+	requireWorkerConcurrentAttributeWrites(t, execute.UpsertAttributes)
+	requireWorkerConcurrentPublications(t, execute.PublishToChannel, execute.DeleteFromChannel)
+	requireWorkerConcurrentKeys(t, execute.RecordEvents)
+}
+
+func requireWorkerConcurrentAttributeWrites(t *testing.T, writes []*dexpb.AttributeWrite) {
+	t.Helper()
+	finalValues := make(map[string]int)
+	for _, write := range writes {
+		var value int
+		require.NoError(t, decodeValue(write.Value, &value))
+		finalValues[write.Key] = value
+	}
+	last := workerConcurrentWritesPerGoroutine - 1
+	require.Equal(t, map[string]int{
+		workerConcurrentFirstStatus.AttributeName():  last,
+		workerConcurrentSecondStatus.AttributeName(): last,
+		"concurrent-scores/goroutine-0":              last,
+		"concurrent-scores/goroutine-1":              last,
+	}, finalValues)
+}
+
+func requireWorkerConcurrentPublications(
+	t *testing.T,
+	publications []*dexpb.ChannelMessage,
+	deletions []*dexpb.ChannelMessageDeletion,
+) {
+	t.Helper()
+	require.Len(t, publications, 2*workerConcurrentWritesPerGoroutine)
+	nextIndexByGoroutine := make(map[string]int)
+	for _, publication := range publications {
+		require.Equal(t, workerConcurrentUpdates.ChannelName(), publication.ChannelName)
+		var name string
+		require.NoError(t, decodeValue(publication.Value, &name))
+		instance, indexText, found := strings.Cut(name, "/")
+		require.True(t, found, name)
+		require.Equal(t, fmt.Sprint(nextIndexByGoroutine[instance]), indexText, "per-goroutine order of %s", name)
+		nextIndexByGoroutine[instance]++
+	}
+	require.Len(t, deletions, 2)
+}
+
+func requireWorkerConcurrentKeys(t *testing.T, recorded []*dexpb.KV) {
+	t.Helper()
+	keys := make(map[string]struct{}, len(recorded))
+	for _, kv := range recorded {
+		keys[kv.Key] = struct{}{}
+	}
+	require.Len(t, keys, 2*workerConcurrentWritesPerGoroutine)
+	require.Len(t, recorded, 2*workerConcurrentWritesPerGoroutine)
 }
