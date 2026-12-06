@@ -34,6 +34,11 @@ func TestAnalyzerMovementFailureRoutes(t *testing.T) {
 			case "java":
 				options.JavaPath = javaAnalyzerTestExecutable(t)
 				graph, err = Analyze(t.Context(), path, options)
+			case "typescript":
+				root, pathErr := filepath.Abs(filepath.Join("..", "..", ".."))
+				require.NoError(t, pathErr)
+				t.Setenv("NODE_PATH", filepath.Join(root, "web", "node_modules"))
+				graph, err = Analyze(t.Context(), path, options)
 			case "rust":
 				requireRustAnalyzerCargo(t)
 				graph, err = Analyze(t.Context(), path, options)
