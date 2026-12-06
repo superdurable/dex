@@ -21,6 +21,9 @@ package io.superdurable.dex;
  * <p>Changed in 1.45.1: the error carries the Worker's task queue in {@link #getTaskQueue()}. A
  * stream whose registration the Server confirms for a different task queue is also a permanent
  * rejection. Its cause then has the gRPC code FailedPrecondition.
+ *
+ * <p>Changed in 1.45.3: ResourceExhausted counts as a permanent error only when the Server rejects
+ * registration. Local message size failures trigger a reconnect.
  */
 public final class PullRegistrationError extends IllegalStateException {
     private static final long serialVersionUID = 1L;

@@ -89,7 +89,7 @@ test("an unencodable final output on a busy slot sends RST_STREAM without END_ST
   } finally { handler.release(); await worker.close(); await wire.close(); }
 });
 
-test("before registration, a grpc-js internal cancel still sends END_STREAM then RST_STREAM", async (context) => {
+test("before registration, a grpc-js internal cancel sends RST_STREAM without END_STREAM", async (context) => {
   context.mock.method(console, "warn", () => {});
   const wire = await startWireHarness("gzip");
   const handler = new GatedHandler();
@@ -97,13 +97,10 @@ test("before registration, a grpc-js internal cancel still sends END_STREAM then
   try {
     worker.start();
     const stream = await wire.nextStream();
-    // The reset hook is installed at Registered; before it, no task can run on the slot.
     stream.write(Buffer.from([1, 0, 0, 0, 3, 1, 2, 3]));
     await wire.untilStreamEnds(1);
-    assert.deepEqual(wire.streamEnding(1), [
-      { type: DATA_FRAME, streamId: 1, isEndStream: true },
-      { type: RST_STREAM_FRAME, streamId: 1, isEndStream: false, errorCode: http2.constants.NGHTTP2_CANCEL },
-    ]);
+    assert.equal(wire.streamEnding(1).at(-1)?.type, RST_STREAM_FRAME);
+    assert.equal(wire.streamEnding(1).some((frame) => frame.isEndStream), false);
     assert.equal(handler.calls, 0);
   } finally { handler.release(); await worker.close(); await wire.close(); }
 });

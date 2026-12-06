@@ -284,6 +284,9 @@ type PullWorkerOptions struct {
 //
 // SDK-produced values always have a nonempty Queue and non-nil Err. Treat returned
 // errors as immutable; they can be shared by concurrent readiness callers.
+//
+// Changed in 1.45.18: codes.ResourceExhausted is permanent only when the Server
+// rejects registration. Local gRPC message size failures trigger a reconnect.
 type PullRegistrationError struct {
 	// Queue contains POLL_WORKER_SLOT_KIND_STEP_AND_RPC or POLL_WORKER_SLOT_KIND_RPC_ONLY.
 	// It identifies the rejected slot kind; slot streams serve all registered Flow types and have no individual queue.

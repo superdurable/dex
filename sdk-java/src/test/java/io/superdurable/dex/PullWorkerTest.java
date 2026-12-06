@@ -190,6 +190,20 @@ final class PullWorkerTest {
     }
 
     @Test
+    void serverResourceExhaustedDuringRegistrationFailsStartup() throws Exception {
+        final PollServer pollServer = new PollServer(Status.RESOURCE_EXHAUSTED.withDescription("Worker stream limit"));
+        try (RunningWorker running = new RunningWorker(pollServer, new TestFlow(), 1,
+                Duration.ofSeconds(5), true, 1, 0)) {
+            assertThrows(PullRegistrationError.class, () -> running.worker.waitPullRegistered(Duration.ofSeconds(5)));
+            running.workerThread.join(5_000L);
+            assertFalse(running.workerThread.isAlive());
+            assertTrue(running.failure.get() instanceof PullRegistrationError);
+            assertEquals(Status.Code.RESOURCE_EXHAUSTED,
+                    Status.fromThrowable(running.failure.get().getCause()).getCode());
+        }
+    }
+
+    @Test
     void readinessDoesNotFlapOnTransientDisconnectAndRegistrationClearsPermanentError() throws Exception {
         final PollServer pollServer = new PollServer();
         try (RunningWorker running = new RunningWorker(pollServer, new TestFlow(), 1)) {
@@ -758,22 +772,45 @@ final class PullWorkerTest {
     void oversizedTaskFrameResetsIdleAndBusySlots() throws Exception {
         final TestFlow flow = new TestFlow();
         final PollServer pollServer = new PollServer();
-        try (RunningWorker running = new RunningWorker(pollServer, flow, 2, Duration.ofSeconds(5), false, 1, 0)) {
+        try (RunningWorker running = new RunningWorker(pollServer, flow, 2, Duration.ofSeconds(5), true, 1, 0)) {
             final PollStream busy = pollServer.awaitQueue("PullTestFlow");
             final PollStream idle = pollServer.awaitQueue("PullTestFlow");
+            running.worker.waitPullRegistered(Duration.ofSeconds(5));
             busy.assign(executeTask("busy", "block"));
             assertTrue(flow.entered.await(5, TimeUnit.SECONDS));
             for (PollStream stream : Arrays.asList(idle, busy)) {
                 stream.assign(executeTask("oversized", repeat("x", 33 << 20)));
-                final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-                while (!stream.readControl.isCancelled() && System.nanoTime() < deadline) {
-                    Thread.sleep(10L);
-                }
-                assertTrue(stream.readControl.isCancelled());
+                assertTrue(stream.closed.await(5, TimeUnit.SECONDS));
+                assertTrue(stream.isReset);
                 assertFalse(stream.isHalfClosed);
                 assertTrue(stream.frames.isEmpty());
             }
             assertEquals(1, flow.executeCalls.get());
+            final PollStream replacement = pollServer.awaitQueue("PullTestFlow");
+            pollServer.awaitQueue("PullTestFlow");
+            replacement.assign(executeTask("after-reset", "small"));
+            assertEquals("after-reset", replacement.awaitFrame().getTaskFrame().getTaskId());
+            assertTrue(running.worker.getPullRegistrationState().isReady());
+            assertTrue(running.workerThread.isAlive());
+        }
+    }
+
+    @Test
+    void oversizedFrameBeforeRegistrationDoesNotRejectStartup() throws Exception {
+        final PollServer pollServer = new PollServer(null, false, Duration.ZERO,
+                Collections.<Boolean>emptyList(), true);
+        try (RunningWorker running = new RunningWorker(pollServer, new TestFlow(), 1,
+                Duration.ofSeconds(5), true, 1, 0)) {
+            final PollStream first = pollServer.awaitQueue("PullTestFlow");
+            first.assign(executeTask("oversized", repeat("x", 33 << 20)));
+            assertTrue(first.closed.await(5, TimeUnit.SECONDS));
+            assertTrue(first.isReset);
+            assertFalse(first.isHalfClosed);
+            final PollStream replacement = pollServer.awaitQueue("PullTestFlow");
+            replacement.respond(PollWorkerTaskResponse.newBuilder()
+                    .setRegistered(io.superdurable.gen.PollWorkerTaskRegistered.getDefaultInstance()).build());
+            running.worker.waitPullRegistered(Duration.ofSeconds(5));
+            assertTrue(running.worker.getPullRegistrationState().isReady());
         }
     }
 

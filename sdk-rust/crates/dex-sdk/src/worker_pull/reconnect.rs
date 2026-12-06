@@ -64,7 +64,7 @@ impl PullStream {
             }
             let has_permanent_error = result
                 .as_ref()
-                .is_err_and(|status| self.is_permanent_stream_failure(status));
+                .is_err_and(|status| self.is_permanent_stream_failure(status, was_registered));
             match &result {
                 Err(status) if status.code() == Code::Unimplemented => {
                     let mut state = self.shared.state.lock().expect("pull state lock");
@@ -78,7 +78,7 @@ impl PullStream {
                     tracing::error!(status = %rpc_status_for_log(status), queue = %self.queue, "Worker task stream authentication rejected");
                     backoff = Duration::from_secs(60);
                 }
-                Err(status) if self.is_permanent_stream_failure(status) => {
+                Err(status) if has_permanent_error => {
                     tracing::error!(status = %rpc_status_for_log(status), queue = %self.queue, "Worker task stream rejected");
                     backoff = Duration::from_secs(60);
                 }

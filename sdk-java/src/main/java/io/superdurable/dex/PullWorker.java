@@ -467,7 +467,21 @@ final class PullWorker {
         return code == Status.Code.UNAUTHENTICATED
                 || code == Status.Code.PERMISSION_DENIED
                 || code == Status.Code.INVALID_ARGUMENT || code == Status.Code.UNIMPLEMENTED
-                || code == Status.Code.RESOURCE_EXHAUSTED;
+                || isRegistrationResourceExhaustion(stream, failure);
+    }
+
+    private boolean isRegistrationResourceExhaustion(final PullStream stream, final Throwable failure) {
+        if (failure == null || stream.slot.hasReceivedRegistered) {
+            return false;
+        }
+        final Status status = Status.fromThrowable(failure);
+        if (status.getCode() != Status.Code.RESOURCE_EXHAUSTED) {
+            return false;
+        }
+        final String description = status.getDescription();
+        return description == null || !(description.startsWith("gRPC message exceeds maximum size")
+                || description.startsWith("Decompressed gRPC message exceeds maximum size")
+                || description.startsWith("message too large"));
     }
 
     void stop() {
@@ -705,8 +719,7 @@ final class PullWorker {
 
     // F5: adaptive only; an unregistered growth stream or post-readiness reconnect.
     private boolean isSoftSlotRejection(final PullStream stream, final Throwable failure) {
-        if (!isAdaptive || failure == null || stream.slot.hasReceivedRegistered
-                || Status.fromThrowable(failure).getCode() != Status.Code.RESOURCE_EXHAUSTED) {
+        if (!isAdaptive || !isRegistrationResourceExhaustion(stream, failure)) {
             return false;
         }
         if (stream.slot.phase != SlotPhase.REGISTERING) {

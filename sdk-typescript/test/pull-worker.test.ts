@@ -1207,7 +1207,7 @@ for (const [failure, isBusy] of [["oversized", false], ["oversized", true], ["ma
       handlerSignal = signal;
       await gate;
       return InvokeWorkerRPCResponse.create();
-    }, { maxConcurrentTasks: 1, reservedRpcTasks: 0 });
+    }, { maxConcurrentTasks: 1, reservedRpcTasks: 0, stopOnPermanentStreamRejection: true });
     try {
       worker.start();
       const stream = await harness.nextStream();
@@ -1218,7 +1218,7 @@ for (const [failure, isBusy] of [["oversized", false], ["oversized", true], ["ma
         await until(() => handlerSignal !== undefined);
       }
       if (failure === "oversized") {
-        stream.call.write({ frame: { $case: "cancelTask", value: { taskId: "x".repeat(33 * 1024 * 1024) } } });
+        stream.call.write(rpcTask("x".repeat(33 * 1024 * 1024)));
       } else {
         // Field 1 with the invalid wire type 7.
         stream.call.write(Buffer.from([0x0f]) as unknown as PollWorkerTaskResponse);
@@ -1231,16 +1231,33 @@ for (const [failure, isBusy] of [["oversized", false], ["oversized", true], ["ma
         await until(() => Reflect.get(worker, "busyTaskCount") === 0);
         assert.equal(stream.frames.some((request) => request.frame?.$case === "taskFrame"), false);
       }
-      // grpc-js reports an oversized frame as RESOURCE_EXHAUSTED, which the Worker retries after a long backoff.
-      if (failure === "malformed") {
-        const replacement = await harness.nextStream();
-        replacement.call.write(registered(true));
-        await until(() => replacement.frames.length >= 1);
-        assert.equal(replacement.frames.some((request) => request.frame?.$case === "taskFrame"), false);
-      }
+      const replacement = await harness.nextStream();
+      replacement.call.write(registered(true));
+      await until(() => worker.registration.snapshot().queues[0]!.hasRegisteredStream);
+      assert.equal(worker.registration.snapshot().isReady, true);
+      assert.equal(worker.registration.snapshot().queues[0]!.lastPermanentError, undefined);
+      assert.equal(replacement.frames.some((request) => request.frame?.$case === "taskFrame"), false);
     } finally { release(); await worker.close(); await harness.close(); }
   });
 }
+
+test("an oversized frame before registration resets the stream without rejecting startup", async (context) => {
+  context.mock.method(console, "warn", () => {});
+  const harness = await startHarness();
+  const worker = harness.worker(async () => InvokeWorkerRPCResponse.create(), { stopOnPermanentStreamRejection: true });
+  try {
+    worker.start();
+    const first = await harness.nextStream();
+    await first.frame("register");
+    first.call.write(rpcTask("x".repeat(33 * 1024 * 1024)));
+    const replacement = await harness.nextStream();
+    await first.cancelled;
+    assert.equal(first.framesAtEnd(), undefined);
+    replacement.call.write(registered(true));
+    await worker.waitStarted();
+    assert.equal(worker.registration.snapshot().isReady, true);
+  } finally { await worker.close(); await harness.close(); }
+});
 
 test("task frames with malformed deadlines reset the stream without admitting the task", async (context) => {
   context.mock.method(console, "error", () => {});
@@ -1487,9 +1504,11 @@ for (const code of [status.INVALID_ARGUMENT, status.RESOURCE_EXHAUSTED, status.U
       const waiting = assert.rejects(worker.registration.wait({ timeoutMs: 5_000 }), (failure: unknown) =>
         failure instanceof PullRegistrationError && failure.queue === "STEP_AND_RPC");
       worker.start();
+      const starting = assert.rejects(worker.waitStarted(), PullRegistrationError);
       const stream = await harness.nextStream();
       stream.call.emit("error", { code, details: "rejected" });
       await waiting;
+      await starting;
       assert.equal(worker.registration.snapshot().isReady, false);
       assert.equal(worker.registration.snapshot().queues[0]?.lastPermanentError?.code, code);
     } finally { await worker.close(); await harness.close(); }

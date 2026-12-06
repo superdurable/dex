@@ -26,6 +26,10 @@ class PullRegistrationError(RuntimeError):
     than ``PullWorkerOptions.task_queue`` is also a permanent rejection. Its
     ``error`` is a ``RuntimeError`` that names both task queues.
 
+    .. versionchanged:: 1.45.19
+        RESOURCE_EXHAUSTED counts as a permanent error only when the Server
+        rejects registration. Local message size failures trigger a reconnect.
+
     Attributes:
         queue: Rejected slot kind: ``STEP_AND_RPC`` or ``RPC_ONLY``.
             The field name is retained for source compatibility.

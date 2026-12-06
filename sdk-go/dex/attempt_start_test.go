@@ -475,12 +475,14 @@ func TestWorkerPullOversizedTaskFrameResetsStream(t *testing.T) {
 	address, server := startPullTestServer(t)
 	server.holdAfterEOFQueue = "*"
 	flow := &reservedRPCFlow{entered: make(chan string, 4), release: make(chan struct{}), cancellationObserved: make(chan struct{})}
-	worker, err := newWorkerForTest(t, []Flow{flow}, WorkerOptions{FlowServiceAddress: address, GrpcMaxMessageBytes: 64 << 10, Pull: &PullWorkerOptions{MaxConcurrentTasks: 2, ReservedRPCTasks: ptr.Any(0)}})
+	worker, err := newWorkerForTest(t, []Flow{flow}, WorkerOptions{FlowServiceAddress: address, GrpcMaxMessageBytes: 64 << 10, Pull: &PullWorkerOptions{MaxConcurrentTasks: 2, ReservedRPCTasks: ptr.Any(0), StopOnPermanentStreamRejection: true}})
 	require.NoError(t, err)
 	started := make(chan error, 1)
 	go func() { started <- worker.Start() }()
 	busy := awaitPullRegistration(t, server)
 	idle := awaitPullRegistration(t, server)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	t.Cleanup(func() {
 		server.mu.Lock()
 		for _, stream := range server.streams {
@@ -492,6 +494,7 @@ func TestWorkerPullOversizedTaskFrameResetsStream(t *testing.T) {
 		require.NoError(t, worker.Stop(context.Background()))
 		require.NoError(t, <-started)
 	})
+	require.NoError(t, worker.WaitPullRegistered(ctx))
 	require.NoError(t, busy.send(reservedRPCTestTask("rpc", "running")))
 	require.Equal(t, "rpc", awaitReservedRPCEntry(t, flow))
 	oversizedTask := reservedRPCTestTask("rpc", strings.Repeat("x", 128<<10))
@@ -515,6 +518,13 @@ func TestWorkerPullOversizedTaskFrameResetsStream(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("reset did not cancel the running handler")
 	}
+	for range 2 {
+		awaitPullRegistration(t, server)
+	}
+	require.Eventually(t, func() bool {
+		state := worker.PullRegistrationState()
+		return state.IsReady && state.Queues[0].HasRegisteredStream && state.Queues[0].LastPermanentError == nil
+	}, 5*time.Second, time.Millisecond)
 }
 
 type blockedSendPollTestStream struct {
