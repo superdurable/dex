@@ -253,6 +253,12 @@ process fails them with **NOT_COMPLETED**, and each consumes a retry according
 to its retry policy. Attempts not yet handed to a Worker do not fail; the new
 active process dispatches them.
 
+After it answers the step down, the process closes the client connections it
+accepted while it was active, within about 4 seconds. Streams still open on
+them end with a transport error, including a gRPC health **Watch**, which
+reports **NOT_SERVING** first. Clients then reconnect. Changed in 0.1.40:
+earlier releases kept such connections open as long as a stream stayed open.
+
 As after a graceful shutdown, another process with the same node ID, including
 a hot standby, can take the lease only after the active process releases it.
 The stepped-down process waits for **standby.stepDownHoldOff** before it

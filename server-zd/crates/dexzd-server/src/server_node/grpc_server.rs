@@ -9,6 +9,8 @@
 //! One gRPC server instance on the listener that the process keeps across serving periods.
 
 use std::convert::Infallible;
+use std::io::IoSlice;
+use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -22,15 +24,17 @@ use dexzd_protocol::dex::flow_service_server::FlowServiceServer;
 use dexzd_protocol::dex::worker_task_service_server::WorkerTaskServiceServer;
 use dexzd_worker_dispatch::WorkerTaskService;
 use http_body_util::BodyExt;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use tokio_util::task::TaskTracker;
 use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::{BoxFuture, Service, http};
 use tonic::server::NamedService;
+use tonic::transport::server::{Connected, TcpConnectInfo};
 
 use super::{client_deadline, public_api_authentication};
 
@@ -99,6 +103,8 @@ pub(super) struct GrpcServer {
     stopped_accepting: CancellationToken,
     pub(super) stop: CancellationToken,
     pub(super) task: JoinHandle<Result<(), tonic::transport::Error>>,
+    /// Closes every connection of this instance; tonic's GOAWAY waits for open streams forever.
+    connections_closed: CancellationToken,
 }
 
 impl GrpcServer {
@@ -141,10 +147,12 @@ impl GrpcServer {
         let stop = CancellationToken::new();
         let stopped = stop.clone();
         let stopped_accepting = CancellationToken::new();
+        let connections_closed = CancellationToken::new();
         let instance_listener = InstanceListener {
             listener: settings.listener.clone(),
             handed_over_connections: settings.handed_over_connections.clone(),
             stopped_accepting: stopped_accepting.clone(),
+            connections_closed: connections_closed.clone(),
         };
         let mut builder = tonic::transport::Server::builder()
             .http2_keepalive_interval(Some(KEEPALIVE_INTERVAL))
@@ -185,6 +193,7 @@ impl GrpcServer {
             stopped_accepting,
             stop,
             task,
+            connections_closed,
         }
     }
 
@@ -224,7 +233,8 @@ impl GrpcServer {
         }
     }
 
-    /// Once `answered` resolves, sends GOAWAY and waits up to `budget` for open calls; then aborts.
+    /// Once `answered` resolves, sends GOAWAY and waits up to `budget` for open calls; then closes
+    /// every connection of this instance.
     pub(super) async fn retire_after(self, answered: oneshot::Receiver<()>, budget: Duration) {
         // A dropped sender also means the answer went out.
         drop(answered.await);
@@ -232,14 +242,18 @@ impl GrpcServer {
         self.retire_now(budget).await;
     }
 
-    /// Sends GOAWAY now and waits up to `budget` for open calls; then aborts.
+    /// Sends GOAWAY now and waits up to `budget` for open calls; then closes every connection of
+    /// this instance.
     pub(super) async fn retire_now(mut self, budget: Duration) {
         self.stop.cancel();
         match tokio::time::timeout(budget, &mut self.task).await {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(error))) => tracing::warn!(%error, "a retired gRPC server failed"),
             Ok(Err(error)) => tracing::warn!(%error, "a retired gRPC server task failed"),
-            Err(_) => tracing::warn!("a retired gRPC server kept open calls; closing them"),
+            Err(_) => {
+                tracing::warn!("a retired gRPC server kept open calls; closing them");
+                self.connections_closed.cancel();
+            }
         }
     }
 
@@ -261,6 +275,8 @@ impl Drop for GrpcServer {
     fn drop(&mut self) {
         self.stop.cancel();
         self.task.abort();
+        // Aborting the accept loop leaves tonic's per-connection tasks running.
+        self.connections_closed.cancel();
     }
 }
 
@@ -300,11 +316,12 @@ struct InstanceListener {
     listener: Arc<TcpListener>,
     handed_over_connections: Arc<HandedOverConnections>,
     stopped_accepting: CancellationToken,
+    connections_closed: CancellationToken,
 }
 
 impl InstanceListener {
     /// Returns the next connection for this instance; after it stopped accepting, none ever comes.
-    async fn next_connection(self) -> Option<(std::io::Result<TcpStream>, Self)> {
+    async fn next_connection(self) -> Option<(std::io::Result<InstanceConnection>, Self)> {
         loop {
             let accepted = tokio::select! {
                 biased;
@@ -328,8 +345,96 @@ impl InstanceListener {
             if let Err(error) = stream.set_nodelay(true) {
                 tracing::warn!(%error, "failed to set TCP_NODELAY on a gRPC connection");
             }
-            return Some((Ok(stream), self));
+            let connection = InstanceConnection {
+                stream,
+                // A child token per connection keeps I/O polls off the shared token's lock.
+                closed: Box::pin(self.connections_closed.child_token().cancelled_owned()),
+            };
+            return Some((Ok(connection), self));
         }
+    }
+}
+
+/// A connection of one instance, which fails its reads and writes once that instance closes it.
+struct InstanceConnection {
+    stream: TcpStream,
+    /// Polled on every read and write, so closing also wakes an idle connection.
+    closed: Pin<Box<WaitForCancellationFutureOwned>>,
+}
+
+impl InstanceConnection {
+    /// Returns an error once the instance closed its connections, registering the wakeup otherwise.
+    fn poll_closed(&mut self, context: &mut Context<'_>) -> Poll<std::io::Error> {
+        self.closed.as_mut().poll(context).map(|()| {
+            std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "the retired gRPC server instance closed this connection",
+            )
+        })
+    }
+}
+
+impl AsyncRead for InstanceConnection {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let connection = self.get_mut();
+        if let Poll::Ready(error) = connection.poll_closed(context) {
+            return Poll::Ready(Err(error));
+        }
+        Pin::new(&mut connection.stream).poll_read(context, buffer)
+    }
+}
+
+impl AsyncWrite for InstanceConnection {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        let connection = self.get_mut();
+        if let Poll::Ready(error) = connection.poll_closed(context) {
+            return Poll::Ready(Err(error));
+        }
+        Pin::new(&mut connection.stream).poll_write(context, buffer)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffers: &[IoSlice<'_>],
+    ) -> Poll<std::io::Result<usize>> {
+        let connection = self.get_mut();
+        if let Poll::Ready(error) = connection.poll_closed(context) {
+            return Poll::Ready(Err(error));
+        }
+        Pin::new(&mut connection.stream).poll_write_vectored(context, buffers)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.stream.is_write_vectored()
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let connection = self.get_mut();
+        if let Poll::Ready(error) = connection.poll_closed(context) {
+            return Poll::Ready(Err(error));
+        }
+        Pin::new(&mut connection.stream).poll_flush(context)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_shutdown(context)
+    }
+}
+
+impl Connected for InstanceConnection {
+    type ConnectInfo = TcpConnectInfo;
+
+    fn connect_info(&self) -> Self::ConnectInfo {
+        self.stream.connect_info()
     }
 }
 

@@ -17,9 +17,12 @@ use dexzd_protocol::dex::step_down_active_node_response::LeaseHolderAfterStepDow
 use s3local_server::SignatureVerification;
 use tempfile::TempDir;
 use tokio::time::Instant;
-use tonic::Code;
 use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
+use tonic::{Code, Streaming};
+use tonic_health::pb::health_check_response::ServingStatus;
+use tonic_health::pb::health_client::HealthClient;
+use tonic_health::pb::{HealthCheckRequest, HealthCheckResponse};
 
 use super::held_calls::{
     HELD_CALL_START_WINDOW, HeldCall, HeldRpcWorker, STOPPED_SERVING_REFUSAL,
@@ -64,6 +67,12 @@ const HELD_RPC_FLOW_ID: &str = "held-rpc-flow";
 const RPC_ARRIVAL_BUDGET: Duration = Duration::from_secs(10);
 /// Under the step down's 4 s drain, after which it cancels the RPC task it waits for.
 const DRAINING_BUDGET: Duration = Duration::from_secs(3);
+const READINESS_SERVICE_NAMES: [&str; 3] = ["", "dex.FlowService", "dex.WorkerTaskService"];
+const LEASE_WAIT_LOG_LINE: &str = "another process holds the node lease";
+/// The answer's 250 ms transport grace, the 4 s gRPC drain, and a loaded host.
+const RETIRED_WATCH_END_BOUND: Duration = Duration::from_millis(5750);
+/// Far past [`RETIRED_WATCH_END_BOUND`]; a Watch still open then would stay open.
+const RETIRED_WATCH_WAIT_BUDGET: Duration = Duration::from_secs(30);
 
 /// P9, hot: a step down hands over, the old active stays hot, and describe and the epoch precondition work.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -596,6 +605,121 @@ async fn admin_calls_without_an_admin_credential_are_refused() {
     let status = process.terminate(SHUTDOWN_BUDGET).await;
     assert_eq!(status.code(), Some(0), "{}", process.log());
     primary.shutdown().await;
+}
+
+/// A health Watch on the stepped-down instance reports NOT_SERVING, then its connection closes after the drain.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn step_down_closes_health_watches_on_the_retired_instance() {
+    let primary = S3Emulator::start(PRIMARY_BUCKET, SignatureVerification::Strict).await;
+    let endpoint = primary.endpoint();
+    let directory = TempDir::new().expect("a temporary test directory can be created");
+    let spawn = |name: &str| {
+        let address = free_loopback_address();
+        let config = directory.path().join(format!("{name}.yaml"));
+        ServeConfig {
+            primary_endpoint: &endpoint,
+            hard_delete_endpoint: None,
+            listen: address,
+            local_directory: &directory.path().join(format!("{name}-store")),
+            lease_duration: "10s",
+            fail_if_held: false,
+            parade_db: None,
+        }
+        .write(&config);
+        ServeProcess::spawn(
+            &config,
+            address,
+            directory.path().join(format!("{name}.log")),
+        )
+    };
+    let mut first = spawn("first");
+    let channel = first.wait_until_serving().await;
+    let mut second = spawn("second");
+    second
+        .wait_for_log_line(LEASE_WAIT_LOG_LINE, STANDBY_BUDGET)
+        .await;
+    let mut watches = Vec::new();
+    for service in READINESS_SERVICE_NAMES {
+        let mut watch = HealthClient::new(channel.clone())
+            .watch(HealthCheckRequest {
+                service: service.to_owned(),
+            })
+            .await
+            .expect("the active answers a health Watch")
+            .into_inner();
+        let initial = watch
+            .message()
+            .await
+            .expect("the health Watch remains open")
+            .expect("the health Watch sends a status");
+        assert_eq!(initial.status, ServingStatus::Serving as i32, "{service:?}");
+        let watch_reader = tokio::spawn(read_watch_until_ended(watch));
+        watches.push((service, watch_reader));
+    }
+    // dexcli's connection: the answer goes out on the instance that retires after it.
+    let outcome = step_down_through(channel)
+        .await
+        .expect("the active steps down");
+    let answered_at = Instant::now();
+    assert!(
+        matches!(
+            outcome.lease_holder_after_step_down,
+            Some(LeaseHolderAfterStepDown::TakenOverByAnotherProcess(_))
+        ),
+        "the waiting standby must take over: {}",
+        describe_outcome(&outcome)
+    );
+    for (service, watch) in watches {
+        let (statuses, ended_at) = watch.await.expect("the health Watch reader does not panic");
+        let ended_at = ended_at.unwrap_or_else(|| {
+            panic!(
+                "the {service:?} Watch on the retired instance stayed open for {RETIRED_WATCH_WAIT_BUDGET:?}; statuses {statuses:?}:\n{}",
+                first.log()
+            )
+        });
+        let not_serving_index = statuses
+            .iter()
+            .position(|status| *status == ServingStatus::NotServing as i32)
+            .unwrap_or_else(|| {
+                panic!("the {service:?} Watch must report NOT_SERVING first: {statuses:?}")
+            });
+        assert!(
+            !statuses[not_serving_index..].contains(&(ServingStatus::Serving as i32)),
+            "the {service:?} Watch reported SERVING after NOT_SERVING: {statuses:?}"
+        );
+        let ended_after_answer = ended_at.saturating_duration_since(answered_at);
+        assert!(
+            ended_after_answer <= RETIRED_WATCH_END_BOUND,
+            "the {service:?} Watch ended {ended_after_answer:?} after the step down answer"
+        );
+        eprintln!(
+            "step_down_closes_health_watches_on_the_retired_instance: the {service:?} Watch ended {ended_after_answer:?} after the step down answer; statuses {statuses:?}"
+        );
+    }
+    let second_status = second.terminate(SHUTDOWN_BUDGET).await;
+    assert_eq!(second_status.code(), Some(0), "{}", second.log());
+    let first_status = first.terminate(SHUTDOWN_BUDGET).await;
+    assert_eq!(first_status.code(), Some(0), "{}", first.log());
+    primary.shutdown().await;
+}
+
+/// Reads `watch` until it ends.
+///
+/// Returns every status it sent, and when it ended; `None` when it is still open after
+/// [`RETIRED_WATCH_WAIT_BUDGET`].
+async fn read_watch_until_ended(
+    mut watch: Streaming<HealthCheckResponse>,
+) -> (Vec<i32>, Option<Instant>) {
+    let deadline = Instant::now() + RETIRED_WATCH_WAIT_BUDGET;
+    let mut statuses = Vec::new();
+    loop {
+        match tokio::time::timeout_at(deadline, watch.message()).await {
+            Err(_) => return (statuses, None),
+            Ok(Ok(Some(response))) => statuses.push(response.status),
+            // A closed connection ends the stream with an error instead of trailers.
+            Ok(Ok(None) | Err(_)) => return (statuses, Some(Instant::now())),
+        }
+    }
 }
 
 async fn step_down_through(channel: Channel) -> Result<StepDownActiveNodeResponse, tonic::Status> {
