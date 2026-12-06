@@ -352,13 +352,12 @@ function loadPendingReports(
  * Reads the claimed run of a shipment: its status first, then its outcome.
  *
  * @returns A "running" record while that run runs, an "unavailable" record
- * when that run no longer exists or another run replaced it, or the terminal
- * status. It keeps an outcome only when the run is still the claimed one after
- * the read. It throws any other failure so the Step retries.
+ * when that run cannot be found, or the terminal status and outcome. It
+ * throws any other failure so the Step retries.
  */
 async function reconcileShipment(client: Client, number: string, runId: string): Promise<ShipmentRecord> {
-  const { info, found } = await describeClaimedRun(client, number, runId);
-  if (info === undefined || !found) {
+  const info = await describeClaimedRun(client, number, runId);
+  if (info === undefined) {
     return { status: SHIPMENT_UNAVAILABLE };
   }
   const record = { status: shipmentStatusOf(info.status) };
@@ -368,40 +367,38 @@ async function reconcileShipment(client: Client, number: string, runId: string):
   let outcome: string | undefined;
   try {
     // An unset outcome Attribute leaves outcome empty: the shipment ended without one.
-    [outcome] = await client.getAttributes(number, shipmentOutcome);
+    [outcome] = await client.getFlowRunAttributes(number, runId, shipmentOutcome);
   } catch (error) {
     if (error instanceof FlowNotFoundError) {
       return record;
     }
     throw error;
   }
-  // The Attribute read targets the latest run, so confirm it is still the claimed one.
-  const { found: stillClaimed } = await describeClaimedRun(client, number, runId);
-  return stillClaimed && outcome !== undefined ? { ...record, outcome } : record;
+  return outcome === undefined ? record : { ...record, outcome };
 }
 
 /**
- * Describes the latest run of a shipment.
+ * Describes a shipment run by its Run ID.
  *
- * @returns The FlowInfo, or undefined when the shipment does not exist, and
- * `found` as false when the shipment does not exist or its latest run is not
- * runId. It throws any other failure.
+ * @returns The FlowInfo, or undefined when the claimed run cannot be found.
+ * It throws any other failure.
  */
 async function describeClaimedRun(
   client: Client,
   number: string,
   runId: string,
-): Promise<{ info: FlowInfo | undefined; found: boolean }> {
-  let info: FlowInfo;
+): Promise<FlowInfo | undefined> {
+  if (runId === "") {
+    return undefined;
+  }
   try {
-    info = await client.describeFlow(number);
+    return await client.describeFlow(number, runId);
   } catch (error) {
     if (error instanceof FlowNotFoundError) {
-      return { info: undefined, found: false };
+      return undefined;
     }
     throw error;
   }
-  return { info, found: info.runId === runId };
 }
 
 /**

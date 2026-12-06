@@ -30,7 +30,6 @@ import {
   SHIPMENT_REJECTED,
   SHIPMENT_STARTED,
   SHIPMENT_TIMEOUT_MS,
-  SHIPMENT_UNAVAILABLE,
   shipmentRecords,
   shipmentStartRequestId,
   type Order,
@@ -170,7 +169,7 @@ test("child Flows with business identity reject a shipment number owned by anoth
   await terminateFlows(shipment.shipmentNumber, firstOrderId, `${secondOrderId}-2`, secondOrderId);
 });
 
-test("child Flows with business identity ignore a reopened shipment number", async () => {
+test("child Flows with business identity reconcile the claimed run after reopen", async () => {
   const orderId = environment.newFlowId("order");
   const number = `${orderId}-1`;
   await startOrder(orderId, {
@@ -200,7 +199,7 @@ test("child Flows with business identity ignore a reopened shipment number", asy
   const result = await environment.client.waitForFlow(orderId, WAIT_TIMEOUT_MS);
   assert.equal(result.status, "completed", result.errorMessage);
   assert.deepEqual(await readShipmentRecord(orderId, number), {
-    status: SHIPMENT_UNAVAILABLE,
+    status: "canceled",
     runId: claimedRunId,
   });
 });

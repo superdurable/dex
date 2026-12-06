@@ -247,9 +247,9 @@ dependencies = [
 
 [[package]]
 name = "dex-blob-cache"
-version = "1.45.8"
+version = "1.45.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f94090772d149d4cb8e9017b6d2c612034a02f096f8f30238bcd190a6ba9444c"
+checksum = "4e82b6ed0ad1d868298d9547e4d81d2c9b9af41b3f5ac20c86e88b8d03282d1d"
 dependencies = [
  "crc32c",
  "sha2",
@@ -277,9 +277,9 @@ dependencies = [
 
 [[package]]
 name = "dex-protocol"
-version = "1.45.8"
+version = "1.45.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4332696f0b3413af24e76032043e76535fe9f71a6f6af424d6b9af3708abbf4"
+checksum = "80ef5fd075752580948b7594e0cdeeb031bab12e0bfabb1cc2b4ef9d94b470d3"
 dependencies = [
  "prost",
  "prost-types",
@@ -291,9 +291,9 @@ dependencies = [
 
 [[package]]
 name = "dex-sdk"
-version = "1.45.8"
+version = "1.45.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9e3801bcfba7627284681fdd3139eafa975ca82f910b5ce1303f309536e184d"
+checksum = "e7fa7a714d514365404cb3d2c9b5d58cb22c24e53775be328a3b352c974bbcbe"
 dependencies = [
  "bytes",
  "dex-blob-cache",

@@ -38,7 +38,6 @@ from dex_examples.patterns.child_flows_business_identity.order_fulfillment_flow 
     SHIPMENT_STARTED,
     SHIPMENT_STARTING,
     SHIPMENT_TIMEOUT,
-    SHIPMENT_UNAVAILABLE,
     Order,
     Shipment,
     ShipmentRecord,
@@ -190,7 +189,7 @@ async def test_child_flows_business_identity_rejects_a_shipment_number_owned_by_
     )
 
 
-async def test_child_flows_business_identity_ignores_a_reopened_shipment_number(
+async def test_child_flows_business_identity_reconciles_the_claimed_run_after_reopen(
     app: ExampleApp,
     client: AsyncClient,
     new_flow_id: Callable[[str], str],
@@ -226,7 +225,7 @@ async def test_child_flows_business_identity_ignores_a_reopened_shipment_number(
     result = await client.wait_for_flow(order_id, WAIT_TIMEOUT)
     assert result.status == FlowStatus.COMPLETED, result.error_message
     assert await _read_shipment_record(client, order_id, number) == ShipmentRecord(
-        status=SHIPMENT_UNAVAILABLE, run_id=claimed_run_id
+        status=FlowStatus.CANCELED.value, run_id=claimed_run_id
     )
 
 
