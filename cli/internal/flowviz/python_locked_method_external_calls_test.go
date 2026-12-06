@@ -608,6 +608,20 @@ func TestPythonLockedMethodExternalCall(t *testing.T) {
 			},
 			uncertainMessages: []string{"and calls chosen.parse. dexcli cannot determine whether this call performs I/O."},
 		},
+		"and of a constant and a value that may be pure is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = True and DEFAULT_PARSER\n        chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.parse; Dex fails that RPC"},
+		},
+		"or with a global that a function rebinds is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = OVERRIDE or DEFAULT_PARSER\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers + "\nOVERRIDE = None\n\n\ndef inject(service):\n    global OVERRIDE\n    OVERRIDE = service",
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
+		},
 		"or with a subscripted injected service operand is definite": {
 			source: pythonLockedMethodCase{
 				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = [self.mailer][0] or DEFAULT_PARSER\n        chosen.send(input)",
