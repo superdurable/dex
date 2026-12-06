@@ -110,8 +110,8 @@ func TestVisualizeRustWorkflowPatternParity(t *testing.T) {
 			for _, step := range goOnlyHiddenSteps {
 				delete(expected, "transition:"+step+":Dynamic Dex decision")
 			}
-			if target := goCancellationRPCMovement(flowType); target != "" {
-				expected["transition:rpc:"+target] = true
+			if target := workflowPatternCancellationRPCMovement(flowType); target != "" {
+				require.Contains(t, expected, "transition:rpc:"+target)
 			}
 			actual := visualizePatternStructure(rustGraph)
 			if branches, ok := rustWorkflowPatternExternalJoinBranches[flowType]; ok {
@@ -129,8 +129,7 @@ func TestVisualizeRustWorkflowPatternParity(t *testing.T) {
 	}
 }
 
-// Go misses NextSteps on an RPC result assigned to a local before CancelSteps.
-func goCancellationRPCMovement(flowType string) string {
+func workflowPatternCancellationRPCMovement(flowType string) string {
 	switch flowType {
 	case "CancelTaskFlow":
 		return "ArrangeSelfDelivery"

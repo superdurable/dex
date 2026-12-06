@@ -135,6 +135,9 @@ func TestVisualizeJavaWorkflowPatternParity(t *testing.T) {
 				return
 			}
 			require.Equal(t, goShape.resources, javaShape.resources, "resources")
+			if target := workflowPatternCancellationRPCMovement(flowType); target != "" {
+				require.Contains(t, goShape.edges, "transition RPC -> "+target)
+			}
 			for _, edge := range workflowPatternEdgesMissingFromGo(flowType) {
 				require.NotContains(t, goShape.edges, edge)
 				require.Contains(t, javaShape.edges, edge)
@@ -190,18 +193,10 @@ func requireWorkflowPatternEdgeParity(t *testing.T, goEdges, javaEdges map[strin
 }
 
 func workflowPatternEdgesMissingFromGo(flowType string) []string {
-	// The Go analyzer misses movements returned via a helper or chained to a local RPCResult.
+	// The Go analyzer misses movements returned via a helper.
 	switch flowType {
 	case "DesignTimeMultipleInstancesFlow":
 		return []string{"transition StartDesignTimeReviews -> CollectReviews", "transition StartDesignTimeReviews -> ReviewDocument"}
-	case "CancelTaskFlow":
-		return []string{"transition RPC -> ArrangeSelfDelivery"}
-	case "CancelRegionFlow":
-		return []string{"transition RPC -> NotifyRejection"}
-	case "CancelMultipleInstanceTaskFlow":
-		return []string{"transition RPC -> ReportTranslations"}
-	case "CompleteMultipleInstanceTaskFlow":
-		return []string{"transition RPC -> PublishReviewResults"}
 	default:
 		return nil
 	}
