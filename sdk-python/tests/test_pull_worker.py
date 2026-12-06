@@ -1470,7 +1470,6 @@ class SizeLimitPoll:
         self.responses: asyncio.Queue[pb.PollWorkerTaskResponse] = asyncio.Queue()
         self.closed = asyncio.Event()
 
-
     def record_close(self, context: Any) -> None:
         self.closed.set()
 
