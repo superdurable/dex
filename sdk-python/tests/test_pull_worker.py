@@ -895,6 +895,75 @@ async def _stop_forces_async_handler_after_drain_timeout() -> None:
     assert "done_writing" not in call.operations
 
 
+def test_stop_retries_drain_interrupted_by_cancellation() -> None:
+    asyncio.run(_stop_retries_drain_interrupted_by_cancellation())
+
+
+async def _stop_retries_drain_interrupted_by_cancellation() -> None:
+    dispatcher = BlockingDispatcher()
+    call = DelayedEofCall(
+        [
+            pb.PollWorkerTaskResponse(registered=pb.PollWorkerTaskRegistered()),
+            pb.PollWorkerTaskResponse(
+                task=pb.PollWorkerTask(task_id="task", rpc=pb.InvokeWorkerRPCRequest())
+            ),
+        ]
+    )
+    runtime = PullWorkerRuntime(
+        Registry([]),
+        dispatcher,
+        PullWorkerOptions(
+            max_concurrent_tasks=1,
+            app_worker_id="stop-retry-worker",
+            stop_drain_timeout=timedelta(milliseconds=300),
+        ),
+        "localhost:8801",
+        None,
+    )
+    runtime._stopping = asyncio.Event()
+    stream = PullStream(
+        runtime, FakeStub(cast(FakeCall, call)), pb.POLL_WORKER_SLOT_KIND_STEP_AND_RPC
+    )
+    stream.run_task = asyncio.create_task(_poll_until_closed(stream))
+    runtime._streams.add(stream)
+    drain_waiting = asyncio.Event()
+    remaining_stop_drain_time = runtime._remaining_stop_drain_time
+
+    def observe_drain_wait() -> float:
+        # The drain calls this right before it waits on the active handler.
+        drain_waiting.set()
+        return remaining_stop_drain_time()
+
+    runtime._remaining_stop_drain_time = observe_drain_wait  # type: ignore[method-assign]
+    interrupted: asyncio.Task[None] | None = None
+    try:
+        await asyncio.wait_for(dispatcher.started.wait(), timeout=1)
+        interrupted = asyncio.create_task(runtime.stop())
+        await asyncio.wait_for(drain_waiting.wait(), timeout=1)
+        drain_deadline = runtime._stop_drain_deadline
+        interrupted.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(interrupted, timeout=1)
+        assert runtime._stop_completed is not None
+        assert not runtime._stop_completed.is_set()
+        assert not dispatcher.canceled.is_set()
+
+        await asyncio.wait_for(runtime.stop(), timeout=2)
+        assert runtime._stop_drain_deadline == drain_deadline
+        assert dispatcher.canceled.is_set()
+        assert call.is_closed
+        assert runtime._stop_completed.is_set()
+    finally:
+        dispatcher.gate.set()
+        pending = [stream.run_task] + ([interrupted] if interrupted else [])
+        for task in pending:
+            if not task.done():
+                task.cancel()
+        await asyncio.wait_for(
+            asyncio.gather(*pending, return_exceptions=True), timeout=2
+        )
+
+
 class FakeRpcError(grpc.RpcError):
     def __init__(self, status: grpc.StatusCode) -> None:
         self.status = status

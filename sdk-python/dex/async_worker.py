@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from types import TracebackType
 
 import grpc
@@ -23,7 +24,11 @@ from dex._flow_definition_upload import (
     upload_worker_flow_definitions_async,
 )
 from dex._flow_service_tls import flow_service_transport
-from dex._pull_worker import PullWorkerRuntime, resolve_app_worker_id
+from dex._pull_worker import (
+    PullWorkerRuntime,
+    is_failed_attempt,
+    resolve_app_worker_id,
+)
 from dex._server_protocol import (
     NegotiatedServerProtocol,
     negotiate_server_protocol,
@@ -38,6 +43,8 @@ from dex.dexpb import dex_pb2_grpc
 from dex.flow import Registry
 from dex.pull_registration import PullRegistrationState, PullSlotStreamState
 from dex.worker_options import WorkerOptions
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class AsyncWorker:
@@ -141,6 +148,9 @@ class AsyncWorker:
         )
         self._stopped = asyncio.Event()
         self._upload_task: asyncio.Future[None] | None = None
+        self._shutdown_task: asyncio.Future[None] | None = None
+        self._close_requested = False
+        self._is_flow_channel_closed = False
 
     async def __aenter__(self) -> AsyncWorker:
         """Return this Worker for asynchronous context-manager use.
@@ -228,7 +238,25 @@ class AsyncWorker:
         finally:
             self._pull.registration.finish_start(start_error)
             if self._state in ("starting", "uploading", "running"):
-                await self.stop()
+                await self._stop_after_start_ends(start_error)
+            elif (
+                self._state == "stopping"
+                and start_error is not None
+                and not isinstance(start_error, asyncio.CancelledError)
+            ):
+                # A concurrent stop may have failed; finish or retry its shutdown.
+                await self._stop_after_start_ends(start_error)
+
+    async def _stop_after_start_ends(self, start_error: BaseException | None) -> None:
+        try:
+            await self.stop()
+        except Exception:
+            if start_error is None:
+                raise
+            # The start failure stays primary; a later stop or close retries cleanup.
+            _LOGGER.warning(
+                "cannot finish AsyncWorker shutdown after start failed", exc_info=True
+            )
 
     async def wait_pull_registered(self, timeout: float | None = None) -> None:
         """Wait until the required execution slot kinds have registered.
@@ -388,8 +416,7 @@ class AsyncWorker:
         if self._state != "uploading":
             return
         self._state = "running"
-        await self._pull.run()
-        self._stopped.set()
+        await self._pull.run(defer_outbound_close_failure=True)
 
     async def stop(self) -> None:
         """Drain handlers and release asynchronous channel resources.
@@ -412,24 +439,80 @@ class AsyncWorker:
         half-close, and receive Server EOF, and is reset after that. Stop can
         therefore return up to 5 seconds after the drain deadline.
 
+        The Worker refuses new tasks as soon as ``stop`` is called, before it
+        first waits. Concurrent ``stop`` and ``close`` calls share one shutdown
+        and wait for it to finish. The Worker reports stopped only after its
+        pull streams and both gRPC channels are closed.
+
+        While the event loop keeps running, canceling the calling task does not
+        cancel the shutdown. A directly canceled caller receives
+        ``asyncio.CancelledError``, and an ``asyncio.wait_for`` caller receives
+        ``TimeoutError``, while the shutdown keeps running in the background.
+        Await ``stop`` or ``close`` again before leaving the event loop so the
+        shutdown can finish. If the event loop cancels the shutdown itself, for
+        example when ``asyncio.run`` exits, the Worker closes what it can
+        without waiting and stays not stopped.
+
+        If a shutdown step fails, every call waiting on that shutdown raises the
+        error and the Worker stays not stopped. A later ``stop`` or ``close``
+        retries only the steps that did not finish. The credential refresh
+        runner is closed on every attempt. It refuses new token requests, but a
+        synchronous ``Credential.token`` call that is already running may still
+        return later on its thread.
+
+        Raises:
+            asyncio.CancelledError: The calling task is canceled; shutdown continues.
+            Exception: A shutdown step failed; call ``stop`` or ``close`` again to retry.
+
         .. versionchanged:: 1.35.0
            Unstarted tasks return to Dex without consuming a retry.
+
+        .. versionchanged:: 1.45.19
+           Canceling a ``stop`` or ``close`` call no longer interrupts shutdown.
+           Later calls wait until the pull streams and both gRPC channels are
+           closed. A failed shutdown step is retried by the next call.
         """
-        self._pull.registration.record_stopping()
+        self._pull.stop_accepting_tasks()
         if self._state in ("stopped", "closed"):
             return
         self._state = "stopping"
         if self._upload_task is not None:
             self._upload_task.cancel()
-        await self._pull.stop()
+        shutdown = self._shutdown_task
+        if shutdown is None or is_failed_attempt(shutdown):
+            shutdown = asyncio.ensure_future(self._release_resources())
+            shutdown.add_done_callback(self._finish_shutdown_attempt)
+            self._shutdown_task = shutdown
+        await asyncio.shield(shutdown)
+
+    async def _release_resources(self) -> None:
         try:
-            await self._flow_channel.close(None)
+            await self._pull.stop()
+            await self._pull.close_outbound_channel()
+            if not self._is_flow_channel_closed:
+                await self._flow_channel.close(None)
+                self._is_flow_channel_closed = True
+        except asyncio.CancelledError:
+            await self._close_flow_channel_best_effort()
+            raise
         finally:
             if self._credential_runner is not None:
                 self._credential_runner.close()
-        if self._state != "closed":
-            self._state = "stopped"
+        self._state = "closed" if self._close_requested else "stopped"
         self._stopped.set()
+
+    async def _close_flow_channel_best_effort(self) -> None:
+        if self._is_flow_channel_closed:
+            return
+        try:
+            await self._flow_channel.close(None)
+            self._is_flow_channel_closed = True
+        except Exception:
+            _LOGGER.warning("cannot close the Worker channel", exc_info=True)
+
+    def _finish_shutdown_attempt(self, attempt: asyncio.Future[None]) -> None:
+        if is_failed_attempt(attempt) and self._shutdown_task is attempt:
+            self._shutdown_task = None
 
     async def close(self) -> None:
         """Stop the AsyncWorker and permanently mark it closed.
@@ -440,10 +523,21 @@ class AsyncWorker:
         Pull streams finish their bounded EOF wait before the channel closes; a
         stream still open at the deadline is reset.
         Repeated calls are safe; a closed Worker cannot be started again.
+        The Worker reports closed only after shutdown has closed its pull
+        streams and both gRPC channels. Cancellation, retry, and event-loop
+        rules are the same as for ``stop``. While the event loop keeps running,
+        a canceled ``close`` call does not cancel the shutdown, and the Worker
+        becomes closed when it finishes. Await ``close`` again before leaving
+        the event loop.
+
+        Raises:
+            asyncio.CancelledError: The calling task is canceled; shutdown continues.
+            Exception: A shutdown step failed; call ``close`` again to retry.
+
+        .. versionchanged:: 1.45.19
+           Canceling a ``close`` call no longer leaves the Worker half closed.
+           A later ``close`` waits until shutdown has finished.
         """
-        try:
-            await self.stop()
-        finally:
-            if self._credential_runner is not None:
-                self._credential_runner.close()
-            self._state = "closed"
+        self._close_requested = True
+        await self.stop()
+        self._state = "closed"

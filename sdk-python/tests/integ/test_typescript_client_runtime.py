@@ -21,7 +21,7 @@ from uuid import uuid4
 from dex.dexpb import dex_pb2 as pb
 
 from .environment import DexDevTestEnvironment
-from .flow_service_client import flow_service_client
+from .flow_service_client import open_flow_service_client
 from .shared import unique_id
 from .typescript_client_flow import TypeScriptClientNoteFlow
 
@@ -68,10 +68,11 @@ def test_python_worker_serves_an_input_free_rpc_whose_input_is_unset() -> None:
         environment.client.start_flow(flow, flow_id, None)
         environment.client.invoke_rpc(flow.set_note, flow_id, "saved")
         # TypeScript Clients before 1.45.8 leave the input of an input-free RPC unset.
-        response = flow_service_client().InvokeRPC(
-            pb.InvokeRPCRequest(
-                flow_id=flow_id, rpc_name="get_note", request_id=str(uuid4())
+        with open_flow_service_client() as flow_service:
+            response = flow_service.InvokeRPC(
+                pb.InvokeRPCRequest(
+                    flow_id=flow_id, rpc_name="get_note", request_id=str(uuid4())
+                )
             )
-        )
         assert response.output.string_value == "saved"
         environment.client.stop_flow(flow_id)
