@@ -304,7 +304,8 @@ impl FlowCoordinatorRegistry {
         }
         // Worker dispatch hands out every RPC only while its callers wait.
         let caller_hand_out_by = limits.caller_hand_out_by;
-        let caller_gate = limits.callers.map(RpcRequestGuard::dispatch_caller_gate);
+        let shared_call = limits.callers;
+        let caller_gate = shared_call.map(RpcRequestGuard::dispatch_caller_gate);
         // Only a locked RPC that queues for a lock is bounded by its callers before dispatch.
         let mut limits = if lock_keys.is_empty() {
             RpcLockWaitLimits::default()
@@ -378,6 +379,9 @@ impl FlowCoordinatorRegistry {
         }
         limits.confirm_a_caller_waits()?;
         let deadline = tokio::time::Instant::now() + self.rpc_worker_timeout(&request);
+        if let Some(shared_call) = shared_call {
+            shared_call.record_worker_dispatch_started();
+        }
         let call = self
             .inner
             .dependencies
@@ -401,8 +405,15 @@ impl FlowCoordinatorRegistry {
         // A stalled invoker must not hold the RPC locks past the deadline (plan 8.3).
         let result = tokio::time::timeout_at(deadline, call)
             .await
-            .unwrap_or(Err(RpcInvokeError::DeadlineExceeded))
-            .map_err(rpc_invoke_error)?;
+            .unwrap_or(Err(RpcInvokeError::DeadlineExceeded));
+        let is_refused_before_hand_out = matches!(
+            result,
+            Err(RpcInvokeError::CallersLeft | RpcInvokeError::CallerDeadlineExceeded)
+        );
+        if let Some(shared_call) = shared_call.filter(|_| is_refused_before_hand_out) {
+            shared_call.record_worker_dispatch_refused();
+        }
+        let result = result.map_err(rpc_invoke_error)?;
         validate_worker_response(
             WorkerResponse::Rpc(Some(&result.response)),
             &self.inner.config.validation,

@@ -693,7 +693,6 @@ async fn a_caller_gate_closed_at_hand_out_sends_no_frame_and_frees_the_stream() 
         "{outcome:?}"
     );
     assert!(gate.is_closed());
-    assert!(!gate.has_handed_out());
     assert_eq!(queued_task_ids(&mut responses), Vec::<String>::new());
     assert_eq!(dispatch.inner.metrics.matching_queued_tasks.get(), 0);
     assert_registry_is_consistent(&dispatch, 1);
@@ -723,7 +722,6 @@ async fn callers_leaving_after_a_worker_was_lost_report_an_unknown_outcome() {
     within_test_wait_limit("the RPC task", next_task_id(&mut responses))
         .await
         .expect("a task");
-    assert!(gate.has_handed_out());
     dispatch.disconnect(worker.id);
     gate.close();
     let outcome = within_test_wait_limit("the RPC outcome", single_outcome(handle)).await;

@@ -9,6 +9,7 @@
 //! Node-owned RPC calls shared by concurrent request IDs.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dexzd_keyspace::RunId;
@@ -39,6 +40,7 @@ struct PendingRpcRequest {
     caller_count: usize,
     /// Closed, under the table lock, when `caller_count` reaches zero; it never reopens.
     caller_gate: DispatchCallerGate,
+    may_have_reached_worker: Arc<AtomicBool>,
 }
 
 pub(crate) struct RpcRequestGuard {
@@ -46,6 +48,8 @@ pub(crate) struct RpcRequestGuard {
     key: RpcRequestKey,
     sender: Option<watch::Sender<Option<RpcResult>>>,
     caller_gate: DispatchCallerGate,
+    /// Set as Worker dispatch starts; cleared only when dispatch refused before any hand-out.
+    may_have_reached_worker: Arc<AtomicBool>,
     _task: TaskTrackerToken,
 }
 
@@ -63,7 +67,7 @@ pub(crate) enum RpcRequestAdmission {
 /// A shared call that every caller left; a same-ID caller waits for it to end.
 pub(crate) struct LeavingRpcCall {
     result: RpcResultReceiver,
-    caller_gate: DispatchCallerGate,
+    may_have_reached_worker: Arc<AtomicBool>,
 }
 
 /// One caller waiting for a shared call; dropping the last one closes the call's caller gate.
@@ -101,7 +105,7 @@ impl RpcRequestTable {
             if pending.caller_count == 0 {
                 return Ok(RpcRequestAdmission::PreviousCallLeaving(LeavingRpcCall {
                     result: pending.result.subscribe(),
-                    caller_gate: pending.caller_gate.clone(),
+                    may_have_reached_worker: Arc::clone(&pending.may_have_reached_worker),
                 }));
             }
             pending.caller_count += 1;
@@ -133,12 +137,14 @@ impl RpcRequestTable {
         }
         let (sender, receiver) = watch::channel(None);
         let caller_gate = DispatchCallerGate::new();
+        let may_have_reached_worker = Arc::new(AtomicBool::new(false));
         requests.insert(
             key.clone(),
             PendingRpcRequest {
                 result: sender.clone(),
                 caller_count: 1,
                 caller_gate: caller_gate.clone(),
+                may_have_reached_worker: Arc::clone(&may_have_reached_worker),
             },
         );
         let caller = RpcCaller {
@@ -153,6 +159,7 @@ impl RpcRequestTable {
             key,
             sender: Some(sender),
             caller_gate,
+            may_have_reached_worker,
             _task: self.tasks.token(),
         };
         Ok(RpcRequestAdmission::Waiting {
@@ -211,6 +218,16 @@ impl RpcRequestGuard {
         self.caller_gate.clone()
     }
 
+    /// Records, before the RPC goes to Worker dispatch, that a Worker may run it.
+    pub(crate) fn record_worker_dispatch_started(&self) {
+        self.may_have_reached_worker.store(true, Ordering::SeqCst);
+    }
+
+    /// Records that Worker dispatch refused the RPC before any Worker received it.
+    pub(crate) fn record_worker_dispatch_refused(&self) {
+        self.may_have_reached_worker.store(false, Ordering::SeqCst);
+    }
+
     fn resolve(&mut self, result: RpcResult) {
         if let Some(sender) = self.sender.take() {
             let mut requests = self.table.lock_requests();
@@ -256,7 +273,7 @@ impl LeavingRpcCall {
             Ok(result) => result.clone(),
             Err(_) => None,
         };
-        if !self.caller_gate.has_handed_out() {
+        if !self.may_have_reached_worker.load(Ordering::SeqCst) {
             return None;
         }
         Some(result.unwrap_or_else(|| {

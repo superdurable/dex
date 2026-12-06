@@ -123,7 +123,7 @@ async fn an_rpc_with_a_deadline_under_the_answer_margin_runs_on_an_idle_worker()
 }
 
 /// Under the 200 ms answer margin and over the 100 ms transport margin.
-const SHORT_CALLER_DEADLINE: Duration = Duration::from_millis(180);
+const SHORT_CALLER_DEADLINE: Duration = Duration::from_millis(195);
 
 async fn assert_deadline_stops_dispatch(kind: RpcKind) {
     let mut rig = BusyWorkerFlow::start(&format!("deadline-{kind:?}")).await;

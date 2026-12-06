@@ -153,16 +153,13 @@ impl DispatchRequest {
         if *is_cancelled {
             return Err(Box::new(DispatchOutcome::Cancelled));
         }
-        let mut open_gate = self
+        let open_gate = self
             .caller_gate
             .as_ref()
             .map(DispatchCallerGate::lock_state);
         let is_gate_closed = open_gate.as_ref().is_some_and(|state| state.is_closed);
         if let Some(outcome) = self.departure_outcome(is_gate_closed, has_unknown_outcome) {
             return Err(Box::new(outcome));
-        }
-        if let Some(state) = open_gate.as_mut() {
-            state.has_handed_out = true;
         }
         Ok(HandOutGuards {
             _is_cancelled: is_cancelled,
@@ -272,8 +269,6 @@ struct DispatchCallerGateInner {
 #[derive(Default)]
 pub(super) struct CallerGateState {
     pub(super) is_closed: bool,
-    /// Set as a Worker is handed the task, before the enqueue; it never clears.
-    pub(super) has_handed_out: bool,
 }
 
 impl DispatchCallerGate {
@@ -291,21 +286,6 @@ impl DispatchCallerGate {
     /// Returns whether the gate is closed.
     pub fn is_closed(&self) -> bool {
         self.lock_state().is_closed
-    }
-
-    /// Returns whether a Worker may have received the task through this gate.
-    ///
-    /// Returns `false` only when no Worker received it. A `true` may follow an enqueue whose
-    /// frame never reached the Worker.
-    pub fn has_handed_out(&self) -> bool {
-        self.lock_state().has_handed_out
-    }
-
-    /// Records that a Worker received the task; matching does this itself as it hands it out.
-    ///
-    /// Stand-ins for Worker dispatch, such as test fakes, call it when they act as a hand-out.
-    pub fn record_hand_out(&self) {
-        self.lock_state().has_handed_out = true;
     }
 
     /// Completes once the gate is closed.
