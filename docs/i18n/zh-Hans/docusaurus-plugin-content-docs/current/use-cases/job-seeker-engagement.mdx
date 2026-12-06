@@ -37,15 +37,15 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
 
 **Initialize** 保存双方信息、状态 **Initiated** 和备注，然后启动三个并行分支：
 
-- `ProcessTimeout` 用 `AnyOf` 等待 60 天 Timer 或 `CompleteProcess` Channel 上的消息。**Accept** RPC 发布这条消息。随后 `ProcessTimeout` 以 **done** 或 **timeout** 完成 Flow。
+- **ProcessTimeout** 用 **AnyOf** 等待 60 天 Timer 或 **CompleteProcess** Channel 上的消息。**Accept** RPC 发布这条消息。已接受的流程以 **done** 完成。到达截止时间时，尚未接受的流程以 **timeout** 完成。Step 将 **Initiated** 改为 **TimedOut**，并保留 **Declined**。
 - **Reminder** 等待五秒 Timer 或 `OptOutReminder` 上的消息。状态不再是 **Initiated** 时，它结束。否则，收到退订时它移到 `RecordReminderOptOut`；Timer 触发时它发送一封邮件，再移回自身。
 - `NotifyExternalSystem` 报告流程开始。**Accept** 和 **Decline** 会带着新状态再次启动它。
 
 两个等待使用不同的 Channel，所以退订不会接受、拒绝或结束这个机会。
 
-状态、备注和更新时间都是 Attribute。**Accept**、**Decline** 和 `RecordReminderOptOut` 共享 `EngagementStatus` 上的锁，所以每次状态判断和备注更新都能看到上一次的结果。退订不改变状态，只追加一条备注。RPC 发现当前状态不允许变更时会失败，也不会启动通知。**Reminder** 发送邮件时不持有锁。
+状态、备注和更新时间都是 Attribute。**Accept**、**Decline**、**RecordReminderOptOut** 和 **ProcessTimeout** 共享 **EngagementStatus** 上的锁，所以每次状态判断和备注更新都能看到上一次的结果。退订不改变状态，只追加一条备注。RPC 发现当前状态不允许变更时会失败，也不会启动通知。**Reminder** 发送邮件时不持有锁。
 
-`ProcessTimeout` 用 `GracefulComplete` 完成，它会等其他分支结束。接受之后，仍在运行的 **Reminder** 在下一次 Timer 触发时结束。
+**ProcessTimeout** 用 **GracefulComplete** 等待其他分支结束。接受或超时后，下一次 **Reminder** 执行会读取最终状态，然后结束，不再发送邮件。
 
 启动端点在 Attribute 匹配等待看到雇主 ID Attribute 之后才返回，所以启动后立刻读取就能看到保存的双方信息。
 
@@ -115,6 +115,9 @@ class ProcessTimeout(Step[None]):
     def __init__(self, flow: "EngagementFlow") -> None:
         self.flow = flow
 
+    def get_step_options(self) -> StepOptions:
+        return StepOptions(execute_lock_attributes=(self.flow.engagement_status.lock(),))
+
     def wait_for(self, context: Context, input: None) -> Wait:
         return Wait.any_of(
             Timer.by_duration(timedelta(days=60)),
@@ -123,13 +126,17 @@ class ProcessTimeout(Step[None]):
 
     def execute(self, context: Context, input: None) -> StepDecision:
         description = self.flow.describe_engagement(context)
+        final_status = description.current_status
         result = "timeout"
-        if description.current_status == Status.ACCEPTED:
+        if final_status == Status.ACCEPTED:
             result = "done"
+        elif final_status == Status.INITIATED:
+            final_status = Status.TIMED_OUT
+            self.flow.update_status(context, final_status, "")
         self.flow.service.update_external_system(
             f"engagement from employer {description.employer_id} "
             f"to job seeker {description.job_seeker_id} "
-            f"finished with status {description.current_status}"
+            f"finished with status {final_status}"
         )
         return graceful_complete(result)
 ```

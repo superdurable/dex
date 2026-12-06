@@ -26,6 +26,7 @@ const (
 	StatusInitiated Status = "Initiated"
 	StatusAccepted  Status = "Accepted"
 	StatusDeclined  Status = "Declined"
+	StatusTimedOut  Status = "TimedOut"
 )
 
 type EngagementInput struct {

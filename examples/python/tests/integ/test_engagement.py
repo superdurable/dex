@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Callable
 
 import pytest
@@ -24,9 +25,64 @@ from dex_examples.products.engagement.engagement_input import EngagementInput
 from dex_examples.products.engagement.status import Status
 from tests.integ.conftest import WAIT_TIMEOUT, wait_until
 
-from dex import AsyncClient, AttributeMatch, WaitForAttributeOptions
+from dex import (
+    AsyncClient,
+    AttributeMatch,
+    DexServiceError,
+    StepExecutionId,
+    TimerId,
+    WaitForAttributeOptions,
+    WaitForStepCompletionOptions,
+)
 
 pytestmark = pytest.mark.integ
+
+
+@pytest.mark.parametrize("expected_status", [Status.TIMED_OUT, Status.DECLINED])
+async def test_engagement_timeout_stops_reminders(
+    app: ExampleApp,
+    client: AsyncClient,
+    new_flow_id: Callable[[str], str],
+    capsys: pytest.CaptureFixture[str],
+    expected_status: Status,
+) -> None:
+    flow_id = new_flow_id("engagement-timeout")
+    await client.start_flow(
+        app.engagement,
+        flow_id,
+        EngagementInput("timeout-employer", flow_id, None),
+        start_options(),
+    )
+    await client.wait_for_step_completion(
+        flow_id,
+        StepExecutionId("Reminder"),
+        WaitForStepCompletionOptions(request_timeout=WAIT_TIMEOUT),
+    )
+    reminder_email = f"sending an email to {flow_id}, title: Reminder: please respond"
+    assert capsys.readouterr().out.count(reminder_email) == 1
+
+    if expected_status is Status.DECLINED:
+        assert await client.invoke_rpc(app.engagement.decline, flow_id, "not now") is (
+            Status.DECLINED
+        )
+
+    async def skip_engagement_deadline() -> bool:
+        try:
+            await client.skip_timer(
+                flow_id, StepExecutionId("ProcessTimeout"), TimerId.by_condition_index(0)
+            )
+            return True
+        except DexServiceError:
+            return False
+
+    await wait_until(
+        "the engagement deadline Timer to be skipped", skip_engagement_deadline
+    )
+    result = await client.wait_for_flow(flow_id, timedelta(seconds=15))
+    assert result.single_output(str) == "timeout"
+    description = await client.invoke_rpc(app.engagement.describe, flow_id)
+    assert description.current_status is expected_status
+    assert reminder_email not in capsys.readouterr().out
 
 
 async def test_engagement_accept_completes_the_flow(
@@ -125,7 +181,7 @@ async def test_engagement_opt_out_of_reminders(
     # Opting out ends the reminder loop but leaves the engagement open.
     async def reminder_is_stopped() -> bool:
         description = await client.invoke_rpc(app.engagement.describe, flow_id)
-        return "user opted out of reminders" in description.notes
+        return "user opted out of reminders" in (description.notes or "")
 
     await wait_until("the reminder loop to stop", reminder_is_stopped)
     await client.invoke_rpc(app.engagement.accept, flow_id, "")

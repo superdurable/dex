@@ -241,6 +241,12 @@ type processTimeout struct {
 	service service.MyService
 }
 
+func (processTimeout) GetStepOptions() *dex.StepOptions {
+	return &dex.StepOptions{
+		ExecuteLockAttributes: []dex.AttributeLock{dex.LockAttribute(EngagementStatus)},
+	}
+}
+
 func (processTimeout) WaitFor(
 	dex.Context,
 	dex.None,
@@ -262,6 +268,11 @@ func (step processTimeout) Execute(
 	result := "timeout"
 	if description.CurrentStatus == StatusAccepted {
 		result = "done"
+	} else if description.CurrentStatus == StatusInitiated {
+		description.CurrentStatus = StatusTimedOut
+		if err := updateStatus(ctx, description.CurrentStatus, ""); err != nil {
+			return nil, err
+		}
 	}
 	step.service.UpdateExternalSystem(fmt.Sprintf(
 		"engagement from employer %s to job seeker %s finished with status %s",

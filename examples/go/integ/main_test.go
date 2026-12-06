@@ -35,7 +35,6 @@ import (
 	"github.com/superdurable/dex/blob-cache-go/blobcache"
 	exampleserver "github.com/superdurable/dex/examples/go/cmd/server/dex"
 	"github.com/superdurable/dex/examples/go/registry"
-	"github.com/superdurable/dex/examples/go/shared/service"
 	"github.com/superdurable/dex/sdk-go/dex"
 )
 
@@ -79,7 +78,7 @@ func newIntegrationEnvironment() (_ *integrationEnvironment, constructionErr err
 		}
 		return client
 	}
-	flows := registry.NewWithRefundLedgerDirectory(service.NewMyService(), getClient, refundLedgerDir)
+	flows := registry.NewWithRefundLedgerDirectory(engagementReminderEmails, getClient, refundLedgerDir)
 	flows = append(flows, conditionOrderProbeFlows()...)
 	flows = append(flows, &OfferResponseWindowProbeFlow{}, &OfferResponseDoubleReplyProbeFlow{}, &ClaimDecisionProbeFlow{})
 	registry, err := dex.NewRegistry(flows)
