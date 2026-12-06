@@ -47,7 +47,11 @@ final class StateRecoveryNoWaitWorkflow implements Flow<Integer> {
                             .maximumAttempts(1)
                             .backoffCoefficient(2.0)
                             .build())
-                    .onExecuteFailureProceedTo(RecoverNoWaitStep.class)
+                    .onExecuteFailureProceedTo(
+                            RecoverNoWaitStep.class,
+                            StepOptions.newBuilder()
+                                    .executeRetry(RetryPolicy.newBuilder().maximumAttempts(1).build())
+                                    .build())
                     .build();
         }
     }
@@ -60,13 +64,13 @@ final class StateRecoveryNoWaitWorkflow implements Flow<Integer> {
 
         @Override
         public StepDecision execute(final Context context, final Integer input) {
-            if (input == 10) {
-                return StepDecision.gracefulComplete(input);
+            if (input == null) {
+                return StepDecision.forceFail("missing recovery Step input");
             }
             if (input == 5) {
                 return StepDecision.goTo(FailingNoWaitStep.class, input * 2);
             }
-            return StepDecision.forceFail("unexpected input " + input);
+            return StepDecision.gracefulComplete(input);
         }
     }
 }

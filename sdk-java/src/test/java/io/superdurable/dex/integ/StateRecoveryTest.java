@@ -17,6 +17,8 @@ import io.superdurable.dex.testing.DexDevTestEnvironment;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -44,14 +46,19 @@ public final class StateRecoveryTest {
         }
     }
 
-    @Test
-    void testStateApiFailAndRecoveryNoWaitUntilWorkflow() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"5, 10", "42, 42"})
+    void executeOnlyRecoveryWithOptionsReceivesFailedStepInput(
+            final int flowInput, final int expectedRecoveryInput) throws Exception {
         try (DexDevTestEnvironment environment = DexDevTestEnvironment.start(
                 cacheDirectory,
                 NO_WAIT_WORKFLOW)) {
             final String flowId = "state-recovery-no-wait-" + UUID.randomUUID();
-            environment.client().startFlow(NO_WAIT_WORKFLOW, flowId, 5);
-            assertEquals(10, environment.client().waitForFlow(flowId, Duration.ofSeconds(30)).getSingleOutput(Integer.class));
+            environment.client().startFlow(NO_WAIT_WORKFLOW, flowId, flowInput);
+            final Integer recoveryInput = environment.client()
+                    .waitForFlow(flowId, Duration.ofSeconds(30))
+                    .getSingleOutput(Integer.class);
+            assertEquals(expectedRecoveryInput, recoveryInput);
         }
     }
 
