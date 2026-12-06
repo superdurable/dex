@@ -15,6 +15,7 @@
 package io.superdurable.dex;
 
 import com.google.protobuf.InvalidProtocolBufferException;
+import io.grpc.StatusRuntimeException;
 import io.superdurable.gen.ChannelResult;
 import io.superdurable.gen.ChannelValues;
 import io.superdurable.gen.ConditionResults;
@@ -331,8 +332,25 @@ final class ValueHydrator {
                     .setFlowId(miss.flowId)
                     .setBlobValue(miss.request));
         }
-        final LoadBlobsResponse response = GrpcCredential.callUnaryWithRetry(credential,
-                () -> service.loadBlobs(request.build()));
+        final LoadBlobsResponse response;
+        try {
+            response = GrpcCredential.callUnaryWithRetry(credential, () -> service.loadBlobs(request.build()));
+        } catch (StatusRuntimeException failure) {
+            if (!GrpcMessageLimits.isMessageSizeError(failure)) {
+                throw failure;
+            }
+            if (misses.size() == 1) {
+                final PendingBlob miss = misses.get(0);
+                throw failure.getStatus().augmentDescription(
+                        "LoadBlobs response for Flow \"" + miss.flowId + "\" blob \"" + miss.key.id
+                                + "\" exceeds the gRPC message size limit")
+                        .withCause(failure).asRuntimeException(failure.getTrailers());
+            }
+            final int midpoint = misses.size() / 2;
+            loadMisses(misses.subList(0, midpoint));
+            loadMisses(misses.subList(midpoint, misses.size()));
+            return;
+        }
         for (PendingBlob miss : misses) {
             final Value concrete = response.getValuesMap().get(miss.key.id);
             if (concrete == null) {

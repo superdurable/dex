@@ -16,7 +16,7 @@ use prost::Message;
 
 use crate::credential::CredentialChannel;
 
-use crate::sdk_error::FlowTargetRequirement;
+use crate::sdk_error::{FlowTargetRequirement, is_grpc_message_size_error};
 use crate::{SdkError, SdkResult};
 
 // The server rejects more than 1000 entries while history offload is on.
@@ -87,36 +87,7 @@ impl ValueHydrator {
         }
         misses.sort_by_cached_key(|key| pending[key][0]);
         for batch in misses.chunks(MAX_LOAD_BLOBS_ENTRIES) {
-            let request = LoadBlobsRequest {
-                entries: batch
-                    .iter()
-                    .map(|key| LoadBlobRequestEntry {
-                        flow_id: key.flow_id.clone(),
-                        blob_value: Some(key.request_value()),
-                    })
-                    .collect(),
-            };
-            let response = self
-                .service
-                .clone()
-                .load_blobs(request)
-                .await
-                .map_err(|status| {
-                    SdkError::from_status(status, "load_blobs", None, FlowTargetRequirement::None)
-                })?
-                .into_inner();
-            for key in batch {
-                let value = response.values.get(&key.id).cloned().ok_or_else(|| {
-                    SdkError::ValueMapping {
-                        message: format!("LoadBlobs omitted blob {}", key.id),
-                    }
-                })?;
-                key.validate_hydrated(&value)?;
-                if let Err(error) = self.write_cache(key, &value) {
-                    tracing::warn!(%error, blob_id = %key.id, "cache hydrated blob");
-                }
-                resolved.insert(key.clone(), value);
-            }
+            self.load_blob_batch(batch, &mut resolved).await?;
         }
         for (key, indexes) in pending {
             let value = resolved
@@ -129,6 +100,58 @@ impl ValueHydrator {
             }
         }
         Ok(hydrated)
+    }
+
+    async fn load_blob_batch(
+        &self,
+        batch: &[BlobKey],
+        resolved: &mut HashMap<BlobKey, Value>,
+    ) -> SdkResult<()> {
+        let request = LoadBlobsRequest {
+            entries: batch
+                .iter()
+                .map(|key| LoadBlobRequestEntry {
+                    flow_id: key.flow_id.clone(),
+                    blob_value: Some(key.request_value()),
+                })
+                .collect(),
+        };
+        let response = match self.service.clone().load_blobs(request).await {
+            Ok(response) => response.into_inner(),
+            Err(status) => {
+                let size_error = is_grpc_message_size_error(&status);
+                if size_error && batch.len() > 1 {
+                    let (first, second) = batch.split_at(batch.len() / 2);
+                    Box::pin(self.load_blob_batch(first, resolved)).await?;
+                    return Box::pin(self.load_blob_batch(second, resolved)).await;
+                }
+                if size_error && let [key] = batch {
+                    return Err(SdkError::oversized_blob(status, &key.flow_id, &key.id));
+                }
+                return Err(SdkError::from_status(
+                    status,
+                    "load_blobs",
+                    None,
+                    FlowTargetRequirement::None,
+                ));
+            }
+        };
+        for key in batch {
+            let value =
+                response
+                    .values
+                    .get(&key.id)
+                    .cloned()
+                    .ok_or_else(|| SdkError::ValueMapping {
+                        message: format!("LoadBlobs omitted blob {}", key.id),
+                    })?;
+            key.validate_hydrated(&value)?;
+            if let Err(error) = self.write_cache(key, &value) {
+                tracing::warn!(%error, blob_id = %key.id, "cache hydrated blob");
+            }
+            resolved.insert(key.clone(), value);
+        }
+        Ok(())
     }
 
     fn read_cache(&self, key: &BlobKey) -> SdkResult<Option<Value>> {
@@ -324,6 +347,7 @@ mod tests {
     #[derive(Clone)]
     struct RecordingBlobService {
         batches: Arc<std::sync::Mutex<Vec<Vec<String>>>>,
+        size_status: Option<tonic::Code>,
     }
 
     impl tonic::server::NamedService for RecordingBlobService {
@@ -372,7 +396,16 @@ mod tests {
                 )
                 .collect::<Vec<_>>();
             self.batches.lock().unwrap().push(blob_ids.clone());
+            let size_status = self.size_status;
             Box::pin(async move {
+                if let Some(code) = size_status
+                    && (blob_ids.len() > 1 || blob_ids.iter().any(|id| id == "oversized-blob"))
+                {
+                    return Err(tonic::Status::new(
+                        code,
+                        "encoded message length too large, the limit is 33554432 bytes",
+                    ));
+                }
                 let values = blob_ids
                     .into_iter()
                     .map(|blob_id| {
@@ -391,11 +424,67 @@ mod tests {
 
     #[tokio::test]
     async fn count_batches_preserve_request_and_result_order() {
+        let blob_ids = (0..2500)
+            .map(|index| format!("blob-{index}"))
+            .collect::<Vec<_>>();
+        let (hydrated, batches) = record_blob_hydration(&blob_ids, None).await;
+        assert_eq!(
+            batches.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![1000, 1000, 500]
+        );
+        assert_eq!(batches.into_iter().flatten().collect::<Vec<_>>(), blob_ids);
+        for (index, value) in hydrated.unwrap().iter().enumerate() {
+            assert_eq!(
+                value.kind,
+                Some(value::Kind::StringValue(format!("value-blob-{index}")))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn oversized_batches_split_in_order_and_name_a_single_oversized_blob() {
+        for code in [tonic::Code::ResourceExhausted, tonic::Code::OutOfRange] {
+            let blob_ids = ["a", "b", "c", "a"].map(str::to_owned);
+            let (hydrated, batches) = record_blob_hydration(&blob_ids, Some(code)).await;
+            assert_eq!(
+                batches,
+                [
+                    vec!["a", "b", "c"],
+                    vec!["a"],
+                    vec!["b", "c"],
+                    vec!["b"],
+                    vec!["c"]
+                ]
+            );
+            for (value, blob_id) in hydrated.unwrap().iter().zip(blob_ids) {
+                assert_eq!(
+                    value.kind,
+                    Some(value::Kind::StringValue(format!("value-{blob_id}")))
+                );
+            }
+
+            let (failure, batches) =
+                record_blob_hydration(&["oversized-blob".to_string()], Some(code)).await;
+            let error = failure.unwrap_err();
+            let service = error.service_error().unwrap();
+            assert_eq!(service.code(), code);
+            assert_eq!(service.flow_id(), Some("flow"));
+            assert!(service.detail().contains("oversized-blob"));
+            assert!(service.detail().contains("33554432"));
+            assert_eq!(batches, [vec!["oversized-blob"]]);
+        }
+    }
+
+    async fn record_blob_hydration(
+        blob_ids: &[String],
+        size_status: Option<tonic::Code>,
+    ) -> (SdkResult<Vec<Value>>, Vec<Vec<String>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let batches = Arc::new(std::sync::Mutex::new(Vec::new()));
         let service = RecordingBlobService {
             batches: Arc::clone(&batches),
+            size_status,
         };
         let (stop_sender, stop_receiver) = tokio::sync::oneshot::channel();
         let server_task = tokio::spawn(
@@ -424,35 +513,17 @@ mod tests {
             )),
             Arc::clone(&cache),
         );
-        let values = (0..2500)
-            .map(|index| Value {
-                kind: Some(value::Kind::InternalBlobIdForStringValue(format!(
-                    "blob-{index}"
-                ))),
+        let values = blob_ids
+            .iter()
+            .map(|blob_id| Value {
+                kind: Some(value::Kind::InternalBlobIdForStringValue(blob_id.clone())),
             })
             .collect();
-        let hydrated = hydrator.hydrate_all("flow", values).await.unwrap();
-        {
-            let batches = batches.lock().unwrap();
-            assert_eq!(
-                batches.iter().map(Vec::len).collect::<Vec<_>>(),
-                vec![1000, 1000, 500]
-            );
-            assert_eq!(
-                batches.iter().flatten().cloned().collect::<Vec<_>>(),
-                (0..2500)
-                    .map(|index| format!("blob-{index}"))
-                    .collect::<Vec<_>>()
-            );
-        }
-        for (index, value) in hydrated.iter().enumerate() {
-            assert_eq!(
-                value.kind,
-                Some(value::Kind::StringValue(format!("value-blob-{index}")))
-            );
-        }
+        let hydrated = hydrator.hydrate_all("flow", values).await;
         cache.close().unwrap();
         stop_sender.send(()).unwrap();
         server_task.await.unwrap().unwrap();
+        let requests = std::mem::take(&mut *batches.lock().unwrap());
+        (hydrated, requests)
     }
 }

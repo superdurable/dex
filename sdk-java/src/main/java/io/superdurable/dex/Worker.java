@@ -107,8 +107,9 @@ public final class Worker implements AutoCloseable {
         this.options = options;
         this.flowDefinitions = FlowDefinitionSources.collect(
                 options.getFlowDefinitionPaths(), options.getFlowDefinitions());
-        final ManagedChannelBuilder<?> channelBuilder = FlowServiceTlsTransport.channelBuilder(
-                options.getServerAddress(), options.getFlowServiceTls());
+        final ManagedChannelBuilder<?> channelBuilder = GrpcMessageLimits.configureChannel(
+                FlowServiceTlsTransport.channelBuilder(options.getServerAddress(), options.getFlowServiceTls()),
+                options.getGrpcMaxMessageBytes());
         this.handlers = newHandlerExecutor(options.getPull().getMaxConcurrentTasks());
         this.bufferedStreamScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
             final Thread thread = new Thread(runnable, "dex-java-buffered-stream");

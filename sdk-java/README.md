@@ -525,6 +525,16 @@ Worker startup reports an authentication error. Bearer
 tokens travel over the same connection as other Dex calls. Configure TLS when
 the network path requires encryption and server authentication.
 
+### gRPC message size
+
+Clients and Workers receive gRPC messages up to 32 MiB by default, including
+RPC responses, blob loads, and Worker task frames. Set
+`ClientOptions.Builder.grpcMaxMessageBytes` or
+`WorkerOptions.Builder.grpcMaxMessageBytes` to a positive byte limit to cap sends
+and receives. Zero uses the default receive limit and leaves sends bounded by
+the server's receive limit. To carry larger values, raise the SDK limit and
+the server's `api.grpcMaxMessageBytes` and leave room for message metadata.
+
 ### TLS
 
 Set `flowServiceTls` on both `ClientOptions` and `WorkerOptions` to connect to a

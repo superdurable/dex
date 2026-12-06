@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::client::flow_service_tls::flow_service_endpoint;
-use crate::credential::{CredentialChannel, CredentialInterceptor};
+use crate::credential::CredentialChannel;
 use dex_protocol::dex::SyncAttributeIndexRequest;
 use dex_protocol::dex::flow_service_client::FlowServiceClient;
 use tokio::runtime::Runtime;
@@ -106,14 +106,13 @@ impl Worker {
         )?;
         let flow_service = {
             let _runtime_guard = runtime.enter();
-            FlowServiceClient::new(CredentialChannel::new(
-                endpoint.connect_lazy(),
-                CredentialInterceptor::new(options.credential_value()),
-            ))
+            options
+                .grpc_message_limits()
+                .flow_service_client(&endpoint, options.credential_value())
         };
         let pull_channel = {
             let _runtime_guard = runtime.enter();
-            crate::worker_pull::outbound_task_channel(endpoint.clone(), options.credential_value())
+            crate::worker_pull::outbound_task_channel(endpoint, options.credential_value())
         };
         let attribute_indexes = registry.attribute_indexes().clone();
         let flow_types = registry.flow_types().into_iter().collect();
@@ -121,7 +120,12 @@ impl Worker {
         let negotiated_protocol_version = NegotiatedServerProtocolVersion::default();
         let dispatcher =
             WorkerDispatcher::new(registry, hydrator, negotiated_protocol_version.clone());
-        let pull = PullWorker::new(options.pull_value(), &dispatcher, pull_channel)?;
+        let pull = PullWorker::new(
+            options.pull_value(),
+            &dispatcher,
+            pull_channel,
+            options.grpc_message_limits(),
+        )?;
         let (shutdown, _) = watch::channel(false);
         Ok(Self {
             runtime,

@@ -48,6 +48,7 @@ public final class WorkerOptions {
     private final PullWorkerOptions pull;
     private final Credential credential;
     private final FlowServiceTlsOptions flowServiceTls;
+    private final int grpcMaxMessageBytes;
     private final List<Path> flowDefinitionPaths;
     private final List<FlowDefinitionDocument> flowDefinitions;
 
@@ -59,6 +60,7 @@ public final class WorkerOptions {
         this.pull = builder.pull;
         this.credential = builder.credential;
         this.flowServiceTls = builder.flowServiceTls;
+        this.grpcMaxMessageBytes = builder.grpcMaxMessageBytes;
         this.flowDefinitionPaths = builder.flowDefinitionPaths;
         this.flowDefinitions = builder.flowDefinitions;
     }
@@ -100,6 +102,10 @@ public final class WorkerOptions {
         return flowServiceTls;
     }
 
+    int getGrpcMaxMessageBytes() {
+        return grpcMaxMessageBytes;
+    }
+
     List<Path> getFlowDefinitionPaths() {
         return flowDefinitionPaths;
     }
@@ -118,6 +124,7 @@ public final class WorkerOptions {
         private PullWorkerOptions pull = PullWorkerOptions.newBuilder().build();
         private Credential credential;
         private FlowServiceTlsOptions flowServiceTls;
+        private int grpcMaxMessageBytes;
         private List<Path> flowDefinitionPaths = Collections.emptyList();
         private List<FlowDefinitionDocument> flowDefinitions = Collections.emptyList();
 
@@ -195,6 +202,29 @@ public final class WorkerOptions {
          */
         public Builder flowServiceTls(final FlowServiceTlsOptions value) {
             this.flowServiceTls = value;
+            return this;
+        }
+
+        /**
+         * Sets the maximum size in bytes of a gRPC message sent or received by the Worker.
+         *
+         * <p>This applies to FlowService calls such as blob loads and to Step and RPC
+         * task streams. See {@link ClientOptions.Builder#grpcMaxMessageBytes(int)} for
+         * defaults and how to account for server limits and message metadata.
+         *
+         * <pre>{@code
+         * WorkerOptions options = WorkerOptions.newBuilder()
+         *         .grpcMaxMessageBytes(64 << 20)
+         *         .build();
+         * }</pre>
+         *
+         * @param value zero for a 32 MiB receive limit and no SDK send limit, or a positive limit in bytes
+         * @return this builder
+         * @throws IllegalArgumentException if value is negative
+         * @since 1.45.3
+         */
+        public Builder grpcMaxMessageBytes(final int value) {
+            this.grpcMaxMessageBytes = GrpcMessageLimits.validateConfiguredBytes(value);
             return this;
         }
 

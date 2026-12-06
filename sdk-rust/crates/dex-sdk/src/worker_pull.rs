@@ -30,6 +30,7 @@ use tonic::transport::Endpoint;
 use tonic::{Code, Status};
 
 use crate::Credential;
+use crate::client_options::GrpcMessageLimits;
 use crate::context::InvocationCancellation;
 use crate::credential::{CredentialChannel, CredentialInterceptor};
 use crate::pull_registration::PullRegistration;
@@ -84,6 +85,7 @@ pub(crate) fn outbound_task_channel(
 pub(crate) struct PullWorker {
     dispatcher: WorkerDispatcher,
     channel: CredentialChannel,
+    grpc_message_limits: GrpcMessageLimits,
     credential: Option<Arc<dyn Credential>>,
     app_worker_id: String,
     flow_types: Vec<String>,
@@ -201,6 +203,7 @@ impl PullWorker {
         options: &PullWorkerOptions,
         dispatcher: &WorkerDispatcher,
         channel: CredentialChannel,
+        grpc_message_limits: GrpcMessageLimits,
     ) -> SdkResult<Self> {
         // Only the default floor reads the CPU count; an explicit floor never uses it.
         let cpu_count = if options.min_open_slots.is_some() {
@@ -298,6 +301,7 @@ impl PullWorker {
             dispatcher: dispatcher.clone(),
             credential: channel.credential(),
             channel,
+            grpc_message_limits,
             app_worker_id,
             flow_types,
             task_queue: options.task_queue.clone(),
@@ -444,6 +448,7 @@ impl PullWorker {
         for (stream_id, slot_kind) in pending {
             let worker = PullStream {
                 channel: self.channel.clone(),
+                grpc_message_limits: self.grpc_message_limits,
                 credential: self.credential.clone(),
                 dispatcher: self.dispatcher.clone(),
                 app_worker_id: self.app_worker_id.clone(),
@@ -475,6 +480,7 @@ fn slot_kind_label(slot_kind: PollWorkerSlotKind) -> &'static str {
 
 struct PullStream {
     channel: CredentialChannel,
+    grpc_message_limits: GrpcMessageLimits,
     credential: Option<Arc<dyn Credential>>,
     dispatcher: WorkerDispatcher,
     app_worker_id: String,
@@ -582,7 +588,9 @@ impl PullStream {
         let mut client = WorkerTaskServiceClient::new(poll_transport::PollTransport::new(
             self.channel.clone(),
             stream_reset,
-        ));
+        ))
+        .max_decoding_message_size(self.grpc_message_limits.receive_bytes())
+        .max_encoding_message_size(self.grpc_message_limits.send_bytes());
         let register_send_latch = self
             .shared
             .slot_settings
@@ -1569,6 +1577,7 @@ mod tests {
                             .stop_on_permanent_stream_rejection(should_stop),
                         &dispatcher,
                         channel,
+                        GrpcMessageLimits::default(),
                     )
                     .expect("pull Worker");
                     let registration = Arc::clone(&worker.registration);
@@ -1680,6 +1689,7 @@ mod tests {
                 .stop_on_permanent_stream_rejection(true),
             &dispatcher,
             channel,
+            GrpcMessageLimits::default(),
         )
         .expect("Worker");
         let registration = Arc::clone(&worker.registration);
@@ -1816,6 +1826,7 @@ mod tests {
                 .stop_on_permanent_stream_rejection(true),
             &dispatcher,
             channel,
+            GrpcMessageLimits::default(),
         )
         .expect("Worker");
         let registration = Arc::clone(&worker.registration);
@@ -1984,6 +1995,7 @@ mod tests {
                 &PullWorkerOptions::new().max_concurrent_tasks(capacity),
                 &dispatcher,
                 channel,
+                GrpcMessageLimits::default(),
             )
             .expect("Worker");
             assert_eq!(
@@ -2263,6 +2275,7 @@ mod tests {
             &PullWorkerOptions::new().max_concurrent_tasks(1),
             &dispatcher,
             channel,
+            GrpcMessageLimits::default(),
         )
         .expect("pull Worker");
         let (stop, shutdown) = watch::channel(false);
@@ -2454,6 +2467,7 @@ mod tests {
         });
         let mut stream = PullStream {
             channel,
+            grpc_message_limits: GrpcMessageLimits::default(),
             credential: None,
             dispatcher,
             app_worker_id: "worker".to_string(),
@@ -2772,6 +2786,7 @@ mod tests {
             &PullWorkerOptions::new().app_worker_id("worker-drain"),
             &dispatcher,
             channel,
+            GrpcMessageLimits::default(),
         )
         .expect("pull Worker");
         let (stop, shutdown) = watch::channel(false);
@@ -2889,6 +2904,7 @@ mod tests {
                 .stop_drain_timeout(Duration::from_secs(7)),
             &dispatcher,
             channel,
+            GrpcMessageLimits::default(),
         )
         .expect("pull Worker");
         let (stop, shutdown) = watch::channel(false);
@@ -2996,6 +3012,7 @@ mod tests {
             &PullWorkerOptions::new().app_worker_id("worker-cancel"),
             &dispatcher,
             channel,
+            GrpcMessageLimits::default(),
         )
         .expect("pull Worker");
         let (stop, shutdown) = watch::channel(false);
