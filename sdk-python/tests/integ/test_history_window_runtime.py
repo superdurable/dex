@@ -17,15 +17,16 @@ from dex import DexServiceError, FlowConfig, StartFlowOptions
 from dex.dexpb import dex_pb2 as pb
 
 from .environment import DexDevTestEnvironment
-from .flow_service_client import flow_service_client
+from .flow_service_client import open_flow_service_client
 from .no_state_flow import NoStateFlow
 from .shared import unique_id
 
 
 def _read_history_window_events(flow_id: str, run_id: str) -> int:
-    response = flow_service_client().GetFlowState(
-        pb.GetFlowStateRequest(flow_id=flow_id, run_id=run_id)
-    )
+    with open_flow_service_client() as flow_service:
+        response = flow_service.GetFlowState(
+            pb.GetFlowStateRequest(flow_id=flow_id, run_id=run_id)
+        )
     config = cast(pb.FlowConfig, response.flow_config)
     assert config.HasField("history_window_events")
     return config.history_window_events

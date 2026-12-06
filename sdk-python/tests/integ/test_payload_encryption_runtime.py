@@ -54,7 +54,7 @@ from dex.dexpb import dex_pb2 as pb
 
 from .async_environment import AsyncDexDevTestEnvironment
 from .environment import DexDevTestEnvironment
-from .flow_service_client import flow_service_client
+from .flow_service_client import open_flow_service_client
 from .payload_encryption_flow import (
     APPROVE_PERMISSION,
     AWAITING_APPROVAL,
@@ -171,16 +171,18 @@ def eventually(read: Callable[[], ResultT | None], timeout: float = 30) -> Resul
 
 
 def history_bytes(flow_id: str) -> bytes:
-    response = flow_service_client().GetHistoryEvents(
-        pb.GetHistoryEventsRequest(flow_id=flow_id, estimate_page_size=1000)
-    )
+    with open_flow_service_client() as flow_service:
+        response = flow_service.GetHistoryEvents(
+            pb.GetHistoryEventsRequest(flow_id=flow_id, estimate_page_size=1000)
+        )
     return bytes(response.SerializeToString())
 
 
 def raw_attributes(flow_id: str, *keys: str) -> dict[str, pb.Value]:
-    response = flow_service_client().GetAttributes(
-        pb.GetAttributesRequest(flow_id=flow_id, keys=keys)
-    )
+    with open_flow_service_client() as flow_service:
+        response = flow_service.GetAttributes(
+            pb.GetAttributesRequest(flow_id=flow_id, keys=keys)
+        )
     return {entry.key: entry.value for entry in response.attributes}
 
 
@@ -190,9 +192,8 @@ def envelope_key_id(value: pb.Value) -> str:
 
 
 def raw_last_failure_detail(flow_id: str) -> str | None:
-    response = flow_service_client().GetFlowState(
-        pb.GetFlowStateRequest(flow_id=flow_id)
-    )
+    with open_flow_service_client() as flow_service:
+        response = flow_service.GetFlowState(pb.GetFlowStateRequest(flow_id=flow_id))
     for step in response.active_step_executions:
         if step.HasField("last_failure_info"):
             details = step.last_failure_info.details
@@ -386,9 +387,10 @@ def test_reasons_and_force_fail_text_are_encrypted(tmp_path: Path) -> None:
         result = client.wait_for_flow(failing_id, WAIT)
         assert result.status is FlowStatus.FAILED
         assert result.error_message == SECRET_CHILD_FAILURE
-        raw = flow_service_client().WaitForFlow(
-            pb.WaitForFlowRequest(flow_id=failing_id, needs_results=True)
-        )
+        with open_flow_service_client() as flow_service:
+            raw = flow_service.WaitForFlow(
+                pb.WaitForFlowRequest(flow_id=failing_id, needs_results=True)
+            )
         assert raw.error_message.startswith("dex-encoded:")
 
         stopped_id = unique_id("payload-encryption-stop")
@@ -604,7 +606,8 @@ def test_invoke_rpc_replay_with_new_ciphertext_runs_the_handler_once(
                 scope,
             )
             sent_inputs.append(request.input.SerializeToString())
-            response = flow_service_client().InvokeRPC(request)
+            with open_flow_service_client() as flow_service:
+                response = flow_service.InvokeRPC(request)
             output = payloads.decode_values([response.output], scope.context)[0]
             outputs.append(output.int_value)
         assert sent_inputs[0] != sent_inputs[1]

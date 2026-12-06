@@ -26,7 +26,7 @@ from dex.dexpb import dex_pb2 as pb
 
 from .clone_fork_flow import CloneForkSessionFlow
 from .environment import DexDevTestEnvironment
-from .flow_service_client import flow_service_client
+from .flow_service_client import open_flow_service_client
 from .shared import unique_id
 
 
@@ -111,16 +111,16 @@ def test_time_travel_by_event_id_returns_to_the_waiting_point() -> None:
 
 
 def await_wait_for_completed_event_id(flow_id: str, run_id: str) -> int:
-    service = flow_service_client()
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        response = service.GetHistoryEvents(
-            pb.GetHistoryEventsRequest(
-                flow_id=flow_id, run_id=run_id, estimate_page_size=100
+    with open_flow_service_client() as service:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            response = service.GetHistoryEvents(
+                pb.GetHistoryEventsRequest(
+                    flow_id=flow_id, run_id=run_id, estimate_page_size=100
+                )
             )
-        )
-        for event in response.events:
-            if event.HasField("step_wait_for_completed"):
-                return int(event.event_id)
-        time.sleep(0.02)
+            for event in response.events:
+                if event.HasField("step_wait_for_completed"):
+                    return int(event.event_id)
+            time.sleep(0.02)
     raise AssertionError(f"WaitFor of {flow_id} did not complete")
