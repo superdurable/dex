@@ -61,12 +61,12 @@ type sessionModel struct {
 	// queuedBeforeChat are texts queued before this chat loaded; they
 	// carry no origin.
 	queuedBeforeChat  []string
-	pendingInterrupts map[string]dexagents.AgentInterrupt
-	// undecidedInterrupts left the snapshot after another client resolved
-	// them; each waits for its own event or a decisive record.
+	pendingInterrupts map[string]shownInterrupt
+	// undecidedInterrupts left the snapshot without a local answer; each
+	// waits for its own event or record.
 	undecidedInterrupts map[string]undecidedInterrupt
 	ownResolutions      map[string]sessionfeed.InterruptResolution
-	resolvedByEvent     map[string]interruptResolvedPayload
+	resolvedByEvent     map[interruptKey]interruptResolvedPayload
 	cancelAcceptedTurns map[string]bool
 	endEvents           map[string]turnEndEvent
 
@@ -117,13 +117,6 @@ type interruptResolvedPayload struct {
 	ResolverName       string  `json:"-"`
 }
 
-type undecidedInterrupt struct {
-	interrupt dexagents.AgentInterrupt
-	// eventDeadline ends the wait for the event; a missed event then
-	// falls back to the record.
-	eventDeadline time.Time
-}
-
 func newSessionModel(feed *RemoteSessionFeed, sessionID string, epoch int64, isResumed bool) *sessionModel {
 	return &sessionModel{
 		feed:                feed,
@@ -133,10 +126,10 @@ func newSessionModel(feed *RemoteSessionFeed, sessionID string, epoch int64, isR
 		startedTurns:        map[string]bool{},
 		finishedTurns:       map[string]bool{},
 		turnEndDeadlines:    map[string]time.Time{},
-		pendingInterrupts:   map[string]dexagents.AgentInterrupt{},
+		pendingInterrupts:   map[string]shownInterrupt{},
 		undecidedInterrupts: map[string]undecidedInterrupt{},
 		ownResolutions:      map[string]sessionfeed.InterruptResolution{},
-		resolvedByEvent:     map[string]interruptResolvedPayload{},
+		resolvedByEvent:     map[interruptKey]interruptResolvedPayload{},
 		cancelAcceptedTurns: map[string]bool{},
 		endEvents:           map[string]turnEndEvent{},
 		liveToolCalls:       map[string]sessionfeed.ToolCallChanged{},
@@ -682,16 +675,28 @@ func (model *sessionModel) applyToolCalls(snapshot dexagents.AgentSnapshot) {
 }
 
 func (model *sessionModel) applyInterrupts(snapshot dexagents.AgentSnapshot) {
+	activeTurnID := ""
+	if snapshot.State != nil && snapshot.State.ActiveTurnID != nil {
+		activeTurnID = *snapshot.State.ActiveTurnID
+	}
 	current := map[string]bool{}
 	for _, interrupt := range snapshot.PendingInterrupts {
 		current[interrupt.InterruptID] = true
-		if _, isKnown := model.pendingInterrupts[interrupt.InterruptID]; isKnown {
-			continue
+		turnID := interruptTurnID(interrupt, snapshot.ToolCalls, activeTurnID)
+		if shown, isShown := model.pendingInterrupts[interrupt.InterruptID]; isShown {
+			if shown.turnID == turnID {
+				continue
+			}
+			model.endShownInterrupt(interrupt.InterruptID)
 		}
-		if _, isUndecided := model.undecidedInterrupts[interrupt.InterruptID]; isUndecided {
-			continue
+		if undecided, isUndecided := model.undecidedInterrupts[interrupt.InterruptID]; isUndecided {
+			if undecided.turnID == turnID {
+				continue
+			}
+			// The screen keys prompts by ID, so the earlier turn's prompt closes first.
+			model.closeUndecidedInterrupt(interrupt.InterruptID)
 		}
-		model.pendingInterrupts[interrupt.InterruptID] = interrupt
+		model.pendingInterrupts[interrupt.InterruptID] = shownInterrupt{interrupt: interrupt, turnID: turnID}
 		update := interruptUpdate(interrupt, snapshot.ToolCalls)
 		if approval, isApproval := update.(sessionfeed.ApprovalRequested); isApproval {
 			approval.RememberRule = rememberRule(interrupt, snapshot)
@@ -700,126 +705,14 @@ func (model *sessionModel) applyInterrupts(snapshot dexagents.AgentSnapshot) {
 		model.emit(update)
 	}
 	for _, interruptID := range sortedInterruptIDs(model.pendingInterrupts) {
-		if current[interruptID] {
-			continue
+		if !current[interruptID] {
+			model.endShownInterrupt(interruptID)
 		}
-		interrupt := model.pendingInterrupts[interruptID]
-		delete(model.pendingInterrupts, interruptID)
-		if own, isOwn := model.ownResolutions[interruptID]; isOwn {
-			delete(model.ownResolutions, interruptID)
-			model.emit(sessionfeed.InterruptResolved{InterruptID: interruptID, Resolution: own})
-			continue
-		}
-		model.undecidedInterrupts[interruptID] = undecidedInterrupt{
-			interrupt:     interrupt,
-			eventDeadline: model.feed.now().Add(model.feed.timings.TurnEndEventWait),
-		}
-	}
-	activeTurnID := ""
-	if snapshot.State != nil && snapshot.State.ActiveTurnID != nil {
-		activeTurnID = *snapshot.State.ActiveTurnID
 	}
 	for _, interruptID := range sortedInterruptIDs(model.undecidedInterrupts) {
-		if model.reportResolutionFromEvent(interruptID) {
-			continue
-		}
-		undecided := model.undecidedInterrupts[interruptID]
-		if model.isEventsAvailable && model.feed.now().Before(undecided.eventDeadline) {
-			continue
-		}
-		if resolution, isDecided := recordedResolution(undecided.interrupt, snapshot.ToolCalls, activeTurnID); isDecided {
-			model.reportForeignResolution(interruptID, resolution, "")
-		}
+		model.recordUndecidedEvidence(interruptID, snapshot.ToolCalls, activeTurnID)
 	}
-}
-
-// reportResolutionFromEvent reports an undecided interrupt from its own
-// interrupt_resolved event. It returns true when it reported one.
-func (model *sessionModel) reportResolutionFromEvent(interruptID string) bool {
-	undecided, isUndecided := model.undecidedInterrupts[interruptID]
-	payload, hasEvent := model.resolvedByEvent[interruptID]
-	if !isUndecided || !hasEvent {
-		return false
-	}
-	isQuestion := undecided.interrupt.Kind == dexagents.InterruptKindQuestion
-	resolution := sessionfeed.InterruptRejected
-	switch {
-	case payload.CancellationReason != nil:
-		resolution = sessionfeed.InterruptWithdrawn
-	case isQuestion && payload.Answered:
-		resolution = sessionfeed.InterruptAnswered
-	case isQuestion:
-		resolution = sessionfeed.InterruptDeclined
-	case payload.Approved:
-		resolution = sessionfeed.InterruptApproved
-	}
-	model.reportForeignResolution(interruptID, resolution, payload.ResolverName)
-	return true
-}
-
-// reportForeignResolution ends an undecided interrupt. Withdrawn names no
-// client, so the screen closes it without a claim.
-func (model *sessionModel) reportForeignResolution(interruptID string, resolution sessionfeed.InterruptResolution, resolverName string) {
-	delete(model.undecidedInterrupts, interruptID)
-	resolved := sessionfeed.InterruptResolved{InterruptID: interruptID, Resolution: resolution}
-	if resolution != sessionfeed.InterruptWithdrawn {
-		resolved.ResolvedBy, resolved.ResolverName = otherClientOrigin, resolverName
-	}
-	model.emit(resolved)
-}
-
-// recordedResolution reads an interrupt's outcome from its tool call record
-// when the record alone decides it. It returns false while the session may
-// still apply a decision. It returns InterruptWithdrawn, which the screen
-// shows without a claim, when the record cannot tell the outcome.
-func recordedResolution(interrupt dexagents.AgentInterrupt, calls []dexagents.AgentToolCall, activeTurnID string) (sessionfeed.InterruptResolution, bool) {
-	index := slices.IndexFunc(calls, func(call dexagents.AgentToolCall) bool { return call.ToolCallID == interrupt.ToolCallID })
-	if index < 0 {
-		return sessionfeed.InterruptWithdrawn, true
-	}
-	call := calls[index]
-	isTurnOver := call.TurnID != activeTurnID
-	if interrupt.Kind == dexagents.InterruptKindQuestion {
-		return recordedQuestionResolution(interrupt.InterruptID, call, isTurnOver)
-	}
-	switch {
-	case call.Status == dexagents.ToolCallStatusAwaitingApproval:
-		// resolve_interrupt or the cancel_turn handoff left a decision to apply.
-		return sessionfeed.InterruptWithdrawn, isTurnOver
-	case len(call.InputAnswers) > 0:
-		// A tool asks questions only after its approval.
-		return sessionfeed.InterruptApproved, true
-	case call.Status == dexagents.ToolCallStatusRejected || call.Status == dexagents.ToolCallStatusFailed:
-		// A rejection, a withdrawal, a declined follow-up, and an unrun call look alike.
-		return sessionfeed.InterruptWithdrawn, true
-	default:
-		return sessionfeed.InterruptApproved, true
-	}
-}
-
-func recordedQuestionResolution(interruptID string, call dexagents.AgentToolCall, isTurnOver bool) (sessionfeed.InterruptResolution, bool) {
-	for _, answer := range call.InputAnswers {
-		if answer.InterruptID != interruptID {
-			continue
-		}
-		if answer.Resolution == dexagents.QuestionResolutionAnswered {
-			return sessionfeed.InterruptAnswered, true
-		}
-		return sessionfeed.InterruptDeclined, true
-	}
-	switch {
-	case call.Status == dexagents.ToolCallStatusAwaitingAnswer:
-		// answer_question or the cancel_turn handoff left an answer to apply.
-		return sessionfeed.InterruptWithdrawn, isTurnOver
-	case call.Status == dexagents.ToolCallStatusRejected && call.CancellationReason == nil:
-		// Without a recorded answer, this was the call's last question.
-		return sessionfeed.InterruptDeclined, true
-	case call.Status == dexagents.ToolCallStatusSucceeded:
-		// ask_user records its answer as the call's output.
-		return sessionfeed.InterruptAnswered, true
-	default:
-		return sessionfeed.InterruptWithdrawn, true
-	}
+	model.settleDueInterrupts()
 }
 
 func (model *sessionModel) applyActivity(snapshot dexagents.AgentSnapshot) {
@@ -971,7 +864,7 @@ func (model *sessionModel) applyEventNow(event dexagents.AgentEvent) bool {
 			if err := json.Unmarshal([]byte(event.Payload), &resolved); err == nil {
 				// A malformed name must not discard the outcome.
 				resolved.ResolverName, _ = payload["resolver_name"].(string)
-				model.resolvedByEvent[interruptID] = resolved
+				model.resolvedByEvent[interruptKey{turnID: turnID, interruptID: interruptID}] = resolved
 				model.reportResolutionFromEvent(interruptID)
 			}
 		}

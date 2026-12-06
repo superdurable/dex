@@ -25,8 +25,10 @@ type foreignStep struct {
 	event     string
 	eventsOff bool
 	waitPast  bool
-	leave     bool
-	want      []sessionfeed.InterruptResolved
+	// timer fires the loop's refresh timer without a new snapshot.
+	timer bool
+	leave bool
+	want  []sessionfeed.InterruptResolved
 }
 
 var (
@@ -44,6 +46,9 @@ const (
 	askUserAnsweredEvent  = `{"interrupt_id":"call-1","kind":"question","approved":true,"answered":true,"cancellation_reason":null,"resolver_name":"Bob"}`
 )
 
+// questionDeclinedText is what Python and TypeScript sessions record for a declined question.
+const questionDeclinedText = "The user declined to answer."
+
 // foreignRecord builds the publish call's record; an empty reason means none.
 func foreignRecord(status dexagents.ToolCallStatus, reason dexagents.ToolCallCancellationReason, answers ...dexagents.QuestionAnswer) dexagents.AgentToolCall {
 	record := dexagents.AgentToolCall{ToolCallID: "call-1", TurnID: "turn-1", ToolName: "publish", Status: status, RequiresApproval: true, InputAnswers: answers}
@@ -53,11 +58,22 @@ func foreignRecord(status dexagents.ToolCallStatus, reason dexagents.ToolCallCan
 	return record
 }
 
+func rejectedWithText(text string) dexagents.AgentToolCall {
+	record := foreignRecord(dexagents.ToolCallStatusRejected, "")
+	record.RejectionMessage = &text
+	return record
+}
+
 func foreignSnapshot(record dexagents.AgentToolCall, pending ...dexagents.AgentInterrupt) *dexagents.AgentSnapshot {
 	snapshot := snapshotOf(runningState("turn-1", 0), message(1, "turn-1", dexagents.MessageRoleUser, "a"))
 	snapshot.PendingInterrupts = pending
 	snapshot.ToolCalls = []dexagents.AgentToolCall{record}
 	return &snapshot
+}
+
+func withoutRecords(snapshot *dexagents.AgentSnapshot) *dexagents.AgentSnapshot {
+	snapshot.ToolCalls = nil
+	return snapshot
 }
 
 func resolvedByOther(interruptID string, resolution sessionfeed.InterruptResolution, resolverName string) []sessionfeed.InterruptResolved {
@@ -73,12 +89,16 @@ func TestForeignInterruptOutcomes(t *testing.T) {
 	awaitingApproval := foreignRecord(dexagents.ToolCallStatusAwaitingApproval, "")
 	handedBack := foreignRecord(dexagents.ToolCallStatusAwaitingApproval, dexagents.ToolCallCancellationReasonTurnCancelled)
 	approved := foreignRecord(dexagents.ToolCallStatusApproved, "")
-	rejected := foreignRecord(dexagents.ToolCallStatusRejected, "")
+	rejected := rejectedWithText(questionDeclinedText)
+	plainRejected := foreignRecord(dexagents.ToolCallStatusRejected, "")
+	reasonedRejected := rejectedWithText("too risky")
+	deadlinePassed := rejectedWithText(dexagents.ApprovalDeadlinePassed)
 	steered := foreignRecord(dexagents.ToolCallStatusRejected, dexagents.ToolCallCancellationReasonSteered)
 	turnCancelled := foreignRecord(dexagents.ToolCallStatusRejected, dexagents.ToolCallCancellationReasonTurnCancelled)
 	awaitingAnswer := foreignRecord(dexagents.ToolCallStatusAwaitingAnswer, "")
 	rejectedAfterAnswer := foreignRecord(dexagents.ToolCallStatusRejected, "",
 		dexagents.QuestionAnswer{InterruptID: "call-1-input-1", Question: "Which branch?", Answer: "main", Resolution: dexagents.QuestionResolutionAnswered})
+	rejectedAfterAnswer.RejectionMessage = rejected.RejectionMessage
 
 	for _, testCase := range []struct {
 		name    string
@@ -183,6 +203,44 @@ func TestForeignInterruptOutcomes(t *testing.T) {
 			{waitPast: true, snapshot: foreignSnapshot(approved), want: resolvedByOther("call-1", sessionfeed.InterruptApproved, "")},
 			{event: approvedByAliceEvent},
 		}},
+		{name: "approved record settles at the timer without a new snapshot", steps: []foreignStep{
+			{snapshot: foreignSnapshot(approved)},
+			{timer: true},
+			{waitPast: true, timer: true, want: resolvedByOther("call-1", sessionfeed.InterruptApproved, "")},
+		}},
+		{name: "follow-up evidence survives a later declined record", steps: []foreignStep{
+			{snapshot: foreignSnapshot(awaitingAnswer, foreignQuestion)},
+			{snapshot: foreignSnapshot(rejected)},
+			{waitPast: true, snapshot: foreignSnapshot(rejected), want: append(
+				resolvedByOther("call-1", sessionfeed.InterruptApproved, ""),
+				resolvedByOther("call-1-input-1", sessionfeed.InterruptDeclined, "")...)},
+		}},
+		{name: "evidence survives the record leaving the snapshot", steps: []foreignStep{
+			{snapshot: foreignSnapshot(approved)},
+			{snapshot: withoutRecords(foreignSnapshot(approved))},
+			{waitPast: true, timer: true, want: resolvedByOther("call-1", sessionfeed.InterruptApproved, "")},
+		}},
+		{name: "evidence settles at once when live events turn off", steps: []foreignStep{
+			{snapshot: foreignSnapshot(approved)},
+			{eventsOff: true, want: resolvedByOther("call-1", sessionfeed.InterruptApproved, "")},
+		}},
+		// A rejection without text is the approval's own: follow-up declines always record text.
+		{name: "plain rejection without events", steps: []foreignStep{
+			{eventsOff: true},
+			{snapshot: foreignSnapshot(plainRejected), want: resolvedByOther("call-1", sessionfeed.InterruptRejected, "")},
+		}},
+		{name: "plain rejection whose event never came", steps: []foreignStep{
+			{snapshot: foreignSnapshot(plainRejected)},
+			{waitPast: true, snapshot: foreignSnapshot(plainRejected), want: resolvedByOther("call-1", sessionfeed.InterruptRejected, "")},
+		}},
+		{name: "rejection with text without events", steps: []foreignStep{
+			{eventsOff: true},
+			{snapshot: foreignSnapshot(reasonedRejected), want: withdrawnSilently("call-1")},
+		}},
+		{name: "passed approval deadline without events", steps: []foreignStep{
+			{eventsOff: true},
+			{snapshot: foreignSnapshot(deadlinePassed), want: withdrawnSilently("call-1")},
+		}},
 		{name: "held interrupt ends when the chat leaves the session", steps: []foreignStep{
 			{snapshot: foreignSnapshot(awaitingApproval)},
 			{leave: true, want: withdrawnSilently("call-1")},
@@ -207,11 +265,16 @@ func TestForeignInterruptOutcomes(t *testing.T) {
 			harness.applySnapshot(*foreignSnapshot(startRecord, pending))
 			harness.drain()
 			for index, step := range testCase.steps {
-				if step.eventsOff {
-					harness.model.isEventsAvailable = false
-				}
 				if step.waitPast {
 					harness.now = harness.now.Add(harness.feed.timings.TurnEndEventWait + time.Second)
+				}
+				if step.eventsOff {
+					harness.model.isEventsAvailable = false
+					harness.model.trySettle()
+					harness.model.settleDueInterrupts()
+				}
+				if step.timer {
+					harness.model.settleDueInterrupts()
 				}
 				if step.event != "" {
 					harness.model.applyEvent(endEvent("turn-1", "interrupt_resolved", step.event))
@@ -226,4 +289,74 @@ func TestForeignInterruptOutcomes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func turnTwoSnapshot(record dexagents.AgentToolCall, pending ...dexagents.AgentInterrupt) dexagents.AgentSnapshot {
+	snapshot := snapshotOf(runningState("turn-2", 1),
+		message(1, "turn-1", dexagents.MessageRoleUser, "a"),
+		message(2, "turn-2", dexagents.MessageRoleUser, "b"))
+	record.TurnID = "turn-2"
+	snapshot.PendingInterrupts = pending
+	snapshot.ToolCalls = []dexagents.AgentToolCall{record}
+	return snapshot
+}
+
+// A later turn that reuses the tool call ID shows its own approval, and
+// the earlier turn's late event never settles it.
+func TestReusedToolCallIDInALaterTurn(t *testing.T) {
+	harness := newModelHarness(t)
+	startTurnOne(harness)
+	awaitingApproval := foreignRecord(dexagents.ToolCallStatusAwaitingApproval, "")
+	harness.applySnapshot(*foreignSnapshot(awaitingApproval, foreignApproval))
+	harness.drain()
+	// Turn 1's approval leaves the snapshot; its event is missed.
+	harness.applySnapshot(*foreignSnapshot(awaitingApproval))
+	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+
+	harness.model.applyEvent(endEvent("turn-1", "turn_completed", `{}`))
+	harness.applySnapshot(turnTwoSnapshot(awaitingApproval, foreignApproval))
+	updates := harness.drain()
+	closed := updateIndex(t, updates, "turn 1's prompt closes", func(update sessionfeed.SessionUpdate) bool {
+		resolved, isResolved := update.(sessionfeed.InterruptResolved)
+		return isResolved && resolved == sessionfeed.InterruptResolved{InterruptID: "call-1", Resolution: sessionfeed.InterruptWithdrawn}
+	})
+	requested := updateIndex(t, updates, "turn 2's prompt", func(update sessionfeed.SessionUpdate) bool {
+		_, isApproval := update.(sessionfeed.ApprovalRequested)
+		return isApproval
+	})
+	require.Less(t, closed, requested)
+
+	// Turn 2's approval waits for its answer past every wait.
+	harness.now = harness.now.Add(harness.feed.timings.TurnEndEventWait + time.Second)
+	harness.applySnapshot(turnTwoSnapshot(awaitingApproval, foreignApproval))
+	harness.model.settleDueInterrupts()
+	harness.model.applyEvent(endEvent("turn-1", "interrupt_resolved", approvedByAliceEvent))
+	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()), "turn 1's late event")
+
+	// Another client rejects turn 2's approval; only turn 2's event decides it.
+	harness.applySnapshot(turnTwoSnapshot(awaitingApproval))
+	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	harness.model.applyEvent(endEvent("turn-2", "interrupt_resolved", rejectedByBobEvent))
+	require.Equal(t, resolvedByOther("call-1", sessionfeed.InterruptRejected, "Bob"), updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+}
+
+// An approval still applying when its turn ends closes without a claim after the wait.
+func TestUndecidedApprovalWhenItsTurnEnds(t *testing.T) {
+	harness := newModelHarness(t)
+	startTurnOne(harness)
+	awaitingApproval := foreignRecord(dexagents.ToolCallStatusAwaitingApproval, "")
+	harness.applySnapshot(*foreignSnapshot(awaitingApproval, foreignApproval))
+	harness.applySnapshot(*foreignSnapshot(awaitingApproval))
+	harness.drain()
+	harness.model.applyEvent(endEvent("turn-1", "turn_failed", `{"error":"boom"}`))
+	ended := snapshotOf(idleState(1), message(1, "turn-1", dexagents.MessageRoleUser, "a"))
+	ended.ToolCalls = []dexagents.AgentToolCall{awaitingApproval}
+	harness.applySnapshot(ended)
+	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()), "the event may still come")
+	wait, hasWait := harness.model.nextUndecidedInterruptDeadline(harness.now)
+	require.True(t, hasWait, "the loop wakes at the deadline")
+	require.Equal(t, harness.feed.timings.TurnEndEventWait, wait)
+	harness.now = harness.now.Add(wait)
+	harness.model.settleDueInterrupts()
+	require.Equal(t, withdrawnSilently("call-1"), updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 }

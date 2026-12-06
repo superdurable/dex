@@ -142,6 +142,8 @@ func (loop *sessionLoop) run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-loop.refreshTimer.C:
+			// Record evidence settles a missed event even when the next snapshot read fails.
+			loop.model.settleDueInterrupts()
 			loop.startFetch()
 		case input := <-loop.feed.inputs:
 			loop.handleInput(input)
@@ -183,12 +185,14 @@ func (loop *sessionLoop) handleInput(input loopInput) {
 		if typed.epoch == model.epoch {
 			model.isEventsAvailable = false
 			model.trySettle()
+			model.settleDueInterrupts()
 			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Live output is off: "+typed.reason+". The chat updates from the session record.")
 		}
 	case eventsUndecryptable:
 		if typed.epoch == model.epoch {
 			model.isEventsAvailable = false
 			model.trySettle()
+			model.settleDueInterrupts()
 			loop.showPayloadFailure("Cannot read live output", typed.failure)
 			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Live output is off: an event cannot be decrypted. The chat updates from the session record.")
 		}
@@ -314,6 +318,9 @@ func (loop *sessionLoop) applyFetch(fetched snapshotFetched) {
 		delay = loop.feed.timings.RunningPoll
 	}
 	if wait, hasWait := model.nextTurnEndDeadline(loop.feed.now()); hasWait && wait < delay {
+		delay = wait
+	}
+	if wait, hasWait := model.nextUndecidedInterruptDeadline(loop.feed.now()); hasWait && wait < delay {
 		delay = wait
 	}
 	if loop.isRefreshAgain {
