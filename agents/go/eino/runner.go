@@ -622,15 +622,17 @@ func (runner *Runner) BuildUnfinishedTurnMessages(_ context.Context, turn dexage
 // recorded output. Each tool message holds the result as DescribeToolCallOutcome gives it, so a
 // tool call note may show it.
 //
-// A Handler or an AgentMiddleware may change the model input before each model call, such as a
-// BeforeModelRewriteState that hides a tool result. A note is a user message, which it may leave
-// unchanged. So when the configuration has Handlers or Middlewares, or comes from an
-// AgentConfigBuilder, whose configuration the runner cannot see here, it returns nil, and the note
-// shows OmittedOutputToolResult. Stored tool messages still pass through them at every model call.
+// A Handler, an AgentMiddleware, or a custom GenModelInput may change the model input before each
+// model call, such as a BeforeModelRewriteState that hides a tool result. A note is a user message,
+// which it may leave unchanged. So when the configuration has Handlers, Middlewares, or a
+// GenModelInput, or comes from an AgentConfigBuilder, whose configuration the runner cannot see
+// here, it returns nil, and the note shows OmittedOutputToolResult. Stored tool messages still pass
+// through them at every model call.
 //
 // It returns dexagents.DescribeToolCallOutcome(toolCall), nil, or the describe error. Since 0.6.20.
 func (runner *Runner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
-	if runner.build != nil || len(runner.config.Handlers) > 0 || len(runner.config.Middlewares) > 0 {
+	config := runner.config
+	if runner.build != nil || len(config.Handlers) > 0 || len(config.Middlewares) > 0 || config.GenModelInput != nil {
 		return nil, nil
 	}
 	output, err := dexagents.DescribeToolCallOutcome(toolCall)

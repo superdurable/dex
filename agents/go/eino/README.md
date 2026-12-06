@@ -523,7 +523,8 @@ model call's input: the stored result stays the one the tool returned. When
 a turn fails, the session stores the results that are not stored yet before
 the turn-failure note, so the conversation pairs every call with its result.
 The note shows a succeeded call's recorded output only when the configuration
-has no Handlers or Middlewares and no `AgentConfigBuilder` builds it; otherwise
+has no Handlers, Middlewares, or `GenModelInput` and no `AgentConfigBuilder`
+builds it; otherwise
 it shows `dexagents.OmittedOutputToolResult`, because a before-model hook may
 hide a tool result from the model and leave a user message unchanged.
 A call without a stored result, such as one whose turn an older Worker ended,
