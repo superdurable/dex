@@ -294,6 +294,9 @@ type payloadDecodeErrorSnapshot struct {
 // Error returns the category, the key ID when known, and an SDK-written reason.
 // It never includes the text of the error that Unwrap returns.
 func (decodeError *PayloadDecodeError) Error() string {
+	if decodeError == nil {
+		return "<nil>"
+	}
 	message := fmt.Sprintf("dex: payload decoding failed: %s", decodeError.Category)
 	if decodeError.KeyID != "" {
 		message += fmt.Sprintf(" (key id %q)", decodeError.KeyID)
@@ -307,6 +310,9 @@ func (decodeError *PayloadDecodeError) Error() string {
 // Unwrap returns the key provider error that caused a PayloadErrorUnknownKey failure, or nil.
 // Its text may contain key-management details, so log it only where that is safe.
 func (decodeError *PayloadDecodeError) Unwrap() error {
+	if decodeError == nil {
+		return nil
+	}
 	return decodeError.cause
 }
 

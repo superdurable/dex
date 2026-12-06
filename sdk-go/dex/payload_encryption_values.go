@@ -231,7 +231,7 @@ func (encryption *payloadEncryption) encryptValues(
 			return nil, fmt.Errorf("PayloadCodec.Encode returned an envelope without a cipher")
 		}
 		if err := validatePayloadEnvelopeHeader(envelope); err != nil {
-			return nil, fmt.Errorf("PayloadCodec.Encode returned an invalid envelope: %w", err)
+			return nil, fmt.Errorf("PayloadCodec.Encode returned an invalid envelope: %w", dropPayloadKeyID(err))
 		}
 		payload, err := proto.Marshal(envelope)
 		if err != nil {
@@ -469,6 +469,15 @@ func validatePayloadEnvelopeHeader(envelope *dexpb.PayloadEnvelope) error {
 	return nil
 }
 
+// dropPayloadKeyID removes a key ID that came from a rejected Encode envelope, which the codec chose.
+func dropPayloadKeyID(err error) error {
+	decodeErr, ok := err.(*PayloadDecodeError)
+	if !ok || decodeErr == nil {
+		return err
+	}
+	return newSDKPayloadDecodeError(decodeErr.Category, "", decodeErr.reason, decodeErr.cause)
+}
+
 func validatePayloadKeyID(keyID string) error {
 	if len(keyID) == 0 || len(keyID) > maxPayloadKeyIDBytes {
 		return fmt.Errorf("key id has %d bytes; it needs 1 to %d", len(keyID), maxPayloadKeyIDBytes)
@@ -532,7 +541,11 @@ func (codecError *payloadCodecError) Unwrap() error {
 // through Unwrap.
 func hidePayloadCodecErrorText(operation string, err error, keyIDs []string) error {
 	var decodeErr *PayloadDecodeError
-	if errors.As(err, &decodeErr) && isDefinedPayloadErrorCategory(decodeErr.Category) {
+	isDecodeErr := errors.As(err, &decodeErr)
+	if isDecodeErr && decodeErr == nil {
+		return &payloadCodecError{operation: operation, cause: err}
+	}
+	if isDecodeErr && isDefinedPayloadErrorCategory(decodeErr.Category) {
 		keyID := ""
 		if validatePayloadKeyID(decodeErr.KeyID) == nil && slices.Contains(keyIDs, decodeErr.KeyID) {
 			keyID = decodeErr.KeyID
@@ -574,8 +587,11 @@ func payloadFailureSummary(err error, fallback string) string {
 	var decodeErr *PayloadDecodeError
 	if errors.As(err, &decodeErr) {
 		// Public fields are mutable after creation, so only the creation-time snapshot is trusted.
+		if decodeErr == nil || decodeErr.sdkSnapshot == nil {
+			return "codec_failed"
+		}
 		snapshot := decodeErr.sdkSnapshot
-		if snapshot == nil || !isDefinedPayloadErrorCategory(snapshot.category) {
+		if !isDefinedPayloadErrorCategory(snapshot.category) {
 			return "codec_failed"
 		}
 		if snapshot.keyID != "" {

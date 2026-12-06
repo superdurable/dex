@@ -103,6 +103,13 @@ func markSDKGeneratedWorkerError(err error) error {
 	return &sdkGeneratedWorkerError{cause: err}
 }
 
+// isSDKGeneratedWorkerError checks only the outermost error: an application error's As method
+// could otherwise claim the marker.
+func isSDKGeneratedWorkerError(err error) bool {
+	generated, ok := err.(*sdkGeneratedWorkerError)
+	return ok && generated != nil
+}
+
 func (generated *sdkGeneratedWorkerError) Error() string {
 	return generated.cause.Error()
 }
@@ -124,8 +131,7 @@ func encodeWorkerErrorText(
 	cause error,
 	workerError *dexpb.WorkerErrorResponse,
 ) {
-	var generated *sdkGeneratedWorkerError
-	if errors.As(cause, &generated) {
+	if isSDKGeneratedWorkerError(cause) {
 		return
 	}
 	detail, detailErr := encryption.encodeErrorText(ctx, payloadContext, workerError.Detail)
@@ -155,8 +161,7 @@ func workerTaskPayloadContext(task *dexpb.PollWorkerTask) PayloadContext {
 }
 
 func workerErrorType(reported error) string {
-	var generated *sdkGeneratedWorkerError
-	if errors.As(reported, &generated) {
+	if generated, ok := reported.(*sdkGeneratedWorkerError); ok && generated != nil {
 		reported = generated.cause
 	}
 	var failure *workerFailure
