@@ -1359,7 +1359,7 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 		"finally break":           {"for _ in range(1):\n            try:\n                return choose_decision()\n            finally:\n                break\n        return force_complete()", 0, true},
 		"suppressed raise":        {"with suppress(ValueError):\n            raise ValueError(\"recoverable\")\n        return force_complete()", 0, true},
 		"suppressed raise in try": {"try:\n            with suppress(ValueError):\n                raise ValueError(\"recoverable\")\n        finally:\n            pass\n        return force_complete()", 0, true},
-		"return inside with":      {"with suppress(ValueError):\n            return force_complete()\n        return choose_decision()", 0, true},
+		"return inside with":      {"with suppress(ValueError):\n            return force_complete()\n        return choose_decision()", 1, true},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1414,6 +1414,18 @@ func TestPythonReturnsAfterSuppressedRaiseAreReachable(t *testing.T) {
 			waitCount:     2,
 			decisionCount: 2,
 		},
+		"implicit raise in statement": {
+			waitBody:      "with suppress(ValueError):\n            int(step_input)\n            return Wait.skip_immediately()\n        return Wait.skip_immediately()",
+			executeBody:   "with suppress(ValueError):\n            int(step_input)\n            return force_complete()\n        return force_complete()",
+			waitCount:     2,
+			decisionCount: 2,
+		},
+		"implicit raise in return value": {
+			waitBody:      "with suppress(ValueError):\n            return Wait.until(Timer.by_duration(timedelta(seconds=int(step_input))))\n        return Wait.skip_immediately()",
+			executeBody:   "with suppress(ValueError):\n            return force_complete(int(step_input))\n        return force_complete()",
+			waitCount:     2,
+			decisionCount: 2,
+		},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1424,9 +1436,9 @@ func TestPythonReturnsAfterSuppressedRaiseAreReachable(t *testing.T) {
 				"    def wait_for(self, context, step_input):\n        " + testCase.waitBody + "\n\n" +
 				"    def execute(self, context, step_input):\n        " + testCase.executeBody + "\n"
 			modified := strings.Replace(string(source), "class FinishStep(Step):\n    def execute(self, context, step_input):\n        return force_complete()\n", step, 1)
-			modified = strings.Replace(modified, "from typing import final", "from contextlib import suppress\nfrom typing import final", 1)
-			modified = strings.Replace(modified, "Stream, force_complete, rpc", "Stream, Wait, force_complete, rpc", 1)
-			require.Contains(t, modified, "Wait, force_complete")
+			modified = strings.Replace(modified, "from typing import final", "from contextlib import suppress\nfrom datetime import timedelta\nfrom typing import final", 1)
+			modified = strings.Replace(modified, "Stream, force_complete, rpc", "Stream, Timer, Wait, force_complete, rpc", 1)
+			require.Contains(t, modified, "Timer, Wait, force_complete")
 			require.Contains(t, modified, "def wait_for")
 			require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
 			graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})

@@ -2649,9 +2649,8 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
         if isinstance(statement, ast.If):
             return self.list_outcomes(statement.body) | self.list_outcomes(statement.orelse)
         if isinstance(statement, (ast.With, ast.AsyncWith)):
-            # A context manager may suppress a raise, but never a return, break, or continue.
-            outcomes = self.list_outcomes(statement.body)
-            return outcomes | {FALLS_THROUGH} if "raise" in outcomes else outcomes
+            # Any body expression may raise, and a context manager may suppress it.
+            return self.list_outcomes(statement.body) | {FALLS_THROUGH}
         if isinstance(statement, (ast.For, ast.AsyncFor, ast.While)):
             # A break or a finished loop continues after the loop.
             body = self.list_outcomes(statement.body) - {"break", "continue"}
