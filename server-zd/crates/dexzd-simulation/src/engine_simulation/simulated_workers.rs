@@ -18,7 +18,7 @@ use std::time::Duration;
 use dexzd_engine::{
     MethodClaim, MethodDispatchSession, MethodDispatcher, MethodRequest, MethodStreamRequest,
     MethodStreamReservation, MethodTask, ReservedMethodStream, RpcInvokeError, RpcWorkerInvoker,
-    StepQueueStatus, WorkerRpcInvocation, WorkerRpcOutcome, WorkerRpcResult,
+    StepQueueStatus, WorkerRpcInvocation, WorkerRpcResult,
 };
 use dexzd_keyspace::PartitionId;
 use dexzd_keyspace::dispatch_queue_keys::DispatchQueueName;
@@ -942,16 +942,11 @@ impl StepQueueStatus for NodeWorkerPort {
     }
 }
 
-/// Applies hand-out admission as Worker dispatch does, on the Tokio clock.
+/// Applies Worker dispatch's hand-out admission, in its order on the Tokio clock, and records it.
 ///
-/// Returns the refusal when every caller left or the caller's transport cutoff passed.
+/// Returns `CallersLeft` once every caller left, else `CallerDeadlineExceeded` once the caller's
+/// transport cutoff passed; either refusal records nothing.
 fn admit_rpc_hand_out(invocation: &WorkerRpcInvocation) -> Result<(), RpcInvokeError> {
-    let is_past_cutoff = invocation
-        .caller_hand_out_by
-        .is_some_and(|hand_out_by| tokio::time::Instant::now() >= hand_out_by);
-    if is_past_cutoff {
-        return Err(RpcInvokeError::CallerDeadlineExceeded);
-    }
     if invocation
         .caller_gate
         .as_ref()
@@ -959,6 +954,13 @@ fn admit_rpc_hand_out(invocation: &WorkerRpcInvocation) -> Result<(), RpcInvokeE
     {
         return Err(RpcInvokeError::CallersLeft);
     }
+    let is_past_cutoff = invocation
+        .caller_hand_out_by
+        .is_some_and(|hand_out_by| tokio::time::Instant::now() >= hand_out_by);
+    if is_past_cutoff {
+        return Err(RpcInvokeError::CallerDeadlineExceeded);
+    }
+    invocation.hand_out_record.record_hand_out();
     Ok(())
 }
 
@@ -966,22 +968,13 @@ impl RpcWorkerInvoker for NodeWorkerPort {
     fn invoke_worker_rpc(
         &self,
         invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, WorkerRpcOutcome> {
+    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
         Box::pin(async move {
             // Admission runs before any random draw, so a refusal changes no later Worker behavior.
-            if let Err(refusal) = admit_rpc_hand_out(&invocation) {
-                return WorkerRpcOutcome {
-                    result: Err(refusal),
-                    is_handed_out: false,
-                };
-            }
-            WorkerRpcOutcome {
-                result: self
-                    .workers
-                    .invoke_rpc(&self.process_label, invocation)
-                    .await,
-                is_handed_out: true,
-            }
+            admit_rpc_hand_out(&invocation)?;
+            self.workers
+                .invoke_rpc(&self.process_label, invocation)
+                .await
         })
     }
 }

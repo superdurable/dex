@@ -142,6 +142,7 @@ fn request(tenant_id: u64, flow_id: &str) -> DispatchRequest {
         partition: None,
         caller_hand_out_by: None,
         caller_gate: None,
+        hand_out_record: None,
     }
 }
 

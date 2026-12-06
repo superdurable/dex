@@ -110,6 +110,7 @@ fn rpc_request(index: usize, sticky_app_worker_id: Option<String>) -> DispatchRe
         )),
         caller_hand_out_by: None,
         caller_gate: None,
+        hand_out_record: None,
     }
 }
 

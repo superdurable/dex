@@ -557,8 +557,7 @@ async fn same_id_retry_around_a_cancelled_wait_runs_the_rpc_once() {
     assert!(poll!(first.as_mut()).is_pending());
     until_rpc_on_key(&harness, run_id, "second").await;
 
-    // The retry arrives after the last caller left, so it does not revive the abandoned call:
-    // it waits for that call to leave, then queues anew.
+    // The retry waits for the previous call to leave, then queues again.
     drop(first);
     let mut joined = Box::pin(harness.registry.invoke_rpc(
         TENANT,

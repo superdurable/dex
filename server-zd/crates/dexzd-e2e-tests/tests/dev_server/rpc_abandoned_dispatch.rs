@@ -6,8 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-//! An RPC whose caller deadline passed, or whose callers all left, before a Worker was free
-//! never reaches a Worker; a retry with a new request ID runs once.
+//! An abandoned RPC never reaches a Worker that frees later.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -251,9 +250,7 @@ impl BusyWorkerFlow {
         );
     }
 
-    /// Asserts that the Worker's next task is a retry with a new request ID, not the stale call.
-    ///
-    /// Matching serves waiters in arrival order, so a stale call still waiting would come first.
+    /// Asserts that the Worker's next task is the retry, not the stale call queued before it.
     async fn assert_retry_runs_once(&mut self, kind: RpcKind) {
         self.join_blocker().await;
         let mut client = self.server.flow_client();

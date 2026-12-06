@@ -11,7 +11,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::*;
-use crate::DispatchCallerGate;
+use crate::{DispatchCallerGate, DispatchHandOutRecord};
 
 impl WorkerDispatch {
     /// Waits at the pause armed by [`arm_hand_out_pause`], once; a no-op when none is armed.
@@ -329,6 +329,133 @@ async fn callers_leaving_after_a_worker_declined_leave_the_rpc_not_handed_out() 
         "{outcome:?}"
     );
     assert!(!hand_outs.is_handed_out());
+}
+
+/// A later Worker's decline revokes only its own hand-out, not that of a Worker lost before output.
+#[tokio::test]
+async fn a_later_decline_keeps_the_hand_out_of_a_worker_lost_before_output() {
+    let dispatch = WorkerDispatch::new(MatchingConfig::default(), Arc::new(SystemWallClock));
+    let (lost, mut lost_responses) = connect_stream(&dispatch, "worker-a");
+    let gate = DispatchCallerGate::new();
+    let record = DispatchHandOutRecord::new();
+    let request = DispatchRequest {
+        hand_out_record: Some(record.clone()),
+        ..gated_rpc_request(0, &gate)
+    };
+    let handle = dispatch.dispatch(request).expect("dispatch starts");
+    within_test_wait_limit("the first task", next_task_id(&mut lost_responses))
+        .await
+        .expect("a task");
+    dispatch.disconnect(lost.id);
+    let (declining, mut declining_responses) = connect_stream(&dispatch, "worker-b");
+    let task_id =
+        within_test_wait_limit("the rematched task", next_task_id(&mut declining_responses))
+            .await
+            .expect("a task");
+    reject_task(
+        &dispatch,
+        &declining,
+        task_id,
+        PollWorkerTaskRejectReason::UnknownRpc,
+    )
+    .await;
+    gate.close();
+    let outcome = within_test_wait_limit("the RPC outcome", single_outcome(handle)).await;
+    assert!(
+        matches!(outcome, DispatchOutcome::CallersLeft),
+        "{outcome:?}"
+    );
+    assert!(record.is_handed_out(), "the caller's record keeps worker-a");
+}
+
+/// Returns the Worker the request's Flow prefers on its Flow type queue.
+fn preferred_worker(dispatch: &WorkerDispatch, request: &DispatchRequest) -> Option<String> {
+    let key = MatchingQueueKey::new(request.tenant_id, &request.task_queue, &request.flow_type);
+    let registry = dispatch.lock_registry();
+    let queue = registry.queues.get(&key)?;
+    queue
+        .affinity
+        .get(&request.flow_id)
+        .map(|(app_worker_id, _)| app_worker_id.clone())
+}
+
+/// A hand-out refused on another Worker keeps the Flow's preference for its busy Worker.
+#[tokio::test]
+async fn a_refused_hand_out_keeps_the_flows_preferred_worker() {
+    let dispatch = WorkerDispatch::new(MatchingConfig::default(), Arc::new(SystemWallClock));
+    let (preferred, mut preferred_responses) = connect_stream(&dispatch, "worker-a");
+    let first = dispatch
+        .dispatch(rpc_request(0, None))
+        .expect("dispatch starts");
+    let task_id = within_test_wait_limit("the first task", next_task_id(&mut preferred_responses))
+        .await
+        .expect("a task");
+    complete_rpc(&dispatch, &preferred, task_id).await;
+    within_test_wait_limit("the first outcome", single_outcome(first)).await;
+    let (_other, mut other_responses) = connect_stream(&dispatch, "worker-b");
+    let busy = dispatch
+        .dispatch(rpc_request(0, None))
+        .expect("dispatch starts");
+    let busy_task_id =
+        within_test_wait_limit("the busy task", next_task_id(&mut preferred_responses))
+            .await
+            .expect("a task");
+    let gate = DispatchCallerGate::new();
+    let close_gate = async |_: &DispatchHandle| gate.close();
+    let (outcome, is_handed_out) =
+        interrupt_before_hand_out(&dispatch, gated_rpc_request(0, &gate), close_gate).await;
+    assert!(
+        matches!(outcome, DispatchOutcome::CallersLeft),
+        "{outcome:?}"
+    );
+    assert!(!is_handed_out);
+    assert_eq!(queued_task_ids(&mut other_responses), Vec::<String>::new());
+    let request = rpc_request(0, None);
+    assert_eq!(
+        preferred_worker(&dispatch, &request).as_deref(),
+        Some("worker-a")
+    );
+    complete_rpc(&dispatch, &preferred, busy_task_id).await;
+    within_test_wait_limit("the busy outcome", single_outcome(busy)).await;
+}
+
+/// A refused hand-out keeps the preference a concurrent dispatch set for the same app Worker ID.
+#[tokio::test]
+async fn a_refused_hand_out_keeps_a_concurrent_preference_for_the_same_worker_id() {
+    let dispatch = WorkerDispatch::new(MatchingConfig::default(), Arc::new(SystemWallClock));
+    let (first_stream, mut first_responses) = connect_stream(&dispatch, "worker-b");
+    let (second_stream, mut second_responses) = connect_stream(&dispatch, "worker-b");
+    let gate = DispatchCallerGate::new();
+    let pause = arm_hand_out_pause(&dispatch);
+    let refused = dispatch
+        .dispatch(gated_rpc_request(0, &gate))
+        .expect("dispatch starts");
+    within_test_wait_limit("the hand-out pause", pause.0.notified()).await;
+    let concurrent = dispatch
+        .dispatch(rpc_request(0, None))
+        .expect("dispatch starts");
+    let (serving, task_id) = tokio::select! {
+        task_id = next_task_id(&mut first_responses) => (first_stream, task_id),
+        task_id = next_task_id(&mut second_responses) => (second_stream, task_id),
+    };
+    complete_rpc(&dispatch, &serving, task_id.expect("the concurrent task")).await;
+    within_test_wait_limit("the concurrent outcome", single_outcome(concurrent)).await;
+    let request = rpc_request(0, None);
+    wait_until("the answered RPC sets the preference", || {
+        preferred_worker(&dispatch, &request).is_some()
+    })
+    .await;
+    gate.close();
+    pause.1.notify_one();
+    let outcome = within_test_wait_limit("the refused outcome", single_outcome(refused)).await;
+    assert!(
+        matches!(outcome, DispatchOutcome::CallersLeft),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        preferred_worker(&dispatch, &request).as_deref(),
+        Some("worker-b")
+    );
 }
 
 /// An RPC declined with `reason` goes to another Worker; callers leaving afterwards do not stop it.

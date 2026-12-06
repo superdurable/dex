@@ -18,11 +18,10 @@ use dexzd_request_validation::quote_go_string;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::dispatch_handle::HandOutRecord;
 use super::unsupported_types::{TaskKind, TaskTypeKey};
 use super::worker_streams::HandOutAdmission;
-use crate::DispatchCallerGate;
 use crate::dispatch_caller_gate::CallerGateState;
+use crate::{DispatchCallerGate, DispatchHandOutRecord};
 
 /// One ordered frame from the Worker, an assignment change, or the terminal dispatch outcome.
 #[derive(Debug)]
@@ -116,6 +115,8 @@ pub struct DispatchRequest {
     pub caller_hand_out_by: Option<Instant>,
     /// Closed once every caller left; no Worker receives the task after that.
     pub caller_gate: Option<DispatchCallerGate>,
+    /// The caller's copy of the hand-out record; `None` gives the dispatch a record of its own.
+    pub hand_out_record: Option<DispatchHandOutRecord>,
 }
 
 impl DispatchRequest {
@@ -137,7 +138,7 @@ impl DispatchRequest {
     pub(super) fn admit_hand_out<'a>(
         &'a self,
         cancel: &'a watch::Receiver<bool>,
-        hand_outs: &'a HandOutRecord,
+        hand_outs: &'a DispatchHandOutRecord,
     ) -> Result<HandOutGuards<'a>, Box<DispatchOutcome>> {
         let is_cancelled = cancel.borrow();
         if *is_cancelled {
@@ -230,11 +231,11 @@ impl DispatchRequest {
 pub(super) struct HandOutGuards<'a> {
     _is_cancelled: watch::Ref<'a, bool>,
     _open_gate: Option<MutexGuard<'a, CallerGateState>>,
-    hand_outs: &'a HandOutRecord,
+    hand_outs: &'a DispatchHandOutRecord,
 }
 
 impl HandOutAdmission for HandOutGuards<'_> {
     fn record_enqueued(&mut self) {
-        self.hand_outs.record_enqueued();
+        self.hand_outs.record_hand_out();
     }
 }

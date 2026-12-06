@@ -59,8 +59,7 @@ pub use flow_coordination::{
     HardDeleteValueReader, HardDeleteValueUploader, HistoryReadsConfig, HistorySegmentReader,
     LoadedOffloadedValues, PendingInvocation, ProposalResult, RpcInvokeError, RpcWorkerInvoker,
     SegmentedTimeTravelHistory, StepQueueStatus, TimeTravelHistoryError, TimeTravelHistoryOpener,
-    TimeTravelRunHistory, WorkerRpcInvocation, WorkerRpcOutcome, WorkerRpcResult,
-    default_run_settings, grpc_code,
+    TimeTravelRunHistory, WorkerRpcInvocation, WorkerRpcResult, default_run_settings, grpc_code,
 };
 #[cfg(feature = "test-util")]
 pub use hot_standby::HotStandbyProbeForTest;

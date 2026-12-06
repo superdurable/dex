@@ -26,7 +26,7 @@ use dexzd_protocol::dex::{
     WorkerErrorResponse,
 };
 use dexzd_protocol::dexzd::v1::{HardDeleteObjectReference, HistorySegmentRecord, LogPosition};
-use dexzd_worker_dispatch::DispatchCallerGate;
+use dexzd_worker_dispatch::{DispatchCallerGate, DispatchHandOutRecord};
 use futures::future::BoxFuture;
 use tokio::time::Instant;
 
@@ -76,15 +76,8 @@ pub struct WorkerRpcInvocation {
     pub caller_hand_out_by: Option<Instant>,
     /// Closed once every caller left; hand-out admission refuses once it is closed.
     pub caller_gate: Option<DispatchCallerGate>,
-}
-
-/// How one Worker RPC call ended, and whether a Worker may have run its handler.
-#[derive(Debug, Clone, PartialEq)]
-pub struct WorkerRpcOutcome {
-    /// The Worker's response, or why no response came.
-    pub result: Result<WorkerRpcResult, RpcInvokeError>,
-    /// Whether a Worker may have run the handler; `false` proves none did, whatever `result` says.
-    pub is_handed_out: bool,
+    /// The caller's record of hand-outs; the invoker writes it at each enqueue for a Worker.
+    pub hand_out_record: DispatchHandOutRecord,
 }
 
 /// A Worker's successful RPC response.
@@ -128,11 +121,11 @@ pub enum RpcInvokeError {
     /// The deadline passed.
     #[error("worker RPC deadline exceeded")]
     DeadlineExceeded,
-    /// The caller's hand-out deadline passed before any Worker received the RPC.
-    #[error("the caller deadline passed before a Worker received the RPC")]
+    /// The caller's hand-out deadline passed while the RPC waited for a Worker.
+    #[error("the caller deadline passed while the RPC waited for a Worker")]
     CallerDeadlineExceeded,
-    /// Every caller left before any Worker received the RPC.
-    #[error("every caller left before a Worker received the RPC")]
+    /// Every caller left while the RPC waited for a Worker.
+    #[error("every caller left while the RPC waited for a Worker")]
     CallersLeft,
 }
 
@@ -140,15 +133,18 @@ pub enum RpcInvokeError {
 ///
 /// Hand-out admission, the last check before each enqueue, refuses after the gate closes
 /// or the cutoff.
+///
+/// The same enqueue records the hand-out in `hand_out_record`; only an explicit decline revokes it.
 pub trait RpcWorkerInvoker: Send + Sync + 'static {
     /// Sends `invocation` to a Worker and waits for its response or the deadline.
     ///
     /// Once the returned future is dropped, the request goes to no further Worker.
     ///
-    /// Returns the response or [`RpcInvokeError`], with whether any hand-out passed admission and
-    /// was not declined before its handler ran.
-    fn invoke_worker_rpc(&self, invocation: WorkerRpcInvocation)
-    -> BoxFuture<'_, WorkerRpcOutcome>;
+    /// Returns the response, or [`RpcInvokeError`] when no Worker produced one.
+    fn invoke_worker_rpc(
+        &self,
+        invocation: WorkerRpcInvocation,
+    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>>;
 }
 
 /// Answers what Worker matching knows about queued Steps. Worker matching implements it.

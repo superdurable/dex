@@ -33,8 +33,7 @@ use crate::flow_coordination::{
     FlowCoordinationEffectSink, FlowCoordinatorDependencies, FlowCoordinatorRegistry,
     HardDeleteReadError, HardDeleteUploadError, HardDeleteUploadOutcome, HardDeleteUploads,
     HardDeleteValueReader, HardDeleteValueUploader, HistorySegmentReader, ReplayMismatch,
-    RpcInvokeError, RpcWorkerInvoker, StepQueueStatus, WorkerRpcInvocation, WorkerRpcOutcome,
-    WorkerRpcResult,
+    RpcInvokeError, RpcWorkerInvoker, StepQueueStatus, WorkerRpcInvocation, WorkerRpcResult,
 };
 
 type Rows = BTreeMap<(ColumnFamily, Vec<u8>), Vec<u8>>;
@@ -285,9 +284,18 @@ impl FlowCoordinationEffectSink for RecordingEffectSink {
     }
 }
 
+/// One scripted Worker RPC call: whether it was handed out, recorded on entry, and its result.
+pub(crate) struct ScriptedRpcCall {
+    pub(crate) is_handed_out: bool,
+    pub(crate) result: Result<WorkerRpcResult, RpcInvokeError>,
+}
+
 /// Answers Worker RPCs from a script; optionally waits for a release signal first.
+///
+/// `scripted_calls` go first. A call answered from `results` is handed out only when a Worker answered.
 #[derive(Default)]
 pub(crate) struct FakeRpcInvoker {
+    pub(crate) scripted_calls: Mutex<VecDeque<ScriptedRpcCall>>,
     pub(crate) results: Mutex<VecDeque<Result<WorkerRpcResult, RpcInvokeError>>>,
     pub(crate) invocations: Mutex<Vec<WorkerRpcInvocation>>,
     pub(crate) entered: Notify,
@@ -311,8 +319,13 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
     fn invoke_worker_rpc(
         &self,
         invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, WorkerRpcOutcome> {
+    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
         Box::pin(async move {
+            let hand_out_record = invocation.hand_out_record.clone();
+            let scripted = self.scripted_calls.lock().unwrap().pop_front();
+            if scripted.as_ref().is_some_and(|call| call.is_handed_out) {
+                hand_out_record.record_hand_out();
+            }
             self.invocations.lock().unwrap().push(invocation);
             self.entered.notify_one();
             let gate = self.gate.lock().unwrap().clone();
@@ -323,28 +336,20 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
                 !self.should_panic.load(Ordering::SeqCst),
                 "scripted RPC panic"
             );
+            if let Some(call) = scripted {
+                return call.result;
+            }
             let result = self.results.lock().unwrap().pop_front().unwrap_or(Err(
                 RpcInvokeError::NoWorkerAvailable {
                     detail: "no scripted result".to_owned(),
                 },
             ));
-            WorkerRpcOutcome {
-                is_handed_out: is_scripted_hand_out(&result),
-                result,
+            if matches!(result, Ok(_) | Err(RpcInvokeError::WorkerError { .. })) {
+                hand_out_record.record_hand_out();
             }
+            result
         })
     }
-}
-
-/// Returns whether a Worker received the RPC, unless the scripted result says none did.
-fn is_scripted_hand_out(result: &Result<WorkerRpcResult, RpcInvokeError>) -> bool {
-    !matches!(
-        result,
-        Err(RpcInvokeError::NoWorkerAvailable { .. }
-            | RpcInvokeError::UnknownRpc { .. }
-            | RpcInvokeError::CallersLeft
-            | RpcInvokeError::CallerDeadlineExceeded)
-    )
 }
 
 /// Serves hard-delete values from a map keyed by object ID.

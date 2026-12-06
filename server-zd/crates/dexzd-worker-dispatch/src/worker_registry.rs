@@ -31,7 +31,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 
-use crate::MatchingConfig;
+use crate::{DispatchHandOutRecord, MatchingConfig};
 mod backlog_matching;
 #[cfg(test)]
 mod dispatch_contention_tests;
@@ -47,7 +47,6 @@ mod worker_streams;
 use backlog_matching::QueueMatching;
 pub use backlog_matching::TaskClaim;
 pub use dispatch_handle::DispatchHandle;
-use dispatch_handle::HandOutRecord;
 pub use dispatch_request::{DispatchEvent, DispatchOutcome, DispatchRequest, DispatchTaskPayload};
 use queue_state::{AttemptOutcome, MatchingQueueKey, QueueWaiter, QueuedTaskMetric, SearchState};
 pub use step_reservation::{
@@ -62,8 +61,8 @@ use task_frames::{
 use unsupported_types::{TaskKind, TaskTypeKey, UnsupportedTypeCache};
 pub use worker_protocol::WorkerTaskService;
 use worker_streams::{
-    AdmittedSendError, PreparedTaskFrame, StepBackoff, StreamSlot, TaskSendError,
-    send_admitted_task_frame,
+    AdmittedSendError, Assignment, AssignmentFrame, PreparedTaskFrame, RpcAffinity, StepBackoff,
+    StreamSlot, TaskSendError, send_admitted_task_frame,
 };
 
 /// Shared in-memory matching owner. Clone it to give a tenant-scoped gRPC service access.
@@ -147,21 +146,6 @@ struct WorkerState {
     current: Option<Assignment>,
     /// Steps skip a stream without reserved-slot dispatch that declined for capacity.
     step_backoff: Option<StepBackoff>,
-}
-
-struct Assignment {
-    task_id: String,
-    task_type: TaskTypeKey,
-    frames: mpsc::Sender<AssignmentFrame>,
-    /// The Worker sent output for the task, so it may be running it.
-    has_output: bool,
-}
-
-enum AssignmentFrame {
-    Output(Box<PollWorkerTaskFrame>),
-    Reject(PollWorkerTaskRejectReason),
-    /// The Worker cleanly half-closed the stream after every earlier frame.
-    HalfClosed,
 }
 
 struct QueuePick {
@@ -274,7 +258,7 @@ impl WorkerDispatch {
         let waiter_sequence = self.next_waiter_sequence()?;
         let (events_tx, events) = mpsc::channel(32);
         let (cancel, cancel_rx) = watch::channel(false);
-        let hand_outs = Arc::new(HandOutRecord::default());
+        let hand_outs = request.hand_out_record.clone().unwrap_or_default();
         let dispatch = self.clone();
         let task_hand_outs = hand_outs.clone();
         let task = tokio::spawn(async move {
@@ -366,7 +350,7 @@ impl WorkerDispatch {
 
     async fn run_dispatch(
         &self,
-        (request, hand_outs): (DispatchRequest, &HandOutRecord),
+        (request, hand_outs): (DispatchRequest, &DispatchHandOutRecord),
         waiter_sequence: u64,
         mut scheduled_at: Option<Instant>,
         events: &mpsc::Sender<DispatchEvent>,
@@ -456,7 +440,7 @@ impl WorkerDispatch {
     )]
     async fn search_queue(
         &self,
-        (request, hand_outs): (&DispatchRequest, &HandOutRecord),
+        (request, hand_outs): (&DispatchRequest, &DispatchHandOutRecord),
         task: &TaskSearch<'_>,
         queue_name: &str,
         task_id: &str,
@@ -500,7 +484,10 @@ impl WorkerDispatch {
             );
             if let Some(worker) = picked.worker {
                 let frame = build_task(task_id, &request.payload, request.deadline);
-                let prepared = PreparedTaskFrame::new(task_id, task.task_type, frame);
+                let mut prepared = PreparedTaskFrame::new(task_id, task.task_type, frame);
+                if task.task_type.kind == TaskKind::Rpc {
+                    prepared = prepared.with_rpc_affinity(&queue_lease.key, task.flow_id);
+                }
                 #[cfg(test)]
                 self.pause_before_hand_out_for_test().await;
                 let admit = || request.admit_hand_out(cancel, hand_outs);
@@ -508,9 +495,6 @@ impl WorkerDispatch {
                 let mut frames = match sent {
                     Ok(frames) => frames,
                     Err(AdmittedSendError::Refused(outcome)) => {
-                        if let Some(queue) = self.lock_registry().queues.get_mut(&queue_lease.key) {
-                            queue.forget_affinity(task.flow_id, &worker.app_worker_id);
-                        }
                         self.make_idle(&worker);
                         return Some(*outcome);
                     }
@@ -868,11 +852,14 @@ impl WorkerDispatch {
             registry.pass_on_wakeup(woken_for, None, now);
             return QueuePick::without_worker(has_streams, next_backoff_end);
         };
-        queue.remember(
-            task.flow_id,
-            &worker.app_worker_id,
-            self.inner.config.affinity_duration,
-        );
+        // An RPC's Worker becomes the preference once it answered; see `RpcAffinity`.
+        if is_step {
+            queue.remember(
+                task.flow_id,
+                &worker.app_worker_id,
+                self.inner.config.affinity_duration,
+            );
+        }
         registry.take_idle(&worker);
         registry.settle_waiting_user(&lease.key, was_waiting, false);
         let mut state = worker.state.lock().expect("Worker state lock poisoned");
@@ -918,9 +905,23 @@ impl WorkerDispatch {
 
     /// Returns a stream that finished its task, or was taken without one, to its queues.
     fn make_idle(&self, worker: &WorkerStream) {
+        self.make_idle_preferring(worker, None);
+    }
+
+    /// Like [`make_idle`](Self::make_idle), and makes the Worker `rpc_affinity`'s preference.
+    fn make_idle_preferring(&self, worker: &WorkerStream, rpc_affinity: Option<RpcAffinity>) {
         let mut registry = self.lock_registry();
         if !registry.streams.contains_key(&worker.id) {
             return;
+        }
+        if let Some(affinity) = rpc_affinity
+            && let Some(queue) = registry.queues.get_mut(&affinity.queue_key)
+        {
+            queue.remember(
+                &affinity.flow_id,
+                &worker.app_worker_id,
+                self.inner.config.affinity_duration,
+            );
         }
         let mut state = worker.state.lock().expect("Worker state lock poisoned");
         if state.is_send_stopped {

@@ -66,7 +66,7 @@ async fn an_rpc_waiting_when_matching_removes_its_partition_fails_as_retryable()
     use dexzd_engine::{FlowAddress, RpcInvokeError, RpcWorkerInvoker, WorkerRpcInvocation};
     use dexzd_keyspace::{PartitionId, RunId, TenantId};
     use dexzd_protocol::dex::InvokeWorkerRpcRequest;
-    use dexzd_worker_dispatch::MatchingConfig;
+    use dexzd_worker_dispatch::{DispatchHandOutRecord, MatchingConfig};
 
     let metrics = NodeMetrics::unregistered();
     let dispatch = WorkerDispatch::new_with_metrics(
@@ -79,6 +79,8 @@ async fn an_rpc_waiting_when_matching_removes_its_partition_fails_as_retryable()
     );
     let invoker = PullWorkerRpcInvoker::new(dispatch.clone());
     let partition = PartitionId(7);
+    let hand_out_record = DispatchHandOutRecord::new();
+    let invocation_record = hand_out_record.clone();
     let waiting = tokio::spawn(async move {
         invoker
             .invoke_worker_rpc(WorkerRpcInvocation {
@@ -96,6 +98,7 @@ async fn an_rpc_waiting_when_matching_removes_its_partition_fails_as_retryable()
                 deadline: tokio::time::Instant::now() + Duration::from_secs(30),
                 caller_hand_out_by: None,
                 caller_gate: None,
+                hand_out_record: invocation_record,
             })
             .await
     });
@@ -114,11 +117,11 @@ async fn an_rpc_waiting_when_matching_removes_its_partition_fails_as_retryable()
         .expect("removing the partition ends the wait")
         .expect("the RPC task completes");
     assert!(
-        matches!(
-            outcome.result,
-            Err(RpcInvokeError::NoWorkerAvailable { .. })
-        ),
+        matches!(outcome, Err(RpcInvokeError::NoWorkerAvailable { .. })),
         "{outcome:?}"
     );
-    assert!(!outcome.is_handed_out, "no Worker received the RPC");
+    assert!(
+        !hand_out_record.is_handed_out(),
+        "no Worker received the RPC"
+    );
 }

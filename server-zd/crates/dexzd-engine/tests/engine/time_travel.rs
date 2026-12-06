@@ -29,9 +29,9 @@ use dexzd_engine::{
     FlowCoordinationError, FlowCoordinationHardDeleteUploads, FlowCoordinatorDependencies,
     FlowCoordinatorRegistry, HardDeleteReadError, HardDeleteUploadError, HardDeleteUploadOutcome,
     HardDeleteValueReader, HardDeleteValueUploader, LoadedOffloadedValues, LocalStoreConfig,
-    RpcWorkerInvoker, SegmentedTimeTravelHistory, StepQueueStatus, SystemEngineIdSource,
-    TimeTravelHistoryError, TimeTravelHistoryOpener, TimeTravelRunHistory, WorkerRpcInvocation,
-    WorkerRpcOutcome, grpc_code,
+    RpcInvokeError, RpcWorkerInvoker, SegmentedTimeTravelHistory, StepQueueStatus,
+    SystemEngineIdSource, TimeTravelHistoryError, TimeTravelHistoryOpener, TimeTravelRunHistory,
+    WorkerRpcInvocation, WorkerRpcResult, grpc_code,
 };
 use dexzd_history_segment::{
     HistorySegmentContent, encode_history_segment, history_segment_object_key,
@@ -620,7 +620,7 @@ impl RpcWorkerInvoker for UnusedPorts {
     fn invoke_worker_rpc(
         &self,
         _invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, WorkerRpcOutcome> {
+    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
         Box::pin(async { panic!("time travel tests call no Worker") })
     }
 }

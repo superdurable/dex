@@ -2427,8 +2427,8 @@ mod load_blobs_purge_tests {
         DeterministicCommandApplier, FlowAddress, FlowCoordinationConfig,
         FlowCoordinationEffectSink, FlowCoordinationHardDeleteUploads, FlowCoordinatorDependencies,
         FlowCoordinatorRegistry, HardDeleteReadError, HardDeleteUploadError,
-        HardDeleteUploadOutcome, HardDeleteValueReader, HardDeleteValueUploader, RpcWorkerInvoker,
-        StepQueueStatus, WorkerRpcInvocation, WorkerRpcOutcome,
+        HardDeleteUploadOutcome, HardDeleteValueReader, HardDeleteValueUploader, RpcInvokeError,
+        RpcWorkerInvoker, StepQueueStatus, WorkerRpcInvocation, WorkerRpcResult,
     };
     use dexzd_keyspace::{ValueId, ValueReference, flow_directory_key, run_table_prefix};
     use dexzd_protocol::dex::{IdReusePolicy, LoadBlobRequestEntry, LoadBlobsRequest, value};
@@ -2462,7 +2462,7 @@ mod load_blobs_purge_tests {
         fn invoke_worker_rpc(
             &self,
             _invocation: WorkerRpcInvocation,
-        ) -> BoxFuture<'_, WorkerRpcOutcome> {
+        ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
             Box::pin(async { panic!("LoadBlobs does not call a Worker") })
         }
     }

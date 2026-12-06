@@ -9,12 +9,11 @@
 //! Node-owned RPC calls shared by concurrent request IDs.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dexzd_keyspace::RunId;
 use dexzd_protocol::dex::{ErrorSubStatus, InvokeRpcResponse};
-use dexzd_worker_dispatch::DispatchCallerGate;
+use dexzd_worker_dispatch::{DispatchCallerGate, DispatchHandOutRecord};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -40,7 +39,7 @@ struct PendingRpcRequest {
     caller_count: usize,
     /// Closed, under the table lock, when `caller_count` reaches zero; it never reopens.
     caller_gate: DispatchCallerGate,
-    is_handed_out: Arc<AtomicBool>,
+    hand_out_record: DispatchHandOutRecord,
 }
 
 pub(crate) struct RpcRequestGuard {
@@ -48,8 +47,8 @@ pub(crate) struct RpcRequestGuard {
     key: RpcRequestKey,
     sender: Option<watch::Sender<Option<RpcResult>>>,
     caller_gate: DispatchCallerGate,
-    /// The invoker's report that a Worker may have run the call; `true` while the invoker runs.
-    is_handed_out: Arc<AtomicBool>,
+    /// Written only by the enqueue that hands the call to a Worker.
+    hand_out_record: DispatchHandOutRecord,
     _task: TaskTrackerToken,
 }
 
@@ -67,7 +66,8 @@ pub(crate) enum RpcRequestAdmission {
 /// A shared call that every caller left; a same-ID caller waits for it to end.
 pub(crate) struct LeavingRpcCall {
     result: RpcResultReceiver,
-    is_handed_out: Arc<AtomicBool>,
+    /// Its caller gate is closed, so no hand-out is recorded any more.
+    hand_out_record: DispatchHandOutRecord,
 }
 
 /// One caller waiting for a shared call; dropping the last one closes the call's caller gate.
@@ -105,7 +105,7 @@ impl RpcRequestTable {
             if pending.caller_count == 0 {
                 return Ok(RpcRequestAdmission::PreviousCallLeaving(LeavingRpcCall {
                     result: pending.result.subscribe(),
-                    is_handed_out: Arc::clone(&pending.is_handed_out),
+                    hand_out_record: pending.hand_out_record.clone(),
                 }));
             }
             pending.caller_count += 1;
@@ -137,14 +137,14 @@ impl RpcRequestTable {
         }
         let (sender, receiver) = watch::channel(None);
         let caller_gate = DispatchCallerGate::new();
-        let is_handed_out = Arc::new(AtomicBool::new(false));
+        let hand_out_record = DispatchHandOutRecord::new();
         requests.insert(
             key.clone(),
             PendingRpcRequest {
                 result: sender.clone(),
                 caller_count: 1,
                 caller_gate: caller_gate.clone(),
-                is_handed_out: Arc::clone(&is_handed_out),
+                hand_out_record: hand_out_record.clone(),
             },
         );
         let caller = RpcCaller {
@@ -159,7 +159,7 @@ impl RpcRequestTable {
             key,
             sender: Some(sender),
             caller_gate,
-            is_handed_out,
+            hand_out_record,
             _task: self.tasks.token(),
         };
         Ok(RpcRequestAdmission::Waiting {
@@ -217,9 +217,9 @@ impl RpcRequestGuard {
         self.caller_gate.clone()
     }
 
-    /// Records whether a Worker may have run the call, as its invoker reported.
-    pub(crate) fn record_hand_out(&self, is_handed_out: bool) {
-        self.is_handed_out.store(is_handed_out, Ordering::SeqCst);
+    /// Returns the record that Worker dispatch writes when it hands the call to a Worker.
+    pub(crate) fn hand_out_record(&self) -> DispatchHandOutRecord {
+        self.hand_out_record.clone()
     }
 
     fn resolve(&mut self, result: RpcResult) {
@@ -267,7 +267,7 @@ impl LeavingRpcCall {
             Ok(result) => result.clone(),
             Err(_) => None,
         };
-        if !self.is_handed_out.load(Ordering::SeqCst) {
+        if !self.hand_out_record.is_handed_out() {
             return None;
         }
         Some(result.unwrap_or_else(|| {

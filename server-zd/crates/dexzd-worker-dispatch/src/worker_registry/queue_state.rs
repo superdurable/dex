@@ -247,17 +247,6 @@ impl QueueState {
         }
     }
 
-    /// Drops the Flow's preference for `worker_id`, as for a pick that never received the task.
-    pub(super) fn forget_affinity(&mut self, flow_id: &str, worker_id: &str) {
-        if self
-            .affinity
-            .get(flow_id)
-            .is_some_and(|(preferred, _)| preferred == worker_id)
-        {
-            self.affinity.remove(flow_id);
-        }
-    }
-
     pub(super) fn remember(&mut self, flow_id: &str, worker_id: &str, duration: Duration) {
         if flow_id.is_empty() {
             return;
@@ -367,6 +356,7 @@ mod tests {
                     partition: None,
                     caller_hand_out_by: None,
                     caller_gate: None,
+                    hand_out_record: None,
                 })
                 .expect("dispatch starts");
             assert!(matches!(

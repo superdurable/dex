@@ -212,6 +212,7 @@ impl PreparedTaskFrame {
                 task_type: task_type.clone(),
                 frames: sender,
                 has_output: false,
+                rpc_affinity: None,
             },
             response: Ok(PollWorkerTaskResponse {
                 frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
@@ -219,6 +220,38 @@ impl PreparedTaskFrame {
             receiver,
         }
     }
+
+    /// Makes the Worker the Flow's preference on `queue_key` once it sends the RPC's final output.
+    pub(super) fn with_rpc_affinity(mut self, queue_key: &MatchingQueueKey, flow_id: &str) -> Self {
+        self.assignment.rpc_affinity = Some(RpcAffinity {
+            queue_key: queue_key.clone(),
+            flow_id: flow_id.to_owned(),
+        });
+        self
+    }
+}
+
+/// The task a stream runs.
+pub(super) struct Assignment {
+    pub(super) task_id: String,
+    pub(super) task_type: TaskTypeKey,
+    pub(super) frames: mpsc::Sender<AssignmentFrame>,
+    /// The Worker sent output for the task, so it may be running it.
+    pub(super) has_output: bool,
+    pub(super) rpc_affinity: Option<RpcAffinity>,
+}
+
+pub(super) enum AssignmentFrame {
+    Output(Box<PollWorkerTaskFrame>),
+    Reject(PollWorkerTaskRejectReason),
+    /// The Worker cleanly half-closed the stream after every earlier frame.
+    HalfClosed,
+}
+
+/// The Flow whose preference an RPC's Worker becomes once it answered.
+pub(super) struct RpcAffinity {
+    pub(super) queue_key: MatchingQueueKey,
+    pub(super) flow_id: String,
 }
 
 /// Sends like [`send_task_frame`]; `admit` is the hand-out admission point, right before the enqueue.
@@ -290,13 +323,15 @@ pub(super) fn finish_assignment(
     let mut state = worker.state.lock().expect("Worker state lock poisoned");
     let Some(assignment) = state
         .current
-        .as_ref()
-        .filter(|assignment| assignment.task_id == task_id)
+        .take_if(|assignment| assignment.task_id == task_id)
     else {
         return true;
     };
-    let task_type = assignment.task_type.clone();
-    state.current = None;
+    let task_type = assignment.task_type;
+    // A declined RPC leaves the Flow's earlier preference in place.
+    let rpc_affinity = assignment
+        .rpc_affinity
+        .filter(|_| matches!(end, AssignmentEnd::Final));
     state.is_busy = false;
     match end {
         // An RPC result says nothing about the Worker's Step capacity or Step types.
@@ -348,7 +383,7 @@ pub(super) fn finish_assignment(
         return false;
     }
     drop(state);
-    dispatch.make_idle(worker);
+    dispatch.make_idle_preferring(worker, rpc_affinity);
     true
 }
 
