@@ -7,8 +7,8 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
 const project = resolve(import.meta.dirname, "..");
 const protoc = process.env.PROTOC ?? "protoc";
@@ -38,17 +38,45 @@ if (result.status !== 0) {
 }
 
 function resolveProtobufInclude(protocPath) {
-  const candidates = [
-    process.env.PROTOC_INCLUDE,
-    protocPath.includes("/") ? resolve(dirname(protocPath), "../include") : undefined,
-    "/usr/local/include",
-    "/usr/include",
-    "/opt/homebrew/include",
-  ];
-  for (const candidate of candidates) {
-    if (candidate !== undefined && existsSync(join(candidate, "google/protobuf/empty.proto"))) {
-      return candidate;
+  const includeHint = "Set PROTOC_INCLUDE to the include directory from the protoc installation.";
+  const explicitInclude = process.env.PROTOC_INCLUDE;
+  if (explicitInclude !== undefined) {
+    if (!existsSync(join(explicitInclude, "google/protobuf/empty.proto"))) {
+      throw new Error(`PROTOC_INCLUDE does not contain google/protobuf/empty.proto. ${includeHint}`);
     }
+    return explicitInclude;
   }
-  throw new Error("set PROTOC_INCLUDE to the directory containing google/protobuf");
+
+  const protocExecutable = findProtocExecutable(protocPath);
+  const expectedVersion = readFileSync(resolve(project, "../protos/Makefile"), "utf8")
+    .match(/^PROTOC_VERSION\s*:=\s*(\S+)/m)?.[1];
+  if (!expectedVersion) {
+    throw new Error(`Could not read PROTOC_VERSION from protos/Makefile. ${includeHint}`);
+  }
+
+  const version = spawnSync(protocExecutable, ["--version"], { encoding: "utf8" });
+  const actualVersion = version.stdout?.trim();
+  if (version.status !== 0 || actualVersion !== `libprotoc ${expectedVersion}`) {
+    throw new Error(
+      `Expected libprotoc ${expectedVersion} at ${protocExecutable}, found ${actualVersion || "no version"}. ${includeHint}`,
+    );
+  }
+
+  const include = resolve(dirname(realpathSync(protocExecutable)), "../include");
+  if (!existsSync(join(include, "google/protobuf/descriptor.proto"))) {
+    throw new Error(`Missing google/protobuf/descriptor.proto in ${include}. ${includeHint}`);
+  }
+  return include;
+}
+
+function findProtocExecutable(protocPath) {
+  if (basename(protocPath) !== protocPath) {
+    return resolve(protocPath);
+  }
+  const lookup = spawnSync(process.platform === "win32" ? "where.exe" : "which", [protocPath], { encoding: "utf8" });
+  const executable = lookup.stdout?.trimEnd().split(/\r?\n/)[0];
+  if (lookup.status !== 0 || !executable) {
+    throw new Error(`Could not find ${protocPath} on PATH. Install the protoc version pinned in protos/Makefile.`);
+  }
+  return executable;
 }
