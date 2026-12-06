@@ -66,7 +66,7 @@ function historyEvent(eventId: number, runAttempt: number, type: FlowHistoryEven
 
 const firstAttemptLineage = [
   historyEvent(1, 1, 'FlowStartedOrContinued'),
-  historyEvent(2, 1, 'StepWaitForCompleted'),
+  stepEvent(2, 'StepWaitForCompleted', { stepExecutionId: 'Charge-1' }),
   historyEvent(3, 1, 'ChannelExternalDelete'),
 ];
 const secondAttemptLineage = [
@@ -79,6 +79,7 @@ interface FakeDex {
   historyRequests: URLSearchParams[];
   /** Live long polls; the newest-event probe waits from event 1 and is not counted. */
   waitRequests: URLSearchParams[];
+  timeTravelRequests: Record<string, unknown>[];
   timeTravel: () => void;
 }
 
@@ -104,11 +105,16 @@ function fakeDex(): FakeDex {
   let releaseWait: (() => void) | null = null;
   const historyRequests: URLSearchParams[] = [];
   const waitRequests: URLSearchParams[] = [];
+  const timeTravelRequests: Record<string, unknown>[] = [];
   const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://dex.test');
     if (url.pathname === '/api/flows/summary') return json(summary(currentRunAttempt));
     if (url.pathname === '/api/flows/state') return json(emptyState);
+    if (url.pathname === '/api/flows/time-travel') {
+      timeTravelRequests.push(JSON.parse(String(init?.body)));
+      return json({ runId: 'run-1', runAttempt: 3 });
+    }
     if (url.pathname === '/api/flows/history') {
       historyRequests.push(url.searchParams);
       const requestedRunAttempt = Number(url.searchParams.get('runAttempt') ?? '0');
@@ -133,6 +139,7 @@ function fakeDex(): FakeDex {
     fetch: fetchMock,
     historyRequests,
     waitRequests,
+    timeTravelRequests,
     timeTravel: () => {
       currentRunAttempt = 2;
       releaseWait?.();
@@ -243,6 +250,55 @@ describe('run attempts on the run page', () => {
     const barAttempts = within(screen.getByRole('combobox', { name: 'Run attempt' }));
     expect(barAttempts.getByRole('option', { name: 'Attempt 2 of 2' })).toBeTruthy();
     expect(barAttempts.getByRole('option', { name: 'Attempt 1 of 2' })).toBeTruthy();
+  });
+
+  it('discards the Time Travel draft when Live replaces the run attempt', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    const dex = fakeDex();
+    vi.stubGlobal('fetch', dex.fetch);
+    renderRun();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Events' }));
+    const event = await waitFor(() => {
+      const row = document.querySelector<HTMLElement>('.timeline-row[data-event-id="2"]');
+      expect(row).not.toBeNull();
+      return row!;
+    });
+    fireEvent.click(event);
+    fireEvent.click(await screen.findByRole('button', { name: 'Time travel from here…' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect((dialog.getByRole('textbox', { name: 'Target' }) as HTMLInputElement).value).toBe('Charge-1');
+    fireEvent.click(dialog.getByRole('button', { name: 'Advanced' }));
+    const reapply = dialog.getByRole('checkbox', { name: 'Apply later writes again' }) as HTMLInputElement;
+    fireEvent.click(reapply);
+    expect(reapply.checked).toBe(true);
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Reason' }), { target: { value: 'old draft' } });
+
+    await waitFor(() => expect(dex.waitRequests).toHaveLength(1));
+    dex.timeTravel();
+
+    await screen.findByRole('option', { name: 'Attempt 2 of 2' });
+    expect(screen.queryByRole('heading', { name: 'Time travel to a new run attempt' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'State' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More run actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Time travel/ }));
+    const reopened = within(await screen.findByRole('dialog'));
+    const point = reopened.getByRole('combobox', { name: 'Time travel point' }) as HTMLSelectElement;
+    expect(point.selectedOptions[0].textContent).toBe('Beginning');
+    const advanced = reopened.getByRole('button', { name: 'Advanced' });
+    expect(advanced.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(advanced);
+    expect((reopened.getByRole('checkbox', { name: 'Apply later writes again' }) as HTMLInputElement).checked).toBe(false);
+    const reason = reopened.getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement;
+    expect(reason.value).toBe('');
+    fireEvent.change(reason, { target: { value: 'new attempt' } });
+    fireEvent.click(reopened.getByRole('button', { name: 'Time travel' }));
+    await waitFor(() => expect(dex.timeTravelRequests).toEqual([{
+      flowId: 'order-1', runId: 'run-1', timeTravelType: 1, reason: 'new attempt', skipWritesReapply: true,
+    }]));
   });
 
   it('shows an earlier run attempt lineage without following live history', async () => {
