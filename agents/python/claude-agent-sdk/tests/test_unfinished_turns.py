@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     AgentEventType,
@@ -146,7 +147,7 @@ async def test_a_turn_steered_at_an_approval_stores_the_steering_result_instead_
     }
 
 
-async def test_a_turn_cancelled_while_the_resumed_cli_runs_stores_the_recorded_write_result(
+async def test_a_turn_cancelled_while_the_resumed_cli_runs_stores_the_write_without_its_output(
     harness: ClaudeAgentHarness,
 ) -> None:
     await harness.stack.start_worker()
@@ -161,13 +162,13 @@ async def test_a_turn_cancelled_while_the_resumed_cli_runs_stores_the_recorded_w
     assert await harness.sessions.cancel_turn(session_id)
     cancelled = await harness.wait_for_turns(session_id, 1)
 
-    # The cancelled segment stored nothing; the call's result comes from its record.
+    # The cancelled segment stored nothing; PostToolUse hooks may change the output, so it is omitted.
     assert roles_of(cancelled.messages) == [
         *TURN_ONE_UNTIL_DEFERRAL,
         (MessageRole.TOOL, "turn-1", "publish"),
     ]
     assert cancelled.messages[PUBLISH_RESULT_INDEX].tool_call_id == interrupt.tool_call_id
-    assert cancelled.messages[PUBLISH_RESULT_INDEX].tool_output == "published b"
+    assert cancelled.messages[PUBLISH_RESULT_INDEX].tool_output == OMITTED_OUTPUT_TOOL_RESULT
     assert_no_turn_note(cancelled.messages)
 
     assert await harness.sessions.send_user_message(session_id, "say next")

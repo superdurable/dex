@@ -483,6 +483,7 @@ class FakeClaudeCli {
   private readonly stateDirectory: string;
   private readonly invocations: InvocationLog;
   private preToolUseMatchers: readonly JsonObject[] = [];
+  private postToolUseMatchers: readonly JsonObject[] = [];
   private modelCallCount = 0;
   private subagentModelCallCount = 0;
   private transcript: FakeTranscript | undefined;
@@ -505,6 +506,7 @@ class FakeClaudeCli {
     const initializeRequest = initialize["request"] as JsonObject;
     const hooks = (initializeRequest["hooks"] as Record<string, JsonObject[]> | undefined) ?? {};
     this.preToolUseMatchers = hooks["PreToolUse"] ?? [];
+    this.postToolUseMatchers = hooks["PostToolUse"] ?? [];
     await this.mcpClient.connect(initializeRequest, this.cliArguments.mcpServers);
     this.channel.respond(initialize["request_id"], { commands: [], output_style: "default" });
     const isResume = this.cliArguments.resumeSessionId !== undefined;
@@ -657,8 +659,47 @@ class FakeClaudeCli {
       }
     }
     const output = await this.executeTool(effectiveToolUse);
-    this.appendToolResult(assistantEntry, toolUse, output.text, output.isError);
+    const text =
+      hasRegisteredHooks && !output.isError ? await this.runPostToolUseHooks(effectiveToolUse, output.text) : output.text;
+    this.appendToolResult(assistantEntry, toolUse, text, output.isError);
     return undefined;
+  }
+
+  /** Runs the matching PostToolUse hooks; returns the output, or the replacement the last hook gave. */
+  private async runPostToolUseHooks(toolUse: ToolUse, outputText: string): Promise<string> {
+    const transcript = this.requireTranscript();
+    let text = outputText;
+    for (const matcher of this.postToolUseMatchers) {
+      const pattern = typeof matcher["matcher"] === "string" && matcher["matcher"] !== "" ? matcher["matcher"] : "*";
+      if (pattern !== "*" && !new RegExp(`^(?:${pattern})$`).test(toolUse.cliToolName)) {
+        continue;
+      }
+      for (const callbackId of (matcher["hookCallbackIds"] as string[] | undefined) ?? []) {
+        const output = await this.channel.request({
+          subtype: "hook_callback",
+          callback_id: callbackId,
+          input: {
+            session_id: transcript.sessionId,
+            transcript_path: transcript.path,
+            cwd: process.cwd(),
+            permission_mode: this.cliArguments.permissionMode,
+            hook_event_name: "PostToolUse",
+            tool_name: toolUse.cliToolName,
+            tool_input: toolUse.toolInput,
+            tool_response: outputText,
+            tool_use_id: toolUse.toolUseId,
+          },
+          tool_use_id: toolUse.toolUseId,
+        });
+        const specific = (output["hookSpecificOutput"] as JsonObject | undefined) ?? {};
+        const replacement = specific["updatedToolOutput"] ?? specific["updatedMCPToolOutput"];
+        if (typeof replacement === "string") {
+          text = replacement;
+          this.invocations.record(`PostToolUse:${toolUse.cliToolName} replaced the output`);
+        }
+      }
+    }
+    return text;
   }
 
   private async runPreToolUseHooks(toolUse: ToolUse): Promise<HookOutcome> {

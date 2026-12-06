@@ -25,6 +25,7 @@ import {
   describeToolCallOutcome,
   isFinalToolCallStatus,
   loadImages,
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   type AgentFrameworkRunner,
   type AgentImageReference,
@@ -464,14 +465,17 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
   /**
    * Returns the result text the model sees for a succeeded call, so the session's tool call notes may show it.
    *
-   * A custom tool's or a tool source's result reaches the CLI as {@link describeToolCallOutcome} gives it. An approved
-   * Claude Code tool's record holds the approval text instead of a result, which holds no tool output.
+   * The CLI runs PostToolUse hooks on a custom tool's or a tool source's result, and their `updatedToolOutput` or
+   * `updatedMCPToolOutput` may replace what the model sees. Hooks come from the options and from settings files, which `settingSources` and
+   * managed settings control, so the runner cannot prove that none applies. Such a record gets `null`, and a note
+   * shows the core's omitted-output text. An approved Claude Code tool's record holds {@link approvedCliToolOutput}
+   * instead of a result, which holds no tool output, so it gets that text.
    * @param toolCall - A `succeeded` record.
-   * @returns `describeToolCallOutcome(toolCall)`.
+   * @returns `describeToolCallOutcome(toolCall)` for an approved Claude Code tool's record, else `null`.
    * @since 0.6.20
    */
-  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string {
-    return describeToolCallOutcome(toolCall);
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
+    return toolCall.output === approvedCliToolOutput ? describeToolCallOutcome(toolCall) : null;
   }
 
   /**
@@ -606,9 +610,10 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
    *
    * The session calls it when the user steers or cancels a turn, and when a turn fails. Each `RunModel` that defers
    * a call stores the turn's transcript so far, so most of the turn is already stored. This method adds a tool
-   * result for every tool use of the turn that has none, which is usually the last deferred call. The result is the
-   * call's final record, as the resumed CLI would have received it: the output of a custom or source tool, its
-   * failure, or its rejection, such as the steering or cancellation result. A tool that runs inside the CLI, such as
+   * result for every tool use of the turn that has none, which is usually the last deferred call. The result comes
+   * from the call's final record: its failure, or its rejection, such as the steering or cancellation result. A
+   * succeeded custom or source tool gets {@link omittedOutputToolResult} without images, because the CLI's PostToolUse
+   * hooks, which may replace the output, run only when the resumed CLI receives it. A tool that runs inside the CLI, such as
    * `Bash`, gets the unknown-outcome text, because a failed `RunModel` attempt may have run it. A tool use without a
    * final record gets the same text. Each result is a Claude Code tool result entry, so the next turn resumes a
    * complete Claude session: the model sees what ran and its result, and nothing resumes the abandoned call.
@@ -622,7 +627,7 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
    * ```ts
    * const runner = new ClaudeAgentRunner(buildOptions, { customTools: [publish] });
    * const messages = runner.buildUnfinishedTurnMessages(endedTurn);
-   * assert.equal(messages.at(-1)?.toolOutput, endedTurn.toolCalls.at(-1)?.output);
+   * assert.equal(messages.at(-1)?.toolOutput, omittedOutputToolResult);
    * ```
    * @param turn - The ended turn, with its stored messages, its run state, and its final records.
    * @returns The turn's entries that are not stored yet, from an earlier adapter's run state, followed by one `"tool"`
@@ -631,6 +636,8 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
    * @throws {TypeError} When a stored transcript item or the run state is malformed. The session then stores its note
    * instead.
    * @since 0.6.12
+   *
+   * Changed in 0.6.20: a succeeded custom or source tool gets {@link omittedOutputToolResult} instead of its output.
    */
   public buildUnfinishedTurnMessages(turn: AgentTurnContext): FrameworkMessage[] {
     const storedTurnTranscript = loadSessionTranscript(
@@ -885,7 +892,8 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
     if (isCliToolCall) {
       return { text: outcomeUnknownToolResult, isError: true, images: [] };
     }
-    return { text: describeToolCallOutcome(record), isError: false, images: record.images ?? [] };
+    // The CLI's PostToolUse hooks may replace the output, and they run only when the CLI receives it.
+    return { text: omittedOutputToolResult, isError: false, images: [] };
   }
 
   private async loadRecordedToolImages(turn: AgentTurnContext): Promise<ReadonlyMap<string, Uint8Array>> {

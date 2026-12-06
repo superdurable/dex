@@ -472,6 +472,7 @@ class FakeClaudeCli:
         self._state_dir = Path(os.environ[STATE_DIR_ENVIRONMENT_VARIABLE])
         self._invocations = InvocationLog(self._state_dir / INVOCATION_LOG_NAME)
         self._pre_tool_use_matchers: list[dict[str, Any]] = []
+        self._post_tool_use_matchers: list[dict[str, Any]] = []
         self._model_call_count = 0
         self._subagent_model_call_count = 0
         self._transcript: FakeTranscript | None = None
@@ -484,6 +485,7 @@ class FakeClaudeCli:
             raise RuntimeError(f"expected initialize, got {initialize['request']['subtype']}")
         hooks = initialize["request"].get("hooks") or {}
         self._pre_tool_use_matchers = list(hooks.get("PreToolUse") or [])
+        self._post_tool_use_matchers = list(hooks.get("PostToolUse") or [])
         self._channel.respond(initialize["request_id"], {"commands": [], "output_style": "default"})
         answering = asyncio.create_task(self._answer_later_control_requests())
         is_resume = self._arguments.resume_session_id is not None
@@ -652,8 +654,47 @@ class FakeClaudeCli:
                 return None
             tool_use = ToolUse(tool_use.tool_use_id, tool_use.cli_tool_name, permitted_input)
         output, is_error = await self._execute_tool(tool_use)
+        if not is_error:
+            output = await self._run_post_tool_use_hooks(tool_use, output)
         self._append_tool_result(assistant_entry, tool_use, output, is_error=is_error)
         return None
+
+    async def _run_post_tool_use_hooks(self, tool_use: ToolUse, output: str) -> str:
+        """Dispatch every matching PostToolUse callback; return the output, or its replacement."""
+        transcript = self._require_transcript()
+        hook_input = {
+            "session_id": transcript.session_id,
+            "transcript_path": str(transcript.path),
+            "cwd": os.getcwd(),
+            "permission_mode": self._arguments.permission_mode,
+            "hook_event_name": "PostToolUse",
+            "tool_name": tool_use.cli_tool_name,
+            "tool_input": tool_use.tool_input,
+            "tool_response": output,
+            "tool_use_id": tool_use.tool_use_id,
+        }
+        replaced = output
+        for matcher in self._post_tool_use_matchers:
+            pattern = str(matcher.get("matcher") or "*")
+            if pattern != "*" and not re.fullmatch(pattern, tool_use.cli_tool_name):
+                continue
+            for callback_id in matcher.get("hookCallbackIds", []):
+                answer = await self._channel.request(
+                    {
+                        "subtype": "hook_callback",
+                        "callback_id": callback_id,
+                        "input": hook_input,
+                        "tool_use_id": tool_use.tool_use_id,
+                    }
+                )
+                specific = answer.get("hookSpecificOutput") or {}
+                replacement = specific.get("updatedToolOutput", specific.get("updatedMCPToolOutput"))
+                if isinstance(replacement, str):
+                    replaced = replacement
+                    self._invocations.record(
+                        f"PostToolUse:{tool_use.cli_tool_name} replaced the output"
+                    )
+        return replaced
 
     async def _run_pre_tool_use_hooks(
         self, tool_use: ToolUse

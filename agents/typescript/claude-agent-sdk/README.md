@@ -532,9 +532,13 @@ Not recorded, and repeated when `RunModel` reruns a segment after a crash:
 A turn that ends without a final answer keeps the transcript that its deferrals stored. When the user
 steers or cancels it, or it fails, `buildUnfinishedTurnMessages` adds a tool result for each tool use
 that has none, usually the last deferred call, with the call's final record: a custom or source tool's
-output, failure, or rejection, such as the steering or cancellation result. An approved tool that runs
-inside the CLI, such as `Bash`, and a call without a final record get the unknown-outcome text, since
-a failed segment may have run it. A steered or cancelled turn then needs no note. The next turn resumes
+failure or rejection, such as the steering or cancellation result. A succeeded custom or source tool
+gets the core's `omittedOutputToolResult` without images, because your `PostToolUse` hooks, from the
+options or from settings files, may replace the output and run only when the resumed CLI receives it.
+An approved tool that runs inside the CLI, such as `Bash`, and a call without a final record get the
+unknown-outcome text, since a failed segment may have run it. The turn-failure note shows the same
+omitted-output text for a succeeded custom or source tool, and the approval text for an approved CLI
+tool. A steered or cancelled turn then needs no note. The next turn resumes
 the same Claude session, which has no unanswered tool use, so the CLI never resumes the abandoned
 call. Claude Code adds its own assistant message "No response requested." after such a tail, before
 the next prompt; the model sees it, and the session stores it with the next turn. A failed turn also
