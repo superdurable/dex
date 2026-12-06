@@ -6,10 +6,11 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { constants } from "node:os";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 
 import type { SessionTerminalLease } from "@superdurable/dex-agents";
 
@@ -46,6 +47,9 @@ const contractEndGraceMs = 1_000;
 const interruptGraceMs = 1_000;
 /** How long the terminal UI gets to exit in order after a forwarded SIGINT. */
 const orderlyInterruptExitMs = 2_000;
+const suspendGraceMs = 300;
+const suspendPollMs = 10;
+const readProcessStatus = promisify(execFile);
 /** The fd number the channel gets in the terminal UI: the fourth stdio entry. */
 const channelFdInChild = 3;
 /** The relayed methods of a chat, in launch document order. */
@@ -407,8 +411,8 @@ export class TerminalUiChatLauncher {
 
 /**
  * The launcher's signal handling while the terminal UI runs. SIGINT gets a handler, never `SIG_IGN`, so the
- * terminal UI does not inherit an ignored SIGINT. SIGTSTP keeps its default, so job control stops the launcher
- * with the terminal UI.
+ * terminal UI does not inherit an ignored SIGINT. SIGTSTP waits for the terminal UI to release the terminal
+ * before job control stops the launcher.
  */
 class LauncherSignals {
   /** Whether the terminal hung up. */
@@ -430,6 +434,8 @@ class LauncherSignals {
     this.onTerminate?.();
   };
   private onHangUpRequest: (() => void) | undefined;
+  private terminalUiChild: ChildProcess | undefined;
+  private suspendRequest: AbortController | undefined;
   private readonly onHangUp = (): void => {
     const isFirst = !this.isHangUp;
     this.isHangUp = true;
@@ -477,10 +483,76 @@ class LauncherSignals {
     }
   }
 
+  public waitForTerminalUiOnSuspend(child: ChildProcess): void {
+    if (process.platform !== "win32" && child.pid !== undefined) {
+      this.terminalUiChild = child;
+      process.on("SIGTSTP", this.onSuspend);
+      process.on("SIGCONT", this.onContinue);
+    }
+  }
+
   public close(): void {
     process.off("SIGINT", this.onInterrupt);
     process.off("SIGTERM", this.onTerm);
     process.off("SIGHUP", this.onHangUp);
+    if (this.terminalUiChild !== undefined) {
+      this.onContinue();
+      process.off("SIGTSTP", this.onSuspend);
+      process.off("SIGCONT", this.onContinue);
+    }
+  }
+
+  private readonly onSuspend = (): void => {
+    if (this.suspendRequest === undefined && this.terminalUiChild !== undefined) {
+      const request = new AbortController();
+      this.suspendRequest = request;
+      void this.suspendAfterTerminalUi(this.terminalUiChild, request.signal);
+    }
+  };
+
+  private readonly onContinue = (): void => {
+    this.suspendRequest?.abort();
+    this.suspendRequest = undefined;
+  };
+
+  private async suspendAfterTerminalUi(child: ChildProcess, signal: AbortSignal): Promise<void> {
+    const deadline = performance.now() + suspendGraceMs;
+    let isChildStopped = false;
+    while (!signal.aborted && child.exitCode === null && child.signalCode === null) {
+      const remainingMs = deadline - performance.now();
+      if (remainingMs <= 0) {
+        break;
+      }
+      try {
+        const { stdout } = await readProcessStatus("ps", ["-o", "stat=", "-p", String(child.pid)], {
+          signal,
+          timeout: Math.ceil(remainingMs),
+          killSignal: "SIGKILL",
+        });
+        if (/^[TZ]/.test(stdout.trimStart())) {
+          isChildStopped = stdout.trimStart().startsWith("T");
+          break;
+        }
+      } catch {
+        // If ps cannot report the state, wait for the child exit or deadline.
+      }
+      await delay(Math.max(0, Math.min(suspendPollMs, deadline - performance.now())));
+    }
+    if (signal.aborted) {
+      return;
+    }
+    this.suspendRequest = undefined;
+    if (isChildStopped) {
+      process.kill(process.pid, "SIGSTOP");
+      return;
+    }
+    // The default action preserves the kernel's orphaned-group behavior on timeout.
+    process.off("SIGTSTP", this.onSuspend);
+    try {
+      process.kill(process.pid, "SIGTSTP");
+    } finally {
+      process.on("SIGTSTP", this.onSuspend);
+    }
   }
 }
 
@@ -568,6 +640,7 @@ class TerminalUiHandoff {
       stdio: ["inherit", "inherit", "inherit", "pipe"],
       env: buildTerminalUiEnvironment({ ...launch.environment, ...authVariables }, terminalUiAuth),
     });
+    signals.waitForTerminalUiOnSuspend(this.child);
     // A failed spawn emits "error" and "close" but no "exit"; either ends the handoff, once.
     this.child.once("exit", (code, signal) => this.end({ code, signal }));
     this.child.once("error", (error) => {

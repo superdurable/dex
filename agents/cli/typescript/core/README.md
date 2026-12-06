@@ -766,7 +766,9 @@ Signals while `dexcli` runs: the launcher keeps a SIGINT handler (never
 `SIG_IGN`, which `dexcli` would inherit). A SIGINT to the foreground group
 reaches `dexcli` too, so the handler gives it 1 s to exit on its own; only
 then does it forward SIGINT, and after 2 s more it stops `dexcli` with SIGTERM.
-SIGTSTP stays at its default so job control stops the launcher with `dexcli`.
+On SIGTSTP, the launcher gives `dexcli` up to 300 ms to release the terminal
+and stop or exit before it stops itself. The shell can then draw its prompt
+on the normal screen, and `fg` restores the chat.
 SIGTERM is handled as above. On SIGHUP, which a closed terminal sends to
 `dexcli` too, the launcher gives `dexcli` 1 s to exit, then SIGTERM, and exits
 129 without touching the terminal.

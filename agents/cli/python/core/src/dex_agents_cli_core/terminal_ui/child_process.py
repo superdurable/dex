@@ -64,6 +64,17 @@ class ChildProcess:
         """Wait until the child exited, and return its status, negative for a signal."""
         return await asyncio.shield(self._exit)
 
+    def has_stopped_or_exited(self) -> bool:
+        """Check for a job-control stop or exit without blocking the event loop."""
+        if self._exit.done():
+            return True
+        pid, status = os.waitpid(self.pid, os.WNOHANG | os.WUNTRACED)
+        if pid == 0:
+            return False
+        if not os.WIFSTOPPED(status):
+            self._set_exit(os.waitstatus_to_exitcode(status))
+        return True
+
     def send_signal(self, signal_number: int) -> None:
         """Send a signal to the child while it is unreaped, so its pid is still its own."""
         if not self._exit.done():
@@ -83,7 +94,8 @@ class ChildProcess:
             self._loop.call_soon_threadsafe(self._reap)
 
     def _reap(self) -> None:
-        self._set_exit(self._wait_status())
+        if not self._exit.done():
+            self._set_exit(self._wait_status())
 
     def _wait_status(self) -> int:
         try:

@@ -62,6 +62,7 @@ from tests.conftest import (
     wait_for_exit,
 )
 from tests.fake_terminal_ui import (
+    CONTRACT_HOST,
     LAUNCH_IGNORE,
     TRANSCRIPTS_DIR,
     FakeTerminalUi,
@@ -190,6 +191,25 @@ def assert_replayed(fake: FakeTerminalUi, screen: io.StringIO) -> None:
 
 def scripted_flow_type(cli_home: CliHome) -> str:
     return SCRIPTED_FLOW_TYPE
+
+
+async def test_suspend_shows_shell_prompt_and_fg_restores_chat(
+    cli_home: CliHome,
+) -> None:
+    cli_home.write_config(config_yaml(NO_CONNECTORS))
+    job_control_script = CONTRACT_HOST.with_name("terminal_ui_job_control.py")
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(job_control_script),
+        sys.executable,
+        "-m",
+        "tests.scripted_cli",
+        env=cli_home.environment(),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    output, _ = await process.communicate()
+    assert process.returncode == 0, output.decode(errors="replace")
 
 
 async def test_a_chat_hands_off_and_relays_each_local_request(

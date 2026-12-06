@@ -83,6 +83,8 @@ TERMINATE_GRACE_SECONDS = 2.0
 CHANNEL_END_EXIT_SECONDS = 1.0
 #: How long dexcli may take to exit after a SIGINT reached the launcher, before it is forwarded.
 SIGINT_EXIT_SECONDS = 1.0
+_SUSPEND_GRACE_SECONDS = 0.3
+_SUSPEND_POLL_SECONDS = 0.01
 #: How long the browser opener may take; one still running then counts as opened.
 OPENER_WAIT_SECONDS = 4.0
 _MAX_LAUNCH_NOTICE_BYTES = 64 * 1024
@@ -763,6 +765,7 @@ class _Handoff:
         self._is_protocol_error = False
         self._is_stopped_after_channel_end = False
         self._process: ChildProcess | None = None
+        self._suspend_check: asyncio.TimerHandle | None = None
         self._plain_reason = ""
 
     async def run(self) -> int | PlainFallback | _ChatSession:
@@ -773,15 +776,18 @@ class _Handoff:
         saved_mode = termios.tcgetattr(self._terminal_fd)
         self._worker_host.subscribe(self._forward_worker_event)
         loop = asyncio.get_running_loop()
-        handled = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        handled = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGTSTP, signal.SIGCONT)
         # Handlers, never SIG_IGN, so dexcli starts with the default dispositions.
         loop.add_signal_handler(signal.SIGINT, self._on_sigint)
         loop.add_signal_handler(signal.SIGTERM, self._on_sigterm)
         loop.add_signal_handler(signal.SIGHUP, self._on_sighup)
+        loop.add_signal_handler(signal.SIGTSTP, self._on_sigtstp)
+        loop.add_signal_handler(signal.SIGCONT, self._on_sigcont)
         try:
             with _output_to_log(self._launch.log_path) as terminal_output:
                 outcome = await self._hand_off(terminal_output)
         finally:
+            self._on_sigcont()
             for signal_number in handled:
                 loop.remove_signal_handler(signal_number)
             self._restore_signal_handlers()
@@ -1119,6 +1125,38 @@ class _Handoff:
             asyncio.get_running_loop().call_later(
                 TERMINATE_GRACE_SECONDS, process.send_signal, signal.SIGKILL
             )
+
+    def _on_sigtstp(self) -> None:
+        if self._suspend_check is None:
+            deadline = asyncio.get_running_loop().time() + _SUSPEND_GRACE_SECONDS
+            self._suspend_after_terminal_ui(deadline)
+
+    def _on_sigcont(self) -> None:
+        if self._suspend_check is not None:
+            self._suspend_check.cancel()
+            self._suspend_check = None
+
+    def _suspend_after_terminal_ui(self, deadline: float) -> None:
+        loop = asyncio.get_running_loop()
+        remaining = deadline - loop.time()
+        process = self._process
+        if process is not None and process.has_stopped_or_exited():
+            if process.returncode is None:
+                self._suspend_check = None
+                os.kill(os.getpid(), signal.SIGSTOP)
+                return
+        elif process is not None and remaining > 0:
+            self._suspend_check = loop.call_later(
+                min(_SUSPEND_POLL_SECONDS, remaining), self._suspend_after_terminal_ui, deadline
+            )
+            return
+        self._suspend_check = None
+        # The default action preserves the kernel's orphaned-group behavior on timeout.
+        loop.remove_signal_handler(signal.SIGTSTP)
+        try:
+            os.kill(os.getpid(), signal.SIGTSTP)
+        finally:
+            loop.add_signal_handler(signal.SIGTSTP, self._on_sigtstp)
 
 
 _BROWSER_OPENERS: set[asyncio.Task[None]] = set()

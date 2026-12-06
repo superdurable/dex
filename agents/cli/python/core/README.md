@@ -273,12 +273,14 @@ The steps of a run:
    launcher adds `display.models` for `/model`: the configured model, the
    harness's `default_model`, then its `suggested_models`, each once.
 3. It saves the terminal mode, installs SIGINT, SIGTERM, and SIGHUP handlers
-   (never `SIG_IGN`, which `exec` would keep), leaves SIGTSTP at its default,
+   (never `SIG_IGN`, which `exec` would keep),
    points its own fds 1 and 2 at the log, and starts `dexcli` with copies of
    the terminal's fds, the channel fd, and only the allow-listed environment:
    no provider key, no `PATH`. It watches both children with a thread that
    waits for their real exit, because asyncio on Python 3.14 blocks its event
    loop on a child that only stopped (macOS `waitid` reports stops).
+   On SIGTSTP, the launcher gives `dexcli` up to 300 ms to release the terminal
+   and stop or exit before it stops itself. `fg` restores the chat.
 4. A failure before `ready` (5 s from the spawn) restores the terminal mode,
    prints `Plain chat: <why>.`, stops the Worker host, and resumes the same
    session in the plain chat.
