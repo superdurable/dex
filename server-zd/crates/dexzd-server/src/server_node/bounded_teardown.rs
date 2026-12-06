@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::{EFFECT_TASKS_STOP_BUDGET, ServerNodeStartupParts, stop_rpc_tasks};
 use crate::ServerError;
 
 /// Runs shutdown steps with separate budgets, so a stalled step never skips the engine's lease release.
@@ -102,19 +103,36 @@ impl BoundedTeardown {
     }
 }
 
-/// Runs `step` of a start that ended without serving; abandoning it after `budget` sets no exit status.
-pub(super) async fn run_startup_teardown_step(
-    name: &'static str,
-    budget: Duration,
-    step: impl Future<Output = ()>,
-) {
-    if tokio::time::timeout(budget, step).await.is_err() {
-        tracing::warn!(
-            step = name,
-            budget_milliseconds = budget.as_millis(),
-            "a startup teardown step did not finish within its budget; abandoning it"
-        );
+/// Stops what the hooks factory started when the engine start ended without serving.
+///
+/// It waits for every effect task, so a later start in this process finds the local store free.
+pub(super) async fn stop_startup_parts(parts: Option<ServerNodeStartupParts>) {
+    if let Some(parts) = parts {
+        parts.registry.close_long_polls();
+        stop_rpc_tasks(&parts.registry).await;
+        parts.effect_tasks.shutdown().await;
     }
+}
+
+/// Stops what the hooks factory started when cancellation ended the start; the process exits next.
+///
+/// Returns `Ok(())` when every effect task stopped, and [`ServerError::ShutdownIncomplete`] when
+/// they were abandoned after [`EFFECT_TASKS_STOP_BUDGET`]. Abandoned tasks may still hold the
+/// local store, so a process that starts again must use [`stop_startup_parts`] instead.
+pub(super) async fn stop_cancelled_startup_parts(
+    parts: Option<ServerNodeStartupParts>,
+) -> Result<(), ServerError> {
+    let Some(parts) = parts else {
+        return Ok(());
+    };
+    parts.registry.close_long_polls();
+    stop_rpc_tasks(&parts.registry).await;
+    let mut teardown = BoundedTeardown::start();
+    let stopped = parts.effect_tasks.shutdown();
+    teardown
+        .run("effect tasks", EFFECT_TASKS_STOP_BUDGET, stopped)
+        .await;
+    teardown.finish(Ok(()))
 }
 
 #[cfg(test)]

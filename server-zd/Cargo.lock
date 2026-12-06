@@ -1503,6 +1503,7 @@ dependencies = [
  "futures",
  "http-body-util",
  "humantime-serde",
+ "hyper",
  "hyper-util",
  "libc",
  "prometheus-client",

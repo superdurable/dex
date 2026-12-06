@@ -384,7 +384,7 @@ async fn acquire_as_cold_standby(
                 .record(TakeoverStandbyMode::Cold, node.store_source());
             Ok(Some(*node))
         }
-        ServerNodeStart::Cancelled(_) => Ok(None),
+        ServerNodeStart::Cancelled(_, stopped) => stopped.map(|()| None),
         ServerNodeStart::FailedBeforeLease { error, .. } => {
             Err(ServerError::EngineStart { source: error })
         }
@@ -463,12 +463,12 @@ async fn acquire_as_hot_standby(
                 }
                 return Ok(Some(*node));
             }
-            ServerNodeStart::Cancelled(returned) => {
+            ServerNodeStart::Cancelled(returned, stopped) => {
                 publisher.stop().await;
                 if let Some(returned) = returned {
                     shut_down_standby(returned).await;
                 }
-                return Ok(None);
+                return stopped.map(|()| None);
             }
             ServerNodeStart::FailedBeforeLease {
                 error,
@@ -508,7 +508,7 @@ fn resolve_start(
     };
     match &started {
         Ok(ServerNodeStart::Serving(node)) => waiting.answer_taken_back(node.held_lease()),
-        Ok(ServerNodeStart::Cancelled(_)) => {
+        Ok(ServerNodeStart::Cancelled(..)) => {
             waiting.answer_unknown("the process stopped before it took the lease back".to_owned());
         }
         Ok(ServerNodeStart::FailedBeforeLease { error, .. }) => {

@@ -47,10 +47,17 @@ pub(crate) async fn rebuild_partition(
             detail: detail.clone(),
         })?;
     let reader = context.flow_effect_operations.committed_state_reader()?;
-    context
-        .hard_delete_objects
-        .recover_pending_uploads(partition, startup_uploads, reader)
-        .await?;
+    let recovered =
+        context
+            .hard_delete_objects
+            .recover_pending_uploads(partition, startup_uploads, reader);
+    // Stopping keeps the ledger records, which recovery clears only after their deletes finish.
+    // Biased for reproducible simulation; shutdown fires once, so recovery cannot starve.
+    tokio::select! {
+        biased;
+        () = context.shutdown.cancelled() => return Err(EffectError::Stopped),
+        recovered = recovered => recovered?,
+    }
     // Heads go to matching before any Dispatch of the rebuilt work (plan section 3.6).
     crate::effects::task_queue::rebuild_heads(context, partition).await?;
     // The count runs in the background and never delays this or another rebuild.

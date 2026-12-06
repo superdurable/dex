@@ -136,9 +136,11 @@ listener closes last. This teardown has its own budget of about 15 seconds.
 
 A termination signal that arrives while the node is still starting also stops
 within that budget. Background work that startup began, such as deleting
-hard-delete uploads that a crash left behind, gets up to 2 seconds, as during a
-normal shutdown. The next start finishes that work. Changed in 0.1.40: earlier
-releases waited for that work without a limit.
+hard-delete uploads that a crash left behind, stops when the signal arrives.
+Work that has not stopped after 2 seconds is abandoned, and the process then
+exits 1 after it releases the lease. A later start retries that cleanup when
+its local store still records the uploads. Changed in 0.1.40: earlier releases
+waited for that work without a limit.
 
 The **Step attempt drain ended** log records **attempts_waited**,
 **attempts_finished**, and **attempts_running**, including attempts still waiting

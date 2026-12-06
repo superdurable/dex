@@ -67,6 +67,8 @@ dexzd-history-segment.workspace = true
 # serve_process tests derive the expected families of each metrics level from the tier table.
 dexzd-metrics = { workspace = true, features = ["test-util"] }
 dexzd-visibility-query.workspace = true
+# serve_process tests hold chosen object storage requests at a test-side HTTP gate.
+hyper = { workspace = true, features = ["server"] }
 hyper-util.workspace = true
 libc.workspace = true
 prost-types.workspace = true
