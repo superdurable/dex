@@ -163,13 +163,13 @@ func (info *RecoveryErrorInfo) hasCanonicalErrorType(canonicalErrorType string) 
 // write Attributes and AttributeMaps, publish to and delete from Channels and ChannelMaps, set
 // Step execution locals, record events, and fork Joins at the same time.
 //
-// Each goroutine's own calls are staged and committed in the order that goroutine made them. For
-// example, two messages that one goroutine publishes to a Channel keep their order. The relative
-// order of calls from different goroutines is unspecified. Concurrent publications to one Channel
-// may interleave in any order. When two goroutines write the same Attribute or AttributeMap
-// instance, either value may win. Size, MapSize, and AllInstanceKeys return a point-in-time view
-// that a concurrent call can change right after it returns. When only one goroutine stages
-// writes, the commit order is the call order, as before.
+// The messages that one goroutine publishes to a Channel, and the events it records, keep that
+// goroutine's order. For one Attribute, AttributeMap instance, or local key, the goroutine's last
+// write wins. The relative order of calls from different goroutines is unspecified. Their
+// publications to one Channel may interleave in any order. When two goroutines write the same
+// Attribute, AttributeMap instance, or local key, either value may win. Size, MapSize, and
+// AllInstanceKeys return a point-in-time view that a concurrent call can change right after it
+// returns. A handler that stages writes from one goroutine keeps its exact call order.
 //
 // Wait for every goroutine before the handler returns. A write, publish, delete, local, or event
 // staged after the handler returns fails with an error and is not committed.
