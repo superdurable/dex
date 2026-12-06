@@ -33,6 +33,8 @@ import {
 } from "../src/gen/dex.js";
 import { NullValue } from "../src/gen/google/protobuf/struct.js";
 import {
+  codecNotConfiguredError,
+  disabledPayloadEncryption,
   PayloadEncryption,
   payloadEncryptionSettings,
   payloadErrorTextForServer,
@@ -45,6 +47,7 @@ import { Registry, type BlobCache } from "../src/index.js";
 import { stringCodec } from "../src/codec.js";
 import { ValueMappingError, WorkerInvocationError } from "../src/errors.js";
 import { PullWorker } from "../src/pull-worker.js";
+import { retryAfter } from "../src/retry-after.js";
 import { translateServiceErrorOpeningText } from "../src/grpc-status.js";
 import { BinaryWriter } from "@bufbuild/protobuf/wire";
 import { Metadata, status, type ServiceError } from "@grpc/grpc-js";
@@ -421,7 +424,7 @@ test("custom codec failures are replaced by sanitized SDK errors", async () => {
         assert.ok(!inspect(error, { depth: 10, showHidden: true }).includes(sentinel));
         const serverText = payloadErrorTextForServer(error);
         assert.ok(!serverText.includes(sentinel), serverText);
-        assert.equal(serverText.includes("key ID k2"), check.keyId === "k2", "an SDK error keeps its trusted key ID");
+        assert.ok(!serverText.includes("k2"), "Worker text names only the category; the key ID stays on the error");
         return true;
       });
     }
@@ -722,13 +725,22 @@ test("Worker failure text uses the snapshot taken when the SDK built the error",
   batch.openValue({ ...flow }, sealed, () => undefined);
   const error = await batch.run().then(() => assert.fail("decryption must fail"), (failure: unknown) => failure);
   assert.ok(error instanceof PayloadEncryptionError);
+  assert.equal(error.keyId, "k2", "the Client error keeps its key ID");
+  assert.match(error.message, /key ID k2/);
   const before = payloadErrorTextForServer(error);
-  assert.match(before, /unknown_key, key ID k2/);
+  assert.match(before, /unknown_key/);
+  assert.ok(!before.includes("k2"), "the Worker text never names a key ID");
+  const { output: keyLog } = await captureConsole(() => sendWorkerError(error, disabledPayloadEncryption()));
+  assert.match(keyLog, /category unknown_key, key ID k2/, "the Worker log has the validated key ID");
   Object.assign(error, { keyId: "LEAKED-APPLICATION-DATA", category: "malformed", operation: "encode" });
   assert.equal(payloadErrorTextForServer(error), before, "mutating a trusted error changes nothing that is sent");
   const forged = new PayloadEncryptionError("decode", "unknown_key", "handler text", "HANDLER-KEY");
   assert.ok(!payloadErrorTextForServer(forged).includes("HANDLER-KEY"));
   assert.match(payloadErrorTextForServer(forged), /codec_failed/);
+  assert.equal(
+    payloadErrorTextForServer(codecNotConfiguredError()),
+    "Cannot decode Dex Value: value is encrypted; configure a PayloadCodec (payload encryption category codec_not_configured)",
+  );
 });
 
 test("direct callers of the built-in codec never see an invalid key ID in error text", async () => {
@@ -822,7 +834,14 @@ test("only the hydration stage's own errors keep their Worker text in clear", as
     return hydrateValues("f1", [blobValue]).then(() => assert.fail("hydration must fail"), (failure: unknown) => failure);
   };
   const stageError = await hydrationFailure(emptyCache);
-  assert.ok((await sentBytes(stageError)).includes(Buffer.from("did not hydrate blob")), "the hydrator's own text stays in clear");
+  assert.ok(stageError instanceof Error && stageError.message.includes("did not hydrate blob b1"), "local text keeps the blob ID");
+  const { output: stageLog } = await captureConsole(async () => {
+    const stageResponse = await workerErrorResponseForServer.call(host, task, stageError, 2);
+    assert.equal(stageResponse.detail, "dex: LoadBlobs omitted blobs; the Worker log has the blob IDs");
+    assert.equal(stageResponse.errorType, "ValueMappingError");
+    assert.equal(stageResponse.stackTrace, "", "the stack repeats the message, so it is never sent");
+  });
+  assert.ok(stageLog.includes("b1"), "the Worker log has the blob ID");
   const cacheError = await hydrationFailure(failingCache);
   const cacheBytes = await sentBytes(cacheError);
   assert.ok(!cacheBytes.includes(Buffer.from(sentinel)), "an application BlobCache error never reaches Dex");
@@ -935,9 +954,162 @@ test("Worker failures for hostile PayloadEncryptionErrors are rebuilt from fixed
       assert.equal(response.grpcStatus, 2);
       assert.ok(!Buffer.from(WorkerErrorResponse.encode(response).finish()).includes(Buffer.from(sentinel)));
       assert.ok(!payloadErrorTextForServer(error).includes(sentinel));
+      for (const encryption of [disabledPayloadEncryption(), new PayloadEncryption(payloadEncryptionSettings({ payloadCodec: new AesGcmPayloadCodec(keyProvider) }))]) {
+        const sent = await sendWorkerError(error, encryption);
+        assert.ok(!Buffer.from(WorkerErrorResponse.encode(sent).finish()).includes(Buffer.from(sentinel)));
+      }
     }
   });
-  assert.ok(!output.includes(sentinel), output);
+  assert.ok(!output.includes(sentinel), "the Worker log never shows handler or codec text");
+});
+
+/** Sends `failure` through the pull Worker's real error path with `encryption`. */
+async function sendWorkerError(
+  failure: unknown,
+  encryption: PayloadEncryption,
+  flowId = "f1",
+): Promise<WorkerErrorResponse> {
+  const task = { taskId: "t", request: { $case: "execute", value: { flowType: "T", context: { flowId } } } };
+  const worker = PullWorker.prototype as unknown as {
+    workerErrorResponseForServer(this: unknown, task: unknown, failure: unknown, grpcStatus: number): Promise<WorkerErrorResponse>;
+    sealWorkerErrorResponse: unknown;
+  };
+  const host = { payloadEncryption: encryption, sealWorkerErrorResponse: worker.sealWorkerErrorResponse };
+  return worker.workerErrorResponseForServer.call(host, task, failure, 2);
+}
+
+/** Hydrates one blob that LoadBlobs omits. */
+async function omittedBlobFailure(blobId: string): Promise<unknown> {
+  const service = {
+    loadBlobs(_request: unknown, callback: (error: null, response: { values: Record<string, Value> }) => void) {
+      callback(null, { values: {} });
+    },
+  } as unknown as ConstructorParameters<typeof ValueHydrator>[0];
+  const cache = { get: () => undefined, put: () => true } as unknown as BlobCache;
+  const blob = Value.create({ kind: { $case: "internalBlobIdForStringValue", value: blobId } });
+  return new ValueHydrator(service, cache).hydrate("f1", blob).then(() => assert.fail("hydration must fail"), (failure: unknown) => failure);
+}
+
+/** Hydrates one blob that exceeds the gRPC size limit; the gRPC message ends with `sentinel`. */
+async function oversizedBlobFailure(blobId: string, sentinel: string): Promise<unknown> {
+  const details = `Received message larger than max (9 vs 5) ${sentinel}`;
+  const sizeFailure = Object.assign(new Error(`8 ${details}`), { code: status.RESOURCE_EXHAUSTED, details, metadata: new Metadata() });
+  const service = {
+    loadBlobs(_request: unknown, callback: (error: unknown) => void) {
+      callback(sizeFailure);
+    },
+  } as unknown as ConstructorParameters<typeof ValueHydrator>[0];
+  const cache = { get: () => undefined, put: () => true } as unknown as BlobCache;
+  const blob = Value.create({ kind: { $case: "internalBlobIdForStringValue", value: blobId } });
+  return new ValueHydrator(service, cache).hydrate("f1", blob).then(() => assert.fail("hydration must fail"), (failure: unknown) => failure);
+}
+
+const workerEncryptionConfigurations: readonly (readonly [string, () => PayloadEncryption])[] = [
+  ["error-text encryption on", () => new PayloadEncryption(payloadEncryptionSettings({ payloadCodec: new AesGcmPayloadCodec(keyProvider) }))],
+  ["error-text encryption off", () => new PayloadEncryption(payloadEncryptionSettings({
+    payloadCodec: new AesGcmPayloadCodec(keyProvider),
+    encryptErrorText: false,
+  }))],
+  ["no codec", () => disabledPayloadEncryption()],
+];
+
+for (const [configuration, encryption] of workerEncryptionConfigurations) {
+  test(`retryAfter around an SDK hydration or payload error sends fixed text with ${configuration}`, async () => {
+    const sentinel = "RETRY_WRAPPED_SENTINEL";
+    const cases: readonly (readonly [unknown, string, RegExp])[] = [
+      [await omittedBlobFailure(sentinel), "ValueMappingError", /^dex: LoadBlobs omitted blobs; the Worker log has the blob IDs$/],
+      [await oversizedBlobFailure(sentinel, sentinel), "BlobMessageTooLargeError", /^dex: a blob exceeds the gRPC message size limit; /],
+      [new PayloadEncryptionError("decode", "unknown_key", "diagnostic", sentinel), "PayloadEncryptionError", /payload encryption category codec_failed\)$/],
+    ];
+    for (const [cause, errorType, detail] of cases) {
+      const { result: sent } = await captureConsole(() => sendWorkerError(retryAfter(5, cause as Error), encryption()));
+      assert.ok(sent !== undefined);
+      assert.equal(sent.errorType, errorType);
+      assert.match(sent.detail, detail);
+      assert.equal(sent.stackTrace, "");
+      assert.equal(sent.retryAfterSeconds, 5, "the retry delay is kept");
+      assert.equal(sent.grpcStatus, 2);
+      assert.ok(!Buffer.from(WorkerErrorResponse.encode(sent).finish()).includes(Buffer.from(sentinel)));
+    }
+  });
+}
+
+test("an ordinary retryAfter failure reads its delay once and keeps the ordinary response", async () => {
+  const wrapper = retryAfter(5, new TypeError("handler failure"));
+  const delays = [5, 30];
+  let delayReads = 0;
+  Object.defineProperty(wrapper, "afterSeconds", {
+    get: () => delays[Math.min(delayReads++, delays.length - 1)],
+  });
+  const sent = await sendWorkerError(wrapper, disabledPayloadEncryption());
+  assert.equal(delayReads, 1, "the delay is read once");
+  assert.equal(sent.retryAfterSeconds, 5);
+  assert.equal(sent.errorType, "TypeError");
+  assert.equal(sent.detail, "handler failure");
+  assert.match(sent.stackTrace, /^TypeError: handler failure/);
+  assert.equal(sent.grpcStatus, 2);
+});
+
+test("a Worker sends fixed hydration fields even when the public error prototype is patched", async () => {
+  const sentinel = "PROTOTYPE_SETTER_SENTINEL";
+  Object.defineProperty(ValueMappingError.prototype, "name", {
+    configurable: true,
+    set(this: object) {
+      Object.defineProperty(this, "name", { value: sentinel });
+      Object.defineProperty(this, "message", { value: sentinel });
+    },
+  });
+  let failure: unknown;
+  try {
+    failure = await new ValueHydrator({} as ConstructorParameters<typeof ValueHydrator>[0], {} as BlobCache)
+      .hydrate("f1", undefined)
+      .then(() => assert.fail("hydration must fail"), (caught: unknown) => caught);
+  } finally {
+    Reflect.deleteProperty(ValueMappingError.prototype, "name");
+  }
+  const { result: sent, output } = await captureConsole(() => sendWorkerError(failure, disabledPayloadEncryption()));
+  assert.equal(sent?.detail, "Cannot hydrate Dex Value: Value has no concrete kind");
+  assert.equal(sent?.errorType, "ValueMappingError");
+  assert.ok(!output.includes(sentinel));
+});
+
+test("payload Worker text ignores a patched public PayloadEncryptionError prototype", () => {
+  const expected = payloadErrorTextForServer(codecNotConfiguredError());
+  Object.defineProperty(PayloadEncryptionError.prototype, "name", {
+    configurable: true,
+    set(this: object) {
+      Object.defineProperty(this, "message", { value: "PAYLOAD_PROTOTYPE_SENTINEL" });
+    },
+  });
+  try {
+    assert.equal(payloadErrorTextForServer(codecNotConfiguredError()), expected);
+  } finally {
+    Reflect.deleteProperty(PayloadEncryptionError.prototype, "name");
+  }
+});
+
+test("the Worker log has SDK diagnostics only, and a failing logger never changes the response", async () => {
+  const omission = await omittedBlobFailure("blob-42");
+  const { result: sent, output } = await captureConsole(() => sendWorkerError(omission, disabledPayloadEncryption(), "flow-7"));
+  assert.equal(sent?.detail, "dex: LoadBlobs omitted blobs; the Worker log has the blob IDs");
+  assert.match(output, /flow-7/);
+  assert.match(output, /LoadBlobs omitted blob "blob-42"/);
+
+  const sdkPayloadFailure = codecNotConfiguredError();
+  const { output: payloadLog } = await captureConsole(() => sendWorkerError(sdkPayloadFailure, disabledPayloadEncryption()));
+  assert.match(payloadLog, /category codec_not_configured/);
+
+  const originalError = console.error;
+  console.error = () => {
+    throw new Error("logger unavailable");
+  };
+  try {
+    const withBrokenLogger = await sendWorkerError(omission, disabledPayloadEncryption());
+    assert.equal(withBrokenLogger.detail, "dex: LoadBlobs omitted blobs; the Worker log has the blob IDs");
+    assert.equal(withBrokenLogger.errorType, "ValueMappingError");
+  } finally {
+    console.error = originalError;
+  }
 });
 
 test("decode passes the SDK plaintext limit to the codec and checks it again afterwards", async () => {
