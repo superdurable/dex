@@ -777,15 +777,17 @@ class ExternalCallAnalyzer:
         return UncertainCallee(callee)
 
     # Returns whether an opaque receiver comes from an import that may be pure, rather than from self or a parameter.
-    def is_uncertain_receiver(self, receiver, scope, depth):
+    # is_wrapped means an attribute, call, or subscript applies to the value, so a data operand may still yield I/O.
+    def is_uncertain_receiver(self, receiver, scope, depth, is_wrapped=False):
         root = receiver
         while isinstance(root, (ast.Attribute, ast.Call, ast.Subscript, ast.Await)):
+            is_wrapped = is_wrapped or not isinstance(root, ast.Await)
             root = root.func if isinstance(root, ast.Call) else root.value
         if depth > PYTHON_MAXIMUM_HELPER_DEPTH:
             return False
         if isinstance(root, (ast.BoolOp, ast.IfExp)):
             operands = root.values if isinstance(root, ast.BoolOp) else [root.body, root.orelse]
-            return self.are_uncertain_operands(operands, scope, depth + 1)
+            return self.are_uncertain_operands(operands, scope, depth + 1, is_wrapped)
         if not isinstance(root, ast.Name) or root.id == "self":
             return False
         qualified = self.qualified_import_name(root)
@@ -801,12 +803,13 @@ class ExternalCallAnalyzer:
         statement = self.parents.get(bindings[0])
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.value is None:
             return False
-        return self.is_uncertain_receiver(statement.value, scope, depth + 1)
+        return self.is_uncertain_receiver(statement.value, scope, depth + 1, is_wrapped)
 
-    # Data operands, such as None, do no I/O; one definite operand, such as self.mailer, keeps it definite.
-    def are_uncertain_operands(self, operands, scope, depth):
-        opaque_operands = [operand for operand in operands if self.value_kind(operand, scope) not in (DATA, SDK, CONTEXT)]
-        return bool(opaque_operands) and all(self.is_uncertain_receiver(operand, scope, depth) for operand in opaque_operands)
+    # Unwrapped data operands, such as None, do no I/O; one definite operand, such as self.mailer, keeps it definite.
+    def are_uncertain_operands(self, operands, scope, depth, is_wrapped):
+        if not is_wrapped:
+            operands = [operand for operand in operands if self.value_kind(operand, scope) not in (DATA, SDK, CONTEXT)]
+        return bool(operands) and all(self.is_uncertain_receiver(operand, scope, depth, is_wrapped) for operand in operands)
 
     # Project modules are parsed, never imported or run, so following them executes no project code.
     def project_module_call(self, callee, target, arguments, keywords, scope):

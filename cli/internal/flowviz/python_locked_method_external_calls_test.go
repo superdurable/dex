@@ -587,6 +587,20 @@ func TestPythonLockedMethodExternalCall(t *testing.T) {
 			},
 			messages: []string{"and calls chosen.invoke_rpc; Dex fails that RPC"},
 		},
+		"subscripted or of a listed injected service is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = ([self.mailer] or DEFAULT_PARSER)[0]\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
+		},
+		"subscripted conditional of a listed Dex Client is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = ([DEX_CLIENT] if input else DEFAULT_PARSER)[0]\n        chosen.invoke_rpc(context.flow_id, \"StopReminders\", input)",
+				modulePrelude: pythonMaybePureParsers + "\nDEX_CLIENT = Client(None, None)",
+			},
+			messages: []string{"and calls chosen.invoke_rpc; Dex fails that RPC"},
+		},
 		"metaclass call opens a file": {
 			source: pythonLockedMethodCase{
 				rpcLock: endingLock, executeLock: endingLock, executeBody: "Built()",
