@@ -19,9 +19,7 @@ use crate::expressions::{
 };
 use crate::metadata::ResourceKind;
 use crate::metadata::rpc_output_keys;
-use crate::{
-    RustFlowGraph, RustFlowSource, WorkflowImplementation, impl_method, located_id, source_span,
-};
+use crate::{RustFlowGraph, RustFlowSource, WorkflowImplementation, impl_method, source_span};
 
 pub(crate) struct HandlerExpressions<'source> {
     pub(crate) owner: &'source str,
@@ -454,7 +452,7 @@ impl<'source> RustFlowSource<'source> {
             }) {
                 add_hidden_decision(handler, Some(outcome), graph);
             }
-            if outcomes.is_empty() && exits.diverging_statements == 0 {
+            if outcomes.is_empty() && exits.valueless_exits == 0 {
                 add_hidden_decision(handler, None, graph);
             }
         }
@@ -526,7 +524,7 @@ impl<'source> RustFlowSource<'source> {
         graph: &mut RustFlowGraph,
     ) {
         let location = outcome.location;
-        let id = located_id(&format!("decision:{}", handler.id), location);
+        let id = outcome.located_id(&format!("decision:{}", handler.id));
         let calls = ExpressionCalls::from_expression(outcome.expression);
         let mut cancellations = Vec::new();
         let mut transitions = BTreeSet::new();

@@ -19,6 +19,7 @@ pub(crate) struct ExpressionCalls<'source> {
     bound_names: BTreeSet<String>,
     /// Names bound as `mut` or bound more than once, whose value an initializer cannot prove.
     unstable_locals: BTreeSet<String>,
+    async_depth: usize,
     tail: Option<&'source Expr>,
     returns: Vec<(&'source Expr, String)>,
     predicates: Vec<String>,
@@ -45,6 +46,7 @@ impl<'source> ExpressionCalls<'source> {
             locals: BTreeMap::new(),
             bound_names: BTreeSet::new(),
             unstable_locals: BTreeSet::new(),
+            async_depth: 0,
             tail: None,
             returns: Vec::new(),
             predicates: Vec::new(),
@@ -105,6 +107,7 @@ impl<'source> Visit<'source> for ExpressionCalls<'source> {
             self.calls.push(expression);
         }
         if let Expr::Return(value) = expression
+            && self.async_depth == 0
             && let Some(result) = value.expr.as_deref()
         {
             self.returns
@@ -174,10 +177,11 @@ impl<'source> Visit<'source> for ExpressionCalls<'source> {
         self.calls.append(&mut nested.calls);
     }
 
+    /// Async blocks keep their calls and bindings for resource analysis; only their returns are skipped.
     fn visit_expr_async(&mut self, block: &'source syn::ExprAsync) {
-        let mut nested = Self::empty();
-        nested.visit_block(&block.block);
-        self.calls.append(&mut nested.calls);
+        self.async_depth += 1;
+        visit::visit_expr_async(self, block);
+        self.async_depth -= 1;
     }
 
     fn visit_pat_ident(&mut self, binding: &'source syn::PatIdent) {

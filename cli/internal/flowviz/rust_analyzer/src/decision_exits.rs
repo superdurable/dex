@@ -25,12 +25,31 @@ pub(crate) struct HandlerOutcome<'source> {
     pub(crate) condition: String,
     /// The return, tail, or local use site that yields `expression`.
     pub(crate) location: Span,
+    /// The branch inside a local's initializer, when the initializer has several.
+    branch_location: Option<Span>,
+}
+
+impl HandlerOutcome<'_> {
+    pub(crate) fn located_id(&self, prefix: &str) -> String {
+        let id = located_id(prefix, self.location);
+        match self.branch_location {
+            Some(branch) => located_id(&id, branch),
+            None => id,
+        }
+    }
 }
 
 pub(crate) struct HandlerExits<'source> {
     pub(crate) outcomes: Vec<HandlerOutcome<'source>>,
-    /// Trailing panic-like statements, which end the handler without a value.
-    pub(crate) diverging_statements: usize,
+    /// Exits without a value: panic-like tail statements and loops that never break.
+    pub(crate) valueless_exits: usize,
+}
+
+/// The local use site an expression was resolved from, and that local's initializer.
+#[derive(Clone, Copy)]
+struct UseSite<'source> {
+    location: Span,
+    initializer: &'source Expr,
 }
 
 impl RustFlowSource<'_> {
@@ -60,14 +79,14 @@ fn handler_exits<'expression>(
         stable_locals_only,
         exits: HandlerExits {
             outcomes: Vec::new(),
-            diverging_statements: 0,
+            valueless_exits: 0,
         },
     };
     for (expression, condition) in handler.calls.conditional_returns() {
         collector.collect(expression, condition, None, 0);
     }
     if block_ends_in_diverging_statement(handler.block) {
-        collector.exits.diverging_statements += 1;
+        collector.exits.valueless_exits += 1;
     }
     let outcomes = &mut collector.exits.outcomes;
     if outcomes.len() > 1 && outcomes.iter().any(|outcome| !outcome.condition.is_empty()) {
@@ -91,13 +110,12 @@ impl<'source> OutcomeCollector<'_, 'source> {
         &mut self,
         expression: &'source Expr,
         condition: &str,
-        use_site: Option<Span>,
+        use_site: Option<UseSite<'source>>,
         depth: usize,
     ) {
         if depth >= 24 {
             return;
         }
-        let location = use_site.unwrap_or_else(|| expression.span());
         let resolved = if self.stable_locals_only {
             self.calls.resolve_stable(expression)
         } else {
@@ -106,7 +124,10 @@ impl<'source> OutcomeCollector<'_, 'source> {
         let use_site = if std::ptr::eq(resolved, peel(expression)) {
             use_site
         } else {
-            Some(location)
+            Some(UseSite {
+                location: use_site.map_or_else(|| expression.span(), |site| site.location),
+                initializer: resolved,
+            })
         };
         match resolved {
             Expr::Block(block) => {
@@ -155,58 +176,77 @@ impl<'source> OutcomeCollector<'_, 'source> {
                 }
             }
             Expr::Return(_) => {}
-            _ => self.exits.outcomes.push(HandlerOutcome {
-                expression: resolved,
-                condition: condition.to_owned(),
-                location,
-            }),
+            _ => self.push_outcome(resolved, condition, use_site),
         }
+    }
+
+    fn push_outcome(
+        &mut self,
+        expression: &'source Expr,
+        condition: &str,
+        use_site: Option<UseSite<'source>>,
+    ) {
+        let (location, branch_location) = match use_site {
+            Some(site) if std::ptr::eq(site.initializer, expression) => (site.location, None),
+            Some(site) => (site.location, Some(expression.span())),
+            None => (expression.span(), None),
+        };
+        self.exits.outcomes.push(HandlerOutcome {
+            expression,
+            condition: condition.to_owned(),
+            location,
+            branch_location,
+        });
     }
 
     fn collect_block(
         &mut self,
         block: &'source Block,
         condition: &str,
-        use_site: Option<Span>,
+        use_site: Option<UseSite<'source>>,
         depth: usize,
     ) {
         if let Some(tail) = block_tail(block) {
             let condition = join_predicates(condition, self.calls.tail_predicate(tail));
             self.collect(tail, &condition, use_site, depth + 1);
         } else if block_ends_in_diverging_statement(block) {
-            self.exits.diverging_statements += 1;
+            self.exits.valueless_exits += 1;
         }
     }
 
-    /// A break hidden in a macro body cannot be classified, so the whole target is reported.
+    /// A macro whose tokens contain `break` adds the whole target as one more dynamic exit.
     fn collect_breaks(
         &mut self,
         target: &'source Expr,
         breaks: BreakValues<'source>,
         condition: &str,
-        use_site: Option<Span>,
+        use_site: Option<UseSite<'source>>,
         depth: usize,
     ) {
         if breaks.hides_break {
-            self.exits.outcomes.push(HandlerOutcome {
-                expression: target,
-                condition: condition.to_owned(),
-                location: use_site.unwrap_or_else(|| target.span()),
-            });
-            return;
+            self.push_outcome(target, condition, use_site);
+        } else if breaks.values.is_empty() {
+            self.exits.valueless_exits += 1;
         }
-        for value in breaks.values {
-            self.collect(value, condition, use_site, depth + 1);
+        for (value, predicate) in breaks.values {
+            self.collect(
+                value,
+                &join_predicates(condition, &predicate),
+                use_site,
+                depth + 1,
+            );
         }
     }
 }
 
-/// Collects the `break` values that leave one loop or labeled block.
+/// Collects the `break` values, with their conditions, that leave one loop or labeled block.
 struct BreakValues<'source> {
     label: Option<String>,
     accepts_unlabeled: bool,
     inner_loops: usize,
-    values: Vec<&'source Expr>,
+    inner_labels: Vec<String>,
+    predicates: Vec<String>,
+    values: Vec<(&'source Expr, String)>,
     hides_break: bool,
 }
 
@@ -220,6 +260,8 @@ impl<'source> BreakValues<'source> {
             label: label.map(ToString::to_string),
             accepts_unlabeled,
             inner_loops: 0,
+            inner_labels: Vec::new(),
+            predicates: Vec::new(),
             values: Vec::new(),
             hides_break: false,
         };
@@ -227,35 +269,92 @@ impl<'source> BreakValues<'source> {
         breaks
     }
 
-    fn visit_inner_loop(&mut self, visit_body: impl FnOnce(&mut Self)) {
+    fn visit_inner_loop(&mut self, label: Option<&syn::Label>, visit_body: impl FnOnce(&mut Self)) {
         self.inner_loops += 1;
-        visit_body(self);
+        self.visit_labeled(label, visit_body);
         self.inner_loops -= 1;
+    }
+
+    /// An inner label with the same name shadows the target label.
+    fn visit_labeled(&mut self, label: Option<&syn::Label>, visit_body: impl FnOnce(&mut Self)) {
+        let depth = self.inner_labels.len();
+        if let Some(label) = label {
+            self.inner_labels.push(label.name.ident.to_string());
+        }
+        visit_body(self);
+        self.inner_labels.truncate(depth);
+    }
+
+    fn visit_conditioned(&mut self, predicate: String, visit_body: impl FnOnce(&mut Self)) {
+        self.predicates.push(predicate);
+        visit_body(self);
+        self.predicates.pop();
     }
 }
 
 impl<'source> Visit<'source> for BreakValues<'source> {
     fn visit_expr_break(&mut self, exit: &'source syn::ExprBreak) {
         let targets_this = match &exit.label {
-            Some(label) => self.label.as_deref() == Some(label.ident.to_string().as_str()),
+            Some(label) => {
+                let name = label.ident.to_string();
+                self.label.as_deref() == Some(name.as_str()) && !self.inner_labels.contains(&name)
+            }
             None => self.accepts_unlabeled && self.inner_loops == 0,
         };
         if targets_this && let Some(value) = &exit.expr {
-            self.values.push(value);
+            let predicate = self
+                .predicates
+                .iter()
+                .fold(String::new(), |outer, inner| join_predicates(&outer, inner));
+            self.values.push((value, predicate));
         }
         visit::visit_expr_break(self, exit);
     }
 
+    fn visit_expr_if(&mut self, branch: &'source syn::ExprIf) {
+        self.visit_expr(&branch.cond);
+        let predicate = source_text(&branch.cond);
+        self.visit_conditioned(predicate.clone(), |breaks| {
+            breaks.visit_block(&branch.then_branch);
+        });
+        if let Some((_, alternative)) = &branch.else_branch {
+            self.visit_conditioned(format!("!({predicate})"), |breaks| {
+                breaks.visit_expr(alternative);
+            });
+        }
+    }
+
+    fn visit_expr_match(&mut self, branch: &'source syn::ExprMatch) {
+        self.visit_expr(&branch.expr);
+        for arm in &branch.arms {
+            self.visit_conditioned(match_predicate(&branch.expr, arm), |breaks| {
+                breaks.visit_arm(arm);
+            });
+        }
+    }
+
+    fn visit_expr_block(&mut self, block: &'source syn::ExprBlock) {
+        self.visit_labeled(block.label.as_ref(), |breaks| {
+            visit::visit_expr_block(breaks, block);
+        });
+    }
+
     fn visit_expr_loop(&mut self, repeat: &'source syn::ExprLoop) {
-        self.visit_inner_loop(|breaks| visit::visit_expr_loop(breaks, repeat));
+        self.visit_inner_loop(repeat.label.as_ref(), |breaks| {
+            visit::visit_expr_loop(breaks, repeat);
+        });
     }
 
     fn visit_expr_while(&mut self, repeat: &'source syn::ExprWhile) {
-        self.visit_inner_loop(|breaks| visit::visit_expr_while(breaks, repeat));
+        self.visit_inner_loop(repeat.label.as_ref(), |breaks| {
+            visit::visit_expr_while(breaks, repeat);
+        });
     }
 
     fn visit_expr_for_loop(&mut self, repeat: &'source syn::ExprForLoop) {
-        self.visit_inner_loop(|breaks| visit::visit_expr_for_loop(breaks, repeat));
+        self.visit_inner_loop(repeat.label.as_ref(), |breaks| {
+            visit::visit_expr_for_loop(breaks, repeat);
+        });
     }
 
     fn visit_expr_closure(&mut self, _closure: &'source syn::ExprClosure) {}
@@ -316,7 +415,11 @@ pub(crate) fn add_hidden_decision(
     graph: &mut RustFlowGraph,
 ) {
     let location = outcome.map_or_else(|| handler.block.span(), |outcome| outcome.location);
-    let unknown = located_id(&format!("unknown:{}", handler.id), location);
+    let prefix = format!("unknown:{}", handler.id);
+    let unknown = outcome.map_or_else(
+        || located_id(&prefix, location),
+        |outcome| outcome.located_id(&prefix),
+    );
     graph.node(
         unknown.clone(),
         "unknown",
