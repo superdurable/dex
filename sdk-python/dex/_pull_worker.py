@@ -28,7 +28,7 @@ from dex._credential_transport import (
     async_credential_metadata,
 )
 from dex._flow_service_tls import FlowServiceTransport
-from dex._grpc_errors import RetryAfterError, _worker_error_status
+from dex._grpc_errors import RetryAfterError, _log_rpc_failure, _worker_error_status
 from dex._message_size import grpc_message_size_channel_options
 from dex._payload_message_codec import (
     WORKER_ERROR_DETAIL_FIELD,
@@ -331,7 +331,13 @@ class PullWorkerRuntime:
         if not completed.cancelled():
             failure = completed.exception()
             if failure is not None:
-                _LOGGER.error("Worker task stream failed", exc_info=failure)
+                _log_rpc_failure(
+                    _LOGGER,
+                    logging.ERROR,
+                    "Worker task stream failed",
+                    failure,
+                    include_traceback=True,
+                )
         self.signal()
 
     def accept_task(self) -> bool:
@@ -495,7 +501,7 @@ class PullStream:
                 error = failure
             except TaskQueueRegistrationMismatchError as failure:
                 task_queue_mismatch = failure
-            except asyncio.InvalidStateError:
+            except asyncio.InvalidStateError as failure:
                 if self.runtime.is_stopping and self._has_stop_canceled_call:
                     # Stop canceled this call, so a write that it interrupted ends normally.
                     _LOGGER.debug(
@@ -503,12 +509,22 @@ class PullStream:
                         extra={"queue": self.queue},
                     )
                 else:
-                    _LOGGER.exception(
-                        "Worker task stream failed", extra={"queue": self.queue}
+                    _log_rpc_failure(
+                        _LOGGER,
+                        logging.ERROR,
+                        "Worker task stream failed",
+                        failure,
+                        include_traceback=True,
+                        extra={"queue": self.queue},
                     )
-            except Exception:
-                _LOGGER.exception(
-                    "Worker task stream failed", extra={"queue": self.queue}
+            except Exception as failure:
+                _log_rpc_failure(
+                    _LOGGER,
+                    logging.ERROR,
+                    "Worker task stream failed",
+                    failure,
+                    include_traceback=True,
+                    extra={"queue": self.queue},
                 )
             finally:
                 if self._has_registered_in_poll:
@@ -547,14 +563,18 @@ class PullStream:
                         "pull Worker polling is unsupported by this Dex server"
                     )
                 backoff = 60
-            elif code in _PERMANENT_CODES:
-                _LOGGER.error("Worker task stream rejected: %s", error)
+            elif error is not None and code in _PERMANENT_CODES:
+                _log_rpc_failure(
+                    _LOGGER, logging.ERROR, "Worker task stream rejected", error
+                )
                 backoff = 60
             elif task_queue_mismatch is not None:
                 _LOGGER.error("Worker task stream rejected: %s", task_queue_mismatch)
                 backoff = 60
             elif error is not None:
-                _LOGGER.warning("Worker task stream disconnected: %s", error)
+                _log_rpc_failure(
+                    _LOGGER, logging.WARNING, "Worker task stream disconnected", error
+                )
             # Only the reopen rule continues this runner; a stream closed on purpose never reopens.
             if not slot_streams.take_reopen_grant(self):
                 return
@@ -890,7 +910,13 @@ class PullStream:
         except BaseException as failure:
             payload_failure_detail = _payload_failure_detail(failure)
             if payload_failure_detail is None:
-                _LOGGER.exception("Python Worker invocation failed")
+                _log_rpc_failure(
+                    _LOGGER,
+                    logging.ERROR,
+                    "Python Worker invocation failed",
+                    failure,
+                    include_traceback=True,
+                )
             else:
                 # The exception object may be forged; log only rebuilt fields.
                 _LOGGER.error(
@@ -1045,8 +1071,14 @@ class PullStream:
             )
         try:
             await self._send_frame(frame)
-        except Exception:
-            _LOGGER.exception("send Worker error frame failed")
+        except Exception as failure:
+            _log_rpc_failure(
+                _LOGGER,
+                logging.ERROR,
+                "send Worker error frame failed",
+                failure,
+                include_traceback=True,
+            )
 
     async def _send_frame(self, frame: pb.PollWorkerTaskFrame) -> None:
         await self._send(pb.PollWorkerTaskRequest(task_frame=frame))
@@ -1063,9 +1095,15 @@ class PullStream:
                     )
         except asyncio.CancelledError:
             return
-        except Exception:
+        except Exception as failure:
             self._has_send_failure = True
-            _LOGGER.exception("send Worker keepalive Pong failed")
+            _log_rpc_failure(
+                _LOGGER,
+                logging.ERROR,
+                "send Worker keepalive Pong failed",
+                failure,
+                include_traceback=True,
+            )
 
     def _stop_keepalive(self) -> None:
         if self._keepalive_task is not None:

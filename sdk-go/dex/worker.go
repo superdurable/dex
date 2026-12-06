@@ -668,7 +668,7 @@ func (worker *Worker) uploadRegisteredFlowDefinitions(uploadCtx context.Context)
 		worker.logger.Warn("dex: the Dex server does not support Flow definition upload; upgrade it to store Flow definitions", "error", err)
 		return
 	}
-	worker.logger.Warn("dex: upload Flow definitions failed; the Worker continues without them", "error", err)
+	worker.logger.Warn("dex: upload Flow definitions failed; the Worker continues without them", "error", rpcFailureForLog(err))
 }
 
 // logFlowDefinitionUploadResult relies on the server returning results in request order.

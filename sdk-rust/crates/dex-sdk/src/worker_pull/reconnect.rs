@@ -75,15 +75,15 @@ impl PullStream {
                     backoff = Duration::from_secs(60);
                 }
                 Err(status) if status.code() == Code::Unauthenticated => {
-                    tracing::error!(queue = %self.queue, "Worker task stream authentication rejected");
+                    tracing::error!(status = %rpc_status_for_log(status), queue = %self.queue, "Worker task stream authentication rejected");
                     backoff = Duration::from_secs(60);
                 }
                 Err(status) if self.is_permanent_stream_failure(status) => {
-                    tracing::error!(%status, queue = %self.queue, "Worker task stream rejected");
+                    tracing::error!(status = %rpc_status_for_log(status), queue = %self.queue, "Worker task stream rejected");
                     backoff = Duration::from_secs(60);
                 }
                 Err(status) => {
-                    tracing::warn!(%status, queue = %self.queue, "Worker task stream disconnected");
+                    tracing::warn!(status = %rpc_status_for_log(status), queue = %self.queue, "Worker task stream disconnected");
                 }
                 Ok(()) => {}
             }

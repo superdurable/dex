@@ -24,6 +24,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type flowDefinitionWarningLogger struct {
@@ -90,6 +92,69 @@ func registeredFlowDefinitionDocument() FlowDefinitionDocument {
 		Content:     []byte(`{"schemaVersion":"2.0","flow":{"name":"` + flowType + `"}}`),
 		GeneratedAt: time.Now(),
 	}
+}
+
+func TestWorkerFlowDefinitionUploadRedactsAuthenticationDetails(t *testing.T) {
+	const serverDetail = "sentinel-server-detail"
+	for _, testCase := range []struct {
+		code codes.Code
+		hint string
+	}{
+		{codes.Unauthenticated, "UNAUTHENTICATED: Check the credentials configured for Dex."},
+		{codes.PermissionDenied, "PERMISSION_DENIED: Check that the credentials have permission for this Dex operation."},
+		{codes.InvalidArgument, ""},
+	} {
+		t.Run(testCase.code.String(), func(t *testing.T) {
+			syncService := &workerSyncFlowService{}
+			flowService := &rejectingUploadFlowService{
+				workerSyncFlowService: syncService,
+				failure:               status.Error(testCase.code, serverDetail),
+			}
+			address := startWorkerFlowService(t, flowService, &workerStartupTaskService{flowService: syncService})
+			logger := &flowDefinitionWarningLogger{}
+			worker, err := newWorkerForTest(t, []Flow{workerFlow}, WorkerOptions{
+				FlowServiceAddress: address,
+				Logger:             logger,
+				FlowDefinitions:    []FlowDefinitionDocument{registeredFlowDefinitionDocument()},
+			})
+			require.NoError(t, err)
+			startResult := make(chan error, 1)
+			go func() { startResult <- worker.Start() }()
+			defer func() {
+				stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				require.NoError(t, worker.Stop(stopCtx))
+				require.NoError(t, <-startResult)
+			}()
+			require.Eventually(t, func() bool {
+				return slices.Contains(syncService.recordedCalls(), "PollWorkerTask")
+			}, 5*time.Second, time.Millisecond)
+			require.Equal(t, 1, logger.countWarningsContaining("upload Flow definitions failed"))
+			if testCase.hint == "" {
+				require.Equal(t, 1, logger.countWarningsContaining(serverDetail))
+			} else {
+				require.Equal(t, 1, logger.countWarningsContaining(testCase.hint))
+				require.Zero(t, logger.countWarningsContaining(serverDetail))
+			}
+			uploadCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, err = worker.flowService.UploadFlowDefinitions(uploadCtx, &dexpb.UploadFlowDefinitionsRequest{})
+			require.Equal(t, testCase.code, status.Code(err))
+			require.Equal(t, serverDetail, status.Convert(err).Message())
+		})
+	}
+}
+
+type rejectingUploadFlowService struct {
+	*workerSyncFlowService
+	failure error
+}
+
+func (service *rejectingUploadFlowService) UploadFlowDefinitions(
+	context.Context,
+	*dexpb.UploadFlowDefinitionsRequest,
+) (*dexpb.UploadFlowDefinitionsResponse, error) {
+	return nil, service.failure
 }
 
 // An older server answers UploadFlowDefinitions with UNIMPLEMENTED; Start must still open task streams.

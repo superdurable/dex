@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import logging
 import traceback
 from dataclasses import dataclass
 from typing import Literal, cast
@@ -40,6 +41,51 @@ MAX_WORKER_STACK_TRACE_BYTES = 4 * 1024
 _ERROR_DETAIL_TRUNCATION_MARKER = b"\n... error detail truncated by Dex Python SDK ..."
 _ERROR_TYPE_TRUNCATION_MARKER = b"\n... error type truncated by Dex Python SDK ..."
 _STACK_TRACE_TRUNCATION_MARKER = b"\n... stack trace truncated by Dex Python SDK ..."
+_AUTH_RPC_FAILURE_HINTS = {
+    grpc.StatusCode.UNAUTHENTICATED: "Check the credentials configured for Dex.",
+    grpc.StatusCode.PERMISSION_DENIED: "Check that the credentials have permission for this Dex operation.",
+}
+
+
+def _log_rpc_failure(
+    logger: logging.Logger,
+    level: int,
+    message: str,
+    failure: BaseException,
+    *,
+    include_traceback: bool = False,
+    extra: dict[str, str] | None = None,
+) -> None:
+    pending = [failure]
+    seen: set[int] = set()
+    while pending:
+        cause = pending.pop()
+        if id(cause) in seen:
+            continue
+        seen.add(id(cause))
+        if isinstance(cause, DexServiceError):
+            code = cause.code
+        elif isinstance(cause, grpc.RpcError):
+            code = cause.code()
+        else:
+            code = None
+        if code is not None:
+            hint = _AUTH_RPC_FAILURE_HINTS.get(code)
+            if hint is not None:
+                logger.log(level, "%s: %s: %s", message, code.name, hint, extra=extra)
+                return
+        if cause.__cause__ is not None:
+            pending.append(cause.__cause__)
+        elif not cause.__suppress_context__ and cause.__context__ is not None:
+            pending.append(cause.__context__)
+        if isinstance(cause, RetryAfterError):
+            pending.append(cause.cause)
+        if isinstance(cause, BaseExceptionGroup):
+            pending.extend(cause.exceptions)
+    if include_traceback:
+        logger.log(level, message, exc_info=failure, extra=extra)
+    else:
+        logger.log(level, "%s: %s", message, failure, extra=extra)
 
 
 @dataclass(frozen=True)

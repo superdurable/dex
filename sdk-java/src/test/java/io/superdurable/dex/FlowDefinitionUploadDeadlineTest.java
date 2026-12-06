@@ -11,7 +11,11 @@
 package io.superdurable.dex;
 
 import com.google.protobuf.Empty;
+import io.grpc.ManagedChannel;
 import io.grpc.Server;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
 import io.superdurable.gen.FlowDefinitionUploadOutcome;
@@ -28,18 +32,82 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class FlowDefinitionUploadDeadlineTest {
     private static final int LARGE_CONTENT_BYTES = 9 * 1024 * 1024;
+
+    @Test
+    void redactsAuthenticationDetailsFromWorkerUploadLogs() throws Exception {
+        final String sentinel = "sentinel-server-detail";
+        for (Status status : Arrays.asList(Status.UNAUTHENTICATED, Status.PERMISSION_DENIED,
+                Status.INVALID_ARGUMENT)) {
+            final Server server = startServer((request, observer) ->
+                    observer.onError(status.withDescription(sentinel).asRuntimeException()));
+            final ManagedChannel channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                    .usePlaintext()
+                    .build();
+            final Logger logger = Logger.getLogger(FlowDefinitionUploads.class.getName());
+            final StringBuilder logs = new StringBuilder();
+            final Handler capture = new Handler() {
+                @Override
+                public void publish(final LogRecord record) {
+                    logs.append(new SimpleFormatter().format(record));
+                }
+
+                @Override
+                public void flush() {
+                }
+
+                @Override
+                public void close() {
+                }
+            };
+            logger.addHandler(capture);
+            try {
+                final FlowServiceGrpc.FlowServiceBlockingStub stub = FlowServiceGrpc.newBlockingStub(channel);
+                final FlowDefinitionDocument document = new FlowDefinitionDocument("UploadFlow",
+                        "{\"schemaVersion\":\"2.0\",\"flow\":{\"name\":\"UploadFlow\"}}".getBytes(StandardCharsets.UTF_8),
+                        Instant.parse("2026-11-01T00:00:00Z"));
+                FlowDefinitionUploads.uploadAtWorkerStart(stub, null, Duration.ofSeconds(5),
+                        Collections.singletonList(document), Collections.singleton("UploadFlow"));
+                final String output = logs.toString();
+                assertTrue(output.contains("cannot upload Flow definitions"), output);
+                assertTrue(output.contains(status.getCode().name()), output);
+                if (status == Status.INVALID_ARGUMENT) {
+                    assertTrue(output.contains(sentinel), output);
+                } else {
+                    assertFalse(output.contains(sentinel), output);
+                    assertTrue(output.contains(status == Status.UNAUTHENTICATED
+                            ? "Check the credentials configured for Dex."
+                            : "Check that the credentials have permission for this Dex operation."), output);
+                }
+                final StatusRuntimeException failure = assertThrows(StatusRuntimeException.class,
+                        () -> stub.withDeadlineAfter(5, TimeUnit.SECONDS)
+                                .uploadFlowDefinitions(UploadFlowDefinitionsRequest.getDefaultInstance()));
+                assertEquals(status.getCode(), failure.getStatus().getCode());
+                assertEquals(sentinel, failure.getStatus().getDescription());
+            } finally {
+                logger.removeHandler(capture);
+                channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+                server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            }
+        }
+    }
 
     @Test
     void sharesOneDeadlineAcrossUploadBatches() throws Exception {

@@ -277,9 +277,8 @@ final class FlowDefinitionUploads {
                     + " to show these Flow definitions in Dex Web");
             return;
         }
-        LOGGER.log(Level.WARNING, "cannot upload Flow definitions; the Worker continues without them: "
-                + status.getCode() + (status.getDescription() == null ? "" : " " + status.getDescription()),
-                failure);
+        RpcFailureLog.log(LOGGER, Level.WARNING,
+                "cannot upload Flow definitions; the Worker continues without them", failure);
     }
 
     private static void logResults(
