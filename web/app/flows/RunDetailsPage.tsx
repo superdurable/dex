@@ -24,6 +24,7 @@ import {
   type HistoryPageSize,
 } from '@/lib/history';
 import { isTransientGatewayResponse, readResponseJSON } from '@/lib/http';
+import { nextStepTransitionAt } from '@/lib/stepTransitions';
 import { buildSelectedTimelineRelations } from '@/lib/timeline';
 import { positiveRunAttempt, RUN_ATTEMPT_SEARCH_PARAM } from '@/lib/timeTravel';
 import { cloneForkSourceOf, type CloneForkSource } from '@/lib/cloneFork';
@@ -165,7 +166,8 @@ function persistEventsView(view: EventsView) {
 }
 /** The horizontal Timeline needs width; narrow screens keep the vertical one. */
 const horizontalTimelineQuery = '(min-width: 761px)';
-const activeStepRefreshIntervalMs = 1000;
+const stepTransitionGraceMs = 250;
+const maxBrowserTimeoutMs = 2_147_483_647;
 /** On desktop the strip gains the event list under it, so events can be scanned as rows. */
 const RUN_EVENT_PARAM = 'event';
 
@@ -414,6 +416,7 @@ export function RunDetailsPage({
   const startedStateLoad = useRef(0);
   const currentRunIdentity = useRef('');
   const publishedStateLoad = useRef(0);
+  const checkedStepTransitions = useRef<{ runIdentity: string; throughMs: number } | null>(null);
   const blobCache = useRef(new Map<string, unknown>());
   const hydratingEventIDs = useRef(new Set<number>());
   const hydratedEventIDs = useRef(new Set<number>());
@@ -501,7 +504,7 @@ export function RunDetailsPage({
     }
     try {
       const rawState = await readResponseJSON<FlowState>(await fetch(stateURL, { cache: 'no-store', signal: liveSignal }));
-      if (!publishState(rawState)) return;
+      if (!liveSignal && !publishState(rawState)) return;
       const hydrated = await hydrateBlobs(flowId, rawState, blobCache.current);
       if (!publishState(hydrated.value)) return;
       if (hydrated.error) addDataWarning(hydrated.error);
@@ -670,25 +673,33 @@ export function RunDetailsPage({
     : undefined;
 
   const nextInternalEventId = runHistory.newest?.nextInternalEventId ?? 0;
-  const hasActiveSteps = (state?.activeStepExecutions.length ?? 0) > 0;
   const showsLiveStepState = shownTab === 'overview' || shownTab === 'timeline';
+  const stepTransitionAt = useMemo(() => {
+    const checked = checkedStepTransitions.current;
+    return nextStepTransitionAt(state?.activeStepExecutions ?? [], checked?.runIdentity === runIdentity ? checked.throughMs : 0);
+  }, [runIdentity, state]);
 
   useEffect(() => {
-    if (!autoRefresh || !showsLiveStepState || !hasActiveSteps || isViewingEarlierRunAttempt
+    if (!autoRefresh || !showsLiveStepState || stepTransitionAt === undefined || isViewingEarlierRunAttempt
       || summaryStatusCode === undefined || terminalStatuses.has(summaryStatusCode)) return;
 
     const controller = new AbortController();
-    // Timer and retry transitions can change active Steps without appending History.
-    const scheduleStateRead = (): number => window.setTimeout(async () => {
-      await loadState(summaryStatusCode, controller.signal);
-      if (!controller.signal.aborted) timeout = scheduleStateRead();
-    }, activeStepRefreshIntervalMs);
+    const refreshAt = stepTransitionAt + stepTransitionGraceMs;
+    const scheduleStateRead = (): number => window.setTimeout(() => {
+      if (Date.now() < refreshAt) {
+        timeout = scheduleStateRead();
+        return;
+      }
+      // An unchanged snapshot may still list a deadline this read already checked.
+      checkedStepTransitions.current = { runIdentity, throughMs: Date.now() - stepTransitionGraceMs };
+      void loadState(summaryStatusCode, controller.signal);
+    }, Math.min(maxBrowserTimeoutMs, Math.max(0, refreshAt - Date.now())));
     let timeout = scheduleStateRead();
     return () => {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [autoRefresh, hasActiveSteps, isViewingEarlierRunAttempt, loadState, runIdentity, showsLiveStepState, summaryStatusCode]);
+  }, [autoRefresh, isViewingEarlierRunAttempt, loadState, runIdentity, showsLiveStepState, stepTransitionAt, summaryStatusCode]);
 
   useEffect(() => {
     if (

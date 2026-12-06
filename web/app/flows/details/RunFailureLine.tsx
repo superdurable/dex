@@ -8,6 +8,7 @@
 
 import { ArrowRight, CircleX } from 'lucide-react';
 import { stepMethodInvocationPhaseLabel, stepMethodPendingReasonLabel } from '@/lib/semantic';
+import { soonestPendingStepTimer } from '@/lib/stepTransitions';
 import { formatTimelineOffset } from '@/lib/timeline';
 import type { ActiveStepExecution, FlowHistoryEvent } from '@/lib/types';
 import { eventTitle } from './EventDetails';
@@ -73,7 +74,7 @@ export function runStateOf(
   const currentStep = isOpen && latest.type === 'StepWaitForCompleted' && typeof stepExecutionId === 'string'
     ? activeSteps.find((step) => step.stepExecutionId === stepExecutionId)
     : undefined;
-  const timer = currentStep?.phase === 'Waiting' ? soonestPendingTimerOf(currentStep) : undefined;
+  const timer = currentStep ? soonestPendingStepTimer(currentStep) : undefined;
   const title = currentStep?.phase === 'Active' ? activeExecuteTitle(currentStep) : eventTitle(latest);
   return { isOpen, title, stepType, eventId: latest.eventId, ...(timer ? { timer } : {}) };
 }
@@ -86,17 +87,6 @@ function activeExecuteTitle(step: ActiveStepExecution): string {
     return stepMethodPendingReasonLabel(invocation.pendingReason);
   }
   return `Execute ${phase.toLowerCase()}`;
-}
-
-function soonestPendingTimerOf(step: ActiveStepExecution): RunState['timer'] {
-  let soonest: RunState['timer'];
-  for (const timer of step.timers) {
-    if (String(timer.status) !== '1' && timer.status !== 'INTERNAL_TIMER_STATUS_PENDING') continue;
-    const firesAtMs = Number(timer.firingUnixTimestampSeconds) * 1000;
-    if (!Number.isFinite(firesAtMs) || firesAtMs <= 0) continue;
-    if (!soonest || firesAtMs < soonest.firesAtMs) soonest = { conditionId: String(timer.conditionId ?? ''), firesAtMs };
-  }
-  return soonest;
 }
 
 function newestOf(events: readonly FlowHistoryEvent[]): FlowHistoryEvent | null {
