@@ -279,6 +279,14 @@ enum StepAttemptFailureKind {
   STEP_ATTEMPT_FAILURE_KIND_STARTED_ATTEMPT_INTERRUPTED = 10;
 }
 
+// Why the server rejected a Worker response; it selects the Flow error type.
+enum StepAttemptInvalidResponseReason {
+  // An older command or an ordinary rejection: the failure kind selects the Flow error type.
+  STEP_ATTEMPT_INVALID_RESPONSE_REASON_UNSPECIFIED = 0;
+  // The Worker asked to start a SubFlow with invalid parameters.
+  STEP_ATTEMPT_INVALID_RESPONSE_REASON_INVALID_SUB_FLOW_START = 1;
+}
+
 message StepAttemptFailedCommand {
   StepInvocationKey invocation = 1;
   uint32 attempt = 2;
@@ -295,6 +303,8 @@ message StepAttemptFailedCommand {
   bytes expected_task_id = 9;
   // With expected_task_id: the Worker never ran the handler, such as an unbuildable request.
   bool is_not_run = 10;
+  // With kind INVALID_RESPONSE: why the server rejected the response.
+  StepAttemptInvalidResponseReason invalid_response_reason = 11;
 }
 
 // Why a started attempt returns to pending with the same attempt number.

@@ -8,11 +8,13 @@
 
 use std::collections::HashSet;
 
-use dexzd_protocol::dex::{FlowConfig, SubFlowReusePolicy, WaitingCondition, WaitingConditionType};
+use dexzd_protocol::dex::{
+    FlowConfig, SubFlowCondition, SubFlowReusePolicy, WaitingCondition, WaitingConditionType,
+};
 
 use crate::shared::{
     ValidationCategory, ValidationConfig, ValidationError, apply_flow_config_override, invalid,
-    quote_go_string, validate_attribute_writes, validate_blob_value, validate_flow_config,
+    quote_go_string, validate_attribute_writes, validate_blob_value, validate_flow_config_fields,
     validate_flow_timeout_policy, validate_identifier, validate_start_options,
     validate_step_options, validate_timeout_handler,
 };
@@ -131,91 +133,9 @@ fn do_validate_waiting_condition(
             "SubFlow",
             requires_ids,
         )?;
-        if subflow.sub_flow_type.is_empty() || subflow.start_step_type.is_empty() {
-            return Err(invalid(
-                path.clone(),
-                format!("SubFlow condition at index {index} requires Flow and starting Step types"),
-            ));
-        }
-        let context = format!("SubFlow condition at index {index}");
-        validate_identifier(
-            &format!("{path}.start_step_type"),
-            "step type",
-            &subflow.start_step_type,
-        )
-        .map_err(|error| error.with_message_context(&context))?;
-        validate_step_options(
-            &format!("{path}.step_options"),
-            subflow.step_options.as_ref(),
-            config,
-        )
-        .map_err(|error| error.with_message_context(&context))?;
-        if subflow.sub_flow_index != index as i32 {
-            return Err(invalid(
-                format!("{path}.sub_flow_index"),
-                format!(
-                    "SubFlow condition at index {index} has unstable index {}",
-                    subflow.sub_flow_index
-                ),
-            ));
-        }
-        if let Some(options) = &subflow.options {
-            let options_path = format!("{path}.options");
-            let timeout_policy = validate_flow_timeout_policy(
-                &format!("{options_path}.flow_timeout_policy"),
-                options.flow_timeout_seconds,
-                options.flow_timeout_policy,
-            )
-            .map_err(|error| error.with_message_context(&context))?;
-            validate_timeout_handler(
-                &format!("{options_path}.timeout_handler_options"),
-                options.flow_timeout_seconds,
-                timeout_policy,
-                options.timeout_handler_options.as_ref(),
-                config,
-            )
-            .map_err(|error| error.with_message_context(&context))?;
-            if options.flow_start_delay_seconds < 0 {
-                return Err(invalid(
-                    format!("{options_path}.flow_start_delay_seconds"),
-                    format!("SubFlow condition at index {index} has a negative start delay"),
-                ));
-            }
-            validate_start_options(
-                &options_path,
-                options.flow_start_delay_seconds,
-                options.retry_policy.is_some(),
-            )?;
-            if SubFlowReusePolicy::try_from(options.reuse_policy).is_err() {
-                return Err(invalid(
-                    format!("{options_path}.reuse_policy"),
-                    format!("SubFlow condition at index {index} has an unknown reuse policy"),
-                ));
-            }
-            validate_blob_value(&format!("{path}.step_input"), subflow.step_input.as_ref())?;
-            validate_attribute_writes(
-                &format!("{options_path}.attributes"),
-                &options.attributes,
-                config,
-                false,
-            )?;
-        } else {
-            validate_blob_value(&format!("{path}.step_input"), subflow.step_input.as_ref())?;
-        }
-        let mut effective = parent_flow_config.clone();
-        if let Some(override_config) = subflow
-            .options
-            .as_ref()
-            .and_then(|options| options.flow_config_override.as_ref())
-        {
-            apply_flow_config_override(&mut effective, override_config);
-        }
-        validate_flow_config(
-            &format!("{path}.options.flow_config_override"),
-            &effective,
-            config,
-            true,
-        )?;
+        validate_sub_flow_start_parameters(&path, index, subflow, config)
+            .map_err(ValidationError::into_invalid_sub_flow_start)?;
+        validate_sub_flow_flow_config(&path, subflow, parent_flow_config, config)?;
     }
     // A second one could only repeat the first.
     if waiting.graceful_completion_conditions.len() > 1 {
@@ -259,6 +179,120 @@ fn do_validate_waiting_condition(
         }
     }
     Ok(())
+}
+
+/// Validates the child start parameters that a Worker's SubFlow condition supplies.
+fn validate_sub_flow_start_parameters(
+    path: &str,
+    index: usize,
+    subflow: &SubFlowCondition,
+    config: &ValidationConfig,
+) -> Result<(), ValidationError> {
+    if subflow.sub_flow_type.is_empty() || subflow.start_step_type.is_empty() {
+        return Err(invalid(
+            path,
+            format!("SubFlow condition at index {index} requires Flow and starting Step types"),
+        ));
+    }
+    let context = format!("SubFlow condition at index {index}");
+    validate_identifier(
+        &format!("{path}.start_step_type"),
+        "step type",
+        &subflow.start_step_type,
+    )
+    .map_err(|error| error.with_message_context(&context))?;
+    validate_step_options(
+        &format!("{path}.step_options"),
+        subflow.step_options.as_ref(),
+        config,
+    )
+    .map_err(|error| error.with_message_context(&context))?;
+    if subflow.sub_flow_index != index as i32 {
+        return Err(invalid(
+            format!("{path}.sub_flow_index"),
+            format!(
+                "SubFlow condition at index {index} has unstable index {}",
+                subflow.sub_flow_index
+            ),
+        ));
+    }
+    if let Some(options) = &subflow.options {
+        let options_path = format!("{path}.options");
+        let timeout_policy = validate_flow_timeout_policy(
+            &format!("{options_path}.flow_timeout_policy"),
+            options.flow_timeout_seconds,
+            options.flow_timeout_policy,
+        )
+        .map_err(|error| error.with_message_context(&context))?;
+        validate_timeout_handler(
+            &format!("{options_path}.timeout_handler_options"),
+            options.flow_timeout_seconds,
+            timeout_policy,
+            options.timeout_handler_options.as_ref(),
+            config,
+        )
+        .map_err(|error| error.with_message_context(&context))?;
+        if options.flow_start_delay_seconds < 0 {
+            return Err(invalid(
+                format!("{options_path}.flow_start_delay_seconds"),
+                format!("SubFlow condition at index {index} has a negative start delay"),
+            ));
+        }
+        validate_start_options(
+            &options_path,
+            options.flow_start_delay_seconds,
+            options.retry_policy.is_some(),
+        )?;
+        if SubFlowReusePolicy::try_from(options.reuse_policy).is_err() {
+            return Err(invalid(
+                format!("{options_path}.reuse_policy"),
+                format!("SubFlow condition at index {index} has an unknown reuse policy"),
+            ));
+        }
+        validate_blob_value(&format!("{path}.step_input"), subflow.step_input.as_ref())?;
+        validate_attribute_writes(
+            &format!("{options_path}.attributes"),
+            &options.attributes,
+            config,
+            false,
+        )?;
+    } else {
+        validate_blob_value(&format!("{path}.step_input"), subflow.step_input.as_ref())?;
+    }
+    Ok(())
+}
+
+/// Validates the FlowConfig a SubFlow inherits from its parent with the condition's override.
+///
+/// Only a rejected field that the override sets is an invalid SubFlow start. An inherited value
+/// may fail a limit lowered since the parent started, which is not the Worker's error.
+fn validate_sub_flow_flow_config(
+    path: &str,
+    subflow: &SubFlowCondition,
+    parent_flow_config: &FlowConfig,
+    config: &ValidationConfig,
+) -> Result<(), ValidationError> {
+    let override_config = subflow
+        .options
+        .as_ref()
+        .and_then(|options| options.flow_config_override.as_ref());
+    let mut effective = parent_flow_config.clone();
+    if let Some(override_config) = override_config {
+        apply_flow_config_override(&mut effective, override_config);
+    }
+    validate_flow_config_fields(
+        &format!("{path}.options.flow_config_override"),
+        &effective,
+        config,
+        true,
+    )
+    .map_err(|(field, error)| {
+        if override_config.is_some_and(|override_config| field.is_set_by(override_config)) {
+            error.into_invalid_sub_flow_start()
+        } else {
+            error
+        }
+    })
 }
 
 fn register_id<'a>(

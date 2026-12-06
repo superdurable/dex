@@ -707,11 +707,8 @@ func testPullSubFlowRejectsInvalidTarget(t *testing.T) {
 	result, err := flowClient.WaitForFlow(ctx, &dexpb.WaitForFlowRequest{FlowId: flowID, WaitTimeSeconds: 25})
 	require.NoError(t, err)
 	require.Equal(t, dexpb.FlowStatus_FLOW_STATUS_FAILED, result.GetFlowStatus())
-
-	// zd-bug #1009: server-zd fails the Flow as an internal error.
-	require.Equal(t, dexpb.FlowErrorType_FLOW_ERROR_TYPE_INTERNAL, result.GetErrorType(), result.GetErrorMessage())
+	require.Equal(t, dexpb.FlowErrorType_FLOW_ERROR_TYPE_INVALID_USER_FLOW_CODE, result.GetErrorType(), result.GetErrorMessage())
 	require.Equal(t, "worker_target is empty", result.GetErrorMessage())
-
 	require.Less(t, time.Since(startedAt), 10*time.Second)
 }
 

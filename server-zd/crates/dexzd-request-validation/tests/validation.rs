@@ -1919,3 +1919,128 @@ fn the_offload_choice_is_accepted_at_start_and_for_sub_flows_but_never_by_update
         "the run start resolves the default"
     );
 }
+
+fn sub_flow_wait(override_config: Option<FlowConfig>) -> WaitingCondition {
+    WaitingCondition {
+        waiting_condition_type: 1,
+        sub_flow_conditions: vec![SubFlowCondition {
+            sub_flow_type: "ChildFlow".into(),
+            start_step_type: "StartStep".into(),
+            options: Some(SubFlowOptions {
+                flow_config_override: override_config,
+                ..SubFlowOptions::default()
+            }),
+            ..SubFlowCondition::default()
+        }],
+        ..WaitingCondition::default()
+    }
+}
+
+/// Issue #1009: only a Worker's own SubFlow parameters make an invalid SubFlow start.
+#[test]
+fn sub_flow_start_rejection_marks_only_values_the_worker_supplied() {
+    let mut config = config();
+    config.max_history_window_events = 500;
+    let mut parent = config.default_flow_config.clone();
+    parent.history_window_events = Some(1000);
+    let inherited = validate_waiting_condition(Some(&sub_flow_wait(None)), &parent, &config)
+        .expect_err("an inherited window above a lowered limit is rejected");
+    assert_eq!(
+        inherited.field_path,
+        "waiting_condition.sub_flow_conditions[0].options.flow_config_override.history_window_events"
+    );
+    assert!(!inherited.is_invalid_sub_flow_start, "{inherited:?}");
+
+    let explicit_override = FlowConfig {
+        history_window_events: Some(1000),
+        ..FlowConfig::default()
+    };
+    let explicit = validate_waiting_condition(
+        Some(&sub_flow_wait(Some(explicit_override))),
+        &config.default_flow_config,
+        &config,
+    )
+    .expect_err("an explicit window above the limit is rejected");
+    assert_eq!(explicit.field_path, inherited.field_path);
+    assert_eq!(explicit.message, inherited.message);
+    assert!(explicit.is_invalid_sub_flow_start, "{explicit:?}");
+}
+
+#[test]
+fn sub_flow_start_rejection_does_not_blame_an_inherited_attribute_store() {
+    let mut config = config();
+    config.attribute_store_names.insert("kept-store".into());
+    let mut parent = config.default_flow_config.clone();
+    parent.attribute_store_names = Some(dex::AttributeStoreNames {
+        names: vec!["removed-store".into()],
+    });
+    let inherited = validate_waiting_condition(Some(&sub_flow_wait(None)), &parent, &config)
+        .expect_err("an Attribute Store removed since the parent started is rejected");
+    assert_eq!(
+        inherited.message,
+        "unknown Attribute Store \"removed-store\""
+    );
+    assert!(!inherited.is_invalid_sub_flow_start, "{inherited:?}");
+
+    let unrelated_override = FlowConfig {
+        history_window_events: Some(10),
+        ..FlowConfig::default()
+    };
+    let still_inherited = validate_waiting_condition(
+        Some(&sub_flow_wait(Some(unrelated_override))),
+        &parent,
+        &config,
+    )
+    .expect_err("an override of another field keeps the inherited store");
+    assert!(
+        !still_inherited.is_invalid_sub_flow_start,
+        "{still_inherited:?}"
+    );
+
+    let explicit_override = FlowConfig {
+        attribute_store_names: Some(dex::AttributeStoreNames {
+            names: vec!["removed-store".into()],
+        }),
+        ..FlowConfig::default()
+    };
+    let explicit = validate_waiting_condition(
+        Some(&sub_flow_wait(Some(explicit_override))),
+        &config.default_flow_config,
+        &config,
+    )
+    .expect_err("an override naming an unknown Attribute Store is rejected");
+    assert_eq!(explicit.message, inherited.message);
+    assert!(explicit.is_invalid_sub_flow_start, "{explicit:?}");
+}
+
+#[test]
+fn sub_flow_start_rejection_marks_worker_target_and_condition_parameters() {
+    let config = config();
+    let empty_target = FlowConfig {
+        worker_target: Some(WorkerTarget::default()),
+        ..FlowConfig::default()
+    };
+    let error = validate_waiting_condition(
+        Some(&sub_flow_wait(Some(empty_target))),
+        &config.default_flow_config,
+        &config,
+    )
+    .expect_err("an empty target override is rejected");
+    assert_eq!(error.message, "worker_target is empty");
+    assert!(error.is_invalid_sub_flow_start, "{error:?}");
+
+    let mut waiting = sub_flow_wait(None);
+    waiting.sub_flow_conditions[0].sub_flow_index = 3;
+    let error = validate_waiting_condition(Some(&waiting), &config.default_flow_config, &config)
+        .expect_err("an unstable index is rejected");
+    assert!(error.is_invalid_sub_flow_start, "{error:?}");
+
+    let mut waiting = sub_flow_wait(None);
+    waiting.timer_conditions.push(TimerCondition {
+        duration_seconds: -1,
+        ..TimerCondition::default()
+    });
+    let error = validate_waiting_condition(Some(&waiting), &config.default_flow_config, &config)
+        .expect_err("a negative timer is rejected");
+    assert!(!error.is_invalid_sub_flow_start, "{error:?}");
+}

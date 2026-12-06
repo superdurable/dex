@@ -12,7 +12,9 @@ use dexzd_protocol::dex::{
     DispatchTaskErrorReason, PollWorkerTaskFrame, PollWorkerTaskRejectReason, WorkerErrorResponse,
     poll_worker_task_frame,
 };
-use dexzd_protocol::dexzd::v1::{StepAttemptFailureKind, StepAttemptReturnReason};
+use dexzd_protocol::dexzd::v1::{
+    StepAttemptFailureKind, StepAttemptInvalidResponseReason, StepAttemptReturnReason,
+};
 use dexzd_worker_dispatch::{DispatchOutcome, StepTaskEvent};
 use tokio::time::Instant;
 
@@ -203,6 +205,7 @@ pub(super) fn attempt_end(outcome: DispatchOutcome, deadline: &MethodDeadline) -
                 served_by_app_worker_id: app_worker_id,
                 omitted_value_slots: None,
                 is_not_run: false,
+                invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified,
             })
         }
         DispatchOutcome::DispatchError { reason, detail } => {

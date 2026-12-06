@@ -114,9 +114,8 @@ validation commands are documented above.
 
 Classifications apply only to copied tests:
 
-- **zd-bug**: TestLockingWorkflowTemporal pins the #1002 lock-conflict detail;
-  TestPullSubFlowRejectsInvalidTargetTemporal pins the #1009 error type and
-  detail. Both guards remain and fail if the behavior changes.
+- **zd-bug**: TestLockingWorkflowTemporal pins the #1002 lock-conflict detail.
+  The guard remains and fails if the behavior changes.
 - **behavior-difference**: delayed starts and Flow retry policies are rejected;
   reset discards later writes; SubFlow request IDs contain run attempts;
   RPC values and history stay inline; sticky routing reports the serving queue;
@@ -208,7 +207,7 @@ concurrent transactional RPC request IDs (#1005/#1038), skipped timer state
 | TestPullRoutingTemporal | pass |  | Runs against dex-server-zd. |
 | TestPullSameWorkerFallbackTemporal | pass | behavior-difference | Ported from go-server-only. Passes; server-zd labels a task its sticky Worker serves as STICKY_QUEUE whichever stream delivered it. |
 | TestPullStepErrorMatchesPushTemporal | pass |  | Runs against dex-server-zd. |
-| TestPullSubFlowRejectsInvalidTargetTemporal | pass | zd-bug | Ported from go-server-only. Passes; its error check pins zd-bug 3 (#1009, invalid SubFlow target fails as INTERNAL). |
+| TestPullSubFlowRejectsInvalidTargetTemporal | pass |  | Ported from go-server-only. zd-bug 3 (#1009) fixed, so the invalid SubFlow target fails the Flow as INVALID_USER_FLOW_CODE. |
 | TestPullSubFlowStartsWithoutStickyQueueTemporal | pass |  | Runs against dex-server-zd. |
 | TestPullTransactionalRPCShortBudgetTemporal | pass |  | Runs against dex-server-zd. |
 | TestPullTransactionalRPCTimeoutReleasesLockTemporal | pass |  | Runs against dex-server-zd. |

@@ -41,6 +41,9 @@ pub struct ValidationError {
     pub category: ValidationCategory,
     /// Dex error sub-status attached by ingress handlers.
     pub sub_status: dex::ErrorSubStatus,
+    /// Whether a Worker's SubFlow start parameters caused the rejection.
+    /// Inherited FlowConfig errors stay unmarked.
+    pub is_invalid_sub_flow_start: bool,
 }
 
 /// Supplies limits and server capabilities used by pure validators.
@@ -91,6 +94,12 @@ impl ValidationError {
         self.message = format!("{context}: {}", self.message);
         self
     }
+
+    /// Marks the rejection as an invalid SubFlow start request from the Worker.
+    pub(crate) fn into_invalid_sub_flow_start(mut self) -> Self {
+        self.is_invalid_sub_flow_start = true;
+        self
+    }
 }
 
 pub(crate) fn invalid(path: impl Into<String>, message: impl Into<String>) -> ValidationError {
@@ -99,6 +108,7 @@ pub(crate) fn invalid(path: impl Into<String>, message: impl Into<String>) -> Va
         message: message.into(),
         category: ValidationCategory::InvalidArgument,
         sub_status: dex::ErrorSubStatus::Uncategorized,
+        is_invalid_sub_flow_start: false,
     }
 }
 
@@ -567,24 +577,65 @@ pub(crate) fn validate_state_selections(
     Ok(())
 }
 
+/// A FlowConfig field that `validate_flow_config_fields` rejected.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FlowConfigField {
+    HistoryWindowEvents,
+    StepDurability,
+    ActiveStepSearchMode,
+    WorkerTarget,
+    AttributeStoreNames,
+}
+
+impl FlowConfigField {
+    /// Returns whether `override_config` sets this field, so the merged value comes from the
+    /// override rather than from the configuration it overrides.
+    pub(crate) fn is_set_by(self, override_config: &FlowConfig) -> bool {
+        match self {
+            Self::HistoryWindowEvents => override_config.history_window_events.is_some(),
+            Self::StepDurability => override_config.step_durability.is_some(),
+            Self::ActiveStepSearchMode => override_config.active_step_search_mode.is_some(),
+            Self::WorkerTarget => override_config.worker_target.is_some(),
+            Self::AttributeStoreNames => override_config.attribute_store_names.is_some(),
+        }
+    }
+}
+
 pub(crate) fn validate_flow_config(
     path: &str,
     flow_config: &FlowConfig,
     config: &ValidationConfig,
     should_require_target: bool,
 ) -> Result<(), ValidationError> {
+    validate_flow_config_fields(path, flow_config, config, should_require_target)
+        .map_err(|(_, error)| error)
+}
+
+/// Validates `flow_config` like `validate_flow_config`.
+///
+/// Returns the rejected field with its error, so a caller can tell where the value came from.
+pub(crate) fn validate_flow_config_fields(
+    path: &str,
+    flow_config: &FlowConfig,
+    config: &ValidationConfig,
+    should_require_target: bool,
+) -> Result<(), (FlowConfigField, ValidationError)> {
     if let Some(window_events) = flow_config.history_window_events {
-        validate_history_window_events(path, window_events, config.max_history_window_events)?;
+        validate_history_window_events(path, window_events, config.max_history_window_events)
+            .map_err(|error| (FlowConfigField::HistoryWindowEvents, error))?;
     }
     if flow_config
         .step_durability
         .is_some_and(|value| StepDurability::try_from(value).is_err())
     {
-        return Err(invalid(
-            format!("{path}.step_durability"),
-            format!(
-                "unknown step_durability enum value {}",
-                flow_config.step_durability.unwrap_or_default()
+        return Err((
+            FlowConfigField::StepDurability,
+            invalid(
+                format!("{path}.step_durability"),
+                format!(
+                    "unknown step_durability enum value {}",
+                    flow_config.step_durability.unwrap_or_default()
+                ),
             ),
         ));
     }
@@ -592,11 +643,14 @@ pub(crate) fn validate_flow_config(
         .active_step_search_mode
         .is_some_and(|value| ActiveStepSearchMode::try_from(value).is_err())
     {
-        return Err(invalid(
-            format!("{path}.active_step_search_mode"),
-            format!(
-                "unknown active_step_search_mode enum value {}",
-                flow_config.active_step_search_mode.unwrap_or_default()
+        return Err((
+            FlowConfigField::ActiveStepSearchMode,
+            invalid(
+                format!("{path}.active_step_search_mode"),
+                format!(
+                    "unknown active_step_search_mode enum value {}",
+                    flow_config.active_step_search_mode.unwrap_or_default()
+                ),
             ),
         ));
     }
@@ -604,27 +658,38 @@ pub(crate) fn validate_flow_config(
         validate_pull_worker_target(
             &format!("{path}.worker_target"),
             flow_config.worker_target.as_ref(),
-        )?;
+        )
+        .map_err(|error| (FlowConfigField::WorkerTarget, error))?;
     }
     if let Some(stores) = &flow_config.attribute_store_names {
-        let mut seen = HashSet::new();
-        for (index, name) in stores.names.iter().enumerate() {
-            let item_path = format!("{path}.attribute_store_names.names[{index}]");
-            if name.is_empty() {
-                return Err(invalid(item_path, "Attribute Store name must not be empty"));
-            }
-            if !seen.insert(name) {
-                return Err(invalid(
-                    item_path,
-                    format!("duplicate Attribute Store {}", quote_go_string(name)),
-                ));
-            }
-            if !config.attribute_store_names.contains(name) {
-                return Err(invalid(
-                    item_path,
-                    format!("unknown Attribute Store {}", quote_go_string(name)),
-                ));
-            }
+        validate_attribute_store_names(path, &stores.names, config)
+            .map_err(|error| (FlowConfigField::AttributeStoreNames, error))?;
+    }
+    Ok(())
+}
+
+fn validate_attribute_store_names(
+    path: &str,
+    names: &[String],
+    config: &ValidationConfig,
+) -> Result<(), ValidationError> {
+    let mut seen = HashSet::new();
+    for (index, name) in names.iter().enumerate() {
+        let item_path = format!("{path}.attribute_store_names.names[{index}]");
+        if name.is_empty() {
+            return Err(invalid(item_path, "Attribute Store name must not be empty"));
+        }
+        if !seen.insert(name) {
+            return Err(invalid(
+                item_path,
+                format!("duplicate Attribute Store {}", quote_go_string(name)),
+            ));
+        }
+        if !config.attribute_store_names.contains(name) {
+            return Err(invalid(
+                item_path,
+                format!("unknown Attribute Store {}", quote_go_string(name)),
+            ));
         }
     }
     Ok(())

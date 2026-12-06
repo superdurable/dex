@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 use dexzd_protocol::dex::{DispatchTaskErrorReason, WorkerErrorResponse};
-use dexzd_protocol::dexzd::v1::StepAttemptFailureKind;
+use dexzd_protocol::dexzd::v1::{StepAttemptFailureKind, StepAttemptInvalidResponseReason};
 
 use crate::effects::method_request::RequestValueSlot;
 use crate::flow_coordination::grpc_code;
@@ -22,6 +22,8 @@ pub(super) struct AttemptFailure {
     pub(super) omitted_value_slots: Option<Vec<RequestValueSlot>>,
     /// Whether the Worker certainly never ran the handler, such as an unbuildable request.
     pub(super) is_not_run: bool,
+    /// Why the server rejected the Worker's response; unspecified for other failures.
+    pub(super) invalid_response_reason: StepAttemptInvalidResponseReason,
 }
 
 impl AttemptFailure {
@@ -34,6 +36,7 @@ impl AttemptFailure {
             served_by_app_worker_id: String::new(),
             omitted_value_slots: None,
             is_not_run: false,
+            invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified,
         }
     }
 

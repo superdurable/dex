@@ -16,10 +16,10 @@ use dexzd_protocol::dex::{
 };
 use dexzd_protocol::dexzd::v1::{
     StepAttemptFailedCommand, StepAttemptFailureKind, StepAttemptHeartbeatCommand,
-    StepAttemptQueuedCommand, StepAttemptReturnedCommand, StepAttemptStartedCommand,
-    StepExecutionPhase, StepExecutionRecord, StepInvocationKey, StepInvocationRecord, StepMethod,
-    StepMethodCompletedCommand, TimerId, TimersFiredCommand, flow_command::Command,
-    step_attempt_heartbeat_command, step_method_completed_command,
+    StepAttemptInvalidResponseReason, StepAttemptQueuedCommand, StepAttemptReturnedCommand,
+    StepAttemptStartedCommand, StepExecutionPhase, StepExecutionRecord, StepInvocationKey,
+    StepInvocationRecord, StepMethod, StepMethodCompletedCommand, TimerId, TimersFiredCommand,
+    flow_command::Command, step_attempt_heartbeat_command, step_method_completed_command,
 };
 use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
@@ -375,6 +375,8 @@ pub(crate) fn fail(rng: &mut ChaCha8Rng, call: &Call<'_>, is_step_failure_stream
         server_detail: String::new(),
         is_non_retryable: rng.random_bool(0.03),
         pull_routing: None,
+        // A new random draw here would change every pinned trajectory.
+        invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified as i32,
     })
 }
 
