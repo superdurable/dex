@@ -548,7 +548,7 @@ class PullStream:
                     return
                 has_retried_unauthenticated = True
                 continue
-            code = error.code() if error is not None else None
+            code = _registration_status_code(error, self._has_registered_in_poll)
             if code is grpc.StatusCode.UNAUTHENTICATED:
                 has_retried_unauthenticated = False
             if self._is_reconnecting:
@@ -602,7 +602,7 @@ class PullStream:
             (F5), which records no permanent error and must not be retried by
             this runner. False otherwise.
         """
-        code = error.code() if error is not None else None
+        code = _registration_status_code(error, self._has_registered_in_poll)
         credential = (
             self.runtime._credential_runner._credential
             if self.runtime._credential_runner is not None
@@ -1225,6 +1225,24 @@ class PullStream:
             # cancel() returns False for a call that already ended; only a real cancel excuses its error.
             did_cancel = bool(self._call.cancel())
             self._has_stop_canceled_call |= self.runtime.is_stopping and did_cancel
+
+
+def _registration_status_code(
+    error: grpc.RpcError | None, was_registered: bool
+) -> grpc.StatusCode | None:
+    code = error.code() if error is not None else None
+    if code is grpc.StatusCode.RESOURCE_EXHAUSTED and (
+        was_registered
+        or isinstance(error, grpc.aio.AioRpcError)
+        and (error.details() or "").startswith(
+            (
+                "CLIENT: Received message larger than max",
+                "CLIENT: Sent message larger than max",
+            )
+        )
+    ):
+        return None
+    return code
 
 
 def _is_final_task_frame(frame: pb.PollWorkerTaskFrame) -> bool:

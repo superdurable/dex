@@ -27,6 +27,10 @@ use crate::{SdkError, SdkResult};
 /// For a Worker on a named task queue, the message of the returned [`SdkError`] names the task
 /// queue. [`crate::Worker::task_queue`] returns it.
 ///
+/// Changed in 1.45.10: `RESOURCE_EXHAUSTED` counts as a permanent error only
+/// when the Server rejects registration. The Worker reconnects on message size
+/// failures from its local gRPC transport.
+///
 /// ```
 /// fn report(error: dex_sdk::SdkError) {
 ///     if let Some(rejection) = error.pull_registration_error() {

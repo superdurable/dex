@@ -489,11 +489,12 @@ func (stream *pullStream) run() {
 		if wasRegistered {
 			hasReconnectedWithFreshToken = false
 		}
+		isTransientExhaustion := isTransientPullResourceExhaustion(err, wasRegistered)
 		// A discarded token lets the next stream use a fresh one, so the first rejection is not yet permanent.
 		shouldReconnectWithFreshToken := !hasReconnectedWithFreshToken && status.Code(err) == codes.Unauthenticated &&
 			observer.hasDiscardedRejectedToken.Load()
 		recordedErr := err
-		if shouldReconnectWithFreshToken {
+		if shouldReconnectWithFreshToken || isTransientExhaustion {
 			recordedErr = nil
 		}
 		isSoftRejection := stream.worker.recordStreamResult(stream, recordedErr)
@@ -526,7 +527,7 @@ func (stream *pullStream) run() {
 		if stream.isReconnecting() {
 			backoff = 100 * time.Millisecond
 		}
-		isPermanent := isPermanentPullStreamError(err)
+		isPermanent := !isTransientExhaustion && isPermanentPullStreamError(err)
 		if status.Code(err) == codes.Unimplemented {
 			stream.worker.unsupportedOnce.Do(func() {
 				stream.worker.service.logger.Error("pull Worker polling is unsupported by this Dex server", "error", err)
@@ -578,6 +579,19 @@ func isPermanentPullStreamError(err error) bool {
 	default:
 		return false
 	}
+}
+
+func isTransientPullResourceExhaustion(err error, wasRegistered bool) bool {
+	failure := status.Convert(err)
+	if failure.Code() != codes.ResourceExhausted {
+		return false
+	}
+	message := failure.Message()
+	return wasRegistered ||
+		strings.HasPrefix(message, "trying to send message larger than max") ||
+		strings.HasPrefix(message, "grpc: received message larger than max") ||
+		strings.HasPrefix(message, "grpc: received message after decompression larger than max") ||
+		strings.HasPrefix(message, "grpc: message after decompression larger than max")
 }
 
 // poll reports a task queue echo mismatch as its error even after the Server ends the stream normally.

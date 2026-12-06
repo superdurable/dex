@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,7 +124,10 @@ func TestWorkerWaitPullRegisteredAllQueuesAndConcurrentWaiters(t *testing.T) {
 func TestWorkerWaitPullRegisteredPermanentRejections(t *testing.T) {
 	for _, code := range []codes.Code{codes.ResourceExhausted, codes.InvalidArgument, codes.Unauthenticated, codes.PermissionDenied, codes.Unimplemented} {
 		t.Run(code.String(), func(t *testing.T) {
-			worker, server, result := startRegistrationTestWorker(t, PullWorkerOptions{}, &workerSyncFlowService{})
+			shouldStopOnRejection := code == codes.ResourceExhausted
+			worker, server, result := startRegistrationTestWorker(t, PullWorkerOptions{
+				StopOnPermanentStreamRejection: shouldStopOnRejection,
+			}, &workerSyncFlowService{})
 			go func() { result <- worker.Start() }()
 			stream := awaitRegistrationTestStream(t, server, 5*time.Second)
 			rejection := status.Error(code, "registration rejected")
@@ -137,8 +141,40 @@ func TestWorkerWaitPullRegisteredPermanentRejections(t *testing.T) {
 			require.ErrorIs(t, err, rejection)
 			require.Equal(t, code, status.Code(err))
 			require.Contains(t, err.Error(), stream.queue)
+			if shouldStopOnRejection {
+				select {
+				case startErr := <-result:
+					require.ErrorIs(t, startErr, rejection)
+				case <-ctx.Done():
+					t.Fatal("Worker did not stop after a Server registration rejection")
+				}
+			}
 		})
 	}
+}
+
+func TestWorkerWaitPullRegisteredRetriesLocalReceiveLimit(t *testing.T) {
+	worker, server, result := startRegistrationTestWorker(t, PullWorkerOptions{
+		MaxConcurrentTasks: 1, StopOnPermanentStreamRejection: true,
+	}, &workerSyncFlowService{})
+	go func() { result <- worker.Start() }()
+	first := awaitRegistrationTestStream(t, server, 5*time.Second)
+	first.commands <- registrationTestCommand{response: &dexpb.PollWorkerTaskResponse{
+		Frame: &dexpb.PollWorkerTaskResponse_Task{Task: &dexpb.PollWorkerTask{TaskId: strings.Repeat("x", 33<<20)}},
+	}}
+	replacement := awaitRegistrationTestStream(t, server, 5*time.Second)
+	select {
+	case <-first.halfClosed:
+		t.Fatal("local receive failure half-closed the stream")
+	default:
+	}
+	replacement.register()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, worker.WaitPullRegistered(ctx))
+	require.True(t, worker.PullRegistrationState().IsReady)
+	require.NoError(t, worker.Stop(ctx))
+	require.NoError(t, <-result)
 }
 
 func TestWorkerWaitPullRegisteredStartupFailures(t *testing.T) {
@@ -229,6 +265,8 @@ func TestWorkerPullStopOnPermanentStreamRejection(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				require.NoError(t, worker.WaitPullRegistered(ctx))
+				first.reject(status.Error(codes.Unavailable, "stream disconnected"))
+				first = awaitRegistrationTestStream(t, server, 5*time.Second)
 			}
 			first.reject(status.Error(codes.ResourceExhausted, "stream cap"))
 			select {
@@ -350,7 +388,10 @@ func TestWorkerPullPermanentRejectionDrainsActiveHandler(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("handler did not start")
 	}
-	controlStream.reject(status.Error(codes.ResourceExhausted, "stream cap"))
+	controlStream.reject(status.Error(codes.Unavailable, "stream disconnected"))
+	replacement := awaitRegistrationTestStream(t, server, 5*time.Second)
+	require.Equal(t, controlStream.queue, replacement.queue)
+	replacement.reject(status.Error(codes.ResourceExhausted, "stream cap"))
 	select {
 	case err := <-result:
 		var rejection *PullRegistrationError

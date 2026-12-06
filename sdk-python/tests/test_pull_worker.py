@@ -1465,6 +1465,184 @@ async def _cancel_step_during_large_write_keeps_the_pull_stream_open() -> None:
         await asyncio.wait_for(polling, timeout=2)
 
 
+class SizeLimitPoll:
+    def __init__(self) -> None:
+        self.responses: asyncio.Queue[pb.PollWorkerTaskResponse] = asyncio.Queue()
+        self.closed = asyncio.Event()
+
+
+    def record_close(self, context: Any) -> None:
+        self.closed.set()
+
+    async def write_responses(self, context: Any) -> None:
+        while True:
+            await context.write(await self.responses.get())
+
+
+class SizeLimitPollService(dex_pb2_grpc.WorkerTaskServiceServicer):
+    def __init__(self, should_reject_registration: bool) -> None:
+        self.polls: asyncio.Queue[SizeLimitPoll] = asyncio.Queue()
+        self.should_reject_registration = should_reject_registration
+
+    async def PollWorkerTask(self, request_iterator: Any, context: Any) -> None:
+        first = await context.read()
+        assert first.HasField("register")
+        if self.should_reject_registration:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED, "Worker stream limit"
+            )
+        poll = SizeLimitPoll()
+        context.add_done_callback(poll.record_close)
+        self.polls.put_nowait(poll)
+        writer = asyncio.create_task(poll.write_responses(context))
+        try:
+            while await context.read() is not getattr(grpc.aio, "EOF"):
+                pass
+        finally:
+            writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+
+
+class PollResetProxy:
+    def __init__(self, upstream_port: int) -> None:
+        self.upstream_port = upstream_port
+        self.first_reset = asyncio.Event()
+        self.was_first_half_closed = False
+
+    async def forward(
+        self, client: asyncio.StreamReader, downstream: asyncio.StreamWriter
+    ) -> None:
+        server, upstream = await asyncio.open_connection(
+            "127.0.0.1", self.upstream_port
+        )
+        requests = asyncio.create_task(self.forward_requests(client, upstream))
+        responses = asyncio.create_task(self.forward_responses(server, downstream))
+        try:
+            await asyncio.wait(
+                (requests, responses), return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            requests.cancel()
+            responses.cancel()
+            await asyncio.gather(requests, responses, return_exceptions=True)
+            upstream.close()
+            downstream.close()
+            await asyncio.gather(upstream.wait_closed(), downstream.wait_closed())
+
+    async def forward_requests(
+        self, client: asyncio.StreamReader, upstream: asyncio.StreamWriter
+    ) -> None:
+        upstream.write(await client.readexactly(24))
+        await upstream.drain()
+        first_stream = None
+        while True:
+            header = await client.readexactly(9)
+            payload = await client.readexactly(int.from_bytes(header[:3], "big"))
+            frame_type = header[3]
+            flags = header[4]
+            stream_id = int.from_bytes(header[5:9], "big") & 0x7FFF_FFFF
+            if first_stream is None and frame_type == 1:
+                first_stream = stream_id
+            if stream_id == first_stream:
+                if frame_type in (0, 1) and flags & 1:
+                    self.was_first_half_closed = True
+                if frame_type == 3:
+                    self.first_reset.set()
+            upstream.write(header + payload)
+            await upstream.drain()
+
+    async def forward_responses(
+        self, server: asyncio.StreamReader, downstream: asyncio.StreamWriter
+    ) -> None:
+        while response := await server.read(64 << 10):
+            downstream.write(response)
+            await downstream.drain()
+
+
+@pytest.mark.parametrize("slot_state", ["registering", "idle", "busy", "rejected"])
+def test_local_receive_limit_resets_and_reconnects(slot_state: str) -> None:
+    asyncio.run(_local_receive_limit_resets_and_reconnects(slot_state))
+
+
+async def _local_receive_limit_resets_and_reconnects(slot_state: str) -> None:
+    dispatcher = BlockingDispatcher()
+    service = SizeLimitPollService(should_reject_registration=slot_state == "rejected")
+    server = grpc.aio.server()
+    dex_pb2_grpc.add_WorkerTaskServiceServicer_to_server(  # type: ignore[no-untyped-call]
+        service, server
+    )
+    port = server.add_insecure_port("127.0.0.1:0")
+    await server.start()
+    reset_proxy = PollResetProxy(port)
+    proxy_server = await asyncio.start_server(reset_proxy.forward, "127.0.0.1", 0)
+    proxy_port = proxy_server.sockets[0].getsockname()[1]
+    runtime = PullWorkerRuntime(
+        Registry([]),
+        dispatcher,
+        PullWorkerOptions(
+            max_concurrent_tasks=1,
+            reserved_rpc_tasks=0,
+            app_worker_id="size-limit-worker",
+            stop_on_permanent_stream_rejection=True,
+        ),
+        f"127.0.0.1:{proxy_port}",
+        None,
+        grpc_max_message_bytes=64 << 10,
+    )
+    running = asyncio.create_task(runtime.run())
+    registered = pb.PollWorkerTaskResponse(registered=pb.PollWorkerTaskRegistered())
+    try:
+        if slot_state == "rejected":
+            with pytest.raises(PullRegistrationError) as rejection:
+                await runtime.registration.wait_async(5)
+            assert isinstance(rejection.value.error, grpc.aio.AioRpcError)
+            assert rejection.value.error.code() is grpc.StatusCode.RESOURCE_EXHAUSTED
+            with pytest.raises(PullRegistrationError):
+                await asyncio.wait_for(running, timeout=5)
+            return
+        initial = await asyncio.wait_for(service.polls.get(), timeout=5)
+        if slot_state != "registering":
+            initial.responses.put_nowait(registered)
+            await runtime.registration.wait_async(5)
+        if slot_state == "busy":
+            initial.responses.put_nowait(
+                pb.PollWorkerTaskResponse(
+                    task=pb.PollWorkerTask(
+                        task_id="running", rpc=pb.InvokeWorkerRPCRequest()
+                    )
+                )
+            )
+            await asyncio.wait_for(dispatcher.started.wait(), timeout=5)
+        initial.responses.put_nowait(
+            pb.PollWorkerTaskResponse(
+                task=pb.PollWorkerTask(
+                    task_id="x" * (128 << 10), rpc=pb.InvokeWorkerRPCRequest()
+                )
+            )
+        )
+        await asyncio.wait_for(initial.closed.wait(), timeout=5)
+        await asyncio.wait_for(reset_proxy.first_reset.wait(), timeout=5)
+        assert not reset_proxy.was_first_half_closed
+        if slot_state == "busy":
+            await asyncio.wait_for(dispatcher.canceled.wait(), timeout=5)
+        replacement = await asyncio.wait_for(service.polls.get(), timeout=5)
+        replacement.responses.put_nowait(registered)
+        await runtime.registration.wait_async(5)
+        state = runtime.registration.snapshot()
+        assert state.is_ready
+        assert state.queues[0].last_permanent_error is None
+        assert not running.done()
+    finally:
+        await runtime.stop()
+        try:
+            if slot_state != "rejected":
+                await asyncio.wait_for(running, timeout=5)
+        finally:
+            await server.stop(grace=0)
+            proxy_server.close()
+            await proxy_server.wait_closed()
+
+
 def test_task_deadline_cancels_handler_and_clears_timer() -> None:
     asyncio.run(_task_deadline_cancels_handler_and_clears_timer())
 

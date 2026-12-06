@@ -659,12 +659,15 @@ async fn undecodable_task_frame_on_busy_slot_resets_the_stream() {
     let calls = Arc::clone(&flow.step.calls);
     let started = Arc::clone(&flow.step.started);
     let mut harness = SlotHarness::new(
-        PullWorkerOptions::new().max_concurrent_tasks(1),
+        PullWorkerOptions::new()
+            .max_concurrent_tasks(1)
+            .stop_on_permanent_stream_rejection(true),
         Registry::new().register(flow).unwrap(),
     )
     .await;
     let mut busy = harness.connection().await;
     busy.registered(0).await;
+    harness.worker.registration.wait().await.unwrap();
     busy.assign_step("running").await;
     timeout(Duration::from_secs(5), started.notified())
         .await
@@ -673,6 +676,7 @@ async fn undecodable_task_frame_on_busy_slot_resets_the_stream() {
     busy.reset().await;
     let mut replacement = harness.connection().await;
     replacement.registered(0).await;
+    assert!(harness.worker.registration.snapshot().is_ready);
     harness.stop();
     // The cancelled handler's output never reaches the replacement connection.
     replacement.half_closed().await;
@@ -686,22 +690,53 @@ async fn undecodable_task_frame_on_idle_slot_resets_the_stream() {
     let flow = slot_flow(true, false);
     let calls = Arc::clone(&flow.step.calls);
     let mut harness = SlotHarness::new(
-        PullWorkerOptions::new().max_concurrent_tasks(1),
+        PullWorkerOptions::new()
+            .max_concurrent_tasks(1)
+            .stop_on_permanent_stream_rejection(true),
         Registry::new().register(flow).unwrap(),
     )
     .await;
     let mut idle = harness.connection().await;
     idle.registered(0).await;
+    harness.worker.registration.wait().await.unwrap();
     idle.assign_oversized_task().await;
     idle.reset().await;
     let mut replacement = harness.connection().await;
     replacement.registered(0).await;
     replacement.assign_step("after-reset").await;
     replacement.final_frame("after-reset").await;
+    assert!(harness.worker.registration.snapshot().is_ready);
     harness.stop();
     replacement.half_closed().await;
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     drop((idle, replacement));
+    harness.finish().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resource_exhausted_after_registration_reconnects_without_rejection() {
+    let mut harness = SlotHarness::new(
+        PullWorkerOptions::new()
+            .max_concurrent_tasks(1)
+            .stop_on_permanent_stream_rejection(true),
+        Registry::new(),
+    )
+    .await;
+    let first = harness.connection().await;
+    first.registered(0).await;
+    harness.worker.registration.wait().await.unwrap();
+    first
+        .responses
+        .send(Err(Status::resource_exhausted("temporary stream failure")))
+        .await
+        .unwrap();
+    let mut replacement = harness.connection().await;
+    replacement.registered(0).await;
+    assert!(harness.worker.registration.snapshot().is_ready);
+    assert!(harness.worker.registration.permanent_error().is_none());
+    harness.stop();
+    replacement.half_closed().await;
+    drop((first, replacement));
     harness.finish().await.unwrap();
 }
 

@@ -525,8 +525,10 @@ impl PullStream {
     }
 
     /// Returns whether `status` permanently rejects this stream; a task queue mismatch always does.
-    fn is_permanent_stream_failure(&self, status: &Status) -> bool {
-        self.has_task_queue_mismatch || is_permanent(status.code())
+    fn is_permanent_stream_failure(&self, status: &Status, was_registered: bool) -> bool {
+        self.has_task_queue_mismatch
+            || is_permanent(status.code())
+                && !(was_registered && status.code() == Code::ResourceExhausted)
     }
 
     fn should_defer_stream_rejection(&self, status: &Status) -> bool {
@@ -542,12 +544,12 @@ impl PullStream {
             return;
         }
         self.has_recorded_result = true;
-        let permanent_failure = failure.filter(|status| self.is_permanent_stream_failure(status));
+        let permanent_failure =
+            failure.filter(|status| self.is_permanent_stream_failure(status, self.is_registered));
         self.was_soft_rejected = self.shared.record_stream_result(
             self.stream_id,
             &self.queue,
             self.is_registered,
-            failure.map(Status::code),
             permanent_failure,
         );
         self.is_registered = false;
@@ -1088,12 +1090,12 @@ impl PullShared {
         stream_id: u64,
         queue: &str,
         was_registered: bool,
-        failure_code: Option<Code>,
         permanent_failure: Option<&Status>,
     ) -> bool {
         self.with_slot_machine(|machine| {
             let is_soft_rejection = !machine.state.is_stopping
-                && failure_code.is_some_and(|code| machine.is_soft_rejection(stream_id, code));
+                && permanent_failure
+                    .is_some_and(|status| machine.is_soft_rejection(stream_id, status.code()));
             if is_soft_rejection {
                 machine.registration.ended(queue, was_registered, None);
                 machine.registration_rejected(stream_id);
@@ -1540,6 +1542,9 @@ mod tests {
             Code::Unauthenticated,
         ] {
             for has_registered in [false, true] {
+                if has_registered && code == Code::ResourceExhausted {
+                    continue;
+                }
                 for should_stop in [false, true] {
                     let listener = TcpListener::bind("127.0.0.1:0")
                         .await

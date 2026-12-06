@@ -14,6 +14,9 @@ import type { ServiceError } from "@grpc/grpc-js";
  * Changed in 1.45.2: the error carries the Worker's task queue in `taskQueue`. A stream whose
  * registration the Server confirms for a different task queue is also a permanent rejection.
  * Its `cause` then has the gRPC code `FAILED_PRECONDITION`.
+ *
+ * Changed in 1.45.18: `RESOURCE_EXHAUSTED` counts as a permanent error only
+ * when the Server rejects registration. Local message size failures trigger a reconnect.
  */
 export class PullRegistrationError extends Error {
   /** Rejected slot kind: STEP_AND_RPC or RPC_ONLY; retained field name for compatibility. */

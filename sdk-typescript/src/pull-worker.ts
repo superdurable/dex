@@ -375,6 +375,9 @@ export class PullWorker implements PullSlotStreamHost {
     poll.isReconnectRequested = false;
     const stream = this.client.pollWorkerTask();
     poll.stream = stream;
+    stream.on("metadata", () => {
+      if (poll.stream === stream) this.captureResetStreams(poll, stream);
+    });
     stream.on("data", (response: PollWorkerTaskResponse | UndecodableTaskFrame) => {
       if (poll.stream !== stream) return;
       if (response instanceof UndecodableTaskFrame) {
@@ -391,6 +394,13 @@ export class PullWorker implements PullSlotStreamHost {
     });
     stream.on("error", (failure: ServiceError) => {
       if (poll.stream !== stream) return;
+      const isLocalSizeFailure = failure.code === status.RESOURCE_EXHAUSTED && isLocalMessageSizeFailure(failure);
+      if (isLocalSizeFailure || failure.code === status.RESOURCE_EXHAUSTED && poll.isRegistered) {
+        console.warn("Worker task stream disconnected", poll.queue, rpcFailureForLog(failure));
+        if (isLocalSizeFailure && !poll.isHalfClosed) this.disconnect(poll);
+        else this.onStreamClosed(poll);
+        return;
+      }
       poll.failure = failure;
       this.onStreamClosed(poll);
     });
@@ -761,12 +771,7 @@ export class PullWorker implements PullSlotStreamHost {
   }
 
   private installResetHook(poll: PollStream): boolean {
-    const http2Streams = poll.stream === undefined ? [] : this.findCallHttp2Streams(poll.stream);
-    if (http2Streams.length > 0) {
-      for (const http2Stream of http2Streams) installResetOnlyClose(http2Stream);
-      poll.http2Streams = http2Streams;
-      return true;
-    }
+    if (poll.stream !== undefined && this.captureResetStreams(poll, poll.stream)) return true;
     const failure = new Error(`cannot find the HTTP/2 stream below @grpc/grpc-js ${grpcJsVersion}; `
       + "this SDK supports @grpc/grpc-js ~1.14.4 and refuses the slot because it could not reset it safely");
     console.error("Worker task stream reset hook unavailable", failure);
@@ -777,6 +782,14 @@ export class PullWorker implements PullSlotStreamHost {
       this.failStartup(failure);
     }
     return false;
+  }
+
+  private captureResetStreams(poll: PollStream, stream: ClientDuplexStream<PollWorkerTaskRequest, PollWorkerTaskResponse>): boolean {
+    const http2Streams = this.findCallHttp2Streams(stream);
+    const newStreams = http2Streams.filter((http2Stream) => !poll.http2Streams.includes(http2Stream));
+    for (const http2Stream of newStreams) installResetOnlyClose(http2Stream);
+    poll.http2Streams = [...poll.http2Streams, ...newStreams];
+    return http2Streams.length > 0;
   }
 
   private disconnect(poll: PollStream): void {
@@ -967,7 +980,8 @@ export class PullWorker implements PullSlotStreamHost {
   }
 
   private resetStream(poll: PollStream): void {
-    // A stream without a hooked HTTP/2 stream never registered, so no handler ran on it.
+    // Capture streams even if gRPC failed before delivering response metadata.
+    if (poll.stream !== undefined) this.captureResetStreams(poll, poll.stream);
     for (const http2Stream of poll.http2Streams) {
       if (!http2Stream.destroyed) http2Stream.destroy(new Error("Worker task stream reset"));
     }
@@ -1096,6 +1110,12 @@ function findHttp2Streams(root: object): Http2Stream[] {
     for (const key of ["call", "nextCall", "child", "underlyingCalls"]) pending.push(Reflect.get(candidate, key));
   }
   return found;
+}
+
+function isLocalMessageSizeFailure(failure: ServiceError): boolean {
+  return failure.details.startsWith("Received message larger than max (")
+    || failure.details.startsWith("Received message that decompresses to a size larger than ")
+    || failure.details.startsWith("Attempted to send message with a size larger than ");
 }
 
 // Node's close(code) sends END_STREAM before RST_STREAM, so grpc-js cancels become RST-only destroys.
