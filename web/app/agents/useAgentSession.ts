@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hydrateBlobs } from '@/lib/blobs';
+import { UnsafeHistoryEventIdError } from '@/lib/historyEventId';
 import { readResponseJSON } from '@/lib/http';
 import { positiveRunAttempt } from '@/lib/timeTravel';
 import type { ActiveStepExecution, FlowState, FlowSummary, KeyValue } from '@/lib/types';
@@ -135,7 +136,8 @@ async function loadAgentSession(
       previousHistory,
     );
   } catch (error) {
-    if (signal.aborted) throw error;
+    // An unreadable event ID fails the whole read, so the last good history and its cursor stay.
+    if (signal.aborted || error instanceof UnsafeHistoryEventIdError) throw error;
     recentHistory = undefined;
   }
 

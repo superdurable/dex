@@ -14,6 +14,7 @@ import {
   historyEventIdOf,
   historyPageOf,
   positiveHistoryEventIdOf,
+  UnsafeHistoryEventIdError,
 } from './historyEventId';
 import { reportedRetainedHistoryOf } from './historyRelations';
 
@@ -91,7 +92,27 @@ describe('history event IDs', () => {
       .rejects.toThrow(/nextInternalEventId .* above 2\^53/);
     expect(fetchHistory).toHaveBeenCalledTimes(1);
     expect(() => historyPageOf(JSON.parse(`{"events":[${event('9007199254740993')}]}`)))
-      .toThrow(/eventId .* above 2\^53/);
+      .toThrow(UnsafeHistoryEventIdError);
+  });
+
+  it.each([
+    ['missing', ''],
+    ['null', ',"nextInternalEventId":null'],
+    ['zero', ',"nextInternalEventId":"0"'],
+  ])('fails a page whose next page token comes with a %s cursor, after one request', async (_case, cursorJSON) => {
+    const fetchHistory = stubHistoryResponses([
+      `{"events":[${event('"1"')}],"nextPageToken":"cGFnZS0y"${cursorJSON}}`,
+      `{"events":[${event('"2"')}],"nextPageToken":"","nextInternalEventId":"3"}`,
+    ]);
+
+    await expect(loadNewestHistoryWindow(createHistoryPageLoader('order-1', 'run-1', 0), 0n))
+      .rejects.toThrow(/next page token .*nextInternalEventId/);
+    expect(fetchHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a missing or null cursor as 0 only on the last page', () => {
+    expect(historyPageOf({ events: [], nextPageToken: '' }).nextInternalEventId).toBe(0n);
+    expect(historyPageOf({ events: [], nextInternalEventId: null }).nextInternalEventId).toBe(0n);
   });
 });
 

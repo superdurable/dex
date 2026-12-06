@@ -330,9 +330,12 @@ test('encrypts what the agent session page sends, and the Worker still acts on i
   const dialog = page.getByRole('dialog', { name: 'Fork session' });
   const forkId = await dialog.getByLabel('New session ID').inputValue();
   await dialog.getByLabel('Reason').fill(forkReason);
-  const forkRequest = page.waitForRequest((sent) => sent.url().endsWith('/api/flows/clone-fork'));
+  const forkRequest = page.waitForRequest((sent) => sent.method() === 'POST'
+    && new URL(sent.url()).pathname.endsWith('/api/flows/clone-fork'));
   await dialog.getByRole('button', { name: 'Fork', exact: true }).click();
-  const forkBody = (await forkRequest).postDataJSON() as { reason: string };
+  const sentForkRequest = await forkRequest;
+  expect(new URL(sentForkRequest.url()).searchParams.get('historyEventIdFormat')).toBe('string');
+  const forkBody = sentForkRequest.postDataJSON() as { reason: string };
   expect(forkBody.reason).toMatch(/^dex-encoded:/);
   expect(JSON.stringify(forkBody)).not.toContain(forkReason);
   await expect(dialog).toHaveCount(0, { timeout: 30_000 });

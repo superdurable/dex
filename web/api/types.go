@@ -20,7 +20,7 @@ import (
 //
 // GET /api/flows/history and POST /api/flows/clone-fork accept it. "number", the default when it is
 // absent, writes JSON numbers as earlier releases did. "string" writes decimal text, so JavaScript
-// clients keep IDs above 2^53 exact. Other values are rejected.
+// clients keep IDs above 2^53 exact. Other values, including an empty one, are rejected.
 const historyEventIDFormatParameter = "historyEventIdFormat"
 
 type historyEventIDFormat int
@@ -32,8 +32,12 @@ const (
 
 // historyEventIDFormatOf returns the event ID format the request selects, or an error for an unknown value.
 func historyEventIDFormatOf(request *http.Request) (historyEventIDFormat, error) {
-	switch value := request.URL.Query().Get(historyEventIDFormatParameter); value {
-	case "", "number":
+	values, present := request.URL.Query()[historyEventIDFormatParameter]
+	if !present {
+		return historyEventIDFormatNumber, nil
+	}
+	switch value := values[0]; value {
+	case "number":
 		return historyEventIDFormatNumber, nil
 	case "string":
 		return historyEventIDFormatDecimalText, nil

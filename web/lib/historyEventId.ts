@@ -56,12 +56,24 @@ export function formatHistoryEventId(eventId: HistoryEventId): string {
   return eventId.toLocaleString('en-US');
 }
 
+/** The error a history read throws when an older Dex Web server sends an event ID above 2^53 as a JSON number. */
+export class UnsafeHistoryEventIdError extends Error {
+  constructor(field: string, value: number) {
+    super(
+      `The history ${field} ${value} is above 2^53, and this Dex Web server sends it as a JSON number, `
+      + 'which the browser cannot read exactly. Upgrade the Dex Web server to read this history.',
+    );
+    this.name = 'UnsafeHistoryEventIdError';
+  }
+}
+
 /**
  * Reads a `/api/flows/history` response, whose int64 fields are decimal text or, from older Servers, numbers.
  *
- * Returns the page with exact event IDs. A missing `nextInternalEventId` reads as 0.
- * Throws when an event ID or `nextInternalEventId` cannot be read exactly, such as a JSON number above 2^53
- * from an older Dex Web server, so the page never drops events or restarts paging.
+ * Returns the page with exact event IDs. A missing `nextInternalEventId` reads as 0 only on the last page.
+ * Throws {@link UnsafeHistoryEventIdError} for a JSON number above 2^53 from an older Dex Web server. Throws an
+ * `Error` for any other unreadable event ID, and for a page with a next page token whose `nextInternalEventId`
+ * is missing or not positive. The page never drops events or restarts paging from 0.
  */
 export function historyPageOf(response: unknown): HistoryPage {
   const page = record(response);
@@ -70,24 +82,34 @@ export function historyPageOf(response: unknown): HistoryPage {
     const event = record(value);
     events.push({ ...event, eventId: exactHistoryEventIdOf('eventId', event.eventId) } as FlowHistoryEvent);
   }
+  const nextPageToken = typeof page.nextPageToken === 'string' ? page.nextPageToken : '';
   return {
     ...page,
     events,
-    nextPageToken: typeof page.nextPageToken === 'string' ? page.nextPageToken : '',
-    nextInternalEventId: page.nextInternalEventId === undefined || page.nextInternalEventId === null
-      ? 0n
-      : exactHistoryEventIdOf('nextInternalEventId', page.nextInternalEventId),
+    nextPageToken,
+    nextInternalEventId: nextInternalEventIdOf(page.nextInternalEventId, nextPageToken),
   } as HistoryPage;
+}
+
+function nextInternalEventIdOf(value: unknown, nextPageToken: string): HistoryEventId {
+  if (!nextPageToken) {
+    return value === undefined || value === null ? 0n : exactHistoryEventIdOf('nextInternalEventId', value);
+  }
+  if (value === undefined || value === null) {
+    throw new Error('The history page has a next page token but no nextInternalEventId to continue from.');
+  }
+  const eventId = exactHistoryEventIdOf('nextInternalEventId', value);
+  if (eventId === 0n) {
+    throw new Error('The history page has a next page token but nextInternalEventId 0 to continue from.');
+  }
+  return eventId;
 }
 
 function exactHistoryEventIdOf(field: string, value: unknown): HistoryEventId {
   const eventId = historyEventIdOf(value);
   if (eventId !== undefined) return eventId;
   if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
-    throw new Error(
-      `The history ${field} ${value} is above 2^53, and this Dex Web server sends it as a JSON number, `
-      + 'which the browser cannot read exactly. Upgrade the Dex Web server to read this history.',
-    );
+    throw new UnsafeHistoryEventIdError(field, value);
   }
   throw new Error(`The history ${field} ${JSON.stringify(value) ?? String(value)} is not a valid event ID.`);
 }

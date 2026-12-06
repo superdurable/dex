@@ -204,16 +204,24 @@ func TestHistoryEventIDsStayJSONNumbersUnlessTheRequestSelectsDecimalText(t *tes
 	}
 }
 
-func TestHistoryEventIDFormatRejectsAnUnknownValue(t *testing.T) {
-	response := serveHistoryEventIDsTestPage(t, &historyEventIDsTestClient{}, "&historyEventIdFormat=text")
-	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "historyEventIdFormat") {
-		t.Fatalf("history status = %d body=%q", response.Code, response.Body.String())
-	}
-	cloneForkResponse := performRunHistoryOperation(&runHistoryOperationsTestClient{},
-		"/api/flows/clone-fork?historyEventIdFormat=text",
-		`{"sourceFlowId":"order-1","flowId":"order-1-fork","pointType":1,"reason":"branch"}`)
-	if cloneForkResponse.Code != http.StatusBadRequest {
-		t.Fatalf("clone fork status = %d body=%q", cloneForkResponse.Code, cloneForkResponse.Body.String())
+func TestHistoryEventIDFormatRejectsAnUnknownOrEmptyValueWithoutCallingTheServer(t *testing.T) {
+	for _, format := range []string{"text", ""} {
+		historyClient := &historyEventIDsTestClient{}
+		response := serveHistoryEventIDsTestPage(t, historyClient, "&historyEventIdFormat="+format)
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "historyEventIdFormat") {
+			t.Fatalf("history format %q status = %d body=%q", format, response.Code, response.Body.String())
+		}
+		if len(historyClient.historyRequests) != 0 {
+			t.Fatalf("history format %q reached the server: %+v", format, historyClient.historyRequests)
+		}
+		cloneForkClient := &runHistoryOperationsTestClient{}
+		cloneForkResponse := performRunHistoryOperation(cloneForkClient,
+			"/api/flows/clone-fork?historyEventIdFormat="+format,
+			`{"sourceFlowId":"order-1","flowId":"order-1-fork","pointType":1,"reason":"branch"}`)
+		if cloneForkResponse.Code != http.StatusBadRequest || len(cloneForkClient.cloneForkRequests) != 0 {
+			t.Fatalf("clone fork format %q status = %d body=%q requests=%+v",
+				format, cloneForkResponse.Code, cloneForkResponse.Body.String(), cloneForkClient.cloneForkRequests)
+		}
 	}
 }
 
