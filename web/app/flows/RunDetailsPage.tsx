@@ -27,7 +27,7 @@ import { isTransientGatewayResponse, readResponseJSON } from '@/lib/http';
 import { buildSelectedTimelineRelations } from '@/lib/timeline';
 import { positiveRunAttempt, RUN_ATTEMPT_SEARCH_PARAM } from '@/lib/timeTravel';
 import { cloneForkSourceOf, type CloneForkSource } from '@/lib/cloneFork';
-import { supportsRunHistoryForks } from '@/lib/serverInfo';
+import { supportsCompleteStopTypes, supportsRunHistoryForks } from '@/lib/serverInfo';
 import { VALUE_BLOB_UNAVAILABLE } from '@/lib/unavailable';
 import type {
   FlowHistoryEvent,
@@ -1539,6 +1539,7 @@ export function RunDetailsPage({
         <StopFlowDialog
           open={stopOpen}
           summary={summary}
+          supportsCompleteStopTypes={supportsCompleteStopTypes(webCatalog?.serverProtocolVersion ?? 0)}
           onClose={() => setStopOpen(false)}
           onStopped={() => void refresh()}
         />

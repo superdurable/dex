@@ -100,6 +100,12 @@ export function supportsRunHistoryForks(currentProtocolVersion: number): boolean
   return currentProtocolVersion >= RUN_HISTORY_FORK_PROTOCOL_VERSION;
 }
 
+const COMPLETE_STOP_PROTOCOL_VERSION = 7;
+
+export function supportsCompleteStopTypes(currentProtocolVersion: number): boolean {
+  return currentProtocolVersion >= COMPLETE_STOP_PROTOCOL_VERSION;
+}
+
 /** Reads the server's protocol version; any failure reads as 0, so newer options stay hidden. */
 export async function fetchServerProtocolVersion(signal?: AbortSignal): Promise<number> {
   try {

@@ -565,7 +565,8 @@ func (h *handler) timeTravelFlow(response http.ResponseWriter, request *http.Req
 	}
 	// Older servers ignore subFlowResetPolicy, so the gate stops a silently dropped option.
 	if isEventIDPoint || body.SubFlowResetPolicy != 0 {
-		if !h.requireRunHistoryForkProtocol(response, request, "the Event ID time travel point and subFlowResetPolicy") {
+		if !h.requireServerProtocol(response, request, "the Event ID time travel point and subFlowResetPolicy",
+			runHistoryForkProtocolVersion, "0.1.33") {
 			return
 		}
 	}
@@ -608,7 +609,7 @@ func (h *handler) cloneForkFlow(response http.ResponseWriter, request *http.Requ
 		WriteError(response, http.StatusBadRequest, "deleteAttributeKeys must not contain an empty key", nil)
 		return
 	}
-	if !h.requireRunHistoryForkProtocol(response, request, "Clone Fork") {
+	if !h.requireServerProtocol(response, request, "Clone Fork", runHistoryForkProtocolVersion, "0.1.33") {
 		return
 	}
 	requestID := body.RequestID
@@ -629,9 +630,11 @@ func (h *handler) cloneForkFlow(response http.ResponseWriter, request *http.Requ
 	})
 }
 
-// requireRunHistoryForkProtocol writes an error and returns false unless the server speaks protocol 6 or later.
+// requireServerProtocol writes an error and returns false unless the server supports the required protocol.
 // It reads the protocol fresh, so a server rollback blocks the write at once.
-func (h *handler) requireRunHistoryForkProtocol(response http.ResponseWriter, request *http.Request, feature string) bool {
+func (h *handler) requireServerProtocol(
+	response http.ResponseWriter, request *http.Request, feature string, minimumProtocolVersion uint32, minimumServerZDVersion string,
+) bool {
 	protocolVersion, err := h.serverEngine.ReadCurrentProtocolVersion(request.Context())
 	if err != nil {
 		slog.Warn("Dex Web cannot read the server protocol version", "error", err)
@@ -639,10 +642,10 @@ func (h *handler) requireRunHistoryForkProtocol(response http.ResponseWriter, re
 			"Dex Web cannot read the server protocol version; try again")
 		return false
 	}
-	if protocolVersion < runHistoryForkProtocolVersion {
+	if protocolVersion < minimumProtocolVersion {
 		WriteCodedError(response, http.StatusBadRequest, serverProtocolUnsupportedCode, fmt.Sprintf(
-			"the connected server speaks protocol %d; %s requires protocol %d (server-zd 0.1.33 or later)",
-			protocolVersion, feature, runHistoryForkProtocolVersion))
+			"the connected server speaks protocol %d; %s requires protocol %d (server-zd %s or later)",
+			protocolVersion, feature, minimumProtocolVersion, minimumServerZDVersion))
 		return false
 	}
 	return true
@@ -712,6 +715,10 @@ func (h *handler) stopFlow(response http.ResponseWriter, request *http.Request) 
 			WriteError(response, http.StatusBadRequest, "output: "+err.Error(), nil)
 			return
 		}
+	}
+	if isCompleteStopType && !h.requireServerProtocol(response, request, "Graceful complete and Force complete",
+		completeStopProtocolVersion, "0.1.34") {
+		return
 	}
 	_, err := h.client.StopFlow(request.Context(), &dexpb.StopFlowRequest{
 		FlowId:   body.FlowID,

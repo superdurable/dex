@@ -33,6 +33,12 @@ type encryptedWriteTestClient struct {
 	stops      []*dexpb.StopFlowRequest
 }
 
+func (c *encryptedWriteTestClient) GetServerInfo(
+	_ context.Context, _ *emptypb.Empty, _ ...grpc.CallOption,
+) (*dexpb.ServerInfo, error) {
+	return &dexpb.ServerInfo{CurrentProtocolVersion: 7}, nil
+}
+
 func (c *encryptedWriteTestClient) PublishToChannel(
 	_ context.Context, request *dexpb.PublishToChannelRequest, _ ...grpc.CallOption,
 ) (*emptypb.Empty, error) {
