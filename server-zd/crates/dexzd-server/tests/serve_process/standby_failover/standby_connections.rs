@@ -337,7 +337,7 @@ impl Service<Uri> for StaleEndpointConnector {
     }
 }
 
-fn stale_endpoint_channel(
+pub(super) fn stale_endpoint_channel(
     first: SocketAddr,
     later: SocketAddr,
     dials: Arc<AtomicUsize>,
