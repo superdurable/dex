@@ -21,7 +21,8 @@ from dex._payload_message_codec import (
 )
 from dex._value_hydrator import (
     _MAX_LOAD_BLOBS_ENTRIES,
-    _blob_hydration_error,
+    BlobHydrationError,
+    _blob_omission_error,
     _blob_message_too_large,
     _is_hard_delete_blob_id,
     worker_request_payload_scope,
@@ -134,7 +135,7 @@ class AsyncValueHydrator:
 
         for blob in pending.values():
             if blob.hydrated is None:
-                raise _blob_hydration_error(f"blob was not hydrated: {blob.blob_id}")
+                raise BlobHydrationError(f"blob was not hydrated: {blob.blob_id}")
             for index in blob.indexes:
                 hydrated[index] = blob.hydrated
         return hydrated
@@ -265,7 +266,7 @@ class AsyncValueHydrator:
         for miss in misses:
             concrete = values.get(miss.blob_id)
             if concrete is None:
-                raise _blob_hydration_error(f"LoadBlobs omitted blob {miss.blob_id}")
+                raise _blob_omission_error(miss.blob_id)
             self._validate_hydrated(miss, concrete)
             miss.hydrated = concrete
             self._write_cache(miss, concrete)
@@ -369,7 +370,7 @@ class AsyncValueHydrator:
     def _validate_hydrated(blob: _PendingBlob, value: pb.Value) -> None:
         expected = "obj_value" if blob.is_object else "string_value"
         if value.WhichOneof("kind") != expected:
-            raise _blob_hydration_error(
+            raise BlobHydrationError(
                 f"blob {blob.blob_id} hydrated to {value.WhichOneof('kind')}"
             )
         AsyncValueHydrator._validate_concrete(value)

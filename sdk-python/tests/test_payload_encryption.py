@@ -48,7 +48,11 @@ from dex import (
     retry_after,
     rpc,
 )
-from dex._grpc_errors import translate_rpc_error
+from dex._grpc_errors import (
+    MAX_WORKER_ERROR_DETAIL_BYTES,
+    _worker_error_status,
+    translate_rpc_error,
+)
 from dex._payload_message_codec import (
     ENCODED_TEXT_PREFIX,
     PAYLOAD_ENVELOPE_ENCODING,
@@ -941,15 +945,23 @@ class _SizeLimitRpcError(grpc.RpcError):
 
 
 class _BlobService:
-    """Answer LoadBlobs by omitting every blob, failing on size, or raising ``failure``."""
+    """Answer LoadBlobs with ``values``, which omits blobs by default, or raise ``failure``."""
 
-    def __init__(self, failure: BaseException | None = None) -> None:
+    def __init__(
+        self,
+        failure: BaseException | None = None,
+        values: dict[str, pb.Value] | None = None,
+    ) -> None:
         self._failure = failure
+        self._values = values or {}
 
     def LoadBlobs(self, request: pb.LoadBlobsRequest) -> pb.LoadBlobsResponse:
         if self._failure is not None:
             raise self._failure
-        return pb.LoadBlobsResponse()
+        response = pb.LoadBlobsResponse()
+        for blob_id, value in self._values.items():
+            response.values[blob_id].CopyFrom(value)
+        return response
 
 
 class _AsyncBlobService(_BlobService):
@@ -960,7 +972,11 @@ class _AsyncBlobService(_BlobService):
 
 
 def _hydration_failure(
-    tmp_path: Path, failure: BaseException | None, *, is_async: bool
+    tmp_path: Path,
+    failure: BaseException | None,
+    *,
+    is_async: bool,
+    values: dict[str, pb.Value] | None = None,
 ) -> BaseException:
     """Return the exception that the SDK hydrator raises for one blob."""
     cache = open_blob_cache(BlobCacheConfig(str(tmp_path / "cache"), 1 << 20))
@@ -968,11 +984,11 @@ def _hydration_failure(
     try:
         if is_async:
             async_hydrator = AsyncValueHydrator(
-                cast(Any, _AsyncBlobService(failure)), cache
+                cast(Any, _AsyncBlobService(failure, values)), cache
             )
             asyncio.run(async_hydrator.hydrate_all("flow-1", [blob]))
         else:
-            ValueHydrator(cast(Any, _BlobService(failure)), cache).hydrate_all(
+            ValueHydrator(cast(Any, _BlobService(failure, values)), cache).hydrate_all(
                 "flow-1", [blob]
             )
     except BaseException as caught:
@@ -994,9 +1010,38 @@ def test_worker_error_text_is_encrypted_except_sdk_blob_errors(
     for is_async in (False, True):
         failure = _hydration_failure(tmp_path / str(is_async), None, is_async=is_async)
         assert type(failure) is BlobHydrationError
+        assert "blob-0" in str(failure), "the Client error keeps the blob ID"
         blob_error = asyncio.run(_sent_worker_error(failure, options()))
-        assert blob_error.detail == "LoadBlobs omitted blob blob-0"
+        assert blob_error.detail == (
+            "LoadBlobs omitted blobs; the Worker log has the blob IDs"
+        )
         assert blob_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_worker_encrypts_other_sdk_blob_validation_errors(
+    tmp_path: Path, is_async: bool
+) -> None:
+    failure = _hydration_failure(
+        tmp_path,
+        None,
+        is_async=is_async,
+        values={"blob-0": pb.Value(int_value=7)},
+    )
+    assert type(failure) is BlobHydrationError
+    sent = asyncio.run(_sent_worker_error(failure, options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
+    assert "blob-0" not in sent.detail
+
+
+def test_worker_error_detail_override_keeps_the_utf8_limit() -> None:
+    report = _worker_error_status(RuntimeError("ignored"), "é" * 2000)
+    worker_error = pb.WorkerErrorResponse()
+    report.details[0].Unpack(worker_error)
+    assert len(worker_error.detail.encode()) <= MAX_WORKER_ERROR_DETAIL_BYTES
+    assert worker_error.detail.startswith("é")
+    assert worker_error.detail.endswith("error detail truncated by Dex Python SDK ...")
+    assert report.message == worker_error.detail
 
 
 @pytest.mark.parametrize("is_async", [False, True])
@@ -1009,9 +1054,8 @@ def test_worker_sends_fixed_text_for_sdk_blob_size_failures(
     assert isinstance(failure.__cause__, _SizeLimitRpcError)
     sent = asyncio.run(_sent_worker_error(failure, options()))
     assert sent.detail == (
-        "blob blob-0 of Flow ID flow-1 exceeds the gRPC message size limit "
-        "(gRPC status RESOURCE_EXHAUSTED); raise grpc_max_message_bytes or the "
-        "Dex server's api.grpcMaxMessageBytes"
+        "a blob exceeds the gRPC message size limit; raise grpc_max_message_bytes "
+        "or the Dex server's api.grpcMaxMessageBytes"
     )
     assert sent.error_type.endswith("BlobMessageTooLargeError")
     assert sent.stack_trace.startswith(ENCODED_TEXT_PREFIX)

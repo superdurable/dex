@@ -153,8 +153,9 @@ class BlobMessageTooLargeError(DexServiceError):
     code: RESOURCE_EXHAUSTED for the SDK's receive limit, or OUT_OF_RANGE for the Dex
     server's send limit. Raise the smaller limit above the value size plus headroom, or
     split the value across several Attributes or AttributeMap instances. A Worker
-    reports this as a failed Step or RPC. Its plaintext detail names the blob ID,
-    the Flow ID, and the gRPC status code, and omits the gRPC message text.
+    reports this as a failed Step or RPC with fixed SDK text as its detail. The
+    detail names no blob ID or Flow ID and omits the gRPC message text. The Worker
+    log keeps the full error.
 
     Example:
         >>> try:
@@ -168,7 +169,7 @@ class BlobMessageTooLargeError(DexServiceError):
     .. versionadded:: 1.38.0
 
     .. versionchanged:: 1.45.19
-       The Worker failure detail omits the gRPC message text.
+       The Worker failure detail is fixed SDK text without identifiers.
     """
 
     def __init__(self, flow_id: str, blob_id: str, detail: str) -> None:

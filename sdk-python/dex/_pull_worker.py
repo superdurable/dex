@@ -1141,10 +1141,8 @@ class PullStream:
         hydration_failure_detail = sdk_hydration_failure_worker_detail(failure)
         if payload_failure_detail is None:
             worker_error = pb.WorkerErrorResponse()
-            report = _worker_error_status(failure)
+            report = _worker_error_status(failure, hydration_failure_detail)
             report.details[0].Unpack(worker_error)
-            if hydration_failure_detail is not None:
-                worker_error.detail = hydration_failure_detail
         else:
             # Fixed fields only: no class name, str, repr, or traceback of the error.
             worker_error = pb.WorkerErrorResponse(
