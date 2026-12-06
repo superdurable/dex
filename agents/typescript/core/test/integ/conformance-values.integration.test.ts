@@ -131,7 +131,11 @@ import {
   type TurnControlKind,
 } from "../../src/agent-session-values.js";
 import { modelCallRefusedErrorPrefix } from "../../src/agent-session-spend-limit.js";
-import { buildContextSummaryPrompt, contextSummaryTranscriptHeader } from "../../src/agent-context-compaction.js";
+import {
+  buildContextSummaryPrompt,
+  contextSummaryOmittedToolOutput,
+  contextSummaryTranscriptHeader,
+} from "../../src/agent-context-compaction.js";
 import type { AgentEventWriter } from "../../src/agent-framework-runner.js";
 import type { BuiltInTool } from "../../src/agent-built-in-tools.js";
 import {
@@ -659,6 +663,7 @@ describe("the conformance suite's text table", () => {
       stepwise_context_summary_instructions: contextSummaryInstructions,
       stepwise_context_summary_request: contextSummaryRequest,
       adapter_context_summary_transcript_header: contextSummaryTranscriptHeader,
+      adapter_context_summary_omitted_tool_output: contextSummaryOmittedToolOutput,
     };
     assert.deepEqual(constants, texts.constants);
   });

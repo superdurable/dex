@@ -650,7 +650,12 @@ never inside the running turn, and returns `null` while `turn.frameworkRunState`
 is set, because a resumed call continues from that state.
 `buildContextSummaryPrompt(request)` writes the range as one plain text prompt,
 starting with `contextSummaryTranscriptHeader`, that fits `inputTokenBudget`,
-byte for byte as the Python core writes it. `CompactionPolicy.reservedInputTokens`
+byte for byte as the Python core writes it. Since 0.6.20, pass
+`describeStoredMessageWithoutToolOutput` as its second argument when middleware,
+hooks, processors, or filters may change tool results in model calls: the summary
+call sends one user message they never see, so the prompt shows
+`contextSummaryOmittedToolOutput` instead of each tool output.
+`CompactionPolicy.reservedInputTokens`
 adds what an adapter's estimate cannot see, such as a framework's system prompt.
 The adapters of this repository use them; see each adapter's README.
 `ContextWindowSessionScenario` from `/testing` runs the same session past a

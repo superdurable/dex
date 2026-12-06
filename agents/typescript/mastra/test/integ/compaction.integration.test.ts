@@ -70,7 +70,8 @@ describe("Mastra agent sessions outlive the context window", () => {
   }
 
   test("a session keeps working past the context window", async () => {
-    await createScenario().assertOutlivesTheWindow();
+    // Processors may change tool results, so the summary prompt never copies an output.
+    await createScenario().assertOutlivesTheWindow(12, true);
   });
 
   test("retention deletes only chunks behind the summary", async () => {

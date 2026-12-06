@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from agents import Agent, Model, ModelResponse, RunConfig, function_tool
+from agents.run_config import CallModelData, ModelInputData
 from agents.testing import ModelStep, ScriptedModel, assistant_message, function_call
 
 from dex_agents import AgentSessionFlow, AgentSessionOptions, ToolEffect, ToolPolicy
@@ -30,6 +31,8 @@ from dex_agents_openai_agents import OpenAIAgentsRunner
 
 COMPACTION_AGENT_FLOW_TYPE = "OpenAIAgentsCompactionAgent"
 STATE_DIR_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_COMPACTION_TEST_STATE_DIR"
+# "1" gives the Worker's run config a call_model_input_filter.
+MODEL_INPUT_FILTER_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_COMPACTION_TEST_MODEL_INPUT_FILTER"
 AGENT_INSTRUCTIONS = "Answer with what the lookup tool returns."
 
 
@@ -76,8 +79,13 @@ def _model_step(reply: ContextWindowReply) -> ModelStep:
     return ModelStep(output=[assistant_message(reply.text or "")])
 
 
+def _keep_model_input(data: CallModelData[Any]) -> ModelInputData:
+    """Pass the input through; its presence alone makes tool outputs unverifiable."""
+    return data.model_data
+
+
 def build_compaction_agent_flow(
-    state_dir: Path, settings: ContextWindowSettings
+    state_dir: Path, settings: ContextWindowSettings, *, filters_model_input: bool = False
 ) -> AgentSessionFlow:
     script = ContextWindowModelScript(state_dir, settings)
 
@@ -93,7 +101,13 @@ def build_compaction_agent_flow(
         tools=[lookup],
     )
     return AgentSessionFlow(
-        OpenAIAgentsRunner(agent, run_config=RunConfig(tracing_disabled=True)),
+        OpenAIAgentsRunner(
+            agent,
+            run_config=RunConfig(
+                tracing_disabled=True,
+                call_model_input_filter=_keep_model_input if filters_model_input else None,
+            ),
+        ),
         flow_type=COMPACTION_AGENT_FLOW_TYPE,
         options=AgentSessionOptions(
             tool_policies={CONTEXT_WINDOW_TOOL_NAME: ToolPolicy(ToolEffect.READ)},
@@ -104,5 +118,7 @@ def build_compaction_agent_flow(
 
 def build_compaction_agent_flow_from_environment() -> AgentSessionFlow:
     return build_compaction_agent_flow(
-        Path(os.environ[STATE_DIR_ENVIRONMENT_VARIABLE]), ContextWindowSettings.from_environment()
+        Path(os.environ[STATE_DIR_ENVIRONMENT_VARIABLE]),
+        ContextWindowSettings.from_environment(),
+        filters_model_input=os.environ.get(MODEL_INPUT_FILTER_ENVIRONMENT_VARIABLE) == "1",
     )

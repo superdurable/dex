@@ -50,6 +50,7 @@ from dex_agents import (
     APPROVAL_DEADLINE_PASSED,
     BLANK_TOOL_TASK_ID,
     BUILT_IN_TOOL_DEFINITIONS,
+    CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT,
     CONTEXT_SUMMARY_TRANSCRIPT_HEADER,
     DEFAULT_AGENT_EVENTS_CAPACITY_BYTES,
     DEFAULT_MAX_DURABLE_WAIT,
@@ -2375,6 +2376,7 @@ def build_texts() -> dict[str, Any]:
         "stepwise_context_summary_instructions": CONTEXT_SUMMARY_INSTRUCTIONS,
         "stepwise_context_summary_request": CONTEXT_SUMMARY_REQUEST,
         "adapter_context_summary_transcript_header": CONTEXT_SUMMARY_TRANSCRIPT_HEADER,
+        "adapter_context_summary_omitted_tool_output": CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT,
     }
     templates: dict[str, list[dict[str, Any]]] = {
         "tool_call_outcome": [

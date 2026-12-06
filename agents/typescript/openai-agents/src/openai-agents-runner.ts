@@ -33,6 +33,7 @@ import {
   contextSummaryInstructions,
   defaultRejectionToolResult,
   describeStoredMessage,
+  describeStoredMessageWithoutToolOutput,
   describeToolCallOutcome,
   estimateStoredInputTokens,
   estimateTextTokens,
@@ -211,9 +212,7 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
 
   // Output guardrails and handoff input filters change a result once, so stored history never shows the change.
   private isRecordedOutputToolResult(toolCall: AgentToolCall): boolean {
-    const hasHandoffInputFilter =
-      this.agentGraph.hasHandoffInputFilter || this.settings.runConfig.handoffInputFilter !== undefined;
-    if (hasHandoffInputFilter) {
+    if (this.hasHandoffInputFilter()) {
       return false;
     }
     if (this.toolSources.isSourceToolCall(toolCall)) {
@@ -226,10 +225,12 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
 
   // The tool Step's evidence that this Worker gives the model the output unchanged, or none.
   private describeToolOutputEvidence(graphTool: GraphFunctionTool): string | undefined {
-    const hasHandoffInputFilter =
-      this.agentGraph.hasHandoffInputFilter || this.settings.runConfig.handoffInputFilter !== undefined;
     const hasGuardrails = (graphTool.originalTool.outputGuardrails?.length ?? 0) > 0;
-    return hasHandoffInputFilter || hasGuardrails ? undefined : unchangedToolOutputEvidence;
+    return this.hasHandoffInputFilter() || hasGuardrails ? undefined : unchangedToolOutputEvidence;
+  }
+
+  private hasHandoffInputFilter(): boolean {
+    return this.agentGraph.hasHandoffInputFilter || this.settings.runConfig.handoffInputFilter !== undefined;
   }
 
   /**
@@ -400,10 +401,15 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
   /**
    * Writes a new summary with one model call of a tool-less agent, on the summary model or the agent's model,
    * without guardrails. Encrypted reasoning and compaction items are left out of the prompt.
+   *
+   * When `runConfig` has a `callModelInputFilter` or a `handoffInputFilter`, or a reachable handoff has an
+   * `inputFilter`, the prompt shows no tool output: the filters see tool result items in each model call, not the
+   * summary's user message. The prompt then shows the core's `contextSummaryOmittedToolOutput` in its place.
    * @param request - The previous summary and the messages to summarize.
    * @returns The summary text and the usage of the call.
    * @throws {Error} When the model returns no text, or any SDK or model error.
    * @since 0.3.0
+   * Changed in 0.6.20: with a model input filter or a handoff input filter, the prompt omits every tool output.
    */
   public async summarizeContext(request: ContextSummaryRequest): Promise<ContextSummaryResult> {
     const startingAgent = this.agentGraph.startingAgent;
@@ -422,7 +428,10 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
       inputGuardrails: [],
       outputGuardrails: [],
     });
-    const result = await summaryRunner.run(summaryAgent, buildContextSummaryPrompt(request, describeForSummary), {
+    // Input filters see tool result items in each model call, not the summary's one user message.
+    const hidesToolOutputs = this.settings.runConfig.callModelInputFilter !== undefined || this.hasHandoffInputFilter();
+    const describeMessage = (message: AgentMessage): string | null => describeForSummary(message, hidesToolOutputs);
+    const result = await summaryRunner.run(summaryAgent, buildContextSummaryPrompt(request, describeMessage), {
       maxTurns: 1,
       signal: request.cancellationSignal,
     });
@@ -940,14 +949,14 @@ function readTurnInputItems(turn: AgentTurnContext): AgentInputItem[] {
 // Reasoning and server compaction items are encrypted for the provider, not text.
 const opaqueItemTypes = new Set(["reasoning", "compaction"]);
 
-function describeForSummary(message: AgentMessage): string | null {
+function describeForSummary(message: AgentMessage, hidesToolOutputs: boolean): string | null {
   if (message.role === "assistant" && message.text === null) {
     const item = JSON.parse(message.frameworkItem) as { readonly type?: unknown };
     if (typeof item.type === "string" && opaqueItemTypes.has(item.type)) {
       return null;
     }
   }
-  return describeStoredMessage(message);
+  return hidesToolOutputs ? describeStoredMessageWithoutToolOutput(message) : describeStoredMessage(message);
 }
 
 function estimateSourceToolTokens(sourceTools: ReadonlyMap<string, ListedSourceTool>): number {

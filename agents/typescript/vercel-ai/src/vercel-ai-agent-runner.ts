@@ -34,6 +34,7 @@ import {
   buildContextSummaryNote,
   buildContextSummaryPrompt,
   contextSummaryInstructions,
+  describeStoredMessageWithoutToolOutput,
   emptyAgentUsage,
   estimateStoredInputTokens,
   estimateTextTokens,
@@ -245,10 +246,15 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
 
   /**
    * Writes a new summary with one `generateText` call of the summary model, without tools.
+   *
+   * The prompt shows no tool output: it shows the core's `contextSummaryOmittedToolOutput` in its place. Language
+   * model middleware, such as one that `wrapLanguageModel` adds, may change tool results in each model call, and the
+   * runner cannot detect it, but the summary call sends one user message.
    * @param request - The previous summary and the messages to summarize.
    * @returns The summary text and the usage of the call.
    * @throws {Error} When the model returns no text, or any model error.
    * @since 0.3.0
+   * Changed in 0.6.20: the prompt omits every tool output.
    */
   public async summarizeContext(request: ContextSummaryRequest): Promise<ContextSummaryResult> {
     const settings = this.agent.streamTextSettings;
@@ -256,7 +262,7 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
       ...settings.callSettings,
       model: this.agent.summaryModel ?? this.agent.model,
       instructions: contextSummaryInstructions,
-      prompt: buildContextSummaryPrompt(request),
+      prompt: buildContextSummaryPrompt(request, describeStoredMessageWithoutToolOutput),
       ...(settings.providerOptions === undefined ? {} : { providerOptions: settings.providerOptions }),
       ...(settings.maxRetries === undefined ? {} : { maxRetries: settings.maxRetries }),
       ...(settings.headers === undefined ? {} : { headers: { ...settings.headers } }),

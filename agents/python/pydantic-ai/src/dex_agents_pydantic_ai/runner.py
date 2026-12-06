@@ -81,6 +81,7 @@ from dex_agents import (
     TurnCompleted,
     build_context_summary_note,
     build_context_summary_prompt,
+    describe_stored_message_without_tool_output,
     describe_tool_call_outcome,
     estimate_stored_input_tokens,
     estimate_text_tokens,
@@ -567,9 +568,15 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         """Write a new summary with one call of a tool-less agent on ``summary_model``.
 
         The summary agent has ``CONTEXT_SUMMARY_INSTRUCTIONS``, the agent's
-        model settings, no tools, and plain text output.
+        model settings, no tools, and plain text output. The prompt shows
+        ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` instead of each tool output,
+        because the agent's history processors and capabilities may change
+        tool returns in each model request, and they do not run here.
 
         .. versionadded:: 0.3.0
+
+        .. versionchanged:: 0.6.20
+           The prompt omits every tool output.
 
         Args:
             request: The previous summary and the messages to summarize.
@@ -591,7 +598,12 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
             if isinstance(self._agent, Agent) and isinstance(self._agent.model_settings, dict)
             else None,
         )
-        result = await summary_agent.run(build_context_summary_prompt(request))
+        # History processors may change tool returns in model requests, not in this prompt.
+        result = await summary_agent.run(
+            build_context_summary_prompt(
+                request, describe_message=describe_stored_message_without_tool_output
+            )
+        )
         text = result.output.strip()
         if not text:
             raise ValueError("the summary model call returned no text")

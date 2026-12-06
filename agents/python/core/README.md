@@ -684,7 +684,12 @@ only between turns, never inside the running turn, and returns `None` while
 `turn.framework_run_state` is set, because a resumed call continues from that
 state. `build_context_summary_prompt(request)` writes the range as one plain
 text prompt, starting with `CONTEXT_SUMMARY_TRANSCRIPT_HEADER`, that fits
-`input_token_budget`. `CompactionPolicy.reserved_input_tokens` adds what an
+`input_token_budget`. Since 0.6.20, pass
+`describe_message=describe_stored_message_without_tool_output` when hooks,
+processors, or filters may change tool results in model calls: the summary
+call sends one user message they never see, so the prompt shows
+`CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT` instead of each tool output.
+`CompactionPolicy.reserved_input_tokens` adds what an
 adapter's estimate cannot see, such as a framework's system prompt. The
 adapters of this repository use them; see each adapter's README.
 `dex_agents.testing.ContextWindowSessionScenario` runs the same session past a

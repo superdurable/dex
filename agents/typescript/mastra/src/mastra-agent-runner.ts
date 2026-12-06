@@ -18,6 +18,7 @@ import {
   buildContextSummaryNote,
   buildContextSummaryPrompt,
   contextSummaryInstructions,
+  describeStoredMessageWithoutToolOutput,
   describeToolCallOutcome,
   emptyAgentUsage,
   estimateStoredInputTokens,
@@ -551,11 +552,13 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
   /**
    * Writes a new summary with one model call of a tool-less Mastra agent, on
    * {@link MastraAgentRunnerOptions.summaryModel} or the agent's model. The agent's processors and Memory do not
-   * apply to it.
+   * apply to it. Since they may change tool results in the agent's model calls, the prompt shows no tool output: it
+   * shows the core's `contextSummaryOmittedToolOutput` in its place.
    * @param request - The previous summary and the messages to summarize.
    * @returns The summary text and the usage of the call.
    * @throws {Error} When the model returns no text, or any model error.
    * @since 0.3.0
+   * Changed in 0.6.20: the prompt omits every tool output.
    */
   public async summarizeContext(request: ContextSummaryRequest): Promise<ContextSummaryResult> {
     const requestContext = this.createTurnRequestContext({ flowId: request.flowId, turnId: request.turnId });
@@ -565,7 +568,9 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
       instructions: contextSummaryInstructions,
       model: this.summaryModel ?? (({ requestContext: context }) => this.agent.getModel({ requestContext: context })),
     });
-    const output = await summaryAgent.generate(buildContextSummaryPrompt(request), {
+    // The agent's processors may change tool results in model calls, not in this one user message.
+    const prompt = buildContextSummaryPrompt(request, describeStoredMessageWithoutToolOutput);
+    const output = await summaryAgent.generate(prompt, {
       requestContext,
       abortSignal: request.cancellationSignal,
     });

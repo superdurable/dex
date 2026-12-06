@@ -540,6 +540,55 @@ def describe_stored_message(message: AgentMessage) -> str:
     return "\n".join(lines) or f"{message.role.value}: {message.framework_item}"
 
 
+CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT = "[tool output omitted]"
+"""Text a summary prompt shows in place of a tool output it may not copy.
+
+Use it with ``describe_stored_message_without_tool_output``.
+
+.. versionadded:: 0.6.20
+"""
+
+
+def describe_stored_message_without_tool_output(message: AgentMessage) -> str:
+    """Return a stored message as summary prompt text that holds no tool output.
+
+    Pass it as the ``describe_message`` of ``build_context_summary_prompt``
+    when the runner cannot prove that the model read each stored tool output
+    unchanged. Hooks, processors, filters, or graph nodes may change a tool
+    result in every model call, but the summary call sends one user message
+    that they never see. Unlike ``describe_stored_message``, it never shows
+    ``framework_item``, which may hold several tool results.
+
+    .. versionadded:: 0.6.20
+
+    Example:
+        >>> prompt = build_context_summary_prompt(
+        ...     request, describe_message=describe_stored_message_without_tool_output
+        ... )
+
+    Args:
+        message: The stored message.
+
+    Returns:
+        Its role and text, and its tool name and arguments, as
+        ``describe_stored_message`` shows them. A tool output shows as
+        ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT``. A message with none of them,
+        such as a model response with several tool calls or a message with
+        several tool results, shows its role and
+        ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT``.
+    """
+    lines: list[str] = []
+    if message.text:
+        lines.append(
+            f"{message.role.value}: {build_sender_named_text(message.sender_name, message.text)}"
+        )
+    if message.tool_arguments is not None:
+        lines.append(f"tool call {message.tool_name}: {message.tool_arguments}")
+    if message.tool_output is not None:
+        lines.append(f"tool result {message.tool_name}: {CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT}")
+    return "\n".join(lines) or f"{message.role.value}: {CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT}"
+
+
 def _shorten_to_tokens(text: str, tokens: int) -> str:
     marker = "[Dex] The rest of this message is left out."
     kept_bytes = max(tokens - estimate_text_tokens(marker) - 1, 0) * _ESTIMATED_BYTES_PER_TOKEN

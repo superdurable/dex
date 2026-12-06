@@ -46,6 +46,7 @@ from dex_agents import (
     TurnCompleted,
     build_context_summary_note,
     build_context_summary_prompt,
+    describe_stored_message_without_tool_output,
     describe_tool_call_outcome,
     estimate_stored_input_tokens,
     estimate_text_tokens,
@@ -749,7 +750,14 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
     async def summarize_context(self, request: ContextSummaryRequest) -> ContextSummaryResult:
         """Write a new summary with one call of ``summary_model``, outside the graph.
 
+        The prompt shows ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` instead of
+        each tool output, because the graph's nodes may change tool messages
+        before each model call, and the summary call runs outside the graph.
+
         .. versionadded:: 0.3.0
+
+        .. versionchanged:: 0.6.20
+           The prompt omits every tool output.
 
         Args:
             request: The previous summary and the messages to summarize.
@@ -767,7 +775,12 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         response = await self._summary_model.ainvoke(
             [
                 SystemMessage(content=CONTEXT_SUMMARY_INSTRUCTIONS),
-                HumanMessage(content=build_context_summary_prompt(request)),
+                # Graph nodes may change tool messages in model calls, not in this one message.
+                HumanMessage(
+                    content=build_context_summary_prompt(
+                        request, describe_message=describe_stored_message_without_tool_output
+                    )
+                ),
             ]
         )
         if not isinstance(response, AIMessage) or not response.text.strip():

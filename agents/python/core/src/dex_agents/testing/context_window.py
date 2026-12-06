@@ -33,6 +33,7 @@ from dex_agents.client import AgentSessionClient
 from dex_agents.compaction import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
     CONTEXT_SUMMARY_NOTE_HEADER,
+    CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT,
     CompactionPolicy,
 )
 from dex_agents.persistence import DEFAULT_RETAINED_MESSAGE_LIMIT
@@ -341,11 +342,16 @@ class ContextWindowSessionScenario:
             for entry in history
         )
 
-    async def assert_outlives_the_window(self, turn_count: int = 12) -> AgentSnapshot:
+    async def assert_outlives_the_window(
+        self, turn_count: int = 12, *, are_summary_tool_outputs_omitted: bool = False
+    ) -> AgentSnapshot:
         """Check the whole contract on a session longer than the window.
 
         Args:
             turn_count: Turns to run.
+            are_summary_tool_outputs_omitted: Whether every summary prompt
+                must show ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` and no
+                ``lookup`` output.
 
         Returns:
             The final snapshot.
@@ -388,6 +394,11 @@ class ContextWindowSessionScenario:
         summary_calls = len(self.requests("summary"))
         assert summary_calls == await self.compact_context_count()
         assert snapshot.usage.model_calls == len(model_requests) + summary_calls
+        if are_summary_tool_outputs_omitted:
+            for request in self.requests("summary"):
+                assert "lookup-body-" not in request["input"]
+                assert CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT in request["input"]
+            assert "lookup-body-" not in summary.text
         return snapshot
 
     async def assert_retention_follows_the_summary(self, turn_count: int = 24) -> None:

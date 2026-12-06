@@ -14,6 +14,7 @@ import { join } from "node:path";
 import {
   contextSummaryInstructions,
   contextSummaryNoteHeader,
+  contextSummaryOmittedToolOutput,
   type CompactionPolicy,
 } from "../agent-context-compaction.js";
 import type { AgentMessage, AgentSnapshot } from "../agent-session-values.js";
@@ -321,9 +322,11 @@ export class ContextWindowSessionScenario {
   /**
    * Checks the whole contract on a session longer than the window.
    * @param turnCount - Turns to run.
+   * @param areSummaryToolOutputsOmitted - Whether every summary prompt must show {@link contextSummaryOmittedToolOutput}
+   * and no `lookup` output.
    * @returns The final snapshot.
    */
-  public async assertOutlivesTheWindow(turnCount = 12): Promise<AgentSnapshot> {
+  public async assertOutlivesTheWindow(turnCount = 12, areSummaryToolOutputsOmitted = false): Promise<AgentSnapshot> {
     await this.startWorker();
     const snapshot = await this.runTurns(numberedTags(turnCount));
 
@@ -362,6 +365,13 @@ export class ContextWindowSessionScenario {
     const summaryCalls = this.requests("summary").length;
     assert.equal(summaryCalls, await this.countCompactContextSteps());
     assert.equal(snapshot.usage.modelCalls, modelRequests.length + summaryCalls);
+    if (areSummaryToolOutputsOmitted) {
+      for (const request of this.requests("summary")) {
+        assert.ok(!request.input.includes("lookup-body-"), request.input);
+        assert.ok(request.input.includes(contextSummaryOmittedToolOutput), request.input);
+      }
+      assert.ok(!summary.text.includes("lookup-body-"));
+    }
     return snapshot;
   }
 

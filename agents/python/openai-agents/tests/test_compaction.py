@@ -20,6 +20,7 @@ from dex_agents.testing import (
     ContextWindowSettings,
 )
 from tests.compaction_agent import (
+    MODEL_INPUT_FILTER_ENVIRONMENT_VARIABLE,
     STATE_DIR_ENVIRONMENT_VARIABLE,
     build_compaction_agent_flow,
 )
@@ -30,11 +31,11 @@ WORKER_MODULE = "tests.compaction_worker"
 
 @asynccontextmanager
 async def _scenario(
-    tmp_path: Path, settings: ContextWindowSettings
+    tmp_path: Path, settings: ContextWindowSettings, *, filters_model_input: bool = False
 ) -> AsyncIterator[ContextWindowSessionScenario]:
     state_dir = tmp_path / "agent-state"
     state_dir.mkdir()
-    flow = build_compaction_agent_flow(state_dir, settings)
+    flow = build_compaction_agent_flow(state_dir, settings, filters_model_input=filters_model_input)
     async with AgentTestStack(
         tmp_path,
         [flow],
@@ -42,6 +43,7 @@ async def _scenario(
         worker_cwd=PACKAGE_DIR,
         worker_env={
             STATE_DIR_ENVIRONMENT_VARIABLE: str(state_dir),
+            MODEL_INPUT_FILTER_ENVIRONMENT_VARIABLE: "1" if filters_model_input else "",
             **settings.to_environment(),
         },
     ) as stack:
@@ -51,6 +53,14 @@ async def _scenario(
 async def test_a_session_keeps_working_past_the_context_window(tmp_path: Path) -> None:
     async with _scenario(tmp_path, ContextWindowSettings()) as scenario:
         await scenario.assert_outlives_the_window()
+
+
+async def test_a_model_input_filter_keeps_tool_outputs_out_of_summary_prompts(
+    tmp_path: Path,
+) -> None:
+    async with _scenario(tmp_path, ContextWindowSettings(), filters_model_input=True) as scenario:
+        # The filter sees tool result items in model calls, not the summary's user message.
+        await scenario.assert_outlives_the_window(are_summary_tool_outputs_omitted=True)
 
 
 async def test_retention_deletes_only_chunks_behind_the_summary(tmp_path: Path) -> None:

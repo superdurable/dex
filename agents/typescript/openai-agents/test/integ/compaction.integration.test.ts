@@ -21,6 +21,7 @@ import {
 } from "@superdurable/dex-agents/testing";
 
 import {
+  contextWindowModelInputFilterVariable,
   contextWindowStateDirectoryVariable,
   createContextWindowAgentFlow,
 } from "../fixtures/context-window-agent.js";
@@ -56,6 +57,7 @@ describe("OpenAI Agents SDK agent sessions outlive the context window", () => {
 
   function createScenario(
     settings: ContextWindowSettings = defaultContextWindowSettings,
+    filtersModelInput = false,
   ): ContextWindowSessionScenario {
     const stateDirectory = mkdtempSync(join(engine.stateDirectory, "context-window-"));
     scenario = new ContextWindowSessionScenario({
@@ -64,13 +66,21 @@ describe("OpenAI Agents SDK agent sessions outlive the context window", () => {
       stateDirectory,
       settings,
       workerEntryModulePath,
-      workerEnvironment: { [contextWindowStateDirectoryVariable]: stateDirectory },
+      workerEnvironment: {
+        [contextWindowStateDirectoryVariable]: stateDirectory,
+        [contextWindowModelInputFilterVariable]: filtersModelInput ? "1" : "",
+      },
     });
     return scenario;
   }
 
   test("a session keeps working past the context window", async () => {
     await createScenario().assertOutlivesTheWindow();
+  });
+
+  test("a model input filter keeps tool outputs out of summary prompts", async () => {
+    // The filter sees tool result items in model calls, not the summary's user message.
+    await createScenario(defaultContextWindowSettings, true).assertOutlivesTheWindow(12, true);
   });
 
   test("retention deletes only chunks behind the summary", async () => {

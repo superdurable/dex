@@ -111,12 +111,20 @@ export function createContextWindowAgentFlow(
       }),
     ],
   });
+  const filtersModelInput = process.env[contextWindowModelInputFilterVariable] === "1";
   return createOpenAIAgentsSessionFlow(agent, contextWindowAgentFlowType, {
     toolPolicies: { [contextWindowToolName]: { effect: "read" } },
-    runConfig: { tracingDisabled: true },
+    runConfig: {
+      tracingDisabled: true,
+      // Its presence alone makes tool outputs unverifiable.
+      ...(filtersModelInput ? { callModelInputFilter: ({ modelData }) => modelData } : {}),
+    },
     ...contextWindowSessionOptions(settings),
   });
 }
+
+/** Environment variable that gives the Worker's `runConfig` an identity `callModelInputFilter` when `1`. */
+export const contextWindowModelInputFilterVariable = "CONTEXT_WINDOW_MODEL_INPUT_FILTER";
 
 /** Directory of the test's state when the Worker child runs, from {@link contextWindowStateDirectoryVariable}. */
 export function readContextWindowStateDirectory(): string {
