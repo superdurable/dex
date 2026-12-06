@@ -182,7 +182,10 @@ session Flow with an OpenAI Agents SDK runner. A turn with one read tool runs
   `function_call_result` for every call of the last model response that has
   none: the result the resumed run would give the model from the call's final
   record, such as the core's steering result, or `outcomeUnknownToolResult`
-  for a call without one. The next turn sees every call with its result, and
+  for a call without one. A succeeded call of a tool with `outputGuardrails`
+  gets `omittedOutputToolResult` instead, since those guardrails may replace
+  the output and only the resumed run may call them; a rebuilt turn does the
+  same. The next turn sees every call with its result, and
   a steered or cancelled turn stores no note. It accepts only `RunState`
   schema 1.23 and the item kinds it can reproduce exactly. A pending call of a
   tool with an output schema, a programmatic tool call, an unknown item, a

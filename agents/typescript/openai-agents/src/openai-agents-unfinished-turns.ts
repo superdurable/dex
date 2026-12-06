@@ -10,6 +10,7 @@ import type { AgentInputItem, protocol } from "@openai/agents";
 import {
   describeToolCallOutcome,
   isFinalToolCallStatus,
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   type AgentToolCall,
   type AgentTurnContext,
@@ -23,6 +24,8 @@ export interface UnfinishedTurnFunctionCall {
   readonly isRecordOfCall: (record: AgentToolCall) => boolean;
   /** Whether the call's function tool has an output schema, whose recorded result only the SDK can encode. */
   readonly hasOutputSchema: boolean;
+  /** Whether the call's function tool has output guardrails, which may replace a succeeded output. */
+  readonly hasOutputGuardrails: boolean;
 }
 
 /** Settings of {@link readUnfinishedTurnItems}. */
@@ -55,7 +58,9 @@ const rawItemTypesByRunItemType: ReadonlyMap<string, ReadonlySet<string>> = new 
  *
  * It mirrors the SDK's `getRunOutput` on the serialized generated items, without dropping pending calls. Each
  * pending call gets the `function_call_result` the resumed run would make from its final record, or the
- * unknown-outcome text when the call has no final record. It accepts only what it can mirror exactly.
+ * unknown-outcome text when the call has no final record. A succeeded call of a tool with output guardrails gets
+ * the omitted-output text instead, since the guardrails could change what the model sees. It accepts only what it
+ * can mirror exactly.
  *
  * @param turn - The ended turn; its `frameworkRunState` is the `RunState` of the last `ToolCallsRequested`.
  * @param options - How the runner shows a recorded result and identifies a call's tool.
@@ -215,14 +220,22 @@ function buildPendingResult(
   record: AgentToolCall | undefined,
   options: UnfinishedTurnItemOptions,
 ): protocol.FunctionCallResultItem {
-  if (options.inspectFunctionCall(functionCall).hasOutputSchema) {
+  const inspectedCall = options.inspectFunctionCall(functionCall);
+  if (inspectedCall.hasOutputSchema) {
     throw new Error(
       `tool call ${functionCall.callId} of turn ${turn.turnId} has an output schema, whose result the SDK encodes`,
     );
   }
   const finalRecord = record !== undefined && isFinalToolCallStatus(record.status) ? record : undefined;
-  const text = finalRecord === undefined ? outcomeUnknownToolResult : describeToolCallOutcome(finalRecord);
-  const images = finalRecord?.images ?? [];
+  // Output guardrails may replace a succeeded output, and only the resumed run may call them.
+  const omitsOutput = finalRecord?.status === "succeeded" && inspectedCall.hasOutputGuardrails;
+  let text = outcomeUnknownToolResult;
+  if (omitsOutput) {
+    text = omittedOutputToolResult;
+  } else if (finalRecord !== undefined) {
+    text = describeToolCallOutcome(finalRecord);
+  }
+  const images = omitsOutput ? [] : (finalRecord?.images ?? []);
   return {
     type: "function_call_result",
     name: functionCall.name,

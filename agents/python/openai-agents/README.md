@@ -164,7 +164,9 @@ name; in both cases the body does not run. The resumed `RunModel` does not run
 input guardrails again. Output guardrails run when the resumed `RunModel`
 receives the recorded result. They may replace it, so since 0.6.20 the core's
 tool call notes show `OMITTED_OUTPUT_TOOL_RESULT` for a succeeded call of a
-tool with `tool_output_guardrails`, never its recorded output.
+tool with `tool_output_guardrails`, never its recorded output. For the same
+reason, the items of an unfinished or rebuilt turn give such a call the result
+`OMITTED_OUTPUT_TOOL_RESULT`.
 
 A tool with an output type (`function_tool(output_type=...)`) records the JSON
 its type adapter dumps, and the resumed run validates it again. A failed,

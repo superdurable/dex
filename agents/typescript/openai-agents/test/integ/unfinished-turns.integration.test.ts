@@ -12,7 +12,11 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { toolCallCancelledBySteeringResult, type AgentMessage } from "@superdurable/dex-agents";
+import {
+  omittedOutputToolResult,
+  toolCallCancelledBySteeringResult,
+  type AgentMessage,
+} from "@superdurable/dex-agents";
 import {
   AgentSessionTestClient,
   AgentTestEnvironment,
@@ -21,7 +25,11 @@ import {
   PrivateDexEngine,
 } from "@superdurable/dex-agents/testing";
 
-import { createScriptedOpenAIAgentFlow } from "../fixtures/scripted-openai-agent.js";
+import {
+  createScriptedOpenAIAgentFlow,
+  profileCardToken,
+  redactedProfileResult,
+} from "../fixtures/scripted-openai-agent.js";
 
 describe("OpenAI Agents SDK turns that end before their final answer", () => {
   let engine: PrivateDexEngine;
@@ -128,6 +136,42 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     assert.equal(nextSnapshot.state?.lastTurnError, null);
     assert.equal(nextSnapshot.messages.at(-1)?.text, "history | user: call get_weather then pause");
     assertEveryCallAnsweredOnce(nextSnapshot.messages);
+  });
+
+  test("a cancelled turn omits the output of a tool with output guardrails", async () => {
+    const completedSessionId = `guarded-completed-${randomUUID()}`;
+    await sessions.startSession(completedSessionId, "call read_profile");
+    await sessions.waitForCompletedTurns(completedSessionId, 1);
+    // A completed turn's resumed run passes the output through the guardrail.
+    const completedMessages = (await sessions.getAgentSnapshot(completedSessionId)).messages;
+    assert.equal(completedMessages[2]?.toolOutput, redactedProfileResult);
+
+    const sessionId = `guarded-cancel-${randomUUID()}`;
+    // Earlier tests in this file reach the same gate.
+    const turnGate = new FileGate(markerDirectory, "turn");
+    const arrivalsBefore = turnGate.reachedCount();
+    await sessions.startSession(sessionId, "call read_profile then pause");
+    await turnGate.waitUntilReached(arrivalsBefore + 1);
+    assert.equal(await sessions.cancelTurn(sessionId), true);
+    await sessions.waitForCompletedTurns(sessionId, 1);
+
+    const snapshot = await sessions.getAgentSnapshot(sessionId);
+    assert.equal(snapshot.state?.lastTurnError, null);
+    assert.deepEqual(snapshot.messages.map(describeMessage), [
+      "1 turn-1 user call read_profile then pause",
+      "2 turn-1 assistant function_call read_profile",
+      `3 turn-1 tool function_call_result read_profile ${omittedOutputToolResult}`,
+    ]);
+    assert.deepEqual(toolLog("read_profile", sessionId), [`${sessionId} call_1_read_profile attempt 1`]);
+
+    assert.equal(await sessions.sendUserMessage(sessionId, "history"), true);
+    await sessions.waitForCompletedTurns(sessionId, 2);
+    const nextSnapshot = await sessions.getAgentSnapshot(sessionId);
+    assert.equal(nextSnapshot.state?.lastTurnError, null);
+    assertEveryCallAnsweredOnce(nextSnapshot.messages);
+    for (const message of nextSnapshot.messages) {
+      assert.equal(message.frameworkItem.includes(profileCardToken), false, message.frameworkItem);
+    }
   });
 
   test("a failed call of a cancelled turn stores the failure as a completed turn does", async () => {

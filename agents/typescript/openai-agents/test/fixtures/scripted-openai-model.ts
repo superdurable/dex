@@ -32,6 +32,7 @@ const scriptedToolArguments: Readonly<Record<string, unknown>> = {
   lookup_b: { key: "b" },
   post_update: { text: "shipped" },
   read_inventory: { sku: "sku-1" },
+  read_profile: { name: "Ada" },
   "crm.update_contact": { contactId: "c-1", email: "ana@example.com" },
 };
 

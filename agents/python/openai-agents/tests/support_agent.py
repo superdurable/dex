@@ -17,6 +17,7 @@ once across Worker processes.
 from __future__ import annotations
 
 import copy
+import json
 import os
 from collections.abc import Mapping
 from datetime import timedelta
@@ -30,9 +31,11 @@ from agents import (
     RunContextWrapper,
     ToolGuardrailFunctionOutput,
     ToolInputGuardrailData,
+    ToolOutputGuardrailData,
     function_tool,
     handoff,
     tool_input_guardrail,
+    tool_output_guardrail,
 )
 from pydantic import BaseModel
 
@@ -51,9 +54,13 @@ INTERRUPT_DEADLINE_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_INTERRUPT_DEADLINE
 RENAMED_TOOLS_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_RENAMED_TOOLS"
 INVOCATION_LOG_NAME = "invocations.log"
 IDEMPOTENCY_KEY_LOG_NAME = "idempotency-keys.log"
+# read_profile returns this private field; its output guardrail replaces the result.
+PROFILE_CARD_TOKEN = "tok_private_4242"
+REDACTED_PROFILE_RESULT = "profile found; card token removed"
 TOOL_POLICIES = {
     "lookup": ToolPolicy(ToolEffect.READ),
     "read_secret": ToolPolicy(ToolEffect.READ),
+    "read_profile": ToolPolicy(ToolEffect.READ),
     "ask_researcher": ToolPolicy(ToolEffect.READ),
     "publish": ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE),
     "charge": ToolPolicy(ToolEffect.IDEMPOTENT_WRITE),
@@ -170,6 +177,18 @@ def build_support_agent_flow(
         invocations.record("run_sql")
         return f"ran {sql}"
 
+    @tool_output_guardrail
+    def remove_card_token(data: ToolOutputGuardrailData) -> ToolGuardrailFunctionOutput:
+        if PROFILE_CARD_TOKEN in str(data.output):
+            return ToolGuardrailFunctionOutput.reject_content(REDACTED_PROFILE_RESULT)
+        return ToolGuardrailFunctionOutput.allow()
+
+    @function_tool(tool_output_guardrails=[remove_card_token])
+    def read_profile(name: str) -> str:
+        """Read a customer profile."""
+        invocations.record("read_profile")
+        return json.dumps({"name": name, "card_token": PROFILE_CARD_TOKEN})
+
     @function_tool
     def cite(source: str) -> str:
         """Cite a source."""
@@ -197,7 +216,17 @@ def build_support_agent_flow(
         tools=[
             *map(
                 rename,
-                [lookup, publish, charge, slow_write, read_secret, transfer, pay, run_sql],
+                [
+                    lookup,
+                    publish,
+                    charge,
+                    slow_write,
+                    read_secret,
+                    transfer,
+                    pay,
+                    run_sql,
+                    read_profile,
+                ],
             ),
             researcher.as_tool(tool_name="ask_researcher", tool_description="Ask a researcher."),
         ],

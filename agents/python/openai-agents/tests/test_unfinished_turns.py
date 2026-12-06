@@ -20,6 +20,7 @@ import pytest
 from agents import Agent
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     AgentEventType,
@@ -29,8 +30,10 @@ from dex_agents import (
 )
 from dex_agents_openai_agents._unfinished_turns import read_unfinished_turn_items
 from tests.conftest import SupportAgentHarness
+from tests.support_agent import PROFILE_CARD_TOKEN, REDACTED_PROFILE_RESULT
 
 LOOKUP_THEN_PUBLISH = 'call lookup {"query": "x"} then call publish {"message": "note"}'
+READ_PROFILE = 'call read_profile {"name": "Ada"}'
 
 
 async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_result(
@@ -139,6 +142,38 @@ async def test_a_failed_call_of_a_cancelled_turn_stores_the_failure_as_a_complet
 
     assert snapshot.messages[2].tool_output == "The tool call failed: amount must be positive"
     assert snapshot.messages[2].framework_item == completed.messages[2].framework_item
+
+
+async def test_a_cancelled_turn_omits_the_output_of_a_tool_with_output_guardrails(
+    harness: SupportAgentHarness,
+) -> None:
+    await harness.stack.start_worker()
+    completed_session_id = harness.new_session_id()
+    await harness.sessions.start_session(completed_session_id, READ_PROFILE)
+    completed = await harness.wait_for_turns(completed_session_id, 1)
+    # A completed turn's resumed run passes the output through the guardrail.
+    assert completed.messages[2].tool_output == REDACTED_PROFILE_RESULT
+
+    session_id = harness.new_session_id()
+    command = f"{READ_PROFILE} then stall model-gate"
+    await harness.sessions.start_session(session_id, command)
+    await harness.gate("model-gate").wait_until_reached()
+    assert await harness.sessions.cancel_turn(session_id)
+    snapshot = await harness.wait_for_turns(session_id, 1)
+
+    assert [_describe(message) for message in snapshot.messages] == [
+        f"turn-1 user {command}",
+        "turn-1 assistant call read_profile",
+        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
+    ]
+    assert await harness.sessions.send_user_message(session_id, "recall")
+    following = await harness.wait_for_turns(session_id, 2)
+    assert following.messages[-1].text == (
+        f"history: {command}; tools: {OMITTED_OUTPUT_TOOL_RESULT}"
+    )
+    for message in following.messages:
+        assert PROFILE_CARD_TOKEN not in message.framework_item
+    _assert_every_call_answered_once(following.messages)
 
 
 async def test_a_pending_call_of_a_tool_with_an_output_schema_falls_back_to_the_note(

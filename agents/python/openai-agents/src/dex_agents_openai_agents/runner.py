@@ -45,6 +45,7 @@ from pydantic import ValidationError
 
 from dex_agents import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     AgentFrameworkRunner,
     AgentImageReference,
@@ -432,11 +433,17 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         records: it returns the turn's items so far, with every call's recorded
         result, as ``new_messages``, and runs the model call from that history
         with the agent's current tools. The rebuilt run gets the turn's
-        remaining ``max_turns``, and the agent's input guardrails run again.
+        remaining ``max_turns``, and the agent's input guardrails run again. As
+        in ``build_unfinished_turn_messages``, a succeeded call of a tool with
+        output guardrails gets ``OMITTED_OUTPUT_TOOL_RESULT``.
 
         .. versionchanged:: 0.6.15
            A paused call of a renamed or removed tool rebuilds the turn instead
            of failing it.
+
+        .. versionchanged:: 0.6.20
+           A rebuilt succeeded call of a tool with output guardrails gets
+           ``OMITTED_OUTPUT_TOOL_RESULT``.
 
         Args:
             turn: Committed session state for this model call.
@@ -521,7 +528,16 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         without a final record gets ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next
         turn's model input then holds every call with its result, and no note.
 
+        A succeeded call of a function tool with ``tool_output_guardrails``
+        gets ``OMITTED_OUTPUT_TOOL_RESULT`` instead of its output. The resumed
+        run would pass the output through those guardrails, which may replace
+        it, and this method runs no application code.
+
         .. versionadded:: 0.6.12
+
+        .. versionchanged:: 0.6.20
+           A succeeded call of a tool with output guardrails gets
+           ``OMITTED_OUTPUT_TOOL_RESULT``, not its recorded output.
 
         Args:
             turn: The ending turn, with every record final.
@@ -553,6 +569,13 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             )
         if record is None or not record.status.is_final:
             return OUTCOME_UNKNOWN_TOOL_RESULT
+        if (
+            record.status is ToolCallStatus.SUCCEEDED
+            and tool is not None
+            and tool.original_tool.tool_output_guardrails
+        ):
+            # Output guardrails may replace the output, and only the resumed run may call them.
+            return OMITTED_OUTPUT_TOOL_RESULT
         output = describe_tool_call_outcome(record)
         if self._media_store is None or not record.images:
             return output

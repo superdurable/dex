@@ -209,9 +209,12 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * removed it, the SDK cannot restore the `RunState`. The runner then rebuilds the turn from the session's
    * records: it returns the turn's items so far, with every call's recorded result, as `newMessages`, and runs the
    * model call from that history with the agent's current tools. The rebuilt run gets the turn's remaining
-   * `maxTurns`, and the agent's input guardrails run again.
+   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, a succeeded call of
+   * a tool with output guardrails gets `omittedOutputToolResult`.
    *
    * Changed in 0.6.15: a call of a renamed or removed tool rebuilds the turn instead of failing it.
+   *
+   * Changed in 0.6.20: a rebuilt succeeded call of a tool with output guardrails gets `omittedOutputToolResult`.
    * @param turn - Committed session state for this model call.
    * @returns `tool_calls_requested` when the model asked for tools, else `completed` with the turn's new items.
    * @throws {Error} When a call's tool is gone and the turn's items cannot be rebuilt, or any SDK or model error.
@@ -290,6 +293,13 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * run would give the model from the call's final record: its output, failure, or rejection text, such as the
    * core's steering result. A call without a final record gets `outcomeUnknownToolResult`. The next turn's model
    * input then holds every call with its result, and no note.
+   *
+   * A succeeded call of a function tool with `outputGuardrails` gets `omittedOutputToolResult` instead of its
+   * output. The resumed run would pass the output through those guardrails, which may replace it, and this method
+   * runs no application code.
+   *
+   * Changed in 0.6.20: a succeeded call of a tool with output guardrails gets `omittedOutputToolResult`, not its
+   * recorded output.
    * @param turn - The ended turn, with every record final.
    * @returns The turn's items not stored yet, in order; none when the turn has no run state.
    * @throws {Error} When the `RunState` cannot be read or holds a call that cannot be answered, such as one before
@@ -317,13 +327,15 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
       showsToolImages: this.settings.mediaStore !== undefined,
       inspectFunctionCall: (functionCall) => {
         const functionToolName = getToolCallDisplayName(functionCall) ?? functionCall.name;
+        const originalTool = this.agentGraph.functionTools.get(functionToolName)?.originalTool;
         return {
           // As on resume: a source tool's record names the source's tool, which the model sees renamed.
           isRecordOfCall: (record) =>
             this.toolSources.isSourceToolCall(record)
               ? readFunctionToolName(record.toolName) === functionToolName
               : record.toolName === functionToolName,
-          hasOutputSchema: this.agentGraph.functionTools.get(functionToolName)?.originalTool.outputSchema !== undefined,
+          hasOutputSchema: originalTool?.outputSchema !== undefined,
+          hasOutputGuardrails: (originalTool?.outputGuardrails?.length ?? 0) > 0,
         };
       },
     });
