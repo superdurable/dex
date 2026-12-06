@@ -137,8 +137,8 @@ export class DexServiceError extends Error {
  * headroom, or split the value across several Attributes or AttributeMap instances.
  *
  * A Client call rejects with this error. A Worker reports it as a failed Step or RPC. That failure
- * detail is fixed SDK text without the blob ID, Flow ID, or gRPC message. The Worker logs this
- * error with those identifiers.
+ * detail is fixed SDK text without the blob ID, Flow ID, or gRPC message. The Worker logs the
+ * Flow ID and the blob ID.
  *
  * Changed in 1.45.18: the Worker failure detail is fixed SDK text.
  *
@@ -542,8 +542,8 @@ export type PayloadEncryptionErrorCategory =
  *
  * A Client method rejects with it. A Worker reports it as the attempt's failure and Dex retries
  * the attempt by its retry policy. Fix the key file or codec configuration and the retry succeeds.
- * The Worker failure detail names only the category. The Worker logs the full error, including
- * the key ID.
+ * The Worker failure detail names only the category. The Worker logs the SDK category and, when
+ * available, the SDK-validated key ID.
  *
  * Changed in 1.45.18: the Worker failure detail no longer names the key ID.
  *

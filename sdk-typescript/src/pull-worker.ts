@@ -49,8 +49,7 @@ import {
   type PayloadEncryption,
 } from "./payload-value-encryption.js";
 import { Timestamp } from "./gen/google/protobuf/timestamp.js";
-import { rpcFailureForLog, workerErrorResponse } from "./grpc-status.js";
-import { RetryAfterError } from "./retry-after.js";
+import { rpcFailureForLog, unwrapRetryAfterError, workerErrorResponseForReportedFailure } from "./grpc-status.js";
 import type { StepOutputEmitter } from "./invocation-context.js";
 import type { PullWorkerOptions } from "./options.js";
 import { PullRegistration, PullRegistrationError } from "./pull-registration.js";
@@ -685,7 +684,8 @@ export class PullWorker implements PullSlotStreamHost {
     grpcStatus: status,
   ): Promise<WorkerErrorResponse> {
     try {
-      const { reported, retryAfterSeconds } = unwrapRetryAfterError(failure);
+      const reportedFailure = unwrapRetryAfterError(failure);
+      const { reported, retryAfterSeconds } = reportedFailure;
       const hydrationFailure = sdkHydrationWorkerFailure(reported);
       if (hydrationFailure !== undefined) {
         logWorkerFailureDiagnostic("Dex Worker could not load request values", task, hydrationFailure.logText);
@@ -702,7 +702,11 @@ export class PullWorker implements PullSlotStreamHost {
         // Built before reading name, message, or stack, so no codec or handler text reaches the Server.
         return payloadWorkerErrorResponse(reported, grpcStatus, retryAfterSeconds);
       }
-      return await this.sealWorkerErrorResponse(task, failure, workerErrorResponse(failure, grpcStatus));
+      return await this.sealWorkerErrorResponse(
+        task,
+        failure,
+        workerErrorResponseForReportedFailure(reportedFailure, grpcStatus),
+      );
     } catch {
       return fixedWorkerErrorResponse("Dex TypeScript SDK could not read or encrypt the Worker error", grpcStatus);
     }
@@ -1014,23 +1018,6 @@ export class PullWorker implements PullSlotStreamHost {
       poll.retryTimer = undefined;
     }
   }
-}
-
-/**
- * Unwraps one `RetryAfterError`, as `workerErrorResponse` does.
- * @returns Its cause and positive int32 delay, or the failure itself with no delay.
- */
-function unwrapRetryAfterError(failure: unknown): { reported: unknown; retryAfterSeconds: number } {
-  try {
-    if (failure instanceof RetryAfterError && failure.cause instanceof Error) {
-      const seconds = failure.afterSeconds;
-      const isValidDelay = Number.isInteger(seconds) && seconds > 0 && seconds <= 2_147_483_647;
-      return { reported: failure.cause, retryAfterSeconds: isValidDelay ? seconds : 0 };
-    }
-  } catch {
-    // A hostile getter or Proxy trap leaves the failure on the ordinary path.
-  }
-  return { reported: failure, retryAfterSeconds: 0 };
 }
 
 /** Logs an SDK-written diagnostic; a failing logger never changes the Worker response. */

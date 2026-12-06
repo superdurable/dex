@@ -61,14 +61,42 @@ export function rpcFailureForLog(failure: unknown): unknown {
   return failure;
 }
 
+/** A Worker failure after one `RetryAfterError` is unwrapped. */
+export interface ReportedWorkerFailure {
+  /** The failure to report: the wrapper's Error cause, or the failure itself. */
+  readonly reported: unknown;
+  /** The wrapper's delay, or 0 without a wrapper. */
+  readonly retryAfterSeconds: number;
+}
+
+/**
+ * Unwraps one `RetryAfterError`, reading its `cause` and `afterSeconds` exactly once.
+ * Every Worker response builds from this one result, so a getter cannot change the delay.
+ * @returns The failure to report and its retry delay.
+ * @throws When a getter or Proxy trap of `failure` throws.
+ */
+export function unwrapRetryAfterError(failure: unknown): ReportedWorkerFailure {
+  if (!(failure instanceof RetryAfterError)) {
+    return { reported: failure, retryAfterSeconds: 0 };
+  }
+  const cause: unknown = failure.cause;
+  const afterSeconds = failure.afterSeconds;
+  return { reported: cause instanceof Error ? cause : failure, retryAfterSeconds: afterSeconds };
+}
+
 export function workerErrorResponse(failure: unknown, grpcStatus: status = status.UNKNOWN): WorkerErrorResponse {
-  const retryAfterError = failure instanceof RetryAfterError ? failure : undefined;
-  const cause =
-    retryAfterError?.cause instanceof Error
-      ? retryAfterError.cause
-      : failure instanceof Error
-        ? failure
-        : new Error(String(failure));
+  return workerErrorResponseForReportedFailure(unwrapRetryAfterError(failure), grpcStatus);
+}
+
+/**
+ * Builds the ordinary Worker failure from an unwrapped failure, reading the delay from it only.
+ * @returns The response with truncated detail, error type, and stack trace.
+ */
+export function workerErrorResponseForReportedFailure(
+  { reported, retryAfterSeconds }: ReportedWorkerFailure,
+  grpcStatus: status = status.UNKNOWN,
+): WorkerErrorResponse {
+  const cause = reported instanceof Error ? reported : new Error(String(reported));
   const detail = truncateWorkerFailureField(
     cause.message || cause.name,
     maxWorkerErrorDetailBytes,
@@ -86,7 +114,7 @@ export function workerErrorResponse(failure: unknown, grpcStatus: status = statu
       maxWorkerStackTraceBytes,
       stackTraceTruncationMarker,
     ),
-    retryAfterSeconds: retryAfterError?.afterSeconds ?? 0,
+    retryAfterSeconds,
     grpcStatus,
   });
 }

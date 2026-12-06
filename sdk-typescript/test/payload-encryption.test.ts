@@ -1034,6 +1034,22 @@ for (const [configuration, encryption] of workerEncryptionConfigurations) {
   });
 }
 
+test("an ordinary retryAfter failure reads its delay once and keeps the ordinary response", async () => {
+  const wrapper = retryAfter(5, new TypeError("handler failure"));
+  const delays = [5, 30];
+  let delayReads = 0;
+  Object.defineProperty(wrapper, "afterSeconds", {
+    get: () => delays[Math.min(delayReads++, delays.length - 1)],
+  });
+  const sent = await sendWorkerError(wrapper, disabledPayloadEncryption());
+  assert.equal(delayReads, 1, "the delay is read once");
+  assert.equal(sent.retryAfterSeconds, 5);
+  assert.equal(sent.errorType, "TypeError");
+  assert.equal(sent.detail, "handler failure");
+  assert.match(sent.stackTrace, /^TypeError: handler failure/);
+  assert.equal(sent.grpcStatus, 2);
+});
+
 test("a Worker sends fixed hydration fields even when the public error prototype is patched", async () => {
   const sentinel = "PROTOTYPE_SETTER_SENTINEL";
   Object.defineProperty(ValueMappingError.prototype, "name", {
