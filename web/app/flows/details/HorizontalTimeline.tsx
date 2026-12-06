@@ -18,6 +18,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { countLabel } from '@/lib/countLabel';
 import { formatDate, isSameCalendarDay, type TimezonePreference } from '@/lib/format';
 import type { EventIdRange } from '@/lib/historyRelations';
 import {
@@ -1197,7 +1198,7 @@ export function HorizontalTimeline({
           <span aria-live="polite" className="htl-filter-note-region">
             {hiddenEventCount > 0 && (
               <span className="htl-filter-note">
-                {hiddenEventCount} of {pageEvents.length} events hidden on this page
+                {hiddenEventCount} of {countLabel(pageEvents.length, 'event')} hidden on this page
                 <button className="htl-filter-show-all" onClick={() => changeEventFilter(allTimelineEventsFilter)} type="button">
                   Show all
                 </button>

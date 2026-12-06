@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { countLabel } from '../../../../lib/countLabel'
 import { failureHandling, failureRoutes, mainStory, type PocFlow, type StepModel } from '../model/pocFlow'
 import { caseLabel } from '../model/routing'
 import { placeGraph } from './elkPlacement'
@@ -185,7 +186,7 @@ async function layout(whole: PocFlow, opts: ViewOpts): Promise<Scene> {
       const label = text
         ? { text, at: placement.labels.get(e.id), always: true }
         : count > 1
-          ? { text: `${count} conditions`, always: false }
+          ? { text: countLabel(count, 'condition'), always: false }
           : undefined
       return {
         id: e.id,
@@ -258,7 +259,7 @@ function coverageNotes(flow: PocFlow, isStaged: boolean, stages: number, jumps: 
   }
   if (isStaged) {
     notes.push(
-      `The definition groups its steps into ${stages} stages. ⊕ opens a stage in place and ⊖ closes it; Expanded opens them all and Collapsed closes them all.`,
+      `The definition groups its steps into ${countLabel(stages, 'stage')}. ⊕ opens a stage in place and ⊖ closes it; Expanded opens them all and Collapsed closes them all.`,
     )
   }
   if (jumps > 0) {
@@ -279,7 +280,7 @@ function coverageNotes(flow: PocFlow, isStaged: boolean, stages: number, jumps: 
       `${unresolved} step${unresolved === 1 ? ' waits' : 's wait'} on something the analyser could not name; any of them may need a person.`,
     )
   }
-  if (flow.dropped.length > 0) notes.push(`${flow.dropped.length} wire elements not modelled.`)
+  if (flow.dropped.length > 0) notes.push(`${countLabel(flow.dropped.length, 'wire element')} not modelled.`)
   return notes
 }
 

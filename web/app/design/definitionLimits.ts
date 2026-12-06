@@ -6,6 +6,8 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { countLabel } from '../../lib/countLabel';
+
 /**
  * Limits on a graph the canvas draws. They match the server's limits in web/flow_definition_limits.go,
  * which rejects a larger definition before it reaches the browser; this check guards the canvas too.
@@ -21,10 +23,10 @@ export function flowDefinitionLimitProblem(graph: unknown): string | null {
   const { nodes, edges } = graph as { nodes?: unknown; edges?: unknown };
   if (!Array.isArray(nodes) || !Array.isArray(edges)) return 'The Flow Definition Graph has no nodes or edges array.';
   if (nodes.length > MAX_FLOW_DEFINITION_NODES) {
-    return `It has ${nodes.length} nodes; Dex Web draws at most ${MAX_FLOW_DEFINITION_NODES}.`;
+    return `It has ${countLabel(nodes.length, 'node')}; Dex Web draws at most ${MAX_FLOW_DEFINITION_NODES}.`;
   }
   if (edges.length > MAX_FLOW_DEFINITION_EDGES) {
-    return `It has ${edges.length} edges; Dex Web draws at most ${MAX_FLOW_DEFINITION_EDGES}.`;
+    return `It has ${countLabel(edges.length, 'edge')}; Dex Web draws at most ${MAX_FLOW_DEFINITION_EDGES}.`;
   }
   // An explicit stack, so a deeply nested graph cannot exhaust the call stack.
   const pending: { value: unknown; depth: number }[] = [{ value: graph, depth: 1 }];

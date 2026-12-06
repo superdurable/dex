@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { countLabel } from '../../../../lib/countLabel'
 import type { AgentRole } from '../model/agentic'
 import { answeringEntries, whoActs, type Branch, type PocFlow, type StepModel, type WhoActs } from '../model/pocFlow'
 import { fanOutOf } from '../model/routing'
@@ -219,7 +220,7 @@ function chipsOf(flow: PocFlow, step: StepModel, { jumps, arriving, alsoCatches 
   const fanOut = fanOutOf(step)
   if (fanOut > 0) chips.push({ kind: 'fork', text: fanOut === 2 ? 'Runs both paths at once' : `Runs ${fanOut} paths at once` })
   if (arriving > 3) {
-    chips.push({ kind: 'inbound', text: `← ${arriving} steps lead here`, title: 'One of them is drawn as a line' })
+    chips.push({ kind: 'inbound', text: `← ${countLabel(arriving, 'step')} lead here`, title: 'One of them is drawn as a line' })
   }
   if (alsoCatches > 0) {
     chips.push({
@@ -321,14 +322,14 @@ function recoveryMark(flow: PocFlow, step: StepModel): Box['recovery'] {
     (t) => t.fromStepId === step.id && t.kind !== 'failure_transition' && t.toStepId !== step.id,
   ).length
   if (step.recoveryRole === 'sink') {
-    return { glyph: '⇥', title: `Catches failures from ${step.inboundFailureCount} steps, and the flow stops here` }
+    return { glyph: '⇥', title: `Catches failures from ${countLabel(step.inboundFailureCount, 'step')}, and the flow stops here` }
   }
   if (step.recoveryRole === 'dispatcher') {
     return {
       glyph: '⇉',
       title: step.hasUniformFailurePolicy
         ? `Every step that can fail routes here (${step.inboundFailureCount}), and it can send the flow onward to ${onward}`
-        : `Catches failures from ${step.inboundFailureCount} steps, and can send the flow onward to ${onward}`,
+        : `Catches failures from ${countLabel(step.inboundFailureCount, 'step')}, and can send the flow onward to ${onward}`,
     }
   }
   return undefined

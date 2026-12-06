@@ -6,6 +6,8 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { countLabel } from '@/lib/countLabel';
+
 /** Control names, not field names: what can be searched comes from the Flow's own contract. */
 export const SEARCH_COPY = {
   statusLabel: 'Execution status',
@@ -36,6 +38,6 @@ export const SEARCH_COPY = {
     'No runs found at these Steps. Runs may still be waiting there: a Flow shows up in this search only if it set ActiveStepSearchMode.',
   noRunsAcrossFlowTypes: 'No runs of these Flow types.',
   moreRuns(shown: number): string {
-    return `Showing the first ${shown} runs. More match this search, so narrow it to see them.`;
+    return `Showing the first ${countLabel(shown, 'run')}. More match this search, so narrow it to see them.`;
   },
 } as const;

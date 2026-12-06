@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useState } from 'react';
 import { Info, Pencil } from 'lucide-react';
+import { countLabel } from '@/lib/countLabel';
 import { readResponseJSON } from '@/lib/http';
 import type { FlowSummary } from '@/lib/types';
 import { webURL } from '@/lib/basePath';
@@ -69,7 +70,7 @@ function StateSizeValue({ stateBytes, maxStateBytes }: { stateBytes?: number; ma
   const isOverBudget = stateBytes > maxStateBytes;
   const tone = isOverBudget ? 'is-over' : usedFraction >= nearStateBudgetFraction ? 'is-near' : '';
   const percent = Math.round((stateBytes / maxStateBytes) * 100);
-  const exactBytes = `${stateBytes.toLocaleString('en-US')} of ${maxStateBytes.toLocaleString('en-US')} bytes`;
+  const exactBytes = `${stateBytes.toLocaleString('en-US')} of ${countLabel(maxStateBytes, 'byte', maxStateBytes.toLocaleString('en-US'))}`;
   return (
     <span className={`flow-config-value state-size ${tone}`.trim()}>
       <span title={exactBytes}>{formatStateSize(stateBytes, maxStateBytes)}</span>
@@ -160,7 +161,7 @@ function windowLabel(windowEvents: number | undefined, supportsUnlimitedWindow: 
   if (windowEvents === undefined) return SERVER_DEFAULT;
   return supportsUnlimitedWindow && isUnlimitedWindow(windowEvents)
     ? WHOLE_HISTORY
-    : `Last ${windowEvents.toLocaleString()} events`;
+    : `Last ${countLabel(windowEvents, 'event', windowEvents.toLocaleString())}`;
 }
 
 /** Reads an enum field; protojson omits an unset field, and 0 is the unspecified value. */
@@ -377,7 +378,7 @@ export function FlowConfigCard({
           ? 'This window is smaller than the whole history, so older events may be deleted for good. '
             + 'Pruning runs after the next event.'
           : draftWindow < windowEvents
-            ? `This window is smaller than ${windowEvents.toLocaleString()} events, so older events may be deleted `
+            ? `This window is smaller than ${countLabel(windowEvents, 'event', windowEvents.toLocaleString())}, so older events may be deleted `
               + 'for good. Pruning runs after the next event.'
             : undefined;
     return (

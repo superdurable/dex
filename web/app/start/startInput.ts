@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import type { FlowV2StartInputSchema } from '@superdurable/flow-definition-renderer';
+import { countLabel } from '@/lib/countLabel';
 
 export interface StartInputDraft {
   mode: 'value' | 'null' | 'omitted';
@@ -109,7 +110,7 @@ function serializeValue(
     }
     case 'array': {
       if (schema.fixedLength !== undefined && draft.items.length !== schema.fixedLength) {
-        errors.push({ path, message: `Keep exactly ${schema.fixedLength} items.` });
+        errors.push({ path, message: `Keep exactly ${countLabel(schema.fixedLength, 'item')}.` });
       }
       const itemSchema = requiredSchema(schema.items);
       return `[${draft.items.map((item, index) =>

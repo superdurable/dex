@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ChevronRight, CircleAlert, Hourglass, Play, Plus, Send } from 'lucide-react';
+import { countLabel } from '@/lib/countLabel';
 import { flowErrorTypeLabel } from '@/lib/semantic';
 import { fetchServerInfoDisplay, supportsUnlimitedHistoryWindow } from '@/lib/serverInfo';
 import type { ActiveStepExecution, FlowHistoryEvent, FlowState, FlowSummary } from '@/lib/types';
@@ -408,7 +409,7 @@ function ActiveStep({
         {step.timers.length > 0 && (
           <JsonView
             value={step.timers}
-            label={`${step.timers.length} timers`}
+            label={countLabel(step.timers.length, 'timer')}
             persistKey={`overview:active-step:${step.stepType}:timers`}
           />
         )}

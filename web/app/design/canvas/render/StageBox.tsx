@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import type { JSX } from 'react'
+import { countLabel } from '../../../../lib/countLabel'
 import type { Box } from '../views/types'
 import { ChipRows, keyActivates, RunPillView, StartPill, TileView } from './CardParts'
 import { Glyph } from './Glyph'
@@ -26,6 +27,7 @@ export function StageBox({
 }): JSX.Element | null {
   const stage = box.stage
   if (stage === undefined) return null
+  const stepCountLabel = countLabel(stage.stepCount, 'step')
   const open = (): void => onOpen(box.id)
   return (
     <div
@@ -35,8 +37,8 @@ export function StageBox({
       data-kind="stage"
       data-actor={box.actor}
       data-now={now ? 'true' : undefined}
-      aria-label={`${box.title}, ${stage.stepCount} steps${box.pill ? `, ${box.pill.text}` : ''}. Open the stage.`}
-      title={`${box.title}: ⊕ opens it to show its ${stage.stepCount} steps`}
+      aria-label={`${box.title}, ${stepCountLabel}${box.pill ? `, ${box.pill.text}` : ''}. Open the stage.`}
+      title={`${box.title}: ⊕ opens it to show its ${stepCountLabel}`}
       style={{ width: `${box.w}px`, height: `${box.h}px` }}
       onClick={open}
       onKeyDown={(e) => keyActivates(e, open)}
@@ -51,7 +53,7 @@ export function StageBox({
           </span>
         ) : null}
         <span className="pstage-count">
-          {stage.stepCount} step{stage.stepCount === 1 ? '' : 's'}
+          {stepCountLabel}
         </span>
         <span className="pstage-open" aria-hidden="true">
           <Glyph name="plusCircle" />
