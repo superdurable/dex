@@ -187,6 +187,62 @@ export function answerPendingMastraToolInvocations(
   return { ...message, content: { ...message.content, parts } };
 }
 
+/**
+ * Replaces the result of every answered tool invocation whose call `hasSucceeded` with `omittedOutputText`, and drops
+ * its image placeholders.
+ * @returns The message unchanged when it has no such invocation.
+ */
+export function omitSucceededMastraToolInvocationResults(
+  message: MastraDBMessage,
+  hasSucceeded: (toolCallId: string) => boolean,
+  omittedOutputText: string,
+): MastraDBMessage {
+  let hasOmittedResult = false;
+  const parts = message.content.parts.map((part): MastraMessagePart => {
+    if (
+      !isToolInvocationPart(part) ||
+      part.toolInvocation.state !== "result" ||
+      !hasSucceeded(part.toolInvocation.toolCallId)
+    ) {
+      return part;
+    }
+    hasOmittedResult = true;
+    const { toolCallId, toolName, args } = part.toolInvocation;
+    const { providerMetadata, ...partWithoutMetadata } = part;
+    const { mastra, ...otherMetadata } = providerMetadata ?? {};
+    // Image placeholders live in mastra.modelOutput.
+    const { modelOutput: _modelOutput, ...otherMastraMetadata } = isRecord(mastra) ? mastra : {};
+    const keptMetadata = {
+      ...otherMetadata,
+      ...(Object.keys(otherMastraMetadata).length === 0 ? {} : { mastra: otherMastraMetadata }),
+    } as NonNullable<MastraToolInvocationPart["providerMetadata"]>;
+    return {
+      ...partWithoutMetadata,
+      toolInvocation: { state: "result", toolCallId, toolName, args, result: omittedOutputText },
+      ...(Object.keys(keptMetadata).length === 0 ? {} : { providerMetadata: keptMetadata }),
+    };
+  });
+  // Mastra also keeps a copy of each result in the legacy toolInvocations list.
+  const legacyInvocations = message.content.toolInvocations?.map((invocation) => {
+    if (invocation.state !== "result" || !hasSucceeded(invocation.toolCallId)) {
+      return invocation;
+    }
+    hasOmittedResult = true;
+    return { ...invocation, result: omittedOutputText };
+  });
+  if (!hasOmittedResult) {
+    return message;
+  }
+  return {
+    ...message,
+    content: {
+      ...message.content,
+      parts,
+      ...(legacyInvocations === undefined ? {} : { toolInvocations: legacyInvocations }),
+    },
+  };
+}
+
 export function formatMastraToolOutputText(result: unknown): string {
   if (typeof result === "string") {
     return result;

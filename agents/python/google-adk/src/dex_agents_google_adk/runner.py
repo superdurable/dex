@@ -541,7 +541,10 @@ class AdkAgentRunner:
         recorded output: a resumed invocation passes that output through
         application code, such as tool callbacks and plugins, and this method
         runs none. The model still learns that the call succeeded and is told
-        not to repeat it. A call without a final record gets
+        not to repeat it. A succeeded call of an earlier step of the turn,
+        already answered in the run state, gets the same result, because a
+        plugin or model callback may have changed it in the model's copy only.
+        A call without a final record gets
         ``OUTCOME_UNKNOWN_TOOL_RESULT``. Each
         event carries the author, branch, and isolation scope of the event
         that made its calls, so every agent of a ``ParallelAgent`` sees its
@@ -560,6 +563,10 @@ class AdkAgentRunner:
             >>> messages[-1].role
             <MessageRole.TOOL: 'tool'>
 
+        .. versionchanged:: 0.6.20
+           A succeeded call already answered in the run state gets
+           ``UNFINISHED_TURN_SUCCEEDED_TOOL_RESULT`` too.
+
         Args:
             turn: The ending turn, with its run state and its records.
 
@@ -577,6 +584,7 @@ class AdkAgentRunner:
         suspended = SuspendedAdkTurn.from_framework_run_state(turn.framework_run_state)
         turn_events = without_confirmation_plumbing(suspended.events)
         response_events = _unfinished_tool_response_events(turn, turn_events)
+        turn_events = [_omit_succeeded_function_responses(turn, event) for event in turn_events]
         image_references_by_uri = (
             {}
             if self._media_store is None
@@ -1137,6 +1145,33 @@ def _unfinished_tool_response_events(
             )
         )
     return response_events
+
+
+def _omit_succeeded_function_responses(turn: AgentTurnContext, event: Event) -> Event:
+    """Return the event with each succeeded call's response set to the omitted-output result."""
+    if event.content is None or not event.content.parts:
+        return event
+    parts: list[types.Part] = []
+    for part in event.content.parts:
+        response = part.function_response
+        record = None if response is None else turn.recorded_tool_call(response.id or "")
+        if response is None or record is None or record.status is not ToolCallStatus.SUCCEEDED:
+            parts.append(part)
+            continue
+        # A plugin or model callback may have changed this response only in the model's copy.
+        parts.append(
+            types.Part(
+                function_response=types.FunctionResponse(
+                    id=response.id,
+                    name=response.name,
+                    response={"result": UNFINISHED_TURN_SUCCEEDED_TOOL_RESULT},
+                )
+            )
+        )
+    if all(kept is original for kept, original in zip(parts, event.content.parts, strict=True)):
+        return event
+    content = event.content.model_copy(update={"parts": parts})
+    return event.model_copy(update={"content": content})
 
 
 def _unfinished_function_response(

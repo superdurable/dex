@@ -1630,8 +1630,8 @@ unknown outcome shows its error, cut to 1,024 bytes. Since 0.6.20; earlier versi
 `buildUnfinishedTurnMessages` gives a `succeeded` call `omittedOutputToolResult` without images too, in
 the built-in loop and every framework adapter. A context summary prompt built with
 `describeStoredMessageWithoutToolOutput`, and the built-in loop's summary request, show
-`contextSummaryOmittedToolOutput` for each tool output, and only the first line of each stored tool call
-note.
+`contextSummaryOmittedToolOutput` for each tool output and in place of each stored tool call note's
+outcome lines.
 
 An outcome longer than `toolCallNoteMaxOutputBytes` (2,000 UTF-8 bytes) keeps its longest prefix of
 whole code points within that budget, followed by `toolCallNoteTruncationMarker`, such as

@@ -53,6 +53,7 @@ import { toGenAIProviderName } from "./gen-ai-provider-names.js";
 import { executeMastraDeferredToolCall } from "./mastra-deferred-tool-execution.js";
 import {
   answerPendingMastraToolInvocations,
+  omitSucceededMastraToolInvocationResults,
   assignIncreasingCreatedAt,
   buildMastraToolResultMessage,
   buildMastraUserFrameworkMessage,
@@ -453,9 +454,10 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
    * The session calls it when the user steers or cancels a turn, and when a turn fails. The turn's messages so far
    * live in the run state until the turn ends, so this method returns them, with a result for every tool invocation
    * that waits for one. The result comes from the call's final record, as the next model call would have received
-   * it: the failure or the rejection, such as the steering or cancellation result. A succeeded call gets
-   * {@link omittedOutputToolResult} without images, because input processors may change a result once before the
-   * model reads it, and this method runs none of them. A call without a final record gets
+   * it: the failure or the rejection, such as the steering or cancellation result. Every succeeded call of the turn,
+   * answered in the run state or not, gets {@link omittedOutputToolResult} without images, because input processors
+   * may change a result once before the model reads it, and this method runs none of them. A call without a final
+   * record gets
    * {@link outcomeUnknownToolResult}.
    * Each invocation then has state `result`, as Mastra stores a call after its result, so the next turn replays a
    * complete conversation and the session stores no note.
@@ -475,7 +477,8 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
    * requested tools.
    * @throws {TypeError} When the run state is malformed. The session then stores its note instead.
    * @since 0.6.12
-   * Changed in 0.6.20: a succeeded call gets {@link omittedOutputToolResult} without images, not its recorded output.
+   * Changed in 0.6.20: every succeeded call gets {@link omittedOutputToolResult} without images, not its recorded or
+   * run-state output.
    */
   public buildUnfinishedTurnMessages(turn: AgentTurnContext): FrameworkMessage[] {
     if (turn.frameworkRunState === null) {
@@ -495,6 +498,13 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
           }
           return { outputText: describeToolCallOutcome(record), images: shouldShowImages ? (record.images ?? []) : [] };
         }),
+      )
+      .map((message) =>
+        omitSucceededMastraToolInvocationResults(
+          message,
+          (toolCallId) => turn.recordedToolCall(toolCallId)?.status === "succeeded",
+          omittedOutputToolResult,
+        ),
       )
       .map(projectMastraMessage);
   }

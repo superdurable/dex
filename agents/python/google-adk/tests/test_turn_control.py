@@ -125,6 +125,30 @@ async def test_steering_during_a_tool_stores_its_call_and_result_instead_of_a_no
     ]
 
 
+async def test_steering_omits_the_output_of_an_earlier_step_already_in_the_run_state(
+    harness: AdkAgentHarness,
+) -> None:
+    await harness.stack.start_worker()
+    session_id = harness.new_session_id()
+    command = f'call lookup {{"query": "secret-9"}} then {SLOW_WRITE_COMMAND}'
+    await harness.sessions.start_session(session_id, command)
+    gate = harness.gate(SLOW_WRITE_GATE)
+    await gate.wait_until_reached()
+
+    assert await harness.sessions.steer_user_message(session_id, text="recall")
+    gate.release()
+    snapshot = await harness.wait_for_turns(session_id, 2)
+
+    # A plugin or model callback may have changed the first response in the model's copy only.
+    assert _tool_responses(snapshot) == [
+        ("lookup", {"result": UNFINISHED_TURN_SUCCEEDED_TOOL_RESULT}),
+        ("slow_write", {"result": UNFINISHED_TURN_SUCCEEDED_TOOL_RESULT}),
+    ]
+    assert not any("found secret-9" in message.framework_item for message in snapshot.messages)
+    assert not _has_core_note(snapshot)
+    assert harness.invocations.count("lookup") == 1
+
+
 async def test_cancel_turn_stores_the_cancellation_result_of_a_call_waiting_for_approval(
     harness: AdkAgentHarness,
 ) -> None:
