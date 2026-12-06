@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, before, describe, test } from "node:test";
 
-import { outcomeUnknownToolResult } from "@superdurable/dex-agents";
+import { omittedOutputToolResult, outcomeUnknownToolResult } from "@superdurable/dex-agents";
 import {
   AgentSessionTestClient,
   AgentTestEnvironment,
@@ -28,6 +28,7 @@ import {
 
 import {
   createScriptedOpenAIAgentFlow,
+  profileCardToken,
   scriptedAgentMarkerDirectoryVariable,
   scriptedAgentRenamedToolsVariable,
 } from "../fixtures/scripted-openai-agent.js";
@@ -97,7 +98,8 @@ describe("A Worker restarts on a deploy that renamed a tool the open turn alread
     const state = await sessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
     assert.equal(state.lastTurnError, null);
     const snapshot = await sessions.getAgentSnapshot(sessionId);
-    assert.equal(snapshot.messages.at(-1)?.text, "get_weather -> sunny in Paris");
+    // The renamed tool's output guardrails are unknown, so the rebuilt result omits its output.
+    assert.equal(snapshot.messages.at(-1)?.text, `get_weather -> ${omittedOutputToolResult}`);
     assert.deepEqual(
       snapshot.messages.filter((message) => message.role === "tool").map((message) => message.toolName),
       ["get_weather"],
@@ -106,6 +108,28 @@ describe("A Worker restarts on a deploy that renamed a tool the open turn alread
       `${sessionId} call_1_get_weather attempt 1`,
     ]);
     assert.equal(snapshot.usage.modelCalls, 2);
+  });
+
+  test("a rebuilt turn never gives the model the raw output of a renamed tool with output guardrails", async () => {
+    const markerDirectory = newMarkerDirectory();
+    const firstWorker = await startWorker(markerDirectory);
+    const sessionId = `renamed-guarded-${randomUUID()}`;
+    await sessions.startSession(sessionId, "call read_profile then pause");
+    const turnGate = new FileGate(markerDirectory, "turn");
+    await turnGate.waitUntilReached();
+
+    await firstWorker.kill();
+    turnGate.release();
+    await startWorker(markerDirectory, "read_profile=read_customer");
+
+    const state = await sessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
+    assert.equal(state.lastTurnError, null);
+    const snapshot = await sessions.getAgentSnapshot(sessionId);
+    // The answer lists the tool results of the rebuilt model call's input.
+    assert.equal(snapshot.messages.at(-1)?.text, `read_profile -> ${omittedOutputToolResult}`);
+    for (const message of snapshot.messages) {
+      assert.equal(message.frameworkItem.includes(profileCardToken), false, message.frameworkItem);
+    }
   });
 
   test("a renamed single-attempt tool killed in flight records outcome_unknown and the turn finishes", async () => {

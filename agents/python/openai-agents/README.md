@@ -166,12 +166,20 @@ receives the recorded result. They may replace it, so since 0.6.20 the core's
 tool call notes show `OMITTED_OUTPUT_TOOL_RESULT` for a succeeded call of a
 tool with `tool_output_guardrails`, never its recorded output. For the same
 reason, the items of an unfinished or rebuilt turn give such a call the result
-`OMITTED_OUTPUT_TOOL_RESULT`.
+`OMITTED_OUTPUT_TOOL_RESULT`. A call of a tool the Worker no longer has, such
+as a renamed one, gets the same text in both places. Notes also omit every
+succeeded output when the `RunConfig` has a `call_model_input_filter`: the
+filter may hide a tool result but leave the note's user message unchanged.
 
 A tool with an output type (`function_tool(output_type=...)`) records the JSON
 its type adapter dumps, and the resumed run validates it again. A failed,
 rejected, or unknown result reaches the model as the SDK's tool error output,
-which skips the output schema.
+which skips the output schema. Since 0.6.20, a tool output that fails its
+output type fails the call with "<tool> returned an output that does not
+match its declared output type", without the output or the validation
+details, which may quote it. Retries and the possibly-written state work as
+for any other exception; a `ToolExecutionError` your tool raises keeps its
+own message.
 
 When a turn fails after tool calls finished, the session stores a turn-failure
 note through `build_user_message`. The runner stores it as a user input item,

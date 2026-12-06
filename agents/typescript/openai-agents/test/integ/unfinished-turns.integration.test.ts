@@ -174,6 +174,34 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     }
   });
 
+  test("a failed call of a tool with output guardrails keeps its failure text in a cancelled turn", async () => {
+    const sessionId = `guarded-failed-${randomUUID()}`;
+    const turnGate = new FileGate(markerDirectory, "turn");
+    const arrivalsBefore = turnGate.reachedCount();
+    await sessions.startSession(sessionId, "call read_archived_profile then pause");
+    await turnGate.waitUntilReached(arrivalsBefore + 1);
+    assert.equal(await sessions.cancelTurn(sessionId), true);
+    await sessions.waitForCompletedTurns(sessionId, 1);
+
+    const messages = (await sessions.getAgentSnapshot(sessionId)).messages;
+    assert.deepEqual(messages.map(describeMessage), [
+      "1 turn-1 user call read_archived_profile then pause",
+      "2 turn-1 assistant function_call read_archived_profile",
+      "3 turn-1 tool function_call_result read_archived_profile The tool call failed: the profile is archived",
+    ]);
+    // The stored item is the next model call's input for this call.
+    assert.deepEqual(JSON.parse(messages[2]?.frameworkItem ?? "null"), {
+      type: "function_call_result",
+      name: "read_archived_profile",
+      callId: "call_1_read_archived_profile",
+      status: "completed",
+      output: { type: "text", text: "The tool call failed: the profile is archived" },
+    });
+    assert.equal(await sessions.sendUserMessage(sessionId, "history"), true);
+    const state = await sessions.waitForCompletedTurns(sessionId, 2);
+    assert.equal(state.lastTurnError, null);
+  });
+
   test("a failed call of a cancelled turn stores the failure as a completed turn does", async () => {
     const completedSessionId = `failed-completed-${randomUUID()}`;
     await sessions.startSession(completedSessionId, "call delete_account");

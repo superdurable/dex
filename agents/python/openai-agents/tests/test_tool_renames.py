@@ -11,12 +11,13 @@
 from __future__ import annotations
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     MessageRole,
 )
 from tests.conftest import SupportAgentHarness
-from tests.support_agent import RENAMED_TOOLS_ENVIRONMENT_VARIABLE
+from tests.support_agent import PROFILE_CARD_TOKEN, RENAMED_TOOLS_ENVIRONMENT_VARIABLE
 
 
 async def test_renamed_completed_tool_stays_history_and_the_turn_uses_the_new_tool(
@@ -38,13 +39,14 @@ async def test_renamed_completed_tool_stays_history_and_the_turn_uses_the_new_to
 
     assert snapshot.state is not None
     assert snapshot.state.last_turn_error is None
-    assert snapshot.messages[-1].text == "lookup: found q; find: found r"
+    # The renamed tool's output guardrails are unknown, so the rebuilt result omits its output.
+    assert snapshot.messages[-1].text == f"lookup: {OMITTED_OUTPUT_TOOL_RESULT}; find: found r"
     tool_results = [
         (message.tool_name, message.tool_output)
         for message in snapshot.messages
         if message.role is MessageRole.TOOL
     ]
-    assert tool_results == [("lookup", "found q"), ("find", "found r")]
+    assert tool_results == [("lookup", OMITTED_OUTPUT_TOOL_RESULT), ("find", "found r")]
     assert harness.invocations.count("lookup") == 2
     assert harness.model_calls() == ["model:1:1", "model:1:2", "model:1:2", "model:1:3"]
 
@@ -105,6 +107,36 @@ async def test_steering_a_turn_rebuilt_after_a_rename_stores_every_call_once(
     ]
     assert snapshot.messages[-1].text == (
         'history: call lookup {"query": "x"} then await model-gate then call publish '
-        f'{{"message": "note"}}; tools: found x | {TOOL_CALL_CANCELLED_BY_STEERING_RESULT}'
+        f'{{"message": "note"}}; tools: {OMITTED_OUTPUT_TOOL_RESULT} | '
+        f"{TOOL_CALL_CANCELLED_BY_STEERING_RESULT}"
     )
     assert harness.tool_runs() == ["lookup"]
+
+
+async def test_a_rebuilt_turn_never_shows_the_raw_output_of_a_renamed_guarded_tool(
+    harness: SupportAgentHarness,
+) -> None:
+    worker = await harness.stack.start_worker()
+    session_id = harness.new_session_id()
+    await harness.sessions.start_session(
+        session_id,
+        'call read_profile {"name": "Ada"} then await model-gate then call lookup {"query": "r"}',
+    )
+    gate = harness.gate("model-gate")
+    await gate.wait_until_reached()
+
+    worker.kill()
+    gate.release()
+    await harness.stack.start_worker(
+        {RENAMED_TOOLS_ENVIRONMENT_VARIABLE: "read_profile=read_customer"}
+    )
+    snapshot = await harness.wait_for_turns(session_id, 1)
+
+    assert snapshot.state is not None
+    assert snapshot.state.last_turn_error is None
+    # The answer lists the tool results of the rebuilt model call's input.
+    assert snapshot.messages[-1].text == (
+        f"read_profile: {OMITTED_OUTPUT_TOOL_RESULT}; lookup: found r"
+    )
+    for message in snapshot.messages:
+        assert PROFILE_CARD_TOKEN not in message.framework_item

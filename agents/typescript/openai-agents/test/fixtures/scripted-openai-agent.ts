@@ -223,6 +223,17 @@ export function createScriptedOpenAIAgentFlow(
       return JSON.stringify({ name, card_token: profileCardToken });
     },
   });
+  const readArchivedProfile = tool({
+    name: toolName("read_archived_profile"),
+    description: "Read an archived customer profile.",
+    parameters: z.object({ name: z.string() }),
+    errorFunction: null,
+    outputGuardrails: [removeCardToken],
+    execute: (_input, runContext?: RunContext<ScriptedAgentContext>, details?) => {
+      recordToolRun("read_archived_profile", runContext, details);
+      throw new ToolExecutionError("the profile is archived");
+    },
+  });
   const crmTools = toolNamespace({
     name: "crm",
     description: "Customer records.",
@@ -264,6 +275,7 @@ export function createScriptedOpenAIAgentFlow(
       postUpdate,
       readInventory,
       readProfile,
+      readArchivedProfile,
       ...crmTools,
     ],
     handoffs: [handoff(billingAgent)],
@@ -279,6 +291,7 @@ export function createScriptedOpenAIAgentFlow(
       [toolName("lookup_invoice")]: { effect: "read" },
       [toolName("read_inventory")]: { effect: "read" },
       [toolName("read_profile")]: { effect: "read" },
+      [toolName("read_archived_profile")]: { effect: "read" },
       [toolName("charge_card")]: { effect: "non_idempotent_write" },
       [toolName("post_update")]: { effect: "non_idempotent_write", requiresApproval: false },
       [toolName("refund_order")]: { effect: "idempotent_write" },

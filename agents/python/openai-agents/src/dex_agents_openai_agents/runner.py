@@ -35,6 +35,7 @@ from agents import (
     ToolApprovalItem,
     ToolInputGuardrailData,
     Usage,
+    UserError,
 )
 from agents.agent_tool_state import consume_agent_tool_run_result, get_agent_tool_state_scope
 from agents.models.fake_id import FAKE_RESPONSES_ID
@@ -380,12 +381,14 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
     def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
         """Return the result text the model sees for a succeeded call, for tool call notes.
 
-        A function tool with ``tool_output_guardrails`` gets ``None``: the
-        resumed run passes the recorded output through them, and they may
-        replace it, so a note shows the core's omitted-output text instead. A
-        tool source's call, or a tool without output guardrails, gets its
-        recorded output, which the model reads unchanged. The method runs no
-        application code.
+        It returns the recorded output only when the runner can prove the
+        model reads it unchanged: the call is a tool source's call, or its
+        function tool still exists under the recorded name without
+        ``tool_output_guardrails``, and the run config has no
+        ``call_model_input_filter``. Otherwise it returns ``None``, and a
+        note shows the core's omitted-output text: output guardrails and the
+        input filter may change what the model sees, and a renamed or removed
+        tool's guardrails are unknown. The method runs no application code.
 
         .. versionadded:: 0.6.20
 
@@ -393,17 +396,23 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             tool_call: A ``SUCCEEDED`` record.
 
         Returns:
-            ``describe_tool_call_outcome(tool_call)``, or ``None`` for a tool
-            with output guardrails.
+            ``describe_tool_call_outcome(tool_call)``, or ``None`` when the
+            runner cannot prove the model saw it.
         """
-        tool = (
-            None
-            if self._tool_sources.is_source_tool_call(tool_call)
-            else self._graph.tools_by_qualified_name.get(tool_call.tool_name)
+        # The filter may hide the result in a tool result item but not in a note's user message.
+        has_input_filter = (
+            self._run_config is not None and self._run_config.call_model_input_filter is not None
         )
-        if tool is not None and tool.original_tool.tool_output_guardrails:
+        if has_input_filter or not self._is_recorded_output_tool_result(tool_call):
             return None
         return describe_tool_call_outcome(tool_call)
+
+    def _is_recorded_output_tool_result(self, tool_call: AgentToolCall) -> bool:
+        # Output guardrails run once, when the resumed run receives the result.
+        if self._tool_sources.is_source_tool_call(tool_call):
+            return True
+        tool = self._graph.tools_by_qualified_name.get(tool_call.tool_name)
+        return tool is not None and not tool.original_tool.tool_output_guardrails
 
     def _build_user_message_with_images(
         self, text: str, images: Sequence[AgentImageReference]
@@ -434,16 +443,17 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         result, as ``new_messages``, and runs the model call from that history
         with the agent's current tools. The rebuilt run gets the turn's
         remaining ``max_turns``, and the agent's input guardrails run again. As
-        in ``build_unfinished_turn_messages``, a succeeded call of a tool with
-        output guardrails gets ``OMITTED_OUTPUT_TOOL_RESULT``.
+        in ``build_unfinished_turn_messages``, a succeeded call of the renamed
+        or removed tool, or of a tool with output guardrails, gets
+        ``OMITTED_OUTPUT_TOOL_RESULT``.
 
         .. versionchanged:: 0.6.15
            A paused call of a renamed or removed tool rebuilds the turn instead
            of failing it.
 
         .. versionchanged:: 0.6.20
-           A rebuilt succeeded call of a tool with output guardrails gets
-           ``OMITTED_OUTPUT_TOOL_RESULT``.
+           Such a rebuilt succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT``,
+           not its recorded output.
 
         Args:
             turn: Committed session state for this model call.
@@ -528,16 +538,18 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         without a final record gets ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next
         turn's model input then holds every call with its result, and no note.
 
-        A succeeded call of a function tool with ``tool_output_guardrails``
-        gets ``OMITTED_OUTPUT_TOOL_RESULT`` instead of its output. The resumed
-        run would pass the output through those guardrails, which may replace
-        it, and this method runs no application code.
+        A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT``, without images,
+        when its tool has ``tool_output_guardrails`` or is renamed or
+        removed. The resumed run would pass the output through the guardrails
+        once, and this method runs no application code. The run config's
+        ``call_model_input_filter`` still sees every stored result at each
+        model call, so it does not change the stored result.
 
         .. versionadded:: 0.6.12
 
         .. versionchanged:: 0.6.20
-           A succeeded call of a tool with output guardrails gets
-           ``OMITTED_OUTPUT_TOOL_RESULT``, not its recorded output.
+           Such a call gets ``OMITTED_OUTPUT_TOOL_RESULT``, not its recorded
+           output.
 
         Args:
             turn: The ending turn, with every record final.
@@ -569,12 +581,9 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             )
         if record is None or not record.status.is_final:
             return OUTCOME_UNKNOWN_TOOL_RESULT
-        if (
-            record.status is ToolCallStatus.SUCCEEDED
-            and tool is not None
-            and tool.original_tool.tool_output_guardrails
+        if record.status is ToolCallStatus.SUCCEEDED and not self._is_recorded_output_tool_result(
+            record
         ):
-            # Output guardrails may replace the output, and only the resumed run may call them.
             return OMITTED_OUTPUT_TOOL_RESULT
         output = describe_tool_call_outcome(record)
         if self._media_store is None or not record.images:
@@ -697,6 +706,10 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         write. A single-attempt call records ``outcome_unknown`` at once. The
         tool's ``timeout_seconds`` applies, and a timeout fails the Step.
 
+        .. versionchanged:: 0.6.20
+           An output that does not match the tool's ``output_type`` raises a
+           ``UserError`` whose text never holds the output.
+
         Args:
             call: The approved record and its idempotency key. Inside the tool,
                 ``get_current_deferred_tool_execution()`` returns it.
@@ -714,6 +727,10 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
                 took effect. The session records ``OUTCOME_UNKNOWN``.
             LookupError: A source built the call, but no source of that name
                 is configured on this Worker, so the effect class decides.
+            UserError: The output does not match the tool's ``output_type``.
+                It fails the Step attempt like any other exception. Its text
+                never holds the output, even with the SDK's tool-data
+                diagnostics on, so a later note cannot show it.
             Exception: Any other tool exception fails the Step attempt.
         """
         record = call.tool_call
@@ -753,6 +770,11 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             )
             async with timeout:
                 output = await execution_tool.on_invoke_tool(context, record.arguments)
+        except UserError as error:
+            if not _is_output_type_mismatch(tool, error):
+                raise
+            # With tool-data diagnostics on, the SDK's text holds the invalid output.
+            raise UserError(_output_type_mismatch_message(tool)) from None
         finally:
             _ACTIVE_DEFERRED_TOOL_EXECUTION.reset(token)
         _reject_nested_interruptions(tool, context)
@@ -990,8 +1012,28 @@ def _record_tool_output(tool: DeferrableFunctionTool, output: Any) -> str:
         return format_tool_output(output)
     if isinstance(output, str):
         return output
+    try:
+        validated = adapter.validate_python(output)
+    except ValidationError:
+        # The validation error's text holds the invalid output.
+        raise UserError(_output_type_mismatch_message(tool)) from None
     # The resumed run validates the recorded text with the same adapter.
-    return adapter.dump_json(adapter.validate_python(output), by_alias=True).decode()
+    return adapter.dump_json(validated, by_alias=True).decode()
+
+
+_OUTPUT_TYPE_MISMATCH_TEXT = "returned an output that does not match its declared output type"
+
+
+def _output_type_mismatch_message(tool: DeferrableFunctionTool) -> str:
+    return f"Function tool {tool.name} {_OUTPUT_TYPE_MISMATCH_TEXT}"
+
+
+def _is_output_type_mismatch(tool: DeferrableFunctionTool, error: UserError) -> bool:
+    return (
+        tool.output_type_adapter is not None
+        and isinstance(error.__cause__, ValidationError)
+        and _OUTPUT_TYPE_MISMATCH_TEXT in str(error)
+    )
 
 
 def _omit_application_context(context: Any) -> Mapping[str, Any]:

@@ -23,8 +23,8 @@ const options: UnfinishedTurnItemOptions = {
   inspectFunctionCall: (functionCall) => ({
     isRecordOfCall: (record) => record.toolName === functionCall.name,
     hasOutputSchema: false,
-    hasOutputGuardrails: false,
   }),
+  isRecordedOutputToolResult: () => true,
 };
 
 describe("readUnfinishedTurnItems", () => {

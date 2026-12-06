@@ -341,7 +341,11 @@ failure the model should see.
 - Output guardrails run when the resumed `RunModel` returns the recorded
   result. They may replace it, so since 0.6.20 the core's tool call notes show
   `omittedOutputToolResult` for a succeeded call of a tool with
-  `outputGuardrails`, never its recorded output.
+  `outputGuardrails`, never its recorded output. A call of a tool the Worker
+  no longer has, such as a renamed one, gets the same text in notes and in
+  unfinished or rebuilt turns. Notes also omit every succeeded output when
+  the `runConfig` has a `callModelInputFilter`, which may hide a tool result
+  but leave the note's user message unchanged.
 
 ## Testing
 

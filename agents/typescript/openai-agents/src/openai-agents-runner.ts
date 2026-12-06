@@ -186,20 +186,30 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
   /**
    * Returns the result text the model sees for a succeeded call, so the session's tool call notes show only that.
    *
-   * A function tool with `outputGuardrails` gets `null`: the resumed run passes the recorded output through them,
-   * and they may replace it, so a note shows the core's omitted-output text instead. A tool source's call, or a tool
-   * without output guardrails, gets its recorded output, which the model reads unchanged. The method runs no
-   * application code.
+   * It returns the recorded output only when the runner can prove the model reads it unchanged: the call is a tool
+   * source's call, or its function tool still exists under the recorded name without `outputGuardrails`, and
+   * `runConfig.callModelInputFilter` is not set. Otherwise it returns `null`, and a note shows the core's
+   * omitted-output text: output guardrails and the input filter may change what the model sees, and a renamed or
+   * removed tool's guardrails are unknown. The method runs no application code.
    *
    * @param toolCall - A `succeeded` record.
-   * @returns The recorded output as `describeToolCallOutcome` gives it, or `null` for a tool with output guardrails.
+   * @returns The recorded output as `describeToolCallOutcome` gives it, or `null` when the runner cannot prove the
+   * model saw it.
    * @since 0.6.20
    */
   public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
-    const outputGuardrails = this.toolSources.isSourceToolCall(toolCall)
-      ? undefined
-      : this.agentGraph.functionTools.get(toolCall.toolName)?.originalTool.outputGuardrails;
-    return outputGuardrails !== undefined && outputGuardrails.length > 0 ? null : describeToolCallOutcome(toolCall);
+    // The filter may hide the result in a tool result item but not in a note's user message.
+    const hasInputFilter = this.settings.runConfig.callModelInputFilter !== undefined;
+    return !hasInputFilter && this.isRecordedOutputToolResult(toolCall) ? describeToolCallOutcome(toolCall) : null;
+  }
+
+  // Output guardrails run once, when the resumed run receives the result.
+  private isRecordedOutputToolResult(toolCall: AgentToolCall): boolean {
+    if (this.toolSources.isSourceToolCall(toolCall)) {
+      return true;
+    }
+    const originalTool = this.agentGraph.functionTools.get(toolCall.toolName)?.originalTool;
+    return originalTool !== undefined && (originalTool.outputGuardrails?.length ?? 0) === 0;
   }
 
   /**
@@ -209,12 +219,12 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * removed it, the SDK cannot restore the `RunState`. The runner then rebuilds the turn from the session's
    * records: it returns the turn's items so far, with every call's recorded result, as `newMessages`, and runs the
    * model call from that history with the agent's current tools. The rebuilt run gets the turn's remaining
-   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, a succeeded call of
-   * a tool with output guardrails gets `omittedOutputToolResult`.
+   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, a succeeded call of the
+   * renamed or removed tool, or of a tool with output guardrails, gets `omittedOutputToolResult`.
    *
    * Changed in 0.6.15: a call of a renamed or removed tool rebuilds the turn instead of failing it.
    *
-   * Changed in 0.6.20: a rebuilt succeeded call of a tool with output guardrails gets `omittedOutputToolResult`.
+   * Changed in 0.6.20: such a rebuilt succeeded call gets `omittedOutputToolResult`, not its recorded output.
    * @param turn - Committed session state for this model call.
    * @returns `tool_calls_requested` when the model asked for tools, else `completed` with the turn's new items.
    * @throws {Error} When a call's tool is gone and the turn's items cannot be rebuilt, or any SDK or model error.
@@ -294,12 +304,12 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * core's steering result. A call without a final record gets `outcomeUnknownToolResult`. The next turn's model
    * input then holds every call with its result, and no note.
    *
-   * A succeeded call of a function tool with `outputGuardrails` gets `omittedOutputToolResult` instead of its
-   * output. The resumed run would pass the output through those guardrails, which may replace it, and this method
-   * runs no application code.
+   * A succeeded call gets `omittedOutputToolResult`, without images, when its tool has `outputGuardrails` or is
+   * renamed or removed. The resumed run would pass the output through the guardrails once, and this method runs no
+   * application code. `runConfig.callModelInputFilter` still sees every stored result at each model call, so it does
+   * not change the stored result.
    *
-   * Changed in 0.6.20: a succeeded call of a tool with output guardrails gets `omittedOutputToolResult`, not its
-   * recorded output.
+   * Changed in 0.6.20: such a call gets `omittedOutputToolResult`, not its recorded output.
    * @param turn - The ended turn, with every record final.
    * @returns The turn's items not stored yet, in order; none when the turn has no run state.
    * @throws {Error} When the `RunState` cannot be read or holds a call that cannot be answered, such as one before
@@ -325,17 +335,16 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
   private readUnfinishedTurnItems(turn: AgentTurnContext): AgentInputItem[] {
     return readUnfinishedTurnItems(turn, {
       showsToolImages: this.settings.mediaStore !== undefined,
+      isRecordedOutputToolResult: (record) => this.isRecordedOutputToolResult(record),
       inspectFunctionCall: (functionCall) => {
         const functionToolName = getToolCallDisplayName(functionCall) ?? functionCall.name;
-        const originalTool = this.agentGraph.functionTools.get(functionToolName)?.originalTool;
         return {
           // As on resume: a source tool's record names the source's tool, which the model sees renamed.
           isRecordOfCall: (record) =>
             this.toolSources.isSourceToolCall(record)
               ? readFunctionToolName(record.toolName) === functionToolName
               : record.toolName === functionToolName,
-          hasOutputSchema: originalTool?.outputSchema !== undefined,
-          hasOutputGuardrails: (originalTool?.outputGuardrails?.length ?? 0) > 0,
+          hasOutputSchema: this.agentGraph.functionTools.get(functionToolName)?.originalTool.outputSchema !== undefined,
         };
       },
     });

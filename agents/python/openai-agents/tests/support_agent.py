@@ -22,7 +22,7 @@ import os
 from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from agents import (
     Agent,
@@ -37,6 +37,7 @@ from agents import (
     tool_input_guardrail,
     tool_output_guardrail,
 )
+from agents.run_config import CallModelData, ModelInputData
 from pydantic import BaseModel
 
 from dex_agents import AgentSessionFlow, ToolEffect, ToolExecutionError, ToolPolicy
@@ -52,6 +53,9 @@ STATE_DIR_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_STATE_DIR"
 INTERRUPT_DEADLINE_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_INTERRUPT_DEADLINE_SECONDS"
 # Comma-separated ``old=new`` tool names, as a deploy that renames tools would change them.
 RENAMED_TOOLS_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_RENAMED_TOOLS"
+# "1" gives the Worker's run config a call_model_input_filter that replaces every tool result.
+TOOL_RESULT_FILTER_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_TOOL_RESULT_FILTER"
+REDACTED_TOOL_RESULT = "tool result redacted by the application"
 INVOCATION_LOG_NAME = "invocations.log"
 IDEMPOTENCY_KEY_LOG_NAME = "idempotency-keys.log"
 # read_profile returns this private field; its output guardrail replaces the result.
@@ -67,6 +71,7 @@ TOOL_POLICIES = {
     "transfer": ToolPolicy(ToolEffect.IDEMPOTENT_WRITE),
     "slow_write": ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE, requires_approval=False),
     "pay": ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE, requires_approval=False),
+    "issue_receipt": ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE, requires_approval=False),
     "refund": ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE),
     "run_sql": ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE, requires_approval=False),
 }
@@ -81,6 +86,8 @@ def build_support_agent_flow(
     state_dir: Path,
     interrupt_deadline: timedelta | None = None,
     renamed_tools: Mapping[str, str] | None = None,
+    *,
+    filters_tool_results: bool = False,
 ) -> AgentSessionFlow:
     new_names = dict(renamed_tools or {})
 
@@ -177,6 +184,13 @@ def build_support_agent_flow(
         invocations.record("run_sql")
         return f"ran {sql}"
 
+    @function_tool(output_type=Receipt)
+    def issue_receipt(order: str) -> Any:
+        """Issue a receipt for an order."""
+        invocations.record("issue_receipt")
+        # The result lacks Receipt.amount, so the SDK's output check fails with it in the text.
+        return {"receipt_id": f"receipt-{order}", "card_token": PROFILE_CARD_TOKEN}
+
     @tool_output_guardrail
     def remove_card_token(data: ToolOutputGuardrailData) -> ToolGuardrailFunctionOutput:
         if PROFILE_CARD_TOKEN in str(data.output):
@@ -226,6 +240,7 @@ def build_support_agent_flow(
                     pay,
                     run_sql,
                     read_profile,
+                    issue_receipt,
                 ],
             ),
             researcher.as_tool(tool_name="ask_researcher", tool_description="Ask a researcher."),
@@ -237,7 +252,23 @@ def build_support_agent_flow(
         flow_type=SUPPORT_AGENT_FLOW_TYPE,
         tool_policies={new_names.get(name, name): policy for name, policy in TOOL_POLICIES.items()},
         interrupt_deadline=interrupt_deadline,
-        run_config=RunConfig(tracing_disabled=True),
+        run_config=RunConfig(
+            tracing_disabled=True,
+            call_model_input_filter=_redact_tool_results if filters_tool_results else None,
+        ),
+    )
+
+
+def _redact_tool_results(data: CallModelData[Any]) -> ModelInputData:
+    """Replace every tool result in the model input, as an application's redaction filter would."""
+    return ModelInputData(
+        input=[
+            cast(Any, {**item, "output": REDACTED_TOOL_RESULT})
+            if isinstance(item, dict) and item.get("type") == "function_call_output"
+            else item
+            for item in data.model_data.input
+        ],
+        instructions=data.model_data.instructions,
     )
 
 
@@ -248,4 +279,5 @@ def build_support_agent_flow_from_environment() -> AgentSessionFlow:
         Path(os.environ[STATE_DIR_ENVIRONMENT_VARIABLE]),
         None if deadline_seconds is None else timedelta(seconds=float(deadline_seconds)),
         dict(pair.split("=", 1) for pair in renamed_tools.split(",") if pair),
+        filters_tool_results=os.environ.get(TOOL_RESULT_FILTER_ENVIRONMENT_VARIABLE) == "1",
     )
