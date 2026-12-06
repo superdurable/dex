@@ -36,6 +36,7 @@ public final class ClientOptions {
     private final ObjectMapper objectMapper;
     private final Credential credential;
     private final FlowServiceTlsOptions flowServiceTls;
+    private final int grpcMaxMessageBytes;
 
     /** Creates options for {@code localhost:8801} with the default Jackson mapper. */
     public ClientOptions() {
@@ -61,14 +62,15 @@ public final class ClientOptions {
     public ClientOptions(
             final String serverAddress,
             final ObjectMapper objectMapper) {
-        this(serverAddress, objectMapper, null, null);
+        this(serverAddress, objectMapper, null, null, 0);
     }
 
     private ClientOptions(
             final String serverAddress,
             final ObjectMapper objectMapper,
             final Credential credential,
-            final FlowServiceTlsOptions flowServiceTls) {
+            final FlowServiceTlsOptions flowServiceTls,
+            final int grpcMaxMessageBytes) {
         if (objectMapper == null) {
             throw new IllegalArgumentException("objectMapper is required");
         }
@@ -76,6 +78,7 @@ public final class ClientOptions {
         this.objectMapper = objectMapper;
         this.credential = credential;
         this.flowServiceTls = flowServiceTls;
+        this.grpcMaxMessageBytes = grpcMaxMessageBytes;
     }
 
     /**
@@ -113,12 +116,17 @@ public final class ClientOptions {
         return flowServiceTls;
     }
 
+    int getGrpcMaxMessageBytes() {
+        return grpcMaxMessageBytes;
+    }
+
     /** Builds immutable Client options. */
     public static final class Builder {
         private String serverAddress = "localhost:8801";
         private ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
         private Credential credential;
         private FlowServiceTlsOptions flowServiceTls;
+        private int grpcMaxMessageBytes;
 
         private Builder() {
         }
@@ -146,6 +154,31 @@ public final class ClientOptions {
          */
         public Builder flowServiceTls(final FlowServiceTlsOptions value) {
             this.flowServiceTls = value;
+            return this;
+        }
+
+        /**
+         * Sets the maximum size in bytes of a gRPC message sent or received by the Client.
+         *
+         * <p>Zero is the default. It allows 32 MiB per response, matching the server's default,
+         * and leaves sends bounded by the server's receive limit. A positive value limits both
+         * directions, including RPC results, state reads, and blob loads. Leave room for metadata above the largest
+         * application value. To carry larger values, raise this limit and the server's
+         * {@code api.grpcMaxMessageBytes}.
+         *
+         * <pre>{@code
+         * ClientOptions options = ClientOptions.newBuilder()
+         *         .grpcMaxMessageBytes(64 << 20)
+         *         .build();
+         * }</pre>
+         *
+         * @param value zero for the default, or a positive limit in bytes
+         * @return this builder
+         * @throws IllegalArgumentException if value is negative
+         * @since 1.45.3
+         */
+        public Builder grpcMaxMessageBytes(final int value) {
+            this.grpcMaxMessageBytes = GrpcMessageLimits.validateConfiguredBytes(value);
             return this;
         }
 
@@ -187,7 +220,7 @@ public final class ClientOptions {
          * @throws IllegalArgumentException if the mapper is null
          */
         public ClientOptions build() {
-            return new ClientOptions(serverAddress, objectMapper, credential, flowServiceTls);
+            return new ClientOptions(serverAddress, objectMapper, credential, flowServiceTls, grpcMaxMessageBytes);
         }
     }
 }

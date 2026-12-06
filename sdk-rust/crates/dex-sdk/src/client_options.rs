@@ -8,7 +8,43 @@
 
 use std::sync::Arc;
 
+use dex_protocol::dex::flow_service_client::FlowServiceClient;
+use tonic::transport::Endpoint;
+
+use crate::credential::{CredentialChannel, CredentialInterceptor};
 use crate::{Credential, FlowServiceTlsOptions};
+
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct GrpcMessageLimits(pub(crate) usize);
+
+impl GrpcMessageLimits {
+    pub(crate) fn receive_bytes(self) -> usize {
+        match self.0 {
+            0 => 32 << 20,
+            bytes => bytes,
+        }
+    }
+
+    pub(crate) fn send_bytes(self) -> usize {
+        match self.0 {
+            0 => usize::MAX,
+            bytes => bytes,
+        }
+    }
+
+    pub(crate) fn flow_service_client(
+        self,
+        endpoint: &Endpoint,
+        credential: Option<Arc<dyn Credential>>,
+    ) -> FlowServiceClient<CredentialChannel> {
+        FlowServiceClient::new(CredentialChannel::new(
+            endpoint.connect_lazy(),
+            CredentialInterceptor::new(credential),
+        ))
+        .max_decoding_message_size(self.receive_bytes())
+        .max_encoding_message_size(self.send_bytes())
+    }
+}
 
 #[derive(Clone, Debug)]
 /// Configures how a [`crate::Client`] reaches Dex.
@@ -19,6 +55,7 @@ pub struct ClientOptions {
     server_address: String,
     credential: Option<Arc<dyn Credential>>,
     flow_service_tls: Option<FlowServiceTlsOptions>,
+    grpc_message_limits: GrpcMessageLimits,
 }
 
 impl ClientOptions {
@@ -28,6 +65,7 @@ impl ClientOptions {
             server_address: "127.0.0.1:8801".to_string(),
             credential: None,
             flow_service_tls: None,
+            grpc_message_limits: GrpcMessageLimits::default(),
         }
     }
 
@@ -50,6 +88,25 @@ impl ClientOptions {
         self
     }
 
+    /// Sets the maximum size in bytes of a gRPC message sent or received by the Client.
+    ///
+    /// Zero is the default. It allows 32 MiB per response, matching the server's default,
+    /// and leaves sends bounded by the server's receive limit. A positive `value` limits both
+    /// directions, including RPC results, state reads, and blob loads. Leave room for metadata above the
+    /// largest application value. To carry larger values, raise this limit and the server's
+    /// `api.grpcMaxMessageBytes`. Returns the options with the message limit applied.
+    ///
+    /// Since 1.45.10.
+    ///
+    /// ```
+    /// use dex_sdk::ClientOptions;
+    /// let options = ClientOptions::new().grpc_max_message_bytes(64 << 20);
+    /// ```
+    pub fn grpc_max_message_bytes(mut self, value: usize) -> Self {
+        self.grpc_message_limits = GrpcMessageLimits(value);
+        self
+    }
+
     /// Sends a bearer token before every FlowService request.
     ///
     /// The default sends no authorization metadata. The credential may be called concurrently;
@@ -66,6 +123,10 @@ impl ClientOptions {
 
     pub(crate) fn flow_service_tls_value(&self) -> Option<&FlowServiceTlsOptions> {
         self.flow_service_tls.as_ref()
+    }
+
+    pub(crate) fn grpc_message_limits(&self) -> GrpcMessageLimits {
+        self.grpc_message_limits
     }
 
     pub(crate) fn credential_value(&self) -> Option<Arc<dyn Credential>> {

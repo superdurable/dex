@@ -366,6 +366,7 @@ pub struct WorkerOptions {
     attribute_index_sync_timeout: Duration,
     credential: Option<Arc<dyn Credential>>,
     flow_service_tls: Option<FlowServiceTlsOptions>,
+    grpc_message_limits: crate::client_options::GrpcMessageLimits,
     flow_definition_paths: Vec<PathBuf>,
     flow_definitions: Vec<FlowDefinitionDocument>,
 }
@@ -379,6 +380,7 @@ impl WorkerOptions {
             attribute_index_sync_timeout: Duration::from_secs(120),
             credential: None,
             flow_service_tls: None,
+            grpc_message_limits: crate::client_options::GrpcMessageLimits::default(),
             flow_definition_paths: Vec::new(),
             flow_definitions: Vec::new(),
         }
@@ -476,6 +478,25 @@ impl WorkerOptions {
         self
     }
 
+    /// Sets the maximum size in bytes of a gRPC message sent or received by the Worker.
+    ///
+    /// Zero gives a 32 MiB receive limit and leaves sends bounded by the server's receive
+    /// limit. A positive `value` limits both directions. It applies to FlowService calls
+    /// such as blob loads and to Step and RPC task streams. See
+    /// [`crate::ClientOptions::grpc_max_message_bytes`] for how to account for metadata and
+    /// server limits. Returns the options with the message limit applied.
+    ///
+    /// Since 1.45.10.
+    ///
+    /// ```
+    /// use dex_sdk::WorkerOptions;
+    /// let options = WorkerOptions::new().grpc_max_message_bytes(64 << 20);
+    /// ```
+    pub fn grpc_max_message_bytes(mut self, value: usize) -> Self {
+        self.grpc_message_limits = crate::client_options::GrpcMessageLimits(value);
+        self
+    }
+
     /// Sends a bearer token on FlowService calls and pull Worker task streams.
     ///
     /// The default sends no authorization metadata. The credential may be called concurrently;
@@ -520,6 +541,10 @@ impl WorkerOptions {
 
     pub(crate) fn flow_service_tls_value(&self) -> Option<&FlowServiceTlsOptions> {
         self.flow_service_tls.as_ref()
+    }
+
+    pub(crate) fn grpc_message_limits(&self) -> crate::client_options::GrpcMessageLimits {
+        self.grpc_message_limits
     }
 
     pub(crate) fn credential_value(&self) -> Option<Arc<dyn Credential>> {

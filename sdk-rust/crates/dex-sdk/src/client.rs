@@ -38,7 +38,7 @@ use flow_service_tls::flow_service_endpoint;
 pub use attribute_reads::{AttributeRead, AttributeReads};
 pub use clone_fork_flow::{CloneForkFlowOptions, CloneForkFlowResult};
 
-use crate::credential::{CredentialChannel, CredentialInterceptor};
+use crate::credential::CredentialChannel;
 use crate::sdk_error::{FlowTargetRequirement, ServiceError};
 use crate::server_protocol::{NegotiatedServerProtocolVersion, negotiate_server_protocol};
 use crate::time_travel_options::{SubFlowResetPolicy, TimeTravelPoint};
@@ -132,10 +132,9 @@ impl Client {
         )?;
         let service = {
             let _runtime_guard = runtime.enter();
-            FlowServiceClient::new(CredentialChannel::new(
-                endpoint.connect_lazy(),
-                CredentialInterceptor::new(options.credential_value()),
-            ))
+            options
+                .grpc_message_limits()
+                .flow_service_client(&endpoint, options.credential_value())
         };
         let hydrator = ValueHydrator::new(service.clone(), blob_cache);
         Ok(Self {

@@ -61,6 +61,10 @@ mod get_attributes_workflow;
 mod graceful_completion_condition_test;
 #[path = "integ/graceful_completion_condition_workflow.rs"]
 mod graceful_completion_condition_workflow;
+#[path = "integ/grpc_message_size_test.rs"]
+mod grpc_message_size_test;
+#[path = "integ/grpc_message_size_workflow.rs"]
+mod grpc_message_size_workflow;
 #[path = "integ/hard_delete_attribute_test.rs"]
 mod hard_delete_attribute_test;
 #[path = "integ/hard_delete_attribute_workflow.rs"]

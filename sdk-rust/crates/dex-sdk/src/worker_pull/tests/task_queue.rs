@@ -113,7 +113,8 @@ fn pull_worker(address: std::net::SocketAddr, options: &PullWorkerOptions) -> Pu
         ValueHydrator::new(FlowServiceClient::new(channel.clone()), cache),
         crate::server_protocol::NegotiatedServerProtocolVersion::default(),
     );
-    PullWorker::new(options, &dispatcher, channel).expect("pull Worker")
+    PullWorker::new(options, &dispatcher, channel, GrpcMessageLimits::default())
+        .expect("pull Worker")
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -185,7 +185,9 @@ public final class Client implements AutoCloseable {
         this.blobCache = blobCache;
         this.options = options;
         this.values = new ValueMapper(options.getObjectMapper());
-        this.channel = FlowServiceTlsTransport.channelBuilder(options.getServerAddress(), options.getFlowServiceTls())
+        this.channel = GrpcMessageLimits.configureChannel(
+                FlowServiceTlsTransport.channelBuilder(options.getServerAddress(), options.getFlowServiceTls()),
+                options.getGrpcMaxMessageBytes())
                 .build();
         final FlowServiceGrpc.FlowServiceBlockingStub serviceStub = FlowServiceGrpc.newBlockingStub(channel);
         this.service = options.getCredential() == null ? serviceStub

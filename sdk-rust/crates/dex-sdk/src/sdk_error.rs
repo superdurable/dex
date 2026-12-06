@@ -283,6 +283,24 @@ impl Error for SdkError {
 }
 
 impl SdkError {
+    pub(crate) fn oversized_blob(status: Status, flow_id: &str, blob_id: &str) -> Self {
+        Self::Service {
+            service: ServiceError {
+                code: status.code(),
+                sub_status: ErrorSubStatus::Uncategorized,
+                detail: format!(
+                    "LoadBlobs response for Flow {flow_id:?} blob {blob_id:?} exceeds the gRPC message size limit: {}",
+                    status.message()
+                ),
+                operation: "load_blobs",
+                flow_id: Some(flow_id.to_string()),
+                source: status,
+                pull_registration_error: None,
+                call_context: None,
+            },
+        }
+    }
+
     /// Returns the typed pull queue rejection when a permanent error leaves no registered stream.
     ///
     /// Registration waiters and opt-in Worker shutdown return the existing [`Self::Service`]
@@ -525,6 +543,32 @@ struct GoogleRpcStatus {
     details: Vec<Any>,
 }
 
+pub(crate) fn is_grpc_message_size_error(status: &Status) -> bool {
+    if !matches!(
+        status.code(),
+        GrpcCode::ResourceExhausted | GrpcCode::OutOfRange
+    ) {
+        return false;
+    }
+    let message = status.message().to_ascii_lowercase();
+    [
+        "message larger than max",
+        "message after decompression larger than max",
+        "message too large",
+        "message with a size larger than",
+        "decompresses to a size larger than",
+        "message length too large",
+        "exceeded while decompressing message",
+        "cannot return body with more than 4gb of data",
+        "message exceeds maximum size",
+    ]
+    .iter()
+    .any(|diagnostic| message.contains(diagnostic))
+        && (status.details().is_empty()
+            || GoogleRpcStatus::decode(status.details())
+                .is_ok_and(|rich_status| rich_status.details.is_empty()))
+}
+
 fn decode_details(bytes: &[u8]) -> Result<Option<ServiceErrorResponse>, prost::DecodeError> {
     if bytes.is_empty() {
         return Ok(None);
@@ -560,6 +604,36 @@ fn map_sub_status(value: i32) -> ErrorSubStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classifies_only_message_size_statuses_without_details() {
+        let diagnostic = "decoded message length too large";
+        assert!(is_grpc_message_size_error(&Status::out_of_range(
+            diagnostic
+        )));
+        assert!(is_grpc_message_size_error(&Status::resource_exhausted(
+            "gRPC message exceeds maximum size"
+        )));
+        assert!(!is_grpc_message_size_error(&Status::resource_exhausted(
+            "HTTP/2 flow control exhausted"
+        )));
+        assert!(!is_grpc_message_size_error(&Status::unavailable(
+            diagnostic
+        )));
+        let rich_status = GoogleRpcStatus {
+            code: GrpcCode::OutOfRange as i32,
+            message: diagnostic.to_string(),
+            details: vec![Any {
+                type_url: "type.googleapis.com/dex.ServiceErrorResponse".to_string(),
+                value: ServiceErrorResponse::default().encode_to_vec(),
+            }],
+        };
+        assert!(!is_grpc_message_size_error(&Status::with_details(
+            GrpcCode::OutOfRange,
+            diagnostic,
+            rich_status.encode_to_vec().into()
+        )));
+    }
 
     #[test]
     fn missing_flow_uses_endpoint_lifecycle_requirement() {

@@ -33,6 +33,16 @@ when each pull task stream opens. Reconnected streams use the current token.
 Without a credential, the SDK sends no authorization metadata. The default
 connection uses plaintext gRPC. Enable TLS to protect tokens on the network.
 
+### gRPC message size
+
+Clients and Workers receive gRPC messages up to 32 MiB by default, including
+RPC responses, blob loads, and Worker task frames. Set
+`ClientOptions::grpc_max_message_bytes` or `WorkerOptions::grpc_max_message_bytes`
+to a positive byte limit to cap sends and receives. Zero uses the default
+receive limit and leaves sends bounded by the server's receive limit. To carry
+larger values, raise the SDK limit and the server's `api.grpcMaxMessageBytes`
+and leave room for message metadata.
+
 ### TLS
 
 Set `ClientOptions::flow_service_tls` and `WorkerOptions::flow_service_tls` independently

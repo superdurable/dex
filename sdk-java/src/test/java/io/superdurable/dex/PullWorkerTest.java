@@ -764,7 +764,7 @@ final class PullWorkerTest {
             busy.assign(executeTask("busy", "block"));
             assertTrue(flow.entered.await(5, TimeUnit.SECONDS));
             for (PollStream stream : Arrays.asList(idle, busy)) {
-                stream.assign(executeTask("oversized", repeat("x", 5_000_000)));
+                stream.assign(executeTask("oversized", repeat("x", 33 << 20)));
                 final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
                 while (!stream.readControl.isCancelled() && System.nanoTime() < deadline) {
                     Thread.sleep(10L);

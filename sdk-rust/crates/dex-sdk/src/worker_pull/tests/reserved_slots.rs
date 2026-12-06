@@ -12,8 +12,8 @@ use std::sync::atomic::AtomicUsize;
 
 type RequestEvent = Result<Option<PollWorkerTaskRequest>, Status>;
 
-// Exceeds tonic's default 4 MiB decode limit, so the Worker fails to decode the task frame.
-const OVERSIZED_TASK_ID_BYTES: usize = 5 * 1024 * 1024;
+// Exceeds the default 32 MiB decode limit, so the Worker fails to decode the task frame.
+const OVERSIZED_TASK_ID_BYTES: usize = 33 << 20;
 
 struct SlotConnection {
     register: PollWorkerTaskRegister,
@@ -266,8 +266,10 @@ impl SlotHarness {
             ValueHydrator::new(FlowServiceClient::new(channel.clone()), cache),
             crate::server_protocol::NegotiatedServerProtocolVersion::default(),
         );
-        let worker =
-            Arc::new(PullWorker::new(&options, &dispatcher, channel).expect("slot Worker"));
+        let worker = Arc::new(
+            PullWorker::new(&options, &dispatcher, channel, GrpcMessageLimits::default())
+                .expect("slot Worker"),
+        );
         let (shutdown, stopped) = watch::channel(false);
         let running_worker = Arc::clone(&worker);
         let running = tokio::spawn(async move { running_worker.run(stopped).await });
@@ -1031,6 +1033,7 @@ async fn final_output_held_by_backpressure_before_stop_keeps_the_flush_grace() {
     });
     let mut stream = PullStream {
         channel,
+        grpc_message_limits: GrpcMessageLimits::default(),
         credential: None,
         dispatcher,
         app_worker_id: "slot-worker".to_string(),
