@@ -37,7 +37,7 @@ differ from the Python ones, so both can run against one Dex Server.
 | `cancel_order` | `order_id`, `reason` | `non_idempotent_write` | Yes, by default | Cancels an order that is still processing |
 
 `cancel_order` waits in `AwaitToolApproval` until a person approves or rejects it. After approval it
-runs at most once, in its own single-attempt tool Step. A rejected call never runs; the model reads
+gets one attempt in its own tool Step. A rejected call never runs; the model reads
 the rejection.
 
 With a `support-slack` Slack connection, the agent also has `slack_post_thread_reply`; see
@@ -170,6 +170,10 @@ Agent: <the model's reply about order 1001>
 The first argument picks the harness: `claude-agent-sdk` (`ANTHROPIC_API_KEY`), `mastra`,
 `openai-agents`, `pi`, or `vercel-ai` (each `OPENAI_API_KEY`). For Pi, set `DEX_PI_MODEL` to
 another pi-ai model, such as `anthropic/claude-opus-5-5`, with its provider's key.
+
+The [message-send helper](./quick-start/quick-start-safe-send.ts) uses exact
+text matches in recent and queued messages to detect duplicates on a
+best-effort basis.
 
 ### Approve a write
 

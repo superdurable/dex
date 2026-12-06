@@ -12,7 +12,7 @@ same in-memory order system ([`orderdesk`](orderdesk/order_desk.go)):
 | Tool | Effect | What Dex does |
 | --- | --- | --- |
 | `look_up_order(order_id)` | `dexagents.ToolEffectRead` | Runs without approval and retries on failure. |
-| `cancel_order(order_id, reason)` | `dexagents.ToolEffectNonIdempotentWrite` | Waits in `AwaitToolApproval`, then runs at most once. |
+| `cancel_order(order_id, reason)` | `dexagents.ToolEffectNonIdempotentWrite` | Waits in `AwaitToolApproval`, then gets one attempt for that call. |
 
 | File | What it holds |
 | --- | --- |

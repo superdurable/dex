@@ -21,8 +21,7 @@ from typing import Protocol
 
 from dex_agents import AgentSnapshot, MessageRole
 
-# Every result of a call with an unknown outcome starts like this: the one for a call that
-# returned nothing and, since dex-agents 0.6.18, the one that ends with the error its tool raised.
+# Both unknown-outcome results share this prefix, whether the call stopped without a result or raised an error.
 UNKNOWN_OUTCOME_PREFIX = "The tool call's outcome is unknown: "
 
 # Asks your service about one call: (idempotency key, tool arguments as JSON) -> report text.
@@ -38,10 +37,12 @@ class SessionMessenger(Protocol):
 async def report_unknown_outcomes(
     sessions: SessionMessenger, session_id: str, check: OutcomeCheck
 ) -> list[str]:
-    """Tells the session what really happened to each call with an unknown outcome.
+    """Reports unknown tool outcomes from the snapshot's latest 200 history messages.
 
-    Returns the reports it sent. A call it reported before is skipped, so running
-    it again sends nothing new.
+    A call is skipped when its key appears as a substring in a recent user message.
+    Older pages and queued reports are outside that check, so reruns can resend reports.
+
+    Returns the reports the session accepted. A rejected send raises RuntimeError.
     """
     snapshot = await sessions.get_agent_snapshot(session_id)
     sent = "\n".join(m.text or "" for m in snapshot.messages if m.role == MessageRole.USER)
@@ -54,6 +55,7 @@ async def report_unknown_outcomes(
         if key in sent:
             continue
         report = f"{await check(key, message.tool_arguments or '{}')} (tool call {key})"
-        await sessions.send_user_message(session_id, report)
+        if not await sessions.send_user_message(session_id, report):
+            raise RuntimeError(f"The session rejected the report for tool call {key}.")
         reports.append(report)
     return reports

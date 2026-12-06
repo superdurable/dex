@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Sends a user message to a session once, even when a send must be retried."""
+"""Retries a session message send with best-effort duplicate detection."""
 from __future__ import annotations
 
 import asyncio
@@ -42,19 +42,24 @@ async def send_user_message_once(
     attempts: int = 5,
     retry_delay_seconds: float = 1.0,
 ) -> None:
-    """Queues one user message, retrying a failed send without queuing it twice.
+    """Retries an uncertain send using recent and queued messages to count exact text matches.
 
-    Before each retry it reads the session, and stops when a new copy of the
-    text is there. At the end it deletes any extra queued copy. It tells
-    messages apart by their text, so call it once for each message a user sends.
+    A higher count before a retry ends the retry loop. Cleanup attempts to delete
+    visible excess copies that are still queued. A late send can commit after a
+    snapshot, a turn can take a copy before cleanup, and identical messages from
+    separate sends can be mistaken for duplicates.
 
     Raises:
-        DexServiceError: When no attempt reached a Worker, or on any other error.
+        DexServiceError: On an RPC error outside the retry policy or when retries run out.
+            The final uncertain send may still commit.
+        RuntimeError: If the session rejects the message or a queued copy is no longer
+            available to delete. A send may already have queued a message.
     """
     copies_before = _copies(await sessions.get_agent_snapshot(session_id), text)
     for attempt in range(1, attempts + 1):
         try:
-            await sessions.send_user_message(session_id, text)
+            if not await sessions.send_user_message(session_id, text):
+                raise RuntimeError("The session rejected the user message.")
             break
         except DexServiceError as error:
             if error.code not in UNCERTAIN_CODES or attempt == attempts:
@@ -74,7 +79,8 @@ async def _delete_extra_copies(
     if extra <= 0:
         return
     for item in reversed(queued[max(0, len(queued) - extra) :]):
-        await sessions.delete_queued_message(session_id, item.message_id)
+        if not await sessions.delete_queued_message(session_id, item.message_id):
+            raise RuntimeError("An extra copy was no longer queued when deletion ran.")
 
 
 def _copies(snapshot: AgentSnapshot, text: str) -> int:

@@ -51,8 +51,8 @@ export function loadPiOrderSupportModel(): Model<Api> {
 
 /**
  * Builds the order support session Flow. Dex runs the agent loop: each model call and each tool call is its own Step.
- * look_up_order only reads, so it runs without approval. cancel_order waits for approval and runs at most once.
- * With a Slack connection, slack_post_thread_reply also waits for approval and runs at most once.
+ * look_up_order only reads, so it runs without approval. Each cancel_order call gets one attempt after approval.
+ * With a Slack connection, each slack_post_thread_reply call also gets one attempt after approval.
  * Without apiKey, pi-ai reads the provider's key from the environment.
  */
 export function createPiOrderSupportFlow(
@@ -73,7 +73,7 @@ export function createPiOrderSupportFlow(
     label: "Cancel order",
     description: "Cancel one order that has not shipped yet.",
     parameters: cancelOrderArguments,
-    // Not safe to repeat, so Dex asks for approval first and runs it at most once.
+    // Not safe to repeat, so Dex asks for approval first and allows one attempt for this call.
     replay: "never",
     execute: async (_toolCallId, { order_id, reason }) => textResult(await orderDesk.cancelOrder(order_id, reason)),
   };
