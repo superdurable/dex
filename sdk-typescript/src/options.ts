@@ -1531,6 +1531,7 @@ export interface PullWorkerOptions {
   /**
    * Milliseconds allowed for graceful shutdown and busy Reconnect final-frame delivery; defaults to 30000.
    * Requires a non-negative finite value; zero selects the default.
+   * Changed in 1.45.18: the Worker schedules stop drain delays above 2,147,483,647 ms in timer segments.
    * On stop, idle streams half-close immediately; busy streams send final output before half-closing.
    * Tasks arriving after stop begins are dropped. Half-closed streams keep reading until the Server ends them.
    * On expiry, streams whose handler has not written final output are reset and their handlers canceled;

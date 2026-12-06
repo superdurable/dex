@@ -803,6 +803,59 @@ test("close drains a task, then resets its stream and waits for a handler that i
   }
 });
 
+test("close drains a busy stream until the full timeout beyond Node's timer limit", async (context) => {
+  const harness = await startHarness();
+  let markTaskStarted!: () => void;
+  const taskStarted = new Promise<void>((resolve) => { markTaskStarted = resolve; });
+  let finishTask!: () => void;
+  const taskCompletion = new Promise<void>((resolve) => { finishTask = resolve; });
+  const maxTimerMs = 2_147_483_647;
+  const finalSegmentMs = 50;
+  let hasAborted = false;
+  const worker = harness.worker(async (_request, signal) => {
+    signal.addEventListener("abort", () => { hasAborted = true; });
+    markTaskStarted();
+    await taskCompletion;
+    return InvokeWorkerRPCResponse.create();
+  }, { stopDrainTimeoutMs: maxTimerMs + finalSegmentMs });
+  let closing: Promise<void> | undefined;
+  try {
+    worker.start();
+    const stream = await harness.nextStream();
+    stream.call.write(registered(true));
+    stream.call.write(rpcTask("blocked"));
+    await taskStarted;
+
+    context.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const scheduledTimeout = context.mock.method(globalThis, "setTimeout");
+    try {
+      closing = worker.close();
+      assert.equal(scheduledTimeout.mock.calls[0]?.arguments[1], maxTimerMs);
+      context.mock.timers.tick(maxTimerMs);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(hasAborted, false);
+      assert.equal(scheduledTimeout.mock.calls[1]?.arguments[1], finalSegmentMs);
+
+      context.mock.timers.tick(finalSegmentMs - 1);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(hasAborted, false);
+      context.mock.timers.tick(1);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(hasAborted, true);
+    } finally {
+      context.mock.reset();
+    }
+
+    await stream.cancelled;
+    finishTask();
+    await closing;
+  } finally {
+    finishTask();
+    await (closing ?? worker.close());
+    await harness.close();
+  }
+});
+
 test("Worker start rejects a concurrency limit below its total slot count by half-closing without retrying", async () => {
   const harness = await startHarness();
   const worker = new Worker(new Registry([new TestFlow()]), {} as BlobCache, {

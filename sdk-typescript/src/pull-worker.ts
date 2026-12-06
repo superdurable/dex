@@ -66,6 +66,7 @@ import { validatePullWorkerTaskQueue } from "./task-queue.js";
 import { WorkerDispatcher } from "./worker-dispatcher.js";
 
 const BUSY_PULL_STREAM_KEEPALIVE_MS = 20_000;
+const NODE_MAX_TIMEOUT_MS = 2_147_483_647;
 // Extra time after the drain deadline for a final output that Dex has not confirmed reading.
 const FINAL_OUTPUT_FLUSH_GRACE_MS = 5_000;
 
@@ -284,15 +285,12 @@ export class PullWorker implements PullSlotStreamHost {
     }
     if (this.activeTasks.size !== 0) {
       const drained = Promise.allSettled([...this.activeTasks]);
-      let drainTimer: ReturnType<typeof setTimeout> | undefined;
+      const drainTimer = new PullDrainTimer(stopDeadlineMs);
       const didDrain = await Promise.race([
         drained.then(() => true),
-        new Promise<boolean>((resolve) => {
-          drainTimer = setTimeout(() => resolve(false), Math.max(stopDeadlineMs - Date.now(), 0));
-          drainTimer.unref();
-        }),
+        drainTimer.expired,
       ]);
-      if (drainTimer !== undefined) clearTimeout(drainTimer);
+      drainTimer.stop();
       if (!didDrain) {
         for (const poll of this.streams) {
           // A slot whose final output is already written half-closes after cleanup instead.
@@ -833,7 +831,7 @@ export class PullWorker implements PullSlotStreamHost {
       }
       this.resetStream(poll);
       this.completeHalfClose(poll);
-    }, Math.min(Math.max(remainingMs, 0), 2_147_483_647));
+    }, Math.min(Math.max(remainingMs, 0), NODE_MAX_TIMEOUT_MS));
     poll.halfCloseTimer.unref();
   }
 
@@ -1026,6 +1024,31 @@ class PullStepOutputEmitter implements StepOutputEmitter {
   }
 }
 
+class PullDrainTimer {
+  public readonly expired: Promise<false>;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  public constructor(private readonly deadlineMs: number) {
+    this.expired = new Promise((resolve) => this.schedule(resolve));
+  }
+
+  public stop(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+  }
+
+  private schedule(resolve: (didDrain: false) => void): void {
+    const remainingMs = Math.max(this.deadlineMs - Date.now(), 0);
+    this.timer = setTimeout(() => {
+      if (Date.now() < this.deadlineMs) {
+        this.schedule(resolve);
+      } else {
+        resolve(false);
+      }
+    }, Math.min(remainingMs, NODE_MAX_TIMEOUT_MS));
+    this.timer.unref();
+  }
+}
+
 class DeadlineCancellation {
   public hasExpired = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -1047,7 +1070,7 @@ class DeadlineCancellation {
       this.hasExpired = true;
       this.controller.abort();
     } else {
-      this.timer = setTimeout(() => this.schedule(), Math.min(remainingMs, 2_147_483_647));
+      this.timer = setTimeout(() => this.schedule(), Math.min(remainingMs, NODE_MAX_TIMEOUT_MS));
     }
   }
 }
