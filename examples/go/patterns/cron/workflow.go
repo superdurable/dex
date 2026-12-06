@@ -150,7 +150,11 @@ func (waitForCronSchedule) Execute(
 		return nil, err
 	}
 	if len(skipResults) > 0 {
-		return nextCronSchedule(state), nil
+		if state.RemainingRuns == 1 {
+			return dex.GracefulComplete(nil), nil
+		}
+		state.RemainingRuns--
+		return dex.GoTo(waitForCronSchedule{}, state), nil
 	}
 	run := cronScheduleRun{
 		RunNumber: state.RemainingRuns,
@@ -164,14 +168,6 @@ func (waitForCronSchedule) Execute(
 		dex.MovementOf(runCronSchedule{}, run),
 		dex.MovementOf(waitForCronSchedule{}, state),
 	), nil
-}
-
-func nextCronSchedule(state cronScheduleState) *dex.StepDecision {
-	if state.RemainingRuns == 1 {
-		return dex.GracefulComplete(nil)
-	}
-	state.RemainingRuns--
-	return dex.GoTo(waitForCronSchedule{}, state)
 }
 
 type runCronSchedule struct {

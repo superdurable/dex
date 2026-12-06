@@ -265,6 +265,227 @@ func requireGoSpreadSubFlowCondition(t *testing.T, graph *Graph, wait Node, chil
 	require.Equal(t, 0, childEdges[0].Metadata["conditionIndex"])
 }
 
+func TestGoAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
+	const recognizedFirst = "if input {\n\t\treturn dex.ForceComplete(nil), nil\n\t}\n\t"
+	const namedResults = "(decision *dex.StepDecision, err error)"
+	const hiddenMessage = "Execute must directly return a Dex decision such as dex.GoTo or dex.GracefulComplete"
+	const nilDecisionMessage = "Execute returns a nil Dex decision without an error; return a Dex decision such as dex.GoTo, or a non-nil error"
+	cases := map[string]struct {
+		results       string
+		execute       string
+		hiddenCount   int
+		hasRecognized bool
+		message       string
+	}{
+		"helper in one branch":           {"", recognizedFirst + "return chooseDecision()", 1, true, ""},
+		"helper decision with nil error": {"", recognizedFirst + "return chooseDecisionOnly(), nil", 1, true, ""},
+		"variable in one branch":         {"", "decision := dex.ForceComplete(nil)\n\t" + recognizedFirst + "return decision, nil", 1, true, ""},
+		"switch case":                    {"", "switch {\n\tcase input:\n\t\treturn chooseDecision()\n\tdefault:\n\t\treturn dex.ForceComplete(nil), nil\n\t}", 1, true, ""},
+		"type switch case":               {"", recognizedFirst + "switch any(input).(type) {\n\tcase bool:\n\t\treturn chooseDecision()\n\t}\n\treturn nil, errors.New(\"unexpected\")", 1, true, ""},
+		"select default":                 {"", recognizedFirst + "select {\n\tdefault:\n\t\treturn chooseDecision()\n\t}", 1, true, ""},
+		"bare return of assigned result": {namedResults, recognizedFirst + "decision, err = chooseDecision()\n\treturn", 1, true, ""},
+		"bare return of error only":      {namedResults, recognizedFirst + "err = errors.New(\"not ready\")\n\treturn", 0, true, ""},
+		"parenthesized decision":         {"", "return (dex.ForceComplete(nil)), nil", 0, true, ""},
+		"typed nil with error":           {"", "if !input {\n\t\treturn (*dex.StepDecision)(nil), errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
+		"only typed nil error returns":   {"", "return (*dex.StepDecision)(nil), errors.New(\"not ready\")", 0, false, ""},
+		"error return":                   {"", "if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
+		"nil decision without error":     {"", recognizedFirst + "return nil, nil", 1, true, nilDecisionMessage},
+		"typed nil pointer as error":     {"", recognizedFirst + "return nil, (*typedError)(nil)", 0, true, ""},
+		"error conversion of nil":        {"", recognizedFirst + "return nil, error(nil)", 1, true, nilDecisionMessage},
+		"bare return of zero results":    {namedResults, recognizedFirst + "return", 1, true, nilDecisionMessage},
+		"function literal return":        {"", "helper := func() (*dex.StepDecision, error) { return chooseDecision() }\n\t_ = helper\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
+		"every return hidden":            {"", "if input {\n\t\treturn chooseDecision()\n\t}\n\treturn chooseDecisionOnly(), nil", 2, false, ""},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			results := testCase.results
+			if results == "" {
+				results = "(*dex.StepDecision, error)"
+			}
+			message := testCase.message
+			if message == "" {
+				message = hiddenMessage
+			}
+			graph := analyzeGoHiddenDecisionSource(t, fmt.Sprintf(goHiddenDecisionSource, results, testCase.execute, ""))
+			hiddenCount := 0
+			for _, diagnostic := range graph.Diagnostics {
+				if diagnostic.Code == "hidden_dex_decision" {
+					require.Equal(t, "error", diagnostic.Severity)
+					require.Equal(t, message, diagnostic.Message)
+					hiddenCount++
+				}
+			}
+			require.Equal(t, testCase.hiddenCount, hiddenCount, "%+v", graph.Diagnostics)
+			require.Equal(t, testCase.hiddenCount == 0, graph.Valid, "%+v", graph.Diagnostics)
+			hasRecognized := false
+			for _, node := range graph.Nodes {
+				if node.Kind == "decision" && node.ParentID == "step:FinishOrder" && node.Decision.Type == "forceComplete" {
+					hasRecognized = true
+				}
+			}
+			require.Equal(t, testCase.hasRecognized, hasRecognized)
+		})
+	}
+}
+
+func TestGoAnalyzerHiddenTimeoutDecisionIsBlocking(t *testing.T) {
+	const timeoutHandler = "func (*OrderFlow) HandleTimeout(dex.Context) (*dex.StepDecision, error) {\n" +
+		"\tif timeoutReady {\n\t\treturn dex.ForceFail(\"late\"), nil\n\t}\n" +
+		"\treturn chooseTimeoutDecision()\n}\n\n" +
+		"var timeoutReady = true\n\n" +
+		"func chooseTimeoutDecision() (*dex.StepDecision, error) { return dex.ForceFail(\"late\"), nil }\n"
+	source := fmt.Sprintf(goHiddenDecisionSource, "(*dex.StepDecision, error)", "return dex.ForceComplete(nil), nil", timeoutHandler)
+	graph := analyzeGoHiddenDecisionSource(t, source)
+	line, column := sourcePosition(t, source, "\treturn chooseTimeoutDecision()", "chooseTimeoutDecision()")
+	hidden := make([]Diagnostic, 0)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "hidden_dex_decision" {
+			hidden = append(hidden, diagnostic)
+		}
+	}
+	require.Len(t, hidden, 1, "%+v", graph.Diagnostics)
+	require.Equal(t, "error", hidden[0].Severity)
+	require.Equal(t, "HandleTimeout must directly return a Dex decision such as dex.GoTo or dex.ForceFail (chooseTimeoutDecision())", hidden[0].Message)
+	require.Equal(t, line, hidden[0].Span.StartLine)
+	require.Equal(t, column, hidden[0].Span.StartColumn)
+	unknownID := fmt.Sprintf("unknown:timeout_handler:OrderFlow:%d:%d", line, column)
+	require.True(t, graphHasNode(graph, unknownID, "unknown"), "%+v", graph.Nodes)
+	require.True(t, graphHasLabeledEdge(graph, "transition", "timeout_handler:OrderFlow", unknownID, "dynamic"))
+	hasRecognized := false
+	for _, node := range graph.Nodes {
+		if node.Kind == "decision" && node.ParentID == "timeout_handler:OrderFlow" && node.Decision.Type == "forceFail" {
+			hasRecognized = true
+		}
+	}
+	require.True(t, hasRecognized)
+}
+
+// sourcePosition returns the 1-based line of lineMarker and the column of columnMarker on that line.
+func sourcePosition(t *testing.T, source string, lineMarker string, columnMarker string) (int, int) {
+	t.Helper()
+	for index, line := range strings.Split(source, "\n") {
+		if strings.Contains(line, lineMarker) {
+			return index + 1, strings.Index(line, columnMarker) + 1
+		}
+	}
+	t.Fatalf("missing %q", lineMarker)
+	return 0, 0
+}
+
+func graphHasNode(graph *Graph, id string, kind string) bool {
+	for _, node := range graph.Nodes {
+		if node.ID == id && node.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func graphHasLabeledEdge(graph *Graph, kind string, from string, to string, label string) bool {
+	for _, edge := range graph.Edges {
+		if edge.Kind == kind && edge.From == from && edge.To == to && edge.Label == label {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGoAnalyzerNilReturnsInTestFile(t *testing.T) {
+	const recognizedLast = "\n\treturn dex.ForceComplete(nil), nil"
+	const unrelatedNil = "func unrelated() {\n\tnil := 1\n\t_ = nil\n}"
+	cases := map[string]struct {
+		execute     string
+		extra       string
+		hiddenCount int
+	}{
+		"untyped nil with error":          {"if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, "", 0},
+		"typed nil with error":            {"if !input {\n\t\treturn (*dex.StepDecision)(nil), errors.New(\"not ready\")\n\t}" + recognizedLast, "", 0},
+		"shadowed nil is a value":         {"if !input {\n\t\tnil := dex.ForceComplete(nil)\n\t\tvar noError error\n\t\treturn nil, noError\n\t}" + recognizedLast, "", 1},
+		"nil declared in another scope":   {"if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, unrelatedNil, 0},
+		"nil declared in a sibling block": {"if input {\n\t\tnil := 1\n\t\t_ = nil\n\t}\n\tif !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, "", 0},
+		"untyped nil without error":       {"if !input {\n\t\treturn nil, nil\n\t}" + recognizedLast, "", 1},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			source := strings.Replace(fmt.Sprintf(goHiddenDecisionSource, "(*dex.StepDecision, error)", testCase.execute, testCase.extra), "package hiddendecision", "package hiddendecision_test", 1)
+			graph := analyzeGoHiddenDecisionFile(t, source, "workflow_test.go")
+			hiddenCount := 0
+			for _, diagnostic := range graph.Diagnostics {
+				if diagnostic.Code == "hidden_dex_decision" {
+					hiddenCount++
+				}
+			}
+			require.Equal(t, testCase.hiddenCount, hiddenCount, "%+v", graph.Diagnostics)
+		})
+	}
+}
+
+func analyzeGoHiddenDecisionSource(t *testing.T, source string) *Graph {
+	t.Helper()
+	return analyzeGoHiddenDecisionFile(t, source, "workflow.go")
+}
+
+func analyzeGoHiddenDecisionFile(t *testing.T, source string, fileName string) *Graph {
+	t.Helper()
+	directory := t.TempDir()
+	sdkDirectory, err := filepath.Abs(filepath.Join("..", "..", "..", "sdk-go"))
+	require.NoError(t, err)
+	module := "module hiddendecision\n\ngo 1.26.0\n\nrequire github.com/superdurable/dex/sdk-go v0.0.0\n\nreplace github.com/superdurable/dex/sdk-go => " + filepath.ToSlash(sdkDirectory) + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "go.mod"), []byte(module), 0o644))
+	sourcePath := filepath.Join(directory, fileName)
+	require.NoError(t, os.WriteFile(sourcePath, []byte(source), 0o644))
+	graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
+	require.NoError(t, err)
+	return graph
+}
+
+const goHiddenDecisionSource = `package hiddendecision
+
+import (
+	"errors"
+
+	"github.com/superdurable/dex/sdk-go/dex"
+)
+
+var _ = errors.New
+
+type OrderFlow struct { dex.FlowDefaults }
+func (*OrderFlow) GetSteps() []dex.StepDef { return []dex.StepDef{dex.DefineStartStep(FinishOrder{})} }
+func (*OrderFlow) GetPersistenceSchema() dex.PersistenceSchema { return dex.PersistenceSchema{} }
+
+func (flow *OrderFlow) GetRPCs() []dex.RPCDef {
+	return []dex.RPCDef{dex.DefineRPC(flow.GetDexSummary, nil), dex.DefineRPC(flow.GetDexDisplay, nil)}
+}
+
+func (*OrderFlow) GetDexSummary(dex.Context, dex.None) (*dex.RPCResult[map[string]any], error) {
+	return &dex.RPCResult[map[string]any]{Output: map[string]any{}}, nil
+}
+
+func (*OrderFlow) GetDexDisplay(dex.Context, dex.None) (*dex.RPCResult[map[string]any], error) {
+	return &dex.RPCResult[map[string]any]{Output: map[string]any{}}, nil
+}
+
+// dex:group group-id:finish group-label:"Finish"
+// dex:explanation text:"Finishes the order."
+type FinishOrder struct {
+	dex.StepDefaultsNoWaitFor[bool]
+}
+
+func (FinishOrder) Execute(_ dex.Context, input bool) %s {
+	%s
+}
+
+%s
+
+func chooseDecision() (*dex.StepDecision, error) { return dex.ForceComplete(nil), nil }
+
+func chooseDecisionOnly() *dex.StepDecision { return dex.ForceComplete(nil) }
+
+type typedError struct{}
+
+func (*typedError) Error() string { return "typed" }
+`
+
 func analyzeGoSpreadWaitSource(t *testing.T, source string) *Graph {
 	t.Helper()
 	directory := t.TempDir()

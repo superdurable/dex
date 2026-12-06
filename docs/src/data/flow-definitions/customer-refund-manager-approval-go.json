@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "generatedAt": "2026-11-22T01:17:19Z",
+  "generatedAt": "2026-12-06T13:00:57Z",
   "valid": true,
   "source": {
     "language": "go",
@@ -10,9 +10,9 @@
     "name": "ManagerApprovalRefundFlow",
     "startStepId": "step:ReceiveRequest",
     "span": {
-      "startLine": 285,
+      "startLine": 298,
       "startColumn": 1,
-      "endLine": 296,
+      "endLine": 309,
       "endColumn": 2
     }
   },
@@ -26,20 +26,33 @@
       "span": {
         "startLine": 137,
         "startColumn": 1,
-        "endLine": 152,
+        "endLine": 160,
         "endColumn": 2
       }
     },
     {
-      "id": "decision:rpc:ApproveRefund:381:9",
+      "id": "decision-dispatch:step:RequestManagerApproval",
+      "kind": "decision_dispatch",
+      "name": "Decision",
+      "parentId": "step:RequestManagerApproval",
+      "phase": "execute",
+      "span": {
+        "startLine": 172,
+        "startColumn": 1,
+        "endLine": 188,
+        "endColumn": 2
+      }
+    },
+    {
+      "id": "decision:rpc:ApproveRefund:394:9",
       "kind": "decision",
       "name": "rpcResult",
       "parentId": "rpc:ApproveRefund",
       "phase": "rpc",
       "span": {
-        "startLine": 381,
+        "startLine": 394,
         "startColumn": 9,
-        "endLine": 381,
+        "endLine": 394,
         "endColumn": 49
       },
       "decision": {
@@ -47,15 +60,15 @@
       }
     },
     {
-      "id": "decision:rpc:GetDexDisplay:350:9",
+      "id": "decision:rpc:GetDexDisplay:363:9",
       "kind": "decision",
       "name": "rpcResult",
       "parentId": "rpc:GetDexDisplay",
       "phase": "rpc",
       "span": {
-        "startLine": 350,
+        "startLine": 363,
         "startColumn": 9,
-        "endLine": 355,
+        "endLine": 368,
         "endColumn": 4
       },
       "decision": {
@@ -63,15 +76,15 @@
       }
     },
     {
-      "id": "decision:rpc:GetDexSummary:335:9",
+      "id": "decision:rpc:GetDexSummary:348:9",
       "kind": "decision",
       "name": "rpcResult",
       "parentId": "rpc:GetDexSummary",
       "phase": "rpc",
       "span": {
-        "startLine": 335,
+        "startLine": 348,
         "startColumn": 9,
-        "endLine": 338,
+        "endLine": 351,
         "endColumn": 4
       },
       "decision": {
@@ -79,15 +92,15 @@
       }
     },
     {
-      "id": "decision:rpc:RejectRefund:389:9",
+      "id": "decision:rpc:RejectRefund:402:9",
       "kind": "decision",
       "name": "rpcResult",
       "parentId": "rpc:RejectRefund",
       "phase": "rpc",
       "span": {
-        "startLine": 389,
+        "startLine": 402,
         "startColumn": 9,
-        "endLine": 389,
+        "endLine": 402,
         "endColumn": 50
       },
       "decision": {
@@ -111,16 +124,50 @@
       }
     },
     {
-      "id": "decision:step:CheckPolicy:149:10",
+      "id": "decision:step:CheckPolicy:144:10",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:CheckPolicy",
-      "condition": "order.AmountUSD \u003e ManagerApprovalLimitUSD",
+      "condition": "order.DaysSinceCharge \u003e RefundWindowDays",
       "phase": "execute",
       "span": {
-        "startLine": 149,
+        "startLine": 144,
         "startColumn": 10,
-        "endLine": 149,
+        "endLine": 144,
+        "endColumn": 50
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:CheckPolicy:151:10",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:CheckPolicy",
+      "condition": "!(order.DaysSinceCharge \u003e RefundWindowDays) and order.OutageHours == 0",
+      "phase": "execute",
+      "span": {
+        "startLine": 151,
+        "startColumn": 10,
+        "endLine": 151,
+        "endColumn": 50
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:CheckPolicy:157:10",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:CheckPolicy",
+      "condition": "!(order.DaysSinceCharge \u003e RefundWindowDays) and !(order.OutageHours == 0) and order.AmountUSD \u003e ManagerApprovalLimitUSD",
+      "phase": "execute",
+      "span": {
+        "startLine": 157,
+        "startColumn": 10,
+        "endLine": 157,
         "endColumn": 51
       },
       "decision": {
@@ -128,16 +175,16 @@
       }
     },
     {
-      "id": "decision:step:CheckPolicy:151:9",
+      "id": "decision:step:CheckPolicy:159:9",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:CheckPolicy",
-      "condition": "!(order.AmountUSD \u003e ManagerApprovalLimitUSD)",
+      "condition": "!(order.DaysSinceCharge \u003e RefundWindowDays) and !(order.OutageHours == 0) and !(order.AmountUSD \u003e ManagerApprovalLimitUSD)",
       "phase": "execute",
       "span": {
-        "startLine": 151,
+        "startLine": 159,
         "startColumn": 9,
-        "endLine": 151,
+        "endLine": 159,
         "endColumn": 39
       },
       "decision": {
@@ -145,15 +192,15 @@
       }
     },
     {
-      "id": "decision:step:CloseCase:253:9",
+      "id": "decision:step:CloseCase:265:9",
       "kind": "decision",
       "name": "gracefulComplete",
       "parentId": "step:CloseCase",
       "phase": "execute",
       "span": {
-        "startLine": 253,
+        "startLine": 265,
         "startColumn": 9,
-        "endLine": 253,
+        "endLine": 265,
         "endColumn": 44
       },
       "decision": {
@@ -161,15 +208,15 @@
       }
     },
     {
-      "id": "decision:step:IssueRefund:209:9",
+      "id": "decision:step:IssueRefund:221:9",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:IssueRefund",
       "phase": "execute",
       "span": {
-        "startLine": 209,
+        "startLine": 221,
         "startColumn": 9,
-        "endLine": 209,
+        "endLine": 221,
         "endColumn": 48
       },
       "decision": {
@@ -193,16 +240,16 @@
       }
     },
     {
-      "id": "decision:step:RequestManagerApproval:173:10",
+      "id": "decision:step:RequestManagerApproval:181:10",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:RequestManagerApproval",
       "condition": "decisions[0].Approved",
       "phase": "execute",
       "span": {
-        "startLine": 173,
+        "startLine": 181,
         "startColumn": 10,
-        "endLine": 173,
+        "endLine": 181,
         "endColumn": 40
       },
       "decision": {
@@ -210,15 +257,32 @@
       }
     },
     {
-      "id": "decision:step:SendMessage:240:9",
+      "id": "decision:step:RequestManagerApproval:187:9",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:RequestManagerApproval",
+      "condition": "!(decisions[0].Approved)",
+      "phase": "execute",
+      "span": {
+        "startLine": 187,
+        "startColumn": 9,
+        "endLine": 187,
+        "endColumn": 49
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:SendMessage:252:9",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:SendMessage",
       "phase": "execute",
       "span": {
-        "startLine": 240,
+        "startLine": 252,
         "startColumn": 9,
-        "endLine": 240,
+        "endLine": 252,
         "endColumn": 37
       },
       "decision": {
@@ -226,15 +290,15 @@
       }
     },
     {
-      "id": "decision:step:WriteCustomerMessage:225:9",
+      "id": "decision:step:WriteCustomerMessage:237:9",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:WriteCustomerMessage",
       "phase": "execute",
       "span": {
-        "startLine": 225,
+        "startLine": 237,
         "startColumn": 9,
-        "endLine": 225,
+        "endLine": 237,
         "endColumn": 39
       },
       "decision": {
@@ -316,9 +380,9 @@
       "kind": "rpc",
       "name": "ApproveRefund",
       "span": {
-        "startLine": 377,
+        "startLine": 390,
         "startColumn": 1,
-        "endLine": 382,
+        "endLine": 395,
         "endColumn": 2
       }
     },
@@ -327,9 +391,9 @@
       "kind": "rpc",
       "name": "GetDexDisplay",
       "span": {
-        "startLine": 345,
+        "startLine": 358,
         "startColumn": 1,
-        "endLine": 356,
+        "endLine": 369,
         "endColumn": 2
       }
     },
@@ -338,9 +402,9 @@
       "kind": "rpc",
       "name": "GetDexSummary",
       "span": {
-        "startLine": 330,
+        "startLine": 343,
         "startColumn": 1,
-        "endLine": 339,
+        "endLine": 352,
         "endColumn": 2
       }
     },
@@ -349,9 +413,9 @@
       "kind": "rpc",
       "name": "RejectRefund",
       "span": {
-        "startLine": 385,
+        "startLine": 398,
         "startColumn": 1,
-        "endLine": 390,
+        "endLine": 403,
         "endColumn": 2
       }
     },
@@ -361,9 +425,9 @@
       "name": "CheckOrder",
       "phase": "execute",
       "span": {
-        "startLine": 288,
+        "startLine": 301,
         "startColumn": 3,
-        "endLine": 288,
+        "endLine": 301,
         "endColumn": 52
       },
       "metadata": {
@@ -376,9 +440,9 @@
       "name": "CheckPolicy",
       "phase": "execute",
       "span": {
-        "startLine": 289,
+        "startLine": 302,
         "startColumn": 3,
-        "endLine": 289,
+        "endLine": 302,
         "endColumn": 32
       },
       "metadata": {
@@ -391,9 +455,9 @@
       "name": "CloseCase",
       "phase": "execute",
       "span": {
-        "startLine": 294,
+        "startLine": 307,
         "startColumn": 3,
-        "endLine": 294,
+        "endLine": 307,
         "endColumn": 30
       },
       "metadata": {
@@ -406,9 +470,9 @@
       "name": "IssueRefund",
       "phase": "execute",
       "span": {
-        "startLine": 291,
+        "startLine": 304,
         "startColumn": 3,
-        "endLine": 291,
+        "endLine": 304,
         "endColumn": 53
       },
       "metadata": {
@@ -422,9 +486,9 @@
       "phase": "execute",
       "start": true,
       "span": {
-        "startLine": 287,
+        "startLine": 300,
         "startColumn": 3,
-        "endLine": 287,
+        "endLine": 300,
         "endColumn": 40
       },
       "metadata": {
@@ -437,9 +501,9 @@
       "name": "RequestManagerApproval",
       "phase": "wait_for+execute",
       "span": {
-        "startLine": 290,
+        "startLine": 303,
         "startColumn": 3,
-        "endLine": 290,
+        "endLine": 303,
         "endColumn": 43
       },
       "metadata": {
@@ -452,9 +516,9 @@
       "name": "SendMessage",
       "phase": "execute",
       "span": {
-        "startLine": 293,
+        "startLine": 306,
         "startColumn": 3,
-        "endLine": 293,
+        "endLine": 306,
         "endColumn": 49
       },
       "metadata": {
@@ -467,9 +531,9 @@
       "name": "WriteCustomerMessage",
       "phase": "execute",
       "span": {
-        "startLine": 292,
+        "startLine": 305,
         "startColumn": 3,
-        "endLine": 292,
+        "endLine": 305,
         "endColumn": 58
       },
       "metadata": {
@@ -477,15 +541,15 @@
       }
     },
     {
-      "id": "wait:RequestManagerApproval:161:9",
+      "id": "wait:RequestManagerApproval:169:9",
       "kind": "wait",
       "name": "until",
       "parentId": "step:RequestManagerApproval",
       "phase": "wait_for",
       "span": {
-        "startLine": 161,
+        "startLine": 169,
         "startColumn": 9,
-        "endLine": 161,
+        "endLine": 169,
         "endColumn": 45
       },
       "wait": {
@@ -497,9 +561,9 @@
             "label": "manager-decisions.for 1",
             "resourceId": "resource:channel:managerDecisions",
             "span": {
-              "startLine": 161,
+              "startLine": 169,
               "startColumn": 19,
-              "endLine": 161,
+              "endLine": 169,
               "endColumn": 44
             }
           }
@@ -524,44 +588,70 @@
     {
       "id": "edge:0002",
       "kind": "transition",
-      "from": "decision:step:CheckPolicy:149:10",
-      "to": "step:RequestManagerApproval",
+      "from": "decision:step:CheckPolicy:144:10",
+      "to": "step:WriteCustomerMessage",
       "label": "GoTo",
       "span": {
-        "startLine": 149,
+        "startLine": 144,
         "startColumn": 10,
-        "endLine": 149,
-        "endColumn": 51
+        "endLine": 144,
+        "endColumn": 50
       }
     },
     {
       "id": "edge:0003",
       "kind": "transition",
-      "from": "decision:step:CheckPolicy:151:9",
-      "to": "step:IssueRefund",
+      "from": "decision:step:CheckPolicy:151:10",
+      "to": "step:WriteCustomerMessage",
       "label": "GoTo",
       "span": {
         "startLine": 151,
-        "startColumn": 9,
+        "startColumn": 10,
         "endLine": 151,
-        "endColumn": 39
+        "endColumn": 50
       }
     },
     {
       "id": "edge:0004",
       "kind": "transition",
-      "from": "decision:step:IssueRefund:209:9",
-      "to": "step:WriteCustomerMessage",
+      "from": "decision:step:CheckPolicy:157:10",
+      "to": "step:RequestManagerApproval",
       "label": "GoTo",
       "span": {
-        "startLine": 209,
-        "startColumn": 9,
-        "endLine": 209,
-        "endColumn": 48
+        "startLine": 157,
+        "startColumn": 10,
+        "endLine": 157,
+        "endColumn": 51
       }
     },
     {
       "id": "edge:0005",
+      "kind": "transition",
+      "from": "decision:step:CheckPolicy:159:9",
+      "to": "step:IssueRefund",
+      "label": "GoTo",
+      "span": {
+        "startLine": 159,
+        "startColumn": 9,
+        "endLine": 159,
+        "endColumn": 39
+      }
+    },
+    {
+      "id": "edge:0006",
+      "kind": "transition",
+      "from": "decision:step:IssueRefund:221:9",
+      "to": "step:WriteCustomerMessage",
+      "label": "GoTo",
+      "span": {
+        "startLine": 221,
+        "startColumn": 9,
+        "endLine": 221,
+        "endColumn": 48
+      }
+    },
+    {
+      "id": "edge:0007",
       "kind": "transition",
       "from": "decision:step:ReceiveRequest:113:9",
       "to": "step:CheckOrder",
@@ -574,54 +664,67 @@
       }
     },
     {
-      "id": "edge:0006",
+      "id": "edge:0008",
       "kind": "transition",
-      "from": "decision:step:RequestManagerApproval:173:10",
+      "from": "decision:step:RequestManagerApproval:181:10",
       "to": "step:IssueRefund",
       "label": "GoTo",
       "span": {
-        "startLine": 173,
+        "startLine": 181,
         "startColumn": 10,
-        "endLine": 173,
+        "endLine": 181,
         "endColumn": 40
       }
     },
     {
-      "id": "edge:0007",
+      "id": "edge:0009",
       "kind": "transition",
-      "from": "decision:step:SendMessage:240:9",
+      "from": "decision:step:RequestManagerApproval:187:9",
+      "to": "step:WriteCustomerMessage",
+      "label": "GoTo",
+      "span": {
+        "startLine": 187,
+        "startColumn": 9,
+        "endLine": 187,
+        "endColumn": 49
+      }
+    },
+    {
+      "id": "edge:0010",
+      "kind": "transition",
+      "from": "decision:step:SendMessage:252:9",
       "to": "step:CloseCase",
       "label": "GoTo",
       "span": {
-        "startLine": 240,
+        "startLine": 252,
         "startColumn": 9,
-        "endLine": 240,
+        "endLine": 252,
         "endColumn": 37
       }
     },
     {
-      "id": "edge:0008",
+      "id": "edge:0011",
       "kind": "transition",
-      "from": "decision:step:WriteCustomerMessage:225:9",
+      "from": "decision:step:WriteCustomerMessage:237:9",
       "to": "step:SendMessage",
       "label": "GoTo",
       "span": {
-        "startLine": 225,
+        "startLine": 237,
         "startColumn": 9,
-        "endLine": 225,
+        "endLine": 237,
         "endColumn": 39
       }
     },
     {
-      "id": "edge:0009",
+      "id": "edge:0012",
       "kind": "resource_read",
       "from": "resource:attribute:CaseStatus",
       "to": "rpc:ApproveRefund",
       "label": "Get",
       "span": {
-        "startLine": 400,
+        "startLine": 413,
         "startColumn": 17,
-        "endLine": 400,
+        "endLine": 413,
         "endColumn": 36
       },
       "metadata": {
@@ -631,15 +734,15 @@
       }
     },
     {
-      "id": "edge:0010",
+      "id": "edge:0013",
       "kind": "resource_read",
       "from": "resource:attribute:CaseStatus",
       "to": "rpc:RejectRefund",
       "label": "Get",
       "span": {
-        "startLine": 400,
+        "startLine": 413,
         "startColumn": 17,
-        "endLine": 400,
+        "endLine": 413,
         "endColumn": 36
       },
       "metadata": {
@@ -649,15 +752,15 @@
       }
     },
     {
-      "id": "edge:0011",
+      "id": "edge:0014",
       "kind": "resource_read",
       "from": "resource:channel:managerDecisions",
       "to": "step:RequestManagerApproval",
       "label": "GetConditionResults",
       "span": {
-        "startLine": 165,
+        "startLine": 173,
         "startColumn": 20,
-        "endLine": 165,
+        "endLine": 173,
         "endColumn": 61
       },
       "metadata": {
@@ -665,15 +768,15 @@
       }
     },
     {
-      "id": "edge:0012",
+      "id": "edge:0015",
       "kind": "wait_condition",
       "from": "resource:channel:managerDecisions",
-      "to": "wait:RequestManagerApproval:161:9",
+      "to": "wait:RequestManagerApproval:169:9",
       "label": "manager-decisions.for 1",
       "span": {
-        "startLine": 161,
+        "startLine": 169,
         "startColumn": 19,
-        "endLine": 161,
+        "endLine": 169,
         "endColumn": 44
       },
       "metadata": {
@@ -681,15 +784,15 @@
       }
     },
     {
-      "id": "edge:0013",
+      "id": "edge:0016",
       "kind": "resource_lock",
       "from": "rpc:ApproveRefund",
       "to": "resource:attribute:CaseStatus",
       "label": "Lock",
       "span": {
-        "startLine": 315,
+        "startLine": 328,
         "startColumn": 40,
-        "endLine": 315,
+        "endLine": 328,
         "endColumn": 69
       },
       "metadata": {
@@ -698,68 +801,15 @@
       }
     },
     {
-      "id": "edge:0014",
-      "kind": "resource_write",
-      "from": "rpc:ApproveRefund",
-      "to": "resource:attribute:CaseStatus",
-      "label": "Set",
-      "span": {
-        "startLine": 412,
-        "startColumn": 12,
-        "endLine": 412,
-        "endColumn": 46
-      },
-      "metadata": {
-        "function": "publishManagerDecision",
-        "phase": "rpc",
-        "via": "helper"
-      }
-    },
-    {
-      "id": "edge:0015",
-      "kind": "resource_publish",
-      "from": "rpc:ApproveRefund",
-      "to": "resource:channel:managerDecisions",
-      "label": "Publish",
-      "span": {
-        "startLine": 415,
-        "startColumn": 12,
-        "endLine": 415,
-        "endColumn": 100
-      },
-      "metadata": {
-        "function": "publishManagerDecision",
-        "phase": "rpc",
-        "via": "helper"
-      }
-    },
-    {
-      "id": "edge:0016",
-      "kind": "resource_lock",
-      "from": "rpc:RejectRefund",
-      "to": "resource:attribute:CaseStatus",
-      "label": "Lock",
-      "span": {
-        "startLine": 323,
-        "startColumn": 40,
-        "endLine": 323,
-        "endColumn": 69
-      },
-      "metadata": {
-        "phase": "rpc",
-        "rpcName": "RejectRefund"
-      }
-    },
-    {
       "id": "edge:0017",
       "kind": "resource_write",
-      "from": "rpc:RejectRefund",
+      "from": "rpc:ApproveRefund",
       "to": "resource:attribute:CaseStatus",
       "label": "Set",
       "span": {
-        "startLine": 412,
+        "startLine": 425,
         "startColumn": 12,
-        "endLine": 412,
+        "endLine": 425,
         "endColumn": 46
       },
       "metadata": {
@@ -771,13 +821,13 @@
     {
       "id": "edge:0018",
       "kind": "resource_publish",
-      "from": "rpc:RejectRefund",
+      "from": "rpc:ApproveRefund",
       "to": "resource:channel:managerDecisions",
       "label": "Publish",
       "span": {
-        "startLine": 415,
+        "startLine": 428,
         "startColumn": 12,
-        "endLine": 415,
+        "endLine": 428,
         "endColumn": 100
       },
       "metadata": {
@@ -788,14 +838,67 @@
     },
     {
       "id": "edge:0019",
+      "kind": "resource_lock",
+      "from": "rpc:RejectRefund",
+      "to": "resource:attribute:CaseStatus",
+      "label": "Lock",
+      "span": {
+        "startLine": 336,
+        "startColumn": 40,
+        "endLine": 336,
+        "endColumn": 69
+      },
+      "metadata": {
+        "phase": "rpc",
+        "rpcName": "RejectRefund"
+      }
+    },
+    {
+      "id": "edge:0020",
+      "kind": "resource_write",
+      "from": "rpc:RejectRefund",
+      "to": "resource:attribute:CaseStatus",
+      "label": "Set",
+      "span": {
+        "startLine": 425,
+        "startColumn": 12,
+        "endLine": 425,
+        "endColumn": 46
+      },
+      "metadata": {
+        "function": "publishManagerDecision",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0021",
+      "kind": "resource_publish",
+      "from": "rpc:RejectRefund",
+      "to": "resource:channel:managerDecisions",
+      "label": "Publish",
+      "span": {
+        "startLine": 428,
+        "startColumn": 12,
+        "endLine": 428,
+        "endColumn": 100
+      },
+      "metadata": {
+        "function": "publishManagerDecision",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0022",
       "kind": "resource_write",
       "from": "step:CheckPolicy",
       "to": "resource:attribute:CaseStatus",
       "label": "Set",
       "span": {
-        "startLine": 146,
+        "startLine": 154,
         "startColumn": 13,
-        "endLine": 146,
+        "endLine": 154,
         "endColumn": 49
       },
       "metadata": {
@@ -803,15 +906,15 @@
       }
     },
     {
-      "id": "edge:0020",
+      "id": "edge:0023",
       "kind": "resource_write",
       "from": "step:CloseCase",
       "to": "resource:attribute:CaseStatus",
       "label": "Set",
       "span": {
-        "startLine": 250,
+        "startLine": 262,
         "startColumn": 12,
-        "endLine": 250,
+        "endLine": 262,
         "endColumn": 56
       },
       "metadata": {
@@ -819,15 +922,15 @@
       }
     },
     {
-      "id": "edge:0021",
+      "id": "edge:0024",
       "kind": "resource_write",
       "from": "step:IssueRefund",
       "to": "resource:attribute:CaseStatus",
       "label": "Set",
       "span": {
-        "startLine": 204,
+        "startLine": 216,
         "startColumn": 12,
-        "endLine": 204,
+        "endLine": 216,
         "endColumn": 43
       },
       "metadata": {
@@ -835,15 +938,15 @@
       }
     },
     {
-      "id": "edge:0022",
+      "id": "edge:0025",
       "kind": "resource_write",
       "from": "step:IssueRefund",
       "to": "resource:attribute:RefundID",
       "label": "Set",
       "span": {
-        "startLine": 201,
+        "startLine": 213,
         "startColumn": 12,
-        "endLine": 201,
+        "endLine": 213,
         "endColumn": 39
       },
       "metadata": {
@@ -851,7 +954,7 @@
       }
     },
     {
-      "id": "edge:0023",
+      "id": "edge:0026",
       "kind": "resource_write",
       "from": "step:ReceiveRequest",
       "to": "resource:attribute:CaseStatus",
@@ -867,7 +970,7 @@
       }
     },
     {
-      "id": "edge:0024",
+      "id": "edge:0027",
       "kind": "resource_write",
       "from": "step:ReceiveRequest",
       "to": "resource:attribute:CustomerEmail",
@@ -883,33 +986,33 @@
       }
     },
     {
-      "id": "edge:0025",
+      "id": "edge:0028",
       "kind": "resource_write",
       "from": "step:RequestManagerApproval",
       "to": "resource:attribute:CaseStatus",
       "label": "Set",
       "span": {
-        "startLine": 257,
+        "startLine": 270,
         "startColumn": 12,
-        "endLine": 257,
+        "endLine": 270,
         "endColumn": 46
       },
       "metadata": {
-        "function": "denyRefund",
+        "function": "recordRefundDenial",
         "phase": "execute",
         "via": "helper"
       }
     },
     {
-      "id": "edge:0026",
+      "id": "edge:0029",
       "kind": "resource_write",
       "from": "step:WriteCustomerMessage",
       "to": "resource:attribute:CustomerMessage",
       "label": "Set",
       "span": {
-        "startLine": 221,
+        "startLine": 233,
         "startColumn": 12,
-        "endLine": 221,
+        "endLine": 233,
         "endColumn": 45
       },
       "metadata": {

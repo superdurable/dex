@@ -13,6 +13,9 @@ import sys
 from collections import deque
 
 # Each of these builtins can run code or read and write attributes by computed name.
+# ast.TryStar exists from Python 3.11.
+TRY_STATEMENTS = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
+FALLS_THROUGH = "fall_through"
 DYNAMIC_BUILTIN_CALLS = {"getattr", "setattr", "delattr", "__import__", "import_module", "exec", "eval", "globals", "locals"}
 CHANNEL_WAIT_METHODS = {"for_one", "for_n", "at_least", "at_most", "for_range"}
 # A Join is a ChannelMap; these methods wait on its round instance or build its movements.
@@ -1682,22 +1685,22 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
     def analyze_decisions(self, owner_id, method, rpc):
         locals_map = self.local_movements(method)
         outcomes = []
+        hidden_decisions = []
 
         def collect_decisions(expression, condition):
-            found = self.decision_outcomes(expression, condition, rpc, locals_map)
+            hidden_count = len(hidden_decisions)
+            found = self.decision_outcomes(expression, condition, rpc, locals_map, hidden_decisions)
             outcomes.extend(found)
-            return bool(found)
+            return bool(found) or len(hidden_decisions) > hidden_count
 
         self.walk_statements(method.body, "", collect_decisions)
         if any(outcome.get("condition") for outcome in outcomes) and len(outcomes) > 1:
             for outcome in outcomes:
                 if not outcome.get("condition"):
                     outcome["condition"] = "otherwise"
-        if not outcomes and self.has_hidden_decision(method):
-            node_id = f"unknown:{owner_id}:{method.lineno}"
-            self.add_node({"id": node_id, "kind": "unknown", "name": "Dynamic Dex decision", "span": self.span(method)})
-            self.add_edge("transition", owner_id, node_id, label="dynamic", span=self.span(method))
-            self.error("hidden_dex_decision", f"{method.name} hides its Dex decision in a helper", self.span(method))
+        for hidden in hidden_decisions:
+            self.add_hidden_decision(owner_id, hidden)
+        if not outcomes:
             return
         if len(outcomes) > 1:
             self.add_node({
@@ -1735,6 +1738,19 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 if transition.get("movementOptions") is not None:
                     options, frame = self.resolved_value(transition["movementOptions"], self.current_frame)
                     self.analyze_step_options(target_id, options, frame)
+
+    def add_hidden_decision(self, owner_id, node):
+        source_span = self.span(node)
+        node_id = f"unknown:{owner_id}:{source_span['startLine']}:{source_span['startColumn']}"
+        self.add_node({"id": node_id, "kind": "unknown", "name": "Dynamic Dex decision", "span": source_span})
+        self.add_edge("transition", owner_id, node_id, label="dynamic", span=source_span)
+        if owner_id.startswith("timeout_handler:"):
+            message = "handle_timeout must directly return a Dex decision such as dex.go_to or dex.force_fail"
+            if isinstance(node, ast.expr):
+                message += f" ({self.unparse(node)})"
+        else:
+            message = "execute must directly return a Dex decision such as dex.go_to or dex.graceful_complete"
+        self.error("hidden_dex_decision", message, source_span)
 
     def analyze_wait(self, owner_id, step_name, method):
         outcomes = []
@@ -1795,15 +1811,18 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 has_raise = True
         return has_raise
 
-    def decision_outcomes(self, expression, condition, rpc, locals_map):
+    # RPCs may return plain output values, so only Step and timeout returns can hide a decision.
+    def decision_outcomes(self, expression, condition, rpc, locals_map, hidden_decisions):
         if isinstance(expression, ast.IfExp):
             branch = self.unparse(expression.test)
             return (
-                self.decision_outcomes(expression.body, self.combine(condition, branch), rpc, locals_map)
-                + self.decision_outcomes(expression.orelse, self.combine(condition, self.negate(branch)), rpc, locals_map)
+                self.decision_outcomes(expression.body, self.combine(condition, branch), rpc, locals_map, hidden_decisions)
+                + self.decision_outcomes(expression.orelse, self.combine(condition, self.negate(branch)), rpc, locals_map, hidden_decisions)
             )
         decision_type = self.decision_type(expression, rpc)
         if not decision_type:
+            if not rpc:
+                hidden_decisions.append(expression)
             return []
         return [{
             "decisionType": decision_type,
@@ -2595,13 +2614,64 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             elif isinstance(statement, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)):
                 has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
                 has_outcome = self.walk_statements(getattr(statement, "orelse", []), condition, visit) or has_outcome
-            elif isinstance(statement, ast.Try):
-                has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
-                for handler in statement.handlers:
-                    has_outcome = self.walk_statements(handler.body, self.combine(condition, "exception"), visit) or has_outcome
-                has_outcome = self.walk_statements(statement.orelse, condition, visit) or has_outcome
+            elif isinstance(statement, TRY_STATEMENTS):
+                # A finally block that always leaves, by return, raise, break, or continue, replaces pending returns.
+                if FALLS_THROUGH in self.list_outcomes(statement.finalbody):
+                    has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
+                    for handler in statement.handlers:
+                        has_outcome = self.walk_statements(handler.body, self.combine(condition, "exception"), visit) or has_outcome
+                    if FALLS_THROUGH in self.list_outcomes(statement.body):
+                        has_outcome = self.walk_statements(statement.orelse, condition, visit) or has_outcome
                 has_outcome = self.walk_statements(statement.finalbody, condition, visit) or has_outcome
+            if FALLS_THROUGH not in self.statement_outcomes(statement):
+                break
         return has_outcome
+
+    def list_outcomes(self, statements):
+        """Returns how a statement list can end; later statements run only after FALLS_THROUGH."""
+        exits = set()
+        for statement in statements:
+            outcomes = self.statement_outcomes(statement)
+            exits |= outcomes - {FALLS_THROUGH}
+            if FALLS_THROUGH not in outcomes:
+                return exits
+        return exits | {FALLS_THROUGH}
+
+    def statement_outcomes(self, statement):
+        if isinstance(statement, ast.Return):
+            return {"return"}
+        if isinstance(statement, ast.Raise):
+            return {"raise"}
+        if isinstance(statement, ast.Break):
+            return {"break"}
+        if isinstance(statement, ast.Continue):
+            return {"continue"}
+        if isinstance(statement, ast.If):
+            return self.list_outcomes(statement.body) | self.list_outcomes(statement.orelse)
+        if isinstance(statement, (ast.With, ast.AsyncWith)):
+            # Any body expression may raise, and a context manager may suppress it.
+            return self.list_outcomes(statement.body) | {FALLS_THROUGH}
+        if isinstance(statement, (ast.For, ast.AsyncFor, ast.While)):
+            # A break or a finished loop continues after the loop.
+            body = self.list_outcomes(statement.body) - {"break", "continue"}
+            return body | self.list_outcomes(statement.orelse) | {FALLS_THROUGH}
+        if isinstance(statement, TRY_STATEMENTS):
+            final = self.list_outcomes(statement.finalbody)
+            if FALLS_THROUGH not in final:
+                return final
+            body = self.list_outcomes(statement.body)
+            outcomes = body - {FALLS_THROUGH}
+            if FALLS_THROUGH in body:
+                outcomes |= self.list_outcomes(statement.orelse)
+            for handler in statement.handlers:
+                outcomes |= self.list_outcomes(handler.body)
+            return outcomes | (final - {FALLS_THROUGH})
+        if isinstance(statement, ast.Match):
+            outcomes = {FALLS_THROUGH}
+            for case in statement.cases:
+                outcomes |= self.list_outcomes(case.body)
+            return outcomes
+        return {FALLS_THROUGH}
 
     def statements_always_return(self, statements):
         if not statements:
@@ -2714,20 +2784,6 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             if report_problem:
                 self.error("dynamic_type_name", f"{method_name} must return a static string", self.span(method))
         return fallback
-
-    def has_hidden_decision(self, method):
-        annotation = self.unparse(method.returns) if method.returns else ""
-        if "StepDecision" not in annotation:
-            return False
-        known = {"go_to", "go_to_many", "graceful_complete", "force_complete", "force_fail", "dead_end", "force_complete_if_channels_empty", "RPCResult"}
-        for node in ast.walk(method):
-            if isinstance(node, ast.Return) and isinstance(node.value, ast.Call):
-                if self.is_join_call(node.value, {"end_branch"}):
-                    continue
-                short = self.symbol(node.value.func).rsplit(".", 1)[-1]
-                if short not in known or not self.is_dex_reference(node.value.func, short):
-                    return True
-        return False
 
     def target_attribute(self, expression):
         if isinstance(expression, ast.Attribute) and isinstance(expression.value, ast.Name) and expression.value.id == "self":

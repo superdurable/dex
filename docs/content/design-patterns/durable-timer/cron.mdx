@@ -54,7 +54,12 @@ class _WaitForSchedule(Step[_ScheduleState]):
 
     def execute(self, context: Context, state: _ScheduleState) -> StepDecision:
         if self.skip.results(context):
-            return self._next_schedule(state)
+            if state.remaining_runs == 1:
+                return graceful_complete()
+            return go_to(
+                _WaitForSchedule,
+                _ScheduleState(state.interval, state.remaining_runs - 1),
+            )
         run_input = _RunInput(
             run_number=state.remaining_runs,
             is_final=state.remaining_runs == 1,
@@ -98,7 +103,11 @@ func (waitForCronSchedule) Execute(
 		return nil, err
 	}
 	if len(skipResults) > 0 {
-		return nextCronSchedule(state), nil
+		if state.RemainingRuns == 1 {
+			return dex.GracefulComplete(nil), nil
+		}
+		state.RemainingRuns--
+		return dex.GoTo(waitForCronSchedule{}, state), nil
 	}
 	run := cronScheduleRun{
 		RunNumber: state.RemainingRuns,
@@ -209,7 +218,16 @@ impl Step for WaitForSchedule {
 
     fn execute(&self, context: &mut Context, state: Self::Input) -> HandlerResult<StepDecision> {
         if !SKIP.condition_results(context)?.is_empty() {
-            return Ok(next_schedule(state));
+            if state.remaining_runs == 1 {
+                return Ok(StepDecision::graceful_complete(()));
+            }
+            return Ok(StepDecision::go_to(
+                &WaitForSchedule,
+                ScheduleState {
+                    interval: state.interval,
+                    remaining_runs: state.remaining_runs - 1,
+                },
+            ));
         }
         let run_input = RunInput {
             run_number: state.remaining_runs,

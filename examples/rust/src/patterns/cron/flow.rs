@@ -122,7 +122,16 @@ impl Step for WaitForSchedule {
 
     fn execute(&self, context: &mut Context, state: Self::Input) -> HandlerResult<StepDecision> {
         if !SKIP.condition_results(context)?.is_empty() {
-            return Ok(next_schedule(state));
+            if state.remaining_runs == 1 {
+                return Ok(StepDecision::graceful_complete(()));
+            }
+            return Ok(StepDecision::go_to(
+                &WaitForSchedule,
+                ScheduleState {
+                    interval: state.interval,
+                    remaining_runs: state.remaining_runs - 1,
+                },
+            ));
         }
         let run_input = RunInput {
             run_number: state.remaining_runs,
@@ -158,19 +167,6 @@ impl Step for Run {
             StepDecision::dead_end()
         })
     }
-}
-
-fn next_schedule(state: ScheduleState) -> StepDecision {
-    if state.remaining_runs == 1 {
-        return StepDecision::graceful_complete(());
-    }
-    StepDecision::go_to(
-        &WaitForSchedule,
-        ScheduleState {
-            interval: state.interval,
-            remaining_runs: state.remaining_runs - 1,
-        },
-    )
 }
 
 pub static TRIGGER: LazyLock<Channel<()>> = LazyLock::new(|| Channel::new("cron-schedule-trigger"));

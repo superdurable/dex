@@ -137,10 +137,18 @@ type CheckPolicy struct {
 func (CheckPolicy) Execute(ctx dex.Context, input RefundCase) (*dex.StepDecision, error) {
 	order := input.Order
 	if order.DaysSinceCharge > RefundWindowDays {
-		return denyRefund(ctx, input, refundWindowDeniedNote)
+		denied, err := recordRefundDenial(ctx, input, refundWindowDeniedNote)
+		if err != nil {
+			return nil, err
+		}
+		return dex.GoTo(WriteCustomerMessage{}, denied), nil
 	}
 	if order.OutageHours == 0 {
-		return denyRefund(ctx, input, noInterruptionDeniedNote)
+		denied, err := recordRefundDenial(ctx, input, noInterruptionDeniedNote)
+		if err != nil {
+			return nil, err
+		}
+		return dex.GoTo(WriteCustomerMessage{}, denied), nil
 	}
 	if order.AmountUSD > ManagerApprovalLimitUSD {
 		if err := CaseStatus.Set(ctx, AwaitingManager); err != nil {
@@ -172,7 +180,11 @@ func (RequestManagerApproval) Execute(ctx dex.Context, input RefundCase) (*dex.S
 	if decisions[0].Approved {
 		return dex.GoTo(IssueRefund{}, input), nil
 	}
-	return denyRefund(ctx, input, decisions[0].Reason)
+	denied, err := recordRefundDenial(ctx, input, decisions[0].Reason)
+	if err != nil {
+		return nil, err
+	}
+	return dex.GoTo(WriteCustomerMessage{}, denied), nil
 }
 
 // dex:group group-id:resolution group-label:"Resolution"
@@ -253,13 +265,14 @@ func (CloseCase) Execute(ctx dex.Context, input RefundCase) (*dex.StepDecision, 
 	return dex.GracefulComplete(input.Outcome), nil
 }
 
-func denyRefund(ctx dex.Context, input RefundCase, note string) (*dex.StepDecision, error) {
+// The caller returns the Step decision so dexcli visualize can draw it.
+func recordRefundDenial(ctx dex.Context, input RefundCase, note string) (RefundCase, error) {
 	if err := CaseStatus.Set(ctx, outcomeDenied); err != nil {
-		return nil, err
+		return input, err
 	}
 	input.Outcome = outcomeDenied
 	input.Note = note
-	return dex.GoTo(WriteCustomerMessage{}, input), nil
+	return input, nil
 }
 
 // ManagerApprovalRefundFlow is the customer refund with a manager approval above 1,000 USD.

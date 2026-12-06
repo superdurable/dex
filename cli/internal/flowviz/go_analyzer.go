@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -868,22 +869,19 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 	if method.Body == nil {
 		return
 	}
-	localMovements := analyzer.collectLocalMovements(method.Body)
-	outcomes := make([]goDecisionOutcome, 0)
-	analyzer.walkStatements(method.Body.List, "", func(expression ast.Expr, condition string) bool {
-		decisionType := analyzer.decisionType(expression, phase == "rpc")
-		if decisionType == "" {
-			return false
-		}
-		outcomes = append(outcomes, goDecisionOutcome{
-			decisionType:    decisionType,
-			condition:       condition,
-			transitions:     analyzer.transitionsFromExpression(expression, condition, phase == "rpc", localMovements, method),
-			checkedChannels: analyzer.checkedChannels(expression),
-			span:            analyzer.span(expression),
-		})
-		return true
-	})
+	collector := &goDecisionCollector{
+		analyzer:       analyzer,
+		method:         method,
+		phase:          phase,
+		localMovements: analyzer.collectLocalMovements(method.Body),
+	}
+	if phase == "rpc" {
+		analyzer.walkStatements(method.Body.List, "", collector.visitRPCResult)
+	} else {
+		analyzer.walkReturnStatements(method.Body.List, "", collector.visitDecisionReturn)
+	}
+	outcomes := collector.outcomes
+	hiddenDecisions := collector.hiddenDecisions
 	hasCondition := false
 	for _, outcome := range outcomes {
 		if outcome.condition != "" {
@@ -898,11 +896,13 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 			}
 		}
 	}
-	if len(outcomes) == 0 && analyzer.returnsStepDecisionCall(method) {
-		unknownID := fmt.Sprintf("unknown:%s:%d", ownerID, analyzer.fileSet.Position(method.Pos()).Line)
-		analyzer.graph.AddNode(Node{ID: unknownID, Kind: "unknown", Name: "Dynamic Dex decision", Span: analyzer.span(method)})
-		analyzer.graph.AddEdge(Edge{Kind: "transition", From: ownerID, To: unknownID, Label: "dynamic", Span: analyzer.span(method)})
-		analyzer.graph.AddDiagnostic("error", "hidden_dex_decision", fmt.Sprintf("%s hides its Dex decision in a helper", method.Name.Name), analyzer.span(method))
+	if len(outcomes) == 0 && len(hiddenDecisions) == 0 && analyzer.returnsStepDecisionCall(method) {
+		hiddenDecisions = append(hiddenDecisions, goHiddenDecision{node: method, message: goHiddenDecisionMessage(phase, "")})
+	}
+	for _, hidden := range hiddenDecisions {
+		analyzer.addHiddenDecision(ownerID, hidden)
+	}
+	if len(outcomes) == 0 {
 		return
 	}
 	if len(outcomes) > 1 {
@@ -947,6 +947,343 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 			}
 		}
 	}
+}
+
+type goHiddenDecision struct {
+	node    ast.Node
+	message string
+}
+
+// goDecisionCollector classifies each return of one decision handler.
+type goDecisionCollector struct {
+	analyzer        *goAnalyzer
+	method          *ast.FuncDecl
+	phase           string
+	localMovements  map[string][]goTransition
+	outcomes        []goDecisionOutcome
+	hiddenDecisions []goHiddenDecision
+}
+
+func (collector *goDecisionCollector) visitRPCResult(expression ast.Expr, condition string) bool {
+	if collector.analyzer.decisionType(expression, true) == "" {
+		return false
+	}
+	collector.addOutcome(expression, expression, condition)
+	return true
+}
+
+// Returns whether the statement ends the handler with a decision, recognized or hidden.
+func (collector *goDecisionCollector) visitDecisionReturn(statement *ast.ReturnStmt, condition string) bool {
+	analyzer := collector.analyzer
+	if len(statement.Results) == 0 {
+		if !analyzer.namedResultIsNeverAssigned(collector.method, 0) {
+			collector.addHidden(statement, "")
+			return true
+		}
+		if !analyzer.namedResultIsNeverAssigned(collector.method, 1) {
+			return false
+		}
+		collector.hiddenDecisions = append(collector.hiddenDecisions, goHiddenDecision{
+			node:    statement,
+			message: goNilDecisionMessage(collector.phase),
+		})
+		return true
+	}
+	returned := statement.Results[0]
+	decision := ast.Unparen(returned)
+	if analyzer.decisionType(decision, false) != "" {
+		collector.addOutcome(returned, decision, condition)
+		return true
+	}
+	if len(statement.Results) > 1 && analyzer.isNilValue(decision) {
+		if !analyzer.isNilError(ast.Unparen(statement.Results[1])) {
+			return false
+		}
+		collector.hiddenDecisions = append(collector.hiddenDecisions, goHiddenDecision{
+			node:    statement,
+			message: goNilDecisionMessage(collector.phase),
+		})
+		return true
+	}
+	collector.addHidden(returned, analyzer.expressionString(returned))
+	return true
+}
+
+func (collector *goDecisionCollector) addOutcome(returned ast.Expr, decision ast.Expr, condition string) {
+	analyzer := collector.analyzer
+	collector.outcomes = append(collector.outcomes, goDecisionOutcome{
+		decisionType:    analyzer.decisionType(decision, collector.phase == "rpc"),
+		condition:       condition,
+		transitions:     analyzer.transitionsFromExpression(decision, condition, collector.phase == "rpc", collector.localMovements, collector.method),
+		checkedChannels: analyzer.checkedChannels(decision),
+		span:            analyzer.span(returned),
+	})
+}
+
+func (collector *goDecisionCollector) addHidden(node ast.Node, returnedText string) {
+	collector.hiddenDecisions = append(collector.hiddenDecisions, goHiddenDecision{
+		node:    node,
+		message: goHiddenDecisionMessage(collector.phase, returnedText),
+	})
+}
+
+func goHiddenDecisionMessage(phase string, returnedText string) string {
+	if phase != "timeout" {
+		return "Execute must directly return a Dex decision such as dex.GoTo or dex.GracefulComplete"
+	}
+	message := "HandleTimeout must directly return a Dex decision such as dex.GoTo or dex.ForceFail"
+	if returnedText != "" {
+		message += fmt.Sprintf(" (%s)", returnedText)
+	}
+	return message
+}
+
+func goNilDecisionMessage(phase string) string {
+	handler := "Execute"
+	if phase == "timeout" {
+		handler = "HandleTimeout"
+	}
+	return handler + " returns a nil Dex decision without an error; return a Dex decision such as dex.GoTo, or a non-nil error"
+}
+
+func (analyzer *goAnalyzer) addHiddenDecision(ownerID string, hidden goHiddenDecision) {
+	span := analyzer.span(hidden.node)
+	unknownID := fmt.Sprintf("unknown:%s:%d:%d", ownerID, span.StartLine, span.StartColumn)
+	analyzer.graph.AddNode(Node{ID: unknownID, Kind: "unknown", Name: "Dynamic Dex decision", Span: span})
+	analyzer.graph.AddEdge(Edge{Kind: "transition", From: ownerID, To: unknownID, Label: "dynamic", Span: span})
+	analyzer.graph.AddDiagnostic("error", "hidden_dex_decision", hidden.message, span)
+}
+
+// isNilValue reports untyped nil and a conversion of nil, such as (*dex.StepDecision)(nil).
+func (analyzer *goAnalyzer) isNilValue(expression ast.Expr) bool {
+	if analyzer.isPredeclaredNil(expression) {
+		return true
+	}
+	conversion, ok := expression.(*ast.CallExpr)
+	if !ok || len(conversion.Args) != 1 || !analyzer.isTypeExpression(conversion.Fun) {
+		return false
+	}
+	return analyzer.isNilValue(ast.Unparen(conversion.Args[0]))
+}
+
+// isNilError reports nil or error(nil); a typed nil pointer converted to error is non-nil.
+func (analyzer *goAnalyzer) isNilError(expression ast.Expr) bool {
+	if analyzer.isPredeclaredNil(expression) {
+		return true
+	}
+	conversion, ok := expression.(*ast.CallExpr)
+	if !ok || len(conversion.Args) != 1 || !analyzer.isTypeExpression(conversion.Fun) {
+		return false
+	}
+	isInterface := false
+	if function, typed := analyzer.typeInfo.Types[conversion.Fun]; typed {
+		_, isInterface = function.Type.Underlying().(*types.Interface)
+	} else if identifier, isIdentifier := ast.Unparen(conversion.Fun).(*ast.Ident); isIdentifier {
+		isInterface = identifier.Name == "error"
+	}
+	return isInterface && analyzer.isNilError(ast.Unparen(conversion.Args[0]))
+}
+
+func (analyzer *goAnalyzer) isPredeclaredNil(expression ast.Expr) bool {
+	if typeAndValue, ok := analyzer.typeInfo.Types[expression]; ok {
+		return typeAndValue.IsNil()
+	}
+	identifier, ok := expression.(*ast.Ident)
+	if !ok || identifier.Name != "nil" {
+		return false
+	}
+	if object := analyzer.typeInfo.Uses[identifier]; object != nil {
+		_, isNil := object.(*types.Nil)
+		return isNil
+	}
+	// Files outside the type-checked package, such as _test.go files, have no type information.
+	return !nameIsDeclaredAt(analyzer.file, identifier)
+}
+
+func (analyzer *goAnalyzer) isTypeExpression(expression ast.Expr) bool {
+	if typeAndValue, ok := analyzer.typeInfo.Types[expression]; ok {
+		return typeAndValue.IsType()
+	}
+	switch current := ast.Unparen(expression).(type) {
+	case *ast.StarExpr:
+		return true
+	case *ast.Ident:
+		return current.Name == "error"
+	}
+	return false
+}
+
+// nameIsDeclaredAt reports whether a declaration of identifier's name is in scope at identifier.
+func nameIsDeclaredAt(file *ast.File, identifier *ast.Ident) bool {
+	if file == nil {
+		return false
+	}
+	path, _ := astutil.PathEnclosingInterval(file, identifier.Pos(), identifier.End())
+	for _, node := range path {
+		for _, declared := range scopeDeclarations(node, identifier.Pos()) {
+			if declared.Name == identifier.Name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// scopeDeclarations returns the names that node's scope declares and that are visible at position.
+func scopeDeclarations(node ast.Node, position token.Pos) []*ast.Ident {
+	switch current := node.(type) {
+	case *ast.File:
+		names := make([]*ast.Ident, 0)
+		for _, declaration := range current.Decls {
+			switch topLevel := declaration.(type) {
+			case *ast.FuncDecl:
+				if topLevel.Recv == nil {
+					names = append(names, topLevel.Name)
+				}
+			case *ast.GenDecl:
+				names = append(names, genericDeclarationNames(topLevel)...)
+			}
+		}
+		return names
+	case *ast.FuncDecl:
+		return append(fieldNames(current.Recv), append(fieldNames(current.Type.Params), fieldNames(current.Type.Results)...)...)
+	case *ast.FuncLit:
+		return append(fieldNames(current.Type.Params), fieldNames(current.Type.Results)...)
+	case *ast.BlockStmt:
+		return statementDeclarations(current.List, position)
+	case *ast.CaseClause:
+		return statementDeclarations(current.Body, position)
+	case *ast.CommClause:
+		return statementDeclarations(append([]ast.Stmt{current.Comm}, current.Body...), position)
+	case *ast.IfStmt:
+		return statementDeclarations([]ast.Stmt{current.Init}, position)
+	case *ast.SwitchStmt:
+		return statementDeclarations([]ast.Stmt{current.Init}, position)
+	case *ast.TypeSwitchStmt:
+		return statementDeclarations([]ast.Stmt{current.Init, current.Assign}, position)
+	case *ast.ForStmt:
+		return statementDeclarations([]ast.Stmt{current.Init}, position)
+	case *ast.RangeStmt:
+		names := make([]*ast.Ident, 0)
+		if current.Tok == token.DEFINE && position >= current.Body.Pos() {
+			for _, target := range []ast.Expr{current.Key, current.Value} {
+				if identifier, ok := target.(*ast.Ident); ok {
+					names = append(names, identifier)
+				}
+			}
+		}
+		return names
+	}
+	return nil
+}
+
+// statementDeclarations returns the names declared by statements that end before position.
+func statementDeclarations(statements []ast.Stmt, position token.Pos) []*ast.Ident {
+	names := make([]*ast.Ident, 0)
+	for _, statement := range statements {
+		if statement == nil || statement.End() > position {
+			continue
+		}
+		switch current := statement.(type) {
+		case *ast.AssignStmt:
+			if current.Tok == token.DEFINE {
+				for _, target := range current.Lhs {
+					if identifier, ok := target.(*ast.Ident); ok {
+						names = append(names, identifier)
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			if declaration, ok := current.Decl.(*ast.GenDecl); ok {
+				names = append(names, genericDeclarationNames(declaration)...)
+			}
+		}
+	}
+	return names
+}
+
+func genericDeclarationNames(declaration *ast.GenDecl) []*ast.Ident {
+	names := make([]*ast.Ident, 0)
+	for _, specification := range declaration.Specs {
+		switch current := specification.(type) {
+		case *ast.ValueSpec:
+			names = append(names, current.Names...)
+		case *ast.TypeSpec:
+			names = append(names, current.Name)
+		}
+	}
+	return names
+}
+
+func fieldNames(fields *ast.FieldList) []*ast.Ident {
+	names := make([]*ast.Ident, 0)
+	if fields == nil {
+		return names
+	}
+	for _, field := range fields.List {
+		names = append(names, field.Names...)
+	}
+	return names
+}
+
+// namedResultIsNeverAssigned reports whether the named result at index keeps its zero value.
+func (analyzer *goAnalyzer) namedResultIsNeverAssigned(method *ast.FuncDecl, index int) bool {
+	results := method.Type.Results
+	if results == nil {
+		return false
+	}
+	var name *ast.Ident
+	position := 0
+	for _, field := range results.List {
+		for _, fieldName := range field.Names {
+			if position == index {
+				name = fieldName
+			}
+			position++
+		}
+	}
+	if name == nil {
+		return false
+	}
+	namedResult := analyzer.typeInfo.Defs[name]
+	if namedResult == nil {
+		return false
+	}
+	assigned := false
+	ast.Inspect(method.Body, func(current ast.Node) bool {
+		switch node := current.(type) {
+		case *ast.AssignStmt:
+			for _, target := range node.Lhs {
+				if identifier, ok := ast.Unparen(target).(*ast.Ident); ok && analyzer.typeInfo.Uses[identifier] == namedResult {
+					assigned = true
+				}
+			}
+		case *ast.UnaryExpr:
+			if identifier, ok := ast.Unparen(node.X).(*ast.Ident); ok && node.Op == token.AND && analyzer.typeInfo.Uses[identifier] == namedResult {
+				assigned = true
+			}
+		}
+		return !assigned
+	})
+	return !assigned
+}
+
+// isStepDecisionType matches *dex.StepDecision or a tuple whose first item is one.
+func isStepDecisionType(valueType types.Type) bool {
+	if tuple, ok := valueType.(*types.Tuple); ok {
+		if tuple.Len() == 0 {
+			return false
+		}
+		valueType = tuple.At(0).Type()
+	}
+	if pointer, ok := valueType.(*types.Pointer); ok {
+		valueType = pointer.Elem()
+	}
+	named, ok := valueType.(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+	return named.Obj().Name() == "StepDecision" && named.Obj().Pkg().Path() == goSDKPackage
 }
 
 func (analyzer *goAnalyzer) analyzeWaitFor(ownerID string, stepType string, method *ast.FuncDecl) {
@@ -1522,27 +1859,66 @@ func (analyzer *goAnalyzer) joinBuilderMovements(builder ast.Node, multiplicity 
 }
 
 func (analyzer *goAnalyzer) walkStatements(statements []ast.Stmt, condition string, visit func(ast.Expr, string) bool) bool {
+	return analyzer.walkReturnStatements(statements, condition, func(statement *ast.ReturnStmt, condition string) bool {
+		hasOutcome := false
+		for _, result := range statement.Results {
+			hasOutcome = visit(result, condition) || hasOutcome
+		}
+		return hasOutcome
+	})
+}
+
+// Function literals are separate scopes, so their returns are never visited.
+// Returns whether a visited return reported an outcome.
+func (analyzer *goAnalyzer) walkReturnStatements(statements []ast.Stmt, condition string, visit func(*ast.ReturnStmt, string) bool) bool {
 	hasOutcome := false
 	for _, statement := range statements {
 		switch current := statement.(type) {
 		case *ast.ReturnStmt:
-			for _, result := range current.Results {
-				hasOutcome = visit(result, condition) || hasOutcome
-			}
+			hasOutcome = visit(current, condition) || hasOutcome
 		case *ast.IfStmt:
 			branch := analyzer.expressionString(current.Cond)
-			bodyHasOutcome := analyzer.walkStatements(current.Body.List, combineCondition(condition, branch), visit)
+			bodyHasOutcome := analyzer.walkReturnStatements(current.Body.List, combineCondition(condition, branch), visit)
 			hasOutcome = bodyHasOutcome || hasOutcome
 			if current.Else != nil {
 				fallbackCondition := combineCondition(condition, negateGoCondition(branch))
 				switch otherwise := current.Else.(type) {
 				case *ast.BlockStmt:
-					hasOutcome = analyzer.walkStatements(otherwise.List, fallbackCondition, visit) || hasOutcome
+					hasOutcome = analyzer.walkReturnStatements(otherwise.List, fallbackCondition, visit) || hasOutcome
 				case *ast.IfStmt:
-					hasOutcome = analyzer.walkStatements([]ast.Stmt{otherwise}, fallbackCondition, visit) || hasOutcome
+					hasOutcome = analyzer.walkReturnStatements([]ast.Stmt{otherwise}, fallbackCondition, visit) || hasOutcome
 				}
 			} else if bodyHasOutcome && statementsAlwaysReturn(current.Body.List) {
 				condition = combineCondition(condition, negateGoCondition(branch))
+			}
+		case *ast.TypeSwitchStmt:
+			subject := analyzer.nodeString(current.Assign)
+			for _, clauseNode := range current.Body.List {
+				clause, ok := clauseNode.(*ast.CaseClause)
+				if !ok {
+					continue
+				}
+				branch := "default"
+				if len(clause.List) > 0 {
+					typeNames := make([]string, 0, len(clause.List))
+					for _, typeName := range clause.List {
+						typeNames = append(typeNames, analyzer.expressionString(typeName))
+					}
+					branch = subject + " is " + strings.Join(typeNames, " or ")
+				}
+				hasOutcome = analyzer.walkReturnStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
+			}
+		case *ast.SelectStmt:
+			for _, clauseNode := range current.Body.List {
+				clause, ok := clauseNode.(*ast.CommClause)
+				if !ok {
+					continue
+				}
+				branch := "default"
+				if clause.Comm != nil {
+					branch = "select " + analyzer.nodeString(clause.Comm)
+				}
+				hasOutcome = analyzer.walkReturnStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
 			}
 		case *ast.SwitchStmt:
 			tag := analyzer.expressionString(current.Tag)
@@ -1559,16 +1935,16 @@ func (analyzer *goAnalyzer) walkStatements(statements []ast.Stmt, condition stri
 					}
 					branch = tag + " == " + strings.Join(values, " or ")
 				}
-				hasOutcome = analyzer.walkStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
+				hasOutcome = analyzer.walkReturnStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
 			}
 		case *ast.BlockStmt:
-			hasOutcome = analyzer.walkStatements(current.List, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements(current.List, condition, visit) || hasOutcome
 		case *ast.ForStmt:
-			hasOutcome = analyzer.walkStatements(current.Body.List, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements(current.Body.List, condition, visit) || hasOutcome
 		case *ast.RangeStmt:
-			hasOutcome = analyzer.walkStatements(current.Body.List, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements(current.Body.List, condition, visit) || hasOutcome
 		case *ast.LabeledStmt:
-			hasOutcome = analyzer.walkStatements([]ast.Stmt{current.Stmt}, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements([]ast.Stmt{current.Stmt}, condition, visit) || hasOutcome
 		}
 	}
 	return hasOutcome
@@ -1728,15 +2104,18 @@ func (analyzer *goAnalyzer) bodyHasDexCall(body *ast.BlockStmt, name string) boo
 func (analyzer *goAnalyzer) returnsStepDecisionCall(method *ast.FuncDecl) bool {
 	found := false
 	ast.Inspect(method.Body, func(current ast.Node) bool {
+		if _, isFunctionLiteral := current.(*ast.FuncLit); isFunctionLiteral {
+			return false
+		}
 		returnStatement, ok := current.(*ast.ReturnStmt)
 		if !ok || len(returnStatement.Results) == 0 {
 			return true
 		}
-		call, callOK := returnStatement.Results[0].(*ast.CallExpr)
+		call, callOK := ast.Unparen(returnStatement.Results[0]).(*ast.CallExpr)
 		if !callOK {
 			return true
 		}
-		if typeAndValue, typeOK := analyzer.typeInfo.Types[call]; typeOK && strings.Contains(typeAndValue.Type.String(), "StepDecision") {
+		if typeAndValue, typeOK := analyzer.typeInfo.Types[call]; typeOK && typeAndValue.Type != nil && isStepDecisionType(typeAndValue.Type) && !analyzer.isNilValue(call) {
 			found = true
 		}
 		return !found
@@ -1748,8 +2127,15 @@ func (analyzer *goAnalyzer) expressionString(expression ast.Expr) string {
 	if expression == nil {
 		return ""
 	}
+	return analyzer.nodeString(expression)
+}
+
+func (analyzer *goAnalyzer) nodeString(node ast.Node) string {
+	if node == nil {
+		return ""
+	}
 	var output bytes.Buffer
-	if err := format.Node(&output, analyzer.fileSet, expression); err != nil {
+	if err := format.Node(&output, analyzer.fileSet, node); err != nil {
 		return "condition"
 	}
 	return output.String()
