@@ -23,8 +23,7 @@ import (
 	"github.com/superdurable/dex/sdk-go/dex"
 )
 
-// snapshotScript answers snapshot reads in order, then blocks every later
-// read until the test ends, as a hung server would.
+// snapshotScript returns scripted snapshots, then blocks until the request is canceled.
 type snapshotScript struct {
 	mutex     sync.Mutex
 	snapshots []dexagents.AgentSnapshot

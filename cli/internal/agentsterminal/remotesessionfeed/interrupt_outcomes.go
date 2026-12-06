@@ -9,6 +9,7 @@
 package remotesessionfeed
 
 import (
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -119,34 +120,84 @@ func (model *sessionModel) closeUndecidedInterrupt(interruptID string) {
 	model.reportForeignResolution(interruptID, resolution, "")
 }
 
-// recordInterruptResolvedEvent keeps an interrupt_resolved event for its
-// prompt and reports that prompt when it waits.
-func (model *sessionModel) recordInterruptResolvedEvent(turnID string, interruptID string, payload interruptResolvedPayload) {
-	if turnID == "" {
-		// A turnless event is evidence only when one turn ever showed this ID.
-		turns := model.interruptTurnHistory[interruptID]
-		if len(turns) != 1 {
-			return
-		}
-		turnID = turns[0]
-	}
-	if model.isInterruptClosed(interruptKey{turnID: turnID, interruptID: interruptID}) {
-		return
-	}
-	model.resolvedByEvent[interruptKey{turnID: turnID, interruptID: interruptID}] = payload
-	model.reportResolutionFromEvent(interruptID)
+// interruptIDTurns keeps constant space per ID, however often later turns reuse it.
+type interruptIDTurns struct {
+	firstTurnID string
+	lastTurnID  string
+	isReused    bool
 }
 
-// isInterruptClosed reports a prompt the screen showed and already closed.
-func (model *sessionModel) isInterruptClosed(key interruptKey) bool {
-	if !slices.Contains(model.interruptTurnHistory[key.interruptID], key.turnID) {
-		return false
+func (model *sessionModel) recordInterruptIDTurn(interruptID string, turnID string) {
+	history, isKnown := model.interruptIDHistory[interruptID]
+	if !isKnown {
+		history.firstTurnID = turnID
 	}
+	history.isReused = history.isReused || (isKnown && history.firstTurnID != turnID)
+	history.lastTurnID = turnID
+	model.interruptIDHistory[interruptID] = history
+}
+
+// interruptResolvedEvent decodes an interrupt_resolved event and names its
+// prompt. It returns false for a malformed event, or a turnless one whose
+// ID no single turn showed.
+func (model *sessionModel) interruptResolvedEvent(event dexagents.AgentEvent) (interruptKey, interruptResolvedPayload, bool) {
+	var fields map[string]any
+	var resolved interruptResolvedPayload
+	if json.Unmarshal([]byte(event.Payload), &fields) != nil || json.Unmarshal([]byte(event.Payload), &resolved) != nil {
+		return interruptKey{}, resolved, false
+	}
+	interruptID, isString := fields["interrupt_id"].(string)
+	if !isString {
+		return interruptKey{}, resolved, false
+	}
+	// A malformed name must not discard the outcome.
+	resolved.ResolverName, _ = fields["resolver_name"].(string)
+	key := interruptKey{interruptID: interruptID}
+	if event.TurnID != nil {
+		key.turnID = *event.TurnID
+	}
+	if key.turnID == "" {
+		history, isShown := model.interruptIDHistory[interruptID]
+		if !isShown || history.isReused {
+			return key, resolved, false
+		}
+		key.turnID = history.firstTurnID
+	}
+	return key, resolved, true
+}
+
+// recordInterruptResolvedEvent keeps an event for its prompt and reports that prompt when it waits.
+func (model *sessionModel) recordInterruptResolvedEvent(key interruptKey, payload interruptResolvedPayload) {
+	if !model.isPromptOf(key) && model.isInterruptClosed(key) {
+		return
+	}
+	model.resolvedByEvent[key] = payload
+	model.reportResolutionFromEvent(key.interruptID)
+}
+
+// isPromptOf reports whether key names a prompt the screen shows now.
+func (model *sessionModel) isPromptOf(key interruptKey) bool {
 	if shown, isShown := model.pendingInterrupts[key.interruptID]; isShown && shown.turnID == key.turnID {
-		return false
+		return true
 	}
 	undecided, isUndecided := model.undecidedInterrupts[key.interruptID]
-	return !isUndecided || undecided.turnID != key.turnID
+	return isUndecided && undecided.turnID == key.turnID
+}
+
+// isInterruptClosed reports an event no later prompt can use: its turn ended,
+// or its turn already showed and closed this ID.
+func (model *sessionModel) isInterruptClosed(key interruptKey) bool {
+	history, isShown := model.interruptIDHistory[key.interruptID]
+	return model.finishedTurns[key.turnID] || (isShown && history.lastTurnID == key.turnID)
+}
+
+// dropOwnerlessInterruptEvents forgets the kept events of an ended turn that no prompt uses.
+func (model *sessionModel) dropOwnerlessInterruptEvents(turnID string) {
+	for key := range model.resolvedByEvent {
+		if key.turnID == turnID && !model.isPromptOf(key) {
+			delete(model.resolvedByEvent, key)
+		}
+	}
 }
 
 // recordTurnEndEvidence gives each undecided prompt of an ended turn the weakest evidence.

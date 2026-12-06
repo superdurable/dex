@@ -395,6 +395,28 @@ func TestReusedToolCallIDInALaterTurn(t *testing.T) {
 	}
 }
 
+// A turnless event for a waiting prompt settles it while the next turn waits for the previous end.
+func TestTurnlessEventSettlesItsPromptWhileThePreviousTurnSettles(t *testing.T) {
+	harness := newModelHarness(t)
+	startTurnOne(harness)
+	harness.applySnapshot(*foreignSnapshot(foreignRecord(dexagents.ToolCallStatusAwaitingApproval, ""), foreignApproval))
+	harness.applySnapshot(*foreignSnapshot(rejectedWithText("too risky")))
+	harness.drain()
+	// Turn 1's end event is missed, so the next turn's snapshot waits.
+	harness.applySnapshot(snapshotOf(runningState("turn-2", 1),
+		message(1, "turn-1", dexagents.MessageRoleUser, "a"),
+		message(2, "turn-2", dexagents.MessageRoleUser, "b")))
+	require.Empty(t, updatesOfType[sessionfeed.TurnStarted](harness.drain()), "turn 2 waits")
+	harness.model.applyEvent(turnlessEvent(rejectedByBobEvent))
+	require.Equal(t, resolvedByOther("call-1", sessionfeed.InterruptRejected, "Bob"), updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	harness.now = harness.now.Add(harness.feed.timings.TurnEndEventWait + time.Second)
+	harness.model.trySettle()
+	harness.model.settleDueInterrupts()
+	updates := harness.drain()
+	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](updates), "settled once")
+	require.NotEmpty(t, updatesOfType[sessionfeed.TurnStarted](updates), "turn 2 starts after the wait")
+}
+
 // An approval still applying when its turn ends closes without a claim after the wait.
 func TestUndecidedApprovalWhenItsTurnEnds(t *testing.T) {
 	harness := newModelHarness(t)
