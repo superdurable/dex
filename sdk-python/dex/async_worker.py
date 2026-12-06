@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from types import TracebackType
 
 import grpc
@@ -38,6 +39,8 @@ from dex.dexpb import dex_pb2_grpc
 from dex.flow import Registry
 from dex.pull_registration import PullRegistrationState, PullSlotStreamState
 from dex.worker_options import WorkerOptions
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class AsyncWorker:
@@ -143,6 +146,7 @@ class AsyncWorker:
         self._upload_task: asyncio.Future[None] | None = None
         self._shutdown_task: asyncio.Task[None] | None = None
         self._close_requested = False
+        self._is_flow_channel_closed = False
 
     async def __aenter__(self) -> AsyncWorker:
         """Return this Worker for asynchronous context-manager use.
@@ -413,42 +417,79 @@ class AsyncWorker:
         half-close, and receive Server EOF, and is reset after that. Stop can
         therefore return up to 5 seconds after the drain deadline.
 
-        All ``stop`` and ``close`` calls share one shutdown. Concurrent and
-        repeated calls wait for that shutdown to finish. Canceling the calling
-        task, for example with ``asyncio.wait_for``, does not cancel the
-        shutdown. It raises ``asyncio.CancelledError`` in the caller while the
-        shutdown keeps running. A later ``stop`` or ``close`` waits for it.
+        The Worker refuses new tasks as soon as ``stop`` is called, before it
+        first waits. Concurrent ``stop`` and ``close`` calls share one shutdown
+        and wait for it to finish. The Worker reports stopped only after its
+        pull streams and both gRPC channels are closed.
+
+        While the event loop keeps running, canceling the calling task does not
+        cancel the shutdown. A directly canceled caller receives
+        ``asyncio.CancelledError``, and an ``asyncio.wait_for`` caller receives
+        ``TimeoutError``, while the shutdown keeps running in the background.
+        Await ``stop`` or ``close`` again before leaving the event loop so the
+        shutdown can finish. If the event loop cancels the shutdown itself, for
+        example when ``asyncio.run`` exits, the Worker closes what it can
+        without waiting and stays not stopped.
+
+        If a shutdown step fails, every call waiting on that shutdown raises the
+        error and the Worker stays not stopped. A later ``stop`` or ``close``
+        retries only the steps that did not finish. The credential refresh
+        runner is closed on every attempt. It refuses new token requests, but a
+        synchronous ``Credential.token`` call that is already running may still
+        return later on its thread.
 
         Raises:
             asyncio.CancelledError: The calling task is canceled; shutdown continues.
+            Exception: A shutdown step failed; call ``stop`` or ``close`` again to retry.
 
         .. versionchanged:: 1.35.0
            Unstarted tasks return to Dex without consuming a retry.
 
         .. versionchanged:: 1.45.19
            Canceling a ``stop`` or ``close`` call no longer interrupts shutdown.
-           Later calls wait until the pull streams, channel, and credential
-           refresh are released.
+           Later calls wait until the pull streams and both gRPC channels are
+           closed. A failed shutdown step is retried by the next call.
         """
-        self._pull.registration.record_stopping()
+        self._pull.stop_accepting_tasks()
+        if self._state in ("stopped", "closed"):
+            return
+        self._state = "stopping"
+        if self._upload_task is not None:
+            self._upload_task.cancel()
         if self._shutdown_task is None:
-            self._state = "stopping"
-            if self._upload_task is not None:
-                self._upload_task.cancel()
             self._shutdown_task = asyncio.ensure_future(self._release_resources())
+            self._shutdown_task.add_done_callback(self._finish_shutdown_attempt)
         await asyncio.shield(self._shutdown_task)
 
     async def _release_resources(self) -> None:
         try:
             await self._pull.stop()
-        finally:
-            try:
+            await self._pull.close_outbound_channel()
+            if not self._is_flow_channel_closed:
                 await self._flow_channel.close(None)
-            finally:
-                if self._credential_runner is not None:
-                    self._credential_runner.close()
-                self._state = "closed" if self._close_requested else "stopped"
-                self._stopped.set()
+                self._is_flow_channel_closed = True
+        except asyncio.CancelledError:
+            await self._close_flow_channel_best_effort()
+            raise
+        finally:
+            if self._credential_runner is not None:
+                self._credential_runner.close()
+        self._state = "closed" if self._close_requested else "stopped"
+        self._stopped.set()
+
+    async def _close_flow_channel_best_effort(self) -> None:
+        if self._is_flow_channel_closed:
+            return
+        try:
+            await self._flow_channel.close(None)
+            self._is_flow_channel_closed = True
+        except Exception:
+            _LOGGER.warning("cannot close the Worker channel", exc_info=True)
+
+    def _finish_shutdown_attempt(self, attempt: asyncio.Future[None]) -> None:
+        # Reading the exception marks it retrieved; the next call starts a retry.
+        if attempt.cancelled() or attempt.exception() is not None:
+            self._shutdown_task = None
 
     async def close(self) -> None:
         """Stop the AsyncWorker and permanently mark it closed.
@@ -459,16 +500,20 @@ class AsyncWorker:
         Pull streams finish their bounded EOF wait before the channel closes; a
         stream still open at the deadline is reset.
         Repeated calls are safe; a closed Worker cannot be started again.
-        The Worker reports closed only after shutdown has released its resources.
-        Canceling the calling task does not cancel the shutdown, and the Worker
-        still becomes closed when it finishes.
+        The Worker reports closed only after shutdown has closed its pull
+        streams and both gRPC channels. Cancellation, retry, and event-loop
+        rules are the same as for ``stop``. While the event loop keeps running,
+        a canceled ``close`` call does not cancel the shutdown, and the Worker
+        becomes closed when it finishes. Await ``close`` again before leaving
+        the event loop.
 
         Raises:
             asyncio.CancelledError: The calling task is canceled; shutdown continues.
+            Exception: A shutdown step failed; call ``close`` again to retry.
 
         .. versionchanged:: 1.45.19
            Canceling a ``close`` call no longer leaves the Worker half closed.
-           A later ``close`` waits until shutdown has released its resources.
+           A later ``close`` waits until shutdown has finished.
         """
         self._close_requested = True
         await self.stop()

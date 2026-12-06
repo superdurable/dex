@@ -190,6 +190,9 @@ class PullWorkerRuntime:
         self._started = threading.Event()
         self._wake: asyncio.Event | None = None
         self._stop_completed: asyncio.Event | None = None
+        self._has_stop_drain_started = False
+        self._outbound_channel_close_attempted: asyncio.Event | None = None
+        self._unclosed_outbound_channel: grpc.aio.Channel | None = None
         self._stop_drain_deadline: float | None = None
         self._final_output_flush_deadline: float | None = None
         self._busy_tasks = 0
@@ -244,12 +247,14 @@ class PullWorkerRuntime:
         self._loop_thread_id = threading.get_ident()
         self._wake = asyncio.Event()
         self._stop_completed = asyncio.Event()
+        self._outbound_channel_close_attempted = asyncio.Event()
         self._started.set()
         channel: grpc.aio.Channel | None = None
         try:
             channel = outbound_worker_task_channel(
                 self._server_address, self._transport, self._grpc_max_message_bytes
             )
+            self._unclosed_outbound_channel = channel
             stub = dex_pb2_grpc.WorkerTaskServiceStub(channel)  # type: ignore[no-untyped-call]
             self._stub = stub
             self._slot_streams.start_slot_streams()
@@ -270,8 +275,23 @@ class PullWorkerRuntime:
             try:
                 if channel is not None:
                     await channel.close(grace=None)
+                    self._unclosed_outbound_channel = None
             finally:
                 self._loop_thread_id = None
+                self._outbound_channel_close_attempted.set()
+
+    async def close_outbound_channel(self) -> None:
+        """Wait until ``run`` closes its outbound channel, retrying a failed close.
+
+        Returns at once when ``run`` never started. Call it after ``stop``.
+        """
+        if self._outbound_channel_close_attempted is None:
+            return
+        await self._outbound_channel_close_attempted.wait()
+        channel = self._unclosed_outbound_channel
+        if channel is not None:
+            await channel.close(grace=None)
+            self._unclosed_outbound_channel = None
 
     def signal(self) -> None:
         if self._wake is not None:
@@ -322,6 +342,7 @@ class PullWorkerRuntime:
         self._permanent_error = RuntimeError(failure)
         self.registration.record_fatal_error(self._permanent_error)
         self._slot_streams.stop_shrink_window()
+        self.stop_accepting_tasks()
         self._rejection_stop_task = asyncio.create_task(self.stop())
         return False
 
@@ -350,11 +371,10 @@ class PullWorkerRuntime:
         self._busy_tasks -= 1
         self.signal()
 
-    async def stop(self) -> None:
+    def stop_accepting_tasks(self) -> None:
+        """Refuse new tasks at once; call on the event loop before awaiting ``stop``."""
         self.registration.record_stopping()
         if self._stopping.is_set():
-            if self._stop_completed is not None:
-                await self._stop_completed.wait()
             return
         if self._stop_completed is None:
             self._stop_completed = asyncio.Event()
@@ -367,6 +387,17 @@ class PullWorkerRuntime:
         )
         self._stopping.set()
         self._slot_streams.stop_shrink_window()
+        self.signal()
+
+    async def stop(self) -> None:
+        self.stop_accepting_tasks()
+        stop_completed = self._stop_completed
+        if stop_completed is None:
+            raise RuntimeError("pull Worker Stop did not start")
+        if self._has_stop_drain_started:
+            await stop_completed.wait()
+            return
+        self._has_stop_drain_started = True
         try:
             for stream in tuple(self._streams):
                 stream.drain()
@@ -407,7 +438,7 @@ class PullWorkerRuntime:
                 await asyncio.gather(*stream_tasks, return_exceptions=True)
             await asyncio.gather(*pending, return_exceptions=True)
         finally:
-            self._stop_completed.set()
+            stop_completed.set()
 
     def _remaining_final_output_flush_time(self) -> float:
         if self._final_output_flush_deadline is None:

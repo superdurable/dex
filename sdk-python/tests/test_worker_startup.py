@@ -20,6 +20,7 @@ import grpc
 import pytest
 from google.protobuf import empty_pb2
 
+from dex import _pull_worker as pull_worker_module
 from dex._flow_definition_upload import (
     PreparedFlowDefinition,
     upload_worker_flow_definitions,
@@ -624,24 +625,217 @@ async def _async_worker_canceled_shutdown_call_still_releases_resources(
         gate = ShutdownStepGate(getattr(owner, method_name))
         monkeypatch.setattr(owner, method_name, gate)
         canceled = asyncio.create_task(getattr(worker, canceled_call)())
-        await asyncio.wait_for(gate.entered.wait(), timeout=5)
-        canceled.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await canceled
+        second_close: asyncio.Task[None] | None = None
+        try:
+            try:
+                await asyncio.wait_for(gate.entered.wait(), timeout=5)
+                canceled.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await canceled
+                assert worker._state == "stopping"
+                assert not worker._stopped.is_set()
+
+                second_close = asyncio.create_task(worker.close())
+                await asyncio.sleep(0)
+                assert not second_close.done()
+            finally:
+                gate.release.set()
+            assert second_close is not None
+            await asyncio.wait_for(second_close, timeout=5)
+            await asyncio.wait_for(worker_task, timeout=5)
+            assert gate.calls == 1
+            assert worker._state == "closed"
+            assert worker._stopped.is_set()
+            assert worker._flow_channel.get_state() == grpc.ChannelConnectivity.SHUTDOWN
+            assert service.poll_calls == []
+        finally:
+            await _cancel_and_collect(canceled, second_close)
+
+
+async def _cancel_and_collect(*tasks: asyncio.Task[None] | None) -> None:
+    pending = [task for task in tasks if task is not None]
+    for task in pending:
+        if not task.done():
+            task.cancel()
+    await asyncio.wait_for(asyncio.gather(*pending, return_exceptions=True), timeout=5)
+
+
+@asynccontextmanager
+async def _registered_async_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[tuple[AsyncWorker, asyncio.Task[None], ShutdownStepGate]]:
+    """Run a registered AsyncWorker whose outbound pull channel close is gated."""
+    pull_channel_close_gates: list[ShutdownStepGate] = []
+    create_pull_channel = pull_worker_module.outbound_worker_task_channel
+
+    def create_gated_pull_channel(*args: Any, **kwargs: Any) -> grpc.aio.Channel:
+        channel = create_pull_channel(*args, **kwargs)
+        gate = ShutdownStepGate(channel.close)
+        pull_channel_close_gates.append(gate)
+        monkeypatch.setattr(channel, "close", gate)
+        return channel
+
+    monkeypatch.setattr(
+        pull_worker_module, "outbound_worker_task_channel", create_gated_pull_channel
+    )
+    service = SyncService()
+    server, port = _start_flow_server(service)
+    worker = AsyncWorker(
+        Registry((IndexedFlow(),), allow_async_handlers=True),
+        MemoryBlobCache(),
+        WorkerOptions(
+            pull=PullWorkerOptions(max_concurrent_tasks=2),
+            server_address=f"127.0.0.1:{port}",
+        ),
+    )
+    worker_task = asyncio.create_task(worker.start())
+    try:
+        await worker.wait_pull_registered(timeout=5)
+        assert len(pull_channel_close_gates) == 1
+        yield worker, worker_task, pull_channel_close_gates[0]
+    finally:
+        for gate in pull_channel_close_gates:
+            gate.release.set()
+        try:
+            await asyncio.wait_for(worker.close(), timeout=10)
+        finally:
+            await _cancel_and_collect(worker_task)
+            server.stop(grace=None).wait(timeout=5)
+
+
+def test_async_worker_refuses_ready_task_once_stop_is_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(_async_worker_refuses_ready_task_once_stop_is_called(monkeypatch))
+
+
+async def _async_worker_refuses_ready_task_once_stop_is_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _registered_async_worker(monkeypatch) as (worker, _, pull_close):
+        pull_close.release.set()
+        accepted: list[bool] = []
+        # Runs at stop's first suspension, like a stream dispatching a ready task.
+        asyncio.get_running_loop().call_soon(
+            lambda: accepted.append(worker._pull.accept_task())
+        )
+        await asyncio.wait_for(worker.stop(), timeout=10)
+        assert accepted == [False]
+        assert worker._state == "stopped"
+
+
+def test_async_worker_stops_after_pull_channel_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(_async_worker_stops_after_pull_channel_closes(monkeypatch))
+
+
+async def _async_worker_stops_after_pull_channel_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _registered_async_worker(monkeypatch) as (
+        worker,
+        worker_task,
+        pull_close,
+    ):
+        closing = asyncio.create_task(worker.close())
+        try:
+            try:
+                await asyncio.wait_for(pull_close.entered.wait(), timeout=10)
+                await asyncio.sleep(0)
+                assert not closing.done()
+                assert worker._state == "stopping"
+                assert not worker._stopped.is_set()
+            finally:
+                pull_close.release.set()
+            await asyncio.wait_for(closing, timeout=5)
+            await asyncio.wait_for(worker_task, timeout=5)
+            assert worker._state == "closed"
+            assert worker._stopped.is_set()
+            assert worker._pull._unclosed_outbound_channel is None
+        finally:
+            await _cancel_and_collect(closing)
+
+
+def test_async_worker_canceled_shutdown_closes_channel_and_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(
+        _async_worker_canceled_shutdown_closes_channel_and_stays_retryable(monkeypatch)
+    )
+
+
+async def _async_worker_canceled_shutdown_closes_channel_and_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _worker_with_pending_startup_rpc("GetServerInfo") as (
+        worker,
+        worker_task,
+        _,
+    ):
+        gate = ShutdownStepGate(worker._pull.stop)
+        monkeypatch.setattr(worker._pull, "stop", gate)
+        closing = asyncio.create_task(worker.close())
+        try:
+            try:
+                await asyncio.wait_for(gate.entered.wait(), timeout=5)
+                shutdown = worker._shutdown_task
+                assert shutdown is not None
+                # Simulates the event loop canceling the shutdown at exit.
+                shutdown.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(closing, timeout=5)
+                assert worker._state == "stopping"
+                assert not worker._stopped.is_set()
+                assert worker._shutdown_task is None
+                assert (
+                    worker._flow_channel.get_state()
+                    == grpc.ChannelConnectivity.SHUTDOWN
+                )
+            finally:
+                gate.release.set()
+            await asyncio.wait_for(worker.close(), timeout=5)
+            await asyncio.wait_for(worker_task, timeout=5)
+            assert worker._state == "closed"
+            assert worker._stopped.is_set()
+        finally:
+            await _cancel_and_collect(closing)
+
+
+def test_async_worker_retries_failed_channel_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(_async_worker_retries_failed_channel_close(monkeypatch))
+
+
+async def _async_worker_retries_failed_channel_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _worker_with_pending_startup_rpc("GetServerInfo") as (
+        worker,
+        worker_task,
+        _,
+    ):
+        close_channel = worker._flow_channel.close
+        failures = [RuntimeError("channel close failed")]
+
+        async def fail_first_channel_close(*args: Any, **kwargs: Any) -> Any:
+            if failures:
+                raise failures.pop()
+            return await close_channel(*args, **kwargs)
+
+        monkeypatch.setattr(worker._flow_channel, "close", fail_first_channel_close)
+        with pytest.raises(RuntimeError, match="channel close failed"):
+            await asyncio.wait_for(worker.close(), timeout=5)
         assert worker._state == "stopping"
         assert not worker._stopped.is_set()
+        assert worker._shutdown_task is None
 
-        second_close = asyncio.create_task(worker.close())
-        await asyncio.sleep(0)
-        assert not second_close.done()
-        gate.release.set()
-        await asyncio.wait_for(second_close, timeout=5)
+        await asyncio.wait_for(worker.close(), timeout=5)
         await asyncio.wait_for(worker_task, timeout=5)
-        assert gate.calls == 1
         assert worker._state == "closed"
         assert worker._stopped.is_set()
         assert worker._flow_channel.get_state() == grpc.ChannelConnectivity.SHUTDOWN
-        assert service.poll_calls == []
 
 
 @pytest.mark.parametrize("is_async", [False, True])
