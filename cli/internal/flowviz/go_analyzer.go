@@ -1051,6 +1051,13 @@ func (analyzer *goAnalyzer) isNilValue(expression ast.Expr) bool {
 	if typeAndValue, ok := analyzer.typeInfo.Types[expression]; ok && typeAndValue.IsNil() {
 		return true
 	}
+	// Files outside the type-checked package, such as _test.go files, have no type information.
+	if identifier, ok := expression.(*ast.Ident); ok && identifier.Name == "nil" {
+		object := analyzer.typeInfo.Uses[identifier]
+		if _, isNil := object.(*types.Nil); object == nil || isNil {
+			return true
+		}
+	}
 	conversion, ok := expression.(*ast.CallExpr)
 	if !ok || len(conversion.Args) != 1 {
 		return false

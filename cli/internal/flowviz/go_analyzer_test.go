@@ -385,14 +385,28 @@ func graphHasLabeledEdge(graph *Graph, kind string, from string, to string, labe
 	return false
 }
 
+func TestGoAnalyzerErrorReturnInTestFileIsNotHidden(t *testing.T) {
+	execute := "if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil"
+	source := strings.Replace(fmt.Sprintf(goHiddenDecisionSource, "(*dex.StepDecision, error)", execute, ""), "package hiddendecision", "package hiddendecision_test", 1)
+	graph := analyzeGoHiddenDecisionFile(t, source, "workflow_test.go")
+	for _, diagnostic := range graph.Diagnostics {
+		require.NotEqual(t, "hidden_dex_decision", diagnostic.Code, "%+v", graph.Diagnostics)
+	}
+}
+
 func analyzeGoHiddenDecisionSource(t *testing.T, source string) *Graph {
+	t.Helper()
+	return analyzeGoHiddenDecisionFile(t, source, "workflow.go")
+}
+
+func analyzeGoHiddenDecisionFile(t *testing.T, source string, fileName string) *Graph {
 	t.Helper()
 	directory := t.TempDir()
 	sdkDirectory, err := filepath.Abs(filepath.Join("..", "..", "..", "sdk-go"))
 	require.NoError(t, err)
 	module := "module hiddendecision\n\ngo 1.26.0\n\nrequire github.com/superdurable/dex/sdk-go v0.0.0\n\nreplace github.com/superdurable/dex/sdk-go => " + filepath.ToSlash(sdkDirectory) + "\n"
 	require.NoError(t, os.WriteFile(filepath.Join(directory, "go.mod"), []byte(module), 0o644))
-	sourcePath := filepath.Join(directory, "workflow.go")
+	sourcePath := filepath.Join(directory, fileName)
 	require.NoError(t, os.WriteFile(sourcePath, []byte(source), 0o644))
 	graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
 	require.NoError(t, err)
