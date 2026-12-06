@@ -67,8 +67,12 @@ pub async fn startup_self_check(store: &dyn ObjectStore) -> Result<(), StartupSe
     );
     let deadline = Instant::now() + STARTUP_SELF_CHECK_DEADLINE;
     let mut step = StartupSelfCheckFailure::InitialCreate;
-    let checked =
-        tokio::time::timeout_at(deadline, check_conditional_writes(store, &key, &mut step)).await;
+    let mut is_probe_key_taken = false;
+    let checked = tokio::time::timeout_at(
+        deadline,
+        check_conditional_writes(store, &key, &mut step, &mut is_probe_key_taken),
+    )
+    .await;
     let mut observed = match checked {
         Ok(Ok(())) => {
             return match tokio::time::timeout_at(deadline, store.delete(&key)).await {
@@ -83,6 +87,10 @@ pub async fn startup_self_check(store: &dyn ObjectStore) -> Result<(), StartupSe
         Ok(Err(observed)) => observed,
         Err(_) => overrun(step),
     };
+    // The object at a taken key is another process's probe, so it stays.
+    if is_probe_key_taken {
+        return Err(observed);
+    }
     match tokio::time::timeout(PROBE_CLEANUP_LIMIT, store.delete(&key)).await {
         Ok(Ok(())) => {}
         Ok(Err(cleanup_error)) => observed
@@ -96,10 +104,13 @@ pub async fn startup_self_check(store: &dyn ObjectStore) -> Result<(), StartupSe
 }
 
 /// Runs the four conditional writes on `key`, recording the step in progress in `step`.
+///
+/// Sets `is_probe_key_taken` when the initial create finds an existing object at `key`.
 async fn check_conditional_writes(
     store: &dyn ObjectStore,
     key: &str,
     step: &mut StartupSelfCheckFailure,
+    is_probe_key_taken: &mut bool,
 ) -> Result<(), StartupSelfCheckError> {
     *step = StartupSelfCheckFailure::InitialCreate;
     let first = store
@@ -111,7 +122,10 @@ async fn check_conditional_writes(
         .await;
     let initial_etag = match first {
         Ok(WriteOutcome::Written { etag }) => etag,
-        other => return Err(failure(StartupSelfCheckFailure::InitialCreate, other)),
+        other => {
+            *is_probe_key_taken = matches!(other, Ok(WriteOutcome::PreconditionFailed));
+            return Err(failure(StartupSelfCheckFailure::InitialCreate, other));
+        }
     };
     *step = StartupSelfCheckFailure::DuplicateCreate;
     let duplicate = store
@@ -181,5 +195,77 @@ fn failure(
             detail: "storage operation failed".to_owned(),
             source: Some(source),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use bytes::Bytes;
+
+    use super::{StartupSelfCheckFailure, startup_self_check};
+    use crate::{
+        FaultAction, FaultInjector, InMemoryObjectStore, ObjectStore, ObjectStoreOperation,
+        STARTUP_PROBE_OBJECT_KEY_PREFIX, WriteCondition, WriteOutcome,
+    };
+
+    /// Records the key of the first probe put and delays it, so the test can take the key first.
+    #[derive(Default)]
+    struct DelayedFirstProbePut {
+        probe_key: Mutex<Option<String>>,
+    }
+
+    impl FaultInjector for DelayedFirstProbePut {
+        fn action(&self, operation: ObjectStoreOperation, key: &str) -> FaultAction {
+            let mut probe_key = self.probe_key.lock().expect("lock");
+            if operation == ObjectStoreOperation::Put
+                && key.starts_with(STARTUP_PROBE_OBJECT_KEY_PREFIX)
+                && probe_key.is_none()
+            {
+                *probe_key = Some(key.to_owned());
+                return FaultAction::Delay(Duration::from_secs(1));
+            }
+            FaultAction::Proceed
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_probe_key_taken_by_another_process_fails_the_check_and_keeps_its_object() {
+        let injector = Arc::new(DelayedFirstProbePut::default());
+        let store = Arc::new(InMemoryObjectStore::with_injector(
+            Arc::clone(&injector) as _
+        ));
+        let check_store = Arc::clone(&store);
+        let check = tokio::spawn(async move { startup_self_check(check_store.as_ref()).await });
+        let probe_key = loop {
+            if let Some(key) = injector.probe_key.lock().expect("lock").clone() {
+                break key;
+            }
+            tokio::task::yield_now().await;
+        };
+        let taken = store
+            .put(
+                &probe_key,
+                Bytes::from_static(b"another process"),
+                WriteCondition::CreateOnly,
+            )
+            .await
+            .expect("the other probe is written");
+        assert!(matches!(taken, WriteOutcome::Written { .. }));
+
+        let error = check
+            .await
+            .expect("the check task runs")
+            .expect_err("the initial create finds the other probe");
+
+        assert_eq!(error.check, StartupSelfCheckFailure::InitialCreate);
+        let other_probe = store
+            .get(&probe_key)
+            .await
+            .expect("the probe read succeeds")
+            .expect("the other process's probe stays");
+        assert_eq!(other_probe.bytes.as_ref(), b"another process");
     }
 }

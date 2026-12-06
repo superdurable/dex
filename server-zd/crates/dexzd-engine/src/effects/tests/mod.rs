@@ -16,6 +16,7 @@ mod dispatch_tests;
 mod eventual_listing_purge_tests;
 mod handout_tests;
 mod hard_delete_tests;
+mod hard_delete_upload_abandon_tests;
 mod history_expiry_tests;
 mod history_local_cleanup_tests;
 mod history_migration_upload_tests;

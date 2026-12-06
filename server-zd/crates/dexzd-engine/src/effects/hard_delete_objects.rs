@@ -22,7 +22,8 @@ use dexzd_keyspace::{
     run_table_prefix,
 };
 use dexzd_object_store::{
-    ListingConsistency, ObjectStore, TENCENT_COS_STALE_LISTING_BOUND, WriteCondition, WriteOutcome,
+    ListingConsistency, ObjectStore, ObjectStoreErrorKind, TENCENT_COS_STALE_LISTING_BOUND,
+    WriteCondition, WriteOutcome,
 };
 use dexzd_protocol::dex::{AttributeWrite, Value, value};
 use dexzd_protocol::dexzd::v1::{
@@ -201,6 +202,15 @@ impl HardDeleteUploads {
     }
 }
 
+/// What a failed hard-delete upload put left at its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FailedUploadPut {
+    /// The put failed without effect.
+    WroteNothing,
+    /// An earlier upload's object or an unknown outcome; its object and record stay for recovery.
+    Unresolved,
+}
+
 /// How a run purge confirms that the hard-delete object store holds no object of the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HardDeletePrefixListing {
@@ -317,8 +327,9 @@ impl HardDeleteObjects {
                 .map(|record| record.object_key)
                 .collect(),
         };
-        for ((write_index, object_id, is_string_value), object_key) in
-            planned.into_iter().zip(uploads.object_keys.clone())
+        let planned_uploads = planned.into_iter().zip(uploads.object_keys.clone());
+        for (upload_index, ((write_index, object_id, is_string_value), object_key)) in
+            planned_uploads.enumerate()
         {
             let value = writes[write_index].value.clone().unwrap_or_default();
             let body = encode_hard_delete_value(&value);
@@ -329,13 +340,25 @@ impl HardDeleteObjects {
                 .await
             {
                 Ok(WriteOutcome::Written { .. }) => None,
-                Ok(WriteOutcome::PreconditionFailed) => Some(EffectError::InvariantViolation {
-                    detail: format!("hard-delete object {object_key} already exists"),
-                }),
-                Err(error) => Some(EffectError::ObjectStore(error)),
+                Ok(WriteOutcome::PreconditionFailed) => Some((
+                    EffectError::InvariantViolation {
+                        detail: format!("hard-delete object {object_key} already exists"),
+                    },
+                    FailedUploadPut::Unresolved,
+                )),
+                Err(error) => {
+                    let failed_put = match error.kind {
+                        ObjectStoreErrorKind::Transient | ObjectStoreErrorKind::Permanent => {
+                            FailedUploadPut::WroteNothing
+                        }
+                        _ => FailedUploadPut::Unresolved,
+                    };
+                    Some((EffectError::ObjectStore(error), failed_put))
+                }
             };
-            if let Some(failure) = failure {
-                self.abandon_uploads(&uploads.object_keys).await;
+            if let Some((failure, failed_put)) = failure {
+                self.abandon_uploads(&uploads.object_keys, upload_index, failed_put)
+                    .await;
                 return Err(failure);
             }
             uploads.references.push(HardDeleteObjectReference {
@@ -475,15 +498,34 @@ impl HardDeleteObjects {
         Ok(())
     }
 
-    async fn abandon_uploads(&self, object_keys: &[String]) {
+    /// Deletes the objects written before upload `failed_upload` failed, and clears the records
+    /// of keys without an object.
+    async fn abandon_uploads(
+        &self,
+        object_keys: &[String],
+        failed_upload: usize,
+        failed_put: FailedUploadPut,
+    ) {
+        let written_keys = &object_keys[..failed_upload];
+        let first_unwritten_upload = match failed_put {
+            FailedUploadPut::WroteNothing => failed_upload,
+            // Clearing by key would also drop an earlier upload's record of that key.
+            FailedUploadPut::Unresolved => failed_upload + 1,
+        };
+        let mut cleared_keys = object_keys
+            .get(first_unwritten_upload..)
+            .unwrap_or_default()
+            .to_vec();
         // The ledger keeps the records when this fails, so recovery deletes the objects later.
-        match self.delete_keys(object_keys).await {
-            Ok(()) => {
-                if let Err(error) = self.ledger.clear_pending_uploads(object_keys) {
-                    tracing::warn!(%error, "clearing abandoned hard-delete uploads failed");
-                }
-            }
+        match self.delete_keys(written_keys).await {
+            Ok(()) => cleared_keys.extend_from_slice(written_keys),
             Err(error) => tracing::warn!(%error, "deleting abandoned hard-delete uploads failed"),
+        }
+        if cleared_keys.is_empty() {
+            return;
+        }
+        if let Err(error) = self.ledger.clear_pending_uploads(&cleared_keys) {
+            tracing::warn!(%error, "clearing abandoned hard-delete uploads failed");
         }
     }
 }
