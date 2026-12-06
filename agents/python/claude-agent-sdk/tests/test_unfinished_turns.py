@@ -162,7 +162,7 @@ async def test_a_turn_cancelled_while_the_resumed_cli_runs_stores_the_write_with
     assert await harness.sessions.cancel_turn(session_id)
     cancelled = await harness.wait_for_turns(session_id, 1)
 
-    # The cancelled segment stored nothing; PostToolUse hooks may change the output, so it is omitted.
+    # The cancelled segment stored nothing; PostToolUse hooks may change the output, so omit it.
     assert roles_of(cancelled.messages) == [
         *TURN_ONE_UNTIL_DEFERRAL,
         (MessageRole.TOOL, "turn-1", "publish"),

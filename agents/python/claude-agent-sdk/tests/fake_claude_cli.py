@@ -688,7 +688,9 @@ class FakeClaudeCli:
                     }
                 )
                 specific = answer.get("hookSpecificOutput") or {}
-                replacement = specific.get("updatedToolOutput", specific.get("updatedMCPToolOutput"))
+                replacement = specific.get(
+                    "updatedToolOutput", specific.get("updatedMCPToolOutput")
+                )
                 if isinstance(replacement, str):
                     replaced = replacement
                     self._invocations.record(

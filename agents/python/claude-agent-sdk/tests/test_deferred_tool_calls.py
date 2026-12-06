@@ -690,7 +690,7 @@ async def test_failed_resumed_turn_after_a_write_stores_its_result_and_a_note_fo
 async def test_a_result_a_post_tool_use_hook_replaced_never_reaches_a_note_or_stored_result(
     harness: ClaudeAgentHarness,
 ) -> None:
-    await harness.start_worker()
+    await harness.stack.start_worker()
     session_id = harness.new_session_id()
     raw_output = f"published {POST_TOOL_USE_SECRET}"
     await harness.sessions.start_session(
@@ -705,9 +705,7 @@ async def test_a_result_a_post_tool_use_hook_replaced_never_reaches_a_note_or_st
     assert failed.state is not None
     assert "scripted failure after tool calls" in (failed.state.last_turn_error or "")
     # Every resumed CLI gave the model only the hook's replacement.
-    assert (
-        harness.invocations.count("PostToolUse:mcp__tools__publish replaced the output") == 3
-    )
+    assert harness.invocations.count("PostToolUse:mcp__tools__publish replaced the output") == 3
     assert failed.messages[2].tool_output == OMITTED_OUTPUT_TOOL_RESULT
     assert failed.messages[3].text == "\n".join(
         [
