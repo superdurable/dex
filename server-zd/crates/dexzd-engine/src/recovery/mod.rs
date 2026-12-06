@@ -33,6 +33,8 @@ pub(crate) use node_streams::{NodeStreams, describe_lost_ownership};
 pub(crate) use search_order_rebuild::rebuild_search_order_indexes;
 pub(crate) use startup_read_retry::StartupReadRetryStore;
 
+use dexzd_cluster_metadata::MetadataError;
+
 use crate::commit::NodeStopReason;
 
 /// Why an engine node could not start.
@@ -153,4 +155,66 @@ pub enum EngineStartError {
         /// What is invalid.
         detail: String,
     },
+}
+
+impl EngineStartError {
+    /// Returns whether this is a configuration error that no restart fixes.
+    ///
+    /// Returns `true` when the node configuration contradicts the cluster object or manifest,
+    /// such as a partition count or node ID mismatch, or is invalid on its own. Returns `false`
+    /// for object storage, lease, local store, and other errors that a retry may clear.
+    pub fn is_configuration_error(&self) -> bool {
+        match self {
+            Self::NodeIdentityMismatch { .. }
+            | Self::IncarnationRegressed { .. }
+            | Self::UnsupportedBehaviorVersion { .. }
+            | Self::InvalidConfig { .. } => true,
+            Self::Metadata(error) => matches!(
+                error,
+                MetadataError::ClusterMismatch { .. }
+                    | MetadataError::PartitionCountMismatch { .. }
+                    | MetadataError::InvalidNodeIdentifier(_)
+                    | MetadataError::InvalidConfig { .. }
+            ),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dexzd_object_store::{ObjectStoreError, ObjectStoreErrorKind, ObjectStoreOperation};
+
+    use super::*;
+
+    #[test]
+    fn a_partition_count_mismatch_is_a_configuration_error() {
+        let mismatch = EngineStartError::Metadata(MetadataError::PartitionCountMismatch {
+            configured: 32,
+            stored: 1024,
+        });
+        assert!(mismatch.is_configuration_error());
+        let missing_manifest =
+            EngineStartError::Metadata(MetadataError::Missing { key: "manifest" });
+        assert!(!missing_manifest.is_configuration_error());
+    }
+
+    #[test]
+    fn object_storage_and_lease_errors_are_not_configuration_errors() {
+        let storage = EngineStartError::Metadata(MetadataError::Store(ObjectStoreError::new(
+            ObjectStoreOperation::Get,
+            "cluster",
+            ObjectStoreErrorKind::Transient,
+            "service unavailable",
+        )));
+        assert!(!storage.is_configuration_error());
+        let lease_release = EngineStartError::Metadata(MetadataError::LeaseRelease {
+            detail: "the object store timed out".to_owned(),
+        });
+        assert!(!lease_release.is_configuration_error());
+        let stopped = EngineStartError::Stopped {
+            reason: NodeStopReason::Shutdown,
+        };
+        assert!(!stopped.is_configuration_error());
+    }
 }

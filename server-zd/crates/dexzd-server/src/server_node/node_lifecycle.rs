@@ -392,6 +392,10 @@ async fn acquire_as_cold_standby(
 }
 
 /// Follows the log until this process takes the lease, retrying errors before the lease.
+///
+/// Returns `None` when `cancellation` arrives first. Returns [`ServerError::EngineStart`] when
+/// a start fails with a configuration error, such as a partition count mismatch, which no
+/// retry fixes, and the other errors of [`ServerNode::start`].
 async fn acquire_as_hot_standby(
     process: &ProcessParts,
     grpc_settings: &GrpcSettings,
@@ -469,6 +473,15 @@ async fn acquire_as_hot_standby(
                     shut_down_standby(returned).await;
                 }
                 return Ok(None);
+            }
+            ServerNodeStart::FailedBeforeLease {
+                error,
+                standby: returned,
+            } if error.is_configuration_error() => {
+                // A retry fails the same way, so exit as a cold start with this error does.
+                publisher.stop().await;
+                shut_down_standby(returned).await;
+                return Err(ServerError::EngineStart { source: error });
             }
             ServerNodeStart::FailedBeforeLease {
                 error,
