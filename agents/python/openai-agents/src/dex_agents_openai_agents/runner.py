@@ -502,11 +502,11 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         without a final record gets ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next
         turn's model input then holds every call with its result, and no note.
 
-        Every succeeded call, pending or already answered in the
-        ``RunState``, gets ``OMITTED_OUTPUT_TOOL_RESULT``, without images.
-        Output guardrails, handoff input filters, and the run config's
+        A pending succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT``, without
+        images. Output guardrails, handoff input filters, and the run config's
         ``call_model_input_filter`` may change what the model sees, and this
-        method runs no application code.
+        method runs no application code. Results the ``RunState`` already
+        holds stay as the SDK wrote them.
 
         .. versionadded:: 0.6.12
 

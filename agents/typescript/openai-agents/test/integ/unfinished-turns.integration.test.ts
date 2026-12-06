@@ -67,8 +67,7 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     assert.deepEqual(snapshot.messages.map(describeMessage), [
       "1 turn-1 user call get_weather then call send_email",
       "2 turn-1 assistant function_call get_weather",
-      // A filter or guardrail may have hidden even an answered result, so it is omitted.
-      `3 turn-1 tool function_call_result get_weather ${omittedOutputToolResult}`,
+      "3 turn-1 tool function_call_result get_weather sunny in Paris",
       "4 turn-1 assistant function_call send_email",
       `5 turn-1 tool function_call_result send_email ${toolCallCancelledBySteeringResult}`,
       "6 turn-2 user history",
@@ -83,7 +82,7 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
       output: { type: "text", text: toolCallCancelledBySteeringResult },
     });
     assert.deepEqual(toolLog("send_email", sessionId), []);
-    // A completed turn whose user rejects with the same text stores the same items, apart from omitted outputs.
+    // A completed turn whose user rejects with the same text stores the same items.
     const rejectedSessionId = `rejected-${randomUUID()}`;
     await sessions.startSession(rejectedSessionId, "call get_weather then call send_email");
     const interrupt = await sessions.waitForPendingInterrupt(rejectedSessionId, "send_email");
@@ -94,8 +93,8 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     await sessions.waitForCompletedTurns(rejectedSessionId, 1);
     const rejectedMessages = (await sessions.getAgentSnapshot(rejectedSessionId)).messages;
     assert.deepEqual(
-      [1, 3, 4].map((index) => snapshot.messages[index]?.frameworkItem),
-      [1, 3, 4].map((index) => rejectedMessages[index]?.frameworkItem),
+      snapshot.messages.slice(1, 5).map((message) => message.frameworkItem),
+      rejectedMessages.slice(1, 5).map((message) => message.frameworkItem),
     );
     const turnEvents = (await sessions.listAgentEvents(sessionId))
       .filter((event) => event.type === "turn_steered")

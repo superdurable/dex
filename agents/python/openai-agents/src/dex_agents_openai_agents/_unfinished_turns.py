@@ -19,7 +19,7 @@ from typing import Any
 from agents import Agent, ItemHelpers
 from openai.types.responses import ResponseFunctionToolCall
 
-from dex_agents import OMITTED_OUTPUT_TOOL_RESULT, AgentToolCall, AgentTurnContext, ToolCallStatus
+from dex_agents import AgentToolCall, AgentTurnContext
 
 # The RunState schema versions whose items this reader mirrors; the tests pin the SDK's current one.
 _SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.21"})
@@ -57,8 +57,7 @@ def read_unfinished_turn_items(
     ``RunState.from_json`` does, and converts them as ``to_input_list()``
     does, without dropping pending calls. It accepts only run items it can
     mirror exactly. Each pending call gets the ``function_call_output`` that
-    the SDK makes from ``pending_tool_output``. A succeeded call's answered
-    result gets ``OMITTED_OUTPUT_TOOL_RESULT`` as its output.
+    the SDK makes from ``pending_tool_output``.
 
     Raises:
         ValueError: If the run state has an unknown schema or item, its calls
@@ -126,18 +125,7 @@ def read_unfinished_turn_items(
             pending_tool_output(pending_call, turn.recorded_tool_call(pending_call.call_id)),
         )
         pending_outputs.append(dict(output_item))
-    return [*(_omit_succeeded_result_output(turn, item) for item in items), *pending_outputs]
-
-
-def _omit_succeeded_result_output(turn: AgentTurnContext, item: dict[str, Any]) -> dict[str, Any]:
-    """Return a succeeded call's answered result with the omitted-output text, else the item."""
-    if item.get("type") != "function_call_output":
-        return item
-    record = turn.tool_calls.get(str(item.get("call_id")))
-    if record is None or record.status is not ToolCallStatus.SUCCEEDED:
-        return item
-    # A filter or guardrail may have hidden the result from the model.
-    return {**item, "output": OMITTED_OUTPUT_TOOL_RESULT}
+    return [*items, *pending_outputs]
 
 
 @dataclass(frozen=True)

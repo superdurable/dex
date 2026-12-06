@@ -93,7 +93,11 @@ from dex_agents.builtin_loop import (
     SourceToolListing,
     ToolSource,
 )
-from dex_agents_pydantic_ai._capability import DexModelStepCapability, DexToolStepCapability
+from dex_agents_pydantic_ai._capability import (
+    FRAMEWORK_RESULT_TOOL_KINDS,
+    DexModelStepCapability,
+    DexToolStepCapability,
+)
 from dex_agents_pydantic_ai._history import (
     build_turn_messages,
     build_user_prompt_message,
@@ -442,8 +446,10 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         ``"failed"``. A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT``
         instead of its output, without images, because history processors and
         capabilities may change a result once before the model reads it, and
-        this method runs none of them. A framework tool's result, such as a
-        tool search's, keeps its content, because the next request needs it.
+        this method runs none of them. A result of Pydantic AI's own
+        ``search_tools`` or ``load_capability`` tool keeps its content,
+        without images, because the next request needs it. Any other tool,
+        whatever its ``tool_kind``, gets ``OMITTED_OUTPUT_TOOL_RESULT``.
         A call without a final record gets
         ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's model then sees what
         ran and its result, and the session stores no note in its place.
@@ -1068,7 +1074,8 @@ def _unfinished_tool_return_request(
                 _unfinished_tool_return_part(
                     call,
                     turn.recorded_tool_call(call.tool_call_id),
-                    call.tool_call_id in structured_result_ids,
+                    call.tool_call_id in structured_result_ids
+                    and _is_framework_result_tool_call(call),
                     last_response.timestamp,
                 )
             )
@@ -1082,10 +1089,16 @@ def _unfinished_tool_return_request(
     )
 
 
+def _is_framework_result_tool_call(call: ToolCallPart) -> bool:
+    """Return whether the call is of Pydantic AI's own tool search or capability loading."""
+    # An application tool may declare any tool_kind, but not these reserved names.
+    return FRAMEWORK_RESULT_TOOL_KINDS.get(call.tool_name) == call.tool_kind
+
+
 def _unfinished_tool_return_part(
     call: ToolCallPart,
     record: AgentToolCall | None,
-    is_structured_result: bool,
+    is_framework_result: bool,
     timestamp: datetime,
 ) -> ToolReturnPart:
     if record is None or not record.status.is_final:
@@ -1097,12 +1110,12 @@ def _unfinished_tool_return_part(
             timestamp=timestamp,
             outcome="failed",
         )
-    if record.status is ToolCallStatus.SUCCEEDED and is_structured_result:
-        # A framework tool's result, such as a tool search's, shapes the next request.
+    if record.status is ToolCallStatus.SUCCEEDED and is_framework_result:
+        # The framework's tool search or capability load result shapes the next request.
         return ToolReturnPart.narrow_type(
             ToolReturnPart(
                 tool_name=call.tool_name,
-                content=_succeeded_tool_return_content(record, is_structured_result),
+                content=_parse_structured_output(describe_tool_call_outcome(record)),
                 tool_call_id=call.tool_call_id,
                 tool_kind=call.tool_kind,
                 timestamp=timestamp,

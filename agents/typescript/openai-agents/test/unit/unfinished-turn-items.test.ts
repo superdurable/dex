@@ -43,14 +43,14 @@ describe("readUnfinishedTurnItems", () => {
     });
   });
 
-  test("omits the output of every succeeded call, answered or pending", () => {
+  test("omits a pending succeeded call's output and keeps an answered result as the SDK wrote it", () => {
     const runState = serializeRunState([functionCall("call_a"), functionResult("call_a"), functionCall("call_b")]);
     const turn = createTurn(runState, [record("call_a", "lookup"), record("call_b", "lookup")]);
     const results = readUnfinishedTurnItems(turn, options).filter((item) => item.type === "function_call_result");
     assert.deepEqual(
       results.map((item) => [item.callId, item.output]),
       [
-        ["call_a", { type: "text", text: omittedOutputToolResult }],
+        ["call_a", "found"],
         ["call_b", { type: "text", text: omittedOutputToolResult }],
       ],
     );

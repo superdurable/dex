@@ -1627,8 +1627,9 @@ as a field that a Vercel AI SDK tool's `toModelOutput` drops. Every other call s
 rejection, or the unknown outcome. An empty error or rejection message counts as missing, and a thrown
 unknown outcome shows its error, cut to 1,024 bytes. Since 0.6.20; earlier versions copied the raw output.
 
-`buildUnfinishedTurnMessages` gives a `succeeded` call `omittedOutputToolResult` without images too, in
-the built-in loop and every framework adapter. A context summary prompt built with
+`buildUnfinishedTurnMessages` gives a `succeeded` call whose result is not stored yet
+`omittedOutputToolResult` without images too, in the built-in loop and every framework adapter. Results the
+framework already stored stay as it wrote them. A context summary prompt built with
 `describeStoredMessageWithoutToolOutput`, and the built-in loop's summary request, show
 `contextSummaryOmittedToolOutput` for each tool output and in place of each stored tool call note's
 outcome lines.

@@ -274,9 +274,9 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * core's steering result. A call without a final record gets `outcomeUnknownToolResult`. The next turn's model
    * input then holds every call with its result, and no note.
    *
-   * Every succeeded call, pending or already answered in the `RunState`, gets `omittedOutputToolResult`, without
-   * images. Output guardrails, handoff input filters, and `runConfig.callModelInputFilter` may change what the model
-   * sees, and this method runs no application code.
+   * A pending succeeded call gets `omittedOutputToolResult`, without images. Output guardrails, handoff input
+   * filters, and `runConfig.callModelInputFilter` may change what the model sees, and this method runs no
+   * application code. Results the `RunState` already holds stay as the SDK wrote them.
    *
    * Changed in 0.6.20: a succeeded call gets `omittedOutputToolResult`, not its recorded output.
    * @param turn - The ended turn, with every record final.

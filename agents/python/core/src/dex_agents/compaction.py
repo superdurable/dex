@@ -462,7 +462,9 @@ def build_context_summary_prompt(
 
     Example:
         >>> async def summarize_context(self, request):
-        ...     prompt = build_context_summary_prompt(request)
+        ...     prompt = build_context_summary_prompt(
+        ...         request, describe_message=describe_stored_message_without_tool_output
+        ...     )
         ...     response = await model.complete(CONTEXT_SUMMARY_INSTRUCTIONS, prompt)
         ...     return ContextSummaryResult(text=response.text, usage=response.usage)
 
@@ -471,8 +473,15 @@ def build_context_summary_prompt(
     Args:
         request: The previous summary and the messages to summarize.
         describe_message: Returns a message's text for the prompt, or ``None``
-            to leave it out, such as an encrypted reasoning item. ``None``, the
-            default, uses ``describe_stored_message``.
+            to leave it out, such as an encrypted reasoning item. Pass
+            ``describe_stored_message_without_tool_output`` when hooks,
+            middleware, processors, or filters may change tool results before
+            the model sees them: the summary call runs none of them, so it
+            should see no tool output. ``None``, the default, uses
+            ``describe_stored_message``, which copies each tool output, each
+            stored tool call note's outcomes, and the ``framework_item`` of a
+            message with no text, arguments, or output. The default fits a
+            runner whose model sees every tool output as recorded.
 
     Returns:
         The prompt text.

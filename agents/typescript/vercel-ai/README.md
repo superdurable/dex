@@ -479,9 +479,11 @@ See [Compaction and the storage bound](https://docs.superdurable.io/reference/ag
 - While a turn runs, each succeeded tool output is stored twice: in the tool
   result message and in the model step summaries in `FrameworkRunState` that
   stop conditions read.
-- A turn steered, cancelled, or failed before the model read a result of a
-  tool with `toModelOutput` stores `toolCallOutputOmittedResult` for that
-  call, so the model knows the call succeeded but never sees its output.
+- A turn steered, cancelled, or failed before the model read a succeeded
+  call's result stores `toolCallOutputOmittedResult` for that call, with or
+  without `toModelOutput`, so the model knows the call succeeded but never
+  sees its output. A resumed turn does the same for a succeeded call of a
+  tool the agent no longer has, such as after a rename.
 - Usage from a crashed attempt is lost, and AI SDK stream retries inside one
   step are not counted as model calls.
 - The core's limits apply: best-effort events, and one queued message per

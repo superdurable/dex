@@ -345,14 +345,18 @@ export function omitToolCallNoteOutcomes(message: AgentMessage): string | null {
  *   const result = await generateText({
  *     model,
  *     system: contextSummaryInstructions,
- *     prompt: buildContextSummaryPrompt(request),
+ *     prompt: buildContextSummaryPrompt(request, describeStoredMessageWithoutToolOutput),
  *   });
  *   return { text: result.text, usage: toAgentUsage(result.usage) };
  * }
  * ```
  * @param request - The previous summary and the messages to summarize.
  * @param describeMessage - Returns a message's text for the prompt, or `null` to leave it out, such as an
- * encrypted reasoning item. Defaults to {@link describeStoredMessage}.
+ * encrypted reasoning item. Pass {@link describeStoredMessageWithoutToolOutput} when hooks, middleware,
+ * processors, or filters may change tool results before the model sees them: the summary call runs none of them,
+ * so it should see no tool output. Defaults to {@link describeStoredMessage}, which copies each tool output, each
+ * stored tool call note's outcomes, and the `frameworkItem` of a message with no text, arguments, or output. The
+ * default fits a runner whose model sees every tool output as recorded.
  * @returns The prompt text.
  * @since 0.3.0
  */

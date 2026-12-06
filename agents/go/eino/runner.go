@@ -288,11 +288,11 @@ func (runner *Runner) RunModelStep(ctx context.Context, turn dexagents.AgentTurn
 	}
 	if err != nil {
 		return endTurnAsFailed("the agent configuration cannot run in Dex Step mode: "+err.Error(),
-			dexagents.AgentUsage{}, unstoredResults)
+			dexagents.AgentUsage{}, turn, unstoredResults)
 	}
 	if limit := maxModelCallsPerTurn(config); modelCalls >= limit {
 		return endTurnAsFailed(fmt.Sprintf(
-			"the turn reached the Eino agent's MaxIterations of %d model calls", limit), dexagents.AgentUsage{}, unstoredResults)
+			"the turn reached the Eino agent's MaxIterations of %d model calls", limit), dexagents.AgentUsage{}, turn, unstoredResults)
 	}
 	sourceTools, err := runner.listSourceTools(ctx, turn, tools)
 	if err != nil {
@@ -343,11 +343,11 @@ func (runner *Runner) modelCallOutcome(ctx context.Context, result modelCallResu
 			return endTurnAsFailed("a Handler's WrapModel answered from another model after the call of the model it wraps "+
 				"failed, so two model calls ran in one RunModel Step; return the model's error, which the session "+
 				"retries or fails by its HTTP status, and choose the model with an AgentConfigBuilder instead",
-				usage, result.unstoredResults)
+				usage, result.turn, result.unstoredResults)
 		}
 		return endTurnAsFailed("a Handler's WrapModel answered without calling the model it wraps, so Dex cannot count "+
 			"the Step's model calls or see the tools that model was offered; choose the model with an AgentConfigBuilder instead",
-			usage, result.unstoredResults)
+			usage, result.turn, result.unstoredResults)
 	}
 	if isSecondCallTried || errors.Is(drained.err, errSecondModelCall) {
 		if failure := run.failedModelCall(); failure != nil {
@@ -355,7 +355,7 @@ func (runner *Runner) modelCallOutcome(ctx context.Context, result modelCallResu
 			return nil, fmt.Errorf("the Eino agent's model call failed: %w", exposeModelHTTPStatus(failure))
 		}
 		return endTurnAsFailed("the Eino agent tried a second model call in one RunModel Step; "+
-			"a Handler or model wrapper that calls the model again is not supported", usage, result.unstoredResults)
+			"a Handler or model wrapper that calls the model again is not supported", usage, result.turn, result.unstoredResults)
 	}
 	if drained.err != nil {
 		return nil, fmt.Errorf("the Eino agent run failed: %w", drained.err)
@@ -363,7 +363,7 @@ func (runner *Runner) modelCallOutcome(ctx context.Context, result modelCallResu
 	if len(drained.foreignInterrupts) > 0 {
 		return endTurnAsFailed(fmt.Sprintf("an Eino interrupt that the adapter did not raise stopped the run (%s); "+
 			"Dex approvals replace Eino human-in-the-loop interrupts", strings.Join(drained.foreignInterrupts, ", ")),
-			usage, result.unstoredResults)
+			usage, result.turn, result.unstoredResults)
 	}
 	message := run.capturedMessage()
 	if message == nil {
@@ -377,18 +377,18 @@ func (runner *Runner) modelCallOutcome(ctx context.Context, result modelCallResu
 	if len(message.ToolCalls) == 0 {
 		if len(drained.gatedCalls) > 0 {
 			return endTurnAsFailed("the Eino agent stopped at tool calls its model message does not contain",
-				usage, result.unstoredResults)
+				usage, result.turn, result.unstoredResults)
 		}
 		if reason := run.changeAfterModelCall(); reason != "" {
-			return endTurnAsFailed(reason, usage, result.unstoredResults)
+			return endTurnAsFailed(reason, usage, result.turn, result.unstoredResults)
 		}
 		return &dexagents.TurnCompleted{NewMessages: newMessages, Usage: usage}, nil
 	}
 	if !sameToolCallIDs(requested, drained.gatedCalls) && !(len(drained.gatedCalls) == 0 && result.offeredToolCount == 0) {
-		return endTurnAsFailed(toolCallsChangedReason, usage, result.unstoredResults)
+		return endTurnAsFailed(toolCallsChangedReason, usage, result.turn, result.unstoredResults)
 	}
 	if reason := run.changeAfterModelCall(); reason != "" {
-		return endTurnAsFailed(reason, usage, result.unstoredResults)
+		return endTurnAsFailed(reason, usage, result.turn, result.unstoredResults)
 	}
 	encodedState, err := json.Marshal(runState{Version: runStateVersion, ModelCalls: ptr(result.modelCalls + 1)})
 	if err != nil {
@@ -461,9 +461,15 @@ func (runner *Runner) handlerAddedToolEffectsOfCalls(
 // endTurnAsFailed ends the turn without a final answer, for a reason a retry would repeat.
 //
 // It returns a TurnCompleted with TurnError, so RunModel ends the turn without
-// retries; its NewMessages hold only the turn's unstored tool results.
-func endTurnAsFailed(reason string, usage dexagents.AgentUsage, unstoredResults []*schema.Message) (dexagents.AgentTurnOutcome, error) {
-	newMessages, err := encodeMessages(unstoredResults)
+// retries; its NewMessages hold only the turn's unstored tool results, each
+// succeeded one as dexagents.OmittedOutputToolResult.
+func endTurnAsFailed(
+	reason string,
+	usage dexagents.AgentUsage,
+	turn dexagents.AgentTurnContext,
+	unstoredResults []*schema.Message,
+) (dexagents.AgentTurnOutcome, error) {
+	newMessages, err := encodeMessages(omitSucceededToolOutputs(turn, unstoredResults))
 	if err != nil {
 		return nil, err
 	}
@@ -619,12 +625,20 @@ func (runner *Runner) BuildUnfinishedTurnMessages(_ context.Context, turn dexage
 	if err != nil {
 		return nil, err
 	}
+	return encodeMessages(omitSucceededToolOutputs(turn, results))
+}
+
+// omitSucceededToolOutputs returns the results with each succeeded call's as
+// dexagents.OmittedOutputToolResult, without media.
+func omitSucceededToolOutputs(turn dexagents.AgentTurnContext, results []*schema.Message) []*schema.Message {
+	omitted := make([]*schema.Message, len(results))
 	for index, result := range results {
+		omitted[index] = result
 		if turn.ToolCalls[result.ToolCallID].Status == dexagents.ToolCallStatusSucceeded {
-			results[index] = schema.ToolMessage(dexagents.OmittedOutputToolResult, result.ToolCallID, schema.WithToolName(result.ToolName))
+			omitted[index] = schema.ToolMessage(dexagents.OmittedOutputToolResult, result.ToolCallID, schema.WithToolName(result.ToolName))
 		}
 	}
-	return encodeMessages(results)
+	return omitted
 }
 
 func (runner *Runner) buildAgentConfig(ctx context.Context, build AgentBuildContext) (*agentConfig, error) {

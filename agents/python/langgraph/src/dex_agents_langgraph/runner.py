@@ -614,11 +614,11 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         ``ToolMessage`` for every tool call of the last ``AIMessage`` that has
         none. That message is what the resumed graph would give the model from
         the call's final record: its failure or rejection text, such as the
-        core's steering result. Every succeeded call of the turn, answered in
-        the checkpoint or not, gets ``OMITTED_OUTPUT_TOOL_RESULT`` without
-        images, because graph nodes or tool wrappers outside the deferral may
-        change a result once before the model reads it, and this method runs
-        none of them. A call without a
+        core's steering result. A succeeded call gets
+        ``OMITTED_OUTPUT_TOOL_RESULT`` without images, because graph nodes or
+        tool wrappers outside the deferral may change a result once before the
+        model reads it, and this method runs none of them. Results the
+        checkpoint already holds stay as the graph wrote them. A call without a
         final record gets ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's
         model input then holds every call with its result, and no note. Other
         state keys, such as Deep Agents' ``files``, are not messages and are
@@ -627,8 +627,9 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         .. versionadded:: 0.6.12
 
         .. versionchanged:: 0.6.20
-           Every succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT`` without
-           images, not its recorded or checkpointed output.
+           A succeeded call without a result gets
+           ``OMITTED_OUTPUT_TOOL_RESULT`` without images, not its recorded
+           output.
 
         Args:
             turn: The ending turn, with every record final.
@@ -661,9 +662,8 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             raise ValueError("the root checkpoint has pending writes to the message state")
         new_messages = _messages_after_history(messages, _turn_history(turn))
         pending = _pending_tool_messages(turn, new_messages, self._records_message_writes)
-        answered = [_omit_succeeded_tool_message_output(turn, message) for message in new_messages]
         return [
-            langchain_message_to_framework_message(message) for message in [*answered, *pending]
+            langchain_message_to_framework_message(message) for message in [*new_messages, *pending]
         ]
 
     def _records_message_writes(self, record: AgentToolCall) -> bool:
@@ -1530,23 +1530,6 @@ def _pending_tool_messages(
                 "messages"
             )
     return [_recorded_tool_message(turn, tool_call) for tool_call in open_calls.values()]
-
-
-def _omit_succeeded_tool_message_output(
-    turn: AgentTurnContext, message: BaseMessage
-) -> BaseMessage:
-    """Return a succeeded call's checkpointed ``ToolMessage`` with ``OMITTED_OUTPUT_TOOL_RESULT``.
-
-    It keeps the call ID, name, order, and status, and drops images and the
-    artifact. Any other message is returned unchanged.
-    """
-    if not isinstance(message, ToolMessage):
-        return message
-    record = turn.recorded_tool_call(message.tool_call_id)
-    if record is None or record.status is not ToolCallStatus.SUCCEEDED:
-        return message
-    # A later node may have redacted the value only in the model call's copy.
-    return message.model_copy(update={"content": OMITTED_OUTPUT_TOOL_RESULT, "artifact": None})
 
 
 def _recorded_tool_message(turn: AgentTurnContext, tool_call: ToolCall) -> ToolMessage:

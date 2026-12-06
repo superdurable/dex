@@ -37,6 +37,7 @@ import { readRecordedModelPrompts } from "../fixtures/scripted-language-model.js
 import { createScriptedMastraAgentFlow } from "../fixtures/scripted-mastra-agent.js";
 import type { MastraAgentRunner } from "../../src/index.js";
 
+const weatherOutput = '{"forecast":"sunny in Paris"}';
 
 describe("Mastra agent turns that end early store their messages", () => {
   let engine: PrivateDexEngine;
@@ -79,16 +80,14 @@ describe("Mastra agent turns that end early store their messages", () => {
         [4, "turn-2", "assistant", "echo: steered: never mind"],
       ],
     );
-    // The first batch's result is already in the run state; processors may have changed it once.
     assert.deepEqual(toolInvocations(snapshot.messages[1]), [
-      ["call-1-get_weather", "get_weather", "result", omittedOutputToolResult],
+      ["call-1-get_weather", "get_weather", "result", weatherOutput],
       ["call-1-send_email", "send_email", "result", toolCallCancelledBySteeringResult],
     ]);
-    assert.equal(JSON.stringify(snapshot.messages).includes("sunny in Paris"), false);
     assertNoNote(snapshot.messages);
     assert.deepEqual(toolLog("send_email", sessionId), []);
     assert.deepEqual(toolResultsOfPrompt("steered: never mind"), [
-      ["call-1-get_weather", omittedOutputToolResult],
+      ["call-1-get_weather", weatherOutput],
       ["call-1-send_email", toolCallCancelledBySteeringResult],
     ]);
   });
@@ -147,7 +146,7 @@ describe("Mastra agent turns that end early store their messages", () => {
           : [],
       ),
       [
-        ["call-1-get_weather", "result", omittedOutputToolResult],
+        ["call-1-get_weather", "result", weatherOutput],
         ["call-1-send_email", "result", outcomeUnknownToolResult],
       ],
     );

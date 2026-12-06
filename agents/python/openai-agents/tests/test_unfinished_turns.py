@@ -53,12 +53,11 @@ async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_r
     assert [_describe(message) for message in snapshot.messages] == [
         f"turn-1 user {LOOKUP_THEN_PUBLISH}",
         "turn-1 assistant call lookup",
-        # A filter or guardrail may have hidden even an answered result, so it is omitted.
-        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
+        "turn-1 tool found x",
         "turn-1 assistant call publish",
         f"turn-1 tool {TOOL_CALL_CANCELLED_BY_STEERING_RESULT}",
         "turn-2 user recall",
-        f"turn-2 assistant history: {LOOKUP_THEN_PUBLISH}; tools: {OMITTED_OUTPUT_TOOL_RESULT} | "
+        f"turn-2 assistant history: {LOOKUP_THEN_PUBLISH}; tools: found x | "
         f"{TOOL_CALL_CANCELLED_BY_STEERING_RESULT}",
     ]
     assert json.loads(snapshot.messages[4].framework_item) == {
@@ -68,7 +67,7 @@ async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_r
     }
     _assert_every_call_answered_once(snapshot.messages)
     assert harness.tool_runs() == ["lookup"]
-    # A completed turn rejected with the same text stores the same items, apart from outputs.
+    # A completed turn whose user rejects with the same text stores the same items.
     rejected_session_id = harness.new_session_id()
     await harness.sessions.start_session(rejected_session_id, LOOKUP_THEN_PUBLISH)
     interrupt = await harness.wait_for_pending_interrupt(rejected_session_id)
@@ -79,8 +78,8 @@ async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_r
         rejection_message=TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     )
     rejected = await harness.wait_for_turns(rejected_session_id, 1)
-    assert [snapshot.messages[index].framework_item for index in (1, 3, 4)] == [
-        rejected.messages[index].framework_item for index in (1, 3, 4)
+    assert [message.framework_item for message in snapshot.messages[1:5]] == [
+        message.framework_item for message in rejected.messages[1:5]
     ]
     steered = [
         event.payload
@@ -285,7 +284,7 @@ def test_a_pending_call_without_a_record_gets_the_unknown_outcome() -> None:
     }
 
 
-def test_an_answered_result_of_a_succeeded_call_omits_its_output() -> None:
+def test_an_answered_result_keeps_the_output_the_sdk_wrote() -> None:
     run_state = _run_state(
         [_function_call("call-a"), _function_output("call-a"), _function_call("call-b")]
     )
@@ -297,7 +296,7 @@ def test_an_answered_result_of_a_succeeded_call_omits_its_output() -> None:
     }
     items = read_unfinished_turn_items(_turn(run_state, records), _AGENT, _text_output)
     answered = [item for item in items if item.get("call_id") == "call-a" and "output" in item]
-    assert [item["output"] for item in answered] == [OMITTED_OUTPUT_TOOL_RESULT]
+    assert [item["output"] for item in answered] == ["found"]
 
 
 _AGENT: Agent[Any] = Agent(name="Assistant")

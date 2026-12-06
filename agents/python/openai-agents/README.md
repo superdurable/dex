@@ -164,7 +164,7 @@ name; in both cases the body does not run. The resumed `RunModel` does not run
 input guardrails again. Output guardrails run when the resumed `RunModel`
 receives the recorded result. They may replace it, so since 0.6.20 tool call
 notes and the items of an unfinished or rebuilt turn show the core's
-`OMITTED_OUTPUT_TOOL_RESULT` for every succeeded call, answered or not, and
+`OMITTED_OUTPUT_TOOL_RESULT` for every succeeded call without a result, and
 summary prompts show `CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`, never a recorded
 output.
 

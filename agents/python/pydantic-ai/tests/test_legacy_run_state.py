@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -37,6 +38,7 @@ from dex_agents import (
     OUTCOME_UNKNOWN_TOOL_RESULT,
     TURN_STEERED_NOTE_HEADER,
     AgentEventWriter,
+    AgentImageReference,
     AgentMessage,
     AgentToolCall,
     AgentTurnContext,
@@ -215,6 +217,67 @@ async def test_unfinished_turn_results_keep_each_part_type_and_outcome(tmp_path:
         ("ToolSearchReturnPart", "search", search_content, "success", response.timestamp),
         ("ToolReturnPart", "publish", "not now", "denied", response.timestamp),
         ("ToolReturnPart", "unrecorded", OUTCOME_UNKNOWN_TOOL_RESULT, "failed", response.timestamp),
+    ]
+
+
+async def test_only_the_framework_tool_search_keeps_its_result_and_never_its_images(
+    tmp_path: Path,
+) -> None:
+    runner = _runner(tmp_path)
+    search_content = {"discovered_tools": [{"name": "notify"}]}
+    image = AgentImageReference(
+        uri="s3://media/sha256/ab", mime_type="image/png", sha256="ab", size_bytes=2
+    )
+    response = ModelResponse(
+        parts=[
+            ToolSearchCallPart(
+                tool_name="search_tools", args={"queries": ["notify"]}, tool_call_id="search"
+            ),
+            ToolCallPart(
+                "lookup",
+                '{"query": "a"}',
+                "lookup",
+                tool_kind="application-specific-kind",
+            ),
+        ]
+    )
+    turn = _turn(
+        "turn-1",
+        [
+            _message(1, "turn-1", MessageRole.USER, ModelRequest(parts=[UserPromptPart(COMMAND)])),
+            _message(2, "turn-1", MessageRole.ASSISTANT, response),
+        ],
+        framework_run_state=json.dumps(
+            {
+                "format": "dex_agents_pydantic_ai.pending_tool_calls.v2",
+                "tool_call_ids": ["search", "lookup"],
+                # An application tool_kind once marked a result structured too.
+                "structured_result_tool_call_ids": ["search", "lookup"],
+            }
+        ),
+        tool_calls={
+            "search": replace(
+                _record("search", "search_tools", ToolCallStatus.SUCCEEDED, search_content),
+                images=(image,),
+            ),
+            "lookup": replace(
+                _record("lookup", "lookup", ToolCallStatus.SUCCEEDED, {"secret": "found a"}),
+                images=(image,),
+            ),
+        },
+    )
+
+    (message,) = runner.build_unfinished_turn_messages(turn)
+
+    (request,) = ModelMessagesTypeAdapter.validate_json(message.framework_item)
+    assert isinstance(request, ModelRequest)
+    assert [
+        (type(part).__name__, part.tool_call_id, part.content)
+        for part in request.parts
+        if isinstance(part, ToolReturnPart)
+    ] == [
+        ("ToolSearchReturnPart", "search", search_content),
+        ("ToolReturnPart", "lookup", OMITTED_OUTPUT_TOOL_RESULT),
     ]
 
 
