@@ -232,6 +232,13 @@ pub async fn check_aliyun_oss_create_only_writes(
                     probe_key: probe_key.clone(),
                 })
             });
+    // The object at a taken key is another process's probe, so it stays.
+    if matches!(
+        checked,
+        Err(AliyunOssBucketCheckError::InitialCreateRejected { .. })
+    ) {
+        return checked;
+    }
     let cleanup_limit = STARTUP_PROBE_MAXIMUM_LIFETIME.saturating_sub(STARTUP_SELF_CHECK_DEADLINE);
     let cleanup = match tokio::time::timeout(cleanup_limit, inner.delete(&probe_key)).await {
         Ok(Ok(())) => None,

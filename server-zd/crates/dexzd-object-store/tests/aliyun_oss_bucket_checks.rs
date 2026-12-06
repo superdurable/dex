@@ -16,8 +16,8 @@
 #[path = "aliyun_oss/create_only_store.rs"]
 mod create_only_store;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -264,4 +264,67 @@ async fn head_probing_nodes_that_start_together_accept_each_others_versions() {
         .await
         .expect("node B finishes")
         .expect("node B accepts versions written after the marker");
+}
+
+/// Records the key of the first probe write and delays it, so the test can take the key first.
+#[derive(Default)]
+struct DelayedFirstProbePut {
+    probe_key: Mutex<Option<String>>,
+}
+
+impl FaultInjector for DelayedFirstProbePut {
+    fn action(&self, operation: ObjectStoreOperation, key: &str) -> FaultAction {
+        let mut probe_key = self.probe_key.lock().expect("lock");
+        if operation == ObjectStoreOperation::Put && probe_key.is_none() {
+            *probe_key = Some(key.to_owned());
+            return FaultAction::Delay(Duration::from_secs(1));
+        }
+        FaultAction::Proceed
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_key_taken_by_another_process_keeps_its_object() {
+    let injector = Arc::new(DelayedFirstProbePut::default());
+    let store = Arc::new(InMemoryObjectStore::with_injector(
+        Arc::clone(&injector) as _
+    ));
+    let check_store = Arc::clone(&store);
+    let check =
+        tokio::spawn(
+            async move { check_aliyun_oss_create_only_writes(check_store.as_ref()).await },
+        );
+    let probe_key = loop {
+        if let Some(key) = injector.probe_key.lock().expect("lock").clone() {
+            break key;
+        }
+        tokio::task::yield_now().await;
+    };
+    store
+        .put(
+            &probe_key,
+            Bytes::from_static(b"another process"),
+            WriteCondition::CreateOnly,
+        )
+        .await
+        .expect("the other probe is written");
+
+    let error = check
+        .await
+        .expect("the check task runs")
+        .expect_err("the first write finds the other probe");
+
+    assert!(
+        matches!(
+            error,
+            AliyunOssBucketCheckError::InitialCreateRejected { .. }
+        ),
+        "{error:?}"
+    );
+    let other_probe = store
+        .get(&probe_key)
+        .await
+        .expect("the probe read succeeds")
+        .expect("the other process's probe stays");
+    assert_eq!(other_probe.bytes.as_ref(), b"another process");
 }
