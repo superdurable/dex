@@ -451,7 +451,7 @@ func newHydrationCache(t *testing.T) *blobcache.Cache {
 	return cache
 }
 
-// BlobCache Get and Put errors carry the cache path, so the sentinel in the path must stay in local logs.
+// BlobCache errors carry the cache path; the sentinel in it must stay in local logs.
 func TestWorkerFailureNeverContainsBlobCacheErrorText(t *testing.T) {
 	cacheDir := filepath.Join(t.TempDir(), payloadProviderSentinel)
 	require.NoError(t, os.Mkdir(cacheDir, 0o700))
@@ -470,8 +470,14 @@ func TestWorkerFailureNeverContainsBlobCacheErrorText(t *testing.T) {
 	cached := stringBlob("cached-blob")
 	require.NoError(t, hydrator.HydrateValuesInPlace(context.Background(), valuePointers("flow-1", []*dexpb.Value{cached})))
 
-	require.NoError(t, os.Chmod(cacheDir, 0))
-	t.Cleanup(func() { require.NoError(t, os.Chmod(cacheDir, 0o700)) })
+	// A file in place of the directory fails cache I/O with ENOTDIR, even for root.
+	movedCacheDir := cacheDir + "-moved"
+	require.NoError(t, os.Rename(cacheDir, movedCacheDir))
+	require.NoError(t, os.WriteFile(cacheDir, nil, 0o600))
+	t.Cleanup(func() {
+		require.NoError(t, os.Remove(cacheDir))
+		require.NoError(t, os.Rename(movedCacheDir, cacheDir))
+	})
 	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
 	require.NoError(t, err)
 	encryption := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, false)
