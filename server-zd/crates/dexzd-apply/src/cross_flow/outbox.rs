@@ -321,6 +321,9 @@ fn effective_flow_config(
 /// Returns why `step` may not start the SubFlows its WaitFor result registers, or `None`.
 ///
 /// A Step type containing `-` cannot start SubFlows.
+///
+/// The reason carries the `waiting_condition.sub_flow_conditions` field path, like an engine
+/// validation detail, so the failed Flow reports a SubFlow start rejection.
 pub(crate) fn sub_flow_step_type_error(
     scope: &CommandScope<'_>,
     step: &StepExecutionRecord,
@@ -339,7 +342,8 @@ pub(crate) fn sub_flow_step_type_error(
         .is_some_and(|condition| !condition.sub_flow_conditions.is_empty());
     starts_sub_flows.then(|| {
         format!(
-            "Step type {:?} contains \"-\" and cannot start SubFlows: the child Flow ID joins the \
+            "waiting_condition.sub_flow_conditions: Step type {:?} contains \"-\" and cannot \
+             start SubFlows: the child Flow ID joins the \
              parent Flow ID, Step execution ID, and SubFlow index with \"-\", so a dash makes it \
              ambiguous. Rename the Step type.",
             step.step_type

@@ -17,8 +17,9 @@ use dexzd_apply::{
 use dexzd_keyspace::row_keys::{prefix_range, run_named_key, run_singleton_key};
 use dexzd_keyspace::{ColumnFamily, PartitionHasher, RunId, RunTable, TenantId, run_table_prefix};
 use dexzd_protocol::dex::{
-    FlowStatus, FlowTimeoutPolicy, InvokeWaitForMethodResponse, StartFlowRequest, StepOptions,
-    SubFlowCondition, TimerCondition, WaitingCondition, WaitingConditionType, WorkerTarget,
+    FlowErrorType, FlowStatus, FlowTimeoutPolicy, InvokeWaitForMethodResponse, StartFlowRequest,
+    StepOptions, SubFlowCondition, TimerCondition, WaitingCondition, WaitingConditionType,
+    WorkerTarget,
 };
 use dexzd_protocol::dexzd::v1::{
     FlowCommand, FlowStartCommand, OutboxRecord, RunRecord, RunSettings, StepAttemptStartedCommand,
@@ -329,9 +330,11 @@ fn a_step_type_with_a_dash_fails_its_wait_for_without_retry_instead_of_starting_
     );
     let record = harness.record("a", SECOND_PARENT_RUN);
     assert_eq!(record.status, FlowStatus::Failed as i32);
-    let error_message = record.close.expect("the run is closed").error_message;
+    let close = record.close.expect("the run is closed");
+    assert_eq!(close.error_type, FlowErrorType::InvalidUserFlowCode as i32);
+    let error_message = close.error_message;
     assert!(
-        error_message.contains(
+        error_message.starts_with(
             "Step type \"b-C\" contains \"-\" and cannot start SubFlows: the child Flow ID joins"
         ),
         "{error_message}"

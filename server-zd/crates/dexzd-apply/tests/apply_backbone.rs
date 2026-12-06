@@ -914,6 +914,19 @@ impl StepFailureTextCase {
         }
     }
 
+    const fn invalid_user_flow_code(
+        kind: StepAttemptFailureKind,
+        raw_detail: &'static str,
+        application_text: &'static str,
+    ) -> Self {
+        Self {
+            kind,
+            raw_detail,
+            application_text,
+            expected_error_type: dexzd_protocol::dex::FlowErrorType::InvalidUserFlowCode,
+        }
+    }
+
     fn final_failure(&self, method: StepMethod) -> StepAttemptFailedCommand {
         let is_worker_error = self.kind == StepAttemptFailureKind::WorkerError;
         StepAttemptFailedCommand {
@@ -1040,11 +1053,24 @@ const STEP_FAILURE_TEXT_CASES: &[StepFailureTextCase] = &[
         "server: unavailable",
         "server: unavailable",
     ),
-    StepFailureTextCase::internal(
+    // Issue #1009: a rejected SubFlow start is the application's invalid request.
+    StepFailureTextCase::invalid_user_flow_code(
         StepAttemptFailureKind::InvalidResponse,
         "waiting_condition.sub_flow_conditions[1].step_options.execute.ChannelMap[0]: SubFlow \
          condition at index 1: Execute state load ChannelMap instance is empty",
         "SubFlow condition at index 1: Execute state load ChannelMap instance is empty",
+    ),
+    StepFailureTextCase::invalid_user_flow_code(
+        StepAttemptFailureKind::InvalidResponse,
+        "waiting_condition.sub_flow_conditions[0].options.flow_config_override.worker_target: \
+         worker_target is empty",
+        "worker_target is empty",
+    ),
+    // A path that only shares the prefix is not a SubFlow condition.
+    StepFailureTextCase::internal(
+        StepAttemptFailureKind::InvalidResponse,
+        "waiting_condition.sub_flow_conditions_extra: not a SubFlow condition",
+        "not a SubFlow condition",
     ),
     // Apply's own rejections carry no field path, even when the Worker's reference has ": ".
     StepFailureTextCase::internal(
@@ -1208,6 +1234,14 @@ fn recovery_steps_receive_the_application_text_of_an_exhausted_failure() {
             "WaitFor {:?}",
             case.raw_detail
         );
+        if case.kind == StepAttemptFailureKind::InvalidResponse {
+            assert_eq!(
+                recovery_error.error_type,
+                case.expected_error_type.as_str_name(),
+                "WaitFor {:?}",
+                case.raw_detail
+            );
+        }
 
         let mut harness = Harness::new("order-1");
         let mut request = start_request("request-1");

@@ -569,6 +569,11 @@ fn flow_error_type_for_attempt_failure(command: &StepAttemptFailedCommand) -> Fl
                 FlowErrorType::Internal
             }
         }
+        StepAttemptFailureKind::InvalidResponse
+            if is_sub_flow_start_rejection(&command.server_detail) =>
+        {
+            FlowErrorType::InvalidUserFlowCode
+        }
         StepAttemptFailureKind::InvalidResponse | StepAttemptFailureKind::RequestTooLarge => {
             FlowErrorType::Internal
         }
@@ -652,6 +657,23 @@ fn go_dispatch_failure_text(server_detail: &str, flow_type: &str) -> Option<Stri
 ///
 /// The validation message already matches the Go Server's text; the field path is server-zd's.
 fn validation_message(server_detail: &str) -> Option<&str> {
+    validation_field_path_and_message(server_detail).map(|(_, message)| message)
+}
+
+/// Returns whether `server_detail` is an engine validation rejection of a SubFlow condition: the
+/// application asked to start a child Flow with invalid parameters.
+fn is_sub_flow_start_rejection(server_detail: &str) -> bool {
+    const SUB_FLOW_CONDITIONS_PATH: &str = "waiting_condition.sub_flow_conditions";
+    validation_field_path_and_message(server_detail).is_some_and(|(field_path, _)| {
+        field_path
+            .strip_prefix(SUB_FLOW_CONDITIONS_PATH)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+    })
+}
+
+/// Returns the field path and message of an engine validation detail, `<field path>: <message>`,
+/// or `None` when `server_detail` does not start with a known validator field path.
+fn validation_field_path_and_message(server_detail: &str) -> Option<(&str, &str)> {
     let (field_path, message) = server_detail.split_once(": ")?;
     let has_validation_root = [
         "response",
@@ -675,7 +697,7 @@ fn validation_message(server_detail: &str) -> Option<&str> {
         && field_path
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'[' | b']'));
-    is_field_path.then_some(message)
+    is_field_path.then_some((field_path, message))
 }
 
 fn recovery_error(
