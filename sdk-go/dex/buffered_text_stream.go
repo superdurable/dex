@@ -69,7 +69,11 @@ type BufferedTextStreamOption interface {
 // creating multiple writers gives each writer an independent buffer and timer.
 //
 // Returns an error for an inactive, RPC, or Flow-timeout Context, an unregistered Stream, or invalid
-// options.
+// options. It also returns an error once the handler has returned and the SDK has started the final
+// flush, for example when a PayloadCodec creates a writer during that flush.
+//
+// Changed in 1.45.18: creating a writer after the final flush starts returns an error. Earlier
+// releases returned a writer whose text could be dropped without an error.
 func NewBufferedTextStream(
 	ctx Context,
 	stream Stream[string],
@@ -106,6 +110,7 @@ func NewBufferedTextStream(
 	}
 	writer.stopCancellation = context.AfterFunc(invocation, writer.cancel)
 	if err := invocation.registerOutputFinalizer(writer); err != nil {
+		writer.stopCancellation()
 		return nil, err
 	}
 	return writer, nil

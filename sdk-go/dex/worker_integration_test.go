@@ -2852,6 +2852,47 @@ func TestWorkerFinalStreamFlushCodecUsesInvocationState(t *testing.T) {
 	}
 }
 
+// workerWriterCreatingCodec tries to create a BufferedTextStream on every Stream value it seals.
+type workerWriterCreatingCodec struct {
+	PayloadCodec
+	creationErrors chan error
+}
+
+func (codec workerWriterCreatingCodec) Encode(
+	ctx context.Context,
+	payloadContext PayloadContext,
+	values [][]byte,
+) ([]*dexpb.PayloadEnvelope, error) {
+	if invocation, ok := ctx.(Context); ok {
+		writer, err := NewBufferedTextStream(invocation, workerTestThinking, BufferedTextStreamFlushInterval(time.Hour))
+		if err == nil {
+			err = writer.Write("audit")
+		}
+		codec.creationErrors <- err
+	}
+	return codec.PayloadCodec.Encode(ctx, payloadContext, values)
+}
+
+// A writer created during the final flush is rejected, so finish ends and the result is still sent.
+func TestWorkerRejectsBufferedTextStreamCreatedDuringFinalFlush(t *testing.T) {
+	client, closeService := newWorkerClientForFlows(t, []Flow{newWorkerConcurrentStateFlow()}, nil)
+	defer closeService()
+	_, baseCodec := newTestRecordingPayloadEncryption(t, PayloadEncryptionOptions{})
+	creationErrors := make(chan error, 8)
+	encryption, err := newPayloadEncryption(PayloadEncryptionOptions{
+		Codec: workerWriterCreatingCodec{PayloadCodec: baseCodec, creationErrors: creationErrors},
+	})
+	require.NoError(t, err)
+	client.service.payloadEncryption = encryption
+	outputs, err := collectExecuteOutputs(client, workerConcurrentStateRequest(t, GetFinalStepType(workerFinalFlushStep{})))
+	require.NoError(t, err)
+	require.Len(t, creationErrors, 1)
+	require.ErrorIs(t, <-creationErrors, errInvalidInvocationContext)
+	require.Len(t, outputs, 2)
+	require.NotNil(t, outputs[0].GetStreamWrite())
+	require.NotNil(t, outputs[1].GetResult())
+}
+
 // Goroutines of one Step invocation may write Attributes, publish, and record state concurrently.
 func TestWorkerStepStagesConcurrentStateWritesFromSeveralGoroutines(t *testing.T) {
 	flow := newWorkerConcurrentStateFlow()

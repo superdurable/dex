@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -78,6 +77,8 @@ type invocationContext struct {
 	loadedChannelNames          map[string]struct{}
 	loadedChannelMapInstances   map[string]struct{}
 	outputFinalizers            []invocationOutputFinalizer
+	// isOutputFinalizationStarted closes finalizer registration when finish begins, so finish always ends.
+	isOutputFinalizationStarted bool
 	forkedJoinNames             map[string]struct{}
 }
 
@@ -1090,22 +1091,18 @@ func (invocation *invocationContext) requireActiveLocked(
 }
 
 func (invocation *invocationContext) finish() error {
+	invocation.stagingMu.Lock()
+	invocation.isOutputFinalizationStarted = true
+	finalizers := invocation.outputFinalizers
+	invocation.stagingMu.Unlock()
 	var finalErr error
-	// Finalizers run unlocked while the invocation is active; deactivate only once none remain.
-	for finalizedCount := 0; ; {
-		invocation.stagingMu.Lock()
-		pending := slices.Clone(invocation.outputFinalizers[finalizedCount:])
-		if len(pending) == 0 {
-			invocation.active = false
-			invocation.stagingMu.Unlock()
-			break
-		}
-		finalizedCount = len(invocation.outputFinalizers)
-		invocation.stagingMu.Unlock()
-		for _, finalizer := range pending {
-			finalErr = errors.Join(finalErr, finalizer.finalize())
-		}
+	// Finalizers run unlocked while the invocation stays active, so a codec can still use its state.
+	for _, finalizer := range finalizers {
+		finalErr = errors.Join(finalErr, finalizer.finalize())
 	}
+	invocation.stagingMu.Lock()
+	invocation.active = false
+	invocation.stagingMu.Unlock()
 	if invocation.outputEmitter == nil {
 		return finalErr
 	}
@@ -1121,7 +1118,7 @@ func (invocation *invocationContext) registerOutputFinalizer(
 	invocation.stagingMu.Lock()
 	defer invocation.stagingMu.Unlock()
 	if err := invocation.requireActiveLocked(invocationWaitFor, invocationExecute); err != nil ||
-		invocation.outputEmitter == nil {
+		invocation.outputEmitter == nil || invocation.isOutputFinalizationStarted {
 		return errInvalidInvocationContext
 	}
 	invocation.outputFinalizers = append(invocation.outputFinalizers, finalizer)
