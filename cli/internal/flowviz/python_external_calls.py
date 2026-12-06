@@ -781,7 +781,12 @@ class ExternalCallAnalyzer:
         root = receiver
         while isinstance(root, (ast.Attribute, ast.Call, ast.Subscript, ast.Await)):
             root = root.func if isinstance(root, ast.Call) else root.value
-        if not isinstance(root, ast.Name) or root.id == "self" or depth > PYTHON_MAXIMUM_HELPER_DEPTH:
+        if depth > PYTHON_MAXIMUM_HELPER_DEPTH:
+            return False
+        if isinstance(root, (ast.BoolOp, ast.IfExp)):
+            operands = root.values if isinstance(root, ast.BoolOp) else [root.body, root.orelse]
+            return self.are_uncertain_operands(operands, scope, depth + 1)
+        if not isinstance(root, ast.Name) or root.id == "self":
             return False
         qualified = self.qualified_import_name(root)
         if qualified is not None:
@@ -797,6 +802,11 @@ class ExternalCallAnalyzer:
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.value is None:
             return False
         return self.is_uncertain_receiver(statement.value, scope, depth + 1)
+
+    # Data operands, such as None, do no I/O; one definite operand, such as self.mailer, keeps it definite.
+    def are_uncertain_operands(self, operands, scope, depth):
+        opaque_operands = [operand for operand in operands if self.value_kind(operand, scope) not in (DATA, SDK, CONTEXT)]
+        return bool(opaque_operands) and all(self.is_uncertain_receiver(operand, scope, depth) for operand in opaque_operands)
 
     # Project modules are parsed, never imported or run, so following them executes no project code.
     def project_module_call(self, callee, target, arguments, keywords, scope):

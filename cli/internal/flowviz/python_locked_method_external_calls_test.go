@@ -118,6 +118,11 @@ type pythonLockedMethodCase struct {
 	linkedProjectFiles map[string]string
 }
 
+// pythonMaybePureParsers builds module values from a third-party package that may be pure.
+const pythonMaybePureParsers = `from dateutil import parser
+DEFAULT_PARSER = parser.parser()
+OTHER_PARSER = parser.parser()`
+
 // pythonRegistrationService does network I/O from another project module.
 const pythonRegistrationService = `import requests
 
@@ -539,6 +544,48 @@ func TestPythonLockedMethodExternalCall(t *testing.T) {
 				modulePrelude: "from dateutil import parser",
 			},
 			messages: []string{"and calls self.mailer.send (and 1 uncertain); Dex fails that RPC while the lock is held."},
+		},
+		"local built with or from values that may be pure is uncertain": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "override = None\n        chosen = override or DEFAULT_PARSER\n        chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			uncertainMessages: []string{"and calls chosen.parse. dexcli cannot determine whether this call performs I/O."},
+		},
+		"local built with a conditional from values that may be pure is uncertain": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = DEFAULT_PARSER if input else OTHER_PARSER\n        chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			uncertainMessages: []string{"and calls chosen.parse. dexcli cannot determine whether this call performs I/O."},
+		},
+		"or expression of values that may be pure is uncertain": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "(DEFAULT_PARSER or OTHER_PARSER).parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			uncertainMessages: []string{"and calls (DEFAULT_PARSER or OTHER_PARSER).parse. dexcli cannot determine whether this call performs I/O."},
+		},
+		"local built with or from an injected service is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = self.mailer or DEFAULT_PARSER\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
+		},
+		"local built with a conditional from known I/O is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = SESSION if input else DEFAULT_PARSER\n        chosen.get(input)",
+				modulePrelude: "import requests\n" + pythonMaybePureParsers + "\nSESSION = requests.Session()",
+			},
+			messages: []string{"and calls chosen.get; Dex fails that RPC"},
+		},
+		"local built with or from a Dex Client is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = DEFAULT_PARSER or DEX_CLIENT\n        chosen.invoke_rpc(context.flow_id, \"StopReminders\", input)",
+				modulePrelude: pythonMaybePureParsers + "\nDEX_CLIENT = Client(None, None)",
+			},
+			messages: []string{"and calls chosen.invoke_rpc; Dex fails that RPC"},
 		},
 		"metaclass call opens a file": {
 			source: pythonLockedMethodCase{
