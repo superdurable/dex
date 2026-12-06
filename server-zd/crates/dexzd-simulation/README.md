@@ -682,6 +682,24 @@ with the revert, and
 [issue #1033](https://github.com/superdurable/dex/issues/1033) still tracks a randomized #847
 detector. `FIRST_SEED` and `FIRST_REDEPLOY_SEED` pin no regression.
 
+### Abandoned hard-delete upload digest changes
+
+These pins compare with origin/main at `fe873808f`. A hard-delete upload batch whose put fails
+now deletes only the keys it confirmed it wrote (#2559). Before, it deleted every planned key of
+the batch. The simulation injects faults on these puts, so an abandoned batch now sends
+different `delete_many` calls, and later commands move. Four engine pins moved;
+`FIRST_REDEPLOY_SEED` and the four engine regression seeds keep their origin/main digests.
+No regression-seed pin moved, so no regression loses its seed. `FIRST_SEED`, `FIRST_SEED + 1`,
+`FIRST_SEED + 2`, and `FIRST_HOT_STANDBY_SEED` pin no regression. Every other engine simulation
+test passes with the change. No apply pin moved.
+
+| Engine seed | origin/main digest | Abandoned-upload digest |
+| --- | --- | --- |
+| `FIRST_SEED` | `0xab200e9c36946f0abff79649b528c3d9` | `0x227853f992110bd73299f47de080c518` |
+| `FIRST_SEED + 1` | `0x826eaedd98c9d0639bad0cff839bad84` | `0xf9cd482cecdb57726c25a4a0b45b9cda` |
+| `FIRST_SEED + 2` | `0xa434c09d16b89be9b3d34c36575c181c` | `0x6647dbb758d3cc02ab0e7a20fdd3799a` |
+| `FIRST_HOT_STANDBY_SEED` | `0x80655540ae6c7452fc1d3907bccbbc85` | `0x1fea2c86a4d58b171125f20be390187a` |
+
 ### Running
 
 ```bash
