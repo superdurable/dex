@@ -60,7 +60,8 @@ pub(crate) use search_projection::SearchOutboxWatermarks;
 
 use attribute_sync::{AttributeStores, AttributeSyncService, AttributeSyncStart};
 use bounded_teardown::{
-    BoundedTeardown, CancelledStartEffectsWait, stop_ended_startup_parts, stop_startup_parts,
+    BoundedTeardown, CancelledStartEffectsWait, is_cancelled_start_error, stop_ended_startup_parts,
+    stop_startup_parts,
 };
 use grpc_server::{GrpcServer, GrpcSettings, HandedOverConnections, PublicServices};
 pub(crate) use lease_validity_watchdog::LeaseValidityWatchdog;
@@ -651,17 +652,11 @@ impl ServerNode {
                 });
             }
             Err(source) => {
-                let is_cancelled = *cancellation.borrow();
+                let is_cancelled = is_cancelled_start_error(&source, *cancellation.borrow());
                 let wait = effects_wait.for_ended_start(is_cancelled);
                 let stopped = stop_ended_startup_parts(parts, wait).await;
                 close_stream_store(&stream_store).await;
-                if matches!(
-                    &source,
-                    EngineStartError::Stopped {
-                        reason: NodeStopReason::Shutdown
-                    }
-                ) && is_cancelled
-                {
+                if is_cancelled && matches!(&source, EngineStartError::Stopped { .. }) {
                     return Ok(ServerNodeStart::Cancelled(None, stopped));
                 }
                 // The start error wins; the teardown already logged any abandoned effect task.

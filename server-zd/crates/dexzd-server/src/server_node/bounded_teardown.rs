@@ -12,6 +12,7 @@ use std::fmt::Display;
 use std::future::Future;
 use std::time::Duration;
 
+use dexzd_engine::{EngineStartError, NodeStopReason};
 use tokio::time::Instant;
 
 use super::{EFFECT_TASKS_STOP_BUDGET, ServerNodeStartupParts, stop_rpc_tasks};
@@ -121,6 +122,28 @@ impl CancelledStartEffectsWait {
             Self::UntilStopped
         }
     }
+}
+
+/// Returns whether `error` ended a start that cancellation stopped.
+///
+/// Returns `true` when cancellation was requested and the engine stopped for shutdown, also when
+/// releasing the lease then failed. Returns `false` for every other start error, even when a
+/// cancellation arrived after it.
+pub(super) fn is_cancelled_start_error(
+    error: &EngineStartError,
+    is_cancellation_requested: bool,
+) -> bool {
+    let start = match error {
+        EngineStartError::FailedStartLeaseRelease { start, .. } => start.as_ref(),
+        other => other,
+    };
+    is_cancellation_requested
+        && matches!(
+            start,
+            EngineStartError::Stopped {
+                reason: NodeStopReason::Shutdown
+            }
+        )
 }
 
 /// Stops what the hooks factory started when the engine start ended without serving.

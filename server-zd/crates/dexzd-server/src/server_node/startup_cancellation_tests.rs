@@ -8,8 +8,11 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use dexzd_engine::{EngineStartError, PartitionEffectRebuildError};
+use dexzd_keyspace::PartitionId;
 use dexzd_protocol::dexzd::v1::NodeLease;
 use prost::Message;
 use s3local::{
@@ -190,6 +193,62 @@ async fn a_signal_during_the_object_store_startup_check_cancels_startup_promptly
 /// A start cancelled after its effect tasks started reports their abandonment after releasing the lease.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cancelled_start_whose_effect_tasks_overrun_reports_shutdown_incomplete() {
+    let stalled = start_with_stalled_effect_teardown(RebuildHook::Cancel).await;
+    assert!(
+        matches!(
+            &stalled.started,
+            Err(ServerError::ShutdownIncomplete { steps }) if steps.contains("effect tasks")
+        ),
+        "the cancelled start must report its abandoned effect tasks: {:?}",
+        stalled.started.map(|server| server.is_some())
+    );
+    assert!(
+        stalled.has_bounded_wait,
+        "a cancelled CLI start waits within the budget"
+    );
+    assert_eq!(
+        stalled.lease.expires_at_unix_micros,
+        i64::MIN,
+        "the start released its lease before abandoning its effect tasks: {:?}",
+        stalled.lease
+    );
+}
+
+/// A rebuild error before a signal that arrives during the lease release waits for every effect task.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_error_before_a_signal_waits_for_effect_tasks_and_returns_the_start_error() {
+    let stalled = start_with_stalled_effect_teardown(RebuildHook::FailThenCancel).await;
+    assert!(
+        matches!(
+            &stalled.started,
+            Err(ServerError::EngineStart {
+                source: EngineStartError::PartitionEffectRebuild(error)
+            }) if error.detail == INJECTED_REBUILD_FAILURE
+        ),
+        "the start must return its rebuild error: {:?}",
+        stalled.started.map(|server| server.is_some())
+    );
+    assert!(
+        !stalled.has_bounded_wait,
+        "a failed start waits for its effect tasks even when a signal follows"
+    );
+    assert_eq!(
+        stalled.lease.expires_at_unix_micros,
+        i64::MIN,
+        "the failed start released its lease: {:?}",
+        stalled.lease
+    );
+}
+
+/// How a start ended under [`STALLED_START`], and the lease it left.
+struct StalledStart {
+    started: Result<Option<super::RunningServer>, ServerError>,
+    has_bounded_wait: bool,
+    lease: NodeLease,
+}
+
+/// Starts a CLI-like server whose first partition rebuild runs `rebuild_hook`.
+async fn start_with_stalled_effect_teardown(rebuild_hook: RebuildHook) -> StalledStart {
     let directory = tempfile::tempdir().expect("test directory");
     let store = Arc::new(
         Store::open(&StoreConfig {
@@ -227,56 +286,88 @@ async fn a_cancelled_start_whose_effect_tasks_overrun_reports_shutdown_incomplet
         .and_then(|listener| listener.local_addr())
         .expect("a free loopback port exists");
 
-    let (cancellation_sender, mut cancellation) = watch::channel(false);
+    let (cancellation, mut cancellation_receiver) = watch::channel(false);
+    let has_bounded_wait = Arc::new(AtomicBool::new(false));
+    let hook = StalledStartHook {
+        cancellation,
+        rebuild_hook,
+        has_bounded_wait: has_bounded_wait.clone(),
+    };
     // The budget expiry is the behavior under test; real object storage I/O rules out paused time.
     let started = tokio::time::timeout(
         OVERRUN_START_BUDGET,
-        STALLED_START_CANCELLATION.scope(
-            cancellation_sender,
+        STALLED_START.scope(
+            hook,
             start_server(
                 &configuration,
                 PublicApiListener::BindAfterConfigurationChecks,
                 None,
-                &mut cancellation,
+                &mut cancellation_receiver,
                 LeaseExpiryResponse::StopNodeOnly,
                 CancelledStartEffectsWait::AbandonAfterBudget,
             ),
         ),
     )
     .await
-    .expect("the cancelled start abandons its effect tasks after their budget");
-    assert!(
-        matches!(
-            &started,
-            Err(ServerError::ShutdownIncomplete { steps }) if steps.contains("effect tasks")
-        ),
-        "the cancelled start must report its abandoned effect tasks: {:?}",
-        started.map(|server| server.is_some())
-    );
+    .expect("the start ends within its effect task budget");
     let lease = read_lease(&store);
-    assert_eq!(
-        lease.expires_at_unix_micros,
-        i64::MIN,
-        "the start released its lease before abandoning its effect tasks: {lease:?}"
-    );
     object_store.shutdown().await;
-}
-
-tokio::task_local! {
-    /// Cancels a start once it rebuilds partition effects, and stalls its effect task teardown.
-    static STALLED_START_CANCELLATION: watch::Sender<bool>;
-}
-
-/// Cancels the start of a test scoped in [`STALLED_START_CANCELLATION`]; partition rebuilds call it.
-pub(super) fn cancel_start_when_requested() {
-    if let Ok(cancellation) = STALLED_START_CANCELLATION.try_with(Clone::clone) {
-        cancellation.send_replace(true);
+    StalledStart {
+        started,
+        has_bounded_wait: has_bounded_wait.load(Ordering::Acquire),
+        lease,
     }
 }
 
-/// Returns `stopped`, which never finishes in a test scoped in [`STALLED_START_CANCELLATION`].
+const INJECTED_REBUILD_FAILURE: &str = "injected rebuild failure";
+
+/// What the first partition rebuild of a start under [`STALLED_START`] does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RebuildHook {
+    /// Requests cancellation; the rebuild then waits, so the engine stops for shutdown.
+    Cancel,
+    /// Fails, then requests cancellation, which the engine sees while it releases the lease.
+    FailThenCancel,
+}
+
+struct StalledStartHook {
+    cancellation: watch::Sender<bool>,
+    rebuild_hook: RebuildHook,
+    /// Set when the start waits for its effect tasks within their budget; that wait then stalls.
+    has_bounded_wait: Arc<AtomicBool>,
+}
+
+tokio::task_local! {
+    /// Drives the first partition rebuild of a start and stalls its bounded effect task wait.
+    static STALLED_START: StalledStartHook;
+}
+
+/// Runs the rebuild hook of a test scoped in [`STALLED_START`]; partition rebuilds call it.
+///
+/// Returns the injected rebuild error for [`RebuildHook::FailThenCancel`], and `Ok(())` otherwise.
+pub(super) fn cancel_start_when_requested(
+    partition: PartitionId,
+) -> Result<(), PartitionEffectRebuildError> {
+    let Ok(rebuild_hook) = STALLED_START.try_with(|hook| {
+        hook.cancellation.send_replace(true);
+        hook.rebuild_hook
+    }) else {
+        return Ok(());
+    };
+    match rebuild_hook {
+        RebuildHook::Cancel => Ok(()),
+        RebuildHook::FailThenCancel => Err(PartitionEffectRebuildError {
+            partition,
+            detail: INJECTED_REBUILD_FAILURE.to_owned(),
+        }),
+    }
+}
+
+/// Returns `stopped`, which never finishes in a test scoped in [`STALLED_START`].
 pub(super) fn stall_when_requested(stopped: impl Future<Output = ()>) -> impl Future<Output = ()> {
-    let is_stalled = STALLED_START_CANCELLATION.try_with(|_| ()).is_ok();
+    let is_stalled = STALLED_START
+        .try_with(|hook| hook.has_bounded_wait.store(true, Ordering::Release))
+        .is_ok();
     async move {
         stopped.await;
         if is_stalled {
