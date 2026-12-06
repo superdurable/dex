@@ -1456,6 +1456,44 @@ func TestWorkerProtocolFailureKeepsIndexesUnsynchronized(t *testing.T) {
 	}
 }
 
+func TestWorkerStopDuringServerInfoCancelsStart(t *testing.T) {
+	flowService := &workerSyncFlowService{serverInfoStalled: make(chan struct{}, 1)}
+	flowServiceAddress := startWorkerFlowService(t, flowService, &workerStartupTaskService{flowService: flowService})
+	worker, err := newWorkerForTest(t, []Flow{workerFlow}, WorkerOptions{
+		FlowServiceAddress:        flowServiceAddress,
+		AttributeIndexSyncTimeout: time.Minute,
+	})
+	require.NoError(t, err)
+	startResult := make(chan error, 1)
+	go func() { startResult <- worker.Start() }()
+	select {
+	case <-flowService.serverInfoStalled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Worker did not request ServerInfo")
+	}
+
+	stopResult := make(chan error, 1)
+	stopCtx, cancelStop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelStop()
+	go func() { stopResult <- worker.Stop(stopCtx) }()
+	select {
+	case err := <-stopResult:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("Stop did not return within its deadline while Start negotiated the Server protocol")
+	}
+	select {
+	case err := <-startResult:
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorContains(t, err, "stopped during startup")
+		require.NotContains(t, err.Error(), "incompatible")
+		require.NotContains(t, err.Error(), "FlowService connection failed")
+	case <-time.After(3 * time.Second):
+		t.Fatal("Start did not return after Stop")
+	}
+	require.Equal(t, []string{"GetServerInfo"}, flowService.recordedCalls())
+}
+
 func TestWorkerAttributeIndexSyncFailure(t *testing.T) {
 	flowService := &workerSyncFlowService{
 		attributeFailure: status.Error(codes.PermissionDenied, "denied"),
@@ -1793,18 +1831,25 @@ type workerSyncFlowService struct {
 	received          chan *dexpb.SyncAttributeIndexRequest
 	serverInfo        *dexpb.ServerInfo
 	serverInfoFailure error
+	// serverInfoStalled, when set, receives one value and GetServerInfo then waits for cancellation.
+	serverInfoStalled chan struct{}
 	attributeFailure  error
 	calls             []string
 	callsMu           sync.Mutex
 }
 
 func (service *workerSyncFlowService) GetServerInfo(
-	_ context.Context,
+	ctx context.Context,
 	_ *emptypb.Empty,
 ) (*dexpb.ServerInfo, error) {
 	service.callsMu.Lock()
 	service.calls = append(service.calls, "GetServerInfo")
 	service.callsMu.Unlock()
+	if service.serverInfoStalled != nil {
+		service.serverInfoStalled <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if service.serverInfoFailure != nil {
 		return nil, service.serverInfoFailure
 	}
